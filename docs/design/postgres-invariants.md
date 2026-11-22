@@ -6139,3 +6139,45 @@ for v in release-v*; do echo "$v $(grep -c "case 'v':" "$v/src/backend/parser/sc
 ```
 
 It prints `0` for 13 to 16 and `1` from 17.
+
+## I98 — An object identifier type takes an integer as `oid` does, and reads a digit string as that OID
+
+**Claim.** `pg_cast` reaches each of `regproc`, `regprocedure`, `regoper`,
+`regoperator`, `regclass`, `regcollation`, `regtype`, `regconfig`,
+`regdictionary`, `regrole` and `regnamespace` implicitly from `int4` by binary
+coercion and from `int8` by `oid(int8)`, exactly as it reaches `oid`, and from
+`numeric` not at all. Each one's input reads a string of decimal digits as the
+OID it spells, whether or not an object has it. `regdatabase` exists from v19
+alone.
+
+**Proof.** `src/include/catalog/pg_cast.dat`, the `OID category` casts.
+`src/backend/utils/adt/regproc.c`: each `reg*in` reads a string `strspn`
+finds all digits through `oidin` at v13 to v15, and through `parseDashOrOid`,
+`parseNumericOid`, from v16. `src/include/catalog/pg_type.dat` gains
+`regdatabase` in v19.
+
+**Scope limit.** The value assigned, not its text: each `reg*out` prints the
+name the restoring server's catalog holds for the OID, `-` for zero, or the
+digits where no object has it.
+
+**Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.7, v19.0
+(source).
+
+**Relied on by:** `crates/pgdt-codec/src/bare_number.rs`, `walk`, which classes
+each as `BareNumber::Oid`, so `insert/number.rs`'s `assign` writes a bare
+number's OID in its column.
+
+**Re-verify.**
+
+```sh
+cd /mnt/wd12t/upstream/postgres
+for v in release-v*; do
+  echo "$v $(grep -cE "castsource => 'int[48]', casttarget => 'reg" $v/src/include/catalog/pg_cast.dat)" \
+    "$(grep -cE "castsource => 'numeric', casttarget => '(oid|reg)" $v/src/include/catalog/pg_cast.dat)" \
+    "$(grep -cE 'strspn\(.*"0123456789"\) == strlen|parseDashOrOid\(' $v/src/backend/utils/adt/regproc.c)"
+done
+```
+
+It prints `22 0 11` for 13 to 15 and `22 0 12` for 16 to 18, the third count
+taking in `parseDashOrOid`'s own definition, and `24 0 13` at 19, where
+`regdatabase` joins.

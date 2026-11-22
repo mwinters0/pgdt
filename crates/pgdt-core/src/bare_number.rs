@@ -17,8 +17,10 @@ pub enum BareNumber {
     /// `real`, `double precision`: as spelled but for a zero's sign, which no
     /// constant carries.
     Float,
-    /// `oid`: an integer from `-2^31` through `2^32 - 1`, a negative one
-    /// wrapped as an `int4`'s binary coercion wraps it; no cast reaches it
+    /// `oid` and the object identifier types, `regclass` and its siblings,
+    /// whose casts are `oid`'s and whose input reads a digit string as that
+    /// OID: an integer from `-2^31` through `2^32 - 1`, a negative one
+    /// wrapped as an `int4`'s binary coercion wraps it; no cast reaches one
     /// from a `numeric` constant.
     Oid,
     /// `text`, `character varying`, `character`, `name`: the constant's

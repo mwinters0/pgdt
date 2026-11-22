@@ -11,7 +11,8 @@ and the rest of the row are `8.3.1`–`8.3.4` (STATUS's checklist, and the
   and **`pgdt_codec::internal::bare_number(declared, types)`** names a
   declared type's: through domains to their base, an array, an enum, a
   composite, a range and every other built-in refused, a base type, a shell,
-  an unknown name, `money` and the object identifier types unread. The
+  an unknown name and `money` unread, `oid` and the object identifier
+  types alike (8.3.5). The
   list is `pg_cast.dat`'s assignment and implicit casts from `int4`, `int8`
   and `numeric`, alike from 13 through 18, and the I/O cast to `text`,
   `varchar`, `bpchar` and `name`.

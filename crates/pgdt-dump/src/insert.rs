@@ -148,8 +148,8 @@ pub(crate) enum Construct {
     /// server's.
     Default,
     /// A bare number in a column whose value from it is the restoring
-    /// server's — `money`'s text, an object identifier type's name — or of a
-    /// type this build cannot say a cast reaches.
+    /// server's — `money`'s, scaled by its locale — or of a type this build
+    /// cannot say a cast reaches.
     Assignment,
     /// A constant this reader does not read, or the server's lexer refuses:
     /// a non-decimal integer, a misplaced `_`, an escape whose meaning

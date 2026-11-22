@@ -44,14 +44,16 @@ fn walk(declared: &str, types: &[TypeDef], visits: Visits) -> BareNumber {
         "smallint" | "integer" | "bigint" => BareNumber::Integer,
         "numeric" => BareNumber::Numeric,
         "real" | "double precision" => BareNumber::Float,
-        "oid" => BareNumber::Oid,
+        // An object identifier type is cast as `oid` is, and its input reads
+        // a digit string as that OID, so the value is every server's.
+        "oid" | "regclass" | "regcollation" | "regconfig" | "regdictionary" | "regnamespace"
+        | "regoper" | "regoperator" | "regproc" | "regprocedure" | "regrole" | "regtype" => {
+            BareNumber::Oid
+        }
         "text" | "character varying" | "character" | "name" => BareNumber::Text,
-        // Cast from `int4`, `int8` and `numeric` by assignment, but to a value
-        // whose text is the restoring server's: `money`'s its `lc_monetary`'s,
-        // an object identifier type's the name its catalog holds for the OID.
-        "money" | "regclass" | "regcollation" | "regconfig" | "regdatabase" | "regdictionary"
-        | "regnamespace" | "regoper" | "regoperator" | "regproc" | "regprocedure" | "regrole"
-        | "regtype" => BareNumber::Unread,
+        // Cast from `int4`, `int8` and `numeric` by assignment, but scaled by
+        // the restoring server's `frac_digits`, which no dump states.
+        "money" => BareNumber::Unread,
         // `"char"` and `bit` by an explicit cast alone, the rest by none.
         // deficiency: KD185 — a dump's own `CREATE CAST … AS ASSIGNMENT`
         // (or `AS IMPLICIT`) from `int4`, `int8` or `numeric` to one of these,
