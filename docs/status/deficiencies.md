@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD183 -->
+rather than being deleted. <!-- deficiency-watermark: KD184 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -589,3 +589,10 @@ than reading as a phase nobody has sliced.
   `text[]` of elements just over 1 MiB holds about twice its text. **(c)
   unowned**; promoted by a reading of such a column's decode. Detail:
   `crates/pgdt-query/src/batch/builder/factor.rs`.
+
+- **KD184** — a field of a type held as its text that is not a string type —
+  `jsonb`, `inet`, `macaddr`, `timetz`, an `xid` or `cid` — is emitted as
+  written, not as its `*_out` writes the value the server stores: `' 0x10 '`
+  in a `cid` reads where every major stores `16`. No `pg_dump` writes one.
+  **(c) unowned**; promoted by a hand-written dump holding one. Detail:
+  `crates/pgdt-query/src/batch/builder.rs`.

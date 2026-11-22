@@ -40,8 +40,8 @@ on `8.8` landing the floor as specified.
 - **An `xid`, `xid8` or `cid` field that is not a number in range** is refused
   by v16 on and read by v13–v15 as `strtoul`'s value, `abc` as `0` (I79); pgdt
   keeps these types as their text, so it reads `abc`, a value no major gives.
-  The cause is wider than a major: a type kept as its text reads its spelling
-  where every major reads a value, `' 0x10 '` in a `cid` being `16` at all six.
+  The cause is wider than a major, a type held as its text reading its
+  spelling where every major reads a value (`KD184`).
 
 Two more change a value at one side and refuse it at the other, and are read
 by no decoder today, so no wrong answer follows: an `interval` part past

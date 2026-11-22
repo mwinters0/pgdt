@@ -636,6 +636,19 @@ pub(crate) fn append_typed(
             if text_refused(text, *length, invalid) {
                 return Err(());
             }
+            // deficiency: KD184 — this is the text the field spells, which is
+            // the value the server stores only where its type's `*_in` keeps
+            // the text (`text`, `varchar`, `json`) or the field is in `*_out`'s
+            // form, as every field `pg_dump` writes is. A type held here
+            // otherwise — `jsonb`, `inet`, `cidr`, `macaddr`, `macaddr8`,
+            // `timetz`, and every type the register maps to no Arrow type —
+            // emits a hand-written spelling: `10.0.0.1/32` in an `inet` where
+            // the server holds `10.0.0.1`, `{"b":1,"a":2}` in a `jsonb` where it
+            // holds `{"a": 2, "b": 1}`, `' 0x10 '` in a `cid` where it holds
+            // `16`, and `abc` in an `xid`, which v13–v15 store as `0` and v16
+            // on refuse (I79). Where the type has an order key, the key reads
+            // the value, so `<` agrees; `=` is `KD82`'s. The fix writes each
+            // such type's `*_out` form, which needs its reader to produce one.
             b.append_value(text);
         }
         ColumnBuilder::Array(_)
