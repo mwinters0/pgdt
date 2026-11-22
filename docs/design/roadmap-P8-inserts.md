@@ -27,7 +27,7 @@ data under `--inserts` at a supported major is read
 - `INSERT INTO t DEFAULT VALUES;`, one statement per row, for a zero-column
   table, or under `--column-inserts` for one whose every column is generated;
 - `standard_conforming_strings = off`, under which a literal holding a
-  backslash is written `E'…'`, backslashes doubled;
+  backslash is written with each backslash doubled and no `E` (I50);
 - load-via-partition-root's `INSERT INTO <root>`, the `-- load via partition
   root <root>` marker surviving `--inserts` (I2): a run fills the
   `partition_root` a `COPY` block's header carries, so `target_settled` and the
@@ -55,7 +55,8 @@ SQL parser is a permanent non-goal; this is the line between them.
   number bare, a leading `-` and an exponent's sign included, or quoted where
   it is `NaN` or an infinity; `B'…'` for `bit` and
   `varbit`; `true` and `false`; `NULL`; `DEFAULT` in a generated column's place;
-  every other value a string literal, `''` doubling a quote, `E'…'` as above.
+  every other value a string literal, `''` doubling a quote and, under
+  `standard_conforming_strings = off`, `\\` a backslash.
   A literal may hold a raw newline, so **a row may span lines**.
 - **Ceiling:** a `VALUES` list of SQL *constants* — a token the server turns
   into a value with no expression. Between floor and ceiling, read where free:

@@ -65,7 +65,10 @@ minor than the fixtures were taken at would join two different producers.
   `generate_fixtures.py` runs to reach it. A row is joined at every major, as
   a literal is. A variant's spelling reaches every comparison path, not only
   the decoder: equality's canonical arm and gathering's `Canonical` read it
-  too.
+  too. `dumpTableData_insert`'s spelling of a value by its column's type --
+  bare or quoted, `B''`, a string literal, `DEFAULT` -- is a row of this half
+  too: each selector is under [`MIN_RUN`] or a word a `COPY` dump holds as
+  well, so the literal half cannot say the branch was taken.
 
 **A literal is covered when a fixture of the same major holds its bytes**, and
 so is a value form:
@@ -1287,12 +1290,13 @@ def extract_major(major: str, root: Path, fixtures: Path = FIXTURES) -> list[str
 @dataclass(frozen=True)
 class ValueForm:
     """One spelling a backend output function writes into `COPY` text under a
-    selector `pg_dump` does not pin. `spelling` is the file's bytes, `COPY`'s
+    selector `pg_dump` does not pin, or that `pg_dump`'s `INSERT` writer gives
+    a value by its column's type. `spelling` is the file's bytes, `COPY`'s
     backslash doubling included; `selector` is the flag set's name in
     `generate_fixtures.SCHEMAS` that reaches it."""
 
     file: str  # the backend file holding the output function
-    function: str  # the `*_out` function, or the one it calls that decides
+    function: str  # the `*_out` function, the one it calls that decides, or `pg_dump`'s writer
     spelling: str
     selector: str  # "<schema>/<flag set>"
     what: str
@@ -1302,7 +1306,8 @@ class ValueForm:
 
 
 #: The value forms the session-setting variants and the float option reach,
-#: and those a column's typmod or its type's declaration selects, hand-listed
+#: those a column's typmod or its type's declaration selects, and the
+#: spellings `dumpTableData_insert` chooses by a column's type, hand-listed
 #: (I4 names what `pg_dump` pins; everything else is a server's, or the
 #: column's).
 VALUE_FORMS: tuple[ValueForm, ...] = (
@@ -1403,6 +1408,51 @@ VALUE_FORMS: tuple[ValueForm, ...] = (
         '("{""a b"";c,d;""e;f""}")',
         "emitters/default",
         "a base type's `DELIMITER = ';'`: its array's elements separated by `;`, beneath a composite (I22)",
+    ),
+    # `dumpTableData_insert`'s spelling of a value by its column's type, each
+    # selector under `MIN_RUN` or a word a `COPY` dump holds too, so only the
+    # `INSERT` form says the branch was taken.
+    ValueForm(
+        "src/bin/pg_dump/pg_dump.c",
+        "dumpTableData_insert",
+        ", -1.7976931348623157e+308, ",
+        "types/inserts",
+        "a number written bare, its sign and its exponent's among the characters it allows unquoted",
+    ),
+    ValueForm(
+        "src/bin/pg_dump/pg_dump.c",
+        "dumpTableData_insert",
+        ", 'NaN', 'NaN');",
+        "types/inserts",
+        "a number holding a character outside `0123456789 +-eE.` quoted: `NaN`",
+    ),
+    ValueForm(
+        "src/bin/pg_dump/pg_dump.c",
+        "dumpTableData_insert",
+        ", '-Infinity', '-Infinity', ",
+        "types/inserts",
+        "a number holding a character outside `0123456789 +-eE.` quoted: an infinity",
+    ),
+    ValueForm(
+        "src/bin/pg_dump/pg_dump.c",
+        "dumpTableData_insert",
+        ", B'', ",
+        "types/inserts",
+        "a `bit` or `bit varying` value as a `B''` constant, here the empty one",
+    ),
+    ValueForm(
+        "src/bin/pg_dump/pg_dump.c",
+        "dumpTableData_insert",
+        "has''quote}');",
+        "types/inserts",
+        "every other value a string literal, a quote doubled (`appendStringLiteralAH`)",
+    ),
+    ValueForm(
+        "src/bin/pg_dump/pg_dump.c",
+        "dumpTableData_insert",
+        ", -4, DEFAULT);",
+        "edge_cases/inserts",
+        "a generated column's place in a statement naming no columns written `DEFAULT`",
     ),
 )
 

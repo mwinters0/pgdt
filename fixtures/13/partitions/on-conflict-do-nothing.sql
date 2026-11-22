@@ -1,0 +1,347 @@
+--
+-- PostgreSQL database dump
+--
+
+\restrict nawM8PFjQVDcXqMhkBtpuXghbk3auNMDqqa82cuaSSJKqatYFXkmBJMEomo7HLB
+
+-- Dumped from database version 13.23 (Debian 13.23-1.pgdg13+1)
+-- Dumped by pg_dump version 13.23 (Debian 13.23-1.pgdg13+1)
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+--
+-- Name: mood; Type: TYPE; Schema: public; Owner: postgres
+--
+
+CREATE TYPE public.mood AS ENUM (
+    'sad',
+    'ok',
+    'happy'
+);
+
+
+ALTER TYPE public.mood OWNER TO postgres;
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: derived; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.derived (
+    one integer GENERATED ALWAYS AS (1) STORED,
+    label text GENERATED ALWAYS AS ('x'::text) STORED
+);
+
+
+ALTER TABLE public.derived OWNER TO postgres;
+
+--
+-- Name: evt; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.evt (
+    id integer,
+    region text
+)
+PARTITION BY LIST (region);
+
+
+ALTER TABLE public.evt OWNER TO postgres;
+
+--
+-- Name: evt_a; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.evt_a (
+    id integer,
+    region text
+);
+ALTER TABLE ONLY public.evt ATTACH PARTITION public.evt_a FOR VALUES IN ('a');
+
+
+ALTER TABLE public.evt_a OWNER TO postgres;
+
+--
+-- Name: evt_m; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.evt_m (
+    note text
+);
+
+
+ALTER TABLE public.evt_m OWNER TO postgres;
+
+--
+-- Name: evt_z; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.evt_z (
+    id integer,
+    region text
+);
+ALTER TABLE ONLY public.evt ATTACH PARTITION public.evt_z FOR VALUES IN ('z');
+
+
+ALTER TABLE public.evt_z OWNER TO postgres;
+
+--
+-- Name: feel; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.feel (
+    id integer,
+    m public.mood
+)
+PARTITION BY HASH (m);
+
+
+ALTER TABLE public.feel OWNER TO postgres;
+
+--
+-- Name: feel_a; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.feel_a (
+    id integer,
+    m public.mood
+);
+ALTER TABLE ONLY public.feel ATTACH PARTITION public.feel_a FOR VALUES WITH (modulus 2, remainder 0);
+
+
+ALTER TABLE public.feel_a OWNER TO postgres;
+
+--
+-- Name: feel_m; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.feel_m (
+    note text
+);
+
+
+ALTER TABLE public.feel_m OWNER TO postgres;
+
+--
+-- Name: feel_z; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.feel_z (
+    id integer,
+    m public.mood
+);
+ALTER TABLE ONLY public.feel ATTACH PARTITION public.feel_z FOR VALUES WITH (modulus 2, remainder 1);
+
+
+ALTER TABLE public.feel_z OWNER TO postgres;
+
+--
+-- Name: hollow; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.hollow (
+);
+
+
+ALTER TABLE public.hollow OWNER TO postgres;
+
+--
+-- Name: shuffle; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.shuffle (
+    id integer,
+    m public.mood,
+    note text
+)
+PARTITION BY HASH (m);
+
+
+ALTER TABLE public.shuffle OWNER TO postgres;
+
+--
+-- Name: shuffle_a; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.shuffle_a (
+    id integer,
+    m public.mood,
+    note text
+);
+ALTER TABLE ONLY public.shuffle ATTACH PARTITION public.shuffle_a FOR VALUES WITH (modulus 2, remainder 0);
+
+
+ALTER TABLE public.shuffle_a OWNER TO postgres;
+
+--
+-- Name: shuffle_z; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.shuffle_z (
+    note text,
+    m public.mood,
+    id integer
+);
+ALTER TABLE ONLY public.shuffle ATTACH PARTITION public.shuffle_z FOR VALUES WITH (modulus 2, remainder 1);
+
+
+ALTER TABLE public.shuffle_z OWNER TO postgres;
+
+--
+-- Name: spread; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.spread (
+    id integer,
+    m public.mood
+)
+PARTITION BY HASH (m);
+
+
+ALTER TABLE public.spread OWNER TO postgres;
+
+--
+-- Name: spread_a; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.spread_a (
+    id integer,
+    m public.mood
+);
+ALTER TABLE ONLY public.spread ATTACH PARTITION public.spread_a FOR VALUES WITH (modulus 2, remainder 0);
+
+
+ALTER TABLE public.spread_a OWNER TO postgres;
+
+--
+-- Name: spread_z; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.spread_z (
+    id integer,
+    m public.mood
+);
+ALTER TABLE ONLY public.spread ATTACH PARTITION public.spread_z FOR VALUES WITH (modulus 2, remainder 1);
+
+
+ALTER TABLE public.spread_z OWNER TO postgres;
+
+--
+-- Data for Name: derived; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+INSERT INTO public.derived VALUES (DEFAULT, DEFAULT) ON CONFLICT DO NOTHING;
+INSERT INTO public.derived VALUES (DEFAULT, DEFAULT) ON CONFLICT DO NOTHING;
+
+
+--
+-- Data for Name: evt_a; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+INSERT INTO public.evt_a VALUES (1, 'a') ON CONFLICT DO NOTHING;
+INSERT INTO public.evt_a VALUES (2, 'a') ON CONFLICT DO NOTHING;
+
+
+--
+-- Data for Name: evt_m; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+INSERT INTO public.evt_m VALUES ('unrelated') ON CONFLICT DO NOTHING;
+
+
+--
+-- Data for Name: evt_z; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+INSERT INTO public.evt_z VALUES (3, 'z') ON CONFLICT DO NOTHING;
+
+
+--
+-- Data for Name: feel_a; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.feel
+
+INSERT INTO public.feel VALUES (1, 'sad') ON CONFLICT DO NOTHING;
+INSERT INTO public.feel VALUES (2, 'ok') ON CONFLICT DO NOTHING;
+
+
+--
+-- Data for Name: feel_m; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+INSERT INTO public.feel_m VALUES ('unrelated') ON CONFLICT DO NOTHING;
+
+
+--
+-- Data for Name: feel_z; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.feel
+
+INSERT INTO public.feel VALUES (3, 'happy') ON CONFLICT DO NOTHING;
+
+
+--
+-- Data for Name: hollow; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+INSERT INTO public.hollow DEFAULT VALUES;
+INSERT INTO public.hollow DEFAULT VALUES;
+INSERT INTO public.hollow DEFAULT VALUES;
+
+
+--
+-- Data for Name: shuffle_a; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.shuffle
+
+INSERT INTO public.shuffle VALUES (1, 'sad', 'one') ON CONFLICT DO NOTHING;
+INSERT INTO public.shuffle VALUES (2, 'ok', 'two') ON CONFLICT DO NOTHING;
+
+
+--
+-- Data for Name: shuffle_z; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.shuffle
+
+INSERT INTO public.shuffle VALUES ('three', 'happy', 3) ON CONFLICT DO NOTHING;
+
+
+--
+-- Data for Name: spread_a; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.spread
+
+INSERT INTO public.spread VALUES (1, 'sad') ON CONFLICT DO NOTHING;
+
+
+--
+-- Data for Name: spread_z; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.spread
+
+
+
+--
+-- PostgreSQL database dump complete
+--
+
+\unrestrict nawM8PFjQVDcXqMhkBtpuXghbk3auNMDqqa82cuaSSJKqatYFXkmBJMEomo7HLB
+

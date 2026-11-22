@@ -460,11 +460,12 @@ async fn every_column_resolves_alike_with_every_identifier_quoted() {
 /// **A bit string's length is read off the spelling `format_type` writes**
 /// (I8): a column declared `bit` written `bit(1)`, one with no typmod written
 /// `"bit"`, and `bit varying` with a length and without, at every major and
-/// in every flag set declaring the table. A strict parse reads `t_bit`, whose
-/// values are each as long as their column admits, and checks every column
-/// of it; one bit more or fewer in a column with a length is refused there,
-/// as `bit_in` and `varbit_in` refuse it, and a digit no bit string holds is
-/// refused in `"bit"`, which reads any length.
+/// in every flag set declaring the table and writing its rows as `COPY`. A
+/// strict parse reads `t_bit`, whose values are each as long as their column
+/// admits, and checks every column of it; one bit more or fewer in a column
+/// with a length is refused there, as `bit_in` and `varbit_in` refuse it,
+/// and a digit no bit string holds is refused in `"bit"`, which reads any
+/// length.
 #[tokio::test]
 async fn a_bit_string_s_length_is_read_off_the_spelling_pg_dump_writes() {
     use pgdt_core::Error;
@@ -486,7 +487,9 @@ async fn a_bit_string_s_length_is_read_off_the_spelling_pg_dump_writes() {
         let mut flag_sets = 0;
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "sql") || common::refused_field(&path).is_some()
+            if path.extension().is_none_or(|e| e != "sql")
+                || common::refused_field(&path).is_some()
+                || common::holds_inserts(&path)
             {
                 continue;
             }

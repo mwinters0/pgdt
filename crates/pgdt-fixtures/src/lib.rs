@@ -111,6 +111,20 @@ pub fn statistics_fixture(version: u32, flag_set: &str) -> PathBuf {
 /// each is what says so.
 pub const VERSIONS: [u32; 6] = [13, 14, 15, 16, 17, 18];
 
+/// The flag sets writing a table's data as `INSERT` statements, which every
+/// generated schema runs (`scripts/generate_fixtures.py`'s
+/// `INSERT_FLAG_SETS`), the same schema's `default` its `COPY` reference.
+/// Such a file holds no `COPY` block, so a test of what a block holds passes
+/// it by ([`holds_inserts`]).
+pub const INSERT_FLAG_SETS: [&str; 4] =
+    ["inserts", "column-inserts", "rows-per-insert", "on-conflict-do-nothing"];
+
+/// Whether `path` is a generated fixture one of [`INSERT_FLAG_SETS`] wrote.
+pub fn holds_inserts(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "sql")
+        && path.file_stem().is_some_and(|s| INSERT_FLAG_SETS.iter().any(|set| s == *set))
+}
+
 /// Every real `pg_dump` output file the fixture generator produced, across
 /// all six routine versions and every schema — read off the tree rather
 /// than listed, so a new schema or flag set is swept the moment the generator

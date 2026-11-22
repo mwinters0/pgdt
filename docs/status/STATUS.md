@@ -90,7 +90,7 @@ commits the same way, as the account their pairs must sum to.
 [`../design/roadmap-P8-inserts.md`](../design/roadmap-P8-inserts.md), "Slices",
 holds each row's contract.
 
-- [ ] **8.1** Fixtures and the register: `--inserts`, `--column-inserts`, `--rows-per-insert` and `--on-conflict-do-nothing` sets for every generated schema at every routine major, the hand-written fixtures, `dumpTableData_insert`'s forms in the emitter register, the statement bound filed as an invariant; no crate code
+- [x] **8.1** Fixtures and the register: `--inserts`, `--column-inserts`, `--rows-per-insert` and `--on-conflict-do-nothing` sets for every generated schema at every routine major, the hand-written fixtures, `dumpTableData_insert`'s forms in the emitter register, the statement bound filed as an invariant; no crate code — [notes](../design/roadmap-P8.1-fixtures-notes.md)
 - [ ] **8.2** The tuple reader and transcoder over a slice, each fixture row held byte for byte to its `COPY` line
 - [ ] **8.3** The scanner recognises a run as a block: the row-syntax tag, `data_offset` and a tuple count (cache-format bump), the run's columns, its unreadable-statement record and the zero-row run
 - [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest row, checkpoints
@@ -128,3 +128,17 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
+- **Which column order a plain `--inserts` run written through a partition
+  root reads in.** `pg_dump` names the root and writes the partition's values
+  in the partition's order (`dumpTableData_insert`), so where the orders
+  differ a restore reads them in the root's: `public.shuffle_z`'s rows are a
+  `restore-error` in `fixtures/<13-18>/partitions/{inserts,rows-per-insert,on-conflict-do-nothing}.answers.tsv`,
+  and where the types fit a restore would store them in the wrong columns.
+  The spec gives a plain run "the declared, non-dropped columns in order"
+  without saying whose, and holds every table to read as its `COPY` dump does,
+  which `shuffle` cannot while it also matches the answers (D130). The call
+  8.1 made: the dumps and answers are committed as `pg_dump` and the server
+  wrote them, and nothing is decided. 8.3 settles a run's columns and needs
+  one of: the partition's order (`pg_dump`'s intent, the `COPY` differential
+  holding), the root's (a restore's reading, the answers holding), or such a
+  table refused as an unreadable run.

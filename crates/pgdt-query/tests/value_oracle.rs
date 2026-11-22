@@ -42,7 +42,8 @@ mod common;
 use common::{Cold, VERSIONS, fixtures_root, types_fixture};
 
 /// Every `types` flag set a typed read can be asked of, `default` first: all
-/// but the one carrying no DDL.
+/// but the one carrying no DDL and those writing their rows as `INSERT`s
+/// (`INSERT_FLAG_SETS`), whose runs no read takes yet.
 const FLAG_SETS: &[&str] = &[
     "default",
     "binary-upgrade",
@@ -520,8 +521,12 @@ async fn every_typed_value_is_the_one_the_server_reads() {
             .unwrap()
             .map(|e| e.unwrap().path().file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
-    let named: BTreeSet<String> =
-        FLAG_SETS.iter().chain([&NO_DDL]).map(|s| s.to_string()).collect();
+    let named: BTreeSet<String> = FLAG_SETS
+        .iter()
+        .chain([&NO_DDL])
+        .chain(&common::INSERT_FLAG_SETS)
+        .map(|s| s.to_string())
+        .collect();
     assert_eq!(tree, named, "a `types` flag set this test does not name, or one it names gone");
 
     let mut failures = Vec::new();

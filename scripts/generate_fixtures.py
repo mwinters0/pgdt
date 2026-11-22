@@ -174,6 +174,19 @@ class Dumpall:
 
 
 FlagSet = list[str] | Dumpall | Setting
+
+# The `INSERT` shapes `pg_dump` writes a table's data in, run by every schema
+# a `COPY` dump of which is the reference its runs read against: one row a
+# statement, its columns named, two rows a statement (and a last statement
+# short of two), and the conflict suffix
+# (docs/design/roadmap-P8-inserts.md, "What verifies it").
+INSERT_FLAG_SETS: dict[str, list[str]] = {
+    "inserts": ["--inserts"],
+    "column-inserts": ["--column-inserts"],
+    "rows-per-insert": ["--rows-per-insert=2"],
+    "on-conflict-do-nothing": ["--inserts", "--on-conflict-do-nothing"],
+}
+
 SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     "edge_cases": {
         "default": [],
@@ -181,16 +194,12 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         "schema-only": ["--schema-only"],
         "no-owner": ["--no-owner", "--no-privileges"],
         "clean-if-exists": ["--clean", "--if-exists"],
-        "inserts": ["--inserts"],
-        "column-inserts": ["--column-inserts"],
+        **INSERT_FLAG_SETS,
         "binary-upgrade": ["--binary-upgrade"],
         "create": ["--create"],
         "no-comments": ["--no-comments", "--no-security-labels"],
         "dumpall": Dumpall(),
-        # The `INSERT` shapes the two run above do not write, and the one
-        # `--data-only` shape that wraps each block in trigger toggles.
-        "rows-per-insert": ["--rows-per-insert=2"],
-        "on-conflict-do-nothing": ["--inserts", "--on-conflict-do-nothing"],
+        # The one `--data-only` shape that wraps each block in trigger toggles.
         "disable-triggers": ["--data-only", "--disable-triggers"],
         # The plain dump compressed whole, one gzip member at every major,
         # written as `compress.sql.gz` (`output_suffix`): what the gzip
@@ -205,6 +214,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         "extra-float-digits-0": ["--extra-float-digits=0"],
         "bytea-output-escape": Setting("bytea_output", "escape"),
         "timezone-monrovia": Setting("TimeZone", "Africa/Monrovia"),
+        **INSERT_FLAG_SETS,
     },
     # `--verbose` is the one way to widen the TOC comment block past three
     # lines: `_printTocEntry()` writes `-- TOC entry ... (class ... OID ...)`
@@ -259,6 +269,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         "no-data": ("18", ["--no-data", "--no-policies", "--no-statistics", "--sequence-data"]),
         "no-schema": ("18", ["--no-schema"]),
         "statistics-only": ("18", ["--statistics-only"]),
+        **INSERT_FLAG_SETS,
     },
     # A literal of `pg_dump`'s emitters no other schema reaches
     # (fixture_schema_emitters.sql), and the `pg_dumpall` runs: its globals
@@ -324,6 +335,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         ),
         "dumpall-statistics": ("18", Dumpall(("--no-schema", "--statistics"))),
         "dumpall-statistics-only": ("18", Dumpall(("--statistics-only",))),
+        **INSERT_FLAG_SETS,
     },
     # decisions.md's "D48": the one shape where a single `COPY <name>` header
     # owns several blocks (I2). `default` already produces it -- pg_dump
@@ -333,6 +345,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     "partitions": {
         "default": [],
         "load-via-partition-root": ["--load-via-partition-root"],
+        **INSERT_FLAG_SETS,
     },
     # The column shapes per-row-group statistics are tested against
     # (fixture_schema_statistics.sql). Every other flag set above varies what
@@ -343,6 +356,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     "statistics": {
         "default": [],
         "load-via-partition-root": ["--load-via-partition-root"],
+        **INSERT_FLAG_SETS,
     },
     # A table read with its descendants (fixture_schema_inheritance.sql):
     # inheritance at depth, and partitions of partitions, which
@@ -350,6 +364,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     "inheritance": {
         "default": [],
         "load-via-partition-root": ["--load-via-partition-root"],
+        **INSERT_FLAG_SETS,
     },
 }
 
@@ -411,9 +426,16 @@ TIMESCALEDB_PINS = {
 # `--schema=public` drops the extension and its catalog with them, and
 # excluding the chunks' schema keeps the catalog listing chunks the file lacks;
 # and the one dump holding the catalog without the extension, every table
-# selected by `--table`, which only the catalog's own blocks reveal.
+# selected by `--table`, which only the catalog's own blocks reveal. The
+# `INSERT` shapes run at every pin but 2.28's, each pin being a catalog shape
+# of its own (TS3) whose rows a run then holds: at 2.28.3 any `SELECT` from
+# the compressed hypertable's root fails ("chunk ... has no dimension
+# slices"), and `pg_dump` reads a table's rows for an `INSERT` by one, so it
+# writes no such dump there; `COPY` is unaffected.
+INSERT_PINS = tuple(major for major in TIMESCALEDB_PINS if major != "17")
 TIMESCALEDB_FLAG_SETS: dict[str, tuple[tuple[str, ...], list[str]]] = {
     "default": (tuple(TIMESCALEDB_PINS), []),
+    **{name: (INSERT_PINS, flags) for name, flags in INSERT_FLAG_SETS.items()},
     "schema-public": (("13", "18"), ["--schema=public"]),
     "exclude-chunks": (("13", "18"), ["--exclude-schema=_timescaledb_internal"]),
     "tables": (

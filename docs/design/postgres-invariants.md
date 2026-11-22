@@ -6045,3 +6045,62 @@ grep -n -A4 'CREATE TYPE public.textrange' fixtures/*/types/default.sql
 The first two show the parameter suppressed where it is the subtype's and
 written otherwise, the third the default taken from the subtype, the fourth
 the comparison run under it; the last is run from the repo.
+
+---
+
+## I96 — A restore sends each statement as one query message, which the server bounds by `MaxAllocSize` less its framing
+
+**Claim.** psql restoring a plain dump collects a statement whole before
+sending it: each line read in full, the lines joined by `\n`, whitespace and
+`--` comments ahead of its first token dropped, through the `;` that ends it
+outside any quote or parenthesis. It sends that text as one simple-query
+message, whose body is the text and a NUL. From v14 the server refuses a
+message whose length word, itself counted, passes `MaxAllocSize − 1`, so the
+longest statement a restore runs is `MaxAllocSize − 6` bytes (`0x3FFFFFF9`);
+v13 checks no length word for a query and refuses a body past
+`MaxAllocSize − 1`, a statement of `MaxAllocSize − 2`. psql's and libpq's own
+buffers grow to `INT_MAX`, so the server's bound is the one met. An `INSERT`
+statement `pg_dump` writes, every tuple in it, is under the bound of every
+server that restores it, or the restore refuses that statement.
+
+**Proof.** psql: `src/bin/psql/mainloop.c`, `MainLoop`, appending `\n` to
+`query_buf` between source lines and sending on `PSCAN_SEMICOLON`;
+`src/fe_utils/psqlscan.l`, whose `{whitespace}` rule (`--` comments included)
+echoes nothing while the buffer is empty and whose `";"` rule echoes the `;`
+and returns `LEXRES_SEMI` at paren depth 0; `src/bin/psql/common.c`,
+`PQsendQuery` (`PQexec` in 13). libpq: `enlargePQExpBuffer` in
+`src/interfaces/libpq/pqexpbuffer.c` refuses `needed >= INT_MAX - len`. The
+server: `src/backend/tcop/postgres.c`, `SocketBackend`, taking a `Query`
+message with `maxmsglen = PQ_LARGE_MESSAGE_LIMIT`, `MaxAllocSize − 1` in
+`src/include/libpq/libpq.h` (from v14; 13 passes `0`, no limit);
+`src/backend/libpq/pqcomm.c`, `pq_getmessage`, refusing `len > maxlen` on the
+length word and then `enlargeStringInfo(s, len - 4)`, I71's growth check.
+
+**Scope limit.** The bound is on the message's bytes, which are the file's:
+psql sends the client-encoding bytes and the server converts after receipt.
+A statement outside quotes holding a psql variable reference (`:name`) or a
+backslash command is not what `pg_dump` writes. Which server a dump restores
+into is the restorer's, but PostgreSQL promises a dump only to a server of its
+`pg_dump`'s major or later, so a v14-or-later `pg_dump`'s statement has the
+tighter bound. A field's input function may refuse less (I71's scope limit).
+
+**Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 (source).
+
+**Relied on by:** [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "The row
+unit, and the positions the map records": a statement, and so a tuple, past
+the bound is refused as a line past I71's is.
+
+**Re-verify.**
+
+```sh
+cd /mnt/wd12t/upstream/postgres/release-v<N>
+grep -n -A3 'insert newlines into query buffer' src/bin/psql/mainloop.c
+grep -n -A10 '^{whitespace}' src/fe_utils/psqlscan.l
+grep -n 'needed >= ((size_t) INT_MAX' src/interfaces/libpq/pqexpbuffer.c
+grep -n 'PQ_LARGE_MESSAGE_LIMIT' src/include/libpq/libpq.h src/backend/tcop/postgres.c
+grep -n -A3 'len < 4' src/backend/libpq/pqcomm.c
+```
+
+The first two show a statement collected across lines with nothing ahead of
+its first token, the third psql's and libpq's buffer ceiling, the fourth the
+query message's limit (absent at 13), the last the length word held to it.
