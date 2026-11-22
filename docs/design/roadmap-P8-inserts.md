@@ -1,0 +1,261 @@
+# P8 — `--inserts` and `--column-inserts` rows
+
+**An `INSERT` run is read as a `COPY` block is read, at every level.** Today the
+map locates and attributes a run (`DataBlock::InsertRun`, `decisions.md`,
+"D33") and nothing reads its rows. This phase gives a run the row reader a
+`COPY` block has, and the same standing everywhere above it: a data-level parse
+records its count, census, statistics, refusals and longest row; `pgdt query`,
+the provider, `pgdt sql` and `pgdt info` read it as a block. That is "A parse
+does all the work a later query could use" (`roadmap.md`) applied to the second
+row source.
+
+**Its first slice produces evidence and lands no crate code**, and the slice
+after it is held to that evidence before any reader is built ("Slices").
+
+## Scope
+
+**`INSERT` runs, and nothing else.** Every shape `pg_dump` writes for a table's
+data under `--inserts` at a supported major is read
+(`dumpTableData_insert`, `pg_dump.c`):
+
+- `--inserts` and `--column-inserts`;
+- `--rows-per-insert=N`, a statement `VALUES\n\t(…),\n\t(…);` holding up to
+  `N` rows — so **a run's row count is its tuples, not its statements**, which
+  the map counts today;
+- `--on-conflict-do-nothing`'s ` ON CONFLICT DO NOTHING` suffix, and
+  `OVERRIDING SYSTEM VALUE` before `VALUES` for an identity column;
+- `INSERT INTO t DEFAULT VALUES;`, one statement per row, for a zero-column
+  table, or under `--column-inserts` for one whose every column is generated;
+- `standard_conforming_strings = off`, under which a literal holding a
+  backslash is written `E'…'`, backslashes doubled;
+- load-via-partition-root's `INSERT INTO <root>`, the `-- load via partition
+  root <root>` marker surviving `--inserts` (I2): a run fills the
+  `partition_root` a `COPY` block's header carries, so `target_settled` and the
+  descendant reads treat it as they treat a block.
+
+**`KD9`'s three cuts are this phase's slices**, landed after a profile prices
+them; the row reader is the caller that can say which of the scan's work is dead
+weight.
+
+**Not in this phase.** A non-UTF8 `client_encoding`, which fails loudly today
+and would touch every decoder — a Future item (`roadmap.md`, "Future — wanted,
+unscheduled"). `KD1`, which stays `(c)`: a run whose rows start is recorded
+reads under either of its span shapes, so `--disable-triggers` costs a run its
+attribution and not its rows. CSV-format `COPY` stays where the roadmap's Future
+section puts it.
+
+## Which statements are read
+
+**The literal rule's floor and ceiling, applied to a statement**
+(`roadmap.md`, "A literal is guaranteed in `*_out`'s form and never read past
+`*_in`'s"). The input contract is valid PostgreSQL whoever wrote it, and a full
+SQL parser is a permanent non-goal; this is the line between them.
+
+- **Floor, guaranteed:** every form `pg_dump` writes at a supported major. A
+  number bare, a leading `-` and an exponent's sign included, or quoted where
+  it is `NaN` or an infinity; `B'…'` for `bit` and
+  `varbit`; `true` and `false`; `NULL`; `DEFAULT` in a generated column's place;
+  every other value a string literal, `''` doubling a quote, `E'…'` as above.
+  A literal may hold a raw newline, so **a row may span lines**.
+- **Ceiling:** a `VALUES` list of SQL *constants* — a token the server turns
+  into a value with no expression. Between floor and ceiling, read where free:
+  `$$…$$`, `E'…'` under either setting, `U&'…'`, `X'…'`, a leading `+`, a
+  number with `_` separators (PG16+).
+- **Never read:** a cast, an operator or function call, any other expression,
+  `INSERT … SELECT`, `ON CONFLICT DO UPDATE`, `RETURNING`, a `WITH`.
+
+**A statement outside that is our shortfall, not the dump's fault, so it does
+not fail a parse.** The map records the run as unreadable at that statement's
+line, and a read of its table refuses naming the line and the construct; every
+other table reads.
+
+## Which columns a run has
+
+**A run has exactly the columns a `COPY` of the same table would list**, so a
+table reads the same whichever way it was dumped (`TableColumns`, I5).
+
+- **`--column-inserts`** names them, as a `COPY` header does; `pg_dump` leaves
+  a generated column out of the list, as `COPY` does.
+- **Plain `--inserts`** names none: its positions are the declared, non-dropped
+  columns in order, a generated one written `DEFAULT`. Where the DDL is held, a
+  `DEFAULT` must fall on a generated column, which is then left out of the run's
+  columns; a `DEFAULT` anywhere else refuses the table's read, the value being
+  the restoring server's.
+- **No DDL and no column list** (`--data-only --inserts`): the columns are
+  `column1` … `columnN`, PostgreSQL's own names for an unnamed `VALUES` list's,
+  read as strings. Rejected: refusing the table, which reads nothing where the
+  file holds every value.
+- **Hand-written runs** reorder each statement's columns by name to the run's;
+  statements naming different *sets* refuse the table's read, as blocks naming
+  different sets do (`TableColumns::settle`).
+
+## A run is a block
+
+**A run is a block like any other**: a header — its table and the columns
+"Which columns a run has" settles — a `partition_root`, an address and a
+record (`decisions.md`, "D168"). What differs between the two row sources is a
+**row-syntax tag** on the block, `COPY` text or `INSERT`, so every reader keyed
+on a block — the replay plan, the statistics, `pgdt info`, the provider — reads
+a run with no second path. The address gains the `data_offset` a `COPY` block
+has, at the run's first `INSERT INTO` byte, which reads both of a run's span
+shapes: a TOC comment absorbed ahead of the rows, or none where
+`--disable-triggers` puts a statement between them (I31, `KD1`). A cache-format
+bump (`bump-cache-format`). Rejected: `InsertRun` kept its own type, every
+consumer taught it separately.
+
+**A zero-row table's run is a zero-row block.** `pg_dump` writes its `TABLE
+DATA` comment and no statement, and a table is listed from its blocks, so
+without one it would vanish where its `COPY` dump lists it empty. A `TABLE
+DATA` comment followed by no statement before the next entry records a run of
+no rows, its columns the DDL's. With no DDL there are no columns to give it and
+the table stays unlisted, which the compatibility matrix says. Rejected:
+leaving it unlisted, which breaks "What verifies it"'s *identically*; listing
+every table the DDL declares, which changes what a `COPY` dump lists too (a
+table under `--exclude-table-data`).
+
+## The row unit, and the positions the map records
+
+**A run's row is a tuple**, at the file offset of its `(`. A `COPY` row is a
+line, and every position the pipeline keeps — a row's offset, a row group as a
+byte range, a resume, `max_source_span`, the longest line, a ledger draw —
+assumes so; a newline is a safe restart in a `COPY` block and not in a run,
+where a literal may hold one.
+
+- **The map records checkpoints**: tuple starts at which the lexer's state is
+  known — each row group's start at the data level, a fixed spacing at the
+  metadata level. The leader lexes every byte of a run already, so they cost
+  nothing to find.
+- **Every cut lands on one**: a partitioned replay's, a resume's, a row group's
+  boundary. A run is never resynced at a newline (D51's resync is `COPY`'s).
+- **The longest line becomes the longest row's source bytes**, and the ledger
+  draws a tuple held past its chunk as it draws a long line (D158, D159).
+- **A statement is bounded as a `COPY` line is**: a restore's psql collects a
+  whole statement before sending it, and the server takes a query message of at
+  most about `MaxAllocSize`, so a restore refuses a longer statement and every
+  tuple in one is under it. Owed an invariant entry beside I71, verified against
+  psql's, libpq's and the backend's source by the slice that relies on it, and
+  refused as a line past I71's is.
+
+## How a tuple reaches the pipeline
+
+**Each tuple is transcoded to one `COPY`-text row** in a per-reader scratch
+buffer, and the pipeline from `RowSplit` down reads it unchanged: the decoders,
+the predicates, the census, the gatherer, the strict check and `\N`'s NULL. The
+row's offset and each field's file offset are carried from the source, so a
+refusal and a group still name file positions. **`COPY` text is the one row
+form inside**, as an archive entry's payload already is (P41): many syntaxes
+outside, one inside.
+
+The cost is a copy per row, beside a run's lexing, and a run's strings lose the
+zero-copy views a `COPY` block's get (D46), always copied. Rejected: a second
+escape dialect at each leaf and at `RawRow`/`RowSplit`, a second `push_field`
+site (D28) taught to every leaf; a per-field hybrid keeping views by mixing
+buffers within a row. Reopens: a profile showing the transcode, not the lex,
+dominating a run's read.
+
+## A refused field in a run
+
+**A run's field is refused as a `COPY` field is, numbered as psql numbers it.**
+A restore of an `--inserts` dump under `ON_ERROR_STOP` fails at the first
+statement holding a value its type's `*_in` refuses; without it, it loses that
+statement's rows and goes on. So a data-level parse fails at the first refused
+field, **raised when its statement closes**, as a restore fails, where a `COPY`
+block's is raised at its `CopyEnd`. It names the table, the column, the value,
+**the file line holding the statement's `;`** — psql's `psql:<file>:<line>`
+prefix numbers the last line it read, which for a statement is that one
+(`pset.lineno`, `src/bin/psql/mainloop.c`) — the tuple's place in its statement,
+and the field's byte offset. `--postgres-invalid-values=ignore` and `strict`
+apply unchanged, and a query decoding the field fails the same way
+(`roadmap.md`, "A literal is guaranteed in `*_out`'s form and never read past
+`*_in`'s").
+
+## A run is held to the device-bound target
+
+**A run is bulk-row data, so "device-bound from HDD through NVMe, at flat
+memory" binds it** (`roadmap.md`, "Project goals"), and `KD9` records that it
+does not meet it. Checkpoints make a query over a run parallel; this phase also
+makes the parse that maps one parallel. A byte inside a run has a quote state
+the bytes before it decide, so a piece is lexed from each state a boundary can
+be in and settled in file order: under the floor the state is close to a quote
+parity, `E'…'` adding a backslash state. A piece whose entry state is outside
+that set — a dollar quote or a comment in a hand-written run — is re-lexed
+serially, correct and slower. `KD9`'s three cuts land first, after a profile
+prices them.
+
+## What verifies it
+
+- **A differential against `COPY` is the primary oracle.** Every generated
+  schema is dumped at every routine major under `--inserts`,
+  `--column-inserts`, `--rows-per-insert` and `--on-conflict-do-nothing`, and
+  each table, a zero-row one included, reads
+  *identically* — batches, statistics, census, counts — to the same table read
+  from its `COPY` dump.
+- **The emitter register reads `dumpTableData_insert`'s literal forms** into
+  `emitters.tsv`, so a form a new major adds fails the check (D71).
+- **Hand-written fixtures** hold the ceiling's forms (`$$…$$`, `U&'…'`,
+  `X'…'`, a signed number, `_` separators), each shape refused, a literal
+  spanning lines, a `standard_conforming_strings = off` dump, the no-DDL
+  `column<N>` case, and a table whose every column is generated under
+  `--column-inserts`.
+
+## The scanner recognises a run
+
+**A run is a block at the scanner as it is in the model.** The scanner gains a
+run state and emits a run's block events — its start, a row per tuple already
+transcoded, its end — which the map consumes as it consumes a `COPY` block's, so
+the map's own `Mode::InsertRun` goes, and the replay resumes the scanner inside a
+run at a checkpoint as it resumes inside a `COPY` block. This supersedes D33's
+"`INSERT` runs at the map", rewritten when it lands. Rejected: the map
+recognising runs and the replay reading them with a second, run-only reader.
+
+## Where it lives
+
+**A new concept, "The `INSERT` syntax", beside "The `COPY` format"**
+(`concepts.md`); each slice adding a module claims it there as it lands.
+
+- **pgdt-dump** — `insert.rs` or `insert/`: the tuple reader and its
+  transcoder, over a caller-owned slice as `copy.rs` is ("Four decisions that
+  keep later phases additive", `roadmap.md`), so P41's archive entries reuse
+  it. SQL syntax read over `lex.rs`, and read by the scanner and every pass
+  above, all of which sit above pgdt-dump (D68). `map::statement::StatementScan`
+  moves into it **extended, not rewritten** — a position for the `;` and for
+  each tuple's bounds — so one statement-end rule stays, on the scanner's
+  lexer (I50). What it documents and a caller reusing it leans on: the
+  trailing-`;` test is ASCII whitespace, and `feed_line` joins lines with `\n`
+  between them and never before the first.
+- **pgdt-dump** — `lex.rs`: the entry-state speculation of "A run is held to
+  the device-bound target", the one lexer.
+- **pgdt-model** — `persisted/span.rs` and the record: the block's row-syntax
+  tag, a run's `data_offset` and its checkpoints, block-relative as the record's
+  offsets are (D168).
+- **pgdt-mapping** — `interior/`: a run's pieces, beside a `COPY` block's.
+- **The record and the scripts**: the statement bound in
+  `postgres-invariants.md`; the flag sets in `generate_fixtures.py`, the
+  `INSERT` forms in `emitter_register.py`.
+
+## Slices
+
+Each makes the next one's mistakes visible; STATUS carries the checklist.
+
+1. **Fixtures and the register, no crate code.** `--inserts`,
+   `--column-inserts`, `--rows-per-insert` and `--on-conflict-do-nothing` sets
+   for every generated schema
+   at every routine major; the hand-written fixtures; `dumpTableData_insert`'s
+   forms in the emitter register; the statement bound verified and filed.
+2. **The tuple reader and transcoder**, over a slice, each fixture row's
+   transcoded bytes held to the `COPY` dump's line for the same row, byte for
+   byte, a generated column apart.
+3. **The scanner recognises a run as a block.** The model's tag, `data_offset`
+   and a tuple count (a cache-format bump); the run's columns, its
+   unreadable-statement record and the zero-row run settled here.
+4. **The mapping pass records a run**: census, statistics, refusals, longest
+   row, checkpoints.
+5. **Reading a run**: the replay, `pgdt query`, the provider, `pgdt sql` and
+   `pgdt info`, cut and resumed at checkpoints; the `COPY` differential of
+   "What verifies it" over every fixture; the manual and the compatibility
+   matrix.
+6. **A profile of a run's mapping pass, then `KD9`'s three cuts**, each priced
+   by `--count-pair` (D108).
+7. **The parallel mapping pass over a run.** Instrument: the scan-throughput
+   figures re-taken for the `INSERT` shape, warm and cold-NVMe
+   (`measurements.md`, "Scan throughput by input shape").

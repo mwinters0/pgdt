@@ -102,9 +102,9 @@ than reading as a phase nobody has sliced.
 - **KD9** — an `INSERT` run costs an order of magnitude more than a `COPY`
   scan warm and most of a cold NVMe scan's time (`measurements.md`,
   `scan-throughput-warm` and `scan-throughput-nvme`), and three cuts
-  against that remainder are known and untaken. **(b) owned by P8**, whose
-  `--inserts` row reader extends the very scan all three are in; the cold-NVMe
-  figure confirmed the entry where it might have retired it. Detail:
+  against that remainder are known and untaken. **(b) owned by P8**: 8.6
+  takes the three cuts after a profile prices them, and 8.7 makes a run's
+  mapping pass parallel. Detail:
   `crates/pgdt-dump/src/map/statement.rs`.
 
 - **KD10** — a column whose declared type this build models no comparison for

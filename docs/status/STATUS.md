@@ -58,7 +58,7 @@ quotes a number: every figure is in
 | Python bindings | not started; P24 | |
 | Device-bound scan performance | settled; parallelism is filed beside its own mechanisms | D10, D29 |
 | Per-row-group column statistics | working; `pgdt parse` and the library's `map_file` gather them by default, for every column `--statistics-level` leaves at the data level, at any worker count, and persist them in the cache, re-reading a mapped block that lacks what is asked, and say on stderr how much memory they held, `info --detail` reports them per table and column and `--json` exports every group's, and a query — library and `pgdt query` — skips the row groups they rule out, and stops reading a block sorted past the filter's bound, saying after the fact what that left unread, unless told `--statistics none`; statistics stop where the account fills, so a long dump keeps a prefix (`KD33`); under an unstated group size a block's groups merge pairwise past `BLOCK_MAX_ROW_GROUPS` and, once it is read, until its median group holds the density minimum, never past a stated maximum, which turns the cap off and re-reads a block at the finer size its groups predict — a block another request sized being first re-read at the default, so twice in one run — each block recording the request that sized it; a block whose statistics the run's allowance cannot hold declines, says so, and is re-read only under a larger one | `crates/pgdt-mapping/src/statistics/`, `prune.rs`, `crates/pgdt/src/info/statistics.rs`; D19, D34, D54, D67, D75–D82, D85; [`../manual/dump-inspection.md`](../manual/dump-inspection.md), "`--statistics-level`: what `parse` records for later queries" |
-| `--inserts` row reading; custom, directory and tar archives | not started; P8 for `--inserts`, P41 and P42 for the archives, and the map already locates `INSERT` runs (`KD9`) | D33 |
+| `--inserts` row reading; custom, directory and tar archives | P8 open for `--inserts`, not started for the archives (P41, P42); the map locates `INSERT` runs (`KD9`) | D33 |
 
 **Figures.** [`../design/measurements.md`](../design/measurements.md) carries
 the session stamp and its own account of what stands outside it; `cd scripts
@@ -85,12 +85,25 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P8 progress
+
+[`../design/roadmap-P8-inserts.md`](../design/roadmap-P8-inserts.md), "Slices",
+holds each row's contract.
+
+- [ ] **8.1** Fixtures and the register: `--inserts`, `--column-inserts`, `--rows-per-insert` and `--on-conflict-do-nothing` sets for every generated schema at every routine major, the hand-written fixtures, `dumpTableData_insert`'s forms in the emitter register, the statement bound filed as an invariant; no crate code
+- [ ] **8.2** The tuple reader and transcoder over a slice, each fixture row held byte for byte to its `COPY` line
+- [ ] **8.3** The scanner recognises a run as a block: the row-syntax tag, `data_offset` and a tuple count (cache-format bump), the run's columns, its unreadable-statement record and the zero-row run
+- [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest row, checkpoints
+- [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints; the `COPY` differential over every fixture
+- [ ] **8.6** A profile of a run's mapping pass, then `KD9`'s three cuts, each priced by `--count-pair`
+- [ ] **8.7** The parallel mapping pass over a run, closing what remains of `KD9`; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe
+
 ## Not started
 
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
-- **No phase is open.** A dump is readable over HTTP, plain, `.xz` and gzip,
+- **P8 is open**, its checklist above. A dump is readable over HTTP, plain, `.xz` and gzip,
   with nothing about the network's speed priced
   (`KD35`, `KD36`). What statistics may hold resident is bounded and their
   coverage is not (`KD33`, `KD34`), both owned by P23, whose sketch in
@@ -100,7 +113,7 @@ commits the same way, as the account their pairs must sum to.
   source recommends, a memory limit discovered and filled under the reserve
   and the margin, and a `parse` saying what it delivered rather than what it
   was asked for — is in [`../design/decisions.md`](../design/decisions.md).
-  Sixteen phases remain sketched — P8, P18, P41, P42, P32, P34, P37, P22,
+  Fifteen phases remain sketched — P18, P41, P42, P32, P34, P37, P22,
   P21, P23, P26, P44, P24, P45, P39, P40, in the roadmap table's schedule order; a `P<k>` is an identifier, so the numbers say
   nothing about the order they run in. Each gets its own full grilling when it
   becomes current, and every one that carries an inbox must have it drained as

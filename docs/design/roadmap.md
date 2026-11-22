@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P7, P9–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P8 — `--inserts` and `--column-inserts` rows | Sketched; not grilled | this file, below; [inbox](roadmap-P8-inserts-inbox.md) |
+| P8 — `--inserts` and `--column-inserts` rows | Current | [spec](roadmap-P8-inserts.md); `STATUS.md`'s checklist |
 | P18 — zstd and lz4 input | Sketched; not grilled | this file, below; [inbox](roadmap-P18-zstd-inbox.md) — carved out of the gzip work |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
 | P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below; [inbox](roadmap-P42-directory-tar-inbox.md) |
@@ -729,18 +729,10 @@ item; see below.
 
 ## P8 — `--inserts` and `--column-inserts` rows
 
-**Inbox:** [`roadmap-P8-inserts-inbox.md`](roadmap-P8-inserts-inbox.md) — facts earlier
-phases filed for this one. Drain it when grilling this phase.
-
-`--inserts` / `--column-inserts` output, and any other gap within plain format
-the compatibility matrix in `docs/design/pg-dump-compatibility.md` turns up as
-it fills in via the fixture tooling. A second row-source implementation feeding
-the same batch layer, and its target is **already located and attributed** —
-`InsertRun::table` and its record's `row_count` come out of the map, so this phase adds
-parsing, not scanning. The scan it extends, `map::statement::StatementScan`,
-holds `KD9`'s three untaken cuts. A run's record is a `BlockRecord`
-([`decisions.md`](decisions.md), "D168"), which this phase fills rather than
-designs.
+**Specified in [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md)**: an
+`INSERT` run read as a `COPY` block is, at every level — recognised by the
+scanner as a block, each tuple transcoded to `COPY` text, its mapping pass held
+to the device-bound target. Its scope, decisions and slices are there.
 
 **Not CSV-format `COPY` blocks** — see "Permanent non-goals" above. This phase
 is `--inserts`, and nothing else that once sat beside it.
@@ -1437,6 +1429,13 @@ which is what makes the difference worth minding at the moment one is found.
   from its byte source ("Four decisions that keep later phases additive") is
   what makes it a variant rather than a rework. Not to be confused with
   `--format`, which names the archive container and is P41's and P42's.
+
+- **A dump in an encoding other than UTF-8.** A plain dump's `SET
+  client_encoding` may name any server encoding, and such a file is valid
+  PostgreSQL; field decoding validates UTF-8 and fails loudly on anything else
+  (the compatibility matrix,
+  [`pg-dump-compatibility.md`](pg-dump-compatibility.md)). Reading one means transcoding every field, or teaching
+  every decoder an encoding, so it is its own work rather than P8's.
 
 - **Views read as DataFusion views.** A dump's `CREATE VIEW` registered so
   the view is queried under its name: a PostgreSQL SQL body read by
