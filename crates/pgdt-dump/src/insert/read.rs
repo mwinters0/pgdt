@@ -1,6 +1,15 @@
-//! Reading one `INSERT` statement off a slice: each line lexed for its
+//! Reading one `INSERT` statement a line at a time: each line lexed for its
 //! regions' [`Boundary`]s, the code between them cut into tokens, and the
-//! tokens read against the statement's grammar.
+//! tokens read against the statement's grammar, what a line leaves open — a
+//! region, a tuple, the header — carried to the next.
+//!
+//! **A position is the caller's**: whatever origin it gives the first line,
+//! held to across the statement, every [`Tuple`], [`Field`] and [`Refusal`]
+//! naming one. Each line comes in a slice holding it, and every byte from
+//! [`InsertReader::held_from`] before it, so a caller reading a file a buffer
+//! at a time keeps no more of a statement than the tuple it stands in
+//! (`docs/design/roadmap-P8-inserts.md`, "The row unit, and the positions the
+//! map records").
 
 use std::ops::Range;
 
@@ -21,7 +30,7 @@ pub(crate) trait Tuples {
 /// Where a statement ended, and whether it was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Statement {
-    /// The offset of the `;` ending it: the first outside every region and
+    /// The position of the `;` ending it: the first outside every region and
     /// every parenthesis, psql's rule (I96). `None` where the slice ended
     /// first.
     pub semicolon: Option<usize>,
@@ -32,65 +41,119 @@ pub(crate) struct Statement {
 }
 
 /// Reads `INSERT` statements under one `standard_conforming_strings`
-/// setting (I50), its buffers reused from one statement to the next.
-#[derive(Debug, Default)]
+/// setting (I50), a line at a time, its buffers reused from one statement to
+/// the next.
+#[derive(Debug)]
 pub(crate) struct InsertReader {
     standard_strings: bool,
+    /// Where the statement's lines leave the lexer.
+    lexer: Lexer,
     boundaries: Vec<Boundary>,
-    fields: Vec<Field>,
-    pieces: Vec<Range<usize>>,
-    columns: Vec<Range<usize>>,
+    parse: Parse,
 }
 
 impl InsertReader {
     pub(crate) fn new(standard_strings: bool) -> Self {
-        Self { standard_strings, ..Self::default() }
+        Self {
+            standard_strings,
+            lexer: Lexer::with_standard_strings(standard_strings),
+            boundaries: Vec::new(),
+            parse: Parse::at(0),
+        }
     }
 
     /// Read the statement starting at `src[at..]`, whitespace and comments
     /// ahead of it included, handing `out` its header and each tuple as it
-    /// closes, and say where it ended. A refused statement is still read to
-    /// its `;`, so the caller knows where the next one starts.
+    /// closes, and say where it ended: [`begin`](Self::begin) and
+    /// [`line`](Self::line) over every line of `src` from `at`, positions
+    /// being offsets into it. A refused statement is still read to its `;`,
+    /// so the caller knows where the next one starts.
     pub(crate) fn statement(&mut self, src: &[u8], at: usize, out: &mut impl Tuples) -> Statement {
-        let mut lexer = Lexer::with_standard_strings(self.standard_strings);
-        self.fields.clear();
-        self.pieces.clear();
-        self.columns.clear();
-        let mut parse = Parse {
-            src,
-            out,
-            standard_strings: self.standard_strings,
-            fields: &mut self.fields,
-            pieces: &mut self.pieces,
-            columns: &mut self.columns,
-            state: State::Insert,
-            name: [None, None],
-            word: 0..0,
-            tuple_start: 0,
-            arity: None,
-            default_values: false,
-            uescaped: false,
-            depth: 0,
-            open: None,
-            pending: None,
-            refused: None,
-        };
+        self.begin(at);
         let mut start = at;
         loop {
             let end = memchr::memchr(b'\n', &src[start..]).map_or(src.len(), |k| start + k);
-            self.boundaries.clear();
-            lexer.line_boundaries(&src[start..end], &mut self.boundaries);
-            if let Some(semicolon) = parse.line(start, end, &self.boundaries) {
-                return Statement {
-                    semicolon: Some(semicolon),
-                    end: semicolon + 1,
-                    refused: parse.refused,
-                };
+            if let Some(statement) = self.line(src, 0, start..end, out) {
+                return statement;
             }
             if end == src.len() {
-                return Statement { semicolon: None, end, refused: parse.refused };
+                return Statement { semicolon: None, end, refused: self.refused() };
             }
             start = end + 1;
+        }
+    }
+
+    /// Start a statement at position `at`, whitespace and comments ahead of
+    /// it included, whatever the last one left open.
+    pub(crate) fn begin(&mut self, at: usize) {
+        self.lexer = Lexer::with_standard_strings(self.standard_strings);
+        self.parse.reset(at);
+    }
+
+    /// Read the statement's next line, at positions `line` — its newline
+    /// excluded, the line after a `;` starting there — out of `src`, whose
+    /// first byte is at position `base` and which holds every byte from
+    /// [`held_from`](Self::held_from) on, handing `out` what it closes. The
+    /// statement's end where the line holds its `;`, past which nothing of
+    /// the line is read.
+    pub(crate) fn line(
+        &mut self,
+        src: &[u8],
+        base: usize,
+        line: Range<usize>,
+        out: &mut impl Tuples,
+    ) -> Option<Statement> {
+        debug_assert!(self.held_from().is_none_or(|held| held >= base), "a held byte dropped");
+        self.boundaries.clear();
+        self.lexer.line_boundaries(&src[line.start - base..line.end - base], &mut self.boundaries);
+        let mut read = Read {
+            src,
+            base,
+            out,
+            standard_strings: self.standard_strings,
+            parse: &mut self.parse,
+        };
+        let semicolon = read.line(line.start, line.end, &self.boundaries)?;
+        Some(Statement { semicolon: Some(semicolon), end: semicolon + 1, refused: self.refused() })
+    }
+
+    /// What made the statement read so far unreadable, at the first token
+    /// that did.
+    pub(crate) fn refused(&self) -> Option<Refusal> {
+        self.parse.refused
+    }
+
+    /// The first byte the next line's slice must still hold: the statement's
+    /// start until its header is handed on, then the `(` of a tuple not yet
+    /// closed — `None` between tuples, and once the statement is refused,
+    /// where the next line alone is read.
+    pub(crate) fn held_from(&self) -> Option<usize> {
+        use State as S;
+        match self.parse.state {
+            S::Insert
+            | S::Into
+            | S::Name
+            | S::NameDot
+            | S::NamePart
+            | S::AfterName
+            | S::Column
+            | S::AfterColumn
+            | S::AfterColumns
+            | S::Overriding
+            | S::OverridingValue
+            | S::AfterOverriding
+            | S::DefaultValues(_) => Some(self.parse.start),
+            S::Value | S::Sign(_) | S::WordValue | S::AfterValue | S::Uescape => {
+                Some(self.parse.tuple_start)
+            }
+            S::TupleOpen
+            | S::AfterTuple
+            | S::Conflict
+            | S::ConflictDo
+            | S::ConflictAction
+            | S::AfterConflict
+            | S::Done
+            | S::Refused => None,
         }
     }
 }
@@ -104,7 +167,7 @@ enum Tok {
     Quoted(Range<usize>),
     /// An unsigned number.
     Number(Range<usize>),
-    /// Any other byte of code, at its offset.
+    /// Any other byte of code, at its position.
     Punct(u8, usize),
     /// A string constant, its span from its prefix through its last piece.
     Literal { span: Range<usize>, kind: Text, pieces: Range<usize> },
@@ -156,11 +219,11 @@ enum State {
     Overriding,
     OverridingValue,
     AfterOverriding,
-    /// After `DEFAULT`, at its offset.
+    /// After `DEFAULT`, at its position.
     DefaultValues(usize),
     TupleOpen,
     Value,
-    /// After a `+` or `-` at this offset.
+    /// After a `+` or `-` at this position.
     Sign(usize),
     /// After a word no constant is, at [`Parse::word`].
     WordValue,
@@ -180,18 +243,20 @@ enum Flow {
     Continue,
     /// The rest of the line is a comment, or past a refusal's meta-command.
     LineDone,
-    /// The statement's `;`, at this offset.
+    /// The statement's `;`, at this position.
     End(usize),
 }
 
-struct Parse<'s, 'r, T> {
-    src: &'s [u8],
-    out: &'r mut T,
-    standard_strings: bool,
-    fields: &'r mut Vec<Field>,
-    pieces: &'r mut Vec<Range<usize>>,
-    columns: &'r mut Vec<Range<usize>>,
+/// What a statement's lines so far leave the grammar holding, every
+/// position the caller's.
+#[derive(Debug)]
+struct Parse {
+    /// Where the statement starts.
+    start: usize,
     state: State,
+    fields: Vec<Field>,
+    pieces: Vec<Range<usize>>,
+    columns: Vec<Range<usize>>,
     name: [Option<Range<usize>>; 2],
     word: Range<usize>,
     tuple_start: usize,
@@ -205,6 +270,65 @@ struct Parse<'s, 'r, T> {
     open: Option<Open>,
     pending: Option<Pending>,
     refused: Option<Refusal>,
+}
+
+impl Parse {
+    fn at(start: usize) -> Self {
+        Self {
+            start,
+            state: State::Insert,
+            fields: Vec::new(),
+            pieces: Vec::new(),
+            columns: Vec::new(),
+            name: [None, None],
+            word: 0..0,
+            tuple_start: 0,
+            arity: None,
+            default_values: false,
+            uescaped: false,
+            depth: 0,
+            open: None,
+            pending: None,
+            refused: None,
+        }
+    }
+
+    /// A statement starting at `start`, the buffers kept.
+    fn reset(&mut self, start: usize) {
+        let (mut fields, mut pieces, mut columns) = (
+            std::mem::take(&mut self.fields),
+            std::mem::take(&mut self.pieces),
+            std::mem::take(&mut self.columns),
+        );
+        fields.clear();
+        pieces.clear();
+        columns.clear();
+        *self = Self { fields, pieces, columns, ..Self::at(start) };
+    }
+}
+
+/// One line's reading: the grammar's state, and the slice holding the line
+/// and every byte it may still read, whose first byte is at `base`.
+struct Read<'s, 'r, T> {
+    src: &'s [u8],
+    base: usize,
+    out: &'r mut T,
+    standard_strings: bool,
+    parse: &'r mut Parse,
+}
+
+impl<T> std::ops::Deref for Read<'_, '_, T> {
+    type Target = Parse;
+
+    fn deref(&self) -> &Parse {
+        self.parse
+    }
+}
+
+impl<T> std::ops::DerefMut for Read<'_, '_, T> {
+    fn deref_mut(&mut self) -> &mut Parse {
+        self.parse
+    }
 }
 
 /// The bytes the grammar reads as an operator after a value.
@@ -235,8 +359,13 @@ const fn sql_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }
 
-impl<T: Tuples> Parse<'_, '_, T> {
-    /// Read one line, `src[start..end]`, given its boundaries; the `;` ending
+impl<'s, T: Tuples> Read<'s, '_, T> {
+    /// The bytes at positions `range`.
+    fn bytes(&self, range: Range<usize>) -> &'s [u8] {
+        &self.src[range.start - self.base..range.end - self.base]
+    }
+
+    /// Read one line, at positions `start..end`, given its boundaries; the `;` ending
     /// the statement if the line holds it.
     fn line(&mut self, start: usize, end: usize, boundaries: &[Boundary]) -> Option<usize> {
         let mut i = start;
@@ -327,11 +456,12 @@ impl<T: Tuples> Parse<'_, '_, T> {
         }
     }
 
-    /// Cut a run of code into tokens.
+    /// Cut a run of code, at positions `range`, into tokens.
     fn code(&mut self, range: Range<usize>) -> Flow {
-        let src = self.src;
-        let end = range.end;
-        let mut k = range.start;
+        // Indexes into `src` here, each handed on as its position.
+        let (src, base) = (self.src, self.base);
+        let end = range.end - base;
+        let mut k = range.start - base;
         while k < end {
             let b = src[k];
             match b {
@@ -340,7 +470,7 @@ impl<T: Tuples> Parse<'_, '_, T> {
                 // A meta-command, or psql's `\;`: nothing a server reads.
                 b'\\' => {
                     self.flush();
-                    self.refuse(Construct::Syntax, k);
+                    self.refuse(Construct::Syntax, base + k);
                     return Flow::LineDone;
                 }
                 _ if ident_start(b) => {
@@ -348,7 +478,7 @@ impl<T: Tuples> Parse<'_, '_, T> {
                     while e < end && ident_cont(src[e]) {
                         e += 1;
                     }
-                    self.token(Tok::Word(k..e));
+                    self.token(Tok::Word(base + k..base + e));
                     k = e;
                 }
                 b'0'..=b'9' => k = self.number(k, end),
@@ -358,12 +488,12 @@ impl<T: Tuples> Parse<'_, '_, T> {
                         b'(' => self.depth += 1,
                         b')' => self.depth -= 1,
                         b';' if self.depth <= 0 => {
-                            self.token(Tok::Punct(b, k));
-                            return Flow::End(k);
+                            self.token(Tok::Punct(b, base + k));
+                            return Flow::End(base + k);
                         }
                         _ => {}
                     }
-                    self.token(Tok::Punct(b, k));
+                    self.token(Tok::Punct(b, base + k));
                     k += 1;
                 }
             }
@@ -371,11 +501,12 @@ impl<T: Tuples> Parse<'_, '_, T> {
         Flow::Continue
     }
 
-    /// A number from `k`, `scan.l`'s `decinteger`, `numeric` and `real`:
-    /// its end, the token handed on, or the statement refused where the
-    /// server's lexer would refuse it or this reader does not read it.
+    /// A number from `src[k..]`, `scan.l`'s `decinteger`, `numeric` and
+    /// `real`: its end there, the token handed on, or the statement refused
+    /// where the server's lexer would refuse it or this reader does not read
+    /// it.
     fn number(&mut self, k: usize, end: usize) -> usize {
-        let src = self.src;
+        let (src, base) = (self.src, self.base);
         let digits = |mut e: usize| {
             while e < end && (src[e].is_ascii_digit() || src[e] == b'_') {
                 e += 1;
@@ -407,9 +538,9 @@ impl<T: Tuples> Parse<'_, '_, T> {
         });
         if !separated || (e < end && ident_cont(src[e])) {
             self.flush();
-            self.refuse(Construct::Literal, k);
+            self.refuse(Construct::Literal, base + k);
         } else {
-            self.token(Tok::Number(k..e));
+            self.token(Tok::Number(base + k..base + e));
         }
         while e < end && ident_cont(src[e]) {
             e += 1;
@@ -439,7 +570,7 @@ impl<T: Tuples> Parse<'_, '_, T> {
     }
 
     fn is(&self, range: &Range<usize>, keyword: &str) -> bool {
-        self.src[range.clone()].eq_ignore_ascii_case(keyword.as_bytes())
+        self.bytes(range.clone()).eq_ignore_ascii_case(keyword.as_bytes())
     }
 
     /// A source other than `VALUES`, where one may start.
@@ -626,8 +757,11 @@ impl<T: Tuples> Parse<'_, '_, T> {
     /// one byte, no hex digit, `+`, quote or space.
     fn uescape(&self, pieces: &Range<usize>) -> Option<u8> {
         let [piece] = &self.pieces[pieces.clone()] else { return None };
-        match self.src[piece.clone()] {
-            [b] if !b.is_ascii_hexdigit() && !matches!(b, b'+' | b'\'' | b'"') && !sql_space(b) => {
+        match self.bytes(piece.clone()) {
+            &[b] if !b.is_ascii_hexdigit()
+                && !matches!(b, b'+' | b'\'' | b'"')
+                && !sql_space(b) =>
+            {
                 Some(b)
             }
             _ => None,
@@ -636,7 +770,7 @@ impl<T: Tuples> Parse<'_, '_, T> {
 
     /// The header, at `VALUES` or `DEFAULT VALUES`.
     fn header(&mut self, at: usize) {
-        let ident = |r: &Range<usize>| Cursor::new(&self.src[r.clone()]).parse_ident();
+        let ident = |r: &Range<usize>| Cursor::new(self.bytes(r.clone())).parse_ident();
         let (schema, table) = match &self.name {
             [Some(table), None] => (Some(None), ident(table)),
             [Some(schema), Some(table)] => (ident(schema).map(Some), ident(table)),
@@ -660,7 +794,9 @@ impl<T: Tuples> Parse<'_, '_, T> {
             return;
         }
         self.arity = Some(n);
-        self.out.tuple(&Tuple { start, end, fields: &self.fields[..], pieces: &self.pieces[..] });
+        let parse = &*self.parse;
+        let (fields, pieces) = (&parse.fields[..], &parse.pieces[..]);
+        self.out.tuple(&Tuple { start, end, fields, pieces, src: self.src, base: self.base });
         self.fields.clear();
         self.pieces.clear();
         self.state = State::AfterTuple;

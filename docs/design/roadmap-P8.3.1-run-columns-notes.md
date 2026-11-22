@@ -9,7 +9,7 @@ bump: `ColumnDef` gains `generated`.
 - **`ColumnDef::generated`** records a stored or v18 virtual generated column
   (`ddl/column.rs`, `generated`), never an identity. A column a table
   inherits is generated as `declared_columns` finds it.
-- **`insert::RunColumns`** is what 8.3.2's run state holds. `found(database,
+- **`insert::RunColumns`** is what 8.3.7's run state founds. `found(database,
   header, first, class)` founds it at a run's first tuple, the database the
   run's own and `class` the codec's `bare_number` over that database's types,
   handed in since the codec sits above; `layout(header, first)` places each

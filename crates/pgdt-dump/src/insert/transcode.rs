@@ -2,8 +2,6 @@
 //! server's lexer reads it (`scan.l`, and `str_udeescape` for `U&''`), then
 //! escaped as `COPY TO` escapes a field (I15).
 
-use std::ops::Range;
-
 use pgdt_core::internal::{BareNumber, hex_val};
 
 use super::number::{Assigned, assign};
@@ -18,7 +16,6 @@ use super::{Construct, Refusal, Text, Tuple, Value};
 /// number the server refuses to assign is a refused field, its index in the
 /// row pushed to `refused`, which the caller clears.
 pub(crate) fn transcode(
-    src: &[u8],
     tuple: &Tuple<'_>,
     columns: impl IntoIterator<Item = (usize, BareNumber)>,
     out: &mut Vec<u8>,
@@ -35,29 +32,26 @@ pub(crate) fn transcode(
             Value::Null => out.extend_from_slice(b"\\N"),
             Value::Default => return Err(refusal(Construct::Default)),
             Value::Bool(b) => out.push(if *b { b't' } else { b'f' }),
-            Value::Number => match assign(&src[field.span.clone()], class, out) {
+            Value::Number => match assign(tuple.bytes(field.span.clone()), class, out) {
                 Assigned::Written => {}
                 Assigned::Refused => refused.push(column),
                 Assigned::Unread => return Err(refusal(Construct::Assignment)),
             },
             Value::Text { kind, pieces, escape } => {
-                let pieces = &tuple.pieces[pieces.clone()];
+                let mut pieces =
+                    tuple.pieces[pieces.clone()].iter().map(|p| tuple.bytes(p.clone()));
                 let read = match kind {
                     Text::Standard => {
-                        pieces.iter().for_each(|p| standard(&src[p.clone()], out));
+                        pieces.for_each(|p| standard(p, out));
                         Some(())
                     }
-                    Text::Escape => escape_string(src, pieces, out),
-                    Text::Unicode => unicode(src, pieces, *escape, out),
-                    Text::Bits => {
-                        pieces.iter().for_each(|p| push_copy(out, &src[p.clone()]));
+                    Text::Escape => escape_string(&mut pieces, out),
+                    Text::Unicode => unicode(&mut pieces, *escape, out),
+                    Text::Bits | Text::Dollar => {
+                        pieces.for_each(|p| push_copy(out, p));
                         Some(())
                     }
-                    Text::Hex => hex(src, pieces, out),
-                    Text::Dollar => {
-                        pieces.iter().for_each(|p| push_copy(out, &src[p.clone()]));
-                        Some(())
-                    }
+                    Text::Hex => hex(&mut pieces, out),
                 };
                 read.ok_or_else(|| refusal(Construct::Literal))?;
             }
@@ -131,13 +125,12 @@ const fn low_surrogate(c: u32) -> bool {
 /// code points meaning what the server says. A value an escape leaves no
 /// valid UTF-8, or holding a zero byte, the server refuses
 /// (`pg_verifymbstr`), and so does this.
-fn escape_string(src: &[u8], pieces: &[Range<usize>], out: &mut Vec<u8>) -> Option<()> {
+fn escape_string<'a>(pieces: impl Iterator<Item = &'a [u8]>, out: &mut Vec<u8>) -> Option<()> {
     let mark = out.len();
     // An escape produced a byte past ASCII or a zero, so the value is
     // verified as the server verifies it (`saw_non_ascii`).
     let mut verify = false;
-    for piece in pieces {
-        let s = &src[piece.clone()];
+    for s in pieces {
         let mut k = 0;
         while k < s.len() {
             let Some(j) = memchr::memchr2(b'\\', b'\'', &s[k..]) else {
@@ -214,10 +207,13 @@ fn escape_string(src: &[u8], pieces: &[Range<usize>], out: &mut Vec<u8>) -> Opti
 /// A `U&''` string's content (`str_udeescape`): the escape character
 /// doubled is itself, and before four hex digits, or `+` and six, a code
 /// point; `''` a quote.
-fn unicode(src: &[u8], pieces: &[Range<usize>], escape: u8, out: &mut Vec<u8>) -> Option<()> {
+fn unicode<'a>(
+    pieces: impl Iterator<Item = &'a [u8]>,
+    escape: u8,
+    out: &mut Vec<u8>,
+) -> Option<()> {
     let mut high: Option<u32> = None;
-    for piece in pieces {
-        let s = &src[piece.clone()];
+    for s in pieces {
         let mut k = 0;
         while k < s.len() {
             let b = s[k];
@@ -263,9 +259,9 @@ fn unicode(src: &[u8], pieces: &[Range<usize>], escape: u8, out: &mut Vec<u8>) -
 
 /// An `X''` string's content: each hex digit four binary digits, which is
 /// what `COPY` writes of the bit string the server makes of it.
-fn hex(src: &[u8], pieces: &[Range<usize>], out: &mut Vec<u8>) -> Option<()> {
+fn hex<'a>(pieces: impl Iterator<Item = &'a [u8]>, out: &mut Vec<u8>) -> Option<()> {
     for piece in pieces {
-        for &b in &src[piece.clone()] {
+        for &b in piece {
             let v = hex_val(b)?;
             out.extend((0..4).rev().map(|bit| if v >> bit & 1 == 1 { b'1' } else { b'0' }));
         }

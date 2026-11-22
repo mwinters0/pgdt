@@ -27,18 +27,12 @@ fn defaults(tuple: &Tuple<'_>) -> Vec<usize> {
 
 /// Each tuple's fields but its `DEFAULT`s transcoded in order, each bare
 /// number as [`BareNumber::Numeric`] reads it: as spelled.
-struct Collect<'s> {
-    src: &'s [u8],
+#[derive(Default)]
+struct Collect {
     read: Read,
 }
 
-impl<'s> Collect<'s> {
-    fn new(src: &'s [u8]) -> Self {
-        Self { src, read: Read::default() }
-    }
-}
-
-impl Tuples for Collect<'_> {
+impl Tuples for Collect {
     fn header(&mut self, header: &Header) {
         assert!(self.read.header.is_none(), "a second header");
         self.read.header = Some(header.clone());
@@ -51,7 +45,7 @@ impl Tuples for Collect<'_> {
         let columns = (0..tuple.fields.len())
             .filter(|&k| tuple.fields[k].value != Value::Default)
             .map(|k| (k, BareNumber::Numeric));
-        let row = transcode(self.src, tuple, columns, &mut row, &mut unassigned)
+        let row = transcode(tuple, columns, &mut row, &mut unassigned)
             .map(|()| String::from_utf8(row).unwrap());
         self.read.rows.push(row);
         self.read.unassigned.push(unassigned);
@@ -63,7 +57,6 @@ impl Tuples for Collect<'_> {
 /// What reading one statement of a run hands on, its layout settled at its
 /// first tuple, the run's columns founded there by its first statement.
 struct Settle<'s> {
-    src: &'s [u8],
     database: Option<&'s DatabaseMetadata>,
     columns: &'s mut Option<RunColumns>,
     layout: Option<Result<Layout, Refusal>>,
@@ -92,7 +85,7 @@ impl Tuples for Settle<'_> {
         let mut unassigned = Vec::new();
         let row = match (layout, &*columns) {
             (Ok(layout), Some(run)) => run
-                .transcode(layout, self.src, tuple, &mut row, &mut unassigned)
+                .transcode(layout, tuple, &mut row, &mut unassigned)
                 .map(|()| String::from_utf8(row).unwrap()),
             (Err(refusal), _) => Err(*refusal),
             (Ok(_), None) => unreachable!("a layout with no run"),
@@ -117,17 +110,46 @@ fn settled(
     let mut at = 0;
     while !sql[at..].trim().is_empty() {
         let mut settle =
-            Settle { src, database, columns: &mut columns, layout: None, read: Read::default() };
-        let statement = reader.statement(src, at, &mut settle);
+            Settle { database, columns: &mut columns, layout: None, read: Read::default() };
+        let statement = fed(&mut reader, src, at, &mut settle);
         at = statement.end;
         statements.push((statement, settle.read));
     }
     (columns, statements)
 }
 
+/// [`InsertReader::statement`] from `at` with each line handed in a buffer of
+/// its own, holding no byte before [`InsertReader::held_from`], so a line
+/// reading a byte it was not handed panics. Positions are `src`'s offsets.
+fn fed(reader: &mut InsertReader, src: &[u8], at: usize, out: &mut impl Tuples) -> Statement {
+    reader.begin(at);
+    let mut start = at;
+    loop {
+        let end = memchr::memchr(b'\n', &src[start..]).map_or(src.len(), |k| start + k);
+        let base = reader.held_from().map_or(start, |held| held.min(start));
+        let buffer = src[base..end].to_vec();
+        if let Some(statement) = reader.line(&buffer, base, start..end, out) {
+            return statement;
+        }
+        if end == src.len() {
+            return Statement { semicolon: None, end, refused: reader.refused() };
+        }
+        start = end + 1;
+    }
+}
+
+/// What `sql` read, whole and fed a line at a time, which must agree.
 fn read_under(sql: &str, standard_strings: bool) -> (Statement, Read) {
-    let mut collect = Collect::new(sql.as_bytes());
+    let mut collect = Collect::default();
     let statement = InsertReader::new(standard_strings).statement(sql.as_bytes(), 0, &mut collect);
+    let mut each = Collect::default();
+    let fed = fed(&mut InsertReader::new(standard_strings), sql.as_bytes(), 0, &mut each);
+    assert_eq!(fed, statement, "{sql:?} fed a line at a time");
+    assert_eq!(
+        (&each.read.header, &each.read.rows, &each.read.unassigned, &each.read.tuples),
+        (&collect.read.header, &collect.read.rows, &collect.read.unassigned, &collect.read.tuples),
+        "{sql:?} fed a line at a time",
+    );
     (statement, collect.read)
 }
 
@@ -204,6 +226,30 @@ fn rows_per_insert_holds_one_tuple_per_parenthesis_and_a_literal_may_span_lines(
 }
 
 #[test]
+fn a_line_is_handed_with_no_more_than_the_header_or_the_tuple_it_stands_in() {
+    let sql = "INSERT INTO t\nVALUES\n\t(1, 'a\nb'), (2,\n3),\n\t(4, 5);";
+    let mut reader = InsertReader::new(true);
+    reader.begin(0);
+    let mut collect = Collect::default();
+    let mut held = Vec::new();
+    let mut start = 0;
+    for line in sql.split('\n') {
+        let end = start + line.len();
+        let base = reader.held_from().unwrap_or(start);
+        let ended = reader.line(&sql.as_bytes()[base..end], base, start..end, &mut collect);
+        held.push(reader.held_from());
+        start = end + 1;
+        if ended.is_some() {
+            break;
+        }
+    }
+    let open = |tuple: &str| sql.find(tuple);
+    assert_eq!(held, [Some(0), None, open("(1,"), open("(2,"), None, None]);
+    let rows = ["1\ta\\nb", "2\t3", "4\t5"].map(|row| Ok(row.to_owned()));
+    assert_eq!(collect.read.rows, rows);
+}
+
+#[test]
 fn default_values_is_one_field_less_row_and_a_generated_column_one_default() {
     let (statement, read) = read("INSERT INTO t DEFAULT VALUES;");
     assert_eq!(statement.refused, None);
@@ -220,9 +266,8 @@ fn a_kept_default_refuses_its_row() {
     impl Tuples for Keep {
         fn header(&mut self, _: &Header) {}
         fn tuple(&mut self, tuple: &Tuple<'_>) {
-            let sql = b"INSERT INTO t VALUES (1, DEFAULT);";
             let keep = (0..tuple.fields.len()).map(|k| (k, BareNumber::Integer));
-            self.0 = transcode(sql, tuple, keep, &mut Vec::new(), &mut Vec::new()).err();
+            self.0 = transcode(tuple, keep, &mut Vec::new(), &mut Vec::new()).err();
         }
     }
     let mut keep = Keep(None);
@@ -279,7 +324,7 @@ fn a_statement_ends_at_its_semicolon_and_a_slice_without_one_is_unended() {
     let sql = "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2);";
     let (statement, _) = read(sql);
     assert_eq!((statement.semicolon, statement.end), (Some(24), 25));
-    let mut collect = Collect::new(sql.as_bytes());
+    let mut collect = Collect::default();
     let next = InsertReader::new(true).statement(sql.as_bytes(), 25, &mut collect);
     assert_eq!((next.end, collect.read.rows), (sql.len(), vec![Ok("2".into())]));
     let (statement, read) = read("INSERT INTO t VALUES (1), (2");

@@ -101,7 +101,9 @@ struct Run {
     statements: Vec<(Statement, Read)>,
 }
 
-/// What an `INSERT` dump says of one entry: each statement and what it read.
+/// What an `INSERT` dump says of one entry: each statement and what it read,
+/// each of its lines handed to the reader alone but for what it holds
+/// ([`fed`]).
 fn insert_runs(text: &[u8]) -> BTreeMap<Entry, Run> {
     let standard =
         lines(text).find_map(|(_, line)| standard_conforming_strings(line)).unwrap_or(true);
@@ -130,14 +132,9 @@ fn insert_runs(text: &[u8]) -> BTreeMap<Entry, Run> {
         let mut columns = None;
         let mut statements = Vec::new();
         while text[at..].starts_with(b"INSERT ") || text[at..].starts_with(b"WITH ") {
-            let mut settle = Settle {
-                src: text,
-                database,
-                columns: &mut columns,
-                layout: None,
-                read: Read::default(),
-            };
-            let statement = reader.statement(text, at, &mut settle);
+            let mut settle =
+                Settle { database, columns: &mut columns, layout: None, read: Read::default() };
+            let statement = fed(&mut reader, text, at, &mut settle);
             assert!(statement.semicolon.is_some(), "an unended statement at {at}");
             at = statement.end;
             // A comment after the `;`, then the line's end.

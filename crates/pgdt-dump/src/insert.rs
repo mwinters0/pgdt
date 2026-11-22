@@ -7,8 +7,10 @@
 //! [`InsertReader`] reads one statement at a time, line by line as every
 //! reader of SQL here does, its regions — literals, quoted identifiers,
 //! comments, dollar-quoted bodies — the [`crate::lex`] lexer's, so a value
-//! ends where the scanner's regions say it can. Positions are offsets into the
-//! slice: each tuple's `(` and `)`, each field's token, the `;`.
+//! ends where the scanner's regions say it can. A line is read where it is
+//! handed, what it leaves open carried to the next, so its caller holds no
+//! more than the tuple a line stands in. Positions are the caller's: each
+//! tuple's `(` and `)`, each field's token, the `;`.
 //!
 //! **Which statements are read** is the literal rule applied to a statement
 //! (`docs/design/roadmap.md`, "A literal is guaranteed in `*_out`'s form and
@@ -73,16 +75,27 @@ impl Header {
 }
 
 /// One tuple of a statement, as the slice spells it: a `VALUES` list's
-/// `( … )`, or the field-less row `DEFAULT VALUES` inserts.
+/// `( … )`, or the field-less row `DEFAULT VALUES` inserts. Every position
+/// in it is its reader's caller's ([`InsertReader`]).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Tuple<'r> {
-    /// The offset of its `(`, or of `DEFAULT VALUES`'s `DEFAULT`.
+    /// The position of its `(`, or of `DEFAULT VALUES`'s `DEFAULT`.
     pub start: usize,
     /// Just past its `)`, or past `VALUES`.
     pub end: usize,
     pub fields: &'r [Field],
     /// The content ranges each [`Value::Text`] field's `pieces` indexes.
     pieces: &'r [Range<usize>],
+    /// What holds the tuple's bytes, its first byte at position `base`.
+    src: &'r [u8],
+    base: usize,
+}
+
+impl<'r> Tuple<'r> {
+    /// The tuple's bytes at positions `range`.
+    pub fn bytes(&self, range: Range<usize>) -> &'r [u8] {
+        &self.src[range.start - self.base..range.end - self.base]
+    }
 }
 
 /// One value of a tuple.
@@ -130,7 +143,7 @@ pub(crate) enum Text {
     Dollar,
 }
 
-/// A statement this reader does not read, and the offset of the token that
+/// A statement this reader does not read, and the position of the token that
 /// says so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Refusal {

@@ -2,8 +2,8 @@
 
 Slice 8.3 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), split: what
 landed is the class and the transcoder assigning by it; the run as a block
-and the rest of the row are `8.3.1`–`8.3.4` (STATUS's checklist, and the
-2026-11-22 history entry for why). No format change.
+and the rest of the row are `8.3.1`–`8.3.4` and `8.3.6`–`8.3.8` (STATUS's
+checklist, and the 2026-11-22 history entry for why). No format change.
 
 ## What the next slices inherit
 

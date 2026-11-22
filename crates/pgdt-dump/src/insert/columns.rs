@@ -131,7 +131,6 @@ impl RunColumns {
     pub(crate) fn transcode(
         &self,
         layout: &Layout,
-        src: &[u8],
         tuple: &Tuple<'_>,
         out: &mut Vec<u8>,
         refused: &mut Vec<usize>,
@@ -145,7 +144,7 @@ impl RunColumns {
             }
         }
         let columns = layout.from.iter().copied().zip(self.classes.iter().copied());
-        transcode(src, tuple, columns, out, refused)
+        transcode(tuple, columns, out, refused)
     }
 
     /// `targets` placed in the run's columns: each kept one's position, in
