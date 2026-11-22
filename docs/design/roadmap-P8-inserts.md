@@ -146,11 +146,21 @@ a partition whose column order is not its root's, written through the root
   columns in order, a generated one written `DEFAULT`. Where the DDL is held, a
   `DEFAULT` must fall on a generated column, which is then left out of the run's
   columns; a `DEFAULT` anywhere else refuses the table's read, the value being
-  the restoring server's.
+  the restoring server's and the column one a `COPY` lists, which a run with no
+  DDL cannot know (below).
 - **No DDL and no column list** (`--data-only --inserts`): the columns are
   `column1` … `columnN`, PostgreSQL's own names for an unnamed `VALUES` list's,
-  read as strings. Rejected: refusing the table, which reads nothing where the
-  file holds every value.
+  read as strings. A position holding `DEFAULT` in the run's first tuple is a
+  column the run does not state, as one a column list omits — `pg_dump` writes
+  a generated column's so in every tuple (I99) — and is left out, the rest
+  keeping their positions' numbers; a later tuple holding a value there, or
+  `DEFAULT` where the first held one, refuses the table's read. Settled at the
+  first tuple, as the DDL's generated column is, it reads exactly what a
+  whole-run rule would. Rejected: refusing the table, which reads nothing where
+  the file holds every value; renumbering past the omitted position, which
+  makes `column<N>` other than the server's name for the Nth value; settling
+  the columns over the whole run, which refuses the same tables and holds a
+  run's columns until its last statement.
 - **A plain run written through a partition root reads in the root's order**,
   the table its `INSERT` names, as a restore reads it — though `pg_dump` writes
   the partition's values in the partition's order (`dumpTableData_insert`), a
@@ -301,7 +311,8 @@ prices them.
 - **Hand-written fixtures** hold the ceiling's forms (`$$…$$`, `U&'…'`,
   `X'…'`, a signed number, `_` separators), each shape refused, a literal
   spanning lines, a `standard_conforming_strings = off` dump, the no-DDL
-  `column<N>` case, and a table whose every column is generated under
+  `column<N>` case with a generated column among its tables, and a table whose
+  every column is generated under
   `--column-inserts`.
 
 ## The scanner recognises a run
@@ -372,3 +383,7 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
 8. **The restoring-major floor**, admitted after the spec and taken after
    5, which it reads through: the option on every surface, `\v` read under a
    floor of 17, the roadmap's literal rule amended, and the manual's row.
+9. **A no-DDL run's `DEFAULT` positions**, admitted after the spec and taken
+   after 8.3.1, before 8.3.2: left out of the run's columns at its first
+   tuple, as "Which columns a run has" says, and the no-DDL fixture given a
+   generated column.

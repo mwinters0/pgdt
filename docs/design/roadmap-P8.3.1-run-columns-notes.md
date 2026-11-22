@@ -39,5 +39,5 @@ bump: `ColumnDef` gains `generated`.
   (`KD186`); `pg_dump` writes the clause wherever one is `ALWAYS`.
 - **With no DDL nothing is known to be generated**, so a `DEFAULT` in a
   no-DDL run refuses, a `--data-only --inserts` dump of a table with a
-  generated column included: a call put to the maintainer under STATUS's
-  "Decisions worth another look".
+  generated column included; slice 8.9 reads it (`roadmap-P8-inserts.md`,
+  "Which columns a run has").
