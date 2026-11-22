@@ -101,11 +101,12 @@ refusal costs one table.
 
 **A reader may declare a floor on the restoring major**, opting into what the
 majors from it read. The literal rule's majors are every supported one; under
-a floor they are those from it, so a spelling is read where they all give it
-one meaning, refused where they all refuse it, and our shortfall where they
-still disagree. A floor of 17 reads `\v` as a vertical tab. This phase builds
-what `\v` needs; `KD84`'s `oid` and the narrowings (I82, I83, I84) take the
-floor when their owner does, and the slice landing it amends `roadmap.md`, "A
+a floor they are those from it, so a spelling is refused where every one of
+them refuses it, read where those that read it give it one meaning, and our
+shortfall where they disagree. A floor of 17 reads `\v` as a vertical tab.
+This phase builds what `\v` needs; every other spelling majors read
+differently aligns around the floor in P46 (`roadmap.md`, "P46 — One reading of
+what majors read differently"), and the slice landing it amends `roadmap.md`, "A
 literal is guaranteed in `*_out`'s form and never read past `*_in`'s". **The
 floor is fixed where a dump is opened**, an option on every surface D103's
 value modes have, and the map is neutral to it: it records a run's first

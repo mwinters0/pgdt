@@ -32,6 +32,7 @@ reused, including a struck phase's.
 | P45 — one resolved PostgreSQL type | Sketched; not grilled | this file, below — before P39, which reads a type with no Arrow |
 | P39 — PostgreSQL as a front end | Sketched; not grilled | this file, below; [inbox](roadmap-P39-postgres-extension-inbox.md) |
 | P40 — every reader streams | Sketched; not grilled | this file, below; [inbox](roadmap-P40-every-reader-streams-inbox.md) — the maintainer sets its order |
+| P46 — one reading of what majors read differently | Sketched; not grilled | this file, below; [inbox](roadmap-P46-major-alignment-inbox.md) — after P8, whose `8.8` builds the floor it aligns around; the maintainer sets its order |
 
 **A row's state is one of `Sketched`, `Specified`, `Current`, `Complete` or
 `Struck`**, and the prose after it is a caption. Two of them are set in the same
@@ -51,7 +52,7 @@ destination, so it drops to `(c) unowned` unless another phase absorbs it
 The struck phases' decisions are in
 [`decisions.md`](decisions.md), not by phase; their specs and notes went
 at a keystone review (`../process.md`, "The keystone: striking the
-centering"). **Phase numbering continues from `P45`** — nothing at or below it
+centering"). **Phase numbering continues from `P46`** — nothing at or below it
 is reused, whether it was struck, sketched, or never specified.
 
 Two standing-constraint docs cut across everything below.
@@ -1235,6 +1236,17 @@ that dump is decides its scope. Its first question is the hot path's: a push
 machine in place of the slice reader `field_key` and the batch read with was
 measured to cost every short value. Sketched to corner-avoidance depth. The
 facts are in [its inbox](roadmap-P40-every-reader-streams-inbox.md).
+
+## P46 — One reading of what majors read differently
+
+**Every spelling two supported majors read differently is read by one rule,
+over a set of majors a reader may narrow.** P8 states the rule and builds the
+set's floor for an escape string's `\v` alone ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
+"Which statements are read"); every other instance was decided on its own, and a
+change of meaning three ways. This phase aligns each — the field inputs, the
+strict check, the manual's "Where PostgreSQL majors differ" — and settles
+whether a floor is the option's whole shape. Sketched to corner-avoidance depth.
+The instances are in [its inbox](roadmap-P46-major-alignment-inbox.md).
 
 ## Out-of-band work
 

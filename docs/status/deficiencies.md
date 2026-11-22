@@ -281,8 +281,9 @@ than reading as a phase nobody has sliced.
 
 - **KD84** — an `oid` written with a leading zero, which no `pg_dump` writes,
   is read in decimal as v15 and earlier read it, where v16 and later read it
-  in octal, `010` as 8, and refuse `08`. **(c) unowned**; promoted by a
-  hand-written dump holding one. Detail: `crates/pgdt-codec/src/value/int.rs`.
+  in octal, `010` as 8, and refuse `08`. **(b) owned by P46**, which reads
+  every spelling two majors read differently by one rule. Detail:
+  `crates/pgdt-codec/src/value/int.rs`.
 
 - **KD85** — a `macaddr` field in which a layout `macaddr_in`'s `sscanf`
   tries meets an octet opening with a sign or `0x`, read by glibc's rules,
