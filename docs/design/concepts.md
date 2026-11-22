@@ -152,6 +152,11 @@ tuple reaches the pipeline").
 - **pgdt-dump** — `insert/`: SQL read over the lexer, which sits here, over a
   caller-owned slice as pgdt-core's `COPY` text is, for the scanner and every
   pass above it (D68).
+- **pgdt-core** — `bare_number.rs`: a column's class for a bare number and
+  the storage format's bounds, which the codec names a type's class by and
+  the reader assigns by, so below both.
+- **pgdt-codec** — `bare_number.rs`: which class a declared type is, through
+  the type register's names and domains, value semantics being the codec's.
 
 **Not in one place.** A statement's end is found twice: pgdt-dump's
 `map/statement.rs` ends one at a line whose last byte is a `;`, and

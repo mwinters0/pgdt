@@ -4383,7 +4383,8 @@ which spellings it reads is I82.
 a bare `numeric`'s field and to every `numeric` literal in PostgreSQL's
 semantics, `value::numeric::NumericSpelling::stored`, which bounds a field spelled
 otherwise, and `numeric_stores`, by which `JsonCursor::number` and `JsonWalk` refuse a `jsonb` number so
-spelled, field and literal alike.
+spelled, field and literal alike, and pgdt-dump's `insert::number::assign`, which refuses an `INSERT`'s bare
+number past either, a constant but an `int8` going through `numeric_in`.
 
 **Re-verify.**
 

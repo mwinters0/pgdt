@@ -7,14 +7,9 @@ use std::cmp::Ordering;
 use crate::decode::{Read, Unread};
 use crate::value::libc::is_c_space;
 
-/// `NUMERIC_DSCALE_MAX`: the most digits `numeric_in` stores after the point,
-/// a trailing zero counting (I63).
-pub const NUMERIC_DSCALE_MAX: usize = 16383;
-
-/// The most digits `numeric_in` stores before the point, a leading zero not
-/// counting: `NUMERIC_WEIGHT_MAX`, `i16::MAX`, base-10000 digits past the
-/// first (I63).
-pub const NUMERIC_INTEGER_DIGITS_MAX: usize = 4 * (i16::MAX as usize + 1);
+/// The storage format's bounds, which an `INSERT`'s bare number is held to
+/// below this crate (I63).
+pub use pgdt_core::internal::{NUMERIC_DSCALE_MAX, NUMERIC_INTEGER_DIGITS_MAX};
 
 /// Whether `numeric_in` with no typmod stores the number written
 /// `[-]int[.frac]` rather than refusing it as overflowing the format (I63):

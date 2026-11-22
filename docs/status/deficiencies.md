@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD184 -->
+rather than being deleted. <!-- deficiency-watermark: KD185 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -596,3 +596,10 @@ than reading as a phase nobody has sliced.
   in a `cid` reads where every major stores `16`. No `pg_dump` writes one.
   **(c) unowned**; promoted by a hand-written dump holding one. Detail:
   `crates/pgdt-query/src/batch/builder.rs`.
+
+- **KD185** — a bare number in an `INSERT` into a column whose type a dump's
+  own `CREATE CAST … AS ASSIGNMENT` reaches from `int4`, `int8` or `numeric`
+  is classed refused, where the restoring server reads it through that
+  cast's function. No `pg_dump` writes a bare number there. **(c) unowned**;
+  promoted by a dump declaring such a cast. Detail:
+  `crates/pgdt-codec/src/bare_number.rs`.

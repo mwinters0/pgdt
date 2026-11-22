@@ -25,12 +25,16 @@
 //!
 //! [`transcode()`] writes a tuple's fields as `COPY` writes them: a string's
 //! value escaped as `COPY TO` escapes it, `NULL` as `\N`, a boolean as `t` or
-//! `f`, a bit string as its digits, and a number **as spelled**, but for a
-//! leading `+` and the `_` separators. The type's input function reads the
-//! number, as it reads a `COPY` field; nothing here knows the column's type.
+//! `f`, a bit string as its digits, and a bare number as the constant the
+//! server makes of it, assigned to its column as its [`BareNumber`] class
+//! says ([`number`]). The type's input function reads each, as it reads a
+//! `COPY` field.
+//!
+//! [`BareNumber`]: pgdt_core::internal::BareNumber
 
 use std::ops::Range;
 
+mod number;
 mod read;
 mod transcode;
 
@@ -143,6 +147,10 @@ pub(crate) enum Construct {
     /// `DEFAULT` in a field a caller reads, whose value is the restoring
     /// server's.
     Default,
+    /// A bare number in a column whose value from it is the restoring
+    /// server's — `money`'s text, an object identifier type's name — or of a
+    /// type this build cannot say a cast reaches.
+    Assignment,
     /// A constant this reader does not read, or the server's lexer refuses:
     /// a non-decimal integer, a misplaced `_`, an escape whose meaning
     /// differs by major or that no major reads, `U&''` under

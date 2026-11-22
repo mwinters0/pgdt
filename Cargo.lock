@@ -3767,6 +3767,7 @@ dependencies = [
  "futures",
  "libc",
  "memchr",
+ "pgdt-codec",
  "pgdt-core",
  "pgdt-fixtures",
  "pgdt-io",

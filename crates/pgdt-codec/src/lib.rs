@@ -1,11 +1,13 @@
 //! PostgreSQL values: every decoder and renderer, the datetime grammar, nested
 //! literals, a declared type's Arrow mapping, the comparison register and its
 //! order keys, whether PostgreSQL refuses a field, a value's unrepresentable
-//! tier, and column resolution (`docs/design/decisions.md`, "D68").
+//! tier, column resolution, and what a column makes of an `INSERT`'s bare
+//! number (`docs/design/decisions.md`, "D68").
 //! Synchronous, no I/O, and Arrow's schema types only but `i256` (D74).
 
 #![forbid(unsafe_code)]
 
+mod bare_number;
 pub mod compare;
 mod declared;
 pub mod decode;
@@ -24,6 +26,7 @@ pub use unrepresentable::UnrepresentableMode;
 /// because a crate boundary forced it, and named here so a caller reaching
 /// past the API names the word.
 pub mod internal {
+    pub use crate::bare_number::bare_number;
     pub use crate::compare::discrete::DiscreteExt;
     pub use crate::compare::divergence::datafusion_position_divergences;
     pub use crate::grammar::check::{

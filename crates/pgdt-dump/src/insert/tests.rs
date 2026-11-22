@@ -1,19 +1,43 @@
+use pgdt_core::internal::BareNumber;
+
 use super::*;
 
 mod fixtures;
+mod number;
 
 /// What reading one statement handed on: its header, and each tuple's
-/// `COPY` row with every `DEFAULT` left out, or the field's refusal.
+/// `COPY` row with every `DEFAULT` left out, or the field's refusal, and the
+/// positions of the fields the server refuses to assign.
 #[derive(Debug, Default)]
 struct Read {
     header: Option<Header>,
     rows: Vec<Result<String, Refusal>>,
+    unassigned: Vec<Vec<usize>>,
     tuples: Vec<Range<usize>>,
+}
+
+/// The class of the field at a position of a statement with this header.
+type Classify<'s> = &'s dyn Fn(&Header, usize) -> BareNumber;
+
+/// [`BareNumber::Numeric`] everywhere: a number as spelled.
+fn unclassified(_: &Header, _: usize) -> BareNumber {
+    BareNumber::Numeric
 }
 
 struct Collect<'s> {
     src: &'s [u8],
     read: Read,
+    classify: Classify<'s>,
+}
+
+impl<'s> Collect<'s> {
+    fn new(src: &'s [u8]) -> Self {
+        Self::classified(src, &unclassified)
+    }
+
+    fn classified(src: &'s [u8], classify: Classify<'s>) -> Self {
+        Self { src, read: Read::default(), classify }
+    }
 }
 
 impl Tuples for Collect<'_> {
@@ -24,16 +48,21 @@ impl Tuples for Collect<'_> {
 
     fn tuple(&mut self, tuple: &Tuple<'_>) {
         let mut row = Vec::new();
-        let keep = |k: usize| tuple.fields[k].value != Value::Default;
-        let row =
-            transcode(self.src, tuple, keep, &mut row).map(|()| String::from_utf8(row).unwrap());
+        let mut unassigned = Vec::new();
+        let header = self.read.header.as_ref().expect("a tuple after its header");
+        let columns = |k: usize| {
+            (tuple.fields[k].value != Value::Default).then(|| (self.classify)(header, k))
+        };
+        let row = transcode(self.src, tuple, columns, &mut row, &mut unassigned)
+            .map(|()| String::from_utf8(row).unwrap());
         self.read.rows.push(row);
+        self.read.unassigned.push(unassigned);
         self.read.tuples.push(tuple.start..tuple.end);
     }
 }
 
 fn read_under(sql: &str, standard_strings: bool) -> (Statement, Read) {
-    let mut collect = Collect { src: sql.as_bytes(), read: Read::default() };
+    let mut collect = Collect::new(sql.as_bytes());
     let statement = InsertReader::new(standard_strings).statement(sql.as_bytes(), 0, &mut collect);
     (statement, collect.read)
 }
@@ -127,9 +156,9 @@ fn a_kept_default_refuses_its_row() {
     impl Tuples for Keep {
         fn header(&mut self, _: &Header) {}
         fn tuple(&mut self, tuple: &Tuple<'_>) {
-            self.0 =
-                transcode(b"INSERT INTO t VALUES (1, DEFAULT);", tuple, |_| true, &mut Vec::new())
-                    .err();
+            let sql = b"INSERT INTO t VALUES (1, DEFAULT);";
+            let keep = |_| Some(BareNumber::Integer);
+            self.0 = transcode(sql, tuple, keep, &mut Vec::new(), &mut Vec::new()).err();
         }
     }
     let mut keep = Keep(None);
@@ -186,7 +215,7 @@ fn a_statement_ends_at_its_semicolon_and_a_slice_without_one_is_unended() {
     let sql = "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2);";
     let (statement, _) = read(sql);
     assert_eq!((statement.semicolon, statement.end), (Some(24), 25));
-    let mut collect = Collect { src: sql.as_bytes(), read: Read::default() };
+    let mut collect = Collect::new(sql.as_bytes());
     let next = InsertReader::new(true).statement(sql.as_bytes(), 25, &mut collect);
     assert_eq!((next.end, collect.read.rows), (sql.len(), vec![Ok("2".into())]));
     let (statement, read) = read("INSERT INTO t VALUES (1), (2");

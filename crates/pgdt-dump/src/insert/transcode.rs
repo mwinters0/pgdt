@@ -4,44 +4,43 @@
 
 use std::ops::Range;
 
-use pgdt_core::internal::hex_val;
+use pgdt_core::internal::{BareNumber, hex_val};
 
+use super::number::{Assigned, assign};
 use super::{Construct, Refusal, Text, Tuple, Value};
 
-/// Append `tuple`'s fields that `keep` names, by position, to `out` as one
-/// `COPY`-text row: tab-separated, no newline. A kept `DEFAULT`, and a
-/// literal the server's lexer refuses or this build does not read, refuse
-/// the row at the field's offset, `out` then holding part of it.
+/// Append `tuple`'s fields that `columns` keeps, by position, to `out` as one
+/// `COPY`-text row: tab-separated, no newline, each bare number assigned as
+/// its column's class says. A kept `DEFAULT`, a literal the server's lexer
+/// refuses or this build does not read, and a bare number whose value is the
+/// restoring server's, refuse the row at the field's offset, `out` then
+/// holding part of it. A bare number the server refuses to assign is a
+/// refused field, its position pushed to `refused`, which the caller clears.
 pub(crate) fn transcode(
     src: &[u8],
     tuple: &Tuple<'_>,
-    keep: impl Fn(usize) -> bool,
+    columns: impl Fn(usize) -> Option<BareNumber>,
     out: &mut Vec<u8>,
+    refused: &mut Vec<usize>,
 ) -> Result<(), Refusal> {
     let mut first = true;
     for (position, field) in tuple.fields.iter().enumerate() {
-        if !keep(position) {
-            continue;
-        }
+        let Some(class) = columns(position) else { continue };
         if !first {
             out.push(b'\t');
         }
         first = false;
         let at = field.span.start;
-        let refused = |construct| Refusal { construct, at };
+        let refusal = |construct| Refusal { construct, at };
         match &field.value {
             Value::Null => out.extend_from_slice(b"\\N"),
-            Value::Default => return Err(refused(Construct::Default)),
+            Value::Default => return Err(refusal(Construct::Default)),
             Value::Bool(b) => out.push(if *b { b't' } else { b'f' }),
-            // As spelled, which the type's input function reads as it reads a
-            // `COPY` field, but for what no input function reads: a `+`, and
-            // a `_` between digits (the manual's "Where PostgreSQL majors
-            // differ").
-            Value::Number => {
-                let number = &src[field.span.clone()];
-                let number = number.strip_prefix(b"+").unwrap_or(number);
-                out.extend(number.iter().filter(|&&b| b != b'_'));
-            }
+            Value::Number => match assign(&src[field.span.clone()], class, out) {
+                Assigned::Written => {}
+                Assigned::Refused => refused.push(position),
+                Assigned::Unread => return Err(refusal(Construct::Assignment)),
+            },
             Value::Text { kind, pieces, escape } => {
                 let pieces = &tuple.pieces[pieces.clone()];
                 let read = match kind {
@@ -61,7 +60,7 @@ pub(crate) fn transcode(
                         Some(())
                     }
                 };
-                read.ok_or_else(|| refused(Construct::Literal))?;
+                read.ok_or_else(|| refusal(Construct::Literal))?;
             }
         }
     }

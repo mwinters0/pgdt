@@ -1,19 +1,25 @@
-//! Every fixture's tuples held to its `COPY` reference's rows, byte for byte:
-//! each generated `INSERT` set to its schema's `default.sql` at the same
-//! major, of one load, but a table the server answers otherwise
-//! (`ANSWERED_OTHERWISE`), and each hand-written dump to the `COPY` dump of
-//! its restore.
+//! Every fixture's tuples held to its `COPY` reference's rows, byte for byte,
+//! each bare number assigned by its column's class: each generated `INSERT`
+//! set to its schema's `default.sql` at the same major, of one load, but a
+//! table the server answers otherwise (`ANSWERED_OTHERWISE`) and a float's
+//! `-0`, which a restore stores as `0`, and each hand-written dump to the
+//! `COPY` dump of its restore.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use pgdt_codec::internal::bare_number;
 use pgdt_core::parse_copy_header;
 use pgdt_fixtures::{
     HAND_WRITTEN_INSERTS, INSERT_FLAG_SETS, VERSIONS, fixture, fixtures_root, inserts,
 };
+use pgdt_model::DumpMetadata;
 
 use super::*;
+use crate::ddl::dump_metadata_from_spans;
 use crate::lex::standard_conforming_strings;
+use crate::map::Builder;
+use crate::scan::{CopyScanner, Event};
 
 /// A `TABLE DATA` entry: its schema and name, as its TOC comment gives them.
 type Entry = (String, String);
@@ -68,10 +74,48 @@ fn copy_blocks(text: &[u8]) -> BTreeMap<Entry, Block> {
     blocks
 }
 
+/// The DDL an `INSERT` dump declares, read as the map reads it.
+fn declared(text: &[u8]) -> DumpMetadata {
+    let mut scanner = CopyScanner::new();
+    let mut builder = Builder::new();
+    while let Some(event) = scanner.next_event(text, true).unwrap() {
+        match event {
+            Event::Line(line) => builder.feed_line(line.offset, line.raw),
+            Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
+            Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
+            Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
+            other => panic!("an `INSERT` dump's {other:?}"),
+        }
+    }
+    dump_metadata_from_spans(&builder.finish(text.len() as u64))
+}
+
+/// The class of a statement's field at `position`, by the DDL `metadata`
+/// holds: its table's column named there, or at that place in its declared
+/// order where it names none, and a no-DDL `column<N>`'s, a string's.
+fn class_of(metadata: &DumpMetadata, header: &Header, position: usize) -> BareNumber {
+    let table = match &header.schema {
+        Some(schema) => format!("{schema}.{}", header.table),
+        None => header.table.clone(),
+    };
+    let Some(db) = metadata.databases.iter().find(|db| db.tables.contains_key(&table)) else {
+        return BareNumber::Text;
+    };
+    let columns = db.declared_columns(&table);
+    let column = match header.columns.get(position) {
+        Some(name) => columns.iter().find(|c| &c.name == name),
+        None => columns.get(position),
+    };
+    let column = column.unwrap_or_else(|| panic!("{table}'s field {position}"));
+    bare_number(&column.declared_type, &db.types)
+}
+
 /// What an `INSERT` dump says of one entry: each statement and what it read.
 fn insert_runs(text: &[u8]) -> BTreeMap<Entry, Vec<(Statement, Read)>> {
     let standard =
         lines(text).find_map(|(_, line)| standard_conforming_strings(line)).unwrap_or(true);
+    let metadata = declared(text);
+    let classify = |header: &Header, position| class_of(&metadata, header, position);
     let mut reader = InsertReader::new(standard);
     let mut runs = BTreeMap::new();
     let mut at = 0;
@@ -94,7 +138,7 @@ fn insert_runs(text: &[u8]) -> BTreeMap<Entry, Vec<(Statement, Read)>> {
         }
         let mut statements = Vec::new();
         while text[at..].starts_with(b"INSERT ") || text[at..].starts_with(b"WITH ") {
-            let mut collect = Collect { src: text, read: Read::default() };
+            let mut collect = Collect::classified(text, &classify);
             let statement = reader.statement(text, at, &mut collect);
             assert!(statement.semicolon.is_some(), "an unended statement at {at}");
             at = statement.end;
@@ -126,6 +170,27 @@ struct Expect<'a> {
     answered_otherwise: &'a [(&'a str, usize)],
 }
 
+/// Whether `row` is `want`, its `COPY` reference's row, field by field, but
+/// for a float's `-0`, which `pg_dump` writes bare and a restore stores as the
+/// integer constant `0` makes of it: `None` where it is not, and how many
+/// such zeros it holds.
+fn as_restored(row: &[u8], want: &[u8]) -> Option<usize> {
+    let fields = |row: &[u8]| row.split(|&b| b == b'\t').map(<[u8]>::to_vec).collect::<Vec<_>>();
+    let (row, want) = (fields(row), fields(want));
+    if row.len() != want.len() {
+        return None;
+    }
+    let mut zeros = 0;
+    for (field, want) in row.iter().zip(&want) {
+        match (field == want, field == b"0" && want == b"-0") {
+            (true, _) => {}
+            (false, true) => zeros += 1,
+            (false, false) => return None,
+        }
+    }
+    Some(zeros)
+}
+
 /// The tables TimescaleDB answers `pg_dump`'s `SELECT … FROM ONLY` for
 /// otherwise than its `COPY … TO`, by major: a `hypercore` chunk, whose
 /// access method reads it the rows its block lacks (TS5), and a hypertable's
@@ -134,8 +199,8 @@ const ANSWERED_OTHERWISE: [(u32, &str, usize); 2] =
     [(15, "_hyper_6_20_chunk", 7), (18, "metrics", 0)];
 
 /// Hold `dump`'s tuples to `reference`'s rows, entry by entry; how many rows
-/// were held.
-fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> usize {
+/// were held, and how many float `-0`s they restored as `0`.
+fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> (usize, usize) {
     let runs = insert_runs(&std::fs::read(dump).unwrap());
     let blocks = copy_blocks(&std::fs::read(reference).unwrap());
     let shown = dump.display();
@@ -145,6 +210,7 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> usize {
         "{shown}: the entries holding rows",
     );
     let mut count = 0;
+    let mut zeros = 0;
     for (key, statements) in &runs {
         let block = &blocks[key];
         let name = key.1.as_str();
@@ -165,9 +231,10 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> usize {
             if !header.columns.is_empty() {
                 assert_eq!(header.columns, block.columns, "{shown}: {name}'s columns");
             }
-            for row in &read.rows {
+            for (row, unassigned) in read.rows.iter().zip(&read.unassigned) {
                 let row =
                     row.as_ref().unwrap_or_else(|r| panic!("{shown}: {name}'s row {k}: {r:?}"));
+                assert_eq!(unassigned, &[] as &[usize], "{shown}: {name}'s row {k}");
                 if otherwise.is_some() {
                     k += 1;
                     continue;
@@ -176,12 +243,12 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> usize {
                     Some(&(_, _, respelled)) => respelled.as_bytes(),
                     None => block.rows.get(k).map_or(&b""[..], Vec::as_slice),
                 };
-                assert_eq!(
-                    row.as_bytes(),
-                    want,
-                    "{shown}: {name}'s row {k}: {row:?} against {:?}",
-                    String::from_utf8_lossy(want),
-                );
+                zeros += as_restored(row.as_bytes(), want).unwrap_or_else(|| {
+                    panic!(
+                        "{shown}: {name}'s row {k}: {row:?} against {:?}",
+                        String::from_utf8_lossy(want),
+                    )
+                });
                 k += 1;
             }
         }
@@ -193,12 +260,13 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> usize {
         }
         count += k;
     }
-    count
+    (count, zeros)
 }
 
 #[test]
 fn every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_generated_column() {
     let mut held_rows = 0;
+    let mut zeros = 0;
     let mut dumps = 0;
     for version in VERSIONS {
         let mut schemas: Vec<_> = std::fs::read_dir(fixtures_root().join(version.to_string()))
@@ -221,13 +289,17 @@ fn every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_gener
                     .collect();
                 let expect =
                     Expect { answered_otherwise: &answered_otherwise, ..Expect::default() };
-                held_rows += held(&dump, &fixture(version, &schema, "default"), &expect);
+                let (rows, restored) = held(&dump, &fixture(version, &schema, "default"), &expect);
+                held_rows += rows;
+                zeros += restored;
                 dumps += 1;
             }
         }
     }
-    // Every set at every major but TimescaleDB's at its 2.28.3 pin.
+    // Every set at every major but TimescaleDB's at its 2.28.3 pin, and the
+    // `types` and `statistics` schemas' float `-0`s at each.
     assert!(dumps > 150 && held_rows > 50_000, "{dumps} dumps, {held_rows} rows");
+    assert!(zeros >= 6 * INSERT_FLAG_SETS.len(), "{zeros} float `-0`s restored");
 }
 
 #[test]
@@ -255,6 +327,6 @@ fn every_hand_written_insert_dump_reads_as_its_restore() {
             _ => Expect::default(),
         };
         let (dump, reference) = inserts(name);
-        assert!(held(&dump, &reference, &expect) > 0, "{name}");
+        assert!(held(&dump, &reference, &expect).0 > 0, "{name}");
     }
 }
