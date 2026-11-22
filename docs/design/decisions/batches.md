@@ -103,8 +103,9 @@ with an ancestor runs to the end, any such table possibly a chunk (TS1) whose ca
 catalog's own chunk list (a dump excluding the chunks refusing over rows its restore lacks); a chunk's pass stopping at
 its block on `pg_dump`'s name order (any other file, or a chunk's schema sorting first, reading compressed rows short,
 silently); a cold chunk read refused (its remedy reads as far); every table of the database to the end (a plain
-table's cold read whole). Code: `dump/hypertables.rs` (`Verdict`), `dump/settle.rs` (`reads_descendants`, `KD161`).
-Evidence: `tests/timescaledb.rs`.
+table's cold read whole); a finding on a `hypercore` chunk's run an `INSERT` set doubles (its rows reading as
+ones inserted after compression, TS5, and refused anyway). Code: `dump/hypertables.rs` (`Verdict`), `dump/settle.rs`
+(`reads_descendants`, `KD161`). Evidence: `tests/timescaledb.rs`.
 
 ### D135 A hypertable's findings are the file's diagnostics and each read's notes both
 A root's own rows, absent chunks and an unreadable catalog are properties of the file (D19), what `pgdt info` and a

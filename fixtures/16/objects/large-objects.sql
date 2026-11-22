@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict LfPblfjzDMWjPqbrGCWwunF0Jrqnsk1o7WXuNXTzgYJf8jfhCI45enZA1enfhe9
+\restrict ag0cfxhl6lV5Wbz5KehdzYLBYdmBeowJw8Bztz3P3vNGtszARYwRHW1ZAAOd363
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg13+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg13+2)
@@ -430,29 +430,29 @@ ALTER TABLE ONLY objects.widget_orders ALTER COLUMN quantity SET DEFAULT 0;
 
 
 --
--- Name: 16678; Type: BLOB; Schema: -; Owner: postgres
+-- Name: 16510; Type: BLOB; Schema: -; Owner: postgres
 --
 
-SELECT pg_catalog.lo_create('16678');
+SELECT pg_catalog.lo_create('16510');
 
 
-ALTER LARGE OBJECT 16678 OWNER TO postgres;
-
---
--- Name: LARGE OBJECT 16678; Type: COMMENT; Schema: -; Owner: postgres
---
-
-COMMENT ON LARGE OBJECT 16678 IS 'first large object';
-
+ALTER LARGE OBJECT 16510 OWNER TO postgres;
 
 --
--- Name: 16679; Type: BLOB; Schema: -; Owner: postgres
+-- Name: LARGE OBJECT 16510; Type: COMMENT; Schema: -; Owner: postgres
 --
 
-SELECT pg_catalog.lo_create('16679');
+COMMENT ON LARGE OBJECT 16510 IS 'first large object';
 
 
-ALTER LARGE OBJECT 16679 OWNER TO postgres;
+--
+-- Name: 16511; Type: BLOB; Schema: -; Owner: postgres
+--
+
+SELECT pg_catalog.lo_create('16511');
+
+
+ALTER LARGE OBJECT 16511 OWNER TO postgres;
 
 --
 -- Data for Name: price$$list; Type: TABLE DATA; Schema: objects; Owner: postgres
@@ -493,8 +493,8 @@ COPY objects.widget_audit (widget_id, changed_at) FROM stdin;
 --
 
 COPY objects.widgets (id, label, created_at) FROM stdin;
-1	alpha	2026-10-02 04:20:44.77992+00
-2	beta	2026-10-02 04:20:44.77992+00
+1	alpha	2026-11-22 19:54:28.001627+00
+2	beta	2026-11-22 19:54:28.001627+00
 \.
 
 
@@ -526,11 +526,11 @@ SELECT pg_catalog.setval('objects.standalone_seq', 100, true);
 
 BEGIN;
 
-SELECT pg_catalog.lo_open('16678', 131072);
+SELECT pg_catalog.lo_open('16510', 131072);
 SELECT pg_catalog.lowrite(0, '\x48656c6c6f2c204c4f21');
 SELECT pg_catalog.lo_close(0);
 
-SELECT pg_catalog.lo_open('16679', 131072);
+SELECT pg_catalog.lo_open('16511', 131072);
 SELECT pg_catalog.lowrite(0, '\x00010203040506070809');
 SELECT pg_catalog.lo_close(0);
 
@@ -650,10 +650,10 @@ GRANT SELECT ON TABLE objects.widgets TO PUBLIC;
 
 
 --
--- Name: LARGE OBJECT 16678; Type: ACL; Schema: -; Owner: postgres
+-- Name: LARGE OBJECT 16510; Type: ACL; Schema: -; Owner: postgres
 --
 
-GRANT SELECT ON LARGE OBJECT 16678 TO fixture_reader;
+GRANT SELECT ON LARGE OBJECT 16510 TO fixture_reader;
 
 
 --
@@ -674,5 +674,5 @@ REFRESH MATERIALIZED VIEW objects.widget_totals;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict LfPblfjzDMWjPqbrGCWwunF0Jrqnsk1o7WXuNXTzgYJf8jfhCI45enZA1enfhe9
+\unrestrict ag0cfxhl6lV5Wbz5KehdzYLBYdmBeowJw8Bztz3P3vNGtszARYwRHW1ZAAOd363
 

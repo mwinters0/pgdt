@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict OeVQ77Cz7qxjosPPQaXrpiraLsaKXG9suvdzzWqHOWK9ZZsDu1fw4o40SyPgQWp
+\restrict LHZymCq2q7McKCVDcumUL1OG7g3z2EsdWH5zNeviDwbru6rtZ16mS5ZdY6WSvYB
 
 -- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
 -- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
@@ -577,8 +577,8 @@ INSERT INTO objects."price$$list" (id, note) VALUES (2, 'costs $x$ here');
 -- Data for Name: widgets; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
 
-INSERT INTO objects.widgets (id, label, created_at) VALUES (1, 'alpha', '2026-11-22 14:48:43.182418+00');
-INSERT INTO objects.widgets (id, label, created_at) VALUES (2, 'beta', '2026-11-22 14:48:43.182418+00');
+INSERT INTO objects.widgets (id, label, created_at) VALUES (1, 'alpha', '2026-11-22 19:55:31.345773+00');
+INSERT INTO objects.widgets (id, label, created_at) VALUES (2, 'beta', '2026-11-22 19:55:31.345773+00');
 
 
 --
@@ -602,47 +602,47 @@ SELECT pg_catalog.setval('objects.standalone_seq', 100, true);
 
 
 --
--- Name: 16800; Type: BLOB METADATA; Schema: -; Owner: postgres
+-- Name: 16514; Type: BLOB METADATA; Schema: -; Owner: postgres
 --
 
-SELECT pg_catalog.lo_create('16800');
+SELECT pg_catalog.lo_create('16514');
 
-ALTER LARGE OBJECT 16800 OWNER TO postgres;
-
---
--- Name: LARGE OBJECT 16800; Type: COMMENT; Schema: -; Owner: postgres
---
-
-COMMENT ON LARGE OBJECT 16800 IS 'first large object';
-
+ALTER LARGE OBJECT 16514 OWNER TO postgres;
 
 --
--- Name: 16801; Type: BLOB METADATA; Schema: -; Owner: postgres
+-- Name: LARGE OBJECT 16514; Type: COMMENT; Schema: -; Owner: postgres
 --
 
-SELECT pg_catalog.lo_create('16801');
+COMMENT ON LARGE OBJECT 16514 IS 'first large object';
 
-ALTER LARGE OBJECT 16801 OWNER TO postgres;
 
 --
--- Data for Name: 16800; Type: BLOBS; Schema: -; Owner: postgres
+-- Name: 16515; Type: BLOB METADATA; Schema: -; Owner: postgres
+--
+
+SELECT pg_catalog.lo_create('16515');
+
+ALTER LARGE OBJECT 16515 OWNER TO postgres;
+
+--
+-- Data for Name: 16514; Type: BLOBS; Schema: -; Owner: postgres
 --
 
 BEGIN;
 
-SELECT pg_catalog.lo_open('16800', 131072);
+SELECT pg_catalog.lo_open('16514', 131072);
 SELECT pg_catalog.lowrite(0, '\x48656c6c6f2c204c4f21');
 SELECT pg_catalog.lo_close(0);
 
 COMMIT;
 
 --
--- Data for Name: 16801; Type: BLOBS; Schema: -; Owner: postgres
+-- Data for Name: 16515; Type: BLOBS; Schema: -; Owner: postgres
 --
 
 BEGIN;
 
-SELECT pg_catalog.lo_open('16801', 131072);
+SELECT pg_catalog.lo_open('16515', 131072);
 SELECT pg_catalog.lowrite(0, '\x00010203040506070809');
 SELECT pg_catalog.lo_close(0);
 
@@ -838,10 +838,10 @@ GRANT SELECT ON TABLE objects.widgets TO PUBLIC;
 
 
 --
--- Name: LARGE OBJECT 16800; Type: ACL; Schema: -; Owner: postgres
+-- Name: LARGE OBJECT 16514; Type: ACL; Schema: -; Owner: postgres
 --
 
-GRANT SELECT ON LARGE OBJECT 16800 TO fixture_reader;
+GRANT SELECT ON LARGE OBJECT 16514 TO fixture_reader;
 
 
 --
@@ -874,5 +874,5 @@ REFRESH MATERIALIZED VIEW objects.widget_totals;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict OeVQ77Cz7qxjosPPQaXrpiraLsaKXG9suvdzzWqHOWK9ZZsDu1fw4o40SyPgQWp
+\unrestrict LHZymCq2q7McKCVDcumUL1OG7g3z2EsdWH5zNeviDwbru6rtZ16mS5ZdY6WSvYB
 

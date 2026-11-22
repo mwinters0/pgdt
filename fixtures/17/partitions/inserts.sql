@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict pkxXcLMNwrufdlBpfyyGYDjlqXAPTGmSPrhGRAfln1cJ7fL4LSkEoEiznTFOqhz
+\restrict aHnQVRmu7U7Zn7EVqxYcbNq0RJhiVRc9DslFKT3ivVHj9OqAhJPI3sPJ6f1PLnv
 
 -- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
 -- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
@@ -323,6 +323,7 @@ INSERT INTO public.evt_z VALUES (3, 'z');
 
 -- load via partition root public.feel
 
+INSERT INTO public.feel VALUES (2, 'ok');
 INSERT INTO public.feel VALUES (3, 'happy');
 
 
@@ -340,7 +341,6 @@ INSERT INTO public.feel_m VALUES ('unrelated');
 -- load via partition root public.feel
 
 INSERT INTO public.feel VALUES (1, 'sad');
-INSERT INTO public.feel VALUES (2, 'ok');
 
 
 --
@@ -358,6 +358,7 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 -- load via partition root public.shuffle
 
+INSERT INTO public.shuffle VALUES (2, 'ok', 'two');
 INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 
@@ -368,7 +369,6 @@ INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 -- load via partition root public.shuffle
 
 INSERT INTO public.shuffle VALUES ('one', 'sad', 1);
-INSERT INTO public.shuffle VALUES ('two', 'ok', 2);
 
 
 --
@@ -392,5 +392,5 @@ INSERT INTO public.spread VALUES (1, 'sad');
 -- PostgreSQL database dump complete
 --
 
-\unrestrict pkxXcLMNwrufdlBpfyyGYDjlqXAPTGmSPrhGRAfln1cJ7fL4LSkEoEiznTFOqhz
+\unrestrict aHnQVRmu7U7Zn7EVqxYcbNq0RJhiVRc9DslFKT3ivVHj9OqAhJPI3sPJ6f1PLnv
 

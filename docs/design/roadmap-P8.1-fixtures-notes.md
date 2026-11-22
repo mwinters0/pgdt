@@ -10,10 +10,9 @@ and no format change.
   `on-conflict-do-nothing`, named once as `generate_fixtures.INSERT_FLAG_SETS`
   and spliced into each schema's sets, so `fixtures/<major>/<schema>/<set>.sql`
   is the same name everywhere and a set's `default.sql` is its `COPY`
-  reference — of another load for `objects`, `partitions` and
-  `timescaledb`, whose sets were regenerated alone
-  ([8.2's notes](roadmap-P8.2-tuple-reader-notes.md), "What remains: `8.2.1`"). `partitions`, `inheritance` and `timescaledb` carry each set's
-  answers beside it (D130). They nearly treble `fixtures/`, `statistics`'
+  reference, of one load since `8.2.1`
+  ([its notes](roadmap-P8.2.1-one-load-notes.md)). `partitions`,
+  `inheritance` and `timescaledb` carry each set's answers beside it (D130). They nearly treble `fixtures/`, `statistics`'
   sets most of it, each holding its long value.
 - **`pgdt_fixtures::INSERT_FLAG_SETS` names the sets for the tests**, and
   `holds_inserts` says a path is one. Two tests of what a `COPY` block holds
@@ -30,8 +29,9 @@ and no format change.
   (`dumpTableData_insert`: `targettab` for the name, `tbinfo`'s attributes
   for the values). Where the two orders differ a restore reads them in the
   root's: `partitions`' `shuffle_z` is refused in every `inserts`,
-  `rows-per-insert` and `on-conflict-do-nothing` answers file at 13–18, the
-  rows refused differing by major with the hash routing. `column-inserts`
+  `rows-per-insert` and `on-conflict-do-nothing` answers file at 14–18, the
+  rows refused differing by major with the hash routing, which at 13 sends
+  every row to `shuffle_a`. `column-inserts`
   names the columns and restores. 8.3 reads such a run in the root's order
   ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "Which columns a run
   has").

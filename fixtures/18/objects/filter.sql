@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict VWStGsw0j7wfQFqf9rAafZvZFOiMcdFteMpeBfMG6ovedqqUKgApnjaQzfA1ZzV
+\restrict UT010jIlsyOUJSkxL4mAsCvLEAy2CgZueCC0zgh1BDaX4s7DTlp9KuGNQvOUZ4S
 
 -- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
 -- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
@@ -556,8 +556,8 @@ COPY objects.widget_audit (widget_id, changed_at) FROM stdin;
 --
 
 COPY objects.widgets (id, label, created_at) FROM stdin;
-1	alpha	2026-10-02 04:19:18.468135+00
-2	beta	2026-10-02 04:19:18.468135+00
+1	alpha	2026-11-22 19:56:11.378444+00
+2	beta	2026-11-22 19:56:11.378444+00
 \.
 
 
@@ -843,5 +843,5 @@ REFRESH MATERIALIZED VIEW objects.widget_totals;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict VWStGsw0j7wfQFqf9rAafZvZFOiMcdFteMpeBfMG6ovedqqUKgApnjaQzfA1ZzV
+\unrestrict UT010jIlsyOUJSkxL4mAsCvLEAy2CgZueCC0zgh1BDaX4s7DTlp9KuGNQvOUZ4S
 

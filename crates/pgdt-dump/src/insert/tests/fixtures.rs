@@ -1,6 +1,8 @@
 //! Every fixture's tuples held to its `COPY` reference's rows, byte for byte:
 //! each generated `INSERT` set to its schema's `default.sql` at the same
-//! major, and each hand-written dump to the `COPY` dump of its restore.
+//! major, of one load, but a table the server answers otherwise
+//! (`ANSWERED_OTHERWISE`), and each hand-written dump to the `COPY` dump of
+//! its restore.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -118,16 +120,18 @@ struct Expect<'a> {
     /// name and its place: a constant `*_out` writes otherwise, which the
     /// type's input function reads as it reads the reference's.
     respelled: &'a [(&'a str, usize, &'a str)],
-    /// The dump is of another load of its schema than its reference, so
-    /// its rows are read and transcoded and not held to the reference's.
-    other_load: bool,
+    /// A table whose run the server answered otherwise than its `COPY`, by
+    /// its name and the rows the run holds: read and transcoded, and held to
+    /// that count, which must still differ from the reference's.
+    answered_otherwise: &'a [(&'a str, usize)],
 }
 
-/// The schemas whose `INSERT` sets were dumped from another load than their
-/// `default.sql`, so their rows differ from its: a `now()` value, a hash
-/// partition's rows, routed by an enum's OIDs, a TimescaleDB chunk's. Their
-/// sets regenerated from their `default.sql`'s load hold them.
-const OTHER_LOAD: [&str; 3] = ["objects", "partitions", "timescaledb"];
+/// The tables TimescaleDB answers `pg_dump`'s `SELECT … FROM ONLY` for
+/// otherwise than its `COPY … TO`, by major: a `hypercore` chunk, whose
+/// access method reads it the rows its block lacks (TS5), and a hypertable's
+/// root, which a planner from 2.28 plans `ONLY` as empty (TS8).
+const ANSWERED_OTHERWISE: [(u32, &str, usize); 2] =
+    [(15, "_hyper_6_20_chunk", 7), (18, "metrics", 0)];
 
 /// Hold `dump`'s tuples to `reference`'s rows, entry by entry; how many rows
 /// were held.
@@ -144,6 +148,7 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> usize {
     for (key, statements) in &runs {
         let block = &blocks[key];
         let name = key.1.as_str();
+        let otherwise = expect.answered_otherwise.iter().find(|a| a.0 == name).map(|a| a.1);
         let mut k = 0;
         for (i, (statement, read)) in statements.iter().enumerate() {
             let refused = expect.refused.iter().find(|r| r.0 == name && r.1 == i).map(|r| r.2);
@@ -163,7 +168,8 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> usize {
             for row in &read.rows {
                 let row =
                     row.as_ref().unwrap_or_else(|r| panic!("{shown}: {name}'s row {k}: {r:?}"));
-                if expect.other_load {
+                if otherwise.is_some() {
+                    k += 1;
                     continue;
                 }
                 let want = match expect.respelled.iter().find(|r| r.0 == name && r.1 == k) {
@@ -179,7 +185,12 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> usize {
                 k += 1;
             }
         }
-        assert!(expect.other_load || k == block.rows.len(), "{shown}: {name}'s row count");
+        if let Some(rows) = otherwise {
+            assert_eq!(k, rows, "{shown}: {name}'s row count");
+            assert_ne!(k, block.rows.len(), "{shown}: {name} is answered as its COPY now");
+        } else {
+            assert_eq!(k, block.rows.len(), "{shown}: {name}'s row count");
+        }
         count += k;
     }
     count
@@ -201,10 +212,15 @@ fn every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_gener
                 if !dump.exists() {
                     continue;
                 }
-                let expect = Expect {
-                    other_load: OTHER_LOAD.contains(&schema.as_str()),
-                    ..Expect::default()
-                };
+                // timescaledb: TS5 — a `hypercore` chunk's run holds rows its block lacks.
+                // timescaledb: TS8 — a root's run from 2.28 holds none of its block's rows.
+                let answered_otherwise: Vec<_> = ANSWERED_OTHERWISE
+                    .iter()
+                    .filter(|a| a.0 == version && schema == "timescaledb")
+                    .map(|a| (a.1, a.2))
+                    .collect();
+                let expect =
+                    Expect { answered_otherwise: &answered_otherwise, ..Expect::default() };
                 held_rows += held(&dump, &fixture(version, &schema, "default"), &expect);
                 dumps += 1;
             }

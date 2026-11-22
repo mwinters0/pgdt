@@ -161,14 +161,21 @@ own at 2.21–2.28, and `<chunk>_compressed` linked only through
 `compression_settings` at 2.31. A chunk in the 2.18–2.21 `hypercore` access
 method dumps the same way, preceded by `SET default_table_access_method =
 hypercore;`. The server reads a compressed chunk by its name with every row, and
-`ONLY` it with the block's.
+`ONLY` it with the block's, but a `hypercore` chunk `ONLY` with every row too:
+its block is short only because a `COPY … TO` of it skips the compressed rows
+(`timescaledb.hypercore_copy_to_behavior`, default `no_compressed_data`), so
+`pg_dump --inserts`, reading `SELECT … FROM ONLY`, writes them beside the
+batches and a restore of it holds each twice.
 
 **Proof.** Apache source states the links, not the layout:
 `sql/pre_install/tables.sql` (`chunk.compressed_chunk_id`,
 `compression_settings.compress_relid`), `sql/updates/2.13.1--2.14.0.sql` (`NO
-INHERIT` of the compressed relations). The rest observed: each pin's
+INHERIT` of the compressed relations); at 2.21.4, `tsl/src/process_utility.c`,
+`process_copy`, intercepts a `COPY TO` alone. The rest observed: each pin's
 `default.sql` and `default.answers.tsv` (`_hyper_1_2_chunk`: 14 rows read
-through, 0 `ONLY`; 2.21's `columnar` chunk an empty block, 7 rows read through).
+through, 0 `ONLY`; 2.21's `columnar` chunk an empty block, 7 rows read through
+and `ONLY`), and 2.21's `INSERT` sets (`_hyper_6_20_chunk`'s run 7 rows, its
+restore 14).
 
 **Scope limit.** The batches' format is not claimed and is not read
 ([`decisions.md`](decisions.md), "D137").
@@ -176,9 +183,14 @@ through, 0 `ONLY`; 2.21's `columnar` chunk an empty block, 7 rows read through).
 **Verified against:** the pins.
 **Relied on by:** [`decisions.md`](decisions.md), "D134" — compressed rows
 refused wherever reached; a chunk's compressed relation joined by `resolve`
-(`pgdt-model`'s `timescaledb/recipe.rs`).
+(`pgdt-model`'s `timescaledb/recipe.rs`); a hypercore chunk's run held to its
+own count beside its block ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
+"What verifies it"),
+`every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_generated_column`
+(`pgdt-dump`'s `insert/tests/fixtures.rs`).
 **Re-verify:** `grep -n -A3 'CREATE TABLE _timescaledb_internal.*compress'
-fixtures/<major>/timescaledb/default.sql`, and the chunk's two answer lines.
+fixtures/<major>/timescaledb/default.sql`, and the chunk's two answer lines;
+`git show 2.21.4:tsl/src/process_utility.c | grep -n -B2 -A8 'ts_is_hypercore_am(amoid)'`.
 
 ---
 
@@ -242,7 +254,9 @@ off` reads the root too, but at 2.27 it loses a compressed chunk's batches. A
 hypertable with no chunk is planned as empty from 2.28 under either setting.
 **With `timescaledb.restoring = on` its planner is inactive at every pin**, so
 `ONLY` a root answers exactly the rows its own block holds, a chunkless one's
-included.
+included. **`pg_dump --inserts` reads the root `SELECT … FROM ONLY` with the
+planner active**, so from 2.28 its run holds none of the rows its `COPY` block
+would, and a restore of it loses them.
 
 **Proof.** `sql/updates/2.22.1--2.23.0.sql` drops the trigger from every
 hypertable; its commit, `64f5cb207`, says the trigger acted only with the
@@ -255,7 +269,9 @@ settings; 2.28's planner marks an un-inherited hypertable dummy (#9722).
 every planner hook asks it. Observed: the root's row in `public.metrics`' block
 at 16, 17 and 18; their answers, each hypertable's `held` line its root's block
 at every pin and flag set (`pgdt-mapping`'s `tests/timescaledb.rs`); the three
-settings over each restore (`runs/dwal-ts8-probe/results.txt`, machine-local).
+settings over each restore (`runs/dwal-ts8-probe/results.txt`, machine-local);
+`pg_dump.c`'s `dumpTableData_insert` reading `FROM ONLY`, and the `INSERT`
+sets' `held` line, the root's row at 16 and none at 18.
 
 **Scope limit.** How a row reaches the root is not claimed; the fixture's comes
 from an insert in restoring mode (`fixture_schema_timescaledb_root_rows.sql`).
@@ -266,7 +282,11 @@ from an insert in restoring mode (`fixture_schema_timescaledb_root_rows.sql`).
 read, with a finding, `root_rows` (`pgdt-model`'s `timescaledb/findings.rs`),
 and said by a read alone from 2.28, `Verdict::of` (`pgdt-query`'s
 `dump/hypertables.rs`); the answers' *held* reading of each root, `answer_lines`
-(`scripts/generate_fixtures.py`).
+(`scripts/generate_fixtures.py`); a root's run from 2.28 held to its own count
+beside its block ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "What
+verifies it"),
+`every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_generated_column`
+(`pgdt-dump`'s `insert/tests/fixtures.rs`).
 **Re-verify:** `grep -c ts_insert_blocker fixtures/<major>/timescaledb/default.sql`;
 `grep 'public.metrics' fixtures/<major>/timescaledb/default.answers.tsv | grep -v
 $'\trow\t'`; `git show <tag>:src/extension.c | grep -n -A2 'ts_guc_restoring ||'`.

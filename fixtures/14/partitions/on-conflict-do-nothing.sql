@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict f7xTT8Ld9vCsU0lNZ1n1VghMpjDQcxDoZsb63okxpuAOsGrQrV8UbRoM4J3cF9s
+\restrict 8BY1MiOYdAmqEiIydwLYSbIHzCNhU0sjD7Jv1ybBKvpaOKNXdtCmSArca23Bu0a
 
 -- Dumped from database version 14.24 (Debian 14.24-1.pgdg13+2)
 -- Dumped by pg_dump version 14.24 (Debian 14.24-1.pgdg13+2)
@@ -323,6 +323,7 @@ INSERT INTO public.evt_z VALUES (3, 'z') ON CONFLICT DO NOTHING;
 -- load via partition root public.feel
 
 INSERT INTO public.feel VALUES (1, 'sad') ON CONFLICT DO NOTHING;
+INSERT INTO public.feel VALUES (2, 'ok') ON CONFLICT DO NOTHING;
 
 
 --
@@ -338,7 +339,6 @@ INSERT INTO public.feel_m VALUES ('unrelated') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel VALUES (2, 'ok') ON CONFLICT DO NOTHING;
 INSERT INTO public.feel VALUES (3, 'happy') ON CONFLICT DO NOTHING;
 
 
@@ -358,6 +358,7 @@ INSERT INTO public.hollow DEFAULT VALUES;
 -- load via partition root public.shuffle
 
 INSERT INTO public.shuffle VALUES (1, 'sad', 'one') ON CONFLICT DO NOTHING;
+INSERT INTO public.shuffle VALUES (2, 'ok', 'two') ON CONFLICT DO NOTHING;
 
 
 --
@@ -366,7 +367,6 @@ INSERT INTO public.shuffle VALUES (1, 'sad', 'one') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle VALUES ('two', 'ok', 2) ON CONFLICT DO NOTHING;
 INSERT INTO public.shuffle VALUES ('three', 'happy', 3) ON CONFLICT DO NOTHING;
 
 
@@ -391,5 +391,5 @@ INSERT INTO public.spread VALUES (1, 'sad') ON CONFLICT DO NOTHING;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict f7xTT8Ld9vCsU0lNZ1n1VghMpjDQcxDoZsb63okxpuAOsGrQrV8UbRoM4J3cF9s
+\unrestrict 8BY1MiOYdAmqEiIydwLYSbIHzCNhU0sjD7Jv1ybBKvpaOKNXdtCmSArca23Bu0a
 

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 4yV526vfFwXLyXGggXO2BjIAdbuog8QPSyMigt4sZgSbDUbR2r4KW7it3MTxyTf
+\restrict lPln6lGIUiuHwQaanRIU7gytO8I6vnXNCvx750H6JVyzaZE449kqyRYHjqFLw3g
 
 -- Dumped from database version 18.6 (Ubuntu 18.6-1.pgdg22.04+2)
 -- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
@@ -470,25 +470,25 @@ INSERT INTO _timescaledb_catalog.hypertable VALUES
 --
 
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(4, '_timescaledb_internal._hyper_1_4_chunk', 1, 0, false, '2026-11-22 14:51:32.577714+00'),
-	(8, '_timescaledb_internal._hyper_1_8_chunk', 1, 0, false, '2026-11-22 14:51:32.580838+00');
+	(4, '_timescaledb_internal._hyper_1_4_chunk', 1, 0, false, '2026-11-22 19:56:41.707019+00'),
+	(8, '_timescaledb_internal._hyper_1_8_chunk', 1, 0, false, '2026-11-22 19:56:41.710256+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(9, '_timescaledb_internal._hyper_2_9_chunk', 2, 0, false, '2026-11-22 14:51:32.61611+00'),
-	(10, '_timescaledb_internal._hyper_2_10_chunk', 2, 0, false, '2026-11-22 14:51:32.617273+00');
+	(9, '_timescaledb_internal._hyper_2_9_chunk', 2, 0, false, '2026-11-22 19:56:41.738735+00'),
+	(10, '_timescaledb_internal._hyper_2_10_chunk', 2, 0, false, '2026-11-22 19:56:41.739594+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(11, '_timescaledb_internal._hyper_3_11_chunk', 3, 0, false, '2026-11-22 14:51:32.658077+00'),
-	(12, '_timescaledb_internal._hyper_3_12_chunk', 3, 0, false, '2026-11-22 14:51:32.658719+00');
+	(11, '_timescaledb_internal._hyper_3_11_chunk', 3, 0, false, '2026-11-22 19:56:41.777869+00'),
+	(12, '_timescaledb_internal._hyper_3_12_chunk', 3, 0, false, '2026-11-22 19:56:41.778483+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(2, '_timescaledb_internal._hyper_1_2_chunk', 1, 1, false, '2026-11-22 14:51:32.57616+00'),
-	(6, '_timescaledb_internal._hyper_1_6_chunk', 1, 1, false, '2026-11-22 14:51:32.579233+00');
+	(2, '_timescaledb_internal._hyper_1_2_chunk', 1, 1, false, '2026-11-22 19:56:41.705423+00'),
+	(6, '_timescaledb_internal._hyper_1_6_chunk', 1, 1, false, '2026-11-22 19:56:41.70861+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(3, '_timescaledb_internal._hyper_1_3_chunk', 1, 9, false, '2026-11-22 14:51:32.576969+00'),
-	(7, '_timescaledb_internal._hyper_1_7_chunk', 1, 9, false, '2026-11-22 14:51:32.580006+00');
+	(3, '_timescaledb_internal._hyper_1_3_chunk', 1, 9, false, '2026-11-22 19:56:41.706223+00'),
+	(7, '_timescaledb_internal._hyper_1_7_chunk', 1, 9, false, '2026-11-22 19:56:41.709379+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(13, '_timescaledb_internal._hyper_4_13_chunk', 4, 0, false, '2026-11-22 14:51:32.688199+00'),
-	(14, '_timescaledb_internal._hyper_4_14_chunk', 4, 0, false, '2026-11-22 14:51:32.688879+00');
+	(13, '_timescaledb_internal._hyper_4_13_chunk', 4, 0, false, '2026-11-22 19:56:41.80987+00'),
+	(14, '_timescaledb_internal._hyper_4_14_chunk', 4, 0, false, '2026-11-22 19:56:41.81047+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(15, '_timescaledb_internal._hyper_4_15_chunk', 4, 0, false, '2026-11-22 14:51:32.68937+00');
+	(15, '_timescaledb_internal._hyper_4_15_chunk', 4, 0, false, '2026-11-22 19:56:41.810943+00');
 
 
 --
@@ -660,10 +660,10 @@ INSERT INTO _timescaledb_catalog.dimension_slice VALUES
 --
 
 INSERT INTO _timescaledb_catalog.metadata VALUES
-	('install_timestamp', '2026-11-22 14:51:30.648398+00', true),
+	('install_timestamp', '2026-11-22 19:56:39.309972+00', true),
 	('timescaledb_version', '2.31.0', false);
 INSERT INTO _timescaledb_catalog.metadata VALUES
-	('exported_uuid', '7d819a0d-1ef1-4c72-b539-5d04d42beb13', true);
+	('exported_uuid', '1f3b3d78-cba7-4742-86d8-d3ff7793a999', true);
 
 
 --
@@ -1313,5 +1313,5 @@ CREATE INDEX metrics_time_idx ON public.metrics USING btree ("time" DESC);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 4yV526vfFwXLyXGggXO2BjIAdbuog8QPSyMigt4sZgSbDUbR2r4KW7it3MTxyTf
+\unrestrict lPln6lGIUiuHwQaanRIU7gytO8I6vnXNCvx750H6JVyzaZE449kqyRYHjqFLw3g
 

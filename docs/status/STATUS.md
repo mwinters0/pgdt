@@ -92,7 +92,7 @@ holds each row's contract.
 
 - [x] **8.1** Fixtures and the register: `--inserts`, `--column-inserts`, `--rows-per-insert` and `--on-conflict-do-nothing` sets for every generated schema at every routine major, the hand-written fixtures, `dumpTableData_insert`'s forms in the emitter register, the statement bound filed as an invariant; no crate code — [notes](../design/roadmap-P8.1-fixtures-notes.md)
 - [x] **8.2** The tuple reader and transcoder over a slice, each fixture row held byte for byte to its `COPY` line where the `INSERT` set and its `default.sql` are of one load — [notes](../design/roadmap-P8.2-tuple-reader-notes.md)
-- [ ] **8.2.1** `objects`, `partitions` and `timescaledb` regenerated whole at every major, each `INSERT` set of its `default.sql`'s load, and their rows held byte for byte, `OTHER_LOAD` struck (`crates/pgdt-dump/src/insert/tests/fixtures.rs`)
+- [x] **8.2.1** `objects`, `partitions` and `timescaledb` regenerated whole at every major, each `INSERT` set of its `default.sql`'s load, and their rows held byte for byte, `OTHER_LOAD` struck (`crates/pgdt-dump/src/insert/tests/fixtures.rs`) — [notes](../design/roadmap-P8.2.1-one-load-notes.md)
 - [ ] **8.3** The scanner recognises a run as a block: the row-syntax tag, `data_offset` and a tuple count (cache-format bump), the run's columns and each one's class for a bare number, its unreadable-statement record and its first `\v` statement's, and the zero-row run, the partition-order warning and its generated shape
 - [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest row, checkpoints
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints; the `COPY` differential over every fixture

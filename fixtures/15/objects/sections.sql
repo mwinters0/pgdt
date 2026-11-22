@@ -530,29 +530,29 @@ ALTER TABLE ONLY objects.widget_orders ALTER COLUMN quantity SET DEFAULT 0;
 
 
 --
--- Name: 16678; Type: BLOB; Schema: -; Owner: postgres
+-- Name: 16510; Type: BLOB; Schema: -; Owner: postgres
 --
 
-SELECT pg_catalog.lo_create('16678');
+SELECT pg_catalog.lo_create('16510');
 
 
-ALTER LARGE OBJECT 16678 OWNER TO postgres;
-
---
--- Name: LARGE OBJECT 16678; Type: COMMENT; Schema: -; Owner: postgres
---
-
-COMMENT ON LARGE OBJECT 16678 IS 'first large object';
-
+ALTER LARGE OBJECT 16510 OWNER TO postgres;
 
 --
--- Name: 16679; Type: BLOB; Schema: -; Owner: postgres
+-- Name: LARGE OBJECT 16510; Type: COMMENT; Schema: -; Owner: postgres
 --
 
-SELECT pg_catalog.lo_create('16679');
+COMMENT ON LARGE OBJECT 16510 IS 'first large object';
 
 
-ALTER LARGE OBJECT 16679 OWNER TO postgres;
+--
+-- Name: 16511; Type: BLOB; Schema: -; Owner: postgres
+--
+
+SELECT pg_catalog.lo_create('16511');
+
+
+ALTER LARGE OBJECT 16511 OWNER TO postgres;
 
 --
 -- Name: orders orders_pkey; Type: CONSTRAINT; Schema: objects; Owner: postgres
@@ -744,10 +744,10 @@ GRANT SELECT ON TABLE objects.widgets TO PUBLIC;
 
 
 --
--- Name: LARGE OBJECT 16678; Type: ACL; Schema: -; Owner: postgres
+-- Name: LARGE OBJECT 16510; Type: ACL; Schema: -; Owner: postgres
 --
 
-GRANT SELECT ON LARGE OBJECT 16678 TO fixture_reader;
+GRANT SELECT ON LARGE OBJECT 16510 TO fixture_reader;
 
 
 --

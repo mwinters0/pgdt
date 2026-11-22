@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict j0THU9aMFGSBqSFqV3nCQ2xzXUAWsSdMQBFfr8Kq1CJAissPRRdyeavYn804G7O
+\restrict YleJhY61orH5gLV34NUOshMWRwmFNe3KiGYT2NsQYU0NgxaEZVOHDxDZxTyMOMQ
 
 -- Dumped from database version 13.23 (Debian 13.23-1.pgdg13+1)
 -- Dumped by pg_dump version 13.23 (Debian 13.23-1.pgdg13+1)
@@ -288,6 +288,7 @@ COPY public.evt (id, region) FROM stdin;
 
 COPY public.feel (id, m) FROM stdin;
 1	sad
+2	ok
 3	happy
 \.
 
@@ -308,7 +309,6 @@ unrelated
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
-2	ok
 \.
 
 
@@ -331,6 +331,7 @@ COPY public.hollow  FROM stdin;
 
 COPY public.shuffle (id, m, note) FROM stdin;
 1	sad	one
+2	ok	two
 3	happy	three
 \.
 
@@ -342,7 +343,6 @@ COPY public.shuffle (id, m, note) FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (note, m, id) FROM stdin;
-two	ok	2
 \.
 
 
@@ -371,5 +371,5 @@ COPY public.spread (id, m) FROM stdin;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict j0THU9aMFGSBqSFqV3nCQ2xzXUAWsSdMQBFfr8Kq1CJAissPRRdyeavYn804G7O
+\unrestrict YleJhY61orH5gLV34NUOshMWRwmFNe3KiGYT2NsQYU0NgxaEZVOHDxDZxTyMOMQ
 

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 0sgtOed2bYIzgFWeEfCdv54zyOw2dj4r4auMXx1OI6ci6dbQ2CyzHw4m51jc1Ub
+\restrict g873u4IoUouheOUk97fMahySA56duIpaDBs0xkwjJZBY0GFnhaL7HNarTON4QDV
 
 -- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
 -- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
@@ -323,7 +323,7 @@ INSERT INTO public.evt_z VALUES (3, 'z') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel VALUES (2, 'ok') ON CONFLICT DO NOTHING;
+INSERT INTO public.feel VALUES (1, 'sad') ON CONFLICT DO NOTHING;
 INSERT INTO public.feel VALUES (3, 'happy') ON CONFLICT DO NOTHING;
 
 
@@ -340,7 +340,7 @@ INSERT INTO public.feel_m VALUES ('unrelated') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel VALUES (1, 'sad') ON CONFLICT DO NOTHING;
+INSERT INTO public.feel VALUES (2, 'ok') ON CONFLICT DO NOTHING;
 
 
 --
@@ -358,7 +358,7 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle VALUES (2, 'ok', 'two') ON CONFLICT DO NOTHING;
+INSERT INTO public.shuffle VALUES (1, 'sad', 'one') ON CONFLICT DO NOTHING;
 INSERT INTO public.shuffle VALUES (3, 'happy', 'three') ON CONFLICT DO NOTHING;
 
 
@@ -368,7 +368,7 @@ INSERT INTO public.shuffle VALUES (3, 'happy', 'three') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle VALUES ('one', 'sad', 1) ON CONFLICT DO NOTHING;
+INSERT INTO public.shuffle VALUES ('two', 'ok', 2) ON CONFLICT DO NOTHING;
 
 
 --
@@ -377,6 +377,7 @@ INSERT INTO public.shuffle VALUES ('one', 'sad', 1) ON CONFLICT DO NOTHING;
 
 -- load via partition root public.spread
 
+INSERT INTO public.spread VALUES (1, 'sad') ON CONFLICT DO NOTHING;
 
 
 --
@@ -385,12 +386,11 @@ INSERT INTO public.shuffle VALUES ('one', 'sad', 1) ON CONFLICT DO NOTHING;
 
 -- load via partition root public.spread
 
-INSERT INTO public.spread VALUES (1, 'sad') ON CONFLICT DO NOTHING;
 
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 0sgtOed2bYIzgFWeEfCdv54zyOw2dj4r4auMXx1OI6ci6dbQ2CyzHw4m51jc1Ub
+\unrestrict g873u4IoUouheOUk97fMahySA56duIpaDBs0xkwjJZBY0GFnhaL7HNarTON4QDV
 

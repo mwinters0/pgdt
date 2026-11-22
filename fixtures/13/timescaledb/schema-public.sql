@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict jIl8vfBcoH7d8n8JB6ETaDvp0ybse6e53LSbdhE23lKzyk2TESqOdYaOLLVacLz
+\restrict VZbiaWeTKe0zwwkjAExmSVIaugCgIsgbSn2A4iEgd6wyUxhVF06hH07rJRfQVgg
 
 -- Dumped from database version 13.13 (Ubuntu 13.13-1.pgdg22.04+1)
 -- Dumped by pg_dump version 13.23 (Debian 13.23-1.pgdg13+1)
@@ -158,5 +158,5 @@ CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON public.metrics FOR EACH ROW EX
 -- PostgreSQL database dump complete
 --
 
-\unrestrict jIl8vfBcoH7d8n8JB6ETaDvp0ybse6e53LSbdhE23lKzyk2TESqOdYaOLLVacLz
+\unrestrict VZbiaWeTKe0zwwkjAExmSVIaugCgIsgbSn2A4iEgd6wyUxhVF06hH07rJRfQVgg
 

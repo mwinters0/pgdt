@@ -2,8 +2,9 @@
 
 Slice 8.2 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), split: what
 landed is the reader and the transcoder, held to the `COPY` reference wherever
-the reference is of the same database load; `8.2.1` regenerates the three
-schemas whose `INSERT` sets are not ("What remains").
+the reference was of the same database load; `8.2.1` regenerated the three
+schemas whose `INSERT` sets were not
+([its notes](roadmap-P8.2.1-one-load-notes.md)).
 
 ## What the next slices inherit
 
@@ -40,21 +41,7 @@ schemas whose `INSERT` sets are not ("What remains").
 - **The test finds a run by its `TABLE DATA` comment** and pairs it with the
   reference's block by entry name, so a partition written through its root is
   paired with its own block, both dumps naming the root
-  (`insert/tests/fixtures.rs`). 184 generated dumps hold every row byte for byte
-  but three schemas' ("What remains").
-
-## What remains: `8.2.1`
-
-- **`objects`', `partitions`' and `timescaledb`'s `INSERT` sets are of another
-  load than their `default.sql`**: 8.1 regenerated the sets alone, so a
-  `now()` value (`objects.widgets`, TimescaleDB's catalog), a hash-on-enum
-  partition's rows (routed by the enum's OIDs: `partitions`' `feel_*`,
-  `shuffle_*`, `spread_*` at 14) and a TimescaleDB chunk's rows differ from
-  the reference's. `OTHER_LOAD` reads and transcodes their rows and holds none.
-  Regenerating each schema whole at every major (TimescaleDB at its pins)
-  makes the pair one load, moving every set's `\restrict` key and those
-  `default.sql`s' times, and the tests pinning them. Holding their rows is
-  8.5's differential too.
+  (`insert/tests/fixtures.rs`).
 
 ## Negative results
 

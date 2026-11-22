@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict CHVFnI84Fa9U3cpNUQ9620fSJ8tL0m5DHQF8CzWsSj0qxgzMFPkIbuGoFdzXKcA
+\restrict agz1qu9VUGYF3HdxHEWswZfF9mWQkhgo57smHRCKeM9HFFilu5y6WdXWMPxQqSN
 
 -- Dumped from database version 13.23 (Debian 13.23-1.pgdg13+1)
 -- Dumped by pg_dump version 13.23 (Debian 13.23-1.pgdg13+1)
@@ -276,6 +276,7 @@ INSERT INTO public.evt_z VALUES (3, 'z');
 
 INSERT INTO public.feel VALUES (1, 'sad');
 INSERT INTO public.feel VALUES (2, 'ok');
+INSERT INTO public.feel VALUES (3, 'happy');
 
 
 --
@@ -291,7 +292,6 @@ INSERT INTO public.feel_m VALUES ('unrelated');
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel VALUES (3, 'happy');
 
 
 --
@@ -311,6 +311,7 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 INSERT INTO public.shuffle VALUES (1, 'sad', 'one');
 INSERT INTO public.shuffle VALUES (2, 'ok', 'two');
+INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 
 --
@@ -319,7 +320,6 @@ INSERT INTO public.shuffle VALUES (2, 'ok', 'two');
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle VALUES ('three', 'happy', 3);
 
 
 --
@@ -343,5 +343,5 @@ INSERT INTO public.spread VALUES (1, 'sad');
 -- PostgreSQL database dump complete
 --
 
-\unrestrict CHVFnI84Fa9U3cpNUQ9620fSJ8tL0m5DHQF8CzWsSj0qxgzMFPkIbuGoFdzXKcA
+\unrestrict agz1qu9VUGYF3HdxHEWswZfF9mWQkhgo57smHRCKeM9HFFilu5y6WdXWMPxQqSN
 

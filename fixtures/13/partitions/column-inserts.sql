@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict bDBdlq1wsHzT4DgbBrmzG9MpnqBemBL0enfnc3s886VZqqQIaBF3Y2sT71IupcZ
+\restrict I3dZHqKwRki8rADOklQH8RSnerdbl6aOX6gYyq3h3IfoqsTiHu7amithkkwCekm
 
 -- Dumped from database version 13.23 (Debian 13.23-1.pgdg13+1)
 -- Dumped by pg_dump version 13.23 (Debian 13.23-1.pgdg13+1)
@@ -276,6 +276,7 @@ INSERT INTO public.evt_z (id, region) VALUES (3, 'z');
 
 INSERT INTO public.feel (id, m) VALUES (1, 'sad');
 INSERT INTO public.feel (id, m) VALUES (2, 'ok');
+INSERT INTO public.feel (id, m) VALUES (3, 'happy');
 
 
 --
@@ -291,7 +292,6 @@ INSERT INTO public.feel_m (note) VALUES ('unrelated');
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel (id, m) VALUES (3, 'happy');
 
 
 --
@@ -311,6 +311,7 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 INSERT INTO public.shuffle (id, m, note) VALUES (1, 'sad', 'one');
 INSERT INTO public.shuffle (id, m, note) VALUES (2, 'ok', 'two');
+INSERT INTO public.shuffle (id, m, note) VALUES (3, 'happy', 'three');
 
 
 --
@@ -319,7 +320,6 @@ INSERT INTO public.shuffle (id, m, note) VALUES (2, 'ok', 'two');
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle (note, m, id) VALUES ('three', 'happy', 3);
 
 
 --
@@ -343,5 +343,5 @@ INSERT INTO public.spread (id, m) VALUES (1, 'sad');
 -- PostgreSQL database dump complete
 --
 
-\unrestrict bDBdlq1wsHzT4DgbBrmzG9MpnqBemBL0enfnc3s886VZqqQIaBF3Y2sT71IupcZ
+\unrestrict I3dZHqKwRki8rADOklQH8RSnerdbl6aOX6gYyq3h3IfoqsTiHu7amithkkwCekm
 

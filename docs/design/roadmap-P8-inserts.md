@@ -263,16 +263,22 @@ prices them.
   *identically* — batches, statistics, census, counts — to the same table read
   from its `COPY` dump; but a table a plain run writes into through its root in
   another column order ("Which columns a run has"), which is held to the
-  restore's answers instead (D130), and a float's `-0`, which a restore stores
-  as `0` ("Which statements are read").
+  restore's answers instead (D130); a float's `-0`, which a restore stores
+  as `0` ("Which statements are read"); and a table TimescaleDB answers
+  `pg_dump`'s `SELECT … FROM ONLY` for otherwise than its `COPY … TO`, a
+  2.18–2.21 `hypercore` chunk and a root from 2.28 (TS5, TS8), its run held
+  to its own count and its restore's answers (D130), a compressed chunk's read
+  refusing in both (D134). Rejected: generating the `INSERT` sets under a
+  setting that makes the two agree, which no user's `pg_dump` runs with.
 - **A partition written through its root in another order is held both
   ways.** A generated hash-on-enum root whose leaf's reordered columns' types
   fit each other's has its plain sets' answers hold the rows in the root's
   columns, and its root read with its descendants is held to them in every
   `INSERT` set. `shuffle`'s refusal is held to its answers: a `default`
   data-level parse of each plain set fails at the first `restore-error`'s
-  statement, naming `public.shuffle`, `id` and `one`. The rest of those dumps
-  stays under the `COPY` differential, both opened under `ignore` (D103).
+  statement, naming `public.shuffle`, `id` and the value its error names,
+  where the load routed a row to `shuffle_z`. The rest of those dumps stays
+  under the `COPY` differential, both opened under `ignore` (D103).
   Rejected: holding the refusal alone, leaving the fitting case, the one a
   server answers row for row, untested; excluding such tables from every
   check.

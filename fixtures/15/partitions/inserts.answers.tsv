@@ -1,5 +1,4 @@
--	-	restore-error	ERROR:  invalid input syntax for type integer: "one" at character 36
--	-	restore-error	ERROR:  invalid input syntax for type integer: "two" at character 36
+-	-	restore-error	ERROR:  invalid input syntax for type integer: "three" at character 36
 public.derived	descendants	rows	2
 public.derived	descendants	row	1	x
 public.derived	descendants	row	1	x
@@ -52,15 +51,18 @@ public.hollow	only	rows	3
 public.hollow	only	row	
 public.hollow	only	row	
 public.hollow	only	row	
-public.shuffle	descendants	rows	1
-public.shuffle	descendants	row	3	happy	three
+public.shuffle	descendants	rows	2
+public.shuffle	descendants	row	1	sad	one
+public.shuffle	descendants	row	2	ok	two
 public.shuffle	only	rows	0
-public.shuffle_a	descendants	rows	1
-public.shuffle_a	descendants	row	3	happy	three
-public.shuffle_a	only	rows	1
-public.shuffle_a	only	row	3	happy	three
-public.shuffle_z	descendants	rows	0
-public.shuffle_z	only	rows	0
+public.shuffle_a	descendants	rows	0
+public.shuffle_a	only	rows	0
+public.shuffle_z	descendants	rows	2
+public.shuffle_z	descendants	row	one	sad	1
+public.shuffle_z	descendants	row	two	ok	2
+public.shuffle_z	only	rows	2
+public.shuffle_z	only	row	one	sad	1
+public.shuffle_z	only	row	two	ok	2
 public.spread	descendants	rows	1
 public.spread	descendants	row	1	sad
 public.spread	only	rows	0

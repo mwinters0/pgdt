@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict B5QCdduhthvYpTbfeYovZMoLwnesK2ZoBxBv54tIuM3g8aDAdIVeFNfDhjE2nfQ
+\restrict MlQrs5VKZxiSSmPw8heOitsOVhDEZGZfa7p4CSWk0grlOalzcOr1UEBQ281YSNF
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg13+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg13+2)
@@ -327,7 +327,8 @@ INSERT INTO public.evt_z VALUES
 -- load via partition root public.feel
 
 INSERT INTO public.feel VALUES
-	(3, 'happy');
+	(1, 'sad'),
+	(2, 'ok');
 
 
 --
@@ -345,8 +346,7 @@ INSERT INTO public.feel_m VALUES
 -- load via partition root public.feel
 
 INSERT INTO public.feel VALUES
-	(1, 'sad'),
-	(2, 'ok');
+	(3, 'happy');
 
 
 --
@@ -365,7 +365,8 @@ INSERT INTO public.hollow DEFAULT VALUES;
 -- load via partition root public.shuffle
 
 INSERT INTO public.shuffle VALUES
-	(3, 'happy', 'three');
+	(1, 'sad', 'one'),
+	(2, 'ok', 'two');
 
 
 --
@@ -375,20 +376,11 @@ INSERT INTO public.shuffle VALUES
 -- load via partition root public.shuffle
 
 INSERT INTO public.shuffle VALUES
-	('one', 'sad', 1),
-	('two', 'ok', 2);
+	('three', 'happy', 3);
 
 
 --
 -- Data for Name: spread_a; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
--- load via partition root public.spread
-
-
-
---
--- Data for Name: spread_z; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
 -- load via partition root public.spread
@@ -398,8 +390,16 @@ INSERT INTO public.spread VALUES
 
 
 --
+-- Data for Name: spread_z; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.spread
+
+
+
+--
 -- PostgreSQL database dump complete
 --
 
-\unrestrict B5QCdduhthvYpTbfeYovZMoLwnesK2ZoBxBv54tIuM3g8aDAdIVeFNfDhjE2nfQ
+\unrestrict MlQrs5VKZxiSSmPw8heOitsOVhDEZGZfa7p4CSWk0grlOalzcOr1UEBQ281YSNF
 

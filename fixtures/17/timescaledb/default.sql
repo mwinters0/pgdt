@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 6qQJm3zYcPMY3t9DvJi6rxAtWvOQon9FxdCfaRwDC9dZrEeZQm54Rbud29ySctl
+\restrict IfReTfFfjOjZY9Msfl0S4VCZfxXYfP9F6WgyoernZUNaCVmTWQ8PLLqWnQYilQG
 
 -- Dumped from database version 17.10 (Ubuntu 17.10-1.pgdg22.04+1)
 -- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
@@ -483,23 +483,23 @@ COPY _timescaledb_catalog.bgw_job (id, application_name, schedule_interval, max_
 --
 
 COPY _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, status, osm_chunk, creation_time) FROM stdin;
-4	1	_timescaledb_internal	_hyper_1_4_chunk	\N	0	f	2026-10-30 17:11:51.711178+00
-8	1	_timescaledb_internal	_hyper_1_8_chunk	\N	0	f	2026-10-30 17:11:51.714017+00
-9	2	_timescaledb_internal	_hyper_2_9_chunk	\N	0	f	2026-10-30 17:11:51.738646+00
-10	2	_timescaledb_internal	_hyper_2_10_chunk	\N	0	f	2026-10-30 17:11:51.739387+00
-11	3	_timescaledb_internal	_hyper_3_11_chunk	\N	0	f	2026-10-30 17:11:51.775584+00
-12	3	_timescaledb_internal	_hyper_3_12_chunk	\N	0	f	2026-10-30 17:11:51.776107+00
-13	4	_timescaledb_internal	compress_hyper_4_13_chunk	\N	0	f	2026-10-30 17:11:51.787011+00
-2	1	_timescaledb_internal	_hyper_1_2_chunk	13	1	f	2026-10-30 17:11:51.709687+00
-14	4	_timescaledb_internal	compress_hyper_4_14_chunk	\N	0	f	2026-10-30 17:11:51.788472+00
-15	4	_timescaledb_internal	compress_hyper_4_15_chunk	\N	0	f	2026-10-30 17:11:51.789745+00
-6	1	_timescaledb_internal	_hyper_1_6_chunk	15	1	f	2026-10-30 17:11:51.712642+00
-16	4	_timescaledb_internal	compress_hyper_4_16_chunk	\N	0	f	2026-10-30 17:11:51.791049+00
-3	1	_timescaledb_internal	_hyper_1_3_chunk	14	9	f	2026-10-30 17:11:51.710442+00
-7	1	_timescaledb_internal	_hyper_1_7_chunk	16	9	f	2026-10-30 17:11:51.713315+00
-17	5	_timescaledb_internal	_hyper_5_17_chunk	\N	0	f	2026-10-30 17:11:51.804844+00
-18	5	_timescaledb_internal	_hyper_5_18_chunk	\N	0	f	2026-10-30 17:11:51.805379+00
-19	5	_timescaledb_internal	_hyper_5_19_chunk	\N	0	f	2026-10-30 17:11:51.805802+00
+4	1	_timescaledb_internal	_hyper_1_4_chunk	\N	0	f	2026-11-22 19:56:00.445959+00
+8	1	_timescaledb_internal	_hyper_1_8_chunk	\N	0	f	2026-11-22 19:56:00.448826+00
+9	2	_timescaledb_internal	_hyper_2_9_chunk	\N	0	f	2026-11-22 19:56:00.473677+00
+10	2	_timescaledb_internal	_hyper_2_10_chunk	\N	0	f	2026-11-22 19:56:00.474408+00
+11	3	_timescaledb_internal	_hyper_3_11_chunk	\N	0	f	2026-11-22 19:56:00.510301+00
+12	3	_timescaledb_internal	_hyper_3_12_chunk	\N	0	f	2026-11-22 19:56:00.51085+00
+13	4	_timescaledb_internal	compress_hyper_4_13_chunk	\N	0	f	2026-11-22 19:56:00.521708+00
+2	1	_timescaledb_internal	_hyper_1_2_chunk	13	1	f	2026-11-22 19:56:00.444441+00
+14	4	_timescaledb_internal	compress_hyper_4_14_chunk	\N	0	f	2026-11-22 19:56:00.523188+00
+15	4	_timescaledb_internal	compress_hyper_4_15_chunk	\N	0	f	2026-11-22 19:56:00.524495+00
+6	1	_timescaledb_internal	_hyper_1_6_chunk	15	1	f	2026-11-22 19:56:00.447443+00
+16	4	_timescaledb_internal	compress_hyper_4_16_chunk	\N	0	f	2026-11-22 19:56:00.525817+00
+3	1	_timescaledb_internal	_hyper_1_3_chunk	14	9	f	2026-11-22 19:56:00.445195+00
+7	1	_timescaledb_internal	_hyper_1_7_chunk	16	9	f	2026-11-22 19:56:00.448138+00
+17	5	_timescaledb_internal	_hyper_5_17_chunk	\N	0	f	2026-11-22 19:56:00.539441+00
+18	5	_timescaledb_internal	_hyper_5_18_chunk	\N	0	f	2026-11-22 19:56:00.539986+00
+19	5	_timescaledb_internal	_hyper_5_19_chunk	\N	0	f	2026-11-22 19:56:00.540441+00
 \.
 
 
@@ -660,9 +660,9 @@ COPY _timescaledb_catalog.dimension_slice (id, chunk_id, dimension_id, range_sta
 --
 
 COPY _timescaledb_catalog.metadata (key, value, include_in_telemetry) FROM stdin;
-install_timestamp	2026-10-30 17:11:49.894939+00	t
+install_timestamp	2026-11-22 19:55:58.576845+00	t
 timescaledb_version	2.28.3	f
-exported_uuid	838320ca-0ec4-40f2-abd1-825ef096fb93	t
+exported_uuid	865f3f3f-8b08-4fd1-b820-d4e9f5d560ac	t
 \.
 
 
@@ -1280,5 +1280,5 @@ CREATE INDEX metrics_time_idx ON public.metrics USING btree ("time" DESC);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 6qQJm3zYcPMY3t9DvJi6rxAtWvOQon9FxdCfaRwDC9dZrEeZQm54Rbud29ySctl
+\unrestrict IfReTfFfjOjZY9Msfl0S4VCZfxXYfP9F6WgyoernZUNaCVmTWQ8PLLqWnQYilQG
 
