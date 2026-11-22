@@ -30,8 +30,9 @@ and no format change.
   root's: `partitions`' `shuffle_z` is refused in every `inserts`,
   `rows-per-insert` and `on-conflict-do-nothing` answers file at 13–18, the
   rows refused differing by major with the hash routing. `column-inserts`
-  names the columns and restores. STATUS's "Decisions worth another look"
-  holds what this asks of 8.3.
+  names the columns and restores. 8.3 reads such a run in the root's order
+  ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "Which columns a run
+  has").
 - **A v13 server refuses `DEFAULT` for a generated column in a multi-row
   `VALUES` list** ("cannot insert into column"), so 13's `rows-per-insert`
   restore holds none of `partitions`' `derived`, whose every column is

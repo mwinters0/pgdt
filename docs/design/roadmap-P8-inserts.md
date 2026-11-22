@@ -73,7 +73,9 @@ other table reads.
 ## Which columns a run has
 
 **A run has exactly the columns a `COPY` of the same table would list**, so a
-table reads the same whichever way it was dumped (`TableColumns`, I5).
+table reads the same whichever way it was dumped (`TableColumns`, I5) — but for
+a partition whose column order is not its root's, written through the root
+(below).
 
 - **`--column-inserts`** names them, as a `COPY` header does; `pg_dump` leaves
   a generated column out of the list, as `COPY` does.
@@ -86,6 +88,26 @@ table reads the same whichever way it was dumped (`TableColumns`, I5).
   `column1` … `columnN`, PostgreSQL's own names for an unnamed `VALUES` list's,
   read as strings. Rejected: refusing the table, which reads nothing where the
   file holds every value.
+- **A plain run written through a partition root reads in the root's order**,
+  the table its `INSERT` names, as a restore reads it — though `pg_dump` writes
+  the partition's values in the partition's order (`dumpTableData_insert`), a
+  limitation its manual states under `--inserts`. Where the orders differ, a
+  value its root column's `*_in` refuses is a refused field ("A refused field
+  in a run") and one that fits is read in the root's column, as a restore
+  stores it. Why: the input contract is SQL as a server reads it (`roadmap.md`,
+  "The input contract is valid PostgreSQL, not `pg_dump`'s output"), a
+  `-- load via partition root` comment changes no statement's meaning, and
+  with no DDL `column<N>` is the root's positional reading already. Rejected:
+  the partition's order, `pg_dump`'s intent, which a comment would select;
+  refusing such a table, whose statements the server gives a meaning; an
+  opt-in reading the partition's order.
+- **The map warns of each such partition at the metadata level**, where the
+  DDL is held and the run's TOC entry names it: the root, the partition, both
+  orders, and that its values read in the root's, as a restore reads them —
+  raised whether or not a field fails, a value that fits being otherwise
+  silent. Nothing to compare, nothing raised. That `pg_dump` writes the
+  partition's order under the root's name is owed an invariant entry, verified
+  against `dumpTableData_insert` at each major by the slice relying on it.
 - **Hand-written runs** reorder each statement's columns by name to the run's;
   statements naming different *sets* refuse the table's read, as blocks naming
   different sets do (`TableColumns::settle`).
@@ -190,7 +212,20 @@ prices them.
   `--column-inserts`, `--rows-per-insert` and `--on-conflict-do-nothing`, and
   each table, a zero-row one included, reads
   *identically* — batches, statistics, census, counts — to the same table read
-  from its `COPY` dump.
+  from its `COPY` dump; but a table a plain run writes into through its root in
+  another column order ("Which columns a run has"), which is held to the
+  restore's answers instead (D130).
+- **A partition written through its root in another order is held both
+  ways.** A generated hash-on-enum root whose leaf's reordered columns' types
+  fit each other's has its plain sets' answers hold the rows in the root's
+  columns, and its root read with its descendants is held to them in every
+  `INSERT` set. `shuffle`'s refusal is held to its answers: a `default`
+  data-level parse of each plain set fails at the first `restore-error`'s
+  statement, naming `public.shuffle`, `id` and `one`. The rest of those dumps
+  stays under the `COPY` differential, both opened under `ignore` (D103).
+  Rejected: holding the refusal alone, leaving the fitting case, the one a
+  server answers row for row, untested; excluding such tables from every
+  check.
 - **The emitter register reads `dumpTableData_insert`'s literal forms** into
   `emitters.tsv`, so a form a new major adds fails the check (D71).
 - **Hand-written fixtures** hold the ceiling's forms (`$$…$$`, `U&'…'`,
@@ -248,7 +283,8 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
    byte, a generated column apart.
 3. **The scanner recognises a run as a block.** The model's tag, `data_offset`
    and a tuple count (a cache-format bump); the run's columns, its
-   unreadable-statement record and the zero-row run settled here.
+   unreadable-statement record and the zero-row run settled here, with the
+   partition-order warning and the generated shape whose reordered types fit.
 4. **The mapping pass records a run**: census, statistics, refusals, longest
    row, checkpoints.
 5. **Reading a run**: the replay, `pgdt query`, the provider, `pgdt sql` and
