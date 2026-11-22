@@ -91,7 +91,8 @@ commits the same way, as the account their pairs must sum to.
 holds each row's contract.
 
 - [x] **8.1** Fixtures and the register: `--inserts`, `--column-inserts`, `--rows-per-insert` and `--on-conflict-do-nothing` sets for every generated schema at every routine major, the hand-written fixtures, `dumpTableData_insert`'s forms in the emitter register, the statement bound filed as an invariant; no crate code — [notes](../design/roadmap-P8.1-fixtures-notes.md)
-- [ ] **8.2** The tuple reader and transcoder over a slice, each fixture row held byte for byte to its `COPY` line
+- [x] **8.2** The tuple reader and transcoder over a slice, each fixture row held byte for byte to its `COPY` line where the `INSERT` set and its `default.sql` are of one load — [notes](../design/roadmap-P8.2-tuple-reader-notes.md)
+- [ ] **8.2.1** `objects`, `partitions` and `timescaledb` regenerated whole at every major, each `INSERT` set of its `default.sql`'s load, and their rows held byte for byte, `OTHER_LOAD` struck (`crates/pgdt-dump/src/insert/tests/fixtures.rs`)
 - [ ] **8.3** The scanner recognises a run as a block: the row-syntax tag, `data_offset` and a tuple count (cache-format bump), the run's columns, its unreadable-statement record and the zero-row run, the partition-order warning and its generated shape
 - [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest row, checkpoints
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints; the `COPY` differential over every fixture
@@ -127,4 +128,17 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A bare number in a run is transcoded as spelled, `+` and `_` dropped (8.2).** `insert/transcode.rs` hands a
+  number's spelling to its column's input function, as a `COPY` field is, where a server makes a numeric constant of
+  it first. Why: with no type at the transcoder, the spelling is what makes every `pg_dump` form (`1.500`, `1e+100`,
+  `-0`) its `COPY` field's bytes. It costs where the two readings part, all outside what a dump writes but `-0`: a
+  float `-0` reads `-0` where a restore stores `0` (`doNegate` negates the integer `0`); `ceiling.sql`'s `+1.5e+3`
+  reads `1.5e+3`, not its restore's `1500`, the test holding that spelling; a bare `007` in a text column reads
+  `007` where a server stores `7`. Reconsidering: `-0` transcoded as `0`, and 8.5's differential excepting a float
+  `-0` as it excepts a reordered partition, or a non-floor spelling canonicalized.
+- **An escape string's `\v` refuses its row (8.2)**, its value being a vertical tab from v17 and `v` before (I97),
+  and the restoring major unknown. Why: the literal rule reads nothing whose value is in doubt. Reconsidering: v17's
+  reading on every dump, as the manual's "Where PostgreSQL majors differ" reads a widened input; `pg_dump` writes no
+  `\v`, so either changes only a hand-written dump.
 

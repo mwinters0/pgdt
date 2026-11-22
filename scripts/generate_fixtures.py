@@ -722,10 +722,10 @@ def dump_flag_set(
         psql_command(name, DB_NAME, f"ALTER DATABASE {DB_NAME} SET {flags.name} = '{flags.value}'")
         try:
             cmd = DOCKER + ["exec", name, "pg_dump", *PG_DUMP_ARGS, DB_NAME]
-            result = run(cmd, stdout=subprocess.PIPE, text=True)
+            result = run(cmd, stdout=subprocess.PIPE)
         finally:
             psql_command(name, DB_NAME, f"ALTER DATABASE {DB_NAME} RESET {flags.name}")
-        out_path.write_text(result.stdout)
+        out_path.write_bytes(result.stdout)
         return out_path
     if isinstance(flags, Dumpall):
         # dumpall: the whole cluster (postgres/template1 plus DB_NAME), not
@@ -735,8 +735,10 @@ def dump_flag_set(
         cmd = DOCKER + ["exec", name, "pg_dumpall", *PG_DUMPALL_ARGS, *flags.flags]
     else:
         cmd = DOCKER + ["exec", name, "pg_dump", *PG_DUMP_ARGS, *flags, DB_NAME]
-    result = run(cmd, stdout=subprocess.PIPE, text=True)
-    out_path.write_text(result.stdout)
+    # Bytes, not text: a text read translates a raw CR inside a literal, which
+    # an `--inserts` dump writes as the value's byte (I90), into a newline.
+    result = run(cmd, stdout=subprocess.PIPE)
+    out_path.write_bytes(result.stdout)
     return out_path
 
 
@@ -939,11 +941,10 @@ def write_answers(
             )
         restored = subprocess.run(
             restore + ["-d", RESTORED_DB_NAME, "-v", "VERBOSITY=terse"],
-            input=dump.read_text(),
+            input=dump.read_bytes(),
             capture_output=True,
-            text=True,
         )
-        errors += psql_errors(restored.stderr)
+        errors += psql_errors(restored.stderr.decode())
         if timescaledb:
             post = subprocess.run(
                 query
@@ -1011,9 +1012,8 @@ def generate_timescaledb(
                     client + ["pg_dump", *remote, *PG_DUMP_ARGS, *flags, DB_NAME],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
-                    text=True,
                 )
-                out_path.write_text(dump.stdout)
+                out_path.write_bytes(dump.stdout)
                 print(f"  {TIMESCALEDB_SCHEMA}/{flag_name}: {out_path.relative_to(REPO_ROOT)} ({out_path.stat().st_size} bytes)")
             write_answers(
                 DOCKER + ["exec", "-i", name, "psql", "-U", DB_USER, "-X", "-q"],

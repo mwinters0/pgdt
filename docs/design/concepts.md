@@ -142,14 +142,31 @@ escaped ([`decisions.md`](decisions.md), "The scanner").
 - **pgdt-core** — `copy.rs`: the scanner, the decoders, the batcher and the
   gatherer all read it, so it sits below them all (D68).
 
+## The `INSERT` syntax
+
+An `INSERT` statement's table, columns and tuples, each value a constant, and
+each tuple transcoded to one `COPY`-text row, so what reads a `COPY` block's
+rows reads a run's ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "How a
+tuple reaches the pipeline").
+
+- **pgdt-dump** — `insert/`: SQL read over the lexer, which sits here, over a
+  caller-owned slice as pgdt-core's `COPY` text is, for the scanner and every
+  pass above it (D68).
+
+**Not in one place.** A statement's end is found twice: pgdt-dump's
+`map/statement.rs` ends one at a line whose last byte is a `;`, and
+`insert/read.rs` at psql's `;`, the first outside every region and
+parenthesis.
+
 ## SQL lexing
 
 Which bytes of a line outside a `COPY` block are code, and which are inside a
 string, a quoted identifier or a comment; an identifier read as the server
 reads it; a type name canonicalized.
 
-- **pgdt-dump** — `lex.rs`: read by the scanner, the map's statement scan
-  and the DDL grammar.
+- **pgdt-dump** — `lex.rs`: read by the scanner, the map's statement scan,
+  the DDL grammar and the `INSERT` reader, which reads values off the region
+  boundaries it reports.
 - **pgdt-core** — `identifier.rs`: the SQL identifier rule, the cursor the
   `COPY` header, the DDL grammar and the collation lookup read with, and a
   type name's canonical form, read by the DDL grammar and by the catalog and
@@ -498,7 +515,7 @@ The fixture tree and its generator, and what every crate's tests address the
 fixtures by: the tree's enumerator, the sandboxes a test writes a cache beside, the multi-database
 concatenation, the fields PostgreSQL refuses and how a sweep maps past them, a
 fixture mapped beside its cache, the eager pass the mapping pass is held to,
-the server's answers beside a dump, and the hand-written dump
+the server's answers beside a dump, and the hand-written dumps
 ([`decisions.md`](decisions.md), "D68", "D69").
 
 - **pgdt-fixtures** — `lib.rs`, `refused.rs`, `parsed.rs`, `eager.rs`, `answers.rs`: a

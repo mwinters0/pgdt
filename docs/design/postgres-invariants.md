@@ -6088,7 +6088,8 @@ tighter bound. A field's input function may refuse less (I71's scope limit).
 
 **Relied on by:** [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "The row
 unit, and the positions the map records": a statement, and so a tuple, past
-the bound is refused as a line past I71's is.
+the bound is refused as a line past I71's is; `crates/pgdt-dump/src/insert/read.rs`,
+`InsertReader::statement`, whose `;` is psql's.
 
 **Re-verify.**
 
@@ -6104,3 +6105,36 @@ grep -n -A3 'len < 4' src/backend/libpq/pqcomm.c
 The first two show a statement collected across lines with nothing ahead of
 its first token, the third psql's and libpq's buffer ceiling, the fourth the
 query message's limit (absent at 13), the last the length word held to it.
+
+---
+
+## I97 — An escape string's `\v` is a vertical tab from v17, and a `v` before
+
+**Claim.** In an `E''` string, and in a plain one under
+`standard_conforming_strings = off`, the server's lexer reads `\v` as byte
+`0x0B` from v17 and as the letter `v` at v13 to v16. Every other escape it reads
+alike at all six majors. `pg_dump` writes no `\v`: it writes no `E''`, and under
+`off` doubles every backslash (I50).
+
+**Proof.** `src/backend/parser/scan.l`, `unescape_single_char`, which gained
+`case 'v'` in upstream `ae6d06f0968` ("Handle \v as a whitespace character in
+parsers", 2023-07-06), first released in 17 and not back-patched.
+
+**Scope limit.** The server's lexer only: psql's (`psqlscan.l`) decides where a
+literal ends, which no escape's meaning moves. Which major restores a dump is
+the restorer's.
+
+**Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 (source).
+
+**Relied on by:** `crates/pgdt-dump/src/insert/transcode.rs`,
+`escape_string`, which refuses a `\v` as a literal whose value is the restoring
+server's major's.
+
+**Re-verify.**
+
+```sh
+cd /mnt/wd12t/upstream/postgres
+for v in release-v*; do echo "$v $(grep -c "case 'v':" "$v/src/backend/parser/scan.l")"; done
+```
+
+It prints `0` for 13 to 16 and `1` from 17.

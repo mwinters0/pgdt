@@ -3768,6 +3768,7 @@ dependencies = [
  "libc",
  "memchr",
  "pgdt-core",
+ "pgdt-fixtures",
  "pgdt-io",
  "pgdt-model",
  "serde",

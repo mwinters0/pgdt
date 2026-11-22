@@ -185,8 +185,7 @@ INSERT INTO public.escapes (codepoint, value) VALUES (10, '
 ');
 INSERT INTO public.escapes (codepoint, value) VALUES (11, '');
 INSERT INTO public.escapes (codepoint, value) VALUES (12, '');
-INSERT INTO public.escapes (codepoint, value) VALUES (13, '
-');
+INSERT INTO public.escapes (codepoint, value) VALUES (13, '');
 INSERT INTO public.escapes (codepoint, value) VALUES (14, '');
 INSERT INTO public.escapes (codepoint, value) VALUES (15, '');
 INSERT INTO public.escapes (codepoint, value) VALUES (16, '');

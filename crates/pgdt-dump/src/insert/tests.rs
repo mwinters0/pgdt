@@ -1,0 +1,268 @@
+use super::*;
+
+mod fixtures;
+
+/// What reading one statement handed on: its header, and each tuple's
+/// `COPY` row with every `DEFAULT` left out, or the field's refusal.
+#[derive(Debug, Default)]
+struct Read {
+    header: Option<Header>,
+    rows: Vec<Result<String, Refusal>>,
+    tuples: Vec<Range<usize>>,
+}
+
+struct Collect<'s> {
+    src: &'s [u8],
+    read: Read,
+}
+
+impl Tuples for Collect<'_> {
+    fn header(&mut self, header: &Header) {
+        assert!(self.read.header.is_none(), "a second header");
+        self.read.header = Some(header.clone());
+    }
+
+    fn tuple(&mut self, tuple: &Tuple<'_>) {
+        let mut row = Vec::new();
+        let keep = |k: usize| tuple.fields[k].value != Value::Default;
+        let row =
+            transcode(self.src, tuple, keep, &mut row).map(|()| String::from_utf8(row).unwrap());
+        self.read.rows.push(row);
+        self.read.tuples.push(tuple.start..tuple.end);
+    }
+}
+
+fn read_under(sql: &str, standard_strings: bool) -> (Statement, Read) {
+    let mut collect = Collect { src: sql.as_bytes(), read: Read::default() };
+    let statement = InsertReader::new(standard_strings).statement(sql.as_bytes(), 0, &mut collect);
+    (statement, collect.read)
+}
+
+fn read(sql: &str) -> (Statement, Read) {
+    read_under(sql, true)
+}
+
+/// The rows of a statement read whole.
+fn rows(sql: &str) -> Vec<String> {
+    let (statement, read) = read(sql);
+    assert_eq!(statement.refused, None, "{sql}");
+    assert_eq!(statement.end, sql.trim_end().len(), "{sql}");
+    read.rows.into_iter().map(|row| row.unwrap()).collect()
+}
+
+fn row(sql: &str) -> String {
+    let mut rows = rows(sql);
+    assert_eq!(rows.len(), 1, "{sql}");
+    rows.pop().unwrap()
+}
+
+/// The construct refusing a statement.
+fn refused(sql: &str) -> Construct {
+    let (statement, _) = read(sql);
+    statement.refused.unwrap_or_else(|| panic!("read: {sql}")).construct
+}
+
+/// The construct refusing a statement's only row at transcoding.
+fn refused_row(sql: &str) -> Construct {
+    let (statement, mut read) = read(sql);
+    assert_eq!(statement.refused, None, "{sql}");
+    read.rows.pop().unwrap().unwrap_err().construct
+}
+
+#[test]
+fn a_header_names_the_table_and_columns_as_the_server_reads_them() {
+    let (_, found) =
+        read("INSERT INTO public.\"Odd \"\"name\"\"\" (id, \"Label\") VALUES (1, 'a');");
+    let header = found.header.unwrap();
+    assert_eq!(header.schema.as_deref(), Some("public"));
+    assert_eq!(header.table, "Odd \"name\"");
+    assert_eq!(header.columns, ["id", "Label"]);
+    let (_, found) = read("insert into Widgets values (1);");
+    let header = found.header.unwrap();
+    assert_eq!((header.schema, header.table, header.columns.len()), (None, "widgets".into(), 0));
+}
+
+#[test]
+fn every_form_pg_dump_writes_transcodes_to_its_copy_field() {
+    assert_eq!(
+        row(
+            "INSERT INTO t VALUES (1, -2, 1.500, -1.5e-07, 'NaN', true, false, NULL, B'0101', 'it''s');"
+        ),
+        "1\t-2\t1.500\t-1.5e-07\tNaN\tt\tf\t\\N\t0101\tit's",
+    );
+    assert_eq!(
+        row("INSERT INTO t VALUES ('a\tb\\c\r\nd\u{b}e\u{8}f\u{c}');"),
+        "a\\tb\\\\c\\r\\nd\\ve\\bf\\f"
+    );
+    assert_eq!(row("INSERT INTO t VALUES ('\\N');"), "\\\\N");
+    assert_eq!(
+        row("INSERT INTO t (a, b) OVERRIDING SYSTEM VALUE VALUES (1, 'x') ON CONFLICT DO NOTHING;"),
+        "1\tx"
+    );
+}
+
+#[test]
+fn rows_per_insert_holds_one_tuple_per_parenthesis_and_a_literal_may_span_lines() {
+    let sql = "INSERT INTO t VALUES\n\t(1, 'a'),\n\t(2, 'two\nlines; (here)'),\n\t(3, NULL);";
+    assert_eq!(rows(sql), ["1\ta", "2\ttwo\\nlines; (here)", "3\t\\N"]);
+    let (statement, read) = read(sql);
+    assert_eq!(&sql[read.tuples[1].clone()], "(2, 'two\nlines; (here)')");
+    assert_eq!(statement.semicolon, Some(sql.len() - 1));
+}
+
+#[test]
+fn default_values_is_one_field_less_row_and_a_generated_column_one_default() {
+    let (statement, read) = read("INSERT INTO t DEFAULT VALUES;");
+    assert_eq!(statement.refused, None);
+    assert_eq!(read.rows, [Ok(String::new())]);
+    assert_eq!(row("INSERT INTO t VALUES (1, DEFAULT, 'x');"), "1\tx");
+    assert_eq!(refused("INSERT INTO t (a) DEFAULT VALUES;"), Construct::Syntax);
+    assert_eq!(refused("INSERT INTO t DEFAULT VALUES, (1);"), Construct::Syntax);
+}
+
+#[test]
+fn a_kept_default_refuses_its_row() {
+    let sql = b"INSERT INTO t VALUES (1, DEFAULT);";
+    struct Keep(Option<Refusal>);
+    impl Tuples for Keep {
+        fn header(&mut self, _: &Header) {}
+        fn tuple(&mut self, tuple: &Tuple<'_>) {
+            self.0 =
+                transcode(b"INSERT INTO t VALUES (1, DEFAULT);", tuple, |_| true, &mut Vec::new())
+                    .err();
+        }
+    }
+    let mut keep = Keep(None);
+    InsertReader::new(true).statement(sql, 0, &mut keep);
+    assert_eq!(keep.0, Some(Refusal { construct: Construct::Default, at: 25 }));
+}
+
+#[test]
+fn the_forms_between_floor_and_ceiling_read() {
+    assert_eq!(row("INSERT INTO t VALUES ($$it's$$, $a$x $ 'y'$a$);"), "it's\tx $ 'y'");
+    assert_eq!(
+        row(
+            "INSERT INTO t VALUES (E'a\\nb', E'\\x41\\101\\u00e9\\U0001F600', E'\\q\\'', e'\\uD83D\\uDE00');"
+        ),
+        "a\\nb\tAAé😀\tq'\t😀",
+    );
+    assert_eq!(
+        row("INSERT INTO t VALUES (U&'d\\0061t\\+000061', U&'d!0021a' UESCAPE '!', U&'\\\\');"),
+        "data\td!a\t\\\\"
+    );
+    assert_eq!(row("INSERT INTO t VALUES (X'1F', x'0', B'');"), "00011111\t0000\t");
+    assert_eq!(
+        row("INSERT INTO t VALUES (+1, +1.5e+3, 1_000_000, 1_000.000_1, .5);"),
+        "1\t1.5e+3\t1000000\t1000.0001\t.5"
+    );
+}
+
+#[test]
+fn a_literal_continued_across_a_newline_is_one_value() {
+    assert_eq!(row("INSERT INTO t VALUES ('ab'\n  'cd', E'\\n' -- here\n'\\t');"), "abcd\t\\n\\t");
+    assert_eq!(refused("INSERT INTO t VALUES ('ab' 'cd');"), Construct::Syntax);
+}
+
+#[test]
+fn under_standard_conforming_strings_off_a_backslash_escapes() {
+    let (statement, read) =
+        read_under("INSERT INTO t VALUES ('\\\\', 'it\\'s', E'x', 'a''b');", false);
+    assert_eq!(statement.refused, None);
+    assert_eq!(read.rows, [Ok("\\\\\tit's\tx\ta'b".into())]);
+    let (statement, _) = read_under("INSERT INTO t VALUES (U&'x');", false);
+    assert_eq!(statement.refused.unwrap().construct, Construct::Literal);
+}
+
+#[test]
+fn comments_and_semicolons_inside_regions_end_nothing() {
+    let sql = "INSERT INTO t /* a; (comment */ VALUES -- (also;\n\t(1, ';', \"x;\" );";
+    assert_eq!(refused(sql), Construct::Expression);
+    let sql = "INSERT INTO t /* a; /* nested */ ( */ VALUES -- (also;\n\t(1, ';');";
+    assert_eq!(rows(sql), ["1\t;"]);
+}
+
+#[test]
+fn a_statement_ends_at_its_semicolon_and_a_slice_without_one_is_unended() {
+    let sql = "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2);";
+    let (statement, _) = read(sql);
+    assert_eq!((statement.semicolon, statement.end), (Some(24), 25));
+    let mut collect = Collect { src: sql.as_bytes(), read: Read::default() };
+    let next = InsertReader::new(true).statement(sql.as_bytes(), 25, &mut collect);
+    assert_eq!((next.end, collect.read.rows), (sql.len(), vec![Ok("2".into())]));
+    let (statement, read) = read("INSERT INTO t VALUES (1), (2");
+    assert_eq!((statement.semicolon, statement.end, read.rows.len()), (None, 28, 1));
+}
+
+#[test]
+fn each_construct_past_the_ceiling_is_named_and_read_to_its_end() {
+    for (sql, construct) in [
+        ("WITH w AS (SELECT 1) INSERT INTO t VALUES (1);", Construct::With),
+        ("INSERT INTO t SELECT 1;", Construct::Select),
+        ("INSERT INTO t VALUES (1) ORDER BY 1;", Construct::Select),
+        ("INSERT INTO t OVERRIDING USER VALUE VALUES (1);", Construct::OverridingUserValue),
+        ("INSERT INTO t VALUES (1) ON CONFLICT (id) DO NOTHING;", Construct::OnConflict),
+        ("INSERT INTO t VALUES (1) ON CONFLICT DO UPDATE SET a = 1;", Construct::OnConflict),
+        ("INSERT INTO t VALUES (1) RETURNING id;", Construct::Returning),
+        ("INSERT INTO t VALUES ('1'::integer);", Construct::Cast),
+        ("INSERT INTO t VALUES (CAST('2' AS integer));", Construct::Cast),
+        ("INSERT INTO t VALUES (date '2020-01-01');", Construct::Cast),
+        ("INSERT INTO t VALUES (lower('A'));", Construct::FunctionCall),
+        ("INSERT INTO t VALUES (1 + 1);", Construct::Operator),
+        ("INSERT INTO t VALUES (- 1);", Construct::Operator),
+        ("INSERT INTO t VALUES ('a' || 'b');", Construct::Operator),
+        ("INSERT INTO t VALUES (true AND false);", Construct::Operator),
+        ("INSERT INTO t VALUES (ARRAY[1, 2]);", Construct::Expression),
+        ("INSERT INTO t VALUES ((1));", Construct::Expression),
+        ("INSERT INTO t VALUES (CURRENT_DATE);", Construct::Expression),
+        ("INSERT INTO t VALUES ('a' COLLATE \"C\");", Construct::Expression),
+        ("INSERT INTO t VALUES (0x1F);", Construct::Literal),
+        ("INSERT INTO t VALUES (1_);", Construct::Literal),
+        ("INSERT INTO t VALUES (1__0);", Construct::Literal),
+        ("INSERT INTO t VALUES (1abc);", Construct::Literal),
+        ("INSERT INTO t VALUES (1e);", Construct::Literal),
+        ("INSERT INTO t VALUES (U&'x' UESCAPE '+');", Construct::Literal),
+        ("INSERT INTO t VALUES ($1);", Construct::Syntax),
+        ("INSERT INTO t VALUES ();", Construct::Syntax),
+        ("INSERT INTO t VALUES (1), (1, 2);", Construct::Syntax),
+        ("INSERT INTO t (a, b) VALUES (1);", Construct::Syntax),
+        ("INSERT INTO a.b.c VALUES (1);", Construct::Syntax),
+        ("UPDATE t SET a = 1;", Construct::Syntax),
+        ("INSERT INTO t VALUES (1) \\g", Construct::Syntax),
+    ] {
+        let (statement, _) = read(sql);
+        assert_eq!(statement.refused.map(|r| r.construct), Some(construct), "{sql}");
+        if !sql.ends_with("\\g") {
+            assert_eq!(statement.semicolon, Some(sql.len() - 1), "{sql}");
+        }
+    }
+}
+
+#[test]
+fn a_refusal_names_the_token_that_made_it() {
+    let sql = "INSERT INTO t VALUES (1, lower('A'));";
+    assert_eq!(read(sql).0.refused, Some(Refusal { construct: Construct::FunctionCall, at: 25 }));
+    let sql = "INSERT INTO t VALUES (1 + 1);";
+    assert_eq!(read(sql).0.refused, Some(Refusal { construct: Construct::Operator, at: 24 }));
+}
+
+#[test]
+fn a_literal_the_server_lexer_refuses_or_whose_meaning_differs_by_major_refuses_its_row() {
+    for sql in [
+        "INSERT INTO t VALUES (E'\\v');",
+        "INSERT INTO t VALUES (E'\\u12');",
+        "INSERT INTO t VALUES (E'\\uD83D');",
+        "INSERT INTO t VALUES (E'\\uDE00');",
+        "INSERT INTO t VALUES (E'\\u0000');",
+        "INSERT INTO t VALUES (E'\\000');",
+        "INSERT INTO t VALUES (E'\\xff');",
+        "INSERT INTO t VALUES (E'\\U00110000');",
+        "INSERT INTO t VALUES (U&'\\00');",
+        "INSERT INTO t VALUES (U&'\\D83D');",
+        "INSERT INTO t VALUES (U&'\\q');",
+        "INSERT INTO t VALUES (X'1G');",
+    ] {
+        assert_eq!(refused_row(sql), Construct::Literal, "{sql}");
+    }
+    // Valid UTF-8 made by octal escapes, as the server accepts it.
+    assert_eq!(row("INSERT INTO t VALUES (E'\\303\\251');"), "é");
+}

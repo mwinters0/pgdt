@@ -21,6 +21,9 @@
 //! inside any of these opens no body (`docs/design/decisions.md`, "D23"), and
 //! `crate::map::statement`'s `StatementScan` lexes a statement's lines with the
 //! same rules, so a statement's end agrees with the scanner's regions.
+//! [`crate::insert`]'s reader reads an `INSERT`'s values off the
+//! [`Boundary`]s [`Lexer::line_boundaries`] reports, so a value is a region
+//! the scanner sees too.
 //!
 //! **Line at a time.** Every caller holds whole lines, and nothing in a
 //! region boundary straddles a newline but the regions themselves, which is
@@ -53,6 +56,60 @@ pub(crate) enum Region {
     /// A dollar-quoted body, closed by exactly this delimiter, both `$`s
     /// included.
     Dollar(Box<[u8]>),
+}
+
+/// What a literal's prefix makes it, read off the bytes before its `'`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Prefix {
+    /// None: a standard string, read by [`Quote::Plain`] or [`Quote::Escape`]
+    /// as `standard_conforming_strings` says.
+    None,
+    /// `E'…'`.
+    Escape,
+    /// `B'…'`.
+    Bits,
+    /// `X'…'`.
+    Hex,
+    /// `U&'…'`.
+    Unicode,
+}
+
+/// Where a region opens or closes inside a line, each offset into the line —
+/// what a caller reading what the regions hold is told, beside the code runs
+/// every caller is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Boundary {
+    /// A literal opens: its prefix from `start`, its `'` at `quote`.
+    /// `continued` where it continues the literal before it across a newline
+    /// (`scan.l`'s `quotecontinue`), being then of that one's kind and
+    /// unprefixed.
+    Literal { start: usize, quote: usize, prefix: Prefix, continued: bool },
+    /// A `"…"` identifier opens at its `"`.
+    Identifier(usize),
+    /// A `/* */` comment opens at its `/`; its nested comments open nothing.
+    Comment(usize),
+    /// A dollar-quoted body opens, its delimiter at `start..end`.
+    Dollar { start: usize, end: usize },
+    /// The open region closes, `end` just past what closes it.
+    Close(usize),
+}
+
+/// What is told of a line's [`Boundary`]s.
+pub(crate) trait Boundaries {
+    fn boundary(&mut self, boundary: Boundary);
+}
+
+/// Nothing is: the scanner and the statement scan, which want the regions'
+/// extents alone.
+impl Boundaries for () {
+    #[inline]
+    fn boundary(&mut self, _: Boundary) {}
+}
+
+impl Boundaries for Vec<Boundary> {
+    fn boundary(&mut self, boundary: Boundary) {
+        self.push(boundary);
+    }
 }
 
 /// What lexing one line found, beyond where it left the [`Lexer`].
@@ -96,7 +153,7 @@ const STOP: [bool; 256] = {
 };
 
 /// `scan.l`'s `ident_start`, which is also `dolq_start`.
-const fn ident_start(b: u8) -> bool {
+pub(crate) const fn ident_start(b: u8) -> bool {
     b.is_ascii_alphabetic() || b == b'_' || b >= 0x80
 }
 
@@ -145,7 +202,22 @@ impl Lexer {
     /// and a meta-command from its backslash on — which is what a caller counting
     /// parentheses wants, a paren never being one, though not necessarily as
     /// one maximal run.
-    pub fn line(&mut self, line: &[u8], mut code: impl FnMut(&[u8])) -> LineLex {
+    pub fn line(&mut self, line: &[u8], code: impl FnMut(&[u8])) -> LineLex {
+        self.lex(line, code, &mut ())
+    }
+
+    /// Lex one line as [`line`](Self::line) does, telling `found` where each
+    /// region opens and closes in it.
+    pub fn line_boundaries(&mut self, line: &[u8], found: &mut impl Boundaries) -> LineLex {
+        self.lex(line, |_| {}, found)
+    }
+
+    fn lex(
+        &mut self,
+        line: &[u8],
+        mut code: impl FnMut(&[u8]),
+        found: &mut impl Boundaries,
+    ) -> LineLex {
         let mut dollar = matches!(self.region, Region::Dollar(_));
         if let Some((_, newline)) = &mut self.continuation {
             *newline = true;
@@ -173,15 +245,26 @@ impl Lexer {
                     }
                     match line[stop] {
                         b'\'' => {
-                            let quote = match self.continuation.take() {
-                                Some((quote, true)) => quote,
-                                _ => self.quote_at(line, boundary, stop),
+                            let (quote, prefix, start, continued) = match self.continuation.take() {
+                                Some((quote, true)) => (quote, Prefix::None, stop, true),
+                                _ => {
+                                    let (quote, prefix, start) =
+                                        self.quote_at(line, boundary, stop);
+                                    (quote, prefix, start, false)
+                                }
                             };
+                            found.boundary(Boundary::Literal {
+                                start,
+                                quote: stop,
+                                prefix,
+                                continued,
+                            });
                             self.region = Region::Quoted(quote);
                             i = stop + 1;
                         }
                         b'"' => {
                             self.continuation = None;
+                            found.boundary(Boundary::Identifier(stop));
                             self.region = Region::Identifier;
                             i = stop + 1;
                         }
@@ -196,6 +279,7 @@ impl Lexer {
                         }
                         b'/' if line.get(stop + 1) == Some(&b'*') => {
                             self.continuation = None;
+                            found.boundary(Boundary::Comment(stop));
                             self.region = Region::Comment(1);
                             i = stop + 2;
                         }
@@ -218,6 +302,7 @@ impl Lexer {
                                     boundary = end;
                                 }
                                 DollarToken::Delimiter(end) => {
+                                    found.boundary(Boundary::Dollar { start: stop, end });
                                     self.region = Region::Dollar(line[stop..end].into());
                                     dollar = true;
                                     i = end;
@@ -233,11 +318,11 @@ impl Lexer {
                 }
                 Region::Quoted(quote) => {
                     let quote = *quote;
-                    let found = match quote {
+                    let next = match quote {
                         Quote::Escape => memchr::memchr2(b'\'', b'\\', &line[i..]),
                         Quote::Plain | Quote::Bits => memchr::memchr(b'\'', &line[i..]),
                     };
-                    let Some(k) = found else { break };
+                    let Some(k) = next else { break };
                     let p = i + k;
                     if line[p] == b'\\' {
                         // Escapes the next byte, or the newline itself.
@@ -249,6 +334,7 @@ impl Lexer {
                         self.continuation = Some((quote, false));
                         i = p + 1;
                         boundary = i;
+                        found.boundary(Boundary::Close(i));
                     }
                 }
                 Region::Identifier => {
@@ -260,6 +346,7 @@ impl Lexer {
                         self.region = Region::Code;
                         i = p + 1;
                         boundary = i;
+                        found.boundary(Boundary::Close(i));
                     }
                 }
                 Region::Comment(depth) => {
@@ -276,6 +363,7 @@ impl Lexer {
                             if *depth == 0 {
                                 self.region = Region::Code;
                                 boundary = i;
+                                found.boundary(Boundary::Close(i));
                             }
                         }
                         _ => i = p + 1,
@@ -286,6 +374,7 @@ impl Lexer {
                     i += k + tag.len();
                     self.region = Region::Code;
                     boundary = i;
+                    found.boundary(Boundary::Close(i));
                 }
             }
         }
@@ -293,22 +382,26 @@ impl Lexer {
     }
 
     /// The kind of literal a `'` at `at` opens, read off the prefix before
-    /// it: `E`, `B`, `X` or `U&` when that prefix starts its token.
-    fn quote_at(&self, line: &[u8], boundary: usize, at: usize) -> Quote {
+    /// it — `E`, `B`, `X` or `U&` when that prefix starts its token — and
+    /// where its prefix starts.
+    fn quote_at(&self, line: &[u8], boundary: usize, at: usize) -> (Quote, Prefix, usize) {
         // Whether `line[k]` is a byte of the token running into the quote.
         let token = |k: Option<usize>| k.is_some_and(|k| k >= boundary && ident_cont(line[k]));
         let before = |n: usize| at.checked_sub(n).filter(|&k| k >= boundary);
         match before(1).map(|k| line[k]) {
-            Some(b'e' | b'E') if !token(at.checked_sub(2)) => Quote::Escape,
-            Some(b'b' | b'B' | b'x' | b'X') if !token(at.checked_sub(2)) => Quote::Bits,
+            Some(b'e' | b'E') if !token(at.checked_sub(2)) => {
+                (Quote::Escape, Prefix::Escape, at - 1)
+            }
+            Some(b'b' | b'B') if !token(at.checked_sub(2)) => (Quote::Bits, Prefix::Bits, at - 1),
+            Some(b'x' | b'X') if !token(at.checked_sub(2)) => (Quote::Bits, Prefix::Hex, at - 1),
             Some(b'&')
                 if before(2).is_some_and(|k| matches!(line[k], b'u' | b'U'))
                     && !token(at.checked_sub(3)) =>
             {
-                Quote::Plain
+                (Quote::Plain, Prefix::Unicode, at - 2)
             }
-            _ if self.standard_strings => Quote::Plain,
-            _ => Quote::Escape,
+            _ if self.standard_strings => (Quote::Plain, Prefix::None, at),
+            _ => (Quote::Escape, Prefix::None, at),
         }
     }
 }

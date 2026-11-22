@@ -1,9 +1,12 @@
 //! The parsers and the cache: the SQL lexer, the scanner, the DDL statement
-//! grammar, the map builder, the preamble's prepass, and persisting and
-//! reloading the model (`docs/design/decisions.md`, "D68"). No Arrow (D74).
+//! grammar, the `INSERT` reader, the map builder, the preamble's prepass, and
+//! persisting and reloading the model (`docs/design/decisions.md`, "D68"). No Arrow (D74).
 
 pub mod cache;
 mod ddl;
+// Read by its tests alone until the scanner recognises a run as a block.
+#[cfg_attr(not(test), expect(dead_code, unused_imports))]
+mod insert;
 mod lex;
 mod map;
 mod preamble;

@@ -1,7 +1,8 @@
 //! The fixture vocabulary every crate's tests speak: where the fixtures are,
 //! the sweep's enumerator, the sandboxes, the multi-database concatenation,
 //! the fields PostgreSQL refuses, a fixture mapped beside its cache, the
-//! server's answers beside a dump, and the hand-written `edge_cases.sql`.
+//! server's answers beside a dump, and the hand-written dumps: `edge_cases.sql`
+//! and the `INSERT` dumps under `inserts/`.
 //!
 //! Each `tests/*.rs` file is its own crate, so without one shared home every
 //! file that needs a fixture path carries its own copy of one — and copies of
@@ -36,6 +37,24 @@ use std::path::{Path, PathBuf};
 /// output for the `edge_cases` schema. The two are unrelated files.
 pub fn edge_cases() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("edge_cases.sql")
+}
+
+/// The **hand-written** `INSERT` dumps under `inserts/` beside this crate's
+/// manifest, each `pg_dump --inserts` output edited by hand where its header
+/// says, holding the forms no generated set writes ([`inserts`]).
+pub const HAND_WRITTEN_INSERTS: [&str; 5] = [
+    "ceiling",
+    "column-inserts-generated",
+    "data-only",
+    "refused",
+    "standard-conforming-strings-off",
+];
+
+/// One of the [`HAND_WRITTEN_INSERTS`], and its `COPY` reference: the
+/// server's own `COPY` dump of a restore of it.
+pub fn inserts(name: &str) -> (PathBuf, PathBuf) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("inserts");
+    (dir.join(format!("{name}.sql")), dir.join(format!("{name}.copy.sql")))
 }
 
 /// The root of the generated fixture tree, laid out as

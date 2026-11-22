@@ -174,3 +174,45 @@ fn the_setting_line_parses_as_pg_dump_writes_it() {
     assert_eq!(parse("SET standard_conforming_strings = off"), None);
     assert_eq!(parse("SET client_encoding = 'UTF8';"), None);
 }
+
+#[test]
+fn each_region_is_told_where_it_opens_and_closes() {
+    let mut lexer = Lexer::new();
+    let mut found = Vec::new();
+    lexer.line_boundaries(b"x E'a' \"b\" /* c /* d */ */ $t$e$t$ U&'f' 'g", &mut found);
+    lexer.line_boundaries(b"h' 'i'", &mut found);
+    assert_eq!(
+        found,
+        [
+            Boundary::Literal { start: 2, quote: 3, prefix: Prefix::Escape, continued: false },
+            Boundary::Close(6),
+            Boundary::Identifier(7),
+            Boundary::Close(10),
+            Boundary::Comment(11),
+            Boundary::Close(26),
+            Boundary::Dollar { start: 27, end: 30 },
+            Boundary::Close(34),
+            Boundary::Literal { start: 35, quote: 37, prefix: Prefix::Unicode, continued: false },
+            Boundary::Close(40),
+            Boundary::Literal { start: 41, quote: 41, prefix: Prefix::None, continued: false },
+            Boundary::Close(2),
+            Boundary::Literal { start: 3, quote: 3, prefix: Prefix::None, continued: false },
+            Boundary::Close(6),
+        ],
+    );
+    let mut found = Vec::new();
+    lexer.line_boundaries(b"B'1'", &mut found);
+    lexer.line_boundaries(b"  -- between", &mut found);
+    lexer.line_boundaries(b"'0' X'f'", &mut found);
+    assert_eq!(
+        found,
+        [
+            Boundary::Literal { start: 0, quote: 1, prefix: Prefix::Bits, continued: false },
+            Boundary::Close(4),
+            Boundary::Literal { start: 0, quote: 0, prefix: Prefix::None, continued: true },
+            Boundary::Close(3),
+            Boundary::Literal { start: 4, quote: 5, prefix: Prefix::Hex, continued: false },
+            Boundary::Close(8),
+        ],
+    );
+}

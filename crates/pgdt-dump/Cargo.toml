@@ -36,6 +36,8 @@ libc = { workspace = true }
 # memory at a spacing the test states (`pgdt_io::internal::gzip_indexed_in_memory`).
 flate2 = { workspace = true }
 pgdt-io = { path = "../pgdt-io", features = ["serde", "test-support"] }
+# The fixtures' paths, which the `INSERT` reader's rows are held to.
+pgdt-fixtures = { path = "../pgdt-fixtures" }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 

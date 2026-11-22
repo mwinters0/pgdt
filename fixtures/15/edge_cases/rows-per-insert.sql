@@ -194,8 +194,7 @@ INSERT INTO public.escapes VALUES
 	(11, ''),
 	(12, '');
 INSERT INTO public.escapes VALUES
-	(13, '
-'),
+	(13, ''),
 	(14, '');
 INSERT INTO public.escapes VALUES
 	(15, ''),
