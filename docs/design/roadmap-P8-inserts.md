@@ -70,6 +70,54 @@ not fail a parse.** The map records the run as unreadable at that statement's
 line, and a read of its table refuses naming the line and the construct; every
 other table reads.
 
+**A bare number is the constant the server makes of it, assigned to its column
+as the server assigns it.** `scan.l` and `make_const` type it `int4`, `int8` or
+`numeric`, a leading `-` negating it in place (`doNegate`), and the column's
+assignment cast from that type decides the value. So a numeric column reads it
+as spelled but for an integer-form `-0`, which is the integer `0`: a float
+column reads `0` where `pg_dump` wrote `float8out`'s `-0`, the round trip's
+loss and not ours, which the manual states. A string column, and a no-DDL
+`column<N>`, reads the constant's output (`007` as `7`, `1e3` as `1000`). A
+column no assignment cast from those types reaches — `bool`, `date`, `json`
+among them — refuses it as a field ("A refused field in a run"), the server
+refusing the statement. An integer column takes a `numeric` constant as the
+cast does, rounded half away from zero (`1.5` as `2`) and refused as a field
+past its range: the server accepts it, so neither a field refusal nor our
+shortfall says what a restore does. The run's columns give each kept column its class where
+8.3 transcodes. Why: the input contract is SQL as a server reads it, as a
+partition written through its root reads; the ceiling gives no value a meaning
+no server gives. Rejected: the spelling handed to every column's input, which
+reads `1` in a `bool` column as `true` where every server refuses it; the
+source database's value, which its `COPY` holds and a restore of the run does
+not; a bare number refused in a string column, valid SQL refused for no saving.
+
+**An escape string's `\v` is our shortfall**: v17 reads it as a vertical tab
+and v13 to v16 as `v` (I97), and which major restores a dump is not the dump's
+to say, so either reading is a meaning some supported server does not give.
+Rejected: v17's reading as the newest major's, the ceiling's rule for a
+widening, which this is not; v13–v16's, as `KD84` reads an `oid`, a reading
+filed as a deficiency, there to keep a field from failing a parse where this
+refusal costs one table.
+
+**A reader may declare a floor on the restoring major**, opting into what the
+majors from it read. The literal rule's majors are every supported one; under
+a floor they are those from it, so a spelling is read where they all give it
+one meaning, refused where they all refuse it, and our shortfall where they
+still disagree. A floor of 17 reads `\v` as a vertical tab. This phase builds
+what `\v` needs; `KD84`'s `oid` and the narrowings (I82, I83, I84) take the
+floor when their owner does, and the slice landing it amends `roadmap.md`, "A
+literal is guaranteed in `*_out`'s form and never read past `*_in`'s". **The
+floor is fixed where a dump is opened**, an option on every surface D103's
+value modes have, and the map is neutral to it: it records a run's first
+statement holding a `\v` as needing a floor of 17, not as unreadable, a read
+under none refusing the table naming that line, and a parse keeps no statistic
+on that run a read under the floor could contradict. Why: the restoring major
+is the reader's to know, and one cache serves either reading. Rejected: a
+`\v`-only switch, a flag for each change of meaning a major makes; an exact
+major, which a dump restored onto a newer server outgrows; the floor fixed at
+parse and recorded, which re-parses a dump to change it (D103's "recording the
+mode").
+
 ## Which columns a run has
 
 **A run has exactly the columns a `COPY` of the same table would list**, so a
@@ -214,7 +262,8 @@ prices them.
   *identically* — batches, statistics, census, counts — to the same table read
   from its `COPY` dump; but a table a plain run writes into through its root in
   another column order ("Which columns a run has"), which is held to the
-  restore's answers instead (D130).
+  restore's answers instead (D130), and a float's `-0`, which a restore stores
+  as `0` ("Which statements are read").
 - **A partition written through its root in another order is held both
   ways.** A generated hash-on-enum root whose leaf's reordered columns' types
   fit each other's has its plain sets' answers hold the rows in the root's
@@ -261,6 +310,8 @@ recognising runs and the replay reading them with a second, run-only reader.
   between them and never before the first.
 - **pgdt-dump** — `lex.rs`: the entry-state speculation of "A run is held to
   the device-bound target", the one lexer.
+- **pgdt-query** — `QueryOptions`: the restoring-major floor, beside D103's
+  value modes, handed to the transcoder where a run is read.
 - **pgdt-model** — `persisted/span.rs` and the record: the block's row-syntax
   tag, a run's `data_offset` and its checkpoints, block-relative as the record's
   offsets are (D168).
@@ -282,8 +333,9 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
    transcoded bytes held to the `COPY` dump's line for the same row, byte for
    byte, a generated column apart.
 3. **The scanner recognises a run as a block.** The model's tag, `data_offset`
-   and a tuple count (a cache-format bump); the run's columns, its
-   unreadable-statement record and the zero-row run settled here, with the
+   and a tuple count (a cache-format bump); the run's columns, each one's class
+   for a bare number, its
+   unreadable-statement record and its first `\v` statement's, and the zero-row run settled here, with the
    partition-order warning and the generated shape whose reordered types fit.
 4. **The mapping pass records a run**: census, statistics, refusals, longest
    row, checkpoints.
@@ -296,3 +348,6 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
 7. **The parallel mapping pass over a run.** Instrument: the scan-throughput
    figures re-taken for the `INSERT` shape, warm and cold-NVMe
    (`measurements.md`, "Scan throughput by input shape").
+8. **The restoring-major floor**, admitted after the spec and taken after
+   5, which it reads through: the option on every surface, `\v` read under a
+   floor of 17, the roadmap's literal rule amended, and the manual's row.

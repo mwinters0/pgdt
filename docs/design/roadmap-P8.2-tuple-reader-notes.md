@@ -65,13 +65,12 @@ schemas whose `INSERT` sets are not ("What remains").
   them; the 24 files carry the CR by hand, regenerating them alone moving their
   `now()` values off `default.sql`'s. The regeneration that showed the byte is
   `runs/p8.2-cr-regen/generate.log`.
-- **A bare number is transcoded as spelled**, `+` and `_` dropped. A ceiling
-  form `*_out` writes otherwise is not the reference's bytes: `ceiling.sql`'s
-  `signed` reads `1.5e+3` and `-2.5E-1` where its restore's `COPY` says `1500`
-  and `-0.25`, held to their spelling. Likewise a float's `-0`, which a restore
-  stores as `0` (`doNegate` negates the integer constant), reads `-0` as `COPY`
-  does; and a bare number in a non-numeric column reads as spelled (`007`) where
-  a server stores its text (`7`). STATUS, "Decisions worth another look".
+- **A bare number is transcoded as spelled**, `+` and `_` dropped, with no
+  column type at the transcoder; the spec's "Which statements are read" now
+  makes it the server's constant, assigned by its column's class, which 8.3
+  gives the transcoder. Until then a float's `-0` reads `-0` where a restore
+  stores `0`, and `ceiling.sql`'s `signed` is held to its spelling (`1.5e+3`,
+  `-2.5E-1`), both of which that rule changes.
 - **A non-decimal integer (`0x1F`, PG16) is refused**, not read: reading it
   needs a conversion no decoder makes. `U&''` under `off` is refused as the
   server refuses it.
