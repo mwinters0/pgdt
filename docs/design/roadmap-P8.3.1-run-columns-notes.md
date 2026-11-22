@@ -37,7 +37,6 @@ bump: `ColumnDef` gains `generated`.
 - **An identity is not recorded**, so a `GENERATED ALWAYS` identity's value
   under no `OVERRIDING SYSTEM VALUE` is read where the server refuses it
   (`KD186`); `pg_dump` writes the clause wherever one is `ALWAYS`.
-- **With no DDL nothing is known to be generated**, so a `DEFAULT` in a
-  no-DDL run refuses, a `--data-only --inserts` dump of a table with a
-  generated column included; slice 8.9 reads it (`roadmap-P8-inserts.md`,
-  "Which columns a run has").
+- **With no DDL nothing is known to be generated**, so 8.3.1 refused a
+  `DEFAULT` in a no-DDL run; 8.9 reads one in its first tuple as a column the
+  run does not state ([its notes](roadmap-P8.9-no-ddl-default-notes.md)).

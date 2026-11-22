@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict zNUvav1d65ZnYR0ghrcfqMdfmuASdfsIK33BtPU4xPqaTw5ETnNgf0KIZGv5ecc
+\restrict 3ibGCsRQm4ikyPR7CQfuAGI0LgRr5Hcv1zdg7xvmWt8KWO4RuTzfreIn3Xob6jX
 
 -- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
 -- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
@@ -32,6 +32,16 @@ COPY public.escape_string (id, v) FROM stdin;
 
 
 --
+-- Data for Name: generated; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+COPY public.generated (id, v) FROM stdin;
+1	a
+2	\N
+\.
+
+
+--
 -- Data for Name: signed; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
@@ -45,5 +55,5 @@ COPY public.signed (id, v, w) FROM stdin;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict zNUvav1d65ZnYR0ghrcfqMdfmuASdfsIK33BtPU4xPqaTw5ETnNgf0KIZGv5ecc
+\unrestrict 3ibGCsRQm4ikyPR7CQfuAGI0LgRr5Hcv1zdg7xvmWt8KWO4RuTzfreIn3Xob6jX
 

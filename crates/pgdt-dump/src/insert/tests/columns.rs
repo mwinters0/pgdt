@@ -75,8 +75,54 @@ fn with_no_ddl_and_no_column_list_the_columns_are_numbered_strings() {
         let (names, rows) = run(database, "INSERT INTO public.t VALUES (007, 1e3, 'x');");
         assert_eq!(names, ["column1", "column2", "column3"]);
         assert_eq!(rows, [Ok("7\t1000\tx".into())]);
-        // No column is known to be generated, so a `DEFAULT` is the server's.
-        let sql = "INSERT INTO public.t VALUES (1, DEFAULT);";
+    }
+}
+
+#[test]
+fn with_no_ddl_a_default_in_the_run_s_first_tuple_is_a_column_it_does_not_state() {
+    let db = DatabaseMetadata::empty(None);
+    for database in [None, Some(&db)] {
+        // Left out, the rest keeping their positions' numbers.
+        let sql = "INSERT INTO public.t VALUES (1, DEFAULT, 'a'), (2, DEFAULT, NULL);\n\
+                   INSERT INTO public.t VALUES (3, DEFAULT, 'c');\n\
+                   INSERT INTO public.t (column3, column1) VALUES ('d', 4);";
+        let (names, rows) = run(database, sql);
+        assert_eq!(names, ["column1", "column3"]);
+        let rows: Vec<_> = rows.into_iter().map(Result::unwrap).collect();
+        assert_eq!(rows, ["1\ta", "2\t\\N", "3\tc", "4\td"]);
+        // Every position, as `pg_dump` writes a table of generated columns.
+        let (names, rows) = run(database, "INSERT INTO public.t VALUES (DEFAULT, DEFAULT);");
+        assert_eq!((names, rows), (vec![], vec![Ok(String::new())]));
+        // A later value there, in the founding statement or a later one.
+        for sql in [
+            "INSERT INTO public.t VALUES (1, DEFAULT), (2, 'b');",
+            "INSERT INTO public.t VALUES (1, DEFAULT);\nINSERT INTO public.t VALUES (2, 'b');",
+        ] {
+            let at = sql.find("'b'").unwrap();
+            let refusal = Refusal { construct: Construct::Columns, at };
+            assert_eq!(refused(database, sql), refusal, "{sql}");
+        }
+        // A later `DEFAULT` where the first tuple held a value is the server's.
+        for sql in [
+            "INSERT INTO public.t VALUES (1, DEFAULT), (DEFAULT, DEFAULT);",
+            "INSERT INTO public.t VALUES (1, DEFAULT);\nINSERT INTO public.t VALUES (DEFAULT, DEFAULT);",
+        ] {
+            let at = sql.rfind("(DEFAULT").unwrap() + 1;
+            let refusal = Refusal { construct: Construct::Default, at };
+            assert_eq!(refused(database, sql), refusal, "{sql}");
+        }
+        // A later statement of another width names another set, but where
+        // it stops short of the left-out positions alone.
+        for sql in [
+            "INSERT INTO public.t VALUES (1, DEFAULT, 'a');\nINSERT INTO public.t VALUES (2);",
+            "INSERT INTO public.t VALUES (1, DEFAULT);\nINSERT INTO public.t VALUES (2, DEFAULT, 'c');",
+        ] {
+            assert_eq!(refused(database, sql).construct, Construct::Columns, "{sql}");
+        }
+        let sql = "INSERT INTO public.t VALUES (1, DEFAULT);\nINSERT INTO public.t VALUES (2);";
+        assert_eq!(run(database, sql).1, [Ok("1".into()), Ok("2".into())]);
+        // A `DEFAULT` in a statement naming its columns is still the server's.
+        let sql = "INSERT INTO public.t (a, b) VALUES (1, DEFAULT);";
         assert_eq!(refused(database, sql).construct, Construct::Default);
     }
 }

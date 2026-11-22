@@ -162,14 +162,20 @@ fn founding(statements: &[(Statement, Read)]) -> Option<&Header> {
 
 /// Hold a run's columns to its `COPY` reference's header: the same names in
 /// the same order, but `column1` … `columnN` where neither the DDL nor its
-/// first statement names them, and the same set where it is written through
-/// a partition root, in the root's order.
+/// first statement names them, each position its first tuple holds `DEFAULT`
+/// in left out, and the same set where it is written through a partition
+/// root, in the root's order.
 fn hold_columns(shown: &str, (schema, name): &Entry, run: &Run, block: &Block) {
     let Some(columns) = &run.columns else { return };
     let names = columns.names();
     let header = founding(&run.statements).unwrap();
     if !run.declared && header.columns.is_empty() {
-        let numbered: Vec<_> = (1..=block.columns.len()).map(|n| format!("column{n}")).collect();
+        let read = run.statements.iter().map(|(_, read)| read).find(|r| !r.rows.is_empty());
+        let left_out = &read.unwrap().defaults[0];
+        let numbered: Vec<_> = (1..=block.columns.len() + left_out.len())
+            .filter(|n| !left_out.contains(&(n - 1)))
+            .map(|n| format!("column{n}"))
+            .collect();
         assert_eq!(names, numbered, "{shown}: {name}'s columns");
     } else if (header.schema.as_deref(), header.table.as_str()) != (Some(schema), name) {
         let sorted = |names: &[String]| {
@@ -356,4 +362,13 @@ fn every_hand_written_insert_dump_reads_as_its_restore() {
         let (dump, reference) = inserts(name);
         assert!(held(&dump, &reference, &expect).0 > 0, "{name}");
     }
+}
+
+#[test]
+fn a_no_ddl_run_leaves_out_a_generated_column_s_position() {
+    let (dump, _) = inserts("data-only");
+    let runs = insert_runs(&std::fs::read(dump).unwrap());
+    let run = &runs[&("public".to_string(), "generated".to_string())];
+    assert!(!run.declared);
+    assert_eq!(run.columns.as_ref().unwrap().names(), ["column1", "column3"]);
 }

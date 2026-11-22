@@ -7,9 +7,12 @@
 //! table's declared columns in order — the first as many as its tuples hold,
 //! as the server takes them (I99) — or, with no DDL, `column1` … `columnN`.
 //! A generated column among them is left out of the run's columns and its
-//! position must hold `DEFAULT`, as `pg_dump` writes it. The run's first
-//! statement founds its columns; each later one must name the same set, read
-//! in the run's order.
+//! position must hold `DEFAULT`, as `pg_dump` writes it. With no DDL nothing
+//! is known to be generated, so a position the run's first tuple holds
+//! `DEFAULT` in is a column the run does not state, left out as a generated
+//! one is, the rest keeping their numbers. The run's first statement founds
+//! its columns; each later one must name the same set, read in the run's
+//! order.
 
 use pgdt_core::internal::BareNumber;
 use pgdt_model::{ColumnDef, DatabaseMetadata};
@@ -24,9 +27,16 @@ pub(crate) struct RunColumns {
     names: Vec<String>,
     /// One per name.
     classes: Vec<BareNumber>,
-    /// The table's declared columns, each name with whether it is generated,
-    /// where the DDL declares the table its statements name.
-    declared: Option<Vec<(String, bool)>>,
+    /// The columns a statement naming none fills, in order, each with whether
+    /// the run leaves it out: the table's declared columns, where the DDL
+    /// declares the table its statements name, or with no DDL `column1` …
+    /// `columnN` as the run's first tuple settled them, where its statement
+    /// named none.
+    positions: Option<Vec<Target>>,
+    /// Whether `positions` is the DDL's, so a value where it leaves a column
+    /// out is one the server refuses, rather than a column the run's first
+    /// tuple did not state.
+    declared: bool,
 }
 
 /// Where one statement's positions go in its run's row.
@@ -34,13 +44,14 @@ pub(crate) struct RunColumns {
 pub(crate) struct Layout {
     /// One per run column, in the run's order: the position its value is at.
     from: Vec<usize>,
-    /// The positions a generated column fills, each of which holds
+    /// The positions a column the run leaves out fills, each of which holds
     /// `DEFAULT`.
     generated: Vec<usize>,
 }
 
-/// A statement's position: the column it fills, and whether that column is
-/// generated.
+/// A statement's position: the column it fills, and whether the run leaves
+/// that column out — a generated one, or with no DDL one the run's first
+/// tuple held `DEFAULT` in.
 type Target = (String, bool);
 
 impl RunColumns {
@@ -48,7 +59,8 @@ impl RunColumns {
     /// as its first tuple, its table's declarations looked up in `database`
     /// and each kept one classed by `class`, and that statement's layout. A
     /// column with no declaration is a string's, as the server's `column<N>`
-    /// for an unnamed `VALUES` list's is.
+    /// for an unnamed `VALUES` list's is; with no declaration and no column
+    /// list, a position `first` holds `DEFAULT` in is left out.
     pub(crate) fn found(
         database: Option<&DatabaseMetadata>,
         header: &Header,
@@ -70,15 +82,29 @@ impl RunColumns {
         // wherever an identity is `ALWAYS` (`needs_override`). Recording both
         // refuses such a run. **(c) unowned**; promoted by a hand-written run
         // reaching a user.
-        let targets = targets(declared.as_deref(), header, first)?;
+        let targets = match (&declared, header.columns.is_empty()) {
+            (None, true) => first
+                .fields
+                .iter()
+                .enumerate()
+                .map(|(k, field)| (format!("column{}", k + 1), field.value == Value::Default))
+                .collect(),
+            _ => targets(declared.as_deref(), header, first)?,
+        };
         let mut names = Vec::new();
         let mut classes = Vec::new();
-        for (name, _) in targets.iter().filter(|(_, generated)| !generated) {
+        for (name, _) in targets.iter().filter(|(_, left_out)| !left_out) {
             let column = columns.as_ref().and_then(|c| c.iter().find(|c| &c.name == name));
             classes.push(column.map_or(BareNumber::Text, |c| class(c)));
             names.push(name.clone());
         }
-        let run = Self { names, classes, declared };
+        let run = match declared {
+            Some(declared) => Self { names, classes, positions: Some(declared), declared: true },
+            None if header.columns.is_empty() => {
+                Self { names, classes, positions: Some(targets.clone()), declared: false }
+            }
+            None => Self { names, classes, positions: None, declared: false },
+        };
         let layout = run.place(&targets, first)?;
         Ok((run, layout))
     }
@@ -87,7 +113,7 @@ impl RunColumns {
     /// as its first tuple: its columns reordered by name to the run's, a
     /// different set refused.
     pub(crate) fn layout(&self, header: &Header, first: &Tuple<'_>) -> Result<Layout, Refusal> {
-        let targets = targets(self.declared.as_deref(), header, first)?;
+        let targets = targets(self.positions.as_deref(), header, first)?;
         self.place(&targets, first)
     }
 
@@ -99,7 +125,9 @@ impl RunColumns {
     /// Append `tuple`, of a statement laid out as `layout`, to `out` as one
     /// `COPY`-text row in the run's column order, as [`transcode()`] does,
     /// a field the server refuses to assign pushing its column's index to
-    /// `refused`. A generated column's value but `DEFAULT` refuses the row.
+    /// `refused`. A value but `DEFAULT` where the run leaves a column out
+    /// refuses the row: a generated column's, or with no DDL a column the
+    /// run's first tuple did not state.
     pub(crate) fn transcode(
         &self,
         layout: &Layout,
@@ -111,7 +139,9 @@ impl RunColumns {
         for &position in &layout.generated {
             let field = &tuple.fields[position];
             if field.value != Value::Default {
-                return Err(Refusal { construct: Construct::Generated, at: field.span.start });
+                let construct =
+                    if self.declared { Construct::Generated } else { Construct::Columns };
+                return Err(Refusal { construct, at: field.span.start });
             }
         }
         let columns = layout.from.iter().copied().zip(self.classes.iter().copied());
@@ -138,6 +168,7 @@ impl RunColumns {
 /// or the first of `declared` its tuples' width reaches, or with neither
 /// `column1` … `columnN`. A name `declared` lacks, a name given twice, and
 /// more values than `declared` holds are refused, as the server refuses them.
+/// `declared` is a run's `positions`: the DDL's, or a no-DDL run's own.
 fn targets(
     declared: Option<&[Target]>,
     header: &Header,

@@ -1,15 +1,17 @@
 --
 -- `pg_dump --data-only --inserts` output of PostgreSQL 18.6, unedited: no
--- DDL and no column list, so a run's columns are `column1` ... `columnN`
--- (docs/design/roadmap-P8-inserts.md, "Which columns a run has").
--- data-only.copy.sql is the same tables' `COPY` dump.
+-- DDL and no column list, so a run's columns are `column1` ... `columnN`,
+-- but for a position its first tuple holds `DEFAULT` in, a column the run
+-- does not state: `generated`'s stored generated column, its run's columns
+-- `column1` and `column3` (docs/design/roadmap-P8-inserts.md, "Which
+-- columns a run has"). data-only.copy.sql is the same tables' `COPY` dump.
 --
 
 --
 -- PostgreSQL database dump
 --
 
-\restrict gjjmpmffjkKkNv2zfFiOceQx8CU5Z00MiwncccBOa5OCoSP9QIppIkMTUnh5CWg
+\restrict PZguBHO68NWoNS32kD1g7CaA3DBEOdiWVoPIyoXLwCivNdYSe5eawOxnubsGu7f
 
 -- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
 -- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
@@ -38,6 +40,14 @@ INSERT INTO public.escape_string VALUES (4, 'é');
 
 
 --
+-- Data for Name: generated; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+INSERT INTO public.generated VALUES (1, DEFAULT, 'a');
+INSERT INTO public.generated VALUES (2, DEFAULT, NULL);
+
+
+--
 -- Data for Name: signed; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
@@ -49,5 +59,5 @@ INSERT INTO public.signed VALUES (2, 1.5, -0.25);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict gjjmpmffjkKkNv2zfFiOceQx8CU5Z00MiwncccBOa5OCoSP9QIppIkMTUnh5CWg
+\unrestrict PZguBHO68NWoNS32kD1g7CaA3DBEOdiWVoPIyoXLwCivNdYSe5eawOxnubsGu7f
 

@@ -9,14 +9,20 @@ mod fixtures;
 mod number;
 
 /// What reading one statement handed on: its header, and each tuple's
-/// `COPY` row, or the field's refusal, and the indexes in it of the fields
-/// the server refuses to assign.
+/// `COPY` row, or the field's refusal, the indexes in it of the fields the
+/// server refuses to assign, and the positions holding `DEFAULT`.
 #[derive(Debug, Default)]
 struct Read {
     header: Option<Header>,
     rows: Vec<Result<String, Refusal>>,
     unassigned: Vec<Vec<usize>>,
     tuples: Vec<Range<usize>>,
+    defaults: Vec<Vec<usize>>,
+}
+
+/// The positions of `tuple` holding `DEFAULT`.
+fn defaults(tuple: &Tuple<'_>) -> Vec<usize> {
+    (0..tuple.fields.len()).filter(|&k| tuple.fields[k].value == Value::Default).collect()
 }
 
 /// Each tuple's fields but its `DEFAULT`s transcoded in order, each bare
@@ -50,6 +56,7 @@ impl Tuples for Collect<'_> {
         self.read.rows.push(row);
         self.read.unassigned.push(unassigned);
         self.read.tuples.push(tuple.start..tuple.end);
+        self.read.defaults.push(defaults(tuple));
     }
 }
 
@@ -93,6 +100,7 @@ impl Tuples for Settle<'_> {
         self.read.rows.push(row);
         self.read.unassigned.push(unassigned);
         self.read.tuples.push(tuple.start..tuple.end);
+        self.read.defaults.push(defaults(tuple));
     }
 }
 

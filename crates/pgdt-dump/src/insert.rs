@@ -177,7 +177,8 @@ pub(crate) enum Construct {
     /// A column list or a width its table's DDL does not hold — a column it
     /// does not declare, one named twice, more values than it has columns —
     /// or columns other than its run's first statement's
-    /// ([`RunColumns`]).
+    /// ([`RunColumns`]), a value where a run with no DDL first held
+    /// `DEFAULT` among them.
     Columns,
     /// A value but `DEFAULT` in a generated column's place, which the server
     /// refuses whatever the statement overrides.
