@@ -13,9 +13,9 @@ schemas whose `INSERT` sets were not
   statement from `at` and returns its `;`, its end, and a `Refusal`; it hands
   `out: impl Tuples` the `Header` at `VALUES` and each `Tuple` at its `)`, with
   the `(` and `)` offsets and each `Field`'s span. A refused statement is still
-  read to its `;`. `transcode(src, tuple, keep, out)` writes the fields `keep`
-  names as one `COPY` row, a kept `DEFAULT` refusing; the run's columns and
-  which positions to keep are 8.3's.
+  read to its `;`. `transcode` writes the fields it is handed as one `COPY`
+  row, a kept `DEFAULT` refusing; the run's columns and which positions to
+  keep are 8.3.1's `RunColumns`.
 - **The reader's regions are the lexer's**: `Lexer::line_boundaries` reports
   each region's open and close (`lex::Boundary`), its literal prefix and
   `quotecontinue` included, and the reader cuts only the code between them.

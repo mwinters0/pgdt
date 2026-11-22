@@ -95,7 +95,7 @@ holds each row's contract.
 - [x] **8.2.1** `objects`, `partitions` and `timescaledb` regenerated whole at every major, each `INSERT` set of its `default.sql`'s load, and their rows held byte for byte, `OTHER_LOAD` struck (`crates/pgdt-dump/src/insert/tests/fixtures.rs`) — [notes](../design/roadmap-P8.2.1-one-load-notes.md)
 - [x] **8.3** Each column's class for a bare number (`pgdt_codec`'s `bare_number`), and the transcoder assigning a bare number by it, the fixture differential classing each column by its dump's DDL — [notes](../design/roadmap-P8.3-bare-number-notes.md)
 - [x] **8.3.5** An object identifier type's column takes a bare number as `oid` does, the OID it spells, a `numeric` constant refused, and `regdatabase`, which no supported major has, dropped from the class's list — [notes](../design/roadmap-P8.3.5-object-identifiers-notes.md)
-- [ ] **8.3.1** The run's columns: a generated column recorded by the DDL (cache-format bump), and the names a run lists and the positions it keeps, settled over the DDL and each statement's header — `column<N>` with no DDL, a `DEFAULT` off a generated column refusing, a hand-written statement's columns reordered by name and different sets refused — held to each fixture's `COPY` header
+- [x] **8.3.1** The run's columns: a generated column recorded by the DDL (cache-format bump), and the names a run lists and the positions it keeps, settled over the DDL and each statement's header — `column<N>` with no DDL, a `DEFAULT` off a generated column refusing, a hand-written statement's columns reordered by name and different sets refused — held to each fixture's `COPY` header — [notes](../design/roadmap-P8.3.1-run-columns-notes.md)
 - [ ] **8.3.2** The scanner recognises a run as a block: the row-syntax tag, `data_offset` and a tuple count (cache-format bump), the scanner's run state handing on each tuple transcoded by its run's columns, the map's `Mode::InsertRun` and `DataBlock::InsertRun` gone, and the zero-row run
 - [ ] **8.3.3** A run's unreadable-statement record and its first `\v` statement's
 - [ ] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit
@@ -134,3 +134,18 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A `DEFAULT` in an `INSERT` run with no DDL refuses its table's read**
+  (`crates/pgdt-dump/src/insert/columns.rs`, `RunColumns`). `pg_dump
+  --data-only --inserts` writes `DEFAULT` in a generated column's place, and
+  with no DDL nothing says the column is generated, so such a table, which its
+  `COPY` dump reads, refuses; the P8 spec's "Which columns a run has" refuses a
+  `DEFAULT` off a generated column and is silent on a run with no DDL, and 8.3.1
+  read it literally. The alternative: a position holding `DEFAULT` in every
+  tuple of every statement is read as a column the run does not state, as a
+  column list omitting it is — every such value is the restoring server's
+  either way — `column<N>` keeping its position's number, and a position
+  mixing `DEFAULT` with values refusing. That reads a pg_dump-written table,
+  but settles a run's columns only once its last statement is read, where
+  today its first tuple settles them, which 8.3.2's scanner would have to wait
+  for.

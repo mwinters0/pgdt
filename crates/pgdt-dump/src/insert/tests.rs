@@ -1,13 +1,16 @@
+use pgdt_codec::internal::bare_number;
 use pgdt_core::internal::BareNumber;
+use pgdt_model::{ColumnDef, DatabaseMetadata};
 
 use super::*;
 
+mod columns;
 mod fixtures;
 mod number;
 
 /// What reading one statement handed on: its header, and each tuple's
-/// `COPY` row with every `DEFAULT` left out, or the field's refusal, and the
-/// positions of the fields the server refuses to assign.
+/// `COPY` row, or the field's refusal, and the indexes in it of the fields
+/// the server refuses to assign.
 #[derive(Debug, Default)]
 struct Read {
     header: Option<Header>,
@@ -16,27 +19,16 @@ struct Read {
     tuples: Vec<Range<usize>>,
 }
 
-/// The class of the field at a position of a statement with this header.
-type Classify<'s> = &'s dyn Fn(&Header, usize) -> BareNumber;
-
-/// [`BareNumber::Numeric`] everywhere: a number as spelled.
-fn unclassified(_: &Header, _: usize) -> BareNumber {
-    BareNumber::Numeric
-}
-
+/// Each tuple's fields but its `DEFAULT`s transcoded in order, each bare
+/// number as [`BareNumber::Numeric`] reads it: as spelled.
 struct Collect<'s> {
     src: &'s [u8],
     read: Read,
-    classify: Classify<'s>,
 }
 
 impl<'s> Collect<'s> {
     fn new(src: &'s [u8]) -> Self {
-        Self::classified(src, &unclassified)
-    }
-
-    fn classified(src: &'s [u8], classify: Classify<'s>) -> Self {
-        Self { src, read: Read::default(), classify }
+        Self { src, read: Read::default() }
     }
 }
 
@@ -49,16 +41,80 @@ impl Tuples for Collect<'_> {
     fn tuple(&mut self, tuple: &Tuple<'_>) {
         let mut row = Vec::new();
         let mut unassigned = Vec::new();
-        let header = self.read.header.as_ref().expect("a tuple after its header");
-        let columns = |k: usize| {
-            (tuple.fields[k].value != Value::Default).then(|| (self.classify)(header, k))
-        };
+        assert!(self.read.header.is_some(), "a tuple after its header");
+        let columns = (0..tuple.fields.len())
+            .filter(|&k| tuple.fields[k].value != Value::Default)
+            .map(|k| (k, BareNumber::Numeric));
         let row = transcode(self.src, tuple, columns, &mut row, &mut unassigned)
             .map(|()| String::from_utf8(row).unwrap());
         self.read.rows.push(row);
         self.read.unassigned.push(unassigned);
         self.read.tuples.push(tuple.start..tuple.end);
     }
+}
+
+/// What reading one statement of a run hands on, its layout settled at its
+/// first tuple, the run's columns founded there by its first statement.
+struct Settle<'s> {
+    src: &'s [u8],
+    database: Option<&'s DatabaseMetadata>,
+    columns: &'s mut Option<RunColumns>,
+    layout: Option<Result<Layout, Refusal>>,
+    read: Read,
+}
+
+impl Tuples for Settle<'_> {
+    fn header(&mut self, header: &Header) {
+        assert!(self.read.header.is_none(), "a second header");
+        self.read.header = Some(header.clone());
+    }
+
+    fn tuple(&mut self, tuple: &Tuple<'_>) {
+        let header = self.read.header.as_ref().expect("a tuple after its header");
+        let database = self.database;
+        let class = |c: &ColumnDef| bare_number(&c.declared_type, &database.unwrap().types);
+        let columns = &mut *self.columns;
+        let layout = self.layout.get_or_insert_with(|| match columns {
+            Some(run) => run.layout(header, tuple),
+            None => RunColumns::found(database, header, tuple, class).map(|(run, layout)| {
+                *columns = Some(run);
+                layout
+            }),
+        });
+        let mut row = Vec::new();
+        let mut unassigned = Vec::new();
+        let row = match (layout, &*columns) {
+            (Ok(layout), Some(run)) => run
+                .transcode(layout, self.src, tuple, &mut row, &mut unassigned)
+                .map(|()| String::from_utf8(row).unwrap()),
+            (Err(refusal), _) => Err(*refusal),
+            (Ok(_), None) => unreachable!("a layout with no run"),
+        };
+        self.read.rows.push(row);
+        self.read.unassigned.push(unassigned);
+        self.read.tuples.push(tuple.start..tuple.end);
+    }
+}
+
+/// The statements of `sql`, one after another, read as one run's: its
+/// columns, and what each statement read.
+fn settled(
+    database: Option<&DatabaseMetadata>,
+    sql: &str,
+) -> (Option<RunColumns>, Vec<(Statement, Read)>) {
+    let src = sql.as_bytes();
+    let mut reader = InsertReader::new(true);
+    let mut columns = None;
+    let mut statements = Vec::new();
+    let mut at = 0;
+    while !sql[at..].trim().is_empty() {
+        let mut settle =
+            Settle { src, database, columns: &mut columns, layout: None, read: Read::default() };
+        let statement = reader.statement(src, at, &mut settle);
+        at = statement.end;
+        statements.push((statement, settle.read));
+    }
+    (columns, statements)
 }
 
 fn read_under(sql: &str, standard_strings: bool) -> (Statement, Read) {
@@ -157,7 +213,7 @@ fn a_kept_default_refuses_its_row() {
         fn header(&mut self, _: &Header) {}
         fn tuple(&mut self, tuple: &Tuple<'_>) {
             let sql = b"INSERT INTO t VALUES (1, DEFAULT);";
-            let keep = |_| Some(BareNumber::Integer);
+            let keep = (0..tuple.fields.len()).map(|k| (k, BareNumber::Integer));
             self.0 = transcode(sql, tuple, keep, &mut Vec::new(), &mut Vec::new()).err();
         }
     }

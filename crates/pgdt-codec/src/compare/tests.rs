@@ -970,6 +970,7 @@ fn a_nested_column_announces_every_diverging_position() {
                     declared_type: "text".to_string(),
                     collation: Some("pg_catalog.\"C\"".to_string()),
                     not_null: None,
+                    generated: false,
                 },
             ]),
         },

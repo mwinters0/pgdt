@@ -9,27 +9,26 @@ use pgdt_core::internal::{BareNumber, hex_val};
 use super::number::{Assigned, assign};
 use super::{Construct, Refusal, Text, Tuple, Value};
 
-/// Append `tuple`'s fields that `columns` keeps, by position, to `out` as one
-/// `COPY`-text row: tab-separated, no newline, each bare number assigned as
-/// its column's class says. A kept `DEFAULT`, a literal the server's lexer
-/// refuses or this build does not read, and a bare number whose value is the
-/// restoring server's, refuse the row at the field's offset, `out` then
-/// holding part of it. A bare number the server refuses to assign is a
-/// refused field, its position pushed to `refused`, which the caller clears.
+/// Append the fields of `tuple` that `columns` names, each by its position
+/// and its column's class, to `out` as one `COPY`-text row in that order:
+/// tab-separated, no newline, each bare number assigned as its class says. A
+/// kept `DEFAULT`, a literal the server's lexer refuses or this build does
+/// not read, and a bare number whose value is the restoring server's, refuse
+/// the row at the field's offset, `out` then holding part of it. A bare
+/// number the server refuses to assign is a refused field, its index in the
+/// row pushed to `refused`, which the caller clears.
 pub(crate) fn transcode(
     src: &[u8],
     tuple: &Tuple<'_>,
-    columns: impl Fn(usize) -> Option<BareNumber>,
+    columns: impl IntoIterator<Item = (usize, BareNumber)>,
     out: &mut Vec<u8>,
     refused: &mut Vec<usize>,
 ) -> Result<(), Refusal> {
-    let mut first = true;
-    for (position, field) in tuple.fields.iter().enumerate() {
-        let Some(class) = columns(position) else { continue };
-        if !first {
+    for (column, (position, class)) in columns.into_iter().enumerate() {
+        let field = &tuple.fields[position];
+        if column > 0 {
             out.push(b'\t');
         }
-        first = false;
         let at = field.span.start;
         let refusal = |construct| Refusal { construct, at };
         match &field.value {
@@ -38,7 +37,7 @@ pub(crate) fn transcode(
             Value::Bool(b) => out.push(if *b { b't' } else { b'f' }),
             Value::Number => match assign(&src[field.span.clone()], class, out) {
                 Assigned::Written => {}
-                Assigned::Refused => refused.push(position),
+                Assigned::Refused => refused.push(column),
                 Assigned::Unread => return Err(refusal(Construct::Assignment)),
             },
             Value::Text { kind, pieces, escape } => {

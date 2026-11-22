@@ -1,5 +1,7 @@
-//! Every fixture's tuples held to its `COPY` reference's rows, byte for byte,
-//! each bare number assigned by its column's class: each generated `INSERT`
+//! Every fixture's runs held to its `COPY` reference's blocks: each run's
+//! columns, as [`RunColumns`] settles them, to its block's header, and its
+//! tuples to the block's rows, byte for byte, each bare number assigned by
+//! its column's class: each generated `INSERT`
 //! set to its schema's `default.sql` at the same major, of one load, but a
 //! table the server answers otherwise (`ANSWERED_OTHERWISE`) and a float's
 //! `-0`, which a restore stores as `0`, and each hand-written dump to the
@@ -8,7 +10,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use pgdt_codec::internal::bare_number;
 use pgdt_core::parse_copy_header;
 use pgdt_fixtures::{
     HAND_WRITTEN_INSERTS, INSERT_FLAG_SETS, VERSIONS, fixture, fixtures_root, inserts,
@@ -90,32 +91,22 @@ fn declared(text: &[u8]) -> DumpMetadata {
     dump_metadata_from_spans(&builder.finish(text.len() as u64))
 }
 
-/// The class of a statement's field at `position`, by the DDL `metadata`
-/// holds: its table's column named there, or at that place in its declared
-/// order where it names none, and a no-DDL `column<N>`'s, a string's.
-fn class_of(metadata: &DumpMetadata, header: &Header, position: usize) -> BareNumber {
-    let table = match &header.schema {
-        Some(schema) => format!("{schema}.{}", header.table),
-        None => header.table.clone(),
-    };
-    let Some(db) = metadata.databases.iter().find(|db| db.tables.contains_key(&table)) else {
-        return BareNumber::Text;
-    };
-    let columns = db.declared_columns(&table);
-    let column = match header.columns.get(position) {
-        Some(name) => columns.iter().find(|c| &c.name == name),
-        None => columns.get(position),
-    };
-    let column = column.unwrap_or_else(|| panic!("{table}'s field {position}"));
-    bare_number(&column.declared_type, &db.types)
+/// A run's statements, each tuple transcoded in the run's columns as
+/// [`RunColumns`] settles them.
+struct Run {
+    /// Its columns, once a tuple has founded them.
+    columns: Option<RunColumns>,
+    /// Whether the DDL declares the table its founding statement names.
+    declared: bool,
+    statements: Vec<(Statement, Read)>,
 }
 
 /// What an `INSERT` dump says of one entry: each statement and what it read.
-fn insert_runs(text: &[u8]) -> BTreeMap<Entry, Vec<(Statement, Read)>> {
+fn insert_runs(text: &[u8]) -> BTreeMap<Entry, Run> {
     let standard =
         lines(text).find_map(|(_, line)| standard_conforming_strings(line)).unwrap_or(true);
     let metadata = declared(text);
-    let classify = |header: &Header, position| class_of(&metadata, header, position);
+    let database = metadata.database(None);
     let mut reader = InsertReader::new(standard);
     let mut runs = BTreeMap::new();
     let mut at = 0;
@@ -136,10 +127,17 @@ fn insert_runs(text: &[u8]) -> BTreeMap<Entry, Vec<(Statement, Read)>> {
             }
             at = eol + 1;
         }
+        let mut columns = None;
         let mut statements = Vec::new();
         while text[at..].starts_with(b"INSERT ") || text[at..].starts_with(b"WITH ") {
-            let mut collect = Collect::classified(text, &classify);
-            let statement = reader.statement(text, at, &mut collect);
+            let mut settle = Settle {
+                src: text,
+                database,
+                columns: &mut columns,
+                layout: None,
+                read: Read::default(),
+            };
+            let statement = reader.statement(text, at, &mut settle);
             assert!(statement.semicolon.is_some(), "an unended statement at {at}");
             at = statement.end;
             // A comment after the `;`, then the line's end.
@@ -147,11 +145,42 @@ fn insert_runs(text: &[u8]) -> BTreeMap<Entry, Vec<(Statement, Read)>> {
             let rest = std::str::from_utf8(&text[at..eol]).unwrap().trim_start();
             assert!(rest.is_empty() || rest.starts_with("--"), "{rest:?} after a statement");
             at = eol + 1;
-            statements.push((statement, collect.read));
+            statements.push((statement, settle.read));
         }
-        runs.insert(key, statements);
+        let declared = founding(&statements).is_some_and(|header| {
+            database.is_some_and(|db| db.tables.contains_key(&header.qualified_name()))
+        });
+        runs.insert(key, Run { columns, declared, statements });
     }
     runs
+}
+
+/// The header of a run's founding statement, the first to hand on a tuple.
+fn founding(statements: &[(Statement, Read)]) -> Option<&Header> {
+    statements.iter().find(|(_, read)| !read.rows.is_empty()).and_then(|(_, r)| r.header.as_ref())
+}
+
+/// Hold a run's columns to its `COPY` reference's header: the same names in
+/// the same order, but `column1` … `columnN` where neither the DDL nor its
+/// first statement names them, and the same set where it is written through
+/// a partition root, in the root's order.
+fn hold_columns(shown: &str, (schema, name): &Entry, run: &Run, block: &Block) {
+    let Some(columns) = &run.columns else { return };
+    let names = columns.names();
+    let header = founding(&run.statements).unwrap();
+    if !run.declared && header.columns.is_empty() {
+        let numbered: Vec<_> = (1..=block.columns.len()).map(|n| format!("column{n}")).collect();
+        assert_eq!(names, numbered, "{shown}: {name}'s columns");
+    } else if (header.schema.as_deref(), header.table.as_str()) != (Some(schema), name) {
+        let sorted = |names: &[String]| {
+            let mut names = names.to_vec();
+            names.sort();
+            names
+        };
+        assert_eq!(sorted(names), sorted(&block.columns), "{shown}: {name}'s columns");
+    } else {
+        assert_eq!(names, block.columns, "{shown}: {name}'s columns");
+    }
 }
 
 /// What a dump is held to beyond its `COPY` reference's rows.
@@ -211,8 +240,10 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> (usize, usize) {
     );
     let mut count = 0;
     let mut zeros = 0;
-    for (key, statements) in &runs {
+    for (key, run) in &runs {
         let block = &blocks[key];
+        hold_columns(&shown.to_string(), key, run, block);
+        let statements = &run.statements;
         let name = key.1.as_str();
         let otherwise = expect.answered_otherwise.iter().find(|a| a.0 == name).map(|a| a.1);
         let mut k = 0;
@@ -226,10 +257,6 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> (usize, usize) {
             if refused.is_some() {
                 k += 1;
                 continue;
-            }
-            let header = read.header.as_ref().unwrap();
-            if !header.columns.is_empty() {
-                assert_eq!(header.columns, block.columns, "{shown}: {name}'s columns");
             }
             for (row, unassigned) in read.rows.iter().zip(&read.unassigned) {
                 let row =

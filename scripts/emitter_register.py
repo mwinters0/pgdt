@@ -1064,9 +1064,15 @@ READS: tuple[Read | Clause, ...] = (
         "UNIQUE",
         "CONSTRAINT",
     ),
-    # A column's or a domain's constraints.
+    # A column's or a domain's constraints, and a generated column's.
     *_clauses(
-        _DDL, ("CREATE TABLE", "CREATE DOMAIN", "ALTER TABLE"), "NULL", "NO", "KEY", "IDENTITY"
+        _DDL,
+        ("CREATE TABLE", "CREATE DOMAIN", "ALTER TABLE"),
+        "NULL",
+        "NO",
+        "KEY",
+        "IDENTITY",
+        "ALWAYS",
     ),
     # A table's list, its parents, and a partition's bound.
     *_clauses(_DDL, ("CREATE TABLE",), "INHERITS", "FOREIGN", "LIKE", "EXCLUDE", "USING"),

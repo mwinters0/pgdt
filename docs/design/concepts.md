@@ -144,14 +144,16 @@ escaped ([`decisions.md`](decisions.md), "The scanner").
 
 ## The `INSERT` syntax
 
-An `INSERT` statement's table, columns and tuples, each value a constant, and
-each tuple transcoded to one `COPY`-text row, so what reads a `COPY` block's
-rows reads a run's ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "How a
-tuple reaches the pipeline").
+An `INSERT` statement's table, columns and tuples, each value a constant, a
+run's columns settled over its table's DDL and each statement's header, and
+each tuple transcoded to one `COPY`-text row in them, so what reads a `COPY`
+block's rows reads a run's ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
+"How a tuple reaches the pipeline").
 
 - **pgdt-dump** — `insert/`: SQL read over the lexer, which sits here, over a
   caller-owned slice as pgdt-core's `COPY` text is, for the scanner and every
-  pass above it (D68).
+  pass above it (D68); a run's columns read over the model's DDL, which sits
+  below, each one's class handed in by the caller, the codec being above.
 - **pgdt-core** — `bare_number.rs`: a column's class for a bare number and
   the storage format's bounds, which the codec names a type's class by and
   the reader assigns by, so below both.

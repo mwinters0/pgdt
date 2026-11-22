@@ -131,6 +131,7 @@ fn every_type_kind_renders_with_its_own_payload() {
                     declared_type: "text".to_string(),
                     collation: Some(r#"pg_catalog."C""#.to_string()),
                     not_null: None,
+                    generated: false,
                 },
             ]),
         }),

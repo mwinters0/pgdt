@@ -112,12 +112,20 @@ pub struct Extension {
 /// read at their top level (I76). It is this declaration's alone: a column the table inherits it
 /// for is found through [`DatabaseMetadata::column_not_null`]. A composite's
 /// field never carries one, the server refusing a constraint there.
+///
+/// `generated` is whether its `GENERATED ALWAYS AS (…)` makes it a generated
+/// column, stored or v18's virtual — one `COPY` leaves out of its list (I5)
+/// and `--inserts` writes `DEFAULT` for — never an identity's `GENERATED …
+/// AS IDENTITY`, which holds the values written. A column the table inherits
+/// is generated as its parent's declaration says, the server holding a child
+/// to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ColumnDef {
     pub name: String,
     pub declared_type: String,
     pub collation: Option<String>,
     pub not_null: Option<NotNull>,
+    pub generated: bool,
 }
 
 /// A `NOT NULL` a table declares on one of its columns, by whether the

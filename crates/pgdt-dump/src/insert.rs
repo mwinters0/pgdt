@@ -30,14 +30,20 @@
 //! says ([`number`]). The type's input function reads each, as it reads a
 //! `COPY` field.
 //!
+//! [`RunColumns`] settles which columns a run lists and where each
+//! statement's positions go in its row, so its rows are written in the
+//! run's column order, as a `COPY` block of the table would hold them.
+//!
 //! [`BareNumber`]: pgdt_core::internal::BareNumber
 
 use std::ops::Range;
 
+mod columns;
 mod number;
 mod read;
 mod transcode;
 
+pub(crate) use columns::{Layout, RunColumns};
 pub(crate) use read::{InsertReader, Statement, Tuples};
 pub(crate) use transcode::transcode;
 
@@ -52,6 +58,18 @@ pub(crate) struct Header {
     /// The columns named, in order; empty where it names none, as under
     /// `--inserts`.
     pub columns: Vec<String>,
+}
+
+impl Header {
+    /// The table as the DDL's keys spell it: `schema.table`, or the table
+    /// alone where the statement names no schema, as
+    /// [`pgdt_core::CopyHeader::qualified_name`] spells a block's.
+    pub fn qualified_name(&self) -> String {
+        match &self.schema {
+            Some(schema) => format!("{schema}.{}", self.table),
+            None => self.table.clone(),
+        }
+    }
 }
 
 /// One tuple of a statement, as the slice spells it: a `VALUES` list's
@@ -156,6 +174,14 @@ pub(crate) enum Construct {
     /// differs by major or that no major reads, `U&''` under
     /// `standard_conforming_strings = off`.
     Literal,
+    /// A column list or a width its table's DDL does not hold — a column it
+    /// does not declare, one named twice, more values than it has columns —
+    /// or columns other than its run's first statement's
+    /// ([`RunColumns`]).
+    Columns,
+    /// A value but `DEFAULT` in a generated column's place, which the server
+    /// refuses whatever the statement overrides.
+    Generated,
     /// Anything else no server reads as an `INSERT`: a token out of place,
     /// `VALUES` lists of different lengths.
     Syntax,

@@ -2600,6 +2600,7 @@ mod oracle {
             declared_type: declared.into(),
             collation: collation.map(str::to_string),
             not_null: None,
+            generated: false,
         };
         let metadata = DumpMetadata {
             databases: vec![DatabaseMetadata {

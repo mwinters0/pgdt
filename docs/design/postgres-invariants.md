@@ -2320,7 +2320,8 @@ placement and every form above are observed in the committed fixtures at all
 six, the three v18-only window shapes at 18.
 
 **Relied on by.** `crate::ddl::column`'s `extract_collation` (the placement and the
-form) and `ColumnDef::collation`/`TypeKind::Domain::collation`; the comparison
+form) and `ColumnDef::collation`/`TypeKind::Domain::collation`; its `generated`
+(the stored and the virtual form), and `ColumnDef::generated`; the comparison
 register's collatable arms in `crate::pgtype`, which read a clause's absence as
 the type's default.
 
@@ -6181,3 +6182,55 @@ done
 It prints `22 0 11` for 13 to 15 and `22 0 12` for 16 to 18, the third count
 taking in `parseDashOrOid`'s own definition, and `24 0 13` at 19, where
 `regdatabase` joins.
+
+## I99 — An `INSERT` naming no columns fills its table's first ones, and only `DEFAULT` fills a generated one
+
+**Claim.** `pg_dump --inserts` writes each non-dropped column in `attnum`
+order, `DEFAULT` in a generated column's place; `--column-inserts` names the
+non-dropped, non-generated columns in that order, the ones a `COPY` list names
+(I5), and writes `DEFAULT VALUES` where none is left. The server reads a
+statement naming no columns as naming its table's non-dropped columns in order,
+the first as many as its values where they are fewer; it refuses more values
+than that, a name the table lacks or one given twice, and any value but
+`DEFAULT` in a generated column, `OVERRIDING` or not. v13 also refuses a
+multi-row `VALUES` list's `DEFAULT` there, which v14 on accept, so a v13
+`--rows-per-insert` above 1 over a generated column is a dump v13 does not
+restore.
+
+**Proof.** `src/bin/pg_dump/pg_dump.c`, `dumpTableData_insert`: the cursor's
+column loop skips `attisdropped`, and `attgenerated` under `column_inserts`,
+and the row loop writes `DEFAULT` where `attgenerated[field]`.
+`src/backend/parser/parse_target.c`, `checkInsertTargets`: the default list
+and the `specified more than once` checks. `src/backend/parser/analyze.c`,
+`transformInsertRow`: `INSERT has more expressions than target columns`, fewer
+allowed only with no column list. `src/backend/rewrite/rewriteHandler.c`,
+`rewriteTargetListIU`: `attgenerated && !apply_default` raises whatever the
+override; upstream `17958972fe3` ("Allow a multi-row INSERT to specify DEFAULTs
+for a generated column", 2020-11-22, v14, not back-patched) adds
+`findDefaultOnlyColumns`.
+
+**Scope limit.** A `GENERATED ALWAYS` identity's value under no `OVERRIDING
+SYSTEM VALUE`, also refused, is `KD186`.
+
+**Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.7, v19.0
+(source); every generated `INSERT` set at 13 to 18 and the hand-written ones,
+held to their `COPY` headers (`crates/pgdt-dump/src/insert/tests/fixtures.rs`).
+
+**Relied on by:** `crates/pgdt-dump/src/insert/columns.rs`, `RunColumns`, which
+settles a run's columns by it; `crates/pgdt-dump/src/ddl/column.rs`,
+`generated`, which records the column it leaves out.
+
+**Re-verify.**
+
+```sh
+cd /mnt/wd12t/upstream/postgres
+for v in release-v*; do
+  echo "$v $(sed -n '/^dumpTableData_insert(/,/^}/p' $v/src/bin/pg_dump/pg_dump.c | grep -cE 'attgenerated\[i\] && dopt->column_inserts|archputs\("DEFAULT", fout\)')" \
+    "$(sed -n '/^checkInsertTargets(/,/^}/p' $v/src/backend/parser/parse_target.c | grep -cE 'attisdropped|specified more than once')" \
+    "$(grep -c 'INSERT has more expressions than target columns' $v/src/backend/parser/analyze.c)" \
+    "$(grep -cE 'attgenerated && !apply_default|findDefaultOnlyColumns\(' $v/src/backend/rewrite/rewriteHandler.c)"
+done
+```
+
+It prints `2 3 1 1` at 13 and `2 3 1 5` from 14, the last count taking in
+`findDefaultOnlyColumns`.

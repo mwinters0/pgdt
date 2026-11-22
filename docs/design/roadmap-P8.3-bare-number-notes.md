@@ -16,11 +16,12 @@ and the rest of the row are `8.3.1`–`8.3.4` (STATUS's checklist, and the
   list is `pg_cast.dat`'s assignment and implicit casts from `int4`, `int8`
   and `numeric`, alike from 13 through 18, and the I/O cast to `text`,
   `varchar`, `bpchar` and `name`.
-- **`transcode` takes `columns: Fn(position) -> Option<BareNumber>`**, `None`
-  leaving the field out, and a `refused` buffer: a bare number the server
-  refuses to assign pushes its position, the row then holding its spelling,
-  which is no value; 8.4 raises it as "A refused field in a run" says. An
-  unread class refuses the row as `Construct::Assignment`, our shortfall.
+- **`transcode` takes each kept field's class**, in the order 8.3.1's
+  `RunColumns` writes them, and a `refused` buffer: a bare number the server
+  refuses to assign pushes its index in the row, the row then holding its
+  spelling, which is no value; 8.4 raises it as "A refused field in a run"
+  says. An unread class refuses the row as `Construct::Assignment`, our
+  shortfall.
 - **A constant `numeric_in` does not store is refused in every class**
   (`insert/number.rs`, I63), an `int8` excepted, which `make_const` makes
   with no `numeric_in`; the exponent's bound is v16's, I63's union.
@@ -30,8 +31,7 @@ and the rest of the row are `8.3.1`–`8.3.4` (STATUS's checklist, and the
 - **`pgdt-dump` dev-depends on `pgdt-codec`**, which dev-depends on it: the
   fixture differential classes each column by the dump's own DDL, read by
   the scanner and the builder over the whole file (`insert/tests/fixtures.rs`,
-  `declared`), and a plain run by the declared order, which 8.3.1's settled
-  columns replace.
+  `declared`), each run's columns settled by 8.3.1's `RunColumns`.
 
 ## Negative results
 

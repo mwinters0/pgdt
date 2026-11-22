@@ -351,6 +351,7 @@ async fn t_collate_carries_its_collate_clause_wherever_pg_dump_displaced_it() {
             declared_type: declared_type.to_string(),
             collation: Some(collation.to_string()),
             not_null: None,
+            generated: false,
         }
     }
     let not_null = |column: ColumnDef| ColumnDef { not_null: Some(NotNull::Inherited), ..column };
@@ -371,7 +372,10 @@ async fn t_collate_carries_its_collate_clause_wherever_pg_dump_displaced_it() {
                 collated("v_user", "text", "public.c_collation"),
                 collated("v_nd", "text", "public.nd_collation"),
                 ColumnDef::new("v_src", "text"),
-                not_null(collated("v_gen_nn", "text", r#"pg_catalog."C""#)),
+                ColumnDef {
+                    generated: true,
+                    ..not_null(collated("v_gen_nn", "text", r#"pg_catalog."C""#))
+                },
             ],
             "pg_dump {version}"
         );
@@ -382,7 +386,7 @@ async fn t_collate_carries_its_collate_clause_wherever_pg_dump_displaced_it() {
 /// v18 writes between a column's type and its displaced `COLLATE` clause —
 /// `CONSTRAINT <name> NOT NULL`, `NOT NULL NO INHERIT`, and a virtual
 /// `GENERATED ALWAYS AS (expr)` with no `STORED` (I37) — each read to its
-/// type and its clause. The virtual columns are declared and never in `COPY`
+/// type and its clause, a virtual column recorded generated. The virtual columns are declared and never in `COPY`
 /// (I5), so, like `v_gen_nn` above, this is the one place they are asserted;
 /// below 18 the table does not exist.
 #[tokio::test]
@@ -393,6 +397,7 @@ async fn v18_s_column_shapes_keep_their_type_and_their_displaced_collation() {
         declared_type: "text".to_string(),
         collation: Some(c.to_string()),
         not_null,
+        generated: false,
     };
     for version in VERSIONS {
         let db = single_database(&types_fixture(version, "default")).await;
@@ -407,8 +412,8 @@ async fn v18_s_column_shapes_keep_their_type_and_their_displaced_collation() {
                 ColumnDef { not_null: Some(NotNull::Inherited), ..ColumnDef::new("id", "integer") },
                 collated("v_named", Some(NotNull::Inherited)),
                 collated("v_no_inherit", Some(NotNull::NoInherit)),
-                collated("v_virtual", None),
-                ColumnDef::new("v_virtual_len", "integer"),
+                ColumnDef { generated: true, ..collated("v_virtual", None) },
+                ColumnDef { generated: true, ..ColumnDef::new("v_virtual_len", "integer") },
                 ColumnDef::new("v_after", "date"),
             ],
             "pg_dump {version}"
@@ -584,9 +589,13 @@ async fn edge_cases_default_dump_declares_widgets_and_the_dropped_generated_tabl
 
         // Generated columns are declared in the DDL (unlike dropped ones)
         // but never appear in the COPY column list — the DDL's declared
-        // type is still exactly what a by-name lookup should find.
+        // type is still exactly what a by-name lookup should find, and the
+        // column is recorded generated, which an `INSERT` run's columns
+        // leave out.
         let generated = db.tables.get("public.generated_column").map(|t| &t.columns).unwrap();
-        assert_eq!(generated.last().unwrap(), &ColumnDef::new("total", "integer"));
+        let total = ColumnDef { generated: true, ..ColumnDef::new("total", "integer") };
+        assert_eq!(generated.last().unwrap(), &total);
+        assert!(generated[..generated.len() - 1].iter().all(|c| !c.generated), "pg_dump {version}");
     }
 }
 

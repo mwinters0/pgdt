@@ -311,15 +311,16 @@ impl DatabaseMetadataExt for DatabaseMetadata {
 }
 
 impl ColumnDef {
-    /// A column carrying no `COLLATE` clause and no `NOT NULL` — the ordinary
-    /// case, and the one a test or an embedder building metadata by hand
-    /// wants.
+    /// A column carrying no `COLLATE` clause and no `NOT NULL`, and not
+    /// generated — the ordinary case, and the one a test or an embedder
+    /// building metadata by hand wants.
     pub fn new(name: impl Into<String>, declared_type: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             declared_type: declared_type.into(),
             collation: None,
             not_null: None,
+            generated: false,
         }
     }
 }
