@@ -94,6 +94,7 @@ holds each row's contract.
 - [x] **8.2** The tuple reader and transcoder over a slice, each fixture row held byte for byte to its `COPY` line where the `INSERT` set and its `default.sql` are of one load — [notes](../design/roadmap-P8.2-tuple-reader-notes.md)
 - [x] **8.2.1** `objects`, `partitions` and `timescaledb` regenerated whole at every major, each `INSERT` set of its `default.sql`'s load, and their rows held byte for byte, `OTHER_LOAD` struck (`crates/pgdt-dump/src/insert/tests/fixtures.rs`) — [notes](../design/roadmap-P8.2.1-one-load-notes.md)
 - [x] **8.3** Each column's class for a bare number (`pgdt_codec`'s `bare_number`), and the transcoder assigning a bare number by it, the fixture differential classing each column by its dump's DDL — [notes](../design/roadmap-P8.3-bare-number-notes.md)
+- [ ] **8.3.5** An object identifier type's column takes a bare number as `oid` does, the OID it spells, a `numeric` constant refused, and `regdatabase`, which no supported major has, dropped from the class's list
 - [ ] **8.3.1** The run's columns: a generated column recorded by the DDL (cache-format bump), and the names a run lists and the positions it keeps, settled over the DDL and each statement's header — `column<N>` with no DDL, a `DEFAULT` off a generated column refusing, a hand-written statement's columns reordered by name and different sets refused — held to each fixture's `COPY` header
 - [ ] **8.3.2** The scanner recognises a run as a block: the row-syntax tag, `data_offset` and a tuple count (cache-format bump), the scanner's run state handing on each tuple transcoded by its run's columns, the map's `Mode::InsertRun` and `DataBlock::InsertRun` gone, and the zero-row run
 - [ ] **8.3.3** A run's unreadable-statement record and its first `\v` statement's
@@ -133,15 +134,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A bare number in a `money` column, an object identifier type's, or one of
-  a type this build cannot place is our shortfall**
-  (`pgdt_codec::internal::bare_number`, `BareNumber::Unread`): the statement
-  is unreadable and its table's read refused, as for a kept `DEFAULT`. Why:
-  a cast reaches each, so the server reads the statement and a field refusal
-  would fail a parse over valid SQL, but the value it gives is the restoring
-  server's — `money`'s text its `lc_monetary`'s, a `regclass`'s the name its
-  catalog holds for the OID — or, for a base type, a shell or an extension's
-  type, rests on casts the preamble does not read. Reconsidering means a
-  value for one of them: `money` written in the dump's own `lc_monetary`
-  where a `SET` names one, or a `reg*` type read as its OID.

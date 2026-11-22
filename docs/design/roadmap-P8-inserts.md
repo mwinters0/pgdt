@@ -91,6 +91,20 @@ reads `1` in a `bool` column as `true` where every server refuses it; the
 source database's value, which its `COPY` holds and a restore of the run does
 not; a bare number refused in a string column, valid SQL refused for no saving.
 
+**A `money` column, and one whose type's casts are the dump's own `CREATE
+CAST`s — a base type, a shell, an extension's or an undeclared one — take a
+bare number as our shortfall; an object identifier type's column reads it as
+the OID it spells**, as `oid` does. Why: `money(int4)`, `money(int8)` and
+`money(numeric)` scale by the restoring server's `frac_digits` (`cash.c`),
+which no dump states, where every `reg*` input reads a digit string as that OID
+(`regclassin`), so the cast's value is every server's — the name a restore
+prints is its catalog's, as a quoted name's OID is; `pg_cast.dat` reaches the
+`reg*` types from `int4` and `int8` alone, so a `numeric` constant is refused.
+Rejected: `money`'s integer constants read as their digits, whose stored amount
+and sign are still the locale's; a `SET lc_monetary` read for SQL `pg_dump`
+never writes (`KD13`); `reg*` as our shortfall, refusing a table over a value
+every server assigns alike.
+
 **An escape string's `\v` is our shortfall**: v17 reads it as a vertical tab
 and v13 to v16 as `v` (I97), and which major restores a dump is not the dump's
 to say, so either reading is a meaning some supported server does not give.
