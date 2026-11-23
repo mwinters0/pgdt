@@ -111,12 +111,12 @@ async fn data_only_dump_tiles_exactly() {
 /// `--inserts` output has zero `COPY` blocks; per the `Data`-span fast path, a whole table's run of `INSERT INTO` statements is one `Data`
 /// span rather than one `Unparsed` span per statement — this fixture has six
 /// `TABLE DATA` entries (`logs.events`, `public.dropped_column`,
-/// `public.empty_table` [zero rows — absorbed into the next entry's span, per
-/// `crate::map`'s comment-boundary rules, rather than getting one of its
-/// own], `public.escapes`, `public.generated_column`, `public.widgets`), so
-/// five runs, not 132-plus `Unparsed` spans. The value that
-/// matters here is tiling across the embedded-raw-newline row
-/// (`public.escapes` row 10) and the zero-row table.
+/// `public.empty_table`, `public.escapes`, `public.generated_column`,
+/// `public.widgets`), so six runs — `public.empty_table`'s of no rows, its
+/// entry writing no statement (`docs/design/decisions.md`, "D174") — not
+/// 132-plus `Unparsed` spans. The value that matters here is tiling across
+/// the embedded-raw-newline row (`public.escapes` row 10) and the zero-row
+/// table.
 #[tokio::test]
 async fn inserts_dump_with_an_embedded_newline_value_still_tiles() {
     let path = edge_cases_fixture(18, "inserts");
@@ -130,6 +130,7 @@ async fn inserts_dump_with_an_embedded_newline_value_still_tiles() {
         vec![
             "logs.events",
             "public.dropped_column",
+            "public.empty_table",
             "public.escapes",
             "public.generated_column",
             "public.widgets",
@@ -141,6 +142,9 @@ async fn inserts_dump_with_an_embedded_newline_value_still_tiles() {
     // them: the generated column left out.
     let generated = runs.iter().find(|r| r.header.table == "generated_column").unwrap();
     assert_eq!(generated.header.columns, ["id", "a", "b"]);
+    let empty = runs.iter().find(|r| r.header.table == "empty_table").unwrap();
+    assert_eq!(empty.record.row_count, 0);
+    assert_eq!(empty.header.columns, ["id", "value"]);
 
     assert!(
         spans.iter().filter(|s| matches!(s.body, SpanBody::Unparsed)).count() < 20,
@@ -161,11 +165,8 @@ fn run_of(span: &Span) -> Option<&Block> {
 /// The run's span starts at that comment, so the entry is attributed exactly
 /// once rather than to a `Framing` span the run then fails to inherit from
 /// (`Framing` is one of the three kinds inheritance never crosses).
-///
-/// `public.empty_table` is why this checks the runs rather than the entries:
-/// it has zero rows, so its comment block runs straight into the next one and
-/// only the later entry survives — the same absorption the tiling test above
-/// documents.
+/// `public.empty_table`'s entry, which writes no statement, owns its run of
+/// no rows.
 #[tokio::test]
 async fn every_insert_run_owns_its_data_entry() {
     let path = edge_cases_fixture(18, "inserts");
@@ -190,6 +191,7 @@ async fn every_insert_run_owns_its_data_entry() {
         vec![
             ("logs.events".to_owned(), "events", "TABLE DATA"),
             ("public.dropped_column".to_owned(), "dropped_column", "TABLE DATA"),
+            ("public.empty_table".to_owned(), "empty_table", "TABLE DATA"),
             ("public.escapes".to_owned(), "escapes", "TABLE DATA"),
             ("public.generated_column".to_owned(), "generated_column", "TABLE DATA"),
             ("public.widgets".to_owned(), "widgets", "TABLE DATA"),

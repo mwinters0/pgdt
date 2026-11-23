@@ -459,7 +459,7 @@ fn run_columns(file: &[u8], declared: Option<Vec<DeclaredColumn>>) -> Vec<Vec<St
     while let Some(event) = scanner.next_event(file, true).unwrap() {
         match event {
             Event::RunStart(_) => scanner.declare_run(declared.clone()),
-            Event::RunEnd(end) => columns.push(end.columns),
+            Event::RunEnd(end) => columns.push(end.columns.expect("a statement's run lists some")),
             _ => {}
         }
     }
@@ -492,4 +492,81 @@ fn a_run_s_columns_are_founded_over_what_its_table_declares() {
     let no_tuple = b"INSERT INTO public.t SELECT 1;\n";
     assert_eq!(run_columns(no_tuple, declared), [["id", "name"]]);
     assert_eq!(run_columns(plain, None), [["column1", "column2"]]);
+}
+
+/// **A `TABLE DATA` entry no statement follows is a run of no rows**
+/// (`docs/design/decisions.md`, "D174"), addressed just past its comment
+/// block, or the partition-root marker after it, which names its table
+/// (I2): ended by the next entry's comment, a meta-command or the file's
+/// end, wherever a chunk boundary falls. One a statement follows — its run,
+/// a `COPY` header, or I31's `ALTER TABLE` — is none; another entry's
+/// comment opens none, and its columns are none where its table is declared
+/// nowhere.
+#[test]
+fn a_data_entry_no_statement_follows_is_a_run_of_no_rows() {
+    let entry = |name: &str| {
+        format!("--\n-- Data for Name: {name}; Type: TABLE DATA; Schema: public; Owner: o\n--\n\n")
+    };
+    let file = [
+        entry("empty"),
+        "\n\n".into(),
+        entry("feel_z"),
+        "-- load via partition root public.feel\n\n\n".into(),
+        entry("full"),
+        "INSERT INTO public.full VALUES (1);\n\n\n".into(),
+        entry("copied"),
+        "COPY public.copied (a) FROM stdin;\n\\.\n\n\n".into(),
+        entry("triggered"),
+        "ALTER TABLE public.triggered DISABLE TRIGGER ALL;\n\n".into(),
+        "--\n-- Name: s; Type: SEQUENCE SET; Schema: public; Owner: o\n--\n\n".into(),
+        "SELECT pg_catalog.setval('public.s', 1, true);\n\n\n".into(),
+        entry("before_connect"),
+        "\n\\connect other\n".into(),
+        entry("last"),
+        "\n".into(),
+    ]
+    .concat();
+    let file = file.as_bytes();
+    let past = |line: &str| {
+        let at = file.windows(line.len()).position(|w| w == line.as_bytes()).unwrap();
+        at + line.len() + 1
+    };
+    let comment_of = |name: &str| {
+        past(&format!("-- Data for Name: {name}; Type: TABLE DATA; Schema: public; Owner: o")) + 3
+    };
+    let expected = [
+        format!("run public.empty at {}", comment_of("empty")),
+        format!("end 0 at {}", comment_of("empty")),
+        format!("run public.feel at {}", past("-- load via partition root public.feel")),
+        format!("end 0 at {}", past("-- load via partition root public.feel")),
+        format!("run public.full at {}", past("INSERT INTO public.full VALUES (1);") - 36),
+        format!("end 1 at {}", past("INSERT INTO public.full VALUES (1);")),
+        "copy".into(),
+        format!("run public.before_connect at {}", comment_of("before_connect")),
+        format!("end 0 at {}", comment_of("before_connect")),
+        format!("run public.last at {}", comment_of("last")),
+        format!("end 0 at {}", comment_of("last")),
+    ];
+    for chunk_size in [1usize, 2, 7, 16, 4096] {
+        let read = ReadOptions::default().with_chunk_size(chunk_size);
+        let mut got = Vec::new();
+        each_event_read(Scanner::new(), file, read, |event| match event {
+            Event::RunStart(start) => {
+                got.push(format!("run {} at {}", start.qualified_name(), start.offset))
+            }
+            Event::RunEnd(end) => {
+                // Declared nowhere: a run of no statement has no columns.
+                assert_eq!(end.columns.is_none(), end.row_count == 0);
+                got.push(format!("end {} at {}", end.row_count, end.end_offset));
+            }
+            Event::CopyStart(_) => got.push("copy".into()),
+            _ => {}
+        })
+        .unwrap();
+        assert_eq!(got, expected, "chunk_size {chunk_size}");
+    }
+    let declared =
+        Some(vec![DeclaredColumn { name: "id".into(), generated: false, class: BareNumber::Text }]);
+    let empty = entry("empty");
+    assert_eq!(run_columns(empty.as_bytes(), declared), [["id"]]);
 }

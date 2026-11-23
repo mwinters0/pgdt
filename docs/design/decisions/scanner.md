@@ -78,6 +78,16 @@ line while the in-place pass scans on; copied back each chunk (quadratic); the r
 Reopens: a profile pricing the per-line join. Code: `ChunkCarry::unit_join`, `Passes::kept`. Evidence:
 `a_unit_past_its_chunk_term_joins_a_read_a_line_at_a_time`, `a_unit_is_refused_exactly_past_the_bound`.
 
+### D174 A `TABLE DATA` entry no statement follows is a run of no rows, listed where the DDL declares its table
+The scanner reads a `TABLE DATA` entry's comment to its first blank line, a partition-root marker its own (I2), and an
+entry ended by the next comment, a meta-command or the file's end is a run of no statement, addressed just past its
+comment, named by its entry or the marker's root as a `COPY` header names it, its columns those the pass says the table
+declares (I100). Declared nowhere it is no block. Why: a table is listed from its blocks, and its `COPY` dump lists it
+empty; the TOC is a hint (I3), so a name a mis-split or sanitized comment gives matches no table and lists none.
+Rejected: the map builder closing the comment as a block, the DDL it lacks reached past every pass; any `--` line after
+a blank ending the entry (the marker follows one). Code: `scan/run.rs` (`Entry`). Evidence:
+`a_data_entry_no_statement_follows_is_a_run_of_no_rows`, `hold_statementless`.
+
 ### D25 Parallelize what is CPU-bound
 One core's rate against the device's offer decides each kind of work (decode, extraction, discovery) per source; D2
 holds the answers, D7 who asks, D52 the worker. Readings that disagree reopen it. Evidence: `xz-decode-scaling`,

@@ -25,10 +25,11 @@ use pgdt_model::{SpanBody, TocHeader};
 /// Splits on the field markers in the order `_printTocEntry()` writes them,
 /// not on a general grammar: `sanitize_line` never escapes a literal
 /// `; Type: ` inside an object's own name, so a pathological name can
-/// mis-split. I3 treats the TOC comment as a hint, and this parser only ever
-/// feeds enrichment, never a boundary.
-///
-pub(super) fn parse_toc_header_line(line: &str) -> Option<TocHeader> {
+/// mis-split. I3 treats the TOC comment as a hint, and this parser feeds
+/// enrichment and the scanner's run of no rows, never a boundary: that run is
+/// a block only where the DDL declares the table it names
+/// (`docs/design/decisions.md`, "D174").
+pub(crate) fn parse_toc_header_line(line: &str) -> Option<TocHeader> {
     let rest = line.strip_prefix("-- ")?;
     let rest = rest
         .strip_prefix("Data for ")
@@ -76,7 +77,7 @@ pub(super) fn looks_like_toc_name_line(line: &str) -> bool {
 /// line (I2), if `line` is one. `pg_dump` writes it whenever the entry's
 /// `COPY` header names the partition's **root** rather than the partition —
 /// the only shape in which one header name owns several blocks.
-pub(super) fn partition_root_marker(line: &str) -> Option<String> {
+pub(crate) fn partition_root_marker(line: &str) -> Option<String> {
     let rest = line.strip_prefix("-- load via partition root ")?;
     let rest = rest.trim();
     (!rest.is_empty()).then(|| rest.to_string())

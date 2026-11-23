@@ -119,10 +119,8 @@ use std::sync::Arc;
 pub use self::tiling::{
     attach_text, check_tiling, derived_diagnostics, non_seekable_compression_diagnostic,
 };
-use self::toc::{
-    close_comment, looks_like_toc_name_line, parse_toc_header_line, partition_root_marker,
-    version_header_field,
-};
+use self::toc::{close_comment, looks_like_toc_name_line, version_header_field};
+pub(crate) use self::toc::{parse_toc_header_line, partition_root_marker};
 use crate::ddl::{
     classify, extract_statement_cross_refs, insert_role, insert_tablespace, parse_connect,
 };
@@ -452,8 +450,9 @@ impl Builder {
         // comment (I3), which is what lets `on_copy_start` still read its
         // `toc` — but the marker line is only one `--` line inside it.
         let trimmed = text.trim();
-        // Any entry's header, a data entry's included: one that writes no
-        // statement — a run of no rows — leaves its marker to no later one.
+        // Any entry's header, a data entry's included: an entry writing no
+        // statement is a run of no rows, which takes its marker ahead of the
+        // next entry's header, or leaves it to none where it is no block.
         if parse_toc_header_line(trimmed).is_some() {
             self.pending_partition_root = None;
         } else if let Some(root) = partition_root_marker(trimmed) {
@@ -753,6 +752,8 @@ impl Builder {
     /// a block of [`RowSyntax::Insert`], its header the table its start named
     /// and the columns its end lists, addressed from its first `INSERT INTO`
     /// byte, and its tuples as its rows (`docs/design/decisions.md`, "D33").
+    /// A run of no statement whose end lists no columns is no block: its
+    /// span is the comment it absorbed, as one closing alone is ("D174").
     pub fn on_run_end(&mut self, end: RunEnd) {
         let Some(PendingRun { start, run, partition_root, toc, toc_owned }) =
             self.pending_run.take()
@@ -760,6 +761,10 @@ impl Builder {
             return;
         };
         let RunEnd { end_offset, row_count, columns } = end;
+        let Some(columns) = columns else {
+            self.push_span(start, close_comment(false, None, None), toc, toc_owned);
+            return;
+        };
         let block = Block {
             syntax: RowSyntax::Insert,
             header: BlockHeader { schema: run.schema, table: run.table, columns },

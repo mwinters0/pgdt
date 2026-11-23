@@ -460,6 +460,19 @@ pub(crate) fn standard_conforming_strings(line: &[u8]) -> Option<bool> {
     }
 }
 
+/// Whether `line` opens with `--` once its leading whitespace is trimmed as
+/// `str::trim_start` trims its lossy conversion: the line
+/// [`crate::map::Builder`] closes a statement in flight at, where it begins
+/// between tokens.
+pub(crate) fn opens_with_line_comment(line: &[u8]) -> bool {
+    let start = line.iter().position(|&b| !matches!(b, b'\t'..=b'\r' | b' '));
+    match start.map(|k| &line[k..]) {
+        Some(rest @ [first, ..]) if first.is_ascii() => rest.starts_with(b"--"),
+        Some(rest) => String::from_utf8_lossy(rest).trim_start().starts_with("--"),
+        None => false,
+    }
+}
+
 /// Case-insensitively strip a leading keyword ending at a word boundary,
 /// returning the (whitespace stripped) remainder: the byte after it may not
 /// continue an identifier ([`ident_cont`]), so `CREATE TABLE` is no prefix of

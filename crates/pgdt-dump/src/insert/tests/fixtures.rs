@@ -234,10 +234,13 @@ fn as_restored(row: &[u8], want: &[u8]) -> Option<usize> {
 const ANSWERED_OTHERWISE: [(u32, &str, usize); 2] =
     [(15, "_hyper_6_20_chunk", 7), (18, "metrics", 0)];
 
-/// Hold `dump`'s tuples to `reference`'s rows, entry by entry; how many rows
-/// were held, and how many float `-0`s they restored as `0`.
-fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> (usize, usize) {
-    let runs = insert_runs(&std::fs::read(dump).unwrap());
+/// Hold `dump`'s tuples to `reference`'s rows, entry by entry, and each run
+/// of no statement to its block ([`hold_statementless`]); how many rows were
+/// held, how many float `-0`s they restored as `0`, and how many runs of no
+/// statement were held.
+fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> (usize, usize, usize) {
+    let text = std::fs::read(dump).unwrap();
+    let runs = insert_runs(&text);
     let blocks = copy_blocks(&std::fs::read(reference).unwrap());
     let shown = dump.display();
     assert_eq!(
@@ -245,6 +248,8 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> (usize, usize) {
         blocks.keys().collect::<Vec<_>>(),
         "{shown}: the entries holding rows",
     );
+    let otherwise: Vec<&str> = expect.answered_otherwise.iter().map(|a| a.0).collect();
+    let statementless = hold_statementless(&shown.to_string(), &text, &runs, &blocks, &otherwise);
     let mut count = 0;
     let mut zeros = 0;
     for (key, run) in &runs {
@@ -294,7 +299,7 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> (usize, usize) {
         }
         count += k;
     }
-    (count, zeros)
+    (count, zeros, statementless)
 }
 
 #[test]
@@ -302,6 +307,7 @@ fn every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_gener
     let mut held_rows = 0;
     let mut zeros = 0;
     let mut dumps = 0;
+    let mut statementless = 0;
     for version in VERSIONS {
         let mut schemas: Vec<_> = std::fs::read_dir(fixtures_root().join(version.to_string()))
             .unwrap()
@@ -323,9 +329,11 @@ fn every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_gener
                     .collect();
                 let expect =
                     Expect { answered_otherwise: &answered_otherwise, ..Expect::default() };
-                let (rows, restored) = held(&dump, &fixture(version, &schema, "default"), &expect);
+                let (rows, restored, empty) =
+                    held(&dump, &fixture(version, &schema, "default"), &expect);
                 held_rows += rows;
                 zeros += restored;
+                statementless += empty;
                 dumps += 1;
             }
         }
@@ -334,6 +342,7 @@ fn every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_gener
     // `types` and `statistics` schemas' float `-0`s at each.
     assert!(dumps > 150 && held_rows > 50_000, "{dumps} dumps, {held_rows} rows");
     assert!(zeros >= 6 * INSERT_FLAG_SETS.len(), "{zeros} float `-0`s restored");
+    assert!(statementless >= dumps, "{statementless} runs of no statement");
 }
 
 #[test]
@@ -374,26 +383,37 @@ fn a_no_ddl_run_leaves_out_a_generated_column_s_position() {
     assert_eq!(run.columns.as_ref().unwrap().names(), ["column1", "column3"]);
 }
 
+/// A run of no statement the scanner read: the table its start names, and
+/// the columns its end lists.
+struct Statementless {
+    entry: Entry,
+    table: String,
+    columns: Option<Vec<String>>,
+}
+
+/// What [`scanned`] reads: how many runs read a statement, each tuple's
+/// bounds, each such run's columns, and each run of no statement.
+type Scanned = (usize, Vec<Range<usize>>, Vec<Vec<String>>, Vec<Statementless>);
+
 /// What the scanner reads in `text`, through a read loop in `chunk_size`
 /// chunks, told what each run's table declares in `metadata` as a mapping
-/// pass tells it: how many runs, each tuple's bounds, each run's end
-/// counting its tuples, and the columns each run's end lists.
-fn scanned(
-    text: &[u8],
-    metadata: &DumpMetadata,
-    chunk_size: usize,
-) -> (usize, Vec<Range<usize>>, Vec<Vec<String>>) {
+/// pass tells it: how many runs read a statement, each tuple's bounds, each
+/// run's end counting its tuples, and the columns each such run's end lists;
+/// and each run of no statement, by the entry whose comment precedes it.
+fn scanned(text: &[u8], metadata: &DumpMetadata, chunk_size: usize) -> Scanned {
     let read = ReadOptions::default().with_chunk_size(chunk_size);
     let mut chunked = ChunkedScanner::new(Scanner::new(), text.len() as u64, read);
     let (mut runs, mut tuples, mut since, mut columns) = (0, Vec::new(), 0, Vec::new());
+    let (mut started, mut statementless) = (None, Vec::new());
     loop {
         let mut chunk = chunked.next_chunk_of(text).unwrap();
         while let Some(event) = chunk.next_event().unwrap() {
             match event {
                 Event::RunStart(start) => {
-                    (runs, since) = (runs + 1, tuples.len());
-                    chunk
-                        .declare_run(declared_of(metadata.database(None), &start.qualified_name()));
+                    since = tuples.len();
+                    let table = start.qualified_name();
+                    chunk.declare_run(declared_of(metadata.database(None), &table));
+                    started = Some((start.offset, table));
                 }
                 Event::RunTuple(tuple) => {
                     assert_eq!(tuple.index as usize, tuples.len() - since);
@@ -401,15 +421,74 @@ fn scanned(
                 }
                 Event::RunEnd(end) => {
                     assert_eq!(end.row_count as usize, tuples.len() - since);
-                    columns.push(end.columns);
+                    let (offset, table) = started.take().unwrap();
+                    // A run of no statement is addressed where it ends.
+                    if offset == end.end_offset {
+                        assert_eq!(end.row_count, 0);
+                        let entry = entry_before(text, offset as usize);
+                        statementless.push(Statementless { entry, table, columns: end.columns });
+                    } else {
+                        runs += 1;
+                        columns.push(end.columns.expect("a run of a statement lists columns"));
+                    }
                 }
                 _ => {}
             }
         }
         if chunked.at_end() {
-            return (runs, tuples, columns);
+            return (runs, tuples, columns, statementless);
         }
     }
+}
+
+/// The entry whose `-- Data for Name:` line is the last before `at`.
+fn entry_before(text: &[u8], at: usize) -> Entry {
+    lines(&text[..at]).filter_map(|(_, line)| entry(line)).last().expect("an entry before it")
+}
+
+/// **A run of no statement reads as its entry's `COPY` block of no rows**:
+/// every entry of `runs` holding no statement is one, its columns those of
+/// `blocks`' header — the same set, in its root's order, where it names a
+/// root (I2) — or none where `metadata` declares no table it names, which is
+/// then no block (`docs/design/decisions.md`, "D174"). `otherwise` names the
+/// tables whose `COPY` holds rows their run does not.
+fn hold_statementless(
+    shown: &str,
+    text: &[u8],
+    runs: &BTreeMap<Entry, Run>,
+    blocks: &BTreeMap<Entry, Block>,
+    otherwise: &[&str],
+) -> usize {
+    let metadata = declared(text);
+    let (_, _, _, statementless) = scanned(text, &metadata, 1 << 16);
+    let empty: Vec<&Entry> =
+        runs.iter().filter(|(_, run)| run.statements.is_empty()).map(|(key, _)| key).collect();
+    let read: Vec<&Entry> = statementless.iter().map(|run| &run.entry).collect();
+    assert_eq!(read, empty, "{shown}: the entries holding no statement");
+    for Statementless { entry, table, columns } in &statementless {
+        let block = &blocks[entry];
+        let name = entry.1.as_str();
+        if !otherwise.contains(&name) {
+            assert!(block.rows.is_empty(), "{shown}: {name}'s block holds rows");
+        }
+        let declared = metadata.database(None).is_some_and(|db| db.tables.contains_key(table));
+        let Some(columns) = columns else {
+            assert!(!declared, "{shown}: {name} is declared and lists no columns");
+            continue;
+        };
+        assert!(declared, "{shown}: {name} is declared nowhere and lists columns");
+        if *table == format!("{}.{}", entry.0, entry.1) {
+            assert_eq!(columns, &block.columns, "{shown}: {name}'s columns");
+        } else {
+            let sorted = |names: &[String]| {
+                let mut names = names.to_vec();
+                names.sort();
+                names
+            };
+            assert_eq!(sorted(columns), sorted(&block.columns), "{shown}: {name}'s columns");
+        }
+    }
+    statementless.len()
 }
 
 /// The columns a run's block lists: those [`RunColumns`] founded, or where
@@ -457,7 +536,7 @@ fn the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them() {
         let listed: Vec<Vec<String>> = read.iter().map(|run| listed_by(run, &metadata)).collect();
         for chunk_size in [64, 1 << 16] {
             let shown = format!("{} in {chunk_size}-byte chunks", dump.display());
-            let (scanned_runs, got, columns) = scanned(&text, &metadata, chunk_size);
+            let (scanned_runs, got, columns, _) = scanned(&text, &metadata, chunk_size);
             assert_eq!(scanned_runs, read.len(), "{shown}: its runs");
             assert_eq!(got, want, "{shown}: its tuples");
             assert_eq!(columns, listed, "{shown}: its runs' columns");

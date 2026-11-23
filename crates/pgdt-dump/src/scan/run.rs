@@ -13,13 +13,18 @@
 //! that does not, and, as the map closes a statement its producer left
 //! without a `;` (D172), at a line beginning between tokens that opens with
 //! `--`, is a `COPY` header or a bare `BEGIN;`, or at the file's end.
+//!
+//! **A `TABLE DATA` entry no statement follows is a run of no rows**
+//! ([`Entry`]), as `pg_dump --inserts` writes a table holding none
+//! (`docs/design/decisions.md`, "D174").
 
 use std::collections::VecDeque;
 use std::ops::Range;
 
 use crate::ddl::parse_qualified_parts;
 use crate::insert::{DeclaredColumn, Header, InsertReader, RunColumns, Tuple, Tuples, listed};
-use crate::lex::is_space;
+use crate::lex::{is_space, opens_with_line_comment};
+use crate::map::{parse_toc_header_line, partition_root_marker};
 
 /// The start of an `INSERT` run: the line opening its first statement, which
 /// the scanner reads after handing this out.
@@ -30,7 +35,9 @@ pub struct RunStart {
     pub schema: Option<String>,
     /// The table, unquoted and case-folded as a `COPY` header's is.
     pub table: String,
-    /// Absolute file offset of the line's first byte, the `I` of `INSERT`.
+    /// Absolute file offset of the line's first byte, the `I` of `INSERT`,
+    /// or, for a run of no statement, just past its entry's last comment
+    /// line (`Entry`).
     pub offset: u64,
 }
 
@@ -64,8 +71,10 @@ pub struct RunEnd {
     /// The columns it lists, as a `COPY` of its table would list them: those
     /// its first tuple founded — the first of a statement whose columns are
     /// not refused — or where none did, those its table declares but a
-    /// generated one, or none where it was declared none.
-    pub columns: Vec<String>,
+    /// generated one, or none where it was declared none. `None` for a run of
+    /// no statement whose table is declared nowhere, which has no columns to
+    /// give and so is no block (D174).
+    pub columns: Option<Vec<String>>,
 }
 
 const INSERT_INTO: &[u8] = b"INSERT INTO ";
@@ -93,6 +102,97 @@ pub(super) fn run_target(line: &[u8], offset: u64) -> Option<(RunStart, Box<[u8]
     Some((RunStart { schema, table, offset }, prefix.into()))
 }
 
+/// **A `TABLE DATA` entry's comment that no statement has followed yet**
+/// (I3): once its entry ends with none, the start of a run of no rows, its
+/// columns those its table declares (`docs/design/decisions.md`, "D174").
+/// `pg_dump --inserts` writes a table holding no rows as its entry's comment
+/// alone (I100), where a `COPY` dump writes a header and `\.`.
+///
+/// The entry's comment block runs to its first blank line, a partition-root
+/// marker after it the entry's own (I2); a `--` line after that opens the
+/// next comment, and a meta-command (`\connect`, `\unrestrict`) or the
+/// file's end follows the dump, each ending the entry with no statement. Any
+/// other line — an `INSERT` opening its run, a `COPY` header, or a statement
+/// between the entry and its data (I31) — follows it, and no run of no rows
+/// is.
+#[derive(Debug)]
+pub(super) struct Entry {
+    /// The table its `Name:` and `Schema:` fields name, or the root its
+    /// partition-root marker names, as a `COPY` header through the root
+    /// names it.
+    schema: Option<String>,
+    table: String,
+    /// Just past its last comment line, the marker's where it has one:
+    /// where its run of no rows is addressed.
+    after: u64,
+    /// Whether a blank line has closed its comment block.
+    closed: bool,
+}
+
+/// What a line between tokens, no statement in flight, is to an [`Entry`].
+pub(super) enum Entered {
+    /// Its comment's, or a blank line.
+    Within,
+    /// It ends the entry, no statement having followed: its run of no rows
+    /// starts here, the line read after it.
+    Ends(RunStart),
+    /// A statement follows the entry, which is no run of no rows.
+    Followed,
+}
+
+const DATA_FOR_NAME: &[u8] = b"-- Data for Name: ";
+
+impl Entry {
+    /// The entry a line opens, `end` just past it: a `TABLE DATA` entry's
+    /// `-- Data for Name:` line, `None` for any other.
+    pub fn opened(line: &[u8], end: u64) -> Option<Self> {
+        if !line.starts_with(DATA_FOR_NAME) {
+            return None;
+        }
+        let toc = parse_toc_header_line(&String::from_utf8_lossy(line))?;
+        (toc.kind == "TABLE DATA").then_some(Self {
+            schema: toc.schema,
+            table: toc.name,
+            after: end,
+            closed: false,
+        })
+    }
+
+    /// Read `line`, which begins between tokens with no statement in flight,
+    /// `end` just past it.
+    pub fn next(&mut self, line: &[u8], end: u64) -> Entered {
+        if Run::blank(line) {
+            self.closed = true;
+            return Entered::Within;
+        }
+        if opens_with_line_comment(line) {
+            let text = String::from_utf8_lossy(line);
+            if let Some(root) = partition_root_marker(text.trim()) {
+                if let Some(((schema, table), _)) = parse_qualified_parts(&root) {
+                    (self.schema, self.table) = (schema, table);
+                }
+                self.after = end;
+                return Entered::Within;
+            }
+            if !self.closed {
+                self.after = end;
+                return Entered::Within;
+            }
+            return Entered::Ends(self.start());
+        }
+        if line.trim_ascii_start().starts_with(b"\\") {
+            return Entered::Ends(self.start());
+        }
+        Entered::Followed
+    }
+
+    /// Its run of no rows' start, where no statement followed it to the
+    /// file's end.
+    pub fn start(&self) -> RunStart {
+        RunStart { schema: self.schema.clone(), table: self.table.clone(), offset: self.after }
+    }
+}
+
 /// The `INSERT` run a scanner is reading.
 #[derive(Debug)]
 pub(super) struct Run {
@@ -111,6 +211,8 @@ pub(super) struct Run {
     founding: Founding,
     /// Just past the last line it read.
     pub end: u64,
+    /// Whether it is an [`Entry`]'s run of no statement.
+    statementless: bool,
 }
 
 /// **A run's columns, founded at its first tuple** over what its table
@@ -180,7 +282,15 @@ impl Run {
             closed: VecDeque::new(),
             founding: Founding::default(),
             end: 0,
+            statementless: false,
         }
+    }
+
+    /// The run of no statement an [`Entry`] ended with, at `start`: its
+    /// lines are the next entry's, so it ends at the first it reads.
+    pub fn without_statement(start: &RunStart) -> Self {
+        let run = Self::new(start, Box::default(), true);
+        Self { end: start.offset, statementless: true, ..run }
     }
 
     /// Say what its table declares, `None` where the DDL declares no such
@@ -192,8 +302,9 @@ impl Run {
     }
 
     /// The columns it lists ([`RunEnd::columns`]).
-    pub fn columns(&self) -> Vec<String> {
-        self.founding.names()
+    pub fn columns(&self) -> Option<Vec<String>> {
+        let undeclared = self.statementless && self.founding.declared.is_none();
+        (!undeclared).then(|| self.founding.names())
     }
 
     /// Whether a statement is in flight: a token of one read since the last
@@ -211,6 +322,9 @@ impl Run {
     /// Whether `line`, between statements, continues the run: it opens
     /// `INSERT INTO` this run's table.
     pub fn continues(&self, line: &[u8]) -> bool {
+        if self.statementless {
+            return false;
+        }
         // The byte after the prefix ends the identifier, or `INSERT INTO t`
         // would match a line targeting `t2`.
         let restated = line.starts_with(&self.prefix)

@@ -41,14 +41,15 @@
 //!   at a line opening `INSERT INTO` where no statement is in flight, each
 //!   line of it handed to the tuple reader, whose lexer is the run's, and
 //!   its start, each tuple and its end surfaced as events
-//!   (`docs/design/decisions.md`, "D33").
+//!   (`docs/design/decisions.md`, "D33"), and a `TABLE DATA` entry no
+//!   statement follows read as a run of no rows ("D174").
 
 mod chunked;
 mod run;
 
-use self::run::{Run, run_target};
+use self::run::{Entered, Entry, Run, run_target};
 use crate::insert::{DeclaredColumn, StatementScan};
-use crate::lex::{Region, standard_conforming_strings};
+use crate::lex::{Region, opens_with_line_comment, standard_conforming_strings};
 use pgdt_core::{BlockHeader, is_terminator, parse_copy_header};
 use pgdt_core::{Error, LINE_BOUND, LineOf, Result, RowEndingRefusal};
 use pgdt_model::internal::BlockIdExt;
@@ -226,19 +227,6 @@ pub struct DollarQuoteEnd {
     /// Absolute file offset just past the line the region closed on — the
     /// same watermark a following span would start at.
     pub offset: u64,
-}
-
-/// Whether `line` opens with `--` once its leading whitespace is trimmed as
-/// `str::trim_start` trims its lossy conversion: the line
-/// [`crate::map::Builder`] closes a statement in flight at, where it begins
-/// between tokens.
-fn opens_with_line_comment(line: &[u8]) -> bool {
-    let start = line.iter().position(|&b| !matches!(b, b'\t'..=b'\r' | b' '));
-    match start.map(|k| &line[k..]) {
-        Some(rest @ [first, ..]) if first.is_ascii() => rest.starts_with(b"--"),
-        Some(rest) => String::from_utf8_lossy(rest).trim_start().starts_with("--"),
-        None => false,
-    }
 }
 
 /// An event emitted while scanning.
@@ -553,6 +541,9 @@ pub struct Scanner {
     /// of zero is no row yet, and each row is measured against the longest
     /// by its length alone ([`measure`](Self::measure)).
     longest: ScannedLine,
+    /// The `TABLE DATA` entry whose comment no statement has followed yet,
+    /// outside a block and a run.
+    entry: Option<Entry>,
 }
 
 impl Default for Scanner {
@@ -573,6 +564,7 @@ impl Scanner {
             endings: Endings::Unchecked,
             streams_rows: false,
             longest: NO_ROW,
+            entry: None,
         }
     }
 
@@ -610,6 +602,7 @@ impl Scanner {
             endings: Endings::Unchecked,
             streams_rows: false,
             longest: NO_ROW,
+            entry: None,
         }
     }
 
@@ -796,6 +789,12 @@ impl Scanner {
         self.hold(held)
     }
 
+    /// Start the run of no statement an [`Entry`] ended with, at `start`.
+    fn start_statementless(&mut self, start: RunStart) -> Event<'static> {
+        self.state = State::InRun(Box::new(Run::without_statement(&start)));
+        Event::RunStart(Box::new(start))
+    }
+
     /// End the open run, releasing what it held: its end, the line it
     /// stands at being outside it.
     fn end_run(&mut self) -> Result<Event<'static>> {
@@ -836,6 +835,10 @@ impl Scanner {
                 }
                 if eof && let State::InLargeObjectRegion { start_offset } = self.state {
                     return Err(Error::UnterminatedLargeObjectRegion { start_offset });
+                }
+                // An entry the file's end follows ends with no statement.
+                if eof && let Some(entry) = self.entry.take() {
+                    return Ok(Some(self.start_statementless(entry.start())));
                 }
                 if let State::InRun(run) = &mut self.state {
                     if let Some(tuple) = run.next_tuple() {
@@ -896,12 +899,25 @@ impl Scanner {
             match self.state {
                 State::Outside => {
                     let between_tokens = *self.statement.region() == Region::Code;
+                    let next_token = between_tokens && !self.statement.in_flight();
+                    let end = self.position();
+                    if let Some(entry) = &mut self.entry {
+                        match next_token.then(|| entry.next(line, end)) {
+                            Some(Entered::Within) => {}
+                            Some(Entered::Ends(start)) => {
+                                self.entry = None;
+                                // Read again, ending the run of no rows.
+                                self.pos -= advance;
+                                return Ok(Some(self.start_statementless(start)));
+                            }
+                            Some(Entered::Followed) | None => self.entry = None,
+                        }
+                    } else if next_token {
+                        self.entry = Entry::opened(line, end);
+                    }
                     // A run starts only where no statement is in flight, so
                     // a line of another statement never opens one.
-                    if between_tokens
-                        && !self.statement.in_flight()
-                        && let Some((start, prefix)) = run_target(line, line_offset)
-                    {
+                    if next_token && let Some((start, prefix)) = run_target(line, line_offset) {
                         let run = Run::new(&start, prefix, self.statement.standard_strings());
                         self.state = State::InRun(Box::new(run));
                         // Read again inside the run, once its reader has

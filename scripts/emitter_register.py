@@ -993,6 +993,9 @@ READS: tuple[Read | Clause, ...] = (
     Read(_SCAN, "COMMIT;", ("EndRestoreBlobs", "EndRestoreLOs", "RestoreArchive")),
     # ...and an `INSERT` run, which it reads (D33).
     Read(_SCAN, "INSERT INTO ", ("dumpTableData_insert",)),
+    # ...and a `TABLE DATA` entry it writes no statement under, a run of no rows (D174).
+    Read(_SCAN, "-- Data for Name: ", ("_printTocEntry",)),
+    *_clauses(_SCAN, ("-- Data for Name: ",), "TABLE DATA"),
     # `COPY` framing: the header and the terminator.
     Read(_COPY, "copy", ("dumpTableData",)),
     *_clauses(_COPY, ("copy",), "from", "stdin"),

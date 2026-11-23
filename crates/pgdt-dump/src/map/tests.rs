@@ -1,4 +1,5 @@
 use super::*;
+use crate::insert::DeclaredColumn;
 use crate::scan::{Event, Scanner};
 use pgdt_core::BlockHeader;
 use pgdt_model::{
@@ -9,15 +10,20 @@ use pgdt_model::{
 /// Feed `lines`, `\n`-joined from `*offset`, through a scanner resumed
 /// there, handing `builder` each line, each dollar-quoted body's close and
 /// each `INSERT` run's start and end as a pass does, and move `*offset` past
-/// them.
+/// them: the file's bytes up to whatever the test hands `builder` next.
 fn feed(builder: &mut Builder, offset: &mut u64, lines: &[&str]) {
+    feed_to(builder, offset, lines, false);
+}
+
+/// [`feed`], `eof` saying whether `lines` end the file.
+fn feed_to(builder: &mut Builder, offset: &mut u64, lines: &[&str], eof: bool) {
     let mut text = Vec::new();
     for line in lines {
         text.extend_from_slice(line.as_bytes());
         text.push(b'\n');
     }
     let mut scanner = Scanner::resume(*offset, None);
-    while let Some(event) = scanner.next_event(&text, true).unwrap() {
+    while let Some(event) = scanner.next_event(&text, eof).unwrap() {
         match event {
             Event::Line(line) => builder.feed_line(&line),
             Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
@@ -34,7 +40,7 @@ fn feed(builder: &mut Builder, offset: &mut u64, lines: &[&str]) {
 fn spans_of(lines: &[&str]) -> Vec<Span> {
     let mut builder = Builder::new();
     let mut offset = 0u64;
-    feed(&mut builder, &mut offset, lines);
+    feed_to(&mut builder, &mut offset, lines, true);
     builder.finish(offset)
 }
 
@@ -89,8 +95,10 @@ fn a_toc_commented_table_is_one_span_from_the_comment_through_the_statement() {
 /// span in the file loses its TOC attribution, `COPY` and `INSERT` alike,
 /// so `Span::toc` is `None` where a plain dump names the table, and the
 /// coverage diagnostic, counting the entry once on its comment block's own
-/// span, counts it against more spans than a plain dump's. **(c) unowned**, the
-/// shape being opt-in. Closing it takes three changes that land together —
+/// span, counts it against more spans than a plain dump's. Under `--inserts`
+/// a table holding no rows has no run of no rows either, the statements
+/// following its entry (D174), so it is unlisted where its `COPY` dump lists
+/// it empty. **(c) unowned**, the shape being opt-in. Closing it takes three changes that land together —
 /// accept the prefix, veto on framing differently, re-tile the seam — and
 /// this test is the only thing that can observe the outcome.
 #[test]
@@ -192,6 +200,73 @@ fn an_insert_run_absorbs_its_data_entry_and_owns_it() {
             assert_eq!(run.address.terminator_offset, spans[0].end);
         }
         other => panic!("expected an INSERT run, got {other:?}"),
+    }
+}
+
+/// **A `TABLE DATA` entry no statement follows is a span of its own up to
+/// the next entry's comment** (`docs/design/decisions.md`, "D174"): a run
+/// of no rows owning its entry, addressed just past its comment, its columns
+/// those its table is said to declare — or, declared nowhere, the comment
+/// alone, a `Framing` span owning it. Either way the next entry keeps its
+/// own comment and header.
+#[test]
+fn a_data_entry_no_statement_follows_is_its_own_span() {
+    let lines = [
+        "--",
+        "-- Data for Name: empty; Type: TABLE DATA; Schema: public; Owner: postgres",
+        "--",
+        "",
+        "",
+        "",
+        "--",
+        "-- Data for Name: full; Type: TABLE DATA; Schema: public; Owner: postgres",
+        "--",
+        "",
+        "INSERT INTO public.full VALUES (1);",
+    ];
+    let offset_of = |k: usize| lines[..k].iter().map(|line| line.len() as u64 + 1).sum::<u64>();
+    let text = lines.iter().map(|line| format!("{line}\n")).collect::<String>();
+    for declared in [true, false] {
+        let mut builder = Builder::new();
+        let mut scanner = Scanner::new();
+        while let Some(event) = scanner.next_event(text.as_bytes(), true).unwrap() {
+            match event {
+                Event::Line(line) => builder.feed_line(&line),
+                Event::RunStart(start) => {
+                    let said = (declared && start.table == "empty").then(|| {
+                        let class = pgdt_core::internal::BareNumber::Text;
+                        vec![DeclaredColumn { name: "id".into(), generated: false, class }]
+                    });
+                    builder.on_run_start(*start);
+                    scanner.declare_run(said);
+                }
+                Event::RunEnd(end) => builder.on_run_end(*end),
+                Event::RunTuple(_) => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        let spans = builder.finish(text.len() as u64);
+        assert_eq!(spans.len(), 2, "declared: {declared}");
+        assert_eq!((spans[0].start, spans[0].end), (0, offset_of(6)));
+        assert!(spans[0].toc_owned);
+        assert_eq!(spans[0].toc.as_ref().map(|t| t.name.as_str()), Some("empty"));
+        assert_eq!(spans[1].toc.as_ref().map(|t| t.name.as_str()), Some("full"));
+        match &spans[0].body {
+            SpanBody::Data(DataBlock::Rows(run)) => {
+                assert!(declared);
+                assert_eq!(run.syntax, RowSyntax::Insert);
+                assert_eq!(run.header.qualified_name(), "public.empty");
+                assert_eq!(run.header.columns, ["id"]);
+                assert_eq!(run.record.row_count, 0);
+                let at = offset_of(3);
+                let address = &run.address;
+                let offsets = [address.header_offset, address.data_offset];
+                assert_eq!(offsets, [at, at]);
+                assert_eq!([address.terminator_offset, address.end_offset], [at, at]);
+            }
+            SpanBody::Framing => assert!(!declared),
+            other => panic!("{other:?}"),
+        }
     }
 }
 

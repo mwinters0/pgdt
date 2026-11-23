@@ -255,8 +255,8 @@ async fn a_descendant_s_own_column_is_not_its_parent_s() {
 /// over a complete map and by a cold query's pass alike: every table of
 /// `path` answering rows refuses, read alone only on a run of its own rows;
 /// one that reads answers its restore, which holds none of its rows; and one
-/// unlisted answers none, but for a partition routed rows written through its
-/// root.
+/// unlisted answers none, a table of no rows listed by its run of no rows
+/// (`docs/design/decisions.md`, "D174").
 async fn runs_refused(path: &Path) {
     let answers = answers(path);
     let dump = mapped(source(path), &StatisticsRequest::DATA).await;
@@ -274,22 +274,12 @@ async fn runs_refused(path: &Path) {
         })
         .collect();
     assert!(!runs.is_empty(), "{}", path.display());
-    let ddl = &dump.index().metadata.as_ref().unwrap().databases[0];
-    let through: BTreeSet<String> = dump
-        .index()
-        .blocks_and_runs_held()
-        .filter(|(_, run, _)| run.syntax == RowSyntax::Insert && run.partition_root.is_some())
-        .map(|(_, run, _)| run.header.qualified_name())
-        .collect();
     for ((qualified, reading), answer) in &answers.tables {
         let Answer::Rows(expected) = answer else { unreachable!() };
         let at = format!("{} {qualified} {reading:?}", path.display());
         let Some(name) = dump.tables().iter().find(|name| name.qualified_name() == *qualified)
         else {
-            // A partition whose own entry writes no statement may still be
-            // routed rows from a run written through its root.
-            let routed = ddl.ancestors(qualified).into_iter().any(|root| through.contains(root));
-            assert!(expected.is_empty() || routed, "{at}: unlisted");
+            assert!(expected.is_empty(), "{at}: unlisted");
             continue;
         };
         let complete = dump.table(&TableSelector::from(name)).unwrap().unwrap();

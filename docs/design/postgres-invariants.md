@@ -145,7 +145,8 @@ entry is about a single database's dump.
 
 **Verified against:** v16.15 (observed), source read v16.15 and v18.6.
 **Relied on by:** `decisions.md` ("D49" — several blocks
-under one key are legitimate, not an ambiguity; "D48" — a query cannot stop at the first matching block).
+under one key are legitimate, not an ambiguity; "D48" — a query cannot stop at the first matching block; "D174" — a
+run of no rows through a root names the root).
 **Re-verify:** against any live server,
 
 ```sh
@@ -189,7 +190,7 @@ segmentation hint, never a correctness guarantee: the statement grammar
 validates what the comment announced.
 
 **Verified against:** v18.6.
-**Relied on by:** `decisions.md` ("D31").
+**Relied on by:** `decisions.md` ("D31", "D174").
 **Re-verify:** `grep -rn 'noTocComments' src/bin/pg_dump/` — confirm the only
 assignment is still the direct-connection one in `RestoreArchive()`.
 
@@ -6238,3 +6239,43 @@ done
 
 It prints `2 3 1 1` at 13 and `2 3 1 5` from 14, the last count taking in
 `findDefaultOnlyColumns`.
+
+## I100 — Under `--inserts` a table holding no rows is its `TABLE DATA` entry's comment and no statement
+
+**Claim.** `pg_dump --inserts`, `--column-inserts` and their variants write a
+table holding no rows as its `TABLE DATA` entry's comment block alone: no
+statement follows it before the next entry's comment, only blank lines, the
+entry's `-- load via partition root` marker where it has one (I2), and under
+`--disable-triggers` the statements I31 names. A `COPY` dump writes the same
+table as a header and `\.`.
+
+**Proof.** `src/bin/pg_dump/pg_dump.c`, `dumpTableData_insert`: every write but
+the closing `archputs("\n\n", fout)` sits inside the cursor's tuple loop or
+under `if (rows_this_statement > 0)`, so a cursor returning no row writes two
+newlines. `_printTocEntry` (`pg_backup_archiver.c`) writes the entry's comment
+whatever its dumper writes (I3). Observed: `fixtures/<13–18>/edge_cases/inserts.sql`'s
+`public.empty_table`, and `fixtures/<13–18>/partitions/inserts.sql`'s `public.feel_z`,
+whose rows a sibling's run writes through the root.
+
+**Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.7, v19.0
+(source); every generated `INSERT` set at 13 to 18, each entry holding no
+statement held to its `COPY` dump's block
+(`crates/pgdt-dump/src/insert/tests/fixtures.rs`, `hold_statementless`).
+
+**Relied on by:** `decisions.md` ("D174"), a run of no rows read from such an
+entry (`crates/pgdt-dump/src/scan/run.rs`, `Entry`).
+
+**Re-verify.**
+
+```sh
+cd /mnt/wd12t/upstream/postgres
+for v in release-v*; do
+  f=$v/src/bin/pg_dump/pg_dump.c
+  echo "$v $(sed -n '/^dumpTableData_insert(/,/^}/p' $f | grep -cE '^	(archputs|archprintf)')" \
+    "$(sed -n '/^dumpTableData_insert(/,/^}/p' $f | grep -cE '^		(archputs|archprintf)')" \
+    "$(sed -n '/^dumpTableData_insert(/,/^}/p' $f | grep -c 'if (rows_this_statement > 0)')"
+done
+```
+
+It prints `1 0 2` at every major: one write at the function's own depth, the
+closing newlines, and the terminators guarded by the row count.

@@ -54,8 +54,9 @@ than reading as a phase nobody has sliced.
 
 - **KD1** — a `--disable-triggers` dump loses TOC attribution on every data
   span, `COPY` and `INSERT` alike (I31), costing the coverage diagnostic and
-  `Span::toc`. **(c) unowned**; promoted by a dump in hand whose data spans
-  need attribution. Detail: `crates/pgdt-dump/src/map/tests.rs`.
+  `Span::toc`, and under `--inserts` a table holding no rows its run of no
+  rows, so it is unlisted. **(c) unowned**; promoted by a dump in hand whose
+  data spans need attribution. Detail: `crates/pgdt-dump/src/map/tests.rs`.
 
 - **KD2** — an array nested inside a composite is decided optimistically, so a
   multi-dimensional or `[lb:ub]=`-decorated value there is a hard
