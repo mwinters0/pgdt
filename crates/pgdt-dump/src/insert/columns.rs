@@ -65,6 +65,14 @@ pub(crate) struct Layout {
     generated: Vec<usize>,
 }
 
+impl Layout {
+    /// The position of the token each of the run's columns takes from
+    /// `tuple`, a tuple of the statement laid out so, in the run's order.
+    pub(crate) fn fields<'t>(&'t self, tuple: &'t Tuple<'_>) -> impl Iterator<Item = usize> + 't {
+        self.from.iter().map(|&position| tuple.fields[position].span.start)
+    }
+}
+
 /// A statement's position: the column it fills, and whether the run leaves
 /// that column out — a generated one, or with no DDL one the run's first
 /// tuple held `DEFAULT` in.

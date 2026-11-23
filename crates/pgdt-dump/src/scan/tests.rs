@@ -570,3 +570,88 @@ fn a_data_entry_no_statement_follows_is_a_run_of_no_rows() {
     let empty = entry("empty");
     assert_eq!(run_columns(empty.as_bytes(), declared), [["id"]]);
 }
+
+/// A row the scanner wrote: its text, each field's offset and the fields
+/// refused to assign.
+type WrittenRow = (String, Vec<u64>, Vec<usize>);
+
+/// Each tuple of each run in `file`, read in `chunk_size` chunks, each run
+/// told `declared`: its index, and the row the scanner wrote for it, or
+/// `None`.
+fn run_rows(
+    file: &[u8],
+    chunk_size: usize,
+    declared: &Option<Vec<DeclaredColumn>>,
+) -> Vec<(u64, Option<WrittenRow>)> {
+    let read = ReadOptions::default().with_chunk_size(chunk_size);
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
+    let mut rows = Vec::new();
+    loop {
+        let mut chunk = chunked.next_chunk_of(file).unwrap();
+        while let Some(event) = chunk.next_event().unwrap() {
+            match event {
+                Event::RunStart(_) => chunk.declare_run(declared.clone()),
+                Event::RunTuple(tuple) => {
+                    let row = chunk.run_row().map(|row| {
+                        let text = String::from_utf8(row.raw.to_vec()).unwrap();
+                        (text, row.fields.to_vec(), row.refused.to_vec())
+                    });
+                    rows.push((tuple.index, row));
+                }
+                _ => assert!(chunk.run_row().is_none(), "a row outside a run's tuple"),
+            }
+        }
+        if chunked.at_end() {
+            return rows;
+        }
+    }
+}
+
+/// **Each tuple of a run is written as its block's row** in the run's
+/// columns, under the `standard_conforming_strings` the file stated (I50),
+/// wherever a chunk boundary falls (`docs/design/decisions.md`, "D175"): a
+/// later statement's columns put in the run's order, a generated column's
+/// `DEFAULT` left out, a bare number assigned by its column's class and one
+/// no cast assigns named refused, each field's token offset beside the row;
+/// a row whose constant this build does not read, and a statement naming
+/// columns other than its run's, written as none.
+#[test]
+fn a_run_s_tuples_are_written_as_its_block_s_rows() {
+    let column =
+        |name: &str, generated, class| DeclaredColumn { name: name.into(), generated, class };
+    let declared = Some(vec![
+        column("id", false, BareNumber::Integer),
+        column("name", false, BareNumber::Text),
+        column("g", true, BareNumber::Integer),
+        column("flag", false, BareNumber::Refused),
+    ]);
+    let file: &[u8] = b"SET standard_conforming_strings = off;\n\
+        INSERT INTO public.t VALUES (1.5, 'a\\\\b', DEFAULT, true), (2, 7, DEFAULT,\n\
+        1);\n\
+        INSERT INTO public.t (flag, name, id) VALUES (NULL, 'two\n\
+        lines', -3);\n\
+        INSERT INTO public.t VALUES (4, E'\\v', DEFAULT, false);\n\
+        INSERT INTO public.t (id, nope) VALUES (5, 'x');\n\
+        INSERT INTO public.t VALUES (6, 'f''g', DEFAULT, NULL);\n";
+    let at = |token: &str| file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
+    let row = |text: &str, fields: [&str; 3], refused: &[usize]| {
+        let fields = fields.iter().map(|token| at(token) as u64).collect();
+        Some((text.to_owned(), fields, refused.to_vec()))
+    };
+    let expected = vec![
+        (0, row("2\ta\\\\b\tt", ["1.5", "'a\\\\b'", "true"], &[])),
+        (1, row("2\t7\t1", ["2, 7", "7, DEFAULT,\n", "1);"], &[2])),
+        (2, row("-3\ttwo\\nlines\t\\N", ["-3", "'two", "NULL"], &[])),
+        (3, None),
+        (4, None),
+        (5, row("6\tf'g\t\\N", ["6, 'f", "'f''g'", "NULL)"], &[])),
+    ];
+    for chunk_size in [1usize, 3, 7, 16, 4096] {
+        assert_eq!(run_rows(file, chunk_size, &declared), expected, "chunk_size {chunk_size}");
+    }
+    // Read from `on`, as a scanner resumed past the `SET` reads it, the
+    // first row's backslashes are both the value's.
+    let on = &file[file.iter().position(|&b| b == b'\n').unwrap() + 1..];
+    let first = run_rows(on, 4096, &declared).swap_remove(0).1.unwrap().0;
+    assert_eq!(first, "2\ta\\\\\\\\b\tt");
+}

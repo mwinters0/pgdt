@@ -391,15 +391,21 @@ struct Statementless {
     columns: Option<Vec<String>>,
 }
 
-/// What [`scanned`] reads: how many runs read a statement, each tuple's
-/// bounds, each such run's columns, and each run of no statement.
-type Scanned = (usize, Vec<Range<usize>>, Vec<Vec<String>>, Vec<Statementless>);
+/// A tuple's bounds and its row: its text, each field's token position and
+/// the fields refused to assign — `None` where its row is our shortfall.
+type Written = (Range<usize>, Option<(String, Vec<usize>, Vec<usize>)>);
+
+/// What [`scanned`] reads: how many runs read a statement, each tuple and
+/// the row written for it, each such run's columns, and each run of no
+/// statement.
+type Scanned = (usize, Vec<Written>, Vec<Vec<String>>, Vec<Statementless>);
 
 /// What the scanner reads in `text`, through a read loop in `chunk_size`
 /// chunks, told what each run's table declares in `metadata` as a mapping
-/// pass tells it: how many runs read a statement, each tuple's bounds, each
-/// run's end counting its tuples, and the columns each such run's end lists;
-/// and each run of no statement, by the entry whose comment precedes it.
+/// pass tells it: how many runs read a statement, each tuple's bounds and the
+/// row the scanner wrote for it, each run's end counting its tuples, and the
+/// columns each such run's end lists; and each run of no statement, by the
+/// entry whose comment precedes it.
 fn scanned(text: &[u8], metadata: &DumpMetadata, chunk_size: usize) -> Scanned {
     let read = ReadOptions::default().with_chunk_size(chunk_size);
     let mut chunked = ChunkedScanner::new(Scanner::new(), text.len() as u64, read);
@@ -417,7 +423,12 @@ fn scanned(text: &[u8], metadata: &DumpMetadata, chunk_size: usize) -> Scanned {
                 }
                 Event::RunTuple(tuple) => {
                     assert_eq!(tuple.index as usize, tuples.len() - since);
-                    tuples.push(tuple.offset as usize..tuple.end as usize);
+                    let row = chunk.run_row().map(|row| {
+                        let text = String::from_utf8(row.raw.to_vec()).unwrap();
+                        let fields = row.fields.iter().map(|&at| at as usize).collect();
+                        (text, fields, row.refused.to_vec())
+                    });
+                    tuples.push((tuple.offset as usize..tuple.end as usize, row));
                 }
                 Event::RunEnd(end) => {
                     assert_eq!(end.row_count as usize, tuples.len() - since);
@@ -439,6 +450,16 @@ fn scanned(text: &[u8], metadata: &DumpMetadata, chunk_size: usize) -> Scanned {
             return (runs, tuples, columns, statementless);
         }
     }
+}
+
+/// Each tuple a statement's reference reading handed on, and the row it
+/// wrote.
+fn written_by(read: &Read) -> impl Iterator<Item = Written> + '_ {
+    let rows = read.rows.iter().zip(&read.fields).zip(&read.unassigned);
+    read.tuples.iter().zip(rows).map(|(tuple, ((row, fields), refused))| {
+        let row = row.as_ref().ok().map(|row| (row.clone(), fields.clone(), refused.clone()));
+        (tuple.clone(), row)
+    })
 }
 
 /// The entry whose `-- Data for Name:` line is the last before `at`.
@@ -507,9 +528,11 @@ fn listed_by(run: &Run, metadata: &DumpMetadata) -> Vec<String> {
 /// **The scanner reads every fixture's runs as the reader reads them**: a
 /// run for each entry holding a statement, each tuple at the bounds the
 /// reader gives it, wherever the chunks fall — a tuple across lines held
-/// across them — and each run's columns founded as [`RunColumns`] founds
-/// them over what its table declares (`docs/design/decisions.md`, "D33",
-/// "D173").
+/// across them — each run's columns founded as [`RunColumns`] founds them
+/// over what its table declares, and each tuple written as the row the
+/// reference reader writes, laid out by its statement's columns, the fields
+/// it refuses to assign and each field's offset with it, or refused where
+/// that reader's is (`docs/design/decisions.md`, "D33", "D173", "D175").
 #[test]
 fn the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them() {
     let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
@@ -526,11 +549,11 @@ fn the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them() {
         let text = std::fs::read(dump).unwrap();
         let metadata = declared(&text);
         let runs = insert_runs(&text);
-        let mut want: Vec<_> = runs
+        let mut want: Vec<Written> = runs
             .values()
-            .flat_map(|run| run.statements.iter().flat_map(|(_, read)| read.tuples.clone()))
+            .flat_map(|run| run.statements.iter().flat_map(|(_, read)| written_by(read)))
             .collect();
-        want.sort_by_key(|tuple| tuple.start);
+        want.sort_by_key(|(tuple, _)| tuple.start);
         let mut read: Vec<&Run> = runs.values().filter(|run| !run.statements.is_empty()).collect();
         read.sort_by_key(|run| run.statements[0].0.end);
         let listed: Vec<Vec<String>> = read.iter().map(|run| listed_by(run, &metadata)).collect();

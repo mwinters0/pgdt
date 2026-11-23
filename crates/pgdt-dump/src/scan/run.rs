@@ -14,6 +14,11 @@
 //! without a `;` (D172), at a line beginning between tokens that opens with
 //! `--`, is a `COPY` header or a bare `BEGIN;`, or at the file's end.
 //!
+//! **Each tuple is written as its block's row** as the reader closes it, in
+//! the run's columns ([`RunColumns::transcode`]), the scanner holding the
+//! row a [`RunTuple`] stands for where a `COPY` row lends its line from its
+//! chunk ([`RunRow`]; `docs/design/decisions.md`, "D175").
+//!
 //! **A `TABLE DATA` entry no statement follows is a run of no rows**
 //! ([`Entry`]), as `pg_dump --inserts` writes a table holding none
 //! (`docs/design/decisions.md`, "D174").
@@ -22,7 +27,9 @@ use std::collections::VecDeque;
 use std::ops::Range;
 
 use crate::ddl::parse_qualified_parts;
-use crate::insert::{DeclaredColumn, Header, InsertReader, RunColumns, Tuple, Tuples, listed};
+use crate::insert::{
+    DeclaredColumn, Header, InsertReader, Layout, Refusal, RunColumns, Tuple, Tuples, listed,
+};
 use crate::lex::{is_space, opens_with_line_comment};
 use crate::map::{parse_toc_header_line, partition_root_marker};
 
@@ -49,7 +56,9 @@ impl RunStart {
 }
 
 /// One tuple of an `INSERT` run, once the reader has read its `)`: a
-/// `VALUES` list's `( … )`, or the row `DEFAULT VALUES` inserts.
+/// `VALUES` list's `( … )`, or the row `DEFAULT VALUES` inserts. The row the
+/// scanner wrote for it is [`Scanner::run_row`](crate::Scanner::run_row)'s
+/// until the next event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunTuple {
     /// Absolute file offset of its `(`, or of `DEFAULT VALUES`'s `DEFAULT`.
@@ -58,6 +67,28 @@ pub struct RunTuple {
     pub end: u64,
     /// Zero-based index of the tuple within its run.
     pub index: u64,
+}
+
+/// **The row the scanner wrote for an `INSERT` run's tuple**: its fields in
+/// the run's columns as one `COPY`-text row, so a reader of a block's rows
+/// reads it as it reads a `COPY` row's line, and where each field came from
+/// in the file, which no position in the row says
+/// (`docs/design/roadmap-P8-inserts.md`, "How a tuple reaches the
+/// pipeline").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunRow<'s> {
+    /// The fields, tab-separated, each escaped as `COPY TO` escapes it, a
+    /// `NULL` as `\N`, and no newline: what a `COPY` row's
+    /// [`Row::raw`](crate::Row::raw) holds.
+    pub raw: &'s [u8],
+    /// Absolute file offset of each field's token, a sign and a literal's
+    /// prefix included, one per column in the run's order.
+    pub fields: &'s [u64],
+    /// The index in the row of each field PostgreSQL refuses to assign — a
+    /// bare number its column's type takes from no constant, or one past
+    /// what its cast takes — written as spelled, which its column's input
+    /// may read, so its reader refuses it by this and not by decoding it.
+    pub refused: &'s [usize],
 }
 
 /// The end of an `INSERT` run.
@@ -204,10 +235,15 @@ pub(super) struct Run {
     reader: InsertReader,
     /// Tuples handed out as events.
     pub tuples: u64,
-    /// Tuples a line closed not yet handed out: each one's `(` and the byte
-    /// past its `)`.
-    closed: VecDeque<(u64, u64)>,
-    /// Its columns, founded at its first tuple.
+    /// Tuples a line closed not yet handed out.
+    closed: VecDeque<Closed>,
+    /// The rows written for the tuples the line last read closed.
+    written: Written,
+    /// Where the row of the tuple last handed out lies in `written`, `None`
+    /// where none was written.
+    current: Option<WrittenAt>,
+    /// Its columns, founded at its first tuple, and the statement in
+    /// flight's layout.
     founding: Founding,
     /// Just past the last line it read.
     pub end: u64,
@@ -215,30 +251,119 @@ pub(super) struct Run {
     statementless: bool,
 }
 
+/// A tuple a line closed: its `(`, the byte past its `)`, and its row.
+#[derive(Debug)]
+struct Closed {
+    offset: u64,
+    end: u64,
+    row: Option<WrittenAt>,
+}
+
+/// The rows a run wrote for the tuples one line closed, end to end.
+#[derive(Debug, Default)]
+struct Written {
+    row: Vec<u8>,
+    fields: Vec<u64>,
+    refused: Vec<usize>,
+}
+
+/// Where one tuple's row lies in a run's [`Written`].
+#[derive(Debug, Clone)]
+struct WrittenAt {
+    row: Range<usize>,
+    fields: Range<usize>,
+    refused: Range<usize>,
+}
+
+impl Written {
+    /// Write `tuple`, of a statement laid out as `layout`, as a row in
+    /// `run`'s columns, and say where it lies — `None`, nothing written,
+    /// where its row is our shortfall ([`RunColumns::transcode`]).
+    fn write(&mut self, run: &RunColumns, layout: &Layout, tuple: &Tuple<'_>) -> Option<WrittenAt> {
+        let (row, fields, refused) = (self.row.len(), self.fields.len(), self.refused.len());
+        if run.transcode(layout, tuple, &mut self.row, &mut self.refused).is_err() {
+            self.row.truncate(row);
+            self.refused.truncate(refused);
+            return None;
+        }
+        self.fields.extend(layout.fields(tuple).map(|at| at as u64));
+        Some(WrittenAt {
+            row: row..self.row.len(),
+            fields: fields..self.fields.len(),
+            refused: refused..self.refused.len(),
+        })
+    }
+
+    /// The row written at `at`.
+    fn at(&self, at: &WrittenAt) -> RunRow<'_> {
+        RunRow {
+            raw: &self.row[at.row.clone()],
+            fields: &self.fields[at.fields.clone()],
+            refused: &self.refused[at.refused.clone()],
+        }
+    }
+
+    fn clear(&mut self) {
+        self.row.clear();
+        self.fields.clear();
+        self.refused.clear();
+    }
+}
+
 /// **A run's columns, founded at its first tuple** over what its table
 /// declares, as [`RunColumns::found`] founds them — at the next statement's
-/// where a statement's columns are refused, as a restore inserts that one's.
+/// where a statement's columns are refused, as a restore inserts that one's —
+/// and each statement's layout in them, settled at its own first tuple.
 #[derive(Debug, Default)]
 struct Founding {
     /// What the run's reader said its table declares
     /// ([`Run::declare`]), `None` where it declares no such table.
     declared: Option<Vec<DeclaredColumn>>,
-    /// The header of the statement in flight, until a tuple founds the
-    /// columns.
+    /// The header of the statement in flight, until its first tuple settles
+    /// its layout.
     header: Option<Header>,
     /// The columns a tuple founded.
     columns: Option<RunColumns>,
+    /// The statement in flight's layout in the run's columns, once its first
+    /// tuple has settled it: refused where its columns are not the run's,
+    /// or where it founds none.
+    layout: Option<Result<Layout, Refusal>>,
 }
 
 impl Founding {
-    /// Found the run's columns at `tuple`, where none are yet.
-    fn found(&mut self, tuple: &Tuple<'_>) {
-        if self.columns.is_some() {
+    /// A statement's header was read: its layout is settled afresh.
+    fn header(&mut self, header: &Header) {
+        self.header = Some(header.clone());
+        self.layout = None;
+    }
+
+    /// Settle the layout of the statement `tuple` is of at its first tuple,
+    /// founding the run's columns there where none are yet.
+    fn settle(&mut self, tuple: &Tuple<'_>) {
+        if self.layout.is_some() {
             return;
         }
         let Some(header) = self.header.take() else { return };
-        let declared = self.declared.as_deref();
-        self.columns = RunColumns::found(declared, &header, tuple).ok().map(|(run, _)| run);
+        let layout = match &self.columns {
+            Some(run) => run.layout(&header, tuple),
+            None => {
+                RunColumns::found(self.declared.as_deref(), &header, tuple).map(|(run, layout)| {
+                    self.columns = Some(run);
+                    layout
+                })
+            }
+        };
+        self.layout = Some(layout);
+    }
+
+    /// The row `tuple` is written as, in `written`, at the layout its
+    /// statement settled.
+    fn write(&mut self, tuple: &Tuple<'_>, written: &mut Written) -> Option<WrittenAt> {
+        self.settle(tuple);
+        match (&self.columns, &self.layout) {
+            (Some(run), Some(Ok(layout))) => written.write(run, layout, tuple),
+            _ => None,
+        }
     }
 
     /// The columns the run lists ([`RunEnd::columns`]).
@@ -250,23 +375,22 @@ impl Founding {
     }
 }
 
-/// A statement's tuples, queued as the reader closes them, the first
-/// founding the run's columns.
+/// A statement's tuples, each written as its row and queued as the reader
+/// closes it, the first founding the run's columns.
 struct Closing<'q> {
-    closed: &'q mut VecDeque<(u64, u64)>,
+    closed: &'q mut VecDeque<Closed>,
+    written: &'q mut Written,
     founding: &'q mut Founding,
 }
 
 impl Tuples for Closing<'_> {
     fn header(&mut self, header: &Header) {
-        if self.founding.columns.is_none() {
-            self.founding.header = Some(header.clone());
-        }
+        self.founding.header(header);
     }
 
     fn tuple(&mut self, tuple: &Tuple<'_>) {
-        self.founding.found(tuple);
-        self.closed.push_back((tuple.start as u64, tuple.end as u64));
+        let row = self.founding.write(tuple, self.written);
+        self.closed.push_back(Closed { offset: tuple.start as u64, end: tuple.end as u64, row });
     }
 }
 
@@ -280,6 +404,8 @@ impl Run {
             reader: InsertReader::new(standard_strings),
             tuples: 0,
             closed: VecDeque::new(),
+            written: Written::default(),
+            current: None,
             founding: Founding::default(),
             end: 0,
             statementless: false,
@@ -343,13 +469,22 @@ impl Run {
     /// out of `buf`, whose first byte is at `base` and which holds every byte
     /// [`held_from`](Self::held_from) says: a statement's first line where
     /// `begins`. A statement after a `;` on the line is read from there.
+    /// The tuples the line before closed have all been handed out, so the
+    /// rows written for them are dropped.
     pub fn read(&mut self, buf: &[u8], base: u64, line: Range<u64>, begins: bool) {
+        debug_assert!(self.closed.is_empty(), "a line read before its last's tuples went out");
+        self.written.clear();
+        self.current = None;
         let (base, end) = (base as usize, line.end as usize);
         let mut from = line.start as usize;
         if begins {
             self.reader.begin(from);
         }
-        let mut closing = Closing { closed: &mut self.closed, founding: &mut self.founding };
+        let mut closing = Closing {
+            closed: &mut self.closed,
+            written: &mut self.written,
+            founding: &mut self.founding,
+        };
         while let Some(statement) = self.reader.line(buf, base, from..end, &mut closing) {
             if statement.end >= end {
                 break;
@@ -365,11 +500,19 @@ impl Run {
         self.in_statement().then(|| self.reader.held_from()).flatten().map(|at| at as u64)
     }
 
-    /// The next tuple a line closed, not yet handed out, as its event.
+    /// The next tuple a line closed, not yet handed out, as its event, its
+    /// row then [`row`](Self::row)'s.
     pub fn next_tuple(&mut self) -> Option<RunTuple> {
-        let (offset, end) = self.closed.pop_front()?;
+        let Closed { offset, end, row } = self.closed.pop_front()?;
         let index = self.tuples;
         self.tuples += 1;
+        self.current = row;
         Some(RunTuple { offset, end, index })
+    }
+
+    /// The row written for the tuple last handed out, `None` where its row
+    /// is our shortfall or none was handed out since the last line.
+    pub fn row(&self) -> Option<RunRow<'_>> {
+        self.current.as_ref().map(|at| self.written.at(at))
     }
 }

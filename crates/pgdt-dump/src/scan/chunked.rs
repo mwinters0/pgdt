@@ -13,7 +13,7 @@ use bytes::Bytes;
 
 use self::line::CarriedLine;
 pub use self::line::LineMapping;
-use super::{EndingScan, Event, RowEnding, Scanner};
+use super::{EndingScan, Event, RowEnding, RunRow, Scanner};
 use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
 use pgdt_core::{Error, LINE_BOUND, Result};
@@ -1269,6 +1269,14 @@ impl<'a> ChunkEvents<'a> {
     /// over (`Scanner::declare_run`).
     pub fn declare_run(&mut self, declared: Option<Vec<DeclaredColumn>>) {
         self.scanner.declare_run(declared);
+    }
+
+    /// The row the scanner wrote for the [`Event::RunTuple`] this chunk last
+    /// handed out, `None` where it is our shortfall
+    /// ([`Scanner::run_row`]): held by the scanner, not the chunk, so it is
+    /// let go before the next event.
+    pub fn run_row(&self) -> Option<RunRow<'_>> {
+        self.scanner.run_row()
     }
 
     /// Record what the pass just run out consumed, and move to the next —

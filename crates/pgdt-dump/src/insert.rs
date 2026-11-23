@@ -52,7 +52,9 @@ mod transcode;
 
 pub use columns::DeclaredColumn;
 pub(crate) use columns::{Layout, RunColumns, listed};
-pub(crate) use read::{InsertReader, Statement, Tuples};
+#[cfg(test)]
+pub(crate) use read::Statement;
+pub(crate) use read::{InsertReader, Tuples};
 pub(crate) use statement::StatementScan;
 pub(crate) use transcode::transcode;
 
@@ -73,6 +75,7 @@ impl Header {
     /// The table as the DDL's keys spell it: `schema.table`, or the table
     /// alone where the statement names no schema, as
     /// [`pgdt_core::BlockHeader::qualified_name`] spells a block's.
+    #[cfg(test)]
     pub fn qualified_name(&self) -> String {
         match &self.schema {
             Some(schema) => format!("{schema}.{}", self.table),

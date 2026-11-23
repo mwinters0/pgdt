@@ -28,9 +28,8 @@ earned").
   between `Event::RunStart` and the next event (`ChunkEvents::declare_run`),
   which `pgdt_mapping`'s `open_run` reads off the DDL with each column's
   `bare_number` class. So `RunStart` is handed out before the run's first
-  line is read, the scanner rewinding to it. `8.3.8` transcodes with the
-  `RunColumns` the scanner already holds; each later statement's `layout` is
-  not computed yet. A statement whose columns are refused founds none, the
+  line is read, the scanner rewinding to it, and each tuple is written in
+  them (`8.3.8`). A statement whose columns are refused founds none, the
   next statement's first tuple founding them, as the reference reader in
   `insert/tests/fixtures.rs` does; with none founded the end lists the DDL's
   columns but a generated one, or none.
@@ -43,9 +42,8 @@ earned").
   `standard_conforming_strings = on`** (`Scanner::resume`), whatever the
   preamble set, so an `--inserts` dump's runs are now read from `on` where the
   prepass used to read them from the file's setting. Tuple bounds of what
-  `pg_dump` writes lex alike (I50); a value's meaning does not, so `8.3.8`,
-  which transcodes values, must carry the setting across a resume — nothing
-  persisted states it today.
+  `pg_dump` writes lex alike (I50); a value's meaning does not, so `8.3.14`
+  carries the setting across a resume — nothing persisted states it today.
 - **`RunEnd` is boxed** as `RunStart` is, carrying the columns, and
   `RunStart` carries the schema and table apart (`qualified_name`).
 

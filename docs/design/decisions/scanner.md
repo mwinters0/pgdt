@@ -88,6 +88,17 @@ Rejected: the map builder closing the comment as a block, the DDL it lacks reach
 a blank ending the entry (the marker follows one). Code: `scan/run.rs` (`Entry`). Evidence:
 `a_data_entry_no_statement_follows_is_a_run_of_no_rows`, `hold_statementless`.
 
+### D175 A run's row is written by the scanner as the reader closes its tuple, lent by the scanner, not the event
+Each tuple is transcoded as the reader closes it, in its run's columns at its statement's layout, into buffers the run
+keeps for one line's tuples; its `RunTuple` stays a plain event, its row `Scanner::run_row`'s until the next event: the
+`COPY` text, each field's token offset, and the fields PostgreSQL refuses to assign. A tuple whose row is our shortfall
+is still handed out and counted, its row `None`. Why: an event borrows the chunk, so a loop holds one while it asks the
+scanner where it stands; a tuple's fields are the reader's only as it closes it; a row's bytes are not the file's.
+Rejected: the event borrowing the scanner (a loop holding no event across a call on it); an owned row per event (an
+allocation a row, a larger `Event`); each reader transcoding the tuple itself. Code: `scan/run.rs` (`Written`,
+`RunRow`). Evidence: `a_run_s_tuples_are_written_as_its_block_s_rows`,
+`the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them`.
+
 ### D25 Parallelize what is CPU-bound
 One core's rate against the device's offer decides each kind of work (decode, extraction, discovery) per source; D2
 holds the answers, D7 who asks, D52 the worker. Readings that disagree reopen it. Evidence: `xz-decode-scaling`,

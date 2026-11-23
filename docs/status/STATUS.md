@@ -58,7 +58,7 @@ quotes a number: every figure is in
 | Python bindings | not started; P24 | |
 | Device-bound scan performance | settled; parallelism is filed beside its own mechanisms | D10, D29 |
 | Per-row-group column statistics | working; `pgdt parse` and the library's `map_file` gather them by default, for every column `--statistics-level` leaves at the data level, at any worker count, and persist them in the cache, re-reading a mapped block that lacks what is asked, and say on stderr how much memory they held, `info --detail` reports them per table and column and `--json` exports every group's, and a query — library and `pgdt query` — skips the row groups they rule out, and stops reading a block sorted past the filter's bound, saying after the fact what that left unread, unless told `--statistics none`; statistics stop where the account fills, so a long dump keeps a prefix (`KD33`); under an unstated group size a block's groups merge pairwise past `BLOCK_MAX_ROW_GROUPS` and, once it is read, until its median group holds the density minimum, never past a stated maximum, which turns the cap off and re-reads a block at the finer size its groups predict — a block another request sized being first re-read at the default, so twice in one run — each block recording the request that sized it; a block whose statistics the run's allowance cannot hold declines, says so, and is re-read only under a larger one | `crates/pgdt-mapping/src/statistics/`, `prune.rs`, `crates/pgdt/src/info/statistics.rs`; D19, D34, D54, D67, D75–D82, D85; [`../manual/dump-inspection.md`](../manual/dump-inspection.md), "`--statistics-level`: what `parse` records for later queries" |
-| `--inserts` row reading; custom, directory and tar archives | P8 open for `--inserts`, not started for the archives (P41, P42); the scanner reads `INSERT` runs, each a block of the map, its columns founded over the DDL and its rows counted, a table holding none a run of none where the DDL declares it, which no reader reads yet (`KD9`), a query of a table any run holds rows of refusing by name | D33, D174 |
+| `--inserts` row reading; custom, directory and tar archives | P8 open for `--inserts`, not started for the archives (P41, P42); the scanner reads `INSERT` runs, each a block of the map, its columns founded over the DDL and its rows counted, each written as `COPY` text, a table holding none a run of none where the DDL declares it, which no reader reads yet (`KD9`), a query of a table any run holds rows of refusing by name | D33, D174 |
 
 **Figures.** [`../design/measurements.md`](../design/measurements.md) carries
 the session stamp and its own account of what stands outside it; `cd scripts
@@ -105,7 +105,8 @@ holds each row's contract.
 - [x] **8.3.7** The run as a block: the row-syntax tag and a run's `data_offset` (cache-format bump), `DataBlock::InsertRun` gone, its header the columns `RunColumns` founds over the DDL the pass holds at the run's start, the prepass stopping at the first run, and runs kept out of the block accessors until a slice teaches each reader them — [notes](../design/roadmap-P8.3.7-run-block-notes.md)
 - [x] **8.3.12** A query selecting a run's table refusing by name, at every front end: `Dump::table`, a cold query's pass, the provider's catalog and `STORED AS PGDUMP`, `pgdt query` and `pgdt sql` — [notes](../design/roadmap-P8.3.12-run-refusal-notes.md)
 - [x] **8.3.13** The zero-row run: a `TABLE DATA` comment no statement follows before the next entry recorded as a run of no rows, its columns the DDL's, unlisted with no DDL — [notes](../design/roadmap-P8.3.13-zero-row-run-notes.md)
-- [ ] **8.3.8** Each tuple transcoded by its run's columns and handed on as its block's row, the scanner writing the bytes a `COPY` row lends from its chunk, under the dump's `standard_conforming_strings` carried across a resume
+- [x] **8.3.8** Each tuple transcoded by its run's columns and handed on as its block's row, the scanner writing the bytes a `COPY` row lends from its chunk — [notes](../design/roadmap-P8.3.8-run-rows-notes.md)
+- [ ] **8.3.14** The dump's `standard_conforming_strings` carried across a resume, so a run a resumed pass reads is written under the setting the file stated, not `on`
 - [ ] **8.3.3** A run's unreadable-statement record and its first `\v` statement's
 - [ ] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit
 - [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest hold, checkpoints, each mapping-pass reader it teaches taking runs
@@ -143,4 +144,16 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A run's row is lent by the scanner, not carried by its event** (`8.3.8`,
+  D175). `Event::RunTuple` stays a plain event and the row it stands for — its
+  `COPY` text, each field's file offset, the fields PostgreSQL refuses to
+  assign — is `ChunkEvents::run_row`'s until the next event; a tuple whose row
+  is our shortfall is still handed out and counted, its row `None`. Why: an
+  event borrows only the chunk, so every loop holding one while it asks the
+  scanner where it stands is unchanged, and an owned row per event allocates
+  per row. Reconsidering changes what `8.4` and `8.5` teach each reader: a
+  run's row as an `Event::Row` borrowing the scanner moves every row loop's
+  borrows, and a shortfall tuple left out changes the count `RunEnd` states,
+  which `8.3.3`'s record and `8.4`'s refusals read.
 

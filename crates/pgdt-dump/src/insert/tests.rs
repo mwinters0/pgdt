@@ -10,7 +10,8 @@ mod number;
 
 /// What reading one statement handed on: its header, and each tuple's
 /// `COPY` row, or the field's refusal, the indexes in it of the fields the
-/// server refuses to assign, and the positions holding `DEFAULT`.
+/// server refuses to assign, and the positions holding `DEFAULT`; and, where
+/// a run's columns laid the row out, each of its fields' token positions.
 #[derive(Debug, Default)]
 struct Read {
     header: Option<Header>,
@@ -18,6 +19,7 @@ struct Read {
     unassigned: Vec<Vec<usize>>,
     tuples: Vec<Range<usize>>,
     defaults: Vec<Vec<usize>>,
+    fields: Vec<Vec<usize>>,
 }
 
 /// The positions of `tuple` holding `DEFAULT`.
@@ -86,10 +88,15 @@ impl Tuples for Settle<'_> {
         let mut row = Vec::new();
         let mut unassigned = Vec::new();
         let row = match (layout, &*columns) {
-            (Ok(layout), Some(run)) => run
-                .transcode(layout, tuple, &mut row, &mut unassigned)
-                .map(|()| String::from_utf8(row).unwrap()),
-            (Err(refusal), _) => Err(*refusal),
+            (Ok(layout), Some(run)) => {
+                self.read.fields.push(layout.fields(tuple).collect());
+                run.transcode(layout, tuple, &mut row, &mut unassigned)
+                    .map(|()| String::from_utf8(row).unwrap())
+            }
+            (Err(refusal), _) => {
+                self.read.fields.push(Vec::new());
+                Err(*refusal)
+            }
             (Ok(_), None) => unreachable!("a layout with no run"),
         };
         self.read.rows.push(row);

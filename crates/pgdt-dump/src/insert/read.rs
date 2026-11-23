@@ -68,6 +68,7 @@ impl InsertReader {
     /// [`line`](Self::line) over every line of `src` from `at`, positions
     /// being offsets into it. A refused statement is still read to its `;`,
     /// so the caller knows where the next one starts.
+    #[cfg(test)]
     pub(crate) fn statement(&mut self, src: &[u8], at: usize, out: &mut impl Tuples) -> Statement {
         self.begin(at);
         let mut start = at;

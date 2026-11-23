@@ -492,8 +492,9 @@ pub async fn map_forward(
                     let db = builder.database();
                     chunk.declare_run(open_run(&table, index.metadata.as_deref(), db));
                 }
-                // A run's tuples are read by no reader yet: the map keeps its
-                // count, which its end states.
+                // A run's rows, each written by the scanner (`run_row`), are
+                // read by no reader yet: the map keeps its count, which its
+                // end states.
                 Event::RunTuple(_) => {}
                 Event::RunEnd(end) => builder.on_run_end(*end),
             }

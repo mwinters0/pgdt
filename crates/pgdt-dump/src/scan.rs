@@ -41,7 +41,8 @@
 //!   at a line opening `INSERT INTO` where no statement is in flight, each
 //!   line of it handed to the tuple reader, whose lexer is the run's, and
 //!   its start, each tuple and its end surfaced as events
-//!   (`docs/design/decisions.md`, "D33"), and a `TABLE DATA` entry no
+//!   (`docs/design/decisions.md`, "D33"), each tuple's row written by the
+//!   scanner ([`Scanner::run_row`], "D175"), and a `TABLE DATA` entry no
 //!   statement follows read as a run of no rows ("D174").
 
 mod chunked;
@@ -61,7 +62,7 @@ pub use self::chunked::{
     ChunkCarry, ChunkEvents, ChunkPass, ChunkedScanner, Drawing, FieldFold, GivenUp, LineMapping,
     Passes, ReadOptions, ScanOptions, StreamedLine, announce_read_loop, draw_absorbing, scan,
 };
-pub use self::run::{RunEnd, RunStart, RunTuple};
+pub use self::run::{RunEnd, RunRow, RunStart, RunTuple};
 
 /// The start of a COPY data block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -734,6 +735,20 @@ impl Scanner {
         match &mut self.state {
             State::InRun(run) => run.declare(declared),
             _ => debug_assert!(false, "a run declared outside one"),
+        }
+    }
+
+    /// **The row the scanner wrote for the [`RunTuple`] it last handed out**,
+    /// in its run's columns, where a `COPY` row's [`Row::raw`] is its line
+    /// in the buffer (`docs/design/decisions.md`, "D175"): `None` where that
+    /// tuple's row is our shortfall — a constant only writing it finds this
+    /// build does not read, a value whose meaning is the restoring server's,
+    /// or a statement's columns its run refuses — and outside a run. Held
+    /// until the next event.
+    pub fn run_row(&self) -> Option<RunRow<'_>> {
+        match &self.state {
+            State::InRun(run) => run.row(),
+            _ => None,
         }
     }
 
