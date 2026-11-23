@@ -21,6 +21,7 @@ use pgdt_io::{
     Admission, ByteRangeSource, Extent, Holder, Parallelism, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
     WaitPolicy, internal::memory_budget_display,
 };
+use pgdt_model::StandardStrings;
 
 /// Which of a chunk's two spans is being scanned. The carry pass comes first:
 /// the straddling line, then the rest of the chunk in place.
@@ -1190,9 +1191,8 @@ impl ChunkedScanner {
     /// The carry is dropped rather than fixed up, whatever it held being inside
     /// those bytes; the `standard_conforming_strings` reached is kept.
     pub fn skip_to(&mut self, at: u64) {
-        self.scanner = Scanner::resume(at, None)
-            .with_standard_strings(self.scanner.standard_strings())
-            .held_to(self.line_bound);
+        self.scanner =
+            Scanner::resume(at, None, self.scanner.standard_strings()).held_to(self.line_bound);
         self.carry = ChunkCarry::new(self.chunk_size);
         self.kept = Bytes::new();
         self.read_pos = at;
@@ -1484,7 +1484,7 @@ pub struct Scanned {
     pub reached: Option<u64>,
     /// The `standard_conforming_strings` the file had stated where it
     /// stopped ([`Scanner::standard_strings`]).
-    pub standard_strings: bool,
+    pub standard_strings: StandardStrings,
 }
 
 /// Scan `source` from the beginning, invoking `on_event` for every event, in

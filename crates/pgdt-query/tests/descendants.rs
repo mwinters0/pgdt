@@ -19,7 +19,7 @@ use pgdt_core::Error;
 use pgdt_dump::ReadOptions;
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{DiagnosticKind, RowSyntax, TableName};
+use pgdt_model::{DiagnosticKind, TableName};
 use pgdt_query::{Dump, Expr, Inheritance, Predicate, PredicateOp, QueryOptions, TableSelector};
 
 use common::{
@@ -264,7 +264,7 @@ async fn runs_refused(path: &Path) {
     let runs: BTreeMap<u64, (String, Option<String>)> = dump
         .index()
         .blocks_and_runs_held()
-        .filter(|(_, block, _)| block.syntax == RowSyntax::Insert)
+        .filter(|(_, block, _)| block.syntax.is_insert())
         .map(|(_, run, held)| {
             // A run through a root names it, the marker never passing to a
             // later entry's run (I2).
@@ -407,7 +407,7 @@ async fn a_partition_written_through_its_root_in_another_order_is_warned_of() {
                 let held = held.map(|held| held.qualified_name());
                 let found = REORDERED.iter().find(|(name, ..)| Some(*name) == held.as_deref());
                 let Some((partition, root, own)) = found.filter(|_| plain) else { continue };
-                if run.syntax != RowSyntax::Insert || run.record.row_count == 0 {
+                if !run.syntax.is_insert() || run.record.row_count == 0 {
                     continue;
                 }
                 let owned = |columns: &[&str]| columns.iter().map(|c| c.to_string()).collect();

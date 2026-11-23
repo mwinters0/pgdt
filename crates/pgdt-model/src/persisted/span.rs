@@ -131,7 +131,20 @@ pub enum RowSyntax {
     /// A run of `INSERT INTO <table> …;` statements for one table — `pg_dump
     /// --inserts`'s or `--column-inserts`'s, of one row each or, under
     /// `--rows-per-insert`, several — each tuple a row.
-    Insert,
+    Insert {
+        /// The `standard_conforming_strings` its values are written under
+        /// (I50): what the file had stated where it opened, and what a
+        /// reader resuming inside it lexes under (`docs/design/decisions.md`,
+        /// "D179").
+        strings: StandardStrings,
+    },
+}
+
+impl RowSyntax {
+    /// Whether it is an `INSERT` run's, whatever its setting.
+    pub fn is_insert(self) -> bool {
+        matches!(self, Self::Insert { .. })
+    }
 }
 
 /// **The `standard_conforming_strings` a dump had stated at a point**, which

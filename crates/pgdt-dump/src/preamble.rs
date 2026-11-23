@@ -92,7 +92,7 @@ pub async fn scan_preamble(
         first.start = 0;
     }
     let metadata = dump_metadata_from_spans(&spans);
-    let standard_strings = scanned.standard_strings.into();
+    let standard_strings = scanned.standard_strings;
     Ok(Preamble { metadata, spans, end, standard_strings, roles, tablespaces })
 }
 

@@ -132,7 +132,7 @@ async fn eager_pass(
             }
         }
         if let Some(end) = chunked.end().filter(|_| chunked.at_end()) {
-            return Ok((builder, end, chunked.scanner().standard_strings().into()));
+            return Ok((builder, end, chunked.scanner().standard_strings()));
         }
     }
 }

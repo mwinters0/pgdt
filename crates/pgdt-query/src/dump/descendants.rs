@@ -19,7 +19,7 @@
 use std::collections::BTreeSet;
 
 use pgdt_core::Error;
-use pgdt_model::{Block, DumpIndex, RowSyntax, TableName};
+use pgdt_model::{Block, DumpIndex, TableName};
 
 use super::hypertables::{ReadNotes, Verdict};
 use crate::options::Inheritance;
@@ -254,7 +254,7 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
     // a root it does not read, where the partition it holds is read.
     let (mut runs_any, mut runs_own) = (Vec::new(), Vec::new());
     for (in_database, run, held) in index.blocks_and_runs_held() {
-        if in_database != database || run.syntax != RowSyntax::Insert {
+        if in_database != database || !run.syntax.is_insert() {
             continue;
         }
         let named = TableName::of(in_database, run);

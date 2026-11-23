@@ -267,8 +267,7 @@ pub async fn map_forward(
     // restores this policy on the way out.
     announce_read_loop(source, scan_options.read, scan_options.parallelism);
     // Lexing under the setting the map recorded at its frontier (D176).
-    let resumed =
-        Scanner::resume(start, None).with_standard_strings(index.standard_strings.is_on());
+    let resumed = Scanner::resume(start, None, index.standard_strings);
     let mut chunked = ChunkedScanner::to_source_end(resumed, extent, scan_options.read);
     // Where the file ends, wherever the source has said so: one whose end is
     // not known yet is asked again after each chunk, a read being where it
@@ -396,7 +395,7 @@ pub async fn map_forward(
                             open_block_targets = false;
                             // The serial scanner stands at the block's
                             // `data_offset`, and no row sets the strings.
-                            let strings = chunk.scanner().standard_strings().into();
+                            let strings = chunk.scanner().standard_strings();
                             match close_copy_block(
                                 ctx,
                                 index,
@@ -459,7 +458,7 @@ pub async fn map_forward(
                     let settles = target.filter(|_| open_block_targets);
                     open_block_targets = false;
                     let end_offset = close_open(&mut builder, &mut open, *end)?;
-                    let strings = chunk.scanner().standard_strings().into();
+                    let strings = chunk.scanner().standard_strings();
                     match close_copy_block(
                         ctx,
                         index,
@@ -540,7 +539,7 @@ pub async fn map_forward(
     index.tablespaces.extend(tablespaces);
     index.spans = spans;
     index.scanned_through = size;
-    index.standard_strings = chunked.scanner().standard_strings().into();
+    index.standard_strings = chunked.scanner().standard_strings();
     index.diagnostics = derived_diagnostics(index, size, source.compression_index().as_ref());
     // **The watch is finished before the save**, which records the map as
     // complete, so a later run never trusts bytes that fail their own check

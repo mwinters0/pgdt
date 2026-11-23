@@ -155,3 +155,14 @@ unread statement, a read refusing at the first; the row-syntax tag, how a run is
 `scan/run.rs` (`Findings`), `insert/transcode.rs`. Evidence:
 `a_run_s_end_names_its_first_unread_and_vertical_tab_statements`,
 `every_refused_fixture_run_records_its_first_statement_unread`.
+
+### D179 A run's tag records the `standard_conforming_strings` it opened under, and every resume states its setting
+`RowSyntax::Insert { strings }` is the setting the scanner had reached at the run's `RunStart`, and `Scanner::resume`
+takes one from every caller: the map's frontier (D176), a run's tag for a reader resuming inside it, its own for
+`ChunkedScanner::skip_to`, and `On` for a reader of `COPY` rows alone, which no setting reads. Why: a reader resuming at
+a run's `data_offset` or a checkpoint inside it is past the `SET` its values are written under (I50), and the frontier
+describes no run; the scanner reads a `SET` only outside a run, so one value holds for all its tuples. A default of `on`
+in `resume` is how three of four resumes went on reading a run's values under `on`. Rejected: a `Block` or
+`BlockRecord` field, meaningless for a `COPY` block, the record holding what passes found; a value on each checkpoint,
+constant across the run. Code: `scan/run.rs` (`RunStart::strings`), `Scanner::resume`. Evidence:
+`a_run_s_tag_records_the_strings_it_opened_under`.

@@ -22,7 +22,7 @@ use pgdt_core::internal::{RawRow, RowSplit, validated_prefix};
 use pgdt_dump::internal::{Drawing, announce_read_loop};
 use pgdt_dump::{ChunkedScanner, Event, Row, Scanner};
 use pgdt_io::{Admission, ByteRangeSource, Holder, Ledger};
-use pgdt_model::BlockId;
+use pgdt_model::{BlockId, StandardStrings};
 
 use self::dynamic::{DynamicRead, Skip};
 use self::plan::{ReplayPlan, charged, resolve_for_query};
@@ -33,6 +33,11 @@ use super::table::StreamShared;
 use crate::batch::{RetainedChunks, RowBatcher};
 use crate::predicate::ResolvedExpr;
 use crate::prune::SortedStop;
+
+/// What a replay's scanner resumes under: the blocks it reads are `COPY`
+/// blocks, the accessors holding no run, and no
+/// `standard_conforming_strings` reads a `COPY` row.
+const COPY_ONLY: StandardStrings = StandardStrings::On;
 
 /// Pass 2, for one sub-stream: replay `segments` in file order, in batches of
 /// at most `max_rows` rows and whatever else `plan.query_options` bounds them
@@ -188,7 +193,7 @@ pub(super) fn replay<'a>(
             let scanner = match resumed.filter(|_| resumes_here) {
                 Some(scanner) => scanner,
                 None => match segment.entry {
-                    SegmentEntry::Header => Scanner::resume(segment.start, None),
+                    SegmentEntry::Header => Scanner::resume(segment.start, None, COPY_ONLY),
                     SegmentEntry::Interior => {
                         // Where this piece's first row starts — and whether
                         // it has one at all. A row starting past its limit is
@@ -225,7 +230,7 @@ pub(super) fn replay<'a>(
                             &plan,
                             max_rows,
                         )?);
-                        Scanner::resume(row_start, Some((address.header_offset, 0)))
+                        Scanner::resume(row_start, Some((address.header_offset, 0)), COPY_ONLY)
                     }
                 },
             };
@@ -712,6 +717,7 @@ fn resume_state(
     let scanner = Scanner::resume(
         token.offset,
         token.in_copy.as_ref().map(|ic| (ic.header_offset, ic.rows_in_block)),
+        COPY_ONLY,
     );
     let active = token
         .in_copy

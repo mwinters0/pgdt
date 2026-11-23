@@ -9,7 +9,7 @@ use pgdt_dump::{ScanOptions, check_tiling, dump_metadata_from_spans};
 use pgdt_fixtures::{build_index, build_map};
 use pgdt_io::LocalFileSource;
 use pgdt_model::DiagnosticKind;
-use pgdt_model::{Block, DataBlock, RowSyntax, Span, SpanBody, TilingIssue};
+use pgdt_model::{Block, DataBlock, Span, SpanBody, TilingIssue};
 
 use pgdt_fixtures::{all_fixtures, edge_cases, edge_cases_fixture, objects_fixture};
 
@@ -155,7 +155,7 @@ async fn inserts_dump_with_an_embedded_newline_value_still_tiles() {
 /// The `INSERT` run `span` holds, if it holds one.
 fn run_of(span: &Span) -> Option<&Block> {
     match &span.body {
-        SpanBody::Data(DataBlock::Rows(block)) if block.syntax == RowSyntax::Insert => Some(block),
+        SpanBody::Data(DataBlock::Rows(block)) if block.syntax.is_insert() => Some(block),
         _ => None,
     }
 }

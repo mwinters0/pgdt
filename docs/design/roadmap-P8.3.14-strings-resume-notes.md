@@ -17,11 +17,9 @@ its frontier (D176).
   every mapping pass, a cold query's too — and one resumed from an
   interrupted cache read a run's values, and any hand-written `\'` past the
   first block, under the file's setting.
-- **Every other resume still restarts at `on`** (`Scanner::resume`): the
-  back-fill's at a block's `data_offset` (`backfill.rs`), the first to meet
-  a run once `8.4` teaches it runs, the replay's and the interior pieces'.
-  No frontier describes a run, so a run's own setting is `8.3.15`'s, on its
-  row-syntax tag, with `resume` taking the setting from every caller.
+- **No frontier describes a run**, so a run's own setting is on its
+  row-syntax tag, which every other resume reads at a run ([`8.3.15`'s
+  notes](roadmap-P8.3.15-run-strings-notes.md)).
 - **`scan` returns `Scanned`**, where it stopped and the setting there,
   `reached` being the `Option<u64>` it returned before.
 

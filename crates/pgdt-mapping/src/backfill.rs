@@ -10,7 +10,7 @@ use pgdt_dump::internal::{Drawing, FieldFold, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
 use pgdt_model::{
     Block, BlockId, BlockRecord, BlockStatistics, DataBlock, DumpIndex, DumpMetadata,
-    PostgresInvalidValues, RowSyntax, Span, SpanBody,
+    PostgresInvalidValues, RowSyntax, Span, SpanBody, StandardStrings,
     internal::{BlockRecordExt, Recorder},
 };
 
@@ -468,8 +468,9 @@ async fn record_rows(
     streams: bool,
 ) -> Result<Option<CopyEnd>> {
     let (source, cancel) = (ctx.source, ctx.cancel);
-    let scanner =
-        Scanner::resume(block.address.data_offset, Some((block.address.header_offset, 0)));
+    // A `COPY` block's rows, which no `standard_conforming_strings` reads.
+    let in_copy = Some((block.address.header_offset, 0));
+    let scanner = Scanner::resume(block.address.data_offset, in_copy, StandardStrings::On);
     let mut chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
     let mut holder = ctx.ledger.holder();
     loop {

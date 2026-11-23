@@ -54,7 +54,7 @@ use crate::lex::{Region, opens_with_line_comment, standard_conforming_strings};
 use pgdt_core::{BlockHeader, is_terminator, parse_copy_header};
 use pgdt_core::{Error, LINE_BOUND, LineOf, Result, RowEndingRefusal};
 use pgdt_model::internal::BlockIdExt;
-use pgdt_model::{BlockId, LongestLine};
+use pgdt_model::{BlockId, LongestLine, StandardStrings};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use self::chunked::with_line_bound;
@@ -581,17 +581,18 @@ impl Scanner {
     /// `data_offset` or `end_offset`) or a row start inside a block's data
     /// (a leader piece after its resync), none of them inside a quoted
     /// region, so the lexer restarts between tokens. It restarts under
-    /// `standard_conforming_strings = on` unless
-    /// [`with_standard_strings`](Self::with_standard_strings) says otherwise,
-    /// as the mapping pass's resume does from the map's frontier
-    /// (`docs/design/decisions.md`, "D176"): a literal `pg_dump` writes under
-    /// `off` lexes alike under either (I50), and a value it holds does not.
+    /// `strings`, which every caller states: the map's frontier for the
+    /// mapping pass's resume (`docs/design/decisions.md`, "D176"), a run's
+    /// tag for a reader resuming in it ("D179"), and `On` for one reading
+    /// only `COPY` rows, which no setting changes. A literal `pg_dump` writes
+    /// under `off` lexes alike under either (I50), and a value it holds does
+    /// not.
     ///
     /// **A scanner resumed inside a block checks none of its row endings**:
     /// the pass that entered the block at its header did, and what is resumed
     /// is a block that pass mapped. One entered at a later header checks that
     /// block's.
-    pub fn resume(offset: u64, in_copy: Option<(u64, u64)>) -> Self {
+    pub fn resume(offset: u64, in_copy: Option<(u64, u64)>, strings: StandardStrings) -> Self {
         let state = match in_copy {
             Some((header_offset, rows)) => State::InCopy { rows, header_offset },
             None => State::Outside,
@@ -602,7 +603,7 @@ impl Scanner {
             held: None,
             bound: LINE_BOUND,
             state,
-            statement: StatementScan::new(true),
+            statement: StatementScan::new(strings.is_on()),
             endings: Endings::Unchecked,
             streams_rows: false,
             longest: NO_ROW,
@@ -610,18 +611,10 @@ impl Scanner {
         }
     }
 
-    /// The same scanner, lexing under the `standard_conforming_strings` a
-    /// scanner earlier in the file had reached
-    /// ([`standard_strings`](Self::standard_strings)).
-    pub fn with_standard_strings(mut self, on: bool) -> Self {
-        self.statement.set_standard_strings(on);
-        self
-    }
-
-    /// The `standard_conforming_strings` the file last stated, `on` before
-    /// it states one.
-    pub fn standard_strings(&self) -> bool {
-        self.statement.standard_strings()
+    /// The `standard_conforming_strings` the file last stated, `On` before
+    /// it states one, or what it was resumed under.
+    pub fn standard_strings(&self) -> StandardStrings {
+        self.statement.standard_strings().into()
     }
 
     /// The same scanner, holding a unit to `bound` in place of I71's: its
@@ -862,7 +855,8 @@ impl Scanner {
                 }
                 // An entry the file's end follows ends with no statement.
                 if eof && let Some(entry) = self.entry.take() {
-                    return Ok(Some(self.start_statementless(entry.start())));
+                    let start = entry.start(self.standard_strings());
+                    return Ok(Some(self.start_statementless(start)));
                 }
                 if let State::InRun(run) = &mut self.state {
                     if let Some(tuple) = run.next_tuple() {
@@ -928,7 +922,8 @@ impl Scanner {
                     if let Some(entry) = &mut self.entry {
                         match next_token.then(|| entry.next(line, end)) {
                             Some(Entered::Within) => {}
-                            Some(Entered::Ends(start)) => {
+                            Some(Entered::Ends) => {
+                                let start = entry.start(self.statement.standard_strings().into());
                                 self.entry = None;
                                 // Read again, ending the run of no rows.
                                 self.pos -= advance;
@@ -941,8 +936,11 @@ impl Scanner {
                     }
                     // A run starts only where no statement is in flight, so
                     // a line of another statement never opens one.
-                    if next_token && let Some((start, prefix)) = run_target(line, line_offset) {
-                        let run = Run::new(&start, prefix, self.statement.standard_strings());
+                    let strings = self.standard_strings();
+                    if next_token
+                        && let Some((start, prefix)) = run_target(line, line_offset, strings)
+                    {
+                        let run = Run::new(&start, prefix);
                         self.state = State::InRun(Box::new(run));
                         // Read again inside the run, once its reader has
                         // said what its table declares (`declare_run`).

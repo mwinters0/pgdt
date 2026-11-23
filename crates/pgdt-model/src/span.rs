@@ -376,7 +376,7 @@ impl DumpIndex {
         for (database, run, held) in self.blocks_and_runs_held() {
             // `held` is the partition only where the run is written through a
             // root.
-            let (RowSyntax::Insert, Some(partition)) = (run.syntax, held) else { continue };
+            let (RowSyntax::Insert { .. }, Some(partition)) = (run.syntax, held) else { continue };
             let Some(ddl) = self.ddl(database).filter(|_| run.record.row_count > 0) else {
                 continue;
             };

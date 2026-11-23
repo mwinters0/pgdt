@@ -767,7 +767,7 @@ impl Builder {
             return;
         };
         let block = Block {
-            syntax: RowSyntax::Insert,
+            syntax: RowSyntax::Insert { strings: run.strings },
             header: BlockHeader { schema: run.schema, table: run.table, columns },
             partition_root,
             address: BlockAddress {

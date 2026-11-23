@@ -152,7 +152,7 @@ fn the_rows_a_restore_reads_are_read_without_their_endings() {
         assert_eq!(got, expected.map(<[u8]>::to_vec), "chunk_size {chunk_size}");
     }
     let interior: &[u8] = b"1\n2\r\n3\n\\.\n";
-    let resumed = Scanner::resume(0, Some((0, 1)));
+    let resumed = Scanner::resume(0, Some((0, 1)), StandardStrings::On);
     assert_eq!(rows_of(resumed, interior, 3).unwrap(), [&b"1"[..], b"2", b"3"].map(<[u8]>::to_vec));
 }
 
@@ -204,7 +204,7 @@ fn a_terminator_ending_the_file_with_no_lf_is_refused_where_a_restore_refuses_it
             assert_eq!(got.ok(), Some(expected), "{file:?} at chunk_size {chunk_size}");
         }
     }
-    let resumed = Scanner::resume(0, Some((0, 1)));
+    let resumed = Scanner::resume(0, Some((0, 1)), StandardStrings::On);
     assert!(matches!(
         rows_of(resumed, b"2\n\\.", 3),
         Err(Error::UnendedCopyTerminator { offset: 2, table: None })
@@ -667,9 +667,8 @@ fn a_run_s_tuples_are_written_as_its_block_s_rows() {
         assert_eq!(rows, expected, "chunk_size {chunk_size}");
         assert_eq!(ends, findings, "chunk_size {chunk_size}");
     }
-    // Read from `on`, as a scanner resumed past the `SET` reads it unless
-    // told the file's setting, the first row's backslashes are both the
-    // value's.
+    // Read from `on`, as a scanner resumed past the `SET` under `On` reads
+    // it, the first row's backslashes are both the value's.
     let on = &file[file.iter().position(|&b| b == b'\n').unwrap() + 1..];
     let first = run_rows(on, 4096, &declared).0.swap_remove(0).1.unwrap().0;
     assert_eq!(first, "2\ta\\\\\\\\b\tt");

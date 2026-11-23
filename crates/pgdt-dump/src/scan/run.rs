@@ -28,6 +28,8 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
+use pgdt_model::StandardStrings;
+
 use crate::ddl::parse_qualified_parts;
 use crate::insert::{
     Construct, DeclaredColumn, Header, InsertReader, Layout, Refusal, RunColumns, Tuple, Tuples,
@@ -49,6 +51,11 @@ pub struct RunStart {
     /// or, for a run of no statement, just past its entry's last comment
     /// line (`Entry`).
     pub offset: u64,
+    /// The `standard_conforming_strings` the file had stated there, which
+    /// its values are read under (I50) and its block's tag records
+    /// (`docs/design/decisions.md`, "D179"): the scanner reads a `SET` only
+    /// outside a run, so none changes it within one.
+    pub strings: StandardStrings,
 }
 
 impl RunStart {
@@ -150,11 +157,26 @@ fn qualified(schema: Option<&str>, table: &str) -> String {
     }
 }
 
-/// The run a line opening `INSERT INTO <table>` at `offset` starts, and the
-/// bytes through the name as its text spells them — `None` for any other
-/// line. `pg_dump`'s `dumpTableData_insert` writes exactly this casing, at
-/// the line's first byte.
-pub(super) fn run_target(line: &[u8], offset: u64) -> Option<(RunStart, Box<[u8]>)> {
+/// The run a line opening `INSERT INTO <table>` at `offset` starts, under
+/// `strings`, and the bytes through the name as its text spells them —
+/// `None` for any other line ([`target`]).
+pub(super) fn run_target(
+    line: &[u8],
+    offset: u64,
+    strings: StandardStrings,
+) -> Option<(RunStart, Box<[u8]>)> {
+    let ((schema, table), prefix) = target(line)?;
+    Some((RunStart { schema, table, offset, strings }, prefix))
+}
+
+/// A table's schema, where a statement names one, and its name.
+type Named = (Option<String>, String);
+
+/// The table a line opening `INSERT INTO <table>` names, and the bytes
+/// through the name as its text spells them — `None` for any other line.
+/// `pg_dump`'s `dumpTableData_insert` writes exactly this casing, at the
+/// line's first byte.
+fn target(line: &[u8]) -> Option<(Named, Box<[u8]>)> {
     // deficiency: KD188 — a statement inserting a table's rows that opens
     // otherwise, `WITH … INSERT INTO` or `insert into`, opens no run and is
     // no run's statement: the map holds it as a statement's span, so a read
@@ -168,7 +190,7 @@ pub(super) fn run_target(line: &[u8], offset: u64) -> Option<(RunStart, Box<[u8]
     // never match a line holding invalid UTF-8 there, whose name
     // `continues` parses again.
     let prefix = [INSERT_INTO, &text.as_bytes()[..consumed]].concat();
-    Some((RunStart { schema, table, offset }, prefix.into()))
+    Some(((schema, table), prefix.into()))
 }
 
 /// **A `TABLE DATA` entry's comment that no statement has followed yet**
@@ -203,8 +225,8 @@ pub(super) enum Entered {
     /// Its comment's, or a blank line.
     Within,
     /// It ends the entry, no statement having followed: its run of no rows
-    /// starts here, the line read after it.
-    Ends(RunStart),
+    /// starts here ([`Entry::start`]), the line read after it.
+    Ends,
     /// A statement follows the entry, which is no run of no rows.
     Followed,
 }
@@ -247,18 +269,19 @@ impl Entry {
                 self.after = end;
                 return Entered::Within;
             }
-            return Entered::Ends(self.start());
+            return Entered::Ends;
         }
         if line.trim_ascii_start().starts_with(b"\\") {
-            return Entered::Ends(self.start());
+            return Entered::Ends;
         }
         Entered::Followed
     }
 
-    /// Its run of no rows' start, where no statement followed it to the
-    /// file's end.
-    pub fn start(&self) -> RunStart {
-        RunStart { schema: self.schema.clone(), table: self.table.clone(), offset: self.after }
+    /// Its run of no rows' start, under `strings`, once it has ended with no
+    /// statement.
+    pub fn start(&self, strings: StandardStrings) -> RunStart {
+        let (schema, table) = (self.schema.clone(), self.table.clone());
+        RunStart { schema, table, offset: self.after, strings }
     }
 }
 
@@ -503,12 +526,12 @@ impl Tuples for Closing<'_> {
 
 impl Run {
     /// A run of `start`'s table, its first line opening with `prefix`, read
-    /// under the dump's `standard_conforming_strings` (I50).
-    pub fn new(start: &RunStart, prefix: Box<[u8]>, standard_strings: bool) -> Self {
+    /// under the setting it opened under (I50).
+    pub fn new(start: &RunStart, prefix: Box<[u8]>) -> Self {
         Self {
             table: start.qualified_name(),
             prefix,
-            reader: InsertReader::new(standard_strings),
+            reader: InsertReader::new(start.strings.is_on()),
             tuples: 0,
             closed: VecDeque::new(),
             written: Written::default(),
@@ -523,7 +546,7 @@ impl Run {
     /// The run of no statement an [`Entry`] ended with, at `start`: its
     /// lines are the next entry's, so it ends at the first it reads.
     pub fn without_statement(start: &RunStart) -> Self {
-        let run = Self::new(start, Box::default(), true);
+        let run = Self::new(start, Box::default());
         Self { end: start.offset, statementless: true, ..run }
     }
 
@@ -564,7 +587,9 @@ impl Run {
         let restated = line.starts_with(&self.prefix)
             && line.get(self.prefix.len()).is_some_and(|b| b.is_ascii_whitespace() || *b == b'(');
         restated
-            || run_target(line, 0).is_some_and(|(start, _)| start.qualified_name() == self.table)
+            || target(line).is_some_and(|((schema, table), _)| {
+                qualified(schema.as_deref(), &table) == self.table
+            })
     }
 
     /// Whether a line mid-statement begins between tokens, where a `--`

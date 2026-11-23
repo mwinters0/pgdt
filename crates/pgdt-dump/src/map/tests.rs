@@ -4,7 +4,7 @@ use crate::scan::{Event, Scanner};
 use pgdt_core::BlockHeader;
 use pgdt_model::{
     CompressedContainer, DataBlock, DiagnosticKind, Finding, LabelPlacement, RowSyntax, Span,
-    SpanBody, TocHeader, TypeKind,
+    SpanBody, StandardStrings, TocHeader, TypeKind,
 };
 
 /// Feed `lines`, `\n`-joined from `*offset`, through a scanner resumed
@@ -22,7 +22,7 @@ fn feed_to(builder: &mut Builder, offset: &mut u64, lines: &[&str], eof: bool) {
         text.extend_from_slice(line.as_bytes());
         text.push(b'\n');
     }
-    let mut scanner = Scanner::resume(*offset, None);
+    let mut scanner = Scanner::resume(*offset, None, StandardStrings::On);
     while let Some(event) = scanner.next_event(&text, eof).unwrap() {
         match event {
             Event::Line(line) => builder.feed_line(&line),
@@ -190,7 +190,7 @@ fn an_insert_run_absorbs_its_data_entry_and_owns_it() {
     assert!(spans[0].toc_owned);
     assert_eq!(spans[0].toc.as_ref().map(|t| t.kind.as_str()), Some("TABLE DATA"));
     match &spans[0].body {
-        SpanBody::Data(DataBlock::Rows(run)) if run.syntax == RowSyntax::Insert => {
+        SpanBody::Data(DataBlock::Rows(run)) if run.syntax.is_insert() => {
             assert_eq!(run.header.qualified_name(), "public.widgets");
             assert_eq!(run.header.columns, ["column1", "column2"]);
             assert_eq!(run.record.row_count, 2);
@@ -254,7 +254,7 @@ fn a_data_entry_no_statement_follows_is_its_own_span() {
         match &spans[0].body {
             SpanBody::Data(DataBlock::Rows(run)) => {
                 assert!(declared);
-                assert_eq!(run.syntax, RowSyntax::Insert);
+                assert_eq!(run.syntax, RowSyntax::Insert { strings: StandardStrings::On });
                 assert_eq!(run.header.qualified_name(), "public.empty");
                 assert_eq!(run.header.columns, ["id"]);
                 assert_eq!(run.record.row_count, 0);
@@ -291,12 +291,73 @@ fn an_insert_run_folds_the_same_way_when_its_lines_take_the_slow_path() {
     ]);
     assert_eq!(spans.len(), 1);
     match &spans[0].body {
-        SpanBody::Data(DataBlock::Rows(run)) if run.syntax == RowSyntax::Insert => {
+        SpanBody::Data(DataBlock::Rows(run)) if run.syntax.is_insert() => {
             assert_eq!(run.header.qualified_name(), "public.widgets");
             assert_eq!(run.record.row_count, 4);
         }
         other => panic!("expected an INSERT run, got {other:?}"),
     }
+}
+
+/// **A run's tag records the `standard_conforming_strings` it opened
+/// under** (`docs/design/decisions.md`, "D179"), a run of no statement's
+/// included, and a scanner resumed past the `SET` records the setting its
+/// caller states.
+#[test]
+fn a_run_s_tag_records_the_strings_it_opened_under() {
+    let lines = [
+        "SET standard_conforming_strings = off;",
+        "INSERT INTO public.a VALUES ('x\\'y');",
+        "",
+        "--",
+        "-- Data for Name: empty; Type: TABLE DATA; Schema: public; Owner: postgres",
+        "--",
+        "",
+        "",
+        "--",
+        "-- A comment",
+        "--",
+        "",
+        "SET standard_conforming_strings = on;",
+        "INSERT INTO public.b VALUES ('z\\');",
+    ];
+    let offset_of = |k: usize| lines[..k].iter().map(|line| line.len() as u64 + 1).sum::<u64>();
+    let text = lines.iter().map(|line| format!("{line}\n")).collect::<String>();
+    let tags = |mut scanner: Scanner| {
+        let at = scanner.position() as usize;
+        let mut builder = Builder::new();
+        while let Some(event) = scanner.next_event(&text.as_bytes()[at..], true).unwrap() {
+            match event {
+                Event::Line(line) => builder.feed_line(&line),
+                Event::RunStart(start) => {
+                    let said = (start.table == "empty").then(|| {
+                        let class = pgdt_core::internal::BareNumber::Text;
+                        vec![DeclaredColumn { name: "id".into(), generated: false, class }]
+                    });
+                    builder.on_run_start(*start);
+                    scanner.declare_run(said);
+                }
+                Event::RunEnd(end) => builder.on_run_end(*end),
+                Event::RunTuple(_) => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        let spans = builder.finish(text.len() as u64);
+        let runs = spans.into_iter().filter_map(|span| match span.body {
+            SpanBody::Data(DataBlock::Rows(run)) => Some((run.header.table, run.syntax)),
+            _ => None,
+        });
+        runs.collect::<Vec<_>>()
+    };
+    let (on, off) = (StandardStrings::On, StandardStrings::Off);
+    let insert = |strings| RowSyntax::Insert { strings };
+    assert_eq!(
+        tags(Scanner::new()),
+        [("a".into(), insert(off)), ("empty".into(), insert(off)), ("b".into(), insert(on))]
+    );
+    let resumed = |strings| tags(Scanner::resume(offset_of(1), None, strings));
+    assert_eq!(resumed(off)[0], ("a".into(), insert(off)));
+    assert_eq!(resumed(on)[0], ("a".into(), insert(on)));
 }
 
 /// **A run's rows are its tuples**, however many a statement holds, as
@@ -337,7 +398,7 @@ fn a_run_counts_its_tuples_and_closes_before_a_block() {
     assert_eq!(
         data,
         [
-            (RowSyntax::Insert, "public.t".to_string(), 3),
+            (RowSyntax::Insert { strings: StandardStrings::On }, "public.t".to_string(), 3),
             (RowSyntax::Copy, "public.u".to_string(), 1),
         ]
     );
@@ -355,7 +416,7 @@ fn a_table_whose_name_extends_the_runs_own_starts_a_new_run() {
     let runs: Vec<_> = spans
         .iter()
         .filter_map(|s| match &s.body {
-            SpanBody::Data(DataBlock::Rows(run)) if run.syntax == RowSyntax::Insert => {
+            SpanBody::Data(DataBlock::Rows(run)) if run.syntax.is_insert() => {
                 Some((run.header.table.as_str(), run.record.row_count))
             }
             _ => None,
@@ -1048,7 +1109,7 @@ fn a_statement_ends_at_its_semicolon_before_a_comment_on_its_line() {
 fn run_records(spans: &[Span]) -> Vec<(String, &BlockRecord)> {
     fn run(span: &Span) -> Option<(String, &BlockRecord)> {
         match &span.body {
-            SpanBody::Data(DataBlock::Rows(run)) if run.syntax == RowSyntax::Insert => {
+            SpanBody::Data(DataBlock::Rows(run)) if run.syntax.is_insert() => {
                 Some((run.header.table.clone(), &*run.record))
             }
             _ => None,
