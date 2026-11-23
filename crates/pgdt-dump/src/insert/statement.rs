@@ -106,14 +106,18 @@ impl StatementScan {
         // Deficiency register: `deficiency: KD9` — an `INSERT` run costs an
         // order of magnitude more than a `COPY` scan warm, and the device is
         // what decides whether a reader meets it (`measurements.md`,
-        // `scan-throughput-warm` and `scan-throughput-nvme`). Two cuts
+        // `scan-throughput-warm` and `scan-throughput-nvme`). Three cuts
         // against the remainder are known. No `INSERT` statement `pg_dump`
         // writes holds a `;` in code inside its parentheses, and the tuple
         // reader's grammar reads each tuple's own, so a run's scan would skip
         // this count; and the scanner matches a run's `INSERT INTO <table>`
         // prefix at each statement (`scan/run.rs`, `Run::continues`), whose
         // lexing is provably a run of code, before the reader lexes and
-        // tokenizes it, so those bytes are crossed twice. **(b) owned by P8**,
+        // tokenizes it, so those bytes are crossed twice; and every tuple's
+        // row is written as the reader closes it (`scan/run.rs`, `Written`),
+        // in a pass at the metadata level too, which reads none, where a say
+        // from the reader as `ChunkEvents::stream_rows` gives would skip it.
+        // **(b) owned by P8**,
         // whose row reader is the caller that can say the count is dead
         // weight; it is not a licence to drop `depth`, which every other
         // statement's end reads.

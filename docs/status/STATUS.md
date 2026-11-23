@@ -107,7 +107,7 @@ holds each row's contract.
 - [x] **8.3.13** The zero-row run: a `TABLE DATA` comment no statement follows before the next entry recorded as a run of no rows, its columns the DDL's, unlisted with no DDL — [notes](../design/roadmap-P8.3.13-zero-row-run-notes.md)
 - [x] **8.3.8** Each tuple transcoded by its run's columns and handed on as its block's row, the scanner writing the bytes a `COPY` row lends from its chunk — [notes](../design/roadmap-P8.3.8-run-rows-notes.md)
 - [ ] **8.3.14** The dump's `standard_conforming_strings` carried across a resume, so a run a resumed pass reads is written under the setting the file stated, not `on`
-- [ ] **8.3.3** A run's unreadable-statement record and its first `\v` statement's
+- [ ] **8.3.3** A run's unreadable-statement record and its first `\v` statement's, and the reason a tuple's row is not written lent beside it as its row is
 - [ ] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit
 - [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest hold, checkpoints, each mapping-pass reader it teaches taking runs
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
@@ -144,16 +144,4 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A run's row is lent by the scanner, not carried by its event** (`8.3.8`,
-  D175). `Event::RunTuple` stays a plain event and the row it stands for — its
-  `COPY` text, each field's file offset, the fields PostgreSQL refuses to
-  assign — is `ChunkEvents::run_row`'s until the next event; a tuple whose row
-  is our shortfall is still handed out and counted, its row `None`. Why: an
-  event borrows only the chunk, so every loop holding one while it asks the
-  scanner where it stands is unchanged, and an owned row per event allocates
-  per row. Reconsidering changes what `8.4` and `8.5` teach each reader: a
-  run's row as an `Event::Row` borrowing the scanner moves every row loop's
-  borrows, and a shortfall tuple left out changes the count `RunEnd` states,
-  which `8.3.3`'s record and `8.4`'s refusals read.
 

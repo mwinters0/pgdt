@@ -19,7 +19,7 @@ earned"). No format change.
   value, a constant transcoding refuses (`\v`, an escape no major reads, an
   `X''` digit), a bare number whose value is the restoring server's
   (`money`), a statement's columns its run refuses — and the `Refusal` saying
-  which is dropped in `Written::write`. `8.3.3`'s record keeps the first. A
+  which is dropped in `Written::write`; `8.3.3` lends it beside the row. A
   statement the reader refuses at a later token still has the tuples before
   it written; its refusal is `InsertReader::refused`'s.
 - **Each statement's layout is settled at its first tuple**
@@ -29,8 +29,7 @@ earned"). No format change.
   `--rows-per-insert=1`.
 - **A run's rows are written whether or not anything reads them**: every
   mapping pass now transcodes every tuple, at the metadata level too, and
-  nothing reads a row until `8.4`. A `stream_rows`-like say from the reader
-  is the obvious cut, for `8.6`'s profile to price.
+  nothing reads a row until `8.4`: `KD9`'s third cut.
 - **`crate::insert` has no crate-wide dead-code expectation**:
   `InsertReader::statement`, `Header::qualified_name` and the `Statement`
   re-export, which only tests read, are `cfg(test)`.
