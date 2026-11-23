@@ -66,9 +66,10 @@ SQL parser is a permanent non-goal; this is the line between them.
   `INSERT … SELECT`, `ON CONFLICT DO UPDATE`, `RETURNING`, a `WITH`.
 
 **A statement outside that is our shortfall, not the dump's fault, so it does
-not fail a parse.** The map records the run as unreadable at that statement's
-line, and a read of its table refuses naming the line and the construct; every
-other table reads.
+not fail a parse.** The map records the run as unreadable at the line that
+statement begins on, and a read of its table refuses naming the line —
+numbered as psql numbers a file's lines, its byte offset beside — and the
+construct; every other table reads.
 
 **A bare number is the constant the server makes of it, assigned to its column
 as the server assigns it.** `scan.l` and `make_const` type it `int4`, `int8` or
@@ -221,6 +222,12 @@ where a literal may hold one.
   known — each row group's start at the data level, a fixed spacing at the
   metadata level. The leader lexes every byte of a run already, so they cost
   nothing to find.
+- **The map records where psql's line count stands**: each block's first file
+  line, and each checkpoint's, so a refusal names the line psql would ("A
+  refused field in a run") by counting from the nearest one to its offset, the
+  offset staying what a record stores. A `COPY` block needs no checkpoint's, a
+  row being a line, and its refusals keep the server's `COPY` count. Rejected:
+  a sparse line index apart from the blocks, a second index only refusals read.
 - **Every cut lands on one**: a partitioned replay's, a resume's, a row group's
   boundary. A run is never resynced at a newline (D51's resync is `COPY`'s).
 - **The longest line becomes a run's longest hold**: from a tuple's `(` to the
@@ -390,3 +397,8 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
    after 8.3.1, before 8.3.2: left out of the run's columns at its first
    tuple, as "Which columns a run has" says, and the no-DDL fixture given a
    generated column.
+10. **psql's line count in the map**, admitted after the spec and taken after
+    8.3.15, before 4, which names it: each block's first file line recorded
+    (a cache-format bump) and kept by every mapping pass, its resume and its
+    interior pieces, an offset in a run turned into a line from it; `4` puts it
+    on each checkpoint it records.

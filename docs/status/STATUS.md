@@ -110,7 +110,8 @@ holds each row's contract.
 - [x] **8.3.3** A run's unreadable-statement record and its first `\v` statement's, and the reason a tuple's row is not written lent beside it as its row is — [notes](../design/roadmap-P8.3.3-unread-record-notes.md)
 - [ ] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit
 - [ ] **8.3.15** A run's `standard_conforming_strings` on its row-syntax tag, `RowSyntax::Insert { strings }` (cache-format bump), recorded at the run's start; `Scanner::resume` taking the setting from every caller, the map's frontier, a run's tag or the scanner's own, none defaulting to `on`
-- [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest hold, checkpoints, each mapping-pass reader it teaches taking runs
+- [ ] **8.10** psql's line count in the map: each block's first file line recorded (cache-format bump) and kept by every mapping pass, its resume and its interior pieces, an offset in a run turned into the line psql numbers from it
+- [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest hold, checkpoints each with its line, each mapping-pass reader it teaches taking runs
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
 - [ ] **8.8** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, `\v` read as a vertical tab under a floor of 17, `roadmap.md`'s literal rule amended, the manual's row
 - [ ] **8.6** A profile of a run's mapping pass, units held past a chunk among its input, then `KD9`'s cuts, each priced by `--count-pair`
@@ -145,14 +146,4 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A run's unread statement and its first `\v` statement are recorded at the
-  offset of the line each begins on, not its line number** (8.3.3, D177,
-  `BlockRecord::unread_statement`). The spec's "the map records the run as
-  unreadable at that statement's line" and "naming the line" read either
-  way; no pass counts lines, and a count would have to be kept through every
-  mapping pass, its resume and its interior pieces. Reconsidering gives the
-  record a line number, and with it `8.4`'s refused field, which the spec
-  numbers as psql numbers it (`roadmap-P8-inserts.md`, "A refused field in a
-  run") and which nothing counts either.
 
