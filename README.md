@@ -18,24 +18,28 @@ Available as:
 🧐🤖 <i>Human author, LLM collaborator.</i>
 </summary>
 
-I'm experimenting in this repo to ask -- what would it look like to _collaborate_ with AI? This is a
-third option to the apparent dichotomy that others are taking of A) trying to make it behave like a
-human, using only the tools that humans use (e.g. human-only documentation), or B) "vibe coding"
-everything, providing nothing but the goal (resulting in an inhumane and usually error-prone code
-base).
-
-I'm keeping a tight grip on the architecture while letting the agent perform all of the
-implementation, and I'm letting the agent "have" things it benefits from in the repo, which makes it
-noisier than a human repo but which helps the agent achieve the quality that I wanted with virtually
-no churn.
-
+**Short version:**
 My goal is a code base where the code quality is high and the code is navigable / approachable by
 humans, and I'm willing to sacrifice some noisy AI commentary and git burden (carrying extensive
 context) to get there.
 
-Keep in mind, this repo is still young and I'm intentionally leaving some messes around to come back
-to and clean up later, just as I would when coding by hand.  (Though admittedly, AI messes _are_
-messier.)
+**Longer version:**
+I'm experimenting in this repo to ask -- what would it look like to _collaborate_ with AI? This is a
+third option to the apparent dichotomy that others are taking of A) trying to make it behave like a
+human (human-only artifacts and process), or B) "vibe coding" everything (AI-only artifacts and
+process).
+
+I'm keeping a tight grip on the architecture while letting the agent perform all of the
+implementation, and I'm letting the agent "have" things it benefits from in the repo.  This makes it
+noisier than a human repo, but helps the agent achieve the quality that I wanted with virtually no
+churn.
+
+We're also taking an "Actually Agile" approach for the first time in modern history (ha!) --
+accepting up-front that the work becomes known as you do it, and that we can aim for targets but
+shouldn't try to plan the entire trajectory.
+
+This repo is still young and I'm intentionally leaving some messes around to come back to and clean
+up later, just as I would when coding by hand.  (Though admittedly, AI messes _are_ messier.)
 
 I claim authorship because I've made literally thousands of architectural decisions via `/grilling`
 and other steers, and I frequently review the code with a "purely human" eye.  But admittedly, not
@@ -109,7 +113,7 @@ Otherwise, this bash snippet will download it to `$PWD`:
         *,
         date_part('year', event_ts)  AS year,
         date_part('month', event_ts) AS month
-      FROM foo.public.events
+      FROM mydump.public.events
     )
     TO '/tmp/events_parquet'
     STORED AS PARQUET
