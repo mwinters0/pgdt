@@ -17,12 +17,11 @@ its frontier (D176).
   every mapping pass, a cold query's too — and one resumed from an
   interrupted cache read a run's values, and any hand-written `\'` past the
   first block, under the file's setting.
-- **A replay resuming in a run still restarts at `on`**
-  (`Scanner::resume`): `8.5`'s segments start at a run's header or a
-  checkpoint, which no frontier describes. The spec's checkpoints are tuple
-  starts "at which the lexer's state is known", the setting part of that
-  state, so a run's own lands with `8.4`'s checkpoints or `8.5`'s reader, as
-  D176's `Rejected` line says; `StandardStrings` is the type for it.
+- **Every other resume still restarts at `on`** (`Scanner::resume`): the
+  back-fill's at a block's `data_offset` (`backfill.rs`), the first to meet
+  a run once `8.4` teaches it runs, the replay's and the interior pieces'.
+  No frontier describes a run, so a run's own setting is `8.3.15`'s, on its
+  row-syntax tag, with `resume` taking the setting from every caller.
 - **`scan` returns `Scanned`**, where it stopped and the setting there,
   `reached` being the `Option<u64>` it returned before.
 

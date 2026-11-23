@@ -109,6 +109,7 @@ holds each row's contract.
 - [x] **8.3.14** The dump's `standard_conforming_strings` carried across a resume, so a run a resumed pass reads is written under the setting the file stated, not `on` — [notes](../design/roadmap-P8.3.14-strings-resume-notes.md)
 - [ ] **8.3.3** A run's unreadable-statement record and its first `\v` statement's, and the reason a tuple's row is not written lent beside it as its row is
 - [ ] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit
+- [ ] **8.3.15** A run's `standard_conforming_strings` on its row-syntax tag, `RowSyntax::Insert { strings }` (cache-format bump), recorded at the run's start; `Scanner::resume` taking the setting from every caller, the map's frontier, a run's tag or the scanner's own, none defaulting to `on`
 - [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest hold, checkpoints, each mapping-pass reader it teaches taking runs
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
 - [ ] **8.8** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, `\v` read as a vertical tab under a floor of 17, `roadmap.md`'s literal rule amended, the manual's row
@@ -145,15 +146,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **Where the setting a resume lexes under persists: the map's frontier now,
-  a run's own left to `8.4`'s checkpoints or `8.5`** (D176). `8.3.14` records the
-  `standard_conforming_strings` at `scanned_through`
-  (`DumpIndex::standard_strings`), what every mapping pass's resume reads,
-  and no setting on a run's block, which nothing reads until `8.5`'s replay
-  resumes at a run's header or checkpoint. Why: a frontier lies past a `COPY`
-  block or at the first block, never in a run, so a run's setting cannot
-  serve the forward resume (a hand-written `SET` between blocks), and a
-  persisted field lands with its reader. Reconsidering means recording a
-  run's setting now as well, in `RowSyntax::Insert` or the block, sharing
-  this cache-format bump in place of a later one, or deciding `8.5`
-  should derive it otherwise.

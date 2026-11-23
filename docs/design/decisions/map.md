@@ -141,6 +141,5 @@ of; the merge in the back-fill, a rule of the record's, not the pass's. Code: `p
 at the first block or run, so every mapping pass resumes there, and a hand-written `off` file's `\'` past it, or a run's
 value, lexes otherwise under `on` (I50); no span records a `SET`, so nothing else persisted holds it. Rejected: each
 database's setting from the `SET` its preamble states (wrong past a later hand-written one); each run's own alone, as no
-forward resume starts in a run but past a `COPY` block or at the first block, a run's landing with the replay resuming
-in one, its reader. Code: `forward.rs` (`map_forward`, `close_copy_block`), `preamble::Preamble`. Evidence:
-`a_resumed_pass_lexes_under_the_strings_the_file_stated`.
+forward resume starts in a run but past a `COPY` block or at the first block. Code: `forward.rs` (`map_forward`,
+`close_copy_block`), `preamble::Preamble`. Evidence: `a_resumed_pass_lexes_under_the_strings_the_file_stated`.
