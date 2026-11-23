@@ -3743,8 +3743,8 @@ print both lines, call `_doSetFixedOutputState(AH)` at the same three sites and
 quote with the same two macro calls.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D23" — the lexer outside a
-`COPY` block (`crates/pgdt-dump/src/lex.rs`), which the scanner, `map::Builder` and
-`StatementScan` read the setting into, and `CopyScanner::resume`'s default.
+`COPY` block (`crates/pgdt-dump/src/lex.rs`), which the scanner's and the map's
+`INSERT` run's `StatementScan` read the setting into, and `CopyScanner::resume`'s default.
 
 **Re-verify.**
 
@@ -6090,8 +6090,10 @@ tighter bound. A field's input function may refuse less (I71's scope limit).
 
 **Relied on by:** [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "The row
 unit, and the positions the map records": a statement, and so a tuple, past
-the bound is refused as a line past I71's is; `crates/pgdt-dump/src/insert/read.rs`,
-`InsertReader::statement`, whose `;` is psql's.
+the bound is refused as a line past I71's is; [`decisions.md`](decisions.md),
+"D172" — `crates/pgdt-dump/src/insert/statement.rs`, `StatementScan`, whose
+`;` is psql's, which the scanner, the map's `INSERT` run and
+`InsertReader::statement` end a statement by.
 
 **Re-verify.**
 

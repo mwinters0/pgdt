@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD186 -->
+rather than being deleted. <!-- deficiency-watermark: KD187 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -105,7 +105,7 @@ than reading as a phase nobody has sliced.
   against that remainder are known and untaken. **(b) owned by P8**: 8.6
   takes the three cuts after a profile prices them, and 8.7 makes a run's
   mapping pass parallel. Detail:
-  `crates/pgdt-dump/src/map/statement.rs`.
+  `crates/pgdt-dump/src/insert/statement.rs`.
 
 - **KD10** — a column whose declared type this build models no comparison for
   answers `=`/`!=` bytewise, which is not the server's answer for the geometric
@@ -609,3 +609,12 @@ than reading as a phase nobody has sliced.
   server refuses the statement. No `pg_dump` writes one. **(c) unowned**;
   promoted by a hand-written run reaching a user. Detail:
   `crates/pgdt-dump/src/insert/columns.rs`.
+
+- **KD187** — a SQL-standard function or procedure body, `BEGIN ATOMIC …
+  END`, which `pg_dump` writes a statement a line from v14, ends its
+  `CREATE` statement at the body's first `;`, where psql reads on to its
+  `END`: the map splits the definition into spans, the body's rest
+  `Unparsed`, but a body line opening `INSERT INTO` unindented, which
+  opens a run; `pg_dump` indents one. **(c) unowned**; promoted by a
+  reader of a function's span or such a hand-written body. Detail:
+  `crates/pgdt-dump/src/insert/statement.rs`.

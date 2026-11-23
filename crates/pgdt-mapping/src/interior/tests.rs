@@ -106,7 +106,7 @@ fn reference(file: &[u8]) -> Vec<Reference> {
                 let record = pgdt_dump::internal::finish_block(recorder, &header, &end);
                 builder.on_copy_end(*end, record.expect("nothing gathers here"));
             }
-            Event::Line(line) => builder.feed_line(line.offset, line.raw),
+            Event::Line(line) => builder.feed_line(&line),
             Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
             Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
             Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),

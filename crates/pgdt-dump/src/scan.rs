@@ -30,10 +30,18 @@
 //!   that begins between tokens and touches no dollar-quoted body can be
 //!   structural: one that begins inside a string, a quoted identifier or a
 //!   comment is that region's content.
+//! * **The scanner says where a statement ends**, on each [`Line`] it
+//!   surfaces: at psql's `;`, the first outside every region at no
+//!   parenthesis's depth (I96), found by the one [`StatementScan`] its lexer
+//!   is part of. A statement its producer left without a `;` ends, as the
+//!   map closes it, where a dollar-quoted body closes, at a `--` line between
+//!   tokens, and at a `COPY` header or a large-object region's `BEGIN;`
+//!   (`docs/design/decisions.md`, "D172").
 
 mod chunked;
 
-use crate::lex::{Lexer, Region, standard_conforming_strings};
+use crate::insert::StatementScan;
+use crate::lex::{Region, standard_conforming_strings};
 use pgdt_core::{CopyHeader, is_terminator, parse_copy_header};
 use pgdt_core::{Error, Result, RowEndingRefusal};
 use pgdt_model::internal::BlockIdExt;
@@ -162,6 +170,13 @@ pub struct Line<'a> {
     /// too unless the line ends inside a quoted literal or identifier, where
     /// the `\r` is the value's own byte (I90).
     pub raw: &'a [u8],
+    /// The line begins between tokens, not inside a string, a quoted
+    /// identifier or a comment a line before it opened.
+    pub between_tokens: bool,
+    /// The line holds the `;` ending a statement: psql's, the first outside
+    /// every region at no parenthesis's depth (I96), what follows it on the
+    /// line being the next statement's.
+    pub ends_statement: bool,
 }
 
 /// The start of a large-object data region — a `BEGIN;` line outside any
@@ -202,6 +217,19 @@ pub struct DollarQuoteEnd {
     /// Absolute file offset just past the line the region closed on — the
     /// same watermark a following span would start at.
     pub offset: u64,
+}
+
+/// Whether `line` opens with `--` once its leading whitespace is trimmed as
+/// `str::trim_start` trims its lossy conversion: the line
+/// [`crate::map::Builder`] closes a statement in flight at, where it begins
+/// between tokens.
+fn opens_with_line_comment(line: &[u8]) -> bool {
+    let start = line.iter().position(|&b| !matches!(b, b'\t'..=b'\r' | b' '));
+    match start.map(|k| &line[k..]) {
+        Some(rest @ [first, ..]) if first.is_ascii() => rest.starts_with(b"--"),
+        Some(rest) => String::from_utf8_lossy(rest).trim_start().starts_with("--"),
+        None => false,
+    }
 }
 
 /// An event emitted while scanning.
@@ -476,10 +504,11 @@ pub struct CopyScanner {
     pos: usize,
     state: State,
     /// Where the SQL outside a `COPY` block stands — between tokens, or
-    /// inside a string, identifier, comment or dollar-quoted body — and the
-    /// `standard_conforming_strings` the file last stated. Always between
-    /// tokens while `state` is `InCopy`: a header line begins and ends there.
-    lexer: Lexer,
+    /// inside a string, identifier, comment or dollar-quoted body — the
+    /// `standard_conforming_strings` the file last stated, and how deep the
+    /// statement in flight's parentheses are. Always between tokens while
+    /// `state` is `InCopy`: a header line begins and ends there.
+    statement: StatementScan,
     /// How the open block's rows are held to its first row's ending; read
     /// only while `state` is `InCopy`.
     endings: Endings,
@@ -507,7 +536,7 @@ impl CopyScanner {
             base: 0,
             pos: 0,
             state: State::Outside,
-            lexer: Lexer::new(),
+            statement: StatementScan::new(true),
             endings: Endings::Unchecked,
             streams_rows: false,
             longest: NO_ROW,
@@ -542,7 +571,7 @@ impl CopyScanner {
             base: offset,
             pos: 0,
             state,
-            lexer: Lexer::new(),
+            statement: StatementScan::new(true),
             endings: Endings::Unchecked,
             streams_rows: false,
             longest: NO_ROW,
@@ -553,14 +582,14 @@ impl CopyScanner {
     /// scanner earlier in the file had reached
     /// ([`standard_strings`](Self::standard_strings)).
     pub fn with_standard_strings(mut self, on: bool) -> Self {
-        self.lexer.set_standard_strings(on);
+        self.statement.set_standard_strings(on);
         self
     }
 
     /// The `standard_conforming_strings` the file last stated, `on` before
     /// it states one.
     pub fn standard_strings(&self) -> bool {
-        self.lexer.standard_strings()
+        self.statement.standard_strings()
     }
 
     /// Absolute file offset of the next unconsumed byte.
@@ -716,22 +745,29 @@ impl CopyScanner {
 
             match self.state {
                 State::Outside => {
-                    let between_tokens = *self.lexer.region() == Region::Code;
-                    let lexed = self.lexer.line(unstripped, |_| {});
+                    let between_tokens = *self.statement.region() == Region::Code;
+                    if between_tokens && opens_with_line_comment(line) {
+                        // The map's fallback for a statement its producer
+                        // left without a `;`: a `--` line ends it.
+                        self.statement.abandon();
+                    }
+                    let fed = self.statement.feed_line(unstripped);
+                    let ends_statement = fed.semicolon.is_some();
                     // A CR opens and closes no region, so the region the line
                     // ends in is the one its last byte lies in.
-                    let surfaced = match self.lexer.region() {
+                    let surfaced = match self.statement.region() {
                         Region::Quoted(_) | Region::Identifier => unstripped,
                         _ => line,
                     };
-                    if lexed.dollar {
+                    if fed.lex.dollar {
                         // Inside, entering, or leaving a dollar-quoted
                         // string: this line is body text or quoting syntax,
                         // never structure, regardless of what it looks like.
                         // A line that leaves one still reports *where* it did
-                        // — see `DollarQuoteEnd`; the line itself stays
-                        // unsurfaced.
-                        if !matches!(self.lexer.region(), Region::Dollar(_)) {
+                        // — see `DollarQuoteEnd` — and ends the statement in
+                        // flight with it; the line itself stays unsurfaced.
+                        if !matches!(self.statement.region(), Region::Dollar(_)) {
+                            self.statement.abandon();
                             return Ok(Some(Event::DollarQuoteEnd(DollarQuoteEnd {
                                 offset: self.position(),
                             })));
@@ -742,7 +778,12 @@ impl CopyScanner {
                         // The continuation of a string, a quoted identifier
                         // or a comment: content, surfaced as the statement's
                         // next line and never read as structure.
-                        return Ok(Some(Event::Line(Line { offset: line_offset, raw: surfaced })));
+                        return Ok(Some(Event::Line(Line {
+                            offset: line_offset,
+                            raw: surfaced,
+                            between_tokens,
+                            ends_statement,
+                        })));
                     }
 
                     // Line-anchored: only a line that both starts with `COPY`,
@@ -752,6 +793,7 @@ impl CopyScanner {
                     // is surfaced as a line and never as structure, a bare
                     // `BEGIN;` aside (below).
                     if let Some(header) = parse_copy_header(line) {
+                        self.statement.abandon();
                         self.state = State::InCopy { rows: 0, header_offset: line_offset };
                         self.streams_rows = false;
                         self.longest = NO_ROW;
@@ -767,6 +809,7 @@ impl CopyScanner {
                     // `LargeObjectStart`'s docs for why a bare `BEGIN;` is
                     // unambiguous.
                     if line == b"BEGIN;" {
+                        self.statement.abandon();
                         self.state = State::InLargeObjectRegion { start_offset: line_offset };
                         return Ok(Some(Event::LargeObjectStart(LargeObjectStart {
                             start_offset: line_offset,
@@ -775,9 +818,14 @@ impl CopyScanner {
                     // I50: the literal syntax every line after this one is
                     // written in.
                     if let Some(on) = standard_conforming_strings(line) {
-                        self.lexer.set_standard_strings(on);
+                        self.statement.set_standard_strings(on);
                     }
-                    return Ok(Some(Event::Line(Line { offset: line_offset, raw: surfaced })));
+                    return Ok(Some(Event::Line(Line {
+                        offset: line_offset,
+                        raw: surfaced,
+                        between_tokens,
+                        ends_statement,
+                    })));
                 }
                 State::InCopy { rows, header_offset } => {
                     // The `\.` line is psql's to find, which it does whatever

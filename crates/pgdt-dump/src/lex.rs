@@ -18,11 +18,11 @@
 //! psql gives the `e` back and reads an escape string.
 //!
 //! [`crate::scan::CopyScanner`] lexes every line outside a block, so a `$$`
-//! inside any of these opens no body (`docs/design/decisions.md`, "D23"), and
-//! `crate::map::statement`'s `StatementScan` lexes a statement's lines with the
-//! same rules, so a statement's end agrees with the scanner's regions.
+//! inside any of these opens no body (`docs/design/decisions.md`, "D23"),
+//! through the `crate::insert::StatementScan` that finds where each statement
+//! ends, so a statement's end agrees with the scanner's regions.
 //! [`crate::insert`]'s reader reads an `INSERT`'s values off the
-//! [`Boundary`]s [`Lexer::line_boundaries`] reports, so a value is a region
+//! [`Boundary`]s [`Lexer::line_observed`] reports, so a value is a region
 //! the scanner sees too.
 //!
 //! **Line at a time.** Every caller holds whole lines, and nothing in a
@@ -99,8 +99,7 @@ pub(crate) trait Boundaries {
     fn boundary(&mut self, boundary: Boundary);
 }
 
-/// Nothing is: the scanner and the statement scan, which want the regions'
-/// extents alone.
+/// Nothing is: the scanner, which wants the regions' extents alone.
 impl Boundaries for () {
     #[inline]
     fn boundary(&mut self, _: Boundary) {}
@@ -199,23 +198,15 @@ impl Lexer {
     /// Lex one line, its newline stripped. `code` is handed every run of
     /// bytes outside a quoted region but the stops the lexer steps over — a
     /// lone `-` or `/`, a `$` token or an identifier's `$`, a `\;` or `\:`,
-    /// and a meta-command from its backslash on — which is what a caller counting
-    /// parentheses wants, a paren never being one, though not necessarily as
-    /// one maximal run.
-    pub fn line(&mut self, line: &[u8], code: impl FnMut(&[u8])) -> LineLex {
-        self.lex(line, code, &mut ())
-    }
-
-    /// Lex one line as [`line`](Self::line) does, telling `found` where each
-    /// region opens and closes in it.
-    pub fn line_boundaries(&mut self, line: &[u8], found: &mut impl Boundaries) -> LineLex {
-        self.lex(line, |_| {}, found)
-    }
-
-    fn lex(
+    /// and a meta-command from its backslash on — with its offset into the
+    /// line, which is what a caller counting parentheses and finding a
+    /// statement's `;` wants, neither ever being a stop, though not
+    /// necessarily as one maximal run; `found` is told where each region
+    /// opens and closes in it.
+    pub fn line_observed(
         &mut self,
         line: &[u8],
-        mut code: impl FnMut(&[u8]),
+        mut code: impl FnMut(&[u8], usize),
         found: &mut impl Boundaries,
     ) -> LineLex {
         let mut dollar = matches!(self.region, Region::Dollar(_));
@@ -235,7 +226,7 @@ impl Lexer {
                         .map_or(line.len(), |k| i + k);
                     if stop > i {
                         let run = &line[i..stop];
-                        code(run);
+                        code(run, i);
                         if self.continuation.is_some() && run.iter().any(|&b| !is_space(b)) {
                             self.continuation = None;
                         }

@@ -10,7 +10,7 @@ use crate::lex::strip_kw;
 use pgdt_core::internal::Cursor;
 
 /// Extract every role/tablespace a complete statement (see
-/// `crate::map::statement`'s `statement_complete`) references —
+/// `crate::scan::Line::ends_statement`) references —
 /// the two sources [`pgdt_model::Span::toc`] alone can't cover, since none of
 /// these three statement shapes is its own TOC entry:
 ///

@@ -194,6 +194,7 @@ SCAN = (
     "crates/pgdt-core/src/copy.rs",
     "crates/pgdt-core/src/identifier.rs",
     "crates/pgdt-dump/src/lex.rs",
+    "crates/pgdt-dump/src/insert/statement.rs",
     *STREAM,
 )
 
@@ -228,7 +229,7 @@ READ = tuple(
 
 MAP = (
     "crates/pgdt-dump/src/map.rs",
-    "crates/pgdt-dump/src/map/statement.rs",
+    "crates/pgdt-dump/src/insert/statement.rs",
     "crates/pgdt-dump/src/map/tiling.rs",
     "crates/pgdt-dump/src/map/toc.rs",
     "crates/pgdt-model/src/span.rs",

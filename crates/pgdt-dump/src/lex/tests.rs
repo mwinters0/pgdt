@@ -1,5 +1,22 @@
 use super::*;
 
+/// [`Lexer::line_observed`] as most tests want it: telling nothing of the
+/// boundaries, each run of code handed on alone; or handing no run on.
+trait Lines {
+    fn line(&mut self, line: &[u8], code: impl FnMut(&[u8])) -> LineLex;
+    fn line_boundaries(&mut self, line: &[u8], found: &mut impl Boundaries) -> LineLex;
+}
+
+impl Lines for Lexer {
+    fn line(&mut self, line: &[u8], mut code: impl FnMut(&[u8])) -> LineLex {
+        self.line_observed(line, |run, _| code(run), &mut ())
+    }
+
+    fn line_boundaries(&mut self, line: &[u8], found: &mut impl Boundaries) -> LineLex {
+        self.line_observed(line, |_, _| {}, found)
+    }
+}
+
 /// Lex `lines` from a fresh lexer under `standard`, returning where each
 /// line left it and what it found.
 fn lex(standard: bool, lines: &[&str]) -> Vec<(Region, LineLex)> {

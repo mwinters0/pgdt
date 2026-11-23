@@ -27,10 +27,12 @@
 //! Three fallbacks complete a statement no TOC header closes, on any input:
 //! [`crate::scan::Event::DollarQuoteEnd`], which
 //! [`Builder::on_dollar_quote_end`] treats as completing whatever statement
-//! is in flight, and [`statement::statement_complete`] at a
-//! statement's terminating `;`, whether or not it is its own TOC entry, and a
-//! `--` line outside a quote, a TOC header's among them. The dollar-quoted
-//! lines themselves stay unsurfaced either way.
+//! is in flight, the scanner's [`Line::ends_statement`] at a statement's
+//! terminating `;`, whether or not it is its own TOC entry, and a `--` line
+//! outside a quote, a TOC header's among them. The scanner ends its own
+//! statement at each of them too, so the next line's answer is the next
+//! statement's. The dollar-quoted lines themselves stay unsurfaced either
+//! way.
 //!
 //! **Consequence: no "grouping".** A definition and its ungrouped trailing
 //! statement tile as two adjacent spans rather than one, both carrying the
@@ -39,9 +41,9 @@
 //!
 //! ## What this module owns
 //!
-//! Its children hold where a statement ends ([`statement`]), a comment block
-//! read line by line ([`toc`]), and what every map is checked for and carries
-//! ([`tiling`]).
+//! Its children hold a comment block read line by line ([`toc`]), and what
+//! every map is checked for and carries ([`tiling`]); where a statement ends
+//! is the scanner's.
 //!
 //! - **Boundaries and classification.** [`Builder`] is the state machine,
 //!   driven directly by [`crate::preamble::scan_preamble`],
@@ -58,8 +60,8 @@
 //!   large-object region (I12), merged across however many archive entries
 //!   `pg_dump` split it into. `crate::scan` skips a large-object region
 //!   **unread**; `INSERT` runs stay a `feed_line`-level concern with no
-//!   scanner state, driving a [`StatementScan`] over raw line bytes on its
-//!   fast path and a line's lossy text elsewhere. Only
+//!   scanner state, driving a [`StatementScan`] of their own over raw line
+//!   bytes on its fast path and a line's lossy text elsewhere. Only
 //!   [`DataBlock::Copy`] carries inner offsets
 //!   (`docs/design/decisions.md`, "D33").
 //!
@@ -108,14 +110,12 @@
 //! [`SpanBody::AlterTableReference`] exist for rather than generic
 //! [`SpanBody::Framing`]/[`SpanBody::Unparsed`].
 
-mod statement;
 mod tiling;
 mod toc;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use self::statement::{StatementScan, in_open_quote, push_stmt_line, statement_complete};
 pub use self::tiling::{
     attach_text, check_tiling, derived_diagnostics, non_seekable_compression_diagnostic,
 };
@@ -127,8 +127,9 @@ use crate::ddl::{
     classify, extract_statement_cross_refs, insert_role, insert_tablespace, parse_connect,
     parse_qualified_name,
 };
+use crate::insert::StatementScan;
 use crate::lex::standard_conforming_strings;
-use crate::scan::{CopyEnd, CopyStart, FieldFold};
+use crate::scan::{CopyEnd, CopyStart, FieldFold, Line};
 use pgdt_core::{CopyHeader, Result};
 use pgdt_model::internal::{Recorder, RowObserver};
 use pgdt_model::{
@@ -156,7 +157,8 @@ enum Mode {
         pg_dump_version: Option<String>,
         toc: Option<TocHeader>,
     },
-    /// Absorbing a statement's lines via [`statement_complete`]. Started
+    /// Absorbing a statement's lines until the scanner says one ends it
+    /// ([`Line::ends_statement`]). Started
     /// either directly (no TOC comment — `toc`/`toc_owned` seeded from
     /// [`Builder::governing_toc`]) or right after a TOC comment block closes
     /// with `saw_name` true (`toc` that comment's own header, `toc_owned`
@@ -238,8 +240,8 @@ pub struct Builder {
     /// and `None` for `Framing`/`Connect`/`VersionHeader`. Reset fresh by
     /// every new `Builder`.
     governing_toc: Option<TocHeader>,
-    /// The `standard_conforming_strings` the file last stated, which every
-    /// statement's [`StatementScan`] lexes under, as the scanner does
+    /// The `standard_conforming_strings` the file last stated, which an
+    /// `INSERT` run's [`StatementScan`] lexes under, as the scanner does
     /// (I50). `on` for a builder starting partway through a file, as for
     /// the scanner resumed beside it.
     standard_strings: bool,
@@ -479,14 +481,15 @@ impl Builder {
         }
     }
 
-    /// Feed one outside-block line. Loops internally to let a
-    /// comment-block-close or statement-complete transition re-dispatch the
-    /// *same* line under the new mode without the caller needing to know.
-    pub fn feed_line(&mut self, offset: u64, raw: &[u8]) {
-        if self.insert_run_line(raw) {
+    /// Feed one outside-block line, as the scanner surfaced it. Loops
+    /// internally to let a comment-block-close or statement-complete
+    /// transition re-dispatch the *same* line under the new mode without the
+    /// caller needing to know.
+    pub fn feed_line(&mut self, line: &Line<'_>) {
+        if self.insert_run_line(line.raw) {
             return;
         }
-        let text = String::from_utf8_lossy(raw);
+        let text = String::from_utf8_lossy(line.raw);
         // Tracked here rather than inside `step`'s mode machine: `Mode` has
         // no field to carry the marker in. The block itself does survive to
         // the header — a blank line is absorbed without closing a pending
@@ -498,7 +501,7 @@ impl Builder {
         } else if let Some(root) = partition_root_marker(trimmed) {
             self.pending_partition_root = Some(root);
         }
-        while self.step(offset, &text) {}
+        while self.step(line, &text) {}
     }
 
     /// The `INSERT`-run fast path: one line of a run in flight, decided on
@@ -506,9 +509,8 @@ impl Builder {
     /// behind it. `true` when this line is fully accounted for; `false`
     /// leaves it to [`feed_line`](Self::feed_line)'s ordinary path.
     ///
-    /// It skips `feed_line`'s per-line validate-and-allocate and
-    /// `statement_complete`'s re-walk of an accumulated `String`, which would
-    /// be most of an `INSERT` scan's cost (`docs/design/decisions.md`, "D33");
+    /// It skips `feed_line`'s per-line validate-and-allocate, which would be
+    /// most of an `INSERT` scan's cost (`docs/design/decisions.md`, "D33");
     /// what remains is `KD9`'s.
     ///
     /// What the ordinary path might classify differently is handed back:
@@ -547,11 +549,12 @@ impl Builder {
         true
     }
 
-    /// Process one line under the current mode. Returns `true` when the
-    /// same line must be reprocessed under a mode this call just switched
-    /// into — always the same `offset` and the same `line`, which is why the
-    /// caller re-supplies both rather than this returning them.
-    fn step(&mut self, offset: u64, line: &str) -> bool {
+    /// Process one line, its lossy `text`, under the current mode. Returns
+    /// `true` when the same line must be reprocessed under a mode this call
+    /// just switched into — always the same line, which is why the caller
+    /// re-supplies it rather than this returning it.
+    fn step(&mut self, scanned: &Line<'_>, text: &str) -> bool {
+        let (offset, line) = (scanned.offset, text);
         let trimmed = line.trim();
         match &mut self.mode {
             Mode::Idle => {
@@ -659,14 +662,12 @@ impl Builder {
                 true
             }
             Mode::Statement { start, buf, toc, toc_owned } => {
-                // A `--` line outside a quote closes a statement even
-                // though `buf` never reached `statement_complete`: one
-                // whose `;` its producer left off, a dollar-quoted body's
-                // closing line having ended its own (`on_dollar_quote_end`).
-                // The `in_open_quote`
-                // guard is what keeps a `--`-looking continuation line that
-                // is really multi-line string content from counting.
-                if trimmed.starts_with("--") && !in_open_quote(buf, self.standard_strings) {
+                // A `--` line outside a quote closes a statement no line
+                // ended: one whose `;` its producer left off, as the scanner
+                // ends it there too. The `between_tokens` guard is what keeps
+                // a `--`-looking continuation line that is really multi-line
+                // string content from counting.
+                if trimmed.starts_with("--") && scanned.between_tokens {
                     let start = *start;
                     let buf = std::mem::take(buf);
                     let toc = toc.take();
@@ -702,7 +703,7 @@ impl Builder {
                     self.standard_strings = on;
                 }
                 push_stmt_line(buf, line);
-                if statement_complete(buf, self.standard_strings) {
+                if scanned.ends_statement {
                     let start = *start;
                     let buf = std::mem::take(buf);
                     let toc = toc.take();
@@ -1007,6 +1008,16 @@ impl Builder {
             _ => None,
         }
     }
+}
+
+/// Append `line` to a statement's text being accumulated line by line,
+/// joining with `\n` — but never a leading one before its first line, as
+/// psql collects a statement (I96).
+fn push_stmt_line(buf: &mut String, line: &str) {
+    if !buf.is_empty() {
+        buf.push('\n');
+    }
+    buf.push_str(line);
 }
 
 /// A bare `SET ...;` or `SELECT pg_catalog.set_config(...);` — the two

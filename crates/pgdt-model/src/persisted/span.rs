@@ -237,7 +237,7 @@ pub enum SpanBody {
     /// block, ...) — never a real database object, and none of the more
     /// specific framing-adjacent kinds above.
     Framing,
-    /// A statement — complete (trailing `;`, parens/quotes balanced), or
+    /// A statement — complete (its `;` outside every quote and paren), or
     /// closed early by a `--` line or a dollar body's end — or a TOC comment
     /// no statement followed, that is none of this module's classified shapes — including every object kind
     /// TOC enrichment would otherwise label, and any statement not grouped

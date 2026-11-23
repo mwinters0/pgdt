@@ -1,20 +1,36 @@
 use super::*;
+use crate::scan::{CopyScanner, Event};
 use pgdt_core::CopyHeader;
 use pgdt_model::{
     CompressedContainer, DataBlock, DiagnosticKind, Finding, LabelPlacement, Span, SpanBody,
     TocHeader, TypeKind,
 };
 
-/// Feed `lines` (each with a synthetic offset — `\n`-joined, matching
-/// how a real scan would number them) through a fresh [`Builder`] and
-/// return the finished spans.
+/// Feed `lines`, `\n`-joined from `*offset`, through a scanner resumed
+/// there, handing `builder` each line and each dollar-quoted body's close as
+/// a pass does, and move `*offset` past them.
+fn feed(builder: &mut Builder, offset: &mut u64, lines: &[&str]) {
+    let mut text = Vec::new();
+    for line in lines {
+        text.extend_from_slice(line.as_bytes());
+        text.push(b'\n');
+    }
+    let mut scanner = CopyScanner::resume(*offset, None);
+    while let Some(event) = scanner.next_event(&text, true).unwrap() {
+        match event {
+            Event::Line(line) => builder.feed_line(&line),
+            Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
+            other => panic!("only lines are fed here, got {other:?}"),
+        }
+    }
+    *offset += text.len() as u64;
+}
+
+/// Feed `lines` through a fresh [`Builder`] and return the finished spans.
 fn spans_of(lines: &[&str]) -> Vec<Span> {
     let mut builder = Builder::new();
     let mut offset = 0u64;
-    for line in lines {
-        builder.feed_line(offset, line.as_bytes());
-        offset += line.len() as u64 + 1;
-    }
+    feed(&mut builder, &mut offset, lines);
     builder.finish(offset)
 }
 
@@ -77,19 +93,20 @@ fn a_toc_commented_table_is_one_span_from_the_comment_through_the_statement() {
 fn a_data_entry_keeps_its_own_span_when_disable_triggers_intervenes() {
     let mut builder = Builder::new();
     let mut offset = 0u64;
-    for line in [
-        "--",
-        "-- Data for Name: t; Type: TABLE DATA; Schema: public; Owner: postgres",
-        "--",
-        "",
-        "SET SESSION AUTHORIZATION DEFAULT;",
-        "",
-        "ALTER TABLE public.t DISABLE TRIGGER ALL;",
-        "",
-    ] {
-        builder.feed_line(offset, line.as_bytes());
-        offset += line.len() as u64 + 1;
-    }
+    feed(
+        &mut builder,
+        &mut offset,
+        &[
+            "--",
+            "-- Data for Name: t; Type: TABLE DATA; Schema: public; Owner: postgres",
+            "--",
+            "",
+            "SET SESSION AUTHORIZATION DEFAULT;",
+            "",
+            "ALTER TABLE public.t DISABLE TRIGGER ALL;",
+            "",
+        ],
+    );
     let header_offset = offset;
     builder.on_copy_start(CopyStart {
         header: CopyHeader {
@@ -249,22 +266,23 @@ fn a_toc_header_is_read_to_the_end_of_its_line() {
 
     let mut builder = Builder::new();
     let mut offset = 0u64;
-    for line in [
-        "--",
-        "-- Name: t; Type: TABLE; Schema: public; Owner: bob ",
-        "--",
-        "",
-        "CREATE TABLE public.t (id integer);",
-        "",
-        "--",
-        "-- Name: u; Type: TABLE; Schema: public; Owner: carol; Tablespace: fast ",
-        "--",
-        "",
-        "CREATE TABLE public.u (id integer);",
-    ] {
-        builder.feed_line(offset, line.as_bytes());
-        offset += line.len() as u64 + 1;
-    }
+    feed(
+        &mut builder,
+        &mut offset,
+        &[
+            "--",
+            "-- Name: t; Type: TABLE; Schema: public; Owner: bob ",
+            "--",
+            "",
+            "CREATE TABLE public.t (id integer);",
+            "",
+            "--",
+            "-- Name: u; Type: TABLE; Schema: public; Owner: carol; Tablespace: fast ",
+            "--",
+            "",
+            "CREATE TABLE public.u (id integer);",
+        ],
+    );
     assert!(builder.roles().contains("bob "), "{:?}", builder.roles());
     assert!(builder.tablespaces().contains("fast "), "{:?}", builder.tablespaces());
     let spans = builder.finish(offset);
@@ -297,12 +315,11 @@ fn verbose_lines_ahead_of_the_name_line_do_not_prevent_it_parsing() {
 fn a_data_span_carries_the_toc_header_its_data_for_name_comment_parsed_to() {
     let mut builder = Builder::new();
     let mut offset = 0u64;
-    for line in
-        ["--", "-- Data for Name: t; Type: TABLE DATA; Schema: public; Owner: postgres", "--", ""]
-    {
-        builder.feed_line(offset, line.as_bytes());
-        offset += line.len() as u64 + 1;
-    }
+    feed(
+        &mut builder,
+        &mut offset,
+        &["--", "-- Data for Name: t; Type: TABLE DATA; Schema: public; Owner: postgres", "--", ""],
+    );
     let header_offset = offset;
     builder.on_copy_start(CopyStart {
         header: CopyHeader {
@@ -438,17 +455,18 @@ fn connect_clears_the_governing_toc_header() {
 fn a_copy_block_with_no_comment_of_its_own_resets_inheritance() {
     let mut builder = Builder::new();
     let mut offset = 0u64;
-    for line in [
-        "--",
-        "-- Name: t; Type: TABLE; Schema: public; Owner: postgres",
-        "--",
-        "",
-        "CREATE TABLE public.t (id integer);",
-        "",
-    ] {
-        builder.feed_line(offset, line.as_bytes());
-        offset += line.len() as u64 + 1;
-    }
+    feed(
+        &mut builder,
+        &mut offset,
+        &[
+            "--",
+            "-- Name: t; Type: TABLE; Schema: public; Owner: postgres",
+            "--",
+            "",
+            "CREATE TABLE public.t (id integer);",
+            "",
+        ],
+    );
     let header_offset = offset;
     builder.on_copy_start(CopyStart {
         header: CopyHeader {
@@ -464,9 +482,9 @@ fn a_copy_block_with_no_comment_of_its_own_resets_inheritance() {
     let end = CopyEnd { terminator_offset, end_offset, row_count: 1, longest_line: None };
     builder.on_copy_end(end, BlockRecord { row_count: 1, ..BlockRecord::default() });
     offset = end_offset;
-    builder.feed_line(offset, b"CREATE EXTENSION pgcrypto;");
+    feed(&mut builder, &mut offset, &["CREATE EXTENSION pgcrypto;"]);
 
-    let spans = builder.finish(offset + 27);
+    let spans = builder.finish(offset);
     assert_eq!(spans.len(), 3, "table, COPY block, extension");
     assert!(matches!(spans[1].body, SpanBody::Data(_)));
     assert_eq!(spans[1].toc, None, "no comment preceded this COPY header");
@@ -736,18 +754,13 @@ fn an_alter_type_changing_labels_unread_leaves_them_inexact() {
 /// rather than only at the very end.
 #[test]
 fn snapshot_tiles_the_prefix_seen_so_far_at_every_copy_end() {
-    fn feed(builder: &mut Builder, offset: &mut u64, line: &str) {
-        builder.feed_line(*offset, line.as_bytes());
-        *offset += line.len() as u64 + 1;
-    }
-
     let mut builder = Builder::new();
     let mut offset = 0u64;
 
-    feed(&mut builder, &mut offset, "CREATE EXTENSION pgcrypto;");
+    feed(&mut builder, &mut offset, &["CREATE EXTENSION pgcrypto;"]);
     assert!(check_tiling(&builder.snapshot(offset), offset).is_empty());
 
-    feed(&mut builder, &mut offset, "CREATE SCHEMA g;");
+    feed(&mut builder, &mut offset, &["CREATE SCHEMA g;"]);
     assert!(check_tiling(&builder.snapshot(offset), offset).is_empty());
 
     let header_offset = offset;
@@ -772,7 +785,7 @@ fn snapshot_tiles_the_prefix_seen_so_far_at_every_copy_end() {
     assert!(matches!(snapshot.last().unwrap().body, SpanBody::Data(_)));
     assert_eq!(snapshot.last().unwrap().end, end_offset);
 
-    feed(&mut builder, &mut offset, "CREATE SCHEMA h;");
+    feed(&mut builder, &mut offset, &["CREATE SCHEMA h;"]);
     let finished = builder.finish(offset);
     let issues = check_tiling(&finished, offset);
     assert!(issues.is_empty(), "{issues:?}");
@@ -788,10 +801,7 @@ fn snapshot_agrees_with_finish_at_the_same_watermark() {
     let drive = || {
         let mut builder = Builder::new();
         let mut offset = 0u64;
-        for line in lines {
-            builder.feed_line(offset, line.as_bytes());
-            offset += line.len() as u64 + 1;
-        }
+        feed(&mut builder, &mut offset, &lines);
         (builder, offset)
     };
 
@@ -892,4 +902,17 @@ fn a_gzip_file_under_the_spacing_or_ending_its_blocks_is_not_warned() {
         assert!(ended.unit_count() > 2 && ended.is_seekable(), "{}", ended.largest_unit());
         assert_eq!(non_seekable_compression_diagnostic(Some(&ended)), None);
     }
+}
+
+/// A statement ends at psql's `;` whatever follows it on its line, a comment
+/// here, so the next is a span of its own rather than joined to it.
+#[test]
+fn a_statement_ends_at_its_semicolon_before_a_comment_on_its_line() {
+    let spans = spans_of(&[
+        "CREATE TABLE public.t (id integer); -- a note",
+        "CREATE TABLE public.u (id integer);",
+    ]);
+    assert_eq!(spans.len(), 2);
+    assert!(matches!(&spans[0].body, SpanBody::Table { name, .. } if name == "public.t"));
+    assert!(matches!(&spans[1].body, SpanBody::Table { name, .. } if name == "public.u"));
 }

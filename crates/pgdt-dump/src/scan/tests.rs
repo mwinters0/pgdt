@@ -240,3 +240,51 @@ fn a_row_ending_found_in_pieces_is_the_whole_lines() {
         }
     }
 }
+
+/// **Each line says whether it ends a statement**, at psql's `;` (I96),
+/// whatever follows it, and the statement a producer left without one ends
+/// as the map closes it — at a `--` line between tokens and where a
+/// dollar-quoted body closes — so the next statement is counted afresh;
+/// wherever a chunk boundary falls.
+#[test]
+fn each_line_says_whether_it_ends_a_statement() {
+    fn flags(file: &[u8], chunk_size: usize) -> Vec<(Vec<u8>, bool, bool)> {
+        let mut out = Vec::new();
+        each_event(CopyScanner::new(), file, chunk_size, |event| match event {
+            Event::Line(line) => {
+                out.push((line.raw.to_vec(), line.between_tokens, line.ends_statement))
+            }
+            Event::DollarQuoteEnd(_) => out.push((b"$$".to_vec(), true, false)),
+            _ => {}
+        })
+        .unwrap();
+        out
+    }
+    let file: &[u8] = b"CREATE TABLE t (id int); -- a note\n\
+        INSERT INTO t VALUES (1, 'a;\n\
+        b');\n\
+        CREATE TABLE u (id int\n\
+        -- its `;` left off\n\
+        CREATE TABLE v (\n\
+        id int);\n\
+        CREATE FUNCTION f() RETURNS int AS $$ SELECT (1 $$\n\
+        LANGUAGE sql;\n\
+        SELECT 1 \\; SELECT 2;\n";
+    let expected: [(&[u8], bool, bool); 10] = [
+        (b"CREATE TABLE t (id int); -- a note", true, true),
+        (b"INSERT INTO t VALUES (1, 'a;", true, false),
+        (b"b');", false, true),
+        (b"CREATE TABLE u (id int", true, false),
+        (b"-- its `;` left off", true, false),
+        (b"CREATE TABLE v (", true, false),
+        (b"id int);", true, true),
+        (b"$$", true, false),
+        (b"LANGUAGE sql;", true, true),
+        (b"SELECT 1 \\; SELECT 2;", true, true),
+    ];
+    let expected: Vec<_> =
+        expected.iter().map(|&(raw, between, ends)| (raw.to_vec(), between, ends)).collect();
+    for chunk_size in [1usize, 3, 4096] {
+        assert_eq!(flags(file, chunk_size), expected, "chunk_size {chunk_size}");
+    }
+}

@@ -152,18 +152,15 @@ block's rows reads a run's ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
 
 - **pgdt-dump** — `insert/`: SQL read over the lexer, which sits here, over a
   caller-owned slice as pgdt-core's `COPY` text is, for the scanner and every
-  pass above it (D68); a run's columns read over the model's DDL, which sits
-  below, each one's class handed in by the caller, the codec being above.
+  pass above it (D68); where a statement ends, psql's `;`, by which the
+  scanner, the map's run and the tuple reader each end one (D172); a run's
+  columns read over the model's DDL, which sits below, each one's class
+  handed in by the caller, the codec being above.
 - **pgdt-core** — `bare_number.rs`: a column's class for a bare number and
   the storage format's bounds, which the codec names a type's class by and
   the reader assigns by, so below both.
 - **pgdt-codec** — `bare_number.rs`: which class a declared type is, through
   the type register's names and domains, value semantics being the codec's.
-
-**Not in one place.** A statement's end is found twice: pgdt-dump's
-`map/statement.rs` ends one at a line whose last byte is a `;`, and
-`insert/read.rs` at psql's `;`, the first outside every region and
-parenthesis.
 
 ## SQL lexing
 
@@ -171,9 +168,9 @@ Which bytes of a line outside a `COPY` block are code, and which are inside a
 string, a quoted identifier or a comment; an identifier read as the server
 reads it; a type name canonicalized.
 
-- **pgdt-dump** — `lex.rs`: read by the scanner, the map's statement scan,
-  the DDL grammar and the `INSERT` reader, which reads values off the region
-  boundaries it reports.
+- **pgdt-dump** — `lex.rs`: read through the statement scan by the scanner,
+  the map's `INSERT` run and the `INSERT` reader, which reads values off the
+  region boundaries it reports, and by the DDL grammar.
 - **pgdt-core** — `identifier.rs`: the SQL identifier rule, the cursor the
   `COPY` header, the DDL grammar and the collation lookup read with, and a
   type name's canonical form, read by the DDL grammar and by the catalog and
@@ -191,7 +188,8 @@ The line-anchored state machine finding statements and `COPY` blocks in a
 plain-format dump, and the chunked read loop every serial pass drives it
 through ([`decisions.md`](decisions.md), "The scanner").
 
-- **pgdt-dump** — `scan.rs`: the state machine; `scan/chunked.rs`: the read
+- **pgdt-dump** — `scan.rs`: the state machine, saying of each line whether
+  it ends a statement (D172); `scan/chunked.rs`: the read
   loop, its carried line or streamed row held to the line bound (D164), a streamed row's
   fields handed to its reader's fold (`FieldFold`), what the carry holds past
   its chunk drawn on the run's ledger and given up to it (D158), and the
@@ -214,8 +212,8 @@ extends a map, and what is found wrong with the file
   (D136), and a re-read's record merged into a block's by one rule (D170);
   `diagnostic.rs`: what is found wrong with the file, recomputed on load
   rather than persisted.
-- **pgdt-dump** — `map/`: building a map — where a statement ends, a comment
-  block read, and what every map is checked for and carries.
+- **pgdt-dump** — `map/`: building a map — a comment block read, and what
+  every map is checked for and carries.
 
 ## The mapping pass
 

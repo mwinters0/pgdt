@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D171 -->
+<!-- decision-watermark: D172 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -67,6 +67,7 @@ are `docs/process.md`, "The decision register".
 - **D139** A line past its chunk grows in a mapping of its own, by `mremap`, in huge-page steps
 - **D158** A reader draws what its carry will hold before absorbing a chunk, holding no read while it waits
 - **D164** A line is held to I71's bound, a constant measured before each read is absorbed
+- **D172** The scanner ends a statement at psql's `;`, and where the map's fallbacks close one left without it
 - **D25** Parallelize what is CPU-bound
 - **D26** Cancellation is `map_file`'s argument, polled per chunk, closed block or leader window by the mapping passes alone
 - **D27** UTF-8 is validated once per chunk; `unsafe` is denied everywhere and allowed at the site that needs it

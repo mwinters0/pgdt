@@ -15,8 +15,8 @@ use std::ops::Range;
 
 use pgdt_core::internal::Cursor;
 
-use super::{Construct, Field, Header, Refusal, Text, Tuple, Value};
-use crate::lex::{Boundary, Lexer, Prefix, ident_cont, ident_start};
+use super::{Construct, Field, Header, Refusal, StatementScan, Text, Tuple, Value};
+use crate::lex::{Boundary, Prefix, ident_cont, ident_start};
 
 /// What a statement's reader hands on as it reads.
 pub(crate) trait Tuples {
@@ -31,8 +31,8 @@ pub(crate) trait Tuples {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Statement {
     /// The position of the `;` ending it: the first outside every region and
-    /// every parenthesis, psql's rule (I96). `None` where the slice ended
-    /// first.
+    /// every parenthesis, psql's rule (I96), as [`StatementScan`] finds it.
+    /// `None` where the slice ended first.
     pub semicolon: Option<usize>,
     /// Just past its `;`, or the slice's end.
     pub end: usize,
@@ -46,8 +46,8 @@ pub(crate) struct Statement {
 #[derive(Debug)]
 pub(crate) struct InsertReader {
     standard_strings: bool,
-    /// Where the statement's lines leave the lexer.
-    lexer: Lexer,
+    /// Where the statement's lines leave the lexer, and where its `;` is.
+    scan: StatementScan,
     boundaries: Vec<Boundary>,
     parse: Parse,
 }
@@ -56,7 +56,7 @@ impl InsertReader {
     pub(crate) fn new(standard_strings: bool) -> Self {
         Self {
             standard_strings,
-            lexer: Lexer::with_standard_strings(standard_strings),
+            scan: StatementScan::new(standard_strings),
             boundaries: Vec::new(),
             parse: Parse::at(0),
         }
@@ -86,7 +86,7 @@ impl InsertReader {
     /// Start a statement at position `at`, whitespace and comments ahead of
     /// it included, whatever the last one left open.
     pub(crate) fn begin(&mut self, at: usize) {
-        self.lexer = Lexer::with_standard_strings(self.standard_strings);
+        self.scan.reset();
         self.parse.reset(at);
     }
 
@@ -105,12 +105,15 @@ impl InsertReader {
     ) -> Option<Statement> {
         debug_assert!(self.held_from().is_none_or(|held| held >= base), "a held byte dropped");
         self.boundaries.clear();
-        self.lexer.line_boundaries(&src[line.start - base..line.end - base], &mut self.boundaries);
+        let fed = self
+            .scan
+            .feed_line_boundaries(&src[line.start - base..line.end - base], &mut self.boundaries);
         let mut read = Read {
             src,
             base,
             out,
             standard_strings: self.standard_strings,
+            semicolon: fed.semicolon.map(|k| line.start + k),
             parse: &mut self.parse,
         };
         let semicolon = read.line(line.start, line.end, &self.boundaries)?;
@@ -265,8 +268,6 @@ struct Parse {
     default_values: bool,
     /// The last field's `UESCAPE` has been read.
     uescaped: bool,
-    /// Parentheses open in code, which a `;` must close to end the statement.
-    depth: i32,
     open: Option<Open>,
     pending: Option<Pending>,
     refused: Option<Refusal>,
@@ -286,7 +287,6 @@ impl Parse {
             arity: None,
             default_values: false,
             uescaped: false,
-            depth: 0,
             open: None,
             pending: None,
             refused: None,
@@ -314,6 +314,8 @@ struct Read<'s, 'r, T> {
     base: usize,
     out: &'r mut T,
     standard_strings: bool,
+    /// The position of the `;` ending the statement, if the line holds it.
+    semicolon: Option<usize>,
     parse: &'r mut Parse,
 }
 
@@ -416,7 +418,9 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
             };
             match flow {
                 Flow::Continue => {}
-                Flow::LineDone => return None,
+                // A `\;` sends a `;` that ends nothing, and the line's `;`
+                // may follow it.
+                Flow::LineDone => return self.semicolon,
                 Flow::End(semicolon) => return Some(semicolon),
             }
         }
@@ -425,7 +429,8 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
         }
         match self.code(i..end) {
             Flow::End(semicolon) => Some(semicolon),
-            Flow::Continue | Flow::LineDone => None,
+            Flow::LineDone => self.semicolon,
+            Flow::Continue => None,
         }
     }
 
@@ -484,16 +489,10 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
                 b'0'..=b'9' => k = self.number(k, end),
                 b'.' if k + 1 < end && src[k + 1].is_ascii_digit() => k = self.number(k, end),
                 _ => {
-                    match b {
-                        b'(' => self.depth += 1,
-                        b')' => self.depth -= 1,
-                        b';' if self.depth <= 0 => {
-                            self.token(Tok::Punct(b, base + k));
-                            return Flow::End(base + k);
-                        }
-                        _ => {}
-                    }
                     self.token(Tok::Punct(b, base + k));
+                    if self.semicolon == Some(base + k) {
+                        return Flow::End(base + k);
+                    }
                     k += 1;
                 }
             }

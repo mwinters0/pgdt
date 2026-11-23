@@ -56,6 +56,16 @@ under every cap (code each row runs, for a cut no default batch reaches).
 Code: `ChunkCarry::passes_bound`, `ReadOptions::line_bound`, `with_line_bound`, `OFFSET_CUT_BYTES`. Evidence: both
 crates' `line_bound.rs`.
 
+### D172 The scanner ends a statement at psql's `;`, and where the map's fallbacks close one left without it
+Each `Line` says whether it holds a statement's end: the first `;` outside every region at no parenthesis's depth (I96),
+found by the one `StatementScan` the scanner lexes through, which the map's `INSERT` run and the tuple reader end a
+statement by too. A statement with no `;` ends where the map closes it: a dollar-quoted body's close, a `--` line
+between tokens, a `COPY` header or `BEGIN;`. Why: one rule, a restore's, so a `;` a comment follows ends its statement;
+and an unterminated statement's open parentheses would otherwise hold every later `;`. Rejected: a line whose last byte
+is a `;` (joining `INSERT …; -- note` to the next); the map re-lexing its statement's text at each line; the map telling
+the scanner where it closed one. Reopens: `KD187`. Code: `insert/statement.rs`, `CopyScanner::next_event`. Evidence:
+`each_line_says_whether_it_ends_a_statement`, `a_statement_ends_at_its_semicolon_before_a_comment_on_its_line`.
+
 ### D25 Parallelize what is CPU-bound
 One core's rate against the device's offer decides each kind of work (decode, extraction, discovery) per source; D2
 holds the answers, D7 who asks, D52 the worker. Readings that disagree reopen it. Evidence: `xz-decode-scaling`,

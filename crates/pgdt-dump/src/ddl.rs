@@ -51,7 +51,7 @@ use crate::lex::strip_kw;
 use pgdt_core::internal::Cursor;
 use pgdt_model::{Extension, SpanBody, TypeDef};
 
-/// Classify a complete statement (see `statement_complete`) as the span it
+/// Classify a complete statement (one the scanner ended) as the span it
 /// is, [`SpanBody::Unparsed`] for anything this grammar does not read. The
 /// map builder has already taken the framing statements out
 /// (`looks_like_framing_statement`), which are the map's, not the grammar's.

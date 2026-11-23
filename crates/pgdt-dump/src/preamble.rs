@@ -53,7 +53,7 @@ pub async fn scan_preamble(
             ControlFlow::Break(())
         }
         Event::Line(line) => {
-            spans.feed_line(line.offset, line.raw);
+            spans.feed_line(&line);
             ControlFlow::Continue(())
         }
         Event::DollarQuoteEnd(end) => {

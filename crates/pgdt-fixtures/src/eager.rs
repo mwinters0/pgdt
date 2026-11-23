@@ -112,7 +112,7 @@ async fn eager_pass(source: &dyn ByteRangeSource, options: &ScanOptions) -> Resu
                     }
                 }
             }
-            Event::Line(line) => builder.feed_line(line.offset, line.raw),
+            Event::Line(line) => builder.feed_line(&line),
             Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
             Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
             Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),

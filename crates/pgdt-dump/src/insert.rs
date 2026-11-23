@@ -32,6 +32,9 @@
 //! says ([`number`]). The type's input function reads each, as it reads a
 //! `COPY` field.
 //!
+//! [`StatementScan`] says where a statement ends, psql's `;`, for the reader,
+//! the scanner and the map's run alike (`docs/design/decisions.md`, "D172").
+//!
 //! [`RunColumns`] settles which columns a run lists and where each
 //! statement's positions go in its row, so its rows are written in the
 //! run's column order, as a `COPY` block of the table would hold them.
@@ -43,10 +46,12 @@ use std::ops::Range;
 mod columns;
 mod number;
 mod read;
+mod statement;
 mod transcode;
 
 pub(crate) use columns::{Layout, RunColumns};
 pub(crate) use read::{InsertReader, Statement, Tuples};
+pub(crate) use statement::StatementScan;
 pub(crate) use transcode::transcode;
 
 /// What a statement says before its rows: the table it names and the columns
