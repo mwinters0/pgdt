@@ -144,13 +144,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **`CopyBlock` and `DataBlock::Copy` keep their names while holding an
-  `INSERT` run** (8.3.7). The spec makes a run "a block like any other", a
-  row-syntax tag telling the two apart, and 8.3.7 added `RowSyntax` to
-  `CopyBlock` rather than renaming it and `DataBlock::Copy` across the
-  workspace's two hundred-odd sites, keeping the slice's review on the
-  mechanism. So `DataBlock::Copy(block)` now matches a run, and a reader
-  must check `block.syntax`; once `8.5` lets runs into every reader, the
-  names say less than the type holds. Reconsidering means a rename slice —
-  `Block` and `DataBlock::Rows`, say — before or after `8.5`; it moves no
-  cache byte (bincode names no type), so it owes no bump.

@@ -55,5 +55,7 @@ earned").
   `--rows-per-insert` the first tuple is on a later line than the run's
   start, and `8.3.8` must transcode the first tuple as the reader closes it,
   so the scanner holds the columns from the first tuple on.
-- **`CopyBlock` and `DataBlock::Copy` keep their names** while holding a run
-  (STATUS, "Decisions worth another look").
+- **`CopyBlock` and `DataBlock::Copy` keep their names** while holding a run,
+  until `M317` renames them ([history](../status/history/2026-11-23.md),
+  "Decisions reviewed: a `Copy` prefix names bytes the dump wrote as `COPY`;
+  `M317` admitted").
