@@ -68,7 +68,7 @@ are `docs/process.md`, "The decision register".
 - **D158** A reader draws what its carry will hold before absorbing a chunk, holding no read while it waits
 - **D164** A line is held to I71's bound, a constant measured before each read is absorbed
 - **D172** The scanner ends a statement at psql's `;`, and where the map's fallbacks close one left without it
-- **D173** A unit held across lines is carried whole with the lines after it, a chunk joining it whole
+- **D173** A unit held across lines is carried with the lines after it, joined a line at a time past its chunk term
 - **D25** Parallelize what is CPU-bound
 - **D26** Cancellation is `map_file`'s argument, polled per chunk, closed block or leader window by the mapping passes alone
 - **D27** UTF-8 is validated once per chunk; `unsafe` is denied everywhere and allowed at the site that needs it

@@ -66,16 +66,16 @@ is a `;` (joining `INSERT …; -- note` to the next); the map re-lexing its stat
 the scanner where it closed one. Reopens: `KD187`. Code: `insert/statement.rs`, `CopyScanner::next_event`. Evidence:
 `each_line_says_whether_it_ends_a_statement`, `a_statement_ends_at_its_semicolon_before_a_comment_on_its_line`.
 
-### D173 A unit held across lines is carried whole with the lines after it, a chunk joining it whole
-The scanner holds a unit apart from what it has scanned (`CopyScanner::hold`), and the carry keeps it with the lines
-after it in its line's buffer, so the line ending it is scanned from a buffer holding it whole: a carry pass's line
-leaving one re-bases the in-place pass's buffer at it, the rest copied; a chunk arriving while one is held joins the
-line whole, unfrozen, scanned past what was scanned. Refused exactly past the bound, at its release or carried. Why: a
-tuple's reader reads it from one buffer; each byte is copied with its chunk, never per chunk a unit spans. Rejected:
-growing the carry a line at a time (the unit copied per line); copying the unit back into the carry each chunk
-(quadratic in a unit chunks long); the in-place pass scanned where it lies (the reader joining pieces); a unit's line
-frozen for views (its rows are transcoded). Code: `ChunkCarry`, `Passes::consumed_ahead`. Evidence:
-`a_unit_held_across_lines_is_read_whole_wherever_the_chunks_fall`, `a_unit_is_refused_exactly_past_the_bound`.
+### D173 A unit held across lines is carried with the lines after it, joined a line at a time past its chunk term
+The scanner holds a unit apart from what it has scanned (`CopyScanner::hold`); the carry keeps it with the lines after it
+in one buffer. While a carry pass leaves one, the read's rest is the next chunk, unscanned, and the unit is copied back at
+the next absorb, after its draw; a chunk joins it whole within the chunk term, else to its first LF. Why: a tuple's reader
+reads one buffer; a byte is copied and scanned once; the bound and the draw measure the hold to its LF, so a run's
+longest row predicts its carve (D160, D161). Rejected: a chunk joined whole past the term (held and drawn up to a chunk
+past the unit); D164 and D158 amended to "within a chunk and a line" (every run charged a chunk); the unit copied per
+line while the in-place pass scans on; copied back each chunk (quadratic); the reader joining pieces.
+Reopens: a profile pricing the per-line join. Code: `ChunkCarry::unit_join`, `Passes::kept`. Evidence:
+`a_unit_past_its_chunk_term_joins_a_read_a_line_at_a_time`, `a_unit_is_refused_exactly_past_the_bound`.
 
 ### D25 Parallelize what is CPU-bound
 One core's rate against the device's offer decides each kind of work (decode, extraction, discovery) per source; D2
