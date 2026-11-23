@@ -12,15 +12,21 @@ use super::{Construct, Refusal, Text, Tuple, Value};
 /// tab-separated, no newline, each bare number assigned as its class says. A
 /// kept `DEFAULT`, a literal the server's lexer refuses or this build does
 /// not read, and a bare number whose value is the restoring server's, refuse
-/// the row at the field's offset, `out` then holding part of it. A bare
-/// number the server refuses to assign is a refused field, its index in the
-/// row pushed to `refused`, which the caller clears.
+/// the row at the field's offset, `out` then holding part of it. An escape
+/// string's `\v` refuses it as [`Construct::VerticalTab`] at its field's
+/// offset, but only once every field after it is read, so a construct
+/// refusing the row under every major is never hidden behind one that a
+/// floor on the restoring major reads (`docs/design/decisions.md`, "D177").
+/// A bare number the server refuses to assign is a refused field, its index
+/// in the row pushed to `refused`, which the caller clears.
 pub(crate) fn transcode(
     tuple: &Tuple<'_>,
     columns: impl IntoIterator<Item = (usize, BareNumber)>,
     out: &mut Vec<u8>,
     refused: &mut Vec<usize>,
 ) -> Result<(), Refusal> {
+    // The first field holding a `\v`.
+    let mut vertical_tab = None;
     for (column, (position, class)) in columns.into_iter().enumerate() {
         let field = &tuple.fields[position];
         if column > 0 {
@@ -45,7 +51,14 @@ pub(crate) fn transcode(
                         pieces.for_each(|p| standard(p, out));
                         Some(())
                     }
-                    Text::Escape => escape_string(&mut pieces, out),
+                    Text::Escape => {
+                        let mut holds = false;
+                        let read = escape_string(&mut pieces, out, &mut holds);
+                        if holds {
+                            vertical_tab.get_or_insert(at);
+                        }
+                        read
+                    }
                     Text::Unicode => unicode(&mut pieces, *escape, out),
                     Text::Bits | Text::Dollar => {
                         pieces.for_each(|p| push_copy(out, p));
@@ -57,7 +70,10 @@ pub(crate) fn transcode(
             }
         }
     }
-    Ok(())
+    match vertical_tab {
+        Some(at) => Err(Refusal { construct: Construct::VerticalTab, at }),
+        None => Ok(()),
+    }
 }
 
 /// The bytes `COPY TO` escapes in a text field, and how (I15).
@@ -124,8 +140,13 @@ const fn low_surrogate(c: u32) -> bool {
 /// the byte after it, `\b \f \n \r \t`, octal and hex bytes and `\u`/`\U`
 /// code points meaning what the server says. A value an escape leaves no
 /// valid UTF-8, or holding a zero byte, the server refuses
-/// (`pg_verifymbstr`), and so does this.
-fn escape_string<'a>(pieces: impl Iterator<Item = &'a [u8]>, out: &mut Vec<u8>) -> Option<()> {
+/// (`pg_verifymbstr`), and so does this. A `\v` is read as v17 reads it,
+/// `vertical_tab` saying it was met.
+fn escape_string<'a>(
+    pieces: impl Iterator<Item = &'a [u8]>,
+    out: &mut Vec<u8>,
+    vertical_tab: &mut bool,
+) -> Option<()> {
     let mark = out.len();
     // An escape produced a byte past ASCII or a zero, so the value is
     // verified as the server verifies it (`saw_non_ascii`).
@@ -152,8 +173,13 @@ fn escape_string<'a>(pieces: impl Iterator<Item = &'a [u8]>, out: &mut Vec<u8>) 
                 b'r' => b'\r',
                 b't' => b'\t',
                 // `\v` is a vertical tab from v17 and a `v` before, so its
-                // value is the restoring server's major's (I97).
-                b'v' => return None,
+                // value is the restoring server's major's (I97): read on as
+                // v17 reads it, and said, either reading as valid as the
+                // other.
+                b'v' => {
+                    *vertical_tab = true;
+                    0x0b
+                }
                 b'0'..=b'7' => {
                     let n =
                         s[k + 1..].iter().take(3).take_while(|b| matches!(b, b'0'..=b'7')).count();

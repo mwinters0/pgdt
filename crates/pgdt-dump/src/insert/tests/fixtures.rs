@@ -103,6 +103,8 @@ struct Run {
     /// Whether the DDL declares the table its founding statement names.
     declared: bool,
     statements: Vec<(Statement, Read)>,
+    /// Where the line each statement begins on starts.
+    lines: Vec<usize>,
 }
 
 /// What an `INSERT` dump says of one entry: each statement and what it read,
@@ -134,8 +136,9 @@ fn insert_runs(text: &[u8]) -> BTreeMap<Entry, Run> {
             at = eol + 1;
         }
         let mut columns = None;
-        let mut statements = Vec::new();
+        let (mut statements, mut starts) = (Vec::new(), Vec::new());
         while text[at..].starts_with(b"INSERT ") || text[at..].starts_with(b"WITH ") {
+            starts.push(at);
             let mut settle =
                 Settle { database, columns: &mut columns, layout: None, read: Read::default() };
             let statement = fed(&mut reader, text, at, &mut settle);
@@ -151,7 +154,7 @@ fn insert_runs(text: &[u8]) -> BTreeMap<Entry, Run> {
         let declared = founding(&statements).is_some_and(|header| {
             database.is_some_and(|db| db.tables.contains_key(&header.qualified_name()))
         });
-        runs.insert(key, Run { columns, declared, statements });
+        runs.insert(key, Run { columns, declared, statements, lines: starts });
     }
     runs
 }
@@ -392,20 +395,24 @@ struct Statementless {
 }
 
 /// A tuple's bounds and its row: its text, each field's token position and
-/// the fields refused to assign — `None` where its row is our shortfall.
-type Written = (Range<usize>, Option<(String, Vec<usize>, Vec<usize>)>);
+/// the fields refused to assign — or, where its row is our shortfall, why.
+type Written = (Range<usize>, Result<(String, Vec<usize>, Vec<usize>), Refusal>);
+
+/// A run's first statement a read cannot take and its first holding a `\v`,
+/// each by the offset of the line it begins on ([`crate::RunEnd::unread`]).
+type Findings = (Option<(u64, Construct)>, Option<u64>);
 
 /// What [`scanned`] reads: how many runs read a statement, each tuple and
-/// the row written for it, each such run's columns, and each run of no
-/// statement.
-type Scanned = (usize, Vec<Written>, Vec<Vec<String>>, Vec<Statementless>);
+/// the row written for it, each such run's columns and findings, and each
+/// run of no statement.
+type Scanned = (usize, Vec<Written>, Vec<(Vec<String>, Findings)>, Vec<Statementless>);
 
 /// What the scanner reads in `text`, through a read loop in `chunk_size`
 /// chunks, told what each run's table declares in `metadata` as a mapping
 /// pass tells it: how many runs read a statement, each tuple's bounds and the
-/// row the scanner wrote for it, each run's end counting its tuples, and the
-/// columns each such run's end lists; and each run of no statement, by the
-/// entry whose comment precedes it.
+/// row the scanner wrote for it or why it wrote none, each run's end counting
+/// its tuples, and the columns and findings each such run's end lists; and
+/// each run of no statement, by the entry whose comment precedes it.
 fn scanned(text: &[u8], metadata: &DumpMetadata, chunk_size: usize) -> Scanned {
     let read = ReadOptions::default().with_chunk_size(chunk_size);
     let mut chunked = ChunkedScanner::new(Scanner::new(), text.len() as u64, read);
@@ -423,11 +430,17 @@ fn scanned(text: &[u8], metadata: &DumpMetadata, chunk_size: usize) -> Scanned {
                 }
                 Event::RunTuple(tuple) => {
                     assert_eq!(tuple.index as usize, tuples.len() - since);
-                    let row = chunk.run_row().map(|row| {
-                        let text = String::from_utf8(row.raw.to_vec()).unwrap();
-                        let fields = row.fields.iter().map(|&at| at as usize).collect();
-                        (text, fields, row.refused.to_vec())
-                    });
+                    let row = chunk.run_row().expect("a tuple's row");
+                    let row = row
+                        .map(|row| {
+                            let text = String::from_utf8(row.raw.to_vec()).unwrap();
+                            let fields = row.fields.iter().map(|&at| at as usize).collect();
+                            (text, fields, row.refused.to_vec())
+                        })
+                        .map_err(|unwritten| Refusal {
+                            construct: unwritten.construct,
+                            at: unwritten.offset as usize,
+                        });
                     tuples.push((tuple.offset as usize..tuple.end as usize, row));
                 }
                 Event::RunEnd(end) => {
@@ -436,11 +449,13 @@ fn scanned(text: &[u8], metadata: &DumpMetadata, chunk_size: usize) -> Scanned {
                     // A run of no statement is addressed where it ends.
                     if offset == end.end_offset {
                         assert_eq!(end.row_count, 0);
+                        assert_eq!((end.unread, end.vertical_tab), (None, None));
                         let entry = entry_before(text, offset as usize);
                         statementless.push(Statementless { entry, table, columns: end.columns });
                     } else {
                         runs += 1;
-                        columns.push(end.columns.expect("a run of a statement lists columns"));
+                        let listed = end.columns.expect("a run of a statement lists columns");
+                        columns.push((listed, (end.unread, end.vertical_tab)));
                     }
                 }
                 _ => {}
@@ -457,9 +472,35 @@ fn scanned(text: &[u8], metadata: &DumpMetadata, chunk_size: usize) -> Scanned {
 fn written_by(read: &Read) -> impl Iterator<Item = Written> + '_ {
     let rows = read.rows.iter().zip(&read.fields).zip(&read.unassigned);
     read.tuples.iter().zip(rows).map(|(tuple, ((row, fields), refused))| {
-        let row = row.as_ref().ok().map(|row| (row.clone(), fields.clone(), refused.clone()));
-        (tuple.clone(), row)
+        let row = row.as_ref().map(|row| (row.clone(), fields.clone(), refused.clone()));
+        (tuple.clone(), row.map_err(|refusal| *refusal))
     })
+}
+
+/// **A run's findings as its statements' reference readings give them**:
+/// the line of the first a read cannot take — one the reader refuses, or a
+/// tuple of which is refused its row but for a `\v` — with its first such
+/// construct, and the line of the first a tuple of which is refused for a
+/// `\v` (`docs/design/decisions.md`, "D177"). A `WITH … INSERT` opens no
+/// run and is none's statement (`KD188`), so it is passed over.
+fn findings_of(run: &Run) -> Findings {
+    let (mut unread, mut vertical_tab) = (None, None);
+    for ((statement, read), &line) in run.statements.iter().zip(&run.lines) {
+        if statement.refused.is_some_and(|refusal| refusal.construct == Construct::With) {
+            continue;
+        }
+        let refusals = || read.rows.iter().filter_map(|row| row.as_ref().err());
+        let first = refusals()
+            .find(|r| r.construct != Construct::VerticalTab)
+            .or(statement.refused.as_ref());
+        if let Some(refusal) = first {
+            unread.get_or_insert((line as u64, refusal.construct));
+        }
+        if refusals().any(|r| r.construct == Construct::VerticalTab) {
+            vertical_tab.get_or_insert(line as u64);
+        }
+    }
+    (unread, vertical_tab)
 }
 
 /// The entry whose `-- Data for Name:` line is the last before `at`.
@@ -556,13 +597,14 @@ fn the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them() {
         want.sort_by_key(|(tuple, _)| tuple.start);
         let mut read: Vec<&Run> = runs.values().filter(|run| !run.statements.is_empty()).collect();
         read.sort_by_key(|run| run.statements[0].0.end);
-        let listed: Vec<Vec<String>> = read.iter().map(|run| listed_by(run, &metadata)).collect();
+        let listed: Vec<(Vec<String>, Findings)> =
+            read.iter().map(|run| (listed_by(run, &metadata), findings_of(run))).collect();
         for chunk_size in [64, 1 << 16] {
             let shown = format!("{} in {chunk_size}-byte chunks", dump.display());
             let (scanned_runs, got, columns, _) = scanned(&text, &metadata, chunk_size);
             assert_eq!(scanned_runs, read.len(), "{shown}: its runs");
             assert_eq!(got, want, "{shown}: its tuples");
-            assert_eq!(columns, listed, "{shown}: its runs' columns");
+            assert_eq!(columns, listed, "{shown}: its runs' columns and findings");
         }
         tuples += want.len();
     }

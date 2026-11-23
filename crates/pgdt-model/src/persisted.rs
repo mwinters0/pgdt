@@ -22,6 +22,7 @@
 
 pub(crate) mod block;
 pub(crate) mod catalog;
+pub(crate) mod insert;
 pub(crate) mod span;
 pub(crate) mod statistics;
 pub(crate) mod timescaledb;

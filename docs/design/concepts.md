@@ -156,6 +156,9 @@ block's rows reads a run's ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
   scanner and the tuple reader each end one (D172); a run's
   columns read over what its table declares, each column's class handed in
   by the mapping pass's open, the codec being above.
+- **pgdt-model** — `persisted/insert.rs`: what refuses a statement
+  (`Construct`) and a run's first such statement, which its block's record
+  persists (D177), so below the reader.
 - **pgdt-core** — `bare_number.rs`: a column's class for a bare number and
   the storage format's bounds, which the codec names a type's class by and
   the reader assigns by, so below both.

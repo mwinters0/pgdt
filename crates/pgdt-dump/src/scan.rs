@@ -63,7 +63,7 @@ pub use self::chunked::{
     Passes, ReadOptions, ScanOptions, Scanned, StreamedLine, announce_read_loop, draw_absorbing,
     scan,
 };
-pub use self::run::{RunEnd, RunRow, RunStart, RunTuple};
+pub use self::run::{RunEnd, RunRow, RunStart, RunTuple, Unwritten};
 
 /// The start of a COPY data block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -743,12 +743,12 @@ impl Scanner {
 
     /// **The row the scanner wrote for the [`RunTuple`] it last handed out**,
     /// in its run's columns, where a `COPY` row's [`Row::raw`] is its line
-    /// in the buffer (`docs/design/decisions.md`, "D175"): `None` where that
-    /// tuple's row is our shortfall — a constant only writing it finds this
-    /// build does not read, a value whose meaning is the restoring server's,
-    /// or a statement's columns its run refuses — and outside a run. Held
-    /// until the next event.
-    pub fn run_row(&self) -> Option<RunRow<'_>> {
+    /// in the buffer (`docs/design/decisions.md`, "D175"), or, where that
+    /// tuple's row is our shortfall, why ([`Unwritten`]): a constant only
+    /// writing it finds this build does not read, a value whose meaning is
+    /// the restoring server's, or a statement's columns its run refuses.
+    /// `None` outside a run's tuple. Held until the next event.
+    pub fn run_row(&self) -> Option<std::result::Result<RunRow<'_>, Unwritten>> {
         match &self.state {
             State::InRun(run) => run.row(),
             _ => None,
@@ -817,13 +817,19 @@ impl Scanner {
     /// stands at being outside it.
     fn end_run(&mut self) -> Result<Event<'static>> {
         self.hold(None)?;
-        let State::InRun(run) = std::mem::replace(&mut self.state, State::Outside) else {
+        let State::InRun(mut run) = std::mem::replace(&mut self.state, State::Outside) else {
             unreachable!("a run ended outside one")
         };
         // Where the map closes a statement no `;` ended, as the run does.
         self.statement.abandon();
-        let columns = run.columns();
-        Ok(Event::RunEnd(Box::new(RunEnd { end_offset: run.end, row_count: run.tuples, columns })))
+        let (unread, vertical_tab) = run.findings();
+        Ok(Event::RunEnd(Box::new(RunEnd {
+            end_offset: run.end,
+            row_count: run.tuples,
+            columns: run.columns(),
+            unread,
+            vertical_tab,
+        })))
     }
 
     /// Bytes of the buffer consumed so far: those before the unit it holds,

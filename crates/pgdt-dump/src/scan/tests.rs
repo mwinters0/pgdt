@@ -1,4 +1,5 @@
 use super::*;
+use crate::insert::Construct;
 use pgdt_core::internal::BareNumber;
 
 /// Every event `scanner` reads of `file` in `chunk_size` chunks, through
@@ -575,34 +576,41 @@ fn a_data_entry_no_statement_follows_is_a_run_of_no_rows() {
 /// refused to assign.
 type WrittenRow = (String, Vec<u64>, Vec<usize>);
 
-/// Each tuple of each run in `file`, read in `chunk_size` chunks, each run
-/// told `declared`: its index, and the row the scanner wrote for it, or
-/// `None`.
-fn run_rows(
-    file: &[u8],
-    chunk_size: usize,
-    declared: &Option<Vec<DeclaredColumn>>,
-) -> Vec<(u64, Option<WrittenRow>)> {
+/// Each tuple's index and the row the scanner wrote for it, or why it wrote
+/// none; and each run's end's first statement a read cannot take and first
+/// holding a `\v`.
+type RunRows = (Vec<(u64, std::result::Result<WrittenRow, Unwritten>)>, Vec<RunFindings>);
+
+/// A run's end's [`RunEnd::unread`] and [`RunEnd::vertical_tab`].
+type RunFindings = (Option<(u64, Construct)>, Option<u64>);
+
+/// What the scanner says of `file`'s runs ([`RunRows`]), read in
+/// `chunk_size` chunks, each run told `declared`.
+fn run_rows(file: &[u8], chunk_size: usize, declared: &Option<Vec<DeclaredColumn>>) -> RunRows {
     let read = ReadOptions::default().with_chunk_size(chunk_size);
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
-    let mut rows = Vec::new();
+    let (mut rows, mut ends) = (Vec::new(), Vec::new());
     loop {
         let mut chunk = chunked.next_chunk_of(file).unwrap();
         while let Some(event) = chunk.next_event().unwrap() {
             match event {
                 Event::RunStart(_) => chunk.declare_run(declared.clone()),
                 Event::RunTuple(tuple) => {
-                    let row = chunk.run_row().map(|row| {
+                    let row = chunk.run_row().expect("a tuple's row").map(|row| {
                         let text = String::from_utf8(row.raw.to_vec()).unwrap();
                         (text, row.fields.to_vec(), row.refused.to_vec())
                     });
                     rows.push((tuple.index, row));
                 }
+                Event::RunEnd(end) => {
+                    assert!(chunk.run_row().is_none(), "a row outside a run's tuple");
+                    ends.push((end.unread, end.vertical_tab));
+                }
                 _ => assert!(chunk.run_row().is_none(), "a row outside a run's tuple"),
             }
         }
         if chunked.at_end() {
-            return rows;
+            return (rows, ends);
         }
     }
 }
@@ -614,7 +622,9 @@ fn run_rows(
 /// `DEFAULT` left out, a bare number assigned by its column's class and one
 /// no cast assigns named refused, each field's token offset beside the row;
 /// a row whose constant this build does not read, and a statement naming
-/// columns other than its run's, written as none.
+/// columns other than its run's, written as none, with why and where; and
+/// the run's end naming the line of its first statement a read cannot take
+/// and of its first holding a `\v` (`docs/design/decisions.md`, "D177").
 #[test]
 fn a_run_s_tuples_are_written_as_its_block_s_rows() {
     let column =
@@ -636,23 +646,70 @@ fn a_run_s_tuples_are_written_as_its_block_s_rows() {
     let at = |token: &str| file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
     let row = |text: &str, fields: [&str; 3], refused: &[usize]| {
         let fields = fields.iter().map(|token| at(token) as u64).collect();
-        Some((text.to_owned(), fields, refused.to_vec()))
+        Ok((text.to_owned(), fields, refused.to_vec()))
     };
+    let unwritten = |construct, token: &str| Err(Unwritten { construct, offset: at(token) as u64 });
     let expected = vec![
         (0, row("2\ta\\\\b\tt", ["1.5", "'a\\\\b'", "true"], &[])),
         (1, row("2\t7\t1", ["2, 7", "7, DEFAULT,\n", "1);"], &[2])),
         (2, row("-3\ttwo\\nlines\t\\N", ["-3", "'two", "NULL"], &[])),
-        (3, None),
-        (4, None),
+        (3, unwritten(Construct::VerticalTab, "E'")),
+        (4, unwritten(Construct::Columns, "(5, ")),
         (5, row("6\tf'g\t\\N", ["6, 'f", "'f''g'", "NULL)"], &[])),
     ];
+    let line = |start: &str| at(start) as u64;
+    let findings = vec![(
+        Some((line("INSERT INTO public.t (id, nope)"), Construct::Columns)),
+        Some(line("INSERT INTO public.t VALUES (4,")),
+    )];
     for chunk_size in [1usize, 3, 7, 16, 4096] {
-        assert_eq!(run_rows(file, chunk_size, &declared), expected, "chunk_size {chunk_size}");
+        let (rows, ends) = run_rows(file, chunk_size, &declared);
+        assert_eq!(rows, expected, "chunk_size {chunk_size}");
+        assert_eq!(ends, findings, "chunk_size {chunk_size}");
     }
     // Read from `on`, as a scanner resumed past the `SET` reads it unless
     // told the file's setting, the first row's backslashes are both the
     // value's.
     let on = &file[file.iter().position(|&b| b == b'\n').unwrap() + 1..];
-    let first = run_rows(on, 4096, &declared).swap_remove(0).1.unwrap().0;
+    let first = run_rows(on, 4096, &declared).0.swap_remove(0).1.unwrap().0;
     assert_eq!(first, "2\ta\\\\\\\\b\tt");
+}
+
+/// **A run's end names the line each of its firsts begins on** — a statement
+/// after a `;` its line's, one the reader refuses past a tuple holding a
+/// `\v` both, and one the run's end closes with no `;` its refusal — and a
+/// `\v` hides no construct after it that every major refuses
+/// (`docs/design/decisions.md`, "D177").
+#[test]
+fn a_run_s_end_names_its_first_unread_and_vertical_tab_statements() {
+    let column =
+        |name: &str, generated, class| DeclaredColumn { name: name.into(), generated, class };
+    let declared = Some(vec![
+        column("id", false, BareNumber::Integer),
+        column("name", false, BareNumber::Text),
+        column("g", true, BareNumber::Integer),
+    ]);
+    let file: &[u8] = b"INSERT INTO public.t VALUES (1, 'a', DEFAULT); \
+        INSERT INTO public.t VALUES (2, E'\\v', DEFAULT),\n\
+        (3, 'b', DEFAULT) RETURNING id;\n\
+        INSERT INTO public.t VALUES (4, E'\\u12', DEFAULT);\n\
+        INSERT INTO public.u VALUES (5, 'c', DEFAULT);\n\
+        INSERT INTO public.u VALUES (6, E'\\v\\u12', DEFAULT);\n\
+        INSERT INTO public.u VALUES (7, E'\\v', DEFAULT);\n\
+        INSERT INTO public.v VALUES (8, 'd', DEFAULT) RETURNING id\n";
+    let line =
+        |start: &str| file.windows(start.len()).position(|w| w == start.as_bytes()).unwrap() as u64;
+    let expected = vec![
+        (Some((0, Construct::Returning)), Some(0)),
+        (
+            Some((line("INSERT INTO public.u VALUES (6"), Construct::Literal)),
+            Some(line("INSERT INTO public.u VALUES (7")),
+        ),
+        (Some((line("INSERT INTO public.v"), Construct::Returning)), None),
+    ];
+    for chunk_size in [1usize, 5, 4096] {
+        let (rows, ends) = run_rows(file, chunk_size, &declared);
+        assert_eq!(ends, expected, "chunk_size {chunk_size}");
+        assert_eq!(rows.len(), 8, "chunk_size {chunk_size}");
+    }
 }

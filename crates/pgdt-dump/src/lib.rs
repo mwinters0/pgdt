@@ -16,7 +16,7 @@ pub use preamble::preamble_only;
 pub use scan::{
     ChunkEvents, ChunkedScanner, CopyEnd, CopyStart, DollarQuoteEnd, Event, LargeObjectEnd,
     LargeObjectStart, Line, ReadOptions, Row, RunEnd, RunRow, RunStart, RunTuple, ScanOptions,
-    Scanned, ScannedLine, Scanner, StreamedRow, scan,
+    Scanned, ScannedLine, Scanner, StreamedRow, Unwritten, scan,
 };
 
 /// What a crate above reaches that is not this crate's API: public only

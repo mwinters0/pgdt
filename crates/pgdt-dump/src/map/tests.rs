@@ -1043,3 +1043,86 @@ fn a_statement_ends_at_its_semicolon_before_a_comment_on_its_line() {
     assert!(matches!(&spans[0].body, SpanBody::Table { name, .. } if name == "public.t"));
     assert!(matches!(&spans[1].body, SpanBody::Table { name, .. } if name == "public.u"));
 }
+
+/// The table and record of each `INSERT` run among `spans`.
+fn run_records(spans: &[Span]) -> Vec<(String, &BlockRecord)> {
+    fn run(span: &Span) -> Option<(String, &BlockRecord)> {
+        match &span.body {
+            SpanBody::Data(DataBlock::Rows(run)) if run.syntax == RowSyntax::Insert => {
+                Some((run.header.table.clone(), &*run.record))
+            }
+            _ => None,
+        }
+    }
+    spans.iter().filter_map(run).collect()
+}
+
+/// **A run's record names its first statement a read cannot take as
+/// written, and its first holding a `\v`**, each at the line it begins on,
+/// relative to the run's first byte (`docs/design/decisions.md`, "D177").
+#[test]
+fn a_run_s_record_names_its_first_unread_and_vertical_tab_statements() {
+    let lines = [
+        "-- Data for Name: t; Type: TABLE DATA; Schema: public; Owner: o",
+        "--",
+        "",
+        "INSERT INTO public.t VALUES (1, 'a');",
+        "INSERT INTO public.t VALUES (2, E'\\v');",
+        "INSERT INTO public.t VALUES (3, 1 + 1);",
+        "INSERT INTO public.t VALUES (4, lower('b'));",
+    ];
+    let offset_of = |k: usize| lines[..k].iter().map(|line| line.len() as u64 + 1).sum::<u64>();
+    let spans = spans_of(&lines);
+    let [(table, record)] = &run_records(&spans)[..] else { panic!("one run: {spans:?}") };
+    assert_eq!(table, "t");
+    let line = offset_of(5) - offset_of(3);
+    assert_eq!(
+        record.unread_statement,
+        Some(UnreadStatement { line, construct: pgdt_model::Construct::Operator })
+    );
+    assert_eq!(record.vertical_tab_statement, Some(offset_of(4) - offset_of(3)));
+}
+
+/// **Each table of the hand-written `refused` dump opening with a statement
+/// past the ceiling has its run's record say so at its first line**, and
+/// `readable`'s says nothing; a `WITH` heading `with_query`'s data opens no
+/// run, which the statement after it opens (`KD188`).
+#[test]
+fn every_refused_fixture_run_records_its_first_statement_unread() {
+    use pgdt_model::Construct as C;
+    let text = std::fs::read(pgdt_fixtures::inserts("refused").0).unwrap();
+    let mut builder = Builder::new();
+    let mut scanner = Scanner::new();
+    while let Some(event) = scanner.next_event(&text, true).unwrap() {
+        match event {
+            Event::Line(line) => builder.feed_line(&line),
+            Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
+            Event::RunStart(start) => builder.on_run_start(*start),
+            Event::RunEnd(end) => builder.on_run_end(*end),
+            Event::RunTuple(_) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    let spans = builder.finish(text.len() as u64);
+    let first = |construct| Some(UnreadStatement { line: 0, construct });
+    let expected = [
+        ("cast", first(C::Cast)),
+        ("expression", first(C::Expression)),
+        ("function_call", first(C::FunctionCall)),
+        ("insert_select", first(C::Select)),
+        ("on_conflict_update", first(C::OnConflict)),
+        ("operator", first(C::Operator)),
+        ("readable", None),
+        ("returning", first(C::Returning)),
+        ("with_query", None),
+    ];
+    let got: Vec<_> = run_records(&spans)
+        .into_iter()
+        .map(|(table, record)| {
+            assert_eq!(record.vertical_tab_statement, None, "{table}");
+            (table, record.unread_statement)
+        })
+        .collect();
+    let expected: Vec<_> = expected.iter().map(|(t, u)| (t.to_string(), *u)).collect();
+    assert_eq!(got, expected);
+}

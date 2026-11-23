@@ -143,3 +143,15 @@ value, lexes otherwise under `on` (I50); no span records a `SET`, so nothing els
 database's setting from the `SET` its preamble states (wrong past a later hand-written one); each run's own alone, as no
 forward resume starts in a run but past a `COPY` block or at the first block. Code: `forward.rs` (`map_forward`,
 `close_copy_block`), `preamble::Preamble`. Evidence: `a_resumed_pass_lexes_under_the_strings_the_file_stated`.
+
+### D177 A run's record holds the line of its first statement a read cannot take, and apart, of its first holding a `\v`
+`BlockRecord::unread_statement` is the first statement the reader refuses, or a tuple of which is refused its row but
+for a `\v`, by the block-relative offset of the line it begins on and its first construct; `vertical_tab_statement` the
+first a tuple of which a `\v` alone refuses. The scanner finds both (`RunEnd`). Why: a read refuses at the first under
+any floor on the restoring major and at the earlier under none, so one map serves either; the transcoder reads on past a
+`\v`, so a construct every major refuses is never hidden by one. Rejected: a `\v` statement as unread (no floor lifts it
+without a re-parse, D103's "recording the mode"); the line's number, no pass counting lines; each unread statement, a
+read refusing at the first; the row-syntax tag, which says how a run is written, not what a pass found in it. Code:
+`scan/run.rs` (`Findings`), `insert/transcode.rs`. Evidence:
+`a_run_s_end_names_its_first_unread_and_vertical_tab_statements`,
+`every_refused_fixture_run_records_its_first_statement_unread`.

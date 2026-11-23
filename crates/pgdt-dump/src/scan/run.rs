@@ -17,7 +17,9 @@
 //! **Each tuple is written as its block's row** as the reader closes it, in
 //! the run's columns ([`RunColumns::transcode`]), the scanner holding the
 //! row a [`RunTuple`] stands for where a `COPY` row lends its line from its
-//! chunk ([`RunRow`]; `docs/design/decisions.md`, "D175").
+//! chunk ([`RunRow`]), or why it wrote none ([`Unwritten`];
+//! `docs/design/decisions.md`, "D175"). **Its end says the first statement
+//! a read cannot take as written, and the first holding a `\v`** ("D177").
 //!
 //! **A `TABLE DATA` entry no statement follows is a run of no rows**
 //! ([`Entry`]), as `pg_dump --inserts` writes a table holding none
@@ -28,7 +30,8 @@ use std::ops::Range;
 
 use crate::ddl::parse_qualified_parts;
 use crate::insert::{
-    DeclaredColumn, Header, InsertReader, Layout, Refusal, RunColumns, Tuple, Tuples, listed,
+    Construct, DeclaredColumn, Header, InsertReader, Layout, Refusal, RunColumns, Tuple, Tuples,
+    listed,
 };
 use crate::lex::{is_space, opens_with_line_comment};
 use crate::map::{parse_toc_header_line, partition_root_marker};
@@ -91,6 +94,25 @@ pub struct RunRow<'s> {
     pub refused: &'s [usize],
 }
 
+/// **Why the scanner wrote no row for an `INSERT` run's tuple**: the tuple
+/// is our shortfall — a constant this build does not read, a value whose
+/// meaning is the restoring server's, its statement's columns refused by its
+/// run — and still counted, so a reader refusing it names the construct and
+/// where it is (`docs/design/decisions.md`, "D175").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unwritten {
+    pub construct: Construct,
+    /// Absolute file offset of the token refusing it: the field's, or the
+    /// tuple's `(` where its statement's columns are refused.
+    pub offset: u64,
+}
+
+impl From<Refusal> for Unwritten {
+    fn from(refusal: Refusal) -> Self {
+        Self { construct: refusal.construct, offset: refusal.at as u64 }
+    }
+}
+
 /// The end of an `INSERT` run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunEnd {
@@ -106,6 +128,16 @@ pub struct RunEnd {
     /// no statement whose table is declared nowhere, which has no columns to
     /// give and so is no block (D174).
     pub columns: Option<Vec<String>>,
+    /// Its first statement a read cannot take as written — one the reader
+    /// refuses, or one a tuple of which has no row for any reason but a
+    /// `\v` — as the absolute offset of the line it begins on, and what
+    /// refused it, at the first token that did (`docs/design/decisions.md`,
+    /// "D177").
+    pub unread: Option<(u64, Construct)>,
+    /// The absolute offset of the line its first statement holding an escape
+    /// string's `\v` begins on, a tuple of it refused as
+    /// [`Construct::VerticalTab`] ("D177").
+    pub vertical_tab: Option<u64>,
 }
 
 const INSERT_INTO: &[u8] = b"INSERT INTO ";
@@ -123,6 +155,12 @@ fn qualified(schema: Option<&str>, table: &str) -> String {
 /// line. `pg_dump`'s `dumpTableData_insert` writes exactly this casing, at
 /// the line's first byte.
 pub(super) fn run_target(line: &[u8], offset: u64) -> Option<(RunStart, Box<[u8]>)> {
+    // deficiency: KD188 — a statement inserting a table's rows that opens
+    // otherwise, `WITH … INSERT INTO` or `insert into`, opens no run and is
+    // no run's statement: the map holds it as a statement's span, so a read
+    // of its table neither holds its rows nor refuses at it, reading short
+    // where another run of the table is, and finding no such table where
+    // none is. No `pg_dump` writes one.
     let rest = line.strip_prefix(INSERT_INTO)?;
     let text = String::from_utf8_lossy(rest);
     let ((schema, table), consumed) = parse_qualified_parts(&text)?;
@@ -239,24 +277,77 @@ pub(super) struct Run {
     closed: VecDeque<Closed>,
     /// The rows written for the tuples the line last read closed.
     written: Written,
-    /// Where the row of the tuple last handed out lies in `written`, `None`
-    /// where none was written.
-    current: Option<WrittenAt>,
+    /// Where the row of the tuple last handed out lies in `written`, or why
+    /// it has none — `None` where none was handed out since the last line.
+    current: Option<Result<WrittenAt, Unwritten>>,
     /// Its columns, founded at its first tuple, and the statement in
     /// flight's layout.
     founding: Founding,
+    /// The statement in flight, and its first a read cannot take or holding
+    /// a `\v`.
+    findings: Findings,
     /// Just past the last line it read.
     pub end: u64,
     /// Whether it is an [`Entry`]'s run of no statement.
     statementless: bool,
 }
 
-/// A tuple a line closed: its `(`, the byte past its `)`, and its row.
+/// A tuple a line closed: its `(`, the byte past its `)`, and its row, or
+/// why it has none.
 #[derive(Debug)]
 struct Closed {
     offset: u64,
     end: u64,
-    row: Option<WrittenAt>,
+    row: Result<WrittenAt, Unwritten>,
+}
+
+/// **The statements of a run a read cannot take as written**: its first
+/// unread one and its first holding a `\v`, each by the line it begins on,
+/// and the statement in flight's own (`docs/design/decisions.md`, "D177").
+#[derive(Debug, Default)]
+struct Findings {
+    statement: Option<InFlight>,
+    unread: Option<(u64, Construct)>,
+    vertical_tab: Option<u64>,
+}
+
+/// What a statement in flight has met so far.
+#[derive(Debug)]
+struct InFlight {
+    /// Where the line it begins on starts.
+    line: u64,
+    /// What first refused a tuple of it but a `\v`.
+    unread: Option<Construct>,
+    vertical_tab: bool,
+}
+
+impl Findings {
+    /// A statement begins on the line at `line`.
+    fn begin(&mut self, line: u64) {
+        self.statement = Some(InFlight { line, unread: None, vertical_tab: false });
+    }
+
+    /// A tuple of the statement in flight was refused its row, for `construct`.
+    fn tuple_refused(&mut self, construct: Construct) {
+        let Some(statement) = &mut self.statement else { return };
+        match construct {
+            Construct::VerticalTab => statement.vertical_tab = true,
+            construct => _ = statement.unread.get_or_insert(construct),
+        }
+    }
+
+    /// The statement in flight closed, `refused` what the reader refused it
+    /// for: folded into the run's firsts.
+    fn close(&mut self, refused: Option<Refusal>) {
+        let Some(InFlight { line, unread, vertical_tab }) = self.statement.take() else { return };
+        // A tuple's refusal precedes the reader's, whose token closes none.
+        if let Some(construct) = unread.or(refused.map(|refusal| refusal.construct)) {
+            self.unread.get_or_insert((line, construct));
+        }
+        if vertical_tab {
+            self.vertical_tab.get_or_insert(line);
+        }
+    }
 }
 
 /// The rows a run wrote for the tuples one line closed, end to end.
@@ -277,17 +368,22 @@ struct WrittenAt {
 
 impl Written {
     /// Write `tuple`, of a statement laid out as `layout`, as a row in
-    /// `run`'s columns, and say where it lies — `None`, nothing written,
-    /// where its row is our shortfall ([`RunColumns::transcode`]).
-    fn write(&mut self, run: &RunColumns, layout: &Layout, tuple: &Tuple<'_>) -> Option<WrittenAt> {
+    /// `run`'s columns, and say where it lies — or, nothing written, why its
+    /// row is our shortfall ([`RunColumns::transcode`]).
+    fn write(
+        &mut self,
+        run: &RunColumns,
+        layout: &Layout,
+        tuple: &Tuple<'_>,
+    ) -> Result<WrittenAt, Refusal> {
         let (row, fields, refused) = (self.row.len(), self.fields.len(), self.refused.len());
-        if run.transcode(layout, tuple, &mut self.row, &mut self.refused).is_err() {
+        if let Err(refusal) = run.transcode(layout, tuple, &mut self.row, &mut self.refused) {
             self.row.truncate(row);
             self.refused.truncate(refused);
-            return None;
+            return Err(refusal);
         }
         self.fields.extend(layout.fields(tuple).map(|at| at as u64));
-        Some(WrittenAt {
+        Ok(WrittenAt {
             row: row..self.row.len(),
             fields: fields..self.fields.len(),
             refused: refused..self.refused.len(),
@@ -357,12 +453,18 @@ impl Founding {
     }
 
     /// The row `tuple` is written as, in `written`, at the layout its
-    /// statement settled.
-    fn write(&mut self, tuple: &Tuple<'_>, written: &mut Written) -> Option<WrittenAt> {
+    /// statement settled, or why it is none.
+    fn write(&mut self, tuple: &Tuple<'_>, written: &mut Written) -> Result<WrittenAt, Refusal> {
         self.settle(tuple);
         match (&self.columns, &self.layout) {
             (Some(run), Some(Ok(layout))) => written.write(run, layout, tuple),
-            _ => None,
+            (_, Some(Err(refusal))) => Err(*refusal),
+            // The reader hands on a statement's header before its first
+            // tuple, and a layout settled is the run's columns'.
+            (_, layout) => {
+                debug_assert!(false, "a tuple written with no layout: {layout:?}");
+                Err(Refusal { construct: Construct::Syntax, at: tuple.start })
+            }
         }
     }
 
@@ -376,11 +478,13 @@ impl Founding {
 }
 
 /// A statement's tuples, each written as its row and queued as the reader
-/// closes it, the first founding the run's columns.
+/// closes it, the first founding the run's columns, and what refuses one
+/// said to the run's findings.
 struct Closing<'q> {
     closed: &'q mut VecDeque<Closed>,
     written: &'q mut Written,
     founding: &'q mut Founding,
+    findings: &'q mut Findings,
 }
 
 impl Tuples for Closing<'_> {
@@ -389,7 +493,10 @@ impl Tuples for Closing<'_> {
     }
 
     fn tuple(&mut self, tuple: &Tuple<'_>) {
-        let row = self.founding.write(tuple, self.written);
+        let row = self.founding.write(tuple, self.written).map_err(|refusal| {
+            self.findings.tuple_refused(refusal.construct);
+            Unwritten::from(refusal)
+        });
         self.closed.push_back(Closed { offset: tuple.start as u64, end: tuple.end as u64, row });
     }
 }
@@ -407,6 +514,7 @@ impl Run {
             written: Written::default(),
             current: None,
             founding: Founding::default(),
+            findings: Findings::default(),
             end: 0,
             statementless: false,
         }
@@ -479,19 +587,32 @@ impl Run {
         let mut from = line.start as usize;
         if begins {
             self.reader.begin(from);
+            self.findings.begin(line.start);
         }
         let mut closing = Closing {
             closed: &mut self.closed,
             written: &mut self.written,
             founding: &mut self.founding,
+            findings: &mut self.findings,
         };
         while let Some(statement) = self.reader.line(buf, base, from..end, &mut closing) {
+            closing.findings.close(statement.refused);
             if statement.end >= end {
                 break;
             }
             from = statement.end;
             self.reader.begin(from);
+            closing.findings.begin(line.start);
         }
+    }
+
+    /// Its first statement a read cannot take as written and its first
+    /// holding a `\v` ([`RunEnd::unread`], [`RunEnd::vertical_tab`]), the
+    /// statement in flight closed where the run ends it.
+    pub fn findings(&mut self) -> (Option<(u64, Construct)>, Option<u64>) {
+        let refused = self.reader.refused();
+        self.findings.close(refused);
+        (self.findings.unread, self.findings.vertical_tab)
     }
 
     /// The first byte the next buffer must hold: the statement in flight's,
@@ -506,13 +627,14 @@ impl Run {
         let Closed { offset, end, row } = self.closed.pop_front()?;
         let index = self.tuples;
         self.tuples += 1;
-        self.current = row;
+        self.current = Some(row);
         Some(RunTuple { offset, end, index })
     }
 
-    /// The row written for the tuple last handed out, `None` where its row
-    /// is our shortfall or none was handed out since the last line.
-    pub fn row(&self) -> Option<RunRow<'_>> {
-        self.current.as_ref().map(|at| self.written.at(at))
+    /// The row written for the tuple last handed out, or why none was —
+    /// `None` where none was handed out since the last line.
+    pub fn row(&self) -> Option<Result<RunRow<'_>, Unwritten>> {
+        let current = self.current.as_ref()?;
+        Some(current.as_ref().map(|at| self.written.at(at)).map_err(|unwritten| *unwritten))
     }
 }

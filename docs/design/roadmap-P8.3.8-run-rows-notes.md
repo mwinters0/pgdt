@@ -15,13 +15,13 @@ earned"). No format change.
   `refused`, the row's indexes of the bare numbers PostgreSQL refuses to
   assign. A reader must refuse those by the index: the spelling written in
   their place can be a value of the column (`1` in a `bool`).
-- **`None` is our shortfall** — a kept `DEFAULT` or a generated column's
-  value, a constant transcoding refuses (`\v`, an escape no major reads, an
-  `X''` digit), a bare number whose value is the restoring server's
-  (`money`), a statement's columns its run refuses — and the `Refusal` saying
-  which is dropped in `Written::write`; `8.3.3` lends it beside the row. A
-  statement the reader refuses at a later token still has the tuples before
-  it written; its refusal is `InsertReader::refused`'s.
+- **`Err(Unwritten)` is our shortfall** — a kept `DEFAULT` or a generated
+  column's value, a constant transcoding refuses (`\v`, an escape no major
+  reads, an `X''` digit), a bare number whose value is the restoring
+  server's (`money`), a statement's columns its run refuses — naming the
+  construct and its token (`8.3.3`). A statement the reader refuses at a
+  later token still has the tuples before it written; its refusal is
+  `InsertReader::refused`'s.
 - **Each statement's layout is settled at its first tuple**
   (`Founding::settle`), the run's columns founded there where none are, so a
   `--column-inserts` statement listing them in another order is written in

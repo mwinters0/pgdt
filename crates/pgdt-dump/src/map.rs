@@ -129,7 +129,7 @@ use pgdt_core::{BlockHeader, Result};
 use pgdt_model::internal::{Recorder, RowObserver};
 use pgdt_model::{
     Block, BlockAddress, BlockRecord, DataBlock, LargeObjectRegion, RowSyntax, Span, SpanBody,
-    TocHeader,
+    TocHeader, UnreadStatement,
 };
 
 /// Accumulator state between one span boundary and the next.
@@ -751,8 +751,9 @@ impl Builder {
     /// Close the open `INSERT` run at the scanner's `end`, pushing its span:
     /// a block of [`RowSyntax::Insert`], its header the table its start named
     /// and the columns its end lists, addressed from its first `INSERT INTO`
-    /// byte, and its tuples as its rows (`docs/design/decisions.md`, "D33").
-    /// A run of no statement whose end lists no columns is no block: its
+    /// byte, and its tuples as its rows (`docs/design/decisions.md`, "D33"),
+    /// its record saying its first statement a read cannot take as written
+    /// and its first holding a `\v` ("D177"). A run of no statement whose end lists no columns is no block: its
     /// span is the comment it absorbed, as one closing alone is ("D174").
     pub fn on_run_end(&mut self, end: RunEnd) {
         let Some(PendingRun { start, run, partition_root, toc, toc_owned }) =
@@ -760,7 +761,7 @@ impl Builder {
         else {
             return;
         };
-        let RunEnd { end_offset, row_count, columns } = end;
+        let RunEnd { end_offset, row_count, columns, unread, vertical_tab } = end;
         let Some(columns) = columns else {
             self.push_span(start, close_comment(false, None, None), toc, toc_owned);
             return;
@@ -775,7 +776,16 @@ impl Builder {
                 terminator_offset: end_offset,
                 end_offset,
             },
-            record: Arc::new(BlockRecord { row_count, ..BlockRecord::default() }),
+            // Offsets block-relative, as the record's are (D168, D177).
+            record: Arc::new(BlockRecord {
+                row_count,
+                unread_statement: unread.map(|(line, construct)| UnreadStatement {
+                    line: line - run.offset,
+                    construct,
+                }),
+                vertical_tab_statement: vertical_tab.map(|line| line - run.offset),
+                ..BlockRecord::default()
+            }),
         };
         self.push_span(start, SpanBody::Data(DataBlock::Rows(block)), toc, toc_owned);
     }

@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD187 -->
+rather than being deleted. <!-- deficiency-watermark: KD188 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -616,3 +616,10 @@ than reading as a phase nobody has sliced.
   opens a run; `pg_dump` indents one. **(c) unowned**; promoted by a
   reader of a function's span or such a hand-written body. Detail:
   `crates/pgdt-dump/src/insert/statement.rs`.
+
+- **KD188** — a statement inserting a table's rows that does not open its
+  line `INSERT INTO` as `pg_dump` writes it — `WITH … INSERT`, another
+  casing — opens no `INSERT` run and is no run's statement, so a read of
+  its table neither holds its rows nor refuses at it. No `pg_dump` writes
+  one. **(c) unowned**; promoted by a hand-written dump reaching a user.
+  Detail: `crates/pgdt-dump/src/scan/run.rs`.

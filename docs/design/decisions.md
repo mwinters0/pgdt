@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D176 -->
+<!-- decision-watermark: D177 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -93,6 +93,7 @@ are `docs/process.md`, "The decision register".
 - **D169** One recorder takes a block's rows, a held row split once, and a piece observes rows alone
 - **D170** A block is opened in one place under its pass's policy, and a back-fill's re-read merged by the record's one rule
 - **D176** The map records the `standard_conforming_strings` stated at its frontier, which a pass resuming there lexes under
+- **D177** A run's record holds the line of its first statement a read cannot take, and apart, of its first holding a `\v`
 
 ## Type resolution and decoders
 [`decisions/types.md`](decisions/types.md)

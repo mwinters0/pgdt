@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::block::BlockCensus;
 use super::catalog::{CollationDef, DumpMetadata, TableDef, TableReference, TypeKind};
+use super::insert::UnreadStatement;
 use super::statistics::{BlockStatistics, IgnoredRefusals, deserialize_block_statistics};
 use super::timescaledb::RecordedRows;
 use crate::Diagnostic;
@@ -391,6 +392,19 @@ pub struct BlockRecord {
     /// dump's bytes, never what reading the line costs
     /// (`docs/design/decisions.md`, "D140").
     pub longest_line: Option<LongestLine>,
+    /// **An `INSERT` run's first statement a read cannot take as written**,
+    /// recorded at every level by every pass that maps the run: a read of
+    /// its table refuses there under any floor on the restoring major
+    /// (`docs/design/decisions.md`, "D177"). `None` for a `COPY` block and
+    /// for a run whose every statement reads.
+    pub unread_statement: Option<UnreadStatement>,
+    /// **Where the line an `INSERT` run's first statement holding an escape
+    /// string's `\v` begins**, relative to the block's first data byte — a
+    /// statement a read under no floor on the restoring major refuses at,
+    /// and one under a floor of 17 reads, `\v` being a vertical tab from
+    /// v17 and a `v` before (I97). Recorded as `unread_statement` is, apart
+    /// from it, so one map serves either reading ("D177").
+    pub vertical_tab_statement: Option<u64>,
 }
 
 /// **A `COPY` block's longest data line**: where it starts and its length as

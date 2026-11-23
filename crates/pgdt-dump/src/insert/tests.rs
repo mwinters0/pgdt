@@ -408,7 +408,6 @@ fn a_refusal_names_the_token_that_made_it() {
 #[test]
 fn a_literal_the_server_lexer_refuses_or_whose_meaning_differs_by_major_refuses_its_row() {
     for sql in [
-        "INSERT INTO t VALUES (E'\\v');",
         "INSERT INTO t VALUES (E'\\u12');",
         "INSERT INTO t VALUES (E'\\uD83D');",
         "INSERT INTO t VALUES (E'\\uDE00');",
@@ -425,4 +424,21 @@ fn a_literal_the_server_lexer_refuses_or_whose_meaning_differs_by_major_refuses_
     }
     // Valid UTF-8 made by octal escapes, as the server accepts it.
     assert_eq!(row("INSERT INTO t VALUES (E'\\303\\251');"), "é");
+}
+
+/// **A `\v` refuses its row as itself, but only where nothing after it
+/// refuses the row under every major**, so a floor on the restoring major
+/// lifts no refusal it hid (`docs/design/decisions.md`, "D177").
+#[test]
+fn a_vertical_tab_refuses_its_row_behind_every_other_construct() {
+    assert_eq!(refused_row("INSERT INTO t VALUES (E'a\\vb', E'\\v');"), Construct::VerticalTab);
+    let (_, mut read) = read("INSERT INTO t VALUES (1, E'\\v', E'\\v');");
+    assert_eq!(read.rows.pop().unwrap().unwrap_err().at, 25);
+    for sql in [
+        "INSERT INTO t VALUES (E'\\v\\u12');",
+        "INSERT INTO t VALUES (E'\\v', E'\\u12');",
+        "INSERT INTO t VALUES (E'\\v', X'1G');",
+    ] {
+        assert_eq!(refused_row(sql), Construct::Literal, "{sql}");
+    }
 }

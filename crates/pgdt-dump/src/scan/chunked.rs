@@ -13,7 +13,7 @@ use bytes::Bytes;
 
 use self::line::CarriedLine;
 pub use self::line::LineMapping;
-use super::{EndingScan, Event, RowEnding, RunRow, Scanner};
+use super::{EndingScan, Event, RowEnding, RunRow, Scanner, Unwritten};
 use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
 use pgdt_core::{Error, LINE_BOUND, Result};
@@ -1272,10 +1272,9 @@ impl<'a> ChunkEvents<'a> {
     }
 
     /// The row the scanner wrote for the [`Event::RunTuple`] this chunk last
-    /// handed out, `None` where it is our shortfall
-    /// ([`Scanner::run_row`]): held by the scanner, not the chunk, so it is
-    /// let go before the next event.
-    pub fn run_row(&self) -> Option<RunRow<'_>> {
+    /// handed out, or why it wrote none ([`Scanner::run_row`]): held by the
+    /// scanner, not the chunk, so it is let go before the next event.
+    pub fn run_row(&self) -> Option<std::result::Result<RunRow<'_>, Unwritten>> {
         self.scanner.run_row()
     }
 
