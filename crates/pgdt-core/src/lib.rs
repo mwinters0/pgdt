@@ -17,7 +17,7 @@ pub use copy::{
     CopyHeader, LINE_BOUND, escape_field, is_terminator, parse_copy_header, split_fields,
     unescape_field,
 };
-pub use error::{Error, RowEndingRefusal, Unusable};
+pub use error::{Error, LineOf, RowEndingRefusal, Unusable};
 
 pub type Result<T> = std::result::Result<T, Error>;
 

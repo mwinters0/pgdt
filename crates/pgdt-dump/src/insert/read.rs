@@ -120,6 +120,18 @@ impl InsertReader {
         Some(Statement { semicolon: Some(semicolon), end: semicolon + 1, refused: self.refused() })
     }
 
+    /// Whether a statement is in flight: a token read since the last `;`,
+    /// which a line after it on its own line begins.
+    pub(crate) fn in_flight(&self) -> bool {
+        self.scan.in_flight()
+    }
+
+    /// Whether the lines read end inside a literal, a quoted identifier, a
+    /// comment or a dollar-quoted body.
+    pub(crate) fn in_quote(&self) -> bool {
+        self.scan.in_quote()
+    }
+
     /// What made the statement read so far unreadable, at the first token
     /// that did.
     pub(crate) fn refused(&self) -> Option<Refusal> {

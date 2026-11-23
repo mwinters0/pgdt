@@ -4,7 +4,8 @@
 
 pub mod cache;
 mod ddl;
-// Read by its tests alone until the scanner recognises a run as a block.
+// Its run columns and transcoder read by its tests alone until a run's
+// tuples are handed on as rows.
 #[cfg_attr(not(test), expect(dead_code, unused_imports))]
 mod insert;
 mod lex;
@@ -17,8 +18,8 @@ pub use map::{attach_text, check_tiling};
 pub use preamble::preamble_only;
 pub use scan::{
     ChunkEvents, ChunkedScanner, CopyEnd, CopyScanner, CopyStart, DollarQuoteEnd, Event,
-    LargeObjectEnd, LargeObjectStart, Line, ReadOptions, Row, ScanOptions, ScannedLine,
-    StreamedRow, scan,
+    LargeObjectEnd, LargeObjectStart, Line, ReadOptions, Row, RunEnd, RunStart, RunTuple,
+    ScanOptions, ScannedLine, StreamedRow, scan,
 };
 
 /// What a crate above reaches that is not this crate's API: public only

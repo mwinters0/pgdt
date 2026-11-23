@@ -37,13 +37,20 @@
 //!   map closes it, where a dollar-quoted body closes, at a `--` line between
 //!   tokens, and at a `COPY` header or a large-object region's `BEGIN;`
 //!   (`docs/design/decisions.md`, "D172").
+//! * **An `INSERT` run is read here**, as a block is ([`run`]): recognised
+//!   at a line opening `INSERT INTO` where no statement is in flight, each
+//!   line of it handed to the tuple reader, whose lexer is the run's, and
+//!   its start, each tuple and its end surfaced as events
+//!   (`docs/design/decisions.md`, "D33").
 
 mod chunked;
+mod run;
 
+use self::run::{Run, run_target};
 use crate::insert::StatementScan;
 use crate::lex::{Region, standard_conforming_strings};
 use pgdt_core::{CopyHeader, is_terminator, parse_copy_header};
-use pgdt_core::{Error, LINE_BOUND, Result, RowEndingRefusal};
+use pgdt_core::{Error, LINE_BOUND, LineOf, Result, RowEndingRefusal};
 use pgdt_model::internal::BlockIdExt;
 use pgdt_model::{BlockId, LongestLine};
 
@@ -53,6 +60,7 @@ pub use self::chunked::{
     ChunkCarry, ChunkEvents, ChunkPass, ChunkedScanner, Drawing, FieldFold, GivenUp, LineMapping,
     Passes, ReadOptions, ScanOptions, StreamedLine, announce_read_loop, draw_absorbing, scan,
 };
+pub use self::run::{RunEnd, RunStart, RunTuple};
 
 /// The start of a COPY data block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,10 +162,11 @@ impl ScannedLine {
     }
 }
 
-/// One line encountered outside a COPY block that is neither a COPY header
-/// nor part of a dollar-quoted string — DDL, comments, blank lines, or a
-/// psql meta-command (`\connect`, `\restrict`, ...). This is the raw material
-/// `crate::map::Builder::feed_line` classifies into spans, using
+/// One line encountered outside a COPY block and an `INSERT` run that is
+/// neither a COPY header nor part of a dollar-quoted string — DDL, comments,
+/// blank lines, or a psql meta-command (`\connect`, `\restrict`, ...). This
+/// is the raw material `crate::map::Builder::feed_line` classifies into
+/// spans, using
 /// `crate::ddl`'s grammar. No line reaches a `DumpMetadata` directly:
 /// [`pgdt_model::DumpMetadata`] is derived from the finished spans
 /// (`docs/design/decisions.md`, "D34"), never from a second pass. A COPY block's data
@@ -239,13 +248,16 @@ fn opens_with_line_comment(line: &[u8]) -> bool {
 /// read loop. Each box costs one allocation a block and keeps every event's
 /// move to a [`Row`]'s length. It is on the variant, not a `Box<CopyHeader>`
 /// in [`CopyStart`]: the enum's size is the problem, and a public field keeps
-/// no indirection.
+/// no indirection. [`RunStart`] is boxed for the same reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event<'a> {
     CopyStart(Box<CopyStart>),
     Row(Row<'a>),
     StreamedRow(StreamedRow),
     CopyEnd(Box<CopyEnd>),
+    RunStart(Box<RunStart>),
+    RunTuple(RunTuple),
+    RunEnd(RunEnd),
     Line(Line<'a>),
     DollarQuoteEnd(DollarQuoteEnd),
     LargeObjectStart(LargeObjectStart),
@@ -486,6 +498,9 @@ enum State {
     InLargeObjectRegion {
         start_offset: u64,
     },
+    /// Inside an `INSERT` run ([`run`]): every line is its reader's, none
+    /// surfaced as a [`Line`].
+    InRun(Box<Run>),
 }
 
 /// Incremental, zero-copy scanner over a `pg_dump` plain-format file.
@@ -512,7 +527,8 @@ pub struct CopyScanner {
     pos: usize,
     /// The first byte of the unit it holds ([`hold`](Self::hold)), at or
     /// after `base` and at or before the scan's position: what it has not
-    /// consumed, though it scanned past it. Never inside a block.
+    /// consumed, though it scanned past it — an `INSERT` run's statement or
+    /// tuple its reader still reads. Never inside a block.
     held: Option<u64>,
     /// The longest unit it holds, its line ending included: I71's bound, or
     /// its read loop's ([`ReadOptions::line_bound`]).
@@ -649,8 +665,6 @@ impl CopyScanner {
     /// ended it, is refused at its start past the bound
     /// ([`Error::LineTooLong`]), as one a read loop carries past it is
     /// before the read is absorbed (`docs/design/decisions.md`, "D164").
-    // Read by its tests alone until the scanner reads a run.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn hold(&mut self, from: Option<u64>) -> Result<()> {
         debug_assert!(!self.in_copy_block(), "a unit held inside a block");
         debug_assert!(
@@ -661,7 +675,8 @@ impl CopyScanner {
             && from != Some(held)
             && self.position() - held > self.bound as u64
         {
-            return Err(Error::LineTooLong { offset: held, table: None, bound: self.bound });
+            let table = self.line_of();
+            return Err(Error::LineTooLong { offset: held, table, bound: self.bound });
         }
         self.held = from;
         Ok(())
@@ -682,12 +697,22 @@ impl CopyScanner {
         }
     }
 
+    /// What the line or unit the scanner stands in is part of, where it
+    /// knows: a block it entered at its header, or the `INSERT` run it is
+    /// reading ([`Error::LineTooLong`]).
+    pub(crate) fn line_of(&self) -> Option<LineOf> {
+        match &self.state {
+            State::InRun(run) => Some(LineOf::Insert(run.table.clone())),
+            _ => self.copy_table().map(|table| LineOf::Copy(table.to_owned())),
+        }
+    }
+
     /// Data rows consumed so far in the current COPY block, or `None` when
     /// not inside one.
     pub fn in_copy_rows(&self) -> Option<u64> {
         match self.state {
             State::InCopy { rows, .. } => Some(rows),
-            State::Outside | State::InLargeObjectRegion { .. } => None,
+            State::Outside | State::InLargeObjectRegion { .. } | State::InRun(_) => None,
         }
     }
 
@@ -747,6 +772,30 @@ impl CopyScanner {
         (self.longest.len > 0).then_some(self.longest)
     }
 
+    /// Hand the open run its line at `offset`, `line` its bytes before the
+    /// LF, which `buf` holds, and hold what its reader still reads, which
+    /// the next buffer then begins with.
+    fn run_line(&mut self, buf: &[u8], offset: u64, line: &[u8]) -> Result<()> {
+        let State::InRun(run) = &mut self.state else { unreachable!("a line read outside a run") };
+        let begins = !run.in_statement();
+        run.read(buf, self.base, offset..offset + line.len() as u64, begins);
+        run.end = self.base + self.pos as u64;
+        let held = run.held_from();
+        self.hold(held)
+    }
+
+    /// End the open run, releasing what it held: its end, the line it
+    /// stands at being outside it.
+    fn end_run(&mut self) -> Result<Event<'static>> {
+        self.hold(None)?;
+        let State::InRun(run) = std::mem::replace(&mut self.state, State::Outside) else {
+            unreachable!("a run ended outside one")
+        };
+        // Where the map closes a statement no `;` ended, as the run does.
+        self.statement.abandon();
+        Ok(Event::RunEnd(RunEnd { end_offset: run.end, row_count: run.tuples }))
+    }
+
     /// Bytes of the buffer consumed so far: those before the unit it holds,
     /// or else every byte it scanned. Moves the scanner's buffer cursor back
     /// by as many, so the caller must drop exactly this many bytes from the
@@ -775,6 +824,14 @@ impl CopyScanner {
                 if eof && let State::InLargeObjectRegion { start_offset } = self.state {
                     return Err(Error::UnterminatedLargeObjectRegion { start_offset });
                 }
+                if let State::InRun(run) = &mut self.state {
+                    if let Some(tuple) = run.next_tuple() {
+                        return Ok(Some(Event::RunTuple(tuple)));
+                    }
+                    if eof {
+                        return self.end_run().map(Some);
+                    }
+                }
                 return Ok(None);
             }
 
@@ -798,7 +855,14 @@ impl CopyScanner {
                     None if eof => (rest, rest.len(), false),
                     None => return Ok(None),
                 },
-                State::Outside | State::InLargeObjectRegion { .. } => {
+                State::Outside | State::InLargeObjectRegion { .. } | State::InRun(_) => {
+                    // A run's tuples a line closed come out before the next
+                    // line is read, off the path a block's rows take.
+                    if let State::InRun(run) = &mut self.state
+                        && let Some(tuple) = run.next_tuple()
+                    {
+                        return Ok(Some(Event::RunTuple(tuple)));
+                    }
                     match memchr::memchr(b'\n', rest) {
                         Some(nl) => (&rest[..nl], nl + 1, false),
                         None if eof => (rest, rest.len(), false),
@@ -819,6 +883,18 @@ impl CopyScanner {
             match self.state {
                 State::Outside => {
                     let between_tokens = *self.statement.region() == Region::Code;
+                    // A run starts only where no statement is in flight, so
+                    // a line of another statement never opens one.
+                    if between_tokens
+                        && !self.statement.in_flight()
+                        && let Some((table, prefix)) = run_target(line)
+                    {
+                        let start = RunStart { table: table.clone(), offset: line_offset };
+                        let run = Run::new(table, prefix, self.statement.standard_strings());
+                        self.state = State::InRun(Box::new(run));
+                        self.run_line(buf, line_offset, unstripped)?;
+                        return Ok(Some(Event::RunStart(Box::new(start))));
+                    }
                     if between_tokens && opens_with_line_comment(line) {
                         // The map's fallback for a statement its producer
                         // left without a `;`: a `--` line ends it.
@@ -933,6 +1009,27 @@ impl CopyScanner {
                     self.measure(line_offset, advance as u64);
                     self.state = State::InCopy { rows: rows + 1, header_offset };
                     return Ok(Some(Event::Row(Row { offset: line_offset, index: rows, raw })));
+                }
+                State::InRun(ref run) => {
+                    let ends = if run.in_statement() {
+                        // The map's fallbacks for a statement its producer
+                        // left without a `;` (D172).
+                        run.between_tokens()
+                            && (opens_with_line_comment(line)
+                                || line == b"BEGIN;"
+                                || parse_copy_header(line).is_some())
+                    } else if Run::blank(unstripped) {
+                        continue;
+                    } else {
+                        !run.continues(line)
+                    };
+                    if ends {
+                        // The line is read again outside the run.
+                        self.pos -= advance;
+                        return self.end_run().map(Some);
+                    }
+                    self.run_line(buf, line_offset, unstripped)?;
+                    continue;
                 }
                 State::InLargeObjectRegion { .. } => {
                     if line == b"COMMIT;" {

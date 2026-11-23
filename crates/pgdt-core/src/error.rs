@@ -63,15 +63,13 @@ pub enum Error {
     /// **A line longer than PostgreSQL writes or reads**: past `bound`, its
     /// terminator included — `LINE_BOUND`, I71's
     /// (`docs/design/postgres-invariants.md`), in every build but a test's —
-    /// so no `pg_dump` wrote it and no restore reads it. `offset` is the
-    /// line's start, and `table` the `COPY` block it is a row of where its
-    /// reader knows one ([`Error::in_copy_of`]). An invalid dump, never a
-    /// matter of memory.
-    #[error(
-        "the line at offset {offset}{} is longer than {bound} bytes, its terminator included — the longest PostgreSQL writes or reads in one `COPY` line, so this dump does not restore",
-        in_copy(table.as_deref())
-    )]
-    LineTooLong { offset: u64, table: Option<String>, bound: usize },
+    /// so no `pg_dump` wrote it and no restore reads it; or an `INSERT`
+    /// run's unit held to the end of a line past it, a statement longer than
+    /// a restore sends (I96). `offset` is the line's or the unit's start, and
+    /// `table` what it is part of where its reader knows ([`LineOf`],
+    /// [`Error::in_copy_of`]). An invalid dump, never a matter of memory.
+    #[error("{}", too_long(*offset, table.as_ref(), *bound))]
+    LineTooLong { offset: u64, table: Option<LineOf>, bound: usize },
     /// **A line one reader could not hold**: its charge passes what the
     /// allowance leaves one reader, whatever the worker count, so no wait
     /// and no other line giving its room up would admit it
@@ -562,9 +560,35 @@ fn unlisted_labels(unlisted: usize) -> String {
     }
 }
 
-/// [`Error::LineTooLong`]'s table, where its reader knew one.
+/// [`Error::UnendedCopyTerminator`]'s table, where its reader knew one.
 fn in_copy(table: Option<&str>) -> String {
     table.map_or_else(String::new, |table| format!(" (`COPY {table}`)"))
+}
+
+/// **What a line past the bound is part of**, where its reader knows: a
+/// `COPY` block's row, or the statement of an `INSERT` run holding the unit
+/// it holds ([`Error::LineTooLong`]), each by its table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LineOf {
+    Copy(String),
+    Insert(String),
+}
+
+/// [`Error::LineTooLong`]'s sentence.
+fn too_long(offset: u64, of: Option<&LineOf>, bound: usize) -> String {
+    let copy = match of {
+        Some(LineOf::Insert(table)) => {
+            return format!(
+                "the `INSERT INTO {table}` statement holds more than {bound} bytes from offset {offset} to the end of a line — longer than a restore sends as one statement, so this dump does not restore"
+            );
+        }
+        Some(LineOf::Copy(table)) => Some(table.as_str()),
+        None => None,
+    };
+    format!(
+        "the line at offset {offset}{} is longer than {bound} bytes, its terminator included — the longest PostgreSQL writes or reads in one `COPY` line, so this dump does not restore",
+        in_copy(copy)
+    )
 }
 
 /// [`Error::LineOutgrowsMemory`]'s clause naming what came off one reader's
@@ -611,7 +635,7 @@ impl Error {
     pub fn in_copy_of(self, table: impl FnOnce() -> String) -> Self {
         match self {
             Error::LineTooLong { offset, table: None, bound } => {
-                Error::LineTooLong { offset, table: Some(table()), bound }
+                Error::LineTooLong { offset, table: Some(LineOf::Copy(table())), bound }
             }
             other => other,
         }

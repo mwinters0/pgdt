@@ -1,5 +1,4 @@
 use super::*;
-use bytes::Bytes;
 
 /// Every event `scanner` reads of `file` in `chunk_size` chunks, through
 /// [`ChunkedScanner`] as a read loop drives it, handed to `on_event`.
@@ -7,16 +6,21 @@ fn each_event(
     scanner: CopyScanner,
     file: &[u8],
     chunk_size: usize,
+    on_event: impl FnMut(Event<'_>),
+) -> Result<()> {
+    each_event_read(scanner, file, ReadOptions::default().with_chunk_size(chunk_size), on_event)
+}
+
+/// [`each_event`] under `read`.
+fn each_event_read(
+    scanner: CopyScanner,
+    file: &[u8],
+    read: ReadOptions,
     mut on_event: impl FnMut(Event<'_>),
 ) -> Result<()> {
-    let read = ReadOptions::default().with_chunk_size(chunk_size);
     let mut chunked = ChunkedScanner::new(scanner, file.len() as u64, read);
-    let mut read_pos = 0usize;
     loop {
-        let want = chunk_size.min(file.len() - read_pos);
-        let mut chunk =
-            chunked.feed(Bytes::copy_from_slice(&file[read_pos..read_pos + want]), None);
-        read_pos += want;
+        let mut chunk = chunked.next_chunk_of(file)?;
         while let Some(event) = chunk.next_event()? {
             on_event(event);
         }
@@ -261,8 +265,8 @@ fn each_line_says_whether_it_ends_a_statement() {
         out
     }
     let file: &[u8] = b"CREATE TABLE t (id int); -- a note\n\
-        INSERT INTO t VALUES (1, 'a;\n\
-        b');\n\
+        COMMENT ON TABLE t IS 'a;\n\
+        b';\n\
         CREATE TABLE u (id int\n\
         -- its `;` left off\n\
         CREATE TABLE v (\n\
@@ -272,8 +276,8 @@ fn each_line_says_whether_it_ends_a_statement() {
         SELECT 1 \\; SELECT 2;\n";
     let expected: [(&[u8], bool, bool); 10] = [
         (b"CREATE TABLE t (id int); -- a note", true, true),
-        (b"INSERT INTO t VALUES (1, 'a;", true, false),
-        (b"b');", false, true),
+        (b"COMMENT ON TABLE t IS 'a;", true, false),
+        (b"b';", false, true),
         (b"CREATE TABLE u (id int", true, false),
         (b"-- its `;` left off", true, false),
         (b"CREATE TABLE v (", true, false),
@@ -318,4 +322,128 @@ fn a_held_unit_is_left_unconsumed_and_not_scanned_again() {
     assert_eq!(scanner.take_consumed(), 10);
     assert_eq!((scanner.held_from(), scanner.ahead()), (17, 0));
     assert_eq!(lines, [0, 7, 11, 14]);
+}
+
+/// Every event a scan of `file` in `chunk_size` chunks hands out but a
+/// line's, rendered against the file: a run's start, each tuple's bytes and
+/// its end, the line its last statement ends on, and a block's or another
+/// statement's line opening `INSERT INTO`.
+fn runs_of(file: &[u8], read: ReadOptions) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    let text = |range: std::ops::Range<u64>| {
+        String::from_utf8_lossy(&file[range.start as usize..range.end as usize]).into_owned()
+    };
+    each_event_read(CopyScanner::new(), file, read, |event| match event {
+        Event::RunStart(start) => out.push(format!("run {} at {}", start.table, start.offset)),
+        Event::RunTuple(tuple) => {
+            out.push(format!("{} {}", tuple.index, text(tuple.offset..tuple.end)))
+        }
+        Event::RunEnd(end) => {
+            let last = text(0..end.end_offset);
+            let last = last.trim_end_matches('\n').rsplit('\n').next().unwrap_or_default();
+            out.push(format!("end {} after {last}", end.row_count));
+        }
+        Event::Line(line) if line.raw.starts_with(b"INSERT INTO") => {
+            out.push(format!("line {}", String::from_utf8_lossy(line.raw)));
+        }
+        Event::CopyStart(_) => out.push("copy".into()),
+        _ => {}
+    })?;
+    Ok(out)
+}
+
+/// **The scanner reads an `INSERT` run** (`docs/design/decisions.md`,
+/// "D33"): from a line opening `INSERT INTO` where no statement is in
+/// flight, through each statement restating its table — a tuple across
+/// lines, several in one statement, a dollar-quoted value, a comment or a
+/// second statement after a `;`, blank lines between — to a line between
+/// statements naming another, a `--` line or a `COPY` header between
+/// tokens, or the file's end; each tuple handed on at its bounds, and its
+/// end just past the line its last statement read ends — wherever a chunk
+/// boundary falls, its units held across them. An `INSERT INTO` line inside
+/// another statement opens none.
+#[test]
+fn the_scanner_reads_an_insert_run_as_a_block() {
+    let file: &[u8] = b"SET standard_conforming_strings = on;\n\
+        INSERT INTO public.t VALUES (1, 'a');\n\
+        INSERT INTO public.t VALUES (2, 'two\n\
+        lines;'), (3, $$x)$$); -- a comment\n\
+        \n\
+        INSERT INTO public.t VALUES\n\
+        \t(4, 'b'),\n\
+        \t(5, 'c');\n\
+        INSERT INTO public.t VALUES (6, 'd'); INSERT INTO public.t VALUES (7, 'e');\n\
+        INSERT INTO public.u DEFAULT VALUES;\n\
+        CREATE RULE r AS ON INSERT TO v DO INSTEAD (\n\
+        INSERT INTO w VALUES (1);\n\
+        );\n\
+        INSERT INTO public.x VALUES (1,\n\
+        COPY public.c (a) FROM stdin;\n\
+        1\n\
+        \\.\n\
+        INSERT INTO public.y VALUES (1,\n\
+        -- its `;` left off\n\
+        INSERT INTO public.z VALUES (1);";
+    let at = |table: &str| {
+        let line = format!("\nINSERT INTO {table} ");
+        let found = file.windows(line.len()).position(|w| w == line.as_bytes());
+        found.map(|k| k + 1).unwrap()
+    };
+    let expected: [String; 21] = [
+        format!("run public.t at {}", at("public.t")),
+        "0 (1, 'a')".into(),
+        "1 (2, 'two\nlines;')".into(),
+        "2 (3, $$x)$$)".into(),
+        "3 (4, 'b')".into(),
+        "4 (5, 'c')".into(),
+        "5 (6, 'd')".into(),
+        "6 (7, 'e')".into(),
+        "end 7 after INSERT INTO public.t VALUES (6, 'd'); INSERT INTO public.t VALUES (7, 'e');"
+            .into(),
+        format!("run public.u at {}", at("public.u")),
+        "0 DEFAULT VALUES".into(),
+        "end 1 after INSERT INTO public.u DEFAULT VALUES;".into(),
+        "line INSERT INTO w VALUES (1);".into(),
+        format!("run public.x at {}", at("public.x")),
+        "end 0 after INSERT INTO public.x VALUES (1,".into(),
+        "copy".into(),
+        format!("run public.y at {}", at("public.y")),
+        "end 0 after INSERT INTO public.y VALUES (1,".into(),
+        format!("run public.z at {}", at("public.z")),
+        "0 (1)".into(),
+        "end 1 after INSERT INTO public.z VALUES (1);".into(),
+    ];
+    for chunk_size in [1usize, 2, 3, 7, 16, 4096] {
+        let read = ReadOptions::default().with_chunk_size(chunk_size);
+        assert_eq!(runs_of(file, read).unwrap(), expected, "chunk_size {chunk_size}");
+    }
+}
+
+/// **A run's unit is held to the bound as a line is**, and refused naming
+/// its run: a tuple of short lines exactly the bound long from its `(` to
+/// the LF ending it is read, and one a byte longer refused at its `(`,
+/// whatever the chunk (`docs/design/decisions.md`, "D164", "D173").
+#[test]
+fn a_run_s_unit_past_the_bound_is_refused_naming_its_table() {
+    // The tuple from its `(`, at 38, to the LF after `');`: `len + 50` bytes.
+    let file = |len: usize| {
+        let lines = "x\n".repeat(20);
+        let last = "y".repeat(len);
+        format!("SELECT 1;\nINSERT INTO public.t VALUES (1, '\n{lines}{last}');\nSELECT 2;\n")
+    };
+    let bound = 64;
+    for chunk_size in [1usize, 5, 16, 63, 64, 4096] {
+        let read = with_line_bound(ReadOptions::default().with_chunk_size(chunk_size), bound);
+        let runs = runs_of(file(bound - 50).as_bytes(), read)
+            .unwrap_or_else(|e| panic!("chunk {chunk_size}: {e}"));
+        assert_eq!(runs.len(), 3, "chunk {chunk_size}: {runs:?}");
+        match runs_of(file(bound - 49).as_bytes(), read) {
+            Err(Error::LineTooLong {
+                offset: 38,
+                table: Some(LineOf::Insert(table)),
+                bound: 64,
+            }) if table == "public.t" => {}
+            other => panic!("chunk {chunk_size}: {other:?}"),
+        }
+    }
 }

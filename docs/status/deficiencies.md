@@ -101,11 +101,10 @@ than reading as a phase nobody has sliced.
 
 - **KD9** — an `INSERT` run costs an order of magnitude more than a `COPY`
   scan warm and most of a cold NVMe scan's time (`measurements.md`,
-  `scan-throughput-warm` and `scan-throughput-nvme`), and three cuts
-  against that remainder are known and untaken. **(b) owned by P8**: 8.6
-  takes the three cuts after a profile prices them, and 8.7 makes a run's
-  mapping pass parallel. Detail:
-  `crates/pgdt-dump/src/insert/statement.rs`.
+  `scan-throughput-warm` and `scan-throughput-nvme`), and two cuts against
+  that remainder are known and untaken. **(b) owned by P8**: 8.6 takes the
+  cuts after a profile prices them, and 8.7 makes a run's mapping pass
+  parallel. Detail: `crates/pgdt-dump/src/insert/statement.rs`.
 
 - **KD10** — a column whose declared type this build models no comparison for
   answers `=`/`!=` bytewise, which is not the server's answer for the geometric
@@ -357,13 +356,11 @@ than reading as a phase nobody has sliced.
   (I15). **(c) unowned**; promoted by a hand-written dump holding one.
   Detail: `crates/pgdt-dump/src/scan.rs`.
 
-- **KD106** — an `INSERT` run that a `COPY` header, a large object's
-  `BEGIN;` or a dollar-quoted line follows with no TOC comment between, or a
-  comment block a dollar-quoted line follows, is dropped rather than closed:
-  its bytes extend the span before it, or lie in none where it opened the
-  map, no `InsertRun` counts the run's rows and the block's TOC header
-  reaches no span; `pg_dump` writes neither. **(c) unowned**; promoted
-  by a hand-written dump holding one. Detail: `crates/pgdt-dump/src/map.rs`.
+- **KD106** — a comment block a dollar-quoted line follows is dropped
+  rather than closed: its bytes extend the span before it, or lie in none
+  where it opened the map, and its TOC header reaches no span; `pg_dump`
+  writes no such line. **(c) unowned**; promoted by a hand-written dump
+  holding one. Detail: `crates/pgdt-dump/src/map.rs`.
 
 - **KD107** — a block's recorded first refused field, under
   `--postgres-invalid-values ignore`, can be a later one than a restore

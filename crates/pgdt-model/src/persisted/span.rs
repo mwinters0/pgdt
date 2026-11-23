@@ -122,8 +122,8 @@ pub enum DataBlock {
 /// A run of `pg_dump --inserts`/`--column-inserts` output for one table —
 /// `INSERT INTO <table> ...;` statements, of one row each or, under
 /// `--rows-per-insert`, several, merged into a single
-/// `Data` span instead of one `Unparsed` span per statement. No inner
-/// offsets, nothing reading rows out of this yet
+/// `Data` span instead of one `Unparsed` span per statement, which the
+/// scanner reads. No inner offsets, nothing reading rows out of this yet
 /// (`docs/design/decisions.md`, "D33").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InsertRun {
@@ -132,9 +132,8 @@ pub struct InsertRun {
     /// matching [`CopyHeader::qualified_name`](pgdt_core::CopyHeader::qualified_name)'s
     /// convention for the same object.
     pub table: String,
-    /// What the pass found: its `row_count` the `INSERT` statements folded
-    /// into this span — free to compute, finding the run's end meaning
-    /// recognizing each completion — and nothing else yet.
+    /// What the pass found: its `row_count` the tuples the scanner read in
+    /// it, a run's rows, and nothing else yet.
     pub record: BlockRecord,
 }
 

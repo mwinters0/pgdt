@@ -72,30 +72,36 @@ fn a_statement_ends_where_the_lexer_says_its_regions_do() {
 fn what_follows_a_semicolon_is_the_next_statement() {
     let mut scan = StatementScan::new(true);
     assert_eq!(scan.feed_line(b"SET a = 1; CREATE TABLE t (").semicolon, Some(9));
-    assert!(scan.complete());
+    assert!(scan.in_flight());
     assert_eq!(scan.feed_line(b"  a int;").semicolon, None);
-    assert!(!scan.complete());
     assert_eq!(scan.feed_line(b");").semicolon, Some(1));
+    assert!(!scan.in_flight());
 }
 
-/// `is_empty` is what [`crate::map`]'s `INSERT` run reads as "a fresh
-/// statement starts here": only empty lines fed since a statement began, so
-/// a whitespace-only line, which psql collects into the next statement, is
-/// not.
+/// **A statement is in flight once it holds a token**, as psql collects
+/// one (I96): whitespace, a `--` comment, a block comment and a
+/// meta-command begin none, and a `;` or an abandoned statement ends one,
+/// what follows a `;` on its line beginning the next — which is what the
+/// scanner reads as a line where an `INSERT` run may start.
 #[test]
-fn a_statement_scan_is_empty_only_before_anything_is_fed() {
+fn a_statement_is_in_flight_once_it_holds_a_token() {
     let mut scan = StatementScan::new(true);
-    assert!(scan.is_empty());
-    scan.feed_line(b"");
-    assert!(scan.is_empty());
-    scan.feed_line(b"   ");
-    assert!(!scan.is_empty());
-    scan.reset();
-    assert!(scan.is_empty());
-    scan.feed_line(b"SELECT 1;");
-    assert!(!scan.is_empty());
-    scan.feed_line(b"");
-    assert!(scan.is_empty(), "a statement begins after the one a `;` ended");
+    for line in ["", "   ", "-- a comment", "/* a comment */", "\\connect db"] {
+        scan.feed_line(line.as_bytes());
+        assert!(!scan.in_flight(), "{line:?}");
+    }
+    scan.feed_line(b"SELECT");
+    assert!(scan.in_flight());
+    scan.feed_line(b"  1;");
+    assert!(!scan.in_flight(), "a statement begins after the one a `;` ended");
+    scan.feed_line(b"SELECT 1; -- a comment");
+    assert!(!scan.in_flight());
+    scan.feed_line(b"SELECT 1; SELECT");
+    assert!(scan.in_flight());
+    scan.abandon();
+    assert!(!scan.in_flight());
+    scan.feed_line(b"SELECT 1 \\; SELECT 2");
+    assert!(scan.in_flight(), "psql's `\\;` ends nothing");
 }
 
 /// A reset keeps the dump's setting: the next statement of an `INSERT`

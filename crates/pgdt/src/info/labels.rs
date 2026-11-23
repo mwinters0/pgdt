@@ -247,7 +247,7 @@ pub(super) fn span_summary(span: &Span) -> String {
             format!("COPY {} ({} rows)", block.header.qualified_name(), block.record.row_count)
         }
         SpanBody::Data(DataBlock::InsertRun(run)) => {
-            format!("INSERT run: {} ({} statements)", run.table, run.record.row_count)
+            format!("INSERT run: {} ({} rows)", run.table, run.record.row_count)
         }
         SpanBody::Data(DataBlock::LargeObjects(_)) => "large objects".to_string(),
         SpanBody::Table { name, .. } => format!("TABLE {name}"),

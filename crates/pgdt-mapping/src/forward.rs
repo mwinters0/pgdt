@@ -488,6 +488,11 @@ pub async fn map_forward(
                 Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
                 Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
                 Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
+                // A run's tuples are read by no reader yet: the map keeps its
+                // count, which its end states.
+                Event::RunStart(start) => builder.on_run_start(*start),
+                Event::RunTuple(_) => {}
+                Event::RunEnd(end) => builder.on_run_end(end),
             }
         }
 

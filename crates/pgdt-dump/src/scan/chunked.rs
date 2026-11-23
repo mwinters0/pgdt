@@ -1095,15 +1095,30 @@ impl ChunkedScanner {
         Ok(self.feed(bytes, fold))
     }
 
+    /// [`next_chunk`](Self::next_chunk) over `file`, held in memory whole:
+    /// the rest of a read its passes kept, or else the file's next chunk.
+    #[cfg(test)]
+    pub(crate) fn next_chunk_of(&mut self, file: &[u8]) -> Result<ChunkEvents<'_>> {
+        let bytes = if self.kept.is_empty() {
+            let at = self.read_pos as usize;
+            Bytes::copy_from_slice(&file[at..at + self.chunk_size.min(file.len() - at)])
+        } else {
+            std::mem::take(&mut self.kept)
+        };
+        self.hold_to_bound(&bytes)?;
+        Ok(self.feed(bytes, None))
+    }
+
     /// Refuse `bytes`, the source's bytes from where the last chunk ended,
     /// where absorbing them carries the line the scanner stands at past the
-    /// bound ([`ChunkCarry::passes_bound`]): the line's start named, and its
-    /// block's table where the scanner entered the block at its header.
+    /// bound ([`ChunkCarry::passes_bound`]): the line's or the unit's start
+    /// named, and its block's table where the scanner entered the block at
+    /// its header, or its run's.
     pub(super) fn hold_to_bound(&self, bytes: &[u8]) -> Result<()> {
         if self.carry.passes_bound(bytes, self.line_bound) {
             return Err(Error::LineTooLong {
                 offset: self.scanner.held_from(),
-                table: self.scanner.copy_table().map(str::to_owned),
+                table: self.scanner.line_of(),
                 bound: self.line_bound,
             });
         }

@@ -150,6 +150,9 @@ pub(super) fn scan_piece(
             // and a row is streamed by `scan_read`, never by the scanner.
             Event::StreamedRow(_)
             | Event::CopyStart(_)
+            | Event::RunStart(_)
+            | Event::RunTuple(_)
+            | Event::RunEnd(_)
             | Event::Line(_)
             | Event::DollarQuoteEnd(_)
             | Event::LargeObjectStart(_)

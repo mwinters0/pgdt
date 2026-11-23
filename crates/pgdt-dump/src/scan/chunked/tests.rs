@@ -1,5 +1,6 @@
 use super::*;
 use crate::scan::{Row, StreamedRow};
+use pgdt_core::LineOf;
 
 /// What [`drive`] saw: the events rendered as text, the high-water mark of
 /// the carry, and the bytes handed to the scanner over every pass.
@@ -174,7 +175,7 @@ fn a_line_is_refused_exactly_past_the_bound() {
         match feed_all(CopyScanner::new(), &long_lines(bound - 2), read, |_, _| {}) {
             Err(Error::LineTooLong { offset, table, bound: 48 }) => {
                 assert_eq!(offset, row_start, "chunk {chunk_size}");
-                assert_eq!(table.as_deref(), Some("public.t"), "chunk {chunk_size}");
+                assert_eq!(table, Some(LineOf::Copy("public.t".into())), "chunk {chunk_size}");
             }
             other => panic!("chunk {chunk_size}: {other:?}"),
         }

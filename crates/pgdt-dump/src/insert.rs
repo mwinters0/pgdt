@@ -33,7 +33,8 @@
 //! `COPY` field.
 //!
 //! [`StatementScan`] says where a statement ends, psql's `;`, for the reader,
-//! the scanner and the map's run alike (`docs/design/decisions.md`, "D172").
+//! the scanner and the run it reads alike (`docs/design/decisions.md`,
+//! "D172").
 //!
 //! [`RunColumns`] settles which columns a run lists and where each
 //! statement's positions go in its row, so its rows are written in the

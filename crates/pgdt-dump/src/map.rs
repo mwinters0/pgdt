@@ -59,9 +59,8 @@
 //!   block, an `INSERT` run, or the whole `BEGIN;`/`COMMIT;`-wrapped
 //!   large-object region (I12), merged across however many archive entries
 //!   `pg_dump` split it into. `crate::scan` skips a large-object region
-//!   **unread**; `INSERT` runs stay a `feed_line`-level concern with no
-//!   scanner state, driving a [`StatementScan`] of their own over raw line
-//!   bytes on its fast path and a line's lossy text elsewhere. Only
+//!   **unread**, and reads a run, whose start and end it surfaces as it does
+//!   a block's ([`Builder::on_run_start`], [`Builder::on_run_end`]). Only
 //!   [`DataBlock::Copy`] carries inner offsets
 //!   (`docs/design/decisions.md`, "D33").
 //!
@@ -125,11 +124,8 @@ use self::toc::{
 };
 use crate::ddl::{
     classify, extract_statement_cross_refs, insert_role, insert_tablespace, parse_connect,
-    parse_qualified_name,
 };
-use crate::insert::StatementScan;
-use crate::lex::standard_conforming_strings;
-use crate::scan::{CopyEnd, CopyStart, FieldFold, Line};
+use crate::scan::{CopyEnd, CopyStart, FieldFold, Line, RunEnd, RunStart};
 use pgdt_core::{CopyHeader, Result};
 use pgdt_model::internal::{Recorder, RowObserver};
 use pgdt_model::{
@@ -165,31 +161,6 @@ enum Mode {
     /// true). Either way `start` is the *span's* start, which for the TOC
     /// case is the comment block's, not this statement's first line.
     Statement { start: u64, buf: String, toc: Option<TocHeader>, toc_owned: bool },
-    /// Accumulating a run of `INSERT INTO <table> ...;` statements for one
-    /// table, so the whole run becomes one `Data` span
-    /// (`docs/design/decisions.md`, "D33"). `start`/`toc`/`toc_owned` are the
-    /// span's own, same convention as `Statement`. `table` is fixed at the
-    /// run's first line; a later statement targeting a different table ends
-    /// the run (header-less input may do this; real `pg_dump` output never
-    /// does). `scan` tracks the *current*, not-yet-complete statement only,
-    /// empty between statements — the signal a fresh line either continues
-    /// the run or ends it. `row_count` is complete statements folded in.
-    ///
-    /// This holds no statement *text*, nothing reading a run's bytes, so the
-    /// accumulation is a [`StatementScan`] over raw bytes on its fast path,
-    /// a line `Builder::step` reads being its lossy text. `prefix` is the
-    /// `INSERT INTO <table>` byte prefix the run's first line spelled, kept so
-    /// [`Builder::insert_run_line`] recognizes a continuing statement without
-    /// re-parsing the identifier.
-    InsertRun {
-        start: u64,
-        table: String,
-        scan: StatementScan,
-        prefix: Box<[u8]>,
-        row_count: u64,
-        toc: Option<TocHeader>,
-        toc_owned: bool,
-    },
 }
 
 /// The statement-driven boundary/classification pass, shared by
@@ -209,6 +180,11 @@ pub struct Builder {
     /// it. `.3` is the TOC header the preceding `-- Data for Name: ...`
     /// comment (if any) parsed to.
     pending_data: Option<(u64, CopyStart, Option<String>, Option<TocHeader>)>,
+    /// The open `INSERT` run, tracked as `pending_data` is, `mode` being
+    /// `Idle` while a [`RunStart`]/[`RunEnd`] pair is in flight: the span's
+    /// own start, the run's table, and the TOC header it carries and whether
+    /// it owns it, as a statement span would.
+    pending_run: Option<(u64, String, Option<TocHeader>, bool)>,
     /// The `-- load via partition root <name>` marker (I2) seen since the
     /// last TOC entry began, waiting for the `COPY` header it belongs to.
     /// Cleared by the header that consumes it and by the next non-data TOC
@@ -240,11 +216,6 @@ pub struct Builder {
     /// and `None` for `Framing`/`Connect`/`VersionHeader`. Reset fresh by
     /// every new `Builder`.
     governing_toc: Option<TocHeader>,
-    /// The `standard_conforming_strings` the file last stated, which an
-    /// `INSERT` run's [`StatementScan`] lexes under, as the scanner does
-    /// (I50). `on` for a builder starting partway through a file, as for
-    /// the scanner resumed beside it.
-    standard_strings: bool,
 }
 
 /// **A streamed row's fields go to its block's recorder**, every part it
@@ -280,32 +251,6 @@ pub fn finish_block(recorder: Recorder, header: &CopyHeader, end: &CopyEnd) -> R
     recorder.finish(header, end.row_count, end.terminator_offset, longest_line)
 }
 
-/// The table an `INSERT INTO <table> ...` line targets, if `line` is one —
-/// `pg_dump`'s `dumpTableData_insert()` always emits exactly this fixed
-/// casing, with or without a column list, only the identifier right after
-/// `INSERT INTO ` being read. `None` for anything else, including a line that
-/// merely starts with this text as multi-line *string content*: the caller
-/// only ever checks this on a fresh statement's first line.
-fn parse_insert_target(line: &str) -> Option<String> {
-    parse_insert_target_span(line).map(|(name, _prefix_len)| name)
-}
-
-const INSERT_INTO: &str = "INSERT INTO ";
-
-/// [`parse_insert_target`], plus the byte length of the `INSERT INTO
-/// <table>` opening it read — the exact prefix a *continuing* statement of
-/// the same run restates.
-///
-/// [`Builder::insert_run_line`] keeps that prefix and compares raw bytes
-/// against it, so a run's ordinary lines are classified without parsing an
-/// identifier per row. The comparison is conservative rather than equivalent:
-/// a line matching the prefix provably parses to the same name, and one that
-/// does not is handed to [`Builder::step`], which parses it properly.
-fn parse_insert_target_span(line: &str) -> Option<(String, usize)> {
-    let rest = line.strip_prefix(INSERT_INTO)?;
-    parse_qualified_name(rest).map(|(name, consumed)| (name, INSERT_INTO.len() + consumed))
-}
-
 impl Builder {
     /// A builder with no database in scope until a `\connect` establishes
     /// one — right for a scan that starts at byte 0. Public for the crate
@@ -325,12 +270,12 @@ impl Builder {
             database,
             spans: Vec::new(),
             pending_data: None,
+            pending_run: None,
             pending_partition_root: None,
             pending_large_objects: None,
             roles: BTreeSet::new(),
             tablespaces: BTreeSet::new(),
             governing_toc: None,
-            standard_strings: true,
         }
     }
 
@@ -371,7 +316,7 @@ impl Builder {
     /// `toc_owned` is `true` iff *this span's own* preceding comment carried
     /// a TOC header — `false` for a follow-on statement inheriting
     /// [`governing_toc`](Self::governing_toc), and, for a statement span
-    /// and an `INSERT` run a statement turned out to open, `true` with `toc`
+    /// and an `INSERT` run a TOC entry's comment opened, `true` with `toc`
     /// `None` where that header did not parse — every other kind owns a header
     /// only where it parsed; a `Framing`
     /// statement's is vetoed
@@ -475,9 +420,6 @@ impl Builder {
             Mode::Statement { start, buf, toc, toc_owned } => {
                 self.push_statement_span(start, &buf, toc, toc_owned)
             }
-            Mode::InsertRun { start, table, row_count, toc, toc_owned, .. } => {
-                self.push_insert_run(start, table, row_count, toc, toc_owned)
-            }
         }
     }
 
@@ -486,9 +428,6 @@ impl Builder {
     /// transition re-dispatch the *same* line under the new mode without the
     /// caller needing to know.
     pub fn feed_line(&mut self, line: &Line<'_>) {
-        if self.insert_run_line(line.raw) {
-            return;
-        }
         let text = String::from_utf8_lossy(line.raw);
         // Tracked here rather than inside `step`'s mode machine: `Mode` has
         // no field to carry the marker in. The block itself does survive to
@@ -502,51 +441,6 @@ impl Builder {
             self.pending_partition_root = Some(root);
         }
         while self.step(line, &text) {}
-    }
-
-    /// The `INSERT`-run fast path: one line of a run in flight, decided on
-    /// raw bytes with neither a UTF-8 conversion nor a statement buffer
-    /// behind it. `true` when this line is fully accounted for; `false`
-    /// leaves it to [`feed_line`](Self::feed_line)'s ordinary path.
-    ///
-    /// It skips `feed_line`'s per-line validate-and-allocate, which would be
-    /// most of an `INSERT` scan's cost (`docs/design/decisions.md`, "D33");
-    /// what remains is `KD9`'s.
-    ///
-    /// What the ordinary path might classify differently is handed back:
-    /// a line whose first non-ASCII-whitespace byte is not ASCII (`feed_line`'s
-    /// Unicode-trimmed prologue may still have something to say about it), a
-    /// line starting `-` (every boundary signal begins `--`), a blank line,
-    /// and, at a statement boundary, any line that does not restate this run's
-    /// own `INSERT INTO <table>` prefix byte for byte. Rust's ASCII whitespace
-    /// leaves out a vertical tab, which `step`'s `str::trim` strips, so a
-    /// VT-led `--` line outside a quote but inside a statement is fed here
-    /// where `step` would close the run.
-    ///
-    /// Raw bytes where `step` would feed a lossy conversion differ only in a
-    /// dollar-quote tag: [`StatementScan`] matches a closing tag byte for
-    /// byte, where two tags of invalid UTF-8 a lossy conversion merges.
-    fn insert_run_line(&mut self, raw: &[u8]) -> bool {
-        let Mode::InsertRun { scan, prefix, row_count, .. } = &mut self.mode else {
-            return false;
-        };
-        if !matches!(raw.trim_ascii_start().first(), Some(b) if b.is_ascii() && *b != b'-') {
-            return false;
-        }
-        if scan.is_empty()
-            && !(raw.starts_with(prefix)
-                // The byte after the prefix must end the identifier, or
-                // `INSERT INTO t` would match a line targeting `t2`.
-                && raw.get(prefix.len()).is_some_and(|b| b.is_ascii_whitespace() || *b == b'('))
-        {
-            return false;
-        }
-        scan.feed_line(raw);
-        if scan.complete() {
-            *row_count += 1;
-            scan.reset();
-        }
-        true
     }
 
     /// Process one line, its lossy `text`, under the current mode. Returns
@@ -633,26 +527,6 @@ impl Builder {
                     // the comment's own offset. `toc_owned: true` — this
                     // comment is where `toc` came from.
                     self.mode = Mode::Statement { start, buf: String::new(), toc, toc_owned: true };
-                } else if let Some((table, prefix_len)) = parse_insert_target_span(line) {
-                    // An `INSERT` run follows, so this comment block is a
-                    // `-- Data for Name: ...` entry — the one prefix
-                    // [`looks_like_toc_name_line`] refuses, which routes it
-                    // here rather than into `Mode::Statement`. The comment is
-                    // absorbed into the run's outer boundary and its header
-                    // carried along, as `on_copy_start` does for a `COPY`
-                    // block; otherwise the run would start at its first
-                    // `INSERT` line with `toc: None`. Unconditional: a comment
-                    // block carrying no header is absorbed the same way.
-                    let owned = toc.is_some();
-                    self.mode = Mode::InsertRun {
-                        start,
-                        table,
-                        scan: StatementScan::new(self.standard_strings),
-                        prefix: line.as_bytes()[..prefix_len].into(),
-                        row_count: 0,
-                        toc,
-                        toc_owned: owned,
-                    };
                 } else {
                     let body = close_comment(false, server_version.take(), pg_dump_version.take());
                     let owned = toc.is_some();
@@ -676,32 +550,6 @@ impl Builder {
                     self.push_statement_span(start, &buf, toc, toc_owned);
                     return true;
                 }
-                // The run's first line, recognized before it ever becomes a
-                // one-statement `Unparsed` span: the whole run is one `Data`
-                // span rather than one span per row
-                // (`docs/design/decisions.md`, "D33").
-                if buf.is_empty()
-                    && let Some((table, prefix_len)) = parse_insert_target_span(line)
-                {
-                    let start = *start;
-                    let toc = toc.take();
-                    let toc_owned = *toc_owned;
-                    self.mode = Mode::InsertRun {
-                        start,
-                        table,
-                        scan: StatementScan::new(self.standard_strings),
-                        prefix: line.as_bytes()[..prefix_len].into(),
-                        row_count: 0,
-                        toc,
-                        toc_owned,
-                    };
-                    return true;
-                }
-                if buf.is_empty()
-                    && let Some(on) = standard_conforming_strings(line.as_bytes())
-                {
-                    self.standard_strings = on;
-                }
                 push_stmt_line(buf, line);
                 if scanned.ends_statement {
                     let start = *start;
@@ -710,53 +558,6 @@ impl Builder {
                     let toc_owned = *toc_owned;
                     self.mode = Mode::Idle;
                     self.push_statement_span(start, &buf, toc, toc_owned);
-                }
-                false
-            }
-            // Only a run's first line, handed back by the switch into this
-            // mode, and the lines [`insert_run_line`](Self::insert_run_line)
-            // declines reach this arm — a boundary signal, a blank line, a
-            // line opening on `-` or a non-ASCII byte, or a fresh statement
-            // that may not continue the run. It feeds the
-            // *same* `scan`, so a run's classification does not depend on
-            // which of the two saw a given line.
-            Mode::InsertRun { start, table, scan, row_count, toc, toc_owned, .. } => {
-                // Closes the run in place, taking owned copies first so
-                // `self.mode = Mode::Idle` and `push_insert_run`'s
-                // `push_span` do not overlap this arm's borrow of
-                // `self.mode`.
-                macro_rules! close_and_reprocess {
-                    () => {{
-                        let (start, table, row_count, toc, toc_owned) =
-                            (*start, table.clone(), *row_count, toc.take(), *toc_owned);
-                        self.mode = Mode::Idle;
-                        self.push_insert_run(start, table, row_count, toc, toc_owned);
-                        return true;
-                    }};
-                }
-                if scan.is_empty() {
-                    if trimmed.is_empty() {
-                        // Absorbed the way `Mode::Comment` absorbs a blank
-                        // line, waiting to see whether the run continues or
-                        // the next TOC comment (or EOF) closes it.
-                        return false;
-                    }
-                    let continues = parse_insert_target(line).as_deref() == Some(table.as_str());
-                    if !continues {
-                        close_and_reprocess!();
-                    }
-                    // Falls through to accumulate this line as the run's next
-                    // statement.
-                }
-                // Defensive dangling-close, mirroring `Mode::Statement`'s;
-                // not expected in real `pg_dump` output.
-                if trimmed.starts_with("--") && !scan.in_quote() {
-                    close_and_reprocess!();
-                }
-                scan.feed_line(line.as_bytes());
-                if scan.complete() {
-                    *row_count += 1;
-                    scan.reset();
                 }
                 false
             }
@@ -776,6 +577,13 @@ impl Builder {
     /// its own. A producer that puts the `;` on a *later* line leaves that line as its
     /// own small span — coarser, still tiling.
     pub fn on_dollar_quote_end(&mut self, _offset: u64) {
+        // deficiency: KD106 — a comment block in flight is set idle here with
+        // no span of its own: a dollar quote opening the line after a
+        // comment block drops it, its TOC header reaching no span and its
+        // bytes extending the span before it, or lying in none where it
+        // opened the map. `pg_dump` follows a comment block with the
+        // statement it heads, and opens none with a dollar quote on its first
+        // line. **(c) unowned**; promoted by a hand-written dump holding one.
         if let Mode::Statement { start, buf, toc, toc_owned } =
             std::mem::replace(&mut self.mode, Mode::Idle)
         {
@@ -802,12 +610,6 @@ impl Builder {
             // land somewhere.
             Mode::Statement { start, buf, toc, toc_owned } => {
                 self.push_statement_span(start, &buf, toc, toc_owned);
-                (event.header_offset, None)
-            }
-            // Same: a `COPY` header never follows an `INSERT` run in real
-            // `pg_dump` output, the data format being dump-wide.
-            Mode::InsertRun { .. } => {
-                self.close_insert_run();
                 (event.header_offset, None)
             }
         };
@@ -862,10 +664,6 @@ impl Builder {
                 self.push_statement_span(start, &buf, toc, toc_owned);
                 (offset, None)
             }
-            Mode::InsertRun { .. } => {
-                self.close_insert_run();
-                (offset, None)
-            }
         };
         // Harvested whether or not this entry becomes its own span: one
         // that merges into an already-open region still named an owner.
@@ -906,47 +704,39 @@ impl Builder {
         }
     }
 
-    /// Push the finished span for a [`Mode::InsertRun`] that has ended,
-    /// however its caller found that out — [`step`](Self::step) or
-    /// [`flush_pending`](Self::flush_pending) at end of scan.
-    /// [`close_insert_run`](Self::close_insert_run) calls it too, but never
-    /// with a run open (`KD106`).
-    fn push_insert_run(
-        &mut self,
-        start: u64,
-        table: String,
-        row_count: u64,
-        toc: Option<TocHeader>,
-        toc_owned: bool,
-    ) {
-        self.push_span(
-            start,
-            SpanBody::Data(DataBlock::InsertRun(InsertRun {
-                table,
-                record: BlockRecord { row_count, ..BlockRecord::default() },
-            })),
-            toc,
-            toc_owned,
-        );
+    /// An `INSERT` run opened ([`crate::scan::Event::RunStart`]). It
+    /// absorbs a TOC comment pending at its start and carries its header, as
+    /// a `COPY` block does, owning it as a statement the comment heads would
+    /// — a `-- Data for Name: ...` entry's, which
+    /// `looks_like_toc_name_line` refuses, where it parsed. With none
+    /// pending it starts at its first line and inherits the governing entry,
+    /// as a statement does (`docs/design/decisions.md`, "D31", "D33").
+    pub fn on_run_start(&mut self, event: RunStart) {
+        let (start, toc, toc_owned) = match std::mem::replace(&mut self.mode, Mode::Idle) {
+            Mode::Idle => (event.offset, self.governing_toc.clone(), false),
+            Mode::Comment { start, saw_name, toc, .. } => {
+                let owned = saw_name || toc.is_some();
+                (start, toc, owned)
+            }
+            // A statement the scanner holds no token of — a block
+            // comment's lines alone — closes as its own span.
+            Mode::Statement { start, buf, toc, toc_owned } => {
+                self.push_statement_span(start, &buf, toc, toc_owned);
+                (event.offset, None, false)
+            }
+        };
+        self.pending_run = Some((start, event.table, toc, toc_owned));
     }
 
-    /// Close whatever [`Mode::InsertRun`] has accumulated into a real span. A
-    /// no-op if `self.mode` is anything else.
-    fn close_insert_run(&mut self) {
-        // deficiency: KD106 — `on_copy_start` and `on_large_object_start` call
-        // this after their own `mem::replace` has left `self.mode` `Idle`, and
-        // `on_dollar_quote_end` closes nothing but a statement, so a run any of
-        // them interrupts is dropped — and a comment block the last does, its
-        // TOC header reaching no span: its bytes extend the span before it, or
-        // lie in none where it opened the map, and no `InsertRun` counts a
-        // dropped run's rows. `pg_dump` follows every run with the next entry's
-        // TOC comment, which `step` closes it on, and opens no statement with
-        // a dollar quote on its first line.
-        if let Mode::InsertRun { start, table, row_count, toc, toc_owned, .. } =
-            std::mem::replace(&mut self.mode, Mode::Idle)
-        {
-            self.push_insert_run(start, table, row_count, toc, toc_owned);
-        }
+    /// Close the open `INSERT` run at the scanner's `end`, pushing its span:
+    /// its table, and its tuples as its rows.
+    pub fn on_run_end(&mut self, end: RunEnd) {
+        let Some((start, table, toc, toc_owned)) = self.pending_run.take() else {
+            return;
+        };
+        let record = BlockRecord { row_count: end.row_count, ..BlockRecord::default() };
+        let run = InsertRun { table, record };
+        self.push_span(start, SpanBody::Data(DataBlock::InsertRun(run)), toc, toc_owned);
     }
 
     /// Finish the scan: whatever's still pending is closed out using `end`
@@ -987,6 +777,7 @@ impl Builder {
     pub fn snapshot(&self, end: u64) -> Vec<Span> {
         debug_assert!(matches!(self.mode, Mode::Idle));
         debug_assert!(self.pending_large_objects.is_none());
+        debug_assert!(self.pending_run.is_none());
         let mut spans = self.spans.clone();
         if let Some(last) = spans.last_mut() {
             last.end = end;

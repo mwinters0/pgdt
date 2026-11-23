@@ -8,6 +8,7 @@
 //! `COPY` dump of its restore.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::Path;
 
 use pgdt_core::parse_copy_header;
@@ -20,7 +21,7 @@ use super::*;
 use crate::ddl::dump_metadata_from_spans;
 use crate::lex::standard_conforming_strings;
 use crate::map::Builder;
-use crate::scan::{CopyScanner, Event};
+use crate::scan::{ChunkedScanner, CopyScanner, Event, ReadOptions};
 
 /// A `TABLE DATA` entry: its schema and name, as its TOC comment gives them.
 type Entry = (String, String);
@@ -85,6 +86,9 @@ fn declared(text: &[u8]) -> DumpMetadata {
             Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
             Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
             Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
+            Event::RunStart(start) => builder.on_run_start(*start),
+            Event::RunEnd(end) => builder.on_run_end(end),
+            Event::RunTuple(_) => {}
             other => panic!("an `INSERT` dump's {other:?}"),
         }
     }
@@ -368,4 +372,66 @@ fn a_no_ddl_run_leaves_out_a_generated_column_s_position() {
     let run = &runs[&("public".to_string(), "generated".to_string())];
     assert!(!run.declared);
     assert_eq!(run.columns.as_ref().unwrap().names(), ["column1", "column3"]);
+}
+
+/// How many runs the scanner reads in `text`, through a read loop in
+/// `chunk_size` chunks, and each tuple's bounds, each run's end counting
+/// its tuples.
+fn scanned(text: &[u8], chunk_size: usize) -> (usize, Vec<Range<usize>>) {
+    let read = ReadOptions::default().with_chunk_size(chunk_size);
+    let mut chunked = ChunkedScanner::new(CopyScanner::new(), text.len() as u64, read);
+    let (mut runs, mut tuples, mut since) = (0, Vec::new(), 0);
+    loop {
+        let mut chunk = chunked.next_chunk_of(text).unwrap();
+        while let Some(event) = chunk.next_event().unwrap() {
+            match event {
+                Event::RunStart(_) => (runs, since) = (runs + 1, tuples.len()),
+                Event::RunTuple(tuple) => {
+                    assert_eq!(tuple.index as usize, tuples.len() - since);
+                    tuples.push(tuple.offset as usize..tuple.end as usize);
+                }
+                Event::RunEnd(end) => assert_eq!(end.row_count as usize, tuples.len() - since),
+                _ => {}
+            }
+        }
+        if chunked.at_end() {
+            return (runs, tuples);
+        }
+    }
+}
+
+/// **The scanner reads every fixture's runs as the reader reads them**: a
+/// run for each entry holding a statement, and each tuple at the bounds the
+/// reader gives it, wherever the chunks fall — a tuple across lines held
+/// across them (`docs/design/decisions.md`, "D33", "D173").
+#[test]
+fn the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them() {
+    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
+    for version in VERSIONS {
+        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
+            let schema = entry.unwrap().file_name().into_string().unwrap();
+            for set in INSERT_FLAG_SETS {
+                dumps.push(fixture(version, &schema, set));
+            }
+        }
+    }
+    let mut tuples = 0;
+    for dump in dumps.iter().filter(|dump| dump.exists()) {
+        let text = std::fs::read(dump).unwrap();
+        let runs = insert_runs(&text);
+        let mut want: Vec<_> = runs
+            .values()
+            .flat_map(|run| run.statements.iter().flat_map(|(_, read)| read.tuples.clone()))
+            .collect();
+        want.sort_by_key(|tuple| tuple.start);
+        let read_runs = runs.values().filter(|run| !run.statements.is_empty()).count();
+        for chunk_size in [64, 1 << 16] {
+            let shown = format!("{} in {chunk_size}-byte chunks", dump.display());
+            let (scanned_runs, got) = scanned(&text, chunk_size);
+            assert_eq!(scanned_runs, read_runs, "{shown}: its runs");
+            assert_eq!(got, want, "{shown}: its tuples");
+        }
+        tuples += want.len();
+    }
+    assert!(tuples > 50_000, "{tuples} tuples");
 }

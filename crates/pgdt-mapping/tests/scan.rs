@@ -81,6 +81,15 @@ async fn render(path: &Path, chunk_size: usize) -> String {
             Event::LargeObjectEnd(end) => {
                 let _ = writeln!(out, "LOEND @{}", end.end_offset);
             }
+            Event::RunStart(start) => {
+                let _ = writeln!(out, "RUN {} @{}", start.table, start.offset);
+            }
+            Event::RunTuple(tuple) => {
+                let _ = writeln!(out, "  TUPLE {} @{}..{}", tuple.index, tuple.offset, tuple.end);
+            }
+            Event::RunEnd(end) => {
+                let _ = writeln!(out, "RUN END rows={} end@{}", end.row_count, end.end_offset);
+            }
         }
         ControlFlow::Continue(())
     })
@@ -239,6 +248,7 @@ async fn copy_text_escaping_round_trips_through_postgres() {
                 Event::Row(_) | Event::StreamedRow(_) => {}
                 Event::Line(_) | Event::DollarQuoteEnd(_) => {}
                 Event::LargeObjectStart(_) | Event::LargeObjectEnd(_) => {}
+                Event::RunStart(_) | Event::RunTuple(_) | Event::RunEnd(_) => {}
             }
             ControlFlow::Continue(())
         })
@@ -481,7 +491,7 @@ async fn a_row_past_the_line_bound_is_refused() {
     match err {
         pgdt_core::Error::LineTooLong { offset, table, bound: 4096 } => {
             assert_eq!(offset, header.len() as u64);
-            assert_eq!(table.as_deref(), Some("public.t"));
+            assert_eq!(table, Some(pgdt_core::LineOf::Copy("public.t".into())));
         }
         other => panic!("unexpected error: {other}"),
     }

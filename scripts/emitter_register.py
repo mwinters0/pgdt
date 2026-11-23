@@ -991,6 +991,8 @@ READS: tuple[Read | Clause, ...] = (
     # transaction (and, under `pg_restore`'s options, by RestoreArchive's).
     Read(_SCAN, "BEGIN;", ("StartRestoreBlobs", "StartRestoreLOs", "RestoreArchive")),
     Read(_SCAN, "COMMIT;", ("EndRestoreBlobs", "EndRestoreLOs", "RestoreArchive")),
+    # ...and an `INSERT` run, which it reads (D33).
+    Read(_SCAN, "INSERT INTO ", ("dumpTableData_insert",)),
     # `COPY` framing: the header and the terminator.
     Read(_COPY, "copy", ("dumpTableData",)),
     *_clauses(_COPY, ("copy",), "from", "stdin"),
@@ -998,12 +1000,11 @@ READS: tuple[Read | Clause, ...] = (
     # The lexer's literal syntax (I50).
     Read(_LEX, "SET", ("_doSetFixedOutputState", "main")),
     *_clauses(_LEX, ("SET",), "standard_conforming_strings", "TO"),
-    # The map: TOC headers, the dump's own header, framing, data runs.
+    # The map: TOC headers, the dump's own header, framing.
     Read(_MAP, "-- ", ("_printTocEntry",)),
     Read(_MAP, "-- Name: ", ("_printTocEntry",)),
     Read(_MAP, "-- Statistics for Name: ", ("_printTocEntry",)),
     Read(_MAP, "-- load via partition root ", ("dumpTableData",)),
-    Read(_MAP, "INSERT INTO ", ("dumpTableData_insert",)),
     Read(_MAP, "-- Dumped from database version ", ("RestoreArchive",)),
     Read(_MAP, "-- Dumped by pg_dump version ", ("RestoreArchive",)),
     Read(

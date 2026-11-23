@@ -1,9 +1,8 @@
 //! Where a statement ends: psql's `;`, the first outside every region and
 //! every parenthesis, found a line at a time over the [`crate::lex`] lexer,
-//! so the scanner, the map's `INSERT` run and the tuple reader end a
-//! statement by one rule (I96).
+//! so the scanner and the tuple reader end a statement by one rule (I96).
 
-use crate::lex::{Boundaries, Lexer, LineLex, Region};
+use crate::lex::{Boundaries, Lexer, LineLex, Region, is_space};
 
 /// An incremental scan of SQL lines for where each statement ends: the
 /// lexer's state, which [`crate::scan::CopyScanner`] carries across the file
@@ -27,12 +26,12 @@ pub(crate) struct StatementScan {
     /// Parentheses open in the statement's code. A `)` with none open closes
     /// nothing, as psql's does not.
     depth: u32,
-    /// A non-empty line has been fed since the statement began, so that
-    /// [`is_empty`](Self::is_empty) answers whether a fresh statement starts
-    /// at the next line.
-    fed: bool,
-    /// The last line fed held the statement's `;`.
-    ended: bool,
+    /// The statement in flight holds a token: code other than whitespace has
+    /// been fed since the last statement ended or was abandoned. psql
+    /// collects nothing ahead of a statement's first token, whitespace and
+    /// `--` comments dropped (I96), so where this is false no statement is
+    /// in flight.
+    begun: bool,
 }
 
 /// What one line fed to a [`StatementScan`] found.
@@ -49,12 +48,7 @@ impl StatementScan {
     /// A scan at a statement's start, under the dump's
     /// `standard_conforming_strings` (I50).
     pub(crate) const fn new(standard_strings: bool) -> Self {
-        Self {
-            lexer: Lexer::with_standard_strings(standard_strings),
-            depth: 0,
-            fed: false,
-            ended: false,
-        }
+        Self { lexer: Lexer::with_standard_strings(standard_strings), depth: 0, begun: false }
     }
 
     /// Start a fresh statement between tokens, under the same setting.
@@ -67,19 +61,14 @@ impl StatementScan {
     /// are forgotten, and where the lexer stands is kept.
     pub(crate) fn abandon(&mut self) {
         self.depth = 0;
-        self.fed = false;
-        self.ended = false;
+        self.begun = false;
     }
 
-    /// Nothing has been fed since the statement began but empty lines — a
-    /// fresh statement starts at the next line.
-    pub(crate) fn is_empty(&self) -> bool {
-        !self.fed
-    }
-
-    /// The last line fed held the statement's `;`.
-    pub(crate) fn complete(&self) -> bool {
-        self.ended
+    /// Whether a statement is in flight: a token has been fed since the last
+    /// `;` or [`abandon`](Self::abandon). Where none is, the next token a
+    /// line holds begins one.
+    pub(crate) fn in_flight(&self) -> bool {
+        self.begun
     }
 
     /// Where the lexer stands after the lines fed.
@@ -89,8 +78,8 @@ impl StatementScan {
 
     /// Whether the lines so far end inside a literal, a quoted identifier, a
     /// `/* */` comment or a dollar-quoted body — the one case where a line
-    /// that *looks* like a fresh boundary (starts with `--`, in
-    /// [`crate::map`]'s case) is really that region's content.
+    /// that *looks* like a fresh boundary (opens with `--`, a `COPY` header)
+    /// is really that region's content.
     pub(crate) fn in_quote(&self) -> bool {
         *self.lexer.region() != Region::Code
     }
@@ -112,31 +101,28 @@ impl StatementScan {
     /// Feed one more line as [`feed_line`](Self::feed_line) does, telling
     /// `found` where each region opens and closes in it.
     pub(crate) fn feed_line_boundaries(&mut self, line: &[u8], found: &mut impl Boundaries) -> Fed {
-        if self.ended {
-            self.fed = false;
-            self.ended = false;
-        }
-        self.fed |= !line.is_empty();
-        let depth = &mut self.depth;
+        let (depth, begun) = (&mut self.depth, &mut self.begun);
         let mut semicolon = None;
         // Deficiency register: `deficiency: KD9` — an `INSERT` run costs an
         // order of magnitude more than a `COPY` scan warm, and the device is
         // what decides whether a reader meets it (`measurements.md`,
-        // `scan-throughput-warm` and `scan-throughput-nvme`). Three cuts
+        // `scan-throughput-warm` and `scan-throughput-nvme`). Two cuts
         // against the remainder are known. No `INSERT` statement `pg_dump`
-        // writes holds a `;` in code inside its parentheses, so a run-only
-        // scan would skip this count; `insert_run_line` (`map.rs`) feeds the
-        // `INSERT INTO <table>` prefix
-        // it has just matched, whose lexing is provably a run of code, so
-        // those bytes are crossed twice; and `CopyScanner` has already lexed
-        // every line of a run by these rules and says where each statement
-        // ends (`Line::ends_statement`), which the run's own scan finds again.
-        // **(b) owned by P8**, whose row reader is the caller that can say the
-        // count is dead weight; it is not a licence to drop `depth`, which
-        // every other statement's end reads.
+        // writes holds a `;` in code inside its parentheses, and the tuple
+        // reader's grammar reads each tuple's own, so a run's scan would skip
+        // this count; and the scanner matches a run's `INSERT INTO <table>`
+        // prefix at each statement (`scan/run.rs`, `Run::continues`), whose
+        // lexing is provably a run of code, before the reader lexes and
+        // tokenizes it, so those bytes are crossed twice. **(b) owned by P8**,
+        // whose row reader is the caller that can say the count is dead
+        // weight; it is not a licence to drop `depth`, which every other
+        // statement's end reads.
         let lex = self.lexer.line_observed(
             line,
             |code, at| {
+                // The code after the last `;` here, which a statement in
+                // flight past it holds.
+                let mut after = 0;
                 for k in memchr::memchr3_iter(b'(', b')', b';', code) {
                     match code[k] {
                         b'(' => *depth += 1,
@@ -158,16 +144,16 @@ impl StatementScan {
                         // one a space in (`get_insert_query_def`).
                         _ if *depth == 0 => {
                             semicolon.get_or_insert(at + k);
+                            *begun = false;
+                            after = k + 1;
                         }
                         _ => {}
                     }
                 }
+                *begun |= code[after..].iter().any(|&b| !is_space(b));
             },
             found,
         );
-        if semicolon.is_some() {
-            self.ended = true;
-        }
         Fed { lex, semicolon }
     }
 }

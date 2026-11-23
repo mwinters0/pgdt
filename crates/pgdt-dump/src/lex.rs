@@ -168,7 +168,7 @@ pub(crate) const fn ident_cont(b: u8) -> bool {
 }
 
 /// `scan.l`'s `space`, less the newline a line never holds.
-const fn is_space(b: u8) -> bool {
+pub(crate) const fn is_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\r' | 0x0b | 0x0c)
 }
 

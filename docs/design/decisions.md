@@ -79,7 +79,7 @@ are `docs/process.md`, "The decision register".
 [`decisions/map.md`](decisions/map.md)
 - **D30** A span is classified by the grammar; the TOC anchors and enriches, never required
 - **D31** `Span::toc` is "belongs to", vetoed after classification; boundary rules that read as bugs
-- **D33** Bulk regions are one span kind; large objects skip at the scanner, `INSERT` runs at the map
+- **D33** Bulk regions are one span kind; the scanner skips large objects and reads `INSERT` runs
 - **D34** `DumpIndex` stores no fact twice but sortedness, `metadata`, `scanned_through`, roles, tablespaces and a block's row count; whole-file facts need `is_complete`
 - **D35** The census is type-blind, records both dimension bounds, and runs at the data level
 - **D96** The unrepresentable count rides the census, typed by the DDL, in two tiers, under a recorded calendar

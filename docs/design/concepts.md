@@ -153,7 +153,7 @@ block's rows reads a run's ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
 - **pgdt-dump** — `insert/`: SQL read over the lexer, which sits here, over a
   caller-owned slice as pgdt-core's `COPY` text is, for the scanner and every
   pass above it (D68); where a statement ends, psql's `;`, by which the
-  scanner, the map's run and the tuple reader each end one (D172); a run's
+  scanner and the tuple reader each end one (D172); a run's
   columns read over the model's DDL, which sits below, each one's class
   handed in by the caller, the codec being above.
 - **pgdt-core** — `bare_number.rs`: a column's class for a bare number and
@@ -168,8 +168,8 @@ Which bytes of a line outside a `COPY` block are code, and which are inside a
 string, a quoted identifier or a comment; an identifier read as the server
 reads it; a type name canonicalized.
 
-- **pgdt-dump** — `lex.rs`: read through the statement scan by the scanner,
-  the map's `INSERT` run and the `INSERT` reader, which reads values off the
+- **pgdt-dump** — `lex.rs`: read through the statement scan by the scanner
+  and the `INSERT` reader, which reads values off the
   region boundaries it reports, and by the DDL grammar.
 - **pgdt-core** — `identifier.rs`: the SQL identifier rule, the cursor the
   `COPY` header, the DDL grammar and the collation lookup read with, and a
@@ -190,7 +190,9 @@ through ([`decisions.md`](decisions.md), "The scanner").
 
 - **pgdt-dump** — `scan.rs`: the state machine, saying of each line whether
   it ends a statement (D172), and holding a unit across lines apart from what
-  it has scanned (D173); `scan/chunked.rs`: the read loop, its carried line,
+  it has scanned (D173); `scan/run.rs`: an `INSERT` run it reads, each line
+  handed to the tuple reader, which sits beside it, and its start, tuples and
+  end its events (D33); `scan/chunked.rs`: the read loop, its carried line,
   unit or streamed row held to the line bound (D164), a streamed row's
   fields handed to its reader's fold (`FieldFold`), what the carry holds past
   its chunk drawn on the run's ledger and given up to it (D158), and the

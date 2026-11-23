@@ -116,6 +116,9 @@ async fn eager_pass(source: &dyn ByteRangeSource, options: &ScanOptions) -> Resu
             Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
             Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
             Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
+            Event::RunStart(start) => builder.on_run_start(*start),
+            Event::RunTuple(_) => {}
+            Event::RunEnd(end) => builder.on_run_end(end),
         }
         ControlFlow::Continue(())
     })

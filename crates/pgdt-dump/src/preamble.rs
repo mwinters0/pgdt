@@ -73,6 +73,17 @@ pub async fn scan_preamble(
             spans.on_large_object_end(end.end_offset);
             ControlFlow::Continue(())
         }
+        // An `--inserts` dump holds no `COPY` header, so it is read to its
+        // end, each run mapped as the scan that follows would map it.
+        Event::RunStart(start) => {
+            spans.on_run_start(*start);
+            ControlFlow::Continue(())
+        }
+        Event::RunEnd(end) => {
+            spans.on_run_end(end);
+            ControlFlow::Continue(())
+        }
+        Event::RunTuple(_) => ControlFlow::Continue(()),
         // Never actually reached: `CopyStart` above always breaks first. Kept
         // explicit rather than a bare `_` so a new `Event` variant fails to
         // compile here instead of silently falling through.

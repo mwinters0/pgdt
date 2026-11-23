@@ -7,8 +7,9 @@ use pgdt_model::{
 };
 
 /// Feed `lines`, `\n`-joined from `*offset`, through a scanner resumed
-/// there, handing `builder` each line and each dollar-quoted body's close as
-/// a pass does, and move `*offset` past them.
+/// there, handing `builder` each line, each dollar-quoted body's close and
+/// each `INSERT` run's start and end as a pass does, and move `*offset` past
+/// them.
 fn feed(builder: &mut Builder, offset: &mut u64, lines: &[&str]) {
     let mut text = Vec::new();
     for line in lines {
@@ -20,7 +21,10 @@ fn feed(builder: &mut Builder, offset: &mut u64, lines: &[&str]) {
         match event {
             Event::Line(line) => builder.feed_line(&line),
             Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
-            other => panic!("only lines are fed here, got {other:?}"),
+            Event::RunStart(start) => builder.on_run_start(*start),
+            Event::RunEnd(end) => builder.on_run_end(end),
+            Event::RunTuple(_) => {}
+            other => panic!("only lines and runs are fed here, got {other:?}"),
         }
     }
     *offset += text.len() as u64;
@@ -156,9 +160,8 @@ fn a_statistics_entry_is_one_attributed_span() {
 
 /// A `-- Data for Name: ...` entry heading an `INSERT` run is **one**
 /// span owning its TOC entry, the same shape `on_copy_start` produces for
-/// a `COPY` block: the absorption happens in `Mode::Comment`'s close arm,
-/// so the run starts at the comment's offset rather than at its first
-/// `INSERT` line.
+/// a `COPY` block: `on_run_start` absorbs the pending comment, so the run
+/// starts at the comment's offset rather than at its first `INSERT` line.
 #[test]
 fn an_insert_run_absorbs_its_data_entry_and_owns_it() {
     let spans = spans_of(&[
@@ -182,16 +185,11 @@ fn an_insert_run_absorbs_its_data_entry_and_owns_it() {
     }
 }
 
-/// Every line-shape [`Builder::insert_run_line`] declines, in one run,
-/// counted correctly: the two paths share a [`StatementScan`] and each
-/// line reaches exactly one of them, so a run whose lines alternate
-/// between them folds the same way a run of plain statements does.
-///
-/// The shapes, in order: a value carrying a raw newline; a continuation
-/// that *looks* like a comment and is really string content (the
-/// `in_quote` guard); a blank line; and a statement spelled with an extra
-/// space, which the byte-prefix check refuses and
-/// `parse_insert_target` then accepts.
+/// A run whose lines take every shape that is not its first line's prefix
+/// restated is one run, its tuples counted: a value carrying a raw newline;
+/// a continuation that *looks* like a comment and is really string content;
+/// a blank line between statements; and a statement spelled with an extra
+/// space, which the byte-prefix check refuses and the name's parse accepts.
 #[test]
 fn an_insert_run_folds_the_same_way_when_its_lines_take_the_slow_path() {
     let spans = spans_of(&[
@@ -214,6 +212,45 @@ fn an_insert_run_folds_the_same_way_when_its_lines_take_the_slow_path() {
         }
         other => panic!("expected an INSERT run, got {other:?}"),
     }
+}
+
+/// **A run's rows are its tuples**, however many a statement holds, as
+/// `--rows-per-insert` writes them; and a run a `COPY` header follows with
+/// no comment between is closed there rather than dropped, the scanner
+/// ending it before the block opens.
+#[test]
+fn a_run_counts_its_tuples_and_closes_before_a_block() {
+    let text = b"INSERT INTO public.t VALUES\n\t(1, 'a'),\n\t(2, 'b');\n\
+        INSERT INTO public.t VALUES\n\t(3, 'c');\n\
+        COPY public.u (a) FROM stdin;\n1\n\\.\n";
+    let mut builder = Builder::new();
+    let mut scanner = CopyScanner::new();
+    while let Some(event) = scanner.next_event(text, true).unwrap() {
+        match event {
+            Event::RunStart(start) => builder.on_run_start(*start),
+            Event::RunTuple(_) | Event::Row(_) => {}
+            Event::RunEnd(end) => builder.on_run_end(end),
+            Event::CopyStart(start) => builder.on_copy_start(*start),
+            Event::CopyEnd(end) => {
+                let record = BlockRecord { row_count: end.row_count, ..BlockRecord::default() };
+                builder.on_copy_end(*end, record);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    let offset = text.len() as u64;
+    let data: Vec<_> = builder
+        .finish(offset)
+        .into_iter()
+        .filter_map(|span| match span.body {
+            SpanBody::Data(DataBlock::InsertRun(run)) => Some((run.table, run.record.row_count)),
+            SpanBody::Data(DataBlock::Copy(block)) => {
+                Some((block.header.qualified_name(), block.record.row_count))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(data, [("public.t".to_string(), 3), ("public.u".to_string(), 1)]);
 }
 
 /// The byte-prefix check must not let `public.widgets2` continue

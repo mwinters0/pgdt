@@ -22,11 +22,16 @@ vetoes after the transition that seeded the inheritance, and `Connect` is never 
 close a pending comment (`_printTocEntry` writes `--\n\n`); `scan_preamble` retreats to `pending_comment_start()` rather
 than guessing the comment's kind.
 
-### D33 Bulk regions are one span kind; large objects skip at the scanner, `INSERT` runs at the map
+### D33 Bulk regions are one span kind; the scanner skips large objects and reads `INSERT` runs
 Only `DataBlock::Copy` has inner offsets, only `COPY` having a row reader; a data span absorbs the TOC comment pending
 at its start (`KD1` where none is). A large-object region, a bare `BEGIN;`/`COMMIT;` pair, is skipped unread at the
-scanner (I12). `INSERT` runs fold in `feed_line` with no scanner state, their boundaries resting on no line-anchored
-invariant, the run's end lexed as the scanner lexes; the cuts `KD9` names wait for P8's row reader.
+scanner (I12). An `INSERT` run is read there too: opened by a line `INSERT INTO <table>` where no statement is in
+flight, each line handed to the tuple reader, whose lexer is the run's, its start, tuples and end events the map takes
+as a block's; it ends between statements at a line not restating its table, or at D172's fallbacks, and counts its
+tuples as its rows. Rejected: the map recognising runs (a second statement tracker, a run dropped where a block's header
+or a dollar quote interrupts it, and every reader taught a run apart); the scanner's own lexer fed a run's lines beside
+the reader's (each line lexed twice, `KD9`). Code: `scan/run.rs`. Evidence:
+`the_scanner_reads_an_insert_run_as_a_block`, `the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them`.
 
 ### D34 `DumpIndex` stores no fact twice but sortedness, `metadata`, `scanned_through`, roles, tablespaces and a block's row count; whole-file facts need `is_complete`
 Every fact has one owner, `blocks()` and `metadata` views over `spans` (`metadata` computed once) and diagnostics never

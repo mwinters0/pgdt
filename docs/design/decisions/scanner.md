@@ -10,10 +10,11 @@ refused. `pgdt-dump`'s `scan` and `pgdt-query`'s batch path.
 line straddling its edge copied, or a unit held across lines (D173) (rejected: a growing buffer, copying every byte
 twice), and that line frozen for its row, a replay's block, then dropped (rejected: reusing its buffer, holding the
 longest line's bytes all pass). Past the line bound a line errors, never truncates (D164). Only a line matching the
-whole `COPY … FROM stdin;` grammar, or a bare `BEGIN;` and the `COMMIT;` ending its region (D33), is structural; inside
-a block only an exact `\.` line and a row's ending are read (I7, I91). Outside one and the large-object region a line is
-lexed as psql lexes it (I50), one beginning inside a string, identifier, comment or dollar-quoted body never structure
-(I1). Rejected: tracking `$` alone, or quotes too (a `$$` in a name or comment hid every block).
+whole `COPY … FROM stdin;` grammar, a bare `BEGIN;` and the `COMMIT;` ending its region, or a run's `INSERT INTO` where
+no statement is in flight (D33), is structural; inside a block only an exact `\.` line and a row's ending are read (I7,
+I91). Outside one and the large-object region a line is lexed as psql lexes it (I50), one beginning inside a string,
+identifier, comment or dollar-quoted body never structure (I1). Rejected: tracking `$` alone, or quotes too (a `$$` in a
+name or comment hid every block).
 
 ### D138 A row its reader holds no byte of is streamed once a whole chunk passes inside it
 A block whose rows nothing reads whole streams them: a row a whole chunk passes inside is handed out as a `StreamedRow`.
@@ -58,12 +59,12 @@ crates' `line_bound.rs`.
 
 ### D172 The scanner ends a statement at psql's `;`, and where the map's fallbacks close one left without it
 Each `Line` says whether it holds a statement's end: the first `;` outside every region at no parenthesis's depth (I96),
-found by the one `StatementScan` the scanner lexes through, which the map's `INSERT` run and the tuple reader end a
-statement by too. A statement with no `;` ends where the map closes it: a dollar-quoted body's close, a `--` line
-between tokens, a `COPY` header or `BEGIN;`. Why: one rule, a restore's, so a `;` a comment follows ends its statement;
-and an unterminated statement's open parentheses would otherwise hold every later `;`. Rejected: a line whose last byte
-is a `;` (joining `INSERT …; -- note` to the next); the map re-lexing its statement's text at each line; the map telling
-the scanner where it closed one. Reopens: `KD187`. Code: `insert/statement.rs`, `CopyScanner::next_event`. Evidence:
+found by the one `StatementScan` the scanner lexes through, which the tuple reader reading a run ends a statement by
+too. A statement with no `;` ends where the map closes it: a dollar-quoted body's close, a `--` line between tokens, a
+`COPY` header or `BEGIN;`. Why: one rule, a restore's, so a `;` a comment follows ends its statement; and an
+unterminated statement's open parentheses would otherwise hold every later `;`. Rejected: a line whose last byte is a
+`;` (joining `INSERT …; -- note` to the next); the map re-lexing its statement's text at each line; the map telling the
+scanner where it closed one. Reopens: `KD187`. Code: `insert/statement.rs`, `CopyScanner::next_event`. Evidence:
 `each_line_says_whether_it_ends_a_statement`, `a_statement_ends_at_its_semicolon_before_a_comment_on_its_line`.
 
 ### D173 A unit held across lines is carried with the lines after it, joined a line at a time past its chunk term
