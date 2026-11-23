@@ -82,6 +82,7 @@ pub(crate) fn about_the_source(err: &pgdt_core::Error) -> bool {
         | Lib::TableColumnsDisagree { .. }
         | Lib::PartitionThroughRoot { .. }
         | Lib::CompressedChunks { .. }
+        | Lib::InsertRuns { .. }
         | Lib::TimescaleCatalogUnreadable { .. }
         | Lib::MetadataNotScanned { .. }
         | Lib::FieldDecode { .. }
@@ -170,6 +171,7 @@ pub(crate) fn spelling(err: &pgdt_core::Error) -> Option<String> {
         | Lib::TableColumnsDisagree { .. }
         | Lib::PartitionThroughRoot { inheritance_only: false, .. }
         | Lib::CompressedChunks { .. }
+        | Lib::InsertRuns { .. }
         | Lib::TimescaleCatalogUnreadable { .. }
         | Lib::MapIncomplete { .. }
         | Lib::FieldRefused { .. }

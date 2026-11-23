@@ -141,6 +141,7 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
         | Lib::TableColumnsDisagree { .. }
         | Lib::PartitionThroughRoot { inheritance_only: false, .. }
         | Lib::CompressedChunks { .. }
+        | Lib::InsertRuns { .. }
         | Lib::TimescaleCatalogUnreadable { .. }
         | Lib::MapIncomplete { .. }
         | Lib::FieldRefused { .. }

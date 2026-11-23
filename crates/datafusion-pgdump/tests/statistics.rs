@@ -374,11 +374,13 @@ async fn every_aggregate(
         let provider = dump.table(&TableSelector::from(table), &table.table, Arc::new(ignore));
         // A partition written through its root is refused, and so is a
         // TimescaleDB chunk whose rows are compressed and each table reading
-        // one, its catalog leaving each unlisted (`KD158`, `KD159`).
+        // one, and a table reaching an `INSERT` run, its catalog leaving each
+        // unlisted (`KD158`, `KD159`).
         if let Err(error) = &provider
             && let datafusion_pgdump::Refusal::Library(
                 pgdt_core::Error::PartitionThroughRoot { .. }
-                | pgdt_core::Error::CompressedChunks { .. },
+                | pgdt_core::Error::CompressedChunks { .. }
+                | pgdt_core::Error::InsertRuns { .. },
             ) = error.refusal()
         {
             continue;

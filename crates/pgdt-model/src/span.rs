@@ -236,8 +236,8 @@ impl DumpIndex {
     }
 
     /// The databases the map holds, each once: every one the DDL names, in
-    /// the order it states them, then any a block holds rows in that it does
-    /// not — the unnamed database of a plain dump, or one whose catalog blocks
+    /// the order it states them, then any a block or an `INSERT` run holds
+    /// rows in that it does not — the unnamed database of a plain dump, or one whose catalog blocks
     /// alone name it (TS2). So an unnamed database is one only where a block
     /// is in it: the stretch of a `pg_dumpall` file before its first
     /// `\connect`, holding roles and no table, is not one.
@@ -247,7 +247,7 @@ impl DumpIndex {
             .iter()
             .flat_map(|metadata| &metadata.databases)
             .filter_map(|db| db.name.as_deref().map(Some));
-        let holding = self.blocks_with_database().map(|(database, _)| database);
+        let holding = self.blocks_and_runs_held().map(|(database, ..)| database);
         let mut databases = Vec::new();
         for database in named.chain(holding) {
             if !databases.contains(&database) {
@@ -276,8 +276,17 @@ impl DumpIndex {
     /// header names: the partition a block written through its partition root
     /// holds, which its TOC entry names (I2), or `None` where it carries none.
     pub fn blocks_held(&self) -> impl Iterator<Item = (Option<&str>, &Block, Option<TableName>)> {
+        self.blocks_and_runs_held().filter(|(_, block, _)| block.syntax == RowSyntax::Copy)
+    }
+
+    /// [`Self::blocks_held`] with the `INSERT` runs, the blocks of
+    /// [`RowSyntax::Insert`] every other accessor leaves out, in file order
+    /// among them: what a reader refusing a run's table reaches one by.
+    pub fn blocks_and_runs_held(
+        &self,
+    ) -> impl Iterator<Item = (Option<&str>, &Block, Option<TableName>)> {
         self.spans.iter().filter_map(|span| {
-            let block = copy_block(span)?;
+            let SpanBody::Data(DataBlock::Rows(block)) = &span.body else { return None };
             let database = span.database.as_deref();
             let held = block
                 .partition_root
@@ -290,18 +299,6 @@ impl DumpIndex {
                     table: toc.name.clone(),
                 });
             Some((database, block, held))
-        })
-    }
-
-    /// The `INSERT` runs among `spans`, in file order, each beside the
-    /// database its span records: the blocks of [`RowSyntax::Insert`], which
-    /// every accessor above leaves out.
-    pub fn runs_with_database(&self) -> impl Iterator<Item = (Option<&str>, &Block)> {
-        self.spans.iter().filter_map(|s| match &s.body {
-            SpanBody::Data(DataBlock::Rows(block)) if block.syntax == RowSyntax::Insert => {
-                Some((s.database.as_deref(), block))
-            }
-            _ => None,
         })
     }
 
@@ -376,7 +373,7 @@ impl DumpIndex {
 /// **The `COPY` block `span` holds**, and `None` for an `INSERT` run's: a
 /// run is a block of the map that no reader of these accessors reads yet, so
 /// each meets none, and what reaches runs names them
-/// ([`DumpIndex::runs_with_database`]).
+/// ([`DumpIndex::blocks_and_runs_held`]).
 fn copy_block(span: &Span) -> Option<&Block> {
     match &span.body {
         SpanBody::Data(DataBlock::Rows(block)) if block.syntax == RowSyntax::Copy => Some(block),

@@ -186,8 +186,9 @@ pub struct Builder {
     pending_run: Option<PendingRun>,
     /// The `-- load via partition root <name>` marker (I2) seen since the
     /// last TOC entry began, waiting for the `COPY` header it belongs to.
-    /// Cleared by the header that consumes it and by the next non-data TOC
-    /// entry's `Name:` line, so an entry that was not table data leaves nothing behind.
+    /// Cleared by the header or run that consumes it and by the next TOC
+    /// entry's `Name:` line, data or not, so an entry whose marker nothing
+    /// consumed leaves nothing behind.
     pending_partition_root: Option<String>,
     /// The in-progress merged large-object `Data` span, if a `BEGIN;` has
     /// been seen with no flush since — see [`on_large_object_start`](Self::on_large_object_start).
@@ -451,7 +452,9 @@ impl Builder {
         // comment (I3), which is what lets `on_copy_start` still read its
         // `toc` — but the marker line is only one `--` line inside it.
         let trimmed = text.trim();
-        if looks_like_toc_name_line(trimmed) {
+        // Any entry's header, a data entry's included: one that writes no
+        // statement — a run of no rows — leaves its marker to no later one.
+        if parse_toc_header_line(trimmed).is_some() {
             self.pending_partition_root = None;
         } else if let Some(root) = partition_root_marker(trimmed) {
             self.pending_partition_root = Some(root);

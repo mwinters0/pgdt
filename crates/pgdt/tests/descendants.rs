@@ -6,7 +6,8 @@
 //! table read alone reading none (I93), and both modes read in one statement
 //! by one dump attached twice; `pgdt info --json` stating what a
 //! TimescaleDB database's catalog concludes, and its listing opening with the
-//! logical model, a hypertable's chunks folded under it.
+//! logical model, a hypertable's chunks folded under it; and a table reaching
+//! an `INSERT` run refused by name by both.
 
 mod common;
 
@@ -444,4 +445,29 @@ fn info_says_a_catalog_held_without_its_extension() {
         "{listing}"
     );
     assert!(catalog.iter().any(|l| l.starts_with("    hypertable public.metrics: 6 chunk(s): ")));
+}
+
+/// **A table reaching an `INSERT` run is refused by name**: `pgdt query`
+/// refuses it, read with its descendants and alone, and `pgdt sql` says so
+/// when it registers the dump and finds no such table.
+#[test]
+fn a_table_reaching_an_insert_run_is_refused_by_name() {
+    let (_dir, dump) = sandboxed(&inheritance_fixture(18, "inserts"), "dump.sql");
+    let dump = dump.to_str().unwrap();
+    for reading in [Reading::Descendants, Reading::Only] {
+        let args = ["query", "--source", dump, "--table", "public.animal"];
+        let out = run(&[&args[..], &["--inheritance", mode(reading)]].concat());
+        let said = text(&out.stderr);
+        assert!(!out.status.success(), "{reading:?} read");
+        assert!(said.contains("`public.animal` has rows written as INSERT statements"), "{said}");
+    }
+    common::run_ok(&["parse", "--source", dump]);
+    let source = format!("d={dump}");
+    let sql = "SELECT count(*) FROM d.public.animal";
+    let out = run(&["sql", "--format", "csv", "-q", "--source", &source, "-c", sql]);
+    let said = text(&out.stdout) + &text(&out.stderr);
+    let refused = said.lines().find(|line| line.contains("d.public.animal: "));
+    let refused = refused.unwrap_or_else(|| panic!("{said}"));
+    assert!(refused.contains("`public.animal` has rows written as INSERT statements"), "{said}");
+    assert!(said.contains("not found"), "{said}");
 }

@@ -5,7 +5,8 @@
 //! and `SELECT … FROM ONLY <table>` read it — over a complete map and by a
 //! cold query's pass — or refused where a `--load-via-partition-root` dump
 //! writes its rows through its root (`KD158`), a partitioned table read alone
-//! reading none (I93).
+//! reading none (I93) — and refused by name where an `INSERT` run holds rows
+//! it reads.
 
 mod common;
 
@@ -18,11 +19,12 @@ use pgdt_core::Error;
 use pgdt_dump::ReadOptions;
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{DiagnosticKind, TableName};
+use pgdt_model::{DiagnosticKind, RowSyntax, TableName};
 use pgdt_query::{Dump, Expr, Inheritance, Predicate, PredicateOp, QueryOptions, TableSelector};
 
 use common::{
-    Answer, Cold, Reading, VERSIONS, answers, inheritance_fixture, mapped, partitions_fixture, read,
+    Answer, Cold, INSERT_FLAG_SETS, Reading, VERSIONS, answers, inheritance_fixture, mapped,
+    partitions_fixture, read,
 };
 
 const FLAG_SETS: [&str; 2] = ["default", "load-via-partition-root"];
@@ -247,4 +249,122 @@ async fn a_descendant_s_own_column_is_not_its_parent_s() {
     let schema = pet.schema(&QueryOptions::default()).unwrap();
     let names: Vec<&str> = schema.schema().fields().iter().map(|f| f.name().as_str()).collect();
     assert_eq!(names, ["owner"]);
+}
+
+/// **A table reaching an `INSERT` run refuses by name** (`Error::InsertRuns`),
+/// over a complete map and by a cold query's pass alike: every table of
+/// `path` answering rows refuses, read alone only on a run of its own rows;
+/// one that reads answers its restore, which holds none of its rows; and one
+/// unlisted answers none, but for a partition routed rows written through its
+/// root.
+async fn runs_refused(path: &Path) {
+    let answers = answers(path);
+    let dump = mapped(source(path), &StatisticsRequest::DATA).await;
+    let runs: BTreeMap<u64, (String, Option<String>)> = dump
+        .index()
+        .blocks_and_runs_held()
+        .filter(|(_, block, _)| block.syntax == RowSyntax::Insert)
+        .map(|(_, run, held)| {
+            // A run through a root names it, the marker never passing to a
+            // later entry's run (I2).
+            let root = run.partition_root.as_ref();
+            assert!(root.is_none_or(|root| *root == run.header.qualified_name()), "{root:?}");
+            let held = held.map(|held| held.qualified_name());
+            (run.address.header_offset, (run.header.qualified_name(), held))
+        })
+        .collect();
+    assert!(!runs.is_empty(), "{}", path.display());
+    let ddl = &dump.index().metadata.as_ref().unwrap().databases[0];
+    let through: BTreeSet<String> = dump
+        .index()
+        .blocks_and_runs_held()
+        .filter(|(_, run, _)| run.syntax == RowSyntax::Insert && run.partition_root.is_some())
+        .map(|(_, run, _)| run.header.qualified_name())
+        .collect();
+    for ((qualified, reading), answer) in &answers.tables {
+        let Answer::Rows(expected) = answer else { unreachable!() };
+        let at = format!("{} {qualified} {reading:?}", path.display());
+        let Some(name) = dump.tables().iter().find(|name| name.qualified_name() == *qualified)
+        else {
+            // A partition whose own entry writes no statement may still be
+            // routed rows from a run written through its root.
+            let routed = ddl.ancestors(qualified).into_iter().any(|root| through.contains(root));
+            assert!(expected.is_empty() || routed, "{at}: unlisted");
+            continue;
+        };
+        let complete = dump.table(&TableSelector::from(name)).unwrap().unwrap();
+        let cold = Cold::default().table(source(path), qualified, SchemaMode::Typed).await;
+        let cold = cold.unwrap().unwrap_or_else(|| panic!("{at}: not found cold"));
+        for (how, table) in [("complete", &complete), ("cold", &cold)] {
+            match read(table, SchemaMode::Typed, inheritance(*reading)).await {
+                Ok(rows) => assert_eq!(&rows, expected, "{at} {how}"),
+                Err(Error::InsertRuns { table, header_offsets }) => {
+                    assert_eq!(&table, qualified, "{at} {how}");
+                    assert!(!header_offsets.is_empty(), "{at} {how}");
+                    for offset in header_offsets {
+                        let (header, held) = &runs[&offset];
+                        let own = held.as_ref().unwrap_or(header) == qualified;
+                        assert!(*reading == Reading::Descendants || own, "{at} {how}: {offset}");
+                    }
+                }
+                Err(error) => panic!("{at} {how}: {error}"),
+            }
+        }
+    }
+}
+
+/// Every `INSERT` set of the inheritance and partitions schemas, at every
+/// routine major: no table reads short of its restore.
+#[tokio::test]
+async fn a_table_reaching_an_insert_run_refuses_by_name() {
+    for version in VERSIONS {
+        for flag_set in INSERT_FLAG_SETS {
+            runs_refused(&inheritance_fixture(version, flag_set)).await;
+            runs_refused(&partitions_fixture(version, flag_set)).await;
+        }
+    }
+}
+
+/// **A parent whose descendant's rows are a run refuses read with its
+/// descendants, and reads its own alone**: `kennel.puppy`'s block made a run
+/// in the `COPY` dump, every other reading answering its restore.
+#[tokio::test]
+async fn a_descendant_s_run_refuses_its_parent_read_with_it() {
+    let path = inheritance_fixture(18, "default");
+    let copy =
+        "COPY kennel.puppy (id, name, legs, breed, weeks) FROM stdin;\n5\tbit\t4\tpug\t8\n\\.\n";
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.matches(copy).count(), 1);
+    let text = text.replace(copy, "INSERT INTO kennel.puppy VALUES (5, 'bit', 4, 'pug', 8);\n");
+    let dir = tempfile::tempdir().unwrap();
+    let mixed = dir.path().join("mixed.sql");
+    std::fs::write(&mixed, text).unwrap();
+    let dump = mapped(source(&mixed), &StatisticsRequest::DATA).await;
+    let ddl = &dump.index().metadata.as_ref().unwrap().databases[0];
+    let mut refused = BTreeSet::new();
+    for ((qualified, reading), answer) in &answers(&path).tables {
+        let Answer::Rows(expected) = answer else { unreachable!() };
+        if GENERATED.contains(&qualified.as_str()) {
+            continue;
+        }
+        let reaches = qualified == "kennel.puppy"
+            || *reading == Reading::Descendants
+                && ddl.descendants(qualified).contains(&"kennel.puppy");
+        let complete = dump.table(&common::selector(qualified)).unwrap().unwrap();
+        let cold = Cold::default().table(source(&mixed), qualified, SchemaMode::Typed).await;
+        let cold = cold.unwrap().unwrap();
+        for (how, table) in [("complete", &complete), ("cold", &cold)] {
+            let at = format!("{qualified} {reading:?} {how}");
+            match read(table, SchemaMode::Typed, inheritance(*reading)).await {
+                Ok(rows) => assert!(!reaches && rows == *expected, "{at}"),
+                Err(Error::InsertRuns { table, .. }) => {
+                    assert!(reaches && table == *qualified, "{at}");
+                    refused.insert((table, *reading));
+                }
+                Err(error) => panic!("{at}: {error}"),
+            }
+        }
+    }
+    assert!(refused.contains(&("public.animal".to_string(), Reading::Descendants)), "{refused:?}");
+    assert!(!refused.contains(&("public.animal".to_string(), Reading::Only)), "{refused:?}");
 }

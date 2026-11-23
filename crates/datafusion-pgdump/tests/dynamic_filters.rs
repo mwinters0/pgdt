@@ -45,7 +45,7 @@ use datafusion::physical_plan::metrics::MetricValue;
 use datafusion::physical_plan::{ExecutionPlan, ExecutionPlanProperties, collect, displayable};
 use datafusion::prelude::{SessionConfig, SessionContext};
 use datafusion_pgdump::{PgDump, PgDumpOptions, PgDumpSettings, Refusal, register_dump};
-use pgdt_fixtures::{all_fixtures, fixtures_root, parsed_copy};
+use pgdt_fixtures::{all_fixtures, fixtures_root, holds_inserts, parsed_copy};
 use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSelection, StatisticsSizing};
 use pgdt_model::Finding;
 use pgdt_query::RowEvaluation;
@@ -59,11 +59,13 @@ fn ignore(_: &dyn Finding) {}
 
 /// Every flag set of every major's `statistics` schema: the one holding
 /// sorted, unsorted and gappy columns, an enum, special floats, and a table
-/// that is three blocks under `--load-via-partition-root`.
+/// that is three blocks under `--load-via-partition-root` — but those writing
+/// their rows as `INSERT`s, whose tables every query refuses.
 fn statistics_fixtures() -> Vec<PathBuf> {
     all_fixtures()
         .into_iter()
         .filter(|dump| dump.parent().is_some_and(|schema| schema.ends_with("statistics")))
+        .filter(|dump| !holds_inserts(dump))
         .collect()
 }
 

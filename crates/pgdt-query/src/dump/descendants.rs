@@ -19,7 +19,7 @@
 use std::collections::BTreeSet;
 
 use pgdt_core::Error;
-use pgdt_model::{Block, DumpIndex, TableName};
+use pgdt_model::{Block, DumpIndex, RowSyntax, TableName};
 
 use super::hypertables::{ReadNotes, Verdict};
 use crate::options::Inheritance;
@@ -37,7 +37,8 @@ pub(super) fn declared_name(database: Option<&str>, key: &str) -> TableName {
 
 /// **Every table `index` lists, each once**: each table a block holds rows
 /// for — the one its header names, and the partition a block written
-/// through its root holds — each preceded by every ancestor its database
+/// through its root holds, an `INSERT` run's included, whose read refuses
+/// ([`Refused::Runs`]) — each preceded by every ancestor its database
 /// declares and no earlier block listed, in the reverse of
 /// `DatabaseMetadata::ancestors`' nearest-first order: a chain's outermost
 /// first, though of two parents one inheriting from the other, that one
@@ -48,7 +49,7 @@ pub(super) fn declared_name(database: Option<&str>, key: &str) -> TableName {
 pub(super) fn listed_tables(index: &DumpIndex) -> Vec<TableName> {
     let mut seen = BTreeSet::new();
     let mut listed = Vec::new();
-    for (database, block, held) in index.blocks_held() {
+    for (database, block, held) in index.blocks_and_runs_held() {
         let named = TableName::of(database, block);
         for name in std::iter::once(named).chain(held) {
             let declared = index.ddl(database);
@@ -86,12 +87,14 @@ pub(super) struct TableRead {
 /// "D132"), so both are settled with its blocks.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Refusals {
-    /// Read with its descendants: blocks written through a partition root
-    /// other than it hold its rows or a descendant's, a chunk it reaches is
-    /// compressed, or its database's TimescaleDB catalog does not read.
+    /// Read with its descendants: an `INSERT` run holds its rows or a
+    /// descendant's, blocks written through a partition root other than it
+    /// do, a chunk it reaches is compressed, or its database's TimescaleDB
+    /// catalog does not read.
     descendants: Option<Refused>,
-    /// Read alone: such blocks hold its own rows — a partitioned table holds
-    /// none (I93), so it never refuses here — or it is a compressed chunk.
+    /// Read alone: such a run or such blocks hold its own rows — a
+    /// partitioned table holds none (I93), so it never refuses on blocks
+    /// through a root — or it is a compressed chunk.
     only: Option<Refused>,
 }
 
@@ -115,6 +118,9 @@ impl Refusals {
 /// **Why a read of a table is refused**, under one mode.
 #[derive(Debug, Clone)]
 enum Refused {
+    /// `INSERT` runs, which no read takes yet, hold its rows or a
+    /// descendant's.
+    Runs { header_offsets: Vec<u64> },
     /// Blocks written through `root` hold its rows, or a descendant's, which
     /// the partition key's bounds alone tell apart.
     Through { root: String, header_offsets: Vec<u64> },
@@ -129,6 +135,9 @@ impl Refused {
     fn refusal(&self, table: &TableName, inheritance: Inheritance) -> Error {
         let table = table.qualified_name();
         match self {
+            Refused::Runs { header_offsets } => {
+                Error::InsertRuns { table, header_offsets: header_offsets.clone() }
+            }
             Refused::Through { root, header_offsets } => Error::PartitionThroughRoot {
                 table,
                 root: root.clone(),
@@ -156,6 +165,13 @@ impl Refused {
         Some(Self::Through { root: root.clone(), header_offsets })
     }
 
+    /// `INSERT` runs, refusing a read of what they hold: every one's
+    /// address; `None` where there are none.
+    fn runs(runs: &[&Block]) -> Option<Self> {
+        let header_offsets = runs.iter().map(|run| run.address.header_offset).collect();
+        (!runs.is_empty()).then_some(Self::Runs { header_offsets })
+    }
+
     /// Compressed chunks, refusing a read reaching them; `None` where there
     /// are none.
     fn compressed(chunks: Vec<String>) -> Option<Self> {
@@ -165,9 +181,10 @@ impl Refused {
 
 /// **What a read of `name` reads**: every block of it and of each table its
 /// database declares a descendant of it, in file order — and, for each mode
-/// it may be read in, the blocks written through a partition root that refuse
-/// it, or the TimescaleDB catalog's verdict that does ([`Refusals`],
-/// [`Verdict`]), and what a read of it hears of that catalog ([`ReadNotes`]).
+/// it may be read in, the `INSERT` runs holding what it reads or the blocks
+/// written through a partition root that refuse it, or the TimescaleDB
+/// catalog's verdict that does ([`Refusals`], [`Verdict`]), and what a read
+/// of it hears of that catalog ([`ReadNotes`]).
 ///
 /// deficiency: KD158 — a `--load-via-partition-root` dump's partitions
 /// refuse under their own names, read with their descendants or alone, and
@@ -232,9 +249,31 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
     through.sort_by_key(|block| block.address.id());
     through_any.sort_by_key(|(_, block)| block.address.id());
     through_own.sort_by_key(|(_, block)| block.address.id());
+    // The runs a read reaches, by the derivation above: a run naming it or a
+    // descendant, its own where it names it and no root; one written through
+    // a root it does not read, where the partition it holds is read.
+    let (mut runs_any, mut runs_own) = (Vec::new(), Vec::new());
+    for (in_database, run, held) in index.blocks_and_runs_held() {
+        if in_database != database || run.syntax != RowSyntax::Insert {
+            continue;
+        }
+        let named = TableName::of(in_database, run);
+        let (any, own) = match (&run.partition_root, held) {
+            (None, _) => (reads(&named), named == *name),
+            (Some(_), _) if reads(&named) => (true, false),
+            (Some(_), Some(held)) => (reads(&held), held == *name),
+            (Some(_), None) => (below(&named), below(&named) && !partitioned),
+        };
+        if own {
+            runs_own.push(run);
+        }
+        if any {
+            runs_any.push(run);
+        }
+    }
     let mut refused = Refusals {
-        descendants: Refused::through(&through_any),
-        only: Refused::through(&through_own),
+        descendants: Refused::runs(&runs_any).or_else(|| Refused::through(&through_any)),
+        only: Refused::runs(&runs_own).or_else(|| Refused::through(&through_own)),
     };
     let mut notes = ReadNotes::default();
     if let Some(verdict) = Verdict::of(index, database, declared) {

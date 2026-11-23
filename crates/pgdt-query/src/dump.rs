@@ -112,9 +112,10 @@ impl Dump {
 
     /// Every table the dump holds rows for, each once, in the order its first
     /// block, or its first descendant's, appears: each a block holds rows
-    /// for, and each table one of those descends from — a partitioned table,
-    /// which holds none of its own, included (`docs/design/decisions.md`,
-    /// "D131").
+    /// for, an `INSERT` run's included, whose read refuses
+    /// ([`Error::InsertRuns`]), and each table one of those descends from — a
+    /// partitioned table, which holds none of its own, included
+    /// (`docs/design/decisions.md`, "D131").
     pub fn tables(&self) -> &[TableName] {
         &self.tables
     }
@@ -319,9 +320,10 @@ impl Table {
     /// sets, a projected name no block carries, a typed query of a table the
     /// map holds at the metadata level ([`Error::TableAtMetadataLevel`]), a
     /// table whose rows are written through its partition root
-    /// ([`Error::PartitionThroughRoot`]), one reaching a TimescaleDB chunk
-    /// whose rows are compressed ([`Error::CompressedChunks`]) or a possible
-    /// hypertable whose catalog does not read
+    /// ([`Error::PartitionThroughRoot`]), one reaching rows written as
+    /// `INSERT` statements ([`Error::InsertRuns`]), one reaching a TimescaleDB
+    /// chunk whose rows are compressed ([`Error::CompressedChunks`]) or a
+    /// possible hypertable whose catalog does not read
     /// ([`Error::TimescaleCatalogUnreadable`]) — but for the refuse mode's, which
     /// only planning raises, and a projection naming a column twice, which
     /// only planning refuses: here the column comes back twice.

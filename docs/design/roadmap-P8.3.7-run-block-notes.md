@@ -19,7 +19,7 @@ earned").
 - **Runs are out of every block accessor**: `blocks`, `blocks_with_database`
   and `blocks_held`, so `tables`, `blocks_of`, `through_roots`,
   `total_rows` and `statistics_heap_bytes` too, each through `copy_block` in
-  `pgdt-model`'s `span.rs`; `DumpIndex::runs_with_database` reaches them. The
+  `pgdt-model`'s `span.rs`; `DumpIndex::blocks_and_runs_held` reaches them. The
   back-fill, which walks spans itself, skips a run by its syntax. `8.4` and
   `8.5` let runs into the readers they teach; `8.5` drops `copy_block`'s
   filter.
