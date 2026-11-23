@@ -2,7 +2,7 @@
 
 Slice 8.3.2 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), split: what
 landed is the reader the scanner's run state will drive; the scanner reading a
-run, the run as a block and its rows handed on are `8.3.6`–`8.3.8` (STATUS's
+run, the run as a block and its rows handed on are `8.3.6`–`8.3.10` (STATUS's
 checklist, and the 2026-11-22 history entry for why). No crate code reaches it
 outside its tests, and no format change.
 
