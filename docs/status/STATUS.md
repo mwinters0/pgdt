@@ -115,7 +115,7 @@ holds each row's contract.
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
 - [ ] **8.8** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, `\v` read as a vertical tab under a floor of 17, `roadmap.md`'s literal rule amended, the manual's row
 - [ ] **8.6** A profile of a run's mapping pass, units held past a chunk among its input, then `KD9`'s cuts, each priced by `--count-pair`
-- [ ] **8.7** The parallel mapping pass over a run, closing what remains of `KD9`; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe
+- [ ] **8.7** The parallel mapping pass over a run, closing what remains of `KD9`; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe — **its readings wait for the maintainer**: the round that would take them stops before the first timed reading and reports it needs the maintainer to confirm a quiet machine, the contention gate catching no memory-bandwidth contention ([`measurements.md`](../design/measurements.md), "The apparatus"); never an entry under "Decisions worth another look"
 
 ## Not started
 
