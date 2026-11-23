@@ -36,7 +36,7 @@ is derived, as every map finding is (`derived_diagnostics`).
 
 - **A hand-written run naming the root's columns in the root's order is
   warned of too**: its columns cannot be told from a plain run's, and its
-  values are read as the finding says. Recording whether a run named its
-  columns would tell them apart, at a cache-format bump.
+  values are read as the finding says; recording whether a run named its
+  columns is refused (`decisions.md`, "D178").
 - **A run of no rows is not warned of**: it holds no value to read in either
   order, though its columns are the root's (`8.3.13`).

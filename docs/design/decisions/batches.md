@@ -126,6 +126,16 @@ named, and `info` reaching the query layer's rules); a finding per refusing tabl
 (`DumpIndex::through_roots`), `timescaledb/findings.rs` (`compressed_chunks`), `dump/descendants.rs`. Evidence:
 `tests/descendants.rs`, `tests/timescaledb.rs`.
 
+### D178 The partition-order finding is `pg_dump`'s, keyed on its comments, its plain run told by its columns
+A partition a plain `--inserts` run writes through its root in another column order is one `Warning` finding (D19),
+saying `pg_dump` listed its values in the partition's order (I101) where a read takes them in the root's, as a restore
+does. It is raised only for a run under a `-- load via partition root` marker and a `TABLE DATA` entry naming the
+partition, so the file is `pg_dump`'s, and there a run whose columns are the root's in the root's order is one naming
+none, `--column-inserts` naming the partition's own (I101). Rejected: recording per run whether a statement named no
+columns (a cache-format bump), whose only reader is a `pg_dump` file with its statements rewritten to name the root's
+columns, warned of though read right; a message claiming only the order, the finding's point being `pg_dump`'s. Code:
+`span.rs` (`DumpIndex::reordered_partitions`). Evidence: I101, `tests/descendants.rs`.
+
 ### D137 TimescaleDB is read from its Apache source alone, its catalog by column name at any release; no chunk is decoded
 pgdt's TimescaleDB code is written from its Apache-licensed `src/` and `sql/`, its docs and the generator's dumps, never
 `tsl/`: a later clean-room decoder needs that held from the start. The catalog is read by column name at any release,

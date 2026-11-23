@@ -370,7 +370,7 @@ impl DumpIndex {
     /// own — where the DDL declares both and their orders differ. A run of no
     /// rows reads no value in either order. A hand-written run naming the
     /// root's columns in the root's order is counted too, its values being
-    /// read as the finding says.
+    /// read as the finding says (`docs/design/decisions.md`, "D178").
     pub fn reordered_partitions(&self) -> Vec<ReorderedPartition<'_>> {
         let mut reordered: Vec<ReorderedPartition<'_>> = Vec::new();
         for (database, run, held) in self.blocks_and_runs_held() {
