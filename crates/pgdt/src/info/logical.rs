@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use pgdt_model::timescaledb::{
     ContinuousAggregate, Hypertable, Resolution, TimescaleDb, Version, absent_chunks,
 };
-use pgdt_model::{CopyBlock, DatabaseMetadata, DumpIndex};
+use pgdt_model::{Block, DatabaseMetadata, DumpIndex};
 
 use super::labels::database_label;
 
@@ -266,7 +266,7 @@ impl Folds {
     /// The folds over `blocks`, the listing's, in its file order.
     pub(super) fn of<'a>(
         index: &DumpIndex,
-        blocks: impl Iterator<Item = (Option<&'a str>, &'a CopyBlock)> + Clone,
+        blocks: impl Iterator<Item = (Option<&'a str>, &'a Block)> + Clone,
     ) -> Self {
         let mut members = BTreeMap::new();
         for database in index.databases() {
@@ -317,7 +317,7 @@ impl Folds {
         folds
     }
 
-    fn member(&self, database: Option<&str>, block: &CopyBlock) -> Option<(&str, Member)> {
+    fn member(&self, database: Option<&str>, block: &Block) -> Option<(&str, Member)> {
         if block.record.ignored_refusals.is_some() {
             return None;
         }
@@ -326,13 +326,13 @@ impl Folds {
     }
 
     /// Whether `block` is folded rather than listed.
-    pub(super) fn folds(&self, database: Option<&str>, block: &CopyBlock) -> bool {
+    pub(super) fn folds(&self, database: Option<&str>, block: &Block) -> bool {
         self.member(database, block).is_some()
     }
 
     /// The line beneath `block` saying what is folded under it, where it is
     /// the first block of a hypertable with any.
-    pub(super) fn beneath(&mut self, database: Option<&str>, block: &CopyBlock) -> Option<String> {
+    pub(super) fn beneath(&mut self, database: Option<&str>, block: &Block) -> Option<String> {
         let key = (database.map(str::to_owned), block.header.qualified_name());
         let tally = self.tallies.get_mut(&key).filter(|t| !t.said)?;
         tally.said = true;

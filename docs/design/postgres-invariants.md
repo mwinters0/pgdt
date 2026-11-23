@@ -686,7 +686,7 @@ one inter-`COPY` gap not bounded by schema size.
 **Consequence.** `_StartLOs()`/`_EndLOs()` are the *only* emitter
 of a bare `BEGIN;`/`COMMIT;` pair anywhere in plain `pg_dump` output
 (confirmed across the fixture set used to verify this entry), so
-`crate::scan::CopyScanner` recognizes `BEGIN;` as a large-object region opener
+`crate::scan::Scanner` recognizes `BEGIN;` as a large-object region opener
 (`State::InLargeObjectRegion`, the tier `State::InCopy` sits at) and skips
 every line up to `COMMIT;` unread instead of emitting `Event::Line` for each
 one (`decisions.md`, "D33").
@@ -3736,7 +3736,7 @@ hand-written `off` file whose `'it\'s $$ here'` ends where `off` says.
 
 **Scope limit.** Text the dump did not quote itself: a hand-written file under
 `off` holding `\'` in a plain literal lexes right only past its `SET` line, so
-a scan resumed past it lexes under `on`, as `CopyScanner::resume` does.
+a scan resumed past it lexes under `on`, as `Scanner::resume` does.
 
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 — all six
 print both lines, call `_doSetFixedOutputState(AH)` at the same three sites and
@@ -3744,7 +3744,7 @@ quote with the same two macro calls.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D23" — the lexer outside a
 `COPY` block (`crates/pgdt-dump/src/lex.rs`), which the scanner's and the map's
-`INSERT` run's `StatementScan` read the setting into, and `CopyScanner::resume`'s default.
+`INSERT` run's `StatementScan` read the setting into, and `Scanner::resume`'s default.
 
 **Re-verify.**
 
@@ -5755,7 +5755,7 @@ it; `pg_dump` writes none outside a literal, a comment's being sanitized
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 (source);
 v16.15 (observed).
 
-**Relied on by:** `scan.rs`, `CopyScanner::next_event`, which keeps such a CR
+**Relied on by:** `scan.rs`, `Scanner::next_event`, which keeps such a CR
 in the line it surfaces.
 
 **Re-verify.**
@@ -5817,7 +5817,7 @@ restoring psql's major being outside the file.
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 (source);
 v16.15 (observed).
 
-**Relied on by:** `scan.rs`, `CopyScanner::next_event` and `RowEnding`;
+**Relied on by:** `scan.rs`, `Scanner::next_event` and `RowEnding`;
 `interior/piece.rs`, `BlockEndings`.
 
 **Re-verify.**

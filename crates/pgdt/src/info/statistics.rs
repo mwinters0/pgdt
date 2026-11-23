@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use pgdt_model::{BoundsSet, CopyBlock, DumpIndex, Sortedness, StatisticsView};
+use pgdt_model::{Block, BoundsSet, DumpIndex, Sortedness, StatisticsView};
 
 /// One table's statistics over the blocks of it the map holds.
 #[derive(Debug, PartialEq, Eq)]
@@ -105,7 +105,7 @@ pub fn table_statistics(index: &DumpIndex) -> Vec<TableStatistics<'_>> {
 }
 
 impl<'a> TableStatistics<'a> {
-    fn add(&mut self, block: &'a CopyBlock) {
+    fn add(&mut self, block: &'a Block) {
         self.blocks += 1;
         let indices: Vec<usize> =
             block.header.columns.iter().map(|name| self.column_index(name)).collect();
@@ -249,7 +249,7 @@ fn mean(total: u64, count: u64) -> u64 {
 mod tests {
     use std::sync::Arc;
 
-    use pgdt_core::CopyHeader;
+    use pgdt_core::BlockHeader;
     use pgdt_model::{
         BlockAddress, BlockRecord, BlockStatistics, Bounds, ColumnDictionary, ColumnStatistics,
         DataBlock, GroupSizing, RowGroup, Span, SpanBody,
@@ -257,8 +257,8 @@ mod tests {
 
     use super::*;
 
-    fn header(table: &str, columns: &[&str]) -> CopyHeader {
-        CopyHeader {
+    fn header(table: &str, columns: &[&str]) -> BlockHeader {
+        BlockHeader {
             schema: Some("public".into()),
             table: table.into(),
             columns: columns.iter().map(|c| c.to_string()).collect(),
@@ -300,7 +300,7 @@ mod tests {
     }
 
     fn block(
-        header: CopyHeader,
+        header: BlockHeader,
         database: Option<&str>,
         statistics: Option<BlockStatistics>,
     ) -> Span {
@@ -311,7 +311,7 @@ mod tests {
             text: None,
             toc: None,
             toc_owned: false,
-            body: SpanBody::Data(DataBlock::Copy(CopyBlock {
+            body: SpanBody::Data(DataBlock::Rows(Block {
                 syntax: pgdt_model::RowSyntax::Copy,
                 header,
                 partition_root: None,

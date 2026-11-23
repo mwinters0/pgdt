@@ -145,7 +145,7 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD23** — a `pgdt query` sub-stream can pin several decoded blocks where the
-  budget bills one: a query partition is cut over a whole `CopyBlock` rather
+  budget bills one: a query partition is cut over a whole `Block` rather
   than through the leader's window, so `BOUNDARIED_PARTITION_UNITS` does not
   bound it and a held batch's `max_source_span` reaches up to four of koji's 24
   MiB blocks. **(c) unowned**; promoted by a phase that takes up query-path

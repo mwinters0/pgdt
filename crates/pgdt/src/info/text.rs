@@ -352,7 +352,7 @@ fn unrepresentable_line(count: &pgdt_model::Unrepresentable) -> String {
 /// first as the refusal names it — what a parse under `default` tracking the
 /// column fails with over this cache.
 fn ignored_refusals_line(
-    block: &pgdt_model::CopyBlock,
+    block: &pgdt_model::Block,
     ignored: &pgdt_model::ColumnRefusals,
 ) -> String {
     let first = &ignored.first;
@@ -373,7 +373,7 @@ fn ignored_refusals_line(
 /// The level a block was mapped at, as `--statistics-level` spells it: `data`
 /// where it holds a census, `metadata` where it holds nothing drawn from its
 /// rows (`docs/design/decisions.md`, "D35").
-fn level_label(block: &pgdt_model::CopyBlock) -> &'static str {
+fn level_label(block: &pgdt_model::Block) -> &'static str {
     match block.record.census {
         Some(_) => "data",
         None => "metadata",

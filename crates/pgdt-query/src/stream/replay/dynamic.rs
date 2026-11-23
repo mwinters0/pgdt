@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use pgdt_codec::ResolvedSchema;
 use pgdt_codec::compare::ComparisonSemantics;
 use pgdt_codec::internal::UnrepresentableRead;
-use pgdt_core::CopyHeader;
+use pgdt_core::BlockHeader;
 use pgdt_core::internal::{RawRow, RowSplit};
 #[cfg(feature = "introspect")]
 use pgdt_core::internal::{evaluated_row, timed_span};
@@ -130,7 +130,7 @@ impl DynamicBlock {
     /// uses them and they answer — or `None` where its schema does not
     /// resolve.
     pub(in crate::stream) fn new(
-        header: &CopyHeader,
+        header: &BlockHeader,
         address: &BlockAddress,
         record: &BlockRecord,
         plan: &ReplayPlan,
@@ -226,7 +226,7 @@ impl DynamicRead {
     /// it enters or chunk it takes.
     pub(in crate::stream) fn enter(
         &mut self,
-        header: &CopyHeader,
+        header: &BlockHeader,
         address: &BlockAddress,
         plan: &ReplayPlan,
     ) {

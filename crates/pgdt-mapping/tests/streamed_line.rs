@@ -24,7 +24,7 @@ use pgdt_fixtures::{VERSIONS, statistics_fixture, types_fixture};
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{CopyBlock, DataBlock, DumpIndex, PostgresInvalidValues, SpanBody};
+use pgdt_model::{Block, DataBlock, DumpIndex, PostgresInvalidValues, SpanBody};
 use tokio_util::sync::CancellationToken;
 
 struct Largest;
@@ -113,7 +113,7 @@ async fn largest_under(
         .spans
         .iter()
         .find_map(|span| match &span.body {
-            SpanBody::Data(DataBlock::Copy(block)) => Some(block.record.row_count),
+            SpanBody::Data(DataBlock::Rows(block)) => Some(block.record.row_count),
             _ => None,
         })
         .unwrap();
@@ -255,7 +255,7 @@ async fn outcome(
     chunk: usize,
     jobs: usize,
     invalid: PostgresInvalidValues,
-) -> Result<Vec<CopyBlock>, String> {
+) -> Result<Vec<Block>, String> {
     let read = ReadOptions::default().with_chunk_size(chunk);
     let index = mapped(dump, read, jobs, &StatisticsRequest::DATA, invalid).await;
     index.map(|index| index.blocks().cloned().collect()).map_err(|e| e.to_string())

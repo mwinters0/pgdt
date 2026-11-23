@@ -4,13 +4,13 @@
 
 use std::sync::Arc;
 
-use pgdt_core::{CopyHeader, Error, Result};
+use pgdt_core::{BlockHeader, Error, Result};
 use pgdt_dump::attach_text;
 use pgdt_dump::dump_metadata_from_spans;
 use pgdt_dump::internal::Builder;
 use pgdt_dump::internal::derived_diagnostics;
 use pgdt_dump::internal::{Drawing, FieldFold, announce_read_loop, finish_block};
-use pgdt_dump::{ChunkedScanner, CopyEnd, CopyScanner, Event};
+use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
 use pgdt_io::internal::memory_budget_display;
 use pgdt_model::internal::Recorder;
 use pgdt_model::{BlockRecord, DumpIndex, Span, SpanBody};
@@ -91,7 +91,7 @@ pub fn splice(
 /// The table a query's pass may stop early for, as the query states it: whether
 /// a block, in the database its span records, holds rows for it. A test of
 /// the caller's, so the pass names no selector of its own.
-pub type Target<'a> = &'a (dyn Fn(Option<&str>, &CopyHeader) -> bool + Sync);
+pub type Target<'a> = &'a (dyn Fn(Option<&str>, &BlockHeader) -> bool + Sync);
 
 /// Whether `index`'s map now answers the query for good, so the mapping scan
 /// can stop short of EOF (`docs/design/decisions.md`, "D49"). Two things can
@@ -267,7 +267,7 @@ pub async fn map_forward(
     // restores this policy on the way out.
     announce_read_loop(source, scan_options.read, scan_options.parallelism);
     let mut chunked =
-        ChunkedScanner::to_source_end(CopyScanner::resume(start, None), extent, scan_options.read);
+        ChunkedScanner::to_source_end(Scanner::resume(start, None), extent, scan_options.read);
     // Where the file ends, wherever the source has said so: one whose end is
     // not known yet is asked again after each chunk, a read being where it
     // can meet the end — so a map saved after it carries the tail the saved
@@ -284,7 +284,7 @@ pub async fn map_forward(
     let mut shortfall_reported = false;
     // The open `COPY` block's header and what records its rows, from its
     // `CopyStart` to its `CopyEnd`.
-    let mut open: Option<(CopyHeader, Recorder)> = None;
+    let mut open: Option<(BlockHeader, Recorder)> = None;
 
     loop {
         // Once per chunk, the `CopyEnd` arm carrying the other check
@@ -592,7 +592,7 @@ enum BlockClose {
 /// `on_copy_end` leaves the builder `Idle`, where `snapshot` is sound.
 fn close_open(
     builder: &mut Builder,
-    open: &mut Option<(CopyHeader, Recorder)>,
+    open: &mut Option<(BlockHeader, Recorder)>,
     end: CopyEnd,
 ) -> Result<u64> {
     let record = match open.take() {

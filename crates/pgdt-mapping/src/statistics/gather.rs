@@ -53,7 +53,7 @@
 use std::sync::Arc;
 
 use pgdt_codec::internal::column_tiers;
-use pgdt_core::CopyHeader;
+use pgdt_core::BlockHeader;
 use pgdt_core::internal::StatisticsScope;
 use pgdt_model::{DumpMetadata, PostgresInvalidValues, internal::BlockObserver};
 
@@ -89,7 +89,7 @@ pub use self::bounds::one_group_bounds;
 /// and a nested column gets neither bounds nor a dictionary.
 pub(crate) fn observer_for(
     request: &StatisticsRequest,
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     account: &Arc<StatisticsAccount>,
@@ -118,7 +118,7 @@ pub(crate) fn observer_for(
 /// column first, as [`checker`] does, whether its statistics decline or not.
 pub(crate) fn observer_tracking(
     plan: &StatisticsBackfill,
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     account: &Arc<StatisticsAccount>,
@@ -181,7 +181,7 @@ pub(crate) fn observer_tracking(
 /// and each walking column's walk, which every piece builds at its first
 /// field — is charged to no account (D81), and freed with the observer.
 pub(crate) fn checker(
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     account: &Arc<StatisticsAccount>,

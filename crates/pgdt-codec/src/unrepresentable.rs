@@ -42,7 +42,7 @@ use crate::value::nested::{
 };
 use crate::value::text::escaped_utf8_error;
 use pgdt_core::internal::unescaped;
-use pgdt_core::{CopyHeader, unescape_field};
+use pgdt_core::{BlockHeader, unescape_field};
 use pgdt_model::{
     DumpMetadata, Unrepresentable, UnrepresentableTier, calendar_end,
     internal::{FieldCount, Kept},
@@ -168,7 +168,7 @@ struct Counter {
 /// them: typed, and against no census, which moves only an array — its depth,
 /// or a varying shape to text — and never a leaf's declared type.
 pub fn counter_for(
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
 ) -> Arc<dyn FieldCount> {
@@ -335,7 +335,7 @@ impl UnrepresentableRead {
 /// [`counter_for`] resolves them, so a column a census deepens is tested as
 /// the count tested it.
 pub fn unrepresentable_reads(
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     resolved: &ResolvedSchema,
@@ -368,7 +368,7 @@ pub fn unrepresentable_reads(
 /// tested throughout. The leaves are resolved as [`unrepresentable_reads`]'s
 /// are.
 pub fn unrepresentable_tests(
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     counts: Option<&[Unrepresentable]>,

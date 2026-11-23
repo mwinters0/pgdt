@@ -51,7 +51,7 @@ fn blocks_of(json: &Value) -> Vec<(String, Value)> {
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|span| span.pointer("/body/Data/Copy"))
+        .filter_map(|span| span.pointer("/body/Data/Rows"))
         .map(|copy| {
             let header = &copy["header"];
             let table = header["table"].as_str().unwrap();

@@ -6,7 +6,7 @@ owns no bytes, why UTF-8 is validated once per chunk, how a scan is cancelled, a
 refused. `pgdt-dump`'s `scan` and `pgdt-query`'s batch path.
 
 ### D23 The scanner never owns the bytes it scans, and only the whole `COPY` grammar is structural
-`CopyScanner` is a synchronous state machine over a caller-owned buffer, so a chunk is scanned where it lies, only the
+`Scanner` is a synchronous state machine over a caller-owned buffer, so a chunk is scanned where it lies, only the
 line straddling its edge copied, or a unit held across lines (D173) (rejected: a growing buffer, copying every byte
 twice), and that line frozen for its row, a replay's block, then dropped (rejected: reusing its buffer, holding the
 longest line's bytes all pass). Past the line bound a line errors, never truncates (D164). Only a line matching the
@@ -64,11 +64,11 @@ too. A statement with no `;` ends where the map closes it: a dollar-quoted body'
 `COPY` header or `BEGIN;`. Why: one rule, a restore's, so a `;` a comment follows ends its statement; and an
 unterminated statement's open parentheses would otherwise hold every later `;`. Rejected: a line whose last byte is a
 `;` (joining `INSERT …; -- note` to the next); the map re-lexing its statement's text at each line; the map telling the
-scanner where it closed one. Reopens: `KD187`. Code: `insert/statement.rs`, `CopyScanner::next_event`. Evidence:
+scanner where it closed one. Reopens: `KD187`. Code: `insert/statement.rs`, `Scanner::next_event`. Evidence:
 `each_line_says_whether_it_ends_a_statement`, `a_statement_ends_at_its_semicolon_before_a_comment_on_its_line`.
 
 ### D173 A unit held across lines is carried with the lines after it, joined a line at a time past its chunk term
-The scanner holds a unit apart from what it has scanned (`CopyScanner::hold`); the carry keeps it with the lines after it
+The scanner holds a unit apart from what it has scanned (`Scanner::hold`); the carry keeps it with the lines after it
 in one buffer. While a carry pass leaves one, the read's rest is the next chunk, unscanned, and the unit is copied back at
 the next absorb, after its draw; a chunk joins it whole within the chunk term, else to its first LF. Why: a tuple's reader
 reads one buffer; a byte is copied and scanned once; the bound and the draw measure the hold to its LF, so a run's

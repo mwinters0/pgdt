@@ -57,7 +57,7 @@ HALF_EMPTY = [1024, 0] * 49 + [1024, 1024]
 
 
 def info(*blocks, tables=None):
-    spans = [{"body": {"Data": {"Copy": b}}} for b in blocks]
+    spans = [{"body": {"Data": {"Rows": b}}} for b in blocks]
     spans.insert(0, {"body": "Other"})
     return {"spans": spans, "metadata": {"databases": [{"tables": tables or {}}]}}
 

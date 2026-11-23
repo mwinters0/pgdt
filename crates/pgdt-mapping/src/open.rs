@@ -4,7 +4,7 @@
 //! an `INSERT` run's columns are founded over ([`open_run`]).
 
 use pgdt_codec::internal::{bare_number, counter_for};
-use pgdt_core::CopyHeader;
+use pgdt_core::BlockHeader;
 use pgdt_dump::internal::DeclaredColumn;
 use pgdt_model::internal::Recorder;
 use pgdt_model::{DumpMetadata, timescaledb};
@@ -86,7 +86,7 @@ pub struct OpenBlock {
 /// offered to the interior derived from what it records, the eager pass
 /// offering none.
 pub fn open(
-    header: &CopyHeader,
+    header: &BlockHeader,
     data_offset: u64,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,

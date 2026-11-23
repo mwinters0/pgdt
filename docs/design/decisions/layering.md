@@ -9,7 +9,7 @@ what is `internal`, and how a refusal is spelled for each front end.
 Seven library crates — core, model, io, dump, codec, mapping, query — each using only those before it, dump and codec
 siblings; front ends and embedders above query. Each module's crate and its reason are `concepts.md`'s;
 `scripts/layering.py` holds every member to the graph. Model is apart from core so an edit there, or to core's persisted
-`CopyHeader`, is the one asking whether the cache format bumps, and below the parsers so the codec does not recompile
+`BlockHeader`, is the one asking whether the cache format bumps, and below the parsers so the codec does not recompile
 with the grammar. Rejected: four layers in one crate with upward deviations; the cache a crate of its own (its loader
 re-derives the map's diagnostics, so it is dump's); the mapping pass query's (it reads nothing of query); the graph held
 to the libraries alone (a new member unplaced); codec and query, or dump and query, one crate (D74's boundaries).

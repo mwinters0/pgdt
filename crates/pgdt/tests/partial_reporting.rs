@@ -612,7 +612,7 @@ async fn info_states_each_blocks_longest_line() {
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|span| span["body"]["Data"]["Copy"].as_object())
+        .filter_map(|span| span["body"]["Data"]["Rows"].as_object())
         .filter_map(|block| {
             let line = block["record"]["longest_line"].as_object()?;
             let header = &block["header"];
@@ -747,7 +747,7 @@ async fn a_columns_unrepresentable_count_is_stated_beneath_it() {
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|span| span["body"]["Data"]["Copy"].as_object())
+        .filter_map(|span| span["body"]["Data"]["Rows"].as_object())
         .find(|block| block["header"]["table"] == "t_date")
         .expect("t_date's block");
     assert_eq!(

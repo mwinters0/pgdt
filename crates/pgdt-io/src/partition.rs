@@ -71,7 +71,7 @@ pub enum RetainedUnit {
     /// `pgdt_mapping::interior::run_region` sizes its window with
     /// [`Partitioning::window_end`] and is held to
     /// `BOUNDARIED_PARTITION_UNITS`; `pgdt_query`'s `plan_partitions` cuts a
-    /// whole `CopyBlock` into `min(workers, max_partitions)` pieces, so a
+    /// whole `Block` into `min(workers, max_partitions)` pieces, so a
     /// piece may span more units than `partition_bytes` charged for.
     Partition,
 }

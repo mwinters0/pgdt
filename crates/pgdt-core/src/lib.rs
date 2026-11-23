@@ -1,23 +1,24 @@
 //! What every other `pgdt-*` crate reads and nothing else owns: the error
 //! type, the `introspect` hooks, the SQL identifier rule with a type name's
-//! canonical form, the `COPY` text format, and a column's class for an
-//! `INSERT`'s bare number
-//! (`docs/design/decisions.md`, "D68"). The error type names no dependency's
-//! error; a dependency's is a cause it carries opaquely (D74).
+//! canonical form, the `COPY` text format, a block's header, and a column's
+//! class for an `INSERT`'s bare number (`docs/design/decisions.md`, "D68").
+//! The error type names no dependency's error; a dependency's is a cause it
+//! carries opaquely (D74).
 
 #![cfg_attr(not(feature = "introspect"), forbid(unsafe_code))]
 
 mod bare_number;
 mod copy;
 mod error;
+mod header;
 mod identifier;
 pub mod instrument;
 
 pub use copy::{
-    CopyHeader, LINE_BOUND, escape_field, is_terminator, parse_copy_header, split_fields,
-    unescape_field,
+    LINE_BOUND, escape_field, is_terminator, parse_copy_header, split_fields, unescape_field,
 };
 pub use error::{Error, LineOf, RowEndingRefusal, Unusable};
+pub use header::BlockHeader;
 
 pub type Result<T> = std::result::Result<T, Error>;
 

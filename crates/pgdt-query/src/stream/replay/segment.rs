@@ -3,10 +3,10 @@
 
 use std::ops::Range;
 
-use pgdt_core::CopyHeader;
+use pgdt_core::BlockHeader;
 use pgdt_core::Result;
 use pgdt_io::ByteRangeSource;
-use pgdt_model::{BlockAddress, CopyBlock};
+use pgdt_model::{Block, BlockAddress};
 
 /// What state a [`Segment`]'s scanner starts in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub(in crate::stream) struct Segment {
     /// What the block this piece is of holds rows of, cloned rather than
     /// shared: a header is a name and its columns, and what made cloning a
     /// block costly was its record (`docs/design/decisions.md`, "D168").
-    pub(in crate::stream) header: CopyHeader,
+    pub(in crate::stream) header: BlockHeader,
     /// Where that block is. **Its record is not held**: nothing reading a
     /// segment needs it once [`ReplayPlan::new`](super::plan::ReplayPlan::new)
     /// has planned and pruned — a replay under a
@@ -54,7 +54,7 @@ pub(in crate::stream) struct Segment {
 impl Segment {
     /// The piece of `block` from `start` to `limit`, entered as `entry`.
     pub(in crate::stream) fn new(
-        block: &CopyBlock,
+        block: &Block,
         start: u64,
         limit: u64,
         entry: SegmentEntry,
@@ -66,7 +66,7 @@ impl Segment {
     /// The piece of `block` replaying `run`, a range in segment terms: the
     /// run that begins before the block's first row starts at its header, as
     /// a whole block's first piece does, and any other inside its data.
-    pub(in crate::stream) fn over(block: &CopyBlock, run: Range<u64>) -> Self {
+    pub(in crate::stream) fn over(block: &Block, run: Range<u64>) -> Self {
         let (start, entry) = if run.start < block.address.data_offset {
             (block.address.header_offset, SegmentEntry::Header)
         } else {

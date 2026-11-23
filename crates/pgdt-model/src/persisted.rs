@@ -2,7 +2,7 @@
 //! [`crate::DumpIndex`] is saved and loaded as — the spans and their blocks,
 //! the preamble's declarations, a block's census and statistics, and the
 //! TimescaleDB catalog rows it records — all but a block's header,
-//! `pgdt_core::CopyHeader`, which the scanner parses below this crate and a
+//! `pgdt_core::BlockHeader`, which the scanner builds below this crate and a
 //! block holds as it is. **An edit here, or to that header, is the edit that
 //! asks whether [`crate::CACHE_FORMAT_VERSION`] bumps**, though not the only
 //! one: a new way of choosing what an unchanged field holds asks it too,

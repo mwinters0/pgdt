@@ -20,9 +20,9 @@
 
 use pgdt_core::{Result, RowEndingRefusal};
 use pgdt_dump::internal::{
-    ChunkCarry, ChunkPass, CopyScannerExt, FieldFold, PieceEndings, RowEnding, StreamedLine,
+    ChunkCarry, ChunkPass, FieldFold, PieceEndings, RowEnding, ScannerExt, StreamedLine,
 };
-use pgdt_dump::{CopyEnd, CopyScanner, Event, ScannedLine};
+use pgdt_dump::{CopyEnd, Event, ScannedLine, Scanner};
 use pgdt_model::internal::{Recorder, RowObserver};
 
 /// Where a piece's first byte sits relative to the rows.
@@ -131,7 +131,7 @@ pub(super) fn scan_piece(
     // which this loop cannot raise: it never claims end of file, so a piece
     // out of bytes reports no terminator rather than an unterminated block.
     // Deciding that is the leader's, the only party that knows.
-    let mut scanner = CopyScanner::resume(start, Some((0, 0))).recording_endings();
+    let mut scanner = Scanner::resume(start, Some((0, 0))).recording_endings();
     let mut rows = 0u64;
     let mut terminator = None;
 

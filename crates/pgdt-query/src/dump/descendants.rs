@@ -19,13 +19,13 @@
 use std::collections::BTreeSet;
 
 use pgdt_core::Error;
-use pgdt_model::{CopyBlock, DumpIndex, TableName};
+use pgdt_model::{Block, DumpIndex, TableName};
 
 use super::hypertables::{ReadNotes, Verdict};
 use crate::options::Inheritance;
 
 /// The table a key of [`DatabaseMetadata::tables`] names, in `database`: its
-/// schema up to the first `.`, as [`pgdt_core::CopyHeader::matches`] splits a
+/// schema up to the first `.`, as [`pgdt_core::BlockHeader::matches`] splits a
 /// qualified name.
 pub(super) fn declared_name(database: Option<&str>, key: &str) -> TableName {
     let (schema, table) = match key.split_once('.') {
@@ -70,11 +70,11 @@ pub(super) fn listed_tables(index: &DumpIndex) -> Vec<TableName> {
 /// What a read of one table reads ([`table_read`]).
 pub(super) struct TableRead {
     /// Its own blocks and every descendant's, in file order.
-    pub(super) blocks: Vec<CopyBlock>,
+    pub(super) blocks: Vec<Block>,
     /// The blocks written through a partition root above it that hold its
     /// descendants' rows, in file order: what a partitioned table below its
     /// root, holding no block, settles its columns from when read alone.
-    pub(super) through: Vec<CopyBlock>,
+    pub(super) through: Vec<Block>,
     /// Why a read of it cannot be made, under each mode, where it cannot.
     pub(super) refused: Refusals,
     /// What a read of it hears of TimescaleDB's catalog, under each mode.
@@ -150,7 +150,7 @@ impl Refused {
 
     /// Blocks written through a root, refusing a read of what they hold: the
     /// first's root, every one's address; `None` where there are none.
-    fn through(blocks: &[(String, &CopyBlock)]) -> Option<Self> {
+    fn through(blocks: &[(String, &Block)]) -> Option<Self> {
         let (root, _) = blocks.first()?;
         let header_offsets = blocks.iter().map(|(_, block)| block.address.header_offset).collect();
         Some(Self::Through { root: root.clone(), header_offsets })

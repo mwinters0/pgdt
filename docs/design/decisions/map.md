@@ -72,7 +72,7 @@ collation's `deterministic` (I42) and a base type's `typdelim`, `,` unstated (I2
 
 ### D133 TimescaleDB's catalog rows are recorded as text on their own blocks, on the leader's loop, at every level
 A `_timescaledb_catalog` block a conclusion reads keeps its rows as unescaped text (a field not UTF-8 as escaped) on its
-`CopyBlock`, recorded by every mapping pass at every statistics level, never by an interior worker; what they conclude
+`Block`, recorded by every mapping pass at every statistics level, never by an interior worker; what they conclude
 is derived per database on read (`TimescaleDb::of`), never persisted. Detection is correctness, not presentation, so no
 level skips it; one owner per fact (D34) puts the rows on the block whose span carries the database; a recipe change
 then moves no cache byte. Rejected: a field on `DatabaseMetadata`, which is stated at a database's first block, before
@@ -88,7 +88,7 @@ scanner measures each row, held or streamed (D138), as a `ScannedLine`, the inte
 its charge from; a back-fill holds it to the record as it does the row count. Rejected: persisting the charge, which
 moves with the build; recording it at the data level only, which a metadata-level parse finds for free; showing it in
 `info`'s default listing: it is an offset, beside the four `--detail` adds, and a line refused names itself; folding
-an `Option<ScannedLine>` per row, where `CopyScanner` holds a row's length against the longest's. Evidence:
+an `Option<ScannedLine>` per row, where `Scanner` holds a row's length against the longest's. Evidence:
 `pgdt-mapping`'s `tests/longest_line.rs`, `runs/count-pair-33.26-20261112/`.
 
 ### D167 A block's identity is derived from its address, ordered in dump order, and never persisted
@@ -103,7 +103,7 @@ Reopens: an identity that must outlive its process. Code: `pgdt_model::BlockId`.
 tests and `tests/pruning.rs`, which key on it.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
-`CopyBlock` holds what it holds rows of (`header`, `partition_root`), where it is (`BlockAddress`, four offsets,
+`Block` holds what it holds rows of (`header`, `partition_root`), where it is (`BlockAddress`, four offsets,
 `BlockId` from the header's) and what a pass found (`BlockRecord`): count, census, statistics, refusals, recorded rows,
 longest line, each offset in it from the block's data, so a record means the same at any address. The record is behind
 an `Arc`: a map, a table's read or a plan copies a reference, and the two that change one, the back-fill and a query's
@@ -111,7 +111,7 @@ census over a metadata-level table, copy it on write (`Arc::make_mut`). A replay
 alone; a dynamic filter takes the record of the block it enters from its plan, by id. An `INSERT` run is one too.
 Rejected: one struct holding all three, which an address that is not a file offset, or a run's rows, would each have to
 carve; a record unshared, every clone copying its census; a segment holding the block, every cut copying it. Code:
-`pgdt_model::CopyBlock`. Evidence: `pgdt-query`'s `a_replay_holds_no_block_s_statistics`.
+`pgdt_model::Block`. Evidence: `pgdt-query`'s `a_replay_holds_no_block_s_statistics`.
 
 ### D169 One recorder takes a block's rows, a held row split once, and a piece observes rows alone
 `Recorder` holds what a pass records of a block — census and unrepresentable count (D96), observer, rows as text — and

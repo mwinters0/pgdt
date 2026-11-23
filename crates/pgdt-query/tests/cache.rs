@@ -1547,7 +1547,7 @@ mod encoding {
             assert!(
                 run.index.spans.iter().any(|span| matches!(
                     &span.body,
-                    SpanBody::Data(DataBlock::Copy(block)) if block.record.statistics.as_ref().is_some_and(
+                    SpanBody::Data(DataBlock::Rows(block)) if block.record.statistics.as_ref().is_some_and(
                         |statistics| statistics.columns.iter().flatten().any(|column| {
                             column.listed_groups(BoundsSet::Primary).is_some()
                                 && column.dictionary.is_some()

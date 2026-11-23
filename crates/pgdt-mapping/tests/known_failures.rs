@@ -86,7 +86,7 @@ async fn check(case: &Case, path: &Path) -> Result<(), String> {
             let mut bare = Vec::new();
             for span in &spans {
                 let table = match &span.body {
-                    SpanBody::Data(DataBlock::Copy(block)) => block.header.table.clone(),
+                    SpanBody::Data(DataBlock::Rows(block)) => block.header.table.clone(),
                     _ => continue,
                 };
                 data += 1;

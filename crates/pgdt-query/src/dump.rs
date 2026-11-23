@@ -15,7 +15,7 @@ use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{Held, Opened, SourceWatch};
 use pgdt_io::{Arrangement, ByteRangeSource};
 use pgdt_mapping::MapRun;
-use pgdt_model::{CopyBlock, DumpIndex, DumpMetadata, TableName};
+use pgdt_model::{Block, DumpIndex, DumpMetadata, TableName};
 
 use crate::options::{Inheritance, QueryOptions};
 use crate::predicate::{ComparisonNote, column_divergences};
@@ -274,11 +274,11 @@ pub struct Table {
     watch: Arc<SourceWatch>,
     metadata: Option<Arc<DumpMetadata>>,
     name: TableName,
-    blocks: Vec<CopyBlock>,
+    blocks: Vec<Block>,
     /// The blocks written through a partition root above it holding its
     /// descendants' rows, which a read of it alone settles its columns from
     /// where it holds no other.
-    through: Vec<CopyBlock>,
+    through: Vec<Block>,
     /// Why a read of it refuses under each mode, where one does.
     refused: Refusals,
     /// What a read of it hears of TimescaleDB's catalog under each mode,
@@ -303,7 +303,7 @@ impl Table {
 
     /// Every block a read of the table reads, its descendants' included, in
     /// file order: what it holds, whichever mode a query reads it in.
-    pub fn blocks(&self) -> &[CopyBlock] {
+    pub fn blocks(&self) -> &[Block] {
         &self.blocks
     }
 
@@ -337,7 +337,7 @@ impl Table {
 
     /// The schema a query of this table under `options` resolves, its
     /// columns settled from `blocks`.
-    fn schema_over(&self, blocks: &[CopyBlock], options: &QueryOptions) -> Result<ResolvedSchema> {
+    fn schema_over(&self, blocks: &[Block], options: &QueryOptions) -> Result<ResolvedSchema> {
         let database = self.name.database.as_deref();
         let table = self.name.qualified_name();
         table_schema(database, &table, blocks, self.metadata.as_deref(), options)
@@ -348,9 +348,9 @@ impl Table {
     /// holding the table's own rows — naming it, and not as the partition
     /// root its partitions' rows were written through (I93) — or the
     /// table's refusal under that mode.
-    fn read(&self, options: &QueryOptions) -> Result<Cow<'_, [CopyBlock]>> {
+    fn read(&self, options: &QueryOptions) -> Result<Cow<'_, [Block]>> {
         let table = self.name.qualified_name();
-        let own = |block: &CopyBlock| {
+        let own = |block: &Block| {
             block.header.qualified_name() == table && block.partition_root.is_none()
         };
         if let Some(refused) = self.refused.of(&self.name, options.inheritance) {
@@ -368,7 +368,7 @@ impl Table {
     /// `read`: `read`, or where it reads none — a partitioned table read
     /// alone — every block it holds, or with none, those written through its
     /// root (`docs/design/decisions.md`, "D132").
-    fn columns_from<'a>(&'a self, read: &'a [CopyBlock]) -> &'a [CopyBlock] {
+    fn columns_from<'a>(&'a self, read: &'a [Block]) -> &'a [Block] {
         match (read.is_empty(), self.blocks.is_empty()) {
             (false, _) => read,
             (true, false) => &self.blocks,

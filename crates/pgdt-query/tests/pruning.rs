@@ -23,9 +23,7 @@ use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSizing};
-use pgdt_model::{
-    BlockId, Bounds, BoundsSet, ColumnStatistics, CopyBlock, DumpIndex, StatisticsView,
-};
+use pgdt_model::{Block, BlockId, Bounds, BoundsSet, ColumnStatistics, DumpIndex, StatisticsView};
 use pgdt_query::{
     EarlyStop, Expr, PlanNote, PlanNoteKind, Predicate, PredicateOp, QueryOptions, TablePartitions,
 };
@@ -270,7 +268,7 @@ fn changed(query: Query, change: impl FnOnce(QueryOptions) -> QueryOptions) -> Q
 /// comparison oracle's values for its declared type
 /// (`docs/design/decisions.md`, "D71").
 fn literals(
-    blocks: &[&CopyBlock],
+    blocks: &[&Block],
     column: usize,
     oracle: &BTreeMap<String, Vec<String>>,
     rng: &mut Rng,
@@ -566,7 +564,7 @@ async fn check_fixture(
     .unwrap();
     let gathered_cache = cache::colocated_path(&dump);
 
-    let mut tables: BTreeMap<(Option<String>, String), Vec<&CopyBlock>> = BTreeMap::new();
+    let mut tables: BTreeMap<(Option<String>, String), Vec<&Block>> = BTreeMap::new();
     for (database, block) in
         index.blocks_with_database().filter(|(_, b)| b.record.statistics.is_some())
     {
@@ -1004,7 +1002,7 @@ async fn statistics_gathered_under_another_declared_type_prune_nothing() {
     assert!(pruned(&notes).unwrap().0 > 0);
 
     for span in &mut index.spans {
-        if let pgdt_model::SpanBody::Data(pgdt_model::DataBlock::Copy(block)) = &mut span.body
+        if let pgdt_model::SpanBody::Data(pgdt_model::DataBlock::Rows(block)) = &mut span.body
             && block.header.table == "ordered"
         {
             let mut statistics = (**block.record.statistics.as_ref().unwrap()).clone();
@@ -1221,7 +1219,7 @@ async fn a_pruned_query_reads_nothing_deep_inside_a_skipped_run() {
 
 /// Where the line of `public.ordered` whose `id` is `id` ends: the byte after
 /// its LF.
-fn ordered_line_end(dump: &Path, block: &CopyBlock, id: u32) -> u64 {
+fn ordered_line_end(dump: &Path, block: &Block, id: u32) -> u64 {
     let bytes = std::fs::read(dump).unwrap();
     let data = &bytes[block.address.data_offset as usize..block.address.terminator_offset as usize];
     let mut at = block.address.data_offset;

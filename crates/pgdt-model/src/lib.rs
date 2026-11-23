@@ -30,7 +30,7 @@ pub use persisted::catalog::{
     PartitionOf, TableDef, TableReference, TypeDef, TypeKind,
 };
 pub use persisted::span::{
-    BlockAddress, BlockRecord, CopyBlock, DataBlock, DumpIndex, LabelPlacement, LargeObjectRegion,
+    Block, BlockAddress, BlockRecord, DataBlock, DumpIndex, LabelPlacement, LargeObjectRegion,
     LongestLine, RowSyntax, Span, SpanBody, SpanText, TocHeader,
 };
 pub use persisted::statistics::{

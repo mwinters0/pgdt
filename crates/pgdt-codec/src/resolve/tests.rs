@@ -486,7 +486,7 @@ fn diagnostic_carries_the_declared_string_when_present() {
 /// `DumpMetadata::database` selects by the attributed database's *name*, not by
 /// which database's DDL mentions the table first — asserted by giving two
 /// databases different declared types for the same qualified table name.
-/// The caller knows which database applies from the matched `CopyBlock`'s
+/// The caller knows which database applies from the matched `Block`'s
 /// own attribution.
 #[test]
 fn database_selects_by_attributed_name_not_by_first_match() {

@@ -344,7 +344,7 @@ impl BlockCache {
     /// streaming path too, so what a decline saves is the block slots.
     ///
     /// **It does not hold on the query path, and `KD23` is that defect.** A
-    /// query partition is cut over a whole `CopyBlock` rather than through
+    /// query partition is cut over a whole `Block` rather than through
     /// [`Partitioning::window_end`]'s window, so a held batch can pin several
     /// units where this charges one. The decline it draws on a large-block
     /// file is accepted rather than worked around: it is reported

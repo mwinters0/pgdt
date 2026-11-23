@@ -195,7 +195,7 @@ async fn a_query_s_factor_is_its_columns_and_terms_largest() {
     use pgdt_io::LocalFileSource;
     use pgdt_mapping::map_file;
     use pgdt_mapping::statistics::StatisticsRequest;
-    use pgdt_model::CopyBlock;
+    use pgdt_model::Block;
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("factors.sql");
@@ -218,7 +218,7 @@ async fn a_query_s_factor_is_its_columns_and_terms_largest() {
     )
     .await
     .unwrap();
-    let matches: Vec<CopyBlock> = run.index.blocks().cloned().collect();
+    let matches: Vec<Block> = run.index.blocks().cloned().collect();
     let factor = |columns: &[&str], filter: Vec<Predicate>| {
         let query_options = QueryOptions {
             projection: Some(columns.iter().map(|c| c.to_string()).collect()),
@@ -262,7 +262,7 @@ async fn a_planned_replay_hands_its_factor_to_the_instrument() {
     use pgdt_io::LocalFileSource;
     use pgdt_mapping::map_file;
     use pgdt_mapping::statistics::StatisticsRequest;
-    use pgdt_model::CopyBlock;
+    use pgdt_model::Block;
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("planned.sql");
@@ -284,7 +284,7 @@ async fn a_planned_replay_hands_its_factor_to_the_instrument() {
     )
     .await
     .unwrap();
-    let matches: Vec<CopyBlock> = run.index.blocks().cloned().collect();
+    let matches: Vec<Block> = run.index.blocks().cloned().collect();
     let plan = |columns: &[&str], filter: Vec<Predicate>| {
         let query_options = QueryOptions {
             projection: Some(columns.iter().map(|c| c.to_string()).collect()),

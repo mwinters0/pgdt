@@ -26,7 +26,7 @@ use pgdt_mapping::internal::{
     believed_under, declared_column, dictionary_holds_field_text, keeps_sums, stored_resolution,
 };
 use pgdt_model::{
-    BlockId, Bounds, ColumnDictionary, CopyBlock, DumpMetadata, Sortedness, StatisticsView,
+    Block, BlockId, Bounds, ColumnDictionary, DumpMetadata, Sortedness, StatisticsView,
     UnrepresentableTier,
 };
 
@@ -116,7 +116,7 @@ pub struct Bound {
 /// (`docs/design/decisions.md`, "D97", "D98").
 pub(crate) fn table_summary(
     database: Option<&str>,
-    blocks: &[CopyBlock],
+    blocks: &[Block],
     metadata: Option<&DumpMetadata>,
     resolved: &ResolvedSchema,
     semantics: ComparisonSemantics,
@@ -400,7 +400,7 @@ impl<'a> Accumulator<'a> {
 /// ([`compare_keys_stored`]). Partitions are not cut at block boundaries
 /// to spare the third condition (`docs/design/decisions.md`, "D51").
 pub(crate) fn partition_orders(
-    matches: &[CopyBlock],
+    matches: &[Block],
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     resolved: &ResolvedSchema,
@@ -420,7 +420,7 @@ pub(crate) fn partition_orders(
 /// (`docs/design/decisions.md`, "D98") — and `None` wherever it proves
 /// nothing.
 fn column_order(
-    matches: &[CopyBlock],
+    matches: &[Block],
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     resolved: &ResolvedSchema,

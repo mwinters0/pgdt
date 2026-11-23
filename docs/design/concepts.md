@@ -136,8 +136,8 @@ the gate is blind").
 
 ## The `COPY` format
 
-A `COPY` header, and the text format's rows and fields: split, unescaped,
-escaped ([`decisions.md`](decisions.md), "The scanner").
+A `COPY` header line, and the text format's rows and fields: split,
+unescaped, escaped ([`decisions.md`](decisions.md), "The scanner").
 
 - **pgdt-core** — `copy.rs`: the scanner, the decoders, the batcher and the
   gatherer all read it, so it sits below them all (D68).
@@ -207,6 +207,10 @@ The spans tiling a dump and the `COPY` blocks among them, the builder that
 extends a map, and what is found wrong with the file
 ([`decisions.md`](decisions.md), "The file map and the preamble").
 
+- **pgdt-core** — `header.rs`: a block's header, the table it holds rows of
+  and their columns, a `COPY` block's parsed and a run's founded, which the
+  cache persists as it is, so it sits below the model and the parsers both
+  (D68).
 - **pgdt-model** — `persisted/span.rs`: the spans and their blocks as the
   cache persists them, each block its row syntax, header, address and record
   (D68, D168), an `INSERT` run a block of its own syntax (D33); `span.rs`: what
@@ -286,7 +290,7 @@ Persisting a map and reloading it, the dump it was saved from identified
 format is pgdt-model's, `CACHE_FORMAT_VERSION` at that crate's root.
 
 - **pgdt-model** — `persisted.rs`: the namespace holding every shape the
-  cache persists but a block's header, `pgdt-core`'s `CopyHeader`, and
+  cache persists but a block's header, `pgdt-core`'s `BlockHeader`, and
   nothing else, each shape's file claimed by its own concept, so an edit
   under it, or to that header, is the one asking whether the format bumps
   (D68).

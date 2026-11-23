@@ -1,6 +1,6 @@
 use super::*;
-use crate::scan::{CopyScanner, Event};
-use pgdt_core::CopyHeader;
+use crate::scan::{Event, Scanner};
+use pgdt_core::BlockHeader;
 use pgdt_model::{
     CompressedContainer, DataBlock, DiagnosticKind, Finding, LabelPlacement, RowSyntax, Span,
     SpanBody, TocHeader, TypeKind,
@@ -16,7 +16,7 @@ fn feed(builder: &mut Builder, offset: &mut u64, lines: &[&str]) {
         text.extend_from_slice(line.as_bytes());
         text.push(b'\n');
     }
-    let mut scanner = CopyScanner::resume(*offset, None);
+    let mut scanner = Scanner::resume(*offset, None);
     while let Some(event) = scanner.next_event(&text, true).unwrap() {
         match event {
             Event::Line(line) => builder.feed_line(&line),
@@ -113,7 +113,7 @@ fn a_data_entry_keeps_its_own_span_when_disable_triggers_intervenes() {
     );
     let header_offset = offset;
     builder.on_copy_start(CopyStart {
-        header: CopyHeader {
+        header: BlockHeader {
             schema: Some("public".to_string()),
             table: "t".to_string(),
             columns: vec!["id".to_string()],
@@ -182,7 +182,7 @@ fn an_insert_run_absorbs_its_data_entry_and_owns_it() {
     assert!(spans[0].toc_owned);
     assert_eq!(spans[0].toc.as_ref().map(|t| t.kind.as_str()), Some("TABLE DATA"));
     match &spans[0].body {
-        SpanBody::Data(DataBlock::Copy(run)) if run.syntax == RowSyntax::Insert => {
+        SpanBody::Data(DataBlock::Rows(run)) if run.syntax == RowSyntax::Insert => {
             assert_eq!(run.header.qualified_name(), "public.widgets");
             assert_eq!(run.header.columns, ["column1", "column2"]);
             assert_eq!(run.record.row_count, 2);
@@ -216,7 +216,7 @@ fn an_insert_run_folds_the_same_way_when_its_lines_take_the_slow_path() {
     ]);
     assert_eq!(spans.len(), 1);
     match &spans[0].body {
-        SpanBody::Data(DataBlock::Copy(run)) if run.syntax == RowSyntax::Insert => {
+        SpanBody::Data(DataBlock::Rows(run)) if run.syntax == RowSyntax::Insert => {
             assert_eq!(run.header.qualified_name(), "public.widgets");
             assert_eq!(run.record.row_count, 4);
         }
@@ -234,7 +234,7 @@ fn a_run_counts_its_tuples_and_closes_before_a_block() {
         INSERT INTO public.t VALUES\n\t(3, 'c');\n\
         COPY public.u (a) FROM stdin;\n1\n\\.\n";
     let mut builder = Builder::new();
-    let mut scanner = CopyScanner::new();
+    let mut scanner = Scanner::new();
     while let Some(event) = scanner.next_event(text, true).unwrap() {
         match event {
             Event::RunStart(start) => builder.on_run_start(*start),
@@ -253,7 +253,7 @@ fn a_run_counts_its_tuples_and_closes_before_a_block() {
         .finish(offset)
         .into_iter()
         .filter_map(|span| match span.body {
-            SpanBody::Data(DataBlock::Copy(block)) => {
+            SpanBody::Data(DataBlock::Rows(block)) => {
                 Some((block.syntax, block.header.qualified_name(), block.record.row_count))
             }
             _ => None,
@@ -280,7 +280,7 @@ fn a_table_whose_name_extends_the_runs_own_starts_a_new_run() {
     let runs: Vec<_> = spans
         .iter()
         .filter_map(|s| match &s.body {
-            SpanBody::Data(DataBlock::Copy(run)) if run.syntax == RowSyntax::Insert => {
+            SpanBody::Data(DataBlock::Rows(run)) if run.syntax == RowSyntax::Insert => {
                 Some((run.header.table.as_str(), run.record.row_count))
             }
             _ => None,
@@ -374,7 +374,7 @@ fn a_data_span_carries_the_toc_header_its_data_for_name_comment_parsed_to() {
     );
     let header_offset = offset;
     builder.on_copy_start(CopyStart {
-        header: CopyHeader {
+        header: BlockHeader {
             schema: Some("public".to_string()),
             table: "t".to_string(),
             columns: vec!["id".to_string()],
@@ -521,7 +521,7 @@ fn a_copy_block_with_no_comment_of_its_own_resets_inheritance() {
     );
     let header_offset = offset;
     builder.on_copy_start(CopyStart {
-        header: CopyHeader {
+        header: BlockHeader {
             schema: Some("public".to_string()),
             table: "t".to_string(),
             columns: vec!["id".to_string()],
@@ -817,7 +817,7 @@ fn snapshot_tiles_the_prefix_seen_so_far_at_every_copy_end() {
 
     let header_offset = offset;
     builder.on_copy_start(CopyStart {
-        header: CopyHeader {
+        header: BlockHeader {
             schema: Some("public".to_string()),
             table: "t".to_string(),
             columns: vec!["id".to_string()],

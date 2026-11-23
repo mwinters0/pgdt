@@ -44,7 +44,7 @@ async fn gathered_at(
     options: ScanOptions,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
-    block: &CopyBlock,
+    block: &Block,
     plan: &StatisticsBackfill,
 ) -> BlockStatistics {
     let (cancel, account, ledger) = (CancellationToken::new(), Arc::default(), Ledger::unlimited());

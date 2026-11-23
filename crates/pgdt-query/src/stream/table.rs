@@ -11,7 +11,7 @@ use futures::Stream;
 
 use pgdt_codec::ResolvedSchema;
 use pgdt_core::Result;
-use pgdt_model::{CopyBlock, DumpMetadata};
+use pgdt_model::{Block, DumpMetadata};
 
 use super::note::{EarlyStop, PlanNote};
 use super::replay::plan::{line_charge, plan_table};
@@ -219,7 +219,7 @@ impl StreamShared {
 pub(crate) fn table_schema(
     database: Option<&str>,
     table: &str,
-    blocks: &[CopyBlock],
+    blocks: &[Block],
     metadata: Option<&DumpMetadata>,
     query_options: &QueryOptions,
 ) -> Result<ResolvedSchema> {
@@ -237,7 +237,7 @@ pub(crate) fn table_schema(
 pub(crate) fn table_line_charge(
     database: Option<&str>,
     table: &str,
-    blocks: &[CopyBlock],
+    blocks: &[Block],
     metadata: Option<&DumpMetadata>,
     query_options: &QueryOptions,
     chunk: usize,

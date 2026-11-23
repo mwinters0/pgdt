@@ -1,12 +1,12 @@
 # P8.3.9 — The carry holds a unit across lines: notes
 
 Slice 8.3.9 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md). No format
-change, and nothing outside its tests holds a unit yet: `CopyScanner::hold` is
+change, and nothing outside its tests holds a unit yet: `Scanner::hold` is
 the run state's to call, which `8.3.10` builds.
 
 ## What the next slices inherit
 
-- **`CopyScanner::hold(Some(at))` and `hold(None)`** keep a unit unconsumed
+- **`Scanner::hold(Some(at))` and `hold(None)`** keep a unit unconsumed
   though scanned: `take_consumed` answers the bytes before it, `ahead()` the
   bytes scanned past it, which the next buffer begins with and the scanner
   reads on past. `at` lies in the buffer, at or before `position()`. The run

@@ -4,19 +4,19 @@
 
 use std::sync::Arc;
 
-use pgdt_core::{CopyHeader, split_fields};
+use pgdt_core::{BlockHeader, split_fields};
 
 use super::catalog::{Catalog, regclass_name};
 use super::*;
 use crate::{
-    BlockAddress, BlockRecord, CopyBlock, DataBlock, DatabaseMetadata, DumpIndex, DumpMetadata,
+    Block, BlockAddress, BlockRecord, DataBlock, DatabaseMetadata, DumpIndex, DumpMetadata,
     Extension, Span, SpanBody,
 };
 
 /// A catalog block of `table` naming `columns`, holding `rows`, each row's
 /// fields tab-separated as `COPY` writes them.
 fn block(table: &str, columns: &str, rows: &[&str]) -> Span {
-    let header = CopyHeader {
+    let header = BlockHeader {
         schema: Some(CATALOG_SCHEMA.to_owned()),
         table: table.to_owned(),
         columns: columns.split(", ").map(str::to_owned).collect(),
@@ -26,7 +26,7 @@ fn block(table: &str, columns: &str, rows: &[&str]) -> Span {
             rows.iter().map(|row| split_fields(row.as_bytes()).map(recorded_field).collect());
         Box::new(RecordedRows { rows: rows.collect() })
     });
-    let block = CopyBlock {
+    let block = Block {
         syntax: crate::RowSyntax::Copy,
         header,
         partition_root: None,
@@ -49,7 +49,7 @@ fn block(table: &str, columns: &str, rows: &[&str]) -> Span {
         text: None,
         toc: None,
         toc_owned: false,
-        body: SpanBody::Data(DataBlock::Copy(block)),
+        body: SpanBody::Data(DataBlock::Rows(block)),
     }
 }
 
@@ -273,7 +273,7 @@ fn a_regclass_reads_as_its_qualified_name() {
 
 #[test]
 fn only_the_catalog_tables_a_conclusion_reads_are_recorded() {
-    let header = |schema: &str, table: &str| CopyHeader {
+    let header = |schema: &str, table: &str| BlockHeader {
         schema: Some(schema.to_owned()),
         table: table.to_owned(),
         columns: vec![],

@@ -8,7 +8,7 @@ use pgdt_io::{
     ByteRangeSource, Parallelism, Partitioning, RetainedUnit, WorkerMemory,
     internal::{cut, worker_count},
 };
-use pgdt_model::{BlockId, CopyBlock};
+use pgdt_model::{Block, BlockId};
 
 use super::segment::{Segment, SegmentEntry};
 use crate::stream::note::PlanNote;
@@ -130,7 +130,7 @@ fn compressed_first_pass(source: &dyn ByteRangeSource) -> Option<PlanNote> {
 /// first round (`KD57`).
 ///
 /// Deficiency register: `deficiency: KD23` — the cut here is over a whole
-/// `CopyBlock` rather than through the leader's window, so a piece spans as
+/// `Block` rather than through the leader's window, so a piece spans as
 /// many units as the region holds over the worker count and a held batch's
 /// `max_source_span` can pin several decoded blocks where
 /// [`pgdt_io::RetainedUnit::Partition`] bills one;
@@ -139,7 +139,7 @@ fn compressed_first_pass(source: &dyn ByteRangeSource) -> Option<PlanNote> {
 /// recorded decision either way.
 pub(super) fn plan_partitions(
     source: &dyn ByteRangeSource,
-    matches: &[CopyBlock],
+    matches: &[Block],
     kept: &BTreeMap<BlockId, Vec<Range<u64>>>,
     parallelism: Parallelism,
     max_source_span: Option<usize>,
@@ -269,7 +269,7 @@ pub(super) fn plan_partitions(
 /// into the pieces each block's `advice` permits, and group them into at most
 /// `workers` sub-streams ([`distribute`]), byte-balanced over what they read.
 pub(in crate::stream) fn cut_blocks(
-    matches: &[CopyBlock],
+    matches: &[Block],
     kept: &BTreeMap<BlockId, Vec<Range<u64>>>,
     advice: &[Partitioning],
     workers: usize,

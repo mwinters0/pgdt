@@ -3,7 +3,7 @@
 
 use pgdt_codec::SchemaMode;
 use pgdt_codec::compare::ComparisonSemantics;
-use pgdt_core::CopyHeader;
+use pgdt_core::BlockHeader;
 use pgdt_model::{BlockId, TableName};
 
 use crate::options::QueryOptions;
@@ -33,7 +33,7 @@ pub struct ResumeToken {
 
 #[derive(Debug, Clone)]
 pub(super) struct InCopyResume {
-    pub(super) header: CopyHeader,
+    pub(super) header: BlockHeader,
     pub(super) block: BlockId,
     /// The block's address, where its scanner resumes reporting it.
     pub(super) header_offset: u64,

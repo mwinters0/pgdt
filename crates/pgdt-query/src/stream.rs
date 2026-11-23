@@ -3,7 +3,7 @@
 //!
 //! A [`TablePartitions`] plan, made by [`Table::plan`](crate::Table::plan),
 //! yields its partitions, the whole table in file order, and a serial resume,
-//! each a [`TableStream`] built on [`CopyScanner`](pgdt_dump::CopyScanner)
+//! each a [`TableStream`] built on [`Scanner`](pgdt_dump::Scanner)
 //! and [`RowBatcher`](crate::batch::RowBatcher).
 //! [`ResumeToken`] resumes a consumption within the same process; it holds no
 //! public fields (`docs/design/decisions.md`, "D49").

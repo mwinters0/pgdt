@@ -21,7 +21,7 @@ use super::*;
 use crate::ddl::dump_metadata_from_spans;
 use crate::lex::standard_conforming_strings;
 use crate::map::Builder;
-use crate::scan::{ChunkedScanner, CopyScanner, Event, ReadOptions};
+use crate::scan::{ChunkedScanner, Event, ReadOptions, Scanner};
 
 /// A `TABLE DATA` entry: its schema and name, as its TOC comment gives them.
 type Entry = (String, String);
@@ -78,7 +78,7 @@ fn copy_blocks(text: &[u8]) -> BTreeMap<Entry, Block> {
 
 /// The DDL an `INSERT` dump declares, read as the map reads it.
 fn declared(text: &[u8]) -> DumpMetadata {
-    let mut scanner = CopyScanner::new();
+    let mut scanner = Scanner::new();
     let mut builder = Builder::new();
     while let Some(event) = scanner.next_event(text, true).unwrap() {
         match event {
@@ -384,7 +384,7 @@ fn scanned(
     chunk_size: usize,
 ) -> (usize, Vec<Range<usize>>, Vec<Vec<String>>) {
     let read = ReadOptions::default().with_chunk_size(chunk_size);
-    let mut chunked = ChunkedScanner::new(CopyScanner::new(), text.len() as u64, read);
+    let mut chunked = ChunkedScanner::new(Scanner::new(), text.len() as u64, read);
     let (mut runs, mut tuples, mut since, mut columns) = (0, Vec::new(), 0, Vec::new());
     loop {
         let mut chunk = chunked.next_chunk_of(text).unwrap();

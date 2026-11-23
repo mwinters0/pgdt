@@ -2001,7 +2001,7 @@ rather than built, with no scanner, no census and no splice anywhere in the
 process: about as much a block as the `parse` that built it, and 5,279 B a block
 more than the preamble leg. `info`'s peak is its report, which holds every block's
 resolved schema at once (`block_resolutions`, `crates/pgdt/src/info/labels.rs`) beside a
-finished index carrying what the preamble has not reached, each `CopyBlock` and
+finished index carrying what the preamble has not reached, each `Block` and
 its data spans, so the gap between the two legs is those two terms, both per
 `COPY` block by construction.
 

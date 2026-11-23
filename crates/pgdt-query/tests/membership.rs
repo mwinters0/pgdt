@@ -32,7 +32,7 @@ use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache};
 use pgdt_io::{LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSelection, StatisticsSizing};
-use pgdt_model::{BoundsSet, CopyBlock, DumpIndex, StatisticsView};
+use pgdt_model::{Block, BoundsSet, DumpIndex, StatisticsView};
 use pgdt_query::{ComparisonNote, EarlyStop, Expr, PlanNote, Predicate, PredicateOp, QueryOptions};
 
 mod common;
@@ -181,11 +181,7 @@ async fn gathered(dump: &Path) -> (tempfile::TempDir, PathBuf, DumpIndex) {
 /// entries, each also spelled with a trailing `0` — the same number for a
 /// fraction, the next text or a refusal elsewhere — and the committed
 /// oracle's values for its declared type (`docs/design/decisions.md`, "D71").
-fn pool(
-    blocks: &[&CopyBlock],
-    column: usize,
-    oracle: &BTreeMap<String, Vec<String>>,
-) -> Vec<String> {
+fn pool(blocks: &[&Block], column: usize, oracle: &BTreeMap<String, Vec<String>>) -> Vec<String> {
     let mut out = BTreeSet::new();
     let mut declared = None;
     for block in blocks {
@@ -345,7 +341,7 @@ async fn check_fixture(
     let gathered_cache = cache::colocated_path(&dump);
     let caches = (dump.as_path(), plain.as_path(), gathered_cache.as_path());
 
-    let mut tables: BTreeMap<(Option<String>, String), Vec<&CopyBlock>> = BTreeMap::new();
+    let mut tables: BTreeMap<(Option<String>, String), Vec<&Block>> = BTreeMap::new();
     for (database, block) in
         index.blocks_with_database().filter(|(_, b)| b.record.statistics.is_some())
     {

@@ -2,7 +2,7 @@
 
 Slice 8.3.11 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md). No format
 change, and still nothing outside its tests holds a unit: the run state that
-calls `CopyScanner::hold` is `8.3.10`'s.
+calls `Scanner::hold` is `8.3.10`'s.
 
 ## What the next slices inherit
 

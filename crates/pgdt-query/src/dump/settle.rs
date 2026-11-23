@@ -8,7 +8,7 @@ use std::sync::Arc;
 use pgdt_codec::SchemaMode;
 #[cfg(feature = "introspect")]
 use pgdt_core::internal::statistics_loaded;
-use pgdt_core::{CopyHeader, Error, Result};
+use pgdt_core::{BlockHeader, Error, Result};
 use pgdt_dump::cache::{CacheMode, Held, Opened, SourceWatch};
 use pgdt_dump::internal::{announce_read_loop, scan_preamble};
 use pgdt_dump::{ReadOptions, ScanOptions, attach_text};
@@ -17,7 +17,7 @@ use pgdt_mapping::internal::{
     MapStop, Pass, PassContext, ReadContext, Reread, Target, map_forward, reread_rows, splice,
 };
 use pgdt_model::timescaledb::TimescaleDb;
-use pgdt_model::{CopyBlock, DumpIndex, DumpMetadata, TableName};
+use pgdt_model::{Block, DumpIndex, DumpMetadata, TableName};
 use tokio_util::sync::CancellationToken;
 
 use super::descendants::{TableRead, declared_name, listed_tables, table_read};
@@ -166,7 +166,7 @@ impl ColdPass<'_> {
         }
         // Extend the map until the selected table is settled. No rows come
         // out of this.
-        let selects = |database: Option<&str>, header: &CopyHeader| {
+        let selects = |database: Option<&str>, header: &BlockHeader| {
             selector.selects_block(database, header.schema.as_deref(), &header.table)
         };
         let target: Option<Target<'_>> = match extent {
@@ -232,7 +232,7 @@ impl ColdPass<'_> {
         read: &ReadContext<'_>,
         metadata: Option<&DumpMetadata>,
         database: Option<&str>,
-        blocks: &mut [CopyBlock],
+        blocks: &mut [Block],
     ) -> Result<()> {
         let lacking: Vec<usize> =
             (0..blocks.len()).filter(|&i| blocks[i].record.census.is_none()).collect();

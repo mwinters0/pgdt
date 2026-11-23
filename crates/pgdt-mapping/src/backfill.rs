@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 use pgdt_dump::internal::{Drawing, FieldFold, announce_read_loop, finish_block};
-use pgdt_dump::{ChunkedScanner, CopyEnd, CopyScanner, Event};
+use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
 use pgdt_model::{
-    BlockId, BlockRecord, BlockStatistics, CopyBlock, DataBlock, DumpIndex, DumpMetadata,
+    Block, BlockId, BlockRecord, BlockStatistics, DataBlock, DumpIndex, DumpMetadata,
     PostgresInvalidValues, RowSyntax, Span, SpanBody,
     internal::{BlockRecordExt, Recorder},
 };
@@ -85,7 +85,7 @@ pub(crate) async fn backfill_statistics(
         .iter()
         .enumerate()
         .filter_map(|(at, span)| {
-            let SpanBody::Data(DataBlock::Copy(block)) = &span.body else { return None };
+            let SpanBody::Data(DataBlock::Rows(block)) = &span.body else { return None };
             // A run's rows are not `COPY` text, which a re-read reads.
             if block.syntax != RowSyntax::Copy {
                 return None;
@@ -135,7 +135,7 @@ pub(crate) async fn backfill_statistics(
         let regathers = backfill.is_some();
         let DumpIndex { spans, metadata, .. } = &mut *index;
         let Span { database, body, .. } = &mut spans[at];
-        let SpanBody::Data(DataBlock::Copy(block)) = body else {
+        let SpanBody::Data(DataBlock::Rows(block)) = body else {
             unreachable!("the positions were read off copy blocks of this span list");
         };
         if !reader.fill(metadata.as_deref(), database.as_deref(), block, backfill).await? {
@@ -267,7 +267,7 @@ pub async fn backfill_one(
     request: &StatisticsRequest,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
-    block: &mut CopyBlock,
+    block: &mut Block,
 ) -> Result<bool> {
     let plan = request.backfill(block, metadata, database, allowance);
     let unchecked = invalid == PostgresInvalidValues::Strict && !block.record.checked_in_full;
@@ -316,7 +316,7 @@ impl Rereads<'_> {
         &mut self,
         metadata: Option<&DumpMetadata>,
         database: Option<&str>,
-        block: &mut CopyBlock,
+        block: &mut Block,
         plan: Option<StatisticsBackfill>,
     ) -> Result<bool> {
         // **At most two reads of a block**, the second being the finer size a
@@ -347,7 +347,7 @@ impl Rereads<'_> {
         &mut self,
         metadata: Option<&DumpMetadata>,
         database: Option<&str>,
-        block: &CopyBlock,
+        block: &Block,
         plan: Option<&StatisticsBackfill>,
     ) -> Result<Option<BlockRecord>> {
         let reread = match plan {
@@ -366,7 +366,7 @@ impl Rereads<'_> {
     /// gathered only because the block held it
     /// ([`StatisticsBackfill::requested`]) — and the account credited for
     /// the statistics it replaced, the account being the pass's.
-    fn record(&mut self, block: &mut CopyBlock, read: BlockRecord, gathered: bool) {
+    fn record(&mut self, block: &mut Block, read: BlockRecord, gathered: bool) {
         let id = block.address.id();
         // Copied on write where another holder shares it (`docs/design/decisions.md`, "D168").
         let record = Arc::make_mut(&mut block.record);
@@ -401,7 +401,7 @@ pub async fn reread_rows(
     cache_path: Option<&Path>,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
-    block: &CopyBlock,
+    block: &Block,
     reread: Reread<'_>,
     shortfall_reported: &mut bool,
 ) -> Result<Option<BlockRecord>> {
@@ -463,13 +463,13 @@ pub async fn reread_rows(
 /// as [`map_forward`](crate::forward::map_forward) reads it.
 async fn record_rows(
     ctx: &ReadContext<'_>,
-    block: &CopyBlock,
+    block: &Block,
     recorder: &mut Recorder,
     streams: bool,
 ) -> Result<Option<CopyEnd>> {
     let (source, cancel) = (ctx.source, ctx.cancel);
     let scanner =
-        CopyScanner::resume(block.address.data_offset, Some((block.address.header_offset, 0)));
+        Scanner::resume(block.address.data_offset, Some((block.address.header_offset, 0)));
     let mut chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
     let mut holder = ctx.ledger.holder();
     loop {

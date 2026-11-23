@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use pgdt_core::internal::StatisticsScope;
-use pgdt_core::{CopyHeader, Result, split_fields};
+use pgdt_core::{BlockHeader, Result, split_fields};
 
 use crate::block::{CensusFold, FieldCount, Reach};
 use crate::statistics::{BlockObserver, FieldRefusalExt, RowObserver};
@@ -111,7 +111,7 @@ impl Recorder {
     /// guaranteed in `*_out`'s form and never read past `*_in`'s").
     pub fn finish(
         self,
-        header: &CopyHeader,
+        header: &BlockHeader,
         row_count: u64,
         terminator_offset: u64,
         longest_line: Option<LongestLine>,

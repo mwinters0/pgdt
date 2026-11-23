@@ -517,7 +517,7 @@ class Stager:
         index = json.loads(out)
         rows, columns, data_bytes = 0, 0, 0
         for span in index["spans"]:
-            copy = span.get("body", {}).get("Data", {}).get("Copy")
+            copy = span.get("body", {}).get("Data", {}).get("Rows")
             if not copy:
                 continue
             rows += copy["record"]["row_count"]

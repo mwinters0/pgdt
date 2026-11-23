@@ -91,7 +91,7 @@ pub async fn ungathered(dump: &Path) {
     assert!(loaded.is_complete(), "the parse left a complete cache");
     let mut index = loaded.index;
     for span in &mut index.spans {
-        if let SpanBody::Data(DataBlock::Copy(block)) = &mut span.body {
+        if let SpanBody::Data(DataBlock::Rows(block)) = &mut span.body {
             Arc::make_mut(&mut block.record).statistics = None;
         }
     }

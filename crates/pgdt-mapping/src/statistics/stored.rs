@@ -9,8 +9,8 @@ use pgdt_codec::compare::{CompareKind, ComparisonPlan, ComparisonSemantics};
 use pgdt_codec::decode::typmod_unscaled_digits;
 use pgdt_codec::pgtype::NestedPlan;
 use pgdt_codec::{ResolvedSchema, SchemaMode, resolve_columns};
-use pgdt_core::CopyHeader;
-use pgdt_model::{ColumnDef, ColumnStatistics, CopyBlock, DumpMetadata};
+use pgdt_core::BlockHeader;
+use pgdt_model::{Block, ColumnDef, ColumnStatistics, DumpMetadata};
 
 /// The kinds each of `header`'s columns' stored sets of bounds are ordered
 /// by, positionally, resolved as `gather::observer_tracking` resolves them — so for
@@ -18,7 +18,7 @@ use pgdt_model::{ColumnDef, ColumnStatistics, CopyBlock, DumpMetadata};
 /// `metadata` states now, the kinds its sets were gathered under
 /// (`pgdt_query`'s pruning; `docs/design/decisions.md`, "D79").
 pub fn stored_bounds_kinds(
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
 ) -> Vec<[Option<CompareKind>; 2]> {
@@ -33,7 +33,7 @@ pub fn stored_bounds_kinds(
 /// reads a block's held statistics against, a column held without the bounds
 /// this says it gets lacking them (`docs/design/decisions.md`, "D79").
 pub(crate) fn bounded_columns(
-    block: &CopyBlock,
+    block: &Block,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
 ) -> Vec<bool> {
@@ -47,7 +47,7 @@ pub(crate) fn bounded_columns(
 /// the DDL `metadata` states for it now: for a column whose statistics record
 /// that declared type and collation, the resolution they were gathered under.
 pub fn stored_resolution(
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
 ) -> ResolvedSchema {

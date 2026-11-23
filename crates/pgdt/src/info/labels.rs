@@ -209,7 +209,7 @@ pub(super) fn type_kind_summary(kind: &TypeKind) -> String {
 pub(super) fn block_resolutions(
     index: &DumpIndex,
     complete: bool,
-) -> Vec<(Option<&str>, &pgdt_model::CopyBlock, ResolvedSchema)> {
+) -> Vec<(Option<&str>, &pgdt_model::Block, ResolvedSchema)> {
     index
         .blocks_with_database()
         .map(|(database, block)| {
@@ -236,7 +236,7 @@ pub(super) fn block_resolutions(
 pub(super) fn block_unchecked(
     index: &DumpIndex,
     database: Option<&str>,
-    block: &pgdt_model::CopyBlock,
+    block: &pgdt_model::Block,
 ) -> StrictUnchecked {
     strict_unchecked(block, index.metadata.as_deref(), database)
 }
@@ -244,7 +244,7 @@ pub(super) fn block_unchecked(
 /// One-line label for a span in `--map` output.
 pub(super) fn span_summary(span: &Span) -> String {
     match &span.body {
-        SpanBody::Data(DataBlock::Copy(block)) => {
+        SpanBody::Data(DataBlock::Rows(block)) => {
             let (table, rows) = (block.header.qualified_name(), block.record.row_count);
             match block.syntax {
                 RowSyntax::Copy => format!("COPY {table} ({rows} rows)"),

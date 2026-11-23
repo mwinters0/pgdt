@@ -15,13 +15,12 @@ use std::sync::Arc;
 use pgdt_core::Result;
 use pgdt_dump::internal::{Builder, announce_read_loop, derived_diagnostics, finish_block};
 use pgdt_dump::{
-    ChunkedScanner, CopyScanner, Event, ReadOptions, ScanOptions, attach_text,
-    dump_metadata_from_spans,
+    ChunkedScanner, Event, ReadOptions, ScanOptions, Scanner, attach_text, dump_metadata_from_spans,
 };
 use pgdt_io::{Arrangement, ByteRangeSource};
 use pgdt_mapping::internal::{OpenBlock, Policy, ReadContext, backfill_one, open, open_run};
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{BlockRecord, CopyBlock, DumpIndex, DumpMetadata, PostgresInvalidValues, Span};
+use pgdt_model::{Block, BlockRecord, DumpIndex, DumpMetadata, PostgresInvalidValues, Span};
 use tokio_util::sync::CancellationToken;
 
 /// Scan `source` end to end and build its full file map, every block
@@ -79,7 +78,7 @@ async fn eager_pass(source: &dyn ByteRangeSource, options: &ScanOptions) -> Resu
     let mut opened = None;
     let extent = source.extent().await?;
     announce_read_loop(source, options.read, options.parallelism);
-    let mut chunked = ChunkedScanner::to_source_end(CopyScanner::new(), extent, options.read);
+    let mut chunked = ChunkedScanner::to_source_end(Scanner::new(), extent, options.read);
     loop {
         let mut chunk = chunked.next_chunk(source).await?;
         while let Some(event) = chunk.next_event()? {
@@ -166,7 +165,7 @@ pub async fn backfill_block(
     request: &StatisticsRequest,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
-    block: &mut CopyBlock,
+    block: &mut Block,
 ) -> Result<bool> {
     let scan = ScanOptions { read, parallelism: arrangement.parallelism() };
     let extent = source.extent().await?;

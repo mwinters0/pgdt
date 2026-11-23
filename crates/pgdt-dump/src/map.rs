@@ -19,7 +19,7 @@
 //! scan's end.
 //!
 //! The anchor is the TOC block rather than statement completion because
-//! [`crate::scan::CopyScanner`] emits no [`crate::scan::Event::Line`] for a
+//! [`crate::scan::Scanner`] emits no [`crate::scan::Event::Line`] for a
 //! dollar-quoted line — not even the one carrying a `CREATE FUNCTION`'s own
 //! terminating `;` — and it filters TOC-shaped lines inside such a body out
 //! before any event reaches this module (I3).
@@ -62,7 +62,7 @@
 //!   `crate::scan` skips a large-object region **unread**, and reads a run,
 //!   whose start and end it surfaces as it does a block's
 //!   ([`Builder::on_run_start`], [`Builder::on_run_end`]). Only
-//!   [`DataBlock::Copy`] carries inner offsets
+//!   [`DataBlock::Rows`] carries inner offsets
 //!   (`docs/design/decisions.md`, "D33").
 //!
 //! - **TOC enrichment.** [`Span::toc`] is filled by [`parse_toc_header_line`]
@@ -127,10 +127,10 @@ use crate::ddl::{
     classify, extract_statement_cross_refs, insert_role, insert_tablespace, parse_connect,
 };
 use crate::scan::{CopyEnd, CopyStart, FieldFold, Line, RunEnd, RunStart};
-use pgdt_core::{CopyHeader, Result};
+use pgdt_core::{BlockHeader, Result};
 use pgdt_model::internal::{Recorder, RowObserver};
 use pgdt_model::{
-    BlockAddress, BlockRecord, CopyBlock, DataBlock, LargeObjectRegion, RowSyntax, Span, SpanBody,
+    Block, BlockAddress, BlockRecord, DataBlock, LargeObjectRegion, RowSyntax, Span, SpanBody,
     TocHeader,
 };
 
@@ -257,7 +257,11 @@ impl<O: ?Sized + RowObserver> FieldFold for Recorder<O> {
 /// the scanner's `end`: its row count, and its longest line placed in the
 /// block ([`Recorder::finish`]). A field the block's observer refused fails
 /// it.
-pub fn finish_block(recorder: Recorder, header: &CopyHeader, end: &CopyEnd) -> Result<BlockRecord> {
+pub fn finish_block(
+    recorder: Recorder,
+    header: &BlockHeader,
+    end: &CopyEnd,
+) -> Result<BlockRecord> {
     let data_offset = recorder.data_offset();
     let longest_line = end.longest_line.map(|line| line.in_block(data_offset));
     recorder.finish(header, end.row_count, end.terminator_offset, longest_line)
@@ -633,12 +637,12 @@ impl Builder {
     /// ([`finish_block`]).
     pub fn on_copy_end(&mut self, end: CopyEnd, record: BlockRecord) {
         // `None` only after a scanner resumed inside a block
-        // (`CopyScanner::resume`), whose `CopyEnd` has no `CopyStart`.
+        // (`Scanner::resume`), whose `CopyEnd` has no `CopyStart`.
         let Some((start, copy_start, partition_root, toc)) = self.pending_data.take() else {
             return;
         };
         debug_assert_eq!(record.row_count, end.row_count, "the record counts the scanner's rows");
-        let block = CopyBlock {
+        let block = Block {
             syntax: RowSyntax::Copy,
             header: copy_start.header,
             partition_root,
@@ -651,7 +655,7 @@ impl Builder {
             record: Arc::new(record),
         };
         let owned = toc.is_some();
-        self.push_span(start, SpanBody::Data(DataBlock::Copy(block)), toc, owned);
+        self.push_span(start, SpanBody::Data(DataBlock::Rows(block)), toc, owned);
     }
 
     /// A `BEGIN;` line opened a large-object data region (I12) — see
@@ -753,9 +757,9 @@ impl Builder {
             return;
         };
         let RunEnd { end_offset, row_count, columns } = end;
-        let block = CopyBlock {
+        let block = Block {
             syntax: RowSyntax::Insert,
-            header: CopyHeader { schema: run.schema, table: run.table, columns },
+            header: BlockHeader { schema: run.schema, table: run.table, columns },
             partition_root,
             address: BlockAddress {
                 header_offset: run.offset,
@@ -765,7 +769,7 @@ impl Builder {
             },
             record: Arc::new(BlockRecord { row_count, ..BlockRecord::default() }),
         };
-        self.push_span(start, SpanBody::Data(DataBlock::Copy(block)), toc, toc_owned);
+        self.push_span(start, SpanBody::Data(DataBlock::Rows(block)), toc, toc_owned);
     }
 
     /// Finish the scan: whatever's still pending is closed out using `end`

@@ -14,7 +14,7 @@ struct Driven {
 /// as `next_chunk` would read them, each held to the line bound first,
 /// handing every event to `on_event`.
 fn feed_all(
-    scanner: CopyScanner,
+    scanner: Scanner,
     file: &[u8],
     read: ReadOptions,
     mut on_event: impl FnMut(&ChunkEvents<'_>, Event<'_>),
@@ -43,8 +43,7 @@ fn options(chunk_size: usize) -> ReadOptions {
 /// Drive [`ChunkedScanner`] over `file` in `chunk_size` pieces.
 fn drive(file: &[u8], chunk_size: usize) -> Driven {
     let mut driven = Driven { events: Vec::new(), high_water: 0, scanned: 0 };
-    let mut chunked =
-        ChunkedScanner::new(CopyScanner::new(), file.len() as u64, options(chunk_size));
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
     let mut read_pos = 0usize;
     loop {
         let want = chunk_size.min(file.len() - read_pos);
@@ -106,7 +105,7 @@ fn the_carry_is_bounded_by_the_longest_line_not_by_the_chunk() {
 }
 
 /// Two buffers within one chunk are as good as one, because
-/// `CopyScanner::base` is an absolute file offset — so every event,
+/// `Scanner::base` is an absolute file offset — so every event,
 /// offsets included, is the same wherever the boundaries fall.
 #[test]
 fn the_event_stream_does_not_depend_on_where_the_split_falls() {
@@ -170,9 +169,9 @@ fn a_line_is_refused_exactly_past_the_bound() {
         let read = bounded(chunk_size, bound);
         // The value after the block is a line too, a byte shorter than the
         // row, ending the file unterminated.
-        feed_all(CopyScanner::new(), &long_lines(bound - 3), read, |_, _| {})
+        feed_all(Scanner::new(), &long_lines(bound - 3), read, |_, _| {})
             .unwrap_or_else(|e| panic!("chunk {chunk_size}: {e}"));
-        match feed_all(CopyScanner::new(), &long_lines(bound - 2), read, |_, _| {}) {
+        match feed_all(Scanner::new(), &long_lines(bound - 2), read, |_, _| {}) {
             Err(Error::LineTooLong { offset, table, bound: 48 }) => {
                 assert_eq!(offset, row_start, "chunk {chunk_size}");
                 assert_eq!(table, Some(LineOf::Copy("public.t".into())), "chunk {chunk_size}");
@@ -184,9 +183,9 @@ fn a_line_is_refused_exactly_past_the_bound() {
         // file's end ending it.
         for (dashes, ending) in [(bound - 1, "\n"), (bound, "")] {
             let comment = |dashes: usize| format!("SELECT 1;\n{}{ending}", "-".repeat(dashes));
-            feed_all(CopyScanner::new(), comment(dashes).as_bytes(), read, |_, _| {})
+            feed_all(Scanner::new(), comment(dashes).as_bytes(), read, |_, _| {})
                 .unwrap_or_else(|e| panic!("chunk {chunk_size}, {ending:?}: {e}"));
-            match feed_all(CopyScanner::new(), comment(dashes + 1).as_bytes(), read, |_, _| {}) {
+            match feed_all(Scanner::new(), comment(dashes + 1).as_bytes(), read, |_, _| {}) {
                 Err(Error::LineTooLong { offset: 10, table: None, bound: 48 }) => {}
                 other => panic!("chunk {chunk_size}, {ending:?}: {other:?}"),
             }
@@ -212,7 +211,7 @@ fn a_row_sits_in_its_span_at_its_offset() {
     let file = control();
     for chunk_size in [1usize, 2, 7, 64, 4096] {
         let mut rows = 0;
-        feed_all(CopyScanner::new(), &file, options(chunk_size), |chunk, event| {
+        feed_all(Scanner::new(), &file, options(chunk_size), |chunk, event| {
             if let Event::Row(Row { offset, raw, .. }) = event {
                 let (base, span) = chunk.span();
                 let at = (offset - base) as usize;
@@ -235,7 +234,7 @@ fn skip_to_reads_on_from_a_line_past_the_carry() {
     let reference = drive(&file, 1 << 20).events;
     // The blank line and `SELECT 1;` after the block's `\.`.
     let reference = &reference[reference.len() - 2..];
-    let mut chunked = ChunkedScanner::new(CopyScanner::new(), file.len() as u64, options(5));
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(5));
     // Leave a line carried, as a chunk ends mid-row.
     let mut chunk = chunked.feed(Bytes::copy_from_slice(&file[..5]), None);
     while chunk.next_event().unwrap().is_some() {}
@@ -323,7 +322,7 @@ fn the_carry_pass_is_eof_only_when_the_chunk_is_exhausted() {
 fn a_file_ending_inside_a_copy_block_is_still_rejected() {
     let file = b"COPY public.t (a) FROM stdin;\n1\n2\n3".to_vec();
     for chunk_size in [1usize, 2, 3, 7, 4096] {
-        let err = feed_all(CopyScanner::new(), &file, options(chunk_size), |_, _| {});
+        let err = feed_all(Scanner::new(), &file, options(chunk_size), |_, _| {});
         assert!(
             matches!(err, Err(Error::UnterminatedCopyBlock { header_offset: 0 })),
             "chunk_size {chunk_size} gave {err:?}"
@@ -421,7 +420,7 @@ fn a_held_line_is_handed_out_at_its_start() {
     let row_start = file.windows(2).position(|w| w == b"2\t").unwrap();
     let row_end = row_start + file[row_start..].iter().position(|&b| b == b'\n').unwrap() + 1;
     let mut held = Vec::new();
-    feed_all(CopyScanner::new(), &file, options(16), |chunk, event| {
+    feed_all(Scanner::new(), &file, options(16), |chunk, event| {
         if let Event::Row(Row { offset, raw, .. }) = event
             && offset == row_start as u64
         {
@@ -453,8 +452,7 @@ fn the_carry_keeps_no_line_past_its_row() {
     let mut file = long_lines(len);
     file.truncate(file.windows(3).position(|w| w == b"\\.\n").unwrap() + 3);
     let chunk_size = 64;
-    let mut chunked =
-        ChunkedScanner::new(CopyScanner::new(), file.len() as u64, options(chunk_size));
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
     let mut read_pos = 0usize;
     let mut longest = 0;
     let mut after_row = None;
@@ -563,7 +561,7 @@ fn stream_giving_up(
     let mut out = Streamed { events: Ok(Vec::new()), streamed: 0, allocated: 0, given_up: 0 };
     let mut events = Vec::new();
     let mut fold = Recorder { holds, ..Recorder::default() };
-    let mut chunked = ChunkedScanner::new(CopyScanner::new(), file.len() as u64, read);
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
     let mut read_pos = 0usize;
     let ran: Result<()> = (|| loop {
         let want = read.chunk().min(file.len() - read_pos);
@@ -848,8 +846,7 @@ fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
     let drawn = std::pin::pin!(earlier.draw(0, 1)).as_mut().poll(&mut cx);
     assert_eq!(drawn, Poll::Ready(Admission::Held), "the earliest line alone");
 
-    let mut chunked =
-        ChunkedScanner::new(CopyScanner::new(), file.len() as u64, options(chunk_size));
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
     let (mut events, mut waited, mut gave_up) = (Vec::new(), false, false);
     while !chunked.at_end() {
         // Once the reader holds its line, an earlier one asks for room,
@@ -945,7 +942,7 @@ fn hold_units(file: &[u8], read: ReadOptions, give_up: bool) -> Result<Units> {
         read: 0,
         draws: Vec::new(),
     };
-    let mut chunked = ChunkedScanner::new(CopyScanner::new(), file.len() as u64, read);
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
     loop {
         let read_pos = chunked.read_pos() as usize;
         let bytes = if chunked.kept.is_empty() {
@@ -1108,7 +1105,7 @@ fn a_unit_is_refused_exactly_past_the_bound() {
 /// "D173").
 #[test]
 fn a_carried_unit_is_charged_to_the_lf_that_joins_it() {
-    let mut chunked = ChunkedScanner::new(CopyScanner::new(), 100, options(8));
+    let mut chunked = ChunkedScanner::new(Scanner::new(), 100, options(8));
     let mut chunk = chunked.feed(Bytes::from_static(b"SET x;\n(1,\nab"), None);
     let mut lines = Vec::new();
     while let Some(event) = chunk.next_event().unwrap() {

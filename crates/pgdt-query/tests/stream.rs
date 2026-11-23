@@ -342,7 +342,7 @@ async fn a_partition_root_name_yields_every_partitions_rows() {
 
 /// The marker is recorded on the blocks that carry it and on no others, so
 /// the stop rule reads a stored fact rather than re-sniffing the file
-/// (`CopyBlock::partition_root`).
+/// (`Block::partition_root`).
 #[tokio::test]
 async fn partition_root_is_recorded_only_on_marked_blocks() {
     for version in [13, 16, 18] {

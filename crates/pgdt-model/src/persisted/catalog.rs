@@ -44,7 +44,7 @@ pub struct DatabaseMetadata {
     /// `COLLATE "en_US.utf8"` clause resolves to nothing here (I42).
     pub collations: Vec<CollationDef>,
     /// Qualified table name (`schema.table`, folded the same way
-    /// [`pgdt_core::CopyHeader::qualified_name`] is) -> what its `CREATE
+    /// [`pgdt_core::BlockHeader::qualified_name`] is) -> what its `CREATE
     /// TABLE` declared, and the `--binary-upgrade` `ALTER TABLE` forms that
     /// add a reference to it. A column is looked up through
     /// [`DatabaseMetadata::declared_column`], which reaches the columns the

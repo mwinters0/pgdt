@@ -22,7 +22,7 @@ pub(super) fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
 
 /// Parse a (possibly schema-qualified) identifier from the start of `s`,
 /// same folding rules as [`pgdt_core::parse_copy_header`]'s table names —
-/// so the result matches [`pgdt_core::CopyHeader::qualified_name`] exactly
+/// so the result matches [`pgdt_core::BlockHeader::qualified_name`] exactly
 /// for the same object. Returns the qualified name and how many bytes of `s`
 /// it consumed.
 pub(crate) fn parse_qualified_name(s: &str) -> Option<(String, usize)> {
@@ -35,7 +35,7 @@ pub(crate) fn parse_qualified_name(s: &str) -> Option<(String, usize)> {
 }
 
 /// [`parse_qualified_name`]'s identifier, its schema qualifier and its name
-/// apart, as [`pgdt_core::CopyHeader`] holds them. `pub(crate)` for the
+/// apart, as [`pgdt_core::BlockHeader`] holds them. `pub(crate)` for the
 /// scanner's `INSERT INTO` target parsing, which needs the same identifier
 /// grammar this module already hardened.
 pub(crate) fn parse_qualified_parts(s: &str) -> Option<((Option<String>, String), usize)> {

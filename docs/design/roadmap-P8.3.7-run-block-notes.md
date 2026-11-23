@@ -2,7 +2,7 @@
 
 Slice 8.3.7 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md). A cache-format
 bump (`CACHE_FORMAT_VERSION` 92): `DataBlock::InsertRun` is gone, a run being a
-`CopyBlock` whose `syntax` is `RowSyntax::Insert`. The zero-row run and a query
+`Block` whose `syntax` is `RowSyntax::Insert`. The zero-row run and a query
 refusing a run's table by name were split off as `8.3.13` and `8.3.12`
 ([history](../status/history/2026-11-23.md), "P8.3.7: split, `8.3.12`–`8.3.13`
 earned").
@@ -40,7 +40,7 @@ earned").
   eager pass in `pgdt-fixtures` does the same over a read loop of its own,
   `scan`'s callback having no chunk to declare on.
 - **A pass resumed past the preamble lexes under
-  `standard_conforming_strings = on`** (`CopyScanner::resume`), whatever the
+  `standard_conforming_strings = on`** (`Scanner::resume`), whatever the
   preamble set, so an `--inserts` dump's runs are now read from `on` where the
   prepass used to read them from the file's setting. Tuple bounds of what
   `pg_dump` writes lex alike (I50); a value's meaning does not, so `8.3.8`,
@@ -55,7 +55,3 @@ earned").
   `--rows-per-insert` the first tuple is on a later line than the run's
   start, and `8.3.8` must transcode the first tuple as the reader closes it,
   so the scanner holds the columns from the first tuple on.
-- **`CopyBlock` and `DataBlock::Copy` keep their names** while holding a run,
-  until `M317` renames them ([history](../status/history/2026-11-23.md),
-  "Decisions reviewed: a `Copy` prefix names bytes the dump wrote as `COPY`;
-  `M317` admitted").

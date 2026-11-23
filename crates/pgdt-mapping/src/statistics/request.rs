@@ -4,8 +4,8 @@
 
 use std::num::NonZeroU64;
 
-use pgdt_core::CopyHeader;
-use pgdt_model::{BoundsSet, CopyBlock, DumpMetadata, GroupSizing};
+use pgdt_core::BlockHeader;
+use pgdt_model::{Block, BoundsSet, DumpMetadata, GroupSizing};
 
 use super::density::BlockStatisticsExt;
 use super::stored::bounded_columns;
@@ -189,7 +189,7 @@ impl StatisticsRequest {
     ///
     /// **This is also whether the block is censused**: a table is at the data
     /// level where any of its columns is (`docs/design/decisions.md`, "D35").
-    pub fn tracked_columns(&self, header: &CopyHeader) -> Option<Vec<bool>> {
+    pub fn tracked_columns(&self, header: &BlockHeader) -> Option<Vec<bool>> {
         let data =
             |column: Option<&str>| self.selection.level(header, column) == StatisticsLevel::Data;
         if header.columns.is_empty() {
@@ -244,7 +244,7 @@ impl StatisticsRequest {
     /// would have measured.
     pub(crate) fn backfill(
         &self,
-        block: &CopyBlock,
+        block: &Block,
         metadata: Option<&DumpMetadata>,
         database: Option<&str>,
         allowance: Option<u64>,
@@ -257,7 +257,7 @@ impl StatisticsRequest {
     /// holds statistics, the one whose held columns are weighed against it.
     pub(crate) fn backfill_bounded(
         &self,
-        block: &CopyBlock,
+        block: &Block,
         allowance: Option<u64>,
         bounded: impl FnOnce() -> Vec<bool>,
     ) -> Option<StatisticsBackfill> {
@@ -401,7 +401,7 @@ impl StatisticsSelection {
 
     /// The level of `column` of `header`'s table, or with `None` of the table
     /// itself, which no column entry reaches.
-    pub fn level(&self, header: &CopyHeader, column: Option<&str>) -> StatisticsLevel {
+    pub fn level(&self, header: &BlockHeader, column: Option<&str>) -> StatisticsLevel {
         let mut level = (0, self.default);
         for (target, stated) in &self.overrides {
             let rank = match target {
@@ -423,7 +423,7 @@ impl StatisticsSelection {
     }
 }
 
-/// What one override names. A table is named as [`CopyHeader::matches`]
+/// What one override names. A table is named as [`BlockHeader::matches`]
 /// reads it, qualified or bare.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StatisticsTarget {

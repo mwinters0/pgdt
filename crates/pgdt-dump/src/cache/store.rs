@@ -106,7 +106,7 @@ pub(super) async fn settled_by(
 pub(super) fn drop_attributed(mut index: DumpIndex) {
     let _attributed = StatisticsScope::enter();
     for span in &mut index.spans {
-        if let SpanBody::Data(DataBlock::Copy(block)) = &mut span.body {
+        if let SpanBody::Data(DataBlock::Rows(block)) = &mut span.body {
             Arc::make_mut(&mut block.record).statistics = None;
         }
     }

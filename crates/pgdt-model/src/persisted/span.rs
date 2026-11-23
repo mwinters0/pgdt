@@ -13,7 +13,7 @@ use super::catalog::{CollationDef, DumpMetadata, TableDef, TableReference, TypeK
 use super::statistics::{BlockStatistics, IgnoredRefusals, deserialize_block_statistics};
 use super::timescaledb::RecordedRows;
 use crate::Diagnostic;
-use pgdt_core::CopyHeader;
+use pgdt_core::BlockHeader;
 
 /// One tile of the full file map. `start`/`end` are absolute file offsets;
 /// `[start, end)` never overlaps another span's range, and every span
@@ -110,19 +110,19 @@ pub struct SpanText {
 
 /// The payload behind [`SpanBody::Data`] — see that variant's docs for why
 /// one `Data` span kind covers all three producers despite them not sharing a
-/// shape. `Copy` holds its block unboxed: a block is smaller than
+/// shape. `Rows` holds its block unboxed: a block is smaller than
 /// [`SpanBody::Table`], so a box would not shrink a span. **A `COPY` block
-/// and an `INSERT` run are both `Copy`'s**, a block whose
-/// [`syntax`](CopyBlock::syntax) says which (`docs/design/decisions.md`,
+/// and an `INSERT` run are both `Rows`'**, a block whose
+/// [`syntax`](Block::syntax) says which (`docs/design/decisions.md`,
 /// "D33", "D168").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DataBlock {
-    Copy(CopyBlock),
+    Rows(Block),
     LargeObjects(LargeObjectRegion),
 }
 
 /// **How a block's rows are written**: what tells a `COPY` block from an
-/// `INSERT` run, which are otherwise one shape ([`CopyBlock`]).
+/// `INSERT` run, which are otherwise one shape ([`Block`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RowSyntax {
     /// A `COPY … FROM stdin;` block's text rows, `\.` ending them.
@@ -168,7 +168,7 @@ pub enum SpanBody {
     },
     /// A bulk region — a `COPY` block, an `INSERT` run, or the large-object
     /// data region. One span kind for all three; [`DataBlock`] is where they
-    /// stop sharing a shape, only [`DataBlock::Copy`], a block of either row
+    /// stop sharing a shape, only [`DataBlock::Rows`], a block of either row
     /// syntax, carrying the offsets a row reader seeks by
     /// (`docs/design/decisions.md`, "D33").
     Data(DataBlock),
@@ -259,14 +259,14 @@ pub enum LabelPlacement {
 /// what a pass found reading it — each its own part, so a block can be
 /// addressed and recorded apart (`docs/design/decisions.md`, "D168").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CopyBlock {
+pub struct Block {
     /// How its rows are written.
     pub syntax: RowSyntax,
     /// The table it holds rows of and the columns they hold: a `COPY`
     /// block's header as it reads, or a run's as a `COPY` of its table would
     /// list them, founded over the DDL its pass held at the run's start
     /// (`pgdt_dump`'s `insert::RunColumns`).
-    pub header: CopyHeader,
+    pub header: BlockHeader,
     /// The root table named by this block's `-- load via partition root
     /// <name>` marker, if it carried one (I2), which a run carries as a
     /// `COPY` block does — meaning `header` names that

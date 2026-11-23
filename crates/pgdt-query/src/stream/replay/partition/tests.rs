@@ -7,7 +7,7 @@ use pgdt_core::Result;
 use pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
 use pgdt_io::internal::worker_count;
 use pgdt_io::{ByteRangeSource, Parallelism, WorkerMemory};
-use pgdt_model::{BlockAddress, BlockRecord, CopyBlock, Finding};
+use pgdt_model::{Block, BlockAddress, BlockRecord, Finding};
 
 use super::{derived_source_span, distribute, plan_partitions};
 use crate::stream::replay::segment::{Segment, SegmentEntry};
@@ -138,7 +138,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
 
     let dir = tempfile::tempdir().unwrap();
     let source = LocalFileSource::open(two_blocks(dir.path())).unwrap();
-    let block = CopyBlock {
+    let block = Block {
         syntax: pgdt_model::RowSyntax::Copy,
         header: pgdt_core::parse_copy_header(b"COPY public.t (a, b) FROM stdin;").unwrap(),
         partition_root: None,
@@ -244,7 +244,7 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
             Box::pin(async { Ok(None) })
         }
     }
-    let block = CopyBlock {
+    let block = Block {
         syntax: pgdt_model::RowSyntax::Copy,
         header: pgdt_core::parse_copy_header(b"COPY public.t (a, b) FROM stdin;").unwrap(),
         partition_root: None,
@@ -303,7 +303,7 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
 /// balances by bytes.
 #[test]
 fn sub_streams_get_contiguous_runs_balanced_by_bytes() {
-    let block = CopyBlock {
+    let block = Block {
         syntax: pgdt_model::RowSyntax::Copy,
         header: pgdt_core::parse_copy_header(b"COPY public.t (id) FROM stdin;").unwrap(),
         partition_root: None,

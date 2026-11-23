@@ -5,7 +5,7 @@
 use crate::lex::{Boundaries, Lexer, LineLex, Region, is_space};
 
 /// An incremental scan of SQL lines for where each statement ends: the
-/// lexer's state, which [`crate::scan::CopyScanner`] carries across the file
+/// lexer's state, which [`crate::scan::Scanner`] carries across the file
 /// in one of these, and how deep the statement's parentheses are, which
 /// psql counts to tell a `;` ending the statement from one inside it
 /// (`src/fe_utils/psqlscan.l`, its `"("`, `")"` and `";"` rules).

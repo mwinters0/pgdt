@@ -71,7 +71,7 @@ rather than rediscovering the trap.
 header and an Adler-32 trailer. The directory format's file API calls `gzopen`
 and writes RFC 1952 members. `pgdt-gzip-seek` reads RFC 1952 members and
 checks CRC-32 throughout. An entry's data ends with its own `\.` line
-(`pg_dump.c`), so `CopyScanner` reads an entry's bytes unchanged.
+(`pg_dump.c`), so `Scanner` reads an entry's bytes unchanged.
 
 **Why P41 cares.** "Gzip's decoder exists" holds for the inflater, not for
 the framing or the checks, so the per-entry decompression this phase designs

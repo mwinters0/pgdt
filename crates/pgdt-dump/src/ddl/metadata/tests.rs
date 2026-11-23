@@ -130,9 +130,9 @@ fn span(body: SpanBody) -> pgdt_model::Span {
 }
 
 fn dummy_data_span() -> pgdt_model::Span {
-    span(SpanBody::Data(pgdt_model::DataBlock::Copy(pgdt_model::CopyBlock {
+    span(SpanBody::Data(pgdt_model::DataBlock::Rows(pgdt_model::Block {
         syntax: pgdt_model::RowSyntax::Copy,
-        header: pgdt_core::CopyHeader {
+        header: pgdt_core::BlockHeader {
             schema: None,
             table: "placeholder".to_string(),
             columns: Vec::new(),

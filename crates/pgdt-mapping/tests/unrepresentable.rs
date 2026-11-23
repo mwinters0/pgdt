@@ -22,7 +22,7 @@ use pgdt_io::LocalFileSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::internal::{ColumnStatisticsExt, UnrepresentableExt};
-use pgdt_model::{BoundsSet, CopyBlock, DumpIndex, StatisticsView, Unrepresentable};
+use pgdt_model::{Block, BoundsSet, DumpIndex, StatisticsView, Unrepresentable};
 
 use pgdt_dump::ReadOptions;
 use pgdt_fixtures::{VERSIONS, types_fixture};
@@ -141,7 +141,7 @@ async fn a_data_level_parse_over_the_metadata_level_counts_what_a_cold_one_does(
 }
 
 /// `table`'s one block in `index`.
-fn table_block<'a>(index: &'a DumpIndex, table: &str) -> &'a CopyBlock {
+fn table_block<'a>(index: &'a DumpIndex, table: &str) -> &'a Block {
     index
         .blocks()
         .find(|b| b.header.matches(table))

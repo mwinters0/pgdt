@@ -3,7 +3,7 @@
 //! (`docs/design/decisions.md`, "D133") as `crate::persisted::timescaledb`'s
 //! shape.
 
-use pgdt_core::{CopyHeader, unescape_field};
+use pgdt_core::{BlockHeader, unescape_field};
 
 /// The schema TimescaleDB's catalog tables live in.
 pub const CATALOG_SCHEMA: &str = "_timescaledb_catalog";
@@ -25,7 +25,7 @@ const RECORDED: [&str; 8] = [
 /// Whether a pass records the rows of the block `header` opens: one of
 /// [`CATALOG_SCHEMA`]'s tables a conclusion reads.
 // timescaledb: TS2 — the catalog reaches the dump as COPY blocks under its own schema.
-pub fn records_rows(header: &CopyHeader) -> bool {
+pub fn records_rows(header: &BlockHeader) -> bool {
     header.schema.as_deref() == Some(CATALOG_SCHEMA) && RECORDED.contains(&header.table.as_str())
 }
 

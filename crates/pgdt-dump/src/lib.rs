@@ -17,9 +17,9 @@ pub use ddl::dump_metadata_from_spans;
 pub use map::{attach_text, check_tiling};
 pub use preamble::preamble_only;
 pub use scan::{
-    ChunkEvents, ChunkedScanner, CopyEnd, CopyScanner, CopyStart, DollarQuoteEnd, Event,
-    LargeObjectEnd, LargeObjectStart, Line, ReadOptions, Row, RunEnd, RunStart, RunTuple,
-    ScanOptions, ScannedLine, StreamedRow, scan,
+    ChunkEvents, ChunkedScanner, CopyEnd, CopyStart, DollarQuoteEnd, Event, LargeObjectEnd,
+    LargeObjectStart, Line, ReadOptions, Row, RunEnd, RunStart, RunTuple, ScanOptions, ScannedLine,
+    Scanner, StreamedRow, scan,
 };
 
 /// What a crate above reaches that is not this crate's API: public only
@@ -45,7 +45,7 @@ pub mod internal {
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::scan::with_line_bound;
     pub use crate::scan::{
-        ChunkCarry, ChunkPass, CopyScannerExt, Drawing, FieldFold, GivenUp, LineMapping, Passes,
-        PieceEndings, RowEnding, StreamedLine, announce_read_loop, draw_absorbing,
+        ChunkCarry, ChunkPass, Drawing, FieldFold, GivenUp, LineMapping, Passes, PieceEndings,
+        RowEnding, ScannerExt, StreamedLine, announce_read_loop, draw_absorbing,
     };
 }

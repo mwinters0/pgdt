@@ -25,13 +25,13 @@ use std::sync::Arc;
 
 use crate::predicate::{GroupStatistics, PredicateOp, ResolvedExpr, ResolvedTerm, Truth};
 use pgdt_codec::compare::{CompareKind, bounds_set_keyed_by};
-use pgdt_core::CopyHeader;
+use pgdt_core::BlockHeader;
 use pgdt_core::internal::{RawRow, RowSplit};
 use pgdt_mapping::internal::{believed_under, declared_column, stored_bounds_kinds};
 use pgdt_model::internal::ColumnStatisticsExt;
 use pgdt_model::{
-    BlockAddress, BlockStatistics, BoundsSet, ColumnStatistics, CopyBlock, DumpMetadata,
-    Sortedness, StatisticsView, Unrepresentable,
+    Block, BlockAddress, BlockStatistics, BoundsSet, ColumnStatistics, DumpMetadata, Sortedness,
+    StatisticsView, Unrepresentable,
 };
 
 /// What one block's statistics let a filter skip.
@@ -125,7 +125,7 @@ impl SortedStop {
 /// are that view's — an added NULL believed only where the bounds are, the
 /// tier being the declared type's (`docs/design/decisions.md`, "D97").
 pub(crate) fn prune_block(
-    block: &CopyBlock,
+    block: &Block,
     filter: &ResolvedExpr,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
@@ -208,7 +208,7 @@ type StoredKinds = Vec<[Option<CompareKind>; 2]>;
 /// block recording a `data_offset` of zero, which a group's search start
 /// subtracts one from.
 fn believed_columns(
-    header: &CopyHeader,
+    header: &BlockHeader,
     address: &BlockAddress,
     statistics: &BlockStatistics,
     metadata: Option<&DumpMetadata>,
@@ -320,7 +320,7 @@ impl DynamicPruning {
     /// in `reading` — or `None` where they answer nothing ([`prune_block`]'s
     /// conditions).
     pub(crate) fn new(
-        header: &CopyHeader,
+        header: &BlockHeader,
         address: &BlockAddress,
         statistics: Arc<BlockStatistics>,
         metadata: Option<&DumpMetadata>,

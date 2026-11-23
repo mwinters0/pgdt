@@ -18,7 +18,7 @@ chrono = { workspace = true }
 # field's in the census fold.
 memchr = { workspace = true }
 pgdt-core = { path = "../pgdt-core" }
-# `rc` for `CopyBlock::record` and `BlockRecord::statistics`, each held by
+# `rc` for `Block::record` and `BlockRecord::statistics`, each held by
 # `Arc` so a map clone copies a reference.
 serde = { workspace = true, features = ["derive", "rc"] }
 

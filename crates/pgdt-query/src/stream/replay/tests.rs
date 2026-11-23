@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use pgdt_core::{CopyHeader, Error};
+use pgdt_core::{BlockHeader, Error};
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_model::CopyBlock;
+use pgdt_model::Block;
 
 use super::activate;
 use super::plan::{ReplayPlan, resolve_for_query};
@@ -30,7 +30,7 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     // The whole file, past the first block, which would otherwise settle the
     // table; a file with no `\connect`, so no block names a database.
     let index = pgdt_fixtures::build_index(&source, &ScanOptions::default()).await.unwrap();
-    let matches: Vec<CopyBlock> = index.blocks().cloned().collect();
+    let matches: Vec<Block> = index.blocks().cloned().collect();
     let database: Option<String> = None;
     let [first, second] = &matches[..] else { panic!("two blocks: {matches:?}") };
     let plan_for = |query_options: &QueryOptions| {
@@ -69,7 +69,7 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
 
     // The planned entry is what resolving the block where it is reached
     // would have produced.
-    let live = |block: &CopyBlock| {
+    let live = |block: &Block| {
         resolve_for_query(
             &block.header,
             block.address.header_offset,
@@ -88,7 +88,7 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     assert_eq!(plan.blocks[&second.address.id()].field_targets, [None, Some(0)]);
 
     // Activating the planned block hands out the plan's own tree.
-    let open = |header: &CopyHeader, block: &CopyBlock| {
+    let open = |header: &BlockHeader, block: &Block| {
         activate(
             block.address.id(),
             header.clone(),

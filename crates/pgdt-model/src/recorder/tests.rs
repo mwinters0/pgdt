@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use pgdt_core::{CopyHeader, split_fields};
+use pgdt_core::{BlockHeader, split_fields};
 
 use super::Recorder;
 use crate::block::{CensusFold, FieldCount, Kept};
@@ -82,8 +82,8 @@ impl BlockObserver for Rows {
     }
 }
 
-fn header() -> CopyHeader {
-    CopyHeader {
+fn header() -> BlockHeader {
+    BlockHeader {
         schema: Some("public".to_owned()),
         table: "t".to_owned(),
         columns: vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],

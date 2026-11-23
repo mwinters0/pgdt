@@ -12,7 +12,7 @@ Slice 8.3.6 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), as the
   (D172). `feed_line` returns it as an offset into the line (`Fed::semicolon`);
   what follows it on the line is the next statement's, its parentheses
   counted from zero. The trailing-`;` test and `statement_complete` are gone.
-- **The scanner lexes through it**: `CopyScanner` holds a `StatementScan`
+- **The scanner lexes through it**: `Scanner` holds a `StatementScan`
   where it held a `Lexer`, and each `Line` carries `between_tokens` and
   `ends_statement`. It abandons a statement — parentheses forgotten, region
   kept — wherever the map closes one with no `;`: a dollar-quoted body's

@@ -4,7 +4,7 @@ use pgdt_core::internal::BareNumber;
 /// Every event `scanner` reads of `file` in `chunk_size` chunks, through
 /// [`ChunkedScanner`] as a read loop drives it, handed to `on_event`.
 fn each_event(
-    scanner: CopyScanner,
+    scanner: Scanner,
     file: &[u8],
     chunk_size: usize,
     on_event: impl FnMut(Event<'_>),
@@ -14,7 +14,7 @@ fn each_event(
 
 /// [`each_event`] under `read`.
 fn each_event_read(
-    scanner: CopyScanner,
+    scanner: Scanner,
     file: &[u8],
     read: ReadOptions,
     mut on_event: impl FnMut(Event<'_>),
@@ -39,7 +39,7 @@ fn each_event_read(
 fn a_raw_cr_ending_a_line_is_kept_only_inside_a_quoted_region() {
     fn lines(file: &[u8], chunk_size: usize) -> Vec<Vec<u8>> {
         let mut out = Vec::new();
-        each_event(CopyScanner::new(), file, chunk_size, |event| match event {
+        each_event(Scanner::new(), file, chunk_size, |event| match event {
             Event::Line(line) => out.push(line.raw.to_vec()),
             Event::Row(row) => out.push(row.raw.to_vec()),
             _ => {}
@@ -68,7 +68,7 @@ fn a_raw_cr_ending_a_line_is_kept_only_inside_a_quoted_region() {
 
 /// Every row's bytes `scanner` surfaces over `file` in `chunk_size` chunks,
 /// or the error it stops on.
-fn rows_of(scanner: CopyScanner, file: &[u8], chunk_size: usize) -> Result<Vec<Vec<u8>>> {
+fn rows_of(scanner: Scanner, file: &[u8], chunk_size: usize) -> Result<Vec<Vec<u8>>> {
     let mut out = Vec::new();
     each_event(scanner, file, chunk_size, |event| {
         if let Event::Row(row) = event {
@@ -121,7 +121,7 @@ fn a_row_ending_otherwise_than_its_block_s_first_is_refused() {
         file.extend_from_slice(rows);
         file.extend_from_slice(b"\\.\n");
         for chunk_size in [1usize, 2, 7, 4096] {
-            match rows_of(CopyScanner::new(), &file, chunk_size) {
+            match rows_of(Scanner::new(), &file, chunk_size) {
                 Err(Error::RowEndingRefused { table, line, line_offset: offset, refusal }) => {
                     assert_eq!(
                         (table.as_str(), line, offset, refusal),
@@ -147,11 +147,11 @@ fn the_rows_a_restore_reads_are_read_without_their_endings() {
         COPY public.v (a) FROM stdin;\n5\r6\n7\r\n\\.\n";
     let expected: [&[u8]; 6] = [b"1", b"2\\\r", b"3\\\r", b"4", b"5\r6", b"7"];
     for chunk_size in [1usize, 2, 7, 4096] {
-        let got = rows_of(CopyScanner::new(), file, chunk_size).unwrap();
+        let got = rows_of(Scanner::new(), file, chunk_size).unwrap();
         assert_eq!(got, expected.map(<[u8]>::to_vec), "chunk_size {chunk_size}");
     }
     let interior: &[u8] = b"1\n2\r\n3\n\\.\n";
-    let resumed = CopyScanner::resume(0, Some((0, 1)));
+    let resumed = Scanner::resume(0, Some((0, 1)));
     assert_eq!(rows_of(resumed, interior, 3).unwrap(), [&b"1"[..], b"2", b"3"].map(<[u8]>::to_vec));
 }
 
@@ -175,7 +175,7 @@ fn a_terminator_ending_the_file_with_no_lf_is_refused_where_a_restore_refuses_it
         let file = [header, rows, marker].concat();
         let offset = (header.len() + rows.len()) as u64;
         for chunk_size in [1usize, 2, 7, 4096] {
-            match rows_of(CopyScanner::new(), &file, chunk_size) {
+            match rows_of(Scanner::new(), &file, chunk_size) {
                 Err(Error::UnendedCopyTerminator { offset: at, table }) => assert_eq!(
                     (at, table.as_deref()),
                     (offset, Some("public.t")),
@@ -198,12 +198,12 @@ fn a_terminator_ending_the_file_with_no_lf_is_refused_where_a_restore_refuses_it
     for (rows, row, marker) in read {
         let file = [header, rows, marker].concat();
         for chunk_size in [1usize, 2, 7, 4096] {
-            let got = rows_of(CopyScanner::new(), &file, chunk_size);
+            let got = rows_of(Scanner::new(), &file, chunk_size);
             let expected: Vec<Vec<u8>> = row.iter().map(|row| row.to_vec()).collect();
             assert_eq!(got.ok(), Some(expected), "{file:?} at chunk_size {chunk_size}");
         }
     }
-    let resumed = CopyScanner::resume(0, Some((0, 1)));
+    let resumed = Scanner::resume(0, Some((0, 1)));
     assert!(matches!(
         rows_of(resumed, b"2\n\\.", 3),
         Err(Error::UnendedCopyTerminator { offset: 2, table: None })
@@ -255,7 +255,7 @@ fn a_row_ending_found_in_pieces_is_the_whole_lines() {
 fn each_line_says_whether_it_ends_a_statement() {
     fn flags(file: &[u8], chunk_size: usize) -> Vec<(Vec<u8>, bool, bool)> {
         let mut out = Vec::new();
-        each_event(CopyScanner::new(), file, chunk_size, |event| match event {
+        each_event(Scanner::new(), file, chunk_size, |event| match event {
             Event::Line(line) => {
                 out.push((line.raw.to_vec(), line.between_tokens, line.ends_statement))
             }
@@ -301,9 +301,9 @@ fn each_line_says_whether_it_ends_a_statement() {
 #[test]
 fn a_held_unit_is_left_unconsumed_and_not_scanned_again() {
     let file = b"SET x;\n(1,\n2,\n3)\n";
-    let mut scanner = CopyScanner::new();
+    let mut scanner = Scanner::new();
     let mut lines = Vec::new();
-    let mut next = |scanner: &mut CopyScanner, buf: &[u8]| {
+    let mut next = |scanner: &mut Scanner, buf: &[u8]| {
         let Some(Event::Line(line)) = scanner.next_event(buf, false).unwrap() else {
             return None;
         };
@@ -334,7 +334,7 @@ fn runs_of(file: &[u8], read: ReadOptions) -> Result<Vec<String>> {
     let text = |range: std::ops::Range<u64>| {
         String::from_utf8_lossy(&file[range.start as usize..range.end as usize]).into_owned()
     };
-    each_event_read(CopyScanner::new(), file, read, |event| match event {
+    each_event_read(Scanner::new(), file, read, |event| match event {
         Event::RunStart(start) => {
             out.push(format!("run {} at {}", start.qualified_name(), start.offset))
         }
@@ -454,7 +454,7 @@ fn a_run_s_unit_past_the_bound_is_refused_naming_its_table() {
 /// The columns each run's end lists in `file`, each run told `declared` as
 /// a mapping pass tells it what its table declares.
 fn run_columns(file: &[u8], declared: Option<Vec<DeclaredColumn>>) -> Vec<Vec<String>> {
-    let mut scanner = CopyScanner::new();
+    let mut scanner = Scanner::new();
     let mut columns = Vec::new();
     while let Some(event) = scanner.next_event(file, true).unwrap() {
         match event {

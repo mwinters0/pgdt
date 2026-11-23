@@ -29,7 +29,7 @@ use pgdt_mapping::statistics::{
 use pgdt_mapping::{MapRun, map_file};
 use pgdt_model::internal::{ColumnStatisticsExt, ColumnStatisticsParts};
 use pgdt_model::{
-    BlockStatistics, ColumnRefusals, ColumnStatistics, CopyBlock, DICTIONARY_ENTRY_MAX_BYTES,
+    Block, BlockStatistics, ColumnRefusals, ColumnStatistics, DICTIONARY_ENTRY_MAX_BYTES,
     DICTIONARY_MAX_ENTRIES, DumpIndex, DumpMetadata, FieldRefusal, GroupSizing, IgnoredRefusals,
     PostgresInvalidValues, Sortedness,
 };
@@ -94,14 +94,14 @@ async fn gathered_with(
     run.index
 }
 
-fn block<'a>(index: &'a DumpIndex, table: &str) -> &'a CopyBlock {
+fn block<'a>(index: &'a DumpIndex, table: &str) -> &'a Block {
     index
         .blocks()
         .find(|b| b.header.matches(table))
         .unwrap_or_else(|| panic!("no block for {table}"))
 }
 
-fn statistics(block: &CopyBlock) -> &BlockStatistics {
+fn statistics(block: &Block) -> &BlockStatistics {
     block
         .record
         .statistics
@@ -146,7 +146,7 @@ async fn backfilled(
     arrangement: &Arrangement,
     request: &StatisticsRequest,
     metadata: Option<&DumpMetadata>,
-    block: &mut CopyBlock,
+    block: &mut Block,
 ) -> pgdt_core::Result<bool> {
     let (read, invalid) = (ReadOptions::default(), PostgresInvalidValues::Default);
     backfill_block(source, read, arrangement, invalid, request, metadata, None, block).await
@@ -160,7 +160,7 @@ struct FileRow {
     fields: Vec<Option<String>>,
 }
 
-fn file_rows(dump: &Path, block: &CopyBlock) -> Vec<FileRow> {
+fn file_rows(dump: &Path, block: &Block) -> Vec<FileRow> {
     let bytes = std::fs::read(dump).unwrap();
     let data = &bytes[block.address.data_offset as usize..block.address.terminator_offset as usize];
     let mut offset = 0u64;
@@ -252,7 +252,7 @@ fn unscaled(value: &str, scale: u32) -> i128 {
 /// its group — an exact one being a value there, a float's in IEEE
 /// `totalOrder` as well, which tells its zeros apart — and that each
 /// dictionary is exactly the group's distinct texts or absent past a cap.
-fn assert_describes_the_file(dump: &Path, block: &CopyBlock, label: &str) {
+fn assert_describes_the_file(dump: &Path, block: &Block, label: &str) {
     let stats = statistics(block);
     let rows = file_rows(dump, block);
     let n = stats.group_size;
@@ -374,7 +374,7 @@ fn assert_describes_the_file(dump: &Path, block: &CopyBlock, label: &str) {
     }
 }
 
-fn sortedness(block: &CopyBlock, column: &str) -> Option<Sortedness> {
+fn sortedness(block: &Block, column: &str) -> Option<Sortedness> {
     let at = block.header.columns.iter().position(|c| c == column).unwrap();
     stored(statistics(block).columns[at].as_ref().unwrap()).bounds.map(|b| b.sortedness)
 }
@@ -762,7 +762,7 @@ async fn a_summary_reads_no_column_whose_groups_disagree_with_the_block() {
     assert!(summary(&index).await.bounds_complete, "every group of `id` is bounded");
 
     for span in &mut index.spans {
-        if let SpanBody::Data(DataBlock::Copy(block)) = &mut span.body
+        if let SpanBody::Data(DataBlock::Rows(block)) = &mut span.body
             && block.header.table == "ordered"
         {
             let mut held = BlockStatistics::clone(block.record.statistics.as_deref().unwrap());
@@ -857,7 +857,7 @@ impl RecordingSource {
     }
 
     /// How many reads started at `block`'s first row.
-    fn reads_of(&self, block: &CopyBlock) -> usize {
+    fn reads_of(&self, block: &Block) -> usize {
         self.offsets.lock().unwrap().iter().filter(|&&at| at == block.address.data_offset).count()
     }
 }
@@ -1106,7 +1106,7 @@ async fn a_text_column_held_without_bounds_is_reread_for_them() {
     .index;
     let mut older = fresh.clone();
     for span in &mut older.spans {
-        if let SpanBody::Data(DataBlock::Copy(block)) = &mut span.body
+        if let SpanBody::Data(DataBlock::Rows(block)) = &mut span.body
             && block.header.table == "ordered"
         {
             let mut held = BlockStatistics::clone(block.record.statistics.as_deref().unwrap());
@@ -1170,7 +1170,7 @@ async fn an_undeclared_column_held_without_bounds_is_reread_for_them() {
     let mut older = fresh.clone();
     let mut blocks = 0;
     for span in &mut older.spans {
-        if let SpanBody::Data(DataBlock::Copy(block)) = &mut span.body {
+        if let SpanBody::Data(DataBlock::Rows(block)) = &mut span.body {
             let Some(held) = block.record.statistics.as_deref() else { continue };
             let mut held = BlockStatistics::clone(held);
             for column in held.columns.iter_mut().flatten() {

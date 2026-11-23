@@ -14,13 +14,12 @@ use pgdt_codec::{
     UnrepresentableMode,
     internal::{UnrepresentableRead, unrepresentable_reads, unrepresentable_tests},
 };
-use pgdt_core::CopyHeader;
+use pgdt_core::BlockHeader;
 use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_io::{ByteRangeSource, Parallelism, Partitioning};
 use pgdt_model::{
-    ArrayShape, BlockId, CopyBlock, DumpMetadata, Unrepresentable, UnrepresentableTier,
-    union_census,
+    ArrayShape, Block, BlockId, DumpMetadata, Unrepresentable, UnrepresentableTier, union_census,
 };
 
 use super::partition::plan_partitions;
@@ -99,7 +98,7 @@ impl ReplayPlan {
         parallelism: Parallelism,
         database: Option<String>,
         table: &str,
-        matches: &[CopyBlock],
+        matches: &[Block],
         metadata: Option<Arc<DumpMetadata>>,
     ) -> Result<Self> {
         let (table, blocks, schema) =
@@ -162,7 +161,7 @@ impl ReplayPlan {
     /// The segments that replay `block` whole, or the runs of groups its
     /// statistics keep: the run holding group 0 starts at the block's header,
     /// as a whole block does, and every other starts inside its data.
-    pub(in crate::stream) fn segments(&self, block: &CopyBlock) -> Vec<Segment> {
+    pub(in crate::stream) fn segments(&self, block: &Block) -> Vec<Segment> {
         let Some(kept) = self.kept.get(&block.address.id()) else {
             return vec![Segment::new(
                 block,
@@ -206,7 +205,7 @@ pub(in crate::stream) fn charged(factor: Option<Factor>, held: u64) -> u64 {
 /// its plan would split them; no test dump does.
 pub(in crate::stream) fn line_charge(
     blocks: &BTreeMap<BlockId, PlannedBlock>,
-    matches: &[CopyBlock],
+    matches: &[Block],
     query_options: &QueryOptions,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
@@ -221,7 +220,7 @@ pub(in crate::stream) fn line_charge(
 /// floor before it reads a byte (`docs/design/decisions.md`, "D161").
 pub(in crate::stream) fn held_line(
     blocks: &BTreeMap<BlockId, PlannedBlock>,
-    matches: &[CopyBlock],
+    matches: &[Block],
     query_options: &QueryOptions,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
@@ -229,7 +228,7 @@ pub(in crate::stream) fn held_line(
 ) -> Option<(u64, u64)> {
     let Pruned { kept, stops, .. } =
         prune_blocks(matches, blocks, query_options, metadata, database);
-    let holds = |block: &&CopyBlock| {
+    let holds = |block: &&Block| {
         let at = &block.address.id();
         let reached = kept.get(at).is_none_or(|runs| !runs.iter().all(Range::is_empty));
         let reads = blocks.get(at).is_none_or(PlannedBlock::reads_fields) || stops.contains_key(at);
@@ -258,7 +257,7 @@ pub(in crate::stream) fn held_line(
 pub(in crate::stream) fn plan_table(
     database: Option<&str>,
     table: &str,
-    matches: &[CopyBlock],
+    matches: &[Block],
     query_options: &QueryOptions,
     metadata: Option<&DumpMetadata>,
 ) -> Result<(TableColumns, BTreeMap<BlockId, PlannedBlock>, ResolvedSchema)> {
@@ -278,7 +277,7 @@ pub(in crate::stream) fn plan_table(
 fn read_schema(
     database: Option<&str>,
     table: &TableColumns,
-    matches: &[CopyBlock],
+    matches: &[Block],
     blocks: &BTreeMap<BlockId, PlannedBlock>,
     query_options: &QueryOptions,
     metadata: Option<&DumpMetadata>,
@@ -292,7 +291,7 @@ fn read_schema(
         Some((schema, name)) => (Some(schema.to_string()), name.to_string()),
         None => (None, table.name.clone()),
     };
-    let header = CopyHeader { schema, table: name, columns: table.order.clone() };
+    let header = BlockHeader { schema, table: name, columns: table.order.clone() };
     let offset = first.address.header_offset;
     Ok(resolve_for_query(&header, offset, database, query_options, metadata, table, None)?.resolved)
 }
@@ -323,7 +322,7 @@ struct Pruned {
 /// **A block whose statistics keep every group is left out of `kept`**, so
 /// it is replayed exactly as an unpruned query replays it, bar its stop.
 fn prune_blocks(
-    matches: &[CopyBlock],
+    matches: &[Block],
     blocks: &BTreeMap<BlockId, PlannedBlock>,
     query_options: &QueryOptions,
     metadata: Option<&DumpMetadata>,
@@ -398,7 +397,7 @@ struct MaterializedUnrepresentable {
 /// ([`read_as_null`]).
 fn materialized_unrepresentable(
     table: &TableColumns,
-    matches: &[CopyBlock],
+    matches: &[Block],
     blocks: &BTreeMap<BlockId, PlannedBlock>,
     query_options: &QueryOptions,
 ) -> Vec<MaterializedUnrepresentable> {
@@ -432,7 +431,7 @@ fn materialized_unrepresentable(
 
 /// The map's count of column `name`'s values past the tiers `reach` names,
 /// over every one of `matches`, the blocks of one table.
-fn unrepresentable_values(matches: &[CopyBlock], name: &str, reach: UnrepresentableTier) -> u64 {
+fn unrepresentable_values(matches: &[Block], name: &str, reach: UnrepresentableTier) -> u64 {
     matches
         .iter()
         .filter_map(|block| {
@@ -476,7 +475,7 @@ fn read_as_null(
 /// and `None` for a field the block's statistics did not count
 /// ([`pgdt_model::ColumnStatistics::value_bytes_where`]).
 fn field_value_bytes(
-    block: &CopyBlock,
+    block: &Block,
     planned: Option<&PlannedBlock>,
     kept: Option<&[bool]>,
 ) -> Vec<Option<u64>> {
@@ -505,7 +504,7 @@ fn field_value_bytes(
 /// alone; the rest are the [`ReplayPlan`]'s, and fixed.
 #[derive(Debug, Clone)]
 pub(in crate::stream) struct PlannedBlock {
-    pub(in crate::stream) header: CopyHeader,
+    pub(in crate::stream) header: BlockHeader,
     pub(in crate::stream) database: Option<String>,
     /// The **projected** schema, which is what the batches carry.
     pub(in crate::stream) resolved: ResolvedSchema,
@@ -552,7 +551,7 @@ impl PlannedBlock {
 /// `counts` is the block's unrepresentable count, where the map holds the
 /// block ([`unrepresentable_reads`]).
 pub(super) fn resolve_for_query(
-    header: &CopyHeader,
+    header: &BlockHeader,
     header_offset: u64,
     database: Option<&str>,
     query_options: &QueryOptions,
@@ -610,7 +609,7 @@ pub(super) fn resolve_for_query(
 
 /// [`unrepresentable_reads`] for `query_options`' mode and front end.
 pub(in crate::stream) fn query_reads(
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     full: &ResolvedSchema,
@@ -635,7 +634,7 @@ pub(in crate::stream) fn query_reads(
 /// ([`crate::PredicateOp::reads_declared_type`];
 /// `docs/design/decisions.md`, "D101", "D107").
 fn query_tests(
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     counts: Option<&[Unrepresentable]>,
@@ -671,7 +670,7 @@ fn query_tests(
 /// (`docs/design/decisions.md`, "D54").
 fn plan_blocks(
     database: Option<&str>,
-    matches: &[CopyBlock],
+    matches: &[Block],
     query_options: &QueryOptions,
     metadata: Option<&DumpMetadata>,
     table: &TableColumns,
@@ -721,7 +720,7 @@ fn plan_blocks(
 /// `''` for every value.
 #[derive(Debug, Clone)]
 pub(in crate::stream) struct TableColumns {
-    /// The table read, as [`pgdt_core::CopyHeader::qualified_name`] spells
+    /// The table read, as [`pgdt_core::BlockHeader::qualified_name`] spells
     /// it: what a refusal of the table as a whole names.
     name: String,
     pub(in crate::stream) order: Vec<String>,
@@ -753,7 +752,7 @@ impl TableColumns {
     fn settle(
         database: Option<&str>,
         table: &str,
-        matches: &[CopyBlock],
+        matches: &[Block],
         metadata: Option<&DumpMetadata>,
         query_options: &QueryOptions,
     ) -> Result<Self> {
@@ -766,14 +765,14 @@ impl TableColumns {
             .map(|db| db.declared_columns(table))
             .filter(|columns| !columns.is_empty())
             .map(|columns| columns.iter().map(|c| c.name.clone()).collect());
-        let own = |b: &&CopyBlock| b.header.qualified_name() == table;
-        let set = |b: &CopyBlock, of: &dyn Fn(&String) -> bool| -> Vec<String> {
+        let own = |b: &&Block| b.header.qualified_name() == table;
+        let set = |b: &Block, of: &dyn Fn(&String) -> bool| -> Vec<String> {
             let mut names: Vec<String> =
                 b.header.columns.iter().filter(|c| of(c)).cloned().collect();
             names.sort();
             names
         };
-        let disagree = |one: &CopyBlock, other: &CopyBlock| Error::TableColumnsDisagree {
+        let disagree = |one: &Block, other: &Block| Error::TableColumnsDisagree {
             table: name.clone(),
             header_offset: one.address.header_offset,
             other_offset: other.address.header_offset,
@@ -781,8 +780,8 @@ impl TableColumns {
         let mut order = match matches.iter().find(own) {
             Some(founder) => {
                 let columns = set(founder, &|_| true);
-                let names = |b: &CopyBlock| set(b, &|c| columns.contains(c));
-                let short = |b: &&CopyBlock| match own(b) {
+                let names = |b: &Block| set(b, &|c| columns.contains(c));
+                let short = |b: &&Block| match own(b) {
                     true => set(b, &|_| true) != columns,
                     false => names(b) != columns,
                 };
@@ -857,7 +856,7 @@ impl TableColumns {
 /// its text ([`TableColumns::text_for`]), compared in `semantics`
 /// ([`read_as_text`]).
 pub(super) fn resolve_block(
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     schema_mode: SchemaMode,
@@ -889,7 +888,7 @@ pub(super) fn resolve_block(
 /// deeper than its DDL says (`docs/design/decisions.md`, "D35"). A query that
 /// maps for itself has censused every block before it plans
 /// ([`Table::settle`](crate::Table::settle)); [`SchemaMode::Strings`] reads no census.
-fn refuse_metadata_level(matches: &[CopyBlock], query_options: &QueryOptions) -> Result<()> {
+fn refuse_metadata_level(matches: &[Block], query_options: &QueryOptions) -> Result<()> {
     if query_options.schema_mode != SchemaMode::Typed {
         return Ok(());
     }
@@ -950,7 +949,7 @@ pub(in crate::stream) fn plan_replay(
     source: &dyn ByteRangeSource,
     database: Option<String>,
     table: &str,
-    matches: &[CopyBlock],
+    matches: &[Block],
     metadata: Option<Arc<DumpMetadata>>,
     read: ReadOptions,
     query_options: QueryOptions,

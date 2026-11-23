@@ -1,10 +1,10 @@
 use super::piece::{scan_piece, scan_read};
 use super::*;
-use pgdt_core::{CopyHeader, Error};
+use pgdt_core::{BlockHeader, Error};
 use pgdt_dump::internal::Builder;
 use pgdt_dump::internal::ChunkCarry;
 use pgdt_dump::internal::with_line_bound;
-use pgdt_dump::{CopyScanner, Event, ScannedLine};
+use pgdt_dump::{Event, ScannedLine, Scanner};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{edge_cases, fixture};
 use pgdt_io::{ByteRangeSource, Ledger, PartitionRead};
@@ -58,7 +58,7 @@ fn recorder(columns: Option<usize>, data_offset: u64) -> Recorder {
 
 /// The census `recorder` recorded, `None` for a block it does not census.
 fn census_of(recorder: Recorder) -> Option<BlockCensus> {
-    let header = CopyHeader { schema: None, table: "t".to_owned(), columns: Vec::new() };
+    let header = BlockHeader { schema: None, table: "t".to_owned(), columns: Vec::new() };
     let end = recorder.data_offset();
     recorder.finish(&header, 0, end, None).expect("nothing observes here").census
 }
@@ -87,10 +87,10 @@ struct Reference {
 /// Synchronous on purpose: the reference must not depend on a source, a
 /// runtime or a chunk size, the very things the split may differ in.
 fn reference(file: &[u8]) -> Vec<Reference> {
-    let mut scanner = CopyScanner::new();
+    let mut scanner = Scanner::new();
     let mut builder = Builder::with_database(None);
     let mut columns: Vec<usize> = Vec::new();
-    let mut open: Option<(CopyHeader, Recorder)> = None;
+    let mut open: Option<(BlockHeader, Recorder)> = None;
     while let Some(event) = scanner.next_event(file, true).expect("a scannable file") {
         match event {
             Event::CopyStart(start) => {
@@ -120,7 +120,7 @@ fn reference(file: &[u8]) -> Vec<Reference> {
     spans
         .into_iter()
         .filter_map(|span| match span.body {
-            SpanBody::Data(DataBlock::Copy(block)) => Some(Reference {
+            SpanBody::Data(DataBlock::Rows(block)) => Some(Reference {
                 header_offset: block.address.header_offset,
                 data_offset: block.address.data_offset,
                 end_offset: block.address.end_offset,

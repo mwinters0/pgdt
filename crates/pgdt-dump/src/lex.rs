@@ -17,7 +17,7 @@
 //! tag takes the identifier after it, so `$e'…'` opens a plain literal where
 //! psql gives the `e` back and reads an escape string.
 //!
-//! [`crate::scan::CopyScanner`] lexes every line outside a block, so a `$$`
+//! [`crate::scan::Scanner`] lexes every line outside a block, so a `$$`
 //! inside any of these opens no body (`docs/design/decisions.md`, "D23"),
 //! through the `crate::insert::StatementScan` that finds where each statement
 //! ends, so a statement's end agrees with the scanner's regions.

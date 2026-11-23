@@ -16,11 +16,11 @@ use arrow::array::RecordBatch;
 use async_stream::try_stream;
 use futures::Stream;
 
-use pgdt_core::CopyHeader;
+use pgdt_core::BlockHeader;
 use pgdt_core::Result;
 use pgdt_core::internal::{RawRow, RowSplit, validated_prefix};
 use pgdt_dump::internal::{Drawing, announce_read_loop};
-use pgdt_dump::{ChunkedScanner, CopyScanner, Event, Row};
+use pgdt_dump::{ChunkedScanner, Event, Row, Scanner};
 use pgdt_io::{Admission, ByteRangeSource, Holder, Ledger};
 use pgdt_model::BlockId;
 
@@ -188,7 +188,7 @@ pub(super) fn replay<'a>(
             let scanner = match resumed.filter(|_| resumes_here) {
                 Some(scanner) => scanner,
                 None => match segment.entry {
-                    SegmentEntry::Header => CopyScanner::resume(segment.start, None),
+                    SegmentEntry::Header => Scanner::resume(segment.start, None),
                     SegmentEntry::Interior => {
                         // Where this piece's first row starts — and whether
                         // it has one at all. A row starting past its limit is
@@ -225,7 +225,7 @@ pub(super) fn replay<'a>(
                             &plan,
                             max_rows,
                         )?);
-                        CopyScanner::resume(row_start, Some((address.header_offset, 0)))
+                        Scanner::resume(row_start, Some((address.header_offset, 0)))
                     }
                 },
             };
@@ -618,7 +618,7 @@ struct Active {
     /// Where the block's `COPY` header starts: its address, which a refusal
     /// of one of its rows names.
     header_offset: u64,
-    header: CopyHeader,
+    header: BlockHeader,
     batcher: RowBatcher,
     /// Each [`ResolvedExpr`] leaf carries the field index it reads — into
     /// the block's **unprojected** column list — plus the typed comparison
@@ -656,7 +656,7 @@ impl Active {
 /// ([`TableStream::resolved_schema`](crate::stream::TableStream::resolved_schema)).
 fn activate(
     id: BlockId,
-    header: CopyHeader,
+    header: BlockHeader,
     header_offset: u64,
     database: Option<String>,
     plan: &ReplayPlan,
@@ -708,8 +708,8 @@ fn resume_state(
     token: &ResumeToken,
     plan: &ReplayPlan,
     max_rows: usize,
-) -> Result<(CopyScanner, Option<Active>)> {
-    let scanner = CopyScanner::resume(
+) -> Result<(Scanner, Option<Active>)> {
+    let scanner = Scanner::resume(
         token.offset,
         token.in_copy.as_ref().map(|ic| (ic.header_offset, ic.rows_in_block)),
     );

@@ -65,7 +65,7 @@ async fn saved(mode: &CacheMode, source: &dyn ByteRangeSource) -> Option<DumpInd
 fn without_statistics(index: &DumpIndex) -> DumpIndex {
     let mut index = index.clone();
     for span in &mut index.spans {
-        if let SpanBody::Data(DataBlock::Copy(block)) = &mut span.body {
+        if let SpanBody::Data(DataBlock::Rows(block)) = &mut span.body {
             Arc::make_mut(&mut block.record).statistics = None;
         }
     }

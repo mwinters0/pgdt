@@ -13,8 +13,8 @@ use pgdt_codec::{
     internal::{column_grammar, unchecked_positions},
 };
 use pgdt_core::internal::{PRINTOUT_ESCAPED_BYTES, printout_head, unescaped};
-use pgdt_core::{CopyHeader, unescape_field};
-use pgdt_model::{CopyBlock, DumpMetadata, FieldRefusal};
+use pgdt_core::{BlockHeader, unescape_field};
+use pgdt_model::{Block, DumpMetadata, FieldRefusal};
 
 use crate::statistics::stored::{declared_column, stored_resolution};
 
@@ -25,7 +25,7 @@ use crate::statistics::stored::{declared_column, stored_resolution};
 /// declaration makes it `NOT NULL`; `None` for a column read as no type and
 /// declared nullable.
 pub(super) fn field_checks(
-    header: &CopyHeader,
+    header: &BlockHeader,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     resolved: &ResolvedSchema,
@@ -149,7 +149,7 @@ pub struct UncheckedBound {
 /// any run: the same for a block a strict parse checked and one it never
 /// read.
 pub fn strict_unchecked(
-    block: &CopyBlock,
+    block: &Block,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
 ) -> StrictUnchecked {

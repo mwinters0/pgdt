@@ -11,7 +11,7 @@ use pgdt_core::internal::StatisticsScope;
 
 use crate::diagnostic::DiagnosticExt;
 use crate::{
-    ArrayShape, BlockAddress, BlockRecord, BlockStatistics, CopyBlock, DataBlock, DatabaseMetadata,
+    ArrayShape, Block, BlockAddress, BlockRecord, BlockStatistics, DataBlock, DatabaseMetadata,
     Diagnostic, DumpIndex, IgnoredRefusals, RowSyntax, Span, SpanBody, Unrepresentable,
 };
 
@@ -131,7 +131,7 @@ fn merge_ignored(record: &mut Option<Box<IgnoredRefusals>>, read: Option<Ignored
 /// block holds one.
 pub fn union_census<'a>(
     columns: &[String],
-    blocks: impl IntoIterator<Item = &'a CopyBlock>,
+    blocks: impl IntoIterator<Item = &'a Block>,
 ) -> Vec<ArrayShape> {
     let mut out = vec![ArrayShape::default(); columns.len()];
     for block in blocks {
@@ -148,7 +148,7 @@ pub fn union_census<'a>(
 
 /// One table as its `COPY` headers name it: the database whose `\connect`
 /// governs the block, the schema qualifier and the table, each as the header
-/// spelled it, unquoted and case-folded as `pgdt_core::CopyHeader`'s are.
+/// spelled it, unquoted and case-folded as `pgdt_core::BlockHeader`'s are.
 ///
 /// **An exact key, never a pattern**: what a caller that read the table off
 /// the map holds, so nothing is split and no two tables can answer to it
@@ -164,7 +164,7 @@ pub struct TableName {
 impl TableName {
     /// The table `block` holds rows for, in `database` — the one its span
     /// records ([`DumpIndex::blocks_with_database`]).
-    pub fn of(database: Option<&str>, block: &CopyBlock) -> Self {
+    pub fn of(database: Option<&str>, block: &Block) -> Self {
         Self {
             database: database.map(str::to_owned),
             schema: block.header.schema.clone(),
@@ -173,14 +173,14 @@ impl TableName {
     }
 
     /// Whether `block`, in `database`, holds rows for this table.
-    pub fn names(&self, database: Option<&str>, block: &CopyBlock) -> bool {
+    pub fn names(&self, database: Option<&str>, block: &Block) -> bool {
         self.database.as_deref() == database
             && self.schema == block.header.schema
             && self.table == block.header.table
     }
 
     /// `schema.table`, or `table` where no schema qualifies it — the header's
-    /// own [`CopyHeader::qualified_name`](pgdt_core::CopyHeader::qualified_name), not re-quoted.
+    /// own [`BlockHeader::qualified_name`](pgdt_core::BlockHeader::qualified_name), not re-quoted.
     pub fn qualified_name(&self) -> String {
         match &self.schema {
             Some(schema) => format!("{schema}.{}", self.table),
@@ -198,7 +198,7 @@ pub struct ThroughRoot<'a> {
     pub root: TableName,
     /// Each block written through it, in file order, beside the partition
     /// it holds where its TOC entry names one (`KD1` names where none does).
-    pub blocks: Vec<(&'a CopyBlock, Option<TableName>)>,
+    pub blocks: Vec<(&'a Block, Option<TableName>)>,
 }
 
 impl ThroughRoot<'_> {
@@ -260,14 +260,14 @@ impl DumpIndex {
     /// The `COPY` blocks among `spans`, in file order — a filtered view, not
     /// a stored field, so a block's byte offsets have exactly one owner
     /// (`docs/design/decisions.md`, "D34").
-    pub fn blocks(&self) -> impl Iterator<Item = &CopyBlock> {
+    pub fn blocks(&self) -> impl Iterator<Item = &Block> {
         self.spans.iter().filter_map(copy_block)
     }
 
     /// The `COPY` blocks among `spans`, in file order, each beside the
     /// database its span records — the one place a block's database is
     /// stored (`docs/design/decisions.md`, "D34").
-    pub fn blocks_with_database(&self) -> impl Iterator<Item = (Option<&str>, &CopyBlock)> {
+    pub fn blocks_with_database(&self) -> impl Iterator<Item = (Option<&str>, &Block)> {
         self.spans.iter().filter_map(|s| copy_block(s).map(|block| (s.database.as_deref(), block)))
     }
 
@@ -275,9 +275,7 @@ impl DumpIndex {
     /// records and the table it holds rows for, where that is not the one its
     /// header names: the partition a block written through its partition root
     /// holds, which its TOC entry names (I2), or `None` where it carries none.
-    pub fn blocks_held(
-        &self,
-    ) -> impl Iterator<Item = (Option<&str>, &CopyBlock, Option<TableName>)> {
+    pub fn blocks_held(&self) -> impl Iterator<Item = (Option<&str>, &Block, Option<TableName>)> {
         self.spans.iter().filter_map(|span| {
             let block = copy_block(span)?;
             let database = span.database.as_deref();
@@ -298,9 +296,9 @@ impl DumpIndex {
     /// The `INSERT` runs among `spans`, in file order, each beside the
     /// database its span records: the blocks of [`RowSyntax::Insert`], which
     /// every accessor above leaves out.
-    pub fn runs_with_database(&self) -> impl Iterator<Item = (Option<&str>, &CopyBlock)> {
+    pub fn runs_with_database(&self) -> impl Iterator<Item = (Option<&str>, &Block)> {
         self.spans.iter().filter_map(|s| match &s.body {
-            SpanBody::Data(DataBlock::Copy(block)) if block.syntax == RowSyntax::Insert => {
+            SpanBody::Data(DataBlock::Rows(block)) if block.syntax == RowSyntax::Insert => {
                 Some((s.database.as_deref(), block))
             }
             _ => None,
@@ -342,7 +340,7 @@ impl DumpIndex {
     }
 
     /// The blocks of exactly `table`, in file order.
-    pub fn blocks_of<'a>(&'a self, table: &'a TableName) -> impl Iterator<Item = &'a CopyBlock> {
+    pub fn blocks_of<'a>(&'a self, table: &'a TableName) -> impl Iterator<Item = &'a Block> {
         self.blocks_with_database()
             .filter(move |(database, b)| table.names(*database, b))
             .map(|(_, block)| block)
@@ -379,9 +377,9 @@ impl DumpIndex {
 /// run is a block of the map that no reader of these accessors reads yet, so
 /// each meets none, and what reaches runs names them
 /// ([`DumpIndex::runs_with_database`]).
-fn copy_block(span: &Span) -> Option<&CopyBlock> {
+fn copy_block(span: &Span) -> Option<&Block> {
     match &span.body {
-        SpanBody::Data(DataBlock::Copy(block)) if block.syntax == RowSyntax::Copy => Some(block),
+        SpanBody::Data(DataBlock::Rows(block)) if block.syntax == RowSyntax::Copy => Some(block),
         _ => None,
     }
 }

@@ -5,7 +5,7 @@ use super::*;
 use crate::options::QueryOptions;
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::Parallelism;
-use pgdt_model::{BlockAddress, BlockRecord, CopyBlock, Finding, Severity, TableName};
+use pgdt_model::{Block, BlockAddress, BlockRecord, Finding, Severity, TableName};
 use std::sync::Arc;
 
 /// **The count note names a lever a plain source actually has** (`KD32`):
@@ -139,7 +139,7 @@ fn a_compressed_note_names_its_container_and_its_unit() {
 /// one begun before the pause on the LF ending the paused row.
 #[test]
 fn a_segment_resumes_from_the_row_its_pause_left() {
-    let block = CopyBlock {
+    let block = Block {
         syntax: pgdt_model::RowSyntax::Copy,
         header: pgdt_core::parse_copy_header(b"COPY public.t (id) FROM stdin;").unwrap(),
         partition_root: None,
@@ -215,7 +215,7 @@ async fn a_replay_holds_no_block_s_statistics() {
     let query_options = QueryOptions::default();
     let parallelism = Parallelism::workers(4, pgdt_io::DEFAULT_MEMORY_BUDGET);
     let index = pgdt_fixtures::build_index(&source, &ScanOptions::default()).await.unwrap();
-    let mut matches: Vec<CopyBlock> = index.blocks().cloned().collect();
+    let mut matches: Vec<Block> = index.blocks().cloned().collect();
     assert_eq!(matches.len(), 2);
     for block in &mut matches {
         Arc::make_mut(&mut block.record).statistics = Some(Arc::new(BlockStatistics {

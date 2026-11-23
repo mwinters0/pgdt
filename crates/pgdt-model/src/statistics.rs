@@ -30,7 +30,7 @@ use crate::{
     BlockStatistics, Bounds, ColumnDictionary, ColumnRefusals, ColumnStatistics, FieldRefusal,
     IgnoredRefusals, Sortedness, Unrepresentable, UnrepresentableTier,
 };
-use pgdt_core::CopyHeader;
+use pgdt_core::BlockHeader;
 use pgdt_core::Error;
 
 /// What a read does with a field its type's `*_in` refuses
@@ -166,14 +166,14 @@ impl BlockGathered {
 /// What a crate above calls on [`FieldRefusal`] that is not its API: public only
 /// because a crate boundary forced it, and reached through `internal`.
 pub trait FieldRefusalExt {
-    fn into_error(self, header: &CopyHeader, data_offset: u64) -> Error;
+    fn into_error(self, header: &BlockHeader, data_offset: u64) -> Error;
 }
 
 impl FieldRefusalExt for FieldRefusal {
     /// The error a pass fails with, naming the table and the column off
     /// `header` and the row's line by its number and by its offset in the
     /// file, the block's data starting at `data_offset`.
-    fn into_error(self, header: &CopyHeader, data_offset: u64) -> Error {
+    fn into_error(self, header: &BlockHeader, data_offset: u64) -> Error {
         let table = header.qualified_name();
         let column = header.columns.get(self.column).cloned().unwrap_or_default();
         let line_offset = data_offset + self.offset;
@@ -241,7 +241,7 @@ pub trait IgnoredRefusalsExt: Sized {
     fn error_for(
         &self,
         tracked: &[bool],
-        header: &CopyHeader,
+        header: &BlockHeader,
         data_offset: u64,
         cache: &std::path::Path,
     ) -> Option<Error>;
@@ -275,7 +275,7 @@ impl IgnoredRefusalsExt for IgnoredRefusals {
     fn error_for(
         &self,
         tracked: &[bool],
-        header: &CopyHeader,
+        header: &BlockHeader,
         data_offset: u64,
         cache: &std::path::Path,
     ) -> Option<Error> {

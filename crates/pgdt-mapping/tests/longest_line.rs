@@ -14,7 +14,7 @@ use pgdt_fixtures::build_map;
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{CopyBlock, DataBlock, LongestLine, PostgresInvalidValues, Span, SpanBody};
+use pgdt_model::{Block, DataBlock, LongestLine, PostgresInvalidValues, Span, SpanBody};
 use tokio_util::sync::CancellationToken;
 
 /// The chunk every pass here reads in, which the long rows outgrow.
@@ -65,7 +65,7 @@ fn dump() -> Vec<u8> {
 /// The longest line of `block`, read off `file` line by line: the first of
 /// the longest, each measured through its LF, where it starts relative to the
 /// block's data.
-fn expected(file: &[u8], block: &CopyBlock) -> Option<LongestLine> {
+fn expected(file: &[u8], block: &Block) -> Option<LongestLine> {
     let data = &file[block.address.data_offset as usize..block.address.terminator_offset as usize];
     let mut longest: Option<LongestLine> = None;
     let mut offset = 0;
@@ -79,11 +79,11 @@ fn expected(file: &[u8], block: &CopyBlock) -> Option<LongestLine> {
     longest
 }
 
-fn blocks(spans: &[Span]) -> Vec<&CopyBlock> {
+fn blocks(spans: &[Span]) -> Vec<&Block> {
     spans
         .iter()
         .filter_map(|span| match &span.body {
-            SpanBody::Data(DataBlock::Copy(block)) => Some(block),
+            SpanBody::Data(DataBlock::Rows(block)) => Some(block),
             _ => None,
         })
         .collect()

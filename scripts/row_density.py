@@ -204,8 +204,8 @@ def copy_blocks(info: dict) -> Iterable[dict]:
         body = span.get("body")
         if isinstance(body, dict):
             data = body.get("Data")
-            if isinstance(data, dict) and "Copy" in data:
-                yield data["Copy"]
+            if isinstance(data, dict) and "Rows" in data:
+                yield data["Rows"]
 
 
 def qualified(block: dict) -> str:

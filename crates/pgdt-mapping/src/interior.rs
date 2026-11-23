@@ -285,7 +285,7 @@ pub(crate) async fn scan_region(
         // bare-CR rows, which the serial scanner reads (`KD101`), is refused.
         // The fix is the leader reading the unconsumed tail, two or three
         // bytes, and judging it against `BlockEndings`' first row as
-        // `CopyScanner` does.
+        // `Scanner` does.
         None => return Err(Error::UnterminatedCopyBlock { header_offset }),
     };
     Ok(RegionOutcome { scan, shortfall })

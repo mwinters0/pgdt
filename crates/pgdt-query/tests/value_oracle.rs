@@ -130,7 +130,7 @@ async fn tables(path: &Path) -> BTreeMap<String, Vec<String>> {
     let spans = build_map(&source, &ScanOptions::default()).await.unwrap();
     let mut out = BTreeMap::new();
     for span in spans {
-        if let SpanBody::Data(DataBlock::Copy(block)) = span.body {
+        if let SpanBody::Data(DataBlock::Rows(block)) = span.body {
             out.insert(block.header.qualified_name(), block.header.columns.clone());
         }
     }

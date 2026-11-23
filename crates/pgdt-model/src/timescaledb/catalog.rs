@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use pgdt_core::internal::Cursor;
 
 use super::recorded::CATALOG_SCHEMA;
-use crate::{CopyBlock, DumpIndex};
+use crate::{Block, DumpIndex};
 
 /// The extension's name, as `CREATE EXTENSION` writes it.
 pub const EXTENSION: &str = "timescaledb";
@@ -15,7 +15,7 @@ pub const EXTENSION: &str = "timescaledb";
 /// rows of those a pass recorded.
 pub(super) struct Catalog<'a> {
     pub(super) extension: bool,
-    pub(super) tables: BTreeMap<&'a str, Vec<&'a CopyBlock>>,
+    pub(super) tables: BTreeMap<&'a str, Vec<&'a Block>>,
 }
 
 impl<'a> Catalog<'a> {
@@ -23,7 +23,7 @@ impl<'a> Catalog<'a> {
     pub(super) fn of(index: &'a DumpIndex, database: Option<&str>) -> Option<Self> {
         let extension =
             index.ddl(database).is_some_and(|db| db.extensions.iter().any(|e| e.name == EXTENSION));
-        let mut tables: BTreeMap<&str, Vec<&CopyBlock>> = BTreeMap::new();
+        let mut tables: BTreeMap<&str, Vec<&Block>> = BTreeMap::new();
         for (db, block) in index.blocks_with_database() {
             if db == database && block.header.schema.as_deref() == Some(CATALOG_SCHEMA) {
                 tables.entry(block.header.table.as_str()).or_default().push(block);
@@ -80,7 +80,7 @@ impl<'a> Row<'a> {
 }
 
 /// A `regclass` value's text, `pg_dump` having written it schema-qualified
-/// (TS2), as `schema.table` the way `CopyHeader::qualified_name` spells
+/// (TS2), as `schema.table` the way `BlockHeader::qualified_name` spells
 /// it; `None` where it does not read as a qualified name.
 pub(super) fn regclass_name(text: &str) -> Option<String> {
     let mut cursor = Cursor::new(text.as_bytes());

@@ -18,8 +18,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use serde::{Deserialize, Serialize};
-
+use crate::BlockHeader;
 use crate::identifier::Cursor;
 use crate::{Error, Result};
 
@@ -42,37 +41,6 @@ const COPY_BLOCK_TERMINATOR: &[u8] = b"\\.";
 /// longer is [`Error::LineTooLong`], never a setting.
 pub const LINE_BOUND: usize = 0x3FFF_FFFE;
 
-/// A parsed `COPY <table> [(<columns>)] FROM stdin;` header line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CopyHeader {
-    /// Schema qualifier, if the header named one.
-    pub schema: Option<String>,
-    /// Table name, unquoted and case-folded per SQL identifier rules.
-    pub table: String,
-    /// Column names in the order the data columns appear. Empty when the
-    /// header carried no column list (all columns, in table order).
-    pub columns: Vec<String>,
-}
-
-impl CopyHeader {
-    /// `schema.table`, or just `table` when unqualified. Not re-quoted.
-    pub fn qualified_name(&self) -> String {
-        match &self.schema {
-            Some(schema) => format!("{schema}.{}", self.table),
-            None => self.table.clone(),
-        }
-    }
-
-    /// Whether this header refers to `name`, which may be given qualified
-    /// (`schema.table`) or bare (`table`, matching any schema).
-    pub fn matches(&self, name: &str) -> bool {
-        match name.split_once('.') {
-            Some((schema, table)) => self.schema.as_deref() == Some(schema) && self.table == table,
-            None => self.table == name,
-        }
-    }
-}
-
 /// Parse a line as a `COPY ... FROM stdin;` header.
 ///
 /// Returns `None` for anything that does not match the grammar exactly —
@@ -82,7 +50,7 @@ impl CopyHeader {
 /// ordinary SQL is the safe reading. The consequence is that COPY variants
 /// this grammar does not cover are silently invisible rather than
 /// misinterpreted as data; see `docs/design/pg-dump-compatibility.md`.
-pub fn parse_copy_header(line: &[u8]) -> Option<CopyHeader> {
+pub fn parse_copy_header(line: &[u8]) -> Option<BlockHeader> {
     let mut p = Cursor::new(line);
 
     p.skip_spaces();
@@ -124,7 +92,7 @@ pub fn parse_copy_header(line: &[u8]) -> Option<CopyHeader> {
         return None;
     }
 
-    Some(CopyHeader { schema, table, columns })
+    Some(BlockHeader { schema, table, columns })
 }
 
 /// Whether `line` is the `\.` block terminator.
@@ -799,7 +767,7 @@ pub fn hex_val(b: u8) -> Option<u32> {
 mod tests {
     use super::*;
 
-    fn header(line: &str) -> CopyHeader {
+    fn header(line: &str) -> BlockHeader {
         parse_copy_header(line.as_bytes()).expect("should parse")
     }
 

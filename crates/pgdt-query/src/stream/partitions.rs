@@ -15,7 +15,7 @@ use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::SourceWatch;
 use pgdt_io::{Arrangement, ByteRangeSource, Ledger, Partitioning};
-use pgdt_model::{BlockId, BlockRecord, CopyBlock, DumpMetadata, Sortedness, TableName};
+use pgdt_model::{Block, BlockId, BlockRecord, DumpMetadata, Sortedness, TableName};
 
 use super::merge;
 use super::note::PlanNote;
@@ -109,7 +109,7 @@ pub struct TablePartitions {
     /// Every matched block in file order, its record shared with the map, and
     /// the advice the planned cut was made by: what a dynamic filter's cut is
     /// made from again ([`Self::cut_under`]).
-    matches: Vec<CopyBlock>,
+    matches: Vec<Block>,
     advice: Vec<Partitioning>,
     /// What each sub-stream's held line draws on: its arrangement's.
     ledger: Ledger,
@@ -132,7 +132,7 @@ impl TablePartitions {
         watch: Arc<SourceWatch>,
         metadata: Option<Arc<DumpMetadata>>,
         table: &TableName,
-        blocks: &[CopyBlock],
+        blocks: &[Block],
         read: ReadOptions,
         query_options: QueryOptions,
         arrangement: &Arrangement,

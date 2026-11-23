@@ -1,4 +1,4 @@
-//! The chunked read loop: a [`CopyScanner`] driven over a source a chunk at a
+//! The chunked read loop: a [`Scanner`] driven over a source a chunk at a
 //! time, the one line straddling each chunk boundary carried across it up to
 //! the line bound ([`ReadOptions::line_bound`]). Every serial pass reads through
 //! [`ChunkedScanner`] — the preamble scan here ([`scan`]), `pgdt_mapping`'s
@@ -13,7 +13,7 @@ use bytes::Bytes;
 
 use self::line::CarriedLine;
 pub use self::line::LineMapping;
-use super::{CopyScanner, EndingScan, Event, RowEnding};
+use super::{EndingScan, Event, RowEnding, Scanner};
 use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
 use pgdt_core::{Error, LINE_BOUND, Result};
@@ -40,9 +40,9 @@ pub enum ChunkPass {
 /// read, and again from its start only where the ledger has it give the line
 /// up ([`give_up`](ChunkCarry::give_up)).
 ///
-/// [`CopyScanner`] consumes whole lines, so whatever a chunk leaves
+/// [`Scanner`] consumes whole lines, so whatever a chunk leaves
 /// unconsumed is always a **single unterminated line** — never more, since
-/// [`next_event`](CopyScanner::next_event) stops only where it finds no
+/// [`next_event`](Scanner::next_event) stops only where it finds no
 /// newline, but for a unit it holds (below). That is the entirety of what the next chunk needs joined to it,
 /// so a chunk is scanned in two passes: the carry with the chunk's first
 /// line-terminated prefix appended, then the chunk's remainder **where it
@@ -50,8 +50,8 @@ pub enum ChunkPass {
 /// worth of copying instead of the chunk's whole length.
 ///
 /// **Handing the scanner two buffers within one chunk costs it nothing**:
-/// `CopyScanner::base` is an absolute file offset, and each pass is
-/// bracketed by [`take_consumed`](CopyScanner::take_consumed) exactly as a
+/// `Scanner::base` is an absolute file offset, and each pass is
+/// bracketed by [`take_consumed`](Scanner::take_consumed) exactly as a
 /// single buffer's refill would be.
 ///
 /// **The carry pass's line and what the passes leave over are two buffers**,
@@ -106,9 +106,9 @@ pub enum ChunkPass {
 /// (`docs/design/decisions.md`, "D157", "D158").
 ///
 /// **A unit its scanner holds is carried with the lines after it**
-/// (`CopyScanner::hold`), so the buffer the scanner reads the unit's next
+/// (`Scanner::hold`), so the buffer the scanner reads the unit's next
 /// line in begins at the unit, and the unit's lines scanned already are not
-/// scanned again ([`CopyScanner::ahead`]). **While a carry pass leaves one,
+/// scanned again ([`Scanner::ahead`]). **While a carry pass leaves one,
 /// the read's rest is not scanned in place**: it is the next chunk
 /// (`Passes::kept`), and the next absorb copies the unit back into the
 /// line's buffer, after the draw for it, as what a carry pass left of its
@@ -172,7 +172,7 @@ enum Leftover {
     /// What the scanner left unconsumed of a pass over `line`: `line` from
     /// `from` on, of which it scanned to `scanned`, a unit it holds and the
     /// lines after it where it scanned past `from`
-    /// ([`CopyScanner::hold`]).
+    /// ([`Scanner::hold`]).
     Unit { from: usize, scanned: usize },
 }
 
@@ -895,7 +895,7 @@ impl<'a> Passes<'a> {
             ChunkPass::InPlace if self.keeps => (&[], false),
             ChunkPass::InPlace => {
                 // **The carry is spent here whenever this span has anything in
-                // it**, and that is what keeps `CopyScanner::base` correct
+                // it**, and that is what keeps `Scanner::base` correct
                 // across the switch of buffers: a line the scanner did not
                 // finish would leave `base` short of the span's first byte, and
                 // the in-place span would be mis-based by exactly the residue.
@@ -923,7 +923,7 @@ impl<'a> Passes<'a> {
 
     /// [`consumed`](Self::consumed), the scanner having scanned `ahead`
     /// bytes past the `used` it consumed: a unit it holds and the lines
-    /// after it ([`CopyScanner::ahead`]), which the carry keeps — a carry
+    /// after it ([`Scanner::ahead`]), which the carry keeps — a carry
     /// pass's left in its line, copied back at the next absorb, and the
     /// read's rest kept as the next chunk ([`ChunkCarry`]).
     fn consumed_ahead(&mut self, pass: ChunkPass, used: usize, ahead: usize) {
@@ -977,7 +977,7 @@ impl<'a> Passes<'a> {
     }
 }
 
-/// A [`CopyScanner`] read a chunk at a time from `[position, end)` of a
+/// A [`Scanner`] read a chunk at a time from `[position, end)` of a
 /// source: the protocol every serial read loop follows, in one place.
 ///
 /// **The end is given or found.** One given ([`new`](Self::new)) bounds every
@@ -994,7 +994,7 @@ impl<'a> Passes<'a> {
 /// usable only through [`skip_to`](Self::skip_to).
 #[derive(Debug)]
 pub struct ChunkedScanner {
-    scanner: CopyScanner,
+    scanner: Scanner,
     carry: ChunkCarry,
     /// The chunk last read, which its events borrow.
     chunk: Bytes,
@@ -1014,21 +1014,21 @@ pub struct ChunkedScanner {
 }
 
 impl ChunkedScanner {
-    /// Read `scanner` on from its [`position`](CopyScanner::position) to
+    /// Read `scanner` on from its [`position`](Scanner::position) to
     /// `end`, which is the true end of what it scans — the file's, or a replay
     /// segment's block's — in `read`'s chunks, its lines held to its bound.
-    pub fn new(scanner: CopyScanner, end: u64, read: ReadOptions) -> Self {
+    pub fn new(scanner: Scanner, end: u64, read: ReadOptions) -> Self {
         Self::ending(scanner, Some(end), read)
     }
 
     /// Read `scanner` on to the end of a source whose extent is `extent`:
     /// [`new`](Self::new) where it is exact, and otherwise to wherever a read
     /// first answers short.
-    pub fn to_source_end(scanner: CopyScanner, extent: Extent, read: ReadOptions) -> Self {
+    pub fn to_source_end(scanner: Scanner, extent: Extent, read: ReadOptions) -> Self {
         Self::ending(scanner, extent.exact(), read)
     }
 
-    fn ending(scanner: CopyScanner, end: Option<u64>, read: ReadOptions) -> Self {
+    fn ending(scanner: Scanner, end: Option<u64>, read: ReadOptions) -> Self {
         Self {
             read_pos: scanner.position(),
             scanner: scanner.held_to(read.line_bound()),
@@ -1164,7 +1164,7 @@ impl ChunkedScanner {
     }
 
     /// The scanner, standing where the events handed out so far leave it.
-    pub fn scanner(&self) -> &CopyScanner {
+    pub fn scanner(&self) -> &Scanner {
         &self.scanner
     }
 
@@ -1190,7 +1190,7 @@ impl ChunkedScanner {
     /// The carry is dropped rather than fixed up, whatever it held being inside
     /// those bytes; the `standard_conforming_strings` reached is kept.
     pub fn skip_to(&mut self, at: u64) {
-        self.scanner = CopyScanner::resume(at, None)
+        self.scanner = Scanner::resume(at, None)
             .with_standard_strings(self.scanner.standard_strings())
             .held_to(self.line_bound);
         self.carry = ChunkCarry::new(self.chunk_size);
@@ -1212,7 +1212,7 @@ impl ChunkedScanner {
 /// where the scanner stands ([`scanner`](Self::scanner)).
 #[derive(Debug)]
 pub struct ChunkEvents<'a> {
-    scanner: &'a mut CopyScanner,
+    scanner: &'a mut Scanner,
     passes: Passes<'a>,
     /// The pass being scanned, `None` once both have run out.
     pass: Option<ChunkPass>,
@@ -1266,7 +1266,7 @@ impl<'a> ChunkEvents<'a> {
     /// Say what the run whose [`Event::RunStart`] this chunk just handed out
     /// declares: its table's columns as the DDL in hand declares them, `None`
     /// where it declares no such table, which the run's columns are founded
-    /// over (`CopyScanner::declare_run`).
+    /// over (`Scanner::declare_run`).
     pub fn declare_run(&mut self, declared: Option<Vec<DeclaredColumn>>) {
         self.scanner.declare_run(declared);
     }
@@ -1314,7 +1314,7 @@ impl<'a> ChunkEvents<'a> {
     }
 
     /// The scanner, standing past the last event handed out.
-    pub fn scanner(&self) -> &CopyScanner {
+    pub fn scanner(&self) -> &Scanner {
         self.scanner
     }
 
@@ -1500,7 +1500,7 @@ where
         "preamble scan started",
     );
     announce_read_loop(source, read, parallelism);
-    let mut chunked = ChunkedScanner::to_source_end(CopyScanner::new(), extent, read);
+    let mut chunked = ChunkedScanner::to_source_end(Scanner::new(), extent, read);
 
     loop {
         let mut chunk = chunked.next_chunk(source).await?;

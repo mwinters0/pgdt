@@ -119,7 +119,7 @@ fn classify_create(stmt: &str) -> Option<SpanBody> {
 }
 
 /// `\connect <name>` — a bare prefix check on a line the scanner already
-/// holds, read by the map builder: tracking which database a `CopyBlock`
+/// holds, read by the map builder: tracking which database a `Block`
 /// belongs to needs only the name a `\connect` yields, never a column type.
 ///
 /// Both of `appendPsqlMetaConnect`'s forms (I55): the name as an identifier,

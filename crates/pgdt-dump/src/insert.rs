@@ -72,7 +72,7 @@ pub(crate) struct Header {
 impl Header {
     /// The table as the DDL's keys spell it: `schema.table`, or the table
     /// alone where the statement names no schema, as
-    /// [`pgdt_core::CopyHeader::qualified_name`] spells a block's.
+    /// [`pgdt_core::BlockHeader::qualified_name`] spells a block's.
     pub fn qualified_name(&self) -> String {
         match &self.schema {
             Some(schema) => format!("{schema}.{}", self.table),

@@ -1,6 +1,6 @@
 //! Line-anchored structural scanner for `pg_dump` plain-format files.
 //!
-//! [`CopyScanner`] is a pure synchronous state machine. It never owns or
+//! [`Scanner`] is a pure synchronous state machine. It never owns or
 //! copies the bytes it scans: the caller owns a buffer, hands it out as a
 //! slice, and the scanner reports how much of it was consumed. That keeps the
 //! events zero-copy and lets the same state machine serve every driver: the
@@ -49,7 +49,7 @@ mod run;
 use self::run::{Run, run_target};
 use crate::insert::{DeclaredColumn, StatementScan};
 use crate::lex::{Region, standard_conforming_strings};
-use pgdt_core::{CopyHeader, is_terminator, parse_copy_header};
+use pgdt_core::{BlockHeader, is_terminator, parse_copy_header};
 use pgdt_core::{Error, LINE_BOUND, LineOf, Result, RowEndingRefusal};
 use pgdt_model::internal::BlockIdExt;
 use pgdt_model::{BlockId, LongestLine};
@@ -65,7 +65,7 @@ pub use self::run::{RunEnd, RunStart, RunTuple};
 /// The start of a COPY data block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopyStart {
-    pub header: CopyHeader,
+    pub header: BlockHeader,
     /// Absolute file offset of the header line's first byte — the `C` in
     /// `COPY`, but where spaces or tabs come before it.
     pub header_offset: u64,
@@ -246,7 +246,7 @@ fn opens_with_line_comment(line: &[u8]) -> bool {
 /// [`CopyStart`] and [`CopyEnd`] are boxed because either would set the
 /// enum's size, and every event is moved several times on its way out of a
 /// read loop. Each box costs one allocation a block and keeps every event's
-/// move to a [`Row`]'s length. It is on the variant, not a `Box<CopyHeader>`
+/// move to a [`Row`]'s length. It is on the variant, not a `Box<BlockHeader>`
 /// in [`CopyStart`]: the enum's size is the problem, and a public field keeps
 /// no indirection. [`RunStart`] and [`RunEnd`] are boxed for the same reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -386,25 +386,25 @@ pub struct PieceEndings {
     pub mismatch: Option<(u64, u64, RowEnding)>,
 }
 
-/// What the interior split asks of a [`CopyScanner`] beyond its API: a piece
+/// What the interior split asks of a [`Scanner`] beyond its API: a piece
 /// of a block's interior scanned with its rows' endings recorded rather than
 /// checked, the piece being unable to tell its first row from the block's.
-pub trait CopyScannerExt {
+pub trait ScannerExt {
     fn recording_endings(self) -> Self;
     fn piece_endings(&self) -> PieceEndings;
     fn longest_line(&self) -> Option<ScannedLine>;
 }
 
-impl CopyScannerExt for CopyScanner {
+impl ScannerExt for Scanner {
     /// The same scanner, recording how the rows of the block it was resumed
     /// in end rather than checking nothing, for
-    /// [`piece_endings`](CopyScannerExt::piece_endings).
+    /// [`piece_endings`](ScannerExt::piece_endings).
     fn recording_endings(mut self) -> Self {
         self.endings = Endings::Recorded(PieceEndings::default());
         self
     }
 
-    /// What a scanner [`recording_endings`](CopyScannerExt::recording_endings) found.
+    /// What a scanner [`recording_endings`](ScannerExt::recording_endings) found.
     fn piece_endings(&self) -> PieceEndings {
         match &self.endings {
             Endings::Recorded(piece) => piece.clone(),
@@ -420,7 +420,7 @@ impl CopyScannerExt for CopyScanner {
     }
 }
 
-/// [`CopyScanner::longest`] before a block's first row.
+/// [`Scanner::longest`] before a block's first row.
 const NO_ROW: ScannedLine = ScannedLine { offset: 0, len: 0 };
 
 /// How a scanner holds a block's rows to the ending its first row fixed.
@@ -519,7 +519,7 @@ enum State {
 /// ([`ahead`](Self::ahead)) rather than scanning them again
 /// (`docs/design/decisions.md`, "D173").
 #[derive(Debug)]
-pub struct CopyScanner {
+pub struct Scanner {
     /// Absolute file offset that `buf[0]` corresponds to.
     base: u64,
     /// Bytes of the current buffer already scanned: turned into events, or
@@ -555,13 +555,13 @@ pub struct CopyScanner {
     longest: ScannedLine,
 }
 
-impl Default for CopyScanner {
+impl Default for Scanner {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl CopyScanner {
+impl Scanner {
     pub fn new() -> Self {
         Self {
             base: 0,

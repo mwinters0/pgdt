@@ -22,7 +22,7 @@ use pgdt_io::{
 };
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{CopyBlock, PostgresInvalidValues};
+use pgdt_model::{Block, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 
 /// `jobs` workers stated under no allowance: a ledger without limit.
@@ -77,7 +77,7 @@ async fn outcome(
     chunk: usize,
     arrangement: &Arrangement,
     invalid: PostgresInvalidValues,
-) -> Result<Vec<CopyBlock>, String> {
+) -> Result<Vec<Block>, String> {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
     outcome_over(source, chunk, arrangement, invalid).await
 }
@@ -88,7 +88,7 @@ async fn outcome_over(
     chunk: usize,
     arrangement: &Arrangement,
     invalid: PostgresInvalidValues,
-) -> Result<Vec<CopyBlock>, String> {
+) -> Result<Vec<Block>, String> {
     let read = ReadOptions::default().with_chunk_size(chunk);
     let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let (statistics, cancel) = (&StatisticsRequest::DATA, CancellationToken::new());
@@ -99,8 +99,8 @@ async fn outcome_over(
 
 /// What a block records of its rows whatever its statistics hold: a ledger
 /// with no room leaves statistics no allowance, so every block declines them.
-fn rows_of(blocks: &[CopyBlock]) -> Vec<String> {
-    let rows = |b: &CopyBlock| {
+fn rows_of(blocks: &[Block]) -> Vec<String> {
+    let rows = |b: &Block| {
         let checked = b.record.checked_in_full;
         format!(
             "{:?} {} {:?} {checked}",
