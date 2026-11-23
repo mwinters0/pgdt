@@ -169,10 +169,11 @@ constant across the run. Code: `scan/run.rs` (`RunStart::strings`), `Scanner::re
 
 ### D180 The map records the line psql numbers each block's header and its frontier on, which every pass counts from
 `BlockAddress::line` is psql's number for the line a block's header begins (I102), and `DumpIndex::line` the line
-`scanned_through` stands on, set with it wherever it moves (D176). The scanner counts each LF it scans from the line it
-started on, which every resume states; an interior region's leader counts its rows, each a line. An offset inside a
-block is numbered by reading the bytes from its header back (`line_at`). Why: a refusal inside a run names the line a
-restore's log names, and nothing persisted held one. Rejected: a sparse line index apart from the blocks, a second
-index only refusals read; the builder counting a pending comment's lines for the prepass's stop, which cannot tell a
-last line no LF ends, so the stop's bytes are read back; a number on each `Line` event, past the event's size bound.
-Code: `Scanner::line`, `map/line.rs`, `preamble.rs`. Evidence: `crates/pgdt-mapping/tests/lines.rs`.
+`scanned_through` stands on, set with it (D176). The scanner counts each LF from the line it started on, which every
+resume states: one inside a `COPY` block's rows, bounded by its block's end, states `FileLine::FIRST` and reads no
+number, as it states `On` (D179), a cut in a run landing on a checkpoint; a region's leader counts rows, each a line. An
+offset in a block is numbered by reading back from its header (`line_at`). Why: a refusal inside a run names the line a
+restore's log names, and nothing persisted held one. Rejected: a sparse line index only refusals read; the builder
+counting a pending comment's lines for the prepass's stop, blind to a last line no LF ends; a number on each `Line`
+event, past its size bound; `Option<FileLine>`, a branch on every pass for a number nothing reads. Code:
+`Scanner::line`, `map/line.rs`, `preamble.rs`. Evidence: `crates/pgdt-mapping/tests/lines.rs`.

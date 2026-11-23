@@ -146,17 +146,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A reader resuming inside a `COPY` block's rows states `FileLine::FIRST`, a
-  line it does not know** (`8.10`, D180). `Scanner::resume` takes a line from
-  every caller, as it takes the strings (D179); an interior piece and the
-  replay at a row or a resume token know none, read no number, and state the
-  first line (`interior/piece.rs`; `stream/replay.rs`, `UNNUMBERED`), as the
-  piece already states a `header_offset` and a row count nothing reads. Why:
-  a `COPY` row is one line, so the leader counts a region's lines from its
-  rows, and a `COPY` refusal keeps the server's count. Reconsidering means
-  `resume` taking an `Option<FileLine>`, the scanner's line and each block
-  event's `Option` too, and the map builder refusing a `None` — no number
-  that could be wrong, at a branch on every pass building a map; or the
-  replay's resume token recording a line, a format change of its own. `8.5`
-  teaches the replay runs, and states real lines there either way.
