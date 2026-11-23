@@ -42,7 +42,7 @@ pub enum ChunkPass {
 /// [`CopyScanner`] consumes whole lines, so whatever a chunk leaves
 /// unconsumed is always a **single unterminated line** — never more, since
 /// [`next_event`](CopyScanner::next_event) stops only where it finds no
-/// newline. That is the entirety of what the next chunk needs joined to it,
+/// newline, but for a unit it holds (below). That is the entirety of what the next chunk needs joined to it,
 /// so a chunk is scanned in two passes: the carry with the chunk's first
 /// line-terminated prefix appended, then the chunk's remainder **where it
 /// lies** (`docs/design/decisions.md`, "D23"). Per chunk that is one row's
@@ -104,6 +104,21 @@ pub enum ChunkPass {
 /// where an earlier line needs the room ([`give_up`](Self::give_up))
 /// (`docs/design/decisions.md`, "D157", "D158").
 ///
+/// **A unit its scanner holds is carried with the lines after it**
+/// (`CopyScanner::hold`), so the buffer the scanner reads the unit's next
+/// line in begins at the unit, and the unit's lines scanned already are not
+/// scanned again ([`CopyScanner::ahead`]). Where a carry pass's line leaves
+/// one, the in-place pass's buffer is re-based behind it — the unit and the
+/// rest of the chunk, copied into the line's buffer; and a chunk arriving
+/// while one is held joins the line whole, the carry pass scanning it where
+/// the line grew, so a unit many chunks long is copied with each chunk, never
+/// again per chunk it spans, and scanned once. **It is held to the bound and
+/// drawn on the ledger as a line is**: carried, it is measured and charged
+/// with the bytes the next chunk adds; left by the in-place pass, it is drawn
+/// for at the next chunk, as a tail is. Such a carry pass hands out no frozen
+/// line ([`ChunkEvents::held`]): a unit's reader copies what it reads
+/// (`docs/design/decisions.md`, "D173").
+///
 /// **What it carries between two chunks is one `Leftover`**, matched whole
 /// both by what it says it will hold once it absorbs the next
 /// ([`charge_absorbing`](Self::charge_absorbing)) and by the absorb itself
@@ -147,6 +162,11 @@ enum Leftover {
     /// A row being streamed, no chunk having ended it yet, its field held
     /// whole in `field`.
     Streamed(StreamedLine),
+    /// What the scanner left unconsumed of a pass over `line`: `line` from
+    /// `from` on, of which it scanned to `scanned`, a unit it holds and the
+    /// lines after it where it scanned past `from`
+    /// ([`CopyScanner::hold`]).
+    Unit { from: usize, scanned: usize },
 }
 
 /// **What a reader folds a streamed row's fields into**, as its bytes go by
@@ -473,8 +493,9 @@ impl ChunkCarry {
 
     /// **What it holds past its chunk once it absorbs `next`**, in bytes, the
     /// read ending the file where `eof`: the line it carries, completed by
-    /// `next`'s first line-terminated prefix or joined by the whole of it, or
-    /// the field of a streamed row its fold holds whole, grown to `next`'s
+    /// `next`'s first line-terminated prefix or joined by the whole of it, a
+    /// unit its scanner holds and the lines after it, joined by the whole of
+    /// `next` (D173), or the field of a streamed row its fold holds whole, grown to `next`'s
     /// first delimiter — nothing for a row `next` starts streaming but the
     /// field `fold` holds whole across their boundary, or, for a line held
     /// past its chunk before its block streamed rows, the line and `next`
@@ -499,7 +520,13 @@ impl ChunkCarry {
                 let before = self.field.len() + usize::from(row.cr);
                 (before + memchr::memchr2(b'\t', b'\n', next).unwrap_or(next.len()), before)
             }
-            Leftover::Held { .. } | Leftover::Waiting | Leftover::Tail => {
+            // A unit and the lines after it, joined by the whole of `next`.
+            Leftover::Unit { from, scanned } if scanned > from => {
+                let carried = self.line.len() - from;
+                (carried + next.len(), carried)
+            }
+            Leftover::Unit { from, .. } if from == self.line.len() => (0, 0),
+            Leftover::Held { .. } | Leftover::Waiting | Leftover::Tail | Leftover::Unit { .. } => {
                 let line = self.carried_line();
                 let newline = memchr::memchr(b'\n', next);
                 if self.streams_from(line.len(), next.len(), newline.is_none(), eof) {
@@ -554,6 +581,7 @@ impl ChunkCarry {
             Leftover::Held { used } => &self.held[used..],
             Leftover::Waiting => self.line.bytes(),
             Leftover::Tail => &self.tail,
+            Leftover::Unit { from, .. } => &self.line.bytes()[from..],
             Leftover::Nothing | Leftover::Streamed(_) => &[],
         }
     }
@@ -599,8 +627,15 @@ impl ChunkCarry {
                 self.field.clear();
                 given
             }
+            // Read back into `line`, the scanner's place in it kept.
+            Leftover::Unit { from, scanned } if scanned > from => {
+                let given = GivenUp { len: self.carried(), after: 0 };
+                self.line.clear();
+                self.left = Leftover::Unit { from: 0, scanned: scanned - from };
+                given
+            }
             // Read back into `line`, where a line no chunk has ended waits.
-            Leftover::Held { .. } | Leftover::Waiting | Leftover::Tail => {
+            Leftover::Held { .. } | Leftover::Waiting | Leftover::Tail | Leftover::Unit { .. } => {
                 let given = GivenUp { len: self.carried(), after: 0 };
                 self.held = Bytes::new();
                 self.line.clear();
@@ -619,7 +654,10 @@ impl ChunkCarry {
         match self.left {
             Leftover::Streamed(_) => self.field.extend(bytes),
             left => {
-                debug_assert_eq!(left, Leftover::Waiting, "a carry restores only what it gave up");
+                debug_assert!(
+                    matches!(left, Leftover::Waiting | Leftover::Unit { from: 0, .. }),
+                    "a carry restores only what it gave up"
+                );
                 self.line.extend(bytes);
             }
         }
@@ -651,10 +689,26 @@ impl ChunkCarry {
         // carry pass left of its line is taken back, a tail the in-place pass
         // left becomes the line, and an unfinished line stays where it lies.
         let left = std::mem::replace(&mut self.left, Leftover::Nothing);
+        // What a pass over the line left of it moves to the front: a unit
+        // and the lines after it, or else a line no chunk has ended.
+        let left = match left {
+            Leftover::Unit { from, scanned } => {
+                self.line.drop_front(from);
+                match scanned - from {
+                    0 if self.line.is_empty() => Leftover::Nothing,
+                    0 => Leftover::Waiting,
+                    ahead => Leftover::Unit { from: 0, scanned: ahead },
+                }
+            }
+            left => left,
+        };
         match left {
             Leftover::Held { used } => self.line.extend(&self.held[used..]),
             Leftover::Tail => self.line.swap_in(&mut self.tail),
-            Leftover::Nothing | Leftover::Waiting | Leftover::Streamed(_) => {}
+            Leftover::Nothing
+            | Leftover::Waiting
+            | Leftover::Streamed(_)
+            | Leftover::Unit { .. } => {}
         }
         // The last carry pass's line, freed here unless a batch kept it.
         self.held = Bytes::new();
@@ -694,16 +748,25 @@ impl ChunkCarry {
                 }
                 (split, newline.is_none())
             }
+            // A unit joined by the whole chunk, which the carry pass scans
+            // where the line grew.
+            Leftover::Unit { .. } => {
+                self.line.extend(chunk);
+                (chunk.len(), memchr::memchr(b'\n', chunk).is_none())
+            }
         };
         // Nothing in an unfinished line is consumable before the end of the
         // file, so it is not searched again (the type's docs), and it grows on
         // where it lies; one the carry pass scans is frozen, its allocation
-        // handed over whole.
+        // handed over whole, but a unit's, scanned where it lies.
         let line_waits = unfinished && !eof;
-        if !self.line.is_empty() {
+        let unit = matches!(left, Leftover::Unit { .. });
+        if line_waits && unit {
+            self.left = left;
+        } else if !self.line.is_empty() {
             if line_waits {
                 self.left = Leftover::Waiting;
-            } else {
+            } else if !unit {
                 self.held = self.line.freeze();
             }
         }
@@ -712,10 +775,20 @@ impl ChunkCarry {
             _ => 0,
         };
         let Self { left, line, held, tail, streams, .. } = self;
-        let (line, held): (&'a [u8], &'a Bytes) = (line.bytes(), held);
+        let held: &'a Bytes = held;
+        let (scanned, buffer): (&'a [u8], _) = if line_waits || unit {
+            let line: &'a CarriedLine = line;
+            (line.bytes(), None)
+        } else {
+            (held.as_ref(), Some(line))
+        };
         Passes {
-            line: if line_waits { line } else { held },
+            line: scanned,
             held,
+            buffer,
+            unit: unit && !line_waits,
+            rebased: None,
+            unit_line: 0,
             rest: &chunk[split..],
             line_waits,
             ended,
@@ -737,6 +810,17 @@ pub struct Passes<'a> {
     line: &'a [u8],
     /// `line` frozen, where the carry pass scans it.
     held: &'a Bytes,
+    /// The carry's line buffer, free while the carry pass scans `held`: what
+    /// a unit the scanner holds past either pass is kept in.
+    buffer: Option<&'a mut CarriedLine>,
+    /// Whether the carry pass scans a unit's line where it lies, joined by
+    /// the whole chunk, the in-place span empty.
+    unit: bool,
+    /// The in-place pass's buffer, re-based behind its span at a unit the
+    /// carry pass's line left: the unit, then `rest`.
+    rebased: Option<&'a [u8]>,
+    /// The length of the line a unit is left in, once a pass leaves one.
+    unit_line: usize,
     rest: &'a [u8],
     line_waits: bool,
     /// The streamed row this chunk ended, which the carry pass hands out.
@@ -778,6 +862,9 @@ impl<'a> Passes<'a> {
     /// The bytes `pass` scans, and whether they run to the true end of the
     /// file. A carry pass handing out a streamed row scans nothing.
     pub fn span(&self, pass: ChunkPass) -> (&'a [u8], bool) {
+        if let (ChunkPass::InPlace, Some(rebased)) = (pass, self.rebased) {
+            return (rebased, self.eof);
+        }
         match pass {
             ChunkPass::Carry if self.line_waits || self.ended.is_some() => (&[], false),
             ChunkPass::Carry => (self.line, self.line_eof),
@@ -806,9 +893,49 @@ impl<'a> Passes<'a> {
     /// that scanned nothing — its line waits, or it hands out a streamed row —
     /// leaves what the absorb left.
     pub fn consumed(&mut self, pass: ChunkPass, used: usize) {
+        self.consumed_ahead(pass, used, 0);
+    }
+
+    /// [`consumed`](Self::consumed), the scanner having scanned `ahead`
+    /// bytes past the `used` it consumed: a unit it holds and the lines
+    /// after it ([`CopyScanner::ahead`]), which the line's buffer keeps — a
+    /// carry pass's left re-basing the in-place pass's buffer behind its span
+    /// ([`ChunkCarry`]).
+    fn consumed_ahead(&mut self, pass: ChunkPass, used: usize, ahead: usize) {
         match pass {
+            // A line no chunk has ended, or a unit waiting with it: nothing
+            // was scanned, and what the absorb left stays.
+            _ if self.line_waits => {}
+            ChunkPass::Carry if self.unit => {
+                self.unit_line = self.line.len();
+                *self.left = Leftover::Unit { from: used, scanned: used + ahead };
+            }
+            ChunkPass::Carry if ahead > 0 => {
+                debug_assert_eq!(
+                    used + ahead,
+                    self.held.len(),
+                    "a carry pass scans its line whole"
+                );
+                let buffer = self.buffer.take().expect("a frozen line leaves its buffer free");
+                buffer.extend(&self.held[used..]);
+                buffer.extend(self.rest);
+                let buffer: &'a CarriedLine = buffer;
+                self.rebased = Some(buffer.bytes());
+                self.unit_line = buffer.len();
+                *self.left = Leftover::Unit { from: 0, scanned: ahead };
+            }
             ChunkPass::Carry if used < self.held.len() => *self.left = Leftover::Held { used },
             ChunkPass::Carry => {}
+            ChunkPass::InPlace if self.unit => {}
+            ChunkPass::InPlace if self.rebased.is_some() => {
+                *self.left = Leftover::Unit { from: used, scanned: used + ahead };
+            }
+            ChunkPass::InPlace if ahead > 0 => {
+                let buffer = self.buffer.take().expect("a frozen line leaves its buffer free");
+                buffer.extend(&self.rest[used..]);
+                self.unit_line = buffer.len();
+                *self.left = Leftover::Unit { from: 0, scanned: ahead };
+            }
             ChunkPass::InPlace if used < self.rest.len() => {
                 self.tail.extend_from_slice(&self.rest[used..]);
                 *self.left = Leftover::Tail;
@@ -818,8 +945,9 @@ impl<'a> Passes<'a> {
     }
 
     /// Bytes carried over into the next chunk, once both passes have recorded
-    /// what they used: a single line's prefix, so a file whose lines fit
-    /// stays flat here however large it is.
+    /// what they used: a single line's prefix, or a unit its scanner holds
+    /// and the lines after it, so a file whose lines and units fit stays flat
+    /// here however large it is.
     pub fn carried(&self) -> usize {
         match *self.left {
             Leftover::Nothing => 0,
@@ -827,6 +955,7 @@ impl<'a> Passes<'a> {
             Leftover::Waiting => self.line.len(),
             Leftover::Tail => self.tail.len(),
             Leftover::Streamed(_) => self.streaming,
+            Leftover::Unit { from, .. } => self.unit_line - from,
         }
     }
 }
@@ -880,7 +1009,7 @@ impl ChunkedScanner {
     fn ending(scanner: CopyScanner, end: Option<u64>, read: ReadOptions) -> Self {
         Self {
             read_pos: scanner.position(),
-            scanner,
+            scanner: scanner.held_to(read.line_bound()),
             carry: ChunkCarry::new(read.chunk()),
             chunk: Bytes::new(),
             end,
@@ -949,7 +1078,7 @@ impl ChunkedScanner {
     pub(super) fn hold_to_bound(&self, bytes: &[u8]) -> Result<()> {
         if self.carry.passes_bound(bytes, self.line_bound) {
             return Err(Error::LineTooLong {
-                offset: self.scanner.position(),
+                offset: self.scanner.held_from(),
                 table: self.scanner.copy_table().map(str::to_owned),
                 bound: self.line_bound,
             });
@@ -968,7 +1097,7 @@ impl ChunkedScanner {
         let offset = self.read_pos;
         // Where the line carried in starts: the scanner stands at the first
         // byte the last chunk's passes left unconsumed.
-        let line_start = self.scanner.position();
+        let line_start = self.scanner.held_from();
         self.read_pos += bytes.len() as u64;
         let eof = self.at_end();
         self.chunk = bytes;
@@ -1015,8 +1144,9 @@ impl ChunkedScanner {
     /// The carry is dropped rather than fixed up, whatever it held being inside
     /// those bytes; the `standard_conforming_strings` reached is kept.
     pub fn skip_to(&mut self, at: u64) {
-        self.scanner =
-            CopyScanner::resume(at, None).with_standard_strings(self.scanner.standard_strings());
+        self.scanner = CopyScanner::resume(at, None)
+            .with_standard_strings(self.scanner.standard_strings())
+            .held_to(self.line_bound);
         self.carry = ChunkCarry::new(self.chunk_size);
         self.read_pos = at;
         self.open = false;
@@ -1089,9 +1219,10 @@ impl<'a> ChunkEvents<'a> {
     #[cold]
     fn end_pass(&mut self) -> Result<PassEnd<'a>> {
         let used = self.scanner.take_consumed();
+        let ahead = self.scanner.ahead();
         match self.pass {
             Some(ChunkPass::Carry) => {
-                self.passes.consumed(ChunkPass::Carry, used);
+                self.passes.consumed_ahead(ChunkPass::Carry, used, ahead);
                 (self.span, self.span_eof) = self.passes.span(ChunkPass::InPlace);
                 self.pass = Some(ChunkPass::InPlace);
                 match self.passes.streamed() {
@@ -1104,7 +1235,7 @@ impl<'a> ChunkEvents<'a> {
                 }
             }
             Some(ChunkPass::InPlace) => {
-                self.passes.consumed(ChunkPass::InPlace, used);
+                self.passes.consumed_ahead(ChunkPass::InPlace, used, ahead);
                 self.passes.streams(self.scanner.streams_rows());
                 (self.span, self.span_eof) = (&[], false);
                 self.pass = None;
@@ -1128,7 +1259,8 @@ impl<'a> ChunkEvents<'a> {
 
     /// The line this chunk's carry pass scans, as the allocation holding it,
     /// and the file offset of its first byte — `None` where the pass scans
-    /// nothing. A loop keeping zero-copy views retains it as it does
+    /// nothing, or scans the line a unit is carried in, which no allocation
+    /// is handed out of ([`ChunkCarry`]). A loop keeping zero-copy views retains it as it does
     /// [`read`](Self::read)'s chunk, and it is the only buffer a row of the
     /// carry pass lies whole in.
     pub fn held(&self) -> Option<(u64, &'a Bytes)> {
@@ -1146,11 +1278,12 @@ impl<'a> ChunkEvents<'a> {
         (self.scanner.base, self.span)
     }
 
-    /// Bytes handed to the scanner over both passes.
+    /// Bytes handed to the scanner over both passes that it has not scanned
+    /// before: a carried unit's are not scanned again.
     #[cfg(test)]
     pub(super) fn scanned(&self) -> usize {
         let line = if self.passes.line_waits { 0 } else { self.passes.line.len() };
-        line + self.passes.rest.len()
+        line - self.scanner.pos.min(line) + self.passes.rest.len()
     }
 }
 

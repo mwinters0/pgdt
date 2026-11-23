@@ -82,6 +82,21 @@ impl CarriedLine {
         }
     }
 
+    /// Drop the line's first `n` bytes, which its scanner consumed: moved
+    /// down in a short line's buffer, and copied out of a mapping into
+    /// whichever holds what is left.
+    pub(super) fn drop_front(&mut self, n: usize) {
+        if n == 0 {
+            return;
+        }
+        match self.mapped.take() {
+            Some(mapped) => self.extend(&mapped.as_ref()[n..]),
+            None => {
+                self.small.drain(..n);
+            }
+        }
+    }
+
     /// Drop the line's bytes, keeping the buffer a short one reuses.
     pub(super) fn clear(&mut self) {
         self.small.clear();

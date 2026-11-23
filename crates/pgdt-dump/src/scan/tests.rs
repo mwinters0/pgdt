@@ -288,3 +288,34 @@ fn each_line_says_whether_it_ends_a_statement() {
         assert_eq!(flags(file, chunk_size), expected, "chunk_size {chunk_size}");
     }
 }
+
+/// **What it has scanned and what it has consumed are two positions**: a
+/// unit held is left unconsumed with the lines scanned after it, which the
+/// next buffer begins with and are not scanned again; released, its bytes
+/// are consumed with the rest.
+#[test]
+fn a_held_unit_is_left_unconsumed_and_not_scanned_again() {
+    let file = b"SET x;\n(1,\n2,\n3)\n";
+    let mut scanner = CopyScanner::new();
+    let mut lines = Vec::new();
+    let mut next = |scanner: &mut CopyScanner, buf: &[u8]| {
+        let Some(Event::Line(line)) = scanner.next_event(buf, false).unwrap() else {
+            return None;
+        };
+        lines.push(line.offset);
+        Some(line.offset)
+    };
+    assert_eq!(next(&mut scanner, &file[..14]), Some(0));
+    assert_eq!(next(&mut scanner, &file[..14]), Some(7));
+    scanner.hold(Some(7)).unwrap();
+    assert_eq!(next(&mut scanner, &file[..14]), Some(11));
+    assert_eq!(next(&mut scanner, &file[..14]), None);
+    assert_eq!((scanner.held_from(), scanner.position(), scanner.ahead()), (7, 14, 7));
+    assert_eq!(scanner.take_consumed(), 7, "the bytes before the unit");
+    assert_eq!(scanner.ahead(), 7, "the unit's lines, scanned");
+    assert_eq!(next(&mut scanner, &file[7..]), Some(14), "the next line, not the unit's");
+    scanner.hold(None).unwrap();
+    assert_eq!(scanner.take_consumed(), 10);
+    assert_eq!((scanner.held_from(), scanner.ahead()), (17, 0));
+    assert_eq!(lines, [0, 7, 11, 14]);
+}

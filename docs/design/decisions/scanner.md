@@ -7,13 +7,13 @@ refused. `pgdt-dump`'s `scan` and `pgdt-query`'s batch path.
 
 ### D23 The scanner never owns the bytes it scans, and only the whole `COPY` grammar is structural
 `CopyScanner` is a synchronous state machine over a caller-owned buffer, so a chunk is scanned where it lies, only the
-line straddling its edge copied (rejected: a growing buffer, copying every byte twice), and that line frozen for its
-row, a replay's block, then dropped (rejected: reusing its buffer, holding the longest line's bytes all pass). Past the
-line bound a line errors, never truncates (D164). Only a line matching the whole `COPY … FROM stdin;` grammar, or a bare
-`BEGIN;` and the `COMMIT;` ending its region (D33), is structural; inside a block only an exact `\.` line and a row's
-ending are read (I7, I91). Outside one and the large-object region a line is lexed as psql lexes it (I50), one beginning
-inside a string, identifier, comment or dollar-quoted body never structure (I1). Rejected: tracking `$` alone, or quotes
-too (a `$$` in a name or comment hid every block).
+line straddling its edge copied, or a unit held across lines (D173) (rejected: a growing buffer, copying every byte
+twice), and that line frozen for its row, a replay's block, then dropped (rejected: reusing its buffer, holding the
+longest line's bytes all pass). Past the line bound a line errors, never truncates (D164). Only a line matching the
+whole `COPY … FROM stdin;` grammar, or a bare `BEGIN;` and the `COMMIT;` ending its region (D33), is structural; inside
+a block only an exact `\.` line and a row's ending are read (I7, I91). Outside one and the large-object region a line is
+lexed as psql lexes it (I50), one beginning inside a string, identifier, comment or dollar-quoted body never structure
+(I1). Rejected: tracking `$` alone, or quotes too (a `$$` in a name or comment hid every block).
 
 ### D138 A row its reader holds no byte of is streamed once a whole chunk passes inside it
 A block whose rows nothing reads whole streams them: a row a whole chunk passes inside is handed out as a `StreamedRow`.
@@ -65,6 +65,17 @@ and an unterminated statement's open parentheses would otherwise hold every late
 is a `;` (joining `INSERT …; -- note` to the next); the map re-lexing its statement's text at each line; the map telling
 the scanner where it closed one. Reopens: `KD187`. Code: `insert/statement.rs`, `CopyScanner::next_event`. Evidence:
 `each_line_says_whether_it_ends_a_statement`, `a_statement_ends_at_its_semicolon_before_a_comment_on_its_line`.
+
+### D173 A unit held across lines is carried whole with the lines after it, a chunk joining it whole
+The scanner holds a unit apart from what it has scanned (`CopyScanner::hold`), and the carry keeps it with the lines
+after it in its line's buffer, so the line ending it is scanned from a buffer holding it whole: a carry pass's line
+leaving one re-bases the in-place pass's buffer at it, the rest copied; a chunk arriving while one is held joins the
+line whole, unfrozen, scanned past what was scanned. Refused exactly past the bound, at its release or carried. Why: a
+tuple's reader reads it from one buffer; each byte is copied with its chunk, never per chunk a unit spans. Rejected:
+growing the carry a line at a time (the unit copied per line); copying the unit back into the carry each chunk
+(quadratic in a unit chunks long); the in-place pass scanned where it lies (the reader joining pieces); a unit's line
+frozen for views (its rows are transcoded). Code: `ChunkCarry`, `Passes::consumed_ahead`. Evidence:
+`a_unit_held_across_lines_is_read_whole_wherever_the_chunks_fall`, `a_unit_is_refused_exactly_past_the_bound`.
 
 ### D25 Parallelize what is CPU-bound
 One core's rate against the device's offer decides each kind of work (decode, extraction, discovery) per source; D2

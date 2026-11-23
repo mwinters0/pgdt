@@ -43,7 +43,7 @@ mod chunked;
 use crate::insert::StatementScan;
 use crate::lex::{Region, standard_conforming_strings};
 use pgdt_core::{CopyHeader, is_terminator, parse_copy_header};
-use pgdt_core::{Error, Result, RowEndingRefusal};
+use pgdt_core::{Error, LINE_BOUND, Result, RowEndingRefusal};
 use pgdt_model::internal::BlockIdExt;
 use pgdt_model::{BlockId, LongestLine};
 
@@ -496,12 +496,27 @@ enum State {
 /// [`ChunkedScanner`] is that protocol done without copying the buffer, and
 /// is what the serial read loops drive the scanner through; a leader piece
 /// scans each of its reads as a slice of its own.
+///
+/// **What it has scanned and what it has consumed are two positions**: a
+/// unit a line ended inside, which its reader reads whole once a later line
+/// ends it, is held (`hold`), so a refilled buffer begins with
+/// it, and the scanner reads on past the bytes of it already scanned
+/// ([`ahead`](Self::ahead)) rather than scanning them again
+/// (`docs/design/decisions.md`, "D173").
 #[derive(Debug)]
 pub struct CopyScanner {
     /// Absolute file offset that `buf[0]` corresponds to.
     base: u64,
-    /// Bytes of the current buffer already turned into events.
+    /// Bytes of the current buffer already scanned: turned into events, or
+    /// lines of a unit it holds.
     pos: usize,
+    /// The first byte of the unit it holds ([`hold`](Self::hold)), at or
+    /// after `base` and at or before the scan's position: what it has not
+    /// consumed, though it scanned past it. Never inside a block.
+    held: Option<u64>,
+    /// The longest unit it holds, its line ending included: I71's bound, or
+    /// its read loop's ([`ReadOptions::line_bound`]).
+    bound: usize,
     state: State,
     /// Where the SQL outside a `COPY` block stands — between tokens, or
     /// inside a string, identifier, comment or dollar-quoted body — the
@@ -535,6 +550,8 @@ impl CopyScanner {
         Self {
             base: 0,
             pos: 0,
+            held: None,
+            bound: LINE_BOUND,
             state: State::Outside,
             statement: StatementScan::new(true),
             endings: Endings::Unchecked,
@@ -570,6 +587,8 @@ impl CopyScanner {
         Self {
             base: offset,
             pos: 0,
+            held: None,
+            bound: LINE_BOUND,
             state,
             statement: StatementScan::new(true),
             endings: Endings::Unchecked,
@@ -592,9 +611,60 @@ impl CopyScanner {
         self.statement.standard_strings()
     }
 
-    /// Absolute file offset of the next unconsumed byte.
+    /// The same scanner, holding a unit to `bound` in place of I71's: its
+    /// read loop's ([`ReadOptions::line_bound`]).
+    pub(crate) fn held_to(mut self, bound: usize) -> Self {
+        self.bound = bound;
+        self
+    }
+
+    /// Absolute file offset of the next byte it scans: past the last event
+    /// it handed out, and the next it has not consumed but where it holds a
+    /// unit, which [`held_from`](Self::held_from) says.
     pub fn position(&self) -> u64 {
         self.base + self.pos as u64
+    }
+
+    /// Absolute file offset of the first byte it has not consumed: the first
+    /// of the unit it holds, or else [`position`](Self::position).
+    pub fn held_from(&self) -> u64 {
+        self.held.unwrap_or_else(|| self.position())
+    }
+
+    /// Bytes it has scanned past the first it has not consumed: none but
+    /// where it holds a unit. Once [`take_consumed`](Self::take_consumed)
+    /// has dropped the bytes before them, the next buffer begins with these,
+    /// which it reads on past.
+    pub fn ahead(&self) -> usize {
+        (self.position() - self.held_from()) as usize
+    }
+
+    /// **Hold the bytes from `from` on** — a unit a line it scanned ended
+    /// inside, which its reader reads whole once a later line ends it — or
+    /// none, so a read loop keeps them: what
+    /// [`take_consumed`](Self::take_consumed) leaves, and what the next
+    /// buffer begins with. `from` lies in the buffer, at or before
+    /// [`position`](Self::position). **A unit is held to the bound as a line
+    /// is**: one it stops holding, measured to the end of the line that
+    /// ended it, is refused at its start past the bound
+    /// ([`Error::LineTooLong`]), as one a read loop carries past it is
+    /// before the read is absorbed (`docs/design/decisions.md`, "D164").
+    // Read by its tests alone until the scanner reads a run.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub(crate) fn hold(&mut self, from: Option<u64>) -> Result<()> {
+        debug_assert!(!self.in_copy_block(), "a unit held inside a block");
+        debug_assert!(
+            from.is_none_or(|from| (self.base..=self.position()).contains(&from)),
+            "a unit is held from a byte of the buffer it has scanned"
+        );
+        if let Some(held) = self.held
+            && from != Some(held)
+            && self.position() - held > self.bound as u64
+        {
+            return Err(Error::LineTooLong { offset: held, table: None, bound: self.bound });
+        }
+        self.held = from;
+        Ok(())
     }
 
     /// Whether the scanner is currently inside a COPY data block.
@@ -677,13 +747,16 @@ impl CopyScanner {
         (self.longest.len > 0).then_some(self.longest)
     }
 
-    /// Bytes of the buffer consumed so far. Resets the scanner's buffer
-    /// cursor, so the caller must drop exactly this many bytes from the front
-    /// of the buffer before calling [`next_event`](Self::next_event) again.
+    /// Bytes of the buffer consumed so far: those before the unit it holds,
+    /// or else every byte it scanned. Moves the scanner's buffer cursor back
+    /// by as many, so the caller must drop exactly this many bytes from the
+    /// front of the buffer before calling [`next_event`](Self::next_event)
+    /// again: the next buffer begins with the [`ahead`](Self::ahead) bytes it
+    /// scanned past them, then the bytes it has not scanned.
     pub fn take_consumed(&mut self) -> usize {
-        let used = self.pos;
+        let used = (self.held_from() - self.base) as usize;
         self.base += used as u64;
-        self.pos = 0;
+        self.pos -= used;
         used
     }
 

@@ -899,3 +899,185 @@ fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
     let again = file.len() + 2 * chunk_size;
     assert!(read > again, "the line read again: {read} bytes of {}", file.len());
 }
+
+/// What [`hold_units`] saw: every event rendered, each unit as the buffer its
+/// last line was scanned from held it, the most a carry held between two
+/// chunks, the bytes handed to the scanner that it had not scanned, and how
+/// often the carry gave up what it held.
+struct Units {
+    events: Vec<String>,
+    units: Vec<(u64, Vec<u8>)>,
+    high_water: usize,
+    scanned: usize,
+    given_up: usize,
+}
+
+/// Feed `file` to a [`ChunkedScanner`] in `read`'s chunks, its scanner
+/// holding a unit — as a tuple across lines is held — from each line opening
+/// with `(` to the next line ending with `)`, and holding at every line of
+/// one that the span the line was scanned from holds the unit from its first
+/// byte, as the file does. Where `give_up`, the carry gives up what it holds
+/// past its chunk before every chunk and takes it back read again, as a
+/// reader a ledger asks does ([`draw_absorbing`]).
+fn hold_units(file: &[u8], read: ReadOptions, give_up: bool) -> Result<Units> {
+    let mut out =
+        Units { events: Vec::new(), units: Vec::new(), high_water: 0, scanned: 0, given_up: 0 };
+    let mut chunked = ChunkedScanner::new(CopyScanner::new(), file.len() as u64, read);
+    let mut read_pos = 0usize;
+    loop {
+        let want = read.chunk().min(file.len() - read_pos);
+        let bytes = Bytes::copy_from_slice(&file[read_pos..read_pos + want]);
+        chunked.hold_to_bound(&bytes)?;
+        let eof = read_pos + want >= file.len();
+        if give_up && chunked.carry.charge_absorbing(&bytes, eof, None) > 0 {
+            let range = chunked.carry.give_up().range(read_pos as u64);
+            for again in file[range.start as usize..range.end as usize].chunks(read.chunk()) {
+                chunked.carry.restore(again);
+            }
+            out.given_up += 1;
+        }
+        let mut chunk = chunked.feed(bytes, None);
+        read_pos += want;
+        out.scanned += chunk.scanned();
+        while let Some(event) = chunk.next_event()? {
+            if let Event::Line(line) = &event {
+                let past = chunk.scanner().position();
+                let held = chunk.scanner.held;
+                let opens = held.is_none() && line.raw.starts_with(b"(");
+                if let Some(from) = held.or(opens.then_some(line.offset)) {
+                    let (base, span) = chunk.span();
+                    assert!(base <= from, "the span begins at {base}, past the unit at {from}");
+                    let unit = &span[(from - base) as usize..(past - base) as usize];
+                    assert_eq!(unit, &file[from as usize..past as usize], "the unit at {from}");
+                    if line.raw.ends_with(b")") {
+                        out.units.push((from, unit.to_vec()));
+                        chunk.scanner.hold(None)?;
+                    } else {
+                        chunk.scanner.hold(Some(from))?;
+                    }
+                }
+            }
+            out.events.push(format!("{event:?}"));
+        }
+        out.high_water = out.high_water.max(chunked.carried());
+        if chunked.at_end() {
+            return Ok(out);
+        }
+    }
+}
+
+/// Tuples across lines around a `COPY` block: one on a line, one over two,
+/// one of three `len`-byte lines, one over blank lines, and one of `many`
+/// short lines.
+fn tuples(len: usize, many: usize) -> Vec<u8> {
+    let mut file =
+        b"SET standard_conforming_strings = on;\n(1, 'one')\n(2, 'two\nlines')\n".to_vec();
+    let long = |c: &str| c.repeat(len);
+    file.extend_from_slice(
+        format!("(3, '{}\n{}\n{}')\n", long("x"), long("y"), long("z")).as_bytes(),
+    );
+    file.extend_from_slice(
+        b"(4,\n\n\n'blank lines'\n)\nCOPY public.t (a) FROM stdin;\n1\n2\n\\.\n",
+    );
+    file.extend_from_slice(b"(5, 'many\n");
+    file.extend_from_slice("line\n".repeat(many).as_bytes());
+    file.extend_from_slice(b"')\nSELECT 1;\n");
+    file
+}
+
+/// The units [`hold_units`] holds in `file`, found over its lines alone.
+fn units_of(file: &[u8]) -> Vec<(u64, Vec<u8>)> {
+    let (mut units, mut at, mut open) = (Vec::new(), 0usize, None);
+    for line in file.split_inclusive(|&b| b == b'\n') {
+        let raw = line.strip_suffix(b"\n").unwrap_or(line);
+        let from = *open.get_or_insert(at);
+        at += line.len();
+        if !raw.starts_with(b"(") && from == at - line.len() {
+            open = None;
+        } else if raw.ends_with(b")") {
+            units.push((from as u64, file[from..at].to_vec()));
+            open = None;
+        }
+    }
+    units
+}
+
+/// **A unit held across lines is read whole from one buffer, wherever the
+/// chunk boundaries fall** ([`ChunkCarry`]): the carry keeps it from its
+/// first byte with the lines after it, a carry pass's line leaving one
+/// re-basing the in-place pass's buffer behind it, so every line of it is
+/// scanned from a span holding it whole — and the events, units and offsets
+/// are a whole-file read's, given up and taken back or not. The carry holds
+/// no more than the longest unit or line, and each byte is scanned about
+/// once, however many chunks a unit spans.
+#[test]
+fn a_unit_held_across_lines_is_read_whole_wherever_the_chunks_fall() {
+    let file = tuples(100, 400);
+    let reference = hold_units(&file, options(1 << 20), false).unwrap();
+    assert_eq!(reference.units, units_of(&file));
+    assert_eq!(reference.units.len(), 5);
+    let longest = reference.units.iter().map(|(_, unit)| unit.len()).max().unwrap();
+    for chunk_size in [1usize, 2, 3, 5, 7, 13, 64, 99, 100, 101, 4096] {
+        for give_up in [false, true] {
+            let context = format!("chunk {chunk_size}, given up {give_up}");
+            let got = hold_units(&file, options(chunk_size), give_up).unwrap();
+            assert_eq!(got.events, reference.events, "{context}");
+            assert_eq!(got.units, reference.units, "{context}");
+            assert!(got.high_water <= longest, "{context}: carried {}", got.high_water);
+            assert!(
+                got.scanned <= 2 * file.len(),
+                "{context}: scanned {} bytes of a {}-byte file",
+                got.scanned,
+                file.len()
+            );
+            assert!(!give_up || chunk_size > longest || got.given_up > 0, "{context}");
+        }
+    }
+}
+
+/// **A unit is held to the bound as a line is** (`docs/design/decisions.md`,
+/// "D164"): one of exactly the bound, its last line's LF included, is read,
+/// and one a byte longer refused at its start, naming no table, whatever
+/// the chunk — whether a read would carry it past the bound or the line
+/// ending it does.
+#[test]
+fn a_unit_is_refused_exactly_past_the_bound() {
+    // `(1, '`, the value, its LF, `')` and its LF: the unit's length at
+    // `len + 9`.
+    let file = |len: usize| format!("SELECT 1;\n(1, '{}\n')\nSELECT 2;\n", "x".repeat(len));
+    let bound = 48;
+    for chunk_size in [1usize, 5, 16, 47, 48, 64, 4096] {
+        let read = bounded(chunk_size, bound);
+        let units = hold_units(file(bound - 9).as_bytes(), read, false)
+            .unwrap_or_else(|e| panic!("chunk {chunk_size}: {e}"))
+            .units;
+        assert_eq!(units.iter().map(|(_, unit)| unit.len()).collect::<Vec<_>>(), [bound]);
+        match hold_units(file(bound - 8).as_bytes(), read, false) {
+            Err(Error::LineTooLong { offset: 10, table: None, bound: 48 }) => {}
+            Err(other) => panic!("chunk {chunk_size}: {other:?}"),
+            Ok(_) => panic!("chunk {chunk_size}: a unit past the bound read"),
+        }
+    }
+}
+
+/// **A unit carried is charged with the whole of the next chunk**, which
+/// joins it, keyed by the unit's first byte, as a line joined whole is.
+#[test]
+fn a_carried_unit_is_charged_with_the_chunk_that_joins_it() {
+    let mut chunked = ChunkedScanner::new(CopyScanner::new(), 100, options(8));
+    let mut chunk = chunked.feed(Bytes::from_static(b"SET x;\n(1,\nab"), None);
+    let mut lines = Vec::new();
+    while let Some(event) = chunk.next_event().unwrap() {
+        if let Event::Line(line) = event {
+            if line.raw.starts_with(b"(") {
+                chunk.scanner.hold(Some(line.offset)).unwrap();
+            }
+            lines.push(line.offset);
+        }
+    }
+    assert_eq!(lines, [0, 7]);
+    assert_eq!(chunked.carried(), 6, "the unit, and the line after it");
+    assert_eq!(chunked.carry.charge_absorbing(b"cd\nef", false, None), 11, "joined whole");
+    assert_eq!(chunked.carry.holding_from(13, b"cd\nef", false, None), 7, "at the unit");
+    assert_eq!(chunked.carry.charge_absorbing(b"", false, None), 0, "within its chunk");
+}
