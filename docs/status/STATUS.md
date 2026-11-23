@@ -99,12 +99,12 @@ holds each row's contract.
 - [x] **8.9** A no-DDL run's `DEFAULT` position left out of its columns at the first tuple, the rest keeping their `column<N>`, a later value there or a later `DEFAULT` elsewhere refusing the table's read; the no-DDL fixture given a generated column — [notes](../design/roadmap-P8.9-no-ddl-default-notes.md)
 - [x] **8.3.2** The tuple reader fed a statement a line at a time, every position its caller's, saying the first byte it still holds — the statement's start before its header, an open tuple's `(` after — held to the slice reading over every fixture with each line in a buffer of its own — [notes](../design/roadmap-P8.3.2-line-fed-reader-notes.md)
 - [ ] **8.3.6** The scanner reads a run: its run state feeding each line to the reader and the carry holding what it holds, to the bound, as it holds a line; the run's start, each tuple's bounds and its end handed on as events, which the map takes in place of `Mode::InsertRun`, gone; a run's `row_count` its tuples (cache-format bump); D33's "`INSERT` runs at the map" rewritten
-- [ ] **8.3.7** The run as a block: the row-syntax tag and a run's `data_offset` (cache-format bump), `DataBlock::InsertRun` gone, its header the columns `RunColumns` founds over the DDL the pass holds at the run's start, every reader keyed on a block refusing a run's rows until 8.5, and the zero-row run
+- [ ] **8.3.7** The run as a block: the row-syntax tag and a run's `data_offset` (cache-format bump), `DataBlock::InsertRun` gone, its header the columns `RunColumns` founds over the DDL the pass holds at the run's start, the zero-row run, and runs kept out of the block accessors until a slice teaches each reader them, a query selecting a run's table refusing by name
 - [ ] **8.3.8** Each tuple transcoded by its run's columns and handed on as its block's row, the scanner writing the bytes a `COPY` row lends from its chunk
 - [ ] **8.3.3** A run's unreadable-statement record and its first `\v` statement's
 - [ ] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit
-- [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest row, checkpoints
-- [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints; the `COPY` differential over every fixture
+- [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest row, checkpoints, each mapping-pass reader it teaches taking runs
+- [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
 - [ ] **8.8** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, `\v` read as a vertical tab under a floor of 17, `roadmap.md`'s literal rule amended, the manual's row
 - [ ] **8.6** A profile of a run's mapping pass, then `KD9`'s three cuts, each priced by `--count-pair`
 - [ ] **8.7** The parallel mapping pass over a run, closing what remains of `KD9`; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe
@@ -139,14 +139,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **8.3.2 split into four, and a run's rows refused until 8.5.** The row bundled
-  the reader the scanner drives, the scanner and map reworked, the model's block
-  shape and rows the scanner writes rather than lends, so the reader fed a line
-  at a time landed alone and `8.3.6`–`8.3.8` carry the rest, in that order
-  (the 2026-11-22 history entry). Two calls ride on the sizing. `8.3.7` makes a
-  run a block before `8.3.8` hands its rows on and 8.5 replays them, so its row
-  has every reader keyed on a block refuse a run's rows until then, where
-  leaving a run out of `DumpIndex::blocks` would keep today's behaviour, its
-  table unlisted, at the cost of 8.5 finding every reader at once; and a run's
-  tuple count lands in `8.3.6` with its own cache-format bump, `8.3.7` bumping
-  again. Reconsidering either rewrites those rows before they are taken.
+Nothing open.
