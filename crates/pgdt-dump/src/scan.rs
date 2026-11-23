@@ -46,6 +46,7 @@
 //!   statement follows read as a run of no rows ("D174").
 
 mod chunked;
+mod measure;
 mod run;
 
 use self::run::{Entered, Entry, Run, run_target};
@@ -54,7 +55,7 @@ use crate::lex::{Region, opens_with_line_comment, standard_conforming_strings};
 use pgdt_core::{BlockHeader, is_terminator, parse_copy_header};
 use pgdt_core::{Error, LINE_BOUND, LineOf, Result, RowEndingRefusal};
 use pgdt_model::internal::BlockIdExt;
-use pgdt_model::{BlockId, FileLine, LongestLine, StandardStrings};
+use pgdt_model::{BlockId, FileLine, StandardStrings};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use self::chunked::with_line_bound;
@@ -63,6 +64,7 @@ pub use self::chunked::{
     Passes, ReadOptions, ScanOptions, Scanned, StreamedLine, announce_read_loop, draw_absorbing,
     scan,
 };
+pub use self::measure::ScannedLine;
 pub use self::run::{RunEnd, RunRow, RunStart, RunTuple, Unwritten};
 
 /// The start of a COPY data block.
@@ -132,39 +134,6 @@ pub struct CopyEnd {
     /// its record keeps ([`pgdt_model::BlockRecord::longest_line`]) once made
     /// relative to its data ([`ScannedLine::in_block`]).
     pub longest_line: Option<ScannedLine>,
-}
-
-/// **A data line where the scanner found it**: its absolute file offset and
-/// its length, its line ending included — what a block's record keeps as a
-/// [`LongestLine`], relative to the block's first data byte
-/// (`docs/design/decisions.md`, "D140").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScannedLine {
-    /// Absolute file offset of the line's first byte.
-    pub offset: u64,
-    /// The line's bytes, its line ending included.
-    pub len: u64,
-}
-
-impl ScannedLine {
-    /// The longer of `earlier` and `later`, which follows it in the file, and
-    /// `earlier` where they are as long — so a block's pieces folded in file
-    /// order answer what one serial read of the block answers, which measures
-    /// each row as this folds it.
-    pub fn fold(earlier: Option<Self>, later: Option<Self>) -> Option<Self> {
-        match (earlier, later) {
-            (Some(earlier), Some(later)) if later.len <= earlier.len => Some(earlier),
-            (earlier, None) => earlier,
-            (_, later) => later,
-        }
-    }
-
-    /// This line as the record of the block whose data starts at
-    /// `data_offset` keeps it.
-    pub fn in_block(self, data_offset: u64) -> LongestLine {
-        debug_assert!(self.offset >= data_offset, "a data line starts in its block's data");
-        LongestLine { offset: self.offset - data_offset, len: self.len }
-    }
 }
 
 /// One line encountered outside a COPY block and an `INSERT` run that is
@@ -545,10 +514,11 @@ pub struct Scanner {
     /// header until its reader says otherwise.
     streams_rows: bool,
     /// The open block's longest row so far, held or streamed, which its
-    /// [`CopyEnd`] states; reset at each header and by a resume. A row is
-    /// never empty, its line ending or the file's end closing it, so a `len`
-    /// of zero is no row yet, and each row is measured against the longest
-    /// by its length alone ([`measure`](Self::measure)).
+    /// [`CopyEnd`] states, or the open run's longest hold, which its
+    /// [`RunEnd`] does; reset at each header, at each run's start and by a
+    /// resume. A row is never empty, its line ending or the file's end
+    /// closing it, so a `len` of zero is no row yet, and each row is measured
+    /// against the longest by its length alone ([`measure`](Self::measure)).
     longest: ScannedLine,
     /// The `TABLE DATA` entry whose comment no statement has followed yet,
     /// outside a block and a run.
@@ -805,10 +775,11 @@ impl Scanner {
         Ok(Event::StreamedRow(StreamedRow { offset: line_offset, index: rows, len, fields }))
     }
 
-    /// Measure a row of the open block, `len` bytes at `offset`, against its
-    /// longest so far: kept only where strictly longer, so the earliest of
-    /// the longest stands, as [`ScannedLine::fold`] answers
-    /// (`docs/design/decisions.md`, "D140").
+    /// Measure a row of the open block, or what the open run holds at a
+    /// line's end ([`measure_hold`](Self::measure_hold)), `len` bytes at
+    /// `offset`, against its longest so far: kept only where strictly longer,
+    /// so the earliest of the longest stands, as [`ScannedLine::fold`]
+    /// answers (`docs/design/decisions.md`, "D140").
     fn measure(&mut self, offset: u64, len: u64) {
         debug_assert!(len > 0, "a row is never empty");
         if len > self.longest.len {
@@ -821,10 +792,31 @@ impl Scanner {
         (self.longest.len > 0).then_some(self.longest)
     }
 
+    /// **Measure what the open run holds once the line at `offset` is
+    /// scanned**: from the first byte of the unit it held before the line, or
+    /// else the line's start, to the line's end — the carry's measure, which
+    /// the bound and the draw take too (`docs/design/decisions.md`, "D173"),
+    /// so a run's longest is a tuple's `(` to the LF of the line ending it,
+    /// and a line longer than any hold where one is ("D140").
+    fn measure_hold(&mut self, offset: u64) {
+        let from = self.held.unwrap_or(offset);
+        self.measure(from, self.position() - from);
+    }
+
     /// Hand the open run its line at `offset`, `line` its bytes before the
     /// LF, which `buf` holds, and hold what its reader still reads, which
-    /// the next buffer then begins with.
+    /// the next buffer then begins with — measured first, blank lines
+    /// between its statements before it, which are the run's only once a
+    /// statement follows them ([`Run::blank_line`]).
     fn run_line(&mut self, buf: &[u8], offset: u64, line: &[u8]) -> Result<()> {
+        let blank = match &mut self.state {
+            State::InRun(run) => run.take_blank(),
+            _ => unreachable!("a line read outside a run"),
+        };
+        if let Some(blank) = blank {
+            self.measure(blank.offset, blank.len);
+        }
+        self.measure_hold(offset);
         let State::InRun(run) = &mut self.state else { unreachable!("a line read outside a run") };
         let begins = !run.in_statement();
         run.read(buf, self.base, offset..offset + line.len() as u64, begins);
@@ -842,6 +834,7 @@ impl Scanner {
 
     /// Start the run of no statement an [`Entry`] ended with, at `start`.
     fn start_statementless(&mut self, start: RunStart) -> Event<'static> {
+        self.longest = NO_ROW;
         self.state = State::InRun(Box::new(Run::without_statement(&start)));
         Event::RunStart(Box::new(start))
     }
@@ -862,6 +855,7 @@ impl Scanner {
             columns: run.columns(),
             unread,
             vertical_tab,
+            longest_line: self.longest(),
         })))
     }
 
@@ -990,6 +984,7 @@ impl Scanner {
                     {
                         let run = Run::new(&start, prefix);
                         self.state = State::InRun(Box::new(run));
+                        self.longest = NO_ROW;
                         // Read again inside the run, once its reader has
                         // said what its table declares (`declare_run`).
                         self.step_back(unread);
@@ -1111,7 +1106,7 @@ impl Scanner {
                     self.state = State::InCopy { rows: rows + 1, header_offset };
                     return Ok(Some(Event::Row(Row { offset: line_offset, index: rows, raw })));
                 }
-                State::InRun(ref run) => {
+                State::InRun(ref mut run) => {
                     let ends = if run.in_statement() {
                         // The map's fallbacks for a statement its producer
                         // left without a `;` (D172).
@@ -1120,6 +1115,7 @@ impl Scanner {
                                 || line == b"BEGIN;"
                                 || parse_copy_header(line).is_some())
                     } else if Run::blank(unstripped) {
+                        run.blank_line(ScannedLine { offset: line_offset, len: advance as u64 });
                         continue;
                     } else {
                         !run.continues(line)

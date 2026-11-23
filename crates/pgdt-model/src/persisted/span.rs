@@ -413,9 +413,11 @@ pub struct BlockRecord {
     /// "D133"). `None` for every other block.
     #[serde(default)]
     pub recorded_rows: Option<Box<RecordedRows>>,
-    /// **The block's longest data line**, recorded at every level by every
+    /// **The block's longest data line**, or a run's longest hold
+    /// ([`LongestLine`]), recorded at every level by every
     /// pass that maps the block, which finds each line's end whether or not
-    /// it holds the line; `None` for a block holding no row. A fact of the
+    /// it holds the line; `None` for a block holding no row and a run of no
+    /// statement. A fact of the
     /// dump's bytes, never what reading the line costs
     /// (`docs/design/decisions.md`, "D140").
     pub longest_line: Option<LongestLine>,
@@ -436,7 +438,10 @@ pub struct BlockRecord {
 
 /// **A `COPY` block's longest data line**: where it starts and its length as
 /// I71 measures a line, its line ending included — the earliest of them where
-/// several are as long (`docs/design/decisions.md`, "D140").
+/// several are as long (`docs/design/decisions.md`, "D140"). **An `INSERT`
+/// run's is its longest hold**, what its read holds at a line's end: a
+/// tuple's `(` to the LF of the line ending it, or a line where that is
+/// longer, measured as I71's bound and a read's draw measure it ("D173").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LongestLine {
     /// Where the line's first byte is, relative to the block's first data

@@ -38,6 +38,8 @@ use crate::insert::{
 use crate::lex::{is_space, opens_with_line_comment};
 use crate::map::{parse_toc_header_line, partition_root_marker};
 
+use super::measure::ScannedLine;
+
 /// The start of an `INSERT` run: the line opening its first statement, which
 /// the scanner reads after handing this out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,6 +149,13 @@ pub struct RunEnd {
     /// string's `\v` begins on, a tuple of it refused as
     /// [`Construct::VerticalTab`] ("D177").
     pub vertical_tab: Option<u64>,
+    /// Its longest hold, `None` where it read no line: of every line it
+    /// read, the bytes from the first of the unit held before it, or else
+    /// the line's start, to the line's end — a tuple's `(` to the LF of the
+    /// line ending it, or a line longer than any hold — what its record keeps
+    /// ([`pgdt_model::BlockRecord::longest_line`]) once made relative to its
+    /// data ([`ScannedLine::in_block`]; `docs/design/decisions.md`, "D140").
+    pub longest_line: Option<ScannedLine>,
 }
 
 const INSERT_INTO: &[u8] = b"INSERT INTO ";
@@ -316,6 +325,9 @@ pub(super) struct Run {
     pub end: u64,
     /// Whether it is an [`Entry`]'s run of no statement.
     statementless: bool,
+    /// The longest blank line between its statements since the last line it
+    /// read, the run's once a statement follows it ([`Run::blank_line`]).
+    blank: Option<ScannedLine>,
 }
 
 /// A tuple a line closed: its `(`, the byte past its `)`, and its row, or
@@ -543,6 +555,7 @@ impl Run {
             findings: Findings::default(),
             end: 0,
             statementless: false,
+            blank: None,
         }
     }
 
@@ -577,6 +590,20 @@ impl Run {
     /// psql collects nothing ahead of a statement's first (I96).
     pub fn blank(line: &[u8]) -> bool {
         line.iter().all(|&b| is_space(b))
+    }
+
+    /// A blank line between its statements, `line` its offset and its
+    /// length: kept, the longest first, until the next line it reads takes
+    /// it ([`take_blank`](Self::take_blank)) — a blank line no statement
+    /// follows lies past its end, outside its block.
+    pub fn blank_line(&mut self, line: ScannedLine) {
+        self.blank = ScannedLine::fold(self.blank, Some(line));
+    }
+
+    /// The longest blank line since the last line it read, which the line
+    /// it reads next puts inside it.
+    pub fn take_blank(&mut self) -> Option<ScannedLine> {
+        self.blank.take()
     }
 
     /// Whether `line`, between statements, continues the run: it opens

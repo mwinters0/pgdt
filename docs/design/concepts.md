@@ -197,7 +197,9 @@ through ([`decisions.md`](decisions.md), "The scanner").
   handed to the tuple reader, which sits beside it, its columns founded at
   its first tuple over what its reader says its table declares, and its
   start, tuples and end its events (D33), and a `TABLE DATA` entry no
-  statement follows read as a run of no rows (D174); `scan/chunked.rs`: the read loop, its carried line,
+  statement follows read as a run of no rows (D174); `scan/measure.rs`: a
+  line, or what a run holds at a line's end, as the scanner measures it, a
+  block's longest kept in its record (D140); `scan/chunked.rs`: the read loop, its carried line,
   unit or streamed row held to the line bound (D164), a streamed row's
   fields handed to its reader's fold (`FieldFold`), what the carry holds past
   its chunk drawn on the run's ledger and given up to it (D158), and the

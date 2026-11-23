@@ -757,7 +757,7 @@ impl Builder {
     /// and the columns its end lists, addressed from its first `INSERT INTO`
     /// byte, and its tuples as its rows (`docs/design/decisions.md`, "D33"),
     /// its record saying its first statement a read cannot take as written
-    /// and its first holding a `\v` ("D177"). A run of no statement whose end lists no columns is no block: its
+    /// and its first holding a `\v` ("D177"), and its longest hold ("D140"). A run of no statement whose end lists no columns is no block: its
     /// span is the comment it absorbed, as one closing alone is ("D174").
     pub fn on_run_end(&mut self, end: RunEnd) {
         let Some(PendingRun { start, run, partition_root, toc, toc_owned }) =
@@ -765,7 +765,7 @@ impl Builder {
         else {
             return;
         };
-        let RunEnd { end_offset, row_count, columns, unread, vertical_tab } = end;
+        let RunEnd { end_offset, row_count, columns, unread, vertical_tab, longest_line } = end;
         let Some(columns) = columns else {
             self.push_span(start, close_comment(false, None, None), toc, toc_owned);
             return;
@@ -789,6 +789,7 @@ impl Builder {
                     construct,
                 }),
                 vertical_tab_statement: vertical_tab.map(|line| line - run.offset),
+                longest_line: longest_line.map(|line| line.in_block(run.offset)),
                 ..BlockRecord::default()
             }),
         };

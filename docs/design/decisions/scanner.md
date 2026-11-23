@@ -72,8 +72,8 @@ The scanner holds a unit apart from what it has scanned (`Scanner::hold`); the c
 in one buffer. While a carry pass leaves one, the read's rest is the next chunk, unscanned, and the unit is copied back at
 the next absorb, after its draw; a chunk joins it whole within the chunk term, else to its first LF. Why: a tuple's reader
 reads one buffer; a byte is copied and scanned once; the bound and the draw measure the hold to its LF, so a run's
-longest row predicts its carve (D160, D161). Rejected: a chunk joined whole past the term (held and drawn up to a chunk
-past the unit); D164 and D158 amended to "within a chunk and a line" (every run charged a chunk); the unit copied per
+longest hold predicts its carve (D160, D161). Rejected: a chunk joined whole past the term (held and drawn up to a
+chunk past the unit); D164 and D158 amended to "within a chunk and a line" (every run charged a chunk); the unit copied per
 line while the in-place pass scans on; copied back each chunk (quadratic); the reader joining pieces.
 Reopens: a profile pricing the per-line join. Code: `ChunkCarry::unit_join`, `Passes::kept`. Evidence:
 `a_unit_past_its_chunk_term_joins_a_read_a_line_at_a_time`, `a_unit_is_refused_exactly_past_the_bound`.

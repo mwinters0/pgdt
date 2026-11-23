@@ -82,14 +82,14 @@ second read of a source that may be fetched. Reopens: a catalog too large to hol
 
 ### D140 A block's longest line is recorded in the map, its start and length, by every pass mapping it
 A block's record keeps its longest data line (`LongestLine`): its start, from the block's data (D168), and its length
-as I71 measures one, ending included, the earliest of the longest. Every mapping pass records it at every level — the
-scanner measures each row, held or streamed (D138), as a `ScannedLine`, the interior's pieces fold theirs in file order
-— finding each line's end whether or not it holds it. A fact of the dump's bytes, which a read over mapped blocks plans
-its charge from; a back-fill holds it to the record as it does the row count. Rejected: persisting the charge, which
-moves with the build; recording it at the data level only, which a metadata-level parse finds for free; showing it in
-`info`'s default listing: it is an offset, beside the four `--detail` adds, and a line refused names itself; folding
-an `Option<ScannedLine>` per row, where `Scanner` holds a row's length against the longest's. Evidence:
-`pgdt-mapping`'s `tests/longest_line.rs`, `runs/count-pair-33.26-20261112/`.
+as I71 measures one, ending included, the earliest of the longest; a run's is its longest hold, what its read holds at
+a line's end (D173). Every mapping pass records it at every level — the scanner measures each row, held or streamed
+(D138), the interior's pieces fold theirs in file order — finding each line's end whether or not it holds it. A fact
+of the dump's bytes, which a read over mapped blocks plans its charge from; a back-fill holds it to the record as the
+row count. Rejected: persisting the charge, which moves with the build; the data level only, free at the
+metadata level; `info`'s default listing, an offset beside `--detail`'s four; an `Option<ScannedLine>` folded per
+row, where `Scanner` holds a row's length against the longest's; a run's from a tuple's `(` alone, short of a line it
+holds whole. Evidence: `pgdt-mapping`'s `tests/longest_line.rs`, `runs/count-pair-33.26-20261112/`.
 
 ### D167 A block's identity is derived from its address, ordered in dump order, and never persisted
 `BlockId` is what every site keying, matching or ordering a block holds: the replay plan's maps, a dynamic filter's,

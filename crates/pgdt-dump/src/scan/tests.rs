@@ -762,3 +762,59 @@ fn the_scanner_numbers_each_line_as_psql_does() {
         assert_eq!(end, line(file.len() as u64), "chunk_size {chunk_size}");
     }
 }
+
+/// **A run's end states its longest hold** (`docs/design/decisions.md`,
+/// "D140", "D173"), wherever a chunk boundary falls: a tuple across lines
+/// from its `(` to the LF of the line ending it; a line longer than any
+/// hold, from its first byte; a blank line between statements, but not one
+/// no statement follows, which lies past the run's end; the earliest of two
+/// as long; and none for a run of no statement.
+#[test]
+fn a_run_s_end_states_its_longest_hold() {
+    let held = "y".repeat(60);
+    let long = "q".repeat(80);
+    let (blank, trailing) = (" ".repeat(50), " ".repeat(90));
+    let text = format!(
+        "SET standard_conforming_strings = on;\n\
+         INSERT INTO public.a VALUES (1, 'x');\n\
+         INSERT INTO public.a VALUES (2, 'x\n{held}\nz');\n\
+         INSERT INTO public.b VALUES (1, 'x');\n\
+         INSERT INTO public.b VALUES (2, '{long}');\n\
+         INSERT INTO public.c VALUES (1);\n{blank}\n\
+         INSERT INTO public.c VALUES (2);\n{trailing}\n\
+         INSERT INTO public.d VALUES (1, 'ab');\n\
+         INSERT INTO public.d VALUES (2, 'cd');\n\
+         \n--\n-- Data for Name: e; Type: TABLE DATA; Schema: public; Owner: o\n--\n\n"
+    );
+    let file = text.as_bytes();
+    let at = |token: &str| file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
+    let line = |token: &str| {
+        let start = at(token);
+        let len = file[start..].iter().position(|&b| b == b'\n').unwrap() + 1;
+        Some(ScannedLine { offset: start as u64, len: len as u64 })
+    };
+    // From the `(` of `(2, 'x` through the LF after `z');`.
+    let hold_from = at("(2, 'x\n");
+    let hold_to = at("z');\n") + "z');\n".len();
+    let expected = vec![
+        (
+            "public.a".to_owned(),
+            Some(ScannedLine { offset: hold_from as u64, len: (hold_to - hold_from) as u64 }),
+        ),
+        ("public.b".to_owned(), line("INSERT INTO public.b VALUES (2")),
+        ("public.c".to_owned(), line(&format!("{blank}\n"))),
+        ("public.d".to_owned(), line("INSERT INTO public.d VALUES (1")),
+        ("public.e".to_owned(), None),
+    ];
+    for chunk_size in [1usize, 3, 7, 16, 64, 4096] {
+        let mut longest = Vec::new();
+        let mut table = String::new();
+        each_event(Scanner::new(), file, chunk_size, |event| match event {
+            Event::RunStart(start) => table = start.qualified_name(),
+            Event::RunEnd(end) => longest.push((table.clone(), end.longest_line)),
+            _ => {}
+        })
+        .unwrap();
+        assert_eq!(longest, expected, "chunk_size {chunk_size}");
+    }
+}

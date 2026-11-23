@@ -27,7 +27,7 @@ quotes a number: every figure is in
 |---|---|---|
 | Streaming row extraction from plain-format dumps, pull mode, resumable | working; every line read up to I71's bound, its terminator included, where one reader can hold it, and one longer refused as a dump no restore reads | `stream.rs`, `stream/`, `batch/`, `pgdt-dump`'s `scan/chunked.rs`; D46–D50, D164 |
 | Typed Arrow columns from `CREATE TABLE` DDL, with per-column resolution diagnostics; `SchemaMode::Strings` for the untyped path | working; `money` stays text by decision (`KD13`), a `bytea_output = escape` dump's `bytea` renders `hex` (D66), and a value a typed column cannot hold reads as NULL by default, or its column as its text, the rest typed, or, told to refuse, refuses a query materializing its column at planning; a field PostgreSQL refuses fails a data-level parse keying it, at the first — an enum's undeclared label where the preamble read its labels exactly (`KD87`), and a NULL a `NOT NULL` refuses — and a query decoding it, an enum's label only under an ordering filter or one comparing an array or composite holding it (`KD88`), unless told to ignore such fields, when a parse goes on past each, its cache recording them per column for a later refusing parse tracking the column to fail on, and a query reads a float past its range as the parse rounds it, the largest of its sign or zero (`KD108`), a `varchar(n)` past its length as written and a NULL a `NOT NULL` refuses as NULL; told to be strict, a parse checks every field of a type it reads, re-reading each block its cache holds that no strict parse checked, and a strict parse and `info --detail` name under each `COPY` block what it does not check, every other listing counting the blocks | `pgtype.rs`, `declared.rs`, `resolve.rs`, `decode.rs`, `value/`, `grammar/`, `statistics/gather/strict.rs`; D37–D45, D103; [`../manual/type-handling.md`](../manual/type-handling.md) |
-| Full byte-exact file map, every byte in exactly one span, verified over every fixture | working; each `COPY` block's longest line recorded, and each block's and the frontier's line as psql numbers it | `map.rs`, `map/`; D30–D33, D140, D180 |
+| Full byte-exact file map, every byte in exactly one span, verified over every fixture | working; each `COPY` block's longest line and each `INSERT` run's longest hold recorded, and each block's and the frontier's line as psql numbers it | `map.rs`, `map/`; D30–D33, D140, D180 |
 | DDL object inventory: TOC enrichment, referenced roles and tablespaces, object census | working; a `--disable-triggers` dump loses data-span attribution (`KD1`) | `map/`, `ddl/`, `preamble.rs`; D31, D36 |
 | Structural cache with source-identity checking and cache-only inspection | working; a cache that cannot be used — another file's, another build's, damaged, or not a pgdt cache — is refused before the dump is read past its first bytes wherever its probe answers, and `--overwrite-unusable-cache` replaces any but the last; a weak signal — an mtime, or a server's `Last-Modified` and `ETag`, and where a source was fetched from — is advisory between runs unless `--strict-identity` binds the term, and a source that changes under an in-flight read aborts a run that then saves and removes nothing, unless `--strict-identity=none` | `cache.rs`, `cache/`; D18–D22; [`../manual/dump-inspection.md`](../manual/dump-inspection.md), "`--strict-identity`: when a moved file should stop the run" and "When `info` says it cannot answer" |
 | Arrays, composites, ranges, multiranges, `int2vector` | typed, decoded and compared structurally; two shapes stay text (`KD3`), and an array inside a composite is decided optimistically (`KD2`) | `value/nested.rs`, `value/nested/`, `pgtype.rs`, `compare.rs`; D43, D45 |
@@ -111,7 +111,11 @@ holds each row's contract.
 - [x] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit — [notes](../design/roadmap-P8.3.4-partition-order-notes.md)
 - [x] **8.3.15** A run's `standard_conforming_strings` on its row-syntax tag, `RowSyntax::Insert { strings }` (cache-format bump), recorded at the run's start; `Scanner::resume` taking the setting from every caller, the map's frontier, a run's tag or the scanner's own, none defaulting to `on` — [notes](../design/roadmap-P8.3.15-run-strings-notes.md)
 - [x] **8.10** psql's line count in the map: each block's first file line recorded (cache-format bump) and kept by every mapping pass, its resume and its interior pieces, an offset in a run turned into the line psql numbers from it — [notes](../design/roadmap-P8.10-line-count-notes.md)
-- [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest hold, checkpoints each with its line, each mapping-pass reader it teaches taking runs
+- [x] **8.4** A run's longest hold: what its read holds at each line's end — a tuple's `(` to the LF of the line ending it, or a line longer than any hold — measured by the scanner, stated by its end and recorded by every pass that maps it (cache-format bump) — [notes](../design/roadmap-P8.4-longest-hold-notes.md)
+- [ ] **8.4.1** A run's checkpoints, each with its line: the tuple starts a reader resumes a run at, recorded by every pass that maps it — a row group's start where the pass gathers, a fixed spacing elsewhere — each holding what a resume there needs (cache-format bump)
+- [ ] **8.4.2** A run's rows recorded: each written row handed to its block's recorder by the forward and eager passes — census, statistics and a strict parse's check — its groups starting at checkpoints, and a run holding an unwritten tuple or a `\v` keeping nothing a read could contradict
+- [ ] **8.4.3** A run's refused field: a row's `refused` indexes and a field its type's `*_in` refuses, raised as its statement closes under each value mode, named by its `;` line, its tuple's place in its statement and its offset
+- [ ] **8.4.4** The back-fill takes a run: re-read from its header under its tag and its address's line, a request's statistics and a strict parse's re-check reaching runs as blocks
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
 - [ ] **8.8** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, `\v` read as a vertical tab under a floor of 17, `roadmap.md`'s literal rule amended, the manual's row
 - [ ] **8.6** A profile of a run's mapping pass, units held past a chunk among its input, then `KD9`'s cuts, each priced by `--count-pair`
@@ -146,3 +150,24 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A run's longest is what its read holds at each line's end, a line
+  included where it is longer than the tuple** (`8.4`, D140). The spec's
+  "The row unit, and the positions the map records" defines it as a tuple's
+  `(` to the LF of the line ending it; `Scanner::measure_hold` measures from
+  the unit held before each line, or else the line's start, so a single-line
+  statement's longest starts at its `INSERT`, a `--rows-per-insert` tuple's
+  at its `\t`, and a blank line between statements counts. Why: the carry
+  holds a line whole until its LF, so the literal measure under-states it by
+  the line's head, a wide `--column-inserts` table's column list among them,
+  and the spec's stated purpose is a carve and floor exact for a run (D160,
+  D161). Reconsidering means the literal measure, `8.5`'s carve short by up
+  to a line's head, or the spec's sentence amended to this one.
+- **8.4 split into five rows** ([history](history/2026-11-23.md), "P8.4:
+  split, `8.4.1`–`8.4.4` earned"). The sizing and order are this session's: checkpoints
+  first, since a gathering run's groups start at them; the rows recorded
+  before the refused field, which names what their observer meets, so
+  `8.4.2` meets a run's refused field before `8.4.3` names it as psql
+  numbers it; the back-fill last. Reconsidering means other rows or order —
+  the refused field before the rows, or checkpoints after them — before
+  `8.4.1` is taken.

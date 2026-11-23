@@ -4,7 +4,8 @@
 //! and the data level, whose passes stream a row a whole chunk passes inside
 //! where nothing reads its fields whole; serially and in the interior
 //! workers; and by `build_map`'s eager pass. Each is held to the lines read
-//! off the file's bytes directly.
+//! off the file's bytes directly. An `INSERT` run's is its longest hold, held
+//! to offsets found in the file it writes.
 
 use std::sync::Arc;
 
@@ -80,6 +81,11 @@ fn expected(file: &[u8], block: &Block) -> Option<LongestLine> {
 }
 
 fn blocks(spans: &[Span]) -> Vec<&Block> {
+    blocks_of(spans).into_iter().filter(|block| !block.syntax.is_insert()).collect()
+}
+
+/// Every block `spans` holds, a run's included, in file order.
+fn blocks_of(spans: &[Span]) -> Vec<&Block> {
     spans
         .iter()
         .filter_map(|span| match &span.body {
@@ -145,4 +151,81 @@ async fn every_pass_records_each_blocks_longest_line() {
     let source = LocalFileSource::open(&path).unwrap();
     let options = ScanOptions { read, ..ScanOptions::default() };
     check(&file, &build_map(&source, &options).await.unwrap(), "build_map");
+}
+
+/// An `--inserts` dump of two runs: a tuple whose literal spans lines each
+/// longer than a chunk, among short ones; and a single-line statement longer
+/// than any hold, past a chunk.
+fn inserts() -> (Vec<u8>, [LongestLine; 2]) {
+    let mut file = b"SET standard_conforming_strings = on;\n\n".to_vec();
+    let data = file.len();
+    let held = "y".repeat(2 * CHUNK);
+    for i in 0..50 {
+        file.extend_from_slice(
+            format!("INSERT INTO public.held VALUES ({i}, 'short');\n").as_bytes(),
+        );
+    }
+    let paren = file.len() + "INSERT INTO public.held VALUES ".len();
+    file.extend_from_slice(
+        format!("INSERT INTO public.held VALUES (50, 'x\n{held}\n{held}\nz');\n").as_bytes(),
+    );
+    let hold = LongestLine { offset: (paren - data) as u64, len: (file.len() - paren) as u64 };
+    file.extend_from_slice(b"INSERT INTO public.held VALUES (51, 'last');\n\n");
+
+    let run = file.len();
+    file.extend_from_slice(b"INSERT INTO public.line VALUES (1, 'a');\n");
+    let line = format!("INSERT INTO public.line VALUES (2, '{}');\n", "q".repeat(3 * CHUNK));
+    let long = LongestLine { offset: (file.len() - run) as u64, len: line.len() as u64 };
+    file.extend_from_slice(line.as_bytes());
+    file.extend_from_slice(b"INSERT INTO public.line VALUES (3, 'b');\n");
+    (file, [hold, long])
+}
+
+/// The runs `spans` holds, in file order.
+fn runs(spans: &[Span]) -> Vec<&Block> {
+    blocks_of(spans).into_iter().filter(|block| block.syntax.is_insert()).collect()
+}
+
+/// **Each run's longest hold is recorded by every pass that maps it**
+/// (`docs/design/decisions.md`, "D140", "D173"), relative to its data as a
+/// block's longest line is: a tuple across lines past the chunk from its `(`
+/// to the LF ending it, and a line longer than any hold from its first byte
+/// — at the metadata and the data level, at one job and at four, and by
+/// `build_map`'s eager pass.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_pass_records_each_runs_longest_hold() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("inserts.sql");
+    let (file, expected) = inserts();
+    std::fs::write(&path, &file).unwrap();
+    let read = ReadOptions::default().with_chunk_size(CHUNK);
+    let check = |spans: &[Span], pass: &str| {
+        let longest: Vec<Option<LongestLine>> =
+            runs(spans).iter().map(|block| block.record.longest_line).collect();
+        assert_eq!(longest, expected.map(Some), "{pass}");
+    };
+
+    for (level, statistics) in
+        [("metadata", StatisticsRequest::METADATA), ("data", StatisticsRequest::DATA)]
+    {
+        for jobs in [1usize, 4] {
+            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+            let run = map_file(
+                opened,
+                read,
+                &arranged(jobs),
+                PostgresInvalidValues::Default,
+                &statistics,
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+            check(&run.index.spans, &format!("{level} level, {jobs} jobs"));
+        }
+    }
+
+    let source = LocalFileSource::open(&path).unwrap();
+    let options = ScanOptions { read, ..ScanOptions::default() };
+    check(&build_map(&source, &options).await.unwrap(), "build_map");
 }
