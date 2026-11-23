@@ -106,7 +106,7 @@ holds each row's contract.
 - [x] **8.3.12** A query selecting a run's table refusing by name, at every front end: `Dump::table`, a cold query's pass, the provider's catalog and `STORED AS PGDUMP`, `pgdt query` and `pgdt sql` — [notes](../design/roadmap-P8.3.12-run-refusal-notes.md)
 - [x] **8.3.13** The zero-row run: a `TABLE DATA` comment no statement follows before the next entry recorded as a run of no rows, its columns the DDL's, unlisted with no DDL — [notes](../design/roadmap-P8.3.13-zero-row-run-notes.md)
 - [x] **8.3.8** Each tuple transcoded by its run's columns and handed on as its block's row, the scanner writing the bytes a `COPY` row lends from its chunk — [notes](../design/roadmap-P8.3.8-run-rows-notes.md)
-- [ ] **8.3.14** The dump's `standard_conforming_strings` carried across a resume, so a run a resumed pass reads is written under the setting the file stated, not `on`
+- [x] **8.3.14** The dump's `standard_conforming_strings` carried across a resume, so a run a resumed pass reads is written under the setting the file stated, not `on` — [notes](../design/roadmap-P8.3.14-strings-resume-notes.md)
 - [ ] **8.3.3** A run's unreadable-statement record and its first `\v` statement's, and the reason a tuple's row is not written lent beside it as its row is
 - [ ] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit
 - [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest hold, checkpoints, each mapping-pass reader it teaches taking runs
@@ -145,3 +145,15 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
+- **Where the setting a resume lexes under persists: the map's frontier now,
+  a run's own left to `8.4`'s checkpoints or `8.5`** (D176). `8.3.14` records the
+  `standard_conforming_strings` at `scanned_through`
+  (`DumpIndex::standard_strings`), what every mapping pass's resume reads,
+  and no setting on a run's block, which nothing reads until `8.5`'s replay
+  resumes at a run's header or checkpoint. Why: a frontier lies past a `COPY`
+  block or at the first block, never in a run, so a run's setting cannot
+  serve the forward resume (a hand-written `SET` between blocks), and a
+  persisted field lands with its reader. Reconsidering means recording a
+  run's setting now as well, in `RowSyntax::Insert` or the block, sharing
+  this cache-format bump in place of a later one, or deciding `8.5`
+  should derive it otherwise.

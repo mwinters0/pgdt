@@ -82,6 +82,7 @@ async fn write_truncated_cache(dump: &Path, frontier: u64) -> PathBuf {
     let index = DumpIndex {
         spans,
         scanned_through: frontier,
+        standard_strings: full.standard_strings,
         metadata: full.metadata.clone(),
         roles: full.roles.clone(),
         tablespaces: full.tablespaces.clone(),

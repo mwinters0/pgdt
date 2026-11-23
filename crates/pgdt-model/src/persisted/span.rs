@@ -133,6 +133,30 @@ pub enum RowSyntax {
     Insert,
 }
 
+/// **The `standard_conforming_strings` a dump had stated at a point**, which
+/// a plain literal's backslash is read under (I50): `On` before it states
+/// one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StandardStrings {
+    /// A backslash in `'…'` is the value's own byte.
+    #[default]
+    On,
+    /// A backslash in `'…'` escapes the byte after it.
+    Off,
+}
+
+impl StandardStrings {
+    pub fn is_on(self) -> bool {
+        self == Self::On
+    }
+}
+
+impl From<bool> for StandardStrings {
+    fn from(on: bool) -> Self {
+        if on { Self::On } else { Self::Off }
+    }
+}
+
 /// The large-object data region (I12) — every `BEGIN;`/`COMMIT;`-wrapped
 /// `lo_open`/`lowrite`/`lo_close` run in the file, merged into a single `Data`
 /// span regardless of how many archive entries `pg_dump` split it across (one
@@ -390,6 +414,10 @@ pub struct DumpIndex {
     /// How much of the file the scan covered. Equal to the file size after an
     /// eager scan.
     pub scanned_through: u64,
+    /// The `standard_conforming_strings` the file had stated at
+    /// `scanned_through`, which a pass resuming there lexes under
+    /// (`docs/design/decisions.md`, "D176").
+    pub standard_strings: StandardStrings,
     /// Dump-level preamble metadata — see [`DumpMetadata`]. `None` for a
     /// `DumpIndex` built by hand without it, and for a mapping run interrupted before
     /// its preamble prepass was whole. A derived

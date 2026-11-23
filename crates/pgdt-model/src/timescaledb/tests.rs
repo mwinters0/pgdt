@@ -71,6 +71,7 @@ fn index(spans: Vec<Span>, extension: bool) -> DumpIndex {
     DumpIndex {
         spans,
         scanned_through: 0,
+        standard_strings: Default::default(),
         metadata: Some(Arc::new(DumpMetadata { databases: vec![database] })),
         roles: Default::default(),
         tablespaces: Default::default(),

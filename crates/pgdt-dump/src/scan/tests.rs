@@ -649,8 +649,9 @@ fn a_run_s_tuples_are_written_as_its_block_s_rows() {
     for chunk_size in [1usize, 3, 7, 16, 4096] {
         assert_eq!(run_rows(file, chunk_size, &declared), expected, "chunk_size {chunk_size}");
     }
-    // Read from `on`, as a scanner resumed past the `SET` reads it, the
-    // first row's backslashes are both the value's.
+    // Read from `on`, as a scanner resumed past the `SET` reads it unless
+    // told the file's setting, the first row's backslashes are both the
+    // value's.
     let on = &file[file.iter().position(|&b| b == b'\n').unwrap() + 1..];
     let first = run_rows(on, 4096, &declared).swap_remove(0).1.unwrap().0;
     assert_eq!(first, "2\ta\\\\\\\\b\tt");

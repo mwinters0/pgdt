@@ -31,7 +31,7 @@ use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::PostgresInvalidValues;
-use pgdt_model::{DataBlock, DumpIndex, SpanBody};
+use pgdt_model::{DataBlock, DumpIndex, SpanBody, StandardStrings};
 use pgdt_query::QueryOptions;
 
 /// A cancellation already asked for, so the scan under it stops at its first
@@ -485,6 +485,71 @@ async fn an_interrupted_map_file_leaves_a_resumable_cache() {
     .unwrap();
     assert_eq!(run.resumed_from, first_block_end);
     assert_matches_eager(&run.index, &eager, "resumed from an interrupted scan");
+}
+
+/// **A pass resuming past the preamble lexes under the setting the file
+/// stated** (`docs/design/decisions.md`, "D176"): over a hand-written
+/// `standard_conforming_strings = off` file, whose `'it\'s $$ here'` past its
+/// first block opens a dollar-quoted body under `on` and whose run's `'x\'y'`
+/// ends its first statement elsewhere, a cold `map_file` — resuming at the
+/// prepass's end — and one resumed from a cache banked at the first block's
+/// end each build what one eager pass does, the run's two rows included.
+#[tokio::test]
+async fn a_resumed_pass_lexes_under_the_strings_the_file_stated() {
+    let text = "SET standard_conforming_strings = off;\n\
+        CREATE TABLE public.a (id integer);\n\
+        CREATE TABLE public.b (id integer);\n\
+        CREATE TABLE public.c (v text);\n\n\
+        COPY public.a (id) FROM stdin;\n1\n\\.\n\n\
+        COMMENT ON TABLE public.a IS 'it\\'s $$ here';\n\n\
+        COPY public.b (id) FROM stdin;\n2\n\\.\n\n\
+        INSERT INTO public.c VALUES ('x\\'y');\n\
+        INSERT INTO public.c VALUES ('z');\n";
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("off.sql");
+    std::fs::write(&dump, text).unwrap();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
+    let rows: Vec<(String, u64)> = eager
+        .blocks_and_runs_held()
+        .map(|(_, block, _)| (block.header.qualified_name(), block.record.row_count))
+        .collect();
+    let expected = [("public.a", 1), ("public.b", 1), ("public.c", 2)].map(|(t, n)| (t.into(), n));
+    assert_eq!(rows, expected, "the eager pass reads the file from its start");
+    assert_eq!(eager.standard_strings, StandardStrings::Off);
+    let map = |source: Arc<dyn ByteRangeSource>, read: ReadOptions| {
+        let mode = CacheMode::enabled(cache::colocated_path(&dump));
+        async move {
+            map_file(
+                mode.open_source(source).await.unwrap(),
+                read,
+                &arranged(1),
+                PostgresInvalidValues::Default,
+                &StatisticsRequest::DATA,
+                &CancellationToken::new(),
+            )
+            .await
+        }
+    };
+
+    let cold = map(Arc::clone(&source), ReadOptions::default()).await.unwrap();
+    assert_matches_eager(&cold.index, &eager, "a cold pass, resumed at the preamble's end");
+
+    std::fs::remove_file(cache::colocated_path(&dump)).unwrap();
+    let first_end = eager.blocks().next().unwrap().address.end_offset;
+    let dying = Arc::new(FailsPast { inner: Arc::clone(&source), fail_at: first_end });
+    let died = map(dying, ReadOptions::default().with_chunk_size(1)).await;
+    assert!(matches!(died, Err(pgdt_core::Error::Io(_))), "{:?}", died.map(|_| ()));
+    let mode = CacheMode::enabled(cache::colocated_path(&dump));
+    let banked = saved(&mode, source.as_ref()).await.expect("the dying pass banked a cache");
+    assert_eq!(
+        (banked.scanned_through, banked.standard_strings),
+        (first_end, StandardStrings::Off),
+        "banked at the first block's end, with the setting stated there"
+    );
+    let resumed = map(Arc::clone(&source), ReadOptions::default()).await.unwrap();
+    assert_eq!(resumed.resumed_from, first_end);
+    assert_matches_eager(&resumed.index, &eager, "resumed from an interrupted pass");
 }
 
 /// A full scan recovers **every** database's DDL, not just the first's. A

@@ -1477,10 +1477,20 @@ pub fn announce_read_loop(
     source.hint_wait_policy(WaitPolicy::NeverWait);
 }
 
+/// Where [`scan`] stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scanned {
+    /// Where the source ended, `None` where the callback stopped the scan
+    /// first.
+    pub reached: Option<u64>,
+    /// The `standard_conforming_strings` the file had stated where it
+    /// stopped ([`Scanner::standard_strings`]).
+    pub standard_strings: bool,
+}
+
 /// Scan `source` from the beginning, invoking `on_event` for every event, in
 /// `options`' chunks, announcing their parallelism to the source, and answer
-/// where the source ended — `None` where the callback stopped the scan
-/// first.
+/// where it stopped ([`Scanned`]).
 ///
 /// The callback may return [`ControlFlow::Break`] to stop early. Nothing
 /// stops it from outside: it polls no cancellation
@@ -1489,7 +1499,7 @@ pub async fn scan<F>(
     source: &dyn ByteRangeSource,
     options: &ScanOptions,
     mut on_event: F,
-) -> Result<Option<u64>>
+) -> Result<Scanned>
 where
     F: FnMut(Event<'_>) -> ControlFlow<()>,
 {
@@ -1520,12 +1530,14 @@ where
                 let (offset, chunk_bytes) = chunk.read();
                 let bytes = offset + chunk_bytes.len() as u64;
                 tracing::info!(bytes, reached_eof = false, "preamble scan complete");
-                return Ok(None);
+                let standard_strings = chunk.scanner().standard_strings();
+                return Ok(Scanned { reached: None, standard_strings });
             }
         }
         if let Some(end) = chunked.end().filter(|_| chunked.at_end()) {
             tracing::info!(bytes = end, reached_eof = true, "preamble scan complete");
-            return Ok(Some(end));
+            let standard_strings = chunked.scanner().standard_strings();
+            return Ok(Scanned { reached: Some(end), standard_strings });
         }
     }
 }

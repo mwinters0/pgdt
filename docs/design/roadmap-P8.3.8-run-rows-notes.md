@@ -36,7 +36,6 @@ earned"). No format change.
 
 ## Negative results
 
-- **A run a resumed pass reads is written under `on`**, the prepass's stop
-  included, so an `off` dump's backslashes are each the value's twice in
-  every mapping pass until `8.3.14`; `a_run_s_tuples_are_written_as_its_block_s_rows`
-  reads the difference.
+- **A run read from `on` in an `off` dump has each backslash the value's
+  twice**, `a_run_s_tuples_are_written_as_its_block_s_rows` reading the
+  difference; a mapping pass resumes under the file's setting (D176).

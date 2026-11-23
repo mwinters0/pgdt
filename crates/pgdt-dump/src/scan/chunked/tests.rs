@@ -406,7 +406,7 @@ async fn a_scan_finds_an_open_end_where_a_read_answers_short() {
             .unwrap();
             answers.push((events, end));
         }
-        assert_eq!(answers[0].1, Some(file.len() as u64), "chunk {chunk_size}");
+        assert_eq!(answers[0].1.reached, Some(file.len() as u64), "chunk {chunk_size}");
         assert_eq!(answers[0], answers[1], "chunk {chunk_size}");
     }
 }

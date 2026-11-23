@@ -16,7 +16,7 @@ pub use preamble::preamble_only;
 pub use scan::{
     ChunkEvents, ChunkedScanner, CopyEnd, CopyStart, DollarQuoteEnd, Event, LargeObjectEnd,
     LargeObjectStart, Line, ReadOptions, Row, RunEnd, RunRow, RunStart, RunTuple, ScanOptions,
-    ScannedLine, Scanner, StreamedRow, scan,
+    Scanned, ScannedLine, Scanner, StreamedRow, scan,
 };
 
 /// What a crate above reaches that is not this crate's API: public only
@@ -37,7 +37,7 @@ pub mod internal {
     pub use crate::cache::store::{load, load_offline, save};
     pub use crate::insert::DeclaredColumn;
     pub use crate::map::{Builder, derived_diagnostics, finish_block};
-    pub use crate::preamble::scan_preamble;
+    pub use crate::preamble::{Preamble, scan_preamble};
     /// [`ReadOptions`](crate::ReadOptions) at a line bound a test states.
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::scan::with_line_bound;

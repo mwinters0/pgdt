@@ -60,7 +60,8 @@ use pgdt_model::{BlockId, LongestLine};
 pub use self::chunked::with_line_bound;
 pub use self::chunked::{
     ChunkCarry, ChunkEvents, ChunkPass, ChunkedScanner, Drawing, FieldFold, GivenUp, LineMapping,
-    Passes, ReadOptions, ScanOptions, StreamedLine, announce_read_loop, draw_absorbing, scan,
+    Passes, ReadOptions, ScanOptions, Scanned, StreamedLine, announce_read_loop, draw_absorbing,
+    scan,
 };
 pub use self::run::{RunEnd, RunRow, RunStart, RunTuple};
 
@@ -581,8 +582,10 @@ impl Scanner {
     /// (a leader piece after its resync), none of them inside a quoted
     /// region, so the lexer restarts between tokens. It restarts under
     /// `standard_conforming_strings = on` unless
-    /// [`with_standard_strings`](Self::with_standard_strings) says otherwise:
-    /// a literal `pg_dump` writes under `off` lexes alike under either (I50).
+    /// [`with_standard_strings`](Self::with_standard_strings) says otherwise,
+    /// as the mapping pass's resume does from the map's frontier
+    /// (`docs/design/decisions.md`, "D176"): a literal `pg_dump` writes under
+    /// `off` lexes alike under either (I50), and a value it holds does not.
     ///
     /// **A scanner resumed inside a block checks none of its row endings**:
     /// the pass that entered the block at its header did, and what is resumed

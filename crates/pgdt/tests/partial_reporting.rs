@@ -68,6 +68,7 @@ async fn write_truncated_cache(
     let index = DumpIndex {
         spans,
         scanned_through: frontier,
+        standard_strings: full.standard_strings,
         metadata: Some(std::sync::Arc::new(metadata)),
         roles: full.roles.clone(),
         tablespaces: full.tablespaces.clone(),

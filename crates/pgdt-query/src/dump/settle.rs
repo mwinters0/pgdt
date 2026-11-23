@@ -151,16 +151,18 @@ impl ColdPass<'_> {
             // The prepass's spans are kept, not discarded: they tile
             // `[0, preamble_end)`, which is the prefix `map_forward` splices
             // its own output onto.
-            let (metadata, spans, preamble_end, roles, tablespaces) =
-                scan_preamble(source, &self.scan).await?;
-            index.metadata = Some(Arc::new(metadata));
+            let preamble = scan_preamble(source, &self.scan).await?;
+            index.metadata = Some(Arc::new(preamble.metadata));
             // Asked again: a source whose end was open at the start may have
             // met it in the preamble's reads.
             let end = source.extent().await?.exact();
-            index.spans = splice(&[], spans, 0, preamble_end, end);
-            index.roles.extend(roles);
-            index.tablespaces.extend(tablespaces);
-            index.scanned_through = index.scanned_through.max(preamble_end);
+            index.spans = splice(&[], preamble.spans, 0, preamble.end, end);
+            index.roles.extend(preamble.roles);
+            index.tablespaces.extend(preamble.tablespaces);
+            if preamble.end >= index.scanned_through {
+                index.scanned_through = preamble.end;
+                index.standard_strings = preamble.standard_strings;
+            }
             attach_text(source, &mut index.spans).await?;
             mode.save(watch, source, &index).await?;
         }

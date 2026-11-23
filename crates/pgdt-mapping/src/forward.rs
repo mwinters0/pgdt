@@ -13,7 +13,7 @@ use pgdt_dump::internal::{Drawing, FieldFold, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
 use pgdt_io::internal::memory_budget_display;
 use pgdt_model::internal::Recorder;
-use pgdt_model::{BlockRecord, DumpIndex, Span, SpanBody};
+use pgdt_model::{BlockRecord, DumpIndex, Span, SpanBody, StandardStrings};
 use tokio_util::sync::CancellationToken;
 
 use crate::context::PassContext;
@@ -266,8 +266,10 @@ pub async fn map_forward(
     // [`scan_region`] grants it around an interior region's workers and
     // restores this policy on the way out.
     announce_read_loop(source, scan_options.read, scan_options.parallelism);
-    let mut chunked =
-        ChunkedScanner::to_source_end(Scanner::resume(start, None), extent, scan_options.read);
+    // Lexing under the setting the map recorded at its frontier (D176).
+    let resumed =
+        Scanner::resume(start, None).with_standard_strings(index.standard_strings.is_on());
+    let mut chunked = ChunkedScanner::to_source_end(resumed, extent, scan_options.read);
     // Where the file ends, wherever the source has said so: one whose end is
     // not known yet is asked again after each chunk, a read being where it
     // can meet the end — so a map saved after it carries the tail the saved
@@ -392,6 +394,9 @@ pub async fn map_forward(
                             let watermark = close_open(&mut builder, &mut open, end)?;
                             let settles = target.filter(|_| open_block_targets);
                             open_block_targets = false;
+                            // The serial scanner stands at the block's
+                            // `data_offset`, and no row sets the strings.
+                            let strings = chunk.scanner().standard_strings().into();
                             match close_copy_block(
                                 ctx,
                                 index,
@@ -399,7 +404,7 @@ pub async fn map_forward(
                                 &mut throttle,
                                 &segment,
                                 settles,
-                                watermark,
+                                (watermark, strings),
                             )
                             .await?
                             {
@@ -454,6 +459,7 @@ pub async fn map_forward(
                     let settles = target.filter(|_| open_block_targets);
                     open_block_targets = false;
                     let end_offset = close_open(&mut builder, &mut open, *end)?;
+                    let strings = chunk.scanner().standard_strings().into();
                     match close_copy_block(
                         ctx,
                         index,
@@ -461,7 +467,7 @@ pub async fn map_forward(
                         &mut throttle,
                         &segment,
                         settles,
-                        end_offset,
+                        (end_offset, strings),
                     )
                     .await?
                     {
@@ -534,6 +540,7 @@ pub async fn map_forward(
     index.tablespaces.extend(tablespaces);
     index.spans = spans;
     index.scanned_through = size;
+    index.standard_strings = chunked.scanner().standard_strings().into();
     index.diagnostics = derived_diagnostics(index, size, source.compression_index().as_ref());
     // **The watch is finished before the save**, which records the map as
     // complete, so a later run never trusts bytes that fail their own check
@@ -606,8 +613,8 @@ fn close_open(
 }
 
 /// Do everything [`map_forward`] owes once a `COPY` block has closed at
-/// `watermark` ([`close_open`]): the splice, the throttled save, and the
-/// early-stop check. **One body, two call sites** — the serial scanner's
+/// `watermark` ([`close_open`]), the file having stated `strings` there: the
+/// splice, the throttled save, and the early-stop check. **One body, two call sites** — the serial scanner's
 /// `CopyEnd` and a region [`scan_region`] closed
 /// (`docs/design/decisions.md`, "D52") — and
 /// the ordering it holds is splice before the settled test, save before the
@@ -620,7 +627,7 @@ async fn close_copy_block(
     throttle: &mut SaveThrottle,
     segment: &Segment,
     settles: Option<Target<'_>>,
-    watermark: u64,
+    (watermark, strings): (u64, StandardStrings),
 ) -> Result<BlockClose> {
     // The second of the guard's two check points (`docs/design/decisions.md`,
     // "D63"): the two together bound the response by the shorter of a chunk
@@ -638,7 +645,10 @@ async fn close_copy_block(
         index.spans = segment.splice(builder.snapshot(watermark), watermark);
         index.roles.extend(builder.roles().iter().cloned());
         index.tablespaces.extend(builder.tablespaces().iter().cloned());
-        index.scanned_through = index.scanned_through.max(watermark);
+        if watermark >= index.scanned_through {
+            index.scanned_through = watermark;
+            index.standard_strings = strings;
+        }
     }
     // Only a block `target_settled` counts can turn it from false to true, and
     // `index` has just been spliced for exactly those — so this always reads a

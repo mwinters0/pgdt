@@ -315,23 +315,23 @@ async fn map_file_watched(
         // Everything the prepass reads is therefore held aside until it is
         // whole.
         let prepass = async {
-            let (metadata, spans, preamble_end, roles, tablespaces) =
-                scan_preamble(source, &ctx.read.scan).await?;
+            let mut preamble = scan_preamble(source, &ctx.read.scan).await?;
             // Asked again rather than read off `extent`: a source whose end
             // was open at the start may have met it in the preamble's reads.
             let end = source.extent().await?.exact();
-            let mut spans = splice(&[], spans, 0, preamble_end, end);
-            attach_text(source, &mut spans).await?;
-            Ok::<_, Error>((metadata, spans, preamble_end, roles, tablespaces))
+            preamble.spans = splice(&[], preamble.spans, 0, preamble.end, end);
+            attach_text(source, &mut preamble.spans).await?;
+            Ok::<_, Error>(preamble)
         }
         .await;
         match prepass {
-            Ok((metadata, spans, preamble_end, roles, tablespaces)) => {
-                index.metadata = Some(Arc::new(metadata));
-                index.spans = spans;
-                index.roles.extend(roles);
-                index.tablespaces.extend(tablespaces);
-                index.scanned_through = preamble_end;
+            Ok(preamble) => {
+                index.metadata = Some(Arc::new(preamble.metadata));
+                index.spans = preamble.spans;
+                index.roles.extend(preamble.roles);
+                index.tablespaces.extend(preamble.tablespaces);
+                index.scanned_through = preamble.end;
+                index.standard_strings = preamble.standard_strings;
                 ctx.save(&index).await?;
             }
             // **Nothing to bank, so nothing is written.** The prepass holds

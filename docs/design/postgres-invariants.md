@@ -3737,7 +3737,9 @@ hand-written `off` file whose `'it\'s $$ here'` ends where `off` says.
 
 **Scope limit.** Text the dump did not quote itself: a hand-written file under
 `off` holding `\'` in a plain literal lexes right only past its `SET` line, so
-a scan resumed past it lexes under `on`, as `Scanner::resume` does.
+a scan resumed past it lexes right only under the setting stated there, which
+the mapping pass's resume reads off the map's frontier (D176) and every other
+`Scanner::resume` takes as `on`.
 
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 — all six
 print both lines, call `_doSetFixedOutputState(AH)` at the same three sites and
@@ -3745,7 +3747,8 @@ quote with the same two macro calls.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D23" — the lexer outside a
 `COPY` block (`crates/pgdt-dump/src/lex.rs`), which the scanner's and the map's
-`INSERT` run's `StatementScan` read the setting into, and `Scanner::resume`'s default.
+`INSERT` run's `StatementScan` read the setting into, `Scanner::resume`'s default,
+and "D176" — the setting the map records at its frontier.
 
 **Re-verify.**
 

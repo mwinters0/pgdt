@@ -13,7 +13,7 @@ use crate::map::{Builder, attach_text, non_seekable_compression_diagnostic};
 use crate::scan::{Event, ScanOptions, scan};
 use pgdt_core::Result;
 use pgdt_io::ByteRangeSource;
-use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, Span, SpanBody};
+use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, Span, SpanBody, StandardStrings};
 
 /// Scan only far enough to recover the first database's preamble — up to (not
 /// including) the first `COPY` block or `INSERT` run, its TOC comment
@@ -25,13 +25,7 @@ use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, Span, SpanBody};
 /// bounded prepass is what lets a scan that may stop anywhere still state this
 /// metadata (`docs/design/decisions.md`, "D30", "D36").
 ///
-/// Returns the recovered metadata, the spans tiling `[0, preamble_end)` (no
-/// block among them, the scan stopping before the first block rather than
-/// walking into it — though a file with large objects and no block maps that
-/// region as a `Data` span), that offset itself — a
-/// safe watermark for a later scan to continue from — and whatever
-/// roles/tablespaces the preamble region referenced
-/// (`DumpIndex::roles`/`tablespaces`'s own partial-scan caveat applies).
+/// Returns what [`Preamble`] holds.
 ///
 /// **It takes no cancellation**, and a stop inside it would read as the first
 /// `COPY` header (`docs/design/decisions.md`, "D26"): a caller that has one
@@ -40,7 +34,7 @@ use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, Span, SpanBody};
 pub async fn scan_preamble(
     source: &dyn ByteRangeSource,
     options: &ScanOptions,
-) -> Result<(DumpMetadata, Vec<Span>, u64, BTreeSet<String>, BTreeSet<String>)> {
+) -> Result<Preamble> {
     let mut spans = Builder::new();
     let mut stop = None;
     // A block's start is not fed to the map builder: it would open a `Data`
@@ -52,7 +46,7 @@ pub async fn scan_preamble(
         *stop = Some(spans.pending_comment_start().unwrap_or(at));
         ControlFlow::Break(())
     };
-    let reached = scan(source, options, |event| match event {
+    let scanned = scan(source, options, |event| match event {
         Event::CopyStart(start) => stop_at(&spans, &mut stop, start.header_offset),
         Event::RunStart(start) => stop_at(&spans, &mut stop, start.offset),
         Event::Line(line) => {
@@ -87,7 +81,7 @@ pub async fn scan_preamble(
     })
     .await?;
     // Where the scan stopped for a block, or the end it reached.
-    let end = stop.or(reached).expect("a scan not stopped by its callback reached the end");
+    let end = stop.or(scanned.reached).expect("a scan not stopped by its callback reached the end");
     let roles = spans.roles().clone();
     let tablespaces = spans.tablespaces().clone();
     let mut spans = spans.finish(end);
@@ -98,7 +92,29 @@ pub async fn scan_preamble(
         first.start = 0;
     }
     let metadata = dump_metadata_from_spans(&spans);
-    Ok((metadata, spans, end, roles, tablespaces))
+    let standard_strings = scanned.standard_strings.into();
+    Ok(Preamble { metadata, spans, end, standard_strings, roles, tablespaces })
+}
+
+/// What [`scan_preamble`] recovered.
+#[derive(Debug)]
+pub struct Preamble {
+    /// The first database's metadata.
+    pub metadata: DumpMetadata,
+    /// The spans tiling `[0, end)`: no block among them, the scan stopping
+    /// before the first block rather than walking into it — though a file
+    /// with large objects and no block maps that region as a `Data` span.
+    pub spans: Vec<Span>,
+    /// Where the preamble ends: a safe watermark for a later scan to continue
+    /// from.
+    pub end: u64,
+    /// The `standard_conforming_strings` the file had stated at `end`, which
+    /// that scan lexes under (`docs/design/decisions.md`, "D176").
+    pub standard_strings: StandardStrings,
+    /// The roles and tablespaces the preamble referenced
+    /// (`DumpIndex::roles`/`tablespaces`'s own partial-scan caveat applies).
+    pub roles: BTreeSet<String>,
+    pub tablespaces: BTreeSet<String>,
 }
 
 /// Answer from the preamble alone (`docs/design/decisions.md`,
@@ -155,12 +171,21 @@ async fn preamble_only_watched(
         .and_then(|m| m.databases.first())
         .is_some_and(|db| db.preamble_complete);
     if !known {
-        let (metadata, mut spans, preamble_end, roles, tablespaces) =
-            scan_preamble(source, options).await?;
+        let Preamble {
+            metadata,
+            mut spans,
+            end: preamble_end,
+            standard_strings,
+            roles,
+            tablespaces,
+        } = scan_preamble(source, options).await?;
         base_index.metadata = Some(Arc::new(metadata));
         base_index.roles.extend(roles);
         base_index.tablespaces.extend(tablespaces);
-        base_index.scanned_through = base_index.scanned_through.max(preamble_end);
+        if preamble_end >= base_index.scanned_through {
+            base_index.scanned_through = preamble_end;
+            base_index.standard_strings = standard_strings;
+        }
         // A map of a source whose end is not known yet ends at its watermark:
         // no span can claim bytes nothing has shown exist.
         let end = source.extent().await?.exact().unwrap_or(preamble_end);

@@ -20,7 +20,9 @@ use pgdt_dump::{
 use pgdt_io::{Arrangement, ByteRangeSource};
 use pgdt_mapping::internal::{OpenBlock, Policy, ReadContext, backfill_one, open, open_run};
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{Block, BlockRecord, DumpIndex, DumpMetadata, PostgresInvalidValues, Span};
+use pgdt_model::{
+    Block, BlockRecord, DumpIndex, DumpMetadata, PostgresInvalidValues, Span, StandardStrings,
+};
 use tokio_util::sync::CancellationToken;
 
 /// Scan `source` end to end and build its full file map, every block
@@ -36,7 +38,7 @@ use tokio_util::sync::CancellationToken;
 /// database's DDL at its first `COPY` block or `INSERT` run, as
 /// `pgdt_mapping`'s forward pass does (`docs/design/decisions.md`, "D96").
 pub async fn build_index(source: &dyn ByteRangeSource, options: &ScanOptions) -> Result<DumpIndex> {
-    let (builder, size) = eager_pass(source, options).await?;
+    let (builder, size, standard_strings) = eager_pass(source, options).await?;
     let roles = builder.roles().clone();
     let tablespaces = builder.tablespaces().clone();
     let mut spans = builder.finish(size);
@@ -45,6 +47,7 @@ pub async fn build_index(source: &dyn ByteRangeSource, options: &ScanOptions) ->
     let mut index = DumpIndex {
         spans,
         scanned_through: size,
+        standard_strings,
         metadata,
         roles,
         tablespaces,
@@ -58,7 +61,7 @@ pub async fn build_index(source: &dyn ByteRangeSource, options: &ScanOptions) ->
 /// [`build_index`]'s spans, alone. Always scans to EOF, so
 /// [`pgdt_model::SpanBody::Unscanned`] never appears in the result.
 pub async fn build_map(source: &dyn ByteRangeSource, options: &ScanOptions) -> Result<Vec<Span>> {
-    let (builder, end) = eager_pass(source, options).await?;
+    let (builder, end, _) = eager_pass(source, options).await?;
     let mut spans = builder.finish(end);
     attach_text(source, &mut spans).await?;
     Ok(spans)
@@ -67,10 +70,14 @@ pub async fn build_map(source: &dyn ByteRangeSource, options: &ScanOptions) -> R
 /// [`build_index`] and [`build_map`]'s one scan: every event to one builder,
 /// each block opened under the eager policy ([`Policy::Eager`]) and each run
 /// told what its table declares ([`open_run`]), against the DDL above it,
-/// restated once per database, and the end of the file it reached. A read
+/// restated once per database, and the end of the file it reached, with the
+/// `standard_conforming_strings` the file had stated there. A read
 /// loop of its own rather than [`pgdt_dump::scan`]'s, a run's start being
 /// answered on the chunk that handed it out.
-async fn eager_pass(source: &dyn ByteRangeSource, options: &ScanOptions) -> Result<(Builder, u64)> {
+async fn eager_pass(
+    source: &dyn ByteRangeSource,
+    options: &ScanOptions,
+) -> Result<(Builder, u64, StandardStrings)> {
     let mut builder = Builder::new();
     // The database the metadata in hand was stated for, and that metadata.
     let mut stated: Option<(Option<String>, DumpMetadata)> = None;
@@ -125,7 +132,7 @@ async fn eager_pass(source: &dyn ByteRangeSource, options: &ScanOptions) -> Resu
             }
         }
         if let Some(end) = chunked.end().filter(|_| chunked.at_end()) {
-            return Ok((builder, end));
+            return Ok((builder, end, chunked.scanner().standard_strings().into()));
         }
     }
 }

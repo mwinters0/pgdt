@@ -38,12 +38,9 @@ earned").
   database's first block or run (`forward.rs`, `restate_metadata`), and the
   eager pass in `pgdt-fixtures` does the same over a read loop of its own,
   `scan`'s callback having no chunk to declare on.
-- **A pass resumed past the preamble lexes under
-  `standard_conforming_strings = on`** (`Scanner::resume`), whatever the
-  preamble set, so an `--inserts` dump's runs are now read from `on` where the
-  prepass used to read them from the file's setting. Tuple bounds of what
-  `pg_dump` writes lex alike (I50); a value's meaning does not, so `8.3.14`
-  carries the setting across a resume — nothing persisted states it today.
+- **A pass resumed past the preamble lexes under the setting the map
+  recorded at its frontier** (D176), so an `--inserts` dump's runs are read
+  under the file's `standard_conforming_strings`, as the prepass read them.
 - **`RunEnd` is boxed** as `RunStart` is, carrying the columns, and
   `RunStart` carries the schema and table apart (`qualified_name`).
 
