@@ -228,6 +228,41 @@ impl ThroughRoot<'_> {
     }
 }
 
+/// **A partition whose rows are written through its root by `INSERT`
+/// runs naming no columns, in another column order than the root's**
+/// ([`DumpIndex::reordered_partitions`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReorderedPartition<'a> {
+    /// The root, which every one of its runs names, in its database.
+    pub root: TableName,
+    /// The partition the runs' TOC entries name.
+    pub partition: TableName,
+    /// The root's columns as its DDL declares them, in order, generated ones
+    /// included: the positions a run naming none fills (I99).
+    pub root_columns: Vec<&'a str>,
+    /// The partition's, likewise: the order `pg_dump` lists its values in
+    /// (I101).
+    pub partition_columns: Vec<&'a str>,
+    /// Each run, in file order.
+    pub runs: Vec<&'a Block>,
+}
+
+impl ReorderedPartition<'_> {
+    /// **Its finding**: the root, the partition, both orders, and the runs'
+    /// offsets.
+    pub fn finding(&self) -> Diagnostic {
+        let owned = |columns: &[&str]| columns.iter().map(|c| (*c).to_owned()).collect();
+        Diagnostic::partition_columns_reordered(
+            self.root.database.clone(),
+            self.root.qualified_name(),
+            self.partition.qualified_name(),
+            owned(&self.root_columns),
+            owned(&self.partition_columns),
+            self.runs.iter().map(|run| run.address.header_offset).collect(),
+        )
+    }
+}
+
 impl DumpIndex {
     /// The DDL of `database`, where the map holds it
     /// ([`DumpMetadata::database`](crate::DumpMetadata::database)).
@@ -324,6 +359,54 @@ impl DumpIndex {
             roots[at].blocks.push((block, held));
         }
         roots
+    }
+
+    /// **Every partition whose values a run reads in its root's column order
+    /// where `pg_dump` wrote them in its own** (I101), each once, in the order
+    /// its first such run appears, beside those runs: a run holding rows,
+    /// written through a root, whose TOC entry names the partition and whose
+    /// columns are the root's in the root's order — a run naming none, as
+    /// plain `--inserts` writes, `--column-inserts` naming the partition's
+    /// own — where the DDL declares both and their orders differ. A run of no
+    /// rows reads no value in either order. A hand-written run naming the
+    /// root's columns in the root's order is counted too, its values being
+    /// read as the finding says.
+    pub fn reordered_partitions(&self) -> Vec<ReorderedPartition<'_>> {
+        let mut reordered: Vec<ReorderedPartition<'_>> = Vec::new();
+        for (database, run, held) in self.blocks_and_runs_held() {
+            // `held` is the partition only where the run is written through a
+            // root.
+            let (RowSyntax::Insert, Some(partition)) = (run.syntax, held) else { continue };
+            let Some(ddl) = self.ddl(database).filter(|_| run.record.row_count > 0) else {
+                continue;
+            };
+            let root = TableName::of(database, run);
+            let (root_name, partition_name) = (root.qualified_name(), partition.qualified_name());
+            if !ddl.tables.contains_key(&root_name) || !ddl.tables.contains_key(&partition_name) {
+                continue;
+            }
+            let (root_declared, partition_declared) =
+                (ddl.declared_columns(&root_name), ddl.declared_columns(&partition_name));
+            let root_columns: Vec<&str> = root_declared.iter().map(|c| c.name.as_str()).collect();
+            let partition_columns: Vec<&str> =
+                partition_declared.iter().map(|c| c.name.as_str()).collect();
+            let listed = root_declared.iter().filter(|c| !c.generated).map(|c| c.name.as_str());
+            let in_root_order = listed.eq(run.header.columns.iter().map(String::as_str));
+            if root_columns == partition_columns || !in_root_order {
+                continue;
+            }
+            match reordered.iter_mut().find(|r| r.root == root && r.partition == partition) {
+                Some(found) => found.runs.push(run),
+                None => reordered.push(ReorderedPartition {
+                    root,
+                    partition,
+                    root_columns,
+                    partition_columns,
+                    runs: vec![run],
+                }),
+            }
+        }
+        reordered
     }
 
     /// Every table this map holds a `COPY` block for, each once, in the order

@@ -1140,8 +1140,8 @@ async fn a_strict_parse_names_what_it_leaves_unchecked_in_the_emitters_schema() 
 /// through its root as routed**, in the `partitions` schema at every major
 /// and both flag sets (I86): `evt_a` and `evt_z` load into themselves
 /// unless `--load-via-partition-root` sends them through `evt`, and `feel`,
-/// `shuffle` and `spread`, hash-partitioned on an enum, always load through
-/// their root. A table neither a partition nor partitioned is named with
+/// `shuffle`, `spread` and `swap`, hash-partitioned on an enum, always load
+/// through their root. A table neither a partition nor partitioned is named with
 /// neither, and nothing else is named in this schema.
 #[tokio::test]
 async fn a_partition_s_bound_and_its_root_s_routing_are_named_per_block() {
@@ -1172,9 +1172,10 @@ async fn a_partition_s_bound_and_its_root_s_routing_are_named_per_block() {
                     _ => vec![],
                 };
                 assert_eq!(unchecked.bounds, expected, "{label}: {table}");
-                let routed =
-                    matches!(table.as_str(), "public.feel" | "public.shuffle" | "public.spread")
-                        || (via_root && table == "public.evt");
+                let routed = matches!(
+                    table.as_str(),
+                    "public.feel" | "public.shuffle" | "public.spread" | "public.swap"
+                ) || (via_root && table == "public.evt");
                 assert_eq!(
                     unchecked.routed_through.as_deref(),
                     routed.then_some(table.as_str()),
@@ -1196,9 +1197,16 @@ async fn a_partition_s_bound_and_its_root_s_routing_are_named_per_block() {
             }
             named.dedup();
             let expected: &[&str] = if via_root {
-                &["public.evt", "public.feel", "public.shuffle", "public.spread"]
+                &["public.evt", "public.feel", "public.shuffle", "public.spread", "public.swap"]
             } else {
-                &["public.evt_a", "public.evt_z", "public.feel", "public.shuffle", "public.spread"]
+                &[
+                    "public.evt_a",
+                    "public.evt_z",
+                    "public.feel",
+                    "public.shuffle",
+                    "public.spread",
+                    "public.swap",
+                ]
             };
             assert_eq!(named, expected, "{label}");
             // The bound is the partition's whichever way its rows load.

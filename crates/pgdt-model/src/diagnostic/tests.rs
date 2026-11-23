@@ -117,3 +117,27 @@ fn a_refusal_s_finding_names_what_refuses() {
          read with its descendants"
     ));
 }
+
+/// **A partition written through its root in another order names both
+/// orders**, the partition's first, and the runs by offset.
+#[test]
+fn a_reordered_partition_s_finding_names_both_orders() {
+    let names = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    let reordered = <Diagnostic as DiagnosticExt>::partition_columns_reordered(
+        None,
+        "public.shuffle".to_owned(),
+        "public.shuffle_z".to_owned(),
+        names(&["id", "m", "note"]),
+        names(&["note", "m", "id"]),
+        vec![9120],
+    );
+    assert_eq!(reordered.severity(), Severity::Warning);
+    assert_eq!(
+        reordered.message(),
+        "partition `public.shuffle_z` is written through its root `public.shuffle` by INSERT \
+         statements naming no columns, at offsets 9120: pg_dump lists its values in its own \
+         column order (note, m, id), and they are read in `public.shuffle`'s (id, m, note), as a \
+         restore reads them — a value a column of `public.shuffle` refuses is a refused field, \
+         and one it holds is read in that column"
+    );
+}

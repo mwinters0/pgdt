@@ -58,7 +58,7 @@ quotes a number: every figure is in
 | Python bindings | not started; P24 | |
 | Device-bound scan performance | settled; parallelism is filed beside its own mechanisms | D10, D29 |
 | Per-row-group column statistics | working; `pgdt parse` and the library's `map_file` gather them by default, for every column `--statistics-level` leaves at the data level, at any worker count, and persist them in the cache, re-reading a mapped block that lacks what is asked, and say on stderr how much memory they held, `info --detail` reports them per table and column and `--json` exports every group's, and a query — library and `pgdt query` — skips the row groups they rule out, and stops reading a block sorted past the filter's bound, saying after the fact what that left unread, unless told `--statistics none`; statistics stop where the account fills, so a long dump keeps a prefix (`KD33`); under an unstated group size a block's groups merge pairwise past `BLOCK_MAX_ROW_GROUPS` and, once it is read, until its median group holds the density minimum, never past a stated maximum, which turns the cap off and re-reads a block at the finer size its groups predict — a block another request sized being first re-read at the default, so twice in one run — each block recording the request that sized it; a block whose statistics the run's allowance cannot hold declines, says so, and is re-read only under a larger one | `crates/pgdt-mapping/src/statistics/`, `prune.rs`, `crates/pgdt/src/info/statistics.rs`; D19, D34, D54, D67, D75–D82, D85; [`../manual/dump-inspection.md`](../manual/dump-inspection.md), "`--statistics-level`: what `parse` records for later queries" |
-| `--inserts` row reading; custom, directory and tar archives | P8 open for `--inserts`, not started for the archives (P41, P42); the scanner reads `INSERT` runs, each a block of the map, its columns founded over the DDL and its rows counted, each written as `COPY` text or said why not, its first statement a read cannot take and its first holding a `\v` recorded, a table holding none a run of none where the DDL declares it, which no reader reads yet (`KD9`), a query of a table any run holds rows of refusing by name | D33, D174 |
+| `--inserts` row reading; custom, directory and tar archives | P8 open for `--inserts`, not started for the archives (P41, P42); the scanner reads `INSERT` runs, each a block of the map, its columns founded over the DDL and its rows counted, each written as `COPY` text or said why not, its first statement a read cannot take and its first holding a `\v` recorded, a table holding none a run of none where the DDL declares it, which no reader reads yet (`KD9`), a query of a table any run holds rows of refusing by name; the map's findings name each partition a plain run writes through its root in another column order than the root's (I101) | D33, D174 |
 
 **Figures.** [`../design/measurements.md`](../design/measurements.md) carries
 the session stamp and its own account of what stands outside it; `cd scripts
@@ -108,7 +108,7 @@ holds each row's contract.
 - [x] **8.3.8** Each tuple transcoded by its run's columns and handed on as its block's row, the scanner writing the bytes a `COPY` row lends from its chunk — [notes](../design/roadmap-P8.3.8-run-rows-notes.md)
 - [x] **8.3.14** The dump's `standard_conforming_strings` carried across a resume, so a run a resumed pass reads is written under the setting the file stated, not `on` — [notes](../design/roadmap-P8.3.14-strings-resume-notes.md)
 - [x] **8.3.3** A run's unreadable-statement record and its first `\v` statement's, and the reason a tuple's row is not written lent beside it as its row is — [notes](../design/roadmap-P8.3.3-unread-record-notes.md)
-- [ ] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit
+- [x] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit — [notes](../design/roadmap-P8.3.4-partition-order-notes.md)
 - [ ] **8.3.15** A run's `standard_conforming_strings` on its row-syntax tag, `RowSyntax::Insert { strings }` (cache-format bump), recorded at the run's start; `Scanner::resume` taking the setting from every caller, the map's frontier, a run's tag or the scanner's own, none defaulting to `on`
 - [ ] **8.10** psql's line count in the map: each block's first file line recorded (cache-format bump) and kept by every mapping pass, its resume and its interior pieces, an offset in a run turned into the line psql numbers from it
 - [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest hold, checkpoints each with its line, each mapping-pass reader it teaches taking runs
@@ -146,4 +146,12 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A plain run is told from a named one by its columns, not by a recorded fact** (`8.3.4`,
+  `DumpIndex::reordered_partitions` in `pgdt-model`'s `span.rs`). The partition-order finding is raised for a run through
+  a root whose columns are the root's in the root's order: exact for `pg_dump`, whose `--column-inserts` lists the
+  partition's own (I101), but a hand-written run naming the root's columns in that order is warned of too, the finding
+  then saying `pg_dump` wrote the partition's order where nothing did. Nothing persisted says whether a statement named
+  its columns, and recording it is a cache-format bump. Reconsidering records it per run — `8.3.15`'s `RowSyntax::Insert
+  { strings }` could carry it in the same bump — and the finding tests it.
 

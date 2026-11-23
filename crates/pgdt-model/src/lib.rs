@@ -38,7 +38,9 @@ pub use persisted::statistics::{
     BlockStatistics, Bounds, ColumnDictionary, ColumnRefusals, ColumnStatistics, FieldRefusal,
     GroupSizing, IgnoredRefusals, RowGroup, Sortedness,
 };
-pub use span::{BlockId, SPAN_STORED_TEXT_MAX_BYTES, TableName, ThroughRoot, union_census};
+pub use span::{
+    BlockId, ReorderedPartition, SPAN_STORED_TEXT_MAX_BYTES, TableName, ThroughRoot, union_census,
+};
 pub use statistics::{
     BlockGathered, BoundsSet, DICTIONARY_ENTRY_MAX_BYTES, DICTIONARY_MAX_ENTRIES,
     PostgresInvalidValues, StatisticsView,

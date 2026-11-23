@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Ux1gB2pHUggM4FMQHafQBAZiaaKst28jyt2UihYdJaCP74ClEYx7dHbTzP2etwd
+\restrict xfDECey7NRChnHU40R5Ra1Gh9RnIZQnaZdglAK7gfUj9ACxKQzVzvbGw40K8Kdv
 
 -- Dumped from database version 13.23 (Debian 13.23-1.pgdg13+1)
 -- Dumped by pg_dump version 13.23 (Debian 13.23-1.pgdg13+1)
@@ -239,6 +239,51 @@ ALTER TABLE ONLY public.spread ATTACH PARTITION public.spread_z FOR VALUES WITH 
 ALTER TABLE public.spread_z OWNER TO postgres;
 
 --
+-- Name: swap; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.swap (
+    id integer,
+    m public.mood,
+    a text,
+    b text
+)
+PARTITION BY HASH (m);
+
+
+ALTER TABLE public.swap OWNER TO postgres;
+
+--
+-- Name: swap_a; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.swap_a (
+    id integer,
+    m public.mood,
+    b text,
+    a text
+);
+ALTER TABLE ONLY public.swap ATTACH PARTITION public.swap_a FOR VALUES WITH (modulus 2, remainder 0);
+
+
+ALTER TABLE public.swap_a OWNER TO postgres;
+
+--
+-- Name: swap_z; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.swap_z (
+    id integer,
+    m public.mood,
+    b text,
+    a text
+);
+ALTER TABLE ONLY public.swap ATTACH PARTITION public.swap_z FOR VALUES WITH (modulus 2, remainder 1);
+
+
+ALTER TABLE public.swap_z OWNER TO postgres;
+
+--
 -- Data for Name: derived; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
@@ -276,7 +321,6 @@ INSERT INTO public.evt_z VALUES (3, 'z') ON CONFLICT DO NOTHING;
 
 INSERT INTO public.feel VALUES (1, 'sad') ON CONFLICT DO NOTHING;
 INSERT INTO public.feel VALUES (2, 'ok') ON CONFLICT DO NOTHING;
-INSERT INTO public.feel VALUES (3, 'happy') ON CONFLICT DO NOTHING;
 
 
 --
@@ -292,6 +336,7 @@ INSERT INTO public.feel_m VALUES ('unrelated') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.feel
 
+INSERT INTO public.feel VALUES (3, 'happy') ON CONFLICT DO NOTHING;
 
 
 --
@@ -311,7 +356,6 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 INSERT INTO public.shuffle VALUES (1, 'sad', 'one') ON CONFLICT DO NOTHING;
 INSERT INTO public.shuffle VALUES (2, 'ok', 'two') ON CONFLICT DO NOTHING;
-INSERT INTO public.shuffle VALUES (3, 'happy', 'three') ON CONFLICT DO NOTHING;
 
 
 --
@@ -320,6 +364,7 @@ INSERT INTO public.shuffle VALUES (3, 'happy', 'three') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.shuffle
 
+INSERT INTO public.shuffle VALUES ('three', 'happy', 3) ON CONFLICT DO NOTHING;
 
 
 --
@@ -340,8 +385,27 @@ INSERT INTO public.spread VALUES (1, 'sad') ON CONFLICT DO NOTHING;
 
 
 --
+-- Data for Name: swap_a; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.swap
+
+INSERT INTO public.swap VALUES (1, 'sad', 'b1', 'a1') ON CONFLICT DO NOTHING;
+INSERT INTO public.swap VALUES (2, 'ok', 'b2', 'a2') ON CONFLICT DO NOTHING;
+
+
+--
+-- Data for Name: swap_z; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.swap
+
+INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3') ON CONFLICT DO NOTHING;
+
+
+--
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Ux1gB2pHUggM4FMQHafQBAZiaaKst28jyt2UihYdJaCP74ClEYx7dHbTzP2etwd
+\unrestrict xfDECey7NRChnHU40R5Ra1Gh9RnIZQnaZdglAK7gfUj9ACxKQzVzvbGw40K8Kdv
 

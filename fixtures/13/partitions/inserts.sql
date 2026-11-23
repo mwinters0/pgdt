@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict agz1qu9VUGYF3HdxHEWswZfF9mWQkhgo57smHRCKeM9HFFilu5y6WdXWMPxQqSN
+\restrict FSOAhzjGvLPK7IotueyBSsX3oNUE9k3eBANthdaM9bW2uIgKhGcca852r1JUUAh
 
 -- Dumped from database version 13.23 (Debian 13.23-1.pgdg13+1)
 -- Dumped by pg_dump version 13.23 (Debian 13.23-1.pgdg13+1)
@@ -239,6 +239,51 @@ ALTER TABLE ONLY public.spread ATTACH PARTITION public.spread_z FOR VALUES WITH 
 ALTER TABLE public.spread_z OWNER TO postgres;
 
 --
+-- Name: swap; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.swap (
+    id integer,
+    m public.mood,
+    a text,
+    b text
+)
+PARTITION BY HASH (m);
+
+
+ALTER TABLE public.swap OWNER TO postgres;
+
+--
+-- Name: swap_a; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.swap_a (
+    id integer,
+    m public.mood,
+    b text,
+    a text
+);
+ALTER TABLE ONLY public.swap ATTACH PARTITION public.swap_a FOR VALUES WITH (modulus 2, remainder 0);
+
+
+ALTER TABLE public.swap_a OWNER TO postgres;
+
+--
+-- Name: swap_z; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.swap_z (
+    id integer,
+    m public.mood,
+    b text,
+    a text
+);
+ALTER TABLE ONLY public.swap ATTACH PARTITION public.swap_z FOR VALUES WITH (modulus 2, remainder 1);
+
+
+ALTER TABLE public.swap_z OWNER TO postgres;
+
+--
 -- Data for Name: derived; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
@@ -276,7 +321,6 @@ INSERT INTO public.evt_z VALUES (3, 'z');
 
 INSERT INTO public.feel VALUES (1, 'sad');
 INSERT INTO public.feel VALUES (2, 'ok');
-INSERT INTO public.feel VALUES (3, 'happy');
 
 
 --
@@ -292,6 +336,7 @@ INSERT INTO public.feel_m VALUES ('unrelated');
 
 -- load via partition root public.feel
 
+INSERT INTO public.feel VALUES (3, 'happy');
 
 
 --
@@ -311,7 +356,6 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 INSERT INTO public.shuffle VALUES (1, 'sad', 'one');
 INSERT INTO public.shuffle VALUES (2, 'ok', 'two');
-INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 
 --
@@ -320,6 +364,7 @@ INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 -- load via partition root public.shuffle
 
+INSERT INTO public.shuffle VALUES ('three', 'happy', 3);
 
 
 --
@@ -340,8 +385,27 @@ INSERT INTO public.spread VALUES (1, 'sad');
 
 
 --
+-- Data for Name: swap_a; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.swap
+
+INSERT INTO public.swap VALUES (1, 'sad', 'b1', 'a1');
+INSERT INTO public.swap VALUES (2, 'ok', 'b2', 'a2');
+
+
+--
+-- Data for Name: swap_z; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.swap
+
+INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3');
+
+
+--
 -- PostgreSQL database dump complete
 --
 
-\unrestrict agz1qu9VUGYF3HdxHEWswZfF9mWQkhgo57smHRCKeM9HFFilu5y6WdXWMPxQqSN
+\unrestrict FSOAhzjGvLPK7IotueyBSsX3oNUE9k3eBANthdaM9bW2uIgKhGcca852r1JUUAh
 

@@ -22,7 +22,7 @@ table holding no rows is now a block where it was none.
   `8.5` read it as a block of no bytes; nothing reads it yet.
 - **Through a root it names the root**, as a `COPY` header does, its columns
   the root's DDL in the root's order — the partition its TOC entry names is
-  the span's, as `blocks_and_runs_held` reads a `COPY` block's. `public.feel_z`
+  the span's, as `blocks_and_runs_held` reads a `COPY` block's. `public.spread_z`
   in `fixtures/<v>/partitions/inserts.sql` is the case, now listed and
   refused through its root; `runs_refused`'s unlisted exception is gone.
 - **`RunEnd::columns` is an `Option`**: `None` only for a run of no statement

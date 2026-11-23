@@ -153,7 +153,9 @@ fn toc_coverage_diagnostic(spans: &[Span]) -> Diagnostic {
 /// (`pgdt_model::DumpIndex::diagnostics` is `#[serde(skip)]`): the tiling
 /// check's failure, the TOC-coverage figure, an unseekable compressed
 /// source's warning, each partition root's blocks written through it
-/// ([`pgdt_model::ThroughRoot::finding`]) and each TimescaleDB database's
+/// ([`pgdt_model::ThroughRoot::finding`]), each partition whose runs through
+/// its root are read in another order than it declares
+/// ([`pgdt_model::ReorderedPartition::finding`]) and each TimescaleDB database's
 /// findings ([`pgdt_model::timescaledb::findings`]), each a pure function of the map
 /// `mapped` — its spans, its DDL and its catalog's rows — the file's
 /// addressable `size` and the source's compression `index`. **The one place they are computed**, for
@@ -170,6 +172,8 @@ pub fn derived_diagnostics(
     diagnostics.push(toc_coverage_diagnostic(&mapped.spans));
     diagnostics.extend(non_seekable_compression_diagnostic(index));
     diagnostics.extend(mapped.through_roots().iter().map(pgdt_model::ThroughRoot::finding));
+    diagnostics
+        .extend(mapped.reordered_partitions().iter().map(pgdt_model::ReorderedPartition::finding));
     diagnostics.extend(pgdt_model::timescaledb::findings(mapped));
     diagnostics
 }

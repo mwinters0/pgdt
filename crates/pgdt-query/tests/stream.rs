@@ -363,6 +363,8 @@ async fn partition_root_is_recorded_only_on_marked_blocks() {
                 ("shuffle", "public.shuffle"),
                 ("spread", "public.spread"),
                 ("spread", "public.spread"),
+                ("swap", "public.swap"),
+                ("swap", "public.swap"),
             ],
             "pg_dump {version}"
         );

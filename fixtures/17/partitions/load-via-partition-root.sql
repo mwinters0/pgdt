@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict JeSRmFmrLfhiAkxSHal7Huoz7iUjwmkdyLhCyTJqCnhwXBnzmacthrlCcOtM2Fj
+\restrict c2Olxj11hAkAKHKAKGf40BuP7vzIx5Ufwg0vWBKl2XiG9WgDKSA6zMZjJxtC3mV
 
 -- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
 -- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
@@ -232,6 +232,49 @@ CREATE TABLE public.spread_z (
 ALTER TABLE public.spread_z OWNER TO postgres;
 
 --
+-- Name: swap; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.swap (
+    id integer,
+    m public.mood,
+    a text,
+    b text
+)
+PARTITION BY HASH (m);
+
+
+ALTER TABLE public.swap OWNER TO postgres;
+
+--
+-- Name: swap_a; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.swap_a (
+    id integer,
+    m public.mood,
+    b text,
+    a text
+);
+
+
+ALTER TABLE public.swap_a OWNER TO postgres;
+
+--
+-- Name: swap_z; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.swap_z (
+    id integer,
+    m public.mood,
+    b text,
+    a text
+);
+
+
+ALTER TABLE public.swap_z OWNER TO postgres;
+
+--
 -- Name: evt_a; Type: TABLE ATTACH; Schema: public; Owner: postgres
 --
 
@@ -288,6 +331,20 @@ ALTER TABLE ONLY public.spread ATTACH PARTITION public.spread_z FOR VALUES WITH 
 
 
 --
+-- Name: swap_a; Type: TABLE ATTACH; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.swap ATTACH PARTITION public.swap_a FOR VALUES WITH (modulus 2, remainder 0);
+
+
+--
+-- Name: swap_z; Type: TABLE ATTACH; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.swap ATTACH PARTITION public.swap_z FOR VALUES WITH (modulus 2, remainder 1);
+
+
+--
 -- Data for Name: derived; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
@@ -336,6 +393,7 @@ COPY public.evt (id, region) FROM stdin;
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
+1	sad
 2	ok
 3	happy
 \.
@@ -357,7 +415,6 @@ unrelated
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
-1	sad
 \.
 
 
@@ -379,6 +436,7 @@ COPY public.hollow  FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (id, m, note) FROM stdin;
+1	sad	one
 2	ok	two
 3	happy	three
 \.
@@ -391,7 +449,6 @@ COPY public.shuffle (id, m, note) FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (note, m, id) FROM stdin;
-one	sad	1
 \.
 
 
@@ -402,6 +459,7 @@ one	sad	1
 -- load via partition root public.spread
 
 COPY public.spread (id, m) FROM stdin;
+1	sad
 \.
 
 
@@ -412,7 +470,29 @@ COPY public.spread (id, m) FROM stdin;
 -- load via partition root public.spread
 
 COPY public.spread (id, m) FROM stdin;
-1	sad
+\.
+
+
+--
+-- Data for Name: swap_a; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.swap
+
+COPY public.swap (id, m, b, a) FROM stdin;
+1	sad	b1	a1
+2	ok	b2	a2
+3	happy	b3	a3
+\.
+
+
+--
+-- Data for Name: swap_z; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.swap
+
+COPY public.swap (id, m, b, a) FROM stdin;
 \.
 
 
@@ -420,5 +500,5 @@ COPY public.spread (id, m) FROM stdin;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict JeSRmFmrLfhiAkxSHal7Huoz7iUjwmkdyLhCyTJqCnhwXBnzmacthrlCcOtM2Fj
+\unrestrict c2Olxj11hAkAKHKAKGf40BuP7vzIx5Ufwg0vWBKl2XiG9WgDKSA6zMZjJxtC3mV
 

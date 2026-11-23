@@ -209,6 +209,24 @@ pub enum DiagnosticKind {
         header_offsets: Vec<u64>,
         partitions: Option<Vec<String>>,
     },
+    /// A partition's rows are written through its root `root` by `INSERT`
+    /// runs naming no columns, at `header_offsets`, where the partition
+    /// declares its columns in another order than the root: `pg_dump` lists
+    /// its values in `partition_columns`' order under the root's name (I101),
+    /// and a read takes them in `root_columns`', as a restore does — a value a
+    /// root column's type refuses being a refused field, one it holds read
+    /// there. Raised whether or not one is refused. Both orders are the DDL's,
+    /// generated columns included. Pushed for each
+    /// `crate::DumpIndex::reordered_partitions`, by
+    /// `crate::ReorderedPartition::finding`.
+    PartitionColumnsReordered {
+        database: Option<String>,
+        root: String,
+        partition: String,
+        root_columns: Vec<String>,
+        partition_columns: Vec<String>,
+        header_offsets: Vec<u64>,
+    },
     /// A TimescaleDB hypertable has chunks the file holds whose rows its
     /// catalog marks compressed or partially compressed, each `schema.table`
     /// (TS4), which are not decoded: the hypertable refuses read with its
@@ -330,6 +348,24 @@ impl Finding for Diagnostic {
                         format!("each partition they hold, {},", listed(partitions)),
                     None => "each partition below it".to_owned(),
                 }
+            ),
+            DiagnosticKind::PartitionColumnsReordered {
+                database,
+                root,
+                partition,
+                root_columns,
+                partition_columns,
+                header_offsets,
+            } => format!(
+                "partition `{partition}`{} is written through its root `{root}` by INSERT \
+                 statements naming no columns, at offsets {}: pg_dump lists its values in its \
+                 own column order ({}), and they are read in `{root}`'s ({}), as a restore \
+                 reads them — a value a column of `{root}` refuses is a refused field, and one \
+                 it holds is read in that column",
+                in_database(database),
+                header_offsets.iter().map(u64::to_string).collect::<Vec<_>>().join(", "),
+                partition_columns.join(", "),
+                root_columns.join(", "),
             ),
             DiagnosticKind::TimescaleChunksCompressed { database, hypertable, chunks } => format!(
                 "TimescaleDB hypertable `{hypertable}`{} has {} whose rows are compressed, which \
@@ -476,6 +512,14 @@ pub trait DiagnosticExt {
         header_offsets: Vec<u64>,
         partitions: Option<Vec<String>>,
     ) -> Self;
+    fn partition_columns_reordered(
+        database: Option<String>,
+        root: String,
+        partition: String,
+        root_columns: Vec<String>,
+        partition_columns: Vec<String>,
+        header_offsets: Vec<u64>,
+    ) -> Self;
     fn timescale_chunks_compressed(
         database: Option<String>,
         hypertable: String,
@@ -551,6 +595,27 @@ impl DiagnosticExt for Diagnostic {
     ) -> Self {
         let kind =
             DiagnosticKind::PartitionsThroughRoot { database, root, header_offsets, partitions };
+        Self { severity: Severity::Warning, kind }
+    }
+
+    /// Values read in columns other than their dump's intent, as a restore
+    /// reads them: the result matches a restore, so `Warning`.
+    fn partition_columns_reordered(
+        database: Option<String>,
+        root: String,
+        partition: String,
+        root_columns: Vec<String>,
+        partition_columns: Vec<String>,
+        header_offsets: Vec<u64>,
+    ) -> Self {
+        let kind = DiagnosticKind::PartitionColumnsReordered {
+            database,
+            root,
+            partition,
+            root_columns,
+            partition_columns,
+            header_offsets,
+        };
         Self { severity: Severity::Warning, kind }
     }
 

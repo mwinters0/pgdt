@@ -182,7 +182,8 @@ async fn an_inherited_table_reads_its_descendants_as_its_restore_does() {
 /// enum.
 #[tokio::test]
 async fn a_partitioned_table_reads_its_partitions_as_its_restore_does() {
-    let forced = ["feel_a", "feel_z", "shuffle_a", "shuffle_z", "spread_a", "spread_z"];
+    let forced =
+        ["feel_a", "feel_z", "shuffle_a", "shuffle_z", "spread_a", "spread_z", "swap_a", "swap_z"];
     let by_flag = ["evt_a", "evt_z"];
     for version in VERSIONS {
         for flag_set in FLAG_SETS {
@@ -357,4 +358,101 @@ async fn a_descendant_s_run_refuses_its_parent_read_with_it() {
     }
     assert!(refused.contains(&("public.animal".to_string(), Reading::Descendants)), "{refused:?}");
     assert!(!refused.contains(&("public.animal".to_string(), Reading::Only)), "{refused:?}");
+}
+
+/// The partitions written through their root in another column order than
+/// it, as each partition's DDL declares them: `shuffle_z` refused where a
+/// value does not fit its root column, `swap`'s two leaves swapping two text
+/// columns.
+const REORDERED: [(&str, &[&str], &[&str]); 3] = [
+    ("public.shuffle_z", &["id", "m", "note"], &["note", "m", "id"]),
+    ("public.swap_a", &["id", "m", "a", "b"], &["id", "m", "b", "a"]),
+    ("public.swap_z", &["id", "m", "a", "b"], &["id", "m", "b", "a"]),
+];
+
+/// A reordered partition's finding: its root's columns, its own, and its
+/// runs' offsets.
+type Reordered = (Vec<String>, Vec<String>, Vec<u64>);
+
+/// **A plain run through a root in another order is warned of, a named one
+/// is not** (I101): in every plain `INSERT` set of the partitions schema at
+/// every major, each partition of [`REORDERED`] whose run holds rows has one
+/// finding naming its root, both orders and those runs, and nothing else
+/// has one, in a `--column-inserts` set or a `COPY` set; and wherever a
+/// value fits, the restore holds it in the root's column, `swap`'s plain
+/// sets answering its `COPY` set's rows with `a` and `b` swapped.
+#[tokio::test]
+async fn a_partition_written_through_its_root_in_another_order_is_warned_of() {
+    let swapped = |rows: &[String]| {
+        let mut rows: Vec<String> = rows
+            .iter()
+            .map(|row| {
+                let mut fields: Vec<&str> = row.split('\t').collect();
+                fields.swap(2, 3);
+                fields.join("\t")
+            })
+            .collect();
+        rows.sort();
+        rows
+    };
+    for version in VERSIONS {
+        let copy = answers(&partitions_fixture(version, "default"));
+        for flag_set in INSERT_FLAG_SETS.into_iter().chain(FLAG_SETS) {
+            let path = partitions_fixture(version, flag_set);
+            let dump = mapped(source(&path), &StatisticsRequest::METADATA).await;
+            let plain =
+                !matches!(flag_set, "column-inserts" | "default" | "load-via-partition-root");
+            let mut expected: BTreeMap<String, Reordered> = BTreeMap::new();
+            for (_, run, held) in dump.index().blocks_and_runs_held() {
+                let held = held.map(|held| held.qualified_name());
+                let found = REORDERED.iter().find(|(name, ..)| Some(*name) == held.as_deref());
+                let Some((partition, root, own)) = found.filter(|_| plain) else { continue };
+                if run.syntax != RowSyntax::Insert || run.record.row_count == 0 {
+                    continue;
+                }
+                let owned = |columns: &[&str]| columns.iter().map(|c| c.to_string()).collect();
+                let entry = expected
+                    .entry(partition.to_string())
+                    .or_insert_with(|| (owned(root), owned(own), Vec::new()));
+                entry.2.push(run.address.header_offset);
+            }
+            let at = format!("{version} {flag_set}");
+            if plain {
+                let swap = expected.keys().filter(|p| p.starts_with("public.swap_")).count();
+                assert!(swap > 0, "{at}: no row of `swap` in a reordered leaf");
+            }
+            let mut found = BTreeMap::new();
+            for diagnostic in &dump.index().diagnostics {
+                let DiagnosticKind::PartitionColumnsReordered {
+                    database,
+                    root,
+                    partition,
+                    root_columns,
+                    partition_columns,
+                    header_offsets,
+                } = diagnostic.kind()
+                else {
+                    continue;
+                };
+                assert_eq!(*database, None, "{at}");
+                assert_eq!(Some(root.as_str()), partition.rsplit_once('_').map(|(r, _)| r));
+                let finding =
+                    (root_columns.clone(), partition_columns.clone(), header_offsets.clone());
+                assert!(found.insert(partition.clone(), finding).is_none(), "{at}: {partition}");
+            }
+            assert_eq!(found, expected, "{at}");
+            if plain {
+                let answered = answers(&path);
+                for reading in [Reading::Descendants, Reading::Only] {
+                    let key = ("public.swap".to_string(), reading);
+                    let (Answer::Rows(rows), Answer::Rows(reference)) =
+                        (&answered.tables[&key], &copy.tables[&key])
+                    else {
+                        unreachable!()
+                    };
+                    assert_eq!(*rows, swapped(reference), "{at} {reading:?}");
+                }
+            }
+        }
+    }
 }

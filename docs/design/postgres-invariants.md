@@ -6257,8 +6257,9 @@ the closing `archputs("\n\n", fout)` sits inside the cursor's tuple loop or
 under `if (rows_this_statement > 0)`, so a cursor returning no row writes two
 newlines. `_printTocEntry` (`pg_backup_archiver.c`) writes the entry's comment
 whatever its dumper writes (I3). Observed: `fixtures/<13–18>/edge_cases/inserts.sql`'s
-`public.empty_table`, and `fixtures/<13–18>/partitions/inserts.sql`'s `public.feel_z`,
-whose rows a sibling's run writes through the root.
+`public.empty_table`, and the partitions of `fixtures/<13–18>/partitions/inserts.sql`'s
+hash-on-enum roots the load routed no row to, `public.spread_z` at every major, its one row
+a sibling's.
 
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.7, v19.0
 (source); every generated `INSERT` set at 13 to 18, each entry holding no
@@ -6282,3 +6283,52 @@ done
 
 It prints `1 0 2` at every major: one write at the function's own depth, the
 closing newlines, and the terminators guarded by the row count.
+
+## I101 — Under `--inserts` a partition loaded through its root lists its values in its own column order
+
+**Claim.** Where a partition's data is loaded through its root (I2), `pg_dump
+--inserts` and its variants write `INSERT INTO <root>`, the values of each row
+in the **partition's** non-dropped columns' `attnum` order, `DEFAULT` in a
+generated one's place, and plain `--inserts` names no columns, so a restore
+reads them in the root's order (I99); `--column-inserts` names the partition's
+columns, which a restore reads by name. The DDL declares a partition's every
+non-dropped column in its own `attnum` order, so the map knows both orders.
+
+**Proof.** `src/bin/pg_dump/pg_dump.c`, `dumpTableData_insert`: the cursor's
+`SELECT` lists `tbinfo->attnames[i]` for `i` up to `tbinfo->numatts`, the
+partition's own attributes, and the statement names `targettab`, which is
+`getRootTableInfo(tbinfo)` under `load_via_partition_root ||
+forcePartitionRootLoad(tbinfo)`; the column list under `column_inserts` is the
+cursor's field names. `shouldPrintColumn` prints a column of a table with
+`ispartition` whether or not it is local, and the partition is written as its
+own `CREATE TABLE` and attached (I86). `pg_dump.sgml`'s `--inserts` says a
+restore "might fail altogether if you have rearranged column order".
+Observed: `fixtures/<13–18>/partitions/{inserts,rows-per-insert,on-conflict-do-nothing}.sql`,
+`shuffle_z`'s values refused by their restores (`restore-error` in each
+`.answers.tsv`, where a row reached it) and `swap`'s two leaves' answered with
+`a` and `b` swapped.
+
+**Scope limit.** `--binary-upgrade` prints a dropped column too; no plain
+dump is written under it.
+
+**Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.7, v19.0
+(source); every generated `INSERT` set of `partitions` at 13 to 18
+(`crates/pgdt-query/tests/descendants.rs`,
+`a_partition_written_through_its_root_in_another_order_is_warned_of`).
+
+**Relied on by:** `crates/pgdt-model/src/span.rs`,
+`DumpIndex::reordered_partitions`, which warns of each partition whose plain
+runs a read takes in its root's order.
+
+**Re-verify.**
+
+```sh
+cd /mnt/wd12t/upstream/postgres
+for v in release-v*; do
+  f=$v/src/bin/pg_dump/pg_dump.c
+  echo "$v $(sed -n '/^dumpTableData_insert(/,/^}/p' $f | grep -cE 'targettab = getRootTableInfo\(tbinfo\)|fmtId\(tbinfo->attnames\[i\]\)')" \
+    "$(sed -n '/^shouldPrintColumn(/,/^}/p' $f | grep -c 'attislocal\[colno\] || tbinfo->ispartition')"
+done
+```
+
+It prints `2 1` at every major.

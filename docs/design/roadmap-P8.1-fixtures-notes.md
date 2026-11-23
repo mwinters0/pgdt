@@ -28,10 +28,10 @@ and no format change.
   partition's values in the partition's column order**, naming the root
   (`dumpTableData_insert`: `targettab` for the name, `tbinfo`'s attributes
   for the values). Where the two orders differ a restore reads them in the
-  root's: `partitions`' `shuffle_z` is refused in every `inserts`,
-  `rows-per-insert` and `on-conflict-do-nothing` answers file at 14–18, the
-  rows refused differing by major with the hash routing, which at 13 sends
-  every row to `shuffle_a`. `column-inserts`
+  root's: `partitions`' `shuffle_z` is refused in the `inserts`,
+  `rows-per-insert` and `on-conflict-do-nothing` answers files where the
+  load's hash routing sends it a row — at 13 alone since 8.3.4's regeneration
+  ([its notes](roadmap-P8.3.4-partition-order-notes.md)). `column-inserts`
   names the columns and restores. 8.3 reads such a run in the root's order
   ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "Which columns a run
   has").

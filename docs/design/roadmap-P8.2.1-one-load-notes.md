@@ -26,11 +26,10 @@ but the test.
   8.5's differential holds both to their runs' own counts and the restore's
   answers (the spec's "What verifies it"); `pgdt` owes neither a finding
   (D134).
-- **The hash-on-enum routing is the load's**: at 13 this load sends every
-  `shuffle` row to `shuffle_a`, so its `inserts` and `on-conflict-do-nothing`
-  restore whole and only 14–18 hold `shuffle_z`'s refusal; the value each
-  error names differs by major. The routing follows the enum's OIDs, which
-  the server assigns at load, so a later regeneration may move it.
+- **The hash-on-enum routing is the load's**: it follows the enum's OIDs,
+  which the server assigns at load, so which majors' plain sets hold
+  `shuffle_z`'s refusal, and the value each error names, move with a
+  regeneration ([8.3.4's notes](roadmap-P8.3.4-partition-order-notes.md)).
 - **What moved besides the rows**: every set's `\restrict` key, `now()` values,
   large-object and chunk OIDs, `creation_time`s, and each partition's rows and
   answers in `partitions`; `cache.rs`'s persisted-index digest is re-pinned,

@@ -98,6 +98,26 @@ INSERT INTO public.shuffle VALUES (1, 'sad', 'one'), (2, 'ok', 'two'),
     (3, 'happy', 'three');
 
 -- ---------------------------------------------------------------------
+-- Leaves attached with two columns of one type swapped. A plain
+-- `--inserts` run lists a leaf's values in the leaf's order under the
+-- root's name (I101), and a restore reads them in the root's, so where
+-- `shuffle_z`'s values are refused, these fit and land in the other
+-- column. Both leaves are reordered, so wherever the load's hash routing
+-- sends a row (it follows the enum's OIDs), a reordered leaf holds it.
+-- ---------------------------------------------------------------------
+CREATE TABLE public.swap (id integer, m public.mood, a text, b text)
+    PARTITION BY HASH (m);
+CREATE TABLE public.swap_a (id integer, m public.mood, b text, a text);
+CREATE TABLE public.swap_z (id integer, m public.mood, b text, a text);
+ALTER TABLE public.swap ATTACH PARTITION public.swap_a
+    FOR VALUES WITH (MODULUS 2, REMAINDER 0);
+ALTER TABLE public.swap ATTACH PARTITION public.swap_z
+    FOR VALUES WITH (MODULUS 2, REMAINDER 1);
+
+INSERT INTO public.swap VALUES (1, 'sad', 'a1', 'b1'), (2, 'ok', 'a2', 'b2'),
+    (3, 'happy', 'a3', 'b3');
+
+-- ---------------------------------------------------------------------
 -- Two tables whose `COPY` header lists no columns at all: pg_dump writes
 -- none exactly when every column is dropped or generated (I5). Each row is
 -- an empty line. `hollow` has no columns; `derived` has only generated

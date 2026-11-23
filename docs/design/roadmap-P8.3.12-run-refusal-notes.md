@@ -36,7 +36,7 @@ bump (`CACHE_FORMAT_VERSION` 93), for the marker fix below.
   `feed_line`): a hash-on-enum
   partition whose rows `pg_dump` wrote all in a sibling's run writes its own
   entry with the marker and no statement, and the marker passed to the next
-  table's run — `public.hollow` in `fixtures/13/partitions/inserts.sql` — so
+  table's run — `public.hollow` in `fixtures/14/partitions/inserts.sql` — so
   that run claimed to be written through `public.feel` while naming itself. A
   `COPY` dump writes a header for every entry, which consumed it. `8.3.13`'s
   zero-row run will consume the marker as such an entry's own.
