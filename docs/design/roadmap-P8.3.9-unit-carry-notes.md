@@ -34,8 +34,10 @@ the run state's to call, which `8.3.10` builds.
 
 ## Negative results
 
-- **A unit is held past what its draw and the bound say for a while**:
-  STATUS's "Decisions worth another look" holds the call.
+- **A unit is held past what its draw and the bound say**, by up to a chunk
+  and the carry pass's line, and the whole-chunk join draws past the unit by
+  up to a chunk: `8.3.11` joins a unit past its chunk term a line at a time,
+  so the bound, the draw and a map's record all measure its hold.
 - **`scan/chunked.rs` grows further past the soft function limit** (the
   `seams` meter): `Leftover::Unit` is one more case of the carry's one
   matched value rather than a type of its own, which the next seams round

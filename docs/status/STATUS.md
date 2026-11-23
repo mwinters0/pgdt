@@ -100,15 +100,16 @@ holds each row's contract.
 - [x] **8.3.2** The tuple reader fed a statement a line at a time, every position its caller's, saying the first byte it still holds — the statement's start before its header, an open tuple's `(` after — held to the slice reading over every fixture with each line in a buffer of its own — [notes](../design/roadmap-P8.3.2-line-fed-reader-notes.md)
 - [x] **8.3.6** The scanner owns the statement end: `map::statement::StatementScan` on the scanner's lexer, extended rather than rewritten, each `Line` saying whether it ends a statement, and the map's `Mode::Statement` taking that in place of `statement_complete`, one statement-end rule left (I50) — [notes](../design/roadmap-P8.3.6-statement-end-notes.md)
 - [x] **8.3.9** The carry holds a unit across lines: the scanner consuming less than it has scanned, the in-place pass's buffer re-based behind it, a unit held to the bound and drawn on the ledger as a line is — [notes](../design/roadmap-P8.3.9-unit-carry-notes.md)
+- [ ] **8.3.11** A held unit whose join would pass its chunk term joins a read a line at a time: each join measured to its LF for the bound and drawn for as a carried line is, the read's rest kept as the next with no in-place pass while the unit is held, and a carry pass's re-base copied at the next absorb after its draw, so the bound, the draw and a map's record all measure the hold; D173 rewritten
 - [ ] **8.3.10** The scanner reads a run: its run state, recognised only where no statement is in flight, feeding each line to the reader and the carry holding what it holds; the run's start, each tuple's bounds and its end handed on as events, which the map takes in place of `Mode::InsertRun`, gone; a run's `row_count` its tuples (cache-format bump); D33's "`INSERT` runs at the map" rewritten
 - [ ] **8.3.7** The run as a block: the row-syntax tag and a run's `data_offset` (cache-format bump), `DataBlock::InsertRun` gone, its header the columns `RunColumns` founds over the DDL the pass holds at the run's start, the zero-row run, and runs kept out of the block accessors until a slice teaches each reader them, a query selecting a run's table refusing by name
 - [ ] **8.3.8** Each tuple transcoded by its run's columns and handed on as its block's row, the scanner writing the bytes a `COPY` row lends from its chunk
 - [ ] **8.3.3** A run's unreadable-statement record and its first `\v` statement's
 - [ ] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit
-- [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest row, checkpoints, each mapping-pass reader it teaches taking runs
+- [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest hold, checkpoints, each mapping-pass reader it teaches taking runs
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
 - [ ] **8.8** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, `\v` read as a vertical tab under a floor of 17, `roadmap.md`'s literal rule amended, the manual's row
-- [ ] **8.6** A profile of a run's mapping pass, then `KD9`'s three cuts, each priced by `--count-pair`
+- [ ] **8.6** A profile of a run's mapping pass, units held past a chunk among its input, then `KD9`'s three cuts, each priced by `--count-pair`
 - [ ] **8.7** The parallel mapping pass over a run, closing what remains of `KD9`; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe
 
 ## Not started
@@ -141,19 +142,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **A unit is held past its draw and its bound by up to a chunk and its carry
-  pass's line** (8.3.9, D173). A chunk joining a carried unit is drawn for
-  whole before it is absorbed, but measured for the bound only to its first
-  LF, so a unit a later line of that chunk ends past the bound is held whole
-  until its release refuses it; and a unit a carry pass's line leaves is
-  copied with the chunk's rest into the line's buffer, uncharged beside the
-  frozen line until the next chunk's draw. The refusal is exact either way:
-  no unit within the bound is refused, none past it read. Why: making the
-  hold exact needs the unit's end before its lines are scanned, or the join
-  cut at the bound's last LF with a second buffer for a unit opening before
-  the cut, and the draw exact needs a draw inside a pass; the overshoot is a
-  chunk beside I71's bound, and the line only where a unit opens on a line
-  longer than a chunk. Reconsidering means either D164's "never held past
-  it" and D158's "exact before the copy" bound a unit too — the join cut and
-  the re-base drawn for — or both entries say a unit is held to them within
-  a chunk and a line.
+Nothing open.

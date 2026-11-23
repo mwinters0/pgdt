@@ -223,8 +223,10 @@ where a literal may hold one.
   nothing to find.
 - **Every cut lands on one**: a partitioned replay's, a resume's, a row group's
   boundary. A run is never resynced at a newline (D51's resync is `COPY`'s).
-- **The longest line becomes the longest row's source bytes**, and the ledger
-  draws a tuple held past its chunk as it draws a long line (D158, D159).
+- **The longest line becomes a run's longest hold**: from a tuple's `(` to the
+  LF of the line ending it, what the carry keeps of it, the bound measures and
+  the ledger draws for a tuple held past its chunk as for a long line (D158,
+  D159), so a read's carve and floor are exact for a run (D160, D161).
 - **A statement is bounded as a `COPY` line is**: a restore's psql collects a
   whole statement before sending it, and the server takes a query message of at
   most about `MaxAllocSize`, so a restore refuses a longer statement and every
@@ -370,13 +372,14 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
    unreadable-statement record and its first `\v` statement's, and the zero-row run settled here, with the
    partition-order warning and the generated shape whose reordered types fit.
 4. **The mapping pass records a run**: census, statistics, refusals, longest
-   row, checkpoints.
+   hold, checkpoints.
 5. **Reading a run**: the replay, `pgdt query`, the provider, `pgdt sql` and
    `pgdt info`, cut and resumed at checkpoints; the `COPY` differential of
    "What verifies it" over every fixture; the manual and the compatibility
    matrix.
 6. **A profile of a run's mapping pass, then `KD9`'s three cuts**, each priced
-   by `--count-pair` (D108).
+   by `--count-pair` (D108); its input holds tuples held past a chunk, whose
+   line-at-a-time join the profile prices.
 7. **The parallel mapping pass over a run.** Instrument: the scan-throughput
    figures re-taken for the `INSERT` shape, warm and cold-NVMe
    (`measurements.md`, "Scan throughput by input shape").
