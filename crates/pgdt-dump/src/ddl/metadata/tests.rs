@@ -131,6 +131,7 @@ fn span(body: SpanBody) -> pgdt_model::Span {
 
 fn dummy_data_span() -> pgdt_model::Span {
     span(SpanBody::Data(pgdt_model::DataBlock::Copy(pgdt_model::CopyBlock {
+        syntax: pgdt_model::RowSyntax::Copy,
         header: pgdt_core::CopyHeader {
             schema: None,
             table: "placeholder".to_string(),

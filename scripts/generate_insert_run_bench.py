@@ -3,10 +3,9 @@
 
 Backs docs/design/measurements.md ("Scan throughput by input shape"): the
 large-object region gets a scanner-level fast path (lines skipped unread)
-while `INSERT` runs get a map-level one -- folded into a single
-`Data(InsertRun)` span, but with every line still decoded into
-`crate::scan::Event::Line` and pushed through the statement accumulator. This
-generator produces the input that turns that asymmetry into a number.
+while an `INSERT` run is read at the scanner, every line of it lexed and
+tokenized by the tuple reader. This generator produces the input that turns
+that asymmetry into a number.
 
 Like generate_large_object_bench.py and generate_perf_data.py, and unlike
 generate_fixtures.py, this is *not* a correctness fixture: its output is never

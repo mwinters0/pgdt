@@ -122,10 +122,9 @@ beside it, which is safe to delete. `pgdt info` states how far the cache goes.
 If you only want the header block — server and `pg_dump` versions, extension
 and user-defined-type counts — `--preamble-only` stops at the start of the
 first table's data instead of reading the whole file. Its cost does not depend
-on the dump's size where its data is `COPY` blocks, as it is unless `pg_dump`
-was told `--inserts`: preamble-only on a 5KB dump and on a 500GB one take the
+on the dump's size: preamble-only on a 5KB dump and on a 500GB one take the
 same time, because `pg_dump` always writes every `CREATE EXTENSION`/`CREATE
-TYPE` ahead of any table's data.
+TYPE` ahead of any table's data, `COPY` blocks or `INSERT` statements alike.
 
 It leaves an ordinary — partial — cache, which `info` then reads like any
 other. Roles, tablespaces, the object-kind summary and the table listing are

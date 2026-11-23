@@ -4,8 +4,8 @@
 
 pub mod cache;
 mod ddl;
-// Its run columns and transcoder read by its tests alone until a run's
-// tuples are handed on as rows.
+// Its transcoder read by its tests alone until a run's tuples are handed on
+// as rows.
 #[cfg_attr(not(test), expect(dead_code, unused_imports))]
 mod insert;
 mod lex;
@@ -38,6 +38,7 @@ pub mod internal {
     /// watched save.
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::cache::store::{load, load_offline, save};
+    pub use crate::insert::DeclaredColumn;
     pub use crate::map::{Builder, derived_diagnostics, finish_block};
     pub use crate::preamble::scan_preamble;
     /// [`ReadOptions`](crate::ReadOptions) at a line bound a test states.

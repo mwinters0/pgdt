@@ -16,18 +16,19 @@ use pgdt_io::ByteRangeSource;
 use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, Span, SpanBody};
 
 /// Scan only far enough to recover the first database's preamble — up to (not
-/// including) the first `COPY` block, its TOC comment included where one
-/// precedes the header, or to EOF if none exists. Per I1 nothing `crate::ddl`
-/// cares about can follow that point for the database open when it is reached,
-/// and no earlier database in a multi-`\connect` dump has a `COPY` block before
-/// it, so this one offset closes out the *first* database's preamble. The
+/// including) the first `COPY` block or `INSERT` run, its TOC comment
+/// included where one precedes it, or to EOF if none exists. Per I1 nothing
+/// `crate::ddl` cares about can follow that point for the database open when
+/// it is reached, and no earlier database in a multi-`\connect` dump has a
+/// block before it, so this one offset closes out the *first* database's
+/// preamble. The
 /// bounded prepass is what lets a scan that may stop anywhere still state this
 /// metadata (`docs/design/decisions.md`, "D30", "D36").
 ///
 /// Returns the recovered metadata, the spans tiling `[0, preamble_end)` (no
-/// `COPY` block among them, the scan stopping before the first `COPY` block
-/// rather than walking into it — though a file with large objects and
-/// no `COPY` block maps that region as a `Data` span), that offset itself — a
+/// block among them, the scan stopping before the first block rather than
+/// walking into it — though a file with large objects and no block maps that
+/// region as a `Data` span), that offset itself — a
 /// safe watermark for a later scan to continue from — and whatever
 /// roles/tablespaces the preamble region referenced
 /// (`DumpIndex::roles`/`tablespaces`'s own partial-scan caveat applies).
@@ -42,16 +43,18 @@ pub async fn scan_preamble(
 ) -> Result<(DumpMetadata, Vec<Span>, u64, BTreeSet<String>, BTreeSet<String>)> {
     let mut spans = Builder::new();
     let mut stop = None;
+    // A block's start is not fed to the map builder: it would open a `Data`
+    // span this scan never closes. The stop retreats to a pending TOC
+    // comment's own start rather than guessing the comment's kind, leaving it
+    // for the later scan that absorbs it into the `Data` span
+    // (`docs/design/decisions.md`, "D31", "D33").
+    let stop_at = |spans: &Builder, stop: &mut Option<u64>, at: u64| {
+        *stop = Some(spans.pending_comment_start().unwrap_or(at));
+        ControlFlow::Break(())
+    };
     let reached = scan(source, options, |event| match event {
-        Event::CopyStart(start) => {
-            // Not fed to the map builder: it would open a `Data` span this
-            // scan never closes. The stop retreats to a pending TOC
-            // comment's own start rather than guessing the comment's kind,
-            // leaving it for the later scan that absorbs it into the `Data`
-            // span (`docs/design/decisions.md`, "D31", "D33").
-            stop = Some(spans.pending_comment_start().unwrap_or(start.header_offset));
-            ControlFlow::Break(())
-        }
+        Event::CopyStart(start) => stop_at(&spans, &mut stop, start.header_offset),
+        Event::RunStart(start) => stop_at(&spans, &mut stop, start.offset),
         Event::Line(line) => {
             spans.feed_line(&line);
             ControlFlow::Continue(())
@@ -73,24 +76,17 @@ pub async fn scan_preamble(
             spans.on_large_object_end(end.end_offset);
             ControlFlow::Continue(())
         }
-        // An `--inserts` dump holds no `COPY` header, so it is read to its
-        // end, each run mapped as the scan that follows would map it.
-        Event::RunStart(start) => {
-            spans.on_run_start(*start);
-            ControlFlow::Continue(())
-        }
-        Event::RunEnd(end) => {
-            spans.on_run_end(end);
-            ControlFlow::Continue(())
-        }
-        Event::RunTuple(_) => ControlFlow::Continue(()),
-        // Never actually reached: `CopyStart` above always breaks first. Kept
-        // explicit rather than a bare `_` so a new `Event` variant fails to
-        // compile here instead of silently falling through.
-        Event::Row(_) | Event::StreamedRow(_) | Event::CopyEnd(_) => ControlFlow::Continue(()),
+        // Never actually reached: `CopyStart` and `RunStart` above always
+        // break first. Kept explicit rather than a bare `_` so a new `Event`
+        // variant fails to compile here instead of silently falling through.
+        Event::Row(_)
+        | Event::StreamedRow(_)
+        | Event::CopyEnd(_)
+        | Event::RunTuple(_)
+        | Event::RunEnd(_) => ControlFlow::Continue(()),
     })
     .await?;
-    // Where the scan stopped for a `COPY` block, or the end it reached.
+    // Where the scan stopped for a block, or the end it reached.
     let end = stop.or(reached).expect("a scan not stopped by its callback reached the end");
     let roles = spans.roles().clone();
     let tablespaces = spans.tablespaces().clone();
@@ -109,10 +105,9 @@ pub async fn scan_preamble(
 /// "D61", `--preamble-only`): reuse the opened cache's already-known metadata
 /// when present, falling back to a fresh [`scan_preamble`] otherwise and
 /// persisting the result when the cache is enabled (a no-op when it isn't —
-/// see [`CacheMode::save`]). Bounded to the file's first `COPY` block
-/// regardless of dump size (I1) — a dump holding none, `--inserts`', is read
-/// to its end — independent of `pgdt_fixtures::build_index`'s full
-/// structural scan.
+/// see [`CacheMode::save`]). Bounded to the file's first `COPY` block or
+/// `INSERT` run regardless of dump size (I1) — independent of
+/// `pgdt_fixtures::build_index`'s full structural scan.
 ///
 /// **It reads the cache `opened` decoded** ([`CacheMode::open`]), whose
 /// refusals have already been made: an unusable cache reaches it only as one

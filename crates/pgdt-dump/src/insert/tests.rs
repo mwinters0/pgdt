@@ -72,14 +72,16 @@ impl Tuples for Settle<'_> {
     fn tuple(&mut self, tuple: &Tuple<'_>) {
         let header = self.read.header.as_ref().expect("a tuple after its header");
         let database = self.database;
-        let class = |c: &ColumnDef| bare_number(&c.declared_type, &database.unwrap().types);
         let columns = &mut *self.columns;
         let layout = self.layout.get_or_insert_with(|| match columns {
             Some(run) => run.layout(header, tuple),
-            None => RunColumns::found(database, header, tuple, class).map(|(run, layout)| {
-                *columns = Some(run);
-                layout
-            }),
+            None => {
+                let declared = declared_of(database, &header.qualified_name());
+                RunColumns::found(declared.as_deref(), header, tuple).map(|(run, layout)| {
+                    *columns = Some(run);
+                    layout
+                })
+            }
         });
         let mut row = Vec::new();
         let mut unassigned = Vec::new();
@@ -95,6 +97,19 @@ impl Tuples for Settle<'_> {
         self.read.tuples.push(tuple.start..tuple.end);
         self.read.defaults.push(defaults(tuple));
     }
+}
+
+/// The columns `table` declares in `database`, each classed as the mapping
+/// pass classes it — `None` where it declares no such table.
+fn declared_of(database: Option<&DatabaseMetadata>, table: &str) -> Option<Vec<DeclaredColumn>> {
+    let database = database.filter(|db| db.tables.contains_key(table))?;
+    let declared =
+        database.declared_columns(table).into_iter().map(|c: &ColumnDef| DeclaredColumn {
+            name: c.name.clone(),
+            generated: c.generated,
+            class: bare_number(&c.declared_type, &database.types),
+        });
+    Some(declared.collect())
 }
 
 /// The statements of `sql`, one after another, read as one run's: its

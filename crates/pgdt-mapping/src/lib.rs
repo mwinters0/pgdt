@@ -26,7 +26,7 @@ pub mod internal {
     pub use crate::backfill::{backfill_one, reread_rows};
     pub use crate::context::{PassContext, ReadContext};
     pub use crate::forward::{MapStop, Target, map_forward, splice};
-    pub use crate::open::{OpenBlock, Pass, Policy, Reread, open};
+    pub use crate::open::{OpenBlock, Pass, Policy, Reread, open, open_run};
     #[cfg(feature = "test-support")]
     pub use crate::statistics::gather::one_group_bounds;
     pub use crate::statistics::stored::{

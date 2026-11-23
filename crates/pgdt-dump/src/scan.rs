@@ -47,7 +47,7 @@ mod chunked;
 mod run;
 
 use self::run::{Run, run_target};
-use crate::insert::StatementScan;
+use crate::insert::{DeclaredColumn, StatementScan};
 use crate::lex::{Region, standard_conforming_strings};
 use pgdt_core::{CopyHeader, is_terminator, parse_copy_header};
 use pgdt_core::{Error, LINE_BOUND, LineOf, Result, RowEndingRefusal};
@@ -248,7 +248,7 @@ fn opens_with_line_comment(line: &[u8]) -> bool {
 /// read loop. Each box costs one allocation a block and keeps every event's
 /// move to a [`Row`]'s length. It is on the variant, not a `Box<CopyHeader>`
 /// in [`CopyStart`]: the enum's size is the problem, and a public field keeps
-/// no indirection. [`RunStart`] is boxed for the same reason.
+/// no indirection. [`RunStart`] and [`RunEnd`] are boxed for the same reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event<'a> {
     CopyStart(Box<CopyStart>),
@@ -257,7 +257,7 @@ pub enum Event<'a> {
     CopyEnd(Box<CopyEnd>),
     RunStart(Box<RunStart>),
     RunTuple(RunTuple),
-    RunEnd(RunEnd),
+    RunEnd(Box<RunEnd>),
     Line(Line<'a>),
     DollarQuoteEnd(DollarQuoteEnd),
     LargeObjectStart(LargeObjectStart),
@@ -732,6 +732,18 @@ impl CopyScanner {
         self.streams_rows = streams && self.in_copy_block();
     }
 
+    /// **Say what the open run's table declares**, `None` where the DDL
+    /// declares no such table — what its columns are founded over at its
+    /// first tuple ([`RunEnd::columns`]). Said between its [`RunStart`] and
+    /// the next event, before its first line is read; a run nothing is said
+    /// of is founded as one whose table is declared nowhere.
+    pub(crate) fn declare_run(&mut self, declared: Option<Vec<DeclaredColumn>>) {
+        match &mut self.state {
+            State::InRun(run) => run.declare(declared),
+            _ => debug_assert!(false, "a run declared outside one"),
+        }
+    }
+
     /// Consume a row of the open block its read loop counted without holding
     /// it ([`StreamedLine`]): `len` bytes from [`position`](Self::position),
     /// which stands at a buffer's start, of `fields` fields, ending as
@@ -793,7 +805,8 @@ impl CopyScanner {
         };
         // Where the map closes a statement no `;` ended, as the run does.
         self.statement.abandon();
-        Ok(Event::RunEnd(RunEnd { end_offset: run.end, row_count: run.tuples }))
+        let columns = run.columns();
+        Ok(Event::RunEnd(Box::new(RunEnd { end_offset: run.end, row_count: run.tuples, columns })))
     }
 
     /// Bytes of the buffer consumed so far: those before the unit it holds,
@@ -887,12 +900,13 @@ impl CopyScanner {
                     // a line of another statement never opens one.
                     if between_tokens
                         && !self.statement.in_flight()
-                        && let Some((table, prefix)) = run_target(line)
+                        && let Some((start, prefix)) = run_target(line, line_offset)
                     {
-                        let start = RunStart { table: table.clone(), offset: line_offset };
-                        let run = Run::new(table, prefix, self.statement.standard_strings());
+                        let run = Run::new(&start, prefix, self.statement.standard_strings());
                         self.state = State::InRun(Box::new(run));
-                        self.run_line(buf, line_offset, unstripped)?;
+                        // Read again inside the run, once its reader has
+                        // said what its table declares (`declare_run`).
+                        self.pos -= advance;
                         return Ok(Some(Event::RunStart(Box::new(start))));
                     }
                     if between_tokens && opens_with_line_comment(line) {

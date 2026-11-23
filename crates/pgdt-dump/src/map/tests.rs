@@ -2,8 +2,8 @@ use super::*;
 use crate::scan::{CopyScanner, Event};
 use pgdt_core::CopyHeader;
 use pgdt_model::{
-    CompressedContainer, DataBlock, DiagnosticKind, Finding, LabelPlacement, Span, SpanBody,
-    TocHeader, TypeKind,
+    CompressedContainer, DataBlock, DiagnosticKind, Finding, LabelPlacement, RowSyntax, Span,
+    SpanBody, TocHeader, TypeKind,
 };
 
 /// Feed `lines`, `\n`-joined from `*offset`, through a scanner resumed
@@ -22,7 +22,7 @@ fn feed(builder: &mut Builder, offset: &mut u64, lines: &[&str]) {
             Event::Line(line) => builder.feed_line(&line),
             Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
             Event::RunStart(start) => builder.on_run_start(*start),
-            Event::RunEnd(end) => builder.on_run_end(end),
+            Event::RunEnd(end) => builder.on_run_end(*end),
             Event::RunTuple(_) => {}
             other => panic!("only lines and runs are fed here, got {other:?}"),
         }
@@ -162,24 +162,34 @@ fn a_statistics_entry_is_one_attributed_span() {
 /// span owning its TOC entry, the same shape `on_copy_start` produces for
 /// a `COPY` block: `on_run_start` absorbs the pending comment, so the run
 /// starts at the comment's offset rather than at its first `INSERT` line.
+/// Its block is addressed from that line, to just past its last, and with
+/// no DDL said its columns are the server's names for an unnamed `VALUES`
+/// list's.
 #[test]
 fn an_insert_run_absorbs_its_data_entry_and_owns_it() {
-    let spans = spans_of(&[
+    let lines = [
         "--",
         "-- Data for Name: widgets; Type: TABLE DATA; Schema: public; Owner: postgres",
         "--",
         "",
         "INSERT INTO public.widgets VALUES (1, 'alpha');",
         "INSERT INTO public.widgets VALUES (2, 'beta');",
-    ]);
+    ];
+    let first: u64 = lines[..4].iter().map(|line| line.len() as u64 + 1).sum();
+    let spans = spans_of(&lines);
     assert_eq!(spans.len(), 1);
     assert_eq!(spans[0].start, 0, "the span opens at the comment, not at the first INSERT");
     assert!(spans[0].toc_owned);
     assert_eq!(spans[0].toc.as_ref().map(|t| t.kind.as_str()), Some("TABLE DATA"));
     match &spans[0].body {
-        SpanBody::Data(DataBlock::InsertRun(run)) => {
-            assert_eq!(run.table, "public.widgets");
+        SpanBody::Data(DataBlock::Copy(run)) if run.syntax == RowSyntax::Insert => {
+            assert_eq!(run.header.qualified_name(), "public.widgets");
+            assert_eq!(run.header.columns, ["column1", "column2"]);
             assert_eq!(run.record.row_count, 2);
+            assert_eq!(run.address.header_offset, first);
+            assert_eq!(run.address.data_offset, first);
+            assert_eq!(run.address.end_offset, spans[0].end);
+            assert_eq!(run.address.terminator_offset, spans[0].end);
         }
         other => panic!("expected an INSERT run, got {other:?}"),
     }
@@ -206,8 +216,8 @@ fn an_insert_run_folds_the_same_way_when_its_lines_take_the_slow_path() {
     ]);
     assert_eq!(spans.len(), 1);
     match &spans[0].body {
-        SpanBody::Data(DataBlock::InsertRun(run)) => {
-            assert_eq!(run.table, "public.widgets");
+        SpanBody::Data(DataBlock::Copy(run)) if run.syntax == RowSyntax::Insert => {
+            assert_eq!(run.header.qualified_name(), "public.widgets");
             assert_eq!(run.record.row_count, 4);
         }
         other => panic!("expected an INSERT run, got {other:?}"),
@@ -229,7 +239,7 @@ fn a_run_counts_its_tuples_and_closes_before_a_block() {
         match event {
             Event::RunStart(start) => builder.on_run_start(*start),
             Event::RunTuple(_) | Event::Row(_) => {}
-            Event::RunEnd(end) => builder.on_run_end(end),
+            Event::RunEnd(end) => builder.on_run_end(*end),
             Event::CopyStart(start) => builder.on_copy_start(*start),
             Event::CopyEnd(end) => {
                 let record = BlockRecord { row_count: end.row_count, ..BlockRecord::default() };
@@ -243,14 +253,19 @@ fn a_run_counts_its_tuples_and_closes_before_a_block() {
         .finish(offset)
         .into_iter()
         .filter_map(|span| match span.body {
-            SpanBody::Data(DataBlock::InsertRun(run)) => Some((run.table, run.record.row_count)),
             SpanBody::Data(DataBlock::Copy(block)) => {
-                Some((block.header.qualified_name(), block.record.row_count))
+                Some((block.syntax, block.header.qualified_name(), block.record.row_count))
             }
             _ => None,
         })
         .collect();
-    assert_eq!(data, [("public.t".to_string(), 3), ("public.u".to_string(), 1)]);
+    assert_eq!(
+        data,
+        [
+            (RowSyntax::Insert, "public.t".to_string(), 3),
+            (RowSyntax::Copy, "public.u".to_string(), 1),
+        ]
+    );
 }
 
 /// The byte-prefix check must not let `public.widgets2` continue
@@ -265,13 +280,13 @@ fn a_table_whose_name_extends_the_runs_own_starts_a_new_run() {
     let runs: Vec<_> = spans
         .iter()
         .filter_map(|s| match &s.body {
-            SpanBody::Data(DataBlock::InsertRun(run)) => {
-                Some((run.table.as_str(), run.record.row_count))
+            SpanBody::Data(DataBlock::Copy(run)) if run.syntax == RowSyntax::Insert => {
+                Some((run.header.table.as_str(), run.record.row_count))
             }
             _ => None,
         })
         .collect();
-    assert_eq!(runs, vec![("public.widgets", 1), ("public.widgets2", 1)]);
+    assert_eq!(runs, vec![("widgets", 1), ("widgets2", 1)]);
 }
 
 /// `_printTocEntry()`'s last field runs to the line's end (I18), so the TOC

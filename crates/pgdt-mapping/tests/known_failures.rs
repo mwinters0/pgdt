@@ -87,7 +87,6 @@ async fn check(case: &Case, path: &Path) -> Result<(), String> {
             for span in &spans {
                 let table = match &span.body {
                     SpanBody::Data(DataBlock::Copy(block)) => block.header.table.clone(),
-                    SpanBody::Data(DataBlock::InsertRun(run)) => run.table.clone(),
                     _ => continue,
                 };
                 data += 1;

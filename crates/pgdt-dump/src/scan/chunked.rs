@@ -14,6 +14,7 @@ use bytes::Bytes;
 use self::line::CarriedLine;
 pub use self::line::LineMapping;
 use super::{CopyScanner, EndingScan, Event, RowEnding};
+use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
 use pgdt_core::{Error, LINE_BOUND, Result};
 use pgdt_io::{
@@ -1260,6 +1261,14 @@ impl<'a> ChunkEvents<'a> {
     /// block's header and its end undo it.
     pub fn stream_rows(&mut self, streams: bool) {
         self.scanner.stream_rows(streams);
+    }
+
+    /// Say what the run whose [`Event::RunStart`] this chunk just handed out
+    /// declares: its table's columns as the DDL in hand declares them, `None`
+    /// where it declares no such table, which the run's columns are founded
+    /// over (`CopyScanner::declare_run`).
+    pub fn declare_run(&mut self, declared: Option<Vec<DeclaredColumn>>) {
+        self.scanner.declare_run(declared);
     }
 
     /// Record what the pass just run out consumed, and move to the next —

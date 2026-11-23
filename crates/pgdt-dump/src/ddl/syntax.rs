@@ -24,20 +24,26 @@ pub(super) fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
 /// same folding rules as [`pgdt_core::parse_copy_header`]'s table names —
 /// so the result matches [`pgdt_core::CopyHeader::qualified_name`] exactly
 /// for the same object. Returns the qualified name and how many bytes of `s`
-/// it consumed. `pub(crate)` for [`crate::map`]'s `INSERT INTO` target
-/// parsing, which needs the same identifier grammar this module already
-/// hardened.
+/// it consumed.
 pub(crate) fn parse_qualified_name(s: &str) -> Option<(String, usize)> {
+    let ((schema, name), consumed) = parse_qualified_parts(s)?;
+    let name = match schema {
+        Some(schema) => format!("{schema}.{name}"),
+        None => name,
+    };
+    Some((name, consumed))
+}
+
+/// [`parse_qualified_name`]'s identifier, its schema qualifier and its name
+/// apart, as [`pgdt_core::CopyHeader`] holds them. `pub(crate)` for the
+/// scanner's `INSERT INTO` target parsing, which needs the same identifier
+/// grammar this module already hardened.
+pub(crate) fn parse_qualified_parts(s: &str) -> Option<((Option<String>, String), usize)> {
     let mut cur = Cursor::new(s.as_bytes());
     cur.skip_spaces();
     let first = cur.parse_ident()?;
-    let name = if cur.eat_byte(b'.') {
-        let second = cur.parse_ident()?;
-        format!("{first}.{second}")
-    } else {
-        first
-    };
-    Some((name, cur.pos()))
+    let parts = if cur.eat_byte(b'.') { (Some(first), cur.parse_ident()?) } else { (None, first) };
+    Some((parts, cur.pos()))
 }
 
 /// Skip over the single-quoted string literal starting at `open_idx`,

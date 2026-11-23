@@ -40,7 +40,7 @@ mod types;
 
 pub use self::metadata::dump_metadata_from_spans;
 pub(crate) use self::refs::{extract_statement_cross_refs, insert_role, insert_tablespace};
-pub(crate) use self::syntax::parse_qualified_name;
+pub(crate) use self::syntax::parse_qualified_parts;
 use self::table::{parse_alter_table_reference, parse_create_table};
 use self::types::{
     alter_type_labels_unread, parse_alter_type_add_value_body,

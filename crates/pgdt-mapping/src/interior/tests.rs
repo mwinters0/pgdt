@@ -112,7 +112,7 @@ fn reference(file: &[u8]) -> Vec<Reference> {
             Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
             Event::RunStart(start) => builder.on_run_start(*start),
             Event::RunTuple(_) => {}
-            Event::RunEnd(end) => builder.on_run_end(end),
+            Event::RunEnd(end) => builder.on_run_end(*end),
         }
     }
     let spans = builder.finish(file.len() as u64);

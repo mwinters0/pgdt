@@ -55,12 +55,13 @@
 //!   its own first recognized content, **not** at the byte it began reading;
 //!   closing that seam is the caller's job (`pgdt_mapping::forward::splice`).
 //!
-//! - **Bulk regions.** [`SpanBody::Data`] holds a [`DataBlock`] — a `COPY`
-//!   block, an `INSERT` run, or the whole `BEGIN;`/`COMMIT;`-wrapped
-//!   large-object region (I12), merged across however many archive entries
-//!   `pg_dump` split it into. `crate::scan` skips a large-object region
-//!   **unread**, and reads a run, whose start and end it surfaces as it does
-//!   a block's ([`Builder::on_run_start`], [`Builder::on_run_end`]). Only
+//! - **Bulk regions.** [`SpanBody::Data`] holds a [`DataBlock`] — a block,
+//!   a `COPY` block's or an `INSERT` run's as its [`RowSyntax`] says, or the
+//!   whole `BEGIN;`/`COMMIT;`-wrapped large-object region (I12), merged
+//!   across however many archive entries `pg_dump` split it into.
+//!   `crate::scan` skips a large-object region **unread**, and reads a run,
+//!   whose start and end it surfaces as it does a block's
+//!   ([`Builder::on_run_start`], [`Builder::on_run_end`]). Only
 //!   [`DataBlock::Copy`] carries inner offsets
 //!   (`docs/design/decisions.md`, "D33").
 //!
@@ -129,7 +130,7 @@ use crate::scan::{CopyEnd, CopyStart, FieldFold, Line, RunEnd, RunStart};
 use pgdt_core::{CopyHeader, Result};
 use pgdt_model::internal::{Recorder, RowObserver};
 use pgdt_model::{
-    BlockAddress, BlockRecord, CopyBlock, DataBlock, InsertRun, LargeObjectRegion, Span, SpanBody,
+    BlockAddress, BlockRecord, CopyBlock, DataBlock, LargeObjectRegion, RowSyntax, Span, SpanBody,
     TocHeader,
 };
 
@@ -181,10 +182,8 @@ pub struct Builder {
     /// comment (if any) parsed to.
     pending_data: Option<(u64, CopyStart, Option<String>, Option<TocHeader>)>,
     /// The open `INSERT` run, tracked as `pending_data` is, `mode` being
-    /// `Idle` while a [`RunStart`]/[`RunEnd`] pair is in flight: the span's
-    /// own start, the run's table, and the TOC header it carries and whether
-    /// it owns it, as a statement span would.
-    pending_run: Option<(u64, String, Option<TocHeader>, bool)>,
+    /// `Idle` while a [`RunStart`]/[`RunEnd`] pair is in flight.
+    pending_run: Option<PendingRun>,
     /// The `-- load via partition root <name>` marker (I2) seen since the
     /// last TOC entry began, waiting for the `COPY` header it belongs to.
     /// Cleared by the header that consumes it and by the next non-data TOC
@@ -216,6 +215,19 @@ pub struct Builder {
     /// and `None` for `Framing`/`Connect`/`VersionHeader`. Reset fresh by
     /// every new `Builder`.
     governing_toc: Option<TocHeader>,
+}
+
+/// An `INSERT` run a [`RunStart`] opened and no [`RunEnd`] has closed yet.
+struct PendingRun {
+    /// The span's own start, at a TOC comment the run absorbed.
+    start: u64,
+    run: RunStart,
+    /// The partition-root marker it consumed (I2).
+    partition_root: Option<String>,
+    /// The TOC header it carries, and whether it owns it, as a statement span
+    /// would.
+    toc: Option<TocHeader>,
+    toc_owned: bool,
 }
 
 /// **A streamed row's fields go to its block's recorder**, every part it
@@ -627,6 +639,7 @@ impl Builder {
         };
         debug_assert_eq!(record.row_count, end.row_count, "the record counts the scanner's rows");
         let block = CopyBlock {
+            syntax: RowSyntax::Copy,
             header: copy_start.header,
             partition_root,
             address: BlockAddress {
@@ -725,18 +738,34 @@ impl Builder {
                 (event.offset, None, false)
             }
         };
-        self.pending_run = Some((start, event.table, toc, toc_owned));
+        let partition_root = self.pending_partition_root.take();
+        self.pending_run = Some(PendingRun { start, run: event, partition_root, toc, toc_owned });
     }
 
     /// Close the open `INSERT` run at the scanner's `end`, pushing its span:
-    /// its table, and its tuples as its rows.
+    /// a block of [`RowSyntax::Insert`], its header the table its start named
+    /// and the columns its end lists, addressed from its first `INSERT INTO`
+    /// byte, and its tuples as its rows (`docs/design/decisions.md`, "D33").
     pub fn on_run_end(&mut self, end: RunEnd) {
-        let Some((start, table, toc, toc_owned)) = self.pending_run.take() else {
+        let Some(PendingRun { start, run, partition_root, toc, toc_owned }) =
+            self.pending_run.take()
+        else {
             return;
         };
-        let record = BlockRecord { row_count: end.row_count, ..BlockRecord::default() };
-        let run = InsertRun { table, record };
-        self.push_span(start, SpanBody::Data(DataBlock::InsertRun(run)), toc, toc_owned);
+        let RunEnd { end_offset, row_count, columns } = end;
+        let block = CopyBlock {
+            syntax: RowSyntax::Insert,
+            header: CopyHeader { schema: run.schema, table: run.table, columns },
+            partition_root,
+            address: BlockAddress {
+                header_offset: run.offset,
+                data_offset: run.offset,
+                terminator_offset: end_offset,
+                end_offset,
+            },
+            record: Arc::new(BlockRecord { row_count, ..BlockRecord::default() }),
+        };
+        self.push_span(start, SpanBody::Data(DataBlock::Copy(block)), toc, toc_owned);
     }
 
     /// Finish the scan: whatever's still pending is closed out using `end`
@@ -765,7 +794,8 @@ impl Builder {
     /// `end`, and stamping its `end` there would be wrong.
     ///
     /// A `COPY` block's two edges are both such boundaries, and
-    /// `pgdt_mapping`'s mapping pass calls this at both: right after
+    /// `pgdt_mapping`'s mapping pass calls this at both, and at a run's start
+    /// as at a block's: right after
     /// [`on_copy_end`](Self::on_copy_end) where the save throttle's gate opens,
     /// to bank progress at a completed block (`mode` is `Idle` for the block's
     /// duration and I12 puts the large-object region strictly after it, so
@@ -777,7 +807,6 @@ impl Builder {
     pub fn snapshot(&self, end: u64) -> Vec<Span> {
         debug_assert!(matches!(self.mode, Mode::Idle));
         debug_assert!(self.pending_large_objects.is_none());
-        debug_assert!(self.pending_run.is_none());
         let mut spans = self.spans.clone();
         if let Some(last) = spans.last_mut() {
             last.end = end;

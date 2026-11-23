@@ -111,30 +111,26 @@ pub struct SpanText {
 /// The payload behind [`SpanBody::Data`] — see that variant's docs for why
 /// one `Data` span kind covers all three producers despite them not sharing a
 /// shape. `Copy` holds its block unboxed: a block is smaller than
-/// [`SpanBody::Table`], so a box would not shrink a span.
+/// [`SpanBody::Table`], so a box would not shrink a span. **A `COPY` block
+/// and an `INSERT` run are both `Copy`'s**, a block whose
+/// [`syntax`](CopyBlock::syntax) says which (`docs/design/decisions.md`,
+/// "D33", "D168").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DataBlock {
     Copy(CopyBlock),
-    InsertRun(InsertRun),
     LargeObjects(LargeObjectRegion),
 }
 
-/// A run of `pg_dump --inserts`/`--column-inserts` output for one table —
-/// `INSERT INTO <table> ...;` statements, of one row each or, under
-/// `--rows-per-insert`, several, merged into a single
-/// `Data` span instead of one `Unparsed` span per statement, which the
-/// scanner reads. No inner offsets, nothing reading rows out of this yet
-/// (`docs/design/decisions.md`, "D33").
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InsertRun {
-    /// The table every statement in this run targets, as its own first
-    /// `INSERT INTO` line named it — schema-qualified when the line was,
-    /// matching [`CopyHeader::qualified_name`](pgdt_core::CopyHeader::qualified_name)'s
-    /// convention for the same object.
-    pub table: String,
-    /// What the pass found: its `row_count` the tuples the scanner read in
-    /// it, a run's rows, and nothing else yet.
-    pub record: BlockRecord,
+/// **How a block's rows are written**: what tells a `COPY` block from an
+/// `INSERT` run, which are otherwise one shape ([`CopyBlock`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RowSyntax {
+    /// A `COPY … FROM stdin;` block's text rows, `\.` ending them.
+    Copy,
+    /// A run of `INSERT INTO <table> …;` statements for one table — `pg_dump
+    /// --inserts`'s or `--column-inserts`'s, of one row each or, under
+    /// `--rows-per-insert`, several — each tuple a row.
+    Insert,
 }
 
 /// The large-object data region (I12) — every `BEGIN;`/`COMMIT;`-wrapped
@@ -172,8 +168,9 @@ pub enum SpanBody {
     },
     /// A bulk region — a `COPY` block, an `INSERT` run, or the large-object
     /// data region. One span kind for all three; [`DataBlock`] is where they
-    /// stop sharing a shape, only [`DataBlock::Copy`] carrying the inner
-    /// offsets a row reader seeks by (`docs/design/decisions.md`, "D33").
+    /// stop sharing a shape, only [`DataBlock::Copy`], a block of either row
+    /// syntax, carrying the offsets a row reader seeks by
+    /// (`docs/design/decisions.md`, "D33").
     Data(DataBlock),
     /// A `\connect <name>` meta-command — distinct from
     /// [`Framing`](SpanBody::Framing) because
@@ -257,14 +254,22 @@ pub enum LabelPlacement {
     After(String),
 }
 
-/// One located COPY block: what it holds rows *of*, where it is, and what a
-/// pass found reading it — each its own part, so a block can be addressed and
-/// recorded apart (`docs/design/decisions.md`, "D168").
+/// One located block — a `COPY` block, or an `INSERT` run, as its
+/// [`syntax`](Self::syntax) says: what it holds rows *of*, where it is, and
+/// what a pass found reading it — each its own part, so a block can be
+/// addressed and recorded apart (`docs/design/decisions.md`, "D168").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CopyBlock {
+    /// How its rows are written.
+    pub syntax: RowSyntax,
+    /// The table it holds rows of and the columns they hold: a `COPY`
+    /// block's header as it reads, or a run's as a `COPY` of its table would
+    /// list them, founded over the DDL its pass held at the run's start
+    /// (`pgdt_dump`'s `insert::RunColumns`).
     pub header: CopyHeader,
     /// The root table named by this block's `-- load via partition root
-    /// <name>` marker, if it carried one (I2) — meaning `header` names that
+    /// <name>` marker, if it carried one (I2), which a run carries as a
+    /// `COPY` block does — meaning `header` names that
     /// root rather than the partition whose rows follow, and **other blocks
     /// in this same dump carry the same header name**. Stored, not concluded
     /// from (`docs/design/decisions.md`, "D74"), and read by
@@ -282,8 +287,11 @@ pub struct CopyBlock {
     pub record: Arc<BlockRecord>,
 }
 
-/// **Where a `COPY` block is in a plain dump**: its four absolute file
-/// offsets, its identity derived from the header's ([`BlockAddress::id`]).
+/// **Where a block is in a plain dump**: its four absolute file offsets, its
+/// identity derived from the header's ([`BlockAddress::id`]). A run has no
+/// header line and no terminator: its header and data offsets are both its
+/// first `INSERT INTO` byte, and its terminator and end offsets both just
+/// past the last line it read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockAddress {
     /// Absolute file offset of the `C` in `COPY`.

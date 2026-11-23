@@ -9,7 +9,8 @@ use pgdt_codec::pgtype::{NestedPlan, RANGE_STRUCT_FIELDS};
 use pgdt_codec::{ColumnResolution, ResolvedSchema, SchemaMode, resolve_columns};
 use pgdt_mapping::{StrictUnchecked, strict_unchecked};
 use pgdt_model::{
-    ArrayShape, DataBlock, DumpIndex, LabelPlacement, Span, SpanBody, TableReference, TypeKind,
+    ArrayShape, DataBlock, DumpIndex, LabelPlacement, RowSyntax, Span, SpanBody, TableReference,
+    TypeKind,
 };
 
 /// How a database is named in the listing. A `\connect`-less dump has no name
@@ -244,10 +245,11 @@ pub(super) fn block_unchecked(
 pub(super) fn span_summary(span: &Span) -> String {
     match &span.body {
         SpanBody::Data(DataBlock::Copy(block)) => {
-            format!("COPY {} ({} rows)", block.header.qualified_name(), block.record.row_count)
-        }
-        SpanBody::Data(DataBlock::InsertRun(run)) => {
-            format!("INSERT run: {} ({} rows)", run.table, run.record.row_count)
+            let (table, rows) = (block.header.qualified_name(), block.record.row_count);
+            match block.syntax {
+                RowSyntax::Copy => format!("COPY {table} ({rows} rows)"),
+                RowSyntax::Insert => format!("INSERT run: {table} ({rows} rows)"),
+            }
         }
         SpanBody::Data(DataBlock::LargeObjects(_)) => "large objects".to_string(),
         SpanBody::Table { name, .. } => format!("TABLE {name}"),

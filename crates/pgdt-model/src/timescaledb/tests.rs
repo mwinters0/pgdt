@@ -27,6 +27,7 @@ fn block(table: &str, columns: &str, rows: &[&str]) -> Span {
         Box::new(RecordedRows { rows: rows.collect() })
     });
     let block = CopyBlock {
+        syntax: crate::RowSyntax::Copy,
         header,
         partition_root: None,
         address: BlockAddress {

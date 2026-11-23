@@ -1,4 +1,5 @@
 use super::*;
+use pgdt_core::internal::BareNumber;
 
 /// Every event `scanner` reads of `file` in `chunk_size` chunks, through
 /// [`ChunkedScanner`] as a read loop drives it, handed to `on_event`.
@@ -334,7 +335,9 @@ fn runs_of(file: &[u8], read: ReadOptions) -> Result<Vec<String>> {
         String::from_utf8_lossy(&file[range.start as usize..range.end as usize]).into_owned()
     };
     each_event_read(CopyScanner::new(), file, read, |event| match event {
-        Event::RunStart(start) => out.push(format!("run {} at {}", start.table, start.offset)),
+        Event::RunStart(start) => {
+            out.push(format!("run {} at {}", start.qualified_name(), start.offset))
+        }
         Event::RunTuple(tuple) => {
             out.push(format!("{} {}", tuple.index, text(tuple.offset..tuple.end)))
         }
@@ -446,4 +449,47 @@ fn a_run_s_unit_past_the_bound_is_refused_naming_its_table() {
             other => panic!("chunk {chunk_size}: {other:?}"),
         }
     }
+}
+
+/// The columns each run's end lists in `file`, each run told `declared` as
+/// a mapping pass tells it what its table declares.
+fn run_columns(file: &[u8], declared: Option<Vec<DeclaredColumn>>) -> Vec<Vec<String>> {
+    let mut scanner = CopyScanner::new();
+    let mut columns = Vec::new();
+    while let Some(event) = scanner.next_event(file, true).unwrap() {
+        match event {
+            Event::RunStart(_) => scanner.declare_run(declared.clone()),
+            Event::RunEnd(end) => columns.push(end.columns),
+            _ => {}
+        }
+    }
+    columns
+}
+
+/// **A run's columns are founded at its first tuple over what its reader
+/// said its table declares** (`docs/design/decisions.md`, "D33"): a
+/// generated column left out, a column list's order kept, a statement whose
+/// columns are refused passed over for the next, and the table's listed
+/// where none founds them — or, with nothing declared, the server's names
+/// for an unnamed `VALUES` list's.
+#[test]
+fn a_run_s_columns_are_founded_over_what_its_table_declares() {
+    let column = |name: &str, generated| DeclaredColumn {
+        name: name.into(),
+        generated,
+        class: BareNumber::Text,
+    };
+    let declared = Some(vec![column("id", false), column("name", false), column("g", true)]);
+    let plain = b"INSERT INTO public.t VALUES (1, 'a', DEFAULT);\n";
+    assert_eq!(run_columns(plain, declared.clone()), [["id", "name"]]);
+    let listed = b"INSERT INTO public.t (name, id) VALUES ('a', 1);\n";
+    assert_eq!(run_columns(listed, declared.clone()), [["name", "id"]]);
+    let refused_first = b"INSERT INTO public.t (nope) VALUES (1);\n\
+        INSERT INTO public.t (name, id) VALUES ('a', 1);\n";
+    assert_eq!(run_columns(refused_first, declared.clone()), [["name", "id"]]);
+    let refused = b"INSERT INTO public.t (nope) VALUES (1);\n";
+    assert_eq!(run_columns(refused, declared.clone()), [["id", "name"]]);
+    let no_tuple = b"INSERT INTO public.t SELECT 1;\n";
+    assert_eq!(run_columns(no_tuple, declared), [["id", "name"]]);
+    assert_eq!(run_columns(plain, None), [["column1", "column2"]]);
 }

@@ -25,8 +25,8 @@ use futures::StreamExt;
 use pgdt_codec::{ColumnResolution, SchemaMode, resolve_columns};
 use pgdt_dump::cache::{CacheMode, CacheStatus, LoadedCache};
 use pgdt_dump::{ReadOptions, ScanOptions, cache, preamble_only};
-use pgdt_fixtures::arranged;
 use pgdt_fixtures::build_index;
+use pgdt_fixtures::{INSERT_FLAG_SETS, arranged};
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -90,11 +90,13 @@ fn assert_matches_eager(actual: &DumpIndex, eager: &DumpIndex, label: &str) {
 }
 
 /// A cold `map_file` against a file with no cache at all is `build_index` by
-/// another route — the baseline the resumed cases below are measured against.
+/// another route — the baseline the resumed cases below are measured against
+/// — its `INSERT` runs' columns founded over the same DDL.
 #[tokio::test]
 async fn a_cold_map_file_matches_build_index() {
+    let flag_sets = ["default", "data-only", "schema-only"].into_iter().chain(INSERT_FLAG_SETS);
     for schema_dir in ["edge_cases", "emitters", "objects", "partitions", "statistics", "types"] {
-        for flag_set in ["default", "data-only", "schema-only"] {
+        for flag_set in flag_sets.clone() {
             let fixture = common::fixture(16, schema_dir, flag_set);
             if !fixture.exists() {
                 continue;

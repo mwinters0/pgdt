@@ -10,14 +10,16 @@
 //! back-fill's own per-block step, run under a caller's arrangement with no
 //! cache and no watch.
 
-use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use pgdt_core::{Error, Result};
-use pgdt_dump::internal::{Builder, derived_diagnostics, finish_block};
-use pgdt_dump::{Event, ReadOptions, ScanOptions, attach_text, dump_metadata_from_spans, scan};
+use pgdt_core::Result;
+use pgdt_dump::internal::{Builder, announce_read_loop, derived_diagnostics, finish_block};
+use pgdt_dump::{
+    ChunkedScanner, CopyScanner, Event, ReadOptions, ScanOptions, attach_text,
+    dump_metadata_from_spans,
+};
 use pgdt_io::{Arrangement, ByteRangeSource};
-use pgdt_mapping::internal::{OpenBlock, Policy, ReadContext, backfill_one, open};
+use pgdt_mapping::internal::{OpenBlock, Policy, ReadContext, backfill_one, open, open_run};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{BlockRecord, CopyBlock, DumpIndex, DumpMetadata, PostgresInvalidValues, Span};
 use tokio_util::sync::CancellationToken;
@@ -28,10 +30,11 @@ use tokio_util::sync::CancellationToken;
 /// [`Builder`] is fed the whole [`Event`] stream, and `DumpIndex::metadata`
 /// is [`dump_metadata_from_spans`] over the result and [`DumpIndex::blocks`]
 /// a filter over it (`docs/design/decisions.md`, "D34"). It reads with
-/// `options`, and nothing stops it from outside ([`scan`]).
+/// `options`, and nothing stops it from outside.
 ///
-/// Counting a block's values resolves its columns' declared types, so the
-/// pass states each database's DDL at its first `COPY` block, as
+/// Counting a block's values resolves its columns' declared types, and a
+/// run's columns are founded over its table's, so the pass states each
+/// database's DDL at its first `COPY` block or `INSERT` run, as
 /// `pgdt_mapping`'s forward pass does (`docs/design/decisions.md`, "D96").
 pub async fn build_index(source: &dyn ByteRangeSource, options: &ScanOptions) -> Result<DumpIndex> {
     let (builder, size) = eager_pass(source, options).await?;
@@ -63,70 +66,85 @@ pub async fn build_map(source: &dyn ByteRangeSource, options: &ScanOptions) -> R
 }
 
 /// [`build_index`] and [`build_map`]'s one scan: every event to one builder,
-/// each block opened under the eager policy ([`Policy::Eager`]) against the
-/// DDL above it, restated once per database, and the end of the file it
-/// reached.
+/// each block opened under the eager policy ([`Policy::Eager`]) and each run
+/// told what its table declares ([`open_run`]), against the DDL above it,
+/// restated once per database, and the end of the file it reached. A read
+/// loop of its own rather than [`pgdt_dump::scan`]'s, a run's start being
+/// answered on the chunk that handed it out.
 async fn eager_pass(source: &dyn ByteRangeSource, options: &ScanOptions) -> Result<(Builder, u64)> {
     let mut builder = Builder::new();
-    // What stopped the scan, a block's close failing it. None can: this pass
-    // gathers no statistics, so no block meets a refused field.
-    let mut failed: Option<Error> = None;
     // The database the metadata in hand was stated for, and that metadata.
     let mut stated: Option<(Option<String>, DumpMetadata)> = None;
     // The open `COPY` block's header and what records its rows.
     let mut opened = None;
-    let reached = scan(source, options, |event| {
-        match event {
-            Event::CopyStart(start) => {
-                let boundary = builder.pending_comment_start().unwrap_or(start.header_offset);
-                let header = start.header.clone();
-                let data_offset = start.data_offset;
-                builder.on_copy_start(*start);
-                let db = builder.database().map(str::to_owned);
-                if stated.as_ref().is_none_or(|(covers, _)| *covers != db) {
-                    let metadata = dump_metadata_from_spans(&builder.snapshot(boundary));
-                    stated = Some((db.clone(), metadata));
+    let extent = source.extent().await?;
+    announce_read_loop(source, options.read, options.parallelism);
+    let mut chunked = ChunkedScanner::to_source_end(CopyScanner::new(), extent, options.read);
+    loop {
+        let mut chunk = chunked.next_chunk(source).await?;
+        while let Some(event) = chunk.next_event()? {
+            match event {
+                Event::CopyStart(start) => {
+                    let boundary = builder.pending_comment_start().unwrap_or(start.header_offset);
+                    let header = start.header.clone();
+                    let data_offset = start.data_offset;
+                    builder.on_copy_start(*start);
+                    let (db, metadata) = state(&mut stated, &builder, boundary);
+                    let OpenBlock { recorder, .. } =
+                        open(&header, data_offset, metadata, db, Policy::Eager);
+                    opened = Some((header, recorder));
                 }
-                let metadata = stated.as_ref().map(|(_, metadata)| metadata);
-                let OpenBlock { recorder, .. } =
-                    open(&header, data_offset, metadata, db.as_deref(), Policy::Eager);
-                opened = Some((header, recorder));
-            }
-            Event::Row(row) => {
-                if let Some((_, recorder)) = &mut opened {
-                    recorder.row(row.offset, row.raw);
-                }
-            }
-            // `scan` streams no row.
-            Event::StreamedRow(_) => unreachable!("an eager pass streams no row"),
-            Event::CopyEnd(end) => {
-                let record = match opened.take() {
-                    Some((header, recorder)) => finish_block(recorder, &header, &end),
-                    None => Ok(BlockRecord::default()),
-                };
-                match record {
-                    Ok(record) => builder.on_copy_end(*end, record),
-                    Err(e) => {
-                        failed = Some(e);
-                        return ControlFlow::Break(());
+                Event::Row(row) => {
+                    if let Some((_, recorder)) = &mut opened {
+                        recorder.row(row.offset, row.raw);
                     }
                 }
+                // Nothing here streams a row.
+                Event::StreamedRow(_) => unreachable!("an eager pass streams no row"),
+                // No block can fail its close: this pass gathers no
+                // statistics, so no block meets a refused field.
+                Event::CopyEnd(end) => {
+                    let record = match opened.take() {
+                        Some((header, recorder)) => finish_block(recorder, &header, &end)?,
+                        None => BlockRecord::default(),
+                    };
+                    builder.on_copy_end(*end, record);
+                }
+                Event::Line(line) => builder.feed_line(&line),
+                Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
+                Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
+                Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
+                Event::RunStart(start) => {
+                    let boundary = builder.pending_comment_start().unwrap_or(start.offset);
+                    let table = start.qualified_name();
+                    builder.on_run_start(*start);
+                    let (db, metadata) = state(&mut stated, &builder, boundary);
+                    chunk.declare_run(open_run(&table, metadata, db));
+                }
+                Event::RunTuple(_) => {}
+                Event::RunEnd(end) => builder.on_run_end(*end),
             }
-            Event::Line(line) => builder.feed_line(&line),
-            Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
-            Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
-            Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
-            Event::RunStart(start) => builder.on_run_start(*start),
-            Event::RunTuple(_) => {}
-            Event::RunEnd(end) => builder.on_run_end(end),
         }
-        ControlFlow::Continue(())
-    })
-    .await?;
-    match failed {
-        Some(e) => Err(e),
-        None => Ok((builder, reached.expect("only a failed block stops this scan short"))),
+        if let Some(end) = chunked.end().filter(|_| chunked.at_end()) {
+            return Ok((builder, end));
+        }
     }
+}
+
+/// The DDL of the database `builder` has just opened a block or run of at
+/// `boundary`, stated once per database, as the forward pass restates it:
+/// the database, and its metadata.
+fn state<'s>(
+    stated: &'s mut Option<(Option<String>, DumpMetadata)>,
+    builder: &'s Builder,
+    boundary: u64,
+) -> (Option<&'s str>, Option<&'s DumpMetadata>) {
+    let db = builder.database().map(str::to_owned);
+    if stated.as_ref().is_none_or(|(covers, _)| *covers != db) {
+        let metadata = dump_metadata_from_spans(&builder.snapshot(boundary));
+        *stated = Some((db, metadata));
+    }
+    (builder.database(), stated.as_ref().map(|(_, metadata)| metadata))
 }
 
 /// **Back-fill one block the map already holds**, outside any pass: what

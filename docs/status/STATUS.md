@@ -58,7 +58,7 @@ quotes a number: every figure is in
 | Python bindings | not started; P24 | |
 | Device-bound scan performance | settled; parallelism is filed beside its own mechanisms | D10, D29 |
 | Per-row-group column statistics | working; `pgdt parse` and the library's `map_file` gather them by default, for every column `--statistics-level` leaves at the data level, at any worker count, and persist them in the cache, re-reading a mapped block that lacks what is asked, and say on stderr how much memory they held, `info --detail` reports them per table and column and `--json` exports every group's, and a query — library and `pgdt query` — skips the row groups they rule out, and stops reading a block sorted past the filter's bound, saying after the fact what that left unread, unless told `--statistics none`; statistics stop where the account fills, so a long dump keeps a prefix (`KD33`); under an unstated group size a block's groups merge pairwise past `BLOCK_MAX_ROW_GROUPS` and, once it is read, until its median group holds the density minimum, never past a stated maximum, which turns the cap off and re-reads a block at the finer size its groups predict — a block another request sized being first re-read at the default, so twice in one run — each block recording the request that sized it; a block whose statistics the run's allowance cannot hold declines, says so, and is re-read only under a larger one | `crates/pgdt-mapping/src/statistics/`, `prune.rs`, `crates/pgdt/src/info/statistics.rs`; D19, D34, D54, D67, D75–D82, D85; [`../manual/dump-inspection.md`](../manual/dump-inspection.md), "`--statistics-level`: what `parse` records for later queries" |
-| `--inserts` row reading; custom, directory and tar archives | P8 open for `--inserts`, not started for the archives (P41, P42); the scanner reads `INSERT` runs, the map counting their rows (`KD9`) | D33 |
+| `--inserts` row reading; custom, directory and tar archives | P8 open for `--inserts`, not started for the archives (P41, P42); the scanner reads `INSERT` runs, each a block of the map, its columns founded over the DDL and its rows counted, which no reader reads yet (`KD9`) | D33 |
 
 **Figures.** [`../design/measurements.md`](../design/measurements.md) carries
 the session stamp and its own account of what stands outside it; `cd scripts
@@ -102,8 +102,10 @@ holds each row's contract.
 - [x] **8.3.9** The carry holds a unit across lines: the scanner consuming less than it has scanned, the in-place pass's buffer re-based behind it, a unit held to the bound and drawn on the ledger as a line is — [notes](../design/roadmap-P8.3.9-unit-carry-notes.md)
 - [x] **8.3.11** A held unit whose join would pass its chunk term joins a read a line at a time: each join measured to its LF for the bound and drawn for as a carried line is, the read's rest kept as the next with no in-place pass while the unit is held, and a carry pass's re-base copied at the next absorb after its draw, so the bound, the draw and a map's record all measure the hold; D173 rewritten — [notes](../design/roadmap-P8.3.11-unit-join-notes.md)
 - [x] **8.3.10** The scanner reads a run: its run state, recognised only where no statement is in flight, feeding each line to the reader and the carry holding what it holds; the run's start, each tuple's bounds and its end handed on as events, which the map takes in place of `Mode::InsertRun`, gone; a run's `row_count` its tuples (cache-format bump); D33's "`INSERT` runs at the map" rewritten — [notes](../design/roadmap-P8.3.10-run-state-notes.md)
-- [ ] **8.3.7** The run as a block: the row-syntax tag and a run's `data_offset` (cache-format bump), `DataBlock::InsertRun` gone, its header the columns `RunColumns` founds over the DDL the pass holds at the run's start, the zero-row run, and runs kept out of the block accessors until a slice teaches each reader them, a query selecting a run's table refusing by name
-- [ ] **8.3.8** Each tuple transcoded by its run's columns and handed on as its block's row, the scanner writing the bytes a `COPY` row lends from its chunk
+- [x] **8.3.7** The run as a block: the row-syntax tag and a run's `data_offset` (cache-format bump), `DataBlock::InsertRun` gone, its header the columns `RunColumns` founds over the DDL the pass holds at the run's start, the prepass stopping at the first run, and runs kept out of the block accessors until a slice teaches each reader them — [notes](../design/roadmap-P8.3.7-run-block-notes.md)
+- [ ] **8.3.12** A query selecting a run's table refusing by name, at every front end: `Dump::table`, a cold query's pass, the provider's catalog and `STORED AS PGDUMP`, `pgdt query` and `pgdt sql`
+- [ ] **8.3.13** The zero-row run: a `TABLE DATA` comment no statement follows before the next entry recorded as a run of no rows, its columns the DDL's, unlisted with no DDL
+- [ ] **8.3.8** Each tuple transcoded by its run's columns and handed on as its block's row, the scanner writing the bytes a `COPY` row lends from its chunk, under the dump's `standard_conforming_strings` carried across a resume
 - [ ] **8.3.3** A run's unreadable-statement record and its first `\v` statement's
 - [ ] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit
 - [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest hold, checkpoints, each mapping-pass reader it teaches taking runs
@@ -142,4 +144,13 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-Nothing open.
+- **`CopyBlock` and `DataBlock::Copy` keep their names while holding an
+  `INSERT` run** (8.3.7). The spec makes a run "a block like any other", a
+  row-syntax tag telling the two apart, and 8.3.7 added `RowSyntax` to
+  `CopyBlock` rather than renaming it and `DataBlock::Copy` across the
+  workspace's two hundred-odd sites, keeping the slice's review on the
+  mechanism. So `DataBlock::Copy(block)` now matches a run, and a reader
+  must check `block.syntax`; once `8.5` lets runs into every reader, the
+  names say less than the type holds. Reconsidering means a rename slice —
+  `Block` and `DataBlock::Rows`, say — before or after `8.5`; it moves no
+  cache byte (bincode names no type), so it owes no bump.

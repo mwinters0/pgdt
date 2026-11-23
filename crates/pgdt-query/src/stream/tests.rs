@@ -140,6 +140,7 @@ fn a_compressed_note_names_its_container_and_its_unit() {
 #[test]
 fn a_segment_resumes_from_the_row_its_pause_left() {
     let block = CopyBlock {
+        syntax: pgdt_model::RowSyntax::Copy,
         header: pgdt_core::parse_copy_header(b"COPY public.t (id) FROM stdin;").unwrap(),
         partition_root: None,
         address: BlockAddress {

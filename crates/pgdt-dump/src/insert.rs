@@ -50,7 +50,8 @@ mod read;
 mod statement;
 mod transcode;
 
-pub(crate) use columns::{Layout, RunColumns};
+pub use columns::DeclaredColumn;
+pub(crate) use columns::{Layout, RunColumns, listed};
 pub(crate) use read::{InsertReader, Statement, Tuples};
 pub(crate) use statement::StatementScan;
 pub(crate) use transcode::transcode;

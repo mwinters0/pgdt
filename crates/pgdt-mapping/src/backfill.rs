@@ -10,7 +10,7 @@ use pgdt_dump::internal::{Drawing, FieldFold, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, CopyScanner, Event};
 use pgdt_model::{
     BlockId, BlockRecord, BlockStatistics, CopyBlock, DataBlock, DumpIndex, DumpMetadata,
-    PostgresInvalidValues, Span, SpanBody,
+    PostgresInvalidValues, RowSyntax, Span, SpanBody,
     internal::{BlockRecordExt, Recorder},
 };
 
@@ -86,6 +86,10 @@ pub(crate) async fn backfill_statistics(
         .enumerate()
         .filter_map(|(at, span)| {
             let SpanBody::Data(DataBlock::Copy(block)) = &span.body else { return None };
+            // A run's rows are not `COPY` text, which a re-read reads.
+            if block.syntax != RowSyntax::Copy {
+                return None;
+            }
             let backfill = gathers
                 .then(|| statistics.backfill(block, metadata, span.database.as_deref(), allowance))
                 .flatten();

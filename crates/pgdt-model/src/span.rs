@@ -12,7 +12,7 @@ use pgdt_core::internal::StatisticsScope;
 use crate::diagnostic::DiagnosticExt;
 use crate::{
     ArrayShape, BlockAddress, BlockRecord, BlockStatistics, CopyBlock, DataBlock, DatabaseMetadata,
-    Diagnostic, DumpIndex, IgnoredRefusals, SpanBody, Unrepresentable,
+    Diagnostic, DumpIndex, IgnoredRefusals, RowSyntax, Span, SpanBody, Unrepresentable,
 };
 
 /// Per-span cap on stored text (`docs/design/decisions.md`, "D30") — a whole
@@ -261,20 +261,14 @@ impl DumpIndex {
     /// a stored field, so a block's byte offsets have exactly one owner
     /// (`docs/design/decisions.md`, "D34").
     pub fn blocks(&self) -> impl Iterator<Item = &CopyBlock> {
-        self.spans.iter().filter_map(|s| match &s.body {
-            SpanBody::Data(DataBlock::Copy(block)) => Some(block),
-            _ => None,
-        })
+        self.spans.iter().filter_map(copy_block)
     }
 
     /// The `COPY` blocks among `spans`, in file order, each beside the
     /// database its span records — the one place a block's database is
     /// stored (`docs/design/decisions.md`, "D34").
     pub fn blocks_with_database(&self) -> impl Iterator<Item = (Option<&str>, &CopyBlock)> {
-        self.spans.iter().filter_map(|s| match &s.body {
-            SpanBody::Data(DataBlock::Copy(block)) => Some((s.database.as_deref(), block)),
-            _ => None,
-        })
+        self.spans.iter().filter_map(|s| copy_block(s).map(|block| (s.database.as_deref(), block)))
     }
 
     /// Every `COPY` block, in file order, beside the database its span
@@ -284,20 +278,30 @@ impl DumpIndex {
     pub fn blocks_held(
         &self,
     ) -> impl Iterator<Item = (Option<&str>, &CopyBlock, Option<TableName>)> {
-        self.spans.iter().filter_map(|span| match &span.body {
-            SpanBody::Data(DataBlock::Copy(block)) => {
-                let database = span.database.as_deref();
-                let held = block
-                    .partition_root
-                    .as_ref()
-                    .and(span.toc.as_ref())
-                    .filter(|toc| toc.kind == "TABLE DATA")
-                    .map(|toc| TableName {
-                        database: database.map(str::to_owned),
-                        schema: toc.schema.clone(),
-                        table: toc.name.clone(),
-                    });
-                Some((database, block, held))
+        self.spans.iter().filter_map(|span| {
+            let block = copy_block(span)?;
+            let database = span.database.as_deref();
+            let held = block
+                .partition_root
+                .as_ref()
+                .and(span.toc.as_ref())
+                .filter(|toc| toc.kind == "TABLE DATA")
+                .map(|toc| TableName {
+                    database: database.map(str::to_owned),
+                    schema: toc.schema.clone(),
+                    table: toc.name.clone(),
+                });
+            Some((database, block, held))
+        })
+    }
+
+    /// The `INSERT` runs among `spans`, in file order, each beside the
+    /// database its span records: the blocks of [`RowSyntax::Insert`], which
+    /// every accessor above leaves out.
+    pub fn runs_with_database(&self) -> impl Iterator<Item = (Option<&str>, &CopyBlock)> {
+        self.spans.iter().filter_map(|s| match &s.body {
+            SpanBody::Data(DataBlock::Copy(block)) if block.syntax == RowSyntax::Insert => {
+                Some((s.database.as_deref(), block))
             }
             _ => None,
         })
@@ -368,6 +372,17 @@ impl DumpIndex {
     /// `size` already.
     pub fn is_complete(&self, size: u64) -> bool {
         self.scanned_through >= size
+    }
+}
+
+/// **The `COPY` block `span` holds**, and `None` for an `INSERT` run's: a
+/// run is a block of the map that no reader of these accessors reads yet, so
+/// each meets none, and what reaches runs names them
+/// ([`DumpIndex::runs_with_database`]).
+fn copy_block(span: &Span) -> Option<&CopyBlock> {
+    match &span.body {
+        SpanBody::Data(DataBlock::Copy(block)) if block.syntax == RowSyntax::Copy => Some(block),
+        _ => None,
     }
 }
 

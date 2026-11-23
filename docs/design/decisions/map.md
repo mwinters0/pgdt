@@ -23,15 +23,15 @@ close a pending comment (`_printTocEntry` writes `--\n\n`); `scan_preamble` retr
 than guessing the comment's kind.
 
 ### D33 Bulk regions are one span kind; the scanner skips large objects and reads `INSERT` runs
-Only `DataBlock::Copy` has inner offsets, only `COPY` having a row reader; a data span absorbs the TOC comment pending
-at its start (`KD1` where none is). A large-object region, a bare `BEGIN;`/`COMMIT;` pair, is skipped unread at the
-scanner (I12). An `INSERT` run is read there too: opened by a line `INSERT INTO <table>` where no statement is in
-flight, each line handed to the tuple reader, whose lexer is the run's, its start, tuples and end events the map takes
-as a block's; it ends between statements at a line not restating its table, or at D172's fallbacks, and counts its
-tuples as its rows. Rejected: the map recognising runs (a second statement tracker, a run dropped where a block's header
-or a dollar quote interrupts it, and every reader taught a run apart); the scanner's own lexer fed a run's lines beside
-the reader's (each line lexed twice, `KD9`). Code: `scan/run.rs`. Evidence:
-`the_scanner_reads_an_insert_run_as_a_block`, `the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them`.
+Only a block has inner offsets; a data span absorbs the TOC comment pending at its start (`KD1` where none is). A
+large-object region, a bare `BEGIN;`/`COMMIT;` pair, is skipped unread at the scanner (I12). An `INSERT` run is read
+there: opened by a line `INSERT INTO <table>` where no statement is in flight, each line handed to the tuple reader,
+whose lexer is the run's; it ends between statements at a line not restating its table, or at D172's fallbacks. It is
+a block of `RowSyntax::Insert`, its rows its tuples, its header the columns founded at its first tuple over what the
+pass, holding the DDL from its database's first block or run, says its table declares.
+Rejected: the map recognising runs (a second statement tracker, every reader taught a run apart); the scanner's lexer
+fed a run's lines too (each line lexed twice, `KD9`); a run its own type. Code: `scan/run.rs`.
+Evidence: `the_scanner_reads_an_insert_run_as_a_block`, `the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them`.
 
 ### D34 `DumpIndex` stores no fact twice but sortedness, `metadata`, `scanned_through`, roles, tablespaces and a block's row count; whole-file facts need `is_complete`
 Every fact has one owner, `blocks()` and `metadata` views over `spans` (`metadata` computed once) and diagnostics never
@@ -108,7 +108,7 @@ tests and `tests/pruning.rs`, which key on it.
 longest line, each offset in it from the block's data, so a record means the same at any address. The record is behind
 an `Arc`: a map, a table's read or a plan copies a reference, and the two that change one, the back-fill and a query's
 census over a metadata-level table, copy it on write (`Arc::make_mut`). A replay's segment holds header and address
-alone; a dynamic filter takes the record of the block it enters from its plan, by id. An `INSERT` run holds one too.
+alone; a dynamic filter takes the record of the block it enters from its plan, by id. An `INSERT` run is one too.
 Rejected: one struct holding all three, which an address that is not a file offset, or a run's rows, would each have to
 carve; a record unshared, every clone copying its census; a segment holding the block, every cut copying it. Code:
 `pgdt_model::CopyBlock`. Evidence: `pgdt-query`'s `a_replay_holds_no_block_s_statistics`.

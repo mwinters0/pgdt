@@ -312,6 +312,7 @@ mod tests {
             toc: None,
             toc_owned: false,
             body: SpanBody::Data(DataBlock::Copy(CopyBlock {
+                syntax: pgdt_model::RowSyntax::Copy,
                 header,
                 partition_root: None,
                 address: BlockAddress {

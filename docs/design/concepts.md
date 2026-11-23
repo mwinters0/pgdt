@@ -154,8 +154,8 @@ block's rows reads a run's ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
   caller-owned slice as pgdt-core's `COPY` text is, for the scanner and every
   pass above it (D68); where a statement ends, psql's `;`, by which the
   scanner and the tuple reader each end one (D172); a run's
-  columns read over the model's DDL, which sits below, each one's class
-  handed in by the caller, the codec being above.
+  columns read over what its table declares, each column's class handed in
+  by the mapping pass's open, the codec being above.
 - **pgdt-core** — `bare_number.rs`: a column's class for a bare number and
   the storage format's bounds, which the codec names a type's class by and
   the reader assigns by, so below both.
@@ -191,8 +191,9 @@ through ([`decisions.md`](decisions.md), "The scanner").
 - **pgdt-dump** — `scan.rs`: the state machine, saying of each line whether
   it ends a statement (D172), and holding a unit across lines apart from what
   it has scanned (D173); `scan/run.rs`: an `INSERT` run it reads, each line
-  handed to the tuple reader, which sits beside it, and its start, tuples and
-  end its events (D33); `scan/chunked.rs`: the read loop, its carried line,
+  handed to the tuple reader, which sits beside it, its columns founded at
+  its first tuple over what its reader says its table declares, and its
+  start, tuples and end its events (D33); `scan/chunked.rs`: the read loop, its carried line,
   unit or streamed row held to the line bound (D164), a streamed row's
   fields handed to its reader's fold (`FieldFold`), what the carry holds past
   its chunk drawn on the run's ledger and given up to it (D158), and the
@@ -207,9 +208,9 @@ extends a map, and what is found wrong with the file
 ([`decisions.md`](decisions.md), "The file map and the preamble").
 
 - **pgdt-model** — `persisted/span.rs`: the spans and their blocks as the
-  cache persists them, each block its header, address and record (D68,
-  D168); `span.rs`: what a map answers of them — its
-  blocks and each one's identity, derived and never persisted (D167), the
+  cache persists them, each block its row syntax, header, address and record
+  (D68, D168), an `INSERT` run a block of its own syntax (D33); `span.rs`: what
+  a map answers of them — its `COPY` blocks, its runs apart, and each block's identity, derived and never persisted (D167), the
   tables they hold rows for, and the partition roots blocks are
   written through, which a read's refusals and the map's findings both read
   (D136), and a re-read's record merged into a block's by one rule (D170);
@@ -226,7 +227,8 @@ pieces and folded back, each block closed, the cache saved on a throttle
 
 - **pgdt-mapping** — `context.rs`, `open.rs`, `forward/`, `whole_file.rs`,
   `backfill.rs`, `interior/`: the pass whole — what it reads and saves under,
-  each block opened under its pass's policy (D170), a map extended from its
+  each block opened under its pass's policy (D170) and each run told what its
+  table declares, each column classed by the codec (D33), a map extended from its
   frontier, each block's rows recorded, the whole-file map and the
   back-fill re-reading what a mapped block lacks, and a block's interior split
   into pieces and folded. Above the codec, since a block it maps is gathered

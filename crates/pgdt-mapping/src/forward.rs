@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::context::PassContext;
 use crate::interior::{Region, RegionOutcome, RegionScan, report_shortfall, scan_region};
-use crate::open::{Pass, Policy, open as open_block};
+use crate::open::{Pass, Policy, open as open_block, open_run};
 
 mod save;
 
@@ -201,7 +201,7 @@ async fn interrupted(ctx: &PassContext<'_>, index: &DumpIndex) -> Result<MapStop
 /// an error is** — see `SaveThrottle`, an interrupt before the first read
 /// included; the two that return before the loop, the map unchanged, save
 /// nothing. **`index.metadata` is restated at each `\connect`ed
-/// database's first `COPY` block** — the first after a change of name, a
+/// database's first `COPY` block or `INSERT` run** — the first after a change of name, a
 /// segment naming the database before it restating nothing (`KD133`) — which per I1 is one of the two boundaries
 /// [`dump_metadata_from_spans`] may be called at, and the only one this loop
 /// stands on.
@@ -335,9 +335,6 @@ pub async fn map_forward(
                     let data_offset = start.data_offset;
                     let header = start.header.clone();
                     builder.on_copy_start(*start);
-                    // **Once per database, not once per block**:
-                    // recomputing at every `CopyStart` would put a third
-                    // whole-index-sized cost in this loop.
                     let db = builder.database().map(str::to_owned);
                     // Whether this block can be the one that settles
                     // `target` — the `CopyEnd` arm's reason to splice for
@@ -347,11 +344,7 @@ pub async fn map_forward(
                     // `\connect` vetoes need the map.
                     open_block_targets =
                         target.is_some_and(|target| target(db.as_deref(), &header));
-                    if metadata_covers.as_ref() != Some(&db) {
-                        let spans = segment.splice(builder.snapshot(boundary), boundary);
-                        index.metadata = Some(Arc::new(dump_metadata_from_spans(&spans)));
-                        metadata_covers = Some(db.clone());
-                    }
+                    restate_metadata(index, &mut metadata_covers, &segment, &builder, boundary);
                     // After the restatement, so the count and the
                     // observer resolve the block against its database's
                     // DDL — the first segment of its name's (`KD133`).
@@ -488,11 +481,21 @@ pub async fn map_forward(
                 Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
                 Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
                 Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
+                // A run opens as a block does, its database's first restating
+                // the metadata (I1), and its reader is told what its table
+                // declares, which its columns are founded over.
+                Event::RunStart(start) => {
+                    let boundary = builder.pending_comment_start().unwrap_or(start.offset);
+                    let table = start.qualified_name();
+                    builder.on_run_start(*start);
+                    restate_metadata(index, &mut metadata_covers, &segment, &builder, boundary);
+                    let db = builder.database();
+                    chunk.declare_run(open_run(&table, index.metadata.as_deref(), db));
+                }
                 // A run's tuples are read by no reader yet: the map keeps its
                 // count, which its end states.
-                Event::RunStart(start) => builder.on_run_start(*start),
                 Event::RunTuple(_) => {}
-                Event::RunEnd(end) => builder.on_run_end(end),
+                Event::RunEnd(end) => builder.on_run_end(*end),
             }
         }
 
@@ -542,6 +545,27 @@ pub async fn map_forward(
     // stopping a query at its settled target.
     tracing::info!(bytes = size, reached_eof = true, "scan complete");
     Ok(MapStop::Reached)
+}
+
+/// **Restate `index.metadata` at the first block or run of its database**
+/// (I1), which `builder` has just opened at `boundary`, where `covers` — the
+/// database the metadata in hand was stated for, `None` for none — is another
+/// (`docs/design/decisions.md`, "D34"). Once per database, not once per
+/// block: recomputing at every block would put a third whole-index-sized cost
+/// in the mapping loop.
+fn restate_metadata(
+    index: &mut DumpIndex,
+    covers: &mut Option<Option<String>>,
+    segment: &Segment,
+    builder: &Builder,
+    boundary: u64,
+) {
+    let db = builder.database().map(str::to_owned);
+    if covers.as_ref() != Some(&db) {
+        let spans = segment.splice(builder.snapshot(boundary), boundary);
+        index.metadata = Some(Arc::new(dump_metadata_from_spans(&spans)));
+        *covers = Some(db);
+    }
 }
 
 /// What closing one `COPY` block asks of the loop that closed it.

@@ -15,9 +15,25 @@
 //! order.
 
 use pgdt_core::internal::BareNumber;
-use pgdt_model::{ColumnDef, DatabaseMetadata};
 
 use super::{Construct, Header, Refusal, Tuple, Value, transcode};
+
+/// **A column a run's table declares**, as the DDL its pass holds declares
+/// it, in the order the server gives them: its name, whether it is generated,
+/// and its class for a bare number, which the crate above that reads types
+/// gives it. What a run's columns are founded over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredColumn {
+    pub name: String,
+    pub generated: bool,
+    pub class: BareNumber,
+}
+
+/// The names a `COPY` of a table declaring `declared` lists: every column
+/// but a generated one, in order — a run's columns where none was founded.
+pub(crate) fn listed(declared: &[DeclaredColumn]) -> Vec<String> {
+    declared.iter().filter(|c| !c.generated).map(|c| c.name.clone()).collect()
+}
 
 /// The columns a run lists, and each one's class for a bare number.
 #[derive(Debug, Clone)]
@@ -56,24 +72,18 @@ type Target = (String, bool);
 
 impl RunColumns {
     /// The columns of a run whose first statement has `header` and `first`
-    /// as its first tuple, its table's declarations looked up in `database`
-    /// and each kept one classed by `class`, and that statement's layout. A
-    /// column with no declaration is a string's, as the server's `column<N>`
-    /// for an unnamed `VALUES` list's is; with no declaration and no column
-    /// list, a position `first` holds `DEFAULT` in is left out.
+    /// as its first tuple, its table declaring `declared` where the DDL
+    /// declares it, and that statement's layout. A column with no
+    /// declaration is a string's, as the server's `column<N>` for an unnamed
+    /// `VALUES` list's is; with no declaration and no column list, a
+    /// position `first` holds `DEFAULT` in is left out.
     pub(crate) fn found(
-        database: Option<&DatabaseMetadata>,
+        declared: Option<&[DeclaredColumn]>,
         header: &Header,
         first: &Tuple<'_>,
-        class: impl Fn(&ColumnDef) -> BareNumber,
     ) -> Result<(Self, Layout), Refusal> {
-        let table = header.qualified_name();
-        let columns: Option<Vec<&ColumnDef>> = database
-            .filter(|db| db.tables.contains_key(&table))
-            .map(|db| db.declared_columns(&table));
-        let declared: Option<Vec<Target>> = columns
-            .as_ref()
-            .map(|columns| columns.iter().map(|c| (c.name.clone(), c.generated)).collect());
+        let positions: Option<Vec<Target>> =
+            declared.map(|columns| columns.iter().map(|c| (c.name.clone(), c.generated)).collect());
         // deficiency: KD186 — a value in a `GENERATED ALWAYS AS IDENTITY`
         // column under no `OVERRIDING SYSTEM VALUE` is read, where the server
         // refuses the statement: the DDL records no identity, `pg_dump`
@@ -82,23 +92,23 @@ impl RunColumns {
         // wherever an identity is `ALWAYS` (`needs_override`). Recording both
         // refuses such a run. **(c) unowned**; promoted by a hand-written run
         // reaching a user.
-        let targets = match (&declared, header.columns.is_empty()) {
+        let targets = match (&positions, header.columns.is_empty()) {
             (None, true) => first
                 .fields
                 .iter()
                 .enumerate()
                 .map(|(k, field)| (format!("column{}", k + 1), field.value == Value::Default))
                 .collect(),
-            _ => targets(declared.as_deref(), header, first)?,
+            _ => targets(positions.as_deref(), header, first)?,
         };
         let mut names = Vec::new();
         let mut classes = Vec::new();
         for (name, _) in targets.iter().filter(|(_, left_out)| !left_out) {
-            let column = columns.as_ref().and_then(|c| c.iter().find(|c| &c.name == name));
-            classes.push(column.map_or(BareNumber::Text, |c| class(c)));
+            let column = declared.and_then(|c| c.iter().find(|c| &c.name == name));
+            classes.push(column.map_or(BareNumber::Text, |c| c.class));
             names.push(name.clone());
         }
-        let run = match declared {
+        let run = match positions {
             Some(declared) => Self { names, classes, positions: Some(declared), declared: true },
             None if header.columns.is_empty() => {
                 Self { names, classes, positions: Some(targets.clone()), declared: false }

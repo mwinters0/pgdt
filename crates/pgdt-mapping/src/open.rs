@@ -1,9 +1,11 @@
 //! **A `COPY` block opened in one place**: what each pass records of a block
 //! and how it reads one, stated as that pass's policy, and turned into the
-//! block's [`Recorder`] here (`docs/design/decisions.md`, "D170").
+//! block's [`Recorder`] here (`docs/design/decisions.md`, "D170") — and what
+//! an `INSERT` run's columns are founded over ([`open_run`]).
 
-use pgdt_codec::internal::counter_for;
+use pgdt_codec::internal::{bare_number, counter_for};
 use pgdt_core::CopyHeader;
+use pgdt_dump::internal::DeclaredColumn;
 use pgdt_model::internal::Recorder;
 use pgdt_model::{DumpMetadata, timescaledb};
 
@@ -137,4 +139,24 @@ pub fn open(
     let streams = !recorder.holds_rows();
     let offers_interior = !records && !serial;
     OpenBlock { recorder, streams, offers_interior }
+}
+
+/// **What the `INSERT` run of `table` declares**, `table` qualified as the
+/// DDL's keys spell it: each of its columns as `metadata` declares it in
+/// `database`, classed for a bare number by its declared type, which the
+/// scanner founds the run's columns over at its first tuple
+/// (`pgdt_dump::ChunkEvents::declare_run`) — `None` where the DDL declares no
+/// such table.
+pub fn open_run(
+    table: &str,
+    metadata: Option<&DumpMetadata>,
+    database: Option<&str>,
+) -> Option<Vec<DeclaredColumn>> {
+    let ddl = metadata?.database(database).filter(|ddl| ddl.tables.contains_key(table))?;
+    let declared = ddl.declared_columns(table).into_iter().map(|column| DeclaredColumn {
+        name: column.name.clone(),
+        generated: column.generated,
+        class: bare_number(&column.declared_type, &ddl.types),
+    });
+    Some(declared.collect())
 }

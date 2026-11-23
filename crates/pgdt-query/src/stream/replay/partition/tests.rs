@@ -139,6 +139,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     let dir = tempfile::tempdir().unwrap();
     let source = LocalFileSource::open(two_blocks(dir.path())).unwrap();
     let block = CopyBlock {
+        syntax: pgdt_model::RowSyntax::Copy,
         header: pgdt_core::parse_copy_header(b"COPY public.t (a, b) FROM stdin;").unwrap(),
         partition_root: None,
         address: BlockAddress {
@@ -244,6 +245,7 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
         }
     }
     let block = CopyBlock {
+        syntax: pgdt_model::RowSyntax::Copy,
         header: pgdt_core::parse_copy_header(b"COPY public.t (a, b) FROM stdin;").unwrap(),
         partition_root: None,
         address: BlockAddress {
@@ -302,6 +304,7 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
 #[test]
 fn sub_streams_get_contiguous_runs_balanced_by_bytes() {
     let block = CopyBlock {
+        syntax: pgdt_model::RowSyntax::Copy,
         header: pgdt_core::parse_copy_header(b"COPY public.t (id) FROM stdin;").unwrap(),
         partition_root: None,
         address: BlockAddress {

@@ -9,7 +9,7 @@ use pgdt_dump::{ScanOptions, check_tiling, dump_metadata_from_spans};
 use pgdt_fixtures::{build_index, build_map};
 use pgdt_io::LocalFileSource;
 use pgdt_model::DiagnosticKind;
-use pgdt_model::{SpanBody, TilingIssue};
+use pgdt_model::{CopyBlock, DataBlock, RowSyntax, Span, SpanBody, TilingIssue};
 
 use pgdt_fixtures::{all_fixtures, edge_cases, edge_cases_fixture, objects_fixture};
 
@@ -114,25 +114,17 @@ async fn data_only_dump_tiles_exactly() {
 /// `public.empty_table` [zero rows — absorbed into the next entry's span, per
 /// `crate::map`'s comment-boundary rules, rather than getting one of its
 /// own], `public.escapes`, `public.generated_column`, `public.widgets`), so
-/// five `Data(InsertRun)` spans, not 132-plus `Unparsed` ones. The value that
+/// five runs, not 132-plus `Unparsed` spans. The value that
 /// matters here is tiling across the embedded-raw-newline row
 /// (`public.escapes` row 10) and the zero-row table.
 #[tokio::test]
 async fn inserts_dump_with_an_embedded_newline_value_still_tiles() {
-    use pgdt_model::DataBlock;
-
     let path = edge_cases_fixture(18, "inserts");
     let (spans, size) = map_of(&path).await;
     assert!(check_tiling(&spans, size).is_empty());
 
-    let runs: Vec<&pgdt_model::InsertRun> = spans
-        .iter()
-        .filter_map(|s| match &s.body {
-            SpanBody::Data(DataBlock::InsertRun(run)) => Some(run),
-            _ => None,
-        })
-        .collect();
-    let tables: Vec<&str> = runs.iter().map(|r| r.table.as_str()).collect();
+    let runs: Vec<&CopyBlock> = spans.iter().filter_map(run_of).collect();
+    let tables: Vec<String> = runs.iter().map(|r| r.header.qualified_name()).collect();
     assert_eq!(
         tables,
         vec![
@@ -143,13 +135,25 @@ async fn inserts_dump_with_an_embedded_newline_value_still_tiles() {
             "public.widgets",
         ]
     );
-    let escapes = runs.iter().find(|r| r.table == "public.escapes").unwrap();
+    let escapes = runs.iter().find(|r| r.header.table == "escapes").unwrap();
     assert_eq!(escapes.record.row_count, 132, "the same 132 codepoint rows tests/scan.rs checks");
+    // Founded over the DDL above the run, as the `COPY` dump's header lists
+    // them: the generated column left out.
+    let generated = runs.iter().find(|r| r.header.table == "generated_column").unwrap();
+    assert_eq!(generated.header.columns, ["id", "a", "b"]);
 
     assert!(
         spans.iter().filter(|s| matches!(s.body, SpanBody::Unparsed)).count() < 20,
         "no more Unparsed spans than framing/DDL lines — INSERT rows must not leak into it"
     );
+}
+
+/// The `INSERT` run `span` holds, if it holds one.
+fn run_of(span: &Span) -> Option<&CopyBlock> {
+    match &span.body {
+        SpanBody::Data(DataBlock::Copy(block)) if block.syntax == RowSyntax::Insert => Some(block),
+        _ => None,
+    }
 }
 
 /// Every `INSERT` run carries the `-- Data for Name: ...` entry that heads
@@ -164,34 +168,31 @@ async fn inserts_dump_with_an_embedded_newline_value_still_tiles() {
 /// documents.
 #[tokio::test]
 async fn every_insert_run_owns_its_data_entry() {
-    use pgdt_model::DataBlock;
-
     let path = edge_cases_fixture(18, "inserts");
     let (spans, _size) = map_of(&path).await;
 
-    let attributed: Vec<(&str, &str, &str)> = spans
+    let attributed: Vec<(String, &str, &str)> = spans
         .iter()
-        .filter_map(|s| match &s.body {
-            SpanBody::Data(DataBlock::InsertRun(run)) => {
-                let toc = s
-                    .toc
-                    .as_ref()
-                    .unwrap_or_else(|| panic!("INSERT run for {} carries no TOC entry", run.table));
-                assert!(s.toc_owned, "INSERT run for {} inherited its entry", run.table);
-                Some((run.table.as_str(), toc.name.as_str(), toc.kind.as_str()))
-            }
-            _ => None,
+        .filter_map(|s| {
+            let run = run_of(s)?;
+            let table = run.header.qualified_name();
+            let toc = s
+                .toc
+                .as_ref()
+                .unwrap_or_else(|| panic!("INSERT run for {table} carries no TOC entry"));
+            assert!(s.toc_owned, "INSERT run for {table} inherited its entry");
+            Some((table, toc.name.as_str(), toc.kind.as_str()))
         })
         .collect();
 
     assert_eq!(
         attributed,
         vec![
-            ("logs.events", "events", "TABLE DATA"),
-            ("public.dropped_column", "dropped_column", "TABLE DATA"),
-            ("public.escapes", "escapes", "TABLE DATA"),
-            ("public.generated_column", "generated_column", "TABLE DATA"),
-            ("public.widgets", "widgets", "TABLE DATA"),
+            ("logs.events".to_owned(), "events", "TABLE DATA"),
+            ("public.dropped_column".to_owned(), "dropped_column", "TABLE DATA"),
+            ("public.escapes".to_owned(), "escapes", "TABLE DATA"),
+            ("public.generated_column".to_owned(), "generated_column", "TABLE DATA"),
+            ("public.widgets".to_owned(), "widgets", "TABLE DATA"),
         ]
     );
 }
@@ -276,8 +277,6 @@ async fn objects_fixture_with_dollar_quoted_function_bodies_tiles_exactly() {
 /// merged span, not two.
 #[tokio::test]
 async fn the_large_object_region_is_one_data_span_on_every_routine_version() {
-    use pgdt_model::DataBlock;
-
     for version in [13, 14, 15, 16, 17, 18] {
         let path = objects_fixture(version, "default");
         let (spans, size) = map_of(&path).await;
@@ -853,8 +852,6 @@ GRANT SELECT ON TABLE public.u TO "PUBLIC";
 /// block after it: the scanner and the run's end lex alike (`pgdt_dump`'s `lex`).
 #[tokio::test]
 async fn an_insert_run_holding_a_dollar_pair_keeps_every_row() {
-    use pgdt_model::DataBlock;
-
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("inserts.sql");
     std::fs::write(
@@ -872,9 +869,6 @@ async fn an_insert_run_holding_a_dollar_pair_keeps_every_row() {
     let data: Vec<(String, u64)> = spans
         .iter()
         .filter_map(|s| match &s.body {
-            SpanBody::Data(DataBlock::InsertRun(run)) => {
-                Some((run.table.clone(), run.record.row_count))
-            }
             SpanBody::Data(DataBlock::Copy(block)) => {
                 Some((block.header.qualified_name(), block.record.row_count))
             }
