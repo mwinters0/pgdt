@@ -41,9 +41,9 @@
 //!
 //! ## What this module owns
 //!
-//! Its children hold a comment block read line by line ([`toc`]), and what
-//! every map is checked for and carries ([`tiling`]); where a statement ends
-//! is the scanner's.
+//! Its children hold a comment block read line by line ([`toc`]), what
+//! every map is checked for and carries ([`tiling`]), and a byte numbered as
+//! psql numbers it ([`line`]); where a statement ends is the scanner's.
 //!
 //! - **Boundaries and classification.** [`Builder`] is the state machine,
 //!   driven directly by [`crate::preamble::scan_preamble`],
@@ -110,12 +110,15 @@
 //! [`SpanBody::AlterTableReference`] exist for rather than generic
 //! [`SpanBody::Framing`]/[`SpanBody::Unparsed`].
 
+mod line;
 mod tiling;
 mod toc;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+pub use self::line::line_at;
+pub(crate) use self::line::newlines_between;
 pub use self::tiling::{
     attach_text, check_tiling, derived_diagnostics, non_seekable_compression_diagnostic,
 };
@@ -650,6 +653,7 @@ impl Builder {
             partition_root,
             address: BlockAddress {
                 header_offset: copy_start.header_offset,
+                line: copy_start.line,
                 data_offset: copy_start.data_offset,
                 terminator_offset: end.terminator_offset,
                 end_offset: end.end_offset,
@@ -772,6 +776,7 @@ impl Builder {
             partition_root,
             address: BlockAddress {
                 header_offset: run.offset,
+                line: run.line,
                 data_offset: run.offset,
                 terminator_offset: end_offset,
                 end_offset,

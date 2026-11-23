@@ -144,6 +144,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
         partition_root: None,
         address: BlockAddress {
             header_offset: 0,
+            line: pgdt_model::FileLine::FIRST,
             data_offset: 33,
             terminator_offset: 42,
             end_offset: 45,
@@ -250,6 +251,7 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
         partition_root: None,
         address: BlockAddress {
             header_offset: 0,
+            line: pgdt_model::FileLine::FIRST,
             data_offset: 33,
             terminator_offset: 42,
             end_offset: 45,
@@ -309,6 +311,7 @@ fn sub_streams_get_contiguous_runs_balanced_by_bytes() {
         partition_root: None,
         address: BlockAddress {
             header_offset: 0,
+            line: pgdt_model::FileLine::FIRST,
             data_offset: 0,
             terminator_offset: 0,
             end_offset: 0,

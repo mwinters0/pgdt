@@ -217,15 +217,16 @@ extends a map, and what is found wrong with the file
   (D68).
 - **pgdt-model** — `persisted/span.rs`: the spans and their blocks as the
   cache persists them, each block its row syntax, header, address and record
-  (D68, D168), an `INSERT` run a block of its own syntax (D33); `span.rs`: what
+  (D68, D168), the address on the line psql numbers its header (D180), an `INSERT` run a block of its own syntax (D33); `span.rs`: what
   a map answers of them — its `COPY` blocks, its runs apart, and each block's identity, derived and never persisted (D167), the
   tables they hold rows for, and the partition roots blocks are
   written through, which a read's refusals and the map's findings both read
   (D136), and a re-read's record merged into a block's by one rule (D170);
   `diagnostic.rs`: what is found wrong with the file, recomputed on load
   rather than persisted.
-- **pgdt-dump** — `map/`: building a map — a comment block read, and what
-  every map is checked for and carries.
+- **pgdt-dump** — `map/`: building a map — a comment block read, what
+  every map is checked for and carries, and a byte numbered as psql numbers a
+  file's lines from the line its block records (D180).
 
 ## The mapping pass
 

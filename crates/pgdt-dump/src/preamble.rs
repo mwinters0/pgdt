@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use crate::cache::{CacheMode, Held, Opened, SourceWatch};
 use crate::ddl::dump_metadata_from_spans;
-use crate::map::{Builder, attach_text, non_seekable_compression_diagnostic};
+use crate::map::{Builder, attach_text, newlines_between, non_seekable_compression_diagnostic};
 use crate::scan::{Event, ScanOptions, scan};
 use pgdt_core::Result;
 use pgdt_io::ByteRangeSource;
-use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, Span, SpanBody, StandardStrings};
+use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, StandardStrings};
 
 /// Scan only far enough to recover the first database's preamble — up to (not
 /// including) the first `COPY` block or `INSERT` run, its TOC comment
@@ -41,14 +41,15 @@ pub async fn scan_preamble(
     // span this scan never closes. The stop retreats to a pending TOC
     // comment's own start rather than guessing the comment's kind, leaving it
     // for the later scan that absorbs it into the `Data` span
-    // (`docs/design/decisions.md`, "D31", "D33").
-    let stop_at = |spans: &Builder, stop: &mut Option<u64>, at: u64| {
-        *stop = Some(spans.pending_comment_start().unwrap_or(at));
+    // (`docs/design/decisions.md`, "D31", "D33"). Kept beside the block's
+    // start and line, which the stop's is counted back from.
+    let stop_at = |spans: &Builder, stop: &mut Option<(u64, u64, FileLine)>, at, line| {
+        *stop = Some((spans.pending_comment_start().unwrap_or(at), at, line));
         ControlFlow::Break(())
     };
     let scanned = scan(source, options, |event| match event {
-        Event::CopyStart(start) => stop_at(&spans, &mut stop, start.header_offset),
-        Event::RunStart(start) => stop_at(&spans, &mut stop, start.offset),
+        Event::CopyStart(start) => stop_at(&spans, &mut stop, start.header_offset, start.line),
+        Event::RunStart(start) => stop_at(&spans, &mut stop, start.offset, start.line),
         Event::Line(line) => {
             spans.feed_line(&line);
             ControlFlow::Continue(())
@@ -81,7 +82,19 @@ pub async fn scan_preamble(
     })
     .await?;
     // Where the scan stopped for a block, or the end it reached.
-    let end = stop.or(scanned.reached).expect("a scan not stopped by its callback reached the end");
+    let (end, line) = match stop {
+        // Counted back from the block's line over the comment's bytes, read
+        // again (`docs/design/decisions.md`, "D180"); none where no comment
+        // is pending.
+        Some((end, at, line)) => {
+            let chunk = options.read.chunk();
+            (end, line.before(newlines_between(source, end..at, chunk).await?))
+        }
+        None => {
+            let end = scanned.reached.expect("a scan not stopped by its callback reached the end");
+            (end, scanned.line)
+        }
+    };
     let roles = spans.roles().clone();
     let tablespaces = spans.tablespaces().clone();
     let mut spans = spans.finish(end);
@@ -93,7 +106,7 @@ pub async fn scan_preamble(
     }
     let metadata = dump_metadata_from_spans(&spans);
     let standard_strings = scanned.standard_strings;
-    Ok(Preamble { metadata, spans, end, standard_strings, roles, tablespaces })
+    Ok(Preamble { metadata, spans, end, standard_strings, line, roles, tablespaces })
 }
 
 /// What [`scan_preamble`] recovered.
@@ -111,6 +124,9 @@ pub struct Preamble {
     /// The `standard_conforming_strings` the file had stated at `end`, which
     /// that scan lexes under (`docs/design/decisions.md`, "D176").
     pub standard_strings: StandardStrings,
+    /// The line `end` stands on, which that scan numbers the lines after it
+    /// from (`docs/design/decisions.md`, "D180").
+    pub line: FileLine,
     /// The roles and tablespaces the preamble referenced
     /// (`DumpIndex::roles`/`tablespaces`'s own partial-scan caveat applies).
     pub roles: BTreeSet<String>,
@@ -176,6 +192,7 @@ async fn preamble_only_watched(
             mut spans,
             end: preamble_end,
             standard_strings,
+            line,
             roles,
             tablespaces,
         } = scan_preamble(source, options).await?;
@@ -185,6 +202,7 @@ async fn preamble_only_watched(
         if preamble_end >= base_index.scanned_through {
             base_index.scanned_through = preamble_end;
             base_index.standard_strings = standard_strings;
+            base_index.line = line;
         }
         // A map of a source whose end is not known yet ends at its watermark:
         // no span can claim bytes nothing has shown exist.

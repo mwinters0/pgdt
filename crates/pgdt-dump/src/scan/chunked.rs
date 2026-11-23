@@ -21,7 +21,7 @@ use pgdt_io::{
     Admission, ByteRangeSource, Extent, Holder, Parallelism, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
     WaitPolicy, internal::memory_budget_display,
 };
-use pgdt_model::StandardStrings;
+use pgdt_model::{FileLine, StandardStrings};
 
 /// Which of a chunk's two spans is being scanned. The carry pass comes first:
 /// the straddling line, then the rest of the chunk in place.
@@ -1187,12 +1187,13 @@ impl ChunkedScanner {
     }
 
     /// Put the scanner back down at `at`, a line start outside any block past
-    /// bytes read elsewhere — where a leader closed a block its workers read.
+    /// bytes read elsewhere — where a leader closed a block its workers read —
+    /// on `line`, which its reader counted them to.
     /// The carry is dropped rather than fixed up, whatever it held being inside
     /// those bytes; the `standard_conforming_strings` reached is kept.
-    pub fn skip_to(&mut self, at: u64) {
-        self.scanner =
-            Scanner::resume(at, None, self.scanner.standard_strings()).held_to(self.line_bound);
+    pub fn skip_to(&mut self, at: u64, line: FileLine) {
+        let strings = self.scanner.standard_strings();
+        self.scanner = Scanner::resume(at, None, strings, line).held_to(self.line_bound);
         self.carry = ChunkCarry::new(self.chunk_size);
         self.kept = Bytes::new();
         self.read_pos = at;
@@ -1304,6 +1305,7 @@ impl<'a> ChunkEvents<'a> {
                         line.bytes(),
                         line.ending(),
                         line.fields(),
+                        line.terminated(),
                     )?)),
                     None => Ok(PassEnd::Next),
                 }
@@ -1485,6 +1487,8 @@ pub struct Scanned {
     /// The `standard_conforming_strings` the file had stated where it
     /// stopped ([`Scanner::standard_strings`]).
     pub standard_strings: StandardStrings,
+    /// The line it stopped on ([`Scanner::line`]).
+    pub line: FileLine,
 }
 
 /// Scan `source` from the beginning, invoking `on_event` for every event, in
@@ -1529,14 +1533,16 @@ where
                 let (offset, chunk_bytes) = chunk.read();
                 let bytes = offset + chunk_bytes.len() as u64;
                 tracing::info!(bytes, reached_eof = false, "preamble scan complete");
-                let standard_strings = chunk.scanner().standard_strings();
-                return Ok(Scanned { reached: None, standard_strings });
+                let (standard_strings, line) =
+                    (chunk.scanner().standard_strings(), chunk.scanner().line());
+                return Ok(Scanned { reached: None, standard_strings, line });
             }
         }
         if let Some(end) = chunked.end().filter(|_| chunked.at_end()) {
             tracing::info!(bytes = end, reached_eof = true, "preamble scan complete");
-            let standard_strings = chunked.scanner().standard_strings();
-            return Ok(Scanned { reached: Some(end), standard_strings });
+            let (standard_strings, line) =
+                (chunked.scanner().standard_strings(), chunked.scanner().line());
+            return Ok(Scanned { reached: Some(end), standard_strings, line });
         }
     }
 }

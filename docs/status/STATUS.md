@@ -27,7 +27,7 @@ quotes a number: every figure is in
 |---|---|---|
 | Streaming row extraction from plain-format dumps, pull mode, resumable | working; every line read up to I71's bound, its terminator included, where one reader can hold it, and one longer refused as a dump no restore reads | `stream.rs`, `stream/`, `batch/`, `pgdt-dump`'s `scan/chunked.rs`; D46–D50, D164 |
 | Typed Arrow columns from `CREATE TABLE` DDL, with per-column resolution diagnostics; `SchemaMode::Strings` for the untyped path | working; `money` stays text by decision (`KD13`), a `bytea_output = escape` dump's `bytea` renders `hex` (D66), and a value a typed column cannot hold reads as NULL by default, or its column as its text, the rest typed, or, told to refuse, refuses a query materializing its column at planning; a field PostgreSQL refuses fails a data-level parse keying it, at the first — an enum's undeclared label where the preamble read its labels exactly (`KD87`), and a NULL a `NOT NULL` refuses — and a query decoding it, an enum's label only under an ordering filter or one comparing an array or composite holding it (`KD88`), unless told to ignore such fields, when a parse goes on past each, its cache recording them per column for a later refusing parse tracking the column to fail on, and a query reads a float past its range as the parse rounds it, the largest of its sign or zero (`KD108`), a `varchar(n)` past its length as written and a NULL a `NOT NULL` refuses as NULL; told to be strict, a parse checks every field of a type it reads, re-reading each block its cache holds that no strict parse checked, and a strict parse and `info --detail` name under each `COPY` block what it does not check, every other listing counting the blocks | `pgtype.rs`, `declared.rs`, `resolve.rs`, `decode.rs`, `value/`, `grammar/`, `statistics/gather/strict.rs`; D37–D45, D103; [`../manual/type-handling.md`](../manual/type-handling.md) |
-| Full byte-exact file map, every byte in exactly one span, verified over every fixture | working; each `COPY` block's longest line recorded | `map.rs`, `map/`; D30–D33, D140 |
+| Full byte-exact file map, every byte in exactly one span, verified over every fixture | working; each `COPY` block's longest line recorded, and each block's and the frontier's line as psql numbers it | `map.rs`, `map/`; D30–D33, D140, D180 |
 | DDL object inventory: TOC enrichment, referenced roles and tablespaces, object census | working; a `--disable-triggers` dump loses data-span attribution (`KD1`) | `map/`, `ddl/`, `preamble.rs`; D31, D36 |
 | Structural cache with source-identity checking and cache-only inspection | working; a cache that cannot be used — another file's, another build's, damaged, or not a pgdt cache — is refused before the dump is read past its first bytes wherever its probe answers, and `--overwrite-unusable-cache` replaces any but the last; a weak signal — an mtime, or a server's `Last-Modified` and `ETag`, and where a source was fetched from — is advisory between runs unless `--strict-identity` binds the term, and a source that changes under an in-flight read aborts a run that then saves and removes nothing, unless `--strict-identity=none` | `cache.rs`, `cache/`; D18–D22; [`../manual/dump-inspection.md`](../manual/dump-inspection.md), "`--strict-identity`: when a moved file should stop the run" and "When `info` says it cannot answer" |
 | Arrays, composites, ranges, multiranges, `int2vector` | typed, decoded and compared structurally; two shapes stay text (`KD3`), and an array inside a composite is decided optimistically (`KD2`) | `value/nested.rs`, `value/nested/`, `pgtype.rs`, `compare.rs`; D43, D45 |
@@ -110,7 +110,7 @@ holds each row's contract.
 - [x] **8.3.3** A run's unreadable-statement record and its first `\v` statement's, and the reason a tuple's row is not written lent beside it as its row is — [notes](../design/roadmap-P8.3.3-unread-record-notes.md)
 - [x] **8.3.4** The partition-order warning, its invariant against `dumpTableData_insert`, and the generated hash-on-enum shape whose reordered types fit — [notes](../design/roadmap-P8.3.4-partition-order-notes.md)
 - [x] **8.3.15** A run's `standard_conforming_strings` on its row-syntax tag, `RowSyntax::Insert { strings }` (cache-format bump), recorded at the run's start; `Scanner::resume` taking the setting from every caller, the map's frontier, a run's tag or the scanner's own, none defaulting to `on` — [notes](../design/roadmap-P8.3.15-run-strings-notes.md)
-- [ ] **8.10** psql's line count in the map: each block's first file line recorded (cache-format bump) and kept by every mapping pass, its resume and its interior pieces, an offset in a run turned into the line psql numbers from it
+- [x] **8.10** psql's line count in the map: each block's first file line recorded (cache-format bump) and kept by every mapping pass, its resume and its interior pieces, an offset in a run turned into the line psql numbers from it — [notes](../design/roadmap-P8.10-line-count-notes.md)
 - [ ] **8.4** The mapping pass records a run: census, statistics, refusals, longest hold, checkpoints each with its line, each mapping-pass reader it teaches taking runs
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
 - [ ] **8.8** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, `\v` read as a vertical tab under a floor of 17, `roadmap.md`'s literal rule amended, the manual's row
@@ -146,3 +146,17 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A reader resuming inside a `COPY` block's rows states `FileLine::FIRST`, a
+  line it does not know** (`8.10`, D180). `Scanner::resume` takes a line from
+  every caller, as it takes the strings (D179); an interior piece and the
+  replay at a row or a resume token know none, read no number, and state the
+  first line (`interior/piece.rs`; `stream/replay.rs`, `UNNUMBERED`), as the
+  piece already states a `header_offset` and a row count nothing reads. Why:
+  a `COPY` row is one line, so the leader counts a region's lines from its
+  rows, and a `COPY` refusal keeps the server's count. Reconsidering means
+  `resume` taking an `Option<FileLine>`, the scanner's line and each block
+  event's `Option` too, and the map builder refusing a `None` — no number
+  that could be wrong, at a branch on every pass building a map; or the
+  replay's resume token recording a line, a format change of its own. `8.5`
+  teaches the replay runs, and states real lines there either way.

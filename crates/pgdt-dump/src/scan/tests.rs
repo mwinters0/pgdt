@@ -152,7 +152,7 @@ fn the_rows_a_restore_reads_are_read_without_their_endings() {
         assert_eq!(got, expected.map(<[u8]>::to_vec), "chunk_size {chunk_size}");
     }
     let interior: &[u8] = b"1\n2\r\n3\n\\.\n";
-    let resumed = Scanner::resume(0, Some((0, 1)), StandardStrings::On);
+    let resumed = Scanner::resume(0, Some((0, 1)), StandardStrings::On, FileLine::FIRST);
     assert_eq!(rows_of(resumed, interior, 3).unwrap(), [&b"1"[..], b"2", b"3"].map(<[u8]>::to_vec));
 }
 
@@ -204,7 +204,7 @@ fn a_terminator_ending_the_file_with_no_lf_is_refused_where_a_restore_refuses_it
             assert_eq!(got.ok(), Some(expected), "{file:?} at chunk_size {chunk_size}");
         }
     }
-    let resumed = Scanner::resume(0, Some((0, 1)), StandardStrings::On);
+    let resumed = Scanner::resume(0, Some((0, 1)), StandardStrings::On, FileLine::FIRST);
     assert!(matches!(
         rows_of(resumed, b"2\n\\.", 3),
         Err(Error::UnendedCopyTerminator { offset: 2, table: None })
@@ -710,5 +710,55 @@ fn a_run_s_end_names_its_first_unread_and_vertical_tab_statements() {
         let (rows, ends) = run_rows(file, chunk_size, &declared);
         assert_eq!(ends, expected, "chunk_size {chunk_size}");
         assert_eq!(rows.len(), 8, "chunk_size {chunk_size}");
+    }
+}
+
+/// **The scanner numbers each line as psql numbers it** (I102), wherever a
+/// chunk boundary falls and whether a row is held or streamed: each block's
+/// and run's start, a run of no rows' included, on the line its offset
+/// begins, and its position at the end on the line past the file's last LF,
+/// a dollar-quoted body's, a large-object region's and a run's lines counted
+/// as any other (`docs/design/decisions.md`, "D180").
+#[test]
+fn the_scanner_numbers_each_line_as_psql_does() {
+    let long = "x".repeat(100);
+    let entry = |table: &str| {
+        format!("--\n-- Data for Name: {table}; Type: TABLE DATA; Schema: public; Owner: o\n--\n\n")
+    };
+    let text = format!(
+        "-- c\r\nCREATE FUNCTION f() RETURNS int AS $$\nSELECT 1;\n$$ LANGUAGE sql;\n\n\
+         COPY public.t (id, v) FROM stdin;\n1\ta\n2\t{long}\n\\.\n\n{}\n{}\
+         INSERT INTO public.t VALUES (3, 'a\nb');\n\nINSERT INTO public.t VALUES (4, 'c');\n\n\
+         BEGIN;\nSELECT pg_catalog.lo_open('1', 131072);\nCOMMIT;\n\nSELECT 1",
+        entry("e"),
+        entry("t"),
+    );
+    let file = text.as_bytes();
+    let line = |offset: u64| FileLine::FIRST.past(&file[..offset as usize]);
+    for chunk_size in [1usize, 3, 7, 16, 64, 4096] {
+        let read = ReadOptions::default().with_chunk_size(chunk_size);
+        let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
+        let mut starts = Vec::new();
+        loop {
+            let mut chunk = chunked.next_chunk_of(file).unwrap();
+            while let Some(event) = chunk.next_event().unwrap() {
+                match event {
+                    Event::CopyStart(start) => {
+                        chunk.stream_rows(true);
+                        starts.push((start.header_offset, start.line));
+                    }
+                    Event::RunStart(start) => starts.push((start.offset, start.line)),
+                    _ => {}
+                }
+            }
+            if chunked.at_end() {
+                break;
+            }
+        }
+        let expected: Vec<_> = starts.iter().map(|&(at, _)| (at, line(at))).collect();
+        assert_eq!(starts.len(), 3, "chunk_size {chunk_size}: the block and both runs");
+        assert_eq!(starts, expected, "chunk_size {chunk_size}");
+        let end = chunked.scanner().line();
+        assert_eq!(end, line(file.len() as u64), "chunk_size {chunk_size}");
     }
 }

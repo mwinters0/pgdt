@@ -28,7 +28,7 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use pgdt_model::StandardStrings;
+use pgdt_model::{FileLine, StandardStrings};
 
 use crate::ddl::parse_qualified_parts;
 use crate::insert::{
@@ -51,6 +51,8 @@ pub struct RunStart {
     /// or, for a run of no statement, just past its entry's last comment
     /// line (`Entry`).
     pub offset: u64,
+    /// The line `offset` begins, as psql numbers it (I102).
+    pub line: FileLine,
     /// The `standard_conforming_strings` the file had stated there, which
     /// its values are read under (I50) and its block's tag records
     /// (`docs/design/decisions.md`, "D179"): the scanner reads a `SET` only
@@ -157,16 +159,16 @@ fn qualified(schema: Option<&str>, table: &str) -> String {
     }
 }
 
-/// The run a line opening `INSERT INTO <table>` at `offset` starts, under
-/// `strings`, and the bytes through the name as its text spells them —
-/// `None` for any other line ([`target`]).
+/// The run a line opening `INSERT INTO <table>` at `at`, its offset and its
+/// number, starts, under `strings`, and the bytes through the name as its
+/// text spells them — `None` for any other line ([`target`]).
 pub(super) fn run_target(
     line: &[u8],
-    offset: u64,
+    (offset, number): (u64, FileLine),
     strings: StandardStrings,
 ) -> Option<(RunStart, Box<[u8]>)> {
     let ((schema, table), prefix) = target(line)?;
-    Some((RunStart { schema, table, offset, strings }, prefix))
+    Some((RunStart { schema, table, offset, line: number, strings }, prefix))
 }
 
 /// A table's schema, where a statement names one, and its name.
@@ -214,8 +216,8 @@ pub(super) struct Entry {
     schema: Option<String>,
     table: String,
     /// Just past its last comment line, the marker's where it has one:
-    /// where its run of no rows is addressed.
-    after: u64,
+    /// where its run of no rows is addressed, and the line that is.
+    after: (u64, FileLine),
     /// Whether a blank line has closed its comment block.
     closed: bool,
 }
@@ -234,9 +236,9 @@ pub(super) enum Entered {
 const DATA_FOR_NAME: &[u8] = b"-- Data for Name: ";
 
 impl Entry {
-    /// The entry a line opens, `end` just past it: a `TABLE DATA` entry's
-    /// `-- Data for Name:` line, `None` for any other.
-    pub fn opened(line: &[u8], end: u64) -> Option<Self> {
+    /// The entry a line opens, `end` just past it, its offset and its line:
+    /// a `TABLE DATA` entry's `-- Data for Name:` line, `None` for any other.
+    pub fn opened(line: &[u8], end: (u64, FileLine)) -> Option<Self> {
         if !line.starts_with(DATA_FOR_NAME) {
             return None;
         }
@@ -250,8 +252,8 @@ impl Entry {
     }
 
     /// Read `line`, which begins between tokens with no statement in flight,
-    /// `end` just past it.
-    pub fn next(&mut self, line: &[u8], end: u64) -> Entered {
+    /// `end` just past it, its offset and its line.
+    pub fn next(&mut self, line: &[u8], end: (u64, FileLine)) -> Entered {
         if Run::blank(line) {
             self.closed = true;
             return Entered::Within;
@@ -281,7 +283,8 @@ impl Entry {
     /// statement.
     pub fn start(&self, strings: StandardStrings) -> RunStart {
         let (schema, table) = (self.schema.clone(), self.table.clone());
-        RunStart { schema, table, offset: self.after, strings }
+        let (offset, line) = self.after;
+        RunStart { schema, table, offset, line, strings }
     }
 }
 

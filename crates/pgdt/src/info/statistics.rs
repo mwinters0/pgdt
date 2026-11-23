@@ -317,6 +317,7 @@ mod tests {
                 partition_root: None,
                 address: BlockAddress {
                     header_offset: 0,
+                    line: pgdt_model::FileLine::FIRST,
                     data_offset: 0,
                     terminator_offset: 0,
                     end_offset: 0,

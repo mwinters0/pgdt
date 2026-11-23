@@ -12,7 +12,7 @@ use pgdt_core::internal::StatisticsScope;
 use crate::diagnostic::DiagnosticExt;
 use crate::{
     ArrayShape, Block, BlockAddress, BlockRecord, BlockStatistics, DataBlock, DatabaseMetadata,
-    Diagnostic, DumpIndex, IgnoredRefusals, RowSyntax, Span, SpanBody, Unrepresentable,
+    Diagnostic, DumpIndex, FileLine, IgnoredRefusals, RowSyntax, Span, SpanBody, Unrepresentable,
 };
 
 /// Per-span cap on stored text (`docs/design/decisions.md`, "D30") — a whole
@@ -46,6 +46,48 @@ impl BlockAddress {
     /// The block's identity ([`BlockId`]), derived from its address.
     pub fn id(&self) -> BlockId {
         BlockId::at_header(self.header_offset)
+    }
+}
+
+impl FileLine {
+    /// The file's first line, where its first byte is.
+    pub const FIRST: Self = Self(1);
+
+    /// The number psql prints.
+    pub fn get(self) -> u64 {
+        self.0
+    }
+
+    /// The line `newlines` LFs after this one's start begins.
+    pub fn after(self, newlines: u64) -> Self {
+        Self(self.0 + newlines)
+    }
+
+    /// The line `newlines` LFs before this one's start begins, which lie in
+    /// the file.
+    pub fn before(self, newlines: u64) -> Self {
+        debug_assert!(newlines < self.0, "a line before the file's first");
+        Self(self.0 - newlines)
+    }
+
+    /// **The line the byte just past `bytes` is on**, `bytes` beginning on
+    /// this one: how an offset inside a block is turned into the line psql
+    /// numbers, counted from its address's ([`BlockAddress::line`]).
+    pub fn past(self, bytes: &[u8]) -> Self {
+        self.after(memchr::memchr_iter(b'\n', bytes).count() as u64)
+    }
+}
+
+impl Default for FileLine {
+    /// [`FileLine::FIRST`]: the line a map of no bytes stands on.
+    fn default() -> Self {
+        Self::FIRST
+    }
+}
+
+impl std::fmt::Display for FileLine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
     }
 }
 

@@ -13,7 +13,7 @@ use pgdt_dump::internal::{Drawing, FieldFold, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
 use pgdt_io::internal::memory_budget_display;
 use pgdt_model::internal::Recorder;
-use pgdt_model::{BlockRecord, DumpIndex, Span, SpanBody, StandardStrings};
+use pgdt_model::{BlockRecord, DumpIndex, FileLine, Span, SpanBody, StandardStrings};
 use tokio_util::sync::CancellationToken;
 
 use crate::context::PassContext;
@@ -266,8 +266,9 @@ pub async fn map_forward(
     // [`scan_region`] grants it around an interior region's workers and
     // restores this policy on the way out.
     announce_read_loop(source, scan_options.read, scan_options.parallelism);
-    // Lexing under the setting the map recorded at its frontier (D176).
-    let resumed = Scanner::resume(start, None, index.standard_strings);
+    // Lexing under the setting the map recorded at its frontier (D176), and
+    // numbering lines from its line there (D180).
+    let resumed = Scanner::resume(start, None, index.standard_strings, index.line);
     let mut chunked = ChunkedScanner::to_source_end(resumed, extent, scan_options.read);
     // Where the file ends, wherever the source has said so: one whose end is
     // not known yet is asked again after each chunk, a read being where it
@@ -318,9 +319,9 @@ pub async fn map_forward(
         }
 
         // Where the leader closed a block the workers scanned, and so where
-        // the serial scanner has to be put back down. `None` for a chunk no
-        // region was taken out of.
-        let mut resume_at: Option<u64> = None;
+        // the serial scanner has to be put back down, and on what line.
+        // `None` for a chunk no region was taken out of.
+        let mut resume_at: Option<(u64, FileLine)> = None;
         while let Some(event) = chunk.next_event()? {
             match event {
                 Event::CopyStart(start) => {
@@ -387,15 +388,18 @@ pub async fn map_forward(
                     report_shortfall(&mut shortfall_reported, outcome.shortfall);
                     match outcome.scan {
                         RegionScan::Closed(end) => {
+                            // The serial scanner stands at the block's
+                            // `data_offset`, no row sets the strings, and
+                            // each row is a line, as is the `\.` a region
+                            // closes on, never the file's end (`KD177`).
+                            let strings = chunk.scanner().standard_strings();
+                            let line = chunk.scanner().line().after(end.row_count + 1);
                             // The workers recorded the rows into the
                             // block's recorder, which this loop handed
                             // none.
                             let watermark = close_open(&mut builder, &mut open, end)?;
                             let settles = target.filter(|_| open_block_targets);
                             open_block_targets = false;
-                            // The serial scanner stands at the block's
-                            // `data_offset`, and no row sets the strings.
-                            let strings = chunk.scanner().standard_strings();
                             match close_copy_block(
                                 ctx,
                                 index,
@@ -403,7 +407,7 @@ pub async fn map_forward(
                                 &mut throttle,
                                 &segment,
                                 settles,
-                                (watermark, strings),
+                                (watermark, strings, line),
                             )
                             .await?
                             {
@@ -413,7 +417,7 @@ pub async fn map_forward(
                                 // so both are dropped — after the event
                                 // loop, where they can be moved at all.
                                 BlockClose::Continue => {
-                                    resume_at = Some(watermark);
+                                    resume_at = Some((watermark, line));
                                     break;
                                 }
                                 BlockClose::Settled => {
@@ -458,7 +462,8 @@ pub async fn map_forward(
                     let settles = target.filter(|_| open_block_targets);
                     open_block_targets = false;
                     let end_offset = close_open(&mut builder, &mut open, *end)?;
-                    let strings = chunk.scanner().standard_strings();
+                    let (strings, line) =
+                        (chunk.scanner().standard_strings(), chunk.scanner().line());
                     match close_copy_block(
                         ctx,
                         index,
@@ -466,7 +471,7 @@ pub async fn map_forward(
                         &mut throttle,
                         &segment,
                         settles,
-                        (end_offset, strings),
+                        (end_offset, strings, line),
                     )
                     .await?
                     {
@@ -508,8 +513,8 @@ pub async fn map_forward(
         // **The leader took a region, so the serial scanner is put back down
         // past it**, `end_offset` being a line start past every byte the
         // carry held.
-        if let Some(at) = resume_at {
-            chunked.skip_to(at);
+        if let Some((at, line)) = resume_at {
+            chunked.skip_to(at, line);
             // The three hints this loop announced still stand: `scan_region`
             // restores `WaitPolicy::NeverWait` on its way out, announces the
             // same `Parallelism`, and never touches the read size.
@@ -540,6 +545,7 @@ pub async fn map_forward(
     index.spans = spans;
     index.scanned_through = size;
     index.standard_strings = chunked.scanner().standard_strings();
+    index.line = chunked.scanner().line();
     index.diagnostics = derived_diagnostics(index, size, source.compression_index().as_ref());
     // **The watch is finished before the save**, which records the map as
     // complete, so a later run never trusts bytes that fail their own check
@@ -612,7 +618,8 @@ fn close_open(
 }
 
 /// Do everything [`map_forward`] owes once a `COPY` block has closed at
-/// `watermark` ([`close_open`]), the file having stated `strings` there: the
+/// `watermark` ([`close_open`]), the file having stated `strings` there, on
+/// `line`: the
 /// splice, the throttled save, and the early-stop check. **One body, two call sites** — the serial scanner's
 /// `CopyEnd` and a region [`scan_region`] closed
 /// (`docs/design/decisions.md`, "D52") — and
@@ -626,7 +633,7 @@ async fn close_copy_block(
     throttle: &mut SaveThrottle,
     segment: &Segment,
     settles: Option<Target<'_>>,
-    (watermark, strings): (u64, StandardStrings),
+    (watermark, strings, line): (u64, StandardStrings, FileLine),
 ) -> Result<BlockClose> {
     // The second of the guard's two check points (`docs/design/decisions.md`,
     // "D63"): the two together bound the response by the shorter of a chunk
@@ -647,6 +654,7 @@ async fn close_copy_block(
         if watermark >= index.scanned_through {
             index.scanned_through = watermark;
             index.standard_strings = strings;
+            index.line = line;
         }
     }
     // Only a block `target_settled` counts can turn it from false to true, and

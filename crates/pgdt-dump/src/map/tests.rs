@@ -3,8 +3,8 @@ use crate::insert::DeclaredColumn;
 use crate::scan::{Event, Scanner};
 use pgdt_core::BlockHeader;
 use pgdt_model::{
-    CompressedContainer, DataBlock, DiagnosticKind, Finding, LabelPlacement, RowSyntax, Span,
-    SpanBody, StandardStrings, TocHeader, TypeKind,
+    CompressedContainer, DataBlock, DiagnosticKind, FileLine, Finding, LabelPlacement, RowSyntax,
+    Span, SpanBody, StandardStrings, TocHeader, TypeKind,
 };
 
 /// Feed `lines`, `\n`-joined from `*offset`, through a scanner resumed
@@ -22,7 +22,9 @@ fn feed_to(builder: &mut Builder, offset: &mut u64, lines: &[&str], eof: bool) {
         text.extend_from_slice(line.as_bytes());
         text.push(b'\n');
     }
-    let mut scanner = Scanner::resume(*offset, None, StandardStrings::On);
+    // Numbering from the first line wherever it resumes: no test feeding
+    // through here reads a block's line.
+    let mut scanner = Scanner::resume(*offset, None, StandardStrings::On, FileLine::FIRST);
     while let Some(event) = scanner.next_event(&text, eof).unwrap() {
         match event {
             Event::Line(line) => builder.feed_line(&line),
@@ -128,6 +130,7 @@ fn a_data_entry_keeps_its_own_span_when_disable_triggers_intervenes() {
         },
         header_offset,
         data_offset: header_offset + 32,
+        line: FileLine::FIRST,
     });
     let terminator_offset = header_offset + 48;
     let end_offset = terminator_offset + 3;
@@ -355,7 +358,7 @@ fn a_run_s_tag_records_the_strings_it_opened_under() {
         tags(Scanner::new()),
         [("a".into(), insert(off)), ("empty".into(), insert(off)), ("b".into(), insert(on))]
     );
-    let resumed = |strings| tags(Scanner::resume(offset_of(1), None, strings));
+    let resumed = |strings| tags(Scanner::resume(offset_of(1), None, strings, FileLine::FIRST));
     assert_eq!(resumed(off)[0], ("a".into(), insert(off)));
     assert_eq!(resumed(on)[0], ("a".into(), insert(on)));
 }
@@ -517,6 +520,7 @@ fn a_data_span_carries_the_toc_header_its_data_for_name_comment_parsed_to() {
         },
         header_offset,
         data_offset: header_offset + 32,
+        line: FileLine::FIRST,
     });
     let terminator_offset = header_offset + 48;
     let end_offset = terminator_offset + 3;
@@ -664,6 +668,7 @@ fn a_copy_block_with_no_comment_of_its_own_resets_inheritance() {
         },
         header_offset,
         data_offset: header_offset + 32,
+        line: FileLine::FIRST,
     });
     let terminator_offset = header_offset + 48;
     let end_offset = terminator_offset + 3;
@@ -960,6 +965,7 @@ fn snapshot_tiles_the_prefix_seen_so_far_at_every_copy_end() {
         },
         header_offset,
         data_offset: header_offset + 32,
+        line: FileLine::FIRST,
     });
     let terminator_offset = header_offset + 48;
     let end_offset = terminator_offset + 3;

@@ -468,9 +468,11 @@ async fn record_rows(
     streams: bool,
 ) -> Result<Option<CopyEnd>> {
     let (source, cancel) = (ctx.source, ctx.cancel);
-    // A `COPY` block's rows, which no `standard_conforming_strings` reads.
+    // A `COPY` block's rows, which no `standard_conforming_strings` reads,
+    // from the line after its header's.
     let in_copy = Some((block.address.header_offset, 0));
-    let scanner = Scanner::resume(block.address.data_offset, in_copy, StandardStrings::On);
+    let line = block.address.line.after(1);
+    let scanner = Scanner::resume(block.address.data_offset, in_copy, StandardStrings::On, line);
     let mut chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
     let mut holder = ctx.ledger.holder();
     loop {

@@ -162,6 +162,7 @@ impl ColdPass<'_> {
             if preamble.end >= index.scanned_through {
                 index.scanned_through = preamble.end;
                 index.standard_strings = preamble.standard_strings;
+                index.line = preamble.line;
             }
             attach_text(source, &mut index.spans).await?;
             mode.save(watch, source, &index).await?;

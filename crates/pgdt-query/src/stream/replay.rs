@@ -22,7 +22,7 @@ use pgdt_core::internal::{RawRow, RowSplit, validated_prefix};
 use pgdt_dump::internal::{Drawing, announce_read_loop};
 use pgdt_dump::{ChunkedScanner, Event, Row, Scanner};
 use pgdt_io::{Admission, ByteRangeSource, Holder, Ledger};
-use pgdt_model::{BlockId, StandardStrings};
+use pgdt_model::{BlockId, FileLine, StandardStrings};
 
 use self::dynamic::{DynamicRead, Skip};
 use self::plan::{ReplayPlan, charged, resolve_for_query};
@@ -38,6 +38,11 @@ use crate::prune::SortedStop;
 /// blocks, the accessors holding no run, and no
 /// `standard_conforming_strings` reads a `COPY` row.
 const COPY_ONLY: StandardStrings = StandardStrings::On;
+
+/// What a replay's scanner numbers lines from where it resumes inside a
+/// block's rows, or at a token, knowing no line there: it reads no line's
+/// number, a `COPY` refusal keeping the server's count of its rows.
+const UNNUMBERED: FileLine = FileLine::FIRST;
 
 /// Pass 2, for one sub-stream: replay `segments` in file order, in batches of
 /// at most `max_rows` rows and whatever else `plan.query_options` bounds them
@@ -193,7 +198,9 @@ pub(super) fn replay<'a>(
             let scanner = match resumed.filter(|_| resumes_here) {
                 Some(scanner) => scanner,
                 None => match segment.entry {
-                    SegmentEntry::Header => Scanner::resume(segment.start, None, COPY_ONLY),
+                    SegmentEntry::Header => {
+                        Scanner::resume(segment.start, None, COPY_ONLY, address.line)
+                    }
                     SegmentEntry::Interior => {
                         // Where this piece's first row starts — and whether
                         // it has one at all. A row starting past its limit is
@@ -230,7 +237,8 @@ pub(super) fn replay<'a>(
                             &plan,
                             max_rows,
                         )?);
-                        Scanner::resume(row_start, Some((address.header_offset, 0)), COPY_ONLY)
+                        let in_copy = Some((address.header_offset, 0));
+                        Scanner::resume(row_start, in_copy, COPY_ONLY, UNNUMBERED)
                     }
                 },
             };
@@ -718,6 +726,7 @@ fn resume_state(
         token.offset,
         token.in_copy.as_ref().map(|ic| (ic.header_offset, ic.rows_in_block)),
         COPY_ONLY,
+        UNNUMBERED,
     );
     let active = token
         .in_copy

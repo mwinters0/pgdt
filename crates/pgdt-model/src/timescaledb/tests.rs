@@ -32,6 +32,7 @@ fn block(table: &str, columns: &str, rows: &[&str]) -> Span {
         partition_root: None,
         address: BlockAddress {
             header_offset: 0,
+            line: crate::FileLine::FIRST,
             data_offset: 0,
             terminator_offset: 0,
             end_offset: 0,
@@ -72,6 +73,7 @@ fn index(spans: Vec<Span>, extension: bool) -> DumpIndex {
         spans,
         scanned_through: 0,
         standard_strings: Default::default(),
+        line: Default::default(),
         metadata: Some(Arc::new(DumpMetadata { databases: vec![database] })),
         roles: Default::default(),
         tablespaces: Default::default(),

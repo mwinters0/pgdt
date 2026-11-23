@@ -69,6 +69,7 @@ async fn write_truncated_cache(
         spans,
         scanned_through: frontier,
         standard_strings: full.standard_strings,
+        line: pgdt_model::FileLine::FIRST.past(&std::fs::read(dump).unwrap()[..frontier as usize]),
         metadata: Some(std::sync::Arc::new(metadata)),
         roles: full.roles.clone(),
         tablespaces: full.tablespaces.clone(),

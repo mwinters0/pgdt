@@ -36,7 +36,7 @@ pub mod internal {
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::cache::store::{load, load_offline, save};
     pub use crate::insert::DeclaredColumn;
-    pub use crate::map::{Builder, derived_diagnostics, finish_block};
+    pub use crate::map::{Builder, derived_diagnostics, finish_block, line_at};
     pub use crate::preamble::{Preamble, scan_preamble};
     /// [`ReadOptions`](crate::ReadOptions) at a line bound a test states.
     #[cfg(any(test, feature = "test-support"))]

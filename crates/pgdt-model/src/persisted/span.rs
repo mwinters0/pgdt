@@ -326,7 +326,8 @@ pub struct Block {
 }
 
 /// **Where a block is in a plain dump**: its four absolute file offsets, its
-/// identity derived from the header's ([`BlockAddress::id`]). A run has no
+/// identity derived from the header's ([`BlockAddress::id`]), and the line
+/// its header begins on. A run has no
 /// header line and no terminator: its header and data offsets are both its
 /// first `INSERT INTO` byte, and its terminator and end offsets both just
 /// past the last line it read.
@@ -334,6 +335,11 @@ pub struct Block {
 pub struct BlockAddress {
     /// Absolute file offset of the `C` in `COPY`.
     pub header_offset: u64,
+    /// **The line `header_offset` begins**, as psql numbers a file's lines
+    /// (I102): what a line inside the block is counted from
+    /// ([`FileLine::past`]), recorded by every pass that maps it
+    /// (`docs/design/decisions.md`, "D180").
+    pub line: FileLine,
     /// Absolute file offset of the block's first data byte.
     pub data_offset: u64,
     /// Absolute file offset of the `\.` terminator line.
@@ -341,6 +347,14 @@ pub struct BlockAddress {
     /// Absolute file offset just past the terminator line.
     pub end_offset: u64,
 }
+
+/// **A line of a dump file, as psql numbers it** (I102): the first is 1, and
+/// each LF before a byte puts it on the next — the number a restore's
+/// `psql:<file>:<line>` prefix names, `COPY` data lines counted as any other.
+/// What it reads off is `crate::span`'s ([`FileLine::past`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct FileLine(pub(crate) u64);
 
 /// **What a pass found reading a block's rows**: their count, and whatever
 /// else the pass recorded of them. Carries no address: every offset in it is
@@ -445,6 +459,9 @@ pub struct DumpIndex {
     /// `scanned_through`, which a pass resuming there lexes under
     /// (`docs/design/decisions.md`, "D176").
     pub standard_strings: StandardStrings,
+    /// The line `scanned_through` stands on, which a pass resuming there
+    /// numbers the lines after it from (`docs/design/decisions.md`, "D180").
+    pub line: FileLine,
     /// Dump-level preamble metadata — see [`DumpMetadata`]. `None` for a
     /// `DumpIndex` built by hand without it, and for a mapping run interrupted before
     /// its preamble prepass was whole. A derived

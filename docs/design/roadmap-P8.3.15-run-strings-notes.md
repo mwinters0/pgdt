@@ -10,7 +10,7 @@ setting it opened under (D179).
   at the run's `RunStart`, which now carries it (`RunStart::strings`), a run
   of no statement's included; `Run::new` reads its tuples under it. Test for
   a run with `RowSyntax::is_insert`, the variant carrying a field.
-- **`Scanner::resume(offset, in_copy, strings)`** takes the setting from
+- **`Scanner::resume`'s `strings`** is the setting, taken from
   every caller, and `with_standard_strings` is gone: `map_forward` passes the
   map's frontier (D176), `ChunkedScanner::skip_to` the scanner's own, and the
   readers of `COPY` rows alone `On` — the back-fill (`backfill.rs`,

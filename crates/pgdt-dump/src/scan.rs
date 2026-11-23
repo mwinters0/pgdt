@@ -54,7 +54,7 @@ use crate::lex::{Region, opens_with_line_comment, standard_conforming_strings};
 use pgdt_core::{BlockHeader, is_terminator, parse_copy_header};
 use pgdt_core::{Error, LINE_BOUND, LineOf, Result, RowEndingRefusal};
 use pgdt_model::internal::BlockIdExt;
-use pgdt_model::{BlockId, LongestLine, StandardStrings};
+use pgdt_model::{BlockId, FileLine, LongestLine, StandardStrings};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use self::chunked::with_line_bound;
@@ -75,6 +75,8 @@ pub struct CopyStart {
     /// Absolute file offset of the first data byte, just past the header
     /// line's newline.
     pub data_offset: u64,
+    /// The line the header is on, as psql numbers it (I102).
+    pub line: FileLine,
 }
 
 impl CopyStart {
@@ -530,6 +532,11 @@ pub struct Scanner {
     /// statement in flight's parentheses are. Always between tokens while
     /// `state` is `InCopy`: a header line begins and ends there.
     statement: StatementScan,
+    /// The line it started on, and the LFs it has scanned since: what
+    /// [`line`](Self::line) numbers its position from
+    /// (`docs/design/decisions.md`, "D180").
+    origin: FileLine,
+    newlines: u64,
     /// How the open block's rows are held to its first row's ending; read
     /// only while `state` is `InCopy`.
     endings: Endings,
@@ -563,6 +570,8 @@ impl Scanner {
             bound: LINE_BOUND,
             state: State::Outside,
             statement: StatementScan::new(true),
+            origin: FileLine::FIRST,
+            newlines: 0,
             endings: Endings::Unchecked,
             streams_rows: false,
             longest: NO_ROW,
@@ -588,11 +597,24 @@ impl Scanner {
     /// under `off` lexes alike under either (I50), and a value it holds does
     /// not.
     ///
+    /// It numbers the lines past `offset` from `line`, the one `offset`
+    /// stands on, which every caller states too: the map's frontier for the
+    /// mapping pass's resume, and a block's for a reader resuming at its
+    /// address (`docs/design/decisions.md`, "D180"). One resumed inside a
+    /// block's rows that knows no line states [`FileLine::FIRST`], numbering
+    /// from its own start, and reads no number: a `COPY` row is one line, and
+    /// a block's rows are counted by their reader.
+    ///
     /// **A scanner resumed inside a block checks none of its row endings**:
     /// the pass that entered the block at its header did, and what is resumed
     /// is a block that pass mapped. One entered at a later header checks that
     /// block's.
-    pub fn resume(offset: u64, in_copy: Option<(u64, u64)>, strings: StandardStrings) -> Self {
+    pub fn resume(
+        offset: u64,
+        in_copy: Option<(u64, u64)>,
+        strings: StandardStrings,
+        line: FileLine,
+    ) -> Self {
         let state = match in_copy {
             Some((header_offset, rows)) => State::InCopy { rows, header_offset },
             None => State::Outside,
@@ -604,6 +626,8 @@ impl Scanner {
             bound: LINE_BOUND,
             state,
             statement: StatementScan::new(strings.is_on()),
+            origin: line,
+            newlines: 0,
             endings: Endings::Unchecked,
             streams_rows: false,
             longest: NO_ROW,
@@ -615,6 +639,13 @@ impl Scanner {
     /// it states one, or what it was resumed under.
     pub fn standard_strings(&self) -> StandardStrings {
         self.statement.standard_strings().into()
+    }
+
+    /// **The line its [`position`](Self::position) stands on**, as psql
+    /// numbers a file's lines (I102): the one it started on, past each LF it
+    /// has scanned.
+    pub fn line(&self) -> FileLine {
+        self.origin.after(self.newlines)
     }
 
     /// The same scanner, holding a unit to `bound` in place of I71's: its
@@ -752,13 +783,14 @@ impl Scanner {
     /// it ([`StreamedLine`]): `len` bytes from [`position`](Self::position),
     /// which stands at a buffer's start, of `fields` fields, ending as
     /// `ending`, which is held to the block's first row's ending as a row's
-    /// is. Never the terminator: a loop streams only a line longer than `\.`
-    /// with a CR.
+    /// is, an LF ending it where `terminated`. Never the terminator: a loop
+    /// streams only a line longer than `\.` with a CR.
     pub(crate) fn streamed_row(
         &mut self,
         len: u64,
         ending: RowEnding,
         fields: usize,
+        terminated: bool,
     ) -> Result<Event<'static>> {
         debug_assert_eq!(self.pos, 0, "a streamed row is consumed between two buffers");
         let State::InCopy { rows, header_offset } = self.state else {
@@ -768,6 +800,7 @@ impl Scanner {
         self.endings.hold(ending, rows, line_offset)?;
         self.measure(line_offset, len);
         self.base += len;
+        self.newlines += u64::from(terminated);
         self.state = State::InCopy { rows: rows + 1, header_offset };
         Ok(Event::StreamedRow(StreamedRow { offset: line_offset, index: rows, len, fields }))
     }
@@ -798,6 +831,13 @@ impl Scanner {
         run.end = self.base + self.pos as u64;
         let held = run.held_from();
         self.hold(held)
+    }
+
+    /// Step back over the line just scanned, `advance` bytes holding
+    /// `newline` LFs, so it is read again.
+    fn step_back(&mut self, (advance, newline): (usize, u64)) {
+        self.pos -= advance;
+        self.newlines -= newline;
     }
 
     /// Start the run of no statement an [`Entry`] ended with, at `start`.
@@ -912,13 +952,20 @@ impl Scanner {
             let line = line.strip_suffix(b"\r").unwrap_or(line);
 
             let line_offset = self.position();
+            let line_at = self.line();
+            // Each LF scanned puts the position on the next line, and a line
+            // stepped back over to be read again takes its LF back
+            // (`step_back`).
+            let newline = u64::from(advance > unstripped.len());
             self.pos += advance;
+            self.newlines += newline;
+            let unread = (advance, newline);
 
             match self.state {
                 State::Outside => {
                     let between_tokens = *self.statement.region() == Region::Code;
                     let next_token = between_tokens && !self.statement.in_flight();
-                    let end = self.position();
+                    let end = (self.position(), self.line());
                     if let Some(entry) = &mut self.entry {
                         match next_token.then(|| entry.next(line, end)) {
                             Some(Entered::Within) => {}
@@ -926,7 +973,7 @@ impl Scanner {
                                 let start = entry.start(self.statement.standard_strings().into());
                                 self.entry = None;
                                 // Read again, ending the run of no rows.
-                                self.pos -= advance;
+                                self.step_back(unread);
                                 return Ok(Some(self.start_statementless(start)));
                             }
                             Some(Entered::Followed) | None => self.entry = None,
@@ -938,13 +985,14 @@ impl Scanner {
                     // a line of another statement never opens one.
                     let strings = self.standard_strings();
                     if next_token
-                        && let Some((start, prefix)) = run_target(line, line_offset, strings)
+                        && let Some((start, prefix)) =
+                            run_target(line, (line_offset, line_at), strings)
                     {
                         let run = Run::new(&start, prefix);
                         self.state = State::InRun(Box::new(run));
                         // Read again inside the run, once its reader has
                         // said what its table declares (`declare_run`).
-                        self.pos -= advance;
+                        self.step_back(unread);
                         return Ok(Some(Event::RunStart(Box::new(start))));
                     }
                     if between_tokens && opens_with_line_comment(line) {
@@ -1004,6 +1052,7 @@ impl Scanner {
                             header,
                             header_offset: line_offset,
                             data_offset: self.position(),
+                            line: line_at,
                         }))));
                     }
                     // Line-anchored and exact, the same as `\.` below — see
@@ -1077,7 +1126,7 @@ impl Scanner {
                     };
                     if ends {
                         // The line is read again outside the run.
-                        self.pos -= advance;
+                        self.step_back(unread);
                         return self.end_run().map(Some);
                     }
                     self.run_line(buf, line_offset, unstripped)?;

@@ -332,6 +332,7 @@ async fn map_file_watched(
                 index.tablespaces.extend(preamble.tablespaces);
                 index.scanned_through = preamble.end;
                 index.standard_strings = preamble.standard_strings;
+                index.line = preamble.line;
                 ctx.save(&index).await?;
             }
             // **Nothing to bank, so nothing is written.** The prepass holds

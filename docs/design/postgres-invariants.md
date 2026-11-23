@@ -6333,3 +6333,41 @@ done
 ```
 
 It prints `2 1` at every major.
+
+## I102 — psql numbers a file's lines from 1, one more past each LF, a `COPY` block's data lines included
+
+**Claim.** psql reading a dump with `-f` numbers its lines as its `psql:<file>:<line>:`
+prefix names them: the first is 1, and each line read, its LF ending it, puts the next
+on one more. A `COPY … FROM stdin` block's data lines, its `\.` line included, are read
+from the same stream and counted alike, and `\connect` resets nothing. So the line a
+byte is on is one past the LFs before it.
+
+**Proof.** `src/bin/psql/mainloop.c`, `MainLoop`: `pset.lineno = 0` on entry, and
+`pset.lineno++` once per line `gets_fromFile` returns, which reads up to an LF or the
+file's end. `src/bin/psql/copy.c`, `handleCopyIn`: `pset.lineno++` once per data line
+read from `pset.cur_cmd_source`, the `\.` line's included (v15 on: inside `if
+(buf[buflen - 1] == '\n')`; v13 and v14: after each line's reads). `\connect` (`command.c`) reconnects within the same
+`MainLoop`.
+
+**Scope limit.** A file holding a NUL byte or a line `gets_fromFile` cannot hold is
+not one `pg_dump` writes; nothing here models either.
+
+**Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.7, v19.0 (source);
+every fixture's blocks, frontier and the prepass's stop held to a naive count of LFs
+(`crates/pgdt-mapping/tests/lines.rs`).
+
+**Relied on by:** `decisions.md` ("D180"): `BlockAddress::line`, `DumpIndex::line`
+and `Scanner::line`, and an offset numbered from them (`pgdt_dump`'s `map/line.rs`).
+
+**Re-verify.**
+
+```sh
+cd /mnt/wd12t/upstream/postgres
+for v in release-v*; do
+  echo "$v $(grep -c 'pset.lineno++' $v/src/bin/psql/mainloop.c)" \
+    "$(grep -c 'pset.lineno++' $v/src/bin/psql/copy.c)" \
+    "$(grep -c 'pset.lineno = 0' $v/src/bin/psql/mainloop.c)"
+done
+```
+
+It prints `1 1 1` at every major.

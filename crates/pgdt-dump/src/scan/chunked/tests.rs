@@ -226,7 +226,7 @@ fn a_row_sits_in_its_span_at_its_offset() {
 
 /// A scanner put down past bytes read elsewhere reads on from there, its
 /// carry dropped: the events after `skip_to` are those of the file from
-/// that line on.
+/// that line on, and its lines are numbered from the line it was put on.
 #[test]
 fn skip_to_reads_on_from_a_line_past_the_carry() {
     let file = control();
@@ -239,7 +239,8 @@ fn skip_to_reads_on_from_a_line_past_the_carry() {
     let mut chunk = chunked.feed(Bytes::copy_from_slice(&file[..5]), None);
     while chunk.next_event().unwrap().is_some() {}
     assert!(chunked.carried() > 0);
-    chunked.skip_to(at);
+    let line = FileLine::FIRST.past(&file[..at as usize]);
+    chunked.skip_to(at, line);
     assert_eq!(chunked.carried(), 0);
     let mut events = Vec::new();
     let mut chunk = chunked.feed(Bytes::copy_from_slice(&file[at as usize..]), None);
@@ -248,6 +249,8 @@ fn skip_to_reads_on_from_a_line_past_the_carry() {
     }
     assert!(chunked.at_end());
     assert_eq!(events, reference);
+    // And numbers the lines on from the one it was put down on.
+    assert_eq!(chunked.scanner().line(), FileLine::FIRST.past(&file));
 }
 
 /// With nothing carried the chunk is scanned whole, where it lies: no

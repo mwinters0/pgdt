@@ -145,6 +145,7 @@ fn a_segment_resumes_from_the_row_its_pause_left() {
         partition_root: None,
         address: BlockAddress {
             header_offset: 10,
+            line: pgdt_model::FileLine::FIRST,
             data_offset: 40,
             terminator_offset: 400,
             end_offset: 403,
