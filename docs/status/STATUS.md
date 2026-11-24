@@ -113,7 +113,8 @@ holds each row's contract.
 - [x] **8.10** psql's line count in the map: each block's first file line recorded (cache-format bump) and kept by every mapping pass, its resume and its interior pieces, an offset in a run turned into the line psql numbers from it — [notes](../design/roadmap-P8.10-line-count-notes.md)
 - [x] **8.4** A run's longest hold: what its read holds at each line's end — a tuple's `(` to the LF of the line ending it, or a line longer than any hold — measured by the scanner, stated by its end and recorded by every pass that maps it (cache-format bump) — [notes](../design/roadmap-P8.4-longest-hold-notes.md)
 - [x] **8.4.1** A run's checkpoints, each with its line: the tuple starts a reader resumes a run at, placed by the scanner a fixed spacing apart at every level and recorded by every pass that maps it, each holding what a resume there needs, a scanner resumed at each held to the run's forward read over every fixture (cache-format bump) — [notes](../design/roadmap-P8.4.1-checkpoints-notes.md)
-- [ ] **8.4.2** A run's rows recorded: each written row handed to its block's recorder by the forward and eager passes — census, statistics and a strict parse's check — its groups starting at checkpoints, a data-level run's placed at each group's start, and a run holding an unwritten tuple or a `\v` keeping nothing a read could contradict, a run's refused field raised as a block's, its naming `8.4.3`'s
+- [ ] **8.4.5** A run's checkpoints on the group windows: the first tuple in each window of the run's data, the run's first needing none and a `DEFAULT VALUES` tuple's at its statement's start, a head of none, each run's window stated by the pass — the smaller of `RUN_CHECKPOINT_SPACING` and the size it gathers the block at — so a parallel piece places what the serial pass does and a finer re-read only adds; D181 rewritten (cache-format bump)
+- [ ] **8.4.2** A run's rows recorded: each written row handed to its block's recorder by the forward and eager passes — census, statistics and a strict parse's check — each group's start a checkpoint at every size, asserted, and a run holding an unwritten tuple or a `\v` keeping nothing a read could contradict, a run's refused field raised as a block's, its naming `8.4.3`'s
 - [ ] **8.4.3** A run's refused field: a row's `refused` indexes and a field its type's `*_in` refuses, raised as its statement closes under each value mode, named by its `;` line, its tuple's place in its statement and its offset
 - [ ] **8.4.4** The back-fill takes a run: re-read from its header under its tag and its address's line, a request's statistics and a strict parse's re-check reaching runs as blocks
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
@@ -150,18 +151,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A data-level run's checkpoints at its row groups' starts are `8.4.2`'s,
-  not `8.4.1`'s.** `8.4.1`'s row placed them "a row group's start where the
-  pass gathers, a fixed spacing elsewhere", but no pass gathers a run's rows
-  until `8.4.2` hands them to the recorder, so there is no group start to
-  place one at. The scanner places them a fixed spacing apart at every level
-  (`RUN_CHECKPOINT_SPACING`, a row group's default size; D181), `8.4.1`'s row
-  is rewritten to that and ticked, and `8.4.2`'s gains "a data-level run's
-  placed at each group's start". Reconsidering: `8.4.2` could instead cut a
-  run's groups only at the spaced checkpoints, the spec's "each row group's
-  start at the data level" then holding by construction at the default size
-  and a stated finer size cut no finer than the spacing — D181's `Reopens`;
-  or `8.4.1` reopened to give the scanner an entry placing one where a pass
-  asks.
-

@@ -2,10 +2,9 @@
 
 Slice 8.4.1 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "The row
 unit, and the positions the map records", rewritten to the fixed spacing at
-every level: a data-level run's checkpoints at its row groups' starts move to
-`8.4.2`, which builds the groups
-([history](../status/history/2026-11-24.md), "P8.4.1: a data-level run's
-checkpoints move to `8.4.2`"). A cache-format bump (`CACHE_FORMAT_VERSION`
+every level, which `8.4.5` replaces with the gatherer's windows
+([history](../status/history/2026-11-24.md), "Decisions reviewed: a run's
+checkpoints on the group windows, `8.4.5` earned"). A cache-format bump (`CACHE_FORMAT_VERSION`
 100): a run's record keeps its checkpoints (D181).
 
 ## What the next slices inherit
@@ -24,9 +23,11 @@ checkpoints move to `8.4.2`"). A cache-format bump (`CACHE_FORMAT_VERSION`
   to as a resumed `COPY` reader reads to its block's. The first event is the
   checkpoint's `RunTuple`, at its row index; no `RunStart` is handed out.
 - **The spacing is `RUN_CHECKPOINT_SPACING`**, a `ReadOptions` field only a
-  test moves (`internal::with_checkpoint_spacing`), like the line bound. Where
-  `8.4.2` cuts a run's groups, it either cuts them at these or tells the
-  scanner where to place one; the scanner has no such entry today.
+  test moves (`internal::with_checkpoint_spacing`), like the line bound. It
+  drifts from the last checkpoint, so it misses group starts; `8.4.5` places
+  them on the gatherer's windows instead
+  ([history](../status/history/2026-11-24.md), "Decisions reviewed: a run's
+  checkpoints on the group windows, `8.4.5` earned").
 - **A resumed run founds its columns at its first tuple, then orders them as
   the block lists them** (`RunColumns::ordered`), so a hand-written run whose
   later statement names its columns in another order is laid out in the
