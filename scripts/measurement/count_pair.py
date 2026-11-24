@@ -70,6 +70,14 @@ COUNT_PAIR_LONG_INPUTS: tuple[str, ...] = tuple(
 #: the floor and the bound have no row**: each adds work per chunk or per
 #: plan, and D108's trigger is per row or byte; a per-row change is priced on
 #: the control rows, the four long rows holding too few rows to resolve one.
+#:
+#: **An `INSERT` run has three rows of its own** (`inputs.INSERT_RUN_INPUTS`):
+#: the mapping pass at the metadata and the data level over `insert_run`, the
+#: scanner's run state and the tuple reader every line of it crosses, which
+#: no `COPY` row reaches (`KD9`), and the metadata level over `insert_held`,
+#: where a unit past its chunk is joined a line at a time (D173). A query has
+#: none: a run's replay shares the scanner these count, and each query shape
+#: names the control's table.
 COUNT_PAIR_SHAPES: tuple[tuple[str, str, str | None, str], ...] = (
     ("parse", "`pgdt parse` at the metadata level", None, COUNT_PAIR_INPUT),
     (f"{shapes.STATISTICS_FAMILY}data", "`pgdt parse` at the data level", shapes.STATISTICS_MEMORY, COUNT_PAIR_INPUT),
@@ -85,6 +93,14 @@ COUNT_PAIR_SHAPES: tuple[tuple[str, str, str | None, str], ...] = (
             (shapes.STRICT_PARSE, "a strict `pgdt parse`"),
         )
     ),
+    ("parse", "`pgdt parse` at the metadata level over `insert_run`", None, inputs.INSERT_RUN_INPUTS[0]),
+    (
+        f"{shapes.STATISTICS_FAMILY}data",
+        "`pgdt parse` at the data level over `insert_run`",
+        shapes.STATISTICS_MEMORY,
+        inputs.INSERT_RUN_INPUTS[0],
+    ),
+    ("parse", "`pgdt parse` at the metadata level over `insert_held`", None, inputs.INSERT_RUN_INPUTS[1]),
 )
 
 

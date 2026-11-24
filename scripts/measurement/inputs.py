@@ -87,6 +87,17 @@ INPUTS: dict[str, InputSpec] = {
         "generate_insert_run_bench.py",
         ("--size-gb", "@SIZE_GB@", "--seed", "42"),
     ),
+    # `insert_run`'s rows with tuples held past a read chunk among them:
+    # every 10,000th row's `v_long_text` 4 MiB of 64-byte lines, about half
+    # the file (`INSERT_RUN_INPUTS`).
+    "insert_held": InputSpec(
+        "insert_held",
+        "generate_insert_run_bench.py",
+        (
+            "--size-gb", "@SIZE_GB@", "--seed", "42",
+            "--held-every", "10000", "--held-bytes", str(4 * config.MIB),
+        ),  # fmt: skip
+    ),
     # The quadratic's control: the same byte count in one COPY block.
     "one_block": InputSpec(
         "one_block", "generate_perf_data.py", ("--seed", "42", "--size-mb", "2"), scales=False
@@ -398,6 +409,15 @@ for _kind in long_lines.KINDS:
             scales=False,
             nominal_bytes=LONG_LINE_CLUSTER * _bytes + config.MIB,
         )
+
+
+#: The `INSERT` run's inputs, which `--count-pair` and `--profile-recipe`
+#: read a run's mapping pass over: `insert_run`, the scan-throughput
+#: figures' run of one statement a line, and `insert_held`, where a unit past
+#: its chunk is joined a line at a time (`docs/design/decisions.md`, "D173").
+#: No `COPY` input reaches the scanner's run state or the tuple reader
+#: (`KD9`), and no figure reads `insert_held`.
+INSERT_RUN_INPUTS: tuple[str, str] = ("insert_run", "insert_held")
 
 
 def input_stamp(spec: InputSpec, cfg: Config) -> str:

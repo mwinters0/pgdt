@@ -128,7 +128,10 @@ holds each row's contract.
 - [x] **8.5.4** A token taken where a batch fills inside a run's line of several tuples resuming at the next tuple's start, not past the line (`KD195`); every place a batch of one ends over a hand-written run of several tuples a line, resumed — [notes](../design/roadmap-P8.5.4-token-resume-notes.md)
 - [x] **8.8** A `\v` run kept as v17 reads it: the scanner writing a `\v` tuple's row as v17 reads it, said by `RunRow::vertical_tab` and `StatementEnd::vertical_tab`, the run's census and statistics kept as any run's, a run's observer going past every field PostgreSQL refuses until its statement's end, and one in a statement holding a `\v` raised by no parse, strict included, and recorded apart (`BlockRecord::vertical_tab_refusals`), which `pgdt info` lists; D182 and D183 rewritten (cache-format bump) — [notes](../design/roadmap-P8.8-vertical-tab-run-notes.md)
 - [x] **8.8.1** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, a run's `\v` rows read under a floor of 17 and its table refused under none, `pgdt info`'s `unread` lines and `Error::InsertStatementUnread` naming the floor, `roadmap.md`'s literal rule amended, the manual's row — [notes](../design/roadmap-P8.8.1-major-floor-notes.md)
-- [ ] **8.6** A profile of a run's mapping pass, units held past a chunk among its input, then `KD9`'s cuts, each priced by `--count-pair`
+- [ ] **8.6** A profile of a run's mapping pass, units held past a chunk among its input: `insert_held`, `insert_run`'s rows with tuples held past a chunk among them, and both inputs read by `--count-pair`'s run rows and `--profile-recipe`'s run block — **the instrument landed; the profile remains**, its command in the [notes](../design/roadmap-P8.6-run-profile-notes.md)
+- [ ] **8.6.1** `KD9`'s first cut: a run's statement scan leaving the parenthesis count to its tuple reader, priced by `--count-pair`
+- [ ] **8.6.2** `KD9`'s second cut: a run's `INSERT INTO <table>` prefix crossed once, not matched (`Run::continues`) before the reader lexes it, priced by `--count-pair`
+- [ ] **8.6.3** `KD9`'s third cut: a pass reading no row, the metadata level's, writing no tuple's row (`Written`), the reader told so as `ChunkEvents::stream_rows` tells a `COPY` block's, priced by `--count-pair`
 - [ ] **8.7** The parallel mapping pass over a run, closing what remains of `KD9`; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe — **its readings wait for the maintainer**: the round that would take them stops before the first timed reading and reports it needs the maintainer to confirm a quiet machine, the contention gate catching no memory-bandwidth contention ([`measurements.md`](../design/measurements.md), "The apparatus"); never an entry under "Decisions worth another look"
 
 ## Not started
@@ -160,3 +163,14 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`insert_held` is an input no figure reads (8.6).** The call: the held-unit
+  input `--count-pair` and `--profile-recipe` read a run's mapping pass over
+  is registered with no figure, and `test_register.py`'s
+  `test_every_defined_input_is_consumed` counts an input a `--count-pair` row
+  reads as taken. Why: the spec asks a profile and the pairs to price a unit
+  joined a line at a time, not a figure, and a pair regenerates the input by
+  its stamp each time it runs, so it is no control gone stale in silence,
+  the failure that test guards. What reconsidering decides: whether a held
+  unit's scan earns a row of `scan-throughput-warm` instead, a figure then
+  timing what D173's `Reopens` reads, and the test keeping figures alone.

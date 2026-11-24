@@ -42,8 +42,8 @@ statements, so a `--rows-per-insert` run's count moves.
 ## Negative results
 
 - **`KD9`'s third cut is gone with `Mode::InsertRun`**: no line of a run is
-  lexed twice, the scanner's lexer never seeing it. Two cuts remain for `8.6`,
-  the parenthesis count and the prefix matched before the reader lexes it.
+  lexed twice, the scanner's lexer never seeing it. Two cuts remain, `8.6.1`'s
+  parenthesis count and `8.6.2`'s prefix matched before the reader lexes it.
   But a run's line now costs the reader's tokenizing and grammar besides its
   lexing, which the map's run never paid; `8.6`'s profile prices it.
 - **`KD106` keeps only its comment-block part**: a run a `COPY` header,

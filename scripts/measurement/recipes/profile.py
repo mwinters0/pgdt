@@ -8,6 +8,7 @@ from pathlib import Path
 import release
 
 from measurement import config
+from measurement import inputs
 from measurement import parsing
 from measurement import shapes
 from measurement.builds import image
@@ -100,10 +101,17 @@ PROFILE_SHAPES: tuple[str, ...] = (
     "query-typed",
 )
 
-#: The two inputs. The brace-free control is the shape most dumps have; the
-#: `--arrays --composite` file is where the nested path is reached at all, and
-#: where the census inspects array shapes.
+#: The cross product's two inputs. The brace-free control is the shape most
+#: dumps have; the `--arrays --composite` file is where the nested path is
+#: reached at all, and where the census inspects array shapes.
 PROFILE_INPUTS: tuple[str, ...] = ("control", "arrays")
+
+#: The shapes a run's mapping pass is profiled at, over each of
+#: `inputs.INSERT_RUN_INPUTS`: the metadata and the data level's `parse`, in
+#: each of which every byte of a run crosses the scanner's run state and the
+#: tuple reader (`KD9`). No query shape: each names the control's table, and a
+#: run's replay reads it through the scanner these profile.
+PROFILE_RUN_SHAPES: tuple[str, ...] = ("parse", f"{shapes.STATISTICS_FAMILY}data-rss")
 
 #: The row of a `pgdt sql` figure whose legs are profiled as a
 #: pair and read by the introspection build, as `(figure, query)`:
@@ -224,6 +232,21 @@ def release_diff_invocation(
     if command not in dict(release_profile.RELEASE_PROFILE_SHAPES):
         raise ValueError(f"{command!r} is not a `release-profile` shape")
     return [], profile_argv(command, source, cache), profile_builder_argv(command, source, cache)
+
+
+def generate_line(cfg: config.Config, name: str) -> str:
+    """A printed line generating input `name` into the cold cache where its
+    stamp is not `input_stamp`'s, and stamping it, as `Stager.ensure_generated`
+    does: an input no sweep stages (`insert_held`) is then on hand, and one
+    whose generator moved is regenerated rather than profiled stale."""
+    spec = inputs.INPUTS[name]
+    cold = cfg.cache_dir / inputs.input_file(name)
+    stamp = cfg.cache_dir / f"{name}.stamp"
+    want = inputs.input_stamp(spec, cfg)
+    return (
+        f'[ "$(cat {stamp} 2>/dev/null)" = {want} ] || '
+        f"{{ (cd {config.SCRIPTS} && {shlex.join(spec.argv(cfg, cold))}) && echo {want} > {stamp}; }}"
+    )
 
 
 def profile_recipe(cfg: config.Config) -> str:
@@ -350,12 +373,6 @@ def profile_recipe(cfg: config.Config) -> str:
     staged += [account_input] if account_input not in staged else []
     staged += [release_input] if release_input not in staged else []
 
-    head("Stage the inputs warm, on the host.")
-    lines.append(f"mkdir -p {warm} {out}")
-    for name in staged:
-        lines.append(f"cp -n {cfg.cache_dir / f'{name}.sql'} {warm / f'{name}.sql'}")
-    lines.append("")
-
     def record(shape: str, name: str) -> None:
         stem = f"profile-{shape}-{name}"
         argv = " ".join(profile_argv(shape, warm / f"{name}.sql", cache))
@@ -372,6 +389,27 @@ def profile_recipe(cfg: config.Config) -> str:
                 f"  --percent-limit 0.5 > {out / (stem + '.txt')}",
             ]
         )
+
+    head(
+        "A run's mapping pass, over each `INSERT` input in turn: generated where its",
+        "stamp is not the harness's, as the harness would, then staged, profiled and",
+        "removed, so no two of them sit on tmpfs beside the inputs below.",
+    )
+    for name in inputs.INSERT_RUN_INPUTS:
+        lines += [
+            generate_line(cfg, name),
+            f"mkdir -p {warm} {out}",
+            f"cp -n {cfg.cache_dir / inputs.input_file(name)} {warm / inputs.input_file(name)}",
+        ]
+        for shape in PROFILE_RUN_SHAPES:
+            record(shape, name)
+        lines += [f"rm -f {warm / inputs.input_file(name)} {cache}", ""]
+
+    head("Stage the inputs warm, on the host.")
+    lines.append(f"mkdir -p {warm} {out}")
+    for name in staged:
+        lines.append(f"cp -n {cfg.cache_dir / f'{name}.sql'} {warm / f'{name}.sql'}")
+    lines.append("")
 
     head("The profiles. Each is a runs/ artifact, not a figure.")
     for name in PROFILE_INPUTS:

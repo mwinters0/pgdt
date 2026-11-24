@@ -84,7 +84,7 @@ class CountPair(unittest.TestCase):
         at = count_pair.image_inputs_at("HEAD")
         self.assertEqual(set(at), set(release.image_inputs()))
 
-    def test_the_shapes_are_the_spec_s_five_a_nested_decode_and_a_long_field_s_parses(self):
+    def test_the_shapes_are_the_spec_s_five_a_nested_decode_a_long_field_s_and_a_run_s_parses(self):
         rows = [(command, name) for command, _, _, name in count_pair.COUNT_PAIR_SHAPES]
         control = count_pair.COUNT_PAIR_INPUT
         self.assertEqual(
@@ -100,8 +100,22 @@ class CountPair(unittest.TestCase):
                 (shapes.STRICT_PARSE, "long_escaped_32"),
                 ("parse-statistics-data", "long_bytea_32"),
                 (shapes.STRICT_PARSE, "long_bytea_32"),
+                ("parse", "insert_run"),
+                ("parse-statistics-data", "insert_run"),
+                ("parse", "insert_held"),
             ],
         )
+        # The run rows read the scan-throughput figures' `INSERT` input, and
+        # its rows with a unit held past a chunk among them, which the plain
+        # one holds none of.
+        run, held = (inputs.INPUTS[n] for n in inputs.INSERT_RUN_INPUTS)
+        self.assertEqual(run.generator, "generate_insert_run_bench.py")
+        self.assertNotIn("--held-every", run.args)
+        self.assertEqual(held.generator, run.generator)
+        self.assertEqual(held.args[: len(run.args)], run.args)
+        held_bytes = int(held.args[held.args.index("--held-bytes") + 1])
+        # Past the shipped read chunk, `CHUNK_SIZES`'s default.
+        self.assertGreater(held_bytes, 1 << 20)
         # Each long row reads a `long-line-resident` input of one 32 MiB line
         # kind, past a chunk and under the line limit the bound replaced.
         for name, kind in (("long_escaped_32", "escaped"), ("long_bytea_32", "bytea")):

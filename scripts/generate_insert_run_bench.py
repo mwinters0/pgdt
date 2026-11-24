@@ -15,6 +15,13 @@ under an ordinary TOC comment) to measure throughput. Correctness for real
 `--inserts` output lives in fixtures/*/edge_cases/inserts.sql, which pg_dump
 itself produces.
 
+`--held-every` puts a tuple held past a read chunk among them: every Nth
+row's `v_long_text` is a literal of `--held-bytes` made of short lines, so the
+scanner holds that tuple from its `(` across every one of them, joining what it
+reads a line at a time once the unit passes its chunk
+(docs/design/decisions.md, "D173"). Off by default, the default output byte
+for byte what it was, so the scan-throughput figures' input is unmoved.
+
 Generated, never committed: point --out somewhere outside the repo (the SSD
 volume -- see CLAUDE.local.md) for a real measurement run, or under the
 gitignored runs/ directory for routine use.
@@ -63,7 +70,34 @@ def quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def random_row(rng: random.Random, row_id: int) -> str:
+#: How long a held unit's lines are, its newline included: short, so the
+#: line-at-a-time join a unit past its chunk takes is crossed as often as a
+#: text literal of real prose would cross it.
+HELD_LINE_BYTES = 64
+
+#: How many distinct lines a held literal is drawn from: drawn whole rather
+#: than word by word, so a gibibyte of them generates in seconds.
+HELD_LINE_POOL = 4096
+
+
+def held_line_pool(rng: random.Random) -> list[str]:
+    """`HELD_LINE_POOL` lorem lines, each `HELD_LINE_BYTES` long with its
+    newline and holding no quote, so a literal of them is written as is."""
+    pool = []
+    for _ in range(HELD_LINE_POOL):
+        line = lorem(rng, 16)[: HELD_LINE_BYTES - 1].ljust(HELD_LINE_BYTES - 1, ".")
+        pool.append(line + "\n")
+    return pool
+
+
+def held_text(rng: random.Random, pool: list[str], held_bytes: int) -> str:
+    """A literal's text of about `held_bytes`, whole lines of `pool`: the
+    last ends the value without its newline, so the tuple closes on it."""
+    lines = rng.choices(pool, k=max(1, held_bytes // HELD_LINE_BYTES))
+    return "".join(lines)[:-1]
+
+
+def random_row(rng: random.Random, row_id: int, long_text: str | None = None) -> str:
     ts = datetime(2000, 1, 1) + timedelta(seconds=rng.randint(0, 60 * 60 * 24 * 365 * 30))
     text = lorem(rng, rng.randint(3, 12))
     if rng.random() < 0.15:
@@ -80,11 +114,21 @@ def random_row(rng: random.Random, row_id: int) -> str:
         quote(text),
         "NULL" if rng.random() < 0.02 else quote(lorem(rng, rng.randint(15, 40))),
     ]
+    if long_text is not None:
+        values[-1] = quote(long_text)
     return f"INSERT INTO {TABLE} VALUES ({', '.join(values)});\n"
 
 
-def generate(out: Path, size_bytes: int, seed: int | None) -> None:
+def generate(
+    out: Path, size_bytes: int, seed: int | None, held_every: int = 0, held_bytes: int = 0
+) -> None:
+    """Write the dump. `held_every` > 0 makes every `held_every`th row's
+    `v_long_text` a held unit of `held_bytes` (`held_text`), its lines drawn
+    from a pool of their own RNG, so the rows between are the default
+    output's own."""
     rng = random.Random(seed)
+    held_rng = random.Random(None if seed is None else seed + 1)
+    pool = held_line_pool(held_rng) if held_every > 0 else []
     col_decl = ",\n    ".join(f"{name} {typ}" for name, typ in COLUMNS)
     table_name = TABLE.split(".", 1)[1]
 
@@ -107,7 +151,10 @@ def generate(out: Path, size_bytes: int, seed: int | None) -> None:
         row_id = 0
         while written < size_bytes:
             row_id += 1
-            line = random_row(rng, row_id)
+            held = held_every > 0 and row_id % held_every == 0
+            line = random_row(
+                rng, row_id, held_text(held_rng, pool, held_bytes) if held else None
+            )
             f.write(line)
             written += len(line)
 
@@ -130,10 +177,26 @@ def main() -> None:
     parser.add_argument(
         "--seed", type=int, default=None, help="RNG seed; a seeded run is byte-for-byte reproducible"
     )
+    parser.add_argument(
+        "--held-every",
+        type=int,
+        default=0,
+        help="Make every Nth row's v_long_text a held unit of --held-bytes of short lines (default: 0, none)",
+    )
+    parser.add_argument(
+        "--held-bytes",
+        type=int,
+        default=4 * 1024 * 1024,
+        help="A held unit's literal length in bytes, past a read chunk (default: 4 MiB)",
+    )
     args = parser.parse_args()
+    if args.held_every < 0:
+        parser.error("--held-every is a row count, 0 for none")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    generate(args.out, int(args.size_gb * 1024 * 1024 * 1024), args.seed)
+    generate(
+        args.out, int(args.size_gb * 1024 * 1024 * 1024), args.seed, args.held_every, args.held_bytes
+    )
     print(f"wrote {args.out} ({args.out.stat().st_size / (1024**3):.2f} GiB)")
 
 

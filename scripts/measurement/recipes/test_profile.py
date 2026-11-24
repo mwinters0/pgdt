@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import re
+import shlex
 import unittest
 import unittest.mock
 from pathlib import Path
 
 from measurement import config
 from measurement import host
+from measurement import inputs
 from measurement import parsing
 from measurement import shapes
 from measurement import test_support
@@ -62,13 +64,55 @@ class ProfileRecipe(unittest.TestCase):
         # may therefore appear only as the source of the staging copy.
         cfg = config.Config()
         recipe = profile.profile_recipe(cfg)
-        for name in profile.PROFILE_INPUTS:
+        for name in (*profile.PROFILE_INPUTS, *inputs.INSERT_RUN_INPUTS):
             with self.subTest(input=name):
                 self.assertIn(f"--source {cfg.warm_dir / f'{name}.sql'}", recipe)
+        # Save where a run's input is generated into it, stamped as the
+        # harness stamps it.
+        generated = {profile.generate_line(cfg, name) for name in inputs.INSERT_RUN_INPUTS}
         for line in recipe.splitlines():
             if str(cfg.cache_dir) in line:
                 with self.subTest(line=line):
-                    self.assertTrue(line.startswith("cp "), line)
+                    self.assertTrue(line.startswith("cp ") or line in generated, line)
+
+    def test_a_run_s_input_is_generated_as_the_harness_generates_it(self):
+        cfg = config.Config()
+        for name in inputs.INSERT_RUN_INPUTS:
+            with self.subTest(input=name):
+                line = profile.generate_line(cfg, name)
+                spec = inputs.INPUTS[name]
+                cold = cfg.cache_dir / inputs.input_file(name)
+                self.assertIn(shlex.join(spec.argv(cfg, cold)), line)
+                self.assertIn(f"cd {config.SCRIPTS} ", line)
+                want = inputs.input_stamp(spec, cfg)
+                self.assertEqual(line.count(want), 2)
+                self.assertIn(f"> {cfg.cache_dir / f'{name}.stamp'}", line)
+
+    def test_a_run_s_mapping_pass_is_profiled_over_each_input_alone(self):
+        # Each `INSERT` input is staged, profiled at every run shape and
+        # removed before the next is staged and before the inputs below:
+        # beside them, two 3 GiB inputs pass the tmpfs quota.
+        cfg = config.Config()
+        lines = self._recipe().splitlines()
+        staged_below = next(i for i, ln in enumerate(lines) if "Stage the inputs warm" in ln)
+        for name in inputs.INSERT_RUN_INPUTS:
+            warm = cfg.warm_dir / inputs.input_file(name)
+            with self.subTest(input=name):
+                copied = lines.index(f"cp -n {cfg.cache_dir / inputs.input_file(name)} {warm}")
+                removed = next(
+                    i for i, ln in enumerate(lines) if ln.startswith("rm -f ") and str(warm) in ln
+                )
+                self.assertLess(copied, removed)
+                self.assertLess(removed, staged_below)
+                for shape in profile.PROFILE_RUN_SHAPES:
+                    record = next(
+                        i for i, ln in enumerate(lines) if f"profile-{shape}-{name}.data" in ln
+                    )
+                    self.assertTrue(copied < record < removed, shape)
+        # The shapes are the mapping pass's, each the sweep's own.
+        for shape in profile.PROFILE_RUN_SHAPES:
+            self.assertIsNone(profile.profile_builder_argv(shape, "/dump.sql", "/tmp/x.pgdt"))
+            self.assertIn(shape, profile.PROFILE_SHAPES)
 
     def test_the_image_names_libc_s_frames(self):
         # Without symbols, ~48% of a warm `parse` profile is bare addresses in
@@ -101,6 +145,7 @@ class ProfileRecipe(unittest.TestCase):
         self.assertEqual(
             len(recorded),
             len(profile.PROFILE_INPUTS) * len(profile.PROFILE_SHAPES)
+            + len(inputs.INSERT_RUN_INPUTS) * len(profile.PROFILE_RUN_SHAPES)
             + len(profile.DFCLI_ACCOUNT_LEGS)
             + len(release_profile.RELEASE_PROFILE_SHAPES) * len(profile.RELEASE_DIFF_LEGS),
         )

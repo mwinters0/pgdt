@@ -6,6 +6,7 @@ import unittest
 import unittest.mock
 
 from measurement import config
+from measurement import count_pair
 from measurement import inputs
 from measurement.figures import declaration
 from measurement.figures import register
@@ -49,12 +50,16 @@ class Register(unittest.TestCase):
         `one_block` was exactly that: the doc quoted a one-block parse at
         "under 10 ms" and gave the command that regenerates the *input*, while
         no figure took the reading — so nothing re-took it when the code it
-        controls for moved."""
+        controls for moved.
+
+        **An input `--count-pair` counts is taken too** (`insert_held`): every
+        pair re-reads it, regenerated where its stamp moved, so it is no
+        control left behind."""
         used = {
             n
             for f in register.SELECTABLE
             for n in (*f.cold_inputs, *f.warm_inputs, *f.nvme_inputs)
-        }
+        } | {name for *_, name in count_pair.COUNT_PAIR_SHAPES}
         self.assertEqual(sorted(set(inputs.INPUTS) - used), [])
 
     def test_the_quadratic_carries_its_one_block_control(self):
