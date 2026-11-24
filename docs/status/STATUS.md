@@ -157,13 +157,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`8.5` split three ways, the other readers (`8.5.1`) before the checkpoints
-  (`8.5.2`).** The call: the replay reading a run whole landed alone, with
-  `pgdt info` and the other readers of `DumpIndex::blocks` left holding runs
-  out, and the checkpoint entry after them. Why: each half reworks a tested path
-  the others do not touch, and `8.5.1` is what makes `info` agree with what
-  `query` now reads, the gap a user meets first, where `8.5.2` changes only how
-  fast a long run reads. Reconsidering moves `8.5.2` ahead, or folds the
-  accessors' filter into it ([history](history/2026-11-24.md), "P8.5: split,
-  `8.5.1`–`8.5.2` earned").
