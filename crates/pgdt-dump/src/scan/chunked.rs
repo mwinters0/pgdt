@@ -1010,7 +1010,7 @@ pub struct ChunkedScanner {
     end: Option<u64>,
     chunk_size: usize,
     line_bound: usize,
-    /// What a run's checkpoints are spaced by.
+    /// The widest window a run's checkpoints are placed in.
     spacing: u64,
     /// Whether the chunk last handed out still has events to give.
     open: bool,
@@ -1276,6 +1276,15 @@ impl<'a> ChunkEvents<'a> {
         self.scanner.declare_run(declared);
     }
 
+    /// Say the size the run whose [`Event::RunStart`] this chunk just handed
+    /// out is gathered at, its row groups' — its checkpoints then placed in
+    /// windows of it where it is finer than the spacing
+    /// (`Scanner::gather_run`). Said by a pass gathering the run's rows
+    /// alone.
+    pub fn gather_run(&mut self, group_size: u64) {
+        self.scanner.gather_run(group_size);
+    }
+
     /// The row the scanner wrote for the [`Event::RunTuple`] this chunk last
     /// handed out, or why it wrote none ([`Scanner::run_row`]): held by the
     /// scanner, not the chunk, so it is let go before the next event.
@@ -1396,7 +1405,7 @@ pub struct ReadOptions {
     /// caller outside this crate states a chunk by
     /// [`with_chunk_size`](Self::with_chunk_size) and never a struct literal.
     line_bound: usize,
-    /// The bytes a run's checkpoints are spaced by:
+    /// The widest window a run's checkpoints are placed in:
     /// [`RUN_CHECKPOINT_SPACING`] from [`Default`], and another only from a
     /// test, through [`with_checkpoint_spacing`].
     checkpoint_spacing: u64,
@@ -1411,16 +1420,18 @@ pub fn with_line_bound(read: ReadOptions, line_bound: usize) -> ReadOptions {
     ReadOptions { line_bound, ..read }
 }
 
-/// `read`, a run's checkpoints spaced `spacing` bytes apart in place of
-/// [`RUN_CHECKPOINT_SPACING`], so a test places them in a small file as every
-/// pass places them in a large one (`docs/design/decisions.md`, "D181").
+/// `read`, a run's checkpoints placed in windows no wider than `spacing` in
+/// place of [`RUN_CHECKPOINT_SPACING`], so a test places them in a small
+/// file as every pass places them in a large one
+/// (`docs/design/decisions.md`, "D181").
 #[cfg(any(test, feature = "test-support"))]
 pub fn with_checkpoint_spacing(read: ReadOptions, spacing: u64) -> ReadOptions {
     ReadOptions { checkpoint_spacing: spacing, ..read }
 }
 
 impl ReadOptions {
-    /// What a run's checkpoints are spaced by: [`RUN_CHECKPOINT_SPACING`].
+    /// The widest window a run's checkpoints are placed in:
+    /// [`RUN_CHECKPOINT_SPACING`].
     pub fn checkpoint_spacing(&self) -> u64 {
         self.checkpoint_spacing
     }

@@ -26,9 +26,10 @@
 //! (`docs/design/decisions.md`, "D174").
 //!
 //! **It places its checkpoints as it hands its tuples out** ([`Checkpoint`]):
-//! the first tuple past a spacing in bytes from the last, or from the run's
-//! start, whose statement's head is read, so a reader resumes the run there
-//! ([`Run::resumed`]; `docs/design/decisions.md`, "D181").
+//! the first tuple in each window of the run's data but the run's first, the
+//! windows those its pass gathers the run's rows in, no wider than a spacing
+//! ([`Run::gathered_at`]), with its statement's head, so a reader resumes the
+//! run there ([`Run::resumed`]; `docs/design/decisions.md`, "D181").
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -171,7 +172,8 @@ pub struct RunEnd {
 /// ([`pgdt_model::RunCheckpoint`]; `docs/design/decisions.md`, "D181").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Checkpoint {
-    /// Absolute file offset of the tuple's `(`.
+    /// Absolute file offset of the tuple's `(`, or, for `DEFAULT VALUES`,
+    /// whose one tuple is in its head, of its statement's start.
     pub offset: u64,
     /// The line `offset` is on, as psql numbers it (I102).
     pub line: FileLine,
@@ -180,7 +182,8 @@ pub struct Checkpoint {
     /// Absolute file offset where its statement begins, as its reader began
     /// it.
     pub statement: u64,
-    /// The statement's bytes from `statement` through its `VALUES`.
+    /// The statement's bytes from `statement` through its `VALUES`: none for
+    /// `DEFAULT VALUES`, resumed between statements.
     pub head: u64,
     /// The tuples of its statement before it.
     pub place: u64,
@@ -201,10 +204,11 @@ impl Checkpoint {
     }
 }
 
-/// **The bytes a run's checkpoints are spaced by**: the first tuple at least
-/// this far past the last checkpoint, or the run's start, is the next — the
-/// size a row group is cut at by default, so a run read at the metadata
-/// level is cut as finely as one gathered at the data level
+/// **The widest window a run's checkpoints are placed in**: the first tuple
+/// in each window this wide of the run's data is one, or in each of the
+/// size its pass gathers the run's rows at where that is finer — the size a
+/// row group is cut at by default, so a run read at the metadata level is
+/// cut as finely as one gathered at the data level
 /// (`docs/design/decisions.md`, "D181").
 pub const RUN_CHECKPOINT_SPACING: u64 = 1 << 20;
 
@@ -379,11 +383,22 @@ pub(super) struct Run {
     /// The `(` of the tuple the last line it read ended inside, and the line
     /// that `(` is on.
     open_tuple: Option<(u64, FileLine)>,
-    /// What its checkpoints are spaced by, the last placed, or its start, and
-    /// those placed.
+    /// The line the statement in flight begins on.
+    statement_line: FileLine,
+    /// Its block's first data byte, which its checkpoints' windows are
+    /// counted from; the widest window ([`RUN_CHECKPOINT_SPACING`]) and the
+    /// size its pass gathers its rows at, where it said one; the window of
+    /// the tuple last handed out, `None` before the first; and the
+    /// checkpoints placed.
+    data: u64,
     spacing: u64,
-    since: u64,
+    gathered: Option<u64>,
+    last_window: Option<u64>,
     checkpoints: Vec<Checkpoint>,
+    /// Whether it was resumed between statements, at a `DEFAULT VALUES`
+    /// checkpoint: the line read next is its statement's, which continues it
+    /// though its prefix is unknown.
+    at_statement: bool,
     /// Whether it is an [`Entry`]'s run of no statement.
     statementless: bool,
     /// The longest blank line between its statements since the last line it
@@ -392,9 +407,9 @@ pub(super) struct Run {
 }
 
 /// A tuple a line closed: its `(`, the byte past its `)`, and its row, or
-/// why it has none; once its line is read, the line its `(` is on, its place
-/// in its statement, and where that statement begins and its head ends,
-/// `None` for `DEFAULT VALUES`.
+/// why it has none; once its line is read, the line its `(` is on — its
+/// statement's for `DEFAULT VALUES` — its place in its statement, and where
+/// that statement begins and its head ends, `None` for `DEFAULT VALUES`.
 #[derive(Debug)]
 struct Closed {
     offset: u64,
@@ -639,9 +654,13 @@ impl Run {
             end: 0,
             place: 0,
             open_tuple: None,
+            statement_line: start.line,
+            data: start.offset,
             spacing: RUN_CHECKPOINT_SPACING,
-            since: start.offset,
+            gathered: None,
+            last_window: None,
             checkpoints: Vec::new(),
+            at_statement: false,
             statementless: false,
             blank: None,
         }
@@ -652,10 +671,25 @@ impl Run {
         self.reader.standard_strings().into()
     }
 
-    /// The same run, its checkpoints `spacing` bytes apart.
+    /// The same run, its checkpoints' windows no wider than `spacing`.
     pub fn spaced(mut self, spacing: u64) -> Self {
         self.spacing = spacing.max(1);
         self
+    }
+
+    /// **Say the size its pass gathers its rows at** — a row group's, each
+    /// starting at the first row in its window of the block's data — so a
+    /// checkpoint is placed in each window of that size where it is finer
+    /// than the spacing, and every group starts at one
+    /// (`docs/design/decisions.md`, "D181").
+    pub fn gathered_at(&mut self, group_size: u64) {
+        self.gathered = Some(group_size.max(1));
+    }
+
+    /// The width of the windows its checkpoints are placed in: the smaller of
+    /// the spacing and the size its pass gathers at.
+    fn window(&self) -> u64 {
+        self.gathered.map_or(self.spacing, |gathered| gathered.min(self.spacing))
     }
 
     /// **The run `block` holds, resumed at `checkpoint`**, its table
@@ -663,9 +697,10 @@ impl Run {
     /// `None` where `head` reads as none, the bytes not the head that
     /// checkpoint names. Its reader stands where the tuple before the
     /// checkpoint's left it: its statement's head read, so the tuple is laid
-    /// out as its statement's first was, its columns founded in the order
-    /// `block` lists them, and its index and place counted on from the
-    /// checkpoint's (`docs/design/decisions.md`, "D181").
+    /// out as its statement's first was — or, at a `DEFAULT VALUES`
+    /// checkpoint, a head of none, between statements — its columns founded
+    /// in the order `block` lists them, and its index and place counted on
+    /// from the checkpoint's (`docs/design/decisions.md`, "D181").
     pub fn resumed(
         block: &Block,
         checkpoint: &RunCheckpoint,
@@ -683,19 +718,30 @@ impl Run {
         };
         let prefix = target(head).map(|(_, prefix)| prefix).unwrap_or_default();
         let mut run = Self::new(&start, prefix);
+        run.data = data;
+        run.statement_line = start.line;
         run.founding.declared = declared;
         run.founding.listed = Some(block.header.columns.clone());
         let at = data + checkpoint.statement;
-        let mut closing = Closing {
-            closed: &mut run.closed,
-            written: &mut run.written,
-            founding: &mut run.founding,
-            findings: &mut run.findings,
-        };
-        if !run.reader.read_head(head, at as usize, &mut closing) {
-            return None;
+        if checkpoint.head == 0 {
+            // A `DEFAULT VALUES` statement's start, read as its run reads a
+            // statement it continues with.
+            if !head.is_empty() || checkpoint.offset != checkpoint.statement {
+                return None;
+            }
+            run.at_statement = true;
+        } else {
+            let mut closing = Closing {
+                closed: &mut run.closed,
+                written: &mut run.written,
+                founding: &mut run.founding,
+                findings: &mut run.findings,
+            };
+            if !run.reader.read_head(head, at as usize, &mut closing) {
+                return None;
+            }
+            run.findings.begin(at);
         }
-        run.findings.begin(at);
         (run.tuples, run.place) = (checkpoint.row, checkpoint.place);
         Some(run)
     }
@@ -748,10 +794,14 @@ impl Run {
     }
 
     /// Whether `line`, between statements, continues the run: it opens
-    /// `INSERT INTO` this run's table.
+    /// `INSERT INTO` this run's table, or it is the statement a run resumed
+    /// at a `DEFAULT VALUES` checkpoint stands at.
     pub fn continues(&self, line: &[u8]) -> bool {
         if self.statementless {
             return false;
+        }
+        if self.at_statement {
+            return true;
         }
         // The byte after the prefix ends the identifier, or `INSERT INTO t`
         // would match a line targeting `t2`.
@@ -787,12 +837,14 @@ impl Run {
         debug_assert!(self.closed.is_empty(), "a line read before its last's tuples went out");
         self.written.clear();
         self.current = None;
+        self.at_statement = false;
         let (base, end) = (base as usize, line.end as usize);
         let mut from = line.start as usize;
         if begins {
             self.reader.begin(from);
             self.findings.begin(line.start);
             self.place = 0;
+            self.statement_line = number;
         }
         let mut closing = Closing {
             closed: &mut self.closed,
@@ -810,6 +862,8 @@ impl Run {
             for closed in closing.closed.range_mut(before..) {
                 closed.line = match self.open_tuple {
                     Some((open, on)) if open == closed.offset && open < line.start => on,
+                    // `DEFAULT VALUES`, whose checkpoint is its statement's.
+                    _ if head_end.is_none() => self.statement_line,
                     _ => number,
                 };
                 closed.place = self.place;
@@ -825,6 +879,7 @@ impl Run {
             from = statement.end;
             self.reader.begin(from);
             self.place = 0;
+            self.statement_line = number;
             closing.findings.begin(line.start);
         }
         // A tuple left open is on this line where its `(` is.
@@ -851,20 +906,31 @@ impl Run {
     }
 
     /// The next tuple a line closed, not yet handed out, as its event, its
-    /// row then [`row`](Self::row)'s.
+    /// row then [`row`](Self::row)'s — a checkpoint where it is the first in
+    /// its window of the run's data, the first handed out excepted: the
+    /// run's, which its header resumes at, or the checkpoint a resumed run
+    /// stands at ("D181").
     pub fn next_tuple(&mut self) -> Option<RunTuple> {
         let Closed { offset, end, row, line, place, statement, head_end } =
             self.closed.pop_front()?;
         let index = self.tuples;
         self.tuples += 1;
         self.current = Some(row);
-        if let Some(head_end) = head_end
-            && offset >= self.since.saturating_add(self.spacing)
-        {
-            let head = head_end - statement;
-            self.checkpoints.push(Checkpoint { offset, line, row: index, statement, head, place });
-            self.since = offset;
+        let window = offset.saturating_sub(self.data) / self.window();
+        if self.last_window.is_some_and(|last| last != window) {
+            let checkpoint = match head_end {
+                Some(head_end) => {
+                    let head = head_end - statement;
+                    Checkpoint { offset, line, row: index, statement, head, place }
+                }
+                // `DEFAULT VALUES`: resumed at its statement's start.
+                None => {
+                    Checkpoint { offset: statement, line, row: index, statement, head: 0, place }
+                }
+            };
+            self.checkpoints.push(checkpoint);
         }
+        self.last_window = Some(window);
         Some(RunTuple { offset, end, index })
     }
 

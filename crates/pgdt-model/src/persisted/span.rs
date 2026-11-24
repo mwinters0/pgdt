@@ -436,8 +436,8 @@ pub struct BlockRecord {
     pub vertical_tab_statement: Option<u64>,
     /// **The tuples an `INSERT` run is resumed at** ([`RunCheckpoint`]), in
     /// file order, recorded at every level by every pass that maps the run,
-    /// the scanner placing them by the file alone
-    /// (`docs/design/decisions.md`, "D181"). Empty for a `COPY` block, whose
+    /// the scanner placing them by the file and the size the pass gathers
+    /// the run at (`docs/design/decisions.md`, "D181"). Empty for a `COPY` block, whose
     /// rows are lines, and for a run no tuple of which is placed.
     pub checkpoints: Vec<RunCheckpoint>,
 }

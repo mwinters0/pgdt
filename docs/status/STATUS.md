@@ -113,10 +113,11 @@ holds each row's contract.
 - [x] **8.10** psql's line count in the map: each block's first file line recorded (cache-format bump) and kept by every mapping pass, its resume and its interior pieces, an offset in a run turned into the line psql numbers from it — [notes](../design/roadmap-P8.10-line-count-notes.md)
 - [x] **8.4** A run's longest hold: what its read holds at each line's end — a tuple's `(` to the LF of the line ending it, or a line longer than any hold — measured by the scanner, stated by its end and recorded by every pass that maps it (cache-format bump) — [notes](../design/roadmap-P8.4-longest-hold-notes.md)
 - [x] **8.4.1** A run's checkpoints, each with its line: the tuple starts a reader resumes a run at, placed by the scanner a fixed spacing apart at every level and recorded by every pass that maps it, each holding what a resume there needs, a scanner resumed at each held to the run's forward read over every fixture (cache-format bump) — [notes](../design/roadmap-P8.4.1-checkpoints-notes.md)
-- [ ] **8.4.5** A run's checkpoints on the group windows: the first tuple in each window of the run's data, the run's first needing none and a `DEFAULT VALUES` tuple's at its statement's start, a head of none, each run's window stated by the pass — the smaller of `RUN_CHECKPOINT_SPACING` and the size it gathers the block at — so a parallel piece places what the serial pass does and a finer re-read only adds; D181 rewritten (cache-format bump)
+- [x] **8.4.5** A run's checkpoints on the group windows: the first tuple in each window of the run's data, the run's first needing none and a `DEFAULT VALUES` tuple's at its statement's start, a head of none, the window the smaller of `RUN_CHECKPOINT_SPACING` and a size a pass says it gathers the run at (`ChunkEvents::gather_run`), so a parallel piece places what the serial pass does and a finer re-read only adds; D181 rewritten (cache-format bump) — [notes](../design/roadmap-P8.4.5-group-windows-notes.md)
 - [ ] **8.4.2** A run's rows recorded: each written row handed to its block's recorder by the forward and eager passes — census, statistics and a strict parse's check — each group's start a checkpoint at every size, asserted, and a run holding an unwritten tuple or a `\v` keeping nothing a read could contradict, a run's refused field raised as a block's, its naming `8.4.3`'s
 - [ ] **8.4.3** A run's refused field: a row's `refused` indexes and a field its type's `*_in` refuses, raised as its statement closes under each value mode, named by its `;` line, its tuple's place in its statement and its offset
 - [ ] **8.4.4** The back-fill takes a run: re-read from its header under its tag and its address's line, a request's statistics and a strict parse's re-check reaching runs as blocks
+- [ ] **8.4.6** The forward pass states the size it gathers a run at, where its request tracks the table — asked over the columns its DDL declares, or wherever it gathers where the DDL declares none — and a back-fill re-reading a run at a finer size than its record's places its checkpoints anew, a back-filled cache the one a gathering parse writes (`crates/pgdt/tests/determinism.rs`)
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
 - [ ] **8.8** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, `\v` read as a vertical tab under a floor of 17, `roadmap.md`'s literal rule amended, the manual's row
 - [ ] **8.6** A profile of a run's mapping pass, units held past a chunk among its input, then `KD9`'s cuts, each priced by `--count-pair`
@@ -151,3 +152,33 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`8.4.5` split, the forward pass's stated size `8.4.6`, after `8.4.4`.**
+  Stating it made a parse gathering at `--row-group-size 32` place finer
+  checkpoints than a coarser parse back-filled at 32, the back-fill passing
+  runs by until `8.4.4`, so `crates/pgdt/tests/determinism.rs`'s
+  `every_fixture_backfills_to_the_cache_one_gathering_parse_writes` failed
+  ([notes](../design/roadmap-P8.4.5-group-windows-notes.md)); the scanner's
+  windows landed and every pass places them at the spacing. The call:
+  `8.4.6` after `8.4.4`, which re-reads runs, rather than a carve-out in that
+  test. It leaves `8.4.2`'s "each group's start a checkpoint at every size,
+  asserted" true only at sizes no finer than the spacing until `8.4.6`; and
+  `8.4.2` gathering runs breaks the same test on statistics until `8.4.4`
+  whatever is done here. Reconsidering: `8.4.2` asserts at the spacing's
+  sizes and `8.4.6` at finer ones; or `determinism.rs` holds `INSERT`
+  fixtures out until `8.4.4`, `8.4.6` folded back before `8.4.2`.
+
+- **A group size an embedder states that is not a power of two can start a
+  run's group at no checkpoint.** `8.4.5` places a run's checkpoints in
+  windows the smaller of `RUN_CHECKPOINT_SPACING` and the size its pass
+  gathers at, as settled; every group start is one only where the group
+  size is a multiple of the window. The CLI refuses a size that is not a
+  power of two (`crates/pgdt/src/parse.rs`, `parse_row_group_size`), but
+  the library's `StatisticsSizing::Stated` takes any `NonZeroU64`
+  (`crates/pgdt-mapping/src/statistics/request.rs`), so a stated size past
+  the spacing and no multiple of it — `1.5 MiB` — starts groups between
+  checkpoints, and `8.4.2`'s assertion would hold only for sizes the CLI
+  can state. Left as settled, since the CLI cannot reach it. Reconsidering:
+  `StatisticsSizing::Stated` holds a power of two, as the CLI's parse does;
+  or the window is `gcd(size, spacing)` past the spacing, exact for every
+  size and finer only where no power of two is stated.

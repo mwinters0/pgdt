@@ -692,13 +692,15 @@ fn read_runs(
 }
 
 /// **Every fixture's runs resume at each of their checkpoints as they were
-/// read** (`docs/design/decisions.md`, "D181"): each checkpoint a tuple's `(`,
-/// on the line psql numbers it, at its index, its statement's head ending at
-/// `VALUES`; and a scanner resumed there, told what the run's table declares
-/// and handed that head, hands out each tuple up to the next checkpoint at
-/// the bounds, index and row the run's forward read gave it, wherever the
-/// chunks fall — a resumed statement's columns laid out as its first tuple
-/// laid them, in the run's order.
+/// read** (`docs/design/decisions.md`, "D181"): the checkpoints are the
+/// first tuple in each window of the run's data but the run's first, each a
+/// tuple's `(` with its statement's head ending at `VALUES`, or a `DEFAULT
+/// VALUES` statement's start with a head of none, on the line psql numbers
+/// it, at its index; and a scanner resumed there, told what the run's table
+/// declares and handed that head, hands out each tuple up to the next
+/// checkpoint at the bounds, index and row the run's forward read gave it,
+/// wherever the chunks fall — a resumed statement's columns laid out as its
+/// first tuple laid them, in the run's order.
 #[test]
 fn every_fixture_run_resumes_at_each_checkpoint_as_it_was_read() {
     let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
@@ -726,16 +728,33 @@ fn every_fixture_run_resumes_at_each_checkpoint_as_it_was_read() {
                     unreachable!("a run read whole states its start")
                 };
                 let (data, line) = (block.address.data_offset, block.address.line);
+                let window = |offset: u64| (offset - data) / spacing;
+                let firsts: Vec<u64> = (1..run.tuples.len())
+                    .filter(|&i| window(run.tuples[i].0) != window(run.tuples[i - 1].0))
+                    .map(|i| i as u64)
+                    .collect();
+                let rows: Vec<u64> = run.checkpoints.iter().map(|c| c.row).collect();
+                assert_eq!(rows, firsts, "{shown}: the first tuple in each window");
                 let stops = run.checkpoints.iter().skip(1).map(|c| Some(c.row)).chain([None]);
                 for (checkpoint, stop) in run.checkpoints.iter().zip(stops) {
                     let at = checkpoint.offset as usize;
-                    assert_eq!(text[at], b'(', "{shown}: a checkpoint at {at}");
                     let on = pgdt_model::FileLine::FIRST.past(&text[..at]);
                     assert_eq!(checkpoint.line, on, "{shown}: the line {at} is on");
                     let kept = checkpoint.in_block(data, line);
                     let from = checkpoint.statement as usize;
                     let head = &text[from..from + kept.head as usize];
-                    assert!(head.to_ascii_uppercase().ends_with(b"VALUES"), "{shown}: {at}'s head");
+                    if kept.head == 0 {
+                        assert_eq!(from, at, "{shown}: a `DEFAULT VALUES` checkpoint at {at}");
+                        let statement = text[at..].trim_ascii_start().to_ascii_uppercase();
+                        assert!(statement.starts_with(b"INSERT INTO"), "{shown}: {at}");
+                        let to = statement.iter().position(|&b| b == b';').unwrap();
+                        let default = statement[..to].windows(14).any(|w| w == b"DEFAULT VALUES");
+                        assert!(default, "{shown}: {at}");
+                    } else {
+                        assert_eq!(text[at], b'(', "{shown}: a checkpoint at {at}");
+                        let values = head.to_ascii_uppercase().ends_with(b"VALUES");
+                        assert!(values, "{shown}: {at}'s head");
+                    }
                     let declared =
                         declared_of(metadata.database(None), &block.header.qualified_name());
                     let scanner = Scanner::resume_in_run(block, &kept, declared, head)

@@ -96,7 +96,7 @@ are `docs/process.md`, "The decision register".
 - **D177** A run's record holds the line of its first statement a read cannot take, and apart, of its first holding a `\v`
 - **D179** A run's tag records the `standard_conforming_strings` it opened under, and every resume states its setting
 - **D180** The map records the line psql numbers each block's header and its frontier on, which every pass counts from
-- **D181** A run's checkpoints are placed by the scanner a spacing apart, each with its statement's head
+- **D181** A run's checkpoints are the first tuple in each window of its data, each with its statement's head
 
 ## Type resolution and decoders
 [`decisions/types.md`](decisions/types.md)

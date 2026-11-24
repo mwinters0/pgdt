@@ -198,7 +198,8 @@ through ([`decisions.md`](decisions.md), "The scanner").
   handed to the tuple reader, which sits beside it, its columns founded at
   its first tuple over what its reader says its table declares, and its
   start, tuples and end its events (D33), its checkpoints placed as its
-  tuples go out and a reader resumed at one (D181), and a `TABLE DATA` entry no
+  tuples go out, in windows no wider than the size a pass says it gathers
+  at, and a reader resumed at one (D181), and a `TABLE DATA` entry no
   statement follows read as a run of no rows (D174); `scan/measure.rs`: a
   line, or what a run holds at a line's end, as the scanner measures it, a
   block's longest kept in its record (D140); `scan/chunked.rs`: the read loop, its carried line,

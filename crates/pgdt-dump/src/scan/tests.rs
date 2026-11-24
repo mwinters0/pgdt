@@ -869,14 +869,56 @@ fn run_block(start: &RunStart, end: &RunEnd) -> Block {
     }
 }
 
+/// A run read through `chunked`: its start, each tuple's bounds, index and
+/// row as text, or why it has none, and its end.
+type Ran = (RunStart, Vec<(u64, u64, u64, String)>, RunEnd);
+
+/// Every run `chunked` reads to the end of `file`, each said to be gathered
+/// at `gathered` where it is stated.
+fn read_runs(mut chunked: ChunkedScanner, file: &[u8], gathered: Option<u64>) -> Vec<Ran> {
+    let (mut runs, mut open) = (Vec::new(), None);
+    loop {
+        let mut chunk = chunked.next_chunk_of(file).unwrap();
+        while let Some(event) = chunk.next_event().unwrap() {
+            match event {
+                Event::RunStart(run) => {
+                    if let Some(size) = gathered {
+                        chunk.gather_run(size);
+                    }
+                    open = Some((*run, Vec::new()));
+                }
+                Event::RunTuple(tuple) => {
+                    let row = match chunk.run_row().expect("a tuple's row") {
+                        Ok(row) => String::from_utf8(row.raw.to_vec()).unwrap(),
+                        Err(unwritten) => format!("{unwritten:?}"),
+                    };
+                    let (_, tuples) = open.as_mut().expect("a tuple in a run");
+                    tuples.push((tuple.offset, tuple.end, tuple.index, row));
+                }
+                Event::RunEnd(end) => {
+                    let (start, tuples) = open.take().expect("a run's end after its start");
+                    runs.push((start, tuples, *end));
+                }
+                _ => {}
+            }
+        }
+        if chunked.at_end() {
+            return runs;
+        }
+    }
+}
+
 /// **A run's end states its checkpoints** (`docs/design/decisions.md`,
-/// "D181"), wherever a chunk boundary falls: the first tuple at least the
-/// spacing past the last, or the run's start, each with the line its `(` is
-/// on — one opened on a line a later one closes included — its index, its
-/// place in its statement, and its statement's start and head, a statement
-/// after a `;` on the line beginning past it; never a `DEFAULT VALUES`
-/// tuple. **And a scanner resumed at each reads the run on as it was read**:
-/// each tuple from it at its bounds and index, written as the same row, its
+/// "D181"), wherever a chunk boundary falls: the first tuple in each window
+/// of the run's data but the run's first, the windows the smaller of the
+/// spacing and the size the run is said to be gathered at, so a finer size
+/// only adds checkpoints. Each states the line its `(` is on — one opened on
+/// a line a later one closes included — its index, its place in its
+/// statement, and its statement's start and head, a statement after a `;`
+/// on the line beginning past it; a `DEFAULT VALUES` tuple's is its
+/// statement's start, on that statement's line, with a head of none.
+/// **And a scanner resumed at each reads the run on as it was read**: each
+/// tuple from it at its bounds and index, written as the same row, its
 /// columns in the run's order where a later statement names them in
 /// another.
 #[test]
@@ -885,9 +927,14 @@ fn a_run_s_end_states_its_checkpoints_and_a_resume_at_each_reads_on() {
          INSERT INTO public.a (k, v) VALUES\n\t(1, 'x'),\n\t(2, 'y\nz'),\n\t(3, 'w');\n\
          INSERT INTO public.a (v, k) VALUES ('v', 4); INSERT INTO public.a (k, v) VALUES (5, 'u');\n\
          INSERT INTO public.a (k, v) VALUES\n\t(6, 't'),\n\t(7, 's');\n\
-         INSERT INTO public.b DEFAULT VALUES;\nINSERT INTO public.b DEFAULT VALUES;\n";
+         INSERT INTO public.b DEFAULT VALUES;\nINSERT INTO public.b DEFAULT VALUES;\n\
+         INSERT INTO public.b DEFAULT VALUES; INSERT INTO public.b DEFAULT VALUES;\n\
+         INSERT INTO public.b\nDEFAULT VALUES;\nINSERT INTO public.b DEFAULT VALUES;\n";
     let file = text.as_bytes();
-    let at = |token: &str| file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
+    let find = |token: &str, from: usize| {
+        from + file[from..].windows(token.len()).position(|w| w == token.as_bytes()).unwrap()
+    };
+    let at = |token: &str| find(token, 0);
     let line = |offset: usize| FileLine::FIRST.past(&file[..offset]);
     let values =
         |statement: usize| file[statement..].windows(6).position(|w| w == b"VALUES").unwrap() + 6;
@@ -896,7 +943,7 @@ fn a_run_s_end_states_its_checkpoints_and_a_resume_at_each_reads_on() {
     let fourth = at("INSERT INTO public.a (v");
     let fifth = at(" INSERT INTO public.a (k, v) VALUES (5");
     let sixth = at("INSERT INTO public.a (k, v) VALUES\n\t(6");
-    let tuples = [
+    let a = [
         (at("(1, 'x')"), first, 0),
         (at("(2, 'y"), first, 1),
         (at("(3, 'w')"), first, 2),
@@ -905,45 +952,114 @@ fn a_run_s_end_states_its_checkpoints_and_a_resume_at_each_reads_on() {
         (at("(6, 't')"), sixth, 0),
         (at("(7, 's')"), sixth, 1),
     ];
+    // Each `DEFAULT VALUES` statement of `public.b`: where it begins, a
+    // statement after a `;` past it, and its `DEFAULT`.
+    let mut b = Vec::new();
+    let mut from = at("INSERT INTO public.b");
+    while let Some(k) = file[from..].windows(7).position(|w| w == b"DEFAULT") {
+        let default = from + k;
+        b.push((from, default));
+        // Past its `;`, or the LF ending its line.
+        from = find(";", default) + 1;
+        from += usize::from(file[from] == b'\n');
+        if from >= file.len() - 1 {
+            break;
+        }
+    }
+    assert_eq!(b.len(), 6, "{b:?}");
+    // Each run's tuples: the offset a tuple is handed out at, its
+    // statement's start, where a checkpoint there is, and its place.
+    let runs: [Vec<(usize, usize, usize, u64)>; 2] = [
+        a.iter().map(|&(offset, statement, place)| (offset, statement, offset, place)).collect(),
+        b.iter().map(|&(statement, default)| (default, statement, statement, 0)).collect(),
+    ];
+    let data = [first, b[0].0];
     for spacing in [1u64, 30, 70, 1 << 20] {
-        let mut since = first as u64;
-        let mut expected = Vec::new();
-        for (row, &(offset, statement, place)) in tuples.iter().enumerate() {
-            if offset as u64 >= since + spacing {
-                since = offset as u64;
-                expected.push(Checkpoint {
-                    offset: offset as u64,
-                    line: line(offset),
-                    row: row as u64,
-                    statement: statement as u64,
-                    head: values(statement) as u64,
-                    place,
-                });
+        for gathered in [None, Some(16u64), Some(64), Some(1 << 20)] {
+            let window = gathered.map_or(spacing, |gathered| gathered.min(spacing));
+            let expected: Vec<Vec<Checkpoint>> = runs
+                .iter()
+                .zip(data)
+                .map(|(tuples, data)| {
+                    let mut last = None;
+                    let mut expected = Vec::new();
+                    for (row, &(offset, statement, at, place)) in tuples.iter().enumerate() {
+                        let window = (offset - data) as u64 / window;
+                        if last.is_some_and(|last| last != window) {
+                            let default = at == statement;
+                            expected.push(Checkpoint {
+                                offset: at as u64,
+                                line: line(at),
+                                row: row as u64,
+                                statement: statement as u64,
+                                head: if default { 0 } else { values(statement) as u64 },
+                                place,
+                            });
+                        }
+                        last = Some(window);
+                    }
+                    expected
+                })
+                .collect();
+            for chunk_size in [1usize, 3, 7, 64, 4096] {
+                let shown =
+                    format!("spacing {spacing}, gathered {gathered:?}, chunk_size {chunk_size}");
+                let read = with_checkpoint_spacing(
+                    ReadOptions::default().with_chunk_size(chunk_size),
+                    spacing,
+                );
+                let chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
+                let ran = read_runs(chunked, file, gathered);
+                let got: Vec<_> = ran.iter().map(|(_, _, end)| end.checkpoints.clone()).collect();
+                assert_eq!(got, expected, "{shown}");
+                for ((start, forward, end), tuples) in ran.iter().zip(&runs) {
+                    assert_eq!(forward.len(), tuples.len(), "{shown}");
+                    let block = run_block(start, end);
+                    for checkpoint in &end.checkpoints {
+                        let kept = checkpoint.in_block(start.offset, start.line);
+                        let (from, to) = (checkpoint.statement as usize, kept.head as usize);
+                        let head = &file[from..from + to];
+                        let scanner = Scanner::resume_in_run(&block, &kept, None, head).unwrap();
+                        let chunked = ChunkedScanner::new(scanner, end.end_offset, read);
+                        let (_, resumed, resumed_end) =
+                            read_run(chunked, &file[..end.end_offset as usize]);
+                        let row = checkpoint.row as usize;
+                        assert_eq!(resumed, forward[row..], "{shown}: resumed at row {row}");
+                        assert_eq!(resumed_end.unwrap().row_count, end.row_count, "{shown}");
+                    }
+                }
             }
         }
-        for chunk_size in [1usize, 3, 7, 64, 4096] {
-            let shown = format!("spacing {spacing}, chunk_size {chunk_size}");
-            let read = with_checkpoint_spacing(
-                ReadOptions::default().with_chunk_size(chunk_size),
-                spacing,
-            );
-            let chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
-            let (start, forward, end) = read_run(chunked, file);
-            let (start, end) = (start.unwrap(), end.unwrap());
-            assert_eq!(end.checkpoints, expected, "{shown}");
-            assert_eq!(forward.len(), tuples.len(), "{shown}");
-            let block = run_block(&start, &end);
-            for checkpoint in &end.checkpoints {
-                let kept = checkpoint.in_block(start.offset, start.line);
-                let (from, to) = (checkpoint.statement as usize, kept.head as usize);
-                let head = &file[from..from + to];
-                let scanner = Scanner::resume_in_run(&block, &kept, None, head).unwrap();
-                let chunked = ChunkedScanner::new(scanner, end.end_offset, read);
-                let (_, resumed, resumed_end) = read_run(chunked, &file[..end.end_offset as usize]);
-                let row = checkpoint.row as usize;
-                assert_eq!(resumed, forward[row..], "{shown}: resumed at row {row}");
-                assert_eq!(resumed_end.unwrap().row_count, end.row_count, "{shown}");
-            }
-        }
+    }
+}
+
+/// **A finer window only adds checkpoints**: those placed in windows of a
+/// size are among those placed in windows of half that size, so a run
+/// gathered finer than another is cut at every point the coarser is
+/// (`docs/design/decisions.md`, "D181").
+#[test]
+fn a_finer_window_keeps_every_checkpoint_a_coarser_one_places() {
+    let mut text = String::from("INSERT INTO public.n VALUES\n");
+    for i in 0..400 {
+        let value = "x".repeat(i * 7 % 23);
+        let end = if i % 9 == 8 { ";\nINSERT INTO public.n VALUES\n" } else { ",\n" };
+        text.push_str(&format!("\t({i}, '{value}'){end}"));
+    }
+    text.push_str("\t(400, 'z');\n");
+    let file = text.as_bytes();
+    let read = ReadOptions::default().with_chunk_size(64);
+    let placed = |size: u64| {
+        let chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
+        let ran = read_runs(chunked, file, Some(size));
+        assert_eq!(ran.len(), 1);
+        ran[0].2.checkpoints.clone()
+    };
+    let mut coarser = placed(1 << 10);
+    assert!(coarser.len() > 2, "{coarser:?}");
+    for shift in (3..10).rev() {
+        let finer = placed(1 << shift);
+        assert!(coarser.iter().all(|c| finer.contains(c)), "a window of {} drops one", 1 << shift);
+        assert!(finer.len() >= coarser.len());
+        coarser = finer;
     }
 }

@@ -178,13 +178,13 @@ counting a pending comment's lines for the prepass's stop, blind to a last line 
 event, past its size bound; `Option<FileLine>`, a branch on every pass for a number nothing reads. Code:
 `Scanner::line`, `map/line.rs`, `preamble.rs`. Evidence: `crates/pgdt-mapping/tests/lines.rs`.
 
-### D181 A run's checkpoints are placed by the scanner a spacing apart, each with its statement's head
-The scanner places them as it hands tuples out: the first whose `(` is `RUN_CHECKPOINT_SPACING` past the last, or the
-run's start, never `DEFAULT VALUES`'s; each states its `(`, line, row, place in its statement, and the statement's start
-and head through `VALUES`, kept block-relative. A resume reads the head, then reads on from the `(`, its columns founded
-in the block's order (`Scanner::resume_in_run`). Why: a later tuple's layout is its statement's header's, which nothing
-else holds; the spacing is a row group's default size; placed by the file alone, every pass records the same.
-Rejected: statement starts alone, leaving a `--rows-per-insert` statement uncut to I71's bound; each statement's layout
-persisted, a vector a checkpoint; each pass placing its own. Reopens: a stated group size finer than the spacing.
-Code: `scan/run.rs` (`Run::next_tuple`, `Run::resumed`). Evidence:
+### D181 A run's checkpoints are the first tuple in each window of its data, each with its statement's head
+The scanner places them as it hands tuples out: the first in each window of the run's data but the run's first, a window
+the smaller of `RUN_CHECKPOINT_SPACING` and the group size its pass says it gathers the run at; each states its `(`,
+line, row, place in its statement, and the statement's start and head through `VALUES`, a `DEFAULT VALUES` tuple's its
+statement's start, a head of none. Why: a group starts at the first row in its window, each size nesting in a finer one
+(D82), so every group start is one and a finer re-read only adds; a parallel piece places what the serial pass does.
+Rejected: the first tuple a spacing past the last, missing group starts; statement starts alone, a `--rows-per-insert`
+statement uncut to I71's bound; each statement's layout persisted; a finer group read on from the checkpoint before it.
+Code: `scan/run.rs` (`Run::next_tuple`), `ChunkEvents::gather_run`. Evidence:
 `every_fixture_run_resumes_at_each_checkpoint_as_it_was_read`, `every_pass_records_each_run_s_checkpoints`.

@@ -2,7 +2,8 @@
 //! (`docs/design/decisions.md`, "D181"): at the metadata and the data level,
 //! at one job and at four, and by `build_map`'s eager pass, each relative to
 //! the run's data as the record's offsets are, and each held to the tuples
-//! found in the file it writes.
+//! found in the file it writes: the first in each window of the run's data,
+//! the spacing wide, the run's first excepted.
 
 use std::sync::Arc;
 
@@ -19,8 +20,8 @@ use tokio_util::sync::CancellationToken;
 /// The chunk every pass here reads in, which the runs outgrow.
 const CHUNK: usize = 1 << 10;
 
-/// The bytes the checkpoints are spaced by.
-const SPACING: u64 = 300;
+/// The widest window a run's checkpoints are placed in.
+const SPACING: u64 = 256;
 
 /// `jobs` workers stated under no allowance, as `longest_line.rs` writes it.
 fn arranged(jobs: usize) -> pgdt_io::Arrangement {
@@ -86,13 +87,14 @@ fn inserts() -> (Vec<u8>, Vec<(usize, Vec<Placed>)>) {
 }
 
 /// The checkpoints a run whose data is at `data` holds, its tuples
-/// `tuples`: the first at least `SPACING` past the last, or the data.
-fn expected(data: usize, tuples: &[Placed]) -> Vec<RunCheckpoint> {
-    let mut since = data as u64;
+/// `tuples`, in windows `window` wide: the first tuple in each, the run's
+/// first excepted.
+fn expected(data: usize, tuples: &[Placed], window: u64) -> Vec<RunCheckpoint> {
+    let mut last = None;
     let mut checkpoints = Vec::new();
     for (row, tuple) in tuples.iter().enumerate() {
-        if tuple.offset as u64 >= since + SPACING {
-            since = tuple.offset as u64;
+        let at = (tuple.offset - data) as u64 / window;
+        if last.replace(at).is_some_and(|last| last != at) {
             checkpoints.push(RunCheckpoint {
                 offset: (tuple.offset - data) as u64,
                 lines: tuple.lines,
@@ -124,7 +126,7 @@ async fn every_pass_records_each_run_s_checkpoints() {
     let (file, placed) = inserts();
     std::fs::write(&path, &file).unwrap();
     let want: Vec<Vec<RunCheckpoint>> =
-        placed.iter().map(|(data, tuples)| expected(*data, tuples)).collect();
+        placed.iter().map(|(data, tuples)| expected(*data, tuples, SPACING)).collect();
     assert!(want.iter().all(|checkpoints| checkpoints.len() > 5), "{want:?}");
     let read = with_checkpoint_spacing(ReadOptions::default().with_chunk_size(CHUNK), SPACING);
     let check = |spans: &[Span], pass: &str| {

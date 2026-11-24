@@ -525,8 +525,9 @@ pub struct Scanner {
     /// The `TABLE DATA` entry whose comment no statement has followed yet,
     /// outside a block and a run.
     entry: Option<Entry>,
-    /// The bytes a run's checkpoints are spaced by: [`RUN_CHECKPOINT_SPACING`],
-    /// or its read loop's ([`ReadOptions::checkpoint_spacing`]).
+    /// The widest window a run's checkpoints are placed in:
+    /// [`RUN_CHECKPOINT_SPACING`], or its read loop's
+    /// ([`ReadOptions::checkpoint_spacing`]).
     spacing: u64,
 }
 
@@ -614,8 +615,8 @@ impl Scanner {
 
     /// **Resume scanning inside the `INSERT` run `block` holds, at
     /// `checkpoint`**, its table declaring `declared` and `head` the bytes
-    /// its checkpoint's statement's head spans
-    /// ([`RunCheckpoint::head`]): the tuple there is the next it hands out,
+    /// its checkpoint's statement's head spans ([`RunCheckpoint::head`]),
+    /// none at a `DEFAULT VALUES` one: the tuple there is the next it hands out,
     /// read as the pass that placed it read it, and the run's lines are
     /// numbered from the checkpoint's (`docs/design/decisions.md`, "D181").
     /// `None` where `block` is no run or `head` reads as no statement's head.
@@ -636,11 +637,15 @@ impl Scanner {
         Some(scanner)
     }
 
-    /// The same scanner, spacing a run's checkpoints `spacing` bytes apart
-    /// in place of [`RUN_CHECKPOINT_SPACING`]: its read loop's
+    /// The same scanner, placing a run's checkpoints in windows no wider
+    /// than `spacing` in place of [`RUN_CHECKPOINT_SPACING`] — the run it is
+    /// resumed in included: its read loop's
     /// ([`ReadOptions::checkpoint_spacing`]).
     pub(crate) fn spaced(mut self, spacing: u64) -> Self {
         self.spacing = spacing;
+        if let State::InRun(run) = self.state {
+            self.state = State::InRun(Box::new(run.spaced(spacing)));
+        }
         self
     }
 
@@ -771,6 +776,20 @@ impl Scanner {
         match &mut self.state {
             State::InRun(run) => run.declare(declared),
             _ => debug_assert!(false, "a run declared outside one"),
+        }
+    }
+
+    /// **Say the size the open run's rows are gathered at**, each row group
+    /// starting at the first row in its window of the block's data: its
+    /// checkpoints are then placed in windows of that size where it is finer
+    /// than the spacing, so every group starts at one
+    /// (`docs/design/decisions.md`, "D181"). Said as
+    /// [`declare_run`](Self::declare_run) is; a run nothing is said of is
+    /// one no pass gathers, placed at the spacing.
+    pub(crate) fn gather_run(&mut self, group_size: u64) {
+        match &mut self.state {
+            State::InRun(run) => run.gathered_at(group_size),
+            _ => debug_assert!(false, "a run gathered outside one"),
         }
     }
 

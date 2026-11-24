@@ -28,7 +28,8 @@ pub struct UnreadStatement {
 /// address the line its data begins on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunCheckpoint {
-    /// Where the tuple's `(` is.
+    /// Where the tuple's `(` is, or, for `DEFAULT VALUES`, whose one tuple
+    /// is in its head, where its statement begins: `statement`.
     pub offset: u64,
     /// The LFs between the block's first data byte and `offset`: its line is
     /// the block's address's that many after
@@ -41,7 +42,8 @@ pub struct RunCheckpoint {
     pub statement: u64,
     /// The statement's bytes from `statement` through its `VALUES`: what a
     /// resume reads first, so its later tuples are laid out as its first
-    /// was, the tuples between skipped.
+    /// was, the tuples between skipped — none for `DEFAULT VALUES`, a resume
+    /// there starting between statements.
     pub head: u64,
     /// The tuples of its statement before it.
     pub place: u64,
