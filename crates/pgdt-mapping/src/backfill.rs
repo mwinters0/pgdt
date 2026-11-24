@@ -417,8 +417,9 @@ pub async fn reread_rows(
     if ctx.extent.exact().is_some_and(|size| block.address.end_offset > size) {
         return Err(moved());
     }
+    let at = (block.address.data_offset, block.address.line);
     let OpenBlock { mut recorder, streams, offers_interior } =
-        open(&block.header, block.address.data_offset, metadata, database, Policy::Rereads(reread));
+        open(&block.header, at, metadata, database, Policy::Rereads(reread));
     // A re-read records no rows as text, so is always offered.
     debug_assert!(offers_interior);
     let region = Region {

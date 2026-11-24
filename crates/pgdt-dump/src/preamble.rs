@@ -78,6 +78,7 @@ pub async fn scan_preamble(
         | Event::StreamedRow(_)
         | Event::CopyEnd(_)
         | Event::RunTuple(_)
+        | Event::RunStatementEnd(_)
         | Event::RunEnd(_) => ControlFlow::Continue(()),
     })
     .await?;

@@ -157,6 +157,7 @@ pub(super) fn scan_piece(
             | Event::CopyStart(_)
             | Event::RunStart(_)
             | Event::RunTuple(_)
+            | Event::RunStatementEnd(_)
             | Event::RunEnd(_)
             | Event::Line(_)
             | Event::DollarQuoteEnd(_)

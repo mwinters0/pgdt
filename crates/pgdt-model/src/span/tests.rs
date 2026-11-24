@@ -21,6 +21,7 @@ fn refused(column: usize, line: u64, count: u64) -> IgnoredRefusals {
     let first = FieldRefusal {
         offset: line * 10,
         line,
+        statement: None,
         column,
         declared_type: "integer".to_owned(),
         value: Some("x".to_owned()),

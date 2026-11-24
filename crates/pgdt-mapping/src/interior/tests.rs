@@ -11,7 +11,7 @@ use pgdt_io::{ByteRangeSource, Ledger, PartitionRead};
 use pgdt_io::{LocalFileSource, Parallelism};
 use pgdt_model::internal::{FieldCount, Kept, Recorder};
 use pgdt_model::{BlockCensus, UnrepresentableTier};
-use pgdt_model::{BlockRecord, DataBlock, SpanBody};
+use pgdt_model::{BlockRecord, DataBlock, FileLine, SpanBody};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -49,7 +49,7 @@ impl FieldCount for Infinities {
 /// counting it `columns` wide as the serial pass does here, and nothing at
 /// the metadata level, `None`.
 fn recorder(columns: Option<usize>, data_offset: u64) -> Recorder {
-    let recorder = Recorder::new(data_offset);
+    let recorder = Recorder::new(data_offset, FileLine::FIRST);
     match columns {
         Some(width) => recorder.with_census(width, Infinities::new()),
         None => recorder,
@@ -111,7 +111,7 @@ fn reference(file: &[u8]) -> Vec<Reference> {
             Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
             Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
             Event::RunStart(start) => builder.on_run_start(*start),
-            Event::RunTuple(_) => {}
+            Event::RunTuple(_) | Event::RunStatementEnd(_) => {}
             Event::RunEnd(end) => builder.on_run_end(*end, BlockRecord::default()),
         }
     }

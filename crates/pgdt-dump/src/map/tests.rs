@@ -31,7 +31,7 @@ fn feed_to(builder: &mut Builder, offset: &mut u64, lines: &[&str], eof: bool) {
             Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
             Event::RunStart(start) => builder.on_run_start(*start),
             Event::RunEnd(end) => builder.on_run_end(*end, BlockRecord::default()),
-            Event::RunTuple(_) => {}
+            Event::RunTuple(_) | Event::RunStatementEnd(_) => {}
             other => panic!("only lines and runs are fed here, got {other:?}"),
         }
     }
@@ -244,7 +244,7 @@ fn a_data_entry_no_statement_follows_is_its_own_span() {
                     scanner.declare_run(said);
                 }
                 Event::RunEnd(end) => builder.on_run_end(*end, BlockRecord::default()),
-                Event::RunTuple(_) => {}
+                Event::RunTuple(_) | Event::RunStatementEnd(_) => {}
                 other => panic!("{other:?}"),
             }
         }
@@ -341,7 +341,7 @@ fn a_run_s_tag_records_the_strings_it_opened_under() {
                     scanner.declare_run(said);
                 }
                 Event::RunEnd(end) => builder.on_run_end(*end, BlockRecord::default()),
-                Event::RunTuple(_) => {}
+                Event::RunTuple(_) | Event::RunStatementEnd(_) => {}
                 other => panic!("{other:?}"),
             }
         }
@@ -377,7 +377,7 @@ fn a_run_counts_its_tuples_and_closes_before_a_block() {
     while let Some(event) = scanner.next_event(text, true).unwrap() {
         match event {
             Event::RunStart(start) => builder.on_run_start(*start),
-            Event::RunTuple(_) | Event::Row(_) => {}
+            Event::RunTuple(_) | Event::RunStatementEnd(_) | Event::Row(_) => {}
             Event::RunEnd(end) => builder.on_run_end(*end, BlockRecord::default()),
             Event::CopyStart(start) => builder.on_copy_start(*start),
             Event::CopyEnd(end) => {
@@ -1166,7 +1166,7 @@ fn every_refused_fixture_run_records_its_first_statement_unread() {
             Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
             Event::RunStart(start) => builder.on_run_start(*start),
             Event::RunEnd(end) => builder.on_run_end(*end, BlockRecord::default()),
-            Event::RunTuple(_) => {}
+            Event::RunTuple(_) | Event::RunStatementEnd(_) => {}
             other => panic!("{other:?}"),
         }
     }

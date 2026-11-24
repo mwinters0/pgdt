@@ -8,9 +8,9 @@
 use pgdt_codec::internal::{bare_number, counter_for};
 use pgdt_core::{BlockHeader, Result};
 use pgdt_dump::internal::DeclaredColumn;
-use pgdt_dump::{RunEnd, RunRow, RunStart, RunTuple, Unwritten};
+use pgdt_dump::{RunEnd, RunRow, RunStart, RunTuple, StatementEnd, Unwritten};
 use pgdt_model::internal::Recorder;
-use pgdt_model::{BlockRecord, BlockStatistics, DumpMetadata, timescaledb};
+use pgdt_model::{BlockRecord, BlockStatistics, DumpMetadata, FileLine, timescaledb};
 
 use crate::context::Gathering;
 use crate::statistics::gather;
@@ -82,15 +82,15 @@ pub struct OpenBlock {
     pub offers_interior: bool,
 }
 
-/// **Open the block whose `COPY` header is `header` and whose first data
-/// byte is at `data_offset`** under `policy`: its census counted against the
+/// **Open the block whose `COPY` header is `header`, on `line`, and whose
+/// first data byte is at `data_offset`** under `policy`: its census counted against the
 /// DDL `metadata` states for it in `database`, its observer attached, its
 /// rows recorded where the policy says, and whether it streams and is
 /// offered to the interior derived from what it records, the eager pass
 /// offering none.
 pub fn open(
     header: &BlockHeader,
-    data_offset: u64,
+    (data_offset, line): (u64, FileLine),
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     policy: Policy<'_>,
@@ -125,7 +125,7 @@ pub fn open(
         }
         Policy::Rereads(Reread::Censuses) => (true, None, false),
     };
-    let mut recorder = Recorder::new(data_offset);
+    let mut recorder = Recorder::new(data_offset, line);
     if census {
         let counter = counter_for(header, metadata, database);
         recorder = recorder.with_census(header.columns.len(), counter);
@@ -200,21 +200,28 @@ pub fn run_group_size(
 /// policy once its header is known — at its first tuple written, whose
 /// columns its run founded, or at its end for a run of none — and handed each
 /// tuple's row at the tuple's offset, which a row group's window is counted
-/// from as a checkpoint's is ("D181").
+/// from as a checkpoint's is ("D181"), and each statement's end, where a
+/// field of it PostgreSQL refuses fails the pass ("D183").
 pub struct OpenRun {
-    /// The run's start: its table, and its first byte, its data's.
+    /// The run's start: its table, its first byte, its data's, and its line.
     start: RunStart,
     /// Its header and recorder, once opened.
     opened: Option<(BlockHeader, Recorder)>,
-    /// Whether a tuple of it had no row written, after which nothing more is
-    /// recorded: its run keeps nothing a read could contradict.
-    unwritten: bool,
+    /// Whether a tuple or statement of it is our shortfall, after which
+    /// nothing more is recorded: its run keeps nothing a read could
+    /// contradict.
+    short: bool,
 }
 
 impl OpenRun {
     /// The run `start` opens, recording nothing until its first row.
     pub fn new(start: &RunStart) -> Self {
-        Self { start: start.clone(), opened: None, unwritten: false }
+        Self { start: start.clone(), opened: None, short: false }
+    }
+
+    /// Where its block stands: its first data byte and the line it is on.
+    fn at(&self) -> (u64, FileLine) {
+        (self.start.offset, self.start.line)
     }
 
     /// The header its rows are recorded under: its table, and `columns`.
@@ -233,44 +240,70 @@ impl OpenRun {
         tuple: &RunTuple,
         row: std::result::Result<RunRow<'_>, Unwritten>,
         columns: impl FnOnce() -> Option<Vec<String>>,
-        open: impl FnOnce(&BlockHeader, u64) -> OpenBlock,
+        open: impl FnOnce(&BlockHeader, (u64, FileLine)) -> OpenBlock,
     ) {
-        if self.unwritten {
+        if self.short {
             return;
         }
         let Ok(row) = row else {
-            self.unwritten = true;
+            self.short = true;
             self.opened = None;
             return;
         };
         if self.opened.is_none() {
             let header = self.header(columns().unwrap_or_default());
-            let recorder = open(&header, self.start.offset).recorder;
+            let recorder = open(&header, self.at()).recorder;
             self.opened = Some((header, recorder));
         }
         if let Some((_, recorder)) = &mut self.opened {
-            recorder.run_row(tuple.offset, row.raw, row.refused);
+            let at = (tuple.offset, tuple.place, row.fields);
+            recorder.run_row(at, row.raw, row.refused);
+        }
+    }
+
+    /// **A statement of the run ends**: a field of it PostgreSQL refuses
+    /// fails the pass here, named by `end`'s line, as a restore under
+    /// `ON_ERROR_STOP` fails the statement (`docs/design/decisions.md`,
+    /// "D183"). A statement a read cannot take as written is our shortfall,
+    /// and nothing of it or after it is recorded.
+    pub fn statement_end(&mut self, end: &StatementEnd) -> Result<()> {
+        if self.short {
+            return Ok(());
+        }
+        if !end.read {
+            self.short = true;
+            self.opened = None;
+            return Ok(());
+        }
+        match &mut self.opened {
+            Some((header, recorder)) => recorder.end_statement(header, end.line),
+            None => Ok(()),
         }
     }
 
     /// **Close the run at `end` into what its pass recorded**, the record
-    /// [`pgdt_dump::internal::Builder::on_run_end`] completes: its recorder
-    /// finished as a block's is, opened with `open` where no tuple opened it,
-    /// so a run of no rows records what an empty block does. **A run holding
-    /// an unwritten tuple or a `\v` keeps nothing**, since a read either
-    /// refuses its table or, under a floor, reads rows it never saw, and
-    /// raises nothing; nor does one listing no columns, which is no block.
-    /// A refused field fails the pass, as a block's does.
+    /// [`pgdt_dump::internal::Builder::on_run_end`] completes: the statement
+    /// its end closed with no `;` ended first ([`Self::statement_end`]), and
+    /// its recorder finished as a block's is, opened with `open` where no
+    /// tuple opened it, so a run of no rows records what an empty block does.
+    /// **A run holding an unwritten tuple, an unread statement or a `\v`
+    /// keeps nothing**, since a read either refuses its table or, under a
+    /// floor, reads rows it never saw, having raised only what its
+    /// statements before the first such raised; nor does one listing no
+    /// columns, which is no block.
     pub fn finish(
-        self,
+        mut self,
         end: &RunEnd,
-        open: impl FnOnce(&BlockHeader, u64) -> OpenBlock,
+        open: impl FnOnce(&BlockHeader, (u64, FileLine)) -> OpenBlock,
     ) -> Result<BlockRecord> {
+        if let Some(unclosed) = &end.unclosed {
+            self.statement_end(unclosed)?;
+        }
         debug_assert!(
-            !self.unwritten || end.unread.is_some() || end.vertical_tab.is_some(),
-            "an unwritten tuple is its run's finding"
+            !self.short || end.unread.is_some() || end.vertical_tab.is_some(),
+            "a shortfall is its run's finding"
         );
-        if self.unwritten || end.unread.is_some() || end.vertical_tab.is_some() {
+        if self.short || end.unread.is_some() || end.vertical_tab.is_some() {
             return Ok(BlockRecord::default());
         }
         let (header, recorder) = match self.opened {
@@ -280,7 +313,7 @@ impl OpenRun {
                     return Ok(BlockRecord::default());
                 };
                 let header = self.header(columns);
-                let recorder = open(&header, self.start.offset).recorder;
+                let recorder = open(&header, self.at()).recorder;
                 (header, recorder)
             }
         };

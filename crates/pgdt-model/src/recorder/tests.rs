@@ -8,7 +8,8 @@ use crate::block::{CensusFold, FieldCount, Kept};
 use crate::internal::BlockCensusExt;
 use crate::statistics::{BlockObserved, BlockObserver, RowObserver};
 use crate::{
-    BlockCensus, BlockGathered, BlockStatistics, GroupSizing, RowGroup, UnrepresentableTier,
+    BlockCensus, BlockGathered, BlockStatistics, FieldRefusal, FileLine, GroupSizing, RowGroup,
+    UnrepresentableTier,
 };
 
 /// Counts a first column's `inf` past the format, from a head as long,
@@ -30,12 +31,15 @@ impl FieldCount for Infs {
 }
 
 /// An observer keeping each row it is handed as its fields' bytes, a run
-/// at a time joined, and its offset, and each field it is told PostgreSQL
-/// refuses to assign, by its row's offset and its column.
+/// at a time joined, and its offset, each field it is told PostgreSQL
+/// refuses to assign, by its row's offset and its column, each tuple's
+/// place and its fields' offsets, and each statement's end.
 #[derive(Default)]
 struct Rows {
     rows: Vec<(u64, Vec<Vec<u8>>)>,
     refused: Vec<(u64, usize)>,
+    placed: Vec<(u64, Vec<u64>)>,
+    ended: Vec<u64>,
 }
 
 impl RowObserver for Rows {
@@ -64,6 +68,16 @@ impl RowObserver for Rows {
     fn end_row(&mut self, fields: usize) {
         let (_, held) = self.rows.last_mut().expect("a row begun");
         assert_eq!(held.len(), fields, "a row ends as wide as its fields");
+    }
+
+    fn place_tuple(&mut self, place: u64, field: &dyn Fn(usize) -> u64) {
+        let (_, held) = self.rows.last().expect("a row ended");
+        self.placed.push((place, (0..held.len()).map(field).collect()));
+    }
+
+    fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal> {
+        self.ended.push(end_lines);
+        None
     }
 
     fn into_any(self: Box<Self>) -> Box<dyn Any> {
@@ -125,9 +139,10 @@ const ROWS: [&[u8]; 9] = [
 /// wider than its header, a row holding no array.
 #[test]
 fn a_row_held_whole_is_censused_as_one_folded_in_runs() {
-    let mut alone = Recorder::new(0).with_census(3, Arc::new(Infs));
-    let mut observed =
-        Recorder::new(0).with_census(3, Arc::new(Infs)).with_observer(Box::new(Rows::default()));
+    let mut alone = Recorder::new(0, FileLine::FIRST).with_census(3, Arc::new(Infs));
+    let mut observed = Recorder::new(0, FileLine::FIRST)
+        .with_census(3, Arc::new(Infs))
+        .with_observer(Box::new(Rows::default()));
     for raw in ROWS {
         alone.row(0, raw);
         observed.row(0, raw);
@@ -166,7 +181,7 @@ fn a_row_held_whole_is_censused_as_one_folded_in_runs() {
 fn pieces_absorbed_in_file_order_record_the_whole_block() {
     let data_offset = 100;
     let whole = || {
-        Recorder::new(data_offset)
+        Recorder::new(data_offset, FileLine::FIRST)
             .with_census(3, Arc::new(Infs))
             .with_observer(Box::new(Rows::default()))
     };
@@ -200,22 +215,34 @@ fn observed_rows(recorder: &mut Recorder) -> Vec<(u64, Vec<Vec<u8>>)> {
 
 /// **A run's row hands the fields PostgreSQL refuses to assign to its
 /// observer as such**, by their places in the row, and every other field as
-/// a held row's; the census folds every field as written.
+/// a held row's, then its tuple's place and each field's offset in the
+/// block; the census folds every field as written. **A statement's end is
+/// handed over by its `;` line's LFs past the block's**, and answers the
+/// observer's refusal, none here.
 #[test]
 fn a_run_row_hands_its_refused_fields_over_as_such() {
     let observed = || {
-        Recorder::new(10).with_census(3, Arc::new(Infs)).with_observer(Box::new(Rows::default()))
+        let recorder = Recorder::new(10, FileLine::FIRST.after(4));
+        recorder.with_census(3, Arc::new(Infs)).with_observer(Box::new(Rows::default()))
     };
     let (mut run, mut copy) = (observed(), observed());
-    for (offset, raw, refused) in
-        [(10, &b"1\tinf\t{1}"[..], &[0, 2][..]), (20, b"inf\tx\t{2}", &[]), (30, b"2\t3\t4", &[1])]
-    {
-        run.run_row(offset, raw, refused);
+    // Each row's offset, text, refused fields, place and fields' offsets.
+    type RunRow<'a> = (u64, &'a [u8], &'a [usize], u64, [u64; 3]);
+    let rows: [RunRow<'_>; 3] = [
+        (10, b"1\tinf\t{1}", &[0, 2], 0, [11, 14, 19]),
+        (20, b"inf\tx\t{2}", &[], 1, [21, 26, 29]),
+        (30, b"2\t3\t4", &[1], 0, [31, 33, 35]),
+    ];
+    for (offset, raw, refused, place, fields) in rows {
+        run.run_row((offset, place, &fields), raw, refused);
         copy.row(offset, raw);
     }
+    run.end_statement(&header(), FileLine::FIRST.after(7)).expect("nothing refuses");
     let observer = run.observer.take().expect("an observer");
     let rows = observer.into_any().downcast::<Rows>().expect("these rows");
     assert_eq!(rows.refused, [(0, 0), (0, 2), (20, 1)]);
+    assert_eq!(rows.placed, [(0, vec![1, 4, 9]), (1, vec![11, 16, 19]), (0, vec![21, 23, 25])]);
+    assert_eq!(rows.ended, [3]);
     assert_eq!(rows.rows, observed_rows(&mut copy), "each field handed over once");
     run.observer = Some(rows as Box<dyn BlockObserver>);
     assert_eq!(census_of(run), census_of(copy));
@@ -225,7 +252,7 @@ fn a_run_row_hands_its_refused_fields_over_as_such() {
 /// NULL `None`.
 #[test]
 fn a_recorded_row_undoes_copy_escapes() {
-    let mut recorder = Recorder::new(0).with_rows();
+    let mut recorder = Recorder::new(0, FileLine::FIRST).with_rows();
     recorder.row(0, b"a\\tb\t\\N\tc\\\\d");
     let record = recorder.finish(&header(), 1, 0, None).expect("nothing refuses");
     let rows = record.recorded_rows.expect("rows recorded").rows;
@@ -252,6 +279,12 @@ impl RowObserver for Counts {
     fn refused(&mut self, _column: usize, _field: &[u8]) {}
 
     fn end_row(&mut self, _fields: usize) {}
+
+    fn place_tuple(&mut self, _place: u64, _field: &dyn Fn(usize) -> u64) {}
+
+    fn end_statement(&mut self, _end_lines: u64) -> Option<FieldRefusal> {
+        None
+    }
 
     fn into_any(self: Box<Self>) -> Box<dyn Any> {
         self
@@ -284,7 +317,7 @@ impl BlockObserver for Counts {
 
 /// A recorder gathering the block, handed `ROWS` but the last.
 fn gathering_all_but_one() -> Recorder {
-    let mut recorder = Recorder::new(0).with_observer(Box::new(Counts::default()));
+    let mut recorder = Recorder::new(0, FileLine::FIRST).with_observer(Box::new(Counts::default()));
     for raw in &ROWS[..ROWS.len() - 1] {
         recorder.row(0, raw);
     }

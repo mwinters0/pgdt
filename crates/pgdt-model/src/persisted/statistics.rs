@@ -19,8 +19,13 @@ pub struct FieldRefusal {
     /// The row's line as `COPY` numbers it, `1` being the block's first data
     /// line: the rows the observer meeting it was handed before it, plus
     /// one, and the rows before that observer's first once the block folds
-    /// it in ([`crate::internal::BlockObserver::absorb`]).
+    /// it in ([`crate::internal::BlockObserver::absorb`]). An `INSERT` run's
+    /// rows are tuples, so its is the row's place in the run, which orders
+    /// it and names nothing: `statement` names it.
     pub line: u64,
+    /// Where an `INSERT` run's field is, as a restore's psql names the
+    /// statement holding it, and `None` for a `COPY` block's.
+    pub statement: Option<StatementPlace>,
     /// The field's column, by its position in the block's header.
     pub column: usize,
     /// The column's declared type.
@@ -30,6 +35,26 @@ pub struct FieldRefusal {
     /// or `None` for a NULL its column's `NOT
     /// NULL` refuses ([`pgdt_core::Error::NullRefused`]).
     pub value: Option<String>,
+}
+
+/// **Where an `INSERT` run's refused field is**, beside the row a block's
+/// refusal is placed by: what a restore failing at it names, the line of its
+/// statement's `;` (`docs/design/roadmap-P8-inserts.md`, "A refused field in
+/// a run"), and where in that statement it is
+/// (`docs/design/decisions.md`, "D183"). Offsets are relative to the block's
+/// first data byte, as the record's are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatementPlace {
+    /// Where the field's token starts, a sign and a literal's prefix
+    /// included.
+    pub field: u64,
+    /// The tuples of its statement before its own.
+    pub place: u64,
+    /// The LFs between the block's first data byte and its statement's `;` —
+    /// or its last line's start, where the run's end closed it with none: its
+    /// line is the block's address's that many after
+    /// ([`crate::BlockAddress::line`], [`crate::FileLine::after`]).
+    pub end_lines: u64,
 }
 
 /// **The fields PostgreSQL refuses — by its type's `*_in` or its column's

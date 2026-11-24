@@ -37,7 +37,7 @@ pub use persisted::span::{
 };
 pub use persisted::statistics::{
     BlockStatistics, Bounds, ColumnDictionary, ColumnRefusals, ColumnStatistics, FieldRefusal,
-    GroupSizing, IgnoredRefusals, RowGroup, Sortedness,
+    GroupSizing, IgnoredRefusals, RowGroup, Sortedness, StatementPlace,
 };
 pub use span::{
     BlockId, ReorderedPartition, SPAN_STORED_TEXT_MAX_BYTES, TableName, ThroughRoot, union_census,
@@ -79,4 +79,4 @@ pub mod internal {
 /// `persisted_index_is_pinned_to_the_format_version` pins what every fixture
 /// persists beside this number, as `golden_order_is_pinned_to_the_format_version`
 /// pins the comparison order, and each fails until it is bumped.
-pub const CACHE_FORMAT_VERSION: u32 = 103;
+pub const CACHE_FORMAT_VERSION: u32 = 104;

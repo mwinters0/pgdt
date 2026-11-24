@@ -1787,6 +1787,7 @@ async fn a_parse_ignoring_refused_fields_keeps_no_statistic_of_one() {
             first: FieldRefusal {
                 offset: refused_offsets[column],
                 line,
+                statement: None,
                 column,
                 declared_type: declared_type.to_string(),
                 value: Some(value.to_string()),

@@ -784,6 +784,8 @@ impl Builder {
             end_offset,
             row_count,
             columns,
+            // A pass's to raise at, as each statement's end is.
+            unclosed: _,
             unread,
             vertical_tab,
             checkpoints,

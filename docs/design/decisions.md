@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D182 -->
+<!-- decision-watermark: D183 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -98,6 +98,7 @@ are `docs/process.md`, "The decision register".
 - **D180** The map records the line psql numbers each block's header and its frontier on, which every pass counts from
 - **D181** A run's checkpoints are the first tuple in each window of its data, each with its statement's head
 - **D182** A run's rows reach a recorder opened at its first written row, and a run a read could contradict keeps none
+- **D183** A run's refused field is raised as its statement closes, named by its `;` line, its tuple's place and offset
 
 ## Type resolution and decoders
 [`decisions/types.md`](decisions/types.md)

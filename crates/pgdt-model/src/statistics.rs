@@ -166,16 +166,30 @@ impl BlockGathered {
 /// What a crate above calls on [`FieldRefusal`] that is not its API: public only
 /// because a crate boundary forced it, and reached through `internal`.
 pub trait FieldRefusalExt {
-    fn into_error(self, header: &BlockHeader, data_offset: u64) -> Error;
+    fn into_error(self, header: &BlockHeader, data_offset: u64, line: u64) -> Error;
 }
 
 impl FieldRefusalExt for FieldRefusal {
     /// The error a pass fails with, naming the table and the column off
     /// `header` and the row's line by its number and by its offset in the
-    /// file, the block's data starting at `data_offset`.
-    fn into_error(self, header: &BlockHeader, data_offset: u64) -> Error {
+    /// file, the block's data starting at `data_offset` — or, for an
+    /// `INSERT` run's, its statement's `;` line, counted from `line`, psql's
+    /// number for the block's address's, its tuple's place and the field's
+    /// offset ([`StatementPlace`](crate::StatementPlace)).
+    fn into_error(self, header: &BlockHeader, data_offset: u64, line: u64) -> Error {
         let table = header.qualified_name();
         let column = header.columns.get(self.column).cloned().unwrap_or_default();
+        if let Some(at) = self.statement {
+            return Error::InsertFieldRefused {
+                table,
+                column,
+                declared_type: self.declared_type,
+                line: line + at.end_lines,
+                tuple: at.place + 1,
+                field_offset: data_offset + at.field,
+                value: self.value.map(String::into_boxed_str),
+            };
+        }
         let line_offset = data_offset + self.offset;
         match self.value {
             Some(value) => Error::FieldRefused {
@@ -236,25 +250,39 @@ impl IgnoredRefusals {
 /// What a crate above calls on [`IgnoredRefusals`] that is not its API: public only
 /// because a crate boundary forced it, and reached through `internal`.
 pub trait IgnoredRefusalsExt: Sized {
-    fn add(held: &mut Option<Self>, refusal: FieldRefusal);
+    fn add(held: &mut Option<Self>, refusal: FieldRefusal) -> bool;
+    fn first_mut(&mut self, column: usize) -> Option<&mut FieldRefusal>;
     fn fold(held: &mut Option<Self>, later: Option<Self>);
     fn error_for(
         &self,
         tracked: &[bool],
         header: &BlockHeader,
-        data_offset: u64,
+        at: (u64, u64),
         cache: &std::path::Path,
     ) -> Option<Error>;
 }
 
 impl IgnoredRefusalsExt for IgnoredRefusals {
     /// Count `refusal`, which follows every one already counted in its
-    /// column, keeping it as the column's first where nothing was.
-    fn add(held: &mut Option<Self>, refusal: FieldRefusal) {
+    /// column, keeping it as the column's first where nothing was: whether
+    /// it is.
+    fn add(held: &mut Option<Self>, refusal: FieldRefusal) -> bool {
         match Self::slot(held, refusal.column) {
-            (columns, Ok(at)) => columns[at].count += 1,
-            (columns, Err(at)) => columns.insert(at, ColumnRefusals { first: refusal, count: 1 }),
+            (columns, Ok(at)) => {
+                columns[at].count += 1;
+                false
+            }
+            (columns, Err(at)) => {
+                columns.insert(at, ColumnRefusals { first: refusal, count: 1 });
+                true
+            }
         }
+    }
+
+    /// Column `column`'s first, where it holds one.
+    fn first_mut(&mut self, column: usize) -> Option<&mut FieldRefusal> {
+        let at = self.columns.binary_search_by_key(&column, |c| c.first.column).ok()?;
+        Some(&mut self.columns[at].first)
     }
 
     /// Fold `later`'s, whose rows all follow those `held` counted.
@@ -271,17 +299,19 @@ impl IgnoredRefusalsExt for IgnoredRefusals {
     /// keying `tracked` fails with over a cache, at `cache`, holding this
     /// block's record — `None` where no tracked column holds one: the first
     /// among them ([`Self::first_among`]) worded as
-    /// [`FieldRefusal::into_error`] words it, saying where it was read from.
+    /// [`FieldRefusal::into_error`] words it, the block's data at
+    /// `data_offset` and its address on psql's `line`, saying where it was
+    /// read from.
     fn error_for(
         &self,
         tracked: &[bool],
         header: &BlockHeader,
-        data_offset: u64,
+        (data_offset, line): (u64, u64),
         cache: &std::path::Path,
     ) -> Option<Error> {
         let first = self.first_among(tracked)?.clone();
         Some(Error::FieldRefusedRecorded {
-            refused: Box::new(first.into_error(header, data_offset)),
+            refused: Box::new(first.into_error(header, data_offset, line)),
             cache: cache.into(),
         })
     }
@@ -325,6 +355,21 @@ pub trait RowObserver: Send {
 
     /// The row ends, `fields` wide, its last field's end folded already.
     fn end_row(&mut self, fields: usize);
+
+    /// **The row just ended is an `INSERT` run's tuple**, `place` tuples of
+    /// its statement before it and `field` saying where each column's field
+    /// is, relative to the block's first data byte: each refusal its row met
+    /// is placed by them ([`StatementPlace`](crate::StatementPlace)). A `COPY`
+    /// row is never placed.
+    fn place_tuple(&mut self, place: u64, field: &dyn Fn(usize) -> u64);
+
+    /// **The statement holding every tuple placed since the last ends**, its
+    /// `;` `end_lines` LFs past the block's first data byte: each refusal met
+    /// in it is named by that line, and the refusal this observer stopped at,
+    /// if any, is answered — what a pass raises as the statement closes, as a
+    /// restore under `ON_ERROR_STOP` fails it (`docs/design/decisions.md`,
+    /// "D183").
+    fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal>;
 
     /// This observer as [`Any`](std::any::Any), which is how
     /// [`BlockObserver::absorb`] recovers the concrete piece it made.

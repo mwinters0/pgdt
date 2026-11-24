@@ -506,7 +506,10 @@ pub(super) fn replay<'a>(
                         // `\.`, as `CopyEnd`.
                         Event::Line(_) | Event::DollarQuoteEnd(_) => {}
                         Event::LargeObjectStart(_) | Event::LargeObjectEnd(_) => {}
-                        Event::RunStart(_) | Event::RunTuple(_) | Event::RunEnd(_) => {}
+                        Event::RunStart(_)
+                        | Event::RunTuple(_)
+                        | Event::RunStatementEnd(_)
+                        | Event::RunEnd(_) => {}
                     }
                     if counted
                         && let Some(open) = active.as_mut()

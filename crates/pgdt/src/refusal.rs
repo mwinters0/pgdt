@@ -90,6 +90,7 @@ pub(crate) fn about_the_source(err: &pgdt_core::Error) -> bool {
         | Lib::FieldRefused { .. }
         | Lib::RowEndingRefused { .. }
         | Lib::NullRefused { .. }
+        | Lib::InsertFieldRefused { .. }
         | Lib::FieldRefusedRecorded { .. }
         | Lib::Unrepresentable { .. }
         | Lib::TestNeedsDeclaredType { .. }
@@ -178,6 +179,7 @@ pub(crate) fn spelling(err: &pgdt_core::Error) -> Option<String> {
         | Lib::FieldRefused { .. }
         | Lib::RowEndingRefused { .. }
         | Lib::NullRefused { .. }
+        | Lib::InsertFieldRefused { .. }
         | Lib::FieldRefusedRecorded { .. }
         | Lib::FieldRender { .. } => return None,
     };

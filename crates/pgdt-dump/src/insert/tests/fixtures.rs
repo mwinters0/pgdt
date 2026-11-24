@@ -88,7 +88,7 @@ fn declared(text: &[u8]) -> DumpMetadata {
             Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
             Event::RunStart(start) => builder.on_run_start(*start),
             Event::RunEnd(end) => builder.on_run_end(*end, BlockRecord::default()),
-            Event::RunTuple(_) => {}
+            Event::RunTuple(_) | Event::RunStatementEnd(_) => {}
             other => panic!("an `INSERT` dump's {other:?}"),
         }
     }

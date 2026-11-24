@@ -193,10 +193,21 @@ windowed by its `gcd` with the spacing. Code: `Run::next_tuple`, `open::run_grou
 ### D182 A run's rows reach a recorder opened at its first written row, and a run a read could contradict keeps none
 `OpenRun` hands each tuple's row, at its `(` or `DEFAULT`'s offset, to the `Recorder` `open` builds under the pass's
 policy as a block's (D170): at the run's first written row, whose columns the run founded, or at its end for a run of
-none, so an empty run records what an empty block does; finished at the run's end, a refused field failing the pass. A
-run holding an unwritten tuple, an unread statement or a `\v` keeps nothing it recorded and raises nothing. Why: a
-run's columns are founded at its first tuple, not its start; such a run's table a read refuses, or under a floor reads
-rows this pass never saw, so a census or group of the rest is what a read contradicts. Rejected: opening at `RunStart`
-over the DDL's columns (none with no DDL, and a hand-written run's own order); keeping what the written rows hold; each
-group's start checked by its reader, where the pass asserts it (D181). Code: `open::OpenRun`, `open::groups_start_on`.
-Evidence: `crates/pgdt-mapping/tests/run_rows.rs`.
+none, so an empty run records what an empty block does; finished at the run's end, a refused field failing at its
+statement's (D183). A run holding an unwritten tuple, an unread statement or a `\v` keeps nothing it recorded, nor
+records from that statement on. Why: a run's columns are founded at its first tuple, not its start; such a run's table
+a read refuses, or under a floor reads rows this pass never saw, so a census or group of the rest is what a read
+contradicts. Rejected: opening at `RunStart` over the DDL's columns (none with no DDL, and a hand-written run's own
+order); keeping what the written rows hold; each group's start checked by its reader, where the pass asserts it (D181).
+Code: `open::OpenRun`, `open::groups_start_on`. Evidence: `crates/pgdt-mapping/tests/run_rows.rs`.
+
+### D183 A run's refused field is raised as its statement closes, named by its `;` line, its tuple's place and offset
+The scanner hands each statement's end out after its last tuple (`StatementEnd`: psql's line for its `;`, or its last
+line where the run's end closed it, and whether a read takes it). The observer places each refusal a row met by its
+tuple's place and field offsets, names it by the `;` line as the statement ends, and `OpenRun` fails the pass there; a
+statement our shortfall raises nothing. `FieldRefusal::statement` persists the naming. Why: a restore under
+`ON_ERROR_STOP` fails the statement, psql naming its `;` line (`pset.lineno`), and an ignoring parse's record names it
+re-reading nothing (`FieldRefusedRecorded`). Rejected: the run's end, which a later shortfall's statement hides; the line
+read back from the header (`line_at`); each row's field offsets copied to the observer, a refusal being rare. Code:
+`open::OpenRun::statement_end`, `Recorder::end_statement`, `Reader::place_tuple`. Evidence:
+`each_statement_of_a_run_ends_on_its_semicolon_s_line`, `crates/pgdt-mapping/tests/run_rows.rs`.

@@ -338,6 +338,7 @@ pub async fn map_forward(
                     // Read off the header, for the offer below.
                     let header_offset = start.header_offset;
                     let data_offset = start.data_offset;
+                    let line = start.line;
                     let header = start.header.clone();
                     builder.on_copy_start(*start);
                     let db = builder.database().map(str::to_owned);
@@ -355,7 +356,7 @@ pub async fn map_forward(
                     // DDL — the first segment of its name's (`KD133`).
                     let opened = open_block(
                         &header,
-                        data_offset,
+                        (data_offset, line),
                         index.metadata.as_deref(),
                         db.as_deref(),
                         Policy::Maps(mapping),
@@ -525,17 +526,22 @@ pub async fn map_forward(
                             &tuple,
                             row,
                             || chunk.run_columns(),
-                            |header, data| open_block(header, data, metadata, db, policy),
+                            |header, at| open_block(header, at, metadata, db, policy),
                         );
                     }
                 }
-                // A refused field fails the pass here, as a block's close
-                // does.
+                // A refused field fails the pass as its statement closes, as
+                // a restore under `ON_ERROR_STOP` fails it (D183).
+                Event::RunStatementEnd(end) => {
+                    if let Some(run) = &mut run {
+                        run.statement_end(&end)?;
+                    }
+                }
                 Event::RunEnd(end) => {
                     let record = match run.take() {
-                        Some(run) => run.finish(&end, |header, data| {
+                        Some(run) => run.finish(&end, |header, at| {
                             let (metadata, db) = (index.metadata.as_deref(), builder.database());
-                            open_block(header, data, metadata, db, Policy::Maps(mapping))
+                            open_block(header, at, metadata, db, Policy::Maps(mapping))
                         })?,
                         None => BlockRecord::default(),
                     };

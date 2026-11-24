@@ -69,7 +69,7 @@ pub use self::chunked::{
 pub use self::chunked::{with_checkpoint_spacing, with_line_bound};
 pub use self::measure::ScannedLine;
 pub use self::run::{
-    Checkpoint, RUN_CHECKPOINT_SPACING, RunEnd, RunRow, RunStart, RunTuple, Unwritten,
+    Checkpoint, RUN_CHECKPOINT_SPACING, RunEnd, RunRow, RunStart, RunTuple, StatementEnd, Unwritten,
 };
 
 /// The start of a COPY data block.
@@ -223,6 +223,7 @@ pub enum Event<'a> {
     CopyEnd(Box<CopyEnd>),
     RunStart(Box<RunStart>),
     RunTuple(RunTuple),
+    RunStatementEnd(StatementEnd),
     RunEnd(Box<RunEnd>),
     Line(Line<'a>),
     DollarQuoteEnd(DollarQuoteEnd),
@@ -233,6 +234,16 @@ pub enum Event<'a> {
 // An `Event` is no larger than a `Row` and its tag, so a variant regrowing it
 // fails to build rather than lengthening every row's move.
 const _: () = assert!(size_of::<Event<'static>>() <= size_of::<Row<'static>>() + size_of::<u64>());
+
+/// **What a run's line closed, not yet handed out, as its next event**: a
+/// statement's end once every tuple before it is out ([`StatementEnd`]), else
+/// the next tuple.
+fn closed_by_line(run: &mut Run) -> Option<Event<'static>> {
+    match run.next_statement_end() {
+        Some(end) => Some(Event::RunStatementEnd(end)),
+        None => run.next_tuple().map(Event::RunTuple),
+    }
+}
 
 /// How a `COPY` row's line ends, as `CopyReadLineText` reads it (I91): by the
 /// first raw CR no backslash escapes, or by its LF where it holds none.
@@ -926,11 +937,13 @@ impl Scanner {
         };
         // Where the map closes a statement no `;` ended, as the run does.
         self.statement.abandon();
+        let unclosed = run.unclosed();
         let (unread, vertical_tab) = run.findings();
         Ok(Event::RunEnd(Box::new(RunEnd {
             end_offset: run.end,
             row_count: run.tuples,
             columns: run.columns(),
+            unclosed,
             unread,
             vertical_tab,
             checkpoints: run.take_checkpoints(),
@@ -972,8 +985,8 @@ impl Scanner {
                     return Ok(Some(self.start_statementless(start)));
                 }
                 if let State::InRun(run) = &mut self.state {
-                    if let Some(tuple) = run.next_tuple() {
-                        return Ok(Some(Event::RunTuple(tuple)));
+                    if let Some(event) = closed_by_line(run) {
+                        return Ok(Some(event));
                     }
                     if eof {
                         return self.end_run().map(Some);
@@ -1006,9 +1019,9 @@ impl Scanner {
                     // A run's tuples a line closed come out before the next
                     // line is read, off the path a block's rows take.
                     if let State::InRun(run) = &mut self.state
-                        && let Some(tuple) = run.next_tuple()
+                        && let Some(event) = closed_by_line(run)
                     {
-                        return Ok(Some(Event::RunTuple(tuple)));
+                        return Ok(Some(event));
                     }
                     match memchr::memchr(b'\n', rest) {
                         Some(nl) => (&rest[..nl], nl + 1, false),

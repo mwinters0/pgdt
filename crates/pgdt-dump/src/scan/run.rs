@@ -87,6 +87,24 @@ pub struct RunTuple {
     pub end: u64,
     /// Zero-based index of the tuple within its run.
     pub index: u64,
+    /// The tuples of its statement before it.
+    pub place: u64,
+}
+
+/// **The end of an `INSERT` run's statement**, handed out after its last
+/// tuple and before the next statement's first: where a restore under
+/// `ON_ERROR_STOP` fails the statement, so where a pass raises a field of it
+/// PostgreSQL refuses (`docs/design/decisions.md`, "D183").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatementEnd {
+    /// The line its `;` is on, as psql numbers it (I102) — or, where the
+    /// run's end closed it with none (D172), the last line it read.
+    pub line: FileLine,
+    /// Whether a read takes it as written: no tuple of it refused its row
+    /// and its reader refused nothing — false for the statement
+    /// [`RunEnd::unread`] or [`RunEnd::vertical_tab`] names, and for any
+    /// later one that would be named so.
+    pub read: bool,
 }
 
 /// **The row the scanner wrote for an `INSERT` run's tuple**: its fields in
@@ -146,6 +164,10 @@ pub struct RunEnd {
     /// no statement whose table is declared nowhere, which has no columns to
     /// give and so is no block (D174).
     pub columns: Option<Vec<String>>,
+    /// The statement in flight where the run's end closed it with no `;`
+    /// (D172), named by the last line it read; `None` where it ended
+    /// between statements.
+    pub unclosed: Option<StatementEnd>,
     /// Its first statement a read cannot take as written — one the reader
     /// refuses, or one a tuple of which has no row for any reason but a
     /// `\v` — as the absolute offset of the line it begins on (a resumed
@@ -366,6 +388,9 @@ pub(super) struct Run {
     pub tuples: u64,
     /// Tuples a line closed not yet handed out.
     closed: VecDeque<Closed>,
+    /// Statements a line closed whose ends are not yet handed out, each with
+    /// how many of the run's tuples precede it.
+    ends: VecDeque<(u64, StatementEnd)>,
     /// The rows written for the tuples the line last read closed.
     written: Written,
     /// Where the row of the tuple last handed out lies in `written`, or why
@@ -387,6 +412,8 @@ pub(super) struct Run {
     open_tuple: Option<(u64, FileLine)>,
     /// The line the statement in flight begins on.
     statement_line: FileLine,
+    /// The line it last read.
+    last_line: FileLine,
     /// Its block's first data byte, which its checkpoints' windows are
     /// counted from; the widest window ([`RUN_CHECKPOINT_SPACING`]) and the
     /// size its pass gathers its rows at, where it said one; the window of
@@ -460,16 +487,21 @@ impl Findings {
     }
 
     /// The statement in flight closed, `refused` what the reader refused it
-    /// for: folded into the run's firsts.
-    fn close(&mut self, refused: Option<Refusal>) {
-        let Some(InFlight { line, unread, vertical_tab }) = self.statement.take() else { return };
+    /// for: folded into the run's firsts, and whether a read takes it as
+    /// written ([`StatementEnd::read`]).
+    fn close(&mut self, refused: Option<Refusal>) -> bool {
+        let Some(InFlight { line, unread, vertical_tab }) = self.statement.take() else {
+            return true;
+        };
         // A tuple's refusal precedes the reader's, whose token closes none.
-        if let Some(construct) = unread.or(refused.map(|refusal| refusal.construct)) {
+        let unread = unread.or(refused.map(|refusal| refusal.construct));
+        if let Some(construct) = unread {
             self.unread.get_or_insert((line, construct));
         }
         if vertical_tab {
             self.vertical_tab.get_or_insert(line);
         }
+        unread.is_none() && !vertical_tab
     }
 }
 
@@ -650,6 +682,7 @@ impl Run {
             reader: InsertReader::new(start.strings.is_on()),
             tuples: 0,
             closed: VecDeque::new(),
+            ends: VecDeque::new(),
             written: Written::default(),
             current: None,
             founding: Founding::default(),
@@ -658,6 +691,7 @@ impl Run {
             place: 0,
             open_tuple: None,
             statement_line: start.line,
+            last_line: start.line,
             data: start.offset,
             spacing: RUN_CHECKPOINT_SPACING,
             gathered: None,
@@ -837,10 +871,14 @@ impl Run {
         number: FileLine,
         begins: bool,
     ) {
-        debug_assert!(self.closed.is_empty(), "a line read before its last's tuples went out");
+        debug_assert!(
+            self.closed.is_empty() && self.ends.is_empty(),
+            "a line read before its last's tuples and statements went out"
+        );
         self.written.clear();
         self.current = None;
         self.at_statement = false;
+        self.last_line = number;
         let (base, end) = (base as usize, line.end as usize);
         let mut from = line.start as usize;
         if begins {
@@ -875,7 +913,10 @@ impl Run {
                 self.place += 1;
             }
             let Some(statement) = statement else { break };
-            closing.findings.close(statement.refused);
+            let read = closing.findings.close(statement.refused);
+            // Its `;` is on this line, after every tuple it closed.
+            let preceding = self.tuples + closing.closed.len() as u64;
+            self.ends.push_back((preceding, StatementEnd { line: number, read }));
             if statement.end >= end {
                 break;
             }
@@ -893,6 +934,18 @@ impl Run {
         };
     }
 
+    /// **The statement in flight, closed by the run's end** with no `;`
+    /// (D172) and named by the last line it read ([`RunEnd::unclosed`]):
+    /// `None` between statements.
+    pub fn unclosed(&mut self) -> Option<StatementEnd> {
+        debug_assert!(self.ends.is_empty(), "a run ended before its statements went out");
+        if !self.in_statement() {
+            return None;
+        }
+        let read = self.findings.close(self.reader.refused());
+        Some(StatementEnd { line: self.last_line, read })
+    }
+
     /// Its first statement a read cannot take as written and its first
     /// holding a `\v` ([`RunEnd::unread`], [`RunEnd::vertical_tab`]), the
     /// statement in flight closed where the run ends it.
@@ -906,6 +959,17 @@ impl Run {
     /// or a tuple's, as the reader says — none between statements.
     pub fn held_from(&self) -> Option<u64> {
         self.in_statement().then(|| self.reader.held_from()).flatten().map(|at| at as u64)
+    }
+
+    /// **The end of a statement a line closed, once every tuple before it
+    /// is handed out**, to hand out ahead of the next tuple
+    /// ([`next_tuple`](Self::next_tuple)).
+    pub fn next_statement_end(&mut self) -> Option<StatementEnd> {
+        let &(_, end) = self.ends.front().filter(|(preceding, _)| *preceding == self.tuples)?;
+        self.ends.pop_front();
+        // The last tuple's row is its event's alone.
+        self.current = None;
+        Some(end)
     }
 
     /// The next tuple a line closed, not yet handed out, as its event, its
@@ -934,7 +998,7 @@ impl Run {
             self.checkpoints.push(checkpoint);
         }
         self.last_window = Some(window);
-        Some(RunTuple { offset, end, index })
+        Some(RunTuple { offset, end, index, place })
     }
 
     /// The checkpoints it placed ([`RunEnd::checkpoints`]).

@@ -117,7 +117,7 @@ holds each row's contract.
 - [x] **8.4.6** A stated group size a power of two in the library, `StatisticsSizing::Stated` holding only one and the CLI's refusal its; the forward pass states the size it gathers a run at, where its request tracks the table — asked over the columns its DDL declares, or wherever it gathers where the DDL declares none — `crates/pgdt/tests/determinism.rs`'s back-fill comparison holding out each fixture with a run until `8.4.4` (cache-format bump) — [notes](../design/roadmap-P8.4.6-stated-size-notes.md)
 - [x] **8.4.2** A run's rows recorded: each written row handed to its block's recorder by the forward and eager passes — census, statistics and a strict parse's check — each group's start a checkpoint at every size, asserted, and a run holding an unwritten tuple or a `\v` keeping nothing a read could contradict, a run's refused field raised as a block's, its naming `8.4.7`'s (cache-format bump) — [notes](../design/roadmap-P8.4.2-run-rows-notes.md)
 - [x] **8.4.3** A value a run's column is refused reaching its observer as such: each field a row's `refused` indexes handed over by `Recorder::run_row` to `RowObserver::refused`, never read as its column's type — a `Default` parse keying the column and a `strict` one failing, raised and numbered as a block's until `8.4.7`, and an `ignore` parse recording it, keeping of it what it keeps of a value its type's `*_in` refuses — [notes](../design/roadmap-P8.4.3-run-refused-values-notes.md)
-- [ ] **8.4.7** A run's refused field raised as its statement closes under each value mode, named by its `;` line, its tuple's place in its statement and the field's offset, an `ignore` parse's record naming it so (cache-format bump)
+- [x] **8.4.7** A run's refused field raised as its statement closes under each value mode, named by its `;` line, its tuple's place in its statement and the field's offset, an `ignore` parse's record naming it so (cache-format bump) — [notes](../design/roadmap-P8.4.7-statement-raise-notes.md)
 - [ ] **8.4.8** A run keeping nothing checking every row it wrote, before its shortfall and after it, the shortfall's own statement or tuple unchecked: a refused field failing a `Default` or `strict` parse, an `ignore` parse recording what it went past, the run never `checked_in_full` and its census and statistics discarded; D182 rewritten
 - [ ] **8.4.4** The back-fill takes a run: re-read from its header under its tag and its address's line, a request's statistics and a strict parse's re-check reaching runs as blocks, a run re-read at a finer size than its record's placing its checkpoints anew, and `determinism.rs` comparing every fixture again, a back-filled cache the one a gathering parse writes
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
@@ -154,3 +154,15 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A run's refused field records its `;` line as a count of LFs, not an offset.**
+  `StatementPlace::end_lines` (`crates/pgdt-model/src/persisted/statistics.rs`)
+  is the LFs from the run's data to its statement's `;`, as
+  `RunCheckpoint::lines` is, where the 2026-11-23 review settled that "the
+  record stores the offset" for a run's unread statement, its line read back
+  by `line_at`. Taken because an ignoring parse's record is named by
+  `Error::FieldRefusedRecorded`, which says nothing was re-read; an offset
+  would make that error read the dump from the run's header. Reconsidering
+  means storing the `;`'s offset instead and making `refuse_recorded` read
+  the source to name it — a cache-format bump and an async read in
+  `map_file`'s check, which today reads no run's record (D183).

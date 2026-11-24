@@ -4,6 +4,7 @@ fn refusal(line: u64, column: usize) -> FieldRefusal {
     FieldRefusal {
         offset: line * 10,
         line,
+        statement: None,
         column,
         declared_type: "smallint".to_string(),
         value: Some(format!("7000{line}")),

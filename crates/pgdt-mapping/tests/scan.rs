@@ -87,6 +87,9 @@ async fn render(path: &Path, chunk_size: usize) -> String {
             Event::RunTuple(tuple) => {
                 let _ = writeln!(out, "  TUPLE {} @{}..{}", tuple.index, tuple.offset, tuple.end);
             }
+            Event::RunStatementEnd(end) => {
+                let _ = writeln!(out, "  STATEMENT END line {} read={}", end.line, end.read);
+            }
             Event::RunEnd(end) => {
                 let _ = writeln!(out, "RUN END rows={} end@{}", end.row_count, end.end_offset);
             }
@@ -248,7 +251,10 @@ async fn copy_text_escaping_round_trips_through_postgres() {
                 Event::Row(_) | Event::StreamedRow(_) => {}
                 Event::Line(_) | Event::DollarQuoteEnd(_) => {}
                 Event::LargeObjectStart(_) | Event::LargeObjectEnd(_) => {}
-                Event::RunStart(_) | Event::RunTuple(_) | Event::RunEnd(_) => {}
+                Event::RunStart(_)
+                | Event::RunTuple(_)
+                | Event::RunStatementEnd(_)
+                | Event::RunEnd(_) => {}
             }
             ControlFlow::Continue(())
         })

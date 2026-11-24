@@ -452,6 +452,26 @@ pub enum Error {
     /// line by its offset alone, as [`Self::FieldDecode`] does.
     #[error("{}", null_refused(table, column, *line, *line_offset))]
     NullRefused { table: String, column: String, line: Option<u64>, line_offset: u64 },
+    /// [`Self::FieldRefused`] and [`Self::NullRefused`] in an `INSERT` run,
+    /// raised as the statement holding it closes, as a restore under
+    /// `ON_ERROR_STOP` fails that statement (`docs/design/roadmap-P8-inserts.md`,
+    /// "A refused field in a run"). Named as a restore's psql names it:
+    /// `line` is its number for the line holding the statement's `;`, the
+    /// last it read of it (`psql:<file>:<line>`, I102); `tuple` the tuple's
+    /// place in its statement, from 1; and `field_offset` the field's byte
+    /// offset in the file. `value` is quoted as [`Self::FieldRefused`]'s is,
+    /// and `None` for a NULL its column's `NOT NULL` refuses: boxed, so the
+    /// variant keeps every `Result` this crate's as small as it was.
+    #[error("{}", insert_refused(table, column, declared_type, (*line, *tuple, *field_offset), value.as_deref()))]
+    InsertFieldRefused {
+        table: String,
+        column: String,
+        declared_type: String,
+        line: u64,
+        tuple: u64,
+        field_offset: u64,
+        value: Option<Box<str>>,
+    },
     /// [`Self::FieldRefused`], read from the cache rather than the dump: a
     /// parse under `pgdt_model::PostgresInvalidValues::Default` whose cache
     /// records a field an earlier parse ignoring such fields went past
@@ -521,6 +541,24 @@ fn null_refused(table: &str, column: &str, line: Option<u64>, line_offset: u64) 
         ),
         None => format!("{table}.{column}: the line at offset {line_offset} holds {REFUSED}"),
     }
+}
+
+/// [`Error::InsertFieldRefused`]'s sentence: the field, its value or its
+/// NULL, then the statement a restore fails.
+fn insert_refused(
+    table: &str,
+    column: &str,
+    declared_type: &str,
+    (line, tuple, field_offset): (u64, u64, u64),
+    value: Option<&str>,
+) -> String {
+    let refused = match value {
+        Some(value) => format!("`{value}` is refused by PostgreSQL as a `{declared_type}` value"),
+        None => "a NULL, which PostgreSQL refuses in a column declared `NOT NULL`".to_owned(),
+    };
+    format!(
+        "INSERT INTO {table}, line {line}, tuple {tuple}, column {column}: {refused} — restoring this dump fails the statement ending on that line, and so does this read; the field is at offset {field_offset}"
+    )
 }
 
 /// [`Error::MapIncomplete`]'s total: the source's size, or that its end is

@@ -20,10 +20,8 @@ field in a run", rewritten to what landed by its split
   `Ignore` (`ColumnGatherer::observe_refused`, keeping of it exactly what it
   keeps of such a value), and nothing for a column no request tracks.
 - **The refusal quotes the field as written** (the spelled number) and its
-  column's declared type, at its row's `(`, numbered as a `COPY` row is and
-  worded as `Error::FieldRefused`: the interim `8.4.2` set, which `8.4.7`
-  replaces. `8.4.7` needs the field's own offset, which `RunRow::fields`
-  holds and the observer is never handed.
+  column's declared type; where it is named is
+  [`8.4.7`'s](roadmap-P8.4.7-statement-raise-notes.md).
 - **The census folds such a field as written.** What a query reads for one
   is `8.5`'s.
 

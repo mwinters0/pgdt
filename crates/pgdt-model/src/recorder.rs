@@ -14,7 +14,7 @@ use pgdt_core::{BlockHeader, Result, split_fields};
 use crate::block::{CensusFold, FieldCount, Reach};
 use crate::statistics::{BlockObserver, FieldRefusalExt, RowObserver};
 use crate::timescaledb::{RecordedRows, recorded_field};
-use crate::{BlockGathered, BlockRecord, LongestLine};
+use crate::{BlockGathered, BlockRecord, FileLine, LongestLine};
 
 /// **Records one `COPY` block's rows, or one piece's**, into every part the
 /// pass asked of it: the census and unrepresentable count, the block's
@@ -33,6 +33,9 @@ use crate::{BlockGathered, BlockRecord, LongestLine};
 pub struct Recorder<O: ?Sized = dyn BlockObserver> {
     /// The block's first data byte, which its observer places a row against.
     data_offset: u64,
+    /// The line its header begins on, its address's, which an `INSERT` run's
+    /// refusal counts its statement's `;` line from.
+    line: FileLine,
     /// The census and unrepresentable count, for a block at the data level
     /// (`docs/design/decisions.md`, "D35", "D96").
     census: Option<CensusFold>,
@@ -45,10 +48,10 @@ pub struct Recorder<O: ?Sized = dyn BlockObserver> {
 }
 
 impl Recorder {
-    /// A recorder of the block whose first data byte is at `data_offset`,
-    /// recording nothing until told.
-    pub fn new(data_offset: u64) -> Self {
-        Self { data_offset, census: None, rows: None, observer: None }
+    /// A recorder of the block whose first data byte is at `data_offset`
+    /// and whose header begins on `line`, recording nothing until told.
+    pub fn new(data_offset: u64, line: FileLine) -> Self {
+        Self { data_offset, line, census: None, rows: None, observer: None }
     }
 
     /// Census the block's rows, `width` columns wide, and count their
@@ -78,6 +81,7 @@ impl Recorder {
         debug_assert!(self.rows.is_none(), "a block recording its rows is read whole (D133)");
         Recorder {
             data_offset: self.data_offset,
+            line: self.line,
             census: self.census.as_ref().map(CensusFold::fresh),
             rows: None,
             observer: self.observer.as_ref().map(|observer| observer.piece()),
@@ -108,7 +112,9 @@ impl Recorder {
     /// **A block whose observer met a field PostgreSQL refuses fails**, with
     /// [`pgdt_core::Error::FieldRefused`] naming `header`'s table and column,
     /// so a pass pushes no span for it (`roadmap.md`, "A literal is
-    /// guaranteed in `*_out`'s form and never read past `*_in`'s").
+    /// guaranteed in `*_out`'s form and never read past `*_in`'s"). An
+    /// `INSERT` run's has failed as its statement closed
+    /// ([`Self::end_statement`]).
     pub fn finish(
         self,
         header: &BlockHeader,
@@ -144,7 +150,7 @@ impl Recorder {
                     record.statistics_declined = Some(allowance);
                 }
                 BlockGathered::Refused(refusal) => {
-                    return Err(refusal.into_error(header, self.data_offset));
+                    return Err(refusal.into_error(header, self.data_offset, self.line.get()));
                 }
                 BlockGathered::Checked => {}
             }
@@ -190,15 +196,46 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
     /// whatever else reads the row; where nothing else does, the row is
     /// split only that far — not at all where no column is tested.
     pub fn row(&mut self, offset: u64, raw: &[u8]) {
-        self.run_row(offset, raw, &[]);
+        self.split_row(offset, raw, &[]);
     }
 
     /// **One `INSERT` run's row held whole**, as [`Self::row`], but for each
     /// field `refused` indexes, which PostgreSQL refuses to assign to its
     /// column (`pgdt_dump::RunRow::refused`): handed to the observer as
     /// such ([`RowObserver::refused`]), never as a value of its type. The
-    /// census folds it as written.
-    pub fn run_row(&mut self, offset: u64, raw: &[u8], refused: &[usize]) {
+    /// census folds it as written. Its tuple is `place` tuples into its
+    /// statement and each field at the file offset `fields` gives, which the
+    /// observer places what its row met by ([`RowObserver::place_tuple`]).
+    pub fn run_row(
+        &mut self,
+        (offset, place, fields): (u64, u64, &[u64]),
+        raw: &[u8],
+        refused: &[usize],
+    ) {
+        self.split_row(offset, raw, refused);
+        if let Some(observer) = &mut self.observer {
+            let data_offset = self.data_offset;
+            observer.place_tuple(place, &|column| fields[column] - data_offset);
+        }
+    }
+
+    /// **The statement holding every run row since the last ends**, its `;`
+    /// on `end`, the line psql numbers it: each refusal met in it named by
+    /// that line, and the pass failing where the observer stopped at one, as
+    /// a restore under `ON_ERROR_STOP` fails the statement
+    /// (`docs/design/decisions.md`, "D183") — the error naming `header`'s
+    /// table and column.
+    pub fn end_statement(&mut self, header: &BlockHeader, end: FileLine) -> Result<()> {
+        let Some(observer) = &mut self.observer else { return Ok(()) };
+        match observer.end_statement(end.get() - self.line.get()) {
+            Some(refusal) => Err(refusal.into_error(header, self.data_offset, self.line.get())),
+            None => Ok(()),
+        }
+    }
+
+    /// A row held whole, split once, each field to every part: `refused`
+    /// indexes those the observer is handed as refused.
+    fn split_row(&mut self, offset: u64, raw: &[u8], refused: &[usize]) {
         let census = self.census.as_ref().map(|census| census.reach(raw));
         let reach = match census {
             _ if self.observer.is_some() || self.rows.is_some() => usize::MAX,

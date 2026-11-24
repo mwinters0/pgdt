@@ -1469,8 +1469,9 @@ fn copy_line(text: &[u8], line_offset: u64) -> u64 {
 /// **Every fixture holding a field PostgreSQL refuses fails a data-level
 /// parse there, at each major holding it** (`common::REFUSED_FIELDS`), naming the table,
 /// the column and the line the field is on, by `COPY`'s number and by its
-/// offset, as a restore of it fails that table's `COPY` — a run's, its
-/// value and its tuple's offset; mapped with that column at the metadata level, as the
+/// offset, as a restore of it fails that table's `COPY` — a run's, the line
+/// psql numbers its statement's `;` on and the field's offset, as a restore
+/// fails that statement; mapped with that column at the metadata level, as the
 /// sweeps map it (`common::sweep_request`), it parses.
 #[tokio::test]
 async fn every_refused_field_fails_a_data_level_parse_reading_it() {
@@ -1492,18 +1493,35 @@ async fn every_refused_field_fails_a_data_level_parse_reading_it() {
         {
             Err(Error::FieldRefused { table, column, line, line_offset, value, .. }) => {
                 assert_eq!((table.as_str(), column.as_str()), (refused.table, refused.column));
+                assert!(
+                    !common::holds_inserts(&path),
+                    "{}: a run's is named by its statement",
+                    path.display()
+                );
                 let text = std::fs::read(&path).unwrap();
                 let at = &text[line_offset as usize..];
                 let at =
                     String::from_utf8_lossy(&at[..at.iter().position(|&b| b == b'\n').unwrap()]);
-                // A run's field is raised at its tuple's `(`, which line
-                // naming it psql's is `8.4.7`'s.
-                if common::holds_inserts(&path) {
-                    assert!(at.contains(&format!("'{value}'")), "{at:?} holds {value:?}");
-                } else {
-                    assert_eq!(line, copy_line(&text, line_offset), "{}", path.display());
-                    assert!(at.split('\t').any(|field| field == value), "{at:?} holds {value:?}");
-                }
+                assert_eq!(line, copy_line(&text, line_offset), "{}", path.display());
+                assert!(at.split('\t').any(|field| field == value), "{at:?} holds {value:?}");
+            }
+            Err(Error::InsertFieldRefused {
+                table,
+                column,
+                line,
+                field_offset,
+                value: Some(value),
+                ..
+            }) => {
+                assert_eq!((table.as_str(), column.as_str()), (refused.table, refused.column));
+                let text = std::fs::read(&path).unwrap();
+                let at = &text[field_offset as usize..];
+                assert!(at.starts_with(format!("'{value}'").as_bytes()), "{}", path.display());
+                // No value after it holds a `;`, so the first is its
+                // statement's.
+                let semicolon = field_offset as usize + memchr::memchr(b';', at).unwrap();
+                let lfs = text[..semicolon].iter().filter(|&&b| b == b'\n').count() as u64;
+                assert_eq!(line, lfs + 1, "{}: the `;` line", path.display());
             }
             other => panic!("{}: expected the parse to refuse, got {other:?}", path.display()),
         }
@@ -1543,7 +1561,13 @@ async fn a_strict_parse_refuses_no_fixture_field_but_the_listed_ones() {
             )
             .await;
             match (common::refused_field(&path), run) {
-                (Some(refused), Err(Error::FieldRefused { table, column, .. })) => {
+                (
+                    Some(refused),
+                    Err(
+                        Error::FieldRefused { table, column, .. }
+                        | Error::InsertFieldRefused { table, column, .. },
+                    ),
+                ) => {
                     assert_eq!((table.as_str(), column.as_str()), (refused.table, refused.column));
                 }
                 (None, Ok(run)) => {

@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use pgdt_core::internal::StatisticsScope;
 use pgdt_model::{
-    BlockGathered, BlockStatistics, GroupSizing,
+    BlockGathered, BlockStatistics, FieldRefusal, GroupSizing,
     internal::{BlockObserved, BlockObserver, RowObserver},
 };
 
@@ -283,6 +283,14 @@ impl RowObserver for BlockGatherer {
         if !self.stopped() {
             self.groups.end_row();
         }
+    }
+
+    fn place_tuple(&mut self, place: u64, field: &dyn Fn(usize) -> u64) {
+        self.reader.place_tuple(place, field);
+    }
+
+    fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal> {
+        self.reader.end_statement(end_lines)
     }
 
     fn into_any(self: Box<Self>) -> Box<dyn Any> {

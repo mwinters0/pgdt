@@ -713,6 +713,70 @@ fn a_run_s_end_names_its_first_unread_and_vertical_tab_statements() {
     }
 }
 
+/// **Each statement of a run ends after its last tuple and before the next
+/// statement's first**, on the line psql numbers its `;` on, each tuple
+/// placed in its statement, wherever a chunk boundary falls: a statement
+/// over several lines, two on one line, a `;` on a line of its own, one the
+/// reader refuses past its tuple not read, and one the file's end closes
+/// with no `;` named by its last line, on the run's end
+/// (`docs/design/decisions.md`, "D183").
+#[test]
+fn each_statement_of_a_run_ends_on_its_semicolon_s_line() {
+    let column = |name: &str, class| DeclaredColumn { name: name.into(), generated: false, class };
+    let declared = Some(vec![column("id", BareNumber::Integer), column("name", BareNumber::Text)]);
+    let file: &[u8] = b"INSERT INTO public.t VALUES\n\t(1, 'a'),\n\t(2, 'b');\n\
+        INSERT INTO public.t VALUES (3, 'c'); INSERT INTO public.t VALUES (4, 'd')\n;\n\
+        INSERT INTO public.t VALUES (5, 'e') RETURNING id;\n\
+        INSERT INTO public.t VALUES (6, 'f'), (7, 'g')\n";
+    #[derive(Debug, PartialEq)]
+    enum Out {
+        Tuple(u64, u64),
+        End(u64, bool),
+        Unclosed(Option<(u64, bool)>),
+    }
+    let expected = [
+        Out::Tuple(0, 0),
+        Out::Tuple(1, 1),
+        Out::End(3, true),
+        Out::Tuple(2, 0),
+        Out::End(4, true),
+        Out::Tuple(3, 0),
+        Out::End(5, true),
+        Out::Tuple(4, 0),
+        Out::End(6, false),
+        Out::Tuple(5, 0),
+        Out::Tuple(6, 1),
+        Out::Unclosed(Some((7, true))),
+    ];
+    for chunk_size in [1usize, 5, 4096] {
+        let read = ReadOptions::default().with_chunk_size(chunk_size);
+        let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
+        let mut out = Vec::new();
+        loop {
+            let mut chunk = chunked.next_chunk_of(file).unwrap();
+            while let Some(event) = chunk.next_event().unwrap() {
+                match event {
+                    Event::RunStart(_) => chunk.declare_run(declared.clone()),
+                    Event::RunTuple(tuple) => out.push(Out::Tuple(tuple.index, tuple.place)),
+                    Event::RunStatementEnd(end) => {
+                        assert!(chunk.run_row().is_none(), "a row is its tuple's alone");
+                        out.push(Out::End(end.line.get(), end.read));
+                    }
+                    Event::RunEnd(end) => {
+                        let unclosed = end.unclosed.map(|end| (end.line.get(), end.read));
+                        out.push(Out::Unclosed(unclosed));
+                    }
+                    _ => {}
+                }
+            }
+            if chunked.at_end() {
+                break;
+            }
+        }
+        assert_eq!(out, expected, "chunk_size {chunk_size}");
+    }
+}
+
 /// **The scanner numbers each line as psql numbers it** (I102), wherever a
 /// chunk boundary falls and whether a row is held or streamed: each block's
 /// and run's start, a run of no rows' included, on the line its offset

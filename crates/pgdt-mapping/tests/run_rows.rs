@@ -4,7 +4,7 @@
 //! recording what its `COPY` reference's block does; each of its row groups
 //! starting at a checkpoint at every size ("D181"); nothing kept where a read
 //! could contradict it; and a field its type refuses, or a value its column
-//! is refused, failing the parse as a block's refused field does.
+//! is refused, failing the parse as its statement closes ("D183").
 
 use std::path::Path;
 use std::sync::Arc;
@@ -20,7 +20,10 @@ use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
 };
-use pgdt_model::{Block, BlockRecord, DumpIndex, PostgresInvalidValues, StatisticsView};
+use pgdt_model::internal::IgnoredRefusalsExt;
+use pgdt_model::{
+    Block, BlockRecord, DumpIndex, PostgresInvalidValues, StatementPlace, StatisticsView,
+};
 use tokio_util::sync::CancellationToken;
 
 /// Map `path` under `request` and `invalid`, read with `read`, serially.
@@ -214,10 +217,18 @@ async fn a_run_a_read_could_contradict_keeps_nothing_of_its_rows() {
     }
 }
 
+/// The byte offset of `token`'s only occurrence in `text`.
+fn offset_of(text: &str, token: &str) -> u64 {
+    assert_eq!(text.matches(token).count(), 1, "{token} once");
+    text.find(token).unwrap() as u64
+}
+
 /// **A field a run's column's type refuses fails a data-level parse keying
-/// it**, naming its table, its column and its value, as a block's does; a
-/// metadata-level parse keys nothing, and one told to ignore it goes on,
-/// recording it. Where it is named is `8.4.7`'s.
+/// it as its statement closes**, naming its table, its column, its value,
+/// the line psql numbers the statement's `;` on, its tuple's place and the
+/// field's offset (`docs/design/decisions.md`, "D183"); a metadata-level
+/// parse keys nothing, and one told to ignore it goes on, its record naming
+/// it so, which a default parse over the cache names as the read did.
 #[tokio::test]
 async fn a_run_s_field_its_type_refuses_fails_a_data_level_parse() {
     let dir = tempfile::tempdir().unwrap();
@@ -228,16 +239,83 @@ async fn a_run_s_field_its_type_refuses_fails_a_data_level_parse() {
     let read = ReadOptions::default();
     let default = PostgresInvalidValues::Default;
     let error = mapped(&path, read, &StatisticsRequest::DATA, default).await.unwrap_err();
-    let Error::FieldRefused { table, column, value, .. } = &error else {
-        panic!("{error}");
+    let expected = Error::InsertFieldRefused {
+        table: "public.t".into(),
+        column: "a".into(),
+        declared_type: "integer".into(),
+        line: 6,
+        tuple: 1,
+        field_offset: offset_of(dump, "'x'"),
+        value: Some("x".into()),
     };
-    assert_eq!((table.as_str(), column.as_str(), value.as_str()), ("public.t", "a", "x"));
+    assert_eq!(error.to_string(), expected.to_string());
 
     let index = mapped(&path, read, &StatisticsRequest::METADATA, default).await.unwrap();
     assert_eq!(blocks(&index, true)[0].record.row_count, 2);
     let ignore = PostgresInvalidValues::Ignore;
     let index = mapped(&path, read, &StatisticsRequest::DATA, ignore).await.unwrap();
-    assert!(blocks(&index, true)[0].record.ignored_refusals.is_some());
+    let run = blocks(&index, true)[0];
+    let recorded = run.record.ignored_refusals.as_deref().expect("the field gone past");
+    let first = &recorded.columns[0].first;
+    let data = run.address.data_offset;
+    let place = StatementPlace { field: offset_of(dump, "'x'") - data, place: 0, end_lines: 1 };
+    assert_eq!(first.statement, Some(place));
+    let at = (data, run.address.line.get());
+    let cache = Path::new("t.pgdt");
+    let Some(Error::FieldRefusedRecorded { refused, .. }) =
+        recorded.error_for(&[true], &run.header, at, cache)
+    else {
+        panic!("{recorded:?} names nothing");
+    };
+    assert_eq!(refused.to_string(), expected.to_string());
+}
+
+/// **A run's refused field is raised as its statement closes, and named by
+/// it**: a `--rows-per-insert` statement over several lines names the line
+/// of its `;` and the tuple's place in it, a NULL a `NOT NULL` refuses
+/// included, under a strict parse as under a default one; one before a
+/// statement no read takes fails the parse there, where a field of that
+/// statement, our shortfall, fails none (`docs/design/decisions.md`, "D183").
+#[tokio::test]
+async fn a_run_s_refused_field_is_raised_as_its_statement_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let ddl = "CREATE TABLE public.t (\n    a integer,\n    b text NOT NULL\n);\n\n";
+    let written = |name: &str, rows: &str| {
+        let path = dir.path().join(name);
+        let text = format!("{ddl}{rows}");
+        std::fs::write(&path, &text).unwrap();
+        (path, text)
+    };
+    let read = ReadOptions::default();
+    let data = &StatisticsRequest::DATA;
+    let statement = "INSERT INTO public.t VALUES\n\t(1, 'a'),\n\t(2, NULL),\n\t(3, 'c');\n";
+    let (path, text) = written("rows.sql", statement);
+    for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
+        let error = mapped(&path, read, data, invalid).await.unwrap_err();
+        let Error::InsertFieldRefused { column, line, tuple, field_offset, value, .. } = &error
+        else {
+            panic!("{invalid:?}: {error}");
+        };
+        let named = (column.as_str(), *line, *tuple, *field_offset, value.as_deref());
+        assert_eq!(named, ("b", 9, 2, offset_of(&text, "NULL)"), None), "{invalid:?}");
+    }
+
+    let before = "INSERT INTO public.t VALUES (1, 'a');\nINSERT INTO public.t VALUES ('x', 'b');\n\
+                  INSERT INTO public.t VALUES (3, 'c') RETURNING a;\n";
+    let (path, text) = written("before.sql", before);
+    let default = PostgresInvalidValues::Default;
+    let error = mapped(&path, read, data, default).await.unwrap_err();
+    let Error::InsertFieldRefused { line, tuple, field_offset, .. } = &error else {
+        panic!("{error}");
+    };
+    assert_eq!((*line, *tuple, *field_offset), (7, 1, offset_of(&text, "'x'")));
+
+    let within = "INSERT INTO public.t VALUES (1, 'a');\n\
+                  INSERT INTO public.t VALUES ('x', 'b') RETURNING a;\n";
+    let (path, _) = written("within.sql", within);
+    let index = mapped(&path, read, data, default).await.unwrap();
+    let run = &blocks(&index, true)[0].record;
+    assert!(run.unread_statement.is_some() && run.census.is_none(), "{run:?}");
 }
 
 /// **A value PostgreSQL refuses to assign to a run's column is a refused
@@ -266,12 +344,14 @@ async fn a_value_a_run_s_column_is_refused_is_a_refused_field() {
     let data = &StatisticsRequest::DATA;
     for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
         let error = mapped(&assigned, options, data, invalid).await.unwrap_err();
-        let Error::FieldRefused { table, column, declared_type, line, value, .. } = &error else {
+        let Error::InsertFieldRefused { table, column, declared_type, line, tuple, value, .. } =
+            &error
+        else {
             panic!("{invalid:?}: {error}");
         };
-        let named =
-            (table.as_str(), column.as_str(), declared_type.as_str(), *line, value.as_str());
-        assert_eq!(named, ("public.t", "a", "boolean", 2, "1"), "{invalid:?}");
+        let named = (table.as_str(), column.as_str(), declared_type.as_str(), *line, *tuple);
+        assert_eq!(named, ("public.t", "a", "boolean", 7, 1), "{invalid:?}");
+        assert_eq!(value.as_deref(), Some("1"), "{invalid:?}");
     }
     let default = PostgresInvalidValues::Default;
     let index = mapped(&assigned, options, &StatisticsRequest::METADATA, default).await.unwrap();

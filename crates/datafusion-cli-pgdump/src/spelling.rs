@@ -147,6 +147,7 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
         | Lib::FieldRefused { .. }
         | Lib::RowEndingRefused { .. }
         | Lib::NullRefused { .. }
+        | Lib::InsertFieldRefused { .. }
         | Lib::FieldRefusedRecorded { .. }
         | Lib::FieldRender { .. } => return None,
     };

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use pgdt_codec::internal::FieldWalk;
 use pgdt_core::internal::{PRINTOUT_ESCAPED_BYTES, StatisticsScope, printout_head};
 use pgdt_model::internal::IgnoredRefusalsExt;
-use pgdt_model::{FieldRefusal, IgnoredRefusals};
+use pgdt_model::{FieldRefusal, IgnoredRefusals, StatementPlace};
 
 use super::bounds::Refused;
 use super::clip::{LONG_FIELD_HEAD, LongRead};
@@ -112,6 +112,12 @@ pub(super) struct Reader {
     /// stopped**: a piece made before a decline can still refuse, and its
     /// line is numbered past every row before it ([`FieldRefusal::line`]).
     rows: u64,
+    /// The columns whose first gone past the row begun made, which an
+    /// `INSERT` run's tuple places ([`Self::place_tuple`]).
+    unplaced: Vec<usize>,
+    /// The columns whose first gone past a tuple of the statement in flight
+    /// made, which its `;` names ([`Self::end_statement`]).
+    unended: Vec<usize>,
 }
 
 /// What [`Reader::absorb`] found of a piece.
@@ -161,6 +167,8 @@ impl Reader {
             refused,
             ignored: None,
             rows: 0,
+            unplaced: Vec::new(),
+            unended: Vec::new(),
         }
     }
 
@@ -191,6 +199,7 @@ impl Reader {
         self.abandon_run();
         self.rows += 1;
         self.row_offset = offset;
+        self.unplaced.clear();
     }
 
     /// A row ends, its last field folded already.
@@ -237,7 +246,7 @@ impl Reader {
                 Some(check) => check.refusal(offset, line, column, value),
                 None => {
                     let declared_type = gather.declared_type(column);
-                    FieldRefusal { offset, line, column, declared_type, value }
+                    FieldRefusal { offset, line, statement: None, column, declared_type, value }
                 }
             };
             let _attributed = StatisticsScope::enter();
@@ -246,6 +255,43 @@ impl Reader {
         let _attributed = StatisticsScope::enter();
         let Some(observed) = gather.observe_refused(column, field) else { return };
         self.observed(column, observed, gather, || printout_head(field));
+    }
+
+    /// **The row just ended is an `INSERT` run's tuple**, `place` tuples into
+    /// its statement, `field` saying where each column's field is: the
+    /// refusal it stopped at and each first it went past are placed, to be
+    /// named by their statement's `;` (`docs/design/decisions.md`, "D183").
+    pub(super) fn place_tuple(&mut self, place: u64, field: &dyn Fn(usize) -> u64) {
+        let placed = |column| StatementPlace { field: field(column), place, end_lines: 0 };
+        if let Some(refusal) = &mut self.refused
+            && refusal.statement.is_none()
+        {
+            refusal.statement = Some(placed(refusal.column));
+        }
+        for column in self.unplaced.drain(..) {
+            if let Some(first) = self.ignored.as_mut().and_then(|held| held.first_mut(column)) {
+                first.statement = Some(placed(column));
+                self.unended.push(column);
+            }
+        }
+    }
+
+    /// **The statement holding every tuple placed since the last ends**, its
+    /// `;` `end_lines` LFs into the block: the refusal it stopped at and each
+    /// first gone past in it are named by that line, and the refusal is
+    /// answered ("D183").
+    pub(super) fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal> {
+        for column in self.unended.drain(..) {
+            let first = self.ignored.as_mut().and_then(|held| held.first_mut(column));
+            if let Some(at) = first.and_then(|first| first.statement.as_mut()) {
+                at.end_lines = end_lines;
+            }
+        }
+        let refusal = self.refused.as_mut()?;
+        if let Some(at) = &mut refusal.statement {
+            at.end_lines = end_lines;
+        }
+        Some(refusal.clone())
     }
 
     /// **Stop at a field PostgreSQL refuses**: the pass fails on it, so what
@@ -397,12 +443,15 @@ impl Reader {
         let refusal = FieldRefusal {
             offset: self.row_offset,
             line: self.rows,
+            statement: None,
             column,
             declared_type: gather.declared_type(column),
             value: value(),
         };
         if ignored {
-            IgnoredRefusals::add(&mut self.ignored, refusal);
+            if IgnoredRefusals::add(&mut self.ignored, refusal) {
+                self.unplaced.push(column);
+            }
         } else {
             self.refuse(refusal, gather);
         }

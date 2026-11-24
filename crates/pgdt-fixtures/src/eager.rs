@@ -101,11 +101,10 @@ async fn eager_pass(
                 Event::CopyStart(start) => {
                     let boundary = builder.pending_comment_start().unwrap_or(start.header_offset);
                     let header = start.header.clone();
-                    let data_offset = start.data_offset;
+                    let at = (start.data_offset, start.line);
                     builder.on_copy_start(*start);
                     let (db, metadata) = state(&mut stated, &builder, boundary);
-                    let OpenBlock { recorder, .. } =
-                        open(&header, data_offset, metadata, db, Policy::Eager);
+                    let OpenBlock { recorder, .. } = open(&header, at, metadata, db, Policy::Eager);
                     opened = Some((header, recorder));
                 }
                 Event::Row(row) => {
@@ -143,15 +142,21 @@ async fn eager_pass(
                             &tuple,
                             row,
                             || chunk.run_columns(),
-                            |header, data| open(header, data, metadata, db, Policy::Eager),
+                            |header, at| open(header, at, metadata, db, Policy::Eager),
                         );
+                    }
+                }
+                // Nothing here observes a row, so no statement raises.
+                Event::RunStatementEnd(end) => {
+                    if let Some(run) = &mut run {
+                        run.statement_end(&end)?;
                     }
                 }
                 Event::RunEnd(end) => {
                     let record = match run.take() {
-                        Some(run) => run.finish(&end, |header, data| {
+                        Some(run) => run.finish(&end, |header, at| {
                             let (db, metadata) = stated_ddl(&stated, &builder);
-                            open(header, data, metadata, db, Policy::Eager)
+                            open(header, at, metadata, db, Policy::Eager)
                         })?,
                         None => BlockRecord::default(),
                     };

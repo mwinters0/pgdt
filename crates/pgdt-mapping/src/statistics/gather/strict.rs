@@ -252,7 +252,8 @@ impl FieldCheck {
         column: usize,
         value: Option<String>,
     ) -> FieldRefusal {
-        FieldRefusal { offset, line, column, declared_type: self.declared_type.clone(), value }
+        let declared_type = self.declared_type.clone();
+        FieldRefusal { offset, line, statement: None, column, declared_type, value }
     }
 
     /// Whether this column's check refuses `field`, held whole, `walk` being
