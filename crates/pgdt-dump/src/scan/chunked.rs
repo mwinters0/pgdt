@@ -13,7 +13,7 @@ use bytes::Bytes;
 
 use self::line::CarriedLine;
 pub use self::line::LineMapping;
-use super::{EndingScan, Event, RowEnding, RunRow, Scanner, Unwritten};
+use super::{EndingScan, Event, RUN_CHECKPOINT_SPACING, RowEnding, RunRow, Scanner, Unwritten};
 use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
 use pgdt_core::{Error, LINE_BOUND, Result};
@@ -1010,6 +1010,8 @@ pub struct ChunkedScanner {
     end: Option<u64>,
     chunk_size: usize,
     line_bound: usize,
+    /// What a run's checkpoints are spaced by.
+    spacing: u64,
     /// Whether the chunk last handed out still has events to give.
     open: bool,
 }
@@ -1032,13 +1034,14 @@ impl ChunkedScanner {
     fn ending(scanner: Scanner, end: Option<u64>, read: ReadOptions) -> Self {
         Self {
             read_pos: scanner.position(),
-            scanner: scanner.held_to(read.line_bound()),
+            scanner: scanner.held_to(read.line_bound()).spaced(read.checkpoint_spacing()),
             carry: ChunkCarry::new(read.chunk()),
             chunk: Bytes::new(),
             kept: Bytes::new(),
             end,
             chunk_size: read.chunk(),
             line_bound: read.line_bound(),
+            spacing: read.checkpoint_spacing(),
             open: false,
         }
     }
@@ -1193,7 +1196,8 @@ impl ChunkedScanner {
     /// those bytes; the `standard_conforming_strings` reached is kept.
     pub fn skip_to(&mut self, at: u64, line: FileLine) {
         let strings = self.scanner.standard_strings();
-        self.scanner = Scanner::resume(at, None, strings, line).held_to(self.line_bound);
+        self.scanner =
+            Scanner::resume(at, None, strings, line).held_to(self.line_bound).spaced(self.spacing);
         self.carry = ChunkCarry::new(self.chunk_size);
         self.kept = Bytes::new();
         self.read_pos = at;
@@ -1392,6 +1396,10 @@ pub struct ReadOptions {
     /// caller outside this crate states a chunk by
     /// [`with_chunk_size`](Self::with_chunk_size) and never a struct literal.
     line_bound: usize,
+    /// The bytes a run's checkpoints are spaced by:
+    /// [`RUN_CHECKPOINT_SPACING`] from [`Default`], and another only from a
+    /// test, through [`with_checkpoint_spacing`].
+    checkpoint_spacing: u64,
 }
 
 /// `read`, its lines held to `line_bound` in place of [`LINE_BOUND`], so a
@@ -1403,7 +1411,20 @@ pub fn with_line_bound(read: ReadOptions, line_bound: usize) -> ReadOptions {
     ReadOptions { line_bound, ..read }
 }
 
+/// `read`, a run's checkpoints spaced `spacing` bytes apart in place of
+/// [`RUN_CHECKPOINT_SPACING`], so a test places them in a small file as every
+/// pass places them in a large one (`docs/design/decisions.md`, "D181").
+#[cfg(any(test, feature = "test-support"))]
+pub fn with_checkpoint_spacing(read: ReadOptions, spacing: u64) -> ReadOptions {
+    ReadOptions { checkpoint_spacing: spacing, ..read }
+}
+
 impl ReadOptions {
+    /// What a run's checkpoints are spaced by: [`RUN_CHECKPOINT_SPACING`].
+    pub fn checkpoint_spacing(&self) -> u64 {
+        self.checkpoint_spacing
+    }
+
     /// The longest line a read loop reads, its terminator included, and
     /// refuses one longer as [`Error::LineTooLong`]: [`LINE_BOUND`]
     /// (`docs/design/postgres-invariants.md`, "I71").
@@ -1428,7 +1449,11 @@ impl ReadOptions {
 
 impl Default for ReadOptions {
     fn default() -> Self {
-        Self { chunk_size_bytes: SCAN_CHUNK_DEFAULT_SIZE_BYTES, line_bound: LINE_BOUND }
+        Self {
+            chunk_size_bytes: SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+            line_bound: LINE_BOUND,
+            checkpoint_spacing: RUN_CHECKPOINT_SPACING,
+        }
     }
 }
 

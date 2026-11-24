@@ -157,8 +157,9 @@ block's rows reads a run's ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
   columns read over what its table declares, each column's class handed in
   by the mapping pass's open, the codec being above.
 - **pgdt-model** — `persisted/insert.rs`: what refuses a statement
-  (`Construct`) and a run's first such statement, which its block's record
-  persists (D177), so below the reader.
+  (`Construct`) and a run's first such statement, and the tuples a reader
+  resumes a run at (`RunCheckpoint`), which its block's record persists
+  (D177, D181), so below the reader.
 - **pgdt-core** — `bare_number.rs`: a column's class for a bare number and
   the storage format's bounds, which the codec names a type's class by and
   the reader assigns by, so below both.
@@ -196,7 +197,8 @@ through ([`decisions.md`](decisions.md), "The scanner").
   it has scanned (D173); `scan/run.rs`: an `INSERT` run it reads, each line
   handed to the tuple reader, which sits beside it, its columns founded at
   its first tuple over what its reader says its table declares, and its
-  start, tuples and end its events (D33), and a `TABLE DATA` entry no
+  start, tuples and end its events (D33), its checkpoints placed as its
+  tuples go out and a reader resumed at one (D181), and a `TABLE DATA` entry no
   statement follows read as a run of no rows (D174); `scan/measure.rs`: a
   line, or what a run holds at a line's end, as the scanner measures it, a
   block's longest kept in its record (D140); `scan/chunked.rs`: the read loop, its carried line,

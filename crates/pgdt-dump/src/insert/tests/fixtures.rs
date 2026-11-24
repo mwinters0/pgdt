@@ -610,3 +610,147 @@ fn the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them() {
     }
     assert!(tuples > 50_000, "{tuples} tuples");
 }
+
+/// A run as a mapping pass read it: its block, as the map records it — none
+/// for a run resumed, which states no start — its end's checkpoints, and each
+/// tuple's bounds, index and row.
+struct Mapped {
+    block: Option<pgdt_model::Block>,
+    checkpoints: Vec<crate::scan::Checkpoint>,
+    tuples: Vec<ResumedTuple>,
+}
+
+/// A tuple's `(`, the byte past its `)`, its index and its row as text, or
+/// why it has none.
+type ResumedTuple = (u64, u64, u64, String);
+
+/// The runs `chunked` reads to its end, told what each run's table declares
+/// in `metadata`, each holding the tuples it hands out before the index
+/// `stop` names, or all of them.
+fn read_runs(
+    mut chunked: ChunkedScanner,
+    text: &[u8],
+    metadata: &DumpMetadata,
+    stop: Option<u64>,
+) -> Vec<Mapped> {
+    let (mut runs, mut started, mut tuples) = (Vec::new(), None, Vec::new());
+    loop {
+        let mut chunk = chunked.next_chunk_of(text).unwrap();
+        while let Some(event) = chunk.next_event().unwrap() {
+            match event {
+                Event::RunStart(start) => {
+                    let table = start.qualified_name();
+                    chunk.declare_run(declared_of(metadata.database(None), &table));
+                    started = Some(*start);
+                }
+                Event::RunTuple(tuple) => {
+                    if stop.is_some_and(|stop| tuple.index >= stop) {
+                        runs.push(Mapped { block: None, checkpoints: Vec::new(), tuples });
+                        return runs;
+                    }
+                    let row = match chunk.run_row().expect("a tuple's row") {
+                        Ok(row) => format!("{:?} {:?} {:?}", row.raw, row.fields, row.refused),
+                        Err(unwritten) => format!("{unwritten:?}"),
+                    };
+                    tuples.push((tuple.offset, tuple.end, tuple.index, row));
+                }
+                Event::RunEnd(end) => {
+                    let tuples = std::mem::take(&mut tuples);
+                    let Some(start) = started.take() else {
+                        // A resumed run states its end and no start.
+                        runs.push(Mapped { block: None, checkpoints: Vec::new(), tuples });
+                        continue;
+                    };
+                    let Some(columns) = end.columns.clone() else { continue };
+                    let block = pgdt_model::Block {
+                        syntax: pgdt_model::RowSyntax::Insert { strings: start.strings },
+                        header: pgdt_core::BlockHeader {
+                            schema: start.schema.clone(),
+                            table: start.table.clone(),
+                            columns,
+                        },
+                        partition_root: None,
+                        address: pgdt_model::BlockAddress {
+                            header_offset: start.offset,
+                            line: start.line,
+                            data_offset: start.offset,
+                            terminator_offset: end.end_offset,
+                            end_offset: end.end_offset,
+                        },
+                        record: Default::default(),
+                    };
+                    let checkpoints = end.checkpoints.clone();
+                    runs.push(Mapped { block: Some(block), checkpoints, tuples });
+                }
+                _ => {}
+            }
+        }
+        if chunked.at_end() {
+            return runs;
+        }
+    }
+}
+
+/// **Every fixture's runs resume at each of their checkpoints as they were
+/// read** (`docs/design/decisions.md`, "D181"): each checkpoint a tuple's `(`,
+/// on the line psql numbers it, at its index, its statement's head ending at
+/// `VALUES`; and a scanner resumed there, told what the run's table declares
+/// and handed that head, hands out each tuple up to the next checkpoint at
+/// the bounds, index and row the run's forward read gave it, wherever the
+/// chunks fall — a resumed statement's columns laid out as its first tuple
+/// laid them, in the run's order.
+#[test]
+fn every_fixture_run_resumes_at_each_checkpoint_as_it_was_read() {
+    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
+    for version in VERSIONS {
+        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
+            let schema = entry.unwrap().file_name().into_string().unwrap();
+            for set in INSERT_FLAG_SETS {
+                dumps.push(fixture(version, &schema, set));
+            }
+        }
+    }
+    let mut resumed = 0;
+    for dump in dumps.iter().filter(|dump| dump.exists()) {
+        let text = std::fs::read(dump).unwrap();
+        let metadata = declared(&text);
+        for (spacing, chunk_size) in [(1u64, 4096), (512, 64)] {
+            let shown = format!("{} at spacing {spacing}", dump.display());
+            let read = crate::scan::with_checkpoint_spacing(
+                ReadOptions::default().with_chunk_size(chunk_size),
+                spacing,
+            );
+            let whole = ChunkedScanner::new(Scanner::new(), text.len() as u64, read);
+            for run in read_runs(whole, &text, &metadata, None) {
+                let Some(block) = &run.block else {
+                    unreachable!("a run read whole states its start")
+                };
+                let (data, line) = (block.address.data_offset, block.address.line);
+                let stops = run.checkpoints.iter().skip(1).map(|c| Some(c.row)).chain([None]);
+                for (checkpoint, stop) in run.checkpoints.iter().zip(stops) {
+                    let at = checkpoint.offset as usize;
+                    assert_eq!(text[at], b'(', "{shown}: a checkpoint at {at}");
+                    let on = pgdt_model::FileLine::FIRST.past(&text[..at]);
+                    assert_eq!(checkpoint.line, on, "{shown}: the line {at} is on");
+                    let kept = checkpoint.in_block(data, line);
+                    let from = checkpoint.statement as usize;
+                    let head = &text[from..from + kept.head as usize];
+                    assert!(head.to_ascii_uppercase().ends_with(b"VALUES"), "{shown}: {at}'s head");
+                    let declared =
+                        declared_of(metadata.database(None), &block.header.qualified_name());
+                    let scanner = Scanner::resume_in_run(block, &kept, declared, head)
+                        .unwrap_or_else(|| panic!("{shown}: no resume at {at}"));
+                    let end = block.address.end_offset;
+                    let chunked = ChunkedScanner::new(scanner, end, read);
+                    let got = read_runs(chunked, &text[..end as usize], &metadata, stop);
+                    let row = checkpoint.row as usize;
+                    let end = stop.map_or(run.tuples.len(), |stop| stop as usize);
+                    assert_eq!(got.len(), 1, "{shown}: one run resumed at {at}");
+                    assert_eq!(got[0].tuples, run.tuples[row..end], "{shown}: resumed at {at}");
+                    resumed += 1;
+                }
+            }
+        }
+    }
+    assert!(resumed > 50_000, "{resumed} checkpoints resumed at");
+}

@@ -765,7 +765,15 @@ impl Builder {
         else {
             return;
         };
-        let RunEnd { end_offset, row_count, columns, unread, vertical_tab, longest_line } = end;
+        let RunEnd {
+            end_offset,
+            row_count,
+            columns,
+            unread,
+            vertical_tab,
+            checkpoints,
+            longest_line,
+        } = end;
         let Some(columns) = columns else {
             self.push_span(start, close_comment(false, None, None), toc, toc_owned);
             return;
@@ -789,6 +797,10 @@ impl Builder {
                     construct,
                 }),
                 vertical_tab_statement: vertical_tab.map(|line| line - run.offset),
+                checkpoints: checkpoints
+                    .into_iter()
+                    .map(|checkpoint| checkpoint.in_block(run.offset, run.line))
+                    .collect(),
                 longest_line: longest_line.map(|line| line.in_block(run.offset)),
                 ..BlockRecord::default()
             }),

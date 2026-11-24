@@ -1,7 +1,8 @@
 //! What a mapping pass finds of an `INSERT` run's statements, as the cache
 //! persists it on the run's record: its first a read cannot take as written,
-//! and what refused it (`docs/design/decisions.md`, "D177"). Which statements
-//! are read is `pgdt_dump`'s `insert` module's.
+//! and what refused it (`docs/design/decisions.md`, "D177"), and the tuples a
+//! reader resumes it at ("D181"). Which statements are read is `pgdt_dump`'s
+//! `insert` module's.
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +16,35 @@ pub struct UnreadStatement {
     pub line: u64,
     /// What refused it, at the first token that did.
     pub construct: Construct,
+}
+
+/// **A tuple of an `INSERT` run a reader resumes the run at**, and what a
+/// resume there needs that the run's block does not hold
+/// (`docs/design/decisions.md`, "D181"): its place in the file, the run and
+/// its statement, and the statement's head, which lays its values out in the
+/// run's columns. Every offset is relative to the block's first data byte, as
+/// the record's are. A run's block lists the columns, its tag the
+/// `standard_conforming_strings` the values are read under (D179), and its
+/// address the line its data begins on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunCheckpoint {
+    /// Where the tuple's `(` is.
+    pub offset: u64,
+    /// The LFs between the block's first data byte and `offset`: its line is
+    /// the block's address's that many after
+    /// ([`crate::BlockAddress::line`], [`crate::FileLine::after`]).
+    pub lines: u64,
+    /// The tuple's index in the run: how many rows precede it.
+    pub row: u64,
+    /// Where the statement holding it begins, whitespace and comments ahead
+    /// of it included, as its reader began it.
+    pub statement: u64,
+    /// The statement's bytes from `statement` through its `VALUES`: what a
+    /// resume reads first, so its later tuples are laid out as its first
+    /// was, the tuples between skipped.
+    pub head: u64,
+    /// The tuples of its statement before it.
+    pub place: u64,
 }
 
 /// **What makes an `INSERT` statement's rows other than a reader takes them**

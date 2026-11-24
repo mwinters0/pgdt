@@ -55,17 +55,19 @@ use crate::lex::{Region, opens_with_line_comment, standard_conforming_strings};
 use pgdt_core::{BlockHeader, is_terminator, parse_copy_header};
 use pgdt_core::{Error, LINE_BOUND, LineOf, Result, RowEndingRefusal};
 use pgdt_model::internal::BlockIdExt;
-use pgdt_model::{BlockId, FileLine, StandardStrings};
+use pgdt_model::{Block, BlockId, FileLine, RunCheckpoint, StandardStrings};
 
-#[cfg(any(test, feature = "test-support"))]
-pub use self::chunked::with_line_bound;
 pub use self::chunked::{
     ChunkCarry, ChunkEvents, ChunkPass, ChunkedScanner, Drawing, FieldFold, GivenUp, LineMapping,
     Passes, ReadOptions, ScanOptions, Scanned, StreamedLine, announce_read_loop, draw_absorbing,
     scan,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use self::chunked::{with_checkpoint_spacing, with_line_bound};
 pub use self::measure::ScannedLine;
-pub use self::run::{RunEnd, RunRow, RunStart, RunTuple, Unwritten};
+pub use self::run::{
+    Checkpoint, RUN_CHECKPOINT_SPACING, RunEnd, RunRow, RunStart, RunTuple, Unwritten,
+};
 
 /// The start of a COPY data block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -523,6 +525,9 @@ pub struct Scanner {
     /// The `TABLE DATA` entry whose comment no statement has followed yet,
     /// outside a block and a run.
     entry: Option<Entry>,
+    /// The bytes a run's checkpoints are spaced by: [`RUN_CHECKPOINT_SPACING`],
+    /// or its read loop's ([`ReadOptions::checkpoint_spacing`]).
+    spacing: u64,
 }
 
 impl Default for Scanner {
@@ -546,6 +551,7 @@ impl Scanner {
             streams_rows: false,
             longest: NO_ROW,
             entry: None,
+            spacing: RUN_CHECKPOINT_SPACING,
         }
     }
 
@@ -602,7 +608,40 @@ impl Scanner {
             streams_rows: false,
             longest: NO_ROW,
             entry: None,
+            spacing: RUN_CHECKPOINT_SPACING,
         }
+    }
+
+    /// **Resume scanning inside the `INSERT` run `block` holds, at
+    /// `checkpoint`**, its table declaring `declared` and `head` the bytes
+    /// its checkpoint's statement's head spans
+    /// ([`RunCheckpoint::head`]): the tuple there is the next it hands out,
+    /// read as the pass that placed it read it, and the run's lines are
+    /// numbered from the checkpoint's (`docs/design/decisions.md`, "D181").
+    /// `None` where `block` is no run or `head` reads as no statement's head.
+    /// Like a scanner resumed inside a `COPY` block, it reads to the run's
+    /// end, which its read loop bounds.
+    pub fn resume_in_run(
+        block: &Block,
+        checkpoint: &RunCheckpoint,
+        declared: Option<Vec<DeclaredColumn>>,
+        head: &[u8],
+    ) -> Option<Self> {
+        let run = Run::resumed(block, checkpoint, declared, head)?;
+        let offset = block.address.data_offset + checkpoint.offset;
+        let line = block.address.line.after(checkpoint.lines);
+        // The setting the run opened under, as its tag records (D179).
+        let mut scanner = Self::resume(offset, None, run.strings(), line);
+        scanner.state = State::InRun(Box::new(run));
+        Some(scanner)
+    }
+
+    /// The same scanner, spacing a run's checkpoints `spacing` bytes apart
+    /// in place of [`RUN_CHECKPOINT_SPACING`]: its read loop's
+    /// ([`ReadOptions::checkpoint_spacing`]).
+    pub(crate) fn spaced(mut self, spacing: u64) -> Self {
+        self.spacing = spacing;
+        self
     }
 
     /// The `standard_conforming_strings` the file last stated, `On` before
@@ -808,7 +847,12 @@ impl Scanner {
     /// the next buffer then begins with — measured first, blank lines
     /// between its statements before it, which are the run's only once a
     /// statement follows them ([`Run::blank_line`]).
-    fn run_line(&mut self, buf: &[u8], offset: u64, line: &[u8]) -> Result<()> {
+    fn run_line(
+        &mut self,
+        buf: &[u8],
+        (offset, number): (u64, FileLine),
+        line: &[u8],
+    ) -> Result<()> {
         let blank = match &mut self.state {
             State::InRun(run) => run.take_blank(),
             _ => unreachable!("a line read outside a run"),
@@ -819,7 +863,7 @@ impl Scanner {
         self.measure_hold(offset);
         let State::InRun(run) = &mut self.state else { unreachable!("a line read outside a run") };
         let begins = !run.in_statement();
-        run.read(buf, self.base, offset..offset + line.len() as u64, begins);
+        run.read(buf, self.base, offset..offset + line.len() as u64, number, begins);
         run.end = self.base + self.pos as u64;
         let held = run.held_from();
         self.hold(held)
@@ -855,6 +899,7 @@ impl Scanner {
             columns: run.columns(),
             unread,
             vertical_tab,
+            checkpoints: run.take_checkpoints(),
             longest_line: self.longest(),
         })))
     }
@@ -982,7 +1027,7 @@ impl Scanner {
                         && let Some((start, prefix)) =
                             run_target(line, (line_offset, line_at), strings)
                     {
-                        let run = Run::new(&start, prefix);
+                        let run = Run::new(&start, prefix).spaced(self.spacing);
                         self.state = State::InRun(Box::new(run));
                         self.longest = NO_ROW;
                         // Read again inside the run, once its reader has
@@ -1125,7 +1170,7 @@ impl Scanner {
                         self.step_back(unread);
                         return self.end_run().map(Some);
                     }
-                    self.run_line(buf, line_offset, unstripped)?;
+                    self.run_line(buf, (line_offset, line_at), unstripped)?;
                     continue;
                 }
                 State::InLargeObjectRegion { .. } => {

@@ -135,6 +135,20 @@ impl RunColumns {
         self.place(&targets, first)
     }
 
+    /// The same columns in the order `names` gives them, where they are the
+    /// same set: a run resumed past its first statement founds its columns
+    /// in the order its block lists them (`docs/design/decisions.md`,
+    /// "D181").
+    pub(crate) fn ordered(self, names: &[String]) -> Option<Self> {
+        if names.len() != self.names.len() {
+            return None;
+        }
+        let at = |name: &String| self.names.iter().position(|n| n == name);
+        let from: Vec<usize> = names.iter().map(at).collect::<Option<_>>()?;
+        let classes = from.iter().map(|&k| self.classes[k]).collect();
+        Some(Self { names: names.to_vec(), classes, ..self })
+    }
+
     /// The names the run lists, as its table's `COPY` header lists them.
     pub(crate) fn names(&self) -> &[String] {
         &self.names

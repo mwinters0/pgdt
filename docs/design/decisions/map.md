@@ -177,3 +177,14 @@ restore's log names, and nothing persisted held one. Rejected: a sparse line ind
 counting a pending comment's lines for the prepass's stop, blind to a last line no LF ends; a number on each `Line`
 event, past its size bound; `Option<FileLine>`, a branch on every pass for a number nothing reads. Code:
 `Scanner::line`, `map/line.rs`, `preamble.rs`. Evidence: `crates/pgdt-mapping/tests/lines.rs`.
+
+### D181 A run's checkpoints are placed by the scanner a spacing apart, each with its statement's head
+The scanner places them as it hands tuples out: the first whose `(` is `RUN_CHECKPOINT_SPACING` past the last, or the
+run's start, never `DEFAULT VALUES`'s; each states its `(`, line, row, place in its statement, and the statement's start
+and head through `VALUES`, kept block-relative. A resume reads the head, then reads on from the `(`, its columns founded
+in the block's order (`Scanner::resume_in_run`). Why: a later tuple's layout is its statement's header's, which nothing
+else holds; the spacing is a row group's default size; placed by the file alone, every pass records the same.
+Rejected: statement starts alone, leaving a `--rows-per-insert` statement uncut to I71's bound; each statement's layout
+persisted, a vector a checkpoint; each pass placing its own. Reopens: a stated group size finer than the spacing.
+Code: `scan/run.rs` (`Run::next_tuple`, `Run::resumed`). Evidence:
+`every_fixture_run_resumes_at_each_checkpoint_as_it_was_read`, `every_pass_records_each_run_s_checkpoints`.

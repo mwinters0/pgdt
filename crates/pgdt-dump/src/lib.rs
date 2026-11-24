@@ -14,9 +14,10 @@ pub use ddl::dump_metadata_from_spans;
 pub use map::{attach_text, check_tiling};
 pub use preamble::preamble_only;
 pub use scan::{
-    ChunkEvents, ChunkedScanner, CopyEnd, CopyStart, DollarQuoteEnd, Event, LargeObjectEnd,
-    LargeObjectStart, Line, ReadOptions, Row, RunEnd, RunRow, RunStart, RunTuple, ScanOptions,
-    Scanned, ScannedLine, Scanner, StreamedRow, Unwritten, scan,
+    Checkpoint, ChunkEvents, ChunkedScanner, CopyEnd, CopyStart, DollarQuoteEnd, Event,
+    LargeObjectEnd, LargeObjectStart, Line, RUN_CHECKPOINT_SPACING, ReadOptions, Row, RunEnd,
+    RunRow, RunStart, RunTuple, ScanOptions, Scanned, ScannedLine, Scanner, StreamedRow, Unwritten,
+    scan,
 };
 
 /// What a crate above reaches that is not this crate's API: public only
@@ -38,11 +39,12 @@ pub mod internal {
     pub use crate::insert::DeclaredColumn;
     pub use crate::map::{Builder, derived_diagnostics, finish_block, line_at};
     pub use crate::preamble::{Preamble, scan_preamble};
-    /// [`ReadOptions`](crate::ReadOptions) at a line bound a test states.
-    #[cfg(any(test, feature = "test-support"))]
-    pub use crate::scan::with_line_bound;
     pub use crate::scan::{
         ChunkCarry, ChunkPass, Drawing, FieldFold, GivenUp, LineMapping, Passes, PieceEndings,
         RowEnding, ScannerExt, StreamedLine, announce_read_loop, draw_absorbing,
     };
+    /// [`ReadOptions`](crate::ReadOptions) at a line bound, or a run's
+    /// checkpoints at a spacing, a test states.
+    #[cfg(any(test, feature = "test-support"))]
+    pub use crate::scan::{with_checkpoint_spacing, with_line_bound};
 }

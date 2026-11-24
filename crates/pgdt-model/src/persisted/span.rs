@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::block::BlockCensus;
 use super::catalog::{CollationDef, DumpMetadata, TableDef, TableReference, TypeKind};
-use super::insert::UnreadStatement;
+use super::insert::{RunCheckpoint, UnreadStatement};
 use super::statistics::{BlockStatistics, IgnoredRefusals, deserialize_block_statistics};
 use super::timescaledb::RecordedRows;
 use crate::Diagnostic;
@@ -434,6 +434,12 @@ pub struct BlockRecord {
     /// v17 and a `v` before (I97). Recorded as `unread_statement` is, apart
     /// from it, so one map serves either reading ("D177").
     pub vertical_tab_statement: Option<u64>,
+    /// **The tuples an `INSERT` run is resumed at** ([`RunCheckpoint`]), in
+    /// file order, recorded at every level by every pass that maps the run,
+    /// the scanner placing them by the file alone
+    /// (`docs/design/decisions.md`, "D181"). Empty for a `COPY` block, whose
+    /// rows are lines, and for a run no tuple of which is placed.
+    pub checkpoints: Vec<RunCheckpoint>,
 }
 
 /// **A `COPY` block's longest data line**: where it starts and its length as

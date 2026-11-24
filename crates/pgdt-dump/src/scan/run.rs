@@ -24,11 +24,16 @@
 //! **A `TABLE DATA` entry no statement follows is a run of no rows**
 //! ([`Entry`]), as `pg_dump --inserts` writes a table holding none
 //! (`docs/design/decisions.md`, "D174").
+//!
+//! **It places its checkpoints as it hands its tuples out** ([`Checkpoint`]):
+//! the first tuple past a spacing in bytes from the last, or from the run's
+//! start, whose statement's head is read, so a reader resumes the run there
+//! ([`Run::resumed`]; `docs/design/decisions.md`, "D181").
 
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use pgdt_model::{FileLine, StandardStrings};
+use pgdt_model::{Block, FileLine, RowSyntax, RunCheckpoint, StandardStrings};
 
 use crate::ddl::parse_qualified_parts;
 use crate::insert::{
@@ -149,6 +154,9 @@ pub struct RunEnd {
     /// string's `\v` begins on, a tuple of it refused as
     /// [`Construct::VerticalTab`] ("D177").
     pub vertical_tab: Option<u64>,
+    /// The tuples a reader resumes it at, in file order
+    /// ([`Checkpoint`]; `docs/design/decisions.md`, "D181").
+    pub checkpoints: Vec<Checkpoint>,
     /// Its longest hold, `None` where it read no line: of every line it
     /// read, the bytes from the first of the unit held before it, or else
     /// the line's start, to the line's end — a tuple's `(` to the LF of the
@@ -157,6 +165,48 @@ pub struct RunEnd {
     /// data ([`ScannedLine::in_block`]; `docs/design/decisions.md`, "D140").
     pub longest_line: Option<ScannedLine>,
 }
+
+/// **A tuple of a run its reader resumes it at**, by absolute offsets: what
+/// its block's record keeps relative to its data
+/// ([`pgdt_model::RunCheckpoint`]; `docs/design/decisions.md`, "D181").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Checkpoint {
+    /// Absolute file offset of the tuple's `(`.
+    pub offset: u64,
+    /// The line `offset` is on, as psql numbers it (I102).
+    pub line: FileLine,
+    /// The tuple's index in the run.
+    pub row: u64,
+    /// Absolute file offset where its statement begins, as its reader began
+    /// it.
+    pub statement: u64,
+    /// The statement's bytes from `statement` through its `VALUES`.
+    pub head: u64,
+    /// The tuples of its statement before it.
+    pub place: u64,
+}
+
+impl Checkpoint {
+    /// The checkpoint as a block's record keeps it, its run's data at
+    /// `data` on `line`.
+    pub fn in_block(self, data: u64, line: FileLine) -> RunCheckpoint {
+        RunCheckpoint {
+            offset: self.offset - data,
+            lines: self.line.get() - line.get(),
+            row: self.row,
+            statement: self.statement - data,
+            head: self.head,
+            place: self.place,
+        }
+    }
+}
+
+/// **The bytes a run's checkpoints are spaced by**: the first tuple at least
+/// this far past the last checkpoint, or the run's start, is the next — the
+/// size a row group is cut at by default, so a run read at the metadata
+/// level is cut as finely as one gathered at the data level
+/// (`docs/design/decisions.md`, "D181").
+pub const RUN_CHECKPOINT_SPACING: u64 = 1 << 20;
 
 const INSERT_INTO: &[u8] = b"INSERT INTO ";
 
@@ -315,7 +365,8 @@ pub(super) struct Run {
     /// Where the row of the tuple last handed out lies in `written`, or why
     /// it has none — `None` where none was handed out since the last line.
     current: Option<Result<WrittenAt, Unwritten>>,
-    /// Its columns, founded at its first tuple, and the statement in
+    /// Its columns, founded at its first tuple — in the order its block lists
+    /// them where it is resumed ([`Run::resumed`]) — and the statement in
     /// flight's layout.
     founding: Founding,
     /// The statement in flight, and its first a read cannot take or holding
@@ -323,6 +374,16 @@ pub(super) struct Run {
     findings: Findings,
     /// Just past the last line it read.
     pub end: u64,
+    /// The tuples of the statement in flight closed so far.
+    place: u64,
+    /// The `(` of the tuple the last line it read ended inside, and the line
+    /// that `(` is on.
+    open_tuple: Option<(u64, FileLine)>,
+    /// What its checkpoints are spaced by, the last placed, or its start, and
+    /// those placed.
+    spacing: u64,
+    since: u64,
+    checkpoints: Vec<Checkpoint>,
     /// Whether it is an [`Entry`]'s run of no statement.
     statementless: bool,
     /// The longest blank line between its statements since the last line it
@@ -331,12 +392,18 @@ pub(super) struct Run {
 }
 
 /// A tuple a line closed: its `(`, the byte past its `)`, and its row, or
-/// why it has none.
+/// why it has none; once its line is read, the line its `(` is on, its place
+/// in its statement, and where that statement begins and its head ends,
+/// `None` for `DEFAULT VALUES`.
 #[derive(Debug)]
 struct Closed {
     offset: u64,
     end: u64,
     row: Result<WrittenAt, Unwritten>,
+    line: FileLine,
+    place: u64,
+    statement: u64,
+    head_end: Option<u64>,
 }
 
 /// **The statements of a run a read cannot take as written**: its first
@@ -458,6 +525,9 @@ struct Founding {
     header: Option<Header>,
     /// The columns a tuple founded.
     columns: Option<RunColumns>,
+    /// The columns its block lists, in their order, where the run is
+    /// resumed: what a tuple founds them in.
+    listed: Option<Vec<String>>,
     /// The statement in flight's layout in the run's columns, once its first
     /// tuple has settled it: refused where its columns are not the run's,
     /// or where it founds none.
@@ -480,12 +550,22 @@ impl Founding {
         let Some(header) = self.header.take() else { return };
         let layout = match &self.columns {
             Some(run) => run.layout(&header, tuple),
-            None => {
-                RunColumns::found(self.declared.as_deref(), &header, tuple).map(|(run, layout)| {
+            None => RunColumns::found(self.declared.as_deref(), &header, tuple)
+                .and_then(|(run, layout)| match &self.listed {
+                    // Founded at a later statement than the run's first,
+                    // whose order its block lists.
+                    Some(listed) => {
+                        let refused = Refusal { construct: Construct::Columns, at: tuple.start };
+                        let run = run.ordered(listed).ok_or(refused)?;
+                        let layout = run.layout(&header, tuple)?;
+                        Ok((run, layout))
+                    }
+                    None => Ok((run, layout)),
+                })
+                .map(|(run, layout)| {
                     self.columns = Some(run);
                     layout
-                })
-            }
+                }),
         };
         self.layout = Some(layout);
     }
@@ -535,7 +615,10 @@ impl Tuples for Closing<'_> {
             self.findings.tuple_refused(refusal.construct);
             Unwritten::from(refusal)
         });
-        self.closed.push_back(Closed { offset: tuple.start as u64, end: tuple.end as u64, row });
+        let (offset, end) = (tuple.start as u64, tuple.end as u64);
+        // Where it lies is said once its reader returns ([`Run::read`]).
+        let (line, place, statement, head_end) = (FileLine::FIRST, 0, 0, None);
+        self.closed.push_back(Closed { offset, end, row, line, place, statement, head_end });
     }
 }
 
@@ -554,9 +637,67 @@ impl Run {
             founding: Founding::default(),
             findings: Findings::default(),
             end: 0,
+            place: 0,
+            open_tuple: None,
+            spacing: RUN_CHECKPOINT_SPACING,
+            since: start.offset,
+            checkpoints: Vec::new(),
             statementless: false,
             blank: None,
         }
+    }
+
+    /// The `standard_conforming_strings` its values are read under.
+    pub fn strings(&self) -> StandardStrings {
+        self.reader.standard_strings().into()
+    }
+
+    /// The same run, its checkpoints `spacing` bytes apart.
+    pub fn spaced(mut self, spacing: u64) -> Self {
+        self.spacing = spacing.max(1);
+        self
+    }
+
+    /// **The run `block` holds, resumed at `checkpoint`**, its table
+    /// declaring `declared`, `head` its checkpoint's statement's head — or
+    /// `None` where `head` reads as none, the bytes not the head that
+    /// checkpoint names. Its reader stands where the tuple before the
+    /// checkpoint's left it: its statement's head read, so the tuple is laid
+    /// out as its statement's first was, its columns founded in the order
+    /// `block` lists them, and its index and place counted on from the
+    /// checkpoint's (`docs/design/decisions.md`, "D181").
+    pub fn resumed(
+        block: &Block,
+        checkpoint: &RunCheckpoint,
+        declared: Option<Vec<DeclaredColumn>>,
+        head: &[u8],
+    ) -> Option<Self> {
+        let RowSyntax::Insert { strings } = block.syntax else { return None };
+        let data = block.address.data_offset;
+        let start = RunStart {
+            schema: block.header.schema.clone(),
+            table: block.header.table.clone(),
+            offset: data + checkpoint.offset,
+            line: block.address.line.after(checkpoint.lines),
+            strings,
+        };
+        let prefix = target(head).map(|(_, prefix)| prefix).unwrap_or_default();
+        let mut run = Self::new(&start, prefix);
+        run.founding.declared = declared;
+        run.founding.listed = Some(block.header.columns.clone());
+        let at = data + checkpoint.statement;
+        let mut closing = Closing {
+            closed: &mut run.closed,
+            written: &mut run.written,
+            founding: &mut run.founding,
+            findings: &mut run.findings,
+        };
+        if !run.reader.read_head(head, at as usize, &mut closing) {
+            return None;
+        }
+        run.findings.begin(at);
+        (run.tuples, run.place) = (checkpoint.row, checkpoint.place);
+        Some(run)
     }
 
     /// The run of no statement an [`Entry`] ended with, at `start`: its
@@ -614,7 +755,8 @@ impl Run {
         }
         // The byte after the prefix ends the identifier, or `INSERT INTO t`
         // would match a line targeting `t2`.
-        let restated = line.starts_with(&self.prefix)
+        let restated = !self.prefix.is_empty()
+            && line.starts_with(&self.prefix)
             && line.get(self.prefix.len()).is_some_and(|b| b.is_ascii_whitespace() || *b == b'(');
         restated
             || target(line).is_some_and(|((schema, table), _)| {
@@ -634,7 +776,14 @@ impl Run {
     /// `begins`. A statement after a `;` on the line is read from there.
     /// The tuples the line before closed have all been handed out, so the
     /// rows written for them are dropped.
-    pub fn read(&mut self, buf: &[u8], base: u64, line: Range<u64>, begins: bool) {
+    pub fn read(
+        &mut self,
+        buf: &[u8],
+        base: u64,
+        line: Range<u64>,
+        number: FileLine,
+        begins: bool,
+    ) {
         debug_assert!(self.closed.is_empty(), "a line read before its last's tuples went out");
         self.written.clear();
         self.current = None;
@@ -643,6 +792,7 @@ impl Run {
         if begins {
             self.reader.begin(from);
             self.findings.begin(line.start);
+            self.place = 0;
         }
         let mut closing = Closing {
             closed: &mut self.closed,
@@ -650,15 +800,39 @@ impl Run {
             founding: &mut self.founding,
             findings: &mut self.findings,
         };
-        while let Some(statement) = self.reader.line(buf, base, from..end, &mut closing) {
+        loop {
+            let before = closing.closed.len();
+            let statement = self.reader.line(buf, base, from..end, &mut closing);
+            // Each tuple it closed is of the statement in flight, its `(` on
+            // this line or, opened on an earlier one, where that line left
+            // it.
+            let head_end = self.reader.head_end().map(|at| at as u64);
+            for closed in closing.closed.range_mut(before..) {
+                closed.line = match self.open_tuple {
+                    Some((open, on)) if open == closed.offset && open < line.start => on,
+                    _ => number,
+                };
+                closed.place = self.place;
+                closed.statement = self.reader.statement_start() as u64;
+                closed.head_end = head_end;
+                self.place += 1;
+            }
+            let Some(statement) = statement else { break };
             closing.findings.close(statement.refused);
             if statement.end >= end {
                 break;
             }
             from = statement.end;
             self.reader.begin(from);
+            self.place = 0;
             closing.findings.begin(line.start);
         }
+        // A tuple left open is on this line where its `(` is.
+        self.open_tuple = match self.reader.open_tuple().map(|at| at as u64) {
+            Some(at) if at >= line.start => Some((at, number)),
+            Some(_) => self.open_tuple,
+            None => None,
+        };
     }
 
     /// Its first statement a read cannot take as written and its first
@@ -679,11 +853,24 @@ impl Run {
     /// The next tuple a line closed, not yet handed out, as its event, its
     /// row then [`row`](Self::row)'s.
     pub fn next_tuple(&mut self) -> Option<RunTuple> {
-        let Closed { offset, end, row } = self.closed.pop_front()?;
+        let Closed { offset, end, row, line, place, statement, head_end } =
+            self.closed.pop_front()?;
         let index = self.tuples;
         self.tuples += 1;
         self.current = Some(row);
+        if let Some(head_end) = head_end
+            && offset >= self.since.saturating_add(self.spacing)
+        {
+            let head = head_end - statement;
+            self.checkpoints.push(Checkpoint { offset, line, row: index, statement, head, place });
+            self.since = offset;
+        }
         Some(RunTuple { offset, end, index })
+    }
+
+    /// The checkpoints it placed ([`RunEnd::checkpoints`]).
+    pub fn take_checkpoints(&mut self) -> Vec<Checkpoint> {
+        std::mem::take(&mut self.checkpoints)
     }
 
     /// The row written for the tuple last handed out, or why none was —

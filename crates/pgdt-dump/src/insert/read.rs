@@ -139,6 +139,56 @@ impl InsertReader {
         self.parse.refused
     }
 
+    /// Whether a plain literal's backslash is its value's own byte (I50).
+    pub(crate) fn standard_strings(&self) -> bool {
+        self.standard_strings
+    }
+
+    /// Where the statement in flight began ([`begin`](Self::begin)).
+    pub(crate) fn statement_start(&self) -> usize {
+        self.parse.start
+    }
+
+    /// Just past the statement's `VALUES`, once its header is handed on —
+    /// `None` before, and for `DEFAULT VALUES`, whose one tuple is in its
+    /// head.
+    pub(crate) fn head_end(&self) -> Option<usize> {
+        self.parse.head_end
+    }
+
+    /// The `(` of the tuple the lines read end inside, `None` between
+    /// tuples.
+    pub(crate) fn open_tuple(&self) -> Option<usize> {
+        use State as S;
+        matches!(
+            self.parse.state,
+            S::Value | S::Sign(_) | S::WordValue | S::AfterValue | S::Uescape
+        )
+        .then_some(self.parse.tuple_start)
+    }
+
+    /// **Read a statement's head**, `head` its bytes from `at`, where it
+    /// begins, through its `VALUES`, handing `out` its header: the reader
+    /// then stands between its tuples, as at a run's checkpoint, so a tuple
+    /// read next is laid out as the statement's first was
+    /// (`docs/design/decisions.md`, "D181"). `false` where `head` is not
+    /// one, the statement refused or its `VALUES` not its last token.
+    pub(crate) fn read_head(&mut self, head: &[u8], at: usize, out: &mut impl Tuples) -> bool {
+        self.begin(at);
+        let mut start = 0;
+        loop {
+            let end = memchr::memchr(b'\n', &head[start..]).map_or(head.len(), |k| start + k);
+            if self.line(head, at, at + start..at + end, out).is_some() {
+                return false;
+            }
+            if end == head.len() {
+                break;
+            }
+            start = end + 1;
+        }
+        self.parse.state == State::TupleOpen && self.parse.head_end == Some(at + head.len())
+    }
+
     /// The first byte the next line's slice must still hold: the statement's
     /// start until its header is handed on, then the `(` of a tuple not yet
     /// closed — `None` between tuples, and once the statement is refused,
@@ -278,6 +328,8 @@ struct Parse {
     tuple_start: usize,
     /// The first tuple's field count.
     arity: Option<usize>,
+    /// Just past `VALUES`, once read.
+    head_end: Option<usize>,
     default_values: bool,
     /// The last field's `UESCAPE` has been read.
     uescaped: bool,
@@ -298,6 +350,7 @@ impl Parse {
             word: 0..0,
             tuple_start: 0,
             arity: None,
+            head_end: None,
             default_values: false,
             uescaped: false,
             open: None,
@@ -629,6 +682,7 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
             }
             (S::AfterName | S::AfterColumns | S::AfterOverriding, Word(r)) => {
                 if self.is(&r, "values") {
+                    self.head_end = Some(r.end);
                     self.header(at);
                     if self.state != S::Refused {
                         self.state = S::TupleOpen;

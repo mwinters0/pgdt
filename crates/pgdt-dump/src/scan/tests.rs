@@ -818,3 +818,132 @@ fn a_run_s_end_states_its_longest_hold() {
         assert_eq!(longest, expected, "chunk_size {chunk_size}");
     }
 }
+
+/// A run's tuples read through `chunked` to its end, each tuple's bounds,
+/// index and row as text, or why it has none; and the run's start and end.
+type ReadRun = (Option<RunStart>, Vec<(u64, u64, u64, String)>, Option<RunEnd>);
+
+/// The first run `chunked` reads to the end of `file`.
+fn read_run(mut chunked: ChunkedScanner, file: &[u8]) -> ReadRun {
+    let (mut start, mut tuples, mut end) = (None, Vec::new(), None);
+    loop {
+        let mut chunk = chunked.next_chunk_of(file).unwrap();
+        while let Some(event) = chunk.next_event().unwrap() {
+            match event {
+                Event::RunStart(run) if start.is_none() && end.is_none() => start = Some(*run),
+                Event::RunTuple(tuple) if end.is_none() => {
+                    let row = match chunk.run_row().expect("a tuple's row") {
+                        Ok(row) => String::from_utf8(row.raw.to_vec()).unwrap(),
+                        Err(unwritten) => format!("{unwritten:?}"),
+                    };
+                    tuples.push((tuple.offset, tuple.end, tuple.index, row));
+                }
+                Event::RunEnd(run) if end.is_none() => end = Some(*run),
+                _ => {}
+            }
+        }
+        if chunked.at_end() {
+            return (start, tuples, end);
+        }
+    }
+}
+
+/// The block a run read from `start` to `end` is, as the map records it.
+fn run_block(start: &RunStart, end: &RunEnd) -> Block {
+    Block {
+        syntax: pgdt_model::RowSyntax::Insert { strings: start.strings },
+        header: BlockHeader {
+            schema: start.schema.clone(),
+            table: start.table.clone(),
+            columns: end.columns.clone().unwrap(),
+        },
+        partition_root: None,
+        address: pgdt_model::BlockAddress {
+            header_offset: start.offset,
+            line: start.line,
+            data_offset: start.offset,
+            terminator_offset: end.end_offset,
+            end_offset: end.end_offset,
+        },
+        record: Default::default(),
+    }
+}
+
+/// **A run's end states its checkpoints** (`docs/design/decisions.md`,
+/// "D181"), wherever a chunk boundary falls: the first tuple at least the
+/// spacing past the last, or the run's start, each with the line its `(` is
+/// on — one opened on a line a later one closes included — its index, its
+/// place in its statement, and its statement's start and head, a statement
+/// after a `;` on the line beginning past it; never a `DEFAULT VALUES`
+/// tuple. **And a scanner resumed at each reads the run on as it was read**:
+/// each tuple from it at its bounds and index, written as the same row, its
+/// columns in the run's order where a later statement names them in
+/// another.
+#[test]
+fn a_run_s_end_states_its_checkpoints_and_a_resume_at_each_reads_on() {
+    let text = "SET standard_conforming_strings = on;\n\
+         INSERT INTO public.a (k, v) VALUES\n\t(1, 'x'),\n\t(2, 'y\nz'),\n\t(3, 'w');\n\
+         INSERT INTO public.a (v, k) VALUES ('v', 4); INSERT INTO public.a (k, v) VALUES (5, 'u');\n\
+         INSERT INTO public.a (k, v) VALUES\n\t(6, 't'),\n\t(7, 's');\n\
+         INSERT INTO public.b DEFAULT VALUES;\nINSERT INTO public.b DEFAULT VALUES;\n";
+    let file = text.as_bytes();
+    let at = |token: &str| file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
+    let line = |offset: usize| FileLine::FIRST.past(&file[..offset]);
+    let values =
+        |statement: usize| file[statement..].windows(6).position(|w| w == b"VALUES").unwrap() + 6;
+    // Each tuple of `public.a`: its `(`, its statement's start and its place.
+    let first = at("INSERT INTO public.a (k");
+    let fourth = at("INSERT INTO public.a (v");
+    let fifth = at(" INSERT INTO public.a (k, v) VALUES (5");
+    let sixth = at("INSERT INTO public.a (k, v) VALUES\n\t(6");
+    let tuples = [
+        (at("(1, 'x')"), first, 0),
+        (at("(2, 'y"), first, 1),
+        (at("(3, 'w')"), first, 2),
+        (at("('v', 4)"), fourth, 0),
+        (at("(5, 'u')"), fifth, 0),
+        (at("(6, 't')"), sixth, 0),
+        (at("(7, 's')"), sixth, 1),
+    ];
+    for spacing in [1u64, 30, 70, 1 << 20] {
+        let mut since = first as u64;
+        let mut expected = Vec::new();
+        for (row, &(offset, statement, place)) in tuples.iter().enumerate() {
+            if offset as u64 >= since + spacing {
+                since = offset as u64;
+                expected.push(Checkpoint {
+                    offset: offset as u64,
+                    line: line(offset),
+                    row: row as u64,
+                    statement: statement as u64,
+                    head: values(statement) as u64,
+                    place,
+                });
+            }
+        }
+        for chunk_size in [1usize, 3, 7, 64, 4096] {
+            let shown = format!("spacing {spacing}, chunk_size {chunk_size}");
+            let read = with_checkpoint_spacing(
+                ReadOptions::default().with_chunk_size(chunk_size),
+                spacing,
+            );
+            let chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
+            let (start, forward, end) = read_run(chunked, file);
+            let (start, end) = (start.unwrap(), end.unwrap());
+            assert_eq!(end.checkpoints, expected, "{shown}");
+            assert_eq!(forward.len(), tuples.len(), "{shown}");
+            let block = run_block(&start, &end);
+            for checkpoint in &end.checkpoints {
+                let kept = checkpoint.in_block(start.offset, start.line);
+                let (from, to) = (checkpoint.statement as usize, kept.head as usize);
+                let head = &file[from..from + to];
+                let scanner = Scanner::resume_in_run(&block, &kept, None, head).unwrap();
+                let chunked = ChunkedScanner::new(scanner, end.end_offset, read);
+                let (_, resumed, resumed_end) = read_run(chunked, &file[..end.end_offset as usize]);
+                let row = checkpoint.row as usize;
+                assert_eq!(resumed, forward[row..], "{shown}: resumed at row {row}");
+                assert_eq!(resumed_end.unwrap().row_count, end.row_count, "{shown}");
+            }
+        }
+    }
+}
