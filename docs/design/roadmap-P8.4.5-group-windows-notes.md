@@ -4,7 +4,7 @@ Slice 8.4.5 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "The row
 unit, and the positions the map records", earned by `8.4.1`
 ([history](../status/history/2026-11-24.md), "Decisions reviewed: a run's
 checkpoints on the group windows, `8.4.5` earned"), split: the forward pass
-stating its size is `8.4.6` (same entry, "`8.4.5` split, `8.4.6` earned").
+stating its size is `8.4.6` (same entry, "`8.4.5` split, `8.4.6` earned, and placed before `8.4.2`").
 A cache-format bump
 (`CACHE_FORMAT_VERSION` 101): the same field, chosen another way (D181). The
 fixtures' persisted indexes did not move, every fixture run being shorter
@@ -37,12 +37,14 @@ than the spacing.
 
 ## Negative results
 
-- **The forward pass cannot state its size before the back-fill re-reads a
-  run**: a parse gathering at a finer size places finer checkpoints than a
-  coarser parse back-filled at it, whose back-fill passes runs by, so
-  `crates/pgdt/tests/determinism.rs`'s
+- **The forward pass stating its size breaks the back-fill's equality until
+  the back-fill re-reads a run**: a parse gathering at a finer size places
+  finer checkpoints than a coarser parse back-filled at it, whose back-fill
+  passes runs by, so `crates/pgdt/tests/determinism.rs`'s
   `every_fixture_backfills_to_the_cache_one_gathering_parse_writes` failed
-  under `--row-group-size 32`, first on `fixtures/13/edge_cases/column-inserts.sql`.
+  under `--row-group-size 32`, first on `fixtures/13/edge_cases/column-inserts.sql`;
+  `8.4.6` holds such fixtures out of it until `8.4.4`
+  ([history](../status/history/2026-11-24.md), "`8.4.5` split, `8.4.6` earned, and placed before `8.4.2`").
 - **A tracked table cannot be told at a run's start from its columns**:
   they are founded at its first tuple. Asked over the columns its DDL
   declares, the request agrees wherever the DDL declares the table; with no
