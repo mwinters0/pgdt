@@ -318,7 +318,7 @@ impl Folds {
     }
 
     fn member(&self, database: Option<&str>, block: &Block) -> Option<(&str, Member)> {
-        if block.record.ignored_refusals.is_some() {
+        if block.record.ignored_refusals.is_some() || block.record.vertical_tab_refusals.is_some() {
             return None;
         }
         let key = (database.map(str::to_owned), block.header.qualified_name());

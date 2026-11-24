@@ -207,14 +207,17 @@ pub fn run_group_size(
 /// statement a read cannot take as written is forgotten as it ends, what its
 /// rows met with it, and the rows after it are recorded as before, so a field
 /// PostgreSQL refuses fails the pass and one gone past is recorded wherever
-/// it is; the run then keeps nothing else ([`Self::finish`]).
+/// it is; the run then keeps nothing else ([`Self::finish`]). **A statement
+/// holding a `\v` is recorded as v17 reads it**, its rows kept as any
+/// statement's and each field of it PostgreSQL refuses kept apart as gone
+/// past, raising nothing ("D182").
 pub struct OpenRun {
     /// The run's start: its table, its first byte, its data's, and its line.
     start: RunStart,
     /// Its header and recorder, once opened.
     opened: Option<(BlockHeader, Recorder)>,
-    /// Whether a tuple or statement of it is our shortfall: its run keeps
-    /// nothing a read could contradict.
+    /// Whether a tuple or statement of it is our shortfall, never a `\v`:
+    /// its run keeps nothing a read could contradict.
     short: bool,
 }
 
@@ -265,7 +268,8 @@ impl OpenRun {
     /// **A statement of the run ends**: a field of it PostgreSQL refuses
     /// fails the pass here, named by `end`'s line, as a restore under
     /// `ON_ERROR_STOP` fails the statement (`docs/design/decisions.md`,
-    /// "D183"). A statement a read cannot take as written is our shortfall:
+    /// "D183"), but in a statement holding a `\v`, where it is kept as gone
+    /// past. A statement a read cannot take as written is our shortfall:
     /// what its rows met is forgotten, and the run keeps nothing ("D182").
     pub fn statement_end(&mut self, end: &StatementEnd) -> Result<()> {
         let Some((header, recorder)) = &mut self.opened else {
@@ -277,7 +281,7 @@ impl OpenRun {
             recorder.forget_statement();
             return Ok(());
         }
-        recorder.end_statement(header, end.line)
+        recorder.end_statement(header, end.line, end.vertical_tab)
     }
 
     /// **Close the run at `end` into what its pass recorded**, the record
@@ -285,11 +289,12 @@ impl OpenRun {
     /// its end closed with no `;` ended first ([`Self::statement_end`]), and
     /// its recorder finished as a block's is, opened with `open` where no
     /// tuple opened it, so a run of no rows records what an empty block does.
-    /// **A run holding an unwritten tuple, an unread statement or a `\v`
-    /// keeps nothing but the fields its rows went past**, told to ignore
-    /// them ([`Recorder::finish_unkept`]), since a read either refuses its
-    /// table or, under a floor, reads rows it never saw; nor does one listing
-    /// no columns, which is no block.
+    /// **A run holding an unwritten tuple or an unread statement keeps
+    /// nothing but the fields its rows went past** ([`Recorder::finish_unkept`]),
+    /// since a read refuses its table under any floor; nor does one listing
+    /// no columns, which is no block. One holding a `\v` keeps what any run
+    /// keeps, its rows read as v17 reads them, as every floor that reads it
+    /// does ("D182").
     pub fn finish(
         mut self,
         end: &RunEnd,
@@ -298,11 +303,8 @@ impl OpenRun {
         if let Some(unclosed) = &end.unclosed {
             self.statement_end(unclosed)?;
         }
-        debug_assert!(
-            !self.short || end.unread.is_some() || end.vertical_tab.is_some(),
-            "a shortfall is its run's finding"
-        );
-        if self.short || end.unread.is_some() || end.vertical_tab.is_some() {
+        debug_assert!(!self.short || end.unread.is_some(), "a shortfall is its run's finding");
+        if self.short || end.unread.is_some() {
             let unkept = self.opened.map(|(_, recorder)| recorder.finish_unkept());
             return Ok(unkept.unwrap_or_default());
         }

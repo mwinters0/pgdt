@@ -80,7 +80,7 @@ impl BlockGatherer {
     /// Whether this block has stopped gathering rows, having declined or
     /// refused; one that declined still checks them where it checks any.
     fn stopped(&self) -> bool {
-        self.reader.refused.is_some() || self.groups.declined.is_some()
+        self.reader.stopped() || self.groups.declined.is_some()
     }
 
     /// Decline where the last charge update found the account over its
@@ -289,12 +289,14 @@ impl RowObserver for BlockGatherer {
         self.reader.place_tuple(place, field);
     }
 
-    fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal> {
-        self.reader.end_statement(end_lines)
+    fn end_statement(&mut self, end_lines: u64, vertical_tab: bool) -> Option<FieldRefusal> {
+        self.reader.end_statement(end_lines, vertical_tab)
     }
 
     fn reads_statements(&mut self) {
-        self.reader.reads_statements();
+        let refusing = self.groups.ignore_refusals();
+        let raises = refusing || self.reader.checks_every_field();
+        self.reader.reads_statements(raises);
     }
 
     fn forget_statement(&mut self) {
@@ -314,9 +316,10 @@ impl BlockObserver for BlockGatherer {
     fn close(mut self: Box<Self>, end: u64) -> BlockObserved {
         let _attributed = StatisticsScope::enter();
         let ignored_refusals = self.reader.take_ignored();
+        let vertical_tab_refusals = self.reader.take_vertical_tab();
         let checked_in_full = self.reader.checks_every_field();
         let gathered = self.finish(end);
-        BlockObserved { gathered, ignored_refusals, checked_in_full }
+        BlockObserved { gathered, ignored_refusals, vertical_tab_refusals, checked_in_full }
     }
 
     fn piece(&self) -> Box<dyn RowObserver> {
@@ -366,8 +369,8 @@ impl BlockObserver for BlockGatherer {
     }
     /// What it gathered is dropped, its charge released with it, never
     /// retained as a block's statistics are.
-    fn discard(mut self: Box<Self>) -> Option<IgnoredRefusals> {
+    fn discard(mut self: Box<Self>) -> (Option<IgnoredRefusals>, Option<IgnoredRefusals>) {
         debug_assert!(self.reader.refused.is_none(), "a run's refusal ends with its statement");
-        self.reader.take_ignored()
+        (self.reader.take_ignored(), self.reader.take_vertical_tab())
     }
 }

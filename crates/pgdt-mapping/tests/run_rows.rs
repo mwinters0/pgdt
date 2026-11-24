@@ -4,8 +4,10 @@
 //! recording what its `COPY` reference's block does; each of its row groups
 //! starting at a checkpoint at every size ("D181"); nothing kept where a read
 //! could contradict it but what its check went past, every row it wrote
-//! still checked; and a field its type refuses, or a value its column is
-//! refused, failing the parse as its statement closes ("D183").
+//! still checked; a run holding a `\v` kept as v17 reads it, what PostgreSQL
+//! refuses in such a statement recorded apart and raised by no parse; and a
+//! field its type refuses, or a value its column is refused, failing the
+//! parse as its statement closes ("D183").
 
 use std::path::Path;
 use std::sync::Arc;
@@ -34,8 +36,19 @@ async fn mapped(
     request: &StatisticsRequest,
     invalid: PostgresInvalidValues,
 ) -> pgdt_core::Result<DumpIndex> {
+    cached(path, CacheMode::DISABLED, read, request, invalid).await
+}
+
+/// [`mapped`], into and from the cache `mode` says.
+async fn cached(
+    path: &Path,
+    mode: CacheMode,
+    read: ReadOptions,
+    request: &StatisticsRequest,
+    invalid: PostgresInvalidValues,
+) -> pgdt_core::Result<DumpIndex> {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
-    let opened = CacheMode::DISABLED.open_source(source).await?;
+    let opened = mode.open_source(source).await?;
     let (arrangement, token) = (arranged(1), CancellationToken::new());
     let run = map_file(opened, read, &arrangement, invalid, request, &token).await?;
     Ok(run.index)
@@ -185,10 +198,10 @@ const KEPT_AND_NOT: &str = "SET standard_conforming_strings = on;\n\n\
     INSERT INTO public.cast VALUES (1, 'x');\nINSERT INTO public.cast VALUES (2::integer, 'y');\n";
 
 /// **A run a read could contradict keeps nothing of its rows**: one holding
-/// a `\v`, which a read under a floor reads and this pass never saw, and one
-/// holding a statement no read takes. Each keeps its count and its finding;
-/// the run beside them is censused, gathered and, under a strict parse,
-/// checked — by the eager pass too, which censuses alone.
+/// a statement no read takes, which keeps its count and its finding. The
+/// runs beside it are censused, gathered and, under a strict parse, checked
+/// — by the eager pass too, which censuses alone — one holding a `\v` among
+/// them, kept as v17 reads it, which every floor reading it reads it as.
 #[tokio::test]
 async fn a_run_a_read_could_contradict_keeps_nothing_of_its_rows() {
     let dir = tempfile::tempdir().unwrap();
@@ -204,17 +217,18 @@ async fn a_run_a_read_could_contradict_keeps_nothing_of_its_rows() {
         let names: Vec<&str> = runs.iter().map(|run| run.header.table.as_str()).collect();
         assert_eq!(names, ["ok", "vt", "cast"], "{pass}");
         let [ok, vt, cast] = [&runs[0].record, &runs[1].record, &runs[2].record];
-        assert!(ok.census.is_some(), "{pass}: the kept run is censused");
-        assert_eq!(ok.statistics.is_some(), pass == "map_file", "{pass}");
-        assert_eq!(ok.checked_in_full, pass == "map_file", "{pass}");
+        for kept in [ok, vt] {
+            assert!(kept.census.is_some(), "{pass}: a kept run is censused");
+            assert_eq!(kept.statistics.is_some(), pass == "map_file", "{pass}");
+            assert_eq!(kept.checked_in_full, pass == "map_file", "{pass}");
+            assert_eq!(kept.row_count, 2, "{pass}");
+        }
         assert!(vt.vertical_tab_statement.is_some() && cast.unread_statement.is_some(), "{pass}");
         // A statement the reader refuses counts its tuples before the token
         // refusing it.
-        for (record, rows) in [(vt, 2), (cast, 1)] {
-            assert_eq!(record.row_count, rows, "{pass}");
-            assert!(record.census.is_none() && record.statistics.is_none(), "{pass}");
-            assert!(!record.checked_in_full && record.ignored_refusals.is_none(), "{pass}");
-        }
+        assert_eq!(cast.row_count, 1, "{pass}");
+        assert!(cast.census.is_none() && cast.statistics.is_none(), "{pass}");
+        assert!(!cast.checked_in_full && cast.ignored_refusals.is_none(), "{pass}");
     }
 }
 
@@ -379,10 +393,10 @@ async fn a_value_a_run_s_column_is_refused_is_a_refused_field() {
 /// **A run keeping nothing still checks every row it wrote**, before its
 /// shortfall and after it, its shortfall's own statement unchecked
 /// (`docs/design/decisions.md`, "D182"): a field PostgreSQL refuses after a
-/// statement no read takes, or after one holding a `\v`, fails a default and
-/// a strict parse, one in that statement failing none and stopping no later
-/// check; an ignoring parse records each it went past but that statement's,
-/// the run keeping nothing else.
+/// statement no read takes fails a default and a strict parse, one in that
+/// statement failing none and stopping no later check; an ignoring parse
+/// records each it went past but that statement's, the run keeping nothing
+/// else.
 #[tokio::test]
 async fn a_run_keeping_nothing_checks_every_row_it_wrote() {
     let dir = tempfile::tempdir().unwrap();
@@ -400,9 +414,7 @@ async fn a_run_keeping_nothing_checks_every_row_it_wrote() {
                  INSERT INTO public.t VALUES ('x', 'c');\n";
     let within = "INSERT INTO public.t VALUES ('y', 'a') RETURNING a;\n\
                   INSERT INTO public.t VALUES ('x', 'c');\n";
-    let around = "INSERT INTO public.t VALUES ('y', 'a'), (2, E'a\\vb');\n\
-                  INSERT INTO public.t VALUES ('x', 'c');\n";
-    for (name, rows, line) in [("after", after, 8), ("within", within, 7), ("around", around, 7)] {
+    for (name, rows, line) in [("after", after, 8), ("within", within, 7)] {
         let (path, text) = written(&format!("{name}.sql"), rows);
         for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
             let error = mapped(&path, read, data, invalid).await.unwrap_err();
@@ -430,4 +442,75 @@ async fn a_run_keeping_nothing_checks_every_row_it_wrote() {
     let data = run.address.data_offset;
     let place = StatementPlace { field: offset_of(&text, "'w'") - data, place: 0, end_lines: 1 };
     assert_eq!(column.first.statement, Some(place));
+}
+
+/// **A run holding a `\v` is kept as v17 reads it, and what PostgreSQL
+/// refuses in a statement holding one fails no parse**
+/// (`docs/design/decisions.md`, "D182"): a statement whose `\v` follows an
+/// integer column's `'x'` and a NULL its `NOT NULL` refuses is recorded,
+/// under a default, a strict and an ignoring parse alike, as an ignoring
+/// parse records the same run spelling the vertical tab `\013`, which every
+/// major reads alike — its census, its statistics and those two fields, but
+/// recorded apart from what an ignoring parse goes past, so a default parse
+/// over its cache fails at neither; a strict parse checks it in full; and a
+/// field refused in a later statement fails a default and a strict parse.
+#[tokio::test]
+async fn a_vertical_tab_s_statement_is_kept_as_v17_reads_it_and_raises_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let ddl = "CREATE TABLE public.t (\n    a integer,\n    b text NOT NULL\n);\n\n";
+    let written = |name: &str, tab: &str, after: &str| {
+        let path = dir.path().join(name);
+        let text = format!(
+            "{ddl}INSERT INTO public.t VALUES (1, 'a');\n\
+             INSERT INTO public.t VALUES ('x', 'b'), (3, NULL), (4, E'a{tab}b');\n\
+             INSERT INTO public.t VALUES (5, 'e');\n{after}"
+        );
+        std::fs::write(&path, &text).unwrap();
+        (path, text)
+    };
+    let ((vt, text), (octal, _)) = (written("vt.sql", "\\v", ""), written("o.sql", "\\013", ""));
+    let read = ReadOptions::default();
+    let data = &StatisticsRequest::DATA;
+    let ignore = PostgresInvalidValues::Ignore;
+    let reference = mapped(&octal, read, data, ignore).await.unwrap();
+    let reference = &blocks(&reference, true)[0].record;
+    let gone_past = reference.ignored_refusals.as_deref().expect("'x' and the NULL gone past");
+    let [a, b] = &gone_past.columns[..] else { panic!("{gone_past:?}") };
+    assert_eq!((a.first.column, a.count, b.first.column, b.count), (0, 1, 1, 1));
+    assert_eq!(a.first.statement.map(|at| at.place), Some(0));
+    assert_eq!(b.first.statement.map(|at| at.place), Some(1));
+    let columns = |record: &BlockRecord| record.statistics.as_ref().map(|s| s.columns.clone());
+    for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict, ignore] {
+        let index = mapped(&vt, read, data, invalid).await.unwrap();
+        let run = blocks(&index, true)[0];
+        let record = &run.record;
+        assert!(record.vertical_tab_statement.is_some(), "{invalid:?}");
+        assert_eq!(record.row_count, 5, "{invalid:?}");
+        assert_eq!(record.census, reference.census, "{invalid:?}");
+        assert!(record.statistics.is_some(), "{invalid:?}");
+        assert_eq!(columns(record), columns(reference), "{invalid:?}");
+        assert_eq!(record.ignored_refusals, None, "{invalid:?}");
+        let recorded = record.vertical_tab_refusals.as_deref();
+        assert_eq!(recorded, Some(gone_past), "{invalid:?}");
+        let field = gone_past.columns[0].first.statement.unwrap().field;
+        assert_eq!(run.address.data_offset + field, offset_of(&text, "'x'"), "{invalid:?}");
+        assert_eq!(record.checked_in_full, invalid == PostgresInvalidValues::Strict);
+    }
+
+    let cache = dir.path().join("vt.pgdt");
+    let mode = || CacheMode::enabled(cache.clone());
+    cached(&vt, mode(), read, data, ignore).await.unwrap();
+    let default = PostgresInvalidValues::Default;
+    let index = cached(&vt, mode(), read, data, default).await.expect("nothing to fail at");
+    assert!(blocks(&index, true)[0].record.vertical_tab_refusals.is_some());
+
+    let later = "INSERT INTO public.t VALUES ('y', 'f');\n";
+    let (path, text) = written("later.sql", "\\v", later);
+    for invalid in [default, PostgresInvalidValues::Strict] {
+        let error = mapped(&path, read, data, invalid).await.unwrap_err();
+        let Error::InsertFieldRefused { line, tuple, field_offset, .. } = &error else {
+            panic!("{invalid:?}: {error}");
+        };
+        assert_eq!((*line, *tuple, *field_offset), (9, 1, offset_of(&text, "'y'")), "{invalid:?}");
+    }
 }

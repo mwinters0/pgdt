@@ -487,9 +487,10 @@ fn written_by(read: &Read) -> impl Iterator<Item = Written> + '_ {
 
 /// **A run's findings as its statements' reference readings give them**:
 /// the line of the first a read cannot take — one the reader refuses, or a
-/// tuple of which is refused its row but for a `\v` — with its first such
-/// construct, and the line of the first a tuple of which is refused for a
-/// `\v` (`docs/design/decisions.md`, "D177"). A `WITH … INSERT` opens no
+/// tuple of which the transcoder refuses for anything but a `\v` — with its
+/// first such construct, and the line of the first a tuple of which it
+/// refuses for a `\v`, whose row the scanner writes as v17 reads it
+/// (`docs/design/decisions.md`, "D177"). A `WITH … INSERT` opens no
 /// run and is none's statement (`KD188`), so it is passed over.
 fn findings_of(run: &Run) -> Findings {
     let (mut unread, mut vertical_tab) = (None, None);

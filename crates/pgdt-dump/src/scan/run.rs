@@ -18,7 +18,8 @@
 //! the run's columns ([`RunColumns::transcode`]), the scanner holding the
 //! row a [`RunTuple`] stands for where a `COPY` row lends its line from its
 //! chunk ([`RunRow`]), or why it wrote none ([`Unwritten`];
-//! `docs/design/decisions.md`, "D175"). **Its end says the first statement
+//! `docs/design/decisions.md`, "D175") — a tuple holding a `\v` written as
+//! v17 reads it, and said so ([`RunRow::vertical_tab`]). **Its end says the first statement
 //! a read cannot take as written, and the first holding a `\v`**, each by the
 //! line it begins on and that line's number ("D177").
 //!
@@ -104,11 +105,17 @@ pub struct StatementEnd {
     /// The line its `;` is on, as psql numbers it (I102) — or, where the
     /// run's end closed it with none (D172), the last line it read.
     pub line: FileLine,
-    /// Whether a read takes it as written: no tuple of it refused its row
-    /// and its reader refused nothing — false for the statement
-    /// [`RunEnd::unread`] or [`RunEnd::vertical_tab`] names, and for any
-    /// later one that would be named so.
+    /// Whether a read takes it as written under a floor on the restoring
+    /// major: no tuple of it refused its row and its reader refused nothing —
+    /// false for the statement [`RunEnd::unread`] names, and for any later
+    /// one that would be named so.
     pub read: bool,
+    /// Whether a tuple of it holds a `\v` ([`RunRow::vertical_tab`]), so
+    /// what a read takes of it is a floor of 17's — true for the statement
+    /// [`RunEnd::vertical_tab`] names, and for any later one that would be
+    /// named so: a pass records a field of it PostgreSQL refuses rather than
+    /// raising it (`docs/design/decisions.md`, "D183").
+    pub vertical_tab: bool,
 }
 
 /// **The row the scanner wrote for an `INSERT` run's tuple**: its fields in
@@ -131,12 +138,19 @@ pub struct RunRow<'s> {
     /// what its cast takes — written as spelled, which its column's input
     /// may read, so its reader refuses it by this and not by decoding it.
     pub refused: &'s [usize],
+    /// Absolute file offset of its first field holding an escape string's
+    /// `\v`, which `raw` holds as v17 reads it, a vertical tab, and v13 to
+    /// v16 read as `v` (I97): what a read takes only under a floor of 17 on
+    /// the restoring major (`docs/design/decisions.md`, "D177"). `None` for
+    /// a row every supported major reads alike.
+    pub vertical_tab: Option<u64>,
 }
 
 /// **Why the scanner wrote no row for an `INSERT` run's tuple**: the tuple
 /// is our shortfall — a constant this build does not read, a value whose
 /// meaning is the restoring server's, its statement's columns refused by its
-/// run — and still counted, so a reader refusing it names the construct and
+/// run, but never a `\v`, whose row is written ([`RunRow::vertical_tab`]) —
+/// and still counted, so a reader refusing it names the construct and
 /// where it is (`docs/design/decisions.md`, "D175").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unwritten {
@@ -176,13 +190,13 @@ pub struct RunEnd {
     /// between statements.
     pub unclosed: Option<StatementEnd>,
     /// Its first statement a read cannot take as written — one the reader
-    /// refuses, or one a tuple of which has no row for any reason but a
-    /// `\v` — by the line it begins on, and what refused it, at the first
-    /// token that did (`docs/design/decisions.md`, "D177").
+    /// refuses, or one a tuple of which has no row — by the line it begins
+    /// on, and what refused it, at the first token that did
+    /// (`docs/design/decisions.md`, "D177").
     pub unread: Option<(StatementStart, Construct)>,
-    /// The line its first statement a `\v` alone refuses a tuple of
-    /// ([`Construct::VerticalTab`]) begins on, named as [`Self::unread`]'s
-    /// is ("D177").
+    /// The line its first statement holding a tuple whose row has a `\v`
+    /// ([`RunRow::vertical_tab`], [`Construct::VerticalTab`]) begins on,
+    /// named as [`Self::unread`]'s is ("D177").
     pub vertical_tab: Option<StatementStart>,
     /// The tuples a reader resumes it at, in file order
     /// ([`Checkpoint`]; `docs/design/decisions.md`, "D181").
@@ -496,8 +510,9 @@ struct InFlight {
     /// The line it begins on, or a resumed run's first, where it resumed it
     /// ([`StatementStart`]).
     line: StatementStart,
-    /// What first refused a tuple of it but a `\v`.
+    /// What first refused a tuple of it its row.
     unread: Option<Construct>,
+    /// Whether a tuple of it holds a `\v`.
     vertical_tab: bool,
 }
 
@@ -507,7 +522,8 @@ impl Findings {
         self.statement = Some(InFlight { line, unread: None, vertical_tab: false });
     }
 
-    /// A tuple of the statement in flight was refused its row, for `construct`.
+    /// A tuple of the statement in flight was refused its row, for
+    /// `construct`, or its row holds a `\v` ([`Construct::VerticalTab`]).
     fn tuple_refused(&mut self, construct: Construct) {
         let Some(statement) = &mut self.statement else { return };
         match construct {
@@ -518,10 +534,11 @@ impl Findings {
 
     /// The statement in flight closed, `refused` what the reader refused it
     /// for: folded into the run's firsts, and whether a read takes it as
-    /// written ([`StatementEnd::read`]).
-    fn close(&mut self, refused: Option<Refusal>) -> bool {
+    /// written and whether it holds a `\v` ([`StatementEnd::read`],
+    /// [`StatementEnd::vertical_tab`]).
+    fn close(&mut self, refused: Option<Refusal>) -> (bool, bool) {
         let Some(InFlight { line, unread, vertical_tab }) = self.statement.take() else {
-            return true;
+            return (true, false);
         };
         // A tuple's refusal precedes the reader's, whose token closes none.
         let unread = unread.or(refused.map(|refusal| refusal.construct));
@@ -531,7 +548,7 @@ impl Findings {
         if vertical_tab {
             self.vertical_tab.get_or_insert(line);
         }
-        unread.is_none() && !vertical_tab
+        (unread.is_none(), vertical_tab)
     }
 }
 
@@ -543,18 +560,22 @@ struct Written {
     refused: Vec<usize>,
 }
 
-/// Where one tuple's row lies in a run's [`Written`].
+/// Where one tuple's row lies in a run's [`Written`], and its first field
+/// holding a `\v` ([`RunRow::vertical_tab`]).
 #[derive(Debug, Clone)]
 struct WrittenAt {
     row: Range<usize>,
     fields: Range<usize>,
     refused: Range<usize>,
+    vertical_tab: Option<u64>,
 }
 
 impl Written {
     /// Write `tuple`, of a statement laid out as `layout`, as a row in
     /// `run`'s columns, and say where it lies — or, nothing written, why its
-    /// row is our shortfall ([`RunColumns::transcode`]).
+    /// row is our shortfall ([`RunColumns::transcode`]). A `\v` refuses no
+    /// row: the transcoder writes the whole row as v17 reads it before
+    /// saying so, which the row then says ([`RunRow::vertical_tab`]).
     fn write(
         &mut self,
         run: &RunColumns,
@@ -562,16 +583,21 @@ impl Written {
         tuple: &Tuple<'_>,
     ) -> Result<WrittenAt, Refusal> {
         let (row, fields, refused) = (self.row.len(), self.fields.len(), self.refused.len());
-        if let Err(refusal) = run.transcode(layout, tuple, &mut self.row, &mut self.refused) {
-            self.row.truncate(row);
-            self.refused.truncate(refused);
-            return Err(refusal);
-        }
+        let vertical_tab = match run.transcode(layout, tuple, &mut self.row, &mut self.refused) {
+            Ok(()) => None,
+            Err(Refusal { construct: Construct::VerticalTab, at }) => Some(at as u64),
+            Err(refusal) => {
+                self.row.truncate(row);
+                self.refused.truncate(refused);
+                return Err(refusal);
+            }
+        };
         self.fields.extend(layout.fields(tuple).map(|at| at as u64));
         Ok(WrittenAt {
             row: row..self.row.len(),
             fields: fields..self.fields.len(),
             refused: refused..self.refused.len(),
+            vertical_tab,
         })
     }
 
@@ -581,6 +607,7 @@ impl Written {
             raw: &self.row[at.row.clone()],
             fields: &self.fields[at.fields.clone()],
             refused: &self.refused[at.refused.clone()],
+            vertical_tab: at.vertical_tab,
         }
     }
 
@@ -695,6 +722,9 @@ impl Tuples for Closing<'_> {
             self.findings.tuple_refused(refusal.construct);
             Unwritten::from(refusal)
         });
+        if row.as_ref().is_ok_and(|at| at.vertical_tab.is_some()) {
+            self.findings.tuple_refused(Construct::VerticalTab);
+        }
         let (offset, end) = (tuple.start as u64, tuple.end as u64);
         // Where it lies is said once its reader returns ([`Run::read`]).
         let (line, place, statement, head_end) = (FileLine::FIRST, 0, 0, None);
@@ -947,10 +977,11 @@ impl Run {
                 self.place += 1;
             }
             let Some(statement) = statement else { break };
-            let read = closing.findings.close(statement.refused);
+            let (read, vertical_tab) = closing.findings.close(statement.refused);
             // Its `;` is on this line, after every tuple it closed.
             let preceding = self.tuples + closing.closed.len() as u64;
-            self.ends.push_back((preceding, StatementEnd { line: number, read }));
+            let closed = StatementEnd { line: number, read, vertical_tab };
+            self.ends.push_back((preceding, closed));
             if statement.end >= end {
                 break;
             }
@@ -976,8 +1007,8 @@ impl Run {
         if !self.in_statement() {
             return None;
         }
-        let read = self.findings.close(self.reader.refused());
-        Some(StatementEnd { line: self.last_line, read })
+        let (read, vertical_tab) = self.findings.close(self.reader.refused());
+        Some(StatementEnd { line: self.last_line, read, vertical_tab })
     }
 
     /// Its first statement a read cannot take as written and its first

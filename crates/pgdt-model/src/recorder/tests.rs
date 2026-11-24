@@ -75,7 +75,7 @@ impl RowObserver for Rows {
         self.placed.push((place, (0..held.len()).map(field).collect()));
     }
 
-    fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal> {
+    fn end_statement(&mut self, end_lines: u64, _vertical_tab: bool) -> Option<FieldRefusal> {
         self.ended.push(end_lines);
         None
     }
@@ -94,6 +94,7 @@ impl BlockObserver for Rows {
         BlockObserved {
             gathered: BlockGathered::Checked,
             ignored_refusals: None,
+            vertical_tab_refusals: None,
             checked_in_full: false,
         }
     }
@@ -107,8 +108,8 @@ impl BlockObserver for Rows {
         self.rows.extend(later.rows);
     }
 
-    fn discard(self: Box<Self>) -> Option<IgnoredRefusals> {
-        None
+    fn discard(self: Box<Self>) -> (Option<IgnoredRefusals>, Option<IgnoredRefusals>) {
+        (None, None)
     }
 }
 
@@ -245,7 +246,7 @@ fn a_run_row_hands_its_refused_fields_over_as_such() {
         run.run_row((offset, place, &fields), raw, refused);
         copy.row(offset, raw);
     }
-    run.end_statement(&header(), FileLine::FIRST.after(7)).expect("nothing refuses");
+    run.end_statement(&header(), FileLine::FIRST.after(7), false).expect("nothing refuses");
     let observer = run.observer.take().expect("an observer");
     let rows = observer.into_any().downcast::<Rows>().expect("these rows");
     assert_eq!(rows.refused, [(0, 0), (0, 2), (20, 1)]);
@@ -290,7 +291,7 @@ impl RowObserver for Counts {
 
     fn place_tuple(&mut self, _place: u64, _field: &dyn Fn(usize) -> u64) {}
 
-    fn end_statement(&mut self, _end_lines: u64) -> Option<FieldRefusal> {
+    fn end_statement(&mut self, _end_lines: u64, _vertical_tab: bool) -> Option<FieldRefusal> {
         None
     }
 
@@ -314,6 +315,7 @@ impl BlockObserver for Counts {
         BlockObserved {
             gathered: BlockGathered::Gathered(statistics),
             ignored_refusals: None,
+            vertical_tab_refusals: None,
             checked_in_full: false,
         }
     }
@@ -326,9 +328,9 @@ impl BlockObserver for Counts {
         self.rows += later.into_any().downcast::<Counts>().expect("a piece of these counts").rows;
     }
 
-    /// What it went past, as the rows it was handed, so a test sees the
-    /// observer was asked.
-    fn discard(self: Box<Self>) -> Option<IgnoredRefusals> {
+    /// What it went past, as the rows it was handed, told to and in a
+    /// statement holding a `\v` alike, so a test sees the observer was asked.
+    fn discard(self: Box<Self>) -> (Option<IgnoredRefusals>, Option<IgnoredRefusals>) {
         let first = |column| FieldRefusal {
             offset: 0,
             line: self.rows,
@@ -339,7 +341,7 @@ impl BlockObserver for Counts {
         };
         let mut held = None;
         IgnoredRefusals::add(&mut held, first(0));
-        held
+        (held.clone(), held)
     }
 }
 
@@ -381,6 +383,7 @@ fn a_run_finished_unkept_keeps_only_what_it_went_past() {
     let record = recorder.finish_unkept();
     let went_past = record.ignored_refusals.as_deref().expect("the observer was asked");
     assert_eq!(went_past.columns[0].first.line, ROWS.len() as u64 - 1);
+    assert_eq!(record.vertical_tab_refusals.as_deref(), Some(went_past), "kept apart");
     let kept = (&record.census, &record.statistics, &record.recorded_rows);
     assert_eq!(kept, (&None, &None, &None));
     assert!(!record.checked_in_full);

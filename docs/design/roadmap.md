@@ -32,7 +32,7 @@ reused, including a struck phase's.
 | P45 — one resolved PostgreSQL type | Sketched; not grilled | this file, below — before P39, which reads a type with no Arrow |
 | P39 — PostgreSQL as a front end | Sketched; not grilled | this file, below; [inbox](roadmap-P39-postgres-extension-inbox.md) |
 | P40 — every reader streams | Sketched; not grilled | this file, below; [inbox](roadmap-P40-every-reader-streams-inbox.md) — the maintainer sets its order |
-| P46 — one reading of what majors read differently | Sketched; not grilled | this file, below; [inbox](roadmap-P46-major-alignment-inbox.md) — after P8, whose `8.8` builds the floor it aligns around; the maintainer sets its order |
+| P46 — one reading of what majors read differently | Sketched; not grilled | this file, below; [inbox](roadmap-P46-major-alignment-inbox.md) — after P8, whose `8.8.1` builds the floor it aligns around; the maintainer sets its order |
 
 **A row's state is one of `Sketched`, `Specified`, `Current`, `Complete` or
 `Struck`**, and the prose after it is a caption. Two of them are set in the same

@@ -1414,6 +1414,9 @@ public.events (98765 rows)
   first by its `COPY` line — in a run, the line its statement's `;` is on and
   its tuple's place there — value and offset ([type
   handling](type-handling.md), "When a value does not match its type").
+  A run's statement holding an escape string's `\v` lists on such a line,
+  apart, what PostgreSQL 17 refuses of it, reading `\v` as a vertical tab:
+  every `parse` goes past those, and none fails at one.
   A run says so on a `written as: INSERT statements` line, adding `under
   standard_conforming_strings off` where the dump wrote them so, and names each
   statement a query cannot take as written — an expression or a cast in a

@@ -622,10 +622,11 @@ pub(super) fn replay<'a>(
                                 run.founded = true;
                             }
                             let row = match chunk.run_row() {
-                                Some(Ok(row)) => row,
-                                // The table read refused a run holding one
-                                // (`Refused::Unread`), so the run moved.
-                                Some(Err(_)) | None => Err(moved(address.header_offset))?,
+                                Some(Ok(row)) if row.vertical_tab.is_none() => row,
+                                // The table read refused a run holding one,
+                                // or a `\v` (`Error::InsertStatementUnread`),
+                                // so the run moved.
+                                Some(_) | None => Err(moved(address.header_offset))?,
                             };
                             split.restart();
                             let refused = typed

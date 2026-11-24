@@ -343,6 +343,18 @@ impl Groups {
         }
     }
 
+    /// **Each column goes past a field PostgreSQL refuses**, as an ignoring
+    /// parse does, an `INSERT` run's reader deciding at each statement's end
+    /// what to raise (`docs/design/decisions.md`, "D182"): whether any was
+    /// told otherwise.
+    pub(super) fn ignore_refusals(&mut self) -> bool {
+        let mut refusing = false;
+        for column in self.columns.iter_mut().flatten() {
+            refusing |= column.ignore_refusals();
+        }
+        refusing
+    }
+
     /// The growth `observed` answered, counted towards the next charge.
     fn grown(&mut self, observed: Result<Observed, Refused>) -> Result<bool, Refused> {
         let Observed { grew, ignored } = observed?;
@@ -386,6 +398,14 @@ impl Gather for Groups {
     fn observe_refused(&mut self, column: usize, field: &[u8]) -> Option<Result<bool, Refused>> {
         let observed = self.columns.get_mut(column)?.as_mut()?.observe_refused(field);
         Some(self.grown(observed))
+    }
+
+    fn lose(&mut self, column: usize) {
+        let Some(gatherer) = self.columns.get_mut(column).and_then(Option::as_mut) else {
+            return;
+        };
+        let observed = gatherer.lose();
+        _ = self.grown(Ok(observed));
     }
 
     fn declared_type(&self, column: usize) -> String {

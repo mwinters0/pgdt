@@ -165,6 +165,7 @@ impl Recorder {
                 BlockGathered::Checked => {}
             }
             record.ignored_refusals = observed.ignored_refusals.map(Box::new);
+            record.vertical_tab_refusals = observed.vertical_tab_refusals.map(Box::new);
             record.checked_in_full = observed.checked_in_full;
         }
         Ok(record)
@@ -172,16 +173,24 @@ impl Recorder {
 
     /// **Close an `INSERT` run a read could contradict into what it keeps**:
     /// nothing it recorded but the fields its observer went past, told to
-    /// ignore them ([`BlockObserver::discard`]) — no census, statistics or
-    /// rows, and never checked in full, though every row it was handed was
-    /// checked (`docs/design/decisions.md`, "D182"). Its refusals were
-    /// raised or forgotten as their statements ended.
+    /// ignore them or in a statement holding a `\v`
+    /// ([`BlockObserver::discard`]) — no census, statistics or rows, and
+    /// never checked in full, though every row it was handed was checked
+    /// (`docs/design/decisions.md`, "D182"). Its refusals were raised, kept
+    /// or forgotten as their statements ended.
     pub fn finish_unkept(self) -> BlockRecord {
-        let ignored_refusals = self.observer.and_then(|observer| {
-            let _attributed = StatisticsScope::enter();
-            observer.discard()
-        });
-        BlockRecord { ignored_refusals: ignored_refusals.map(Box::new), ..BlockRecord::default() }
+        let (ignored, vertical_tab) = match self.observer {
+            Some(observer) => {
+                let _attributed = StatisticsScope::enter();
+                observer.discard()
+            }
+            None => (None, None),
+        };
+        BlockRecord {
+            ignored_refusals: ignored.map(Box::new),
+            vertical_tab_refusals: vertical_tab.map(Box::new),
+            ..BlockRecord::default()
+        }
     }
 }
 
@@ -245,13 +254,20 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
 
     /// **The statement holding every run row since the last ends**, its `;`
     /// on `end`, the line psql numbers it: each refusal met in it named by
-    /// that line, and the pass failing where the observer stopped at one, as
-    /// a restore under `ON_ERROR_STOP` fails the statement
+    /// that line, and the pass failing where the observer would stop at one,
+    /// as a restore under `ON_ERROR_STOP` fails the statement
     /// (`docs/design/decisions.md`, "D183") — the error naming `header`'s
-    /// table and column.
-    pub fn end_statement(&mut self, header: &BlockHeader, end: FileLine) -> Result<()> {
+    /// table and column — but for a statement holding a `\v`
+    /// (`vertical_tab`), whose refusals are kept as gone past
+    /// ([`RowObserver::end_statement`]).
+    pub fn end_statement(
+        &mut self,
+        header: &BlockHeader,
+        end: FileLine,
+        vertical_tab: bool,
+    ) -> Result<()> {
         let Some(observer) = &mut self.observer else { return Ok(()) };
-        match observer.end_statement(end.get() - self.line.get()) {
+        match observer.end_statement(end.get() - self.line.get(), vertical_tab) {
             Some(refusal) => Err(refusal.into_error(header, self.data_offset, self.line.get())),
             None => Ok(()),
         }

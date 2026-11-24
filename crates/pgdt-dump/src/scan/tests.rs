@@ -573,9 +573,9 @@ fn a_data_entry_no_statement_follows_is_a_run_of_no_rows() {
     assert_eq!(run_columns(empty.as_bytes(), declared), [["id"]]);
 }
 
-/// A row the scanner wrote: its text, each field's offset and the fields
-/// refused to assign.
-type WrittenRow = (String, Vec<u64>, Vec<usize>);
+/// A row the scanner wrote: its text, each field's offset, the fields
+/// refused to assign and its first field holding a `\v`.
+type WrittenRow = (String, Vec<u64>, Vec<usize>, Option<u64>);
 
 /// Each tuple's index and the row the scanner wrote for it, or why it wrote
 /// none; and each run's end's first statement a read cannot take and first
@@ -599,7 +599,7 @@ fn run_rows(file: &[u8], chunk_size: usize, declared: &Option<Vec<DeclaredColumn
                 Event::RunTuple(tuple) => {
                     let row = chunk.run_row().expect("a tuple's row").map(|row| {
                         let text = String::from_utf8(row.raw.to_vec()).unwrap();
-                        (text, row.fields.to_vec(), row.refused.to_vec())
+                        (text, row.fields.to_vec(), row.refused.to_vec(), row.vertical_tab)
                     });
                     rows.push((tuple.index, row));
                 }
@@ -622,6 +622,7 @@ fn run_rows(file: &[u8], chunk_size: usize, declared: &Option<Vec<DeclaredColumn
 /// later statement's columns put in the run's order, a generated column's
 /// `DEFAULT` left out, a bare number assigned by its column's class and one
 /// no cast assigns named refused, each field's token offset beside the row;
+/// a row holding a `\v` written as v17 reads it and said so, by its field;
 /// a row whose constant this build does not read, and a statement naming
 /// columns other than its run's, written as none, with why and where; and
 /// the run's end naming the line of its first statement a read cannot take
@@ -647,14 +648,18 @@ fn a_run_s_tuples_are_written_as_its_block_s_rows() {
     let at = |token: &str| file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
     let row = |text: &str, fields: [&str; 3], refused: &[usize]| {
         let fields = fields.iter().map(|token| at(token) as u64).collect();
-        Ok((text.to_owned(), fields, refused.to_vec()))
+        Ok((text.to_owned(), fields, refused.to_vec(), None))
+    };
+    let vertical_tab = |text: &str, fields: [&str; 3], held: &str| {
+        let fields = fields.iter().map(|token| at(token) as u64).collect();
+        Ok((text.to_owned(), fields, Vec::new(), Some(at(held) as u64)))
     };
     let unwritten = |construct, token: &str| Err(Unwritten { construct, offset: at(token) as u64 });
     let expected = vec![
         (0, row("2\ta\\\\b\tt", ["1.5", "'a\\\\b'", "true"], &[])),
         (1, row("2\t7\t1", ["2, 7", "7, DEFAULT,\n", "1);"], &[2])),
         (2, row("-3\ttwo\\nlines\t\\N", ["-3", "'two", "NULL"], &[])),
-        (3, unwritten(Construct::VerticalTab, "E'")),
+        (3, vertical_tab("4\t\\v\tf", ["4, E", "E'", "false)"], "E'")),
         (4, unwritten(Construct::Columns, "(5, ")),
         (5, row("6\tf'g\t\\N", ["6, 'f", "'f''g'", "NULL)"], &[])),
     ];
@@ -724,9 +729,9 @@ fn a_run_s_end_names_its_first_unread_and_vertical_tab_statements() {
 /// statement's first**, on the line psql numbers its `;` on, each tuple
 /// placed in its statement, wherever a chunk boundary falls: a statement
 /// over several lines, two on one line, a `;` on a line of its own, one the
-/// reader refuses past its tuple not read, and one the file's end closes
-/// with no `;` named by its last line, on the run's end
-/// (`docs/design/decisions.md`, "D183").
+/// reader refuses past its tuple not read, one holding a `\v` read and said
+/// to, and one the file's end closes with no `;` named by its last line, on
+/// the run's end (`docs/design/decisions.md`, "D183").
 #[test]
 fn each_statement_of_a_run_ends_on_its_semicolon_s_line() {
     let column = |name: &str, class| DeclaredColumn { name: name.into(), generated: false, class };
@@ -734,26 +739,29 @@ fn each_statement_of_a_run_ends_on_its_semicolon_s_line() {
     let file: &[u8] = b"INSERT INTO public.t VALUES\n\t(1, 'a'),\n\t(2, 'b');\n\
         INSERT INTO public.t VALUES (3, 'c'); INSERT INTO public.t VALUES (4, 'd')\n;\n\
         INSERT INTO public.t VALUES (5, 'e') RETURNING id;\n\
-        INSERT INTO public.t VALUES (6, 'f'), (7, 'g')\n";
+        INSERT INTO public.t VALUES (6, E'\\v');\n\
+        INSERT INTO public.t VALUES (7, 'f'), (8, 'g')\n";
     #[derive(Debug, PartialEq)]
     enum Out {
         Tuple(u64, u64),
-        End(u64, bool),
+        End(u64, bool, bool),
         Unclosed(Option<(u64, bool)>),
     }
     let expected = [
         Out::Tuple(0, 0),
         Out::Tuple(1, 1),
-        Out::End(3, true),
+        Out::End(3, true, false),
         Out::Tuple(2, 0),
-        Out::End(4, true),
+        Out::End(4, true, false),
         Out::Tuple(3, 0),
-        Out::End(5, true),
+        Out::End(5, true, false),
         Out::Tuple(4, 0),
-        Out::End(6, false),
+        Out::End(6, false, false),
         Out::Tuple(5, 0),
-        Out::Tuple(6, 1),
-        Out::Unclosed(Some((7, true))),
+        Out::End(7, true, true),
+        Out::Tuple(6, 0),
+        Out::Tuple(7, 1),
+        Out::Unclosed(Some((8, true))),
     ];
     for chunk_size in [1usize, 5, 4096] {
         let read = ReadOptions::default().with_chunk_size(chunk_size);
@@ -767,7 +775,7 @@ fn each_statement_of_a_run_ends_on_its_semicolon_s_line() {
                     Event::RunTuple(tuple) => out.push(Out::Tuple(tuple.index, tuple.place)),
                     Event::RunStatementEnd(end) => {
                         assert!(chunk.run_row().is_none(), "a row is its tuple's alone");
-                        out.push(Out::End(end.line.get(), end.read));
+                        out.push(Out::End(end.line.get(), end.read, end.vertical_tab));
                     }
                     Event::RunEnd(end) => {
                         let unclosed = end.unclosed.map(|end| (end.line.get(), end.read));

@@ -116,7 +116,8 @@ pub trait BlockRecordExt {
     /// checked. A read that declined keeps the statistics the block held and
     /// records the allowance beside them (D85); one that gathered replaces
     /// them and clears an earlier decline. Each merges the fields it went
-    /// past ([`IgnoredRefusals::merge`]), as a gathering read of an `INSERT`
+    /// past, told to or in a statement holding a `\v`
+    /// ([`IgnoredRefusals::merge`]), as a gathering read of an `INSERT`
     /// run a read could contradict does, all it keeps (D182); and an `INSERT`
     /// run keeps the checkpoints either read placed, a finer read's adding to
     /// a coarser's (D184).
@@ -135,17 +136,22 @@ impl BlockRecordExt for BlockRecord {
         }
         self.checked_in_full |= read.checked_in_full;
         merge_checkpoints(&mut self.checkpoints, read.checkpoints);
-        // deficiency: KD189 — the read's boxed ignored refusals, allocated
+        // deficiency: KD189 — the read's boxed refusals, both sets, allocated
         // inside a statistics scope, are unboxed and so freed before this one
         // is entered, so an introspecting build bills their free to no scope.
         // **(c) unowned**; promoted by an attribution reading short by them.
         let ignored = read.ignored_refusals.map(|ignored| *ignored);
+        let vertical_tab = read.vertical_tab_refusals.map(|refusals| *refusals);
         let _attributed = StatisticsScope::enter();
+        let gone_past = |record: &mut BlockRecord| {
+            merge_ignored(&mut record.ignored_refusals, ignored);
+            merge_ignored(&mut record.vertical_tab_refusals, vertical_tab);
+        };
         if let Some(allowance) = read.statistics_declined {
             // The observer freed its own and holds nothing to replace the
             // block's with.
             self.statistics_declined = Some(allowance);
-            merge_ignored(&mut self.ignored_refusals, ignored);
+            gone_past(self);
             None
         } else if let Some(gathered) = read.statistics {
             let replaced = self.statistics.as_deref().map_or(0, BlockStatistics::heap_bytes);
@@ -153,14 +159,14 @@ impl BlockRecordExt for BlockRecord {
             // A block that holds what was asked declines nothing, so a
             // record from an earlier, tighter allowance goes.
             self.statistics_declined = None;
-            merge_ignored(&mut self.ignored_refusals, ignored);
+            gone_past(self);
             Some(replaced)
         } else {
             // A check alone gathered nothing and declined nothing, and
             // records only that it checked; a gathering read of a run keeping
             // nothing kept the fields it went past (D182).
             if gathered {
-                merge_ignored(&mut self.ignored_refusals, ignored);
+                gone_past(self);
             }
             None
         }

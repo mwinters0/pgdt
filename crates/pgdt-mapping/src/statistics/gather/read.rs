@@ -40,6 +40,11 @@ pub(super) trait Gather {
     /// to assign to it, whatever its text reads as: gone past, or a refusal.
     fn observe_refused(&mut self, column: usize, field: &[u8]) -> Option<Result<bool, Refused>>;
 
+    /// Column `column`'s field just observed is one a strict check refused,
+    /// which an `INSERT` run's statement goes past: kept out of every
+    /// statistic a read could contradict, as a field gone past is.
+    fn lose(&mut self, column: usize);
+
     /// The type column `column` is declared as, which a refusal names.
     fn declared_type(&self, column: usize) -> String;
 
@@ -66,6 +71,8 @@ impl Gather for () {
         None
     }
 
+    fn lose(&mut self, _: usize) {}
+
     fn declared_type(&self, _: usize) -> String {
         String::new()
     }
@@ -77,7 +84,10 @@ impl Gather for () {
 /// field checked before it is gathered, where a strict parse checks them —
 /// and after a decline too — the field handed over a run at a time held as
 /// far as its head, the rows counted, and the first field PostgreSQL
-/// refuses, after which no field is read.
+/// refuses, after which no field of a `COPY` block is read. **An `INSERT`
+/// run's are read past every such field**, each held with its statement
+/// as gone past, whose end raises the first, keeps them, or forgets them
+/// ([`Self::end_statement`]; `docs/design/decisions.md`, "D182").
 pub(super) struct Reader {
     /// What a strict parse checks every field by, one per column, where this
     /// observer checks them
@@ -98,9 +108,10 @@ pub(super) struct Reader {
     /// and its last.
     run: Option<RunField>,
     /// The first field this observer met that PostgreSQL refuses, by its
-    /// type's `*_in` or its column's `NOT NULL`: what it gathered is freed
-    /// and no further field is read. A piece carries it into the block it
-    /// is absorbed into.
+    /// type's `*_in` or its column's `NOT NULL`, and was not told to go past:
+    /// what it gathered is freed and no further field is read — but for an
+    /// `INSERT` run's, read on and raised at its statement's end. A piece
+    /// carries it into the block it is absorbed into.
     pub(super) refused: Option<FieldRefusal>,
     /// The fields PostgreSQL refuses, by type or `NOT NULL`, that this
     /// observer keyed and went past, told to ignore them. A piece's is
@@ -121,10 +132,18 @@ pub(super) struct Reader {
     /// Whether its rows are an `INSERT` run's tuples, read statement by
     /// statement ([`Self::reads_statements`]).
     statements: bool,
-    /// The fields the statement in flight went past, told to ignore them,
-    /// held apart from [`Self::ignored`] until its end keeps them or
-    /// forgets them ([`Self::forget_statement`]).
+    /// Whether a statement of such a run raises the first field PostgreSQL
+    /// refuses that it holds: the run's observer was not told to ignore
+    /// them.
+    raises: bool,
+    /// The fields the statement in flight went past, every one PostgreSQL
+    /// refuses in a run's, held apart from [`Self::ignored`] until its end
+    /// keeps them or forgets them ([`Self::forget_statement`]).
     statement: Option<IgnoredRefusals>,
+    /// The fields PostgreSQL refuses that a run's statements holding a `\v`
+    /// went past, whatever this observer was told
+    /// ([`Self::end_statement`]).
+    vertical_tab: Option<IgnoredRefusals>,
 }
 
 /// What [`Reader::absorb`] found of a piece.
@@ -177,7 +196,9 @@ impl Reader {
             unplaced: Vec::new(),
             unended: Vec::new(),
             statements: false,
+            raises: false,
             statement: None,
+            vertical_tab: None,
         }
     }
 
@@ -203,11 +224,27 @@ impl Reader {
         self.ignored.take()
     }
 
-    /// **Its rows are an `INSERT` run's tuples**: a refusal waits for its
-    /// statement's end, and each field gone past is held with its statement
-    /// until then (`docs/design/decisions.md`, "D182").
-    pub(super) fn reads_statements(&mut self) {
+    /// The fields a run's statements holding a `\v` went past, taken as the
+    /// block closes.
+    pub(super) fn take_vertical_tab(&mut self) -> Option<IgnoredRefusals> {
+        self.vertical_tab.take()
+    }
+
+    /// **Its rows are an `INSERT` run's tuples**: every field PostgreSQL
+    /// refuses is gone past and held with its statement until its end, which
+    /// raises the first where this reader `raises` — what it was told — and
+    /// the statement holds no `\v` (`docs/design/decisions.md`, "D182").
+    /// What gathers a column then goes past such a field as an ignoring
+    /// parse does, the caller says so to it.
+    pub(super) fn reads_statements(&mut self, raises: bool) {
         self.statements = true;
+        self.raises = raises;
+    }
+
+    /// Whether it has stopped reading fields: at a field PostgreSQL refuses
+    /// in a `COPY` block, which fails its pass. A run's reads on.
+    pub(super) fn stopped(&self) -> bool {
+        self.refused.is_some() && !self.statements
     }
 
     /// A row begins at `offset`: a field a row the file's end cut short left
@@ -235,7 +272,7 @@ impl Reader {
         ends: bool,
         gather: &mut impl Gather,
     ) {
-        if self.refused.is_some() {
+        if self.stopped() {
             return;
         }
         if ends && self.run.is_none() {
@@ -249,11 +286,11 @@ impl Reader {
     /// refuses to assign to its column** whatever its text reads as
     /// ([`RowObserver::refused`](pgdt_model::internal::RowObserver::refused)):
     /// refused where this reader checks every field, its column checked or
-    /// not, the refusal being known without reading it, and otherwise as
-    /// gathering its column answers — gone past, told to ignore it, or
-    /// refused.
+    /// not, the refusal being known without reading it — a run's gathering
+    /// it as gone past — and otherwise as gathering its column answers —
+    /// gone past, told to ignore it, or refused.
     pub(super) fn refused_field(&mut self, column: usize, field: &[u8], gather: &mut impl Gather) {
-        if self.refused.is_some() {
+        if self.stopped() {
             return;
         }
         debug_assert!(self.run.is_none(), "a refused field is handed over whole");
@@ -267,7 +304,11 @@ impl Reader {
                 }
             };
             let _attributed = StatisticsScope::enter();
-            return self.refuse(refusal, gather);
+            if self.statements {
+                // Gathered as gone past, its column ignoring refusals.
+                let _ = gather.observe_refused(column, field);
+            }
+            return self.met(column, refusal, false, gather);
         }
         let _attributed = StatisticsScope::enter();
         let Some(observed) = gather.observe_refused(column, field) else { return };
@@ -295,11 +336,17 @@ impl Reader {
     }
 
     /// **The statement holding every tuple placed since the last ends**, its
-    /// `;` `end_lines` LFs into the block: the refusal it stopped at and each
-    /// first gone past in it are named by that line, what it went past is
-    /// kept with the block's — a column's first staying the earliest — and
-    /// the refusal is answered ("D183").
-    pub(super) fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal> {
+    /// `;` `end_lines` LFs into the block: the first refusal it would stop at
+    /// and each first gone past in it are named by that line, and the
+    /// refusal is answered ("D183"). What it went past is kept with the
+    /// block's — a column's first staying the earliest — apart where it holds
+    /// a `\v` (`vertical_tab`), which raises nothing, a major below the
+    /// floor its rows are read under possibly taking each ("D182").
+    pub(super) fn end_statement(
+        &mut self,
+        end_lines: u64,
+        vertical_tab: bool,
+    ) -> Option<FieldRefusal> {
         for column in self.unended.drain(..) {
             let held = if self.statements { &mut self.statement } else { &mut self.ignored };
             let first = held.as_mut().and_then(|held| held.first_mut(column));
@@ -307,8 +354,17 @@ impl Reader {
                 at.end_lines = end_lines;
             }
         }
-        IgnoredRefusals::fold(&mut self.ignored, self.statement.take());
-        let refusal = self.refused.as_mut()?;
+        let gone_past = self.statement.take();
+        if vertical_tab {
+            debug_assert!(self.statements, "only a run's statement holds a `\\v`");
+            IgnoredRefusals::fold(&mut self.vertical_tab, gone_past);
+            self.refused = None;
+            return None;
+        }
+        let Some(refusal) = self.refused.as_mut() else {
+            IgnoredRefusals::fold(&mut self.ignored, gone_past);
+            return None;
+        };
         if let Some(at) = &mut refusal.statement {
             at.end_lines = end_lines;
         }
@@ -355,11 +411,16 @@ impl Reader {
             refusal.line += self.rows;
             return Absorbed::Refused(refusal);
         }
-        let mut ignored = later.ignored.take();
-        for column in ignored.iter_mut().flat_map(|ignored| &mut ignored.columns) {
-            column.first.line += self.rows;
+        for (held, later) in [
+            (&mut self.ignored, &mut later.ignored),
+            (&mut self.vertical_tab, &mut later.vertical_tab),
+        ] {
+            let mut later = later.take();
+            for column in later.iter_mut().flat_map(|later| &mut later.columns) {
+                column.first.line += self.rows;
+            }
+            IgnoredRefusals::fold(held, later);
         }
-        IgnoredRefusals::fold(&mut self.ignored, ignored);
         self.rows += later.rows;
         Absorbed::Rows
     }
@@ -372,7 +433,13 @@ impl Reader {
             if let Some(value) = check.refused(walk, field) {
                 let refusal = check.refusal(self.row_offset, self.rows, column, value);
                 let _attributed = StatisticsScope::enter();
-                return self.refuse(refusal, gather);
+                if self.statements {
+                    // A run's is gathered as gone past.
+                    if let Some(Ok(false)) = gather.observe(column, field) {
+                        gather.lose(column);
+                    }
+                }
+                return self.met(column, refusal, false, gather);
             }
         }
         let _attributed = StatisticsScope::enter();
@@ -442,8 +509,16 @@ impl Reader {
             if let Some(value) = check.refused_read(walk, run.escaped, &run.head) {
                 let refusal = check.refusal(self.row_offset, self.rows, column, value);
                 let _attributed = StatisticsScope::enter();
-                drop(run.long.take());
-                return self.refuse(refusal, gather);
+                let long = run.long.take();
+                if self.statements {
+                    // A run's is gathered as gone past.
+                    let observed =
+                        long.and_then(|long| gather.observe_long(column, long, run.escaped));
+                    if let Some(Ok(false)) = observed {
+                        gather.lose(column);
+                    }
+                }
+                return self.met(column, refusal, false, gather);
             }
         }
         let _attributed = StatisticsScope::enter();
@@ -486,10 +561,32 @@ impl Reader {
             declared_type: gather.declared_type(column),
             value: value(),
         };
-        if ignored {
-            // A run's tuple's is held with its statement until it ends.
-            let held = if self.statements { &mut self.statement } else { &mut self.ignored };
-            if IgnoredRefusals::add(held, refusal) {
+        self.met(column, refusal, ignored, gather);
+    }
+
+    /// **A field PostgreSQL refuses**, `gone_past` where this reader was told
+    /// to ignore it: in a `COPY` block counted with the block's where it was
+    /// and otherwise refused; in a run's tuple held with its statement as
+    /// gone past either way, its column's statistics having kept nothing of
+    /// it, and the first its statement would stop at kept to raise at its
+    /// end — every one, the statement holding a `\v`, being gone past there
+    /// ("D182").
+    fn met(
+        &mut self,
+        column: usize,
+        refusal: FieldRefusal,
+        gone_past: bool,
+        gather: &mut impl Gather,
+    ) {
+        if self.statements {
+            if (self.raises || !gone_past) && self.refused.is_none() {
+                self.refused = Some(refusal.clone());
+            }
+            if IgnoredRefusals::add(&mut self.statement, refusal) {
+                self.unplaced.push(column);
+            }
+        } else if gone_past {
+            if IgnoredRefusals::add(&mut self.ignored, refusal) {
                 self.unplaced.push(column);
             }
         } else {

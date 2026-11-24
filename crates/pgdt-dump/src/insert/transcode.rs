@@ -16,7 +16,8 @@ use super::{Construct, Refusal, Text, Tuple, Value};
 /// string's `\v` refuses it as [`Construct::VerticalTab`] at its field's
 /// offset, but only once every field after it is read, so a construct
 /// refusing the row under every major is never hidden behind one that a
-/// floor on the restoring major reads (`docs/design/decisions.md`, "D177").
+/// floor on the restoring major reads (`docs/design/decisions.md`, "D177"),
+/// `out` then holding the whole row as v17 reads it.
 /// A bare number the server refuses to assign is a refused field, its index
 /// in the row pushed to `refused`, which the caller clears.
 pub(crate) fn transcode(

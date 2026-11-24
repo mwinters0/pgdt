@@ -41,7 +41,7 @@ impl PieceGatherer {
     /// Whether this piece has stopped gathering rows, having declined or
     /// refused.
     fn stopped(&self) -> bool {
-        self.reader.refused.is_some() || self.groups.declined.is_some()
+        self.reader.stopped() || self.groups.declined.is_some()
     }
 }
 
@@ -93,12 +93,14 @@ impl RowObserver for PieceGatherer {
         self.reader.place_tuple(place, field);
     }
 
-    fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal> {
-        self.reader.end_statement(end_lines)
+    fn end_statement(&mut self, end_lines: u64, vertical_tab: bool) -> Option<FieldRefusal> {
+        self.reader.end_statement(end_lines, vertical_tab)
     }
 
     fn reads_statements(&mut self) {
-        self.reader.reads_statements();
+        let refusing = self.groups.ignore_refusals();
+        let raises = refusing || self.reader.checks_every_field();
+        self.reader.reads_statements(raises);
     }
 
     fn forget_statement(&mut self) {

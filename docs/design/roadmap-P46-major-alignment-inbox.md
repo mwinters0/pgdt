@@ -15,7 +15,7 @@ where those that read it give it one meaning, and our shortfall where they
 disagree. The first two clauses are today's handling of a narrowing and of a
 widening ([`roadmap.md`](roadmap.md), "A literal is guaranteed in `*_out`'s
 form and never read past `*_in`'s"); the third is decided case by case today.
-P8's slice `8.8` builds the floor as an option on every surface D103's value
+P8's slice `8.8.1` builds the floor as an option on every surface D103's value
 modes have, fixed where a dump is opened, and applies it to an escape string's
 `\v` alone (I97) ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "Which
 statements are read"). The restoring server's settings (`DateStyle`, its zones,
@@ -26,7 +26,7 @@ another set.
 decides whether that holds for each one below.
 
 **Origin.** The maintainer's review of 8.2's `\v` entry, 2026-11-22. Contingent
-on `8.8` landing the floor as specified.
+on `8.8.1` landing the floor as specified.
 
 ---
 

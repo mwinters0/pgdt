@@ -625,7 +625,7 @@ than reading as a phase nobody has sliced.
   one. **(c) unowned**; promoted by a hand-written dump reaching a user.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
 
-- **KD189** — merging a read into a block's record frees the read's ignored
+- **KD189** — merging a read into a block's record frees the read's boxed
   refusals outside the statistics scope they were allocated in, so an
   introspecting build bills that free to no scope. **(c) unowned**; promoted
   by an attribution reading short by them. Detail:

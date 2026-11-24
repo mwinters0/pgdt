@@ -393,6 +393,16 @@ pub struct BlockRecord {
     /// left out (`docs/design/decisions.md`, "D182").
     #[serde(default)]
     pub ignored_refusals: Option<Box<IgnoredRefusals>>,
+    /// **The fields PostgreSQL refuses in an `INSERT` run's statements
+    /// holding an escape string's `\v`**, as v17 reads them — per column, its
+    /// first, quoted, and a count — which every parse goes past whatever it
+    /// is told, a major below 17 possibly taking them, and keeps out of every
+    /// statistic as an ignoring parse does; `None` where no pass observing
+    /// the run met one. No parse fails over it, and a read under a floor of
+    /// 17 fails at such a field as it reads it (`docs/design/decisions.md`,
+    /// "D182").
+    #[serde(default)]
+    pub vertical_tab_refusals: Option<Box<IgnoredRefusals>>,
     /// **Whether a strict parse checked every field of this block**
     /// ([`crate::PostgresInvalidValues::Strict`]), mapping or re-reading it,
     /// and found none refused — a fact about the dump's bytes, which the

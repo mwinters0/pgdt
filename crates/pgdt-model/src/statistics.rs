@@ -365,17 +365,22 @@ pub trait RowObserver: Send {
 
     /// **The statement holding every tuple placed since the last ends**, its
     /// `;` `end_lines` LFs past the block's first data byte: each refusal met
-    /// in it is named by that line, and the refusal this observer stopped at,
-    /// if any, is answered — what a pass raises as the statement closes, as a
-    /// restore under `ON_ERROR_STOP` fails it (`docs/design/decisions.md`,
-    /// "D183").
-    fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal>;
+    /// in it is named by that line, and the first refusal this observer would
+    /// stop at, if any, is answered — what a pass raises as the statement
+    /// closes, as a restore under `ON_ERROR_STOP` fails it
+    /// (`docs/design/decisions.md`, "D183"). **A statement holding a `\v`**
+    /// (`vertical_tab`) raises nothing: every field of it PostgreSQL refuses
+    /// is kept apart as gone past ([`BlockObserved::vertical_tab_refusals`]),
+    /// a major below the floor its rows are read under possibly taking it.
+    fn end_statement(&mut self, end_lines: u64, vertical_tab: bool) -> Option<FieldRefusal>;
 
     /// **Its rows are an `INSERT` run's tuples**, told before the first: a
-    /// refusal it meets waits for its statement's end, which answers it
+    /// refusal it meets is gone past, as an ignoring parse goes past one, and
+    /// held with its statement, whose end answers it
     /// ([`Self::end_statement`]) or forgets it ([`Self::forget_statement`]),
-    /// rather than freeing what it gathered, so the rows after a statement
-    /// forgotten are read as before (`docs/design/decisions.md`, "D182").
+    /// so the rows after it are read as before and what a statement holding
+    /// a `\v` keeps is what an ignoring parse would (`docs/design/decisions.md`,
+    /// "D182").
     fn reads_statements(&mut self);
 
     /// **The statement holding every tuple placed since the last is our
@@ -421,11 +426,12 @@ pub trait BlockObserver: RowObserver {
     fn absorb(&mut self, later: Box<dyn RowObserver>);
 
     /// **Drop the block unfinished, keeping only the fields it went past**,
-    /// told to ignore them: an `INSERT` run a read could contradict keeps
-    /// nothing else (`docs/design/decisions.md`, "D182"), and what it
-    /// gathered is released rather than retained. Every statement has ended
-    /// by then, each refusal raised or forgotten.
-    fn discard(self: Box<Self>) -> Option<IgnoredRefusals>;
+    /// told to ignore them, and those of its statements holding a `\v`, in
+    /// that order: an `INSERT` run a read could contradict keeps nothing else
+    /// (`docs/design/decisions.md`, "D182"), and what it gathered is released
+    /// rather than retained. Every statement has ended by then, each refusal
+    /// raised, kept or forgotten.
+    fn discard(self: Box<Self>) -> (Option<IgnoredRefusals>, Option<IgnoredRefusals>);
 }
 
 /// What a block's observer answers as it closes ([`BlockObserver::close`]):
@@ -440,6 +446,11 @@ pub struct BlockObserved {
     /// ([`crate::PostgresInvalidValues::Ignore`]):
     /// [`crate::BlockRecord::ignored_refusals`].
     pub ignored_refusals: Option<IgnoredRefusals>,
+    /// The fields PostgreSQL refuses in an `INSERT` run's statements holding
+    /// a `\v`, which the observer went past whatever it was told
+    /// ([`RowObserver::end_statement`]):
+    /// [`crate::BlockRecord::vertical_tab_refusals`].
+    pub vertical_tab_refusals: Option<IgnoredRefusals>,
     /// Whether the observer checked every field of every row it was handed
     /// as a strict parse does ([`crate::PostgresInvalidValues::Strict`]), so
     /// a block it closed unrefused is checked in full:

@@ -310,6 +310,22 @@ impl ColumnGatherer {
         Ok(Observed { grew: self.open_heap() as i64 - before as i64, ignored: true })
     }
 
+    /// **Go past a field PostgreSQL refuses from now on**, as
+    /// [`PostgresInvalidValues::Ignore`] does: whether it was told otherwise.
+    pub(super) fn ignore_refusals(&mut self) -> bool {
+        let refusing = self.invalid != PostgresInvalidValues::Ignore;
+        self.invalid = PostgresInvalidValues::Ignore;
+        refusing
+    }
+
+    /// The value just observed, which a strict check refused, is gone past:
+    /// [`Self::lose_value`], answering what the heap grew by.
+    pub(super) fn lose(&mut self) -> Observed {
+        let before = self.open_heap();
+        self.lose_value(None);
+        Observed { grew: self.open_heap() as i64 - before as i64, ignored: true }
+    }
+
     /// The open group's value just counted, past `tier` where it is past
     /// one, is gone past, told to ignore it: its sum, bounds and dictionary
     /// keep nothing a read could contradict (D103).

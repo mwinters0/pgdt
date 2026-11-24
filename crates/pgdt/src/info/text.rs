@@ -212,7 +212,13 @@ pub(crate) fn print_index(
             }
         }
         for column in block.record.ignored_refusals.iter().flat_map(|ignored| &ignored.columns) {
-            println!("    refused by PostgreSQL: {}", ignored_refusals_line(block, column));
+            let gone_past = "a parse under --postgres-invalid-values ignore went past";
+            println!("    refused by PostgreSQL: {}", refusals_line(block, column, gone_past));
+        }
+        let vertical_tab = block.record.vertical_tab_refusals.iter();
+        for column in vertical_tab.flat_map(|refusals| &refusals.columns) {
+            let gone_past = "in a statement holding a `\\v`, read as PostgreSQL 17 reads it";
+            println!("    refused by PostgreSQL: {}", refusals_line(block, column, gone_past));
         }
         if block.header.columns.is_empty() {
             println!("    columns: none (every column dropped or generated, or none declared)");
@@ -397,12 +403,15 @@ fn unrepresentable_line(count: &pgdt_model::Unrepresentable) -> String {
 }
 
 /// What a block records of the fields PostgreSQL refuses in one column that a
-/// parse under `--postgres-invalid-values ignore` went past: how many, and the
-/// first as the refusal names it — what a parse under `default` tracking the
-/// column fails with over this cache.
-fn ignored_refusals_line(
+/// parse went past, as `gone_past` says: how many, and the first as the
+/// refusal names it — what a parse under `default` tracking the column fails
+/// with over this cache, where one under `ignore` went past it, and what a
+/// read under a floor of 17 fails at, where a run's statement holding a `\v`
+/// did (`docs/design/decisions.md`, "D182").
+fn refusals_line(
     block: &pgdt_model::Block,
     ignored: &pgdt_model::ColumnRefusals,
+    gone_past: &str,
 ) -> String {
     let first = &ignored.first;
     let column = block.header.columns.get(first.column).map_or("?", String::as_str);
@@ -424,8 +433,7 @@ fn ignored_refusals_line(
         None => (format!("at COPY line {}", first.line), first.offset),
     };
     format!(
-        "column {column}, {} field(s) a parse under --postgres-invalid-values ignore went past, \
-         the first {at}: {value}, at offset {}",
+        "column {column}, {} field(s) {gone_past}, the first {at}: {value}, at offset {}",
         ignored.count,
         block.address.data_offset + offset,
     )

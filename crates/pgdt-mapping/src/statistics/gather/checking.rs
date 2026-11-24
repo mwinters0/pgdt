@@ -68,12 +68,12 @@ impl RowObserver for Checker {
         self.reader.place_tuple(place, field);
     }
 
-    fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal> {
-        self.reader.end_statement(end_lines)
+    fn end_statement(&mut self, end_lines: u64, vertical_tab: bool) -> Option<FieldRefusal> {
+        self.reader.end_statement(end_lines, vertical_tab)
     }
 
     fn reads_statements(&mut self) {
-        self.reader.reads_statements();
+        self.reader.reads_statements(true);
     }
 
     fn forget_statement(&mut self) {
@@ -94,7 +94,8 @@ impl BlockObserver for Checker {
             None => BlockGathered::Checked,
         };
         let ignored_refusals = self.reader.take_ignored();
-        BlockObserved { gathered, ignored_refusals, checked_in_full: true }
+        let vertical_tab_refusals = self.reader.take_vertical_tab();
+        BlockObserved { gathered, ignored_refusals, vertical_tab_refusals, checked_in_full: true }
     }
 
     fn piece(&self) -> Box<dyn RowObserver> {
@@ -114,8 +115,8 @@ impl BlockObserver for Checker {
         }
     }
 
-    fn discard(mut self: Box<Self>) -> Option<IgnoredRefusals> {
+    fn discard(mut self: Box<Self>) -> (Option<IgnoredRefusals>, Option<IgnoredRefusals>) {
         debug_assert!(self.reader.refused.is_none(), "a run's refusal ends with its statement");
-        self.reader.take_ignored()
+        (self.reader.take_ignored(), self.reader.take_vertical_tab())
     }
 }

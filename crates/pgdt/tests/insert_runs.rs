@@ -91,3 +91,27 @@ fn info_names_a_run_s_unread_statement_by_its_line() {
     assert!(detail.contains("\n    checkpoints:   "), "{detail}");
     assert!(!detail.contains("\n    longest line:  "), "{detail}");
 }
+
+/// **A field PostgreSQL refuses in a run's statement holding a `\v` is
+/// listed apart from those an ignoring parse went past**, by its statement's
+/// `;` line and its tuple, a default parse having gone past it
+/// (`docs/design/decisions.md`, "D182").
+#[test]
+fn info_names_a_field_refused_in_a_statement_holding_a_vertical_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vt.sql");
+    let text = "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
+                INSERT INTO public.t VALUES (1, 'a');\n\
+                INSERT INTO public.t VALUES ('x', E'\\v');\n";
+    std::fs::write(&path, text).unwrap();
+    let listing = info(&path, &[]);
+    let expected = format!(
+        "    refused by PostgreSQL: column a, 1 field(s) in a statement holding a `\\v`, read as \
+         PostgreSQL 17 reads it, the first in the statement ending on line 7, tuple 1: `x` as \
+         `integer`, at offset {}",
+        text.find("'x'").unwrap()
+    );
+    let section = section(&listing, "public.t");
+    assert!(section.lines().any(|line| line == expected), "{section}");
+    assert!(!section.contains("--postgres-invalid-values ignore went past"), "{section}");
+}
