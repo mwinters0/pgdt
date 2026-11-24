@@ -120,6 +120,7 @@ holds each row's contract.
 - [x] **8.4.7** A run's refused field raised as its statement closes under each value mode, named by its `;` line, its tuple's place in its statement and the field's offset, an `ignore` parse's record naming it so (cache-format bump) — [notes](../design/roadmap-P8.4.7-statement-raise-notes.md)
 - [ ] **8.4.8** A run keeping nothing checking every row it wrote, before its shortfall and after it, the shortfall's own statement or tuple unchecked: a refused field failing a `Default` or `strict` parse, an `ignore` parse recording what it went past, the run never `checked_in_full` and its census and statistics discarded; D182 rewritten
 - [ ] **8.4.4** The back-fill takes a run: re-read from its header under its tag and its address's line, a request's statistics and a strict parse's re-check reaching runs as blocks, a run re-read at a finer size than its record's placing its checkpoints anew, and `determinism.rs` comparing every fixture again, a back-filled cache the one a gathering parse writes
+- [ ] **8.11** An unread and a `\v` statement's line in the map: the scanner keeping the line each statement begins on, `RunEnd::unread` and `vertical_tab` carrying it and the record holding it beside each offset (cache-format bump), held to `line_at` over every fixture; D177 and D180 rewritten
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
 - [ ] **8.8** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, `\v` read as a vertical tab under a floor of 17, `roadmap.md`'s literal rule amended, the manual's row
 - [ ] **8.6** A profile of a run's mapping pass, units held past a chunk among its input, then `KD9`'s cuts, each priced by `--count-pair`
@@ -154,15 +155,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A run's refused field records its `;` line as a count of LFs, not an offset.**
-  `StatementPlace::end_lines` (`crates/pgdt-model/src/persisted/statistics.rs`)
-  is the LFs from the run's data to its statement's `;`, as
-  `RunCheckpoint::lines` is, where the 2026-11-23 review settled that "the
-  record stores the offset" for a run's unread statement, its line read back
-  by `line_at`. Taken because an ignoring parse's record is named by
-  `Error::FieldRefusedRecorded`, which says nothing was re-read; an offset
-  would make that error read the dump from the run's header. Reconsidering
-  means storing the `;`'s offset instead and making `refuse_recorded` read
-  the source to name it — a cache-format bump and an async read in
-  `map_file`'s check, which today reads no run's record (D183).

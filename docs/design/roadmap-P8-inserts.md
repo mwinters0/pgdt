@@ -223,11 +223,14 @@ where a literal may hold one.
   metadata level. The leader lexes every byte of a run already, so they cost
   nothing to find.
 - **The map records where psql's line count stands**: each block's first file
-  line, and each checkpoint's, so a refusal names the line psql would ("A
-  refused field in a run") by counting from the nearest one to its offset, the
-  offset staying what a record stores. A `COPY` block needs no checkpoint's, a
-  row being a line, and its refusals keep the server's `COPY` count. Rejected:
-  a sparse line index apart from the blocks, a second index only refusals read.
+  line, and each place a run's record holds the line it names, as the LFs its
+  pass counted to it, beside its offset: a checkpoint's tuple, an unread or
+  `\v` statement's first line ("Which statements are read") and a refused
+  field's `;` ("A refused field in a run"). So a refusal names the line psql
+  would from the record, reading nothing back from the dump (D183). A
+  `COPY` block needs no checkpoint's, a row being a line, and its refusals
+  keep the server's `COPY` count. Rejected: a sparse line index apart from the
+  blocks, a second index only refusals read.
 - **Every cut lands on one**: a partitioned replay's, a resume's, a row group's
   boundary. A run is never resynced at a newline (D51's resync is `COPY`'s).
 - **The longest line becomes a run's longest hold**: from the first byte the
@@ -404,3 +407,7 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     (a cache-format bump) and kept by every mapping pass, its resume and its
     interior pieces, an offset in a run turned into a line from it; `4` puts it
     on each checkpoint it records.
+11. **An unread and a `\v` statement's line in the map**, admitted after the
+    spec and taken after 8.4.4, before 5, which names them: the LFs to each
+    one's first line recorded beside its offset (a cache-format bump), as a
+    checkpoint's and a refused field's are.
