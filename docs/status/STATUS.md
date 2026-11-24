@@ -116,7 +116,7 @@ holds each row's contract.
 - [x] **8.4.5** A run's checkpoints on the group windows: the first tuple in each window of the run's data, the run's first needing none and a `DEFAULT VALUES` tuple's at its statement's start, a head of none, the window the smaller of `RUN_CHECKPOINT_SPACING` and a size a pass says it gathers the run at (`ChunkEvents::gather_run`), so a parallel piece places what the serial pass does and a finer re-read only adds; D181 rewritten (cache-format bump) — [notes](../design/roadmap-P8.4.5-group-windows-notes.md)
 - [x] **8.4.6** A stated group size a power of two in the library, `StatisticsSizing::Stated` holding only one and the CLI's refusal its; the forward pass states the size it gathers a run at, where its request tracks the table — asked over the columns its DDL declares, or wherever it gathers where the DDL declares none — `crates/pgdt/tests/determinism.rs`'s back-fill comparison holding out each fixture with a run until `8.4.4` (cache-format bump) — [notes](../design/roadmap-P8.4.6-stated-size-notes.md)
 - [x] **8.4.2** A run's rows recorded: each written row handed to its block's recorder by the forward and eager passes — census, statistics and a strict parse's check — each group's start a checkpoint at every size, asserted, and a run holding an unwritten tuple or a `\v` keeping nothing a read could contradict, a run's refused field raised as a block's, its naming `8.4.3`'s (cache-format bump) — [notes](../design/roadmap-P8.4.2-run-rows-notes.md)
-- [ ] **8.4.3** A run's refused field: a row's `refused` indexes and a field its type's `*_in` refuses, raised as its statement closes under each value mode, named by its `;` line, its tuple's place in its statement and its offset
+- [ ] **8.4.3** A run's refused field: a row's `refused` indexes and a field its type's `*_in` refuses, raised as its statement closes under each value mode, named by its `;` line, its tuple's place in its statement and its offset; a run keeping nothing checking every row it wrote, before its shortfall and after it, an `ignore` parse recording what it went past, D182 rewritten
 - [ ] **8.4.4** The back-fill takes a run: re-read from its header under its tag and its address's line, a request's statistics and a strict parse's re-check reaching runs as blocks, a run re-read at a finer size than its record's placing its checkpoints anew, and `determinism.rs` comparing every fixture again, a back-filled cache the one a gathering parse writes
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
 - [ ] **8.8** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, `\v` read as a vertical tab under a floor of 17, `roadmap.md`'s literal rule amended, the manual's row
@@ -152,16 +152,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A run that keeps nothing raises nothing either** (`open::OpenRun::finish`,
-  D182). A run holding an unwritten tuple, an unread statement or a `\v` drops
-  its recorder at its end unfinished, so a field its type refuses in a row
-  written before or after that statement fails no parse, where a restore under
-  `ON_ERROR_STOP` would fail at it. Made so because the slice's row says such a
-  run keeps nothing, finishing a recorder short of rows the scanner counted
-  trips D169's check, and a read of the table refuses at its unread statement
-  anyway — but under a floor of 17 a `\v` run reads, and its query then meets
-  the field the parse went past. Reconsidering means finishing the recorder
-  over the rows it was handed, raising a refusal and discarding the rest: a
-  rule for a recorder short of its count, which `8.4.3`'s naming at the
-  statement's `;` would read beside.
