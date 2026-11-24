@@ -180,12 +180,12 @@ event, past its size bound; `Option<FileLine>`, a branch on every pass for a num
 `Scanner::line`, `map/line.rs`, `preamble.rs`. Evidence: `crates/pgdt-mapping/tests/lines.rs`.
 
 ### D181 A run's checkpoints are the first tuple in each window of its data, each with its statement's head
-The scanner places them as it hands tuples out: the first in each window of the run's data but the run's first, a window
-the smaller of `RUN_CHECKPOINT_SPACING` and the group size its pass says it gathers the run at; each states its `(`,
-line, row, place in its statement, and the statement's start and head through `VALUES`, a `DEFAULT VALUES` tuple's its
-statement's start, a head of none. Why: a group starts at the first row in its window, each size nesting in a finer one
-(D82), so every group start is one and a finer re-read only adds; a parallel piece places what the serial pass does.
-Rejected: the first tuple a spacing past the last, missing group starts; statement starts alone, a `--rows-per-insert`
-statement uncut to I71's bound; each statement's layout persisted; a finer group read on from the checkpoint before it.
-Code: `scan/run.rs` (`Run::next_tuple`), `ChunkEvents::gather_run`. Evidence:
-`every_fixture_run_resumes_at_each_checkpoint_as_it_was_read`, `every_pass_records_each_run_s_checkpoints`.
+The scanner places them: the first in each window of the run's data but the run's first, a window the smaller of
+`RUN_CHECKPOINT_SPACING` and the size its pass gathers the run at, a `DEFAULT VALUES` tuple's at its statement's start,
+a head of none; a stated size is a power of two (`RowGroupSize`). Why: a group starts at the first row in its window,
+each size nesting in a finer one (D82), every power of two finer than the spacing or a multiple of it, so every group
+start is one and a finer re-read only adds; a parallel piece places what the serial pass does. Rejected: the first
+tuple a spacing past the last, missing group starts; statement starts alone, a `--rows-per-insert` statement uncut to
+I71's bound; each statement's layout persisted; a finer group read on from the checkpoint before it; any stated size,
+windowed by its `gcd` with the spacing. Code: `Run::next_tuple`, `open::run_group_size`. Evidence:
+`every_pass_records_each_run_s_checkpoints`, `a_parse_places_a_run_s_checkpoints_at_the_size_it_gathers_it_at`.

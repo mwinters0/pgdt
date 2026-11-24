@@ -25,7 +25,6 @@
 //!   session.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -51,7 +50,9 @@ use datafusion_pgdump::{PgDump, PgDumpOptions, PgDumpTable, register_dump};
 use futures::StreamExt;
 use pgdt_codec::{SchemaMode, UnrepresentableMode};
 use pgdt_fixtures::{all_fixtures, fixtures_root, parsed_copy, past_refused, sweep_request};
-use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSelection, StatisticsSizing};
+use pgdt_mapping::statistics::{
+    RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+};
 use pgdt_model::{Finding, TableName};
 use pgdt_query::TableSelector;
 
@@ -82,7 +83,7 @@ const SMALL_GROUP: u64 = 1024;
 fn in_small_groups(fixture: &Path) -> StatisticsRequest {
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(SMALL_GROUP).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(SMALL_GROUP).unwrap()),
     };
     past_refused(fixture, &request)
 }

@@ -1,5 +1,4 @@
 use super::*;
-use std::num::NonZeroU64;
 
 use pgdt_dump::cache::{CacheMode, colocated_path};
 use pgdt_dump::{ReadOptions, ScanOptions};
@@ -14,13 +13,14 @@ use tokio_util::sync::CancellationToken;
 
 use crate::map_file;
 use crate::statistics::request::{
-    BLOCK_MAX_ROW_GROUPS, ROW_GROUP_DEFAULT_MIN_ROWS, StatisticsSelection, StatisticsSizing,
+    BLOCK_MAX_ROW_GROUPS, ROW_GROUP_DEFAULT_MIN_ROWS, RowGroupSize, StatisticsSelection,
+    StatisticsSizing,
 };
 use crate::statistics::stored::bounded_columns;
 
 /// Every table and column at the data level, gathered at `group_size`.
 fn stated(group_size: u64) -> StatisticsRequest {
-    let sizing = StatisticsSizing::Stated(NonZeroU64::new(group_size).unwrap());
+    let sizing = StatisticsSizing::Stated(RowGroupSize::new(group_size).unwrap());
     StatisticsRequest { selection: StatisticsSelection::DATA, sizing }
 }
 

@@ -3,7 +3,8 @@
 //! at one job and at four, and by `build_map`'s eager pass, each relative to
 //! the run's data as the record's offsets are, and each held to the tuples
 //! found in the file it writes: the first in each window of the run's data,
-//! the spacing wide, the run's first excepted.
+//! the spacing wide, the run's first excepted — or the size a parse gathers
+//! the run at, where that is finer and its request tracks the run.
 
 use std::sync::Arc;
 
@@ -13,7 +14,10 @@ use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::build_map;
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::map_file;
-use pgdt_mapping::statistics::StatisticsRequest;
+use pgdt_mapping::statistics::{
+    RowGroupSize, StatisticsLevel, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+    StatisticsTarget,
+};
 use pgdt_model::{Block, DataBlock, PostgresInvalidValues, RunCheckpoint, Span, SpanBody};
 use tokio_util::sync::CancellationToken;
 
@@ -42,11 +46,17 @@ struct Placed {
     place: u64,
 }
 
-/// A dump of two runs, written as `--rows-per-insert=7` and as `--inserts`
-/// write them, a value across lines among them, and each run's data offset
-/// with every tuple it holds.
-fn inserts() -> (Vec<u8>, Vec<(usize, Vec<Placed>)>) {
+/// The DDL declaring both of [`inserts`]'s tables.
+const DDL: &str = "CREATE TABLE public.many (\n    a integer,\n    b text\n);\n\n\
+                   CREATE TABLE public.single (\n    a integer,\n    b text\n);\n\n";
+
+/// A dump of two runs, `public.many`'s and `public.single`'s, written as
+/// `--rows-per-insert=7` and as `--inserts` write them, a value across lines
+/// among them, after `ddl`, and each run's data offset with every tuple it
+/// holds.
+fn inserts(ddl: &str) -> (Vec<u8>, Vec<(usize, Vec<Placed>)>) {
     let mut file = b"SET standard_conforming_strings = on;\n\n".to_vec();
+    file.extend_from_slice(ddl.as_bytes());
     let lines = |file: &[u8], from: usize| file[from..].iter().filter(|&&b| b == b'\n').count();
     let mut runs = Vec::new();
 
@@ -123,7 +133,7 @@ fn runs(spans: &[Span]) -> Vec<&Block> {
 async fn every_pass_records_each_run_s_checkpoints() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("inserts.sql");
-    let (file, placed) = inserts();
+    let (file, placed) = inserts("");
     std::fs::write(&path, &file).unwrap();
     let want: Vec<Vec<RunCheckpoint>> =
         placed.iter().map(|(data, tuples)| expected(*data, tuples, SPACING)).collect();
@@ -158,4 +168,82 @@ async fn every_pass_records_each_run_s_checkpoints() {
     let source = LocalFileSource::open(&path).unwrap();
     let options = ScanOptions { read, ..ScanOptions::default() };
     check(&build_map(&source, &options).await.unwrap(), "build_map");
+}
+
+/// A request stating `size` over `selection`.
+fn stated(selection: StatisticsSelection, size: u64) -> StatisticsRequest {
+    StatisticsRequest {
+        selection,
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(size).unwrap()),
+    }
+}
+
+/// **A parse places a run's checkpoints in windows of the size it gathers
+/// the run at**, where that is finer than the spacing and its request tracks
+/// the run — asked over the columns the DDL declares, or, where it declares
+/// none, wherever the request gathers — and at the spacing elsewhere.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_parse_places_a_run_s_checkpoints_at_the_size_it_gathers_it_at() {
+    const FINE: u64 = 64;
+    let table = |name: &str| StatisticsTarget::Table(name.to_string());
+    let only_single = StatisticsSelection {
+        default: StatisticsLevel::Metadata,
+        overrides: vec![(
+            StatisticsTarget::Column {
+                table: "public.single".to_string(),
+                column: "b".to_string(),
+            },
+            StatisticsLevel::Data,
+        )],
+    };
+    let all_but_many = StatisticsSelection {
+        default: StatisticsLevel::Data,
+        overrides: vec![(table("public.many"), StatisticsLevel::Metadata)],
+    };
+    let single_table = StatisticsSelection {
+        default: StatisticsLevel::Metadata,
+        overrides: vec![(table("public.single"), StatisticsLevel::Data)],
+    };
+    // Each case: the DDL, the request, and each run's window.
+    let cases: [(&str, StatisticsRequest, [u64; 2]); 6] = [
+        ("", stated(StatisticsSelection::DATA, FINE), [FINE, FINE]),
+        ("", stated(StatisticsSelection::DATA, 4 * SPACING), [SPACING, SPACING]),
+        (DDL, stated(StatisticsSelection::DATA, FINE), [FINE, FINE]),
+        (DDL, stated(all_but_many, FINE), [SPACING, FINE]),
+        (DDL, stated(only_single, FINE), [SPACING, FINE]),
+        // With no DDL the run's columns are unknown at its start, so a
+        // request gathering anywhere places every run at its size.
+        ("", stated(single_table, FINE), [FINE, FINE]),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let read = with_checkpoint_spacing(ReadOptions::default().with_chunk_size(CHUNK), SPACING);
+    for (n, (ddl, request, windows)) in cases.iter().enumerate() {
+        let path = dir.path().join(format!("{n}.sql"));
+        let (file, placed) = inserts(ddl);
+        std::fs::write(&path, &file).unwrap();
+        let want: Vec<Vec<RunCheckpoint>> = placed
+            .iter()
+            .zip(windows)
+            .map(|((data, tuples), &window)| expected(*data, tuples, window))
+            .collect();
+        for jobs in [1usize, 4] {
+            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+            let run = map_file(
+                opened,
+                read,
+                &arranged(jobs),
+                PostgresInvalidValues::Default,
+                request,
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+            let got: Vec<Vec<RunCheckpoint>> = runs(&run.index.spans)
+                .iter()
+                .map(|block| block.record.checkpoints.clone())
+                .collect();
+            assert_eq!(got, want, "case {n}, {jobs} jobs");
+        }
+    }
 }

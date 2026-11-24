@@ -1,6 +1,5 @@
 //! `pgdt parse`.
 
-use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -11,8 +10,8 @@ use pgdt_dump::cache::Held;
 use pgdt_dump::preamble_only;
 use pgdt_io::Origin;
 use pgdt_mapping::statistics::{
-    ROW_GROUP_DEFAULT_MIN_ROWS, StatisticsLevel, StatisticsRequest, StatisticsSelection,
-    StatisticsSizing, StatisticsTarget,
+    ROW_GROUP_DEFAULT_MIN_ROWS, RowGroupSize, StatisticsLevel, StatisticsRequest,
+    StatisticsSelection, StatisticsSizing, StatisticsTarget,
 };
 use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
@@ -110,7 +109,7 @@ pub(crate) struct ParseArgs {
         value_parser = parse_row_group_size,
         conflicts_with = "preamble_only"
     )]
-    row_group_size: Option<NonZeroU64>,
+    row_group_size: Option<RowGroupSize>,
     /// The fewest rows a row group of statistics should hold under the
     /// default group size. Once a table's data is read, its groups double
     /// until at most half of them fall short of this many rows or the
@@ -331,7 +330,7 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
 /// stated, which is the minimum the run would apply.
 fn statistics_request(
     selection: Option<StatisticsSelection>,
-    group_size: Option<NonZeroU64>,
+    group_size: Option<RowGroupSize>,
     min_rows: Option<u64>,
     max_rows: Option<u64>,
 ) -> Result<StatisticsRequest> {
@@ -451,16 +450,9 @@ fn parse_statistics_level(text: &str) -> std::result::Result<StatisticsSelection
     Ok(StatisticsSelection { default, overrides })
 }
 
-/// A `--row-group-size` value: a byte count, never zero, which would
-/// put every row in a group of its own past the end of the data, and a power
-/// of two, so that every size a block's groups can merge to nests in it.
-fn parse_row_group_size(text: &str) -> std::result::Result<NonZeroU64, String> {
-    match text.parse::<u64>() {
-        Ok(0) => Err("a group size of 0 covers no bytes".to_string()),
-        Ok(n) if !n.is_power_of_two() => {
-            Err(format!("a group size must be a power of two, and {n} is not"))
-        }
-        Ok(n) => Ok(NonZeroU64::new(n).expect("not zero")),
-        Err(e) => Err(e.to_string()),
-    }
+/// A `--row-group-size` value: a byte count the library takes as a group
+/// size, refusing what it refuses ([`RowGroupSize::new`]).
+fn parse_row_group_size(text: &str) -> std::result::Result<RowGroupSize, String> {
+    let bytes = text.parse::<u64>().map_err(|e| e.to_string())?;
+    RowGroupSize::new(bytes).map_err(|e| e.to_string())
 }

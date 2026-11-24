@@ -19,7 +19,6 @@
 
 use pgdt_io::ByteRangeSource;
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -31,7 +30,9 @@ use pgdt_codec::compare::ComparisonSemantics;
 use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache};
 use pgdt_io::{LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
-use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSelection, StatisticsSizing};
+use pgdt_mapping::statistics::{
+    RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+};
 use pgdt_model::{Block, BoundsSet, DumpIndex, StatisticsView};
 use pgdt_query::{ComparisonNote, EarlyStop, Expr, PlanNote, Predicate, PredicateOp, QueryOptions};
 
@@ -163,7 +164,7 @@ async fn gathered(dump: &Path) -> (tempfile::TempDir, PathBuf, DumpIndex) {
     let dir = tempfile::tempdir().unwrap();
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(TINY_GROUP).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(TINY_GROUP).unwrap()),
     };
     let copy = parsed_copy(dump, dir.path(), &request).await;
     let path = cache::colocated_path(&copy);

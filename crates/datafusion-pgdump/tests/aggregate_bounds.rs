@@ -9,7 +9,6 @@
 
 use pgdt_io::ByteRangeSource;
 use pgdt_query::TableSelector;
-use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -21,7 +20,7 @@ use datafusion_pgdump::{PgDump, PgDumpOptions};
 use pgdt_dump::cache::{self, CacheMode};
 use pgdt_io::LocalFileSource;
 use pgdt_mapping::map_file;
-use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSizing};
+use pgdt_mapping::statistics::{RowGroupSize, StatisticsRequest, StatisticsSizing};
 
 mod in_order;
 use in_order::{Order, RunScansInOrder};
@@ -81,7 +80,7 @@ async fn parsed(dir: &Path) -> PathBuf {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&copy).unwrap());
     let cache = CacheMode::enabled(cache::colocated_path(&copy));
     let request = StatisticsRequest {
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(GROUP_ROWS).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(GROUP_ROWS).unwrap()),
         ..StatisticsRequest::DATA
     };
     map_file(

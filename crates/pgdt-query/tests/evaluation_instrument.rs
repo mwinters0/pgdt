@@ -9,7 +9,6 @@
 //! claims to. Its own test binary, because its counters are the process's.
 #![cfg(feature = "introspect")]
 
-use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use futures::StreamExt;
@@ -17,7 +16,9 @@ use pgdt_core::instrument::{EvaluationPart, evaluation_reading};
 use pgdt_dump::cache::{self, CacheMode};
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
-use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSelection, StatisticsSizing};
+use pgdt_mapping::statistics::{
+    RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+};
 use pgdt_query::{
     Dump, DynamicFilter, Expr, Predicate, PredicateOp, QueryOptions, RowEvaluation, TableSelector,
 };
@@ -83,7 +84,7 @@ async fn read(
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(1024).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(1024).unwrap()),
     };
     let cache = CacheMode::enabled(cache::colocated_path(&dump));
     let run = map_file(

@@ -22,8 +22,8 @@ than the spacing.
 - **A pass states the size with `ChunkEvents::gather_run(group_size)`**,
   said between a `RunStart` and the next event as `declare_run` is, and the
   window is the smaller of it and `ReadOptions::checkpoint_spacing`. A run
-  nothing is said of is placed at the spacing — every run today: no pass
-  says it yet (`8.4.6`).
+  nothing is said of is placed at the spacing; the forward pass says it of
+  each run its request gathers (`8.4.6`).
 - **A `DEFAULT VALUES` tuple first in its window is a checkpoint at its
   statement's start**, a head of none, its line the statement's
   (`Run::statement_line`). `Scanner::resume_in_run` takes an empty head

@@ -36,7 +36,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -54,7 +53,7 @@ use datafusion_pgdump::{PgDump, PgDumpOptions, PgDumpSettings, ready_session, re
 use pgdt_codec::{SchemaMode, UnrepresentableMode};
 use pgdt_dump::cache::{self, CacheStatus, OfflineCache};
 use pgdt_fixtures::{parsed_copy, ungathered};
-use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSizing};
+use pgdt_mapping::statistics::{RowGroupSize, StatisticsRequest, StatisticsSizing};
 use pgdt_model::{Finding, Unrepresentable};
 use pgdt_query::TableSelector;
 use pgdt_query::{RowEvaluation, decode_field};
@@ -519,7 +518,7 @@ const SMALL_GROUP: u64 = 64;
 /// cache in groups [`SMALL_GROUP`] rows long, keeping what `statistics` says.
 async fn parsed_copy_keeping(fixture: &Path, dir: &Path, statistics: Statistics) -> PathBuf {
     let request = StatisticsRequest {
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(SMALL_GROUP).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(SMALL_GROUP).unwrap()),
         ..StatisticsRequest::DATA
     };
     let copy = parsed_copy(fixture, dir, &request).await;

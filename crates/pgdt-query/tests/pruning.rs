@@ -9,7 +9,6 @@
 //! fixture's shapes (`pgdt-mapping`'s `tests/statistics_fixture.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -22,7 +21,7 @@ use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
-use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSizing};
+use pgdt_mapping::statistics::{RowGroupSize, StatisticsRequest, StatisticsSizing};
 use pgdt_model::{Block, BlockId, Bounds, BoundsSet, ColumnStatistics, DumpIndex, StatisticsView};
 use pgdt_query::{
     EarlyStop, Expr, PlanNote, PlanNoteKind, Predicate, PredicateOp, QueryOptions, TablePartitions,
@@ -85,7 +84,7 @@ async fn gathered(dump: &Path, group_size: u64) -> (tempfile::TempDir, PathBuf, 
     let dir = tempfile::tempdir().unwrap();
     let request = StatisticsRequest {
         selection: common::sweep_request(dump).selection,
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(group_size).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(group_size).unwrap()),
     };
     let copy = parsed_copy(dump, dir.path(), &request).await;
     let path = cache::colocated_path(&copy);

@@ -27,7 +27,6 @@
 //! sweep and `tests/statistics.rs`' blind session.
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use arrow::array::{Array, AsArray, RecordBatch};
@@ -44,7 +43,9 @@ use pgdt_codec::{SchemaMode, resolve_columns};
 use pgdt_dump::ReadOptions;
 use pgdt_fixtures::{arranged, arranged_as, parsed_copy};
 use pgdt_io::Parallelism;
-use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSelection, StatisticsSizing};
+use pgdt_mapping::statistics::{
+    RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+};
 use pgdt_model::TableName;
 use pgdt_query::{QueryOptions, RowEvaluation, TableSelector};
 
@@ -103,7 +104,7 @@ fn fixtures() -> Vec<PathBuf> {
 fn tiny_groups() -> StatisticsRequest {
     StatisticsRequest {
         selection: StatisticsSelection::DATA,
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(TINY_GROUP).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(TINY_GROUP).unwrap()),
     }
 }
 

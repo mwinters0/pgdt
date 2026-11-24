@@ -83,9 +83,9 @@
 //!   carried the header text itself (`docs/design/decisions.md`, "D31").
 //!
 //! - **The cross-reference set.** [`Builder`] accumulates `roles`/`tablespaces`
-//! (both [`pgdt_model::DumpIndex`] fields of the same name) as spans close, and
-//! a large-object entry's at its `BEGIN;`: [`Builder::push_span`] reads
-//! `toc.owner`/`toc.tablespace`, and
+//!   (both [`pgdt_model::DumpIndex`] fields of the same name) as spans close, and
+//!   a large-object entry's at its `BEGIN;`: [`Builder::push_span`] reads
+//!   `toc.owner`/`toc.tablespace`, and
 //!   [`Builder::push_statement_span`] scans the closing statement's own text
 //!   via [`extract_statement_cross_refs`] — the sources `Span::toc` alone
 //!   cannot cover.

@@ -11,7 +11,6 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::future::Future;
-use std::num::NonZeroU64;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -23,7 +22,7 @@ use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache};
 use pgdt_fixtures::backfill_block;
 use pgdt_io::{Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Jobs, LocalFileSource};
 use pgdt_mapping::statistics::{
-    BLOCK_MAX_ROW_GROUPS, ROW_GROUP_DEFAULT_MIN_ROWS, ROW_GROUP_DEFAULT_SIZE_BYTES,
+    BLOCK_MAX_ROW_GROUPS, ROW_GROUP_DEFAULT_MIN_ROWS, ROW_GROUP_DEFAULT_SIZE_BYTES, RowGroupSize,
     StatisticsLevel, StatisticsRequest, StatisticsSelection, StatisticsSizing, StatisticsTarget,
 };
 use pgdt_mapping::{MapRun, map_file};
@@ -57,7 +56,7 @@ fn only(targets: Vec<StatisticsTarget>) -> StatisticsSelection {
 }
 
 fn request(selection: StatisticsSelection, group_size: u64) -> StatisticsRequest {
-    let sizing = StatisticsSizing::Stated(NonZeroU64::new(group_size).unwrap());
+    let sizing = StatisticsSizing::Stated(RowGroupSize::new(group_size).unwrap());
     StatisticsRequest { selection, sizing }
 }
 
@@ -2090,7 +2089,7 @@ async fn a_recorded_refusal_fails_exactly_the_parses_tracking_its_column() {
     // and `c` because the block held them, and fails on none of them.
     let recording = Arc::new(RecordingSource::open(&dump));
     let resized = StatisticsRequest {
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(128).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(128).unwrap()),
         ..tracking(&["d"])
     };
     let run = map_file(

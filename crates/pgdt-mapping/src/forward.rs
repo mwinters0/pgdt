@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::context::PassContext;
 use crate::interior::{Region, RegionOutcome, RegionScan, report_shortfall, scan_region};
-use crate::open::{Pass, Policy, open as open_block, open_run};
+use crate::open::{Pass, Policy, open as open_block, open_run, run_group_size};
 
 mod save;
 
@@ -493,14 +493,21 @@ pub async fn map_forward(
                 Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
                 // A run opens as a block does, its database's first restating
                 // the metadata (I1), and its reader is told what its table
-                // declares, which its columns are founded over.
+                // declares, which its columns are founded over, and the size
+                // its rows are gathered at, which its checkpoints are placed
+                // by (D181).
                 Event::RunStart(start) => {
                     let boundary = builder.pending_comment_start().unwrap_or(start.offset);
                     let table = start.qualified_name();
+                    let opened = (*start).clone();
                     builder.on_run_start(*start);
                     restate_metadata(index, &mut metadata_covers, &segment, &builder, boundary);
                     let db = builder.database();
-                    chunk.declare_run(open_run(&table, index.metadata.as_deref(), db));
+                    let declared = open_run(&table, index.metadata.as_deref(), db);
+                    if let Some(size) = run_group_size(&opened, declared.as_deref(), mapping) {
+                        chunk.gather_run(size);
+                    }
+                    chunk.declare_run(declared);
                 }
                 // A run's rows, each written by the scanner (`run_row`), are
                 // read by no reader yet: the map keeps its count and its

@@ -1,10 +1,12 @@
 //! **A `COPY` block opened in one place**: what each pass records of a block
 //! and how it reads one, stated as that pass's policy, and turned into the
 //! block's [`Recorder`] here (`docs/design/decisions.md`, "D170") — and what
-//! an `INSERT` run's columns are founded over ([`open_run`]).
+//! an `INSERT` run's columns are founded over ([`open_run`]) and the size a
+//! pass gathers it at ([`run_group_size`]).
 
 use pgdt_codec::internal::{bare_number, counter_for};
 use pgdt_core::BlockHeader;
+use pgdt_dump::RunStart;
 use pgdt_dump::internal::DeclaredColumn;
 use pgdt_model::internal::Recorder;
 use pgdt_model::{DumpMetadata, timescaledb};
@@ -159,4 +161,34 @@ pub fn open_run(
         class: bare_number(&column.declared_type, &ddl.types),
     });
     Some(declared.collect())
+}
+
+/// **The group size `pass` gathers the `INSERT` run `start` opens at**, said
+/// to the scanner before its first tuple (`pgdt_dump::ChunkEvents::gather_run`)
+/// so each row group starts at a checkpoint (`docs/design/decisions.md`,
+/// "D181"): a parse's where its request tracks the run — asked over
+/// `declared`, the columns its DDL declares but a generated one, as the run's
+/// header will list them, or, where the DDL declares no such table, wherever
+/// the request gathers, the run's columns being founded only at its first
+/// tuple, so such a run may be placed finer than it is gathered and never
+/// coarser — and `None` for a pass gathering nothing.
+pub fn run_group_size(
+    start: &RunStart,
+    declared: Option<&[DeclaredColumn]>,
+    pass: Pass<'_>,
+) -> Option<u64> {
+    let Pass::Parse(gathering) = pass else { return None };
+    let request = gathering.request;
+    let tracked = match declared {
+        Some(declared) => {
+            let header = BlockHeader {
+                schema: start.schema.clone(),
+                table: start.table.clone(),
+                columns: declared.iter().filter(|c| !c.generated).map(|c| c.name.clone()).collect(),
+            };
+            request.tracked_columns(&header).is_some()
+        }
+        None => request.gathers(),
+    };
+    tracked.then(|| request.gathered_size())
 }

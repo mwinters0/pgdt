@@ -95,7 +95,7 @@ async fn a_block_prunes_in_the_view_its_query_reads() {
     use crate::predicate::Predicate;
     use pgdt_io::LocalFileSource;
     use pgdt_mapping::map_file;
-    use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSizing};
+    use pgdt_mapping::statistics::{RowGroupSize, StatisticsRequest, StatisticsSizing};
     use pgdt_model::StatisticsView;
 
     let dir = tempfile::tempdir().unwrap();
@@ -113,7 +113,7 @@ async fn a_block_prunes_in_the_view_its_query_reads() {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
     // One row a group: a row's first byte is all a group holds.
     let request = StatisticsRequest {
-        sizing: StatisticsSizing::Stated(std::num::NonZeroU64::new(1).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(1).unwrap()),
         ..StatisticsRequest::DATA
     };
     let run = map_file(

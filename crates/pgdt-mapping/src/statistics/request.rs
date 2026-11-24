@@ -66,7 +66,7 @@ pub struct StatisticsRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatisticsSizing {
     /// A stated group size, gathered exactly: no merge, and no density bound.
-    Stated(NonZeroU64),
+    Stated(RowGroupSize),
     /// [`ROW_GROUP_DEFAULT_SIZE_BYTES`], doubled past [`BLOCK_MAX_ROW_GROUPS`]
     /// groups unless a maximum is stated, and merged at the block's end short
     /// of the minimum.
@@ -89,6 +89,54 @@ pub enum StatisticsSizing {
         max_rows: Option<u64>,
     },
 }
+
+/// **A stated group size: the bytes of a block's data each row group covers,
+/// a power of two**, so every size a block's groups reach — a merge doubling
+/// one, a density re-read halving one — nests in it or it in them, and each
+/// is finer than a run's checkpoint spacing or a multiple of it, every group
+/// starting at a checkpoint (`docs/design/decisions.md`, "D181").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RowGroupSize(NonZeroU64);
+
+impl RowGroupSize {
+    /// `bytes` as a group size, refused where it is zero, covering no bytes,
+    /// or not a power of two.
+    pub const fn new(bytes: u64) -> Result<Self, RowGroupSizeError> {
+        match NonZeroU64::new(bytes) {
+            None => Err(RowGroupSizeError::Zero),
+            Some(size) if !bytes.is_power_of_two() => Err(RowGroupSizeError::NotPowerOfTwo(size)),
+            Some(size) => Ok(Self(size)),
+        }
+    }
+
+    /// The size in bytes.
+    pub const fn get(self) -> u64 {
+        self.0.get()
+    }
+}
+
+/// Why [`RowGroupSize::new`] refused a size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowGroupSizeError {
+    /// A size of no bytes, which would put every row past the end of the
+    /// data in a group of its own.
+    Zero,
+    /// A size that is not a power of two.
+    NotPowerOfTwo(NonZeroU64),
+}
+
+impl std::fmt::Display for RowGroupSizeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Zero => write!(f, "a group size of 0 covers no bytes"),
+            Self::NotPowerOfTwo(n) => {
+                write!(f, "a group size must be a power of two, and {n} is not")
+            }
+        }
+    }
+}
+
+impl std::error::Error for RowGroupSizeError {}
 
 impl StatisticsSizing {
     /// The default size between the default minimum and no maximum.
@@ -432,3 +480,6 @@ pub enum StatisticsTarget {
     /// One column of the table.
     Column { table: String, column: String },
 }
+
+#[cfg(test)]
+mod tests;

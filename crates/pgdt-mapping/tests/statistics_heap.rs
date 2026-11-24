@@ -16,7 +16,6 @@
 use pgdt_io::ByteRangeSource;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::num::NonZeroU64;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -24,7 +23,7 @@ use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::LocalFileSource;
 use pgdt_mapping::statistics::{
-    StatisticsRequest, StatisticsSelection, StatisticsSizing, StatisticsTerms,
+    RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing, StatisticsTerms,
 };
 use pgdt_mapping::{MapRun, map_file};
 use pgdt_model::DumpIndex;
@@ -77,7 +76,7 @@ static ALLOCATOR: Counting = Counting;
 fn request(group_size: u64) -> StatisticsRequest {
     StatisticsRequest {
         selection: StatisticsSelection::DATA,
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(group_size).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(group_size).unwrap()),
     }
 }
 

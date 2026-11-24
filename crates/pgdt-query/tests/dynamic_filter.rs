@@ -15,7 +15,6 @@
 //! the one holding `990` has a maximum below it.
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU64;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,7 +26,9 @@ use pgdt_dump::cache::{self, CacheMode};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
-use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSelection, StatisticsSizing};
+use pgdt_mapping::statistics::{
+    RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+};
 use pgdt_model::{BoundsSet, DumpIndex, Sortedness, StatisticsView};
 use pgdt_query::{Dump, DynamicFilter, Expr, Predicate, PredicateOp, QueryOptions, RowEvaluation};
 
@@ -101,7 +102,7 @@ async fn mapped(dump: &Path, group_size: u64) -> DumpIndex {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(group_size).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(group_size).unwrap()),
     };
     let cache = CacheMode::enabled(cache::colocated_path(dump));
     let run = map_file(

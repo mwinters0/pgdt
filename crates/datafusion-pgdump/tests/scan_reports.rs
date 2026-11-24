@@ -9,7 +9,6 @@
 //! them both prunes groups and stops early in the group it keeps, as the
 //! library's own `tests/pruning.rs` has it.
 
-use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -23,7 +22,9 @@ use datafusion_pgdump::{
 };
 use pgdt_fixtures::{parsed_copy, statistics_fixture};
 use pgdt_io::Allowance;
-use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSelection, StatisticsSizing};
+use pgdt_mapping::statistics::{
+    RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+};
 use pgdt_model::{DiagnosticSink, Finding, Severity};
 use pgdt_query::TableSelector;
 use pgdt_query::{PlanNote, PlanNoteKind};
@@ -42,7 +43,7 @@ const TAKEN_WHOLE: u64 = 1 << 20;
 async fn gathered_copy(dir: &Path) -> PathBuf {
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(SMALL_GROUP).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(SMALL_GROUP).unwrap()),
     };
     parsed_copy(&statistics_fixture(16, "default"), dir, &request).await
 }

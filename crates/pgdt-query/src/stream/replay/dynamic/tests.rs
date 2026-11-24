@@ -23,7 +23,9 @@ async fn a_dynamic_stop_is_armed_only_where_a_row_can_pass_it() {
     use crate::predicate::Predicate;
     use pgdt_io::LocalFileSource;
     use pgdt_mapping::map_file;
-    use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSelection, StatisticsSizing};
+    use pgdt_mapping::statistics::{
+        RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+    };
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ascending.sql");
@@ -39,7 +41,7 @@ async fn a_dynamic_stop_is_armed_only_where_a_row_can_pass_it() {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
-        sizing: StatisticsSizing::Stated(std::num::NonZeroU64::new(64).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(64).unwrap()),
     };
     let run = map_file(
         CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),

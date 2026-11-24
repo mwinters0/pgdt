@@ -20,6 +20,7 @@ mod test_support;
 
 pub use self::account::{StatisticsHeld, StatisticsTerms};
 pub use self::request::{
-    BLOCK_MAX_ROW_GROUPS, ROW_GROUP_DEFAULT_MIN_ROWS, ROW_GROUP_DEFAULT_SIZE_BYTES,
-    StatisticsLevel, StatisticsRequest, StatisticsSelection, StatisticsSizing, StatisticsTarget,
+    BLOCK_MAX_ROW_GROUPS, ROW_GROUP_DEFAULT_MIN_ROWS, ROW_GROUP_DEFAULT_SIZE_BYTES, RowGroupSize,
+    RowGroupSizeError, StatisticsLevel, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+    StatisticsTarget,
 };

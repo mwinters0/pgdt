@@ -29,7 +29,6 @@
 //! ties at the cut are the TopK's to break however it likes.
 
 use std::collections::BTreeSet;
-use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -46,7 +45,9 @@ use datafusion::physical_plan::{ExecutionPlan, ExecutionPlanProperties, collect,
 use datafusion::prelude::{SessionConfig, SessionContext};
 use datafusion_pgdump::{PgDump, PgDumpOptions, PgDumpSettings, Refusal, register_dump};
 use pgdt_fixtures::{all_fixtures, fixtures_root, holds_inserts, parsed_copy};
-use pgdt_mapping::statistics::{StatisticsRequest, StatisticsSelection, StatisticsSizing};
+use pgdt_mapping::statistics::{
+    RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+};
 use pgdt_model::Finding;
 use pgdt_query::RowEvaluation;
 use pgdt_query::TableSelector;
@@ -78,7 +79,7 @@ const SMALL_GROUP: u64 = 1024;
 fn small_groups() -> StatisticsRequest {
     StatisticsRequest {
         selection: StatisticsSelection::DATA,
-        sizing: StatisticsSizing::Stated(NonZeroU64::new(SMALL_GROUP).unwrap()),
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(SMALL_GROUP).unwrap()),
     }
 }
 
