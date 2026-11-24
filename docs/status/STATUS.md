@@ -154,10 +154,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`8.4.3`'s remainder is two rows, `8.4.7` then `8.4.8`**, the slice split by its review
-  ([history](history/2026-11-24.md), "`8.4.3` split, `8.4.7` and `8.4.8` earned"). The call: a value a run's column is
-  refused reaching its observer landed as `8.4.3`; the raise at a statement's close and its naming became `8.4.7`, and a
-  run keeping nothing checking its written rows `8.4.8`, after it. Why: each reworks a tested path, and `8.4.8` needs to
-  know a statement unread as it closes, so it builds on `8.4.7` with no interim raise at the run's end. Reconsidering:
-  `8.4.7` and `8.4.8` as one row, as the review that amended `8.4.3` bundled them, lands both in one review.
