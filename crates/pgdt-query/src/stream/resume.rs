@@ -39,9 +39,10 @@ pub(super) struct InCopyResume {
     pub(super) header_offset: u64,
     pub(super) rows_in_block: u64,
     pub(super) database: Option<String>,
-    /// Whether the block is an `INSERT` run, which a resume reads again from
-    /// its start, passing by `rows_in_block` tuples
-    /// (`docs/design/decisions.md`, "D185").
+    /// Whether the block is an `INSERT` run, which a resume enters at the
+    /// checkpoint before the token's offset, passing by the tuples before it
+    /// (`docs/design/decisions.md`, "D185"), where a `COPY` block's scanner
+    /// resumes at the offset itself.
     pub(super) in_run: bool,
 }
 

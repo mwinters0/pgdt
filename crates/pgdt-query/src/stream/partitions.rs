@@ -318,8 +318,10 @@ impl TablePartitions {
             .matches
             .iter()
             .filter(|block| block.address.end_offset > token.offset)
-            .flat_map(|block| plan.segments(block))
-            .filter_map(|segment| segment.resumed_at(token.offset))
+            .flat_map(|block| {
+                let segments = plan.segments(block).into_iter();
+                segments.filter_map(|segment| segment.resumed_at(block, token.offset))
+            })
             .collect();
         // The plan's own notes, not the cut's: one stream reads them.
         let settled = self.settled(plan.notes().collect());
@@ -406,7 +408,7 @@ impl TablePartitions {
                 continue;
             }
             let (header, address, record) = (&block.header, &block.address, &block.record);
-            let at = (header, address, block.syntax);
+            let at = (header, address);
             let Some(mut dynamic) = DynamicBlock::new(at, record, &self.plan) else {
                 continue;
             };

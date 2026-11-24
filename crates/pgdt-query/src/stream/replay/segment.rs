@@ -6,26 +6,29 @@ use std::ops::Range;
 use pgdt_core::BlockHeader;
 use pgdt_core::Result;
 use pgdt_io::ByteRangeSource;
-use pgdt_model::{Block, BlockAddress, RowSyntax};
+use pgdt_model::{Block, BlockAddress, RowSyntax, RunCheckpoint};
 
 /// What state a [`Segment`]'s scanner starts in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::stream) enum SegmentEntry {
-    /// Outside a block, at [`Segment::start`] — the `COPY` header line for a
+    /// Outside a block, at its address — the `COPY` header line for a
     /// whole block, so the header the scanner reads is what resolves the
-    /// schema, or an `INSERT` run's first `INSERT INTO`, which is read only
-    /// so. Also how a [`ResumeToken`](crate::stream::resume::ResumeToken) that paused *between* blocks
-    /// re-enters.
+    /// schema, or an `INSERT` run's first `INSERT INTO`. Also how a
+    /// [`ResumeToken`](crate::stream::resume::ResumeToken) that paused
+    /// *between* blocks re-enters.
     Header,
-    /// Inside the block's data: reading begins at the first row boundary
-    /// after [`Segment::start`], and the schema comes from the map's own
-    /// copy of the header, no header line being in range.
+    /// Inside a `COPY` block's data: reading begins at the first row
+    /// boundary after [`Segment::start`], and the schema comes from the
+    /// map's own copy of the header, no header line being in range.
     Interior,
+    /// Inside an `INSERT` run's data, at the checkpoint the map recorded
+    /// nearest before the first tuple the piece owns — block-relative, as
+    /// the record holds it — its statement's head read from the source
+    /// first (`docs/design/decisions.md`, "D181", "D185").
+    Checkpoint(RunCheckpoint),
 }
 
-/// One contiguous piece of one block that a sub-stream replays: a `COPY`
-/// block's, or an `INSERT` run's whole, which no piece starts inside
-/// (`docs/design/decisions.md`, "D185").
+/// One contiguous piece of one block that a sub-stream replays.
 ///
 /// **The two offsets are not a byte range, and the difference is what makes
 /// the pieces tile** (`docs/design/decisions.md`, "D51"). `start` is where the
@@ -34,6 +37,12 @@ pub(in crate::stream) enum SegmentEntry {
 /// piece runs through the line that *ends* at the first LF at or after
 /// `limit`, which is the row the next piece's search then skips. So a row
 /// straddling a cut belongs to the piece before it, once.
+///
+/// **An `INSERT` run's piece owns the tuples starting in `(start, limit]`**
+/// — from the run's first where `start` is at or before its data — and is
+/// entered at its first statement or a checkpoint, never at an LF, a literal
+/// holding one ([`Self::owns`]; "D185"): the tuples between the checkpoint
+/// and its first are read and passed by.
 #[derive(Debug, Clone)]
 pub(in crate::stream) struct Segment {
     /// What the block this piece is of holds rows of, cloned rather than
@@ -47,7 +56,8 @@ pub(in crate::stream) struct Segment {
     /// it from the
     /// [`TablePartitions`](crate::stream::partitions::TablePartitions) holding
     /// it — and a plan's cuts, which a dynamic filter's cut copies again, hold
-    /// a segment per piece.
+    /// a segment per piece; a run's piece holds the one checkpoint it enters
+    /// at.
     pub(in crate::stream) address: BlockAddress,
     /// How that block's rows are written, which a run's reader resumes under.
     pub(in crate::stream) syntax: RowSyntax,
@@ -57,54 +67,52 @@ pub(in crate::stream) struct Segment {
 }
 
 impl Segment {
-    /// The piece of `block` from `start` to `limit`, entered as `entry`.
-    pub(in crate::stream) fn new(
-        block: &Block,
-        start: u64,
-        limit: u64,
-        entry: SegmentEntry,
-    ) -> Self {
-        let (header, address, syntax) = (block.header.clone(), block.address, block.syntax);
-        Segment { header, address, syntax, start, limit, entry }
-    }
-
     /// The piece of `block` replaying `run`, a range in segment terms: the
     /// run that begins before the block's first row starts at its header, as
-    /// a whole block's first piece does, and any other inside its data.
+    /// a whole block's first piece does, and any other inside its data — an
+    /// `INSERT` run's at the checkpoint before its first tuple.
     pub(in crate::stream) fn over(block: &Block, run: Range<u64>) -> Self {
-        let (start, entry) = if run.start < block.address.data_offset {
-            (block.address.header_offset, SegmentEntry::Header)
-        } else {
-            (run.start, SegmentEntry::Interior)
-        };
-        Segment::new(block, start, run.end, entry)
+        let (header, address, syntax) = (block.header.clone(), block.address, block.syntax);
+        let (start, entry) = entered(block, run.start);
+        Segment { header, address, syntax, start, limit: run.end, entry }
     }
 
     /// This piece as a stream resuming at `offset` — a row's start, or 0 —
-    /// replays it: `None` where every row it owns lies before `offset`, and
-    /// starting at `offset`'s row where the piece began before it. A piece
-    /// begun at its block's header is then entered inside the data — but an
-    /// `INSERT` run's, which is entered at its start, the replay passing by
-    /// the tuples the token says were read.
-    pub(in crate::stream) fn resumed_at(mut self, offset: u64) -> Option<Self> {
+    /// replays it, `block` the block it is of: `None` where every row it
+    /// owns lies before `offset`, and starting at `offset`'s row where the
+    /// piece began before it — entered inside a `COPY` block's data, or at
+    /// the checkpoint before that row in an `INSERT` run.
+    pub(in crate::stream) fn resumed_at(mut self, block: &Block, offset: u64) -> Option<Self> {
         let Some(search) = offset.checked_sub(1) else { return Some(self) };
         if self.limit < offset {
             return None;
         }
-        if self.start < search && !self.syntax.is_insert() {
-            self.start = search;
-            self.entry = SegmentEntry::Interior;
+        if self.start < search && !(self.syntax.is_insert() && search <= block.address.data_offset)
+        {
+            (self.start, self.entry) = entered(block, search);
         }
         Some(self)
     }
 
     /// The rest of this piece from `start`, the search start of a group
-    /// inside its data ([`DynamicRead::at_row`](super::dynamic::DynamicRead::at_row)): entered there, its limit
-    /// unchanged.
-    pub(in crate::stream) fn rest_from(&self, start: u64) -> Self {
-        debug_assert!(!self.syntax.is_insert(), "a run is entered at its start alone");
+    /// inside its data ([`DynamicRead::at_row`](super::dynamic::DynamicRead::at_row)): entered there, or at the
+    /// checkpoint before its first tuple in an `INSERT` run, `checkpoints`
+    /// its record's — its limit unchanged.
+    pub(in crate::stream) fn rest_from(&self, start: u64, checkpoints: &[RunCheckpoint]) -> Self {
         let (header, address, syntax) = (self.header.clone(), self.address, self.syntax);
-        Segment { header, address, syntax, start, limit: self.limit, entry: SegmentEntry::Interior }
+        let entry = match syntax {
+            RowSyntax::Copy => SegmentEntry::Interior,
+            RowSyntax::Insert { .. } => in_run(&address, checkpoints, start),
+        };
+        Segment { header, address, syntax, start, limit: self.limit, entry }
+    }
+
+    /// **Whether this piece owns the tuple of its `INSERT` run starting at
+    /// `offset`**: one in `(start, limit]`, or at or before `limit` where
+    /// the piece starts at or before the run's data, which holds the run's
+    /// first — never past `limit`, the next piece's.
+    pub(in crate::stream) fn owns(&self, offset: u64) -> bool {
+        (self.start <= self.address.data_offset || offset > self.start) && offset <= self.limit
     }
 
     /// The bytes this piece is responsible for, for balancing sub-streams
@@ -115,6 +123,64 @@ impl Segment {
     pub(in crate::stream) fn weight(&self) -> u64 {
         self.limit.saturating_sub(self.start.max(self.address.data_offset))
     }
+}
+
+/// Where a piece of `block` whose search starts at `start` begins, and how
+/// it is entered ([`Segment::over`]): at the block's header where `start` is
+/// before its data — or, for an `INSERT` run, at or on its data's first
+/// byte, which no search inside it starts on — and otherwise inside it.
+fn entered(block: &Block, start: u64) -> (u64, SegmentEntry) {
+    let address = &block.address;
+    match block.syntax {
+        RowSyntax::Copy if start < address.data_offset => {
+            (address.header_offset, SegmentEntry::Header)
+        }
+        RowSyntax::Copy => (start, SegmentEntry::Interior),
+        RowSyntax::Insert { .. } if start <= address.data_offset => {
+            (address.header_offset, SegmentEntry::Header)
+        }
+        RowSyntax::Insert { .. } => (start, in_run(address, &block.record.checkpoints, start)),
+    }
+}
+
+/// How a piece of the `INSERT` run at `address` whose search starts at
+/// `start`, inside its data, is entered: at the last of `checkpoints` at or
+/// before the first tuple it can own, the byte past `start`, or at the run's
+/// first statement where none is.
+fn in_run(address: &BlockAddress, checkpoints: &[RunCheckpoint], start: u64) -> SegmentEntry {
+    let first = (start + 1).saturating_sub(address.data_offset);
+    let before = checkpoints.partition_point(|checkpoint| checkpoint.offset <= first);
+    before
+        .checked_sub(1)
+        .map_or(SegmentEntry::Header, |at| SegmentEntry::Checkpoint(checkpoints[at]))
+}
+
+/// The search bounds in `pieces` — a range of `block`'s cut into pieces
+/// tiling it, in segment terms — each but the range's own moved on to just
+/// before the next of an `INSERT` run's checkpoints, the empty pieces that
+/// leaves dropped, so every piece but a range's first is entered at the
+/// tuple it owns first; a `COPY` block's pieces as they are
+/// (`docs/design/decisions.md`, "D185").
+pub(in crate::stream) fn on_checkpoints(block: &Block, pieces: Vec<Range<u64>>) -> Vec<Range<u64>> {
+    if !block.syntax.is_insert() || pieces.len() < 2 {
+        return pieces;
+    }
+    let (first, last) = (pieces[0].start, pieces[pieces.len() - 1].end);
+    if first >= last {
+        return pieces;
+    }
+    let data = block.address.data_offset;
+    let checkpoints = &block.record.checkpoints;
+    let mut bounds = vec![first];
+    for piece in &pieces[1..] {
+        let past = piece.start.saturating_sub(data);
+        let at = checkpoints.partition_point(|checkpoint| checkpoint.offset <= past);
+        let bound = checkpoints.get(at).map_or(last, |checkpoint| data + checkpoint.offset - 1);
+        bounds.push(bound.clamp(first, last));
+    }
+    bounds.push(last);
+    bounds.dedup();
+    bounds.windows(2).map(|w| w[0]..w[1]).collect()
 }
 
 /// The offset of the first row boundary after `from`, searching no

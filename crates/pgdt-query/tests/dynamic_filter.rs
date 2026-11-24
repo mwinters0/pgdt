@@ -406,6 +406,40 @@ async fn a_state_moving_inside_a_group_is_read_at_the_next_chunk() {
     }
 }
 
+/// **A dynamic filter skips an `INSERT` run's groups as a block's**
+/// (`docs/design/decisions.md`, "D185"): over every `INSERT` set of the
+/// `statistics` fixture, under `id >= 990` the replay emits the rows the
+/// state keeps and skips every group before the bound's, serially and split
+/// — the cut over the kept groups entering the run at their checkpoints —
+/// and a state moving mid-run skips from the next group the replay enters,
+/// each entered at the checkpoint its first tuple is.
+#[tokio::test]
+async fn a_dynamic_filter_skips_a_run_s_groups_as_a_block_s() {
+    for version in VERSIONS {
+        for set in pgdt_fixtures::INSERT_FLAG_SETS {
+            let (_dir, dump) = sandboxed(&statistics_fixture(version, set), "dump.sql");
+            let index = mapped(&dump, SMALL_GROUP).await;
+            let at = format!("pg_dump {version} {set}");
+            let (below, _) = groups_below(&index, 990);
+            assert!(below > 10, "{at}: {below} group(s) below the bound");
+            let at_least = || term("id", PredicateOp::Ge, "990");
+            for jobs in [1, SPLIT_JOBS] {
+                let found =
+                    run(&dump, &index, jobs, true, Some(Moving::constant(at_least()))).await;
+                assert_eq!(found.ids, (990..=1000).collect::<Vec<_>>(), "{at}: {jobs} job(s)");
+                assert_eq!(found.pruned, below, "{at}: {jobs} job(s)");
+            }
+            let moving = Moving::new(Expr::default(), at_least(), 4);
+            let moved = run(&dump, &index, 1, true, Some(moving)).await;
+            let jump = moved.ids.windows(2).position(|pair| pair[1] != pair[0] + 1).unwrap() + 1;
+            let (head, tail) = moved.ids.split_at(jump);
+            assert!(head.iter().copied().eq(1..=head.len() as i32), "{at}: {head:?}");
+            assert_eq!(tail, (990..=1000).collect::<Vec<_>>(), "{at}");
+            assert!(moved.pruned > 0 && moved.pruned < below, "{at}: {moved:?}");
+        }
+    }
+}
+
 /// **A state read inside a group acts as one read at its entry does**
 /// (`docs/design/decisions.md`, "D93"): moving to one ruling the group out,
 /// the rest of it is skipped rather than read and dropped a row at a time,

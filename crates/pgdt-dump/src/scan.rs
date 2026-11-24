@@ -58,7 +58,7 @@ use crate::lex::{Region, opens_with_line_comment, standard_conforming_strings};
 use pgdt_core::{BlockHeader, is_terminator, parse_copy_header};
 use pgdt_core::{Error, LINE_BOUND, LineOf, Result, RowEndingRefusal};
 use pgdt_model::internal::BlockIdExt;
-use pgdt_model::{Block, BlockId, FileLine, RunCheckpoint, StandardStrings};
+use pgdt_model::{BlockAddress, BlockId, FileLine, RowSyntax, RunCheckpoint, StandardStrings};
 
 pub use self::chunked::{
     ChunkCarry, ChunkEvents, ChunkPass, ChunkedScanner, Drawing, FieldFold, GivenUp, LineMapping,
@@ -630,24 +630,25 @@ impl Scanner {
         }
     }
 
-    /// **Resume scanning inside the `INSERT` run `block` holds, at
-    /// `checkpoint`**, its table declaring `declared` and `head` the bytes
+    /// **Resume scanning inside the `INSERT` run holding rows of `header` at
+    /// `address`, written as `syntax` says, at `checkpoint`**, its table
+    /// declaring `declared` and `head` the bytes
     /// its checkpoint's statement's head spans ([`RunCheckpoint::head`]),
     /// none at a `DEFAULT VALUES` one: the tuple there is the next it hands out,
     /// read as the pass that placed it read it, and the run's lines are
     /// numbered from the checkpoint's (`docs/design/decisions.md`, "D181").
-    /// `None` where `block` is no run or `head` reads as no statement's head.
-    /// Like a scanner resumed inside a `COPY` block, it reads to the run's
-    /// end, which its read loop bounds.
+    /// `None` where `syntax` is no run's or `head` reads as no statement's
+    /// head. Like a scanner resumed inside a `COPY` block, it reads to the
+    /// run's end, which its read loop bounds.
     pub fn resume_in_run(
-        block: &Block,
+        (header, address, syntax): (&BlockHeader, &BlockAddress, RowSyntax),
         checkpoint: &RunCheckpoint,
         declared: Option<Vec<DeclaredColumn>>,
         head: &[u8],
     ) -> Option<Self> {
-        let run = Run::resumed(block, checkpoint, declared, head)?;
-        let offset = block.address.data_offset + checkpoint.offset;
-        let line = block.address.line.after(checkpoint.lines);
+        let run = Run::resumed((header, address, syntax), checkpoint, declared, head)?;
+        let offset = address.data_offset + checkpoint.offset;
+        let line = address.line.after(checkpoint.lines);
         // The setting the run opened under, as its tag records (D179).
         let mut scanner = Self::resume(offset, None, run.strings(), line);
         scanner.state = State::InRun(Box::new(run));

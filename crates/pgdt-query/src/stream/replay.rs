@@ -1,8 +1,9 @@
 //! Pass 2, for one sub-stream: replaying its segments in file order, and a
 //! block made active — at a `COPY` header or an `INSERT` run's first
 //! statement the scanner read, inside a block where a piece of it starts (a
-//! partition's, a pruned run's, or one a dynamic filter skips to), or where a
-//! token resumes — with what the loop records of where it is.
+//! partition's, a pruned run's, or one a dynamic filter skips to), at an
+//! `INSERT` run's checkpoint, or where a token resumes — with what the loop
+//! records of where it is.
 
 pub(super) mod dynamic;
 pub(super) mod partition;
@@ -135,17 +136,13 @@ pub(super) fn replay<'a>(
             Emits::new(&shared, resume.as_ref().map_or(0, |t| t.rows_emitted), fingerprint);
         // Where a token paused inside a `COPY` block, and which block: its
         // scanner resumes the first segment only where that segment holds the
-        // pause.
-        let in_copy = resume.as_ref().and_then(|t| t.in_copy.as_ref().map(|ic| (t, ic)));
-        let paused_in = in_copy
+        // pause. One paused inside an `INSERT` run is resumed by its segment,
+        // entered at the checkpoint before the pause (`Segment::resumed_at`).
+        let paused_in = resume
+            .as_ref()
+            .and_then(|t| t.in_copy.as_ref().map(|ic| (t, ic)))
             .filter(|(_, in_copy)| !in_copy.in_run)
             .map(|(token, in_copy)| (token.offset, in_copy.block));
-        // Where one paused inside an `INSERT` run: the run is read again from
-        // its start, the tuples read before the pause passed by
-        // (`docs/design/decisions.md`, "D185").
-        let mut run_skip = in_copy
-            .filter(|(_, in_copy)| in_copy.in_run)
-            .map(|(_, in_copy)| (in_copy.block, in_copy.rows_in_block));
 
         // Only the first segment can start mid-row (a resumed stream paused
         // between two of one block's rows); its scanner and in-flight batcher
@@ -193,10 +190,8 @@ pub(super) fn replay<'a>(
             let block_database = plan.database.clone();
             let stop = plan.stops.get(&id);
             if let Some(dynamic) = dynamic.as_mut() {
-                dynamic.enter((header, &address, segment.syntax), &plan);
+                dynamic.enter((header, &address), &plan);
             }
-            // The tuples of this segment's run a token paused past.
-            let skip = run_skip.take().filter(|(paused, _)| *paused == id).map_or(0, |(_, n)| n);
 
             let resumes_here = paused_in.is_some_and(|(offset, paused)| {
                 paused == id
@@ -218,7 +213,35 @@ pub(super) fn replay<'a>(
                             RowSyntax::Insert { strings } => strings,
                             RowSyntax::Copy => COPY_ONLY,
                         };
-                        Scanner::resume(segment.start, None, strings, address.line)
+                        Scanner::resume(address.header_offset, None, strings, address.line)
+                    }
+                    // Inside an `INSERT` run, at a checkpoint: its
+                    // statement's head read first, the table declared as the
+                    // pass that mapped it declared it, and the run's tuples
+                    // counted on from the checkpoint's row.
+                    SegmentEntry::Checkpoint(checkpoint) => {
+                        let from = address.data_offset + checkpoint.statement;
+                        let head = read_exactly(source, from, checkpoint.head).await?;
+                        let declared = open_run(
+                            &header.qualified_name(),
+                            plan.metadata.as_deref(),
+                            block_database.as_deref(),
+                        );
+                        let at = (header, &address, segment.syntax);
+                        let scanner = Scanner::resume_in_run(at, &checkpoint, declared, &head)
+                            .ok_or_else(|| moved(address.header_offset))?;
+                        let mut opened = activate(
+                            id,
+                            (header.clone(), address.header_offset, segment.syntax),
+                            block_database.clone(),
+                            &plan,
+                            max_rows,
+                        )?;
+                        if let Some(run) = opened.run.as_mut() {
+                            run.tuples = checkpoint.row;
+                        }
+                        active = Some(opened);
+                        scanner
                     }
                     SegmentEntry::Interior => {
                         debug_assert!(!segment.syntax.is_insert(), "a run is entered at its start");
@@ -242,7 +265,7 @@ pub(super) fn replay<'a>(
                         match skip {
                             Skip::Read => {}
                             Skip::To(start) => {
-                                queue.push_front(segment.rest_from(start));
+                                queue.push_front(segment.rest_from(start, &[]));
                                 continue;
                             }
                             Skip::Rest => continue,
@@ -276,12 +299,18 @@ pub(super) fn replay<'a>(
             // Where the rest of this segment is searched from, where a
             // dynamic filter ruled out the group its next row starts.
             let mut rest_from: Option<u64> = None;
+            // The first tuple of an `INSERT` run this segment read and does
+            // not own — past its limit, or in a group a dynamic filter rules
+            // out — where a token past its last batch resumes.
+            let mut unowned: Option<u64> = None;
 
             loop {
                 // The state is read again at each chunk taken, where it has
                 // moved, and a group it now rules out ends the segment before
-                // the chunk is read (`docs/design/decisions.md`, "D93").
-                if let Some(dynamic) = dynamic.as_mut() {
+                // the chunk is read (`docs/design/decisions.md`, "D93") — but
+                // inside a statement holding a refused field, which is read
+                // to its close.
+                if let Some(dynamic) = dynamic.as_mut().filter(|_| !draining(active.as_ref())) {
                     match dynamic.at_chunk(
                         chunked.scanner().position(),
                         seg_start,
@@ -360,8 +389,12 @@ pub(super) fn replay<'a>(
                         event,
                         Event::Row(_) | Event::StreamedRow(_) | Event::RunTuple(_)
                     );
-                    let at_row =
-                        counted || matches!(event, Event::CopyStart(_) | Event::RunStart(_));
+                    // A run's tuple is asked of a dynamic filter as it is
+                    // read, its next one's start being unknown here.
+                    let at_row = matches!(
+                        event,
+                        Event::Row(_) | Event::StreamedRow(_) | Event::CopyStart(_)
+                    );
                     match event {
                         Event::CopyStart(start) => {
                             let opened = activate(
@@ -521,10 +554,10 @@ pub(super) fn replay<'a>(
                                 )?;
                             }
                         }
-                        // An `INSERT` run's segment is the whole run, entered
-                        // at its first statement: its table declared as the
-                        // pass that mapped it declared it, so its tuples are
-                        // written in the columns its block lists.
+                        // An `INSERT` run's segment entered at its first
+                        // statement: its table declared as the pass that
+                        // mapped it declared it, so its tuples are written
+                        // in the columns its block lists.
                         Event::RunStart(start) => {
                             if start.offset != address.data_offset {
                                 Err(moved(address.header_offset))?;
@@ -533,31 +566,55 @@ pub(super) fn replay<'a>(
                             let qualified = start.qualified_name();
                             let database = block_database.as_deref();
                             chunk.declare_run(open_run(&qualified, metadata, database));
-                            let mut opened = activate(
+                            let opened = activate(
                                 id,
                                 (header.clone(), address.header_offset, segment.syntax),
                                 block_database.clone(),
                                 &plan,
                                 max_rows,
                             )?;
-                            if let Some(run) = opened.run.as_mut() {
-                                run.skip = skip;
-                            }
                             active = Some(opened);
                         }
                         Event::RunTuple(tuple) => {
                             let Some(open) = active.as_mut() else { continue };
                             let Some(run) = open.run.as_mut() else { continue };
-                            run.tuples += 1;
-                            if run.skip > 0 {
-                                run.skip -= 1;
-                                continue;
-                            }
                             // A statement holding a refused field is failed
-                            // as it closes; its later rows are not read.
+                            // as it closes; its later rows are not read, but
+                            // the statement is, past any limit or skip.
                             if run.refused.is_some() {
+                                run.tuples += 1;
                                 continue;
                             }
+                            // A tuple past the segment's limit is the next
+                            // segment's, so this one ends before it.
+                            if tuple.offset > seg_limit {
+                                (past_limit, unowned) = (true, Some(tuple.offset));
+                                break;
+                            }
+                            // One ahead of the segment's first, between the
+                            // checkpoint it entered at and its start, an
+                            // earlier segment's.
+                            if !segment.owns(tuple.offset) {
+                                run.tuples += 1;
+                                continue;
+                            }
+                            // The next row is this segment's: where it enters
+                            // a group a dynamic filter rules out, the segment
+                            // ends before it.
+                            if let Some(dynamic) = dynamic.as_mut() {
+                                let skip =
+                                    dynamic.at_row(tuple.offset, seg_start, seg_limit, semantics);
+                                match skip {
+                                    Skip::Read => {}
+                                    Skip::To(start) => rest_from = Some(start),
+                                    Skip::Rest => {}
+                                }
+                                if !matches!(skip, Skip::Read) {
+                                    (past_limit, unowned) = (true, Some(tuple.offset));
+                                    break;
+                                }
+                            }
+                            run.tuples += 1;
                             if !run.founded {
                                 if chunk.run_columns().as_ref() != Some(&header.columns) {
                                     Err(moved(address.header_offset))?;
@@ -699,8 +756,11 @@ pub(super) fn replay<'a>(
                     // The line just consumed ended at or past this
                     // segment's limit, so it was its last. Checked after
                     // the event, the straddling row being *this*
-                    // segment's.
-                    if past_limit || chunk.scanner().position() > seg_limit {
+                    // segment's. A statement holding a refused field is
+                    // read on to its close, which fails the read.
+                    if (past_limit || chunk.scanner().position() > seg_limit)
+                        && !draining(active.as_ref())
+                    {
                         past_limit = true;
                         break;
                     }
@@ -735,7 +795,7 @@ pub(super) fn replay<'a>(
                 // this loop's.
                 chunks.release_through(chunk_end);
 
-                if past_limit || chunked.at_end() {
+                if (past_limit && !draining(active.as_ref())) || chunked.at_end() {
                     break;
                 }
             }
@@ -751,7 +811,8 @@ pub(super) fn replay<'a>(
                 }
             }
             if let Some(start) = rest_from {
-                queue.push_front(segment.rest_from(start));
+                let checkpoints = dynamic.as_ref().map_or(&[][..], |d| d.checkpoints(id));
+                queue.push_front(segment.rest_from(start, checkpoints));
             }
 
             // A segment that stopped at its limit rather than at the block's
@@ -759,11 +820,12 @@ pub(super) fn replay<'a>(
             // clears the block state either way, the next segment possibly
             // being a different block with a different schema. Its token
             // carries no in-copy state: a resume re-enters the block's data at
-            // its offset as an interior piece (`Segment::resumed_at`).
+            // its offset as an interior piece, or a run at the checkpoint
+            // before the first tuple it did not own (`Segment::resumed_at`).
             if let Some(mut open) = active.take()
                 && !open.batcher.is_empty()
             {
-                let at = chunked.scanner().position();
+                let at = unowned.unwrap_or_else(|| chunked.scanner().position());
                 yield emits.emit(&mut open.batcher, &mut chunks, &mut holder, at, None)?;
             }
         }
@@ -870,16 +932,41 @@ impl RefusedField {
     }
 }
 
-/// **Where a replay stands in the `INSERT` run its block is**: the tuples
-/// read, those a token paused past still to pass by, whether its columns
-/// were checked against its block's, and the refused field its statement
-/// in flight fails on.
+/// **Where a replay stands in the `INSERT` run its block is**: the run's
+/// tuples read — from its first, or the checkpoint it was entered at —
+/// whether its columns were checked against its block's, and the refused
+/// field its statement in flight fails on.
 #[derive(Default)]
 struct RunRead {
     tuples: u64,
-    skip: u64,
     founded: bool,
     refused: Option<RefusedField>,
+}
+
+/// Whether `active` is an `INSERT` run whose statement in flight holds a
+/// refused field the read fails on as the statement closes
+/// (`docs/design/decisions.md`, "D183"): read on to that close past any
+/// limit, stop or skip, so a segment ending inside the statement still
+/// fails the read.
+fn draining(active: Option<&Active>) -> bool {
+    active.and_then(|open| open.run.as_ref()).is_some_and(|run| run.refused.is_some())
+}
+
+/// `len` bytes of `source` from `offset`, read whole: a run's checkpoint's
+/// statement head, which the map recorded, so a source short of it no
+/// longer holds the run it mapped.
+async fn read_exactly(source: &dyn ByteRangeSource, offset: u64, len: u64) -> Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
+    while (bytes.len() as u64) < len {
+        let at = offset + bytes.len() as u64;
+        let want = usize::try_from(len - bytes.len() as u64).unwrap_or(usize::MAX);
+        let read = source.read_range(at, want).await?;
+        if read.is_empty() {
+            return Err(Error::CachedBlockChanged { path: None, header_offset: offset });
+        }
+        bytes.extend_from_slice(&read);
+    }
+    Ok(bytes)
 }
 
 /// State for a block whose table matches the query — a `COPY` block's, or

@@ -765,8 +765,13 @@ fn every_fixture_run_resumes_at_each_checkpoint_as_it_was_read() {
                     }
                     let declared =
                         declared_of(metadata.database(None), &block.header.qualified_name());
-                    let scanner = Scanner::resume_in_run(block, &kept, declared, head)
-                        .unwrap_or_else(|| panic!("{shown}: no resume at {at}"));
+                    let scanner = Scanner::resume_in_run(
+                        (&block.header, &block.address, block.syntax),
+                        &kept,
+                        declared,
+                        head,
+                    )
+                    .unwrap_or_else(|| panic!("{shown}: no resume at {at}"));
                     let end = block.address.end_offset;
                     let chunked = ChunkedScanner::new(scanner, end, read);
                     let got = read_runs(chunked, &text[..end as usize], &metadata, stop);

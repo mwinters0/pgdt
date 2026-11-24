@@ -23,7 +23,7 @@ use pgdt_model::{
 };
 
 use super::partition::plan_partitions;
-use super::segment::{Segment, SegmentEntry};
+use super::segment::Segment;
 use crate::Predicate;
 use crate::batch::{Factor, column_factor};
 use crate::options::QueryOptions;
@@ -164,14 +164,11 @@ impl ReplayPlan {
     /// for an `INSERT` run they keep no group of ([`prune_blocks`]).
     pub(in crate::stream) fn segments(&self, block: &Block) -> Vec<Segment> {
         let Some(kept) = self.kept.get(&block.address.id()) else {
-            return vec![Segment::new(
-                block,
-                block.address.header_offset,
-                block.address.end_offset,
-                SegmentEntry::Header,
-            )];
+            let whole = block.address.header_offset..block.address.end_offset;
+            return vec![Segment::over(block, whole)];
         };
-        kept.iter().map(|run| Segment::over(block, run.clone())).collect()
+        let read = |run: &&Range<u64>| !(block.syntax.is_insert() && run.is_empty());
+        kept.iter().filter(read).map(|run| Segment::over(block, run.clone())).collect()
     }
 }
 
@@ -321,9 +318,9 @@ struct Pruned {
 /// statistic can rule out a row of a filter that keeps every one.
 ///
 /// **A block whose statistics keep every group is left out of `kept`**, so
-/// it is replayed exactly as an unpruned query replays it, bar its stop; so
-/// is an `INSERT` run they keep any group of, and one they keep none of is
-/// kept as no run of groups.
+/// it is replayed exactly as an unpruned query replays it, bar its stop. One
+/// they keep none of keeps the empty run on its header's LF, which an
+/// `INSERT` run's replay reads not at all ([`ReplayPlan::segments`]).
 fn prune_blocks(
     matches: &[Block],
     blocks: &BTreeMap<BlockId, PlannedBlock>,
@@ -338,7 +335,7 @@ fn prune_blocks(
     let mut value_bytes = vec![Some(0); fields];
     let (mut consulted, mut groups, mut skipped_groups, mut skipped_bytes) = (false, 0, 0, 0);
     for block in matches {
-        let mut pruning = blocks
+        let pruning = blocks
             .get(&block.address.id())
             .filter(|planned| query_options.use_statistics && planned.filter.reads_fields())
             .and_then(|planned| {
@@ -350,32 +347,16 @@ fn prune_blocks(
                     query_options.statistics_view(),
                 )
             });
-        // An `INSERT` run is read whole or not at all
-        // (`docs/design/decisions.md`, "D185"): one whose statistics keep a
-        // group is read as an unpruned block is, bar its stop.
-        if block.syntax.is_insert()
-            && let Some(read) = pruning.take_if(|p| p.skipped_groups < p.groups)
-        {
-            consulted = true;
-            groups += read.groups;
-            if let Some(stop) = read.stop {
-                stops.insert(block.address.id(), stop);
-            }
-        }
         let kept_groups = pruning.as_ref().map(|pruning| pruning.kept_groups.as_slice());
         let block_bytes = field_value_bytes(block, blocks.get(&block.address.id()), kept_groups);
         for (field, held) in value_bytes.iter_mut().enumerate() {
             *held = held.zip(block_bytes.get(field).copied().flatten()).map(|(a, b)| a + b);
         }
-        let Some(mut pruning) = pruning else {
+        let Some(pruning) = pruning else {
             rows += block.record.row_count;
             continue;
         };
         consulted = true;
-        // A run none of whose groups is kept is read not at all.
-        if block.syntax.is_insert() {
-            pruning.kept.clear();
-        }
         rows += pruning.kept_rows;
         groups += pruning.groups;
         skipped_groups += pruning.skipped_groups;

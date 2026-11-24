@@ -1,5 +1,5 @@
 use super::replay::plan::{PlannedReplay, plan_replay};
-use super::replay::segment::{Segment, SegmentEntry};
+use super::replay::segment::{Segment, SegmentEntry, on_checkpoints};
 use super::resume::query_fingerprint;
 use super::*;
 use crate::options::QueryOptions;
@@ -160,7 +160,7 @@ fn a_segment_resumes_from_the_row_its_pause_left() {
     let run = Segment::over(&block, 99..199);
     assert_eq!((run.start, run.entry), (99, SegmentEntry::Interior));
     let at = |segment: &Segment, offset| {
-        segment.clone().resumed_at(offset).map(|s| (s.start, s.limit, s.entry))
+        segment.clone().resumed_at(&block, offset).map(|s| (s.start, s.limit, s.entry))
     };
 
     assert_eq!(at(&run, 0), Some((99, 199, SegmentEntry::Interior)));
@@ -171,6 +171,68 @@ fn a_segment_resumes_from_the_row_its_pause_left() {
     assert_eq!(at(&run, 200), None);
     assert_eq!(at(&whole, 10), Some((10, 403, SegmentEntry::Header)));
     assert_eq!(at(&whole, 120), Some((119, 403, SegmentEntry::Interior)));
+}
+
+/// **An `INSERT` run's piece is entered at its first statement or at the
+/// last checkpoint before the first tuple it owns** — the tuples in
+/// `(start, limit]`, or from the run's first where it starts at or before
+/// the run's data — and a cut's inner bounds move on to just before a
+/// checkpoint (`docs/design/decisions.md`, "D185").
+#[test]
+fn a_run_s_piece_is_entered_at_a_checkpoint() {
+    let checkpoint = |offset: u64| pgdt_model::RunCheckpoint {
+        offset,
+        lines: offset / 10,
+        row: offset / 50,
+        statement: offset - 20,
+        head: 20,
+        place: 0,
+    };
+    let (early, late) = (checkpoint(200), checkpoint(500));
+    let block = Block {
+        syntax: pgdt_model::RowSyntax::Insert { strings: pgdt_model::StandardStrings::On },
+        header: pgdt_core::parse_copy_header(b"COPY public.t (id) FROM stdin;").unwrap(),
+        partition_root: None,
+        address: BlockAddress {
+            header_offset: 100,
+            line: pgdt_model::FileLine::FIRST,
+            data_offset: 100,
+            terminator_offset: 1000,
+            end_offset: 1000,
+        },
+        record: Arc::new(BlockRecord { checkpoints: vec![early, late], ..BlockRecord::default() }),
+    };
+    let entered = |run: std::ops::Range<u64>| {
+        let segment = Segment::over(&block, run);
+        (segment.start, segment.entry)
+    };
+    assert_eq!(entered(99..1000), (100, SegmentEntry::Header));
+    assert_eq!(entered(100..1000), (100, SegmentEntry::Header));
+    assert_eq!(entered(150..1000), (150, SegmentEntry::Header));
+    assert_eq!(entered(299..599), (299, SegmentEntry::Checkpoint(early)));
+    assert_eq!(entered(450..599), (450, SegmentEntry::Checkpoint(early)));
+    assert_eq!(entered(599..1000), (599, SegmentEntry::Checkpoint(late)));
+
+    let whole = Segment::over(&block, 100..1000);
+    assert!(whole.owns(100) && whole.owns(1000) && !whole.owns(1001));
+    let piece = Segment::over(&block, 299..599);
+    assert!(!piece.owns(299) && piece.owns(300) && piece.owns(599) && !piece.owns(600));
+    let resumed = |offset| {
+        let segment = whole.clone().resumed_at(&block, offset);
+        segment.map(|s| (s.start, s.entry))
+    };
+    assert_eq!(resumed(0), Some((100, SegmentEntry::Header)));
+    assert_eq!(resumed(101), Some((100, SegmentEntry::Header)));
+    assert_eq!(resumed(250), Some((249, SegmentEntry::Header)));
+    assert_eq!(resumed(650), Some((649, SegmentEntry::Checkpoint(late))));
+    assert_eq!(resumed(1001), None);
+    let rest = whole.rest_from(599, &block.record.checkpoints);
+    assert_eq!((rest.start, rest.limit, rest.entry), (599, 1000, SegmentEntry::Checkpoint(late)));
+
+    let pieces = vec![100..400, 400..700, 700..1000];
+    assert_eq!(on_checkpoints(&block, pieces), vec![100..599, 599..1000]);
+    let pieces = vec![100..250, 250..290, 290..1000];
+    assert_eq!(on_checkpoints(&block, pieces), vec![100..299, 299..1000]);
 }
 
 /// A sub-stream's resume token is stamped with the partition it came out

@@ -337,64 +337,87 @@ async fn a_refused_bare_number_fails_a_read_of_its_field() {
 }
 
 /// **A token pausing inside a run resumes it with no gap or repeat**, the
-/// run read again from its start and the tuples before the pause passed by
+/// run entered again at the checkpoint before the pause, or its first
+/// statement where none is, and the tuples between passed by
 /// (`docs/design/decisions.md`, "D185"), at each place a batch of one row
-/// ends.
+/// ends — over a map placing no checkpoint in it and one placing many.
 #[tokio::test]
 async fn a_token_paused_inside_a_run_resumes_it() {
     let path = fixture(18, "types", "rows-per-insert");
-    let dump = dump(&path).await;
-    let name = dump.tables().iter().max_by_key(|name| {
-        let table = dump.table(&TableSelector::from(*name)).unwrap().unwrap();
-        table.summary(&QueryOptions::default()).map_or(0, |summary| summary.rows)
-    });
-    let table = dump.table(&TableSelector::from(name.unwrap())).unwrap().unwrap();
-    let whole = read(&table, SchemaMode::Typed).await.unwrap();
-    assert!(whole.num_rows() > 3, "{}", whole.num_rows());
-    let options = QueryOptions { inheritance: Inheritance::Only, ..Default::default() };
-    let plan = table.plan(ReadOptions::default(), options, &arranged(1)).unwrap();
-    let schema = plan.resolved_schema().schema().clone();
-    for stop_after in 1..whole.num_rows() {
-        let mut stream = plan.in_file_order(1);
-        let mut batches = Vec::new();
-        for _ in 0..stop_after {
-            batches.push(stream.next().await.unwrap().unwrap());
+    for dump in [dump(&path).await, grouped(&path, 256).await] {
+        let name = dump.tables().iter().max_by_key(|name| {
+            let table = dump.table(&TableSelector::from(*name)).unwrap().unwrap();
+            table.summary(&QueryOptions::default()).map_or(0, |summary| summary.rows)
+        });
+        let table = dump.table(&TableSelector::from(name.unwrap())).unwrap().unwrap();
+        let whole = read(&table, SchemaMode::Typed).await.unwrap();
+        assert!(whole.num_rows() > 3, "{}", whole.num_rows());
+        let options = QueryOptions { inheritance: Inheritance::Only, ..Default::default() };
+        let plan = table.plan(ReadOptions::default(), options, &arranged(1)).unwrap();
+        let schema = plan.resolved_schema().schema().clone();
+        for stop_after in 1..whole.num_rows() {
+            let mut stream = plan.in_file_order(1);
+            let mut batches = Vec::new();
+            for _ in 0..stop_after {
+                batches.push(stream.next().await.unwrap().unwrap());
+            }
+            let token = stream.resume_token();
+            drop(stream);
+            let mut resumed = plan.resume(token, 1).unwrap();
+            while let Some(batch) = resumed.next().await {
+                batches.push(batch.unwrap());
+            }
+            let resumed = zero_signed(concat_batches(&schema, &batches).unwrap());
+            assert_eq!(resumed, whole, "stop after {stop_after}");
         }
-        let token = stream.resume_token();
-        drop(stream);
-        let mut resumed = plan.resume(token, 1).unwrap();
-        while let Some(batch) = resumed.next().await {
-            batches.push(batch.unwrap());
-        }
-        let resumed = zero_signed(concat_batches(&schema, &batches).unwrap());
-        assert_eq!(resumed, whole, "stop after {stop_after}");
     }
 }
 
-/// **Runs are read whole by a partitioned replay** (`docs/design/decisions.md`,
-/// "D185"): every table of an `INSERT` set read by four sub-streams in file
-/// order answers its serial read.
+/// `table` read alone in file order by a replay planned for `jobs`
+/// sub-streams under `options`, as one batch, and how many sub-streams the
+/// plan cut it into.
+async fn read_split(
+    table: &Table,
+    options: QueryOptions,
+    jobs: usize,
+) -> pgdt_core::Result<(RecordBatch, usize)> {
+    let plan = table.plan(ReadOptions::default(), options, &arranged(jobs))?;
+    let schema = plan.resolved_schema().schema().clone();
+    let batches: Vec<_> = plan.in_file_order(64).collect().await;
+    let batches = batches.into_iter().collect::<pgdt_core::Result<Vec<_>>>()?;
+    Ok((zero_signed(concat_batches(&schema, &batches).unwrap()), plan.len()))
+}
+
+/// **A partitioned replay cuts a run at its checkpoints**
+/// (`docs/design/decisions.md`, "D185"): every table of each `statistics`
+/// `INSERT` set, mapped with a checkpoint every few hundred bytes, read by
+/// two, three, four and seven sub-streams in file order answers its serial
+/// read, and a run is cut into several.
 #[tokio::test]
-async fn a_run_is_read_whole_by_a_partitioned_replay() {
-    let path = fixture(18, "statistics", "inserts");
-    let dump = dump(&path).await;
-    for name in dump.tables() {
-        let table = dump.table(&TableSelector::from(name)).unwrap().unwrap();
-        let serial = read(&table, SchemaMode::Typed).await;
-        let options = QueryOptions { inheritance: Inheritance::Only, ..Default::default() };
-        let plan = table.plan(ReadOptions::default(), options, &arranged(4));
-        let parallel = match plan {
-            Ok(plan) => {
-                let schema = plan.resolved_schema().schema().clone();
-                let batches: Vec<_> = plan.in_file_order(64).collect().await;
-                let batches: pgdt_core::Result<Vec<_>> = batches.into_iter().collect();
-                batches.map(|batches| zero_signed(concat_batches(&schema, &batches).unwrap()))
+async fn a_run_is_cut_at_its_checkpoints_by_a_partitioned_replay() {
+    let mut cut = 0;
+    for version in [VERSIONS[0], 18] {
+        for set in INSERT_FLAG_SETS {
+            let path = fixture(version, "statistics", set);
+            let dump = grouped(&path, 256).await;
+            for name in dump.tables() {
+                let table = dump.table(&TableSelector::from(name)).unwrap().unwrap();
+                let options = QueryOptions { inheritance: Inheritance::Only, ..Default::default() };
+                let serial = read_split(&table, options.clone(), 1).await;
+                let serial = serial.map(|(batch, _)| batch).map_err(|e| e.to_string());
+                for jobs in [2, 3, 4, 7] {
+                    let split = read_split(&table, options.clone(), jobs).await;
+                    let at = format!("{} {} {jobs} jobs", path.display(), name.qualified_name());
+                    if split.as_ref().is_ok_and(|(_, streams)| *streams > 1) {
+                        cut += 1;
+                    }
+                    let split = split.map(|(batch, _)| batch).map_err(|e| e.to_string());
+                    assert_eq!(split, serial, "{at}");
+                }
             }
-            Err(error) => Err(error),
-        };
-        let at = name.qualified_name();
-        assert_eq!(parallel.map_err(|e| e.to_string()), serial.map_err(|e| e.to_string()), "{at}");
+        }
     }
+    assert!(cut > 0, "no run was cut");
 }
 
 /// `path` mapped at the data level, its row groups `size` bytes.
@@ -408,37 +431,86 @@ async fn grouped(path: &Path, size: u64) -> Dump {
 }
 
 /// **A filter its statistics prune by reads a run's rows as its block's**:
-/// over row groups of a kibibyte, a sorted column's `=`, `<` and `>` keep the
-/// rows its `COPY` reference's read keeps, and one past every row none, a
-/// run its groups rule out read whole or skipped whole, never cut
-/// (`docs/design/decisions.md`, "D185").
+/// over row groups of a quarter and of a whole kibibyte, a sorted column's
+/// `=`, `<` and `>` keep the rows its `COPY` reference's read keeps, and one
+/// past every row none, serially and split, a run's kept groups each entered
+/// at the checkpoint its first tuple is (`docs/design/decisions.md`, "D181",
+/// "D185").
 #[tokio::test]
 async fn a_pruned_read_of_a_run_keeps_its_block_s_rows() {
-    let (reference, inserts) =
-        (fixture(18, "statistics", "default"), fixture(18, "statistics", "inserts"));
-    let (reference, inserts) = (grouped(&reference, 1024).await, grouped(&inserts, 1024).await);
-    let run = inserts.index().blocks_held().find(|(_, b, _)| b.header.table == "ordered");
-    let groups = run.and_then(|(_, run, _)| run.record.statistics.as_ref().map(|s| s.groups.len()));
-    assert!(groups.is_some_and(|groups| groups > 2), "{groups:?}");
-    let past = PredicateOp::Eq("100000".into());
-    let ops = [
-        PredicateOp::Eq("500".into()),
-        PredicateOp::Lt("10".into()),
-        PredicateOp::Gt("990".into()),
-        past.clone(),
-    ];
-    for op in ops {
-        let term = Predicate { column: "id".into(), op: op.clone() };
-        let options = QueryOptions { filter: Expr::Term(term), ..Default::default() };
-        let mut answers = Vec::new();
-        for dump in [&reference, &inserts] {
-            let table = dump_table(dump, "public.ordered");
-            let plan = table.plan(ReadOptions::default(), options.clone(), &arranged(2)).unwrap();
-            let schema = plan.resolved_schema().schema().clone();
-            let batches: Vec<_> = plan.in_file_order(64).map(Result::unwrap).collect().await;
-            answers.push(concat_batches(&schema, &batches).unwrap());
+    for size in [256, 1024] {
+        let (reference, inserts) =
+            (fixture(18, "statistics", "default"), fixture(18, "statistics", "inserts"));
+        let (reference, inserts) = (grouped(&reference, size).await, grouped(&inserts, size).await);
+        let run = inserts.index().blocks_held().find(|(_, b, _)| b.header.table == "ordered");
+        let run = run.map(|(_, run, _)| run);
+        let groups = run.and_then(|run| run.record.statistics.as_ref().map(|s| s.groups.len()));
+        assert!(groups.is_some_and(|groups| groups > 2), "{groups:?}");
+        assert!(run.is_some_and(|run| run.record.checkpoints.len() + 1 >= groups.unwrap()));
+        let past = PredicateOp::Eq("100000".into());
+        let ops = [
+            PredicateOp::Eq("500".into()),
+            PredicateOp::Lt("10".into()),
+            PredicateOp::Gt("990".into()),
+            PredicateOp::Gt("300".into()),
+            past.clone(),
+        ];
+        for op in ops {
+            let term = Predicate { column: "id".into(), op: op.clone() };
+            let options = QueryOptions { filter: Expr::Term(term), ..Default::default() };
+            let copy = dump_table(&reference, "public.ordered");
+            let expected = read_split(&copy, options.clone(), 1).await.unwrap().0;
+            assert_eq!(expected.num_rows() == 0, op == past, "{op:?}");
+            for jobs in [1, 2, 3] {
+                let table = dump_table(&inserts, "public.ordered");
+                let (found, _) = read_split(&table, options.clone(), jobs).await.unwrap();
+                assert_eq!(found, expected, "{size} {op:?} {jobs} jobs");
+            }
         }
-        assert_eq!(answers[0].num_rows() == 0, op == past, "{op:?}");
-        assert_eq!(answers[1], answers[0], "{op:?}");
     }
+}
+
+/// `text` written to a dump in `dir` and mapped at the data level, its row
+/// groups `size` bytes, each field PostgreSQL refuses gone past
+/// ([`PostgresInvalidValues::Ignore`]).
+async fn written_grouped(dir: &Path, text: &str, size: u64) -> Dump {
+    let path = dir.join("dump.sql");
+    std::fs::write(&path, text).unwrap();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let (read, ignore) = (ReadOptions::default(), PostgresInvalidValues::Ignore);
+    let token = CancellationToken::new();
+    let request = StatisticsRequest {
+        selection: StatisticsSelection::DATA,
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(size).unwrap()),
+    };
+    let run = map_file(opened, read, &arranged(1), ignore, &request, &token).await.unwrap();
+    Dump::mapped(run).await.unwrap()
+}
+
+/// **A refused field in a statement a cut falls inside still fails the
+/// read, named by that statement's `;` line** (`docs/design/decisions.md`,
+/// "D183"): the sub-stream holding its tuple reads on past its limit to the
+/// statement's close, as a serial read does.
+#[tokio::test]
+async fn a_refused_field_fails_a_read_cut_inside_its_statement() {
+    let tuples: Vec<String> = (0..200)
+        .map(|i| if i == 10 { format!("\t(1, {i})") } else { format!("\t(true, {i})") })
+        .collect();
+    let statement = format!("INSERT INTO public.t VALUES\n{};\n", tuples.join(",\n"));
+    let text = format!("CREATE TABLE public.t (\n    a boolean,\n    b integer\n);\n\n{statement}");
+    let dir = tempfile::tempdir().unwrap();
+    let dump = written_grouped(dir.path(), &text, 256).await;
+    let table = dump_table(&dump, "public.t");
+    let last = line_of(&text, &statement) + 200;
+    for jobs in [1, 2, 4] {
+        let refused = read_split(&table, QueryOptions::default(), jobs).await;
+        let refused = refused.map(|(_, streams)| streams).expect_err("read");
+        let Error::InsertFieldRefused { column, line, tuple, .. } = &refused else {
+            panic!("{jobs} jobs: {refused}");
+        };
+        assert_eq!((column.as_str(), *line, *tuple), ("a", last, 11), "{jobs} jobs: {refused}");
+    }
+    let plan = table.plan(ReadOptions::default(), QueryOptions::default(), &arranged(4));
+    assert!(plan.unwrap().len() > 1, "the run is cut");
 }

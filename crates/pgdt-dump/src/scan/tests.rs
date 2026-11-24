@@ -1,6 +1,7 @@
 use super::*;
 use crate::insert::Construct;
 use pgdt_core::internal::BareNumber;
+use pgdt_model::Block;
 
 /// Every event `scanner` reads of `file` in `chunk_size` chunks, through
 /// [`ChunkedScanner`] as a read loop drives it, handed to `on_event`.
@@ -1089,7 +1090,13 @@ fn a_run_s_end_states_its_checkpoints_and_a_resume_at_each_reads_on() {
                         let kept = checkpoint.in_block(start.offset, start.line);
                         let (from, to) = (checkpoint.statement as usize, kept.head as usize);
                         let head = &file[from..from + to];
-                        let scanner = Scanner::resume_in_run(&block, &kept, None, head).unwrap();
+                        let scanner = Scanner::resume_in_run(
+                            (&block.header, &block.address, block.syntax),
+                            &kept,
+                            None,
+                            head,
+                        )
+                        .unwrap();
                         let chunked = ChunkedScanner::new(scanner, end.end_offset, read);
                         let (_, resumed, resumed_end) =
                             read_run(chunked, &file[..end.end_offset as usize]);

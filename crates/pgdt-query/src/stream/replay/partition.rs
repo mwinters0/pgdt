@@ -10,7 +10,7 @@ use pgdt_io::{
 };
 use pgdt_model::{Block, BlockId};
 
-use super::segment::{Segment, SegmentEntry};
+use super::segment::{Segment, on_checkpoints};
 use crate::stream::note::PlanNote;
 
 /// Whether this source is a compressed one that *could* be read a
@@ -266,8 +266,11 @@ pub(super) fn plan_partitions(
 }
 
 /// Cut `matches` — each whole, or the runs of row groups `kept` holds of it —
-/// into the pieces each block's `advice` permits, an `INSERT` run never cut, and group them into at most
+/// into the pieces each block's `advice` permits, and group them into at most
 /// `workers` sub-streams ([`distribute`]), byte-balanced over what they read.
+/// An `INSERT` run is cut at its checkpoints ([`on_checkpoints`]), and one
+/// whose statistics keep none of its groups is not read
+/// (`docs/design/decisions.md`, "D185").
 pub(in crate::stream) fn cut_blocks(
     matches: &[Block],
     kept: &BTreeMap<BlockId, Vec<Range<u64>>>,
@@ -280,16 +283,6 @@ pub(in crate::stream) fn cut_blocks(
             Some(max) => workers.min(max),
             None => workers,
         };
-        // An `INSERT` run is read whole, from its first `INSERT INTO`, or
-        // not at all where its statistics keep none of its groups
-        // (`docs/design/decisions.md`, "D185").
-        if block.syntax.is_insert() {
-            if kept.get(&block.address.id()).is_none_or(|runs| !runs.is_empty()) {
-                let (start, end) = (block.address.header_offset, block.address.end_offset);
-                segments.push(Segment::new(block, start, end, SegmentEntry::Header));
-            }
-            continue;
-        }
         // A pruned block's runs are cut instead of its data, each into a
         // share of `want` proportional to its bytes, so the readers are
         // balanced over what remains to be read.
@@ -298,19 +291,17 @@ pub(in crate::stream) fn cut_blocks(
             // cut inside the header line would give the first piece no rows.
             // The first piece is then extended back over the header, its
             // schema's source.
-            for (i, piece) in cut(block.address.data_offset..block.address.end_offset, advice, want)
-                .into_iter()
-                .enumerate()
-            {
-                let (start, entry) = if i == 0 {
-                    (block.address.header_offset, SegmentEntry::Header)
-                } else {
-                    (piece.start, SegmentEntry::Interior)
-                };
-                segments.push(Segment::new(block, start, piece.end, entry));
+            let data = block.address.data_offset..block.address.end_offset;
+            let pieces = on_checkpoints(block, cut(data, advice, want));
+            for (i, piece) in pieces.into_iter().enumerate() {
+                let start = if i == 0 { block.address.header_offset } else { piece.start };
+                segments.push(Segment::over(block, start..piece.end));
             }
             continue;
         };
+        if block.syntax.is_insert() && runs.iter().all(Range::is_empty) {
+            continue;
+        }
         let remaining: u64 = runs.iter().map(|run| run.end - run.start).sum();
         for run in runs {
             let share = (want as u64 * (run.end - run.start)).div_ceil(remaining.max(1));
@@ -318,7 +309,7 @@ pub(in crate::stream) fn cut_blocks(
             // A run starting on the header's LF is cut from the first data
             // byte, for the reason the whole block's data range is.
             let from = run.start.max(block.address.data_offset);
-            for piece in cut(from..run.end, advice, share) {
+            for piece in on_checkpoints(block, cut(from..run.end, advice, share)) {
                 let start = if piece.start == from { run.start } else { piece.start };
                 segments.push(Segment::over(block, start..piece.end));
             }

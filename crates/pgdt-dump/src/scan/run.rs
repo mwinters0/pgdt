@@ -35,7 +35,10 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use pgdt_model::{Block, FileLine, RowSyntax, RunCheckpoint, StandardStrings, StatementLine};
+use pgdt_core::BlockHeader;
+use pgdt_model::{
+    BlockAddress, FileLine, RowSyntax, RunCheckpoint, StandardStrings, StatementLine,
+};
 
 use crate::ddl::parse_qualified_parts;
 use crate::insert::{
@@ -757,28 +760,29 @@ impl Run {
         self.gathered.map_or(self.spacing, |gathered| gathered.min(self.spacing))
     }
 
-    /// **The run `block` holds, resumed at `checkpoint`**, its table
+    /// **The run holding rows of `header` at `address`, written as `syntax`
+    /// says, resumed at `checkpoint`**, its table
     /// declaring `declared`, `head` its checkpoint's statement's head — or
     /// `None` where `head` reads as none, the bytes not the head that
     /// checkpoint names. Its reader stands where the tuple before the
     /// checkpoint's left it: its statement's head read, so the tuple is laid
     /// out as its statement's first was — or, at a `DEFAULT VALUES`
     /// checkpoint, a head of none, between statements — its columns founded
-    /// in the order `block` lists them, and its index and place counted on
+    /// in the order `header` lists them, and its index and place counted on
     /// from the checkpoint's (`docs/design/decisions.md`, "D181").
     pub fn resumed(
-        block: &Block,
+        (header, address, syntax): (&BlockHeader, &BlockAddress, RowSyntax),
         checkpoint: &RunCheckpoint,
         declared: Option<Vec<DeclaredColumn>>,
         head: &[u8],
     ) -> Option<Self> {
-        let RowSyntax::Insert { strings } = block.syntax else { return None };
-        let data = block.address.data_offset;
+        let RowSyntax::Insert { strings } = syntax else { return None };
+        let data = address.data_offset;
         let start = RunStart {
-            schema: block.header.schema.clone(),
-            table: block.header.table.clone(),
+            schema: header.schema.clone(),
+            table: header.table.clone(),
             offset: data + checkpoint.offset,
-            line: block.address.line.after(checkpoint.lines),
+            line: address.line.after(checkpoint.lines),
             strings,
         };
         let prefix = target(head).map(|(_, prefix)| prefix).unwrap_or_default();
@@ -786,7 +790,7 @@ impl Run {
         run.data = data;
         run.statement_line = start.line;
         run.founding.declared = declared;
-        run.founding.listed = Some(block.header.columns.clone());
+        run.founding.listed = Some(header.columns.clone());
         let at = data + checkpoint.statement;
         if checkpoint.head == 0 {
             // A `DEFAULT VALUES` statement's start, read as its run reads a
