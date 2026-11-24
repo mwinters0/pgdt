@@ -132,8 +132,9 @@ floor reads a spelling only where every major from it gives it one meaning, so
 every floor that reads a run reads all of it alike, and none can contradict
 what the parse kept. A field that reading refuses in a `\v` statement fails no
 parse, a strict one included, since a major below the floor may take it; it is
-recorded as an ignoring parse records one, and a read under the floor fails at
-it as at any recorded refusal. Why: the restoring major is the reader's to
+recorded apart, as an ignoring parse records one but in a record no parse
+reads, and a read under the floor fails at it as it reads it, as at any field
+its statement holds. Why: the restoring major is the reader's to
 know, one cache serves either reading, and a parse does all the work a later
 query could use (the 2026-11-24 history entry, "Decisions reviewed: a `\v`
 run's census under the floor"). Rejected: a `\v`-only switch, a flag for each
@@ -142,7 +143,10 @@ newer server outgrows; the floor fixed at parse and recorded, which re-parses a
 dump to change it (D103's "recording the mode"); a `\v` run keeping no census,
 which leaves a typed read under the floor nothing to plan over (D35); its
 census re-read by each read under the floor, the parse's work redone by every
-query; the floor read in the strings mode alone, a typed read refusing.
+query; the floor read in the strings mode alone, a typed read refusing; such a
+field in the ignoring parse's record, which a default parse over the cache
+fails at (D182; the 2026-11-24 history entry, "Decisions reviewed: a `\v`
+statement's refusals recorded apart").
 
 ## Which columns a run has
 

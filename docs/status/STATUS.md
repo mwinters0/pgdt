@@ -158,13 +158,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A field PostgreSQL refuses in a run's statement holding a `\v` is recorded in a field of its own,
-  `BlockRecord::vertical_tab_refusals`, not in `ignored_refusals`** (`8.8`). The P8 spec's "Which statements are read"
-  says such a field "is recorded as an ignoring parse records one" and "fails no parse". In `ignored_refusals` a
-  default parse tracking the column fails over the cache at it (`refuse_recorded`,
-  `crates/pgdt-mapping/src/whole_file.rs`), and an ignoring parse's first per column could be a `\v` statement's,
-  naming it where a genuine refusal later in the run is what a default parse should fail at. So it keeps that shape —
-  per column, the first named by its `;` line, and a count — in its own field, which `pgdt info` lists apart and no
-  parse reads. Reconsidering it — one field after all, a default parse over the cache then failing at it, or a flag
-  on each refusal — changes the record (a cache-format bump), D182's `Rejected` line and `info`'s listing.
