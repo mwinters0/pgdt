@@ -277,7 +277,7 @@ pub struct Table {
     name: TableName,
     blocks: Vec<Block>,
     /// The blocks written through a partition root above it holding its
-    /// descendants' rows, which a read of it alone settles its columns from
+    /// rows or its descendants', which a read of it alone settles its columns from
     /// where it holds no other.
     through: Vec<Block>,
     /// Why a read of it refuses under each mode, where one does.

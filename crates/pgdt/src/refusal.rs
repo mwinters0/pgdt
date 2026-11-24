@@ -46,11 +46,12 @@ pub(crate) fn about_the_source(err: &pgdt_core::Error) -> bool {
         | Lib::CachedBlockChanged { .. } => true,
         // A caller's map short of the file's end names neither. The commands
         // this serves hand the library no map of their own, so they never
-        // meet this one; `pgdt sql` does, and spells it itself.
+        // meet this one, and `pgdt sql`'s provider refuses a cache short of
+        // the end before it opens one.
         Lib::MapIncomplete { .. } => true,
         // A caller's map holding the table at the metadata level: `pgdt
         // query` maps for itself and reads such a table again, so it never
-        // meets this one either; `pgdt sql` does, as above.
+        // meets this one; `pgdt sql` does, and spells it itself.
         Lib::TableAtMetadataLevel { .. } => true,
         // Named by the library itself: each of these carries the origin, the
         // URL or the file's path in its own sentence.

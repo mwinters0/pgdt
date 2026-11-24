@@ -81,9 +81,9 @@ pub enum RetainedUnit {
 /// right answer differs by source**.
 ///
 /// Separate from [`RetainedUnit`] and [`Partitioning::partition_bytes`], which
-/// say what a reader *holds*: this says what shape its reads are, and the cut
-/// size must not follow the memory charge ([`Partitioning::window_end`], and
-/// `docs/design/decisions.md`, "D8").
+/// say what a reader *holds*: this says what shape its reads are, and a
+/// boundaried source's cut size must not follow the memory charge
+/// ([`Partitioning::window_end`], and `docs/design/decisions.md`, "D8").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PartitionRead {
     /// `ReadOptions::chunk_size_bytes` at a time, repeating until the piece is
@@ -215,9 +215,10 @@ impl Partitioning {
     ///
     /// **The decoder's own retention is a declared number rather than a
     /// guess**, the same whatever range is read and so charged once at
-    /// construction: `xz_seek::Layout::decode_footprint()` for a local file,
-    /// the decoder's bytes and the widest compressed window for a fetched one. The table
-    /// records only the first block's dictionary per stream, so it is an
+    /// construction: its codec's pulling footprint for a local file —
+    /// `xz_seek::Layout::decode_footprint()` for an `.xz` one — and the
+    /// decoder's bytes and the widest compressed window for a fetched one. An
+    /// `.xz` table records only the first block's dictionary per stream, so it is an
     /// estimate and not a ceiling; what cannot understate is the layout's
     /// `memlimit`, compared against each block's own declared dictionary
     /// before any backend object is built (`docs/design/decisions.md`, "D15").
@@ -270,8 +271,9 @@ impl Partitioning {
     /// charge**.
     ///
     /// [`Partitioning::partition_bytes`] is what one reader *holds*; this is
-    /// what one reader *covers*, computed apart so a change made for one
-    /// cannot silently move the other (`docs/design/decisions.md`, "D8"):
+    /// what one reader *covers*, computed apart for a boundaried source so a
+    /// change made for one cannot silently move the other
+    /// (`docs/design/decisions.md`, "D8"):
     ///
     /// - [`PartitionBoundaries::Anywhere`] has no seams to respect, so a
     ///   window is `want` charges wide;

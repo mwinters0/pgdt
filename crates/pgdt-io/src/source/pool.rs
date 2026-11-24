@@ -16,7 +16,8 @@ use super::WaitPolicy;
 /// replay path retains chunks past the read that produced them
 /// (`pgdt_query::batch::RetainedChunks`), so the buffer of chunk *N* can still be
 /// alive when chunk *N+1* is read — and every chunk a batch's views point into
-/// is alive until that batch flushes, which this depth does not cover (`KD54`).
+/// is alive until that batch flushes or its reader parks, which this depth
+/// does not cover (`KD54`).
 ///
 /// **It is the chunk pool's ceiling on the slot count, and the stated budget lowers it**
 /// where a slot is large; the two together are what make a slot able to hold a decoded xz block rather

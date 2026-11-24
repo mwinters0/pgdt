@@ -10,10 +10,10 @@ unrepresentable count record for a typed query to read back. `pgdt-dump`'s `map`
 A span is classified by the statement grammar and the TOC comment is enrichment: TOC-driven segmentation is unsound on
 non-`pg_dump` input and a dollar-quoted body can hold a TOC-shaped line (I3), so a TOC block anchors a span where one
 exists and the grammar closes every statement without one. A tiling hole is `TilingBroken`, never a refusal. The
-preamble prepass (byte 0 to the first `COPY` block's TOC comment or header, I1) runs ahead of either mapping entry
-point's pass unless the cache holds it, so a scan stopped anywhere past it, its first chunk included, still states the
-first database's DDL. Span text is sliced from the file after building, never accumulated, and `Data` spans store none.
-Evidence: `preamble-prepass`.
+preamble prepass (byte 0 to the first `COPY` block's or `INSERT` run's TOC comment or start, I1) runs ahead of either
+mapping entry point's pass unless the cache holds it, so a scan stopped anywhere past it, its first chunk included,
+still states the first database's DDL. Span text is sliced from the file after building, never accumulated, and `Data`
+spans store none. Evidence: `preamble-prepass`.
 
 ### D31 `Span::toc` is "belongs to", vetoed after classification; boundary rules that read as bugs
 Follow-ons inherit `governing_toc` (else coverage reads half on healthy input) and `toc_owned` counts objects; `Framing`
@@ -64,11 +64,12 @@ Evidence: `every_extreme_is_held_by_arrow_or_recorded`.
 Unrecognized lines are ignored, so `--binary-upgrade` noise is free (I5, I6). `record_type` keys on name (I11); a
 composite's field list is all-or-nothing, `record_out` being positional (I23); a `--create` dump's pre-`\connect`
 segment is not a database (I9). The model keeps the dump's text (D74): a declared type as its words; a collation clause
-verbatim, `None` meaning no clause (I37); a name in one spelling, both sides of a lookup compared in it (I29);
+verbatim, `None` meaning no clause it reads (I37); a name in one spelling, both sides of a lookup compared in it (I29);
 `INHERITS` parents, `OF` type and a partition's bound as text (I86). Of what the DDL implies it keeps only `NOT NULL` (a
-column's, whether inherited, and a domain's), which `CHECK`s a table or domain declares, an enum's label completeness, a
-collation's `deterministic` (I42) and a base type's `typdelim`, `,` unstated (I22). Rejected: a name's parts dequoted
-(`"a.b".c` is `a."b.c"`); references flattened in at the fold, which a later `ADD COLUMN` misses.
+column's, whether inherited, and a domain's), whether a column is generated, which `CHECK`s a table or domain
+declares, an enum's label completeness, a collation's `deterministic` (I42) and a base type's `typdelim`, `,` unstated
+(I22). Rejected: a name's parts dequoted (`"a.b".c` is `a."b.c"`); references flattened in at the fold, which a later
+`ADD COLUMN` misses.
 
 ### D133 TimescaleDB's catalog rows are recorded as text on their own blocks, on the leader's loop, at every level
 A `_timescaledb_catalog` block a conclusion reads keeps its rows as unescaped text (a field not UTF-8 as escaped) on its

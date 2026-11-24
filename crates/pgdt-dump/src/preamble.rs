@@ -115,8 +115,9 @@ pub struct Preamble {
     /// The first database's metadata.
     pub metadata: DumpMetadata,
     /// The spans tiling `[0, end)`: no block among them, the scan stopping
-    /// before the first block rather than walking into it — though a file
-    /// with large objects and no block maps that region as a `Data` span.
+    /// before the first block or run rather than walking into it — though a
+    /// large-object region before it, an earlier `pg_dumpall` database's or a
+    /// file's with no block, maps as a `Data` span.
     pub spans: Vec<Span>,
     /// Where the preamble ends: a safe watermark for a later scan to continue
     /// from.

@@ -364,7 +364,7 @@ impl ByteRangeSource for CompressedFileSource {
         })
     }
 
-    /// The plaintext length, from the index built at open — no further
+    /// The plaintext length, from the index built at open or handed in — no further
     /// decode, no I/O, and no lock, and exact, the index being complete.
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         Box::pin(async move { Ok(Extent::Exact(self.codec.plaintext_size())) })

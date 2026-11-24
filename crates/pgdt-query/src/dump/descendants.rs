@@ -73,7 +73,7 @@ pub(super) struct TableRead {
     /// Its own blocks and every descendant's, in file order.
     pub(super) blocks: Vec<Block>,
     /// The blocks written through a partition root above it that hold its
-    /// descendants' rows, in file order: what a partitioned table below its
+    /// rows or its descendants', in file order: what a partitioned table below its
     /// root, holding no block, settles its columns from when read alone.
     pub(super) through: Vec<Block>,
     /// Why a read of it cannot be made, under each mode, where it cannot.

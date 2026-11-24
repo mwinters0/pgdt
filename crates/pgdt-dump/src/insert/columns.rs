@@ -7,10 +7,10 @@
 //! table's declared columns in order — the first as many as its tuples hold,
 //! as the server takes them (I99) — or, with no DDL, `column1` … `columnN`.
 //! A generated column among them is left out of the run's columns and its
-//! position must hold `DEFAULT`, as `pg_dump` writes it. With no DDL nothing
-//! is known to be generated, so a position the run's first tuple holds
-//! `DEFAULT` in is a column the run does not state, left out as a generated
-//! one is, the rest keeping their numbers. The run's first statement founds
+//! position must hold `DEFAULT`, as `pg_dump` writes it. With no DDL and no
+//! column list nothing is known to be generated, so a position the run's
+//! first tuple holds `DEFAULT` in is a column the run does not state, left
+//! out as a generated one is, the rest keeping their numbers. The run's first statement founds
 //! its columns; each later one must name the same set, read in the run's
 //! order.
 
@@ -82,8 +82,8 @@ impl RunColumns {
     /// The columns of a run whose first statement has `header` and `first`
     /// as its first tuple, its table declaring `declared` where the DDL
     /// declares it, and that statement's layout. A column with no
-    /// declaration is a string's, as the server's `column<N>` for an unnamed
-    /// `VALUES` list's is; with no declaration and no column list, a
+    /// declaration is a string's, a bare number in it written as the
+    /// constant the server makes of it; with no declaration and no column list, a
     /// position `first` holds `DEFAULT` in is left out.
     pub(crate) fn found(
         declared: Option<&[DeclaredColumn]>,
@@ -135,10 +135,10 @@ impl RunColumns {
         self.place(&targets, first)
     }
 
-    /// The same columns in the order `names` gives them, where they are the
-    /// same set: a run resumed past its first statement founds its columns
-    /// in the order its block lists them (`docs/design/decisions.md`,
-    /// "D181").
+    /// The same columns in the order `names` gives them, where `names` is as
+    /// long as the run's and names only its columns: a run resumed past its
+    /// first statement founds its columns in the order its block lists them
+    /// (`docs/design/decisions.md`, "D181").
     pub(crate) fn ordered(self, names: &[String]) -> Option<Self> {
         if names.len() != self.names.len() {
             return None;
@@ -198,8 +198,9 @@ impl RunColumns {
 /// The column each of a statement's positions fills: those `header` names,
 /// or the first of `declared` its tuples' width reaches, or with neither
 /// `column1` … `columnN`. A name `declared` lacks, a name given twice, and
-/// more values than `declared` holds are refused, as the server refuses them.
-/// `declared` is a run's `positions`: the DDL's, or a no-DDL run's own.
+/// more values than `declared` holds are refused. `declared` is a run's
+/// `positions`: the DDL's, refusing as the server does, or a no-DDL run's own,
+/// refusing what its first statement did not found.
 fn targets(
     declared: Option<&[Target]>,
     header: &Header,

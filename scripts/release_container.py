@@ -31,7 +31,7 @@ layer's timestamps to it (`rewrite-timestamp`), without which a directory
 archives under one BuildKit make one index digest. `build` and `push` each
 print theirs; whether `nerdctl`'s and `docker buildx`'s agree is not asserted.
 
-Usage (each reads `dist/`'s archives, as `release_ci.py` leaves or fetches
+Usage (`build`, `push` and `smoke` read `dist/`'s archives, as `release_ci.py` leaves or fetches
 them; `push`, `tag`, and `smoke` given `CONTAINER_DIGEST`, reach the
 registry as `GITHUB_ACTOR` with `GH_TOKEN`):
 

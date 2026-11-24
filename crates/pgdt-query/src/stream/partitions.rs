@@ -56,8 +56,8 @@ use crate::summary::partition_orders;
 /// checks the source against when it ends, taken by the open the map was
 /// loaded or built under and shared across every replay of that map.
 ///
-/// **It shares each matched block's statistics with the dump's map**, where
-/// the query uses them, for a [`DynamicFilter`] to be read against as its
+/// **It shares each matched block's statistics with the dump's map**,
+/// whether or not the query uses them, for a [`DynamicFilter`] to be read against as its
 /// sub-streams run ([`Self::under`]): nothing is copied, so they cost
 /// nothing the map does not while the dump is held, and a plan kept after
 /// the dump is dropped keeps them. Keeping none until a filter arrives would
@@ -387,7 +387,7 @@ impl TablePartitions {
     }
 
     /// The cut a [`DynamicPartitions`] makes at its first poll: the matched
-    /// blocks cut again into [`Self::len`] sub-streams over the row groups the
+    /// blocks cut again into at most [`Self::len`] sub-streams over the row groups the
     /// static filter and `filter`'s state now both keep, beside how many of
     /// the groups the static filter kept that state rules out.
     ///

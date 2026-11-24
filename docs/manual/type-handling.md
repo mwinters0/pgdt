@@ -38,8 +38,9 @@ public.t_composite (3 rows)
 typing is on or off: every
 value is rendered back to the same PostgreSQL text `pg_dump` itself would
 have written, so switching `--schema-mode` never changes what shows up on
-your terminal or in a pipeline downstream — only whether `pgdt info` (and a
-caller reading `RecordBatch` types directly) sees a narrower Arrow type. The
+your terminal or in a pipeline downstream — only whether a caller reading
+`RecordBatch` types directly sees a narrower Arrow type (`pgdt info` shows the
+typed resolution either way). The
 exceptions are a value its column's type cannot hold, which typing reads as
 NULL by default (see "A value its column cannot hold reads as NULL" below)
 and `--schema-mode strings` prints as its text, and a `bytea` from a server

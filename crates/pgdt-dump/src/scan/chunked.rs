@@ -115,8 +115,9 @@ pub enum ChunkPass {
 /// line's buffer, after the draw for it, as what a carry pass left of its
 /// line is. The next chunk joins the line whole where the two fit the chunk
 /// term, and otherwise to its first LF, the rest of it kept again, the carry
-/// pass scanning the line where it grew; so each byte is copied once and
-/// scanned once, however many chunks or lines a unit spans. **It is held to
+/// pass scanning the line where it grew; so each byte is scanned once, and
+/// copied a bounded number of times rather than once a chunk, however many
+/// chunks or lines a unit spans. **It is held to
 /// the bound and drawn on the ledger as a line is**, to the LF ending what
 /// it holds: past the chunk term nothing after that LF joins it, and within
 /// it the bound is out of reach and the draw zero. Left by the in-place
@@ -399,8 +400,9 @@ fn held_alone(bytes: u64) -> u64 {
 /// starts ([`ChunkCarry::holding_from`]), or nothing, which returns the last
 /// draw.
 ///
-/// **A draw that waits holds no read**: `chunk` is dropped and read again
-/// once the draw is admitted, so a reader waiting on an earlier line never
+/// **A draw that waits holds no chunk it was handed**: `chunk` is dropped and
+/// read again once the draw is admitted (the read before it, which a
+/// [`ChunkedScanner`] still holds, is `KD172`'s), so a reader waiting on an earlier line never
 /// keeps a pooled buffer that line's reader needs (`docs/design/decisions.md`,
 /// "D5"). **A reader told to give up drops what it holds of the line**
 /// ([`ChunkCarry::give_up`]), waits to be admitted again — holding nothing, no
@@ -411,7 +413,7 @@ fn held_alone(bytes: u64) -> u64 {
 /// (`docs/design/decisions.md`, "D161").
 ///
 /// **A [`parking`](Drawing::parking) reader asked to park drops `chunk`
-/// first**, parks holding no read, and reads it again as it resumes
+/// first**, parks holding none of it, and reads it again as it resumes
 /// (`docs/design/decisions.md`, "D163").
 pub async fn draw_absorbing(
     carry: &mut ChunkCarry,
@@ -962,9 +964,10 @@ impl<'a> Passes<'a> {
     }
 
     /// Bytes carried over into the next chunk, once both passes have recorded
-    /// what they used: a single line's prefix, or a unit its scanner holds
-    /// and the lines after it, so a file whose lines and units fit stays flat
-    /// here however large it is.
+    /// what they used: a single line's prefix, or a unit its scanner holds and
+    /// the lines after it — for a row streaming across the boundary, the row's
+    /// length so far, though the carry holds none of it — so a file whose lines
+    /// and units fit stays flat here however large it is.
     pub fn carried(&self) -> usize {
         match *self.left {
             Leftover::Nothing => 0,
@@ -1069,7 +1072,8 @@ impl ChunkedScanner {
     ) -> Result<ChunkEvents<'_>> {
         // deficiency: KD172 — `self.chunk`, the read before this one, is
         // replaced only by `feed`, after the draw: a reader `draw_absorbing`
-        // parks holds it for the whole park — a plain source's pool slot, or a
+        // keeps waiting holds it for the whole wait, and one it parks for the
+        // whole park — a plain source's pool slot, or a
         // view pinning a compressed source's decoded block — so the share
         // `Terms` credits the park is short by it (`docs/design/decisions.md`,
         // "D162", "D163"). Its events have run out by here, so nothing borrows

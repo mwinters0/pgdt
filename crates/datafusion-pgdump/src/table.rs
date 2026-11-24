@@ -193,7 +193,7 @@ impl TableProvider for PgDumpTable {
     /// the library's plan of this table resolves in DataFusion semantics, as the
     /// scan will ask it to; `Unsupported` for every other
     /// (`crate::filter::pushdown`). Resolving is the plan's own check, over every
-    /// block, and reads no byte of the dump.
+    /// block its mode reads, and reads no byte of the dump.
     ///
     /// **A filter holding `pgdump_unrepresentable` that translates and does
     /// not resolve is the plan's refusal**, since no other node can answer it

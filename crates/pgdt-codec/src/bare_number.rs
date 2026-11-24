@@ -55,6 +55,12 @@ fn walk(declared: &str, types: &[TypeDef], visits: Visits) -> BareNumber {
         // the restoring server's `frac_digits`, which no dump states.
         "money" => BareNumber::Unread,
         // `"char"` and `bit` by an explicit cast alone, the rest by none.
+        // deficiency: KD192 — on 13 and 14 `"char"` is a string-category
+        // type, so the automatic I/O cast reaches it from `int8` and
+        // `numeric`, which `pg_cast` gives no row: a restore stores the
+        // constant's first byte, where this class refuses the field. `pg_dump`
+        // quotes every `"char"` value. **(c) unowned**; promoted by a
+        // hand-written run reaching a user.
         // deficiency: KD185 — a dump's own `CREATE CAST … AS ASSIGNMENT`
         // (or `AS IMPLICIT`) from `int4`, `int8` or `numeric` to one of these,
         // or to an enum, a composite or a range above, reaches it on the
@@ -66,7 +72,8 @@ fn walk(declared: &str, types: &[TypeDef], visits: Visits) -> BareNumber {
         // function this build cannot run, so the class would become
         // `Unread`.
         name if REFUSING.contains(&name) => BareNumber::Refused,
-        // A name no supported major gives a built-in.
+        // A name no supported major gives a built-in, or a built-in neither
+        // list names.
         _ => BareNumber::Unread,
     }
 }

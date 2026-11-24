@@ -112,13 +112,15 @@ impl BoundBy {
 /// A count asked for and not delivered, with the bytes the arrangement it
 /// refused would have held.
 ///
-/// **It reports the rules that answer for the arrangement, and not the one
-/// that answers for a block.** Both are read off the source's advice over *the
-/// rest of the file* — the source's over the whole file too — and the caller's
-/// budget, so one line stands for the whole scan. [`scan_region`]'s floor, and a region the source advises one
-/// partition of where the file advises more, are the other ways to be left
-/// serial and are deliberately not reported: each is an end-of-file
-/// condition and would fire on the last block of every file.
+/// **It reports the rules that answer for the arrangement, and not the one that
+/// answers for a block.** Both are read off the source's advice over *the rest
+/// of the file* — the source's over the whole file too — and the caller's
+/// budget, so one line stands for the whole scan; a file whose extent is not
+/// known reports the source bound, reading no advice. [`scan_region`]'s floor,
+/// and a region the source advises one partition of where the file advises
+/// more, are the other ways to be left serial and are deliberately not
+/// reported: each is an end-of-file condition and would fire on the last block
+/// of every file.
 ///
 /// **Silence means the announced count was dispatched, or one of those two
 /// refused the block**, never that every
@@ -407,6 +409,13 @@ async fn run_region(
             };
             // Held here, in file order, so a refusal is raised ahead of any
             // later partition's error.
+            // deficiency: KD191 — but not ahead of a later error in its own
+            // partition: `scan_partition` returns at a line past the bound, a
+            // failed read or a scan error and drops the scans before it, so a
+            // row whose ending a restore refuses, followed in the same piece
+            // by such an error, raises the later error where the serial pass
+            // raises the refusal. **(c) unowned**; promoted by a dump holding
+            // both in one block at `--jobs` above one.
             for scan in &partition_scans {
                 if let Some((line, line_offset, refusal)) = endings.hold(scan) {
                     let table = table.to_owned();

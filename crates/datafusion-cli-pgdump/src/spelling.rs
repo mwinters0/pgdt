@@ -12,7 +12,7 @@ use pgdt_model::TableName;
 /// prints it, the REPL and `-f` included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Grammar {
-    /// `--source [NAME=]SOURCE[:strings]…`.
+    /// `--source [NAME=]SOURCE[:SUFFIX]…`.
     Source,
     /// `CREATE EXTERNAL TABLE … STORED AS PGDUMP … OPTIONS ('pgdump.…' …)`.
     Statement,

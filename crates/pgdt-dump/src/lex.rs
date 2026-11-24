@@ -12,12 +12,17 @@
 //! escapes under `standard_conforming_strings = off`, which the dump states
 //! itself (`docs/design/postgres-invariants.md`, I50). What it does not
 //! model, no region boundary depends on: psql variables (`:name`, `:'name'`),
-//! which `pg_dump` never writes, and what an escape *means*. One departure
-//! moves a boundary, on text `pg_dump` never writes either: a `$` opening no
+//! which `pg_dump` never writes, and what an escape *means*. Departures that
+//! move a boundary are on text `pg_dump` never writes either: a `$` opening no
 //! tag takes the identifier after it, so `$e'…'` opens a plain literal where
-//! psql gives the `e` back and reads an escape string.
+//! psql gives the `e` back and reads an escape string; a CR inside a line is
+//! no newline here (`KD103`); any space before a continued literal's newline
+//! is taken, where psql's is horizontal (and lacks `\v` before v17); a digit
+//! run before `$$` lets it open a body; and a meta-command's arguments run to
+//! the line's end past a `\\`.
 //!
-//! [`crate::scan::Scanner`] lexes every line outside a block, so a `$$`
+//! [`crate::scan::Scanner`] lexes every line outside a block and the
+//! large-object region, so a `$$`
 //! inside any of these opens no body (`docs/design/decisions.md`, "D23"),
 //! through the `crate::insert::StatementScan` that finds where each statement
 //! ends, so a statement's end agrees with the scanner's regions.

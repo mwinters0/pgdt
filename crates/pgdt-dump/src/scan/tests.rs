@@ -912,7 +912,7 @@ fn read_runs(mut chunked: ChunkedScanner, file: &[u8], gathered: Option<u64>) ->
 /// "D181"), wherever a chunk boundary falls: the first tuple in each window
 /// of the run's data but the run's first, the windows the smaller of the
 /// spacing and the size the run is said to be gathered at, so a finer size
-/// only adds checkpoints. Each states the line its `(` is on — one opened on
+/// dividing it only adds checkpoints. Each states the line its `(` is on — one opened on
 /// a line a later one closes included — its index, its place in its
 /// statement, and its statement's start and head, a statement after a `;`
 /// on the line beginning past it; a `DEFAULT VALUES` tuple's is its
@@ -1035,7 +1035,7 @@ fn a_run_s_end_states_its_checkpoints_and_a_resume_at_each_reads_on() {
 
 /// **A finer window only adds checkpoints**: those placed in windows of a
 /// size are among those placed in windows of half that size, so a run
-/// gathered finer than another is cut at every point the coarser is
+/// gathered at a size dividing another's is cut at every point the coarser is
 /// (`docs/design/decisions.md`, "D181").
 #[test]
 fn a_finer_window_keeps_every_checkpoint_a_coarser_one_places() {

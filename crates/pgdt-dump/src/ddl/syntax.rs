@@ -2,8 +2,9 @@
 //! a word told apart at a word boundary, `'…'` literals and `"…"` identifiers
 //! stepped over, parens matched, a list split at its top-level commas, a
 //! qualified name read. Each reads one complete statement the map builder
-//! already holds; telling code from a literal across lines, and the keyword
-//! strip, are the SQL lexer's ([`crate::lex`]).
+//! already holds, or the scanner an `INSERT INTO` target; telling code from a
+//! literal across lines, and the keyword strip, are the SQL lexer's
+//! ([`crate::lex`]).
 
 use crate::lex::ident_cont;
 use pgdt_core::internal::Cursor;

@@ -62,10 +62,10 @@ are `docs/process.md`, "The decision register".
 
 ## The scanner
 [`decisions/scanner.md`](decisions/scanner.md)
-- **D23** The scanner never owns the bytes it scans, and only the whole `COPY` grammar is structural
+- **D23** The scanner owns no bytes it scans but a run's, and only the whole `COPY` grammar is structural
 - **D138** A row its reader holds no byte of is streamed once a whole chunk passes inside it
 - **D139** A line past its chunk grows in a mapping of its own, by `mremap`, in huge-page steps
-- **D158** A reader draws what its carry will hold before absorbing a chunk, holding no read while it waits
+- **D158** A reader draws what its carry will hold before absorbing a chunk, dropping that chunk while it waits
 - **D164** A line is held to I71's bound, a constant measured before each read is absorbed
 - **D172** The scanner ends a statement at psql's `;`, and where the map's fallbacks close one left without it
 - **D173** A unit held across lines is carried with the lines after it, joined a line at a time past its chunk term

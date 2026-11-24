@@ -1432,7 +1432,7 @@ public.events (98765 rows)
   points at `pgdt info --detail`.
 
 Add `--detail` to also see each block's byte offsets, its longest line —
-`longest line: <bytes> bytes at <offset>`, its length counting its line ending,
+`longest line:  <bytes> bytes at <offset>`, its length counting its line ending,
 the first of them where several are as long, and no line for a block holding no
 row — and, per column that has something to say, what it became: the Arrow type it resolved to, or — for a
 column that came back as a string for a reason — why (see [type
@@ -1459,7 +1459,7 @@ user-defined types: 7
 
 That is every type, not only the enums, and each line carries whatever its
 kind has to say: an enum's labels, a domain's base type, any `COLLATE`
-clause, a `NOT NULL` and whether it declares a `CHECK`, a composite's fields, a range's subtype. The two `pg_dump` never
+clause, a `NOT NULL` and whether it declares a `CHECK`, a composite's fields, a range's subtype and any canonical function. The two `pg_dump` never
 writes but pgdt can still meet are spelled out rather than left blank —
 `composite: (fields not parsed)` for a body pgdt could not read (that is the
 one case that changes how a column of the type resolves), and `range (subtype
@@ -1470,8 +1470,9 @@ for what that changes. A C-level type says `base type` or `shell type` because t
 genuinely all the dump records about it: the *server* knows how to parse its
 values, and the dump does not say.
 
-Nothing else in `info` says what a user-defined type is — a column names only
-its declared type — so this is where you find out what `public.mood` is
+Nothing else in `info` says more of a user-defined type than its kind —
+`--map` names it beside its span, and a column names only its declared type —
+so this is where you find out what `public.mood` is
 before going looking for what it holds.
 
 An enum column also gets its declared labels, in the type's own order, on the
@@ -1701,7 +1702,8 @@ with their offsets and sizes, under `Gzip` a gzip dump's checkpoints, or `null`
 for a plain dump; and `calendar_end`,
 the last day, as days from 1970, of the calendar its unrepresentable counts
 were taken against (below). On top of that it
-carries three things the text views state differently:
+carries five things the text views state differently or the cache file does
+not keep:
 
 - **Coverage as components**, not as the rendered percentage —
   `scanned_through` and `total_size`, so you compute whatever ratio you want.
@@ -1727,6 +1729,10 @@ carries three things the text views state differently:
   with its kind and payload — an enum's labels included, unquoted, JSON having
   its own string encoding. Join a column's `declared` against that list and you
   get an answer for `public.mood[]` as well as for `public.mood`.
+- **`diagnostics`**, the findings the text views print, which the cache file
+  itself does not keep.
+- **`timescaledb`**, one record per TimescaleDB database: what its catalog
+  concludes, which the text listing states under that database.
 
   Records are keyed by **block**, not by table — one table's data can occupy
   several `COPY` blocks, and pgdt does not yet have a rule for merging blocks

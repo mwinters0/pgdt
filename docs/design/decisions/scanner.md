@@ -5,16 +5,16 @@ register"; an entry is cited by its `D<k>` against that index. The `COPY` scanne
 owns no bytes, why UTF-8 is validated once per chunk, how a scan is cancelled, and the row-path optimizations measured and
 refused. `pgdt-dump`'s `scan` and `pgdt-query`'s batch path.
 
-### D23 The scanner never owns the bytes it scans, and only the whole `COPY` grammar is structural
-`Scanner` is a synchronous state machine over a caller-owned buffer, so a chunk is scanned where it lies, only the
-line straddling its edge copied, or a unit held across lines (D173) (rejected: a growing buffer, copying every byte
-twice), and that line frozen for its row, a replay's block, then dropped (rejected: reusing its buffer, holding the
-longest line's bytes all pass). Past the line bound a line errors, never truncates (D164). Only a line matching the
-whole `COPY … FROM stdin;` grammar, a bare `BEGIN;` and the `COMMIT;` ending its region, or a run's `INSERT INTO` where
-no statement is in flight (D33), is structural; inside a block only an exact `\.` line and a row's ending are read (I7,
-I91). Outside one and the large-object region a line is lexed as psql lexes it (I50), one beginning inside a string,
-identifier, comment or dollar-quoted body never structure (I1). Rejected: tracking `$` alone, or quotes too (a `$$` in a
-name or comment hid every block).
+### D23 The scanner owns no bytes it scans but a run's, and only the whole `COPY` grammar is structural
+`Scanner` is a synchronous state machine over a caller-owned buffer, so a chunk is scanned where it lies, only the line
+straddling its edge copied, or a unit held across lines (D173) (rejected: a growing buffer, copying every byte twice),
+and that line frozen for its row, a replay's block, then dropped (rejected: reusing its buffer, holding the longest
+line's bytes all pass). Past the line bound a line errors, never truncates (D164). Only a line matching the whole `COPY
+… FROM stdin;` grammar, a bare `BEGIN;` and the `COMMIT;` ending its region, a run's `INSERT INTO` where no statement is
+in flight (D33), or a `TABLE DATA` entry no statement follows (D174), is structural; inside a block only an exact `\.`
+line and a row's ending are read (I7, I91). Outside one and the large-object region a line is lexed as psql lexes it
+(I50), one beginning inside a string, identifier, comment or dollar-quoted body never structure (I1). Rejected: tracking
+`$` alone, or quotes too (a `$$` in a name or comment hid every block).
 
 ### D138 A row its reader holds no byte of is streamed once a whole chunk passes inside it
 A block whose rows nothing reads whole streams them: a row a whole chunk passes inside is handed out as a `StreamedRow`.
@@ -35,12 +35,12 @@ its block's longest; I71's bound reserved per line, counted whole by an address-
 `MADV_HUGEPAGE`. Linux's; else a `Vec` (P34). Reopens: a material gap to a sized mapping. Evidence: RT29, RT30;
 `the_carry_keeps_no_line_past_its_row`.
 
-### D158 A reader draws what its carry will hold before absorbing a chunk, holding no read while it waits
+### D158 A reader draws what its carry will hold before absorbing a chunk, dropping that chunk while it waits
 A read loop handed its run's ledger draws on it (D157) what its carry would hold past its chunk once it absorbs the
 chunk in hand — a line completed or joined, or a held field grown to its next delimiter, nothing else of a row it starts
 streaming (D138) but a line held past its chunk before its block streamed, charged joined whole — keyed by where that
 starts (`draw_absorbing`). A waiting draw drops the chunk, read again once admitted; one told to give up drops what it
-holds and reads it again. Why: the charge is exact before the copy, and a waiter keeping a pooled read could starve the
+holds and reads it again. Why: the charge is known before the copy, and a waiter keeping a pooled read could starve the
 earliest line's (D5). Rejected: drawing before the read (every carried tail charged a chunk); after absorbing (a field
 ending in the chunk grows uncharged); charging a row starting to stream its line (refused under a floor below two
 chunks); keying a field by its row (a later field keeps the largest draw); holding the chunk while waiting. Code:
@@ -59,23 +59,23 @@ crates' `line_bound.rs`.
 
 ### D172 The scanner ends a statement at psql's `;`, and where the map's fallbacks close one left without it
 Each `Line` says whether it holds a statement's end: the first `;` outside every region at no parenthesis's depth (I96),
-found by the one `StatementScan` the scanner lexes through, which the tuple reader reading a run ends a statement by
-too. A statement with no `;` ends where the map closes it: a dollar-quoted body's close, a `--` line between tokens, a
-`COPY` header or `BEGIN;`. Why: one rule, a restore's, so a `;` a comment follows ends its statement; and an
-unterminated statement's open parentheses would otherwise hold every later `;`. Rejected: a line whose last byte is a
-`;` (joining `INSERT …; -- note` to the next); the map re-lexing its statement's text at each line; the map telling the
-scanner where it closed one. Reopens: `KD187`. Code: `insert/statement.rs`, `Scanner::next_event`. Evidence:
+found by the scanner's `StatementScan`, whose rule the tuple reader reading a run ends a statement by through its own. A
+statement with no `;` ends where the map closes it: a dollar-quoted body's close, a `--` line between tokens, a `COPY`
+header or `BEGIN;`. Why: one rule, a restore's, so a `;` a comment follows ends its statement; and an unterminated
+statement's open parentheses would otherwise hold every later `;`. Rejected: a line whose last byte is a `;` (joining
+`INSERT …; -- note` to the next); the map re-lexing its statement's text at each line; the map telling the scanner where
+it closed one. Reopens: `KD187`. Code: `insert/statement.rs`, `Scanner::next_event`. Evidence:
 `each_line_says_whether_it_ends_a_statement`, `a_statement_ends_at_its_semicolon_before_a_comment_on_its_line`.
 
 ### D173 A unit held across lines is carried with the lines after it, joined a line at a time past its chunk term
-The scanner holds a unit apart from what it has scanned (`Scanner::hold`); the carry keeps it with the lines after it
-in one buffer. While a carry pass leaves one, the read's rest is the next chunk, unscanned, and the unit is copied back at
-the next absorb, after its draw; a chunk joins it whole within the chunk term, else to its first LF. Why: a tuple's reader
-reads one buffer; a byte is copied and scanned once; the bound and the draw measure the hold to its LF, so a run's
-longest hold predicts its carve (D160, D161). Rejected: a chunk joined whole past the term (held and drawn up to a
-chunk past the unit); D164 and D158 amended to "within a chunk and a line" (every run charged a chunk); the unit copied per
-line while the in-place pass scans on; copied back each chunk (quadratic); the reader joining pieces.
-Reopens: a profile pricing the per-line join. Code: `ChunkCarry::unit_join`, `Passes::kept`. Evidence:
+The scanner holds a unit apart from what it has scanned (`Scanner::hold`); the carry keeps it with the lines after it in
+one buffer. While a carry pass leaves one, the read's rest is the next chunk, unscanned, and the unit is copied back at
+the next absorb, after its draw; a chunk joins it whole within the chunk term, else to its first LF. Why: a tuple's
+reader reads one buffer; a byte is scanned once; the bound and the draw measure the hold to its LF, so a run's longest
+hold predicts its carve (D160, D161). Rejected: a chunk joined whole past the term (held and drawn up to a chunk past
+the unit); D164 and D158 amended to "within a chunk and a line" (every run charged a chunk); the unit copied per line
+while the in-place pass scans on; copied back each chunk (quadratic); the reader joining pieces. Reopens: a profile
+pricing the per-line join. Code: `ChunkCarry::unit_join`, `Passes::kept`. Evidence:
 `a_unit_past_its_chunk_term_joins_a_read_a_line_at_a_time`, `a_unit_is_refused_exactly_past_the_bound`.
 
 ### D174 A `TABLE DATA` entry no statement follows is a run of no rows, listed where the DDL declares its table

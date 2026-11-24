@@ -49,7 +49,8 @@ const UNNUMBERED: FileLine = FileLine::FIRST;
 /// by. This is the whole of the row path: a serial resume is this function
 /// over one segment per kept run of each matching block from the token on, a
 /// partitioned replay it over each group
-/// [`plan_partitions`](self::partition::plan_partitions) handed out.
+/// [`plan_partitions`](self::partition::plan_partitions) handed out, or a
+/// dynamic filter's cut at its first poll.
 ///
 /// **Under a [`DynamicFilter`](crate::stream::replay::dynamic::DynamicFilter)** (`dynamic`), each row group the replay
 /// enters is first asked of the filter's state ([`DynamicRead::at_row`]), and
@@ -584,7 +585,8 @@ pub(super) fn replay<'a>(
             // `\.` has no `CopyEnd` to flush it, so it flushes here — and
             // clears the block state either way, the next segment possibly
             // being a different block with a different schema. Its token
-            // resumes outside a block, as `CopyEnd`'s does.
+            // carries no in-copy state: a resume re-enters the block's data at
+            // its offset as an interior piece (`Segment::resumed_at`).
             if let Some(mut open) = active.take()
                 && !open.batcher.is_empty()
             {
@@ -773,7 +775,8 @@ impl Emits {
     /// no line (`docs/design/decisions.md`, "D159", "D163"). The
     /// sites differ only in `offset`, where the next row starts, and
     /// `in_copy`, the block a token resumes inside, `None` where the batch
-    /// ends at its block's `\.` or at its segment's limit. A batch holding
+    /// ends at its block's `\.`, at its segment's limit, or where a sorted
+    /// stop or a dynamic filter's skip ends it. A batch holding
     /// no row — a `max_rows` or `max_bytes` of 0 — begins at `offset`.
     fn emit(
         &mut self,

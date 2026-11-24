@@ -9,7 +9,7 @@
 //! comments, dollar-quoted bodies — the [`crate::lex`] lexer's, so a value
 //! ends where the scanner's regions say it can. A line is read where it is
 //! handed, what it leaves open carried to the next, so its caller holds no
-//! more than the tuple a line stands in. Positions are the caller's: each
+//! more than the statement's head or the tuple a line stands in. Positions are the caller's: each
 //! tuple's `(` and `)`, each field's token, the `;`.
 //!
 //! **Which statements are read** is the literal rule applied to a statement
@@ -17,13 +17,15 @@
 //! never read past `*_in`'s"):
 //!
 //! ```text
-//! INSERT INTO <table> [(<columns>)] [OVERRIDING SYSTEM VALUE] VALUES (…), … [ON CONFLICT DO NOTHING];
-//! INSERT INTO <table> DEFAULT VALUES;
+//! INSERT INTO <table> [(<columns>)] [OVERRIDING SYSTEM VALUE] VALUES (…), …
+//! [ON CONFLICT DO NOTHING]; INSERT INTO <table> DEFAULT VALUES [ON CONFLICT DO
+//! NOTHING];
 //! ```
 //!
 //! each value a constant — `NULL`, `DEFAULT`, `true`, `false`, a number, or a
 //! string in any of the server's spellings. Anything else is a [`Refusal`]
-//! naming the [`Construct`]: our shortfall, never the dump's fault.
+//! naming the [`Construct`]: past what the reader takes, or refused by the
+//! server too.
 //!
 //! [`transcode()`] writes a tuple's fields as `COPY` writes them: a string's
 //! value escaped as `COPY TO` escapes it, `NULL` as `\N`, a boolean as `t` or
@@ -154,8 +156,8 @@ pub(crate) enum Text {
     Dollar,
 }
 
-/// A statement this reader does not read, and the position of the token that
-/// says so.
+/// A statement, or a tuple of one, this reader does not take as written, and
+/// the position of the token that says so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Refusal {
     pub construct: Construct,

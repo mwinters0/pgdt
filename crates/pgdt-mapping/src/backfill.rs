@@ -254,7 +254,8 @@ pub(crate) fn report_statistics_declines(
 /// statistics draw on first (`docs/design/decisions.md`, "D157"), bounded by
 /// `allowance`, those it already holds included, a read past it declining.
 /// A block that no longer ends where the map says is refused,
-/// [`Error::CachedBlockChanged`] naming no cache, rather than given
+/// [`Error::CachedBlockChanged`] naming no cache, or as a block with no
+/// terminator where none comes before the source's end, rather than given
 /// statistics describing other bytes than its map does; a field its type's
 /// `*_in` refuses fails the read, with [`Error::FieldRefused`], in a column
 /// `request` tracks — in every column under
@@ -394,7 +395,8 @@ impl Rereads<'_> {
 /// `ctx`'s token stopping it first, by its flag or by a read it dropped, whichever
 /// reader made that read, and nothing else answers it; a block no
 /// longer ending where the map says is [`Error::CachedBlockChanged`], naming
-/// `cache_path`. Each reader draws what it holds past its chunk from
+/// `cache_path`, or one with no terminator where none comes before the
+/// source's end. Each reader draws what it holds past its chunk from
 /// `ctx`'s ledger (`docs/design/decisions.md`, "D157").
 pub async fn reread_rows(
     ctx: &ReadContext<'_>,

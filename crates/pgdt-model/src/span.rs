@@ -129,6 +129,10 @@ impl BlockRecordExt for BlockRecord {
             self.census = read.census;
         }
         self.checked_in_full |= read.checked_in_full;
+        // deficiency: KD189 — the read's boxed ignored refusals, allocated
+        // inside a statistics scope, are unboxed and so freed before this one
+        // is entered, so an introspecting build bills their free to no scope.
+        // **(c) unowned**; promoted by an attribution reading short by them.
         let ignored = read.ignored_refusals.map(|ignored| *ignored);
         let _attributed = StatisticsScope::enter();
         if let Some(allowance) = read.statistics_declined {
@@ -357,7 +361,7 @@ impl DumpIndex {
     }
 
     /// [`Self::blocks_held`] with the `INSERT` runs, the blocks of
-    /// [`RowSyntax::Insert`] every other accessor leaves out, in file order
+    /// [`RowSyntax::Insert`] the other block accessors leave out, in file order
     /// among them: what a reader refusing a run's table reaches one by.
     pub fn blocks_and_runs_held(
         &self,

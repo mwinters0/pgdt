@@ -89,8 +89,10 @@ the archive is an asset of this immutable release, uploaded by someone with
 write access to the repository; it does not prove which commit or which
 machine built it.
 
-**The image's amd64 manifest carries the build's attestation**, like the x86-64
-archive; the arm64 one carries none, and its binary is the arm64 archive's.
+**The image's amd64 manifest carries an attestation too**, made by this
+repository's `release-publish` workflow, which assembles the image from the
+x86-64 archive at the commit the tag names; the arm64 one carries none, and its
+binary is the arm64 archive's.
 Name the amd64 manifest by its digest, since the tag names the multi-platform
 index:
 

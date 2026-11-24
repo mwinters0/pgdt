@@ -135,8 +135,9 @@ impl From<Refusal> for Unwritten {
 pub struct RunEnd {
     /// Absolute file offset just past the last line it read.
     pub end_offset: u64,
-    /// The tuples it handed on: each statement's, a statement the reader
-    /// refuses counting those before the token refusing it.
+    /// The tuples it holds: each statement's, a statement the reader refuses
+    /// counting those before the token refusing it, and a resumed run's those
+    /// before its checkpoint, which it never handed on.
     pub row_count: u64,
     /// The columns it lists, as a `COPY` of its table would list them: those
     /// its first tuple founded — the first of a statement whose columns are
@@ -147,13 +148,14 @@ pub struct RunEnd {
     pub columns: Option<Vec<String>>,
     /// Its first statement a read cannot take as written — one the reader
     /// refuses, or one a tuple of which has no row for any reason but a
-    /// `\v` — as the absolute offset of the line it begins on, and what
+    /// `\v` — as the absolute offset of the line it begins on (a resumed
+    /// run's first, of where it resumed it), and what
     /// refused it, at the first token that did (`docs/design/decisions.md`,
     /// "D177").
     pub unread: Option<(u64, Construct)>,
-    /// The absolute offset of the line its first statement holding an escape
-    /// string's `\v` begins on, a tuple of it refused as
-    /// [`Construct::VerticalTab`] ("D177").
+    /// The absolute offset of the line its first statement a `\v` alone
+    /// refuses a tuple of ([`Construct::VerticalTab`]) begins on, counted as
+    /// [`Self::unread`]'s is ("D177").
     pub vertical_tab: Option<u64>,
     /// The tuples a reader resumes it at, in file order
     /// ([`Checkpoint`]; `docs/design/decisions.md`, "D181").
@@ -434,7 +436,8 @@ struct Findings {
 /// What a statement in flight has met so far.
 #[derive(Debug)]
 struct InFlight {
-    /// Where the line it begins on starts.
+    /// Where the line it begins on starts, or a resumed run's first, where it
+    /// resumed it.
     line: u64,
     /// What first refused a tuple of it but a `\v`.
     unread: Option<Construct>,

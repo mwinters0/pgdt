@@ -1,6 +1,7 @@
 //! **psql's line count in the map** (I102, `docs/design/decisions.md`,
 //! "D180"): every block's address on the line psql numbers its header, every
-//! map's frontier on the one psql numbers it, whichever pass built it, and an
+//! map's frontier on the one psql numbers it, from the eager pass and a
+//! serial metadata-level mapping pass alike, and an
 //! offset inside a run turned into its line from there — each held to the
 //! file's own LFs, counted naively.
 

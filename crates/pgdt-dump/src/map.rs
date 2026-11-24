@@ -12,7 +12,8 @@
 //! lexically by a line opening `-- Name: ` or `-- Statistics for Name: ` and
 //! holding `; Type: `, running into the statement it heads, a data entry's
 //! into its `COPY` block or `INSERT` run, and any other closing as a span of
-//! its own — or, absent one, at the first byte of a recognized statement.
+//! its own unless a block, a run or a large-object region it precedes absorbs
+//! it — or, absent one, at the first byte of a recognized statement.
 //! It runs greedily to the byte before the next span opens. **A span's `end`
 //! is where the next span starts**: pushing a span closes the one before it
 //! there, and [`Builder::finish`]/[`Builder::snapshot`] close the last at the
@@ -24,7 +25,9 @@
 //! terminating `;` — and it filters TOC-shaped lines inside such a body out
 //! before any event reaches this module (I3).
 //!
-//! Three fallbacks complete a statement no TOC header closes, on any input:
+//! Three fallbacks complete a statement no TOC header closes, on any input,
+//! besides a block, a run, a large-object region or the scan's end opening
+//! after it:
 //! [`crate::scan::Event::DollarQuoteEnd`], which
 //! [`Builder::on_dollar_quote_end`] treats as completing whatever statement
 //! is in flight, the scanner's [`Line::ends_statement`] at a statement's
@@ -80,8 +83,9 @@
 //!   carried the header text itself (`docs/design/decisions.md`, "D31").
 //!
 //! - **The cross-reference set.** [`Builder`] accumulates `roles`/`tablespaces`
-//!   (both [`pgdt_model::DumpIndex`] fields of the same name) as spans
-//!   close: [`Builder::push_span`] reads `toc.owner`/`toc.tablespace`, and
+//! (both [`pgdt_model::DumpIndex`] fields of the same name) as spans close, and
+//! a large-object entry's at its `BEGIN;`: [`Builder::push_span`] reads
+//! `toc.owner`/`toc.tablespace`, and
 //!   [`Builder::push_statement_span`] scans the closing statement's own text
 //!   via [`extract_statement_cross_refs`] — the sources `Span::toc` alone
 //!   cannot cover.
@@ -168,8 +172,7 @@ enum Mode {
 /// The statement-driven boundary/classification pass, shared by
 /// [`crate::preamble::scan_preamble`], `pgdt_mapping`'s forward pass and the
 /// fixtures' eager pass (`pgdt_fixtures::build_index`, `build_map`), each
-/// driving it directly off the events its scan already walks
-/// (`docs/design/decisions.md`, "D34").
+/// driving it directly off the events its scan already walks.
 pub struct Builder {
     mode: Mode,
     database: Option<String>,
@@ -204,10 +207,10 @@ pub struct Builder {
     /// carry several — see [`on_large_object_start`](Self::on_large_object_start)).
     pending_large_objects: Option<(u64, u64, Option<TocHeader>)>,
     /// Roles/tablespaces referenced anywhere fed to this builder so far —
-    /// accumulated as spans close. See [`Builder::push_span`] (TOC
-    /// `Owner:`/`Tablespace:`) and [`Builder::push_statement_span`]
-    /// (`OWNER TO`/`GRANT`/`REVOKE`/`ALTER DEFAULT PRIVILEGES FOR
-    /// ROLE`/`SET default_tablespace`).
+    /// accumulated as spans close, and at a large-object entry's `BEGIN;`. See
+    /// [`Builder::push_span`] (TOC `Owner:`/`Tablespace:`) and
+    /// [`Builder::push_statement_span`] (`OWNER TO`/`GRANT`/`REVOKE`/`ALTER
+    /// DEFAULT PRIVILEGES FOR ROLE`/`SET default_tablespace`).
     roles: BTreeSet<String>,
     tablespaces: BTreeSet<String>,
     /// The TOC entry a follow-on statement with no comment of its own would
@@ -452,6 +455,12 @@ impl Builder {
         // the header — a blank line is absorbed without closing a pending
         // comment (I3), which is what lets `on_copy_start` still read its
         // `toc` — but the marker line is only one `--` line inside it.
+        // deficiency: KD190 — `trim` strips the trailing whitespace
+        // `parse_toc_header_line` needs whole, so an entry whose `; Owner: `
+        // is empty does not clear a pending marker, which a later block could
+        // take; `pg_dump` writes no data entry with an empty owner between a
+        // marker and its block. **(c) unowned**; promoted by a marker read
+        // against the wrong block.
         let trimmed = text.trim();
         // Any entry's header, a data entry's included: an entry writing no
         // statement is a run of no rows, which takes its marker ahead of the
@@ -622,7 +631,8 @@ impl Builder {
         self.flush_large_objects();
         let (start, toc) = match std::mem::replace(&mut self.mode, Mode::Idle) {
             Mode::Idle => (event.header_offset, None),
-            // A TOC comment directly precedes the header: absorbed into the
+            // A comment block directly precedes the header, a TOC entry's or
+            // not: absorbed into the
             // `Data` span's outer boundary, so
             // `span.start <= header_offset` (`docs/design/decisions.md`,
             // "D33").
@@ -670,7 +680,8 @@ impl Builder {
     /// Where v13-16's single archive entry and v17+'s one-per-object entries
     /// end up producing the same map. Neither this method nor
     /// [`on_large_object_end`](Self::on_large_object_end) pushes the region's
-    /// span: the region stays *pending* until
+    /// span, though a statement in flight this one closes flushes a region
+    /// pending before it: the region stays *pending* until
     /// `flush_large_objects` closes it, which
     /// happens only when something else is about to open, so consecutive
     /// `BEGIN;`/`COMMIT;` pairs merge into one span. I12 is what makes that
@@ -732,8 +743,9 @@ impl Builder {
     /// a `COPY` block does, owning it as a statement the comment heads would
     /// — a `-- Data for Name: ...` entry's, which
     /// `looks_like_toc_name_line` refuses, where it parsed. With none
-    /// pending it starts at its first line and inherits the governing entry,
-    /// as a statement does (`docs/design/decisions.md`, "D31", "D33").
+    /// pending it starts at its first line, inheriting the governing entry as
+    /// a statement does where none was in flight, and none after closing one
+    /// (`docs/design/decisions.md`, "D31", "D33").
     pub fn on_run_start(&mut self, event: RunStart) {
         let (start, toc, toc_owned) = match std::mem::replace(&mut self.mode, Mode::Idle) {
             Mode::Idle => (event.offset, self.governing_toc.clone(), false),
@@ -808,9 +820,10 @@ impl Builder {
         self.push_span(start, SpanBody::Data(DataBlock::Rows(block)), toc, toc_owned);
     }
 
-    /// Finish the scan: whatever's still pending is closed out using `end`
-    /// (the scan's own end offset) as the trigger that would otherwise have
-    /// opened the next span.
+    /// Finish the scan: the comment or statement still pending and the
+    /// large-object region are closed out using `end` (the scan's own end
+    /// offset) as the trigger that would otherwise have opened the next span.
+    /// A block or run still open is dropped, its bytes the last span's.
     pub fn finish(mut self, end: u64) -> Vec<Span> {
         self.flush_pending(end);
         // A separate field from `mode`, so `flush_pending` does not cover

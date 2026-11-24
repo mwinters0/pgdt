@@ -1,7 +1,8 @@
 //! Line-anchored structural scanner for `pg_dump` plain-format files.
 //!
-//! [`Scanner`] is a pure synchronous state machine. It never owns or
-//! copies the bytes it scans: the caller owns a buffer, hands it out as a
+//! [`Scanner`] is a pure synchronous state machine. It owns or copies none of
+//! the bytes it scans but an `INSERT` run's table prefix and the rows it
+//! writes for one ([`run`]): the caller owns a buffer, hands it out as a
 //! slice, and the scanner reports how much of it was consumed. That keeps the
 //! events zero-copy and lets the same state machine serve every driver: the
 //! serial read loops through [`ChunkedScanner`] (`chunked`), and a leader
@@ -23,12 +24,14 @@
 //!   is not held (`KD101`).
 //! * psql meta-command lines (`\restrict`, `\unrestrict`, `\connect`, and any
 //!   other leading-backslash line) are ordinary [`Event::Line`]s: outside a
-//!   block only a line matching the full `COPY ... FROM stdin;` grammar, or a
-//!   bare `BEGIN;` opening the large-object region, is structural.
+//!   block only a line matching the full `COPY ... FROM stdin;` grammar, a
+//!   bare `BEGIN;` opening the large-object region, an `INSERT INTO` opening
+//!   a run, or a `TABLE DATA` entry's comment no statement follows, is
+//!   structural.
 //! * Outside a block and the large-object region every line is lexed
-//!   ([`crate::lex`]), and only a line
-//!   that begins between tokens and touches no dollar-quoted body can be
-//!   structural: one that begins inside a string, a quoted identifier or a
+//!   ([`crate::lex`]), and only a line that begins between tokens can be
+//!   structural, and only one opening a run if it touches a dollar-quoted
+//!   body: one that begins inside a string, a quoted identifier or a
 //!   comment is that region's content.
 //! * **The scanner says where a statement ends**, on each [`Line`] it
 //!   surfaces: at psql's `;`, the first outside every region at no
@@ -564,12 +567,14 @@ impl Scanner {
     /// captured this position.
     ///
     /// A resume point is a COPY block boundary (a cached block's
-    /// `data_offset` or `end_offset`) or a row start inside a block's data
-    /// (a leader piece after its resync), none of them inside a quoted
-    /// region, so the lexer restarts between tokens. It restarts under
-    /// `strings`, which every caller states: the map's frontier for the
-    /// mapping pass's resume (`docs/design/decisions.md`, "D176"), a run's
-    /// tag for a reader resuming in it ("D179"), and `On` for one reading
+    /// `data_offset` or `end_offset`), a row start inside a block's data
+    /// (a leader piece after its resync), or a run's checkpoint
+    /// ([`Self::resume_in_run`]), none of them inside a quoted region, so the
+    /// lexer restarts between tokens. It restarts under `strings`, which
+    /// every caller states: the map's frontier for the mapping pass's resume
+    /// (`docs/design/decisions.md`, "D176"), a run's tag for a reader resuming
+    /// in it ("D179"), the scanner's own where a chunked scanner skips bytes
+    /// read elsewhere (`ChunkedScanner::skip_to`), and `On` for one reading
     /// only `COPY` rows, which no setting changes. A literal `pg_dump` writes
     /// under `off` lexes alike under either (I50), and a value it holds does
     /// not.

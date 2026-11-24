@@ -6,8 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
-/// **A statement of an `INSERT` run a read cannot take as written**: our
-/// shortfall, never the dump's fault, so a parse goes on past it
+/// **A statement of an `INSERT` run a read cannot take as written**, past
+/// what it takes or refused by the server too, and a parse goes on past it
 /// (`docs/design/roadmap-P8-inserts.md`, "Which statements are read").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnreadStatement {

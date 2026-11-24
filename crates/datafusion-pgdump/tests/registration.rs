@@ -1,11 +1,11 @@
 //! What a registration reports, and the single-table form.
 //!
 //! **A registration's findings are the library's own, named.** Each finding a
-//! sink hears is one the library produced — a `Diagnostic`, a `ResolvedColumn` or
-//! a `ComparisonNote`, recovered through `as_any` — or the provider's
-//! `RefusedTable` for a table whose plan refuses, with the dump or the table
-//! it is about in front of its sentence. What a refusal is across
-//! DataFusion's boundary is held here too.
+//! sink hears is one the library produced — a `Diagnostic`, a `ResolvedColumn`
+//! or a `ComparisonNote`, recovered through `as_any` — or the provider's
+//! `RefusedTable` for a table whose plan refuses, or its `UncollatedColumns`,
+//! with the dump or the table it is about in front of its sentence. What a
+//! refusal is across DataFusion's boundary is held here too.
 
 use pgdt_io::ByteRangeSource;
 use std::collections::BTreeSet;

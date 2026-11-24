@@ -18,7 +18,8 @@ pub struct BlockHeader {
     /// Table name, unquoted and case-folded per SQL identifier rules.
     pub table: String,
     /// Column names in the order the data columns appear. Empty when a
-    /// `COPY` header carried no column list (all columns, in table order).
+    /// `COPY` header carried no column list, which `pg_dump` writes only
+    /// where no column is copied (I5).
     pub columns: Vec<String>,
 }
 

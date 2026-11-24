@@ -3,9 +3,10 @@
 //! A key is a function of a column's resolution, the semantics it is
 //! compared in, whether the text is a field or a filter's literal, and one
 //! unescaped text alone, so a field, a literal, a stored bound and a gathered
-//! value are ordered by one comparison: the
-//! filter's (`pgdt_query::predicate`), the statistics gatherer's
-//! (`pgdt_mapping`'s `statistics::gather`) and the summaries' alike.
+//! value are ordered by one comparison, or the stored order refining it
+//! (`-0` below `0`, `-NaN` below `NaN`): the filter's
+//! (`pgdt_query::predicate`) the first, the statistics gatherer's
+//! (`pgdt_mapping`'s `statistics::gather`) and the summaries' the second.
 //!
 //! [`ValueKey`] is the API, for every value a plan orders, a nested one's
 //! included. What builds one — the dispatch over the type families under

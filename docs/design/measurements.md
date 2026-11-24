@@ -1776,7 +1776,7 @@ statement buffer to re-walk, and a `memchr` pass across the string values that
 are most of what an `INSERT` statement is
 ([`decisions.md`](decisions.md), "D33"). What is left is partly
 a property of the two algorithms — an `INSERT` run's end can only be found by
-crossing every byte — and partly two named, untaken cuts, which is why `KD9`
+crossing every byte — and partly named, untaken cuts, which is why `KD9`
 is rewritten to the residual rather than struck. **The cold-SSD row was never
 the evidence that the residual is free, and the NVMe table is the evidence that
 it is not**: an `INSERT` scan there costs **3.86× the device's
@@ -5298,9 +5298,9 @@ and a regression check rather than a throughput figure. The harness owns the
 2026-09-05 run (container `pgdt-koji`, `runs/pgdt-koji-scan.log`, `exit=0`,
 00:54:18Z → 01:57:03Z) is the regression check for the whole scan-performance
 campaign: eleven landed changes reworked how bytes reach the parser — the read buffer pool and the
-read-loop carry (`source/pool.rs`, `scan.rs`), the bulk UTF-8 pass and the
+read-loop carry (`source/pool.rs`, `scan/chunked.rs`), the bulk UTF-8 pass and the
 shared field split (`copy.rs`), the splice gate (`forward.rs`), the `INSERT`
-statement scan (`map/statement.rs`, `map.rs`) — and koji is the only input at a scale
+statement scan (`insert/statement.rs`) — and koji is the only input at a scale
 where *what the parser concludes is unchanged* can be checked against something
 other than a fixture.
 
@@ -5537,7 +5537,7 @@ does not read the byte total back at all; that is `pgdt info --cache <cache>
 <!-- figure: preamble-prepass — reproduce with `cd scripts && uv run measure.py --figure preamble-prepass` -->
 
 `pgdt parse` and every cold query open with `preamble::scan_preamble`, which reads
-from byte 0 to the first `COPY` header. It is the one region that never polls
+from byte 0 to the first `COPY` block or `INSERT` run. It is the one region that never polls
 `map_file`'s cancellation (see `decisions.md`, "D26"), so "bounded by its own length" is the claim that has to hold.
 
 **koji: 63,333 bytes of 784,019,857,152** — 0.00000008 of the file. The whole

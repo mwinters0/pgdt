@@ -132,7 +132,8 @@ fn long_lines(len: usize) -> Vec<u8> {
 /// holding its newline — or the end of the file — arrives, so the bytes
 /// scanned are linear in the file and not in the square of the line.
 /// Counted, not timed: re-searching the carry at every chunk costs about
-/// `len² / (2 × chunk)` bytes here, orders past the bound.
+/// `len² / (2 × chunk)` bytes here, past the bound at every size and by
+/// orders at the smaller.
 #[test]
 fn a_line_many_chunks_long_is_scanned_once() {
     let file = long_lines(1 << 16);
@@ -167,8 +168,8 @@ fn a_line_is_refused_exactly_past_the_bound() {
     let bound = 48;
     for chunk_size in [1usize, 5, 16, 47, 48, 49, 64, 4096] {
         let read = bounded(chunk_size, bound);
-        // The value after the block is a line too, a byte shorter than the
-        // row, ending the file unterminated.
+        // The value after the block is a line too, three bytes shorter than
+        // the row, ending the file unterminated.
         feed_all(Scanner::new(), &long_lines(bound - 3), read, |_, _| {})
             .unwrap_or_else(|e| panic!("chunk {chunk_size}: {e}"));
         match feed_all(Scanner::new(), &long_lines(bound - 2), read, |_, _| {}) {

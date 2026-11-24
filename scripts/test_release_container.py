@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for release_container.py, run with `uv run python -m unittest test_release_container`.
 
-The context staged from the archives, the two Dockerfiles' agreement, and each
-step's commands and refusals, against a stand-in for the container runtime;
+The context staged from the archives, the two Dockerfiles' agreement, and
+`push`'s, `smoke`'s and `tag`'s commands and refusals, against a stand-in for the container runtime;
 the publish workflow's jobs are `test_release_ci`'s `Workflows`.
 """
 

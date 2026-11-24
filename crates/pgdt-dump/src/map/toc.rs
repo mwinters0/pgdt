@@ -8,7 +8,8 @@ use pgdt_model::{SpanBody, TocHeader};
 /// Parse pg_dump's TOC header line into a [`TocHeader`] — `None` for any
 /// comment line that doesn't match, which leaves
 /// [`Span::toc`](pgdt_model::Span::toc) `None` — a comment block shaped like an
-/// entry still owning its span, so inheriting nothing
+/// entry owning its span where it heads a statement or a run, so inheriting
+/// nothing
 /// ([`Span::toc_owned`](pgdt_model::Span::toc_owned)). `line` is expected to
 /// have its leading whitespace and its terminator removed and nothing else:
 /// the last field, the owner or the tablespace, runs to the line's end, so an
@@ -26,8 +27,9 @@ use pgdt_model::{SpanBody, TocHeader};
 /// not on a general grammar: `sanitize_line` never escapes a literal
 /// `; Type: ` inside an object's own name, so a pathological name can
 /// mis-split. I3 treats the TOC comment as a hint, and this parser feeds
-/// enrichment and the scanner's run of no rows, never a boundary: that run is
-/// a block only where the DDL declares the table it names
+/// enrichment and the scanner's run of no rows, which closes the comment's
+/// span at the next entry: that run is a block only where the DDL declares
+/// the table it names
 /// (`docs/design/decisions.md`, "D174").
 pub(crate) fn parse_toc_header_line(line: &str) -> Option<TocHeader> {
     let rest = line.strip_prefix("-- ")?;

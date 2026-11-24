@@ -83,9 +83,9 @@ fn a_toc_commented_table_is_one_span_from_the_comment_through_the_statement() {
     );
 }
 
-/// The one input on which `looks_like_toc_name_line`'s refusal of
-/// `"Data for "` changes an outcome, and therefore the only thing that
-/// can pin it: I31's `--disable-triggers` shape, where `SET SESSION
+/// The input `pg_dump` writes on which `looks_like_toc_name_line`'s refusal
+/// of `"Data for "` changes an outcome, and therefore what pins it: I31's
+/// `--disable-triggers` shape, where `SET SESSION
 /// AUTHORIZATION DEFAULT;` stands between the `-- Data for Name:` block
 /// and the `COPY` header it heads. Accepting the prefix would run the
 /// entry into that statement's span, where `push_statement_span`'s

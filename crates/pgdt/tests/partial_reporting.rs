@@ -498,7 +498,8 @@ async fn a_file_opening_on_blank_lines_tiles_after_a_preamble_only_parse() {
 
 /// The indented lines `info --detail` prints under each block, grouped by
 /// block in file order — minus the four byte-offset lines, the longest line
-/// and the column summary, which are not per-column resolution.
+/// and the column summary — the level and check lines kept beside the
+/// per-column ones, which the callers pick out by prefix.
 ///
 /// An enum's `labels:` continuation line is kept, with its extra indent
 /// intact, because it is per-column resolution too — the export states those
@@ -772,9 +773,9 @@ fn json_types(json: &serde_json::Value) -> BTreeMap<String, serde_json::Value> {
     out
 }
 
-/// **`--detail` names every user-defined type, beneath the count that had
-/// been their only trace.** Nothing else in `info` says what one is at any
-/// verbosity, a column naming only its declared type.
+/// **`--detail` names every user-defined type, beneath the count.** Nothing
+/// else in `info` says more of one than its kind, which `--map` names, a
+/// column naming only its declared type.
 ///
 /// The listing is one line per type in declaration order, and **every
 /// `TypeKind` arm renders** — a listing headed `user-defined types` that

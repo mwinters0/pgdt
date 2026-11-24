@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD188 -->
+rather than being deleted. <!-- deficiency-watermark: KD192 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -239,9 +239,9 @@ than reading as a phase nobody has sliced.
   nothing proves. Detail: `crates/pgdt-query/src/stream/partitions.rs`.
 
 - **KD54** — a query's replay keeps every chunk a batch's views point into
-  until the batch flushes, and the read pool keeps `POOL_DEPTH` of them, so a
-  batch spanning more chunks drops the rest and the reads after it zero fresh
-  buffers — a third of the costing row's off-leg user cycles, under mimalloc.
+  until the batch flushes or its reader parks, and the read pool keeps
+  `POOL_DEPTH` of them, so a batch spanning more chunks drops the rest and the
+  reads after it zero fresh buffers — a third of the costing row's off-leg user cycles, under mimalloc.
   **(c) unowned**; promoted by a figure pricing the zeroing or a phase taking
   up query-path memory. Detail: `crates/pgdt-io/src/source/pool.rs`.
 
@@ -533,11 +533,12 @@ than reading as a phase nobody has sliced.
   unowned**; promoted by a phase taking up query-path memory. Detail:
   `crates/pgdt-query/src/batch/chunks.rs`.
 
-- **KD172** — a reader reading through `ChunkedScanner` parks still holding
-  the chunk it read last, a pool slot or a view pinning a decoded block, so
-  its park gives back less than D162's share and the line waiting on it is
-  admitted short of what `Terms` credited. **(c) unowned**; promoted by the
-  next slice touching the park. Detail: `crates/pgdt-dump/src/scan/chunked.rs`.
+- **KD172** — a reader reading through `ChunkedScanner` waits on a draw and
+  parks still holding the chunk it read last, a pool slot or a view pinning a
+  decoded block, so its park gives back less than D162's share and the line
+  waiting on it is admitted short of what `Terms` credited. **(c) unowned**;
+  promoted by the next slice touching the park. Detail:
+  `crates/pgdt-dump/src/scan/chunked.rs`.
 
 - **KD174** — a `pgdt sql` scan exposing fewer partitions than
   `target_partitions` passes its `--memory`: DataFusion's round-robin
@@ -595,12 +596,12 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by a hand-written dump holding one. Detail:
   `crates/pgdt-query/src/batch/builder.rs`.
 
-- **KD185** — a bare number in an `INSERT` into a column whose type a dump's
-  own `CREATE CAST … AS ASSIGNMENT` reaches from `int4`, `int8` or `numeric`
-  is classed refused, where the restoring server reads it through that
-  cast's function. No `pg_dump` writes a bare number there. **(c) unowned**;
-  promoted by a dump declaring such a cast. Detail:
-  `crates/pgdt-codec/src/bare_number.rs`.
+- **KD185** — a bare number in an `INSERT` into a column of a built-in type,
+  an enum, a composite or a range that a dump's own `CREATE CAST … AS
+  ASSIGNMENT` reaches from `int4`, `int8` or `numeric` is classed refused,
+  where the restoring server reads it through that cast's function. No
+  `pg_dump` writes a bare number there. **(c) unowned**; promoted by a dump
+  declaring such a cast. Detail: `crates/pgdt-codec/src/bare_number.rs`.
 
 - **KD186** — an `INSERT` run giving a `GENERATED ALWAYS AS IDENTITY`
   column a value under no `OVERRIDING SYSTEM VALUE` is read, where the
@@ -623,3 +624,26 @@ than reading as a phase nobody has sliced.
   its table neither holds its rows nor refuses at it. No `pg_dump` writes
   one. **(c) unowned**; promoted by a hand-written dump reaching a user.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
+
+- **KD189** — merging a read into a block's record frees the read's ignored
+  refusals outside the statistics scope they were allocated in, so an
+  introspecting build bills that free to no scope. **(c) unowned**; promoted
+  by an attribution reading short by them. Detail:
+  `crates/pgdt-model/src/span.rs`.
+
+- **KD190** — the map builder trims a line's trailing whitespace before
+  asking whether it is a TOC entry's header, so an entry with an empty owner
+  does not clear a pending partition-root marker. No `pg_dump` writes one
+  between a marker and its block. **(c) unowned**; promoted by a marker read
+  against the wrong block. Detail: `crates/pgdt-dump/src/map.rs`.
+
+- **KD191** — the interior split raises a later error in a piece ahead of an
+  earlier row ending a restore refuses in the same piece, where the serial
+  pass raises the refusal. **(c) unowned**; promoted by a dump holding both in
+  one block at `--jobs` above one. Detail:
+  `crates/pgdt-mapping/src/interior.rs`.
+
+- **KD192** — a bare `int8` or `numeric` constant in an `INSERT` into a
+  `"char"` column is refused, where a restore on 13 or 14 stores its first
+  byte. No `pg_dump` writes one. **(c) unowned**; promoted by a hand-written
+  run reaching a user. Detail: `crates/pgdt-codec/src/bare_number.rs`.

@@ -174,20 +174,22 @@ pub(super) fn margin_allowance(allowance: u64) -> u64 {
 /// [`margin_allowance`] refuses to.
 ///
 /// **Which of the two bounds binds decides what is left, and the bands run the
-/// other way round from the intuition.** For a carved allowance
-/// [`Parallelism::fit`](crate::Parallelism::fit) solves the count
-/// against `cap.min(ceiling)` — an uncarved estimate's against the cap alone,
-/// which may leave nothing here at any size — so below `5 × (MEMORY_RESERVE −
-/// MEMORY_UNPOOLED_BOUND)` the *cap* binds and, above the zero line below,
-/// what is left here is at least `ceiling − cap`, positive but in the few hundred bytes under the line the
-/// ceiling's rounding reaches — an allowance in that band cannot starve
-/// statistics. At and above it the *ceiling* binds, the count is solved right up
-/// against the number this subtracts from, and statistics and held lines get only
-/// the slack one worker's step leaves: a wide host at a high `--jobs` is where every block
-/// declines, not a narrow one. At or below `MEMORY_UNPOOLED_BOUND × 100 /
-/// (100 − MEMORY_MARGIN_PERCENT)` the ceiling is zero on its own and nothing is
-/// ever gathered. Both lines are arithmetic between the constants; the zero
-/// line is pinned by this module's tests, the crossover by `parallelism`'s.
+/// other way round from the intuition.** For a carved allowance and a source
+/// recommending a per-worker cost — a compressed one; a plain file's count is
+/// never held to the ceiling — [`Parallelism::fit`](crate::Parallelism::fit)
+/// solves the count against `cap.min(ceiling)` — an uncarved estimate's against
+/// the cap alone, which may leave nothing here at any size — so below `5 ×
+/// (MEMORY_RESERVE − MEMORY_UNPOOLED_BOUND)` the *cap* binds and, above the
+/// zero line below, what is left here is at least `ceiling − cap`, positive but
+/// in the few hundred bytes under the line the ceiling's rounding reaches — an
+/// allowance in that band cannot starve statistics. At and above it the
+/// *ceiling* binds, the count is solved right up against the number this
+/// subtracts from, and statistics and held lines get only the slack one
+/// worker's step leaves: a wide host at a high `--jobs` is where every block
+/// declines, not a narrow one. At or below `MEMORY_UNPOOLED_BOUND × 100 / (100
+/// − MEMORY_MARGIN_PERCENT)` the ceiling is zero on its own and nothing is ever
+/// gathered. Both lines are arithmetic between the constants; the zero line is
+/// pinned by this module's tests, the crossover by `parallelism`'s.
 ///
 /// Saturating, so an arrangement whose budget already fills the margin leaves
 /// zero rather than wrapping, and every block declines.

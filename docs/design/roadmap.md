@@ -939,7 +939,8 @@ code keeps describing what is built.
 
 What it inherits:
 
-- **The two bands** (`crates/pgdt-io/src/memory.rs`, `margin_room`): below
+- **The two bands** (`crates/pgdt-io/src/memory.rs`, `margin_room`), for a
+  source recommending a per-worker cost (a compressed one): below
   `5 × (MEMORY_RESERVE − MEMORY_UNPOOLED_BOUND)` the cap binds and statistics
   have a floor; at and above it the ceiling binds and statistics get only the
   slack one worker's step leaves, so a **wide** host at a high `--jobs` is the

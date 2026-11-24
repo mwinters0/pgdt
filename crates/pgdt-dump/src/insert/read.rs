@@ -7,7 +7,8 @@
 //! held to across the statement, every [`Tuple`], [`Field`] and [`Refusal`]
 //! naming one. Each line comes in a slice holding it, and every byte from
 //! [`InsertReader::held_from`] before it, so a caller reading a file a buffer
-//! at a time keeps no more of a statement than the tuple it stands in
+//! at a time keeps no more of a statement than its head or the tuple it
+//! stands in
 //! (`docs/design/roadmap-P8-inserts.md`, "The row unit, and the positions the
 //! map records").
 
@@ -22,7 +23,8 @@ use crate::lex::{Boundary, Prefix, ident_cont, ident_start};
 pub(crate) trait Tuples {
     /// The statement's header, once its `VALUES` or `DEFAULT VALUES` is read.
     fn header(&mut self, header: &Header);
-    /// A tuple, once its `)` is read. A tuple handed on may still belong to
+    /// A tuple, once its `)` is read, a `DEFAULT VALUES` statement's at its
+    /// `VALUES`. A tuple handed on may still belong to
     /// a statement refused later, its `;` deciding.
     fn tuple(&mut self, tuple: &Tuple<'_>);
 }
@@ -422,7 +424,8 @@ const fn operator(b: u8) -> bool {
     )
 }
 
-/// `scanner_isspace`, which a `UESCAPE` character may not be.
+/// `scanner_isspace` from v17, which a `UESCAPE` character may not be; 13
+/// through 16's lacks `\v`.
 const fn sql_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }

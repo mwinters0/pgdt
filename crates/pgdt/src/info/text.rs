@@ -50,7 +50,8 @@ impl<'a> DatabaseHeadings<'a> {
 ///
 /// Under `detail`, the `user-defined types` count becomes the heading of a
 /// listing of the types themselves, one line each, in the order the dump
-/// declares them. The count is otherwise their only trace.
+/// declares them. The count, and `--map`'s line naming each one's kind, are
+/// otherwise their only trace.
 pub(crate) fn print_metadata(metadata: &DumpMetadata, detail: bool) {
     let multi = metadata.databases.len() > 1;
     for db in &metadata.databases {

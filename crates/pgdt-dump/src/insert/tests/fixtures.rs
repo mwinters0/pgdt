@@ -167,8 +167,8 @@ fn founding(statements: &[(Statement, Read)]) -> Option<&Header> {
 /// Hold a run's columns to its `COPY` reference's header: the same names in
 /// the same order, but `column1` … `columnN` where neither the DDL nor its
 /// first statement names them, each position its first tuple holds `DEFAULT`
-/// in left out, and the same set where it is written through a partition
-/// root, in the root's order.
+/// in left out, and the same set, in any order, where it is written through a
+/// partition root.
 fn hold_columns(shown: &str, (schema, name): &Entry, run: &Run, block: &Block) {
     let Some(columns) = &run.columns else { return };
     let names = columns.names();
@@ -510,8 +510,8 @@ fn entry_before(text: &[u8], at: usize) -> Entry {
 
 /// **A run of no statement reads as its entry's `COPY` block of no rows**:
 /// every entry of `runs` holding no statement is one, its columns those of
-/// `blocks`' header — the same set, in its root's order, where it names a
-/// root (I2) — or none where `metadata` declares no table it names, which is
+/// `blocks`' header — the same set, in any order, where it names a root (I2)
+/// — or none where `metadata` declares no table it names, which is
 /// then no block (`docs/design/decisions.md`, "D174"). `otherwise` names the
 /// tables whose `COPY` holds rows their run does not.
 fn hold_statementless(

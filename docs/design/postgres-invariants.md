@@ -64,10 +64,10 @@ preamble search at each `\connect`.
 
 **Verified against:** v13.0, v16.0, v18.6 — identical.
 **Relied on by:** `decisions.md` ("D30"); the mapping pass restating
-`DumpMetadata` at **each** `\connect`ed database's first `COPY` block — the
-first after a change of name (`KD133`) —
+`DumpMetadata` at **each** `\connect`ed database's first `COPY` block or
+`INSERT` run — the first after a change of name (`KD133`) —
 (`crates/pgdt-mapping/src/forward.rs`, `map_forward`), which the per-database scope limit licenses — each
-database's first `COPY` header closes that database's preamble;
+database's first `COPY` header or run closes that database's preamble;
 `ColumnResolution::MetadataNotScanned` (`decisions.md`, "D43"), which answers
 for metadata built by some scan other than the mapping pass.
 **Re-verify:** `grep -n 'addBoundaryDependencies' -A40 src/bin/pg_dump/pg_dump.c`
@@ -3739,16 +3739,17 @@ hand-written `off` file whose `'it\'s $$ here'` ends where `off` says.
 `off` holding `\'` in a plain literal lexes right only past its `SET` line, so
 a scan resumed past it lexes right only under the setting stated there, which
 `Scanner::resume` takes from its caller: the map's frontier for the mapping
-pass's resume (D176), a run's tag for a reader resuming in it (D179), and `on`
-for a reader of `COPY` rows alone.
+pass's resume (D176), a run's tag for a reader resuming in it (D179), the
+scanner's own where a chunked scanner skips bytes read elsewhere, and `on` for
+a reader of `COPY` rows alone.
 
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 — all six
 print both lines, call `_doSetFixedOutputState(AH)` at the same three sites and
 quote with the same two macro calls.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D23" — the lexer outside a
-`COPY` block (`crates/pgdt-dump/src/lex.rs`), which the scanner's and the map's
-`INSERT` run's `StatementScan` read the setting into, "D176" — the setting the
+`COPY` block (`crates/pgdt-dump/src/lex.rs`), which the scanner's and each
+`INSERT` run reader's `StatementScan` read the setting into, "D176" — the setting the
 map records at its frontier, and "D179" — the setting a run's tag records.
 
 **Re-verify.**
@@ -6097,7 +6098,7 @@ tighter bound. A field's input function may refuse less (I71's scope limit).
 unit, and the positions the map records": a statement, and so a tuple, past
 the bound is refused as a line past I71's is; [`decisions.md`](decisions.md),
 "D172" — `crates/pgdt-dump/src/insert/statement.rs`, `StatementScan`, whose
-`;` is psql's, which the scanner and `InsertReader::statement` end a statement
+`;` is psql's, which the scanner and `InsertReader::line` end a statement
 by, and whose statement in flight begins at its first token, as psql's buffer
 does; "D33" — `crates/pgdt-dump/src/scan/run.rs`, a run starting only where
 none is in flight.
@@ -6137,9 +6138,9 @@ the restorer's.
 
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 (source).
 
-**Relied on by:** `crates/pgdt-dump/src/insert/transcode.rs`,
-`escape_string`, which refuses a `\v` as a literal whose value is the restoring
-server's major's.
+**Relied on by:** `crates/pgdt-dump/src/insert/transcode.rs`: `escape_string`
+reads a `\v` as v17 does, and `transcode` refuses its tuple as
+`Construct::VerticalTab`, its value being the restoring server's major's.
 
 **Re-verify.**
 

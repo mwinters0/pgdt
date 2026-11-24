@@ -29,7 +29,8 @@ use tokio_util::sync::CancellationToken;
 /// Scan `source` end to end and build its full file map, every block
 /// censused and counted and none gathering statistics — the eager, serial
 /// pass the incremental one (`pgdt_mapping::map_file`) is held to. One pass:
-/// [`Builder`] is fed the whole [`Event`] stream, and `DumpIndex::metadata`
+/// [`Builder`] is fed every [`Event`] but a row and a run's tuple, which go
+/// to the block's recorder or are dropped, and `DumpIndex::metadata`
 /// is [`dump_metadata_from_spans`] over the result and [`DumpIndex::blocks`]
 /// a filter over it (`docs/design/decisions.md`, "D34"). It reads with
 /// `options`, and nothing stops it from outside.
