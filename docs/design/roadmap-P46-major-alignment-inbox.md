@@ -86,9 +86,12 @@ says both, a floor being its open-ended case. P8 builds a floor, its only use
 being `\v`'s v17 reading.
 
 **Why P46 cares.** `KD84`'s v13–v15 reading is reachable under a range and not
-under a floor; whether the option widens to one is P46's first question.
+under a floor; whether the option widens to one is P46's first question. Its
+spelling, `--restoring-major-floor MAJOR` on D186's four surfaces, names what is
+built and moves with any widening: the maintainer's review of `8.8.1`'s, which
+left a range's syntax to P46.
 
-**Origin.** The same review, 2026-11-22.
+**Origin.** The same review, 2026-11-22; the spelling, 2026-11-24.
 
 ---
 

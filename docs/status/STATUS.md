@@ -159,13 +159,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **The restoring-major floor is spelled `--restoring-major-floor MAJOR`**, and
-  `pgdump.restoring_major_floor`, `:restoring-major-floor=`,
-  `QueryOptions::restoring_major_floor` (`MajorFloor`), its value a supported
-  major's number, 13 to 18, 13 the default and no floor (D186). The P8 spec
-  named the concept and no word, nor whether "none" is a value. Made so
-  because the set the oldest major opens is every supported major, so no
-  `none` is needed beside it, and a major past the newest has no reading a
-  build knows. Reconsidering renames it on four surfaces and the manual, or
-  admits `none` or a later major; no cache changes.
