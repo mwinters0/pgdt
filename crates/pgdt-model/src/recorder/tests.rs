@@ -30,10 +30,12 @@ impl FieldCount for Infs {
 }
 
 /// An observer keeping each row it is handed as its fields' bytes, a run
-/// at a time joined, and its offset.
+/// at a time joined, and its offset, and each field it is told PostgreSQL
+/// refuses to assign, by its row's offset and its column.
 #[derive(Default)]
 struct Rows {
     rows: Vec<(u64, Vec<Vec<u8>>)>,
+    refused: Vec<(u64, usize)>,
 }
 
 impl RowObserver for Rows {
@@ -51,6 +53,12 @@ impl RowObserver for Rows {
             fields.resize(column + 1, Vec::new());
         }
         fields[column].extend_from_slice(bytes);
+    }
+
+    fn refused(&mut self, column: usize, field: &[u8]) {
+        self.fold(column, field, true);
+        let offset = self.rows.last().expect("a row begun").0;
+        self.refused.push((offset, column));
     }
 
     fn end_row(&mut self, fields: usize) {
@@ -190,6 +198,29 @@ fn observed_rows(recorder: &mut Recorder) -> Vec<(u64, Vec<Vec<u8>>)> {
     taken
 }
 
+/// **A run's row hands the fields PostgreSQL refuses to assign to its
+/// observer as such**, by their places in the row, and every other field as
+/// a held row's; the census folds every field as written.
+#[test]
+fn a_run_row_hands_its_refused_fields_over_as_such() {
+    let observed = || {
+        Recorder::new(10).with_census(3, Arc::new(Infs)).with_observer(Box::new(Rows::default()))
+    };
+    let (mut run, mut copy) = (observed(), observed());
+    for (offset, raw, refused) in
+        [(10, &b"1\tinf\t{1}"[..], &[0, 2][..]), (20, b"inf\tx\t{2}", &[]), (30, b"2\t3\t4", &[1])]
+    {
+        run.run_row(offset, raw, refused);
+        copy.row(offset, raw);
+    }
+    let observer = run.observer.take().expect("an observer");
+    let rows = observer.into_any().downcast::<Rows>().expect("these rows");
+    assert_eq!(rows.refused, [(0, 0), (0, 2), (20, 1)]);
+    assert_eq!(rows.rows, observed_rows(&mut copy), "each field handed over once");
+    run.observer = Some(rows as Box<dyn BlockObserver>);
+    assert_eq!(census_of(run), census_of(copy));
+}
+
 /// A recorded row is each field's text, its `COPY` escapes undone and a
 /// NULL `None`.
 #[test]
@@ -217,6 +248,8 @@ impl RowObserver for Counts {
     }
 
     fn fold(&mut self, _column: usize, _bytes: &[u8], _ends: bool) {}
+
+    fn refused(&mut self, _column: usize, _field: &[u8]) {}
 
     fn end_row(&mut self, _fields: usize) {}
 

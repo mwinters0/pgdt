@@ -26,7 +26,7 @@ of its rows (D182).
   nothing it recorded and raises nothing**: no census, statistics, check or
   ignored refusals; its count, findings, checkpoints and longest hold stay.
 - **A refused field fails the pass as a block's does**, at its tuple's `(`,
-  `FieldRefusal::line` numbering the row as `COPY` would. `8.4.3` names it.
+  `FieldRefusal::line` numbering the row as `COPY` would. `8.4.7` names it.
   `pgdt_fixtures::REFUSED_FIELDS` now lists 13's three plain `partitions` sets,
   whose load routes a `shuffle` row to `shuffle_z`, so `int4in` meets `three`
   in `id` (I101); a `RefusedField` states the majors holding it, the other

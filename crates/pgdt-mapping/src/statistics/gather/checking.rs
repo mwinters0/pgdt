@@ -56,6 +56,10 @@ impl RowObserver for Checker {
         self.reader.fold(column, bytes, ends, &mut ());
     }
 
+    fn refused(&mut self, column: usize, field: &[u8]) {
+        self.reader.refused_field(column, field, &mut ());
+    }
+
     fn end_row(&mut self, _fields: usize) {
         self.reader.end_row();
     }

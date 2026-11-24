@@ -190,6 +190,15 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
     /// whatever else reads the row; where nothing else does, the row is
     /// split only that far — not at all where no column is tested.
     pub fn row(&mut self, offset: u64, raw: &[u8]) {
+        self.run_row(offset, raw, &[]);
+    }
+
+    /// **One `INSERT` run's row held whole**, as [`Self::row`], but for each
+    /// field `refused` indexes, which PostgreSQL refuses to assign to its
+    /// column (`pgdt_dump::RunRow::refused`): handed to the observer as
+    /// such ([`RowObserver::refused`]), never as a value of its type. The
+    /// census folds it as written.
+    pub fn run_row(&mut self, offset: u64, raw: &[u8], refused: &[usize]) {
         let census = self.census.as_ref().map(|census| census.reach(raw));
         let reach = match census {
             _ if self.observer.is_some() || self.rows.is_some() => usize::MAX,
@@ -214,7 +223,11 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
                 _ => {}
             }
             if let Some(observer) = &mut self.observer {
-                observer.fold(column, field, true);
+                if !refused.is_empty() && refused.contains(&column) {
+                    observer.refused(column, field);
+                } else {
+                    observer.fold(column, field, true);
+                }
             }
             if let Some(recorded) = &mut recorded {
                 recorded.push(recorded_field(field));

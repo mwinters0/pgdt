@@ -77,6 +77,10 @@ impl RowObserver for PieceGatherer {
         self.reader.fold(column, bytes, ends, &mut self.groups);
     }
 
+    fn refused(&mut self, column: usize, field: &[u8]) {
+        self.reader.refused_field(column, field, &mut self.groups);
+    }
+
     fn end_row(&mut self, _fields: usize) {
         self.reader.end_row();
         if !self.stopped() {

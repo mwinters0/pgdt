@@ -16,7 +16,7 @@ use pgdt_core::unescape_field;
 use pgdt_model::internal::UnrepresentableExt;
 use pgdt_model::{
     ColumnDictionary, ColumnStatistics, DICTIONARY_ENTRY_MAX_BYTES, DICTIONARY_MAX_ENTRIES,
-    PostgresInvalidValues, Unrepresentable,
+    PostgresInvalidValues, Unrepresentable, UnrepresentableTier,
     internal::{ColumnStatisticsExt, ColumnStatisticsParts, text_heap, vec_heap},
 };
 
@@ -294,6 +294,35 @@ impl ColumnGatherer {
         Ok(Observed { grew: self.open_heap() as i64 - before as i64, ignored })
     }
 
+    /// [`Self::observe`] of a field PostgreSQL refuses to assign to this
+    /// column whatever its text reads as
+    /// ([`RowObserver::refused`](pgdt_model::internal::RowObserver::refused)):
+    /// [`Refused`] unless [`Self::invalid`] ignores it, and then counted as
+    /// a value no statistic a read could contradict holds, as a field its
+    /// type's `*_in` refuses is (D103) — never read as the type's value.
+    pub(super) fn observe_refused(&mut self, field: &[u8]) -> Result<Observed, Refused> {
+        if self.invalid != PostgresInvalidValues::Ignore {
+            return Err(Refused);
+        }
+        let before = self.open_heap();
+        self.group.value_bytes += field.len() as u64;
+        self.lose_value(None);
+        Ok(Observed { grew: self.open_heap() as i64 - before as i64, ignored: true })
+    }
+
+    /// The open group's value just counted, past `tier` where it is past
+    /// one, is gone past, told to ignore it: its sum, bounds and dictionary
+    /// keep nothing a read could contradict (D103).
+    fn lose_value(&mut self, tier: Option<UnrepresentableTier>) {
+        self.group.sum = None;
+        for (bounds, group) in self.bounds.iter_mut().zip(&mut self.group.bounds) {
+            if let (Some(bounds), Some(group)) = (bounds, group) {
+                bounds.lose_value(group, tier);
+            }
+        }
+        self.group.lose_texts();
+    }
+
     /// [`Self::observe`] of a field that is text, answering whether it went
     /// past a value PostgreSQL refuses.
     fn observe_text(&mut self, text: Field<'_>) -> Result<bool, Refused> {
@@ -328,14 +357,7 @@ impl ColumnGatherer {
         if self.invalid != PostgresInvalidValues::Ignore {
             return Err(Refused);
         }
-        // Ignored: no statistic a read could contradict (D103).
-        self.group.sum = None;
-        for (bounds, group) in self.bounds.iter_mut().zip(&mut self.group.bounds) {
-            if let (Some(bounds), Some(group)) = (bounds, group) {
-                bounds.lose_value(group, tier);
-            }
-        }
-        self.group.lose_texts();
+        self.lose_value(tier);
         Ok(true)
     }
 

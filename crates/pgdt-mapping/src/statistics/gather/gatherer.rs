@@ -383,6 +383,11 @@ impl Gather for Groups {
         Some(self.grown(observed))
     }
 
+    fn observe_refused(&mut self, column: usize, field: &[u8]) -> Option<Result<bool, Refused>> {
+        let observed = self.columns.get_mut(column)?.as_mut()?.observe_refused(field);
+        Some(self.grown(observed))
+    }
+
     fn declared_type(&self, column: usize) -> String {
         let column = self.columns.get(column).and_then(Option::as_ref);
         column.and_then(|column| column.declared_type.clone()).unwrap_or_default()

@@ -313,6 +313,16 @@ pub trait RowObserver: Send {
     /// handed over in order.
     fn fold(&mut self, column: usize, bytes: &[u8], ends: bool);
 
+    /// **Field `column` of the row begun, held whole, is one PostgreSQL
+    /// refuses to assign to its column whatever its text reads as**: an
+    /// `INSERT` run's bare number its column's type takes from no constant,
+    /// or past what its cast takes (`pgdt_dump::RunRow::refused`). Handed
+    /// over in its place in the row instead of [`Self::fold`], so it is
+    /// refused by this and never read as its column's type, whose `*_in`
+    /// may take its text: `1` is `true` to `boolin`, where a restore refuses
+    /// the integer in a `boolean` column.
+    fn refused(&mut self, column: usize, field: &[u8]);
+
     /// The row ends, `fields` wide, its last field's end folded already.
     fn end_row(&mut self, fields: usize);
 

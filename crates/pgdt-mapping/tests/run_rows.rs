@@ -3,8 +3,8 @@
 //! strict parse's check, by the forward and the eager pass, each fixture run
 //! recording what its `COPY` reference's block does; each of its row groups
 //! starting at a checkpoint at every size ("D181"); nothing kept where a read
-//! could contradict it; and a field its type refuses failing the parse as a
-//! block's does.
+//! could contradict it; and a field its type refuses, or a value its column
+//! is refused, failing the parse as a block's refused field does.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -20,7 +20,7 @@ use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
 };
-use pgdt_model::{Block, DumpIndex, PostgresInvalidValues, StatisticsView};
+use pgdt_model::{Block, BlockRecord, DumpIndex, PostgresInvalidValues, StatisticsView};
 use tokio_util::sync::CancellationToken;
 
 /// Map `path` under `request` and `invalid`, read with `read`, serially.
@@ -217,7 +217,7 @@ async fn a_run_a_read_could_contradict_keeps_nothing_of_its_rows() {
 /// **A field a run's column's type refuses fails a data-level parse keying
 /// it**, naming its table, its column and its value, as a block's does; a
 /// metadata-level parse keys nothing, and one told to ignore it goes on,
-/// recording it. Where it is named is `8.4.3`'s.
+/// recording it. Where it is named is `8.4.7`'s.
 #[tokio::test]
 async fn a_run_s_field_its_type_refuses_fails_a_data_level_parse() {
     let dir = tempfile::tempdir().unwrap();
@@ -238,4 +238,59 @@ async fn a_run_s_field_its_type_refuses_fails_a_data_level_parse() {
     let ignore = PostgresInvalidValues::Ignore;
     let index = mapped(&path, read, &StatisticsRequest::DATA, ignore).await.unwrap();
     assert!(blocks(&index, true)[0].record.ignored_refusals.is_some());
+}
+
+/// **A value PostgreSQL refuses to assign to a run's column is a refused
+/// field, whatever its type's `*_in` makes of its text**: `1` in a `boolean`
+/// column, which `boolin` reads as `true`, fails a data-level parse keying
+/// it and a strict parse, as `'x'` there does, naming the value as written;
+/// a metadata-level parse keys nothing; and one told to ignore it goes on,
+/// recording it and keeping of it exactly what it keeps of `'x'`.
+#[tokio::test]
+async fn a_value_a_run_s_column_is_refused_is_a_refused_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = |value: &str| {
+        format!(
+            "CREATE TABLE public.t (\n    a boolean,\n    b integer\n);\n\n\
+             INSERT INTO public.t VALUES (false, 1);\nINSERT INTO public.t VALUES ({value}, 2);\n"
+        )
+    };
+    let written = |name: &str, value: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, dump(value)).unwrap();
+        path
+    };
+    let (assigned, typed, read) =
+        (written("1.sql", "1"), written("x.sql", "'x'"), written("t.sql", "true"));
+    let options = ReadOptions::default();
+    let data = &StatisticsRequest::DATA;
+    for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
+        let error = mapped(&assigned, options, data, invalid).await.unwrap_err();
+        let Error::FieldRefused { table, column, declared_type, line, value, .. } = &error else {
+            panic!("{invalid:?}: {error}");
+        };
+        let named =
+            (table.as_str(), column.as_str(), declared_type.as_str(), *line, value.as_str());
+        assert_eq!(named, ("public.t", "a", "boolean", 2, "1"), "{invalid:?}");
+    }
+    let default = PostgresInvalidValues::Default;
+    let index = mapped(&assigned, options, &StatisticsRequest::METADATA, default).await.unwrap();
+    assert_eq!(blocks(&index, true)[0].record.row_count, 2);
+
+    let ignore = PostgresInvalidValues::Ignore;
+    let mut kept = Vec::new();
+    for path in [&assigned, &typed, &read] {
+        let index = mapped(path, options, data, ignore).await.unwrap();
+        kept.push(blocks(&index, true)[0].record.clone());
+    }
+    let [assigned, typed, read] = [&kept[0], &kept[1], &kept[2]];
+    let refusals = assigned.ignored_refusals.as_ref().expect("the value gone past is recorded");
+    let [refused] = &refusals.columns[..] else { panic!("{refusals:?}") };
+    assert_eq!((refused.first.column, refused.count), (0, 1));
+    assert_eq!(refused.first.value.as_deref(), Some("1"));
+    // Each column's, the files' lengths differing.
+    let columns = |record: &BlockRecord| record.statistics.as_ref().map(|s| s.columns.clone());
+    assert_eq!(columns(assigned), columns(typed), "kept as a value its type refuses is");
+    assert_ne!(columns(assigned), columns(read), "never read as `true`");
+    assert!(read.ignored_refusals.is_none());
 }

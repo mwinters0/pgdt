@@ -225,7 +225,9 @@ impl OpenRun {
     /// **`tuple`'s row**, or why it has none: recorded, the recorder opened
     /// first where this is the run's first row, with `columns` — the run's,
     /// founded by now — and `open`, which opens a block under the pass's
-    /// policy given its header and data offset.
+    /// policy given its header and data offset. Each field the row says
+    /// PostgreSQL refuses to assign reaches its observer as such
+    /// ([`Recorder::run_row`]).
     pub fn tuple(
         &mut self,
         tuple: &RunTuple,
@@ -247,7 +249,7 @@ impl OpenRun {
             self.opened = Some((header, recorder));
         }
         if let Some((_, recorder)) = &mut self.opened {
-            recorder.row(tuple.offset, row.raw);
+            recorder.run_row(tuple.offset, row.raw, row.refused);
         }
     }
 

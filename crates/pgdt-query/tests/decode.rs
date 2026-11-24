@@ -1497,7 +1497,7 @@ async fn every_refused_field_fails_a_data_level_parse_reading_it() {
                 let at =
                     String::from_utf8_lossy(&at[..at.iter().position(|&b| b == b'\n').unwrap()]);
                 // A run's field is raised at its tuple's `(`, which line
-                // naming it psql's is `8.4.3`'s.
+                // naming it psql's is `8.4.7`'s.
                 if common::holds_inserts(&path) {
                     assert!(at.contains(&format!("'{value}'")), "{at:?} holds {value:?}");
                 } else {

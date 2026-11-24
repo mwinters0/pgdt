@@ -36,6 +36,10 @@ pub(super) trait Gather {
         escaped: usize,
     ) -> Option<Result<bool, Refused>>;
 
+    /// Gather column `column`'s field held whole as one PostgreSQL refuses
+    /// to assign to it, whatever its text reads as: gone past, or a refusal.
+    fn observe_refused(&mut self, column: usize, field: &[u8]) -> Option<Result<bool, Refused>>;
+
     /// The type column `column` is declared as, which a refusal names.
     fn declared_type(&self, column: usize) -> String;
 
@@ -55,6 +59,10 @@ impl Gather for () {
     }
 
     fn observe_long(&mut self, _: usize, _: LongRead, _: usize) -> Option<Result<bool, Refused>> {
+        None
+    }
+
+    fn observe_refused(&mut self, _: usize, _: &[u8]) -> Option<Result<bool, Refused>> {
         None
     }
 
@@ -209,6 +217,35 @@ impl Reader {
         } else {
             self.field_run(column, bytes, ends, gather);
         }
+    }
+
+    /// **Field `column` of the row begun, held whole, is one PostgreSQL
+    /// refuses to assign to its column** whatever its text reads as
+    /// ([`RowObserver::refused`](pgdt_model::internal::RowObserver::refused)):
+    /// refused where this reader checks every field, its column checked or
+    /// not, the refusal being known without reading it, and otherwise as
+    /// gathering its column answers — gone past, told to ignore it, or
+    /// refused.
+    pub(super) fn refused_field(&mut self, column: usize, field: &[u8], gather: &mut impl Gather) {
+        if self.refused.is_some() {
+            return;
+        }
+        debug_assert!(self.run.is_none(), "a refused field is handed over whole");
+        if let Some(checks) = self.checks.as_deref() {
+            let (offset, line, value) = (self.row_offset, self.rows, printout_head(field));
+            let refusal = match checks.get(column).and_then(Option::as_ref) {
+                Some(check) => check.refusal(offset, line, column, value),
+                None => {
+                    let declared_type = gather.declared_type(column);
+                    FieldRefusal { offset, line, column, declared_type, value }
+                }
+            };
+            let _attributed = StatisticsScope::enter();
+            return self.refuse(refusal, gather);
+        }
+        let _attributed = StatisticsScope::enter();
+        let Some(observed) = gather.observe_refused(column, field) else { return };
+        self.observed(column, observed, gather, || printout_head(field));
     }
 
     /// **Stop at a field PostgreSQL refuses**: the pass fails on it, so what
