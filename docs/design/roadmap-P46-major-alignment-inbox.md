@@ -89,3 +89,26 @@ being `\v`'s v17 reading.
 under a floor; whether the option widens to one is P46's first question.
 
 **Origin.** The same review, 2026-11-22.
+
+---
+
+## A run's kept census and statistics assume every set that reads it reads it alike
+
+**Fact.** Under a floor, a `\v` run's census and statistics are kept as v17
+reads it ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "Which statements
+are read"), which no read can contradict because every floor that reads a run
+reads all of it alike: a floor reads a spelling only where every major from it
+agrees, and those from a higher floor are a subset. That holds for floors, and
+for each further instance only while no later major reverts a meaning. **A
+range breaks it**: `13..16` reads `\v` as `v`, so it reads the same run with
+another meaning, and the record kept as v17 reads it is one that range's read
+could contradict.
+
+**Why P46 cares.** Widening the option to a range, the entry above's question,
+also decides what the map keeps for a run that more than one admitting set
+reads differently: one reading, refused under the others; one record per
+reading; or none, re-read for each. Aligning any instance a later major
+reverts raises the same question under a floor.
+
+**Origin.** The maintainer's review of `8.8`'s entry, 2026-11-24. Contingent
+on `8.8` landing the census as specified.

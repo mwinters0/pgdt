@@ -126,13 +126,23 @@ literal is guaranteed in `*_out`'s form and never read past `*_in`'s". **The
 floor is fixed where a dump is opened**, an option on every surface D103's
 value modes have, and the map is neutral to it: it records a run's first
 statement holding a `\v` as needing a floor of 17, not as unreadable, a read
-under none refusing the table naming that line, and a parse keeps no statistic
-on that run a read under the floor could contradict. Why: the restoring major
-is the reader's to know, and one cache serves either reading. Rejected: a
-`\v`-only switch, a flag for each change of meaning a major makes; an exact
-major, which a dump restored onto a newer server outgrows; the floor fixed at
-parse and recorded, which re-parses a dump to change it (D103's "recording the
-mode").
+under none refusing the table naming that line. **Such a run's census and
+statistics are kept as the floor it needs reads it**, `\v` a vertical tab: a
+floor reads a spelling only where every major from it gives it one meaning, so
+every floor that reads a run reads all of it alike, and none can contradict
+what the parse kept. A field that reading refuses in a `\v` statement fails no
+parse, a strict one included, since a major below the floor may take it; it is
+recorded as an ignoring parse records one, and a read under the floor fails at
+it as at any recorded refusal. Why: the restoring major is the reader's to
+know, one cache serves either reading, and a parse does all the work a later
+query could use (the 2026-11-24 history entry, "Decisions reviewed: a `\v`
+run's census under the floor"). Rejected: a `\v`-only switch, a flag for each
+change of meaning a major makes; an exact major, which a dump restored onto a
+newer server outgrows; the floor fixed at parse and recorded, which re-parses a
+dump to change it (D103's "recording the mode"); a `\v` run keeping no census,
+which leaves a typed read under the floor nothing to plan over (D35); its
+census re-read by each read under the floor, the parse's work redone by every
+query; the floor read in the strings mode alone, a typed read refusing.
 
 ## Which columns a run has
 
