@@ -422,6 +422,50 @@ async fn a_run_is_cut_at_its_checkpoints_by_a_partitioned_replay() {
     assert!(cut > 0, "no run was cut");
 }
 
+/// **A run's line holding several tuples is cut inside them and keeps each
+/// its piece owns** (`docs/design/decisions.md`, "D185"): hand-written runs —
+/// statements of one line, and statements whose lines hold five tuples
+/// each — mapped with a checkpoint every few hundred bytes, so most land
+/// inside a line, read by two, three, four and seven sub-streams in file
+/// order answer every row in order, as their serial read does.
+#[tokio::test]
+async fn a_run_cut_inside_a_line_of_several_tuples_keeps_each() {
+    let tuple = |id: usize| format!("({id}, 'v{id}')");
+    let line = |first: usize| (first..first + 5).map(tuple).collect::<Vec<_>>().join(", ");
+    let one_line: String =
+        (0..40).map(|s| format!("INSERT INTO public.t VALUES {};\n", line(s * 5))).collect();
+    let lines: String = (0..8)
+        .map(|s| {
+            let lines: Vec<String> =
+                (0..5).map(|l| format!("\t{}", line(s * 25 + l * 5))).collect();
+            format!("INSERT INTO public.t VALUES\n{};\n", lines.join(",\n"))
+        })
+        .collect();
+    for statements in [one_line, lines] {
+        let text =
+            format!("CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n{statements}");
+        let dir = tempfile::tempdir().unwrap();
+        let dump = written_grouped(dir.path(), &text, 256).await;
+        let run = dump.index().blocks_held().next().map(|(_, run, _)| run).unwrap();
+        let data = run.address.data_offset as usize;
+        let inside = run.record.checkpoints.iter().filter(|checkpoint| {
+            let at = data + checkpoint.offset as usize;
+            text.as_bytes()[at - 2..at] == *b", "
+        });
+        assert!(inside.count() > 2, "{:?}", run.record.checkpoints);
+        let t = dump_table(&dump, "public.t");
+        let mut cut = false;
+        for jobs in [1, 2, 3, 4, 7] {
+            let (read, streams) = read_split(&t, QueryOptions::default(), jobs).await.unwrap();
+            cut |= streams > 1;
+            let a = read.column_by_name("a").unwrap().as_primitive::<arrow::datatypes::Int32Type>();
+            let a: Vec<i32> = a.iter().map(Option::unwrap).collect();
+            assert_eq!(a, (0..200).collect::<Vec<_>>(), "{jobs} jobs");
+        }
+        assert!(cut, "the run is cut");
+    }
+}
+
 /// `path` mapped at the data level, its row groups `size` bytes.
 async fn grouped(path: &Path, size: u64) -> Dump {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());

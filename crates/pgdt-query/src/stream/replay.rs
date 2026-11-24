@@ -743,6 +743,15 @@ pub(super) fn replay<'a>(
                         Event::Line(_) | Event::DollarQuoteEnd(_) => {}
                         Event::LargeObjectStart(_) | Event::LargeObjectEnd(_) => {}
                     }
+                    // deficiency: KD195 — a run's batch flushed here carries
+                    // the scanner's position as its token's offset, the end
+                    // of the line its last tuple was on, so a token taken
+                    // after a tuple with others after it on its line resumes
+                    // past them and loses them: a hand-written statement's
+                    // tuples on one line, read in batches its tuples fill
+                    // mid-line, lose rows across a resume. `pg_dump` writes
+                    // no such line. **(b) owned by P8**: 8.5.4 gives such a
+                    // token the next tuple's start.
                     if counted
                         && let Some(open) = active.as_mut()
                         && open.batcher.should_flush()
@@ -762,20 +771,14 @@ pub(super) fn replay<'a>(
                     // segment's limit, so it was its last. Checked after
                     // the event, the straddling row being *this*
                     // segment's. A statement holding a refused field is
-                    // read on to its close, which fails the read.
-                    //
-                    // deficiency: KD194 — a run's segment ends here too, at
-                    // the first tuple of the line crossing its limit, so a
-                    // line holding several tuples loses those after the
-                    // first that it owns: a hand-written statement's tuples
-                    // on one line, cut at a checkpoint inside it, lose rows
-                    // under two or more sub-streams. `pg_dump` writes no
-                    // such line, each `--rows-per-insert` tuple on its own.
-                    // **(b) owned by P8**: 8.5.3 ends a run's segment at its
-                    // first tuple past the limit alone.
-                    if (past_limit || chunk.scanner().position() > seg_limit)
-                        && !draining(active.as_ref())
-                    {
+                    // read on to its close, which fails the read. Inside
+                    // an `INSERT` run the scanner's position says nothing
+                    // of ownership — a line may hold tuples on both sides
+                    // of the limit — so its first tuple past the limit
+                    // ends the segment, above.
+                    let line_past = chunk.scanner().position() > seg_limit
+                        && !active.as_ref().is_some_and(|open| open.run.is_some());
+                    if (past_limit || line_past) && !draining(active.as_ref()) {
                         past_limit = true;
                         break;
                     }
