@@ -16,11 +16,9 @@ field in a run", earned by `8.4.3`'s split
   `RunTuple::place` is the tuple's place in its statement. Every reader of
   events now matches the variant; the replay and the interior ignore it.
 - **`OpenRun::statement_end`** is where a pass fails on a run's refused field:
-  `Recorder::end_statement` names it and returns the error. A statement that
-  is not `read` drops the recorder, as an unwritten tuple does, so neither its
-  fields nor any after it are checked. `8.4.8` lands on this: the shortfall's
-  own statement is the one whose end says `read: false`, and "after it" is
-  what dropping the recorder there gives up.
+  `Recorder::end_statement` names it and returns the error. What a statement
+  that is not `read` does is
+  [`8.4.8`'s](roadmap-P8.4.8-unkept-run-check-notes.md).
 - **`RowObserver::place_tuple` and `end_statement`** carry the naming into
   the observer: a refusal, or a column's first gone past, met in a tuple's
   row is placed by its place and the field's offset, then named by its

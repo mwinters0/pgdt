@@ -3,8 +3,9 @@
 //! strict parse's check, by the forward and the eager pass, each fixture run
 //! recording what its `COPY` reference's block does; each of its row groups
 //! starting at a checkpoint at every size ("D181"); nothing kept where a read
-//! could contradict it; and a field its type refuses, or a value its column
-//! is refused, failing the parse as its statement closes ("D183").
+//! could contradict it but what its check went past, every row it wrote
+//! still checked; and a field its type refuses, or a value its column is
+//! refused, failing the parse as its statement closes ("D183").
 
 use std::path::Path;
 use std::sync::Arc;
@@ -373,4 +374,60 @@ async fn a_value_a_run_s_column_is_refused_is_a_refused_field() {
     assert_eq!(columns(assigned), columns(typed), "kept as a value its type refuses is");
     assert_ne!(columns(assigned), columns(read), "never read as `true`");
     assert!(read.ignored_refusals.is_none());
+}
+
+/// **A run keeping nothing still checks every row it wrote**, before its
+/// shortfall and after it, its shortfall's own statement unchecked
+/// (`docs/design/decisions.md`, "D182"): a field PostgreSQL refuses after a
+/// statement no read takes, or after one holding a `\v`, fails a default and
+/// a strict parse, one in that statement failing none and stopping no later
+/// check; an ignoring parse records each it went past but that statement's,
+/// the run keeping nothing else.
+#[tokio::test]
+async fn a_run_keeping_nothing_checks_every_row_it_wrote() {
+    let dir = tempfile::tempdir().unwrap();
+    let ddl = "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n";
+    let written = |name: &str, rows: &str| {
+        let path = dir.path().join(name);
+        let text = format!("{ddl}{rows}");
+        std::fs::write(&path, &text).unwrap();
+        (path, text)
+    };
+    let read = ReadOptions::default();
+    let data = &StatisticsRequest::DATA;
+    let after = "INSERT INTO public.t VALUES (1, 'a');\n\
+                 INSERT INTO public.t VALUES (2, 'b') RETURNING a;\n\
+                 INSERT INTO public.t VALUES ('x', 'c');\n";
+    let within = "INSERT INTO public.t VALUES ('y', 'a') RETURNING a;\n\
+                  INSERT INTO public.t VALUES ('x', 'c');\n";
+    let around = "INSERT INTO public.t VALUES ('y', 'a'), (2, E'a\\vb');\n\
+                  INSERT INTO public.t VALUES ('x', 'c');\n";
+    for (name, rows, line) in [("after", after, 8), ("within", within, 7), ("around", around, 7)] {
+        let (path, text) = written(&format!("{name}.sql"), rows);
+        for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
+            let error = mapped(&path, read, data, invalid).await.unwrap_err();
+            let Error::InsertFieldRefused { line: at, tuple, field_offset, .. } = &error else {
+                panic!("{name}, {invalid:?}: {error}");
+            };
+            let named = (*at, *tuple, *field_offset);
+            assert_eq!(named, (line, 1, offset_of(&text, "'x'")), "{name}, {invalid:?}");
+        }
+    }
+
+    let gone_past = "INSERT INTO public.t VALUES ('y', 'a') RETURNING a;\n\
+                     INSERT INTO public.t VALUES ('w', 'b');\n\
+                     INSERT INTO public.t VALUES (3, E'a\\vb');\n\
+                     INSERT INTO public.t VALUES ('x', 'c');\n";
+    let (path, text) = written("gone_past.sql", gone_past);
+    let index = mapped(&path, read, data, PostgresInvalidValues::Ignore).await.unwrap();
+    let run = blocks(&index, true)[0];
+    let record = &run.record;
+    assert!(record.unread_statement.is_some() && record.vertical_tab_statement.is_some());
+    assert!(record.census.is_none() && record.statistics.is_none() && !record.checked_in_full);
+    let recorded = record.ignored_refusals.as_deref().expect("the fields gone past");
+    let [column] = &recorded.columns[..] else { panic!("{recorded:?}") };
+    assert_eq!((column.first.column, column.count), (0, 2), "'w' and 'x', never 'y'");
+    let data = run.address.data_offset;
+    let place = StatementPlace { field: offset_of(&text, "'w'") - data, place: 0, end_lines: 1 };
+    assert_eq!(column.first.statement, Some(place));
 }

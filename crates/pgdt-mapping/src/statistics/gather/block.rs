@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use pgdt_core::internal::StatisticsScope;
 use pgdt_model::{
-    BlockGathered, BlockStatistics, FieldRefusal, GroupSizing,
+    BlockGathered, BlockStatistics, FieldRefusal, GroupSizing, IgnoredRefusals,
     internal::{BlockObserved, BlockObserver, RowObserver},
 };
 
@@ -293,6 +293,14 @@ impl RowObserver for BlockGatherer {
         self.reader.end_statement(end_lines)
     }
 
+    fn reads_statements(&mut self) {
+        self.reader.reads_statements();
+    }
+
+    fn forget_statement(&mut self) {
+        self.reader.forget_statement();
+    }
+
     fn into_any(self: Box<Self>) -> Box<dyn Any> {
         self
     }
@@ -355,5 +363,11 @@ impl BlockObserver for BlockGatherer {
                 }
             },
         }
+    }
+    /// What it gathered is dropped, its charge released with it, never
+    /// retained as a block's statistics are.
+    fn discard(mut self: Box<Self>) -> Option<IgnoredRefusals> {
+        debug_assert!(self.reader.refused.is_none(), "a run's refusal ends with its statement");
+        self.reader.take_ignored()
     }
 }

@@ -97,6 +97,14 @@ impl RowObserver for PieceGatherer {
         self.reader.end_statement(end_lines)
     }
 
+    fn reads_statements(&mut self) {
+        self.reader.reads_statements();
+    }
+
+    fn forget_statement(&mut self) {
+        self.reader.forget_statement();
+    }
+
     fn into_any(self: Box<Self>) -> Box<dyn Any> {
         self
     }

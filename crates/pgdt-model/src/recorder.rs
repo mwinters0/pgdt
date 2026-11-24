@@ -74,6 +74,16 @@ impl Recorder {
         self
     }
 
+    /// **Its rows are an `INSERT` run's tuples**, read statement by
+    /// statement, its observer told so before the first
+    /// ([`RowObserver::reads_statements`]).
+    pub fn with_statements(mut self) -> Self {
+        if let Some(observer) = &mut self.observer {
+            observer.reads_statements();
+        }
+        self
+    }
+
     /// A recorder for a piece of this block: a census as wide, counted
     /// alike, and a piece of its observer, recording no row as text — a
     /// block recording its rows is never split.
@@ -159,6 +169,20 @@ impl Recorder {
         }
         Ok(record)
     }
+
+    /// **Close an `INSERT` run a read could contradict into what it keeps**:
+    /// nothing it recorded but the fields its observer went past, told to
+    /// ignore them ([`BlockObserver::discard`]) — no census, statistics or
+    /// rows, and never checked in full, though every row it was handed was
+    /// checked (`docs/design/decisions.md`, "D182"). Its refusals were
+    /// raised or forgotten as their statements ended.
+    pub fn finish_unkept(self) -> BlockRecord {
+        let ignored_refusals = self.observer.and_then(|observer| {
+            let _attributed = StatisticsScope::enter();
+            observer.discard()
+        });
+        BlockRecord { ignored_refusals: ignored_refusals.map(Box::new), ..BlockRecord::default() }
+    }
 }
 
 impl<O: ?Sized + RowObserver> Recorder<O> {
@@ -230,6 +254,16 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
         match observer.end_statement(end.get() - self.line.get()) {
             Some(refusal) => Err(refusal.into_error(header, self.data_offset, self.line.get())),
             None => Ok(()),
+        }
+    }
+
+    /// **The statement holding every run row since the last is our
+    /// shortfall**: what its rows met is forgotten by the observer
+    /// ([`RowObserver::forget_statement`]), the rows after it read as before
+    /// (`docs/design/decisions.md`, "D182").
+    pub fn forget_statement(&mut self) {
+        if let Some(observer) = &mut self.observer {
+            observer.forget_statement();
         }
     }
 

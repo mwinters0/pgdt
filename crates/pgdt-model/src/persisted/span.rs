@@ -388,7 +388,9 @@ pub struct BlockRecord {
     /// mapping pass and merged with a back-fill's re-read
     /// ([`IgnoredRefusals::merge`]); a default parse over this map fails
     /// with it where it tracks such a column, a strict one re-reading the block
-    /// ([`pgdt_core::Error::FieldRefusedRecorded`]).
+    /// ([`pgdt_core::Error::FieldRefusedRecorded`]). All an `INSERT` run a
+    /// read could contradict keeps of its rows, its shortfall's statement's
+    /// left out (`docs/design/decisions.md`, "D182").
     #[serde(default)]
     pub ignored_refusals: Option<Box<IgnoredRefusals>>,
     /// **Whether a strict parse checked every field of this block**

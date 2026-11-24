@@ -371,6 +371,20 @@ pub trait RowObserver: Send {
     /// "D183").
     fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal>;
 
+    /// **Its rows are an `INSERT` run's tuples**, told before the first: a
+    /// refusal it meets waits for its statement's end, which answers it
+    /// ([`Self::end_statement`]) or forgets it ([`Self::forget_statement`]),
+    /// rather than freeing what it gathered, so the rows after a statement
+    /// forgotten are read as before (`docs/design/decisions.md`, "D182").
+    fn reads_statements(&mut self);
+
+    /// **The statement holding every tuple placed since the last is our
+    /// shortfall**, one no read takes as written: whatever its tuples met is
+    /// forgotten — the refusal this observer stopped at and each field it
+    /// went past, told to ignore them — and the rows after it are read as
+    /// before (`docs/design/decisions.md`, "D182").
+    fn forget_statement(&mut self);
+
     /// This observer as [`Any`](std::any::Any), which is how
     /// [`BlockObserver::absorb`] recovers the concrete piece it made.
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any>;
@@ -405,6 +419,13 @@ pub trait BlockObserver: RowObserver {
     /// Fold `later`, made by [`Self::piece`] and handed rows that all follow
     /// every row this observer has seen, into this one.
     fn absorb(&mut self, later: Box<dyn RowObserver>);
+
+    /// **Drop the block unfinished, keeping only the fields it went past**,
+    /// told to ignore them: an `INSERT` run a read could contradict keeps
+    /// nothing else (`docs/design/decisions.md`, "D182"), and what it
+    /// gathered is released rather than retained. Every statement has ended
+    /// by then, each refusal raised or forgotten.
+    fn discard(self: Box<Self>) -> Option<IgnoredRefusals>;
 }
 
 /// What a block's observer answers as it closes ([`BlockObserver::close`]):

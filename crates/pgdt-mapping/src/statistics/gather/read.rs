@@ -118,6 +118,13 @@ pub(super) struct Reader {
     /// The columns whose first gone past a tuple of the statement in flight
     /// made, which its `;` names ([`Self::end_statement`]).
     unended: Vec<usize>,
+    /// Whether its rows are an `INSERT` run's tuples, read statement by
+    /// statement ([`Self::reads_statements`]).
+    statements: bool,
+    /// The fields the statement in flight went past, told to ignore them,
+    /// held apart from [`Self::ignored`] until its end keeps them or
+    /// forgets them ([`Self::forget_statement`]).
+    statement: Option<IgnoredRefusals>,
 }
 
 /// What [`Reader::absorb`] found of a piece.
@@ -169,6 +176,8 @@ impl Reader {
             rows: 0,
             unplaced: Vec::new(),
             unended: Vec::new(),
+            statements: false,
+            statement: None,
         }
     }
 
@@ -190,7 +199,15 @@ impl Reader {
 
     /// The fields gone past, told to ignore them, taken as the block closes.
     pub(super) fn take_ignored(&mut self) -> Option<IgnoredRefusals> {
+        debug_assert!(self.statement.is_none(), "a run's every statement ends before it closes");
         self.ignored.take()
+    }
+
+    /// **Its rows are an `INSERT` run's tuples**: a refusal waits for its
+    /// statement's end, and each field gone past is held with its statement
+    /// until then (`docs/design/decisions.md`, "D182").
+    pub(super) fn reads_statements(&mut self) {
+        self.statements = true;
     }
 
     /// A row begins at `offset`: a field a row the file's end cut short left
@@ -269,7 +286,8 @@ impl Reader {
             refusal.statement = Some(placed(refusal.column));
         }
         for column in self.unplaced.drain(..) {
-            if let Some(first) = self.ignored.as_mut().and_then(|held| held.first_mut(column)) {
+            let held = if self.statements { &mut self.statement } else { &mut self.ignored };
+            if let Some(first) = held.as_mut().and_then(|held| held.first_mut(column)) {
                 first.statement = Some(placed(column));
                 self.unended.push(column);
             }
@@ -278,15 +296,18 @@ impl Reader {
 
     /// **The statement holding every tuple placed since the last ends**, its
     /// `;` `end_lines` LFs into the block: the refusal it stopped at and each
-    /// first gone past in it are named by that line, and the refusal is
-    /// answered ("D183").
+    /// first gone past in it are named by that line, what it went past is
+    /// kept with the block's — a column's first staying the earliest — and
+    /// the refusal is answered ("D183").
     pub(super) fn end_statement(&mut self, end_lines: u64) -> Option<FieldRefusal> {
         for column in self.unended.drain(..) {
-            let first = self.ignored.as_mut().and_then(|held| held.first_mut(column));
+            let held = if self.statements { &mut self.statement } else { &mut self.ignored };
+            let first = held.as_mut().and_then(|held| held.first_mut(column));
             if let Some(at) = first.and_then(|first| first.statement.as_mut()) {
                 at.end_lines = end_lines;
             }
         }
+        IgnoredRefusals::fold(&mut self.ignored, self.statement.take());
         let refusal = self.refused.as_mut()?;
         if let Some(at) = &mut refusal.statement {
             at.end_lines = end_lines;
@@ -294,13 +315,30 @@ impl Reader {
         Some(refusal.clone())
     }
 
+    /// **The statement holding every tuple placed since the last is our
+    /// shortfall**: the refusal it stopped at and what it went past are
+    /// forgotten, and the rows after it are read as before, what was gathered
+    /// having been kept for them ("D182").
+    pub(super) fn forget_statement(&mut self) {
+        debug_assert!(self.statements, "only a run's tuples are read by statement");
+        let _attributed = StatisticsScope::enter();
+        self.unplaced.clear();
+        self.unended.clear();
+        self.statement = None;
+        self.refused = None;
+    }
+
     /// **Stop at a field PostgreSQL refuses**: the pass fails on it, so what
     /// was gathered is freed rather than finished, and no later field is read
     /// (`roadmap.md`, "A literal is guaranteed in `*_out`'s form and never
-    /// read past `*_in`'s").
+    /// read past `*_in`'s") — but for a run's tuple, whose statement's end
+    /// raises it or, the statement being our shortfall, forgets it, the
+    /// gathering then reading the rows after it ("D182").
     pub(super) fn refuse(&mut self, refusal: FieldRefusal, gather: &mut impl Gather) {
         self.refused = Some(refusal);
-        gather.free();
+        if !self.statements {
+            gather.free();
+        }
     }
 
     /// **Take in `later`'s refusal, its fields gone past and its rows**,
@@ -449,7 +487,9 @@ impl Reader {
             value: value(),
         };
         if ignored {
-            if IgnoredRefusals::add(&mut self.ignored, refusal) {
+            // A run's tuple's is held with its statement until it ends.
+            let held = if self.statements { &mut self.statement } else { &mut self.ignored };
+            if IgnoredRefusals::add(held, refusal) {
                 self.unplaced.push(column);
             }
         } else {

@@ -5,11 +5,11 @@ use pgdt_core::{BlockHeader, split_fields};
 
 use super::Recorder;
 use crate::block::{CensusFold, FieldCount, Kept};
-use crate::internal::BlockCensusExt;
+use crate::internal::{BlockCensusExt, IgnoredRefusalsExt};
 use crate::statistics::{BlockObserved, BlockObserver, RowObserver};
 use crate::{
-    BlockCensus, BlockGathered, BlockStatistics, FieldRefusal, FileLine, GroupSizing, RowGroup,
-    UnrepresentableTier,
+    BlockCensus, BlockGathered, BlockStatistics, FieldRefusal, FileLine, GroupSizing,
+    IgnoredRefusals, RowGroup, UnrepresentableTier,
 };
 
 /// Counts a first column's `inf` past the format, from a head as long,
@@ -80,6 +80,10 @@ impl RowObserver for Rows {
         None
     }
 
+    fn reads_statements(&mut self) {}
+
+    fn forget_statement(&mut self) {}
+
     fn into_any(self: Box<Self>) -> Box<dyn Any> {
         self
     }
@@ -101,6 +105,10 @@ impl BlockObserver for Rows {
     fn absorb(&mut self, later: Box<dyn RowObserver>) {
         let later = later.into_any().downcast::<Rows>().expect("a piece of these rows");
         self.rows.extend(later.rows);
+    }
+
+    fn discard(self: Box<Self>) -> Option<IgnoredRefusals> {
+        None
     }
 }
 
@@ -286,6 +294,10 @@ impl RowObserver for Counts {
         None
     }
 
+    fn reads_statements(&mut self) {}
+
+    fn forget_statement(&mut self) {}
+
     fn into_any(self: Box<Self>) -> Box<dyn Any> {
         self
     }
@@ -312,6 +324,22 @@ impl BlockObserver for Counts {
 
     fn absorb(&mut self, later: Box<dyn RowObserver>) {
         self.rows += later.into_any().downcast::<Counts>().expect("a piece of these counts").rows;
+    }
+
+    /// What it went past, as the rows it was handed, so a test sees the
+    /// observer was asked.
+    fn discard(self: Box<Self>) -> Option<IgnoredRefusals> {
+        let first = |column| FieldRefusal {
+            offset: 0,
+            line: self.rows,
+            statement: None,
+            column,
+            declared_type: String::new(),
+            value: None,
+        };
+        let mut held = None;
+        IgnoredRefusals::add(&mut held, first(0));
+        held
     }
 }
 
@@ -341,4 +369,19 @@ fn a_gathered_block_holds_the_rows_it_was_handed() {
 fn a_row_counted_and_never_handed_fails_the_close() {
     let counted = ROWS.len() as u64;
     let _ = gathering_all_but_one().finish(&header(), counted, 0, None);
+}
+
+/// **A run a read could contradict keeps only what its observer went past**,
+/// finished short of the rows its scanner counted without failing the close
+/// (`docs/design/decisions.md`, "D182"): its census, statistics and rows are
+/// dropped, and it is never checked in full.
+#[test]
+fn a_run_finished_unkept_keeps_only_what_it_went_past() {
+    let recorder = gathering_all_but_one().with_census(3, Arc::new(Infs)).with_rows();
+    let record = recorder.finish_unkept();
+    let went_past = record.ignored_refusals.as_deref().expect("the observer was asked");
+    assert_eq!(went_past.columns[0].first.line, ROWS.len() as u64 - 1);
+    let kept = (&record.census, &record.statistics, &record.recorded_rows);
+    assert_eq!(kept, (&None, &None, &None));
+    assert!(!record.checked_in_full);
 }

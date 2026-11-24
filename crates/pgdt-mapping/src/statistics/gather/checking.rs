@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use pgdt_core::internal::StatisticsScope;
 use pgdt_model::internal::{BlockObserved, BlockObserver, RowObserver};
-use pgdt_model::{BlockGathered, FieldRefusal};
+use pgdt_model::{BlockGathered, FieldRefusal, IgnoredRefusals};
 
 use super::read::{Absorbed, Reader};
 use super::strict::FieldCheck;
@@ -72,6 +72,14 @@ impl RowObserver for Checker {
         self.reader.end_statement(end_lines)
     }
 
+    fn reads_statements(&mut self) {
+        self.reader.reads_statements();
+    }
+
+    fn forget_statement(&mut self) {
+        self.reader.forget_statement();
+    }
+
     fn into_any(self: Box<Self>) -> Box<dyn Any> {
         self
     }
@@ -104,5 +112,10 @@ impl BlockObserver for Checker {
             drop(later);
             self.reader.refuse(refusal, &mut ());
         }
+    }
+
+    fn discard(mut self: Box<Self>) -> Option<IgnoredRefusals> {
+        debug_assert!(self.reader.refused.is_none(), "a run's refusal ends with its statement");
+        self.reader.take_ignored()
     }
 }

@@ -202,14 +202,19 @@ pub fn run_group_size(
 /// tuple's row at the tuple's offset, which a row group's window is counted
 /// from as a checkpoint's is ("D181"), and each statement's end, where a
 /// field of it PostgreSQL refuses fails the pass ("D183").
+///
+/// **A run holding our shortfall still checks every row it wrote**: a
+/// statement a read cannot take as written is forgotten as it ends, what its
+/// rows met with it, and the rows after it are recorded as before, so a field
+/// PostgreSQL refuses fails the pass and one gone past is recorded wherever
+/// it is; the run then keeps nothing else ([`Self::finish`]).
 pub struct OpenRun {
     /// The run's start: its table, its first byte, its data's, and its line.
     start: RunStart,
     /// Its header and recorder, once opened.
     opened: Option<(BlockHeader, Recorder)>,
-    /// Whether a tuple or statement of it is our shortfall, after which
-    /// nothing more is recorded: its run keeps nothing a read could
-    /// contradict.
+    /// Whether a tuple or statement of it is our shortfall: its run keeps
+    /// nothing a read could contradict.
     short: bool,
 }
 
@@ -242,17 +247,13 @@ impl OpenRun {
         columns: impl FnOnce() -> Option<Vec<String>>,
         open: impl FnOnce(&BlockHeader, (u64, FileLine)) -> OpenBlock,
     ) {
-        if self.short {
-            return;
-        }
         let Ok(row) = row else {
             self.short = true;
-            self.opened = None;
             return;
         };
         if self.opened.is_none() {
             let header = self.header(columns().unwrap_or_default());
-            let recorder = open(&header, self.at()).recorder;
+            let recorder = open(&header, self.at()).recorder.with_statements();
             self.opened = Some((header, recorder));
         }
         if let Some((_, recorder)) = &mut self.opened {
@@ -264,21 +265,19 @@ impl OpenRun {
     /// **A statement of the run ends**: a field of it PostgreSQL refuses
     /// fails the pass here, named by `end`'s line, as a restore under
     /// `ON_ERROR_STOP` fails the statement (`docs/design/decisions.md`,
-    /// "D183"). A statement a read cannot take as written is our shortfall,
-    /// and nothing of it or after it is recorded.
+    /// "D183"). A statement a read cannot take as written is our shortfall:
+    /// what its rows met is forgotten, and the run keeps nothing ("D182").
     pub fn statement_end(&mut self, end: &StatementEnd) -> Result<()> {
-        if self.short {
+        let Some((header, recorder)) = &mut self.opened else {
+            self.short |= !end.read;
             return Ok(());
-        }
+        };
         if !end.read {
             self.short = true;
-            self.opened = None;
+            recorder.forget_statement();
             return Ok(());
         }
-        match &mut self.opened {
-            Some((header, recorder)) => recorder.end_statement(header, end.line),
-            None => Ok(()),
-        }
+        recorder.end_statement(header, end.line)
     }
 
     /// **Close the run at `end` into what its pass recorded**, the record
@@ -287,10 +286,10 @@ impl OpenRun {
     /// its recorder finished as a block's is, opened with `open` where no
     /// tuple opened it, so a run of no rows records what an empty block does.
     /// **A run holding an unwritten tuple, an unread statement or a `\v`
-    /// keeps nothing**, since a read either refuses its table or, under a
-    /// floor, reads rows it never saw, having raised only what its
-    /// statements before the first such raised; nor does one listing no
-    /// columns, which is no block.
+    /// keeps nothing but the fields its rows went past**, told to ignore
+    /// them ([`Recorder::finish_unkept`]), since a read either refuses its
+    /// table or, under a floor, reads rows it never saw; nor does one listing
+    /// no columns, which is no block.
     pub fn finish(
         mut self,
         end: &RunEnd,
@@ -304,7 +303,8 @@ impl OpenRun {
             "a shortfall is its run's finding"
         );
         if self.short || end.unread.is_some() || end.vertical_tab.is_some() {
-            return Ok(BlockRecord::default());
+            let unkept = self.opened.map(|(_, recorder)| recorder.finish_unkept());
+            return Ok(unkept.unwrap_or_default());
         }
         let (header, recorder) = match self.opened {
             Some(opened) => opened,

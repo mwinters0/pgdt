@@ -23,9 +23,9 @@ of its rows (D182).
   over every fixture run at a stated 32 and 1024 bytes and the default, under
   a spacing of 256.
 - **A run holding an unwritten tuple, an unread statement or a `\v` keeps
-  nothing it recorded**: no census, statistics, check or ignored refusals;
-  its count, findings, checkpoints and longest hold stay. What it raises is
-  D182's.
+  nothing it recorded** but what [`8.4.8`](roadmap-P8.4.8-unkept-run-check-notes.md)
+  keeps: no census, statistics or check; its count, findings, checkpoints and
+  longest hold stay. What it raises is D182's.
 - **A refused field fails the pass**, raised as its statement closes and
   named by it ([`8.4.7`](roadmap-P8.4.7-statement-raise-notes.md)).
   `pgdt_fixtures::REFUSED_FIELDS` now lists 13's three plain `partitions` sets,
