@@ -8,7 +8,7 @@ use pgdt_codec::{SchemaMode, UnrepresentableMode};
 use pgdt_dump::cache::{CacheMode, Held, StrictIdentity};
 use pgdt_io::Origin;
 use pgdt_model::{Diagnostic, PostgresInvalidValues, TableName};
-use pgdt_query::{Dump, Inheritance};
+use pgdt_query::{Dump, Inheritance, MajorFloor};
 
 use crate::budget::{Hold, ScanBudget};
 use crate::error::{Error, MappingPass, Refusal, Speller, Spelling};
@@ -44,6 +44,14 @@ pub struct PgDumpOptions {
     /// refused by the mode its scans read in (`docs/design/decisions.md`,
     /// "D132").
     pub inheritance: Inheritance,
+    /// The oldest PostgreSQL major the dump is restored on, which a scan
+    /// reads a spelling majors read differently by: every supported major,
+    /// by default, or those from it
+    /// ([`QueryOptions::restoring_major_floor`](pgdt_query::QueryOptions::restoring_major_floor)).
+    /// A dump's, as its other modes are, so every table of it is listed or
+    /// refused by the floor its scans read under (`docs/design/decisions.md`,
+    /// "D186").
+    pub restoring_major_floor: MajorFloor,
     /// Which identity signals bind, as `pgdt --strict-identity` states them:
     /// between runs, what the cache is checked against at open; during one,
     /// whether a file changing under a scan fails it, and so whether a source
@@ -90,6 +98,7 @@ pub struct PgDump {
     unrepresentable: UnrepresentableMode,
     postgres_invalid_values: PostgresInvalidValues,
     inheritance: Inheritance,
+    restoring_major_floor: MajorFloor,
     /// The mapping pass that builds this dump's cache, which a refusal names.
     pass: MappingPass,
     /// The front end's spelling, which every refusal of this dump carries.
@@ -167,6 +176,7 @@ impl PgDump {
             unrepresentable: options.unrepresentable,
             postgres_invalid_values: options.postgres_invalid_values,
             inheritance: options.inheritance,
+            restoring_major_floor: options.restoring_major_floor,
             pass,
             speller,
             statistics_bytes,
@@ -229,6 +239,10 @@ impl PgDump {
 
     pub(crate) fn inheritance(&self) -> Inheritance {
         self.inheritance
+    }
+
+    pub(crate) fn restoring_major_floor(&self) -> MajorFloor {
+        self.restoring_major_floor
     }
 
     /// The mapping pass that builds this dump's cache, which a refusal names.

@@ -22,7 +22,7 @@ use pgdt_core::Error;
 use pgdt_model::{Block, Construct, DumpIndex, StatementLine, TableName};
 
 use super::hypertables::{ReadNotes, Verdict};
-use crate::options::Inheritance;
+use crate::options::{Inheritance, MajorFloor};
 
 /// The table a key of [`DatabaseMetadata::tables`] names, in `database`: its
 /// schema up to the first `.`, as [`pgdt_core::BlockHeader::matches`] splits a
@@ -81,47 +81,124 @@ pub(super) struct TableRead {
     pub(super) notes: ReadNotes,
 }
 
-/// **Why a read of a table refuses**, under each [`Inheritance`] mode: a
-/// table is resolved once and read under either (`docs/design/decisions.md`,
-/// "D132"), so both are settled with its blocks.
+/// **Why a read of a table refuses**, under each [`Inheritance`] mode and
+/// each [`MajorFloor`]: a table is resolved once and read under any
+/// (`docs/design/decisions.md`, "D132", "D186"), so each is settled with its
+/// blocks.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Refusals {
     /// Read with its descendants: an `INSERT` run holding its rows or a
-    /// descendant's holds a statement no read takes as written, blocks
-    /// written through a partition root other than it hold them, a chunk it
-    /// reaches is compressed, or its database's TimescaleDB catalog does not
-    /// read.
-    descendants: Option<Refused>,
+    /// descendant's holds a statement no read under its floor takes as
+    /// written, blocks written through a partition root other than it hold
+    /// them, a chunk it reaches is compressed, or its database's TimescaleDB
+    /// catalog does not read.
+    descendants: Refusing,
     /// Read alone: such a run or such blocks hold its own rows — a
     /// partitioned table holds none (I93), so it never refuses on blocks
     /// through a root — or it is a compressed chunk.
-    only: Option<Refused>,
+    only: Refusing,
 }
 
 impl Refusals {
-    /// The refusal of a read of `table` under `inheritance`, where it
-    /// refuses.
-    pub(super) fn of(&self, table: &TableName, inheritance: Inheritance) -> Option<Error> {
-        let refused = match inheritance {
-            Inheritance::Descendants => self.descendants.as_ref(),
-            Inheritance::Only => self.only.as_ref(),
+    /// The refusal of a read of `table` under `inheritance` and `floor`,
+    /// where it refuses.
+    pub(super) fn of(
+        &self,
+        table: &TableName,
+        inheritance: Inheritance,
+        floor: MajorFloor,
+    ) -> Option<Error> {
+        let refusing = match inheritance {
+            Inheritance::Descendants => &self.descendants,
+            Inheritance::Only => &self.only,
         };
-        refused.map(|refused| refused.refusal(table, inheritance))
+        match refusing.unread_under(floor) {
+            Some(unread) => Some(unread.refusal(table)),
+            None => refusing.other.as_ref().map(|refused| refused.refusal(table, inheritance)),
+        }
     }
 
-    /// Whether a read under either mode is made.
+    /// Whether a read under either mode is made, under the floor reading
+    /// most.
     pub(super) fn reads_either(&self) -> bool {
-        self.descendants.is_none() || self.only.is_none()
+        let reads = |refusing: &Refusing| {
+            refusing.unread_under(MajorFloor::NEWEST).is_none() && refusing.other.is_none()
+        };
+        reads(&self.descendants) || reads(&self.only)
+    }
+}
+
+/// Why a read of a table refuses under one [`Inheritance`] mode.
+#[derive(Debug, Clone, Default)]
+struct Refusing {
+    /// The statements of the `INSERT` runs it reads that a read takes under
+    /// no floor or only under one, in file order: each run's first unread
+    /// and its first holding a `\v` (`docs/design/decisions.md`, "D177").
+    unread: Vec<Unread>,
+    /// Why it refuses where no such statement does first.
+    other: Option<Refused>,
+}
+
+impl Refusing {
+    /// The first statement a read under `floor` does not take, where there
+    /// is one.
+    fn unread_under(&self, floor: MajorFloor) -> Option<&Unread> {
+        self.unread.iter().find(|unread| !floor.reads(unread.construct))
+    }
+}
+
+/// **A statement of an `INSERT` run a read may not take as written**,
+/// beginning on file line `line`, at byte `offset`, for what `construct`
+/// describes.
+#[derive(Debug, Clone, Copy)]
+struct Unread {
+    line: u64,
+    offset: u64,
+    construct: Construct,
+}
+
+impl Unread {
+    /// The refusal of a read of `table` it stops, naming the floor that
+    /// reads it, where one does.
+    fn refusal(&self, table: &TableName) -> Error {
+        Error::InsertStatementUnread {
+            table: table.qualified_name(),
+            line: self.line,
+            offset: self.offset,
+            construct: self.construct.describe().to_owned(),
+            floor: MajorFloor::reading(self.construct).map(MajorFloor::major),
+        }
+    }
+
+    /// The statements of `runs`, in file order, a read under some floor
+    /// does not take as written: each run's first unread and its first
+    /// holding a `\v`, which a floor of 17 reads.
+    fn of(runs: &[&Block]) -> Vec<Self> {
+        let mut found: Vec<Self> = runs
+            .iter()
+            .flat_map(|run| {
+                let record = &run.record;
+                let unread = record.unread_statement.map(|u| (u.line, u.construct));
+                let vertical_tab =
+                    record.vertical_tab_statement.map(|line| (line, Construct::VerticalTab));
+                let address = run.address;
+                unread.into_iter().chain(vertical_tab).map(
+                    move |(StatementLine { offset, lines }, construct)| Self {
+                        line: address.line.after(lines).get(),
+                        offset: address.data_offset + offset,
+                        construct,
+                    },
+                )
+            })
+            .collect();
+        found.sort_by_key(|unread| unread.offset);
+        found
     }
 }
 
 /// **Why a read of a table is refused**, under one mode.
 #[derive(Debug, Clone)]
 enum Refused {
-    /// An `INSERT` run holding its rows or a descendant's holds a statement
-    /// beginning on file line `line`, at byte `offset`, that no read takes
-    /// as written, for what `construct` describes.
-    Unread { line: u64, offset: u64, construct: &'static str },
     /// Blocks written through `root` hold its rows, or a descendant's, which
     /// the partition key's bounds alone tell apart.
     Through { root: String, header_offsets: Vec<u64> },
@@ -136,12 +213,6 @@ impl Refused {
     fn refusal(&self, table: &TableName, inheritance: Inheritance) -> Error {
         let table = table.qualified_name();
         match self {
-            Refused::Unread { line, offset, construct } => Error::InsertStatementUnread {
-                table,
-                line: *line,
-                offset: *offset,
-                construct: (*construct).to_owned(),
-            },
             Refused::Through { root, header_offsets } => Error::PartitionThroughRoot {
                 table,
                 root: root.clone(),
@@ -169,32 +240,6 @@ impl Refused {
         Some(Self::Through { root: root.clone(), header_offsets })
     }
 
-    /// `INSERT` runs, in file order, refusing a read of what they hold at
-    /// the first statement one of them records that no read takes as
-    /// written — the earlier of its first unread statement and its first
-    /// holding a `\v`, which no read takes either until a reader declares
-    /// the restoring major (`docs/design/decisions.md`, "D177"); `None`
-    /// where every one of their statements reads.
-    fn unread(runs: &[&Block]) -> Option<Self> {
-        runs.iter().find_map(|run| {
-            let record = &run.record;
-            let unread = record.unread_statement.map(|u| (u.line, u.construct));
-            let vertical_tab =
-                record.vertical_tab_statement.map(|line| (line, Construct::VerticalTab));
-            let first = match (unread, vertical_tab) {
-                (Some(a), Some(b)) => Some(if b.0.offset < a.0.offset { b } else { a }),
-                (a, b) => a.or(b),
-            }?;
-            let (StatementLine { offset, lines }, construct) = first;
-            let address = run.address;
-            Some(Self::Unread {
-                line: address.line.after(lines).get(),
-                offset: address.data_offset + offset,
-                construct: construct.describe(),
-            })
-        })
-    }
-
     /// Compressed chunks, refusing a read reaching them; `None` where there
     /// are none.
     fn compressed(chunks: Vec<String>) -> Option<Self> {
@@ -204,8 +249,9 @@ impl Refused {
 
 /// **What a read of `name` reads**: every block of it and of each table its
 /// database declares a descendant of it, an `INSERT` run's as a `COPY`
-/// block's, in file order — and, for each mode it may be read in, a run of
-/// those holding a statement no read takes as written, or the blocks written
+/// block's, in file order — and, for each mode it may be read in, the
+/// statements of those runs a read under some floor does not take as
+/// written, or the blocks written
 /// through a partition root that refuse it, a run's among them, or the
 /// TimescaleDB catalog's verdict that does ([`Refusals`], [`Verdict`]), and
 /// what a read of it hears of that catalog ([`ReadNotes`]).
@@ -287,8 +333,11 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
     through_any.sort_by_key(|(_, block)| block.address.id());
     through_own.sort_by_key(|(_, block)| block.address.id());
     let mut refused = Refusals {
-        descendants: Refused::unread(&runs_any).or_else(|| Refused::through(&through_any)),
-        only: Refused::unread(&runs_own).or_else(|| Refused::through(&through_own)),
+        descendants: Refusing {
+            unread: Unread::of(&runs_any),
+            other: Refused::through(&through_any),
+        },
+        only: Refusing { unread: Unread::of(&runs_own), other: Refused::through(&through_own) },
     };
     let mut notes = ReadNotes::default();
     if let Some(verdict) = Verdict::of(index, database, declared) {
@@ -297,9 +346,10 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
         let names: Vec<String> = descendants.iter().map(TableName::qualified_name).collect();
         let reached = std::iter::once(qualified.as_str()).chain(names.iter().map(String::as_str));
         let own = verdict.compressed([qualified.as_str()]);
-        refused.only = refused.only.or_else(|| Refused::compressed(own));
+        refused.only.other = refused.only.other.or_else(|| Refused::compressed(own));
         let reached = verdict.compressed(reached);
-        refused.descendants = refused.descendants.or_else(|| Refused::compressed(reached));
+        refused.descendants.other =
+            refused.descendants.other.or_else(|| Refused::compressed(reached));
         if let Some((missing, malformed)) =
             verdict.unreadable_refusal(&qualified, !descendants.is_empty())
         {
@@ -307,7 +357,7 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
                 missing: missing.to_vec(),
                 malformed: malformed.to_vec(),
             };
-            refused.descendants = refused.descendants.or(Some(unreadable));
+            refused.descendants.other = refused.descendants.other.or(Some(unreadable));
         }
         notes = verdict.notes(&qualified, &names, declared);
     }

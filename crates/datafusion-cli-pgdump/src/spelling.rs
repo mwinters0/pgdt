@@ -99,6 +99,12 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
         Lib::PartitionThroughRoot { inheritance_only: true, .. } => {
             ("`:inheritance=descendants`", "`'pgdump.inheritance' 'descendants'`".to_string())
         }
+        Lib::InsertStatementUnread { floor: Some(floor), .. } => {
+            return Some(match grammar {
+                Grammar::Source => format!("`:restoring-major-floor={floor}`"),
+                Grammar::Statement => format!("`'pgdump.restoring_major_floor' '{floor}'`"),
+            });
+        }
         // Only a statement names a table by a selector that can match two.
         Lib::AmbiguousTable { .. } => match grammar {
             Grammar::Source => return None,
@@ -141,7 +147,7 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
         | Lib::TableColumnsDisagree { .. }
         | Lib::PartitionThroughRoot { inheritance_only: false, .. }
         | Lib::CompressedChunks { .. }
-        | Lib::InsertStatementUnread { .. }
+        | Lib::InsertStatementUnread { floor: None, .. }
         | Lib::TimescaleCatalogUnreadable { .. }
         | Lib::MapIncomplete { .. }
         | Lib::FieldRefused { .. }

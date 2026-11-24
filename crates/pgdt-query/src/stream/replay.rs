@@ -25,7 +25,7 @@ use pgdt_dump::internal::{Drawing, announce_read_loop};
 use pgdt_dump::{ChunkedScanner, Event, Row, RunRow, RunTuple, Scanner};
 use pgdt_io::{Admission, ByteRangeSource, Holder, Ledger};
 use pgdt_mapping::internal::open_run;
-use pgdt_model::{BlockId, FileLine, RowSyntax, StandardStrings};
+use pgdt_model::{BlockId, Construct, FileLine, RowSyntax, StandardStrings};
 
 use self::dynamic::{DynamicRead, Skip};
 use self::plan::{ReplayPlan, charged, resolve_for_query};
@@ -119,6 +119,9 @@ pub(super) fn replay<'a>(
         let semantics = query_options.semantics;
         // A field read verbatim is refused by nothing ([`refused_read`]).
         let typed = query_options.schema_mode != SchemaMode::Strings;
+        // A `\v` tuple's row is written as v17 reads it, which a floor of 17
+        // or later reads (`MajorFloor::reads`).
+        let reads_vt = query_options.restoring_major_floor.reads(Construct::VerticalTab);
 
         // The chunk length every segment's replay repeats, announced once for
         // the whole sub-stream. The budget is the replay's own arrangement's:
@@ -622,10 +625,11 @@ pub(super) fn replay<'a>(
                                 run.founded = true;
                             }
                             let row = match chunk.run_row() {
-                                Some(Ok(row)) if row.vertical_tab.is_none() => row,
+                                Some(Ok(row)) if row.vertical_tab.is_none() || reads_vt => row,
                                 // The table read refused a run holding one,
-                                // or a `\v` (`Error::InsertStatementUnread`),
-                                // so the run moved.
+                                // or a `\v` under a floor not reading it
+                                // (`Error::InsertStatementUnread`), so the
+                                // run moved.
                                 Some(_) | None => Err(moved(address.header_offset))?,
                             };
                             split.restart();
@@ -759,6 +763,16 @@ pub(super) fn replay<'a>(
                     // the event, the straddling row being *this*
                     // segment's. A statement holding a refused field is
                     // read on to its close, which fails the read.
+                    //
+                    // deficiency: KD194 — a run's segment ends here too, at
+                    // the first tuple of the line crossing its limit, so a
+                    // line holding several tuples loses those after the
+                    // first that it owns: a hand-written statement's tuples
+                    // on one line, cut at a checkpoint inside it, lose rows
+                    // under two or more sub-streams. `pg_dump` writes no
+                    // such line, each `--rows-per-insert` tuple on its own.
+                    // **(b) owned by P8**: 8.5.3 ends a run's segment at its
+                    // first tuple past the limit alone.
                     if (past_limit || chunk.scanner().position() > seg_limit)
                         && !draining(active.as_ref())
                     {

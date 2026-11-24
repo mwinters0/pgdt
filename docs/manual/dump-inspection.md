@@ -1422,7 +1422,9 @@ public.events (98765 rows)
   statement a query cannot take as written — an expression or a cast in a
   value's place, say — on an `unread by a query:` line: the file line it
   begins on, its offset and why, a query of its table refusing with the same
-  line. The closing count counts runs apart from `COPY` blocks. One a
+  line; one holding an escape string's `\v` adds that a query under
+  `--restoring-major-floor 17` reads it ([type handling](type-handling.md),
+  "Where PostgreSQL majors differ"). The closing count counts runs apart from `COPY` blocks. One a
   `parse --postgres-invalid-values strict` checked says so on a `checked:
   every value, by a strict parse` line. Under `--detail`, and after a
   strict `parse`, whichever mode built the cache, an `unchecked by a strict
@@ -1737,8 +1739,9 @@ not keep:
   `partition`, its `parent` and the `bound` text, `null` where it is not
   read) and `routed_through` (the partitioned table a restore routes each
   row through, `null` for none). Its `unread` is a run's `unread by a query`
-  lines, each a statement's `line`, `offset` and `construct` token, empty for
-  a `COPY` block.
+  lines, each a statement's `line`, `offset` and `construct` token, and the
+  `floor` a query reads it under, `null` where none does, empty for a `COPY`
+  block.
 
   There is no per-column `labels` array: the whole preamble is already in the
   object, so every user-defined type is under `metadata.databases[].types[]`

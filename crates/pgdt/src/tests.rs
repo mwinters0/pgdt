@@ -41,6 +41,8 @@ const NON_NUMERIC_VALUE_NAMES: &[&str] = &[
     "SCHEMA_MODE",
     "MODE",
     "TERMS",
+    // A PostgreSQL major names a release, never a quantity to tune.
+    "MAJOR",
 ];
 
 /// The classification the two-tunable rule is checked against. Adding a

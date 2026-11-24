@@ -12,6 +12,7 @@ use pgdt_model::{
     ArrayShape, Construct, DataBlock, DumpIndex, LabelPlacement, RowSyntax, Span, SpanBody,
     StatementLine, TableReference, TypeKind,
 };
+use pgdt_query::MajorFloor;
 
 /// How a database is named in the listing. A `\connect`-less dump has no name
 /// to print, and `(unnamed)` is what the listing calls it — one spelling, so
@@ -242,14 +243,16 @@ pub(super) fn block_unchecked(
 }
 
 /// **A statement of an `INSERT` run a query does not take as written**: the
-/// file line it begins on, as psql numbers it, its offset in the file, and
-/// what refused it — as a read refusing its table names it
-/// (`docs/design/decisions.md`, "D177").
+/// file line it begins on, as psql numbers it, its offset in the file, what
+/// refused it, and the floor on the restoring major a query reads it under,
+/// where one does — as a read refusing its table names it
+/// (`docs/design/decisions.md`, "D177", "D186").
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 pub(super) struct UnreadAt {
     pub(super) line: u64,
     pub(super) offset: u64,
     pub(super) construct: Construct,
+    pub(super) floor: Option<u32>,
 }
 
 /// The statements of `block` a query does not take as written, in file
@@ -267,6 +270,7 @@ pub(super) fn unread_statements(block: &pgdt_model::Block) -> Vec<UnreadAt> {
             line: address.line.after(lines).get(),
             offset: address.data_offset + offset,
             construct,
+            floor: MajorFloor::reading(construct).map(MajorFloor::major),
         })
         .collect();
     found.sort_by_key(|unread| unread.offset);

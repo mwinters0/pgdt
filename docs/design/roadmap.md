@@ -414,7 +414,15 @@ v14 rebuilt its arithmetic, narrowing it as well as widening it, and a
 `xidin`, `xid8in` and `cidin`, which v16 narrowed from reading anything
 (I79), so a field of one is refused nowhere, `numeric_in`, whose
 exponent v16 stopped reading by `strtol` (I82), and the date, time and
-`interval` inputs, which v16, v17 and v18 each narrowed (I83, I84). **What
+`interval` inputs, which v16, v17 and v18 each narrowed (I83, I84). **A
+reader may declare a floor on the restoring major**, the oldest it is
+restored on, on every surface the value modes have (`decisions.md`,
+"D186"): the majors this rule reads over are then those from it, a spelling
+refused where every one of them refuses it, read where those reading it give
+it one meaning, and our shortfall where they disagree. An escape string's
+`\v` in an `INSERT` statement, which v17 reads as a vertical tab and
+v13–v16 as `v` (I97), is our shortfall under none and read from 17; every
+other spelling above keeps its own reading until P46 aligns it on the floor. **What
 the restoring server's settings decide is read at its most permissive**: a
 date or time is refused only where no `DateStyle`, session zone or zone the
 server could hold reads it — any word no keyword names being a zone

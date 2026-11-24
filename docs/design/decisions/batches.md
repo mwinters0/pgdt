@@ -224,6 +224,18 @@ fails over the cache; `Strict`, a parse's alone, re-reads each block not marked 
 the gathering run's. Rejected: a record per block; a `SET`-able setting; a third `SchemaMode`; recording the mode;
 refusing such a cache (D20); `Strict` trusting the record. Defaults: `Null` (D38); `Default`, as a restore.
 
+### D186 The restoring-major floor is a supported major per dump, the oldest meaning none, settled per read
+`QueryOptions::restoring_major_floor` (`MajorFloor`) is the oldest major a dump is restored on, a supported major's
+number, `OLDEST` the default and no floor, stated on D103's surfaces and fixed where a dump is opened. The map is neutral
+to it: a table's refusals hold each run's first unread and first `\v` statement, a read refusing at the first its floor
+does not read (`MajorFloor::reading`), and the replay takes a `\v` row only under a floor reading it. Why: the
+restoring major is the reader's, one cache serves every floor (D177), and every supported major is the literal rule's
+own set. Rejected: an optional floor, a second spelling of the oldest major; a major past the newest, whose readings no
+build knows; a `\v`-only switch; an exact major, which a newer restore outgrows; the floor in the resume fingerprint,
+a read under another refusing at its plan or reading the same rows.
+Code: `options.rs` (`MajorFloor`), `dump/descendants.rs` (`Refusals`). Evidence:
+`a_vertical_tab_run_reads_under_a_floor_of_17`.
+
 ### D119 A projection is the request's names, each once, in its order; the CLI repeats `--column`
 A projection resolves each name against the table's columns, then its block's as a predicate's column does, emitting
 them in the order asked; one asked twice is refused on the request (`QueryOptions::validate`) and one the table lacks

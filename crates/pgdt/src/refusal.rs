@@ -139,6 +139,9 @@ pub(crate) fn spelling(err: &pgdt_core::Error) -> Option<String> {
         Lib::PartitionThroughRoot { inheritance_only: true, .. } => {
             "`--inheritance descendants`".to_string()
         }
+        Lib::InsertStatementUnread { floor: Some(floor), .. } => {
+            format!("`--restoring-major-floor {floor}`")
+        }
         // The rest of an enum's labels are in its declaration, which `info
         // --detail` prints.
         Lib::PredicateValueDecode { unlisted, .. } if *unlisted > 0 => {
@@ -173,7 +176,7 @@ pub(crate) fn spelling(err: &pgdt_core::Error) -> Option<String> {
         | Lib::TableColumnsDisagree { .. }
         | Lib::PartitionThroughRoot { inheritance_only: false, .. }
         | Lib::CompressedChunks { .. }
-        | Lib::InsertStatementUnread { .. }
+        | Lib::InsertStatementUnread { floor: None, .. }
         | Lib::TimescaleCatalogUnreadable { .. }
         | Lib::MapIncomplete { .. }
         | Lib::FieldRefused { .. }

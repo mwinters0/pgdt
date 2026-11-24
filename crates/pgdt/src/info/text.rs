@@ -341,8 +341,12 @@ fn written_as(block: &pgdt_model::Block) -> Option<&'static str> {
 /// written ([`unread_statements`]), none for a `COPY` block.
 fn unread_lines(block: &pgdt_model::Block) -> Vec<String> {
     let line = |unread: UnreadAt| {
-        let UnreadAt { line, offset, construct } = unread;
-        format!("the statement on line {line}, at offset {offset}: {}", construct.describe())
+        let UnreadAt { line, offset, construct, floor } = unread;
+        let read = match floor {
+            Some(floor) => format!("; a query under --restoring-major-floor {floor} reads it"),
+            None => String::new(),
+        };
+        format!("the statement on line {line}, at offset {offset}: {}{read}", construct.describe())
     };
     unread_statements(block).into_iter().map(line).collect()
 }

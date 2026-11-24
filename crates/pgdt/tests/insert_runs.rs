@@ -9,7 +9,7 @@ use std::path::Path;
 use serde_json::Value;
 
 mod common;
-use common::{INSERT_FLAG_SETS, fixture, inserts, run_ok, sandboxed};
+use common::{INSERT_FLAG_SETS, fixture, inserts, run, run_ok, sandboxed, stderr_of, stdout_of};
 
 /// `parse` of a private copy of `source`, then `info` with `extra` over the
 /// cache it wrote.
@@ -114,4 +114,56 @@ fn info_names_a_field_refused_in_a_statement_holding_a_vertical_tab() {
     let section = section(&listing, "public.t");
     assert!(section.lines().any(|line| line == expected), "{section}");
     assert!(!section.contains("--postgres-invalid-values ignore went past"), "{section}");
+}
+
+/// **A run's `\v` statement is named with the floor that reads it, and read
+/// under it** (`docs/design/decisions.md`, "D186"): `info` says a query
+/// under `--restoring-major-floor 17` reads it, `query` refuses the table by
+/// the statement's line and spells that flag, reads its rows under it, and
+/// `pgdt sql` does both under its `--source` suffix.
+#[test]
+fn a_vertical_tab_run_reads_under_the_floor() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vt.sql");
+    let text = "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
+                INSERT INTO public.t VALUES (1, 'a');\n\
+                INSERT INTO public.t VALUES (2, E'x\\vy');\n";
+    std::fs::write(&path, text).unwrap();
+    let dump = path.to_str().unwrap();
+    run_ok(&["parse", "--source", dump]);
+    let (line, offset) = (7, text.find("INSERT INTO public.t VALUES (2").unwrap());
+
+    let listing = run_ok(&["info", "--source", dump]);
+    let unread = format!(
+        "    unread by a query: the statement on line {line}, at offset {offset}: an escape \
+         string's `\\v`, which PostgreSQL 17 reads as a vertical tab and 13 to 16 as `v`; a \
+         query under --restoring-major-floor 17 reads it"
+    );
+    let section = section(&listing, "public.t");
+    assert!(section.lines().any(|l| l == unread), "{section}");
+    let json: Value = serde_json::from_str(&run_ok(&["info", "--source", dump, "--json"])).unwrap();
+    let resolution = json["resolution"].as_array().unwrap();
+    let t = resolution.iter().find(|r| r["table"] == "public.t").unwrap();
+    assert_eq!((&t["unread"][0]["line"], &t["unread"][0]["floor"]), (&line.into(), &17.into()));
+
+    let refused = run(&["query", "--source", dump, "--table", "t"]);
+    let said = stderr_of(&refused);
+    assert!(!refused.status.success(), "{said}");
+    assert!(said.contains(&format!("beginning on line {line}")), "{said}");
+    assert!(said.contains("(`--restoring-major-floor 17`)"), "{said}");
+    let read =
+        run_ok(&["query", "--source", dump, "--table", "t", "--restoring-major-floor", "17"]);
+    assert_eq!(read.lines().count(), 3, "a header and two rows: {read}");
+    let out = run(&["query", "--source", dump, "--table", "t", "--restoring-major-floor", "12"]);
+    assert!(!out.status.success(), "{}", stdout_of(&out));
+
+    let sql = "SELECT count(*) AS n FROM d.public.t WHERE b = 'x' || chr(11) || 'y'";
+    let source = format!("d={dump}:restoring-major-floor=17");
+    let read = run(&["sql", "--format", "csv", "-q", "--source", &source, "-c", sql]);
+    assert!(read.status.success(), "{}", stderr_of(&read));
+    assert_eq!(stdout_of(&read).trim(), "n\n1");
+    let source = format!("d={dump}");
+    let refused = run(&["sql", "--format", "csv", "-q", "--source", &source, "-c", sql]);
+    let said = stdout_of(&refused) + &stderr_of(&refused);
+    assert!(said.contains("(`:restoring-major-floor=17`)"), "{said}");
 }

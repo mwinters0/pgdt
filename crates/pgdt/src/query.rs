@@ -10,7 +10,9 @@ use pgdt_codec::{ResolvedColumn, SchemaMode, UnrepresentableMode};
 use pgdt_dump::cache::Held;
 use pgdt_io::Origin;
 use pgdt_model::{BlockStatistics, Finding, PostgresInvalidValues, Severity};
-use pgdt_query::{Inheritance, QueryOptions, ScanExtent, Table, TableSelector, render_field_into};
+use pgdt_query::{
+    Inheritance, MajorFloor, QueryOptions, ScanExtent, Table, TableSelector, render_field_into,
+};
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
@@ -185,6 +187,14 @@ pub(crate) struct QueryArgs {
         value_parser = ModeParser::every(&Inheritance::ALL)
     )]
     inheritance: Inheritance,
+    /// The oldest PostgreSQL major the dump is restored on, from 13, the
+    /// default, which names every supported major, to 18: a spelling the
+    /// majors from it read alike is read so. From 17, an `INSERT`
+    /// statement's escape string `E'…\v…'` reads `\v` as a vertical tab,
+    /// as 17 does, where 13 to 16 read `v`; below, a table holding one is
+    /// refused, naming its line.
+    #[arg(long, value_name = "MAJOR", default_value_t)]
+    restoring_major_floor: MajorFloor,
     /// Bytes requested per read from the dump — the same knob `parse`
     /// carries, and with the same measured answer behind its default.
     #[arg(long, value_name = "BYTES", value_parser = parse_chunk_size)]
@@ -221,6 +231,7 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
         unrepresentable,
         postgres_invalid_values,
         inheritance,
+        restoring_major_floor,
         chunk_size,
         statistics,
         identity,
@@ -279,6 +290,7 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
         projection: projection(column, no_columns),
         use_statistics: statistics == QueryStatistics::All,
         inheritance,
+        restoring_major_floor,
         ..QueryOptions::default()
     };
     // What the request alone refuses, before the mapping pass reads a

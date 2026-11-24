@@ -73,6 +73,11 @@ which is left out and named on stderr with why
   chunks'. To read both ways in one statement, attach the dump twice, once in
   each ([tables with descendants](descendants.md), "Both in one statement:
   the dump registered twice").
+- **`:restoring-major-floor=MAJOR` is the oldest PostgreSQL major the dump is
+  restored on**, as `pgdt query --restoring-major-floor` states it: from 17,
+  an `INSERT` statement's `\v` reads as a vertical tab, where the default,
+  13, every supported major, leaves its table unlisted
+  ([`type-handling.md`](type-handling.md), "Where PostgreSQL majors differ").
 - **`:strict-identity=TERMS` is this dump's `--strict-identity`**
   ([below](#--strict-identity-when-a-moved-file-should-stop-the-session)),
   in place of the session's. The suffixes may come in any order, and a mode
@@ -99,6 +104,7 @@ CREATE EXTERNAL TABLE build STORED AS PGDUMP LOCATION 'koji.dump'
 | `pgdump.unrepresentable` | `null` (the default), reading a value a typed column cannot hold as NULL, `text`, reading a column holding one as its text, or `refuse`. |
 | `pgdump.postgres_invalid_values` | `default`, refusing a value PostgreSQL refuses for its column's type, or `ignore`, reading it as `:postgres-invalid-values=ignore` does. |
 | `pgdump.inheritance` | `descendants` (the default), reading the table with its descendants' rows, or `only`, its own alone ([tables with descendants](descendants.md)). |
+| `pgdump.restoring_major_floor` | The oldest PostgreSQL major the dump is restored on, `13` (the default, every supported major) to `18`, as `:restoring-major-floor=` reads it. |
 | `pgdump.strict_identity` | This dump's `--strict-identity` terms, in place of the session's (below). |
 
 A mode is read in any case, `Strings` as `strings`, and

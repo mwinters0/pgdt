@@ -5,7 +5,7 @@
 use pgdt_codec::compare::ComparisonSemantics;
 use pgdt_codec::{SchemaMode, UnrepresentableMode};
 use pgdt_core::{Error, Result};
-use pgdt_model::{PostgresInvalidValues, StatisticsView, UnrepresentableTier};
+use pgdt_model::{Construct, PostgresInvalidValues, StatisticsView, UnrepresentableTier};
 
 use crate::predicate::Expr;
 
@@ -111,6 +111,12 @@ pub struct QueryOptions {
     /// by default, as `SELECT … FROM` reads them on the server, or its own
     /// alone, as `SELECT … FROM ONLY` does ([`Inheritance`]).
     pub inheritance: Inheritance,
+    /// The oldest major the dump is restored on, which a read reads a
+    /// spelling majors read differently by ([`MajorFloor`]): every supported
+    /// major, by default, under which an `INSERT` statement holding an
+    /// escape string's `\v` refuses its table, and from 17 on, read as a
+    /// vertical tab.
+    pub restoring_major_floor: MajorFloor,
 }
 
 impl Default for QueryOptions {
@@ -126,6 +132,7 @@ impl Default for QueryOptions {
             postgres_invalid_values: PostgresInvalidValues::default(),
             use_statistics: true,
             inheritance: Inheritance::default(),
+            restoring_major_floor: MajorFloor::default(),
         }
     }
 }
@@ -234,6 +241,88 @@ impl std::str::FromStr for Inheritance {
                 format!("`{text}` is not one of {}", words.join(", "))
             },
         )
+    }
+}
+
+/// **A floor on the major a dump is restored on** —
+/// [`QueryOptions::restoring_major_floor`]. The literal rule reads a spelling
+/// over a set of majors: refused where every one refuses it, read where those
+/// reading it give it one meaning, and our shortfall where they disagree
+/// (`docs/design/roadmap.md`, "A literal is guaranteed in `*_out`'s form and
+/// never read past `*_in`'s"). The set is every supported major by default,
+/// [`Self::OLDEST`], and those from the floor under another, so a floor opts
+/// into what the majors from it read. Only an escape string's `\v` in an
+/// `INSERT` statement reads otherwise under one today ([`Self::reading`]).
+///
+/// **One per dump, fixed where it is opened**, on every surface the value
+/// modes have (`docs/design/decisions.md`, "D103", "D186"); the map is
+/// neutral to it, so one cache serves every floor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MajorFloor(u32);
+
+impl MajorFloor {
+    /// The oldest supported major: every supported one, so no floor at all.
+    pub const OLDEST: Self = Self(13);
+    /// The newest supported major.
+    pub const NEWEST: Self = Self(18);
+
+    /// The floor at `major`, which names a supported major.
+    pub fn new(major: u32) -> std::result::Result<Self, String> {
+        let floor = Self(major);
+        match (Self::OLDEST..=Self::NEWEST).contains(&floor) {
+            true => Ok(floor),
+            false => Err(format!(
+                "`{major}` is not a supported PostgreSQL major, {} to {}",
+                Self::OLDEST,
+                Self::NEWEST
+            )),
+        }
+    }
+
+    /// The major it names.
+    pub fn major(self) -> u32 {
+        self.0
+    }
+
+    /// **The lowest floor under which a read takes a statement `construct`
+    /// stops**, or `None` where no floor reads it: an escape string's `\v`,
+    /// which 17 reads as a vertical tab and 13 to 16 as `v` (I97), is read
+    /// from 17, as the scanner writes its row.
+    pub fn reading(construct: Construct) -> Option<Self> {
+        match construct {
+            Construct::VerticalTab => Some(Self(17)),
+            _ => None,
+        }
+    }
+
+    /// Whether a read under this floor takes a statement `construct` stops
+    /// ([`Self::reading`]).
+    pub fn reads(self, construct: Construct) -> bool {
+        Self::reading(construct).is_some_and(|floor| self >= floor)
+    }
+}
+
+/// [`MajorFloor::OLDEST`]: no floor.
+impl Default for MajorFloor {
+    fn default() -> Self {
+        Self::OLDEST
+    }
+}
+
+/// The major's number, which every front end writes and reads it by.
+impl std::fmt::Display for MajorFloor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// A floor by its major's number ([`MajorFloor::new`]).
+impl std::str::FromStr for MajorFloor {
+    type Err = String;
+
+    fn from_str(text: &str) -> std::result::Result<Self, String> {
+        let major = text.trim().parse().map_err(|_| format!("`{text}` is not a major's number"))?;
+        Self::new(major)
     }
 }
 

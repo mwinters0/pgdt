@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD193 -->
+rather than being deleted. <!-- deficiency-watermark: KD194 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -653,3 +653,10 @@ than reading as a phase nobody has sliced.
   parse, the one mapping it included, nothing in its record saying its rows
   were read. **(c) unowned**; promoted by such runs slowing a parse over a
   complete cache. Detail: `crates/pgdt-mapping/src/backfill.rs`.
+
+- **KD194** — a partitioned replay cutting an `INSERT` run inside a line
+  holding several tuples loses the tuples after the first that the line's
+  segment owns, so a hand-written run read by two or more sub-streams answers
+  fewer rows than its serial read; `pg_dump` writes no such line. **(b) owned
+  by P8**: 8.5.3 ends a run's segment at its first tuple past its limit.
+  Detail: `crates/pgdt-query/src/stream/replay.rs`.

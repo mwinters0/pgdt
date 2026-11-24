@@ -1022,6 +1022,29 @@ the table says what is done about each.
 | an `interval` unit word with no number before it, two units in a row and `ago` before the end are refused, `1 day h` | 17 | Under `--postgres-invalid-values strict`, refuses such a value only where every major refuses it, so reads these |
 | a run-together time after `t` holding a letter, `2020-01-01 t abcd-05`, is refused, and a timestamp whose time carries it from 1999 across 2000-01-01, `1999-12-30 995959`, is read | 18 | Under `--postgres-invalid-values strict`, refuses such a value only where every major refuses it, so reads both |
 
+**An escape string's `\v` changed meaning at 17**, outside any type's input:
+`E'a\vb'` holds a vertical tab from 17 and `avb` in 13–16. In a dump taken
+with `--inserts`, a query of a table one of whose statements holds one is
+refused, naming the statement's line, unless the dump is said to be restored
+on 17 or later, when it reads a vertical tab.
+
+**`--restoring-major-floor` says the oldest major a dump is restored on.** By
+default that is 13, so every supported major is one it may be restored on,
+and a value two of them read differently is read as above. From a later
+major, the majors from it are the ones that count: a value is read where
+they read it alike. Today only `\v` reads otherwise under one, from 17. It
+is stated where the dump is opened:
+
+| Where | How |
+|---|---|
+| `pgdt query` | `--restoring-major-floor 17` |
+| `pgdt sql --source` | `…:restoring-major-floor=17` ([SQL over a dump](pgdt-sql.md#--source-a-dump-as-catalogs)) |
+| `CREATE EXTERNAL TABLE … STORED AS PGDUMP` | `OPTIONS ('pgdump.restoring_major_floor' '17')` |
+| The library | `QueryOptions::restoring_major_floor`, `MajorFloor::new(17)`; for DataFusion, `PgDumpOptions::restoring_major_floor` |
+
+`parse` takes none: it records such a statement's rows as 17 reads them,
+whatever a later query states, so one cache serves every floor.
+
 ## When a value does not match its type
 
 If a column is typed `Int32` and a value in it does not parse as an integer,

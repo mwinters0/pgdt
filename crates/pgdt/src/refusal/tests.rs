@@ -170,6 +170,16 @@ fn each_refusal_names_the_flag_its_remedy_is() {
             &["`--inheritance descendants`"],
         ),
         (
+            pgdt_core::Error::InsertStatementUnread {
+                table: "public.t".into(),
+                line: 7,
+                offset: 4096,
+                construct: "an escape string's `\\v`".into(),
+                floor: Some(17),
+            },
+            &["`--restoring-major-floor 17`"],
+        ),
+        (
             pgdt_core::Error::PredicateValueDecode {
                 column: "mood".into(),
                 op: "=",

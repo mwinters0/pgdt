@@ -49,8 +49,9 @@ pub(crate) struct TableOptions {
     /// `pgdump.database`: its database, where the file holds several.
     database: Option<String>,
     /// `pgdump.schema_mode`, `pgdump.unrepresentable`,
-    /// `pgdump.postgres_invalid_values` and `pgdump.inheritance`: the dump's
-    /// modes, each its default unstated.
+    /// `pgdump.postgres_invalid_values`, `pgdump.inheritance` and
+    /// `pgdump.restoring_major_floor`: the dump's modes, each its default
+    /// unstated.
     open: PgDumpOptions,
     /// `pgdump.strict_identity`: which identity signals bind for this dump,
     /// in `pgdt --strict-identity`'s grammar. Unstated, the factory's.
@@ -99,6 +100,10 @@ impl ExtensionOptions for TableOptions {
             "inheritance" => match value.parse() {
                 Ok(mode) => self.open.inheritance = mode,
                 Err(why) => return plan_err!("pgdump.inheritance: {why}"),
+            },
+            "restoring_major_floor" => match value.parse() {
+                Ok(floor) => self.open.restoring_major_floor = floor,
+                Err(why) => return plan_err!("pgdump.restoring_major_floor: {why}"),
             },
             "strict_identity" => match value.parse() {
                 Ok(strict) => self.strict_identity = Some(strict),
@@ -149,6 +154,11 @@ impl ExtensionOptions for TableOptions {
                 "inheritance",
                 Some(self.open.inheritance.to_string()),
                 "`descendants`, a table's own rows and every table's inheriting from it or partitioning it, or `only`, its own alone.",
+            ),
+            entry(
+                "restoring_major_floor",
+                Some(self.open.restoring_major_floor.to_string()),
+                "The oldest PostgreSQL major the dump is restored on, `13` (every supported major) to `18`; from `17` an INSERT statement's `\\v` reads as a vertical tab.",
             ),
             entry(
                 "strict_identity",
@@ -273,7 +283,7 @@ pub fn register_table_factory(
 #[cfg(test)]
 mod tests {
     use pgdt_codec::{SchemaMode, UnrepresentableMode};
-    use pgdt_query::Inheritance;
+    use pgdt_query::{Inheritance, MajorFloor};
 
     use super::*;
 
@@ -297,6 +307,26 @@ mod tests {
                 assert!(entry.description.contains(&format!("`{mode}`")), "{}", entry.description);
             }
             assert!(TableOptions::default().set(key, "strict").is_err(), "{key}");
+        }
+    }
+
+    /// **`pgdump.restoring_major_floor` takes a supported major's number**,
+    /// read back as it is listed, and refuses any other.
+    #[test]
+    fn the_floor_option_takes_a_supported_major() {
+        let mut options = TableOptions::default();
+        let floor = |options: &TableOptions| {
+            let entries = options.entries();
+            let entry = entries.iter().find(|e| e.key == "pgdump.restoring_major_floor");
+            entry.unwrap().value.clone()
+        };
+        assert_eq!(floor(&options).as_deref(), Some("13"));
+        options.set("pgdump.restoring_major_floor", "17").unwrap();
+        assert_eq!(options.open.restoring_major_floor, MajorFloor::new(17).unwrap());
+        assert_eq!(floor(&options).as_deref(), Some("17"));
+        for refused in ["12", "19", "seventeen", ""] {
+            let err = options.set("pgdump.restoring_major_floor", refused).unwrap_err();
+            assert!(err.to_string().contains("pgdump.restoring_major_floor"), "{err}");
         }
     }
 

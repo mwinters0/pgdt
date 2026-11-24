@@ -365,12 +365,22 @@ pub enum Error {
     /// meaning is the restoring server's, or one the server refuses
     /// (`docs/design/decisions.md`, "D177"). The run's first such statement
     /// is named, of the first such run a read reaches. Read alone, a table
-    /// refuses only on a run holding its own rows. Raised where
+    /// refuses only on a run holding its own rows. `floor` is the lowest
+    /// floor on the restoring major a read takes the statement under, where
+    /// one does — an escape string's `\v`, at 17 — and the read's own was
+    /// below it (`docs/design/decisions.md`, "D186"). Raised where
     /// [`Error::CompressedChunks`] is.
     #[error(
-        "table `{table}` has rows in an INSERT statement this build does not read as written, beginning on line {line} at offset {offset}: {construct}"
+        "table `{table}` has rows in an INSERT statement this build does not read as written, beginning on line {line} at offset {offset}: {construct}{}",
+        floor_reading(*floor)
     )]
-    InsertStatementUnread { table: String, line: u64, offset: u64, construct: String },
+    InsertStatementUnread {
+        table: String,
+        line: u64,
+        offset: u64,
+        construct: String,
+        floor: Option<u32>,
+    },
     /// A dump read through its map was handed one that stops short of the
     /// source's end, or none, so a table's blocks past that point would be
     /// missing from its rows and its schema without anything saying so. Raised
@@ -562,6 +572,19 @@ fn insert_refused(
     format!(
         "INSERT INTO {table}, line {line}, tuple {tuple}, column {column}: {refused} — restoring this dump fails the statement ending on that line, and so does this read; the field is at offset {field_offset}"
     )
+}
+
+/// [`Error::InsertStatementUnread`]'s closing clause: the floor on the
+/// restoring major that reads the statement, where one does.
+fn floor_reading(floor: Option<u32>) -> String {
+    match floor {
+        Some(floor) => {
+            format!(
+                "; a read stating that the dump is restored on PostgreSQL {floor} or later reads it"
+            )
+        }
+        None => String::new(),
+    }
 }
 
 /// [`Error::MapIncomplete`]'s total: the source's size, or that its end is

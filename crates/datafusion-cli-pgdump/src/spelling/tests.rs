@@ -225,6 +225,28 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             None,
             None,
         ),
+        (
+            lib(pgdt_core::Error::InsertStatementUnread {
+                table: "public.t".into(),
+                line: 7,
+                offset: 4096,
+                construct: "an escape string's `\\v`".into(),
+                floor: Some(17),
+            }),
+            Some("`:restoring-major-floor=17`"),
+            Some("`'pgdump.restoring_major_floor' '17'`"),
+        ),
+        (
+            lib(pgdt_core::Error::InsertStatementUnread {
+                table: "public.t".into(),
+                line: 7,
+                offset: 4096,
+                construct: "a cast or a typed literal".into(),
+                floor: None,
+            }),
+            None,
+            None,
+        ),
         (lib(pgdt_core::Error::CacheDisabled { operation: "open" }), None, None),
     ];
     for (refused, source, statement) in cases {

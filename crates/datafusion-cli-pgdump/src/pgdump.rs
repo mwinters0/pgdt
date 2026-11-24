@@ -18,7 +18,7 @@ use namespace_init::InitShutdown;
 use pgdt_codec::{SchemaMode, UnrepresentableMode};
 use pgdt_dump::cache::StrictIdentity;
 use pgdt_model::{DiagnosticSink, Finding, PostgresInvalidValues, Severity};
-use pgdt_query::Inheritance;
+use pgdt_query::{Inheritance, MajorFloor};
 
 use crate::spelling::Grammar;
 
@@ -65,7 +65,7 @@ pub fn end_as_namespace_init(repl: bool) -> Result<()> {
 pub const SOURCE_HELP: &str = "Register a pg_dump file as catalogs, one per database it holds, \
     read through the cache `pgdt parse` leaves. A database the file names is a catalog of that \
     name, unless NAME= is given; NAME= is required for a dump that names no database, and \
-    refused for one of several. Each SUFFIX is one of five, each given at most once, in any \
+    refused for one of several. Each SUFFIX is one of six, each given at most once, in any \
     order: :strings reads every column as its text; :unrepresentable=MODE, where `refuse` \
     refuses at planning a query needing the values of a column holding one its type cannot \
     hold, the default, `null`, reads such a value as NULL and `text` reads such a column as its \
@@ -74,7 +74,10 @@ pub const SOURCE_HELP: &str = "Register a pg_dump file as catalogs, one per data
     value of its sign and one below it as zero, a `varchar(n)` or `char(n)` value past its \
     length as written, a NULL in a `NOT NULL` column as NULL; :inheritance=MODE, where `only` \
     reads each table's own rows alone, as `FROM ONLY` would, and the default, `descendants`, \
-    reads every table inheriting from it or partitioning it too; and :strict-identity=TERMS, \
+    reads every table inheriting from it or partitioning it too; :restoring-major-floor=MAJOR, \
+    the oldest PostgreSQL major the dump is restored on, from 13, the default, every supported \
+    major, to 18, from 17 reading an INSERT statement's escape string `\\v` as a vertical tab \
+    where a lower floor refuses its table; and :strict-identity=TERMS, \
     which states this dump's strictness where --strict-identity would. Repeatable";
 
 pub const STRICT_IDENTITY_HELP: &str = "Bind identity signals, as `--strict-identity` \
@@ -85,7 +88,7 @@ pub const STRICT_IDENTITY_HELP: &str = "Bind identity signals, as `--strict-iden
     is refused; `none` binds nothing, that check included, and reads it anyway, and `advisory` is the default, which a dump under a stricter \
     session states to keep that check";
 
-/// One `--source [NAME=]SOURCE[:strings][:unrepresentable=MODE][:postgres-invalid-values=MODE][:inheritance=MODE][:strict-identity=TERMS]`.
+/// One `--source [NAME=]SOURCE[:strings][:unrepresentable=MODE][:postgres-invalid-values=MODE][:inheritance=MODE][:restoring-major-floor=MAJOR][:strict-identity=TERMS]`.
 ///
 /// **`NAME=` is recognised only where what precedes the first `=` could not
 /// be part of a path or a URL** — no `/`, `\`, `.` or `:` — so a URL's query
@@ -95,7 +98,8 @@ pub const STRICT_IDENTITY_HELP: &str = "Bind identity signals, as `--strict-iden
 /// [`UnrepresentableMode`] for `:unrepresentable=`, of a
 /// [`PostgresInvalidValues`] a query reads under for
 /// `:postgres-invalid-values=` and of an [`Inheritance`] for
-/// `:inheritance=`, in any case, as the library reads them.
+/// `:inheritance=`, in any case, as the library reads them, and MAJOR a
+/// [`MajorFloor`]'s number for `:restoring-major-floor=`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DumpArg {
     pub name: Option<String>,
@@ -107,6 +111,8 @@ pub struct DumpArg {
     pub postgres_invalid_values: PostgresInvalidValues,
     /// Whose rows a table of this dump holds.
     pub inheritance: Inheritance,
+    /// The oldest major this dump is restored on.
+    pub restoring_major_floor: MajorFloor,
     /// This dump's strictness, where `--strict-identity` gives the default.
     pub strict_identity: Option<StrictIdentity>,
 }
@@ -117,12 +123,14 @@ impl DumpArg {
         const UNREPRESENTABLE: &str = ":unrepresentable=";
         const INVALID: &str = ":postgres-invalid-values=";
         const INHERITANCE: &str = ":inheritance=";
+        const FLOOR: &str = ":restoring-major-floor=";
         let mut arg = arg;
         let mut strings = false;
         let mut strict_identity = None;
         let mut unrepresentable = None;
         let mut invalid = None;
         let mut inheritance = None;
+        let mut floor = None;
         loop {
             if let Some(rest) = arg.strip_suffix(":strings") {
                 if std::mem::replace(&mut strings, true) {
@@ -159,6 +167,15 @@ impl DumpArg {
                     return Err(format!("--source states {INHERITANCE} twice"));
                 }
                 arg = rest;
+            } else if let Some((rest, major)) =
+                arg.rsplit_once(FLOOR).filter(|(_, major)| !major.contains(':'))
+            {
+                let major =
+                    major.parse().map_err(|why| format!("--source {FLOOR}{major}: {why}"))?;
+                if floor.replace(major).is_some() {
+                    return Err(format!("--source states {FLOOR} twice"));
+                }
+                arg = rest;
             } else if let Some((rest, terms)) =
                 arg.rsplit_once(STRICT).filter(|(_, terms)| !terms.contains(':'))
             {
@@ -189,6 +206,7 @@ impl DumpArg {
             unrepresentable: unrepresentable.unwrap_or_default(),
             postgres_invalid_values: invalid.unwrap_or_default(),
             inheritance: inheritance.unwrap_or_default(),
+            restoring_major_floor: floor.unwrap_or_default(),
             strict_identity,
         })
     }
@@ -239,6 +257,7 @@ pub async fn register(
             unrepresentable: dump.unrepresentable,
             postgres_invalid_values: dump.postgres_invalid_values,
             inheritance: dump.inheritance,
+            restoring_major_floor: dump.restoring_major_floor,
             strict_identity: dump.strict_identity.unwrap_or(strict_identity),
             spelling: Some(Arc::new(Grammar::Source)),
             ..PgDumpOptions::default()
@@ -261,6 +280,7 @@ mod tests {
             unrepresentable: UnrepresentableMode::Null,
             postgres_invalid_values: PostgresInvalidValues::Default,
             inheritance: Inheritance::Descendants,
+            restoring_major_floor: MajorFloor::OLDEST,
             strict_identity: None,
         }
     }
@@ -367,6 +387,32 @@ mod tests {
             "koji.dump:unrepresentable=typed",
             "koji.dump:unrepresentable=",
             "koji.dump:unrepresentable=null:unrepresentable=refuse",
+        ] {
+            assert!(DumpArg::parse(refused).is_err(), "{refused}");
+        }
+    }
+
+    /// **`:restoring-major-floor=MAJOR` is the oldest major this dump is
+    /// restored on**, every supported one unstated, beside the other suffixes
+    /// in any order and at most once, a major no build supports refused.
+    #[test]
+    fn a_dump_states_the_oldest_major_it_is_restored_on() {
+        let floor = |arg: &str| DumpArg::parse(arg).unwrap().restoring_major_floor;
+        assert_eq!(floor("koji.dump"), MajorFloor::OLDEST);
+        let seventeen = MajorFloor::new(17).unwrap();
+        for arg in [
+            "koji.dump:restoring-major-floor=17:inheritance=only",
+            "koji.dump:inheritance=only:restoring-major-floor=17",
+        ] {
+            let parsed = parsed(arg);
+            let read = (parsed.source.as_str(), parsed.inheritance, parsed.restoring_major_floor);
+            assert_eq!(read, ("koji.dump", Inheritance::Only, seventeen), "{arg}");
+        }
+        for refused in [
+            "koji.dump:restoring-major-floor=12",
+            "koji.dump:restoring-major-floor=19",
+            "koji.dump:restoring-major-floor=",
+            "koji.dump:restoring-major-floor=17:restoring-major-floor=18",
         ] {
             assert!(DumpArg::parse(refused).is_err(), "{refused}");
         }

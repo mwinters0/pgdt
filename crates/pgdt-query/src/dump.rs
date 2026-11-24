@@ -321,7 +321,8 @@ impl Table {
     /// map holds at the metadata level ([`Error::TableAtMetadataLevel`]), a
     /// table whose rows are written through its partition root
     /// ([`Error::PartitionThroughRoot`]), one reaching an `INSERT` statement
-    /// no read takes as written ([`Error::InsertStatementUnread`]), one
+    /// a read under `options`' floor does not take as written
+    /// ([`Error::InsertStatementUnread`]), one
     /// reaching a TimescaleDB
     /// chunk whose rows are compressed ([`Error::CompressedChunks`]) or a
     /// possible hypertable whose catalog does not read
@@ -356,7 +357,8 @@ impl Table {
         let own = |block: &Block| {
             block.header.qualified_name() == table && block.partition_root.is_none()
         };
-        if let Some(refused) = self.refused.of(&self.name, options.inheritance) {
+        let floor = options.restoring_major_floor;
+        if let Some(refused) = self.refused.of(&self.name, options.inheritance, floor) {
             return Err(refused);
         }
         Ok(match options.inheritance {

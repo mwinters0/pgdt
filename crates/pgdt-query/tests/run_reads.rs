@@ -30,7 +30,7 @@ use pgdt_mapping::statistics::{
 use pgdt_model::PostgresInvalidValues;
 use pgdt_model::timescaledb::{Resolution, TimescaleDb};
 use pgdt_query::{
-    Dump, Expr, Inheritance, Predicate, PredicateOp, QueryOptions, Table, TableSelector,
+    Dump, Expr, Inheritance, MajorFloor, Predicate, PredicateOp, QueryOptions, Table, TableSelector,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -243,11 +243,13 @@ async fn a_run_s_unread_statement_refuses_its_table_by_its_line() {
         let selected = dump_table(&inserts, table);
         let read = read(&selected, SchemaMode::Typed).await;
         let refused = read.map(|_| ()).err().unwrap_or_else(|| panic!("{table} reads"));
-        let Error::InsertStatementUnread { table: named, line, offset, construct } = &refused
+        let Error::InsertStatementUnread { table: named, line, offset, construct, floor } =
+            &refused
         else {
             panic!("{table}: {refused}");
         };
         assert_eq!((named.as_str(), *line), (table, line_of(&text, first)), "{refused}");
+        assert_eq!(*floor, None, "no floor reads it: {refused}");
         assert_eq!(*offset, text.find(first).unwrap() as u64, "{refused}");
         assert!(!construct.is_empty(), "{refused}");
     }
@@ -513,4 +515,93 @@ async fn a_refused_field_fails_a_read_cut_inside_its_statement() {
     }
     let plan = table.plan(ReadOptions::default(), QueryOptions::default(), &arranged(4));
     assert!(plan.unwrap().len() > 1, "the run is cut");
+}
+
+/// **A run's `\v` statement is read as v17 reads it under a floor of 17 or
+/// later, and refuses its table's read under a lower one** by its first
+/// line, naming the floor that reads it (`docs/design/decisions.md`,
+/// "D186"): serially and cut at its checkpoints, the `\v` a vertical tab.
+/// A statement no floor reads still refuses under every one, by its own
+/// line where a `\v` statement precedes it.
+#[tokio::test]
+async fn a_vertical_tab_run_reads_under_a_floor_of_17() {
+    let statements: Vec<String> = (0..40)
+        .map(|s| {
+            let tuples: Vec<String> = (0..5)
+                .map(|t| {
+                    let id = s * 5 + t;
+                    match s % 7 == 3 {
+                        true => format!("({id}, E'v\\v{id}')"),
+                        false => format!("({id}, 'v{id}')"),
+                    }
+                })
+                .collect();
+            format!("INSERT INTO public.t VALUES\n\t{};\n", tuples.join(",\n\t"))
+        })
+        .collect();
+    let (first_vt, cast) = (&statements[3], "INSERT INTO public.u VALUES (2, 'x'::text);\n");
+    let text = format!(
+        "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
+         CREATE TABLE public.u (\n    a integer,\n    b text\n);\n\n{}\
+         INSERT INTO public.u VALUES (1, E'\\v');\n{cast}",
+        statements.concat()
+    );
+    let expected: Vec<String> = (0..200)
+        .map(|id| match (id / 5) % 7 == 3 {
+            true => format!("v\u{b}{id}"),
+            false => format!("v{id}"),
+        })
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let dump = written_grouped(dir.path(), &text, 256).await;
+    let (t, u) = (dump_table(&dump, "public.t"), dump_table(&dump, "public.u"));
+    let floor = |major| QueryOptions {
+        restoring_major_floor: MajorFloor::new(major).unwrap(),
+        ..Default::default()
+    };
+    for major in [13, 16] {
+        let refused = read_split(&t, floor(major), 1).await.expect_err("read");
+        let Error::InsertStatementUnread { line, floor: reading, .. } = &refused else {
+            panic!("{major}: {refused}");
+        };
+        assert_eq!((*line, *reading), (line_of(&text, first_vt), Some(17)), "{refused}");
+        let refused = read_split(&u, floor(major), 1).await.expect_err("read");
+        let vt = "INSERT INTO public.u VALUES (1";
+        let Error::InsertStatementUnread { line, floor: Some(17), .. } = &refused else {
+            panic!("{major}: {refused}");
+        };
+        assert_eq!(*line, line_of(&text, vt), "{refused}");
+    }
+    for major in [17, 18] {
+        let mut cut = false;
+        for jobs in [1, 2, 4] {
+            let (read, streams) = read_split(&t, floor(major), jobs).await.unwrap();
+            cut |= streams > 1;
+            let b = read.column_by_name("b").unwrap().as_string_view();
+            let b: Vec<&str> = b.iter().map(Option::unwrap).collect();
+            assert_eq!(b, expected, "{major}, {jobs} jobs");
+        }
+        assert!(cut, "the run is cut");
+        let refused = read_split(&u, floor(major), 1).await.expect_err("read");
+        let Error::InsertStatementUnread { line, floor: None, .. } = &refused else {
+            panic!("{major}: {refused}");
+        };
+        assert_eq!(*line, line_of(&text, cast), "{refused}");
+    }
+}
+
+/// **A floor names a major the fixtures are generated at**, the oldest
+/// standing for every one, so a major added to or dropped from them moves
+/// [`MajorFloor`]'s bounds with it.
+#[test]
+fn a_floor_spans_the_majors_the_fixtures_are_generated_at() {
+    let (oldest, newest) = (VERSIONS[0], VERSIONS[VERSIONS.len() - 1]);
+    assert_eq!((MajorFloor::OLDEST.major(), MajorFloor::NEWEST.major()), (oldest, newest));
+    assert_eq!(MajorFloor::default(), MajorFloor::OLDEST);
+    for major in VERSIONS {
+        assert_eq!(major.to_string().parse::<MajorFloor>().map(MajorFloor::major), Ok(major));
+    }
+    for refused in [oldest - 1, newest + 1] {
+        assert!(MajorFloor::new(refused).is_err(), "{refused}");
+    }
 }

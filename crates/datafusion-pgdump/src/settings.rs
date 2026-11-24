@@ -110,7 +110,7 @@ const SETTINGS: [&str; 3] = ["memory", "chunk_size", "dynamic_filter_rows"];
 /// Every key `CREATE EXTERNAL TABLE … STORED AS PGDUMP` takes, without its
 /// `pgdump.`: listed here, below the factory reading them, so `SET` can refuse
 /// one as that statement's option rather than as no key at all.
-pub(crate) const TABLE_OPTIONS: [&str; 8] = [
+pub(crate) const TABLE_OPTIONS: [&str; 9] = [
     "table",
     "schema",
     "database",
@@ -118,6 +118,7 @@ pub(crate) const TABLE_OPTIONS: [&str; 8] = [
     "unrepresentable",
     "postgres_invalid_values",
     "inheritance",
+    "restoring_major_floor",
     "strict_identity",
 ];
 
