@@ -1,8 +1,8 @@
 //! What a mapping pass finds of an `INSERT` run's statements, as the cache
-//! persists it on the run's record: its first a read cannot take as written,
-//! and what refused it (`docs/design/decisions.md`, "D177"), and the tuples a
-//! reader resumes it at ("D181"). Which statements are read is `pgdt_dump`'s
-//! `insert` module's.
+//! persists it on the run's record: its first a read cannot take as written
+//! and what refused it, each by the line it begins on
+//! (`docs/design/decisions.md`, "D177"), and the tuples a reader resumes it
+//! at ("D181"). Which statements are read is `pgdt_dump`'s `insert` module's.
 
 use serde::{Deserialize, Serialize};
 
@@ -11,11 +11,23 @@ use serde::{Deserialize, Serialize};
 /// (`docs/design/roadmap-P8-inserts.md`, "Which statements are read").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnreadStatement {
-    /// Where the line it begins on starts, relative to the block's first
-    /// data byte.
-    pub line: u64,
+    /// The line it begins on.
+    pub line: StatementLine,
     /// What refused it, at the first token that did.
     pub construct: Construct,
+}
+
+/// **The line a statement of an `INSERT` run begins on**, by where it starts
+/// and its number, so a read refusing there names the line psql would with
+/// nothing read back from the dump (`docs/design/decisions.md`, "D177").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatementLine {
+    /// Where the line starts, relative to the block's first data byte.
+    pub offset: u64,
+    /// The LFs between the block's first data byte and `offset`: its line is
+    /// the block's address's that many after
+    /// ([`crate::BlockAddress::line`], [`crate::FileLine::after`]).
+    pub lines: u64,
 }
 
 /// **A tuple of an `INSERT` run a reader resumes the run at**, and what a

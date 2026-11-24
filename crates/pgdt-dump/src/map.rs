@@ -809,11 +809,11 @@ impl Builder {
             // Offsets block-relative, as the record's are (D168, D177).
             record: Arc::new(BlockRecord {
                 row_count,
-                unread_statement: unread.map(|(line, construct)| UnreadStatement {
-                    line: line - run.offset,
+                unread_statement: unread.map(|(at, construct)| UnreadStatement {
+                    line: at.in_block(run.offset, run.line),
                     construct,
                 }),
-                vertical_tab_statement: vertical_tab.map(|line| line - run.offset),
+                vertical_tab_statement: vertical_tab.map(|at| at.in_block(run.offset, run.line)),
                 checkpoints: checkpoints
                     .into_iter()
                     .map(|checkpoint| checkpoint.in_block(run.offset, run.line))

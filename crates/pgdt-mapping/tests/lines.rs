@@ -27,8 +27,8 @@ fn psql_line(file: &[u8], offset: u64) -> FileLine {
 }
 
 /// Assert that `index`, a map of `file`, numbers every block and its
-/// frontier as psql does, and that each run's first unread and first `\v`
-/// statement's offset reads back from `source` as its line.
+/// frontier as psql does, and each run's first unread and first `\v`
+/// statement's line, which its offset reads back from `source` as.
 async fn assert_numbered(
     file: &[u8],
     source: &dyn ByteRangeSource,
@@ -43,10 +43,12 @@ async fn assert_numbered(
         let record = &block.record;
         let statements = record.unread_statement.iter().map(|unread| unread.line);
         for relative in statements.chain(record.vertical_tab_statement) {
-            let offset = address.data_offset + relative;
+            let offset = address.data_offset + relative.offset;
+            let line = address.line.after(relative.lines);
+            assert_eq!(line, psql_line(file, offset), "{label}: statement at {offset}");
             for chunk in [1, 7, 1 << 20] {
-                let line = line_at(source, address, offset, chunk).await.unwrap();
-                assert_eq!(line, psql_line(file, offset), "{label}: statement at {offset}");
+                let read = line_at(source, address, offset, chunk).await.unwrap();
+                assert_eq!(read, line, "{label}: statement at {offset}, {chunk}B chunk");
             }
         }
     }
@@ -121,5 +123,47 @@ async fn a_prepass_stopping_at_a_comment_numbers_the_line_it_begins() {
         }
         let preamble = scan_preamble(&source, &ScanOptions::default()).await.unwrap();
         assert_eq!(preamble.line, psql_line(file, preamble.end), "file {i}: prepass");
+    }
+}
+
+/// **A run's first unread and first `\v` statement stand on the line psql
+/// numbers each begins on**, whatever lines a literal or a tuple list spans
+/// before it, a statement after a `;` on its line named by that line, in
+/// every read size (`docs/design/decisions.md`, "D177").
+#[tokio::test]
+async fn a_run_s_unread_and_vertical_tab_statements_stand_on_their_lines() {
+    let text = "SET standard_conforming_strings = on;\n\n\
+        CREATE TABLE public.t (id integer, name text);\n\n\
+        --\n-- Data for Name: t; Type: TABLE DATA; Schema: public; Owner: o\n--\n\n\
+        INSERT INTO public.t VALUES (1, 'a\nb');\n\n\
+        INSERT INTO public.t VALUES (2, 'c'); INSERT INTO public.t VALUES\n\t(3, E'\\v'),\n\t(4, 'd');\n\
+        INSERT INTO public.t VALUES (5, 'e');\n\
+        INSERT INTO public.t VALUES\n\t(6, 'f'),\n\t(7, 1 + 1);\n\
+        INSERT INTO public.t VALUES (8, 2 * 2);\n";
+    let file = text.as_bytes();
+    let line_of = |start: &str| text.find(start).unwrap() as u64;
+    let vertical_tab = line_of("INSERT INTO public.t VALUES (2, 'c');");
+    let unread = line_of("INSERT INTO public.t VALUES\n\t(6");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lines.sql");
+    std::fs::write(&path, text).unwrap();
+    let source = LocalFileSource::open(&path).unwrap();
+    for chunk in [5, 64, 1 << 20] {
+        let label = format!("{chunk}B chunk");
+        let index = mapped(&path, chunk).await;
+        let [(_, run, _)] = &index.blocks_and_runs_held().collect::<Vec<_>>()[..] else {
+            panic!("{label}: one run")
+        };
+        let (address, record) = (&run.address, &run.record);
+        let named = |line: pgdt_model::StatementLine| {
+            let offset = address.data_offset + line.offset;
+            (offset, address.line.after(line.lines))
+        };
+        let numbered = |offset| (offset, psql_line(file, offset));
+        let read = record.unread_statement.map(|unread| named(unread.line));
+        assert_eq!(read, Some(numbered(unread)), "{label}: unread");
+        let read = record.vertical_tab_statement.map(named);
+        assert_eq!(read, Some(numbered(vertical_tab)), "{label}: `\\v`");
+        assert_numbered(file, &source, &index, &label).await;
     }
 }

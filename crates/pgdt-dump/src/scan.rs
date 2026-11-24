@@ -69,7 +69,8 @@ pub use self::chunked::{
 pub use self::chunked::{with_checkpoint_spacing, with_line_bound};
 pub use self::measure::ScannedLine;
 pub use self::run::{
-    Checkpoint, RUN_CHECKPOINT_SPACING, RunEnd, RunRow, RunStart, RunTuple, StatementEnd, Unwritten,
+    Checkpoint, RUN_CHECKPOINT_SPACING, RunEnd, RunRow, RunStart, RunTuple, StatementEnd,
+    StatementStart, Unwritten,
 };
 
 /// The start of a COPY data block.

@@ -582,7 +582,7 @@ type WrittenRow = (String, Vec<u64>, Vec<usize>);
 type RunRows = (Vec<(u64, std::result::Result<WrittenRow, Unwritten>)>, Vec<RunFindings>);
 
 /// A run's end's [`RunEnd::unread`] and [`RunEnd::vertical_tab`].
-type RunFindings = (Option<(u64, Construct)>, Option<u64>);
+type RunFindings = (Option<(StatementStart, Construct)>, Option<StatementStart>);
 
 /// What the scanner says of `file`'s runs ([`RunRows`]), read in
 /// `chunk_size` chunks, each run told `declared`.
@@ -657,7 +657,10 @@ fn a_run_s_tuples_are_written_as_its_block_s_rows() {
         (4, unwritten(Construct::Columns, "(5, ")),
         (5, row("6\tf'g\t\\N", ["6, 'f", "'f''g'", "NULL)"], &[])),
     ];
-    let line = |start: &str| at(start) as u64;
+    let line = |start: &str| {
+        let offset = at(start) as u64;
+        StatementStart { offset, line: FileLine::FIRST.past(&file[..offset as usize]) }
+    };
     let findings = vec![(
         Some((line("INSERT INTO public.t (id, nope)"), Construct::Columns)),
         Some(line("INSERT INTO public.t VALUES (4,")),
@@ -696,10 +699,13 @@ fn a_run_s_end_names_its_first_unread_and_vertical_tab_statements() {
         INSERT INTO public.u VALUES (6, E'\\v\\u12', DEFAULT);\n\
         INSERT INTO public.u VALUES (7, E'\\v', DEFAULT);\n\
         INSERT INTO public.v VALUES (8, 'd', DEFAULT) RETURNING id\n";
-    let line =
-        |start: &str| file.windows(start.len()).position(|w| w == start.as_bytes()).unwrap() as u64;
+    let line = |start: &str| {
+        let offset = file.windows(start.len()).position(|w| w == start.as_bytes()).unwrap();
+        StatementStart { offset: offset as u64, line: FileLine::FIRST.past(&file[..offset]) }
+    };
+    let first = StatementStart { offset: 0, line: FileLine::FIRST };
     let expected = vec![
-        (Some((0, Construct::Returning)), Some(0)),
+        (Some((first, Construct::Returning)), Some(first)),
         (
             Some((line("INSERT INTO public.u VALUES (6"), Construct::Literal)),
             Some(line("INSERT INTO public.u VALUES (7")),

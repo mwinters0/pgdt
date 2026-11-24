@@ -19,7 +19,8 @@
 //! row a [`RunTuple`] stands for where a `COPY` row lends its line from its
 //! chunk ([`RunRow`]), or why it wrote none ([`Unwritten`];
 //! `docs/design/decisions.md`, "D175"). **Its end says the first statement
-//! a read cannot take as written, and the first holding a `\v`** ("D177").
+//! a read cannot take as written, and the first holding a `\v`**, each by the
+//! line it begins on and that line's number ("D177").
 //!
 //! **A `TABLE DATA` entry no statement follows is a run of no rows**
 //! ([`Entry`]), as `pg_dump --inserts` writes a table holding none
@@ -34,7 +35,7 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use pgdt_model::{Block, FileLine, RowSyntax, RunCheckpoint, StandardStrings};
+use pgdt_model::{Block, FileLine, RowSyntax, RunCheckpoint, StandardStrings, StatementLine};
 
 use crate::ddl::parse_qualified_parts;
 use crate::insert::{
@@ -170,15 +171,13 @@ pub struct RunEnd {
     pub unclosed: Option<StatementEnd>,
     /// Its first statement a read cannot take as written — one the reader
     /// refuses, or one a tuple of which has no row for any reason but a
-    /// `\v` — as the absolute offset of the line it begins on (a resumed
-    /// run's first, of where it resumed it), and what
-    /// refused it, at the first token that did (`docs/design/decisions.md`,
-    /// "D177").
-    pub unread: Option<(u64, Construct)>,
-    /// The absolute offset of the line its first statement a `\v` alone
-    /// refuses a tuple of ([`Construct::VerticalTab`]) begins on, counted as
-    /// [`Self::unread`]'s is ("D177").
-    pub vertical_tab: Option<u64>,
+    /// `\v` — by the line it begins on, and what refused it, at the first
+    /// token that did (`docs/design/decisions.md`, "D177").
+    pub unread: Option<(StatementStart, Construct)>,
+    /// The line its first statement a `\v` alone refuses a tuple of
+    /// ([`Construct::VerticalTab`]) begins on, named as [`Self::unread`]'s
+    /// is ("D177").
+    pub vertical_tab: Option<StatementStart>,
     /// The tuples a reader resumes it at, in file order
     /// ([`Checkpoint`]; `docs/design/decisions.md`, "D181").
     pub checkpoints: Vec<Checkpoint>,
@@ -189,6 +188,29 @@ pub struct RunEnd {
     /// ([`pgdt_model::BlockRecord::longest_line`]) once made relative to its
     /// data ([`ScannedLine::in_block`]; `docs/design/decisions.md`, "D140").
     pub longest_line: Option<ScannedLine>,
+}
+
+/// **The line a statement of a run begins on**, by its absolute offset and
+/// its number: what its block's record keeps relative to its data
+/// ([`StatementLine`]; `docs/design/decisions.md`, "D177"). A resumed run's
+/// first statement is named by where it was resumed: its checkpoint's tuple
+/// and that tuple's line, the line its statement begins on being behind the
+/// resume.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatementStart {
+    /// Absolute file offset of the line's first byte, or of a resumed run's
+    /// checkpoint.
+    pub offset: u64,
+    /// The line `offset` is on, as psql numbers it (I102).
+    pub line: FileLine,
+}
+
+impl StatementStart {
+    /// The line as a block's record keeps it, its run's data at `data` on
+    /// `line`.
+    pub fn in_block(self, data: u64, line: FileLine) -> StatementLine {
+        StatementLine { offset: self.offset - data, lines: self.line.get() - line.get() }
+    }
 }
 
 /// **A tuple of a run its reader resumes it at**, by absolute offsets: what
@@ -456,24 +478,24 @@ struct Closed {
 #[derive(Debug, Default)]
 struct Findings {
     statement: Option<InFlight>,
-    unread: Option<(u64, Construct)>,
-    vertical_tab: Option<u64>,
+    unread: Option<(StatementStart, Construct)>,
+    vertical_tab: Option<StatementStart>,
 }
 
 /// What a statement in flight has met so far.
 #[derive(Debug)]
 struct InFlight {
-    /// Where the line it begins on starts, or a resumed run's first, where it
-    /// resumed it.
-    line: u64,
+    /// The line it begins on, or a resumed run's first, where it resumed it
+    /// ([`StatementStart`]).
+    line: StatementStart,
     /// What first refused a tuple of it but a `\v`.
     unread: Option<Construct>,
     vertical_tab: bool,
 }
 
 impl Findings {
-    /// A statement begins on the line at `line`.
-    fn begin(&mut self, line: u64) {
+    /// A statement begins on `line`.
+    fn begin(&mut self, line: StatementStart) {
         self.statement = Some(InFlight { line, unread: None, vertical_tab: false });
     }
 
@@ -777,7 +799,9 @@ impl Run {
             if !run.reader.read_head(head, at as usize, &mut closing) {
                 return None;
             }
-            run.findings.begin(at);
+            // Where it resumed it: the line the statement begins on is
+            // behind the resume (`StatementStart`).
+            run.findings.begin(StatementStart { offset: start.offset, line: start.line });
         }
         (run.tuples, run.place) = (checkpoint.row, checkpoint.place);
         Some(run)
@@ -883,7 +907,7 @@ impl Run {
         let mut from = line.start as usize;
         if begins {
             self.reader.begin(from);
-            self.findings.begin(line.start);
+            self.findings.begin(StatementStart { offset: line.start, line: number });
             self.place = 0;
             self.statement_line = number;
         }
@@ -924,7 +948,7 @@ impl Run {
             self.reader.begin(from);
             self.place = 0;
             self.statement_line = number;
-            closing.findings.begin(line.start);
+            closing.findings.begin(StatementStart { offset: line.start, line: number });
         }
         // A tuple left open is on this line where its `(` is.
         self.open_tuple = match self.reader.open_tuple().map(|at| at as u64) {
@@ -949,7 +973,7 @@ impl Run {
     /// Its first statement a read cannot take as written and its first
     /// holding a `\v` ([`RunEnd::unread`], [`RunEnd::vertical_tab`]), the
     /// statement in flight closed where the run ends it.
-    pub fn findings(&mut self) -> (Option<(u64, Construct)>, Option<u64>) {
+    pub fn findings(&mut self) -> (Option<(StatementStart, Construct)>, Option<StatementStart>) {
         let refused = self.reader.refused();
         self.findings.close(refused);
         (self.findings.unread, self.findings.vertical_tab)

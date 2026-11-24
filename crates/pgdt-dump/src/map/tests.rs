@@ -4,7 +4,7 @@ use crate::scan::{Event, Scanner};
 use pgdt_core::BlockHeader;
 use pgdt_model::{
     CompressedContainer, DataBlock, DiagnosticKind, FileLine, Finding, LabelPlacement, RowSyntax,
-    Span, SpanBody, StandardStrings, TocHeader, TypeKind,
+    Span, SpanBody, StandardStrings, StatementLine, TocHeader, TypeKind,
 };
 
 /// Feed `lines`, `\n`-joined from `*offset`, through a scanner resumed
@@ -1125,8 +1125,9 @@ fn run_records(spans: &[Span]) -> Vec<(String, &BlockRecord)> {
 }
 
 /// **A run's record names its first statement a read cannot take as
-/// written, and its first holding a `\v`**, each at the line it begins on,
-/// relative to the run's first byte (`docs/design/decisions.md`, "D177").
+/// written, and its first holding a `\v`**, each by the line it begins on,
+/// its offset and its LFs relative to the run's first byte
+/// (`docs/design/decisions.md`, "D177").
 #[test]
 fn a_run_s_record_names_its_first_unread_and_vertical_tab_statements() {
     let lines = [
@@ -1142,12 +1143,12 @@ fn a_run_s_record_names_its_first_unread_and_vertical_tab_statements() {
     let spans = spans_of(&lines);
     let [(table, record)] = &run_records(&spans)[..] else { panic!("one run: {spans:?}") };
     assert_eq!(table, "t");
-    let line = offset_of(5) - offset_of(3);
+    let at = |k: usize| StatementLine { offset: offset_of(k) - offset_of(3), lines: k as u64 - 3 };
     assert_eq!(
         record.unread_statement,
-        Some(UnreadStatement { line, construct: pgdt_model::Construct::Operator })
+        Some(UnreadStatement { line: at(5), construct: pgdt_model::Construct::Operator })
     );
-    assert_eq!(record.vertical_tab_statement, Some(offset_of(4) - offset_of(3)));
+    assert_eq!(record.vertical_tab_statement, Some(at(4)));
 }
 
 /// **Each table of the hand-written `refused` dump opening with a statement
@@ -1171,7 +1172,8 @@ fn every_refused_fixture_run_records_its_first_statement_unread() {
         }
     }
     let spans = builder.finish(text.len() as u64);
-    let first = |construct| Some(UnreadStatement { line: 0, construct });
+    let line = StatementLine { offset: 0, lines: 0 };
+    let first = |construct| Some(UnreadStatement { line, construct });
     let expected = [
         ("cast", first(C::Cast)),
         ("expression", first(C::Expression)),

@@ -21,7 +21,7 @@ use super::*;
 use crate::ddl::dump_metadata_from_spans;
 use crate::lex::standard_conforming_strings;
 use crate::map::Builder;
-use crate::scan::{ChunkedScanner, Event, ReadOptions, Scanner};
+use crate::scan::{ChunkedScanner, Event, ReadOptions, Scanner, StatementStart};
 
 /// A `TABLE DATA` entry: its schema and name, as its TOC comment gives them.
 type Entry = (String, String);
@@ -399,7 +399,8 @@ struct Statementless {
 type Written = (Range<usize>, Result<(String, Vec<usize>, Vec<usize>), Refusal>);
 
 /// A run's first statement a read cannot take and its first holding a `\v`,
-/// each by the offset of the line it begins on ([`crate::RunEnd::unread`]).
+/// each by the offset of the line it begins on ([`crate::RunEnd::unread`]),
+/// whose number [`scanned`] holds to psql's.
 type Findings = (Option<(u64, Construct)>, Option<u64>);
 
 /// What [`scanned`] reads: how many runs read a statement, each tuple and
@@ -455,7 +456,14 @@ fn scanned(text: &[u8], metadata: &DumpMetadata, chunk_size: usize) -> Scanned {
                     } else {
                         runs += 1;
                         let listed = end.columns.expect("a run of a statement lists columns");
-                        columns.push((listed, (end.unread, end.vertical_tab)));
+                        // Each named on the line psql numbers its offset on.
+                        let offset = |at: StatementStart| {
+                            let on = pgdt_model::FileLine::FIRST.past(&text[..at.offset as usize]);
+                            assert_eq!(at.line, on, "the line {} begins", at.offset);
+                            at.offset
+                        };
+                        let unread = end.unread.map(|(at, construct)| (offset(at), construct));
+                        columns.push((listed, (unread, end.vertical_tab.map(offset))));
                     }
                 }
                 _ => {}

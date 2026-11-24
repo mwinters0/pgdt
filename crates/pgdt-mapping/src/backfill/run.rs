@@ -6,7 +6,7 @@
 
 use pgdt_core::{BlockHeader, Error, Result};
 use pgdt_dump::internal::Drawing;
-use pgdt_dump::{ChunkedScanner, Event, RunEnd, Scanner};
+use pgdt_dump::{ChunkedScanner, Event, RunEnd, Scanner, StatementStart};
 use pgdt_model::{Block, BlockRecord, DumpMetadata, RowSyntax, UnreadStatement};
 
 use crate::context::ReadContext;
@@ -119,13 +119,14 @@ pub(super) async fn reread_run(
 /// the pass that mapped it measured of its bytes, which a re-read finding
 /// otherwise is reading other bytes than its map describes.
 fn reads_as_recorded(block: &Block, end: &RunEnd) -> bool {
-    let (data, record) = (block.address.data_offset, &block.record);
+    let (data, line, record) = (block.address.data_offset, block.address.line, &block.record);
+    let in_block = |at: StatementStart| at.in_block(data, line);
     let unread =
-        end.unread.map(|(line, construct)| UnreadStatement { line: line - data, construct });
+        end.unread.map(|(at, construct)| UnreadStatement { line: in_block(at), construct });
     end.end_offset == block.address.end_offset
         && end.row_count == record.row_count
         && end.columns.as_ref() == Some(&block.header.columns)
         && end.longest_line.map(|line| line.in_block(data)) == record.longest_line
         && unread == record.unread_statement
-        && end.vertical_tab.map(|line| line - data) == record.vertical_tab_statement
+        && end.vertical_tab.map(in_block) == record.vertical_tab_statement
 }

@@ -8,8 +8,8 @@ use pgdt_model::{BlockAddress, FileLine};
 
 /// **The line psql numbers `offset` on**, a byte of the block at `address`:
 /// its header's line ([`BlockAddress::line`]) past the LFs between the two,
-/// read from `source` a `chunk` at a time — how a refusal at an offset inside
-/// an `INSERT` run names the line a restore's log names.
+/// read from `source` a `chunk` at a time — what each line an `INSERT` run's
+/// record names, counted by the pass that mapped it, is held to.
 pub async fn line_at(
     source: &dyn ByteRangeSource,
     address: &BlockAddress,

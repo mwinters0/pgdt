@@ -147,15 +147,15 @@ forward resume starts in a run but past a `COPY` block or at the first block. Co
 
 ### D177 A run's record holds the line of its first statement a read cannot take, and apart, of its first holding a `\v`
 `BlockRecord::unread_statement` is the first statement the reader refuses, or a tuple of which is refused its row but
-for a `\v`, by the block-relative offset of the line it begins on and its first construct; `vertical_tab_statement` the
-first a tuple of which a `\v` alone refuses. The scanner finds both (`RunEnd`). Why: a read refuses at the first under
-any floor on the restoring major and at the earlier under none, so one map serves either; the transcoder reads on past a
-`\v`, so a construct every major refuses is never hidden by one. Rejected: a `\v` statement as unread (no floor lifts it
-without a re-parse, D103's "recording the mode"); a line number in its place, a dump this size seeked by offset; each
-unread statement, a read refusing at the first; the row-syntax tag, how a run is written, not what a pass found. Code:
-`scan/run.rs` (`Findings`), `insert/transcode.rs`. Evidence:
+for a `\v`, with its first construct; `vertical_tab_statement` the first a tuple of which a `\v` alone refuses. Each
+names its first line by offset and LFs from the block's data (`StatementLine`, D180). Why: a read refuses at the first
+under any floor on the restoring major and at the earlier under none, so one map serves either, naming psql's line
+reading nothing back; the transcoder reads on past a `\v`, so a construct every major refuses is never hidden by one.
+Rejected: a `\v` statement as unread (no floor lifts it without a re-parse, D103's "recording the mode"); the number
+alone, a dump this size seeked by offset; the offset alone, its line read back (`line_at`); each unread statement, a
+read refusing at the first. Code: `scan/run.rs` (`Findings`). Evidence:
 `a_run_s_end_names_its_first_unread_and_vertical_tab_statements`,
-`every_refused_fixture_run_records_its_first_statement_unread`.
+`a_run_s_unread_and_vertical_tab_statements_stand_on_their_lines`.
 
 ### D179 A run's tag records the `standard_conforming_strings` it opened under, and every resume states its setting
 `RowSyntax::Insert { strings }` is the setting the scanner had reached at the run's `RunStart`, and `Scanner::resume`
@@ -172,11 +172,11 @@ constant across the run. Code: `scan/run.rs` (`RunStart::strings`), `Scanner::re
 `BlockAddress::line` is psql's number for the line a block's header begins (I102), and `DumpIndex::line` the line
 `scanned_through` stands on, set with it (D176). The scanner counts each LF from the line it started on, which every
 resume states: one inside a `COPY` block's rows, bounded by its block's end, states `FileLine::FIRST` and reads no
-number, as it states `On` (D179), a cut in a run landing on a checkpoint; a region's leader counts rows, each a line. An
-offset in a block is numbered by reading back from its header (`line_at`). Why: a refusal inside a run names the line a
-restore's log names, and nothing persisted held one. Rejected: a sparse line index only refusals read; the builder
-counting a pending comment's lines for the prepass's stop, blind to a last line no LF ends; a number on each `Line`
-event, past its size bound; `Option<FileLine>`, a branch on every pass for a number nothing reads. Code:
+number, as it states `On` (D179), a cut in a run landing on a checkpoint; a region's leader counts rows, each a line. A
+run's record names a line by the LFs its pass counted from its data (D177, D181, D183), `line_at` reading one back. Why:
+a refusal inside a run names the line a restore's log names. Rejected: a sparse line index only refusals read; the
+builder counting a pending comment's lines for the prepass's stop, blind to a last line no LF ends; a number on each
+`Line` event, past its size bound; `Option<FileLine>`, a branch on every pass for a number nothing reads. Code:
 `Scanner::line`, `map/line.rs`, `preamble.rs`. Evidence: `crates/pgdt-mapping/tests/lines.rs`.
 
 ### D181 A run's checkpoints are the first tuple in each window of its data, each with its statement's head
