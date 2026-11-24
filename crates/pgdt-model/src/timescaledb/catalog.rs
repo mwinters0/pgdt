@@ -24,7 +24,7 @@ impl<'a> Catalog<'a> {
         let extension =
             index.ddl(database).is_some_and(|db| db.extensions.iter().any(|e| e.name == EXTENSION));
         let mut tables: BTreeMap<&str, Vec<&Block>> = BTreeMap::new();
-        for (db, block, _) in index.blocks_and_runs_held() {
+        for (db, block) in index.blocks_with_database() {
             if db == database && block.header.schema.as_deref() == Some(CATALOG_SCHEMA) {
                 tables.entry(block.header.table.as_str()).or_default().push(block);
             }

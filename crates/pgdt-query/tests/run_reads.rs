@@ -417,7 +417,7 @@ async fn a_pruned_read_of_a_run_keeps_its_block_s_rows() {
     let (reference, inserts) =
         (fixture(18, "statistics", "default"), fixture(18, "statistics", "inserts"));
     let (reference, inserts) = (grouped(&reference, 1024).await, grouped(&inserts, 1024).await);
-    let run = inserts.index().blocks_and_runs_held().find(|(_, b, _)| b.header.table == "ordered");
+    let run = inserts.index().blocks_held().find(|(_, b, _)| b.header.table == "ordered");
     let groups = run.and_then(|(_, run, _)| run.record.statistics.as_ref().map(|s| s.groups.len()));
     assert!(groups.is_some_and(|groups| groups > 2), "{groups:?}");
     let past = PredicateOp::Eq("100000".into());

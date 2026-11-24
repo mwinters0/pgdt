@@ -316,7 +316,7 @@ fn info_names_each_table_with_descendants() {
 #[test]
 fn info_says_what_refuses_a_read() {
     let through = "    [warning] partition root `public.reading` has its partitions' rows \
-                   written through it, in the COPY blocks at offsets ";
+                   written through it, in the blocks at offsets ";
     for flag_set in FLAG_SETS {
         let (_dir, dump) = sandboxed(&inheritance_fixture(18, flag_set), "dump.sql");
         let dump = dump.to_str().unwrap();

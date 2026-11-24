@@ -179,14 +179,17 @@ async fn recorded_offsets_address_the_right_bytes() {
 }
 
 /// `--schema-only` and `--inserts` dumps carry no COPY blocks at all; the
-/// scanner must find nothing rather than misfire on the SQL.
+/// scanner must find none rather than misfire on the SQL, an `--inserts`
+/// dump's blocks being its `INSERT` runs alone.
 #[tokio::test]
-async fn dumps_without_copy_blocks_yield_no_blocks() {
+async fn dumps_without_copy_blocks_yield_no_copy_blocks() {
     for version in [13, 16, 18] {
         for variant in ["schema-only", "inserts", "column-inserts"] {
             let source = LocalFileSource::open(edge_cases_fixture(version, variant)).unwrap();
             let index = build_index(&source, &ScanOptions::default()).await.unwrap();
-            assert!(index.blocks().next().is_none(), "pg_dump {version} {variant}");
+            let at = format!("pg_dump {version} {variant}");
+            assert!(index.blocks().all(|block| block.syntax.is_insert()), "{at}");
+            assert_eq!(index.blocks().next().is_some(), variant != "schema-only", "{at}");
         }
     }
 }

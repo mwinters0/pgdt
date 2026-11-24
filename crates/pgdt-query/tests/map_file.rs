@@ -226,6 +226,56 @@ async fn a_partial_cache_is_finished_into_the_same_index_an_eager_scan_builds() 
     assert_eq!(without_statistics(&reloaded).spans, eager.spans);
 }
 
+/// **A cold query of a run's table stops at the run's end**, as at a `COPY`
+/// block's `\.`: over every generated `INSERT` set of `types`, the first
+/// run's table read cold saves a map through that run and no further, every
+/// row of it streamed, and `map_file` finishes that map into the one an
+/// eager pass builds — the line it resumes numbering from the run's end's.
+#[tokio::test]
+async fn a_cold_query_of_a_run_s_table_stops_at_its_end() {
+    for flag_set in INSERT_FLAG_SETS {
+        let label = format!("types/{flag_set}");
+        let dir = tempfile::tempdir().unwrap();
+        let dump = dir.path().join("dump.sql");
+        std::fs::copy(common::fixture(16, "types", flag_set), &dump).unwrap();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let size = source.extent().await.unwrap().exact().unwrap();
+        let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
+        let first = eager.blocks().find(|b| b.syntax.is_insert() && b.record.row_count > 0);
+        let run = first.unwrap_or_else(|| panic!("{label}: a run holding rows"));
+        let mode = CacheMode::enabled(cache::colocated_path(&dump));
+        let cold = Cold { cache: mode.clone(), ..Cold::default() };
+        let name = run.header.qualified_name();
+        let stream = cold.stream(Arc::clone(&source), &name, QueryOptions::default()).await;
+        let mut stream = stream.unwrap().unwrap();
+        let mut rows = 0;
+        while let Some(batch) = stream.next().await {
+            rows += batch.unwrap().num_rows() as u64;
+        }
+        assert_eq!(rows, run.record.row_count, "{label}: {name}'s rows");
+        let partial = saved(&mode, source.as_ref()).await.expect("the query wrote a cache");
+        assert_eq!(partial.scanned_through, run.address.end_offset, "{label}: {name}");
+        assert!(partial.scanned_through < size, "{label}: the query stopped short");
+        let text = std::fs::read(&dump).unwrap();
+        let before = &text[..partial.scanned_through as usize];
+        let line = before.iter().filter(|&&byte| byte == b'\n').count() as u64 + 1;
+        assert_eq!(partial.line.get(), line, "{label}: the line the map stands on");
+        let finished = map_file(
+            mode.open_source(Arc::clone(&source)).await.unwrap(),
+            ReadOptions::default(),
+            &arranged(1),
+            PostgresInvalidValues::Default,
+            &StatisticsRequest::DATA,
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(finished.resumed_from, partial.scanned_through, "{label}");
+        assert_matches_eager(&finished.index, &eager, &label);
+        assert_eq!(finished.index.line, eager.line, "{label}: the line at the file's end");
+    }
+}
+
 /// A block-rich dump with one three-row `COPY` block per table, the schema
 /// section first the way `pg_dump` orders a plain dump. The shape koji cannot
 /// show — block-rich and byte-poor — at a size a test can afford, and the one
@@ -511,7 +561,7 @@ async fn a_resumed_pass_lexes_under_the_strings_the_file_stated() {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
     let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
     let rows: Vec<(String, u64)> = eager
-        .blocks_and_runs_held()
+        .blocks_held()
         .map(|(_, block, _)| (block.header.qualified_name(), block.record.row_count))
         .collect();
     let expected = [("public.a", 1), ("public.b", 1), ("public.c", 2)].map(|(t, n)| (t.into(), n));

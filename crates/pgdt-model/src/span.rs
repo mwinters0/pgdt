@@ -1,6 +1,7 @@
-//! What a file map answers of its spans: the `COPY` blocks among them, the
-//! tables those hold rows for and the partition roots they are written
-//! through (`docs/design/decisions.md`, "D34", "D136"). The shapes are the
+//! What a file map answers of its spans: the blocks among them, `COPY`
+//! blocks and `INSERT` runs alike, the tables those hold rows for and the
+//! partition roots they are written through (`docs/design/decisions.md`,
+//! "D34", "D136"). The shapes are the
 //! cache's (`crate::persisted::span`); `pgdt_dump`'s map builder builds them,
 //! the mapping pass splicing what it has scanned into what it holds, and
 //! `pgdt_dump::cache` persists them.
@@ -205,7 +206,7 @@ fn merge_ignored(record: &mut Option<Box<IgnoredRefusals>>, read: Option<Ignored
 }
 
 /// The census of several blocks read as one, one entry per name in `columns`
-/// — what a table spanning more than one `COPY` block (I2) resolves against,
+/// — what a table spanning more than one block (I2) resolves against,
 /// and what a query's schema commits to over exactly the blocks it will
 /// replay (`docs/design/decisions.md`, "D35").
 ///
@@ -233,7 +234,7 @@ pub fn union_census<'a>(
     out
 }
 
-/// One table as its `COPY` headers name it: the database whose `\connect`
+/// One table as its blocks' headers name it: the database whose `\connect`
 /// governs the block, the schema qualifier and the table, each as the header
 /// spelled it, unquoted and case-folded as `pgdt_core::BlockHeader`'s are.
 ///
@@ -369,7 +370,7 @@ impl DumpIndex {
             .iter()
             .flat_map(|metadata| &metadata.databases)
             .filter_map(|db| db.name.as_deref().map(Some));
-        let holding = self.blocks_and_runs_held().map(|(database, ..)| database);
+        let holding = self.blocks_held().map(|(database, ..)| database);
         let mut databases = Vec::new();
         for database in named.chain(holding) {
             if !databases.contains(&database) {
@@ -379,37 +380,29 @@ impl DumpIndex {
         databases
     }
 
-    /// The `COPY` blocks among `spans`, in file order — a filtered view, not
-    /// a stored field, so a block's byte offsets have exactly one owner
+    /// The blocks among `spans`, `COPY` blocks and `INSERT` runs alike
+    /// ([`RowSyntax`]), in file order — a filtered view, not a stored field,
+    /// so a block's byte offsets have exactly one owner
     /// (`docs/design/decisions.md`, "D34").
     pub fn blocks(&self) -> impl Iterator<Item = &Block> {
-        self.spans.iter().filter_map(copy_block)
+        self.spans.iter().filter_map(rows_block)
     }
 
-    /// The `COPY` blocks among `spans`, in file order, each beside the
-    /// database its span records — the one place a block's database is
-    /// stored (`docs/design/decisions.md`, "D34").
+    /// The blocks among `spans`, in file order, each beside the database
+    /// its span records — the one place a block's database is stored
+    /// (`docs/design/decisions.md`, "D34").
     pub fn blocks_with_database(&self) -> impl Iterator<Item = (Option<&str>, &Block)> {
-        self.spans.iter().filter_map(|s| copy_block(s).map(|block| (s.database.as_deref(), block)))
+        self.spans.iter().filter_map(|s| rows_block(s).map(|block| (s.database.as_deref(), block)))
     }
 
-    /// Every `COPY` block, in file order, beside the database its span
-    /// records and the table it holds rows for, where that is not the one its
-    /// header names: the partition a block written through its partition root
-    /// holds, which its TOC entry names (I2), or `None` where it carries none.
+    /// Every block, in file order, beside the database its span records and
+    /// the table it holds rows for, where that is not the one its header
+    /// names: the partition a block written through its partition root
+    /// holds, which its TOC entry names (I2), or `None` where it carries
+    /// none.
     pub fn blocks_held(&self) -> impl Iterator<Item = (Option<&str>, &Block, Option<TableName>)> {
-        self.blocks_and_runs_held().filter(|(_, block, _)| block.syntax == RowSyntax::Copy)
-    }
-
-    /// [`Self::blocks_held`] with the `INSERT` runs, the blocks of
-    /// [`RowSyntax::Insert`] the other block accessors leave out, in file order
-    /// among them: what a reader taught runs — a query's, the TimescaleDB
-    /// catalog's — reaches one by.
-    pub fn blocks_and_runs_held(
-        &self,
-    ) -> impl Iterator<Item = (Option<&str>, &Block, Option<TableName>)> {
         self.spans.iter().filter_map(|span| {
-            let SpanBody::Data(DataBlock::Rows(block)) = &span.body else { return None };
+            let block = rows_block(span)?;
             let database = span.database.as_deref();
             let held = block
                 .partition_root
@@ -461,7 +454,7 @@ impl DumpIndex {
     /// read as the finding says (`docs/design/decisions.md`, "D178").
     pub fn reordered_partitions(&self) -> Vec<ReorderedPartition<'_>> {
         let mut reordered: Vec<ReorderedPartition<'_>> = Vec::new();
-        for (database, run, held) in self.blocks_and_runs_held() {
+        for (database, run, held) in self.blocks_held() {
             // `held` is the partition only where the run is written through a
             // root.
             let (RowSyntax::Insert { .. }, Some(partition)) = (run.syntax, held) else { continue };
@@ -497,8 +490,8 @@ impl DumpIndex {
         reordered
     }
 
-    /// Every table this map holds a `COPY` block for, each once, in the order
-    /// its first block appears.
+    /// Every table this map holds a block for, each once, in the order its
+    /// first block appears.
     pub fn tables(&self) -> Vec<TableName> {
         let mut seen = BTreeSet::new();
         self.blocks_with_database()
@@ -519,7 +512,7 @@ impl DumpIndex {
     /// for the statistics a cache handed it, and what a caller holding this
     /// map resident bills for keeping them.
     pub fn statistics_heap_bytes(&self) -> u64 {
-        self.blocks_and_runs_held()
+        self.blocks_held()
             .filter_map(|(_, block, _)| block.record.statistics.as_deref())
             .map(BlockStatistics::heap_bytes)
             .sum()
@@ -541,13 +534,10 @@ impl DumpIndex {
     }
 }
 
-/// **The `COPY` block `span` holds**, and `None` for an `INSERT` run's: a
-/// run is a block of the map that no reader of these accessors reads yet, so
-/// each meets none, and what reaches runs names them
-/// ([`DumpIndex::blocks_and_runs_held`]).
-fn copy_block(span: &Span) -> Option<&Block> {
+/// **The block `span` holds**, a `COPY` block or an `INSERT` run.
+fn rows_block(span: &Span) -> Option<&Block> {
     match &span.body {
-        SpanBody::Data(DataBlock::Rows(block)) if block.syntax == RowSyntax::Copy => Some(block),
+        SpanBody::Data(DataBlock::Rows(block)) => Some(block),
         _ => None,
     }
 }

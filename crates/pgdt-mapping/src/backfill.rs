@@ -180,7 +180,7 @@ pub(crate) async fn backfill_statistics(
 /// what it keeps rather than what it will fix.
 pub(crate) fn report_density_shortfall(statistics: &StatisticsRequest, index: &DumpIndex) {
     let Some(max_rows) = statistics.density_max_rows() else { return };
-    for (_, block, _) in index.blocks_and_runs_held() {
+    for block in index.blocks() {
         let Some(held) = block.record.statistics.as_deref() else { continue };
         if statistics.tracked_columns(&block.header).is_some() && held.breaks_max_rows(max_rows) {
             tracing::info!(
@@ -213,7 +213,7 @@ pub(crate) fn report_statistics_declines(
         return 0;
     }
     let mut declined = 0;
-    for (_, block, _) in index.blocks_and_runs_held() {
+    for block in index.blocks() {
         let Some(under) = block.record.statistics_declined else { continue };
         if statistics.tracked_columns(&block.header).is_none() {
             continue;

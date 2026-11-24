@@ -38,7 +38,8 @@ pub(crate) struct InfoArgs {
     /// else to answer from.
     #[arg(long, required_unless_present = "source")]
     cache: Option<PathBuf>,
-    /// Also report each `COPY` block's byte offsets and, per column that
+    /// Also report each `COPY` block's and `INSERT` run's byte offsets, a
+    /// run's longest hold and checkpoints, and, per column that
     /// has something to say, what it became: the Arrow type it resolved
     /// to, or — for a column that came back as a string for a reason —
     /// why. A column that is simply text says nothing. Names beneath
@@ -55,7 +56,8 @@ pub(crate) struct InfoArgs {
     detail: bool,
     // Kept out of the help below: `docs/design/decisions.md`, "D34".
     /// List every span the map holds — DDL objects and framing included,
-    /// not just `COPY` blocks — instead of the per-table listing.
+    /// not just `COPY` blocks and `INSERT` runs — instead of the per-table
+    /// listing.
     #[arg(long)]
     map: bool,
     // Kept out of the help below: `docs/design/decisions.md`, "D67".
@@ -64,7 +66,8 @@ pub(crate) struct InfoArgs {
     /// every block's per-group statistics included, and the envelope
     /// around it: format version, container kind, seek table and source
     /// identity — with its coverage, its diagnostics, and the
-    /// per-`COPY`-block type resolution `--detail` renders as text.
+    /// per-block type resolution `--detail` renders as text, with each
+    /// `INSERT` run's statements a query does not take as written.
     /// Statistics are not rolled up per table, as `--detail` rolls them.
     /// No schema stability is promised — this is a raw dump of our
     /// internal representation, not a supported interchange format.

@@ -9,8 +9,8 @@ use pgdt_codec::pgtype::{NestedPlan, RANGE_STRUCT_FIELDS};
 use pgdt_codec::{ColumnResolution, ResolvedSchema, SchemaMode, resolve_columns};
 use pgdt_mapping::{StrictUnchecked, strict_unchecked};
 use pgdt_model::{
-    ArrayShape, DataBlock, DumpIndex, LabelPlacement, RowSyntax, Span, SpanBody, TableReference,
-    TypeKind,
+    ArrayShape, Construct, DataBlock, DumpIndex, LabelPlacement, RowSyntax, Span, SpanBody,
+    StatementLine, TableReference, TypeKind,
 };
 
 /// How a database is named in the listing. A `\connect`-less dump has no name
@@ -190,9 +190,9 @@ pub(super) fn type_kind_summary(kind: &TypeKind) -> String {
     }
 }
 
-/// One `COPY` block's resolved schema, paired back with the block it came
-/// from — the single resolution pass `--detail`'s text and `--json`'s export
-/// both render (`docs/design/decisions.md`, "The CLI").
+/// One block's resolved schema, a `COPY` block's or an `INSERT` run's,
+/// paired back with the block it came from — the single resolution pass
+/// `--detail`'s text and `--json`'s export both render (`docs/design/decisions.md`, "The CLI").
 ///
 /// `complete` says whether `index` covers the file
 /// ([`DumpIndex::is_complete`]), which decides whether a block's array-shape
@@ -239,6 +239,38 @@ pub(super) fn block_unchecked(
     block: &pgdt_model::Block,
 ) -> StrictUnchecked {
     strict_unchecked(block, index.metadata.as_deref(), database)
+}
+
+/// **A statement of an `INSERT` run a query does not take as written**: the
+/// file line it begins on, as psql numbers it, its offset in the file, and
+/// what refused it — as a read refusing its table names it
+/// (`docs/design/decisions.md`, "D177").
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub(super) struct UnreadAt {
+    pub(super) line: u64,
+    pub(super) offset: u64,
+    pub(super) construct: Construct,
+}
+
+/// The statements of `block` a query does not take as written, in file
+/// order — its record's first unread and its first holding a `\v` — and none
+/// for a `COPY` block.
+pub(super) fn unread_statements(block: &pgdt_model::Block) -> Vec<UnreadAt> {
+    let record = &block.record;
+    let unread = record.unread_statement.map(|u| (u.line, u.construct));
+    let vertical_tab = record.vertical_tab_statement.map(|line| (line, Construct::VerticalTab));
+    let address = block.address;
+    let mut found: Vec<UnreadAt> = unread
+        .into_iter()
+        .chain(vertical_tab)
+        .map(|(StatementLine { offset, lines }, construct)| UnreadAt {
+            line: address.line.after(lines).get(),
+            offset: address.data_offset + offset,
+            construct,
+        })
+        .collect();
+    found.sort_by_key(|unread| unread.offset);
+    found
 }
 
 /// One-line label for a span in `--map` output.

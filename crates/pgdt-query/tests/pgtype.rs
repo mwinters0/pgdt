@@ -767,9 +767,14 @@ async fn every_resolution_outcome_is_produced_by_a_real_fixture_column() {
             };
             let table = dump.table(&TableName::of(database, block).into()).unwrap().unwrap();
             // A TimescaleDB chunk whose rows are compressed refuses, and so
-            // does every table reading one (`KD159`).
+            // does every table reading one (`KD159`), and a table with
+            // descendants whose catalog does not read — a plain run's,
+            // naming `column<N>` (`docs/design/decisions.md`, "D137").
             let queried = match table.schema(&untyped) {
-                Err(pgdt_core::Error::CompressedChunks { .. }) => continue,
+                Err(
+                    pgdt_core::Error::CompressedChunks { .. }
+                    | pgdt_core::Error::TimescaleCatalogUnreadable { .. },
+                ) => continue,
                 queried => queried.unwrap(),
             };
             for column in resolved.columns().iter().chain(queried.columns()) {

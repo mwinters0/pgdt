@@ -36,7 +36,7 @@ async fn assert_numbered(
     label: &str,
 ) {
     assert_eq!(index.line, psql_line(file, index.scanned_through), "{label}: frontier");
-    for (_, block, _) in index.blocks_and_runs_held() {
+    for (_, block, _) in index.blocks_held() {
         let address = &block.address;
         let at = address.header_offset;
         assert_eq!(address.line, psql_line(file, at), "{label}: block at {at}");
@@ -118,7 +118,7 @@ async fn a_prepass_stopping_at_a_comment_numbers_the_line_it_begins() {
         for chunk in [5, 64, 1 << 20] {
             let label = format!("file {i}, {chunk}B chunk");
             let index = mapped(&path, chunk).await;
-            assert!(index.blocks_and_runs_held().count() > 0, "{label}: a block");
+            assert!(index.blocks_held().count() > 0, "{label}: a block");
             assert_numbered(file, &source, &index, &label).await;
         }
         let preamble = scan_preamble(&source, &ScanOptions::default()).await.unwrap();
@@ -151,7 +151,7 @@ async fn a_run_s_unread_and_vertical_tab_statements_stand_on_their_lines() {
     for chunk in [5, 64, 1 << 20] {
         let label = format!("{chunk}B chunk");
         let index = mapped(&path, chunk).await;
-        let [(_, run, _)] = &index.blocks_and_runs_held().collect::<Vec<_>>()[..] else {
+        let [(_, run, _)] = &index.blocks_held().collect::<Vec<_>>()[..] else {
             panic!("{label}: one run")
         };
         let (address, record) = (&run.address, &run.record);

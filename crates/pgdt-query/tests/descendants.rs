@@ -259,12 +259,13 @@ async fn a_descendant_s_own_column_is_not_its_parent_s() {
 /// through a partition root, refused as a block's are (`KD158`), or a value
 /// its column's type refuses, which its restore refused too: each partition
 /// a run is written through its root for, read either way, and each table
-/// such a value refuses, and how it is read.
+/// such a value refuses, and how it is read. The map's findings name each
+/// such partition (`docs/design/decisions.md`, "D136").
 async fn runs_read(path: &Path) -> BTreeSet<(String, Reading)> {
     let answers = answers(path);
     // `shuffle`'s refused field kept unkeyed (`common::sweep_request`).
     let dump = mapped(source(path), &sweep_request(path)).await;
-    let runs = dump.index().blocks_and_runs_held().filter(|(_, block, _)| block.syntax.is_insert());
+    let runs = dump.index().blocks_held().filter(|(_, block, _)| block.syntax.is_insert());
     let mut through = BTreeSet::new();
     for (_, run, held) in runs {
         if let Some(held) = held.filter(|_| run.partition_root.is_some()) {
@@ -272,6 +273,11 @@ async fn runs_read(path: &Path) -> BTreeSet<(String, Reading)> {
             through.insert((held.qualified_name(), Reading::Only));
         }
     }
+    // The map's findings name every partition a run is written through
+    // its root for, each root's runs among its blocks.
+    let (_, named) = through_root_findings(&dump);
+    let held: BTreeSet<String> = through.iter().map(|(table, _)| table.clone()).collect();
+    assert_eq!(named, held, "{}", path.display());
     let (mut refused, mut decoded) = (BTreeSet::new(), BTreeSet::new());
     for ((qualified, reading), answer) in &answers.tables {
         let Answer::Rows(expected) = answer else { unreachable!() };
@@ -337,7 +343,7 @@ async fn a_descendant_s_run_is_read_with_its_parent() {
     let mixed = dir.path().join("mixed.sql");
     std::fs::write(&mixed, text).unwrap();
     let dump = mapped(source(&mixed), &StatisticsRequest::DATA).await;
-    let runs = dump.index().blocks_and_runs_held().filter(|(_, block, _)| block.syntax.is_insert());
+    let runs = dump.index().blocks_held().filter(|(_, block, _)| block.syntax.is_insert());
     assert_eq!(runs.count(), 1);
     for ((qualified, reading), answer) in &answers(&path).tables {
         let Answer::Rows(expected) = answer else { unreachable!() };
@@ -398,7 +404,7 @@ async fn a_partition_written_through_its_root_in_another_order_is_warned_of() {
             let plain =
                 !matches!(flag_set, "column-inserts" | "default" | "load-via-partition-root");
             let mut expected: BTreeMap<String, Reordered> = BTreeMap::new();
-            for (_, run, held) in dump.index().blocks_and_runs_held() {
+            for (_, run, held) in dump.index().blocks_held() {
                 let held = held.map(|held| held.qualified_name());
                 let found = REORDERED.iter().find(|(name, ..)| Some(*name) == held.as_deref());
                 let Some((partition, root, own)) = found.filter(|_| plain) else { continue };

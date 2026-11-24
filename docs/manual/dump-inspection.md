@@ -1397,7 +1397,9 @@ public.events (98765 rows)
   the view itself reading no way. Where the catalog does not read, one line
   says so and names the hypertables its rows still name, `diagnostics`
   saying why.
-- **The table listing** is one entry per `COPY` block, in file order, but for
+- **The table listing** is one entry per `COPY` block — or, in a dump taken
+  with `--inserts` or its variants, per `INSERT` run, a table's statements
+  read as one block — in file order, but for
   a TimescaleDB chunk's, and the relation holding a chunk's compressed rows:
   those are folded into one line beneath their hypertable's block, counting
   their blocks and rows, unless `--detail` (or a strict `parse`) lists each.
@@ -1409,8 +1411,15 @@ public.events (98765 rows)
   what to query. A block holding values PostgreSQL refuses that a `parse
   --postgres-invalid-values ignore` went past says so on a `refused by
   PostgreSQL:` line per column holding one: the column, how many, and the
-  first by its `COPY` line, value and offset ([type
-  handling](type-handling.md), "When a value does not match its type"). One a
+  first by its `COPY` line — in a run, the line its statement's `;` is on and
+  its tuple's place there — value and offset ([type
+  handling](type-handling.md), "When a value does not match its type").
+  A run says so on a `written as: INSERT statements` line, adding `under
+  standard_conforming_strings off` where the dump wrote them so, and names each
+  statement a query cannot take as written — an expression or a cast in a
+  value's place, say — on an `unread by a query:` line: the file line it
+  begins on, its offset and why, a query of its table refusing with the same
+  line. The closing count counts runs apart from `COPY` blocks. One a
   `parse --postgres-invalid-values strict` checked says so on a `checked:
   every value, by a strict parse` line. Under `--detail`, and after a
   strict `parse`, whichever mode built the cache, an `unchecked by a strict
@@ -1434,7 +1443,9 @@ public.events (98765 rows)
 Add `--detail` to also see each block's byte offsets, its longest line —
 `longest line:  <bytes> bytes at <offset>`, its length counting its line ending,
 the first of them where several are as long, and no line for a block holding no
-row — and, per column that has something to say, what it became: the Arrow type it resolved to, or — for a
+row; for a run, its `longest hold`, the most a read of it holds at a line's
+end, a tuple's lines included, and its `checkpoints`, the tuples a later read
+can start at — and, per column that has something to say, what it became: the Arrow type it resolved to, or — for a
 column that came back as a string for a reason — why (see [type
 handling](type-handling.md) for what "resolved"
 means and why a column sometimes isn't). A column that is simply text says
@@ -1711,8 +1722,8 @@ not keep:
   and `max_block_uncompressed` — or `null` for a plain dump, a gzip dump's
   members under `streams` and its units under `blocks`. The same three
   numbers `--detail` prints on one line, read off `compression_index`.
-- **`resolution`**, one record per `COPY` block, with the per-column outcome
-  `--detail` renders as prose. Each column carries its name, the declared
+- **`resolution`**, one record per `COPY` block or `INSERT` run, with the
+  per-column outcome `--detail` renders as prose. Each column carries its name, the declared
   PostgreSQL type, the outcome as a token (`mapped`, `varying_array_shape`,
   `metadata_not_scanned`, …), the Arrow type, and the nested plan. This is the
   only machine-readable form of "why is this column a string". Its
@@ -1722,7 +1733,9 @@ not keep:
   the `inherited_from` table, `null` for the table's own), `bounds` (each
   `partition`, its `parent` and the `bound` text, `null` where it is not
   read) and `routed_through` (the partitioned table a restore routes each
-  row through, `null` for none).
+  row through, `null` for none). Its `unread` is a run's `unread by a query`
+  lines, each a statement's `line`, `offset` and `construct` token, empty for
+  a `COPY` block.
 
   There is no per-column `labels` array: the whole preamble is already in the
   object, so every user-defined type is under `metadata.databases[].types[]`

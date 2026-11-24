@@ -97,8 +97,8 @@ pub type Target<'a> = &'a (dyn Fn(Option<&str>, &BlockHeader) -> bool + Sync);
 /// can stop short of EOF (`docs/design/decisions.md`, "D49"). Two things can
 /// make a further block share the queried name, and both are ruled out:
 ///
-/// - **A partition-root marker on a matching block**, whose `COPY` header
-///   names the partition's **root**: other blocks carry the same name and are
+/// - **A partition-root marker on a matching block**, a `COPY` block or an
+///   `INSERT` run, whose header names the partition's **root**: other blocks carry the same name and are
 ///   not adjacent to it (I2), so only reaching EOF enumerates them.
 /// - **Any `\connect` at all**, the file then being a `pg_dumpall`, a
 ///   concatenation or a `--create` dump, where a qualified name can be defined
@@ -278,8 +278,9 @@ pub async fn map_forward(
     let mut throttle = SaveThrottle::new();
     // This loop's draws: one reader, so never waiting on a line of its own.
     let mut holder = ctx.read.ledger.holder();
-    // Whether the open `COPY` block is one `target_settled` would count — see
-    // the `CopyEnd` arm and the `CopyStart` arm's closed region, its readers.
+    // Whether the open block — a `COPY` block or an `INSERT` run — is one
+    // `target_settled` would count: see the `CopyEnd` and `RunEnd` arms and
+    // the `CopyStart` arm's closed region, its readers.
     let mut open_block_targets = false;
     // Whether `scan started`'s `jobs=` has already been corrected for this
     // scan — see [`report_shortfall`], its only reader and writer.
@@ -404,7 +405,7 @@ pub async fn map_forward(
                             let watermark = close_open(&mut builder, &mut open, end)?;
                             let settles = target.filter(|_| open_block_targets);
                             open_block_targets = false;
-                            match close_copy_block(
+                            match close_block(
                                 ctx,
                                 index,
                                 &mut builder,
@@ -468,7 +469,7 @@ pub async fn map_forward(
                     let end_offset = close_open(&mut builder, &mut open, *end)?;
                     let (strings, line) =
                         (chunk.scanner().standard_strings(), chunk.scanner().line());
-                    match close_copy_block(
+                    match close_block(
                         ctx,
                         index,
                         &mut builder,
@@ -503,6 +504,14 @@ pub async fn map_forward(
                 Event::RunStart(start) => {
                     let boundary = builder.pending_comment_start().unwrap_or(start.offset);
                     let table = start.qualified_name();
+                    // The target's own test alone, as at `CopyStart`.
+                    let header = BlockHeader {
+                        schema: start.schema.clone(),
+                        table: start.table.clone(),
+                        columns: Vec::new(),
+                    };
+                    open_block_targets =
+                        target.is_some_and(|target| target(builder.database(), &header));
                     run = Some(OpenRun::new(&start));
                     let opened = (*start).clone();
                     builder.on_run_start(*start);
@@ -537,6 +546,9 @@ pub async fn map_forward(
                         run.statement_end(&end)?;
                     }
                 }
+                // A run closes as a block does, at the line its last
+                // statement ends: the splice, the throttled save and the
+                // early-stop check.
                 Event::RunEnd(end) => {
                     let record = match run.take() {
                         Some(run) => run.finish(&end, |header, at| {
@@ -545,7 +557,33 @@ pub async fn map_forward(
                         })?,
                         None => BlockRecord::default(),
                     };
+                    let settles = target.filter(|_| open_block_targets);
+                    open_block_targets = false;
+                    let (end_offset, line) = (end.end_offset, end.end_line);
                     builder.on_run_end(*end, record);
+                    let strings = chunk.scanner().standard_strings();
+                    match close_block(
+                        ctx,
+                        index,
+                        &mut builder,
+                        &mut throttle,
+                        &segment,
+                        settles,
+                        (end_offset, strings, line),
+                    )
+                    .await?
+                    {
+                        BlockClose::Continue => {}
+                        BlockClose::Settled => {
+                            tracing::info!(
+                                bytes = end_offset,
+                                reached_eof = false,
+                                "scan complete",
+                            );
+                            return Ok(MapStop::Reached);
+                        }
+                        BlockClose::Interrupted => return Ok(MapStop::Interrupted),
+                    }
                 }
             }
         }
@@ -657,16 +695,16 @@ fn close_open(
     Ok(watermark)
 }
 
-/// Do everything [`map_forward`] owes once a `COPY` block has closed at
-/// `watermark` ([`close_open`]), the file having stated `strings` there, on
-/// `line`: the
-/// splice, the throttled save, and the early-stop check. **One body, two call sites** — the serial scanner's
-/// `CopyEnd` and a region [`scan_region`] closed
-/// (`docs/design/decisions.md`, "D52") — and
-/// the ordering it holds is splice before the settled test, save before the
-/// return. `settles` is the target, where this block's header could be the
-/// one that settles it, read at `CopyStart`, and `None` otherwise.
-async fn close_copy_block(
+/// Do everything [`map_forward`] owes once a block has closed at
+/// `watermark` — a `COPY` block ([`close_open`]) or an `INSERT` run — the
+/// file having stated `strings` there, on `line`: the splice, the throttled
+/// save, and the early-stop check. **One body, three call sites** — the
+/// serial scanner's `CopyEnd` and `RunEnd`, and a region [`scan_region`]
+/// closed (`docs/design/decisions.md`, "D52") — and the ordering it holds is
+/// splice before the settled test, save before the return. `settles` is the
+/// target, where this block's header could be the one that settles it, read
+/// at `CopyStart` or `RunStart`, and `None` otherwise.
+async fn close_block(
     ctx: &PassContext<'_>,
     index: &mut DumpIndex,
     builder: &mut Builder,
@@ -720,8 +758,9 @@ async fn close_copy_block(
     // fetches on a fetched gzip first pass (`complete_reads`) and an
     // interrupt lands there: `scanned_through` is set, and `map_file`'s
     // unwinding arm saves it. **(c) unowned**; promoted
-    // by such a map reaching a user — a dump ending on a `COPY` block's `\.`,
-    // which `pg_dump`'s trailer never does, or that interrupt. The fix is that
+    // by such a map reaching a user — a dump ending on a `COPY` block's `\.`
+    // or an `INSERT` run's last statement, which `pg_dump`'s trailer never
+    // does, or that interrupt. The fix is that
     // close leaving the save to the end-of-file path, and that path finishing
     // before it marks the map complete.
     if settled || cancelled || due {

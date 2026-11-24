@@ -48,7 +48,7 @@ pub(super) fn declared_name(database: Option<&str>, key: &str) -> TableName {
 pub(super) fn listed_tables(index: &DumpIndex) -> Vec<TableName> {
     let mut seen = BTreeSet::new();
     let mut listed = Vec::new();
-    for (database, block, held) in index.blocks_and_runs_held() {
+    for (database, block, held) in index.blocks_held() {
         let named = TableName::of(database, block);
         for name in std::iter::once(named).chain(held) {
             let declared = index.ddl(database);
@@ -245,7 +245,7 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
     let (mut through_any, mut through_own) = (Vec::new(), Vec::new());
     // Each run read, and those holding its own rows.
     let (mut runs_any, mut runs_own) = (Vec::new(), Vec::new());
-    for (in_database, block, _) in index.blocks_and_runs_held() {
+    for (in_database, block, _) in index.blocks_held() {
         let named = TableName::of(in_database, block);
         if in_database != database || !reads(&named) {
             continue;
@@ -258,17 +258,13 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
         }
         blocks.push(block.clone());
     }
-    // The roots the map's findings name, and the runs written through a
-    // root, which refuse as its blocks do, read by the same derivation.
-    let runs_through = index.blocks_and_runs_held().filter_map(|(in_database, run, held)| {
-        let through = run.syntax.is_insert() && run.partition_root.is_some();
-        through.then(|| (TableName::of(in_database, run), run, held))
-    });
+    // The roots the map's findings name, a run written through one among
+    // its blocks.
     let roots = index.through_roots().into_iter().flat_map(|root| {
         let blocks = root.blocks.into_iter();
         blocks.map(move |(block, held)| (root.root.clone(), block, held))
     });
-    for (root, block, held) in roots.chain(runs_through) {
+    for (root, block, held) in roots {
         if root.database.as_deref() != database || reads(&root) {
             continue;
         }

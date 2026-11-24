@@ -563,7 +563,7 @@ than reading as a phase nobody has sliced.
   Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD178** — a complete map is saved before its watch is finished: at the
-  close of a `COPY` block ending the file, by a settled query, an interrupt or
+  close of a block or run ending the file, by a settled query, an interrupt or
   a due save the end-of-file path's then fails to overwrite, before the text
   of its spans past the preamble is attached, or, text attached, by an
   interrupt in the end-of-file finish's fetch on a fetched gzip first pass;

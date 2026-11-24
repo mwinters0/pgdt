@@ -49,11 +49,13 @@ use datafusion::prelude::{SessionConfig, SessionContext};
 use datafusion_pgdump::{PgDump, PgDumpOptions, PgDumpTable, register_dump};
 use futures::StreamExt;
 use pgdt_codec::{SchemaMode, UnrepresentableMode};
-use pgdt_fixtures::{all_fixtures, fixtures_root, parsed_copy, past_refused, sweep_request};
+use pgdt_fixtures::{
+    all_fixtures, fixtures_root, holds_inserts, parsed_copy, past_refused, sweep_request,
+};
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
 };
-use pgdt_model::{Finding, TableName};
+use pgdt_model::{DiagnosticKind, Finding, TableName};
 use pgdt_query::TableSelector;
 
 /// A sink for a registration whose findings this target is not about.
@@ -1567,4 +1569,105 @@ async fn a_filtered_side_s_bound_moves_a_join_s_build_side() {
         "{shape:?}\n{}",
         displayable(plan.as_ref()).indent(false)
     );
+}
+
+/// The statistics `table`'s whole scan states, with each float bound's `-0`
+/// read as `0` and a float column's distinct count left out, or `None` where
+/// the provider refuses the table: a restore of a run stores the integer
+/// constant `pg_dump` wrote for a float's `-0` (`docs/design/roadmap-P8-inserts.md`,
+/// "Which statements are read"), so its text differs from the `COPY` block's
+/// there and nowhere else.
+async fn stated(
+    dump: &Arc<PgDump>,
+    name: &TableName,
+    ctx: &SessionContext,
+) -> Option<(Vec<DataType>, Statistics)> {
+    let table = dump.table(&TableSelector::from(name), &name.table, Arc::new(ignore)).ok()?;
+    let plan = table.scan(&ctx.state(), None, &[], None).await.unwrap();
+    let computed = StatisticsContext::new().compute(plan.as_ref(), &StatisticsArgs::new());
+    let mut statistics = Statistics::clone(&computed.unwrap());
+    let types: Vec<DataType> =
+        table.schema().fields().iter().map(|field| field.data_type().clone()).collect();
+    let unsigned = |bound: &mut Precision<ScalarValue>| {
+        *bound = bound.clone().map(|value| match value {
+            ScalarValue::Float64(Some(v)) => ScalarValue::Float64(Some(v + 0.0)),
+            ScalarValue::Float32(Some(v)) => ScalarValue::Float32(Some(v + 0.0)),
+            other => other,
+        });
+    };
+    for (column, data_type) in statistics.column_statistics.iter_mut().zip(&types) {
+        unsigned(&mut column.min_value);
+        unsigned(&mut column.max_value);
+        if data_type.is_floating() {
+            column.distinct_count = Precision::Absent;
+        }
+    }
+    Some((types, statistics))
+}
+
+/// **A run's table states its `COPY` block's statistics through the
+/// provider** (`docs/design/roadmap-P8-inserts.md`, "What verifies it"):
+/// every table of every generated `INSERT` set, at every routine major, its
+/// columns' types — the census among what decides them — its rows, and each
+/// column's NULLs, extremes, distinct count, sum and bytes as the same table
+/// of its schema's `default.sql` states them; but a table the provider
+/// refuses in either, a root or partition a plain run writes through the root
+/// in another column order (I101), and a table TimescaleDB answers otherwise
+/// for (TS5, TS8), each held to its restore by `pgdt-query`'s
+/// `run_reads.rs`.
+#[test]
+fn a_run_s_table_states_its_copy_block_s_statistics() {
+    let sets: Vec<PathBuf> = all_fixtures().into_iter().filter(|p| holds_inserts(p)).collect();
+    let compared = per_major(sets, |sets| async move {
+        let scratch = tempfile::tempdir().unwrap();
+        let (ctx, _) = sessions();
+        let open = async |fixture: &Path| {
+            let copy = parsed_copy(fixture, scratch.path(), &sweep_request(fixture)).await;
+            PgDump::open(copy.to_str().unwrap(), PgDumpOptions::default()).await.unwrap()
+        };
+        let (mut references, mut compared) = (BTreeMap::new(), 0);
+        for set in sets {
+            let reference = set.with_file_name("default.sql");
+            if !references.contains_key(&reference) {
+                references.insert(reference.clone(), open(&reference).await);
+            }
+            let (reference_dump, inserts) = (&references[&reference], open(&set).await);
+            // A plain run written through its root in another column order
+            // reads in the root's, held to its restore instead (I101).
+            let reordered: BTreeSet<&str> = inserts
+                .diagnostics()
+                .iter()
+                .filter_map(|diagnostic| match diagnostic.kind() {
+                    DiagnosticKind::PartitionColumnsReordered { root, partition, .. } => {
+                        Some([root.as_str(), partition.as_str()])
+                    }
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            for name in inserts.tables() {
+                if reordered.contains(name.qualified_name().as_str()) {
+                    continue;
+                }
+                // timescaledb: TS5 — a `hypercore` chunk's run holds rows its block lacks.
+                // timescaledb: TS8 — a root's run from 2.28 holds none of its block's rows.
+                let otherwise = matches!(
+                    name.qualified_name().as_str(),
+                    "_timescaledb_internal._hyper_6_20_chunk" | "public.metrics"
+                ) && set.to_string_lossy().contains("timescaledb");
+                if otherwise {
+                    continue;
+                }
+                let (Some(found), Some(expected)) =
+                    (stated(&inserts, name, &ctx).await, stated(reference_dump, name, &ctx).await)
+                else {
+                    continue;
+                };
+                assert_eq!(found, expected, "{} {}", set.display(), name.qualified_name());
+                compared += 1;
+            }
+        }
+        compared
+    });
+    assert!(compared.into_iter().sum::<usize>() > 0);
 }

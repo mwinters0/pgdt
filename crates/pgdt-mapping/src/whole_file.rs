@@ -289,9 +289,9 @@ async fn map_file_watched(
     // across the splice: what a back-fill replaces leaves this term, and what
     // this run gathered leaves `Term::Retained` instead.
     let loaded: HashSet<BlockId> = index
-        .blocks_and_runs_held()
-        .filter(|(_, block, _)| block.record.statistics.is_some())
-        .map(|(_, block, _)| block.address.id())
+        .blocks()
+        .filter(|block| block.record.statistics.is_some())
+        .map(|block| block.address.id())
         .collect();
     // The diagnostics about the cache *file* rather than about the map — what
     // the load said about its identity; the rest are the derived ones,
@@ -502,7 +502,7 @@ fn refuse_recorded(
     }
     // Only a cache read from a file can hold a record.
     let CacheMode::Enabled { path, .. } = cache else { return Ok(()) };
-    let refused = index.blocks_and_runs_held().find_map(|(_, block, _)| {
+    let refused = index.blocks().find_map(|block| {
         let recorded = block.record.ignored_refusals.as_deref()?;
         let tracked = statistics.tracked_columns(&block.header)?;
         let at = (block.address.data_offset, block.address.line.get());

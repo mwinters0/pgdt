@@ -456,7 +456,7 @@ async fn preamble_only_moved_to_parse_and_leaves_a_cache_info_reads() {
     let text = stdout_of(&info);
     assert!(text.starts_with("Scan completion: "), "{text}");
     assert!(!text.starts_with("Scan completion: 100%"), "a preamble scan stops early: {text}");
-    assert!(text.contains("no COPY blocks found"), "{text}");
+    assert!(text.contains("no COPY blocks or INSERT runs found"), "{text}");
 }
 
 /// **A file opening on blank lines tiles from byte 0 whichever pass mapped

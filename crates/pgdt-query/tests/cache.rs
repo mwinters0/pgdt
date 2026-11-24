@@ -1689,63 +1689,68 @@ mod encoding {
     /// told it may overwrite the cache replaces it.
     #[tokio::test]
     async fn a_cache_counted_under_another_calendar_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let dump = dir.path().join("dump.sql");
-        std::fs::copy(statistics_fixture(), &dump).unwrap();
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
-        let mode = CacheMode::enabled(dir.path().join("scratch.pgdt"));
+        // A run's count is a block's, refused alike.
+        let inserts = pgdt_fixtures::statistics_fixture(16, "inserts");
+        for fixture in [statistics_fixture(), inserts] {
+            let dir = tempfile::tempdir().unwrap();
+            let dump = dir.path().join("dump.sql");
+            std::fs::copy(&fixture, &dump).unwrap();
+            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+            let mode = CacheMode::enabled(dir.path().join("scratch.pgdt"));
 
-        let data = map_file(
-            mode.open_source(Arc::clone(&source)).await.unwrap(),
-            ReadOptions::default(),
-            &arranged(1),
-            PostgresInvalidValues::Default,
-            &StatisticsRequest::DATA,
-            &CancellationToken::new(),
-        )
-        .await
-        .unwrap();
-        let metadata = map_file(
-            CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
-            ReadOptions::default(),
-            &arranged(1),
-            PostgresInvalidValues::Default,
-            &StatisticsRequest::METADATA,
-            &CancellationToken::new(),
-        )
-        .await
-        .unwrap();
+            let data = map_file(
+                mode.open_source(Arc::clone(&source)).await.unwrap(),
+                ReadOptions::default(),
+                &arranged(1),
+                PostgresInvalidValues::Default,
+                &StatisticsRequest::DATA,
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+            let metadata = map_file(
+                CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+                ReadOptions::default(),
+                &arranged(1),
+                PostgresInvalidValues::Default,
+                &StatisticsRequest::METADATA,
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
 
-        let other = calendar_end() - 1;
-        for (name, index, refused) in
-            [("data", &data.index, true), ("metadata", &metadata.index, false)]
-        {
-            let path = dir.path().join(format!("{name}.pgdt"));
-            let file = CacheFileRef {
-                container_kind: ContainerKind::Plain,
-                compression: None,
-                identity: SourceIdentity::observe(source.as_ref()).await.unwrap(),
-                extent: source.extent().await.unwrap(),
-                calendar_end: other,
-                index,
-            };
-            write_cache_file(&path, &file).unwrap();
-            let status = load(&path, source.as_ref()).await.unwrap();
-            if refused {
-                let why = Unusable::CalendarChanged { counted_under: other, build: calendar_end() };
-                assert_eq!(status, CacheStatus::Unusable(why.clone()), "{name}");
-                assert!(why.overwritable());
-                let message =
-                    Error::CacheUnusable { path: path.clone(), unusable: why }.to_string();
-                assert!(
-                    message.contains("262142-12-30") && message.contains("262142-12-31"),
-                    "{message}"
-                );
-            } else {
-                assert!(
-                    matches!(&status, CacheStatus::Loaded(loaded) if loaded.is_complete()),
-                    "{name}: {status:?}"
-                );
+            let other = calendar_end() - 1;
+            for (name, index, refused) in
+                [("data", &data.index, true), ("metadata", &metadata.index, false)]
+            {
+                let path = dir.path().join(format!("{name}.pgdt"));
+                let file = CacheFileRef {
+                    container_kind: ContainerKind::Plain,
+                    compression: None,
+                    identity: SourceIdentity::observe(source.as_ref()).await.unwrap(),
+                    extent: source.extent().await.unwrap(),
+                    calendar_end: other,
+                    index,
+                };
+                write_cache_file(&path, &file).unwrap();
+                let status = load(&path, source.as_ref()).await.unwrap();
+                if refused {
+                    let why =
+                        Unusable::CalendarChanged { counted_under: other, build: calendar_end() };
+                    assert_eq!(status, CacheStatus::Unusable(why.clone()), "{name}");
+                    assert!(why.overwritable());
+                    let message =
+                        Error::CacheUnusable { path: path.clone(), unusable: why }.to_string();
+                    assert!(
+                        message.contains("262142-12-30") && message.contains("262142-12-31"),
+                        "{message}"
+                    );
+                } else {
+                    assert!(
+                        matches!(&status, CacheStatus::Loaded(loaded) if loaded.is_complete()),
+                        "{name}: {status:?}"
+                    );
+                }
             }
         }
     }

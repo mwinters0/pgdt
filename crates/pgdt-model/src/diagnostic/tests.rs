@@ -95,7 +95,7 @@ fn a_refusal_s_finding_names_what_refuses() {
     assert_eq!(
         through(Some(names(&["public.reading_2021", "public.reading_2020_north"]))),
         "partition root `public.reading` in database `app` has its partitions' rows written \
-         through it, in the COPY blocks at offsets 120, 480, and which partition a row belongs \
+         through it, in the blocks at offsets 120, 480, and which partition a row belongs \
          to is not read: each partition they hold, `public.reading_2021` and 1 more, refuses \
          read under its own name, with its descendants or alone, as does each partitioned table \
          below `public.reading` read with its descendants; `public.reading` read with its \

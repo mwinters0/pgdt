@@ -301,13 +301,13 @@ pub enum Error {
         candidates.join(", ")
     )]
     AmbiguousTable { name: String, candidates: Vec<String> },
-    /// Two of the `COPY` blocks a table reads — its own, or a descendant's —
+    /// Two of the blocks a table reads — its own, or a descendant's —
     /// name different sets of its columns, so no one schema holds both
     /// without stating values the dump never held. The order they name them
     /// in may differ, and a descendant may name columns of its own besides;
     /// the set of the table's may not.
     #[error(
-        "table `{table}` is read from COPY blocks naming different columns of it — the block at offset {header_offset} and the one at offset {other_offset}; every block a table reads, its descendants' included, must name the same columns of it"
+        "table `{table}` is read from blocks naming different columns of it — the block at offset {header_offset} and the one at offset {other_offset}; every block a table reads, its descendants' included, must name the same columns of it"
     )]
     TableColumnsDisagree { table: String, header_offset: u64, other_offset: u64 },
     /// A table read by its own name whose rows, or a descendant's, the dump
@@ -321,7 +321,7 @@ pub enum Error {
     /// `pgdt_query::Table`'s `plan`, `schema`, `summary` and `divergences`
     /// before a byte is read.
     #[error(
-        "table `{table}` has rows written through its partition root `{root}`, in the COPY blocks at offsets {}, and which partition a row belongs to is not read — read `{root}`{}, which holds them with its other partitions' rows",
+        "table `{table}` has rows written through its partition root `{root}`, in the blocks at offsets {}, and which partition a row belongs to is not read — read `{root}`{}, which holds them with its other partitions' rows",
         offsets(header_offsets),
         if *inheritance_only { " in the descendants inheritance mode" } else { "" }
     )]

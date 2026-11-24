@@ -9,7 +9,10 @@ use pgdt_mapping::StrictUnchecked;
 use pgdt_model::timescaledb::TimescaleDb;
 use pgdt_model::{Diagnostic, DumpIndex};
 
-use super::labels::{arrow_type_label, block_resolutions, block_unchecked, resolution_token};
+use super::labels::{
+    UnreadAt, arrow_type_label, block_resolutions, block_unchecked, resolution_token,
+    unread_statements,
+};
 
 /// `--json`'s shape: the whole cache file — the [`DumpIndex`] and the
 /// [`CacheEnvelope`] around it — flattened to one object, plus what the file
@@ -58,7 +61,7 @@ struct TimescaleJson<'a> {
     catalog: TimescaleDb,
 }
 
-/// One `COPY` block's resolution, keyed by the block rather than rolled up per
+/// One block's resolution, keyed by the block rather than rolled up per
 /// table: a table can span blocks (I2), each naming its columns in its own
 /// order, so a per-table rollup needs a merge rule that does not exist (`docs/design/decisions.md`, "D67").
 #[derive(serde::Serialize)]
@@ -70,6 +73,10 @@ struct BlockResolutionJson<'a> {
     /// What a strict parse checks nothing of, as the listing's `unchecked by
     /// a strict parse` lines state it.
     unchecked: StrictUnchecked,
+    /// An `INSERT` run's statements a query does not take as written, by
+    /// file line and offset, as the listing's `unread by a query` lines
+    /// state them; empty for a `COPY` block.
+    unread: Vec<UnreadAt>,
 }
 
 /// One column's resolution: what the DDL declared, what it became, and why.
@@ -112,6 +119,7 @@ pub(super) fn print_index_json(
                 })
                 .collect(),
             unchecked: block_unchecked(index, database, block),
+            unread: unread_statements(block),
         })
         .collect();
     let timescaledb = index

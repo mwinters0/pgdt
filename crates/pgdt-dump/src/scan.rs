@@ -907,10 +907,12 @@ impl Scanner {
             self.measure(blank.offset, blank.len);
         }
         self.measure_hold(offset);
+        let end_line = self.line();
         let State::InRun(run) = &mut self.state else { unreachable!("a line read outside a run") };
         let begins = !run.in_statement();
         run.read(buf, self.base, offset..offset + line.len() as u64, number, begins);
         run.end = self.base + self.pos as u64;
+        run.end_line = end_line;
         let held = run.held_from();
         self.hold(held)
     }
@@ -942,6 +944,7 @@ impl Scanner {
         let (unread, vertical_tab) = run.findings();
         Ok(Event::RunEnd(Box::new(RunEnd {
             end_offset: run.end,
+            end_line: run.end_line,
             row_count: run.tuples,
             columns: run.columns(),
             unclosed,

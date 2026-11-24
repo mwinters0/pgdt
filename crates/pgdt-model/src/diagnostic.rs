@@ -194,8 +194,9 @@ pub enum DiagnosticKind {
         largest_unit: u64,
     },
     /// A partition root's partitions' rows are written through it
-    /// (`--load-via-partition-root`, or forced, I2), in the `COPY` blocks
-    /// whose headers' offsets are `header_offsets`, and which partition a row
+    /// (`--load-via-partition-root`, or forced, I2), in the blocks — `COPY`
+    /// blocks and `INSERT` runs — whose headers' offsets are
+    /// `header_offsets`, and which partition a row
     /// belongs to is not read: each partition they hold, `partitions` —
     /// `None` where a block's TOC entry names none, so any below the root —
     /// refuses read under its own name, with its descendants or alone, and
@@ -337,7 +338,7 @@ impl Finding for Diagnostic {
                 partitions,
             } => format!(
                 "partition root `{root}`{} has its partitions' rows written through it, in the \
-                 COPY blocks at offsets {}, and which partition a row belongs to is not read: \
+                 blocks at offsets {}, and which partition a row belongs to is not read: \
                  {} refuses read under its own name, with its descendants or alone, as does \
                  each partitioned table below `{root}` read with its descendants; `{root}` read \
                  with its descendants holds them whole",

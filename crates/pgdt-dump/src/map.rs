@@ -782,6 +782,8 @@ impl Builder {
         };
         let RunEnd {
             end_offset,
+            // The mapping pass's, splicing at the run's end.
+            end_line: _,
             row_count,
             columns,
             // A pass's to raise at, as each statement's end is.

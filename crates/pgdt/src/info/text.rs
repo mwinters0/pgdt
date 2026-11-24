@@ -6,11 +6,13 @@ use arrow::datatypes::DataType;
 use pgdt_codec::ColumnResolution;
 use pgdt_dump::cache::CompressionShape;
 use pgdt_mapping::StrictUnchecked;
-use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, Finding, Severity};
+use pgdt_model::{
+    Diagnostic, DumpIndex, DumpMetadata, Finding, RowSyntax, Severity, StandardStrings,
+};
 
 use super::labels::{
-    arrow_type_label, block_resolutions, block_unchecked, database_label, enum_labels, label_list,
-    span_summary, type_kind_summary,
+    UnreadAt, arrow_type_label, block_resolutions, block_unchecked, database_label, enum_labels,
+    label_list, span_summary, type_kind_summary, unread_statements,
 };
 use super::logical::{self, Folds};
 use super::statistics;
@@ -164,13 +166,14 @@ pub(crate) fn print_index(
     // One resolution pass, shared with `--json` — see `block_resolutions`.
     let blocks = block_resolutions(index, complete);
     if blocks.is_empty() {
-        println!("no COPY blocks found");
+        println!("no COPY blocks or INSERT runs found");
         return;
     }
 
     let mut total_columns = 0usize;
     let mut total_unmapped = 0usize;
     let mut outside_strict = 0usize;
+    let runs = blocks.iter().filter(|(_, block, _)| block.syntax.is_insert()).count();
 
     let mut headings = DatabaseHeadings::new(blocks.iter().map(|(database, ..)| *database));
     // A chunk's block is folded under its hypertable's but where every block
@@ -192,6 +195,12 @@ pub(crate) fn print_index(
         println!("{} ({} rows)", block.header.qualified_name(), block.record.row_count);
         if let Some(folded) = folds.beneath(database, block) {
             println!("    {folded}");
+        }
+        if let Some(written) = written_as(block) {
+            println!("    written as: {written}");
+        }
+        for line in unread_lines(block) {
+            println!("    unread by a query: {line}");
         }
         println!("    level: {}", level_label(block));
         if block.record.checked_in_full {
@@ -261,7 +270,15 @@ pub(crate) fn print_index(
             println!("    end offset:    {}", block.address.end_offset);
             if let Some(line) = block.record.longest_line {
                 let offset = block.address.data_offset + line.offset;
-                println!("    longest line:  {} bytes at {offset}", line.len);
+                // A run's is what its read holds at a line's end
+                // (`docs/design/decisions.md`, "D140").
+                match block.syntax.is_insert() {
+                    true => println!("    longest hold:  {} bytes at {offset}", line.len),
+                    false => println!("    longest line:  {} bytes at {offset}", line.len),
+                }
+            }
+            if block.syntax.is_insert() {
+                println!("    checkpoints:   {}", block.record.checkpoints.len());
             }
         }
     }
@@ -273,7 +290,7 @@ pub(crate) fn print_index(
 
     println!();
     // No byte count here: `info`'s coverage line owns that.
-    println!("{} COPY block(s), {} row(s)", blocks.len(), index.total_rows());
+    println!("{}, {} row(s)", block_count(blocks.len(), runs), index.total_rows());
     if total_unmapped > 0 {
         println!(
             "{total_unmapped} of {total_columns} columns unmapped — run with --detail for details"
@@ -286,11 +303,42 @@ pub(crate) fn print_index(
             " — `pgdt info --detail` lists it"
         };
         println!(
-            "{outside_strict} of {} COPY block(s) hold what a strict parse does not \
-             check{where_listed}",
-            blocks.len()
+            "{outside_strict} of {} hold what a strict parse does not check{where_listed}",
+            block_count(blocks.len(), runs)
         );
     }
+}
+
+/// `blocks` blocks, `runs` of them `INSERT` runs, as the listing counts
+/// them: the `COPY` blocks, then the runs where there are any.
+fn block_count(blocks: usize, runs: usize) -> String {
+    match runs {
+        0 => format!("{blocks} COPY block(s)"),
+        runs => format!("{} COPY block(s), {runs} INSERT run(s)", blocks - runs),
+    }
+}
+
+/// How an `INSERT` run's rows are written, and `None` for a `COPY` block's:
+/// as statements, and the `standard_conforming_strings` they are read under
+/// where it is `off` (I50).
+fn written_as(block: &pgdt_model::Block) -> Option<&'static str> {
+    match block.syntax {
+        RowSyntax::Copy => None,
+        RowSyntax::Insert { strings: StandardStrings::On } => Some("INSERT statements"),
+        RowSyntax::Insert { strings: StandardStrings::Off } => {
+            Some("INSERT statements, under standard_conforming_strings off")
+        }
+    }
+}
+
+/// One line for each statement of an `INSERT` run a query does not take as
+/// written ([`unread_statements`]), none for a `COPY` block.
+fn unread_lines(block: &pgdt_model::Block) -> Vec<String> {
+    let line = |unread: UnreadAt| {
+        let UnreadAt { line, offset, construct } = unread;
+        format!("the statement on line {line}, at offset {offset}: {}", construct.describe())
+    };
+    unread_statements(block).into_iter().map(line).collect()
 }
 
 /// One line per position a strict parse checks nothing of, then one per
@@ -362,12 +410,24 @@ fn ignored_refusals_line(
         Some(value) => format!("`{value}` as `{}`", first.declared_type),
         None => "a NULL in a column declared `NOT NULL`".to_string(),
     };
+    // A run's is named as a restore names it, by its statement's `;` line
+    // and its tuple's place there (`docs/design/decisions.md`, "D183").
+    let (at, offset) = match first.statement {
+        Some(place) => (
+            format!(
+                "in the statement ending on line {}, tuple {}",
+                block.address.line.after(place.end_lines).get(),
+                place.place + 1
+            ),
+            place.field,
+        ),
+        None => (format!("at COPY line {}", first.line), first.offset),
+    };
     format!(
         "column {column}, {} field(s) a parse under --postgres-invalid-values ignore went past, \
-         the first at COPY line {}: {value}, at offset {}",
+         the first {at}: {value}, at offset {}",
         ignored.count,
-        first.line,
-        block.address.data_offset + first.offset,
+        block.address.data_offset + offset,
     )
 }
 

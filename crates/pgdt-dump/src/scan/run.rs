@@ -154,6 +154,9 @@ impl From<Refusal> for Unwritten {
 pub struct RunEnd {
     /// Absolute file offset just past the last line it read.
     pub end_offset: u64,
+    /// The line `end_offset` is on: where a map spliced at the run's end
+    /// numbers lines from.
+    pub end_line: FileLine,
     /// The tuples it holds: each statement's, a statement the reader refuses
     /// counting those before the token refusing it, and a resumed run's those
     /// before its checkpoint, which it never handed on.
@@ -427,6 +430,8 @@ pub(super) struct Run {
     findings: Findings,
     /// Just past the last line it read.
     pub end: u64,
+    /// The line [`Self::end`] is on.
+    pub end_line: FileLine,
     /// The tuples of the statement in flight closed so far.
     place: u64,
     /// The `(` of the tuple the last line it read ended inside, and the line
@@ -710,6 +715,7 @@ impl Run {
             founding: Founding::default(),
             findings: Findings::default(),
             end: 0,
+            end_line: start.line,
             place: 0,
             open_tuple: None,
             statement_line: start.line,
@@ -811,7 +817,7 @@ impl Run {
     /// lines are the next entry's, so it ends at the first it reads.
     pub fn without_statement(start: &RunStart) -> Self {
         let run = Self::new(start, Box::default());
-        Self { end: start.offset, statementless: true, ..run }
+        Self { end: start.offset, end_line: start.line, statementless: true, ..run }
     }
 
     /// Say what its table declares, `None` where the DDL declares no such
