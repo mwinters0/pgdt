@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD192 -->
+rather than being deleted. <!-- deficiency-watermark: KD193 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -647,3 +647,9 @@ than reading as a phase nobody has sliced.
   `"char"` column is refused, where a restore on 13 or 14 stores its first
   byte. No `pg_dump` writes one. **(c) unowned**; promoted by a hand-written
   run reaching a user. Detail: `crates/pgdt-codec/src/bare_number.rs`.
+
+- **KD193** — an `INSERT` run a read could contradict is re-read by every
+  back-fill whose request tracks its table and re-checked by every strict
+  parse, the one mapping it included, nothing in its record saying its rows
+  were read. **(c) unowned**; promoted by such runs slowing a parse over a
+  complete cache. Detail: `crates/pgdt-mapping/src/backfill.rs`.

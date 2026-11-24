@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::BlockRecordExt;
 use crate::{
     ArrayShape, BlockCensus, BlockRecord, BlockStatistics, ColumnRefusals, FieldRefusal,
-    GroupSizing, IgnoredRefusals,
+    GroupSizing, IgnoredRefusals, RunCheckpoint,
 };
 
 /// Statistics of `group_size`, holding `columns` columns none gathered.
@@ -99,4 +99,40 @@ fn a_check_alone_records_only_that_it_checked() {
     let mut expected = held();
     expected.checked_in_full = true;
     assert_eq!(record, expected);
+}
+
+/// The checkpoint at `row`, each of its offsets read off the row.
+fn checkpoint(row: u64) -> RunCheckpoint {
+    RunCheckpoint { offset: row * 8, lines: row, row, statement: row * 8, head: 0, place: 0 }
+}
+
+/// **A run keeps every checkpoint either read placed**, each once, in file
+/// order, whichever read was the finer (`docs/design/decisions.md`, "D184").
+#[test]
+fn a_run_keeps_every_checkpoint_either_read_placed() {
+    let at = |rows: &[u64]| rows.iter().map(|&row| checkpoint(row)).collect::<Vec<_>>();
+    for (held, read) in
+        [(at(&[4]), at(&[2, 4, 6])), (at(&[2, 4, 6]), at(&[4])), (at(&[]), at(&[3]))]
+    {
+        let mut record = BlockRecord { checkpoints: held.clone(), ..BlockRecord::default() };
+        let read = BlockRecord { checkpoints: read.clone(), ..BlockRecord::default() };
+        record.merge(read.clone(), true);
+        let mut rows: Vec<u64> = held.iter().chain(&read.checkpoints).map(|c| c.row).collect();
+        rows.sort_unstable();
+        rows.dedup();
+        assert_eq!(record.checkpoints, at(&rows), "{held:?} with {:?}", read.checkpoints);
+    }
+}
+
+/// **A gathering read of a run keeping nothing records the fields it went
+/// past**, all such a run keeps (`docs/design/decisions.md`, "D182").
+#[test]
+fn a_run_keeping_nothing_records_the_fields_its_read_went_past() {
+    let mut record = BlockRecord::default();
+    let read = BlockRecord {
+        ignored_refusals: Some(Box::new(refused(0, 2, 2))),
+        ..BlockRecord::default()
+    };
+    assert_eq!(record.merge(read, true), None);
+    assert_eq!(record.ignored_refusals.as_deref(), Some(&refused(0, 2, 2)));
 }

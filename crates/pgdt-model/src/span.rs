@@ -12,7 +12,8 @@ use pgdt_core::internal::StatisticsScope;
 use crate::diagnostic::DiagnosticExt;
 use crate::{
     ArrayShape, Block, BlockAddress, BlockRecord, BlockStatistics, DataBlock, DatabaseMetadata,
-    Diagnostic, DumpIndex, FileLine, IgnoredRefusals, RowSyntax, Span, SpanBody, Unrepresentable,
+    Diagnostic, DumpIndex, FileLine, IgnoredRefusals, RowSyntax, RunCheckpoint, Span, SpanBody,
+    Unrepresentable,
 };
 
 /// Per-span cap on stored text (`docs/design/decisions.md`, "D30") — a whole
@@ -113,8 +114,11 @@ pub trait BlockRecordExt {
     /// statistics fitted or not; a check alone records only that it
     /// checked. A read that declined keeps the statistics the block held and
     /// records the allowance beside them (D85); one that gathered replaces
-    /// them and clears an earlier decline. Either merges the fields it went
-    /// past ([`IgnoredRefusals::merge`]).
+    /// them and clears an earlier decline. Each merges the fields it went
+    /// past ([`IgnoredRefusals::merge`]), as a gathering read of an `INSERT`
+    /// run a read could contradict does, all it keeps (D182); and an `INSERT`
+    /// run keeps the checkpoints either read placed, a finer read's adding to
+    /// a coarser's (D184).
     ///
     /// Answers the heap bytes of the statistics a gathered read replaced,
     /// `Some(0)` where the block held none, and `None` where it replaced
@@ -129,6 +133,7 @@ impl BlockRecordExt for BlockRecord {
             self.census = read.census;
         }
         self.checked_in_full |= read.checked_in_full;
+        merge_checkpoints(&mut self.checkpoints, read.checkpoints);
         // deficiency: KD189 — the read's boxed ignored refusals, allocated
         // inside a statistics scope, are unboxed and so freed before this one
         // is entered, so an introspecting build bills their free to no scope.
@@ -150,10 +155,46 @@ impl BlockRecordExt for BlockRecord {
             merge_ignored(&mut self.ignored_refusals, ignored);
             Some(replaced)
         } else {
-            // A check alone gathered nothing and declined nothing.
+            // A check alone gathered nothing and declined nothing, and
+            // records only that it checked; a gathering read of a run keeping
+            // nothing kept the fields it went past (D182).
+            if gathered {
+                merge_ignored(&mut self.ignored_refusals, ignored);
+            }
             None
         }
     }
+}
+
+/// Every checkpoint `held` or `read` holds, each once, in file order: a run's
+/// tuple is the same checkpoint whichever read placed it, and a read in finer
+/// windows places every one a coarser read does (D181, D184).
+fn merge_checkpoints(held: &mut Vec<RunCheckpoint>, read: Vec<RunCheckpoint>) {
+    if read.len() <= held.len()
+        && read.iter().all(|c| held.binary_search_by_key(&c.row, |h| h.row).is_ok())
+    {
+        return;
+    }
+    let mut merged = Vec::with_capacity(held.len() + read.len());
+    let (mut held_in, mut read_in) =
+        (std::mem::take(held).into_iter().peekable(), read.into_iter().peekable());
+    loop {
+        let next = match (held_in.peek(), read_in.peek()) {
+            (Some(h), Some(r)) if h.row < r.row => held_in.next(),
+            (Some(h), Some(r)) if h.row > r.row => read_in.next(),
+            (Some(_), Some(_)) => {
+                read_in.next();
+                held_in.next()
+            }
+            (Some(_), None) => held_in.next(),
+            (None, _) => read_in.next(),
+        };
+        match next {
+            Some(checkpoint) => merged.push(checkpoint),
+            None => break,
+        }
+    }
+    *held = merged;
 }
 
 /// [`IgnoredRefusals::merge`] over a record's boxed field.
@@ -472,13 +513,13 @@ impl DumpIndex {
             .map(|(_, block)| block)
     }
 
-    /// The heap every block's statistics hold
+    /// The heap every block's statistics hold, a run's among them
     /// ([`BlockStatistics::heap_bytes`]) — what a mapping pass bills
     /// for the statistics a cache handed it, and what a caller holding this
     /// map resident bills for keeping them.
     pub fn statistics_heap_bytes(&self) -> u64 {
-        self.blocks()
-            .filter_map(|block| block.record.statistics.as_deref())
+        self.blocks_and_runs_held()
+            .filter_map(|(_, block, _)| block.record.statistics.as_deref())
             .map(BlockStatistics::heap_bytes)
             .sum()
     }

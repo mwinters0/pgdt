@@ -30,9 +30,8 @@ The mechanism is D182.
   releases its charge rather than crediting `Term::Retained`. It never
   reaches `finish`'s groups-hold-every-row assertion, which a short run's
   observer would fail because its unwritten tuples were never handed over.
-- **Nothing reads a short run's `ignored_refusals` yet**: as for every run,
-  `whole_file::refuse_recorded` walks `DumpIndex::blocks`, which holds no
-  run (`8.4.4`, `8.5`).
+- **A short run's `ignored_refusals` fails a default parse over its cache**,
+  as every run's does ([`8.4.4`](roadmap-P8.4.4-backfill-run-notes.md)).
 
 ## Negative results
 

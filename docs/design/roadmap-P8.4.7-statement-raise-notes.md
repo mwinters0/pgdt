@@ -30,12 +30,10 @@ field in a run", earned by `8.4.3`'s split
   field's offset, and the value or `None` for a NULL. `FieldRefusal::into_error`
   and `IgnoredRefusals::error_for` take the block's address line, which
   `Recorder::new` and `open::open` now take beside the data offset.
-- **Nothing reads a run's recorded refusal yet**: `whole_file::refuse_recorded`
-  walks `DumpIndex::blocks`, which holds no run, so a default parse over a
-  cache whose ignoring parse went past a run's field does not fail. Its error
-  is the run's naming already (`run_rows.rs`,
-  `a_run_s_field_its_type_refuses_fails_a_data_level_parse`); the reader
-  meeting runs is `8.4.4`'s or `8.5`'s, as `info --detail`'s line for one is.
+- **A run's recorded refusal fails a default parse over its cache**:
+  `whole_file::refuse_recorded` walks runs
+  ([`8.4.4`](roadmap-P8.4.4-backfill-run-notes.md)), naming it as the read
+  did; `info --detail`'s line for one is `8.5`'s.
 
 ## Negative results
 

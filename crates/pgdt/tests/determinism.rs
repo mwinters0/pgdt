@@ -68,7 +68,7 @@ use pgdt_io::{
 };
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{DataBlock, PostgresInvalidValues, SpanBody};
+use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
 
 mod common;
@@ -207,30 +207,19 @@ fn every_fixture_gathers_the_same_statistics_at_every_stated_parallelism() {
 /// writes, byte for byte.** Each fixture is parsed at the metadata level, or
 /// at the default group size, and then parsed again asking for every statistic at
 /// [`TINY_GROUP`] bytes into the same cache, which re-reads every block —
-/// serially, and split by workers at a chunk the leader cuts at.
-///
-/// **A fixture whose map holds an `INSERT` run is held out while a back-fill
-/// passes a run by**: a gathering parse gathers a run's rows and places its
-/// checkpoints in windows of the size it states (`docs/design/decisions.md`,
-/// "D181", "D182"), and the back-fill keeps the run as a pass gathering
-/// nothing, or at another size, recorded it. Read off
-/// the gathered cache, since `pg_dumpall` and an omitting flag set write runs
-/// too.
-#[tokio::test]
-async fn every_fixture_backfills_to_the_cache_one_gathering_parse_writes() {
+/// serially, and split by workers at a chunk the leader cuts at. An `INSERT`
+/// run is re-read too, its checkpoints placed anew at the finer size
+/// (`docs/design/decisions.md`, "D181").
+#[test]
+fn every_fixture_backfills_to_the_cache_one_gathering_parse_writes() {
     let dir = tempfile::tempdir().unwrap();
     let legs: [(&[&str], &[&str]); 2] = [
         (&["--statistics-level", "metadata"], &["--jobs", "1"]),
         (&[], &["--jobs", "8", "--chunk-size", "64"]),
     ];
-    let mut compared = 0;
     for (n, fixture) in all_fixtures().iter().enumerate() {
         let gathered = dir.path().join(format!("{n}-gathered.pgdt"));
         let reference = gathered_cache_of(fixture, &gathered, &["--jobs", "1"]);
-        if holds_a_run(&gathered).await {
-            continue;
-        }
-        compared += 1;
         for (l, (first, second)) in legs.iter().enumerate() {
             let out = dir.path().join(format!("{n}-{l}-backfilled.pgdt"));
             parse_cache(fixture, &out, first, &["--jobs", "1"]);
@@ -238,18 +227,6 @@ async fn every_fixture_backfills_to_the_cache_one_gathering_parse_writes() {
             assert_same_cache(&got, &reference, fixture, second);
         }
     }
-    assert!(compared > 0, "every fixture was held out");
-}
-
-/// Whether the cache at `path` maps an `INSERT` run.
-async fn holds_a_run(path: &Path) -> bool {
-    let cache = pgdt_dump::cache::OfflineCache::new(path.to_path_buf());
-    let pgdt_dump::cache::CacheStatus::Loaded(loaded) = cache.load().await.unwrap() else {
-        panic!("{}: the cache a parse just wrote does not load", path.display());
-    };
-    loaded.index.spans.iter().any(|span| {
-        matches!(&span.body, SpanBody::Data(DataBlock::Rows(block)) if block.syntax.is_insert())
-    })
 }
 
 /// What one partition costs a plain source at the shipped chunk size — the

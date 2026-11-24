@@ -211,3 +211,15 @@ run's end, which a later shortfall's statement hides; the `;`'s offset, its line
 or the nearest checkpoint, a dump read to name a record; each row's field offsets copied to the observer, a
 refusal being rare. Code: `open::OpenRun::statement_end`, `Recorder::end_statement`, `Reader::place_tuple`. Evidence:
 `each_statement_of_a_run_ends_on_its_semicolon_s_line`, `crates/pgdt-mapping/tests/run_rows.rs`.
+
+### D184 A back-fill re-reads a run whole from its first statement, keeping every checkpoint either read placed
+`backfill::run` resumes the scanner at a run's `data_offset` under its tag's setting and its address's line (D179,
+D180), to the source's end, recording its rows through `OpenRun` under the re-read's policy (D170, D182), a gathering
+read stating its size (D181). One differing from the record in end, tuples, columns, longest hold or findings is
+`CachedBlockChanged`; the merge keeps every checkpoint either read placed. Why: a group's statistics need every row; a
+run ends at the first line not continuing it, which a grown run continues; a finer read places a superset of a
+coarser's, so the union is the finer whichever came first. Rejected: reading to the recorded end, blind to a grown run;
+the read's checkpoints replacing the record's, a coarser request losing a finer placement; a run keeping nothing
+skipped, its check and the fields it went past lost (`KD193`). Code: `reread_run`,
+`BlockRecordExt::merge`. Evidence: `tests/backfill_runs.rs`,
+`every_fixture_backfills_to_the_cache_one_gathering_parse_writes`.

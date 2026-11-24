@@ -1,5 +1,6 @@
-//! Re-reading blocks the map already holds: the statistics back-fill a pass
-//! makes after EOF, its reports, and the one block a caller back-fills.
+//! Re-reading blocks the map already holds, `INSERT` runs among them
+//! ([`run`]): the statistics back-fill a pass makes after EOF, its reports,
+//! and the one block a caller back-fills.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -10,7 +11,7 @@ use pgdt_dump::internal::{Drawing, FieldFold, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
 use pgdt_model::{
     Block, BlockId, BlockRecord, BlockStatistics, DataBlock, DumpIndex, DumpMetadata,
-    PostgresInvalidValues, RowSyntax, Span, SpanBody, StandardStrings,
+    PostgresInvalidValues, Span, SpanBody, StandardStrings,
     internal::{BlockRecordExt, Recorder},
 };
 
@@ -21,6 +22,8 @@ use crate::open::{OpenBlock, Policy, Reread, open};
 use crate::statistics::account::{StatisticsAccount, Term};
 use crate::statistics::density::BlockStatisticsExt;
 use crate::statistics::request::{StatisticsBackfill, StatisticsRequest};
+
+mod run;
 
 /// What [`backfill_statistics`] did.
 pub(crate) struct BackfillRun {
@@ -86,13 +89,17 @@ pub(crate) async fn backfill_statistics(
         .enumerate()
         .filter_map(|(at, span)| {
             let SpanBody::Data(DataBlock::Rows(block)) = &span.body else { return None };
-            // A run's rows are not `COPY` text, which a re-read reads.
-            if block.syntax != RowSyntax::Copy {
-                return None;
-            }
             let backfill = gathers
                 .then(|| statistics.backfill(block, metadata, span.database.as_deref(), allowance))
                 .flatten();
+            // deficiency: KD193 — a run a read could contradict keeps no
+            // statistics and is never checked in full (D182), and nothing in
+            // its record says a pass has read its rows, so every back-fill
+            // whose request tracks its table re-reads it and every strict
+            // parse re-checks it — the one that just mapped it included —
+            // finding what it found before. **(c) unowned**; promoted by such
+            // runs slowing a parse over a complete cache. The fix is a record
+            // of what the run's last read gathered and checked.
             let unchecked = strict && !block.record.checked_in_full;
             (backfill.is_some() || unchecked).then_some((at, backfill, unchecked))
         })
@@ -136,7 +143,7 @@ pub(crate) async fn backfill_statistics(
         let DumpIndex { spans, metadata, .. } = &mut *index;
         let Span { database, body, .. } = &mut spans[at];
         let SpanBody::Data(DataBlock::Rows(block)) = body else {
-            unreachable!("the positions were read off copy blocks of this span list");
+            unreachable!("the positions were read off blocks of this span list");
         };
         if !reader.fill(metadata.as_deref(), database.as_deref(), block, backfill).await? {
             ctx.save(index).await?;
@@ -173,7 +180,7 @@ pub(crate) async fn backfill_statistics(
 /// what it keeps rather than what it will fix.
 pub(crate) fn report_density_shortfall(statistics: &StatisticsRequest, index: &DumpIndex) {
     let Some(max_rows) = statistics.density_max_rows() else { return };
-    for block in index.blocks() {
+    for (_, block, _) in index.blocks_and_runs_held() {
         let Some(held) = block.record.statistics.as_deref() else { continue };
         if statistics.tracked_columns(&block.header).is_some() && held.breaks_max_rows(max_rows) {
             tracing::info!(
@@ -206,7 +213,7 @@ pub(crate) fn report_statistics_declines(
         return 0;
     }
     let mut declined = 0;
-    for block in index.blocks() {
+    for (_, block, _) in index.blocks_and_runs_held() {
         let Some(under) = block.record.statistics_declined else { continue };
         if statistics.tracked_columns(&block.header).is_none() {
             continue;
@@ -391,7 +398,9 @@ impl Rereads<'_> {
 /// finished: what a back-fill's read (`Rereads::reread`) and a query's census
 /// of a block mapped at the metadata level (`pgdt_query::Table::settle`,
 /// [`Reread::Censuses`]) both read, a field the observer refuses failing it.
-/// `None` is
+/// An `INSERT` run is read again from its first statement, on this loop,
+/// and checked against its record as a block is (`docs/design/decisions.md`,
+/// "D184"). `None` is
 /// `ctx`'s token stopping it first, by its flag or by a read it dropped, whichever
 /// reader made that read, and nothing else answers it; a block no
 /// longer ending where the map says is [`Error::CachedBlockChanged`], naming
@@ -416,6 +425,9 @@ pub async fn reread_rows(
     // One whose end is not known yet is read until it ends.
     if ctx.extent.exact().is_some_and(|size| block.address.end_offset > size) {
         return Err(moved());
+    }
+    if block.syntax.is_insert() {
+        return run::reread_run(ctx, (metadata, database), block, reread, moved).await;
     }
     let at = (block.address.data_offset, block.address.line);
     let OpenBlock { mut recorder, streams, offers_interior } =

@@ -289,9 +289,9 @@ async fn map_file_watched(
     // across the splice: what a back-fill replaces leaves this term, and what
     // this run gathered leaves `Term::Retained` instead.
     let loaded: HashSet<BlockId> = index
-        .blocks()
-        .filter(|block| block.record.statistics.is_some())
-        .map(|block| block.address.id())
+        .blocks_and_runs_held()
+        .filter(|(_, block, _)| block.record.statistics.is_some())
+        .map(|(_, block, _)| block.address.id())
         .collect();
     // The diagnostics about the cache *file* rather than about the map — what
     // the load said about its identity; the rest are the derived ones,
@@ -480,7 +480,7 @@ fn announce_statistics_held(account: &StatisticsAccount) -> StatisticsHeld {
 
 /// **Fail a parse refusing the fields PostgreSQL refuses at the first such
 /// field `index` records an earlier parse went past**
-/// ([`BlockRecord::ignored_refusals`](pgdt_model::BlockRecord::ignored_refusals)), in file order, in a column `statistics`
+/// ([`BlockRecord::ignored_refusals`](pgdt_model::BlockRecord::ignored_refusals)), in file order, a run's among them, in a column `statistics`
 /// tracks — before anything is read, the cache being as much the dump's
 /// account as a re-read of the block would be, so the verdict does not depend
 /// on which run gathered it. A column the request leaves at the metadata
@@ -502,7 +502,7 @@ fn refuse_recorded(
     }
     // Only a cache read from a file can hold a record.
     let CacheMode::Enabled { path, .. } = cache else { return Ok(()) };
-    let refused = index.blocks().find_map(|block| {
+    let refused = index.blocks_and_runs_held().find_map(|(_, block, _)| {
         let recorded = block.record.ignored_refusals.as_deref()?;
         let tracked = statistics.tracked_columns(&block.header)?;
         let at = (block.address.data_offset, block.address.line.get());

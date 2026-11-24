@@ -39,7 +39,7 @@ of its rows (D182).
   being its known difference.
 - **Nothing reads a run's record yet**: runs are out of the block accessors,
   so `info --detail`, pruning and the provider meet none (`8.5`). A back-fill
-  passes runs by (`8.4.4`), so `determinism.rs`'s carve-out stands.
+  re-reads one ([`8.4.4`](roadmap-P8.4.4-backfill-run-notes.md)).
 
 ## Negative results
 

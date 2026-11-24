@@ -29,9 +29,9 @@ which is the spacing.
 - **The eager pass (`pgdt_fixtures::build_map`) states nothing**, gathering
   nothing, and places a run at the spacing; a parallel piece (`8.7`) calls
   `run_group_size` as the serial pass does.
-- **`determinism.rs`'s back-fill comparison holds out every fixture whose
-  gathered cache maps a run** (`every_fixture_backfills_to_the_cache_one_gathering_parse_writes`,
-  `holds_a_run`); `8.4.4`, re-reading a run in a back-fill, lifts it.
+- **`determinism.rs`'s back-fill comparison compares every fixture again**
+  (`every_fixture_backfills_to_the_cache_one_gathering_parse_writes`), the
+  back-fill re-reading a run ([`8.4.4`](roadmap-P8.4.4-backfill-run-notes.md)).
 
 ## Negative results
 
