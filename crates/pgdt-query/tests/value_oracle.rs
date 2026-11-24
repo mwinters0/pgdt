@@ -43,7 +43,7 @@ use common::{Cold, VERSIONS, fixtures_root, types_fixture};
 
 /// Every `types` flag set a typed read can be asked of, `default` first: all
 /// but the one carrying no DDL and those writing their rows as `INSERT`s
-/// (`INSERT_FLAG_SETS`), whose runs no read takes yet.
+/// (`INSERT_FLAG_SETS`), which `run_reads.rs` holds to `default`'s reads.
 const FLAG_SETS: &[&str] = &[
     "default",
     "binary-upgrade",

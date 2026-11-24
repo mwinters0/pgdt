@@ -729,52 +729,46 @@ async fn a_registration_s_uncollated_columns_are_one_finding() {
 /// A sink hearing nothing, for a table whose findings nothing here reads.
 fn ignore(_: &dyn pgdt_model::Finding) {}
 
-/// **A table reaching an `INSERT` run is refused by name**: over an
-/// `--inserts` dump, read with its descendants, every table the dump lists is
-/// one [`RefusedTable`] finding and none is listed, and `STORED AS PGDUMP`
-/// naming one refuses with the library's [`pgdt_core::Error::InsertRuns`].
+/// **A table reaching an `INSERT` run is read as one reaching `COPY` blocks
+/// is**: over an `--inserts` dump, read with its descendants, every table the
+/// dump lists is registered and none refused, each answering `COUNT(*)` as
+/// its `COPY` dump's does, and `STORED AS PGDUMP` naming one reads it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_table_reaching_an_insert_run_is_refused_by_name() {
+async fn a_table_reaching_an_insert_run_is_read() {
     let dir = tempfile::tempdir().unwrap();
-    let copy =
-        parsed_copy(&fixture("inheritance", "inserts"), dir.path(), &StatisticsRequest::DATA).await;
-    let location = copy.to_str().unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&copy).unwrap());
-    let cache = CacheMode::enabled(cache::colocated_path(&copy));
-    let library = Dump::opened(cache.open_source(source).await.unwrap()).await.unwrap();
-    let listed: BTreeSet<String> =
-        library.tables().iter().map(|table| format!("shop.{}", table.qualified_name())).collect();
-    assert!(listed.contains("shop.public.animal"), "{listed:?}");
-    let dump = PgDump::open(location, PgDumpOptions::default()).await.unwrap();
-    let heard = Arc::new(Heard::default());
-    let ctx = SessionContext::new();
-    register_dump(&ctx, Some("shop"), &dump, Arc::clone(&heard) as _).unwrap();
-    let refused: BTreeSet<String> = heard
-        .take()
-        .into_iter()
-        .filter(|(_, _, channel)| *channel == "refused")
-        .map(|(_, message, _)| {
-            assert!(message.contains("written as INSERT statements"), "{message}");
-            message.split_once(": ").unwrap().0.to_string()
-        })
-        .collect();
-    assert_eq!(refused, listed);
-    let catalog = ctx.catalog("shop").unwrap();
-    assert!(
-        catalog.schema_names().iter().all(|s| catalog.schema(s).unwrap().table_names().is_empty())
-    );
-    let err = rows(&ctx, "SELECT * FROM shop.public.animal").await.unwrap_err();
-    assert!(err.contains("not found"), "{err}");
-
-    register_table_factory(&ctx, Arc::new(|_: &dyn Finding| {}), StrictIdentity::ADVISORY, None);
-    let create = format!(
-        "CREATE EXTERNAL TABLE a STORED AS PGDUMP LOCATION '{location}' \
-         OPTIONS ('pgdump.table' 'animal', 'pgdump.inheritance' 'only')"
-    );
-    let err = ctx.sql(&create).await.map(|_| ()).unwrap_err();
-    assert!(
-        matches!(library_error(&err), pgdt_core::Error::InsertRuns { table, header_offsets }
-            if table == "public.animal" && header_offsets.len() == 1),
-        "{err}"
-    );
+    let mut counts = Vec::new();
+    for flag_set in ["default", "inserts"] {
+        let at = dir.path().join(flag_set);
+        std::fs::create_dir(&at).unwrap();
+        let copy =
+            parsed_copy(&fixture("inheritance", flag_set), &at, &StatisticsRequest::DATA).await;
+        let location = copy.to_str().unwrap();
+        let dump = PgDump::open(location, PgDumpOptions::default()).await.unwrap();
+        let heard = Arc::new(Heard::default());
+        let ctx = SessionContext::new();
+        register_dump(&ctx, Some("shop"), &dump, Arc::clone(&heard) as _).unwrap();
+        let refused: Vec<_> =
+            heard.take().into_iter().filter(|(_, _, channel)| *channel == "refused").collect();
+        assert!(refused.is_empty(), "{flag_set}: {refused:?}");
+        let mut answered = Vec::new();
+        for table in dump.tables() {
+            let sql = format!("SELECT COUNT(*) FROM shop.{}", table.qualified_name());
+            answered.push((table.qualified_name(), rows(&ctx, &sql).await.unwrap()));
+        }
+        register_table_factory(
+            &ctx,
+            Arc::new(|_: &dyn Finding| {}),
+            StrictIdentity::ADVISORY,
+            None,
+        );
+        let create = format!(
+            "CREATE EXTERNAL TABLE a STORED AS PGDUMP LOCATION '{location}' \
+             OPTIONS ('pgdump.table' 'animal', 'pgdump.inheritance' 'only')"
+        );
+        ctx.sql(&create).await.unwrap();
+        answered.push(("a".to_owned(), rows(&ctx, "SELECT COUNT(*) FROM a").await.unwrap()));
+        counts.push(answered);
+    }
+    assert!(counts[0].len() > 1);
+    assert_eq!(counts[1], counts[0]);
 }

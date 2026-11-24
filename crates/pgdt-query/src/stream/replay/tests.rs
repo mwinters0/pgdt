@@ -91,8 +91,7 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     let open = |header: &BlockHeader, block: &Block| {
         activate(
             block.address.id(),
-            header.clone(),
-            block.address.header_offset,
+            (header.clone(), block.address.header_offset, block.syntax),
             database.clone(),
             &plan,
             8192,

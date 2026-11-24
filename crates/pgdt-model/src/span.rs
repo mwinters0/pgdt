@@ -403,7 +403,8 @@ impl DumpIndex {
 
     /// [`Self::blocks_held`] with the `INSERT` runs, the blocks of
     /// [`RowSyntax::Insert`] the other block accessors leave out, in file order
-    /// among them: what a reader refusing a run's table reaches one by.
+    /// among them: what a reader taught runs — a query's, the TimescaleDB
+    /// catalog's — reaches one by.
     pub fn blocks_and_runs_held(
         &self,
     ) -> impl Iterator<Item = (Option<&str>, &Block, Option<TableName>)> {

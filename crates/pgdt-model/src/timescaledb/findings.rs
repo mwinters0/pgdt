@@ -97,15 +97,15 @@ pub fn compressed_chunks(hypertable: &Hypertable) -> Vec<String> {
 }
 
 /// **The rows `hypertable`'s root holds of its own**, every block of it in
-/// `database` summed: what its finding counts where there are any, a root
+/// `database` summed, an `INSERT` run's among them: what its finding counts where there are any, a root
 /// holding none answering as the server's reads do, and what a read of it
 /// says it includes (`docs/design/decisions.md`, "D135").
 // timescaledb: TS8 — a restore holds the root's rows, and TimescaleDB's planner never reads them.
 pub fn root_rows(index: &DumpIndex, database: Option<&str>, hypertable: &str) -> u64 {
     index
-        .blocks_with_database()
-        .filter(|(db, block)| *db == database && block.header.qualified_name() == hypertable)
-        .map(|(_, block)| block.record.row_count)
+        .blocks_and_runs_held()
+        .filter(|(db, block, _)| *db == database && block.header.qualified_name() == hypertable)
+        .map(|(_, block, _)| block.record.row_count)
         .sum()
 }
 

@@ -11,8 +11,8 @@ use crate::{Block, DumpIndex};
 /// The extension's name, as `CREATE EXTENSION` writes it.
 pub const EXTENSION: &str = "timescaledb";
 
-/// One database's catalog blocks, by table: every block's header, and the
-/// rows of those a pass recorded.
+/// One database's catalog blocks, by table: every block's header, an
+/// `INSERT` run's among them, and the rows of those a pass recorded.
 pub(super) struct Catalog<'a> {
     pub(super) extension: bool,
     pub(super) tables: BTreeMap<&'a str, Vec<&'a Block>>,
@@ -24,7 +24,7 @@ impl<'a> Catalog<'a> {
         let extension =
             index.ddl(database).is_some_and(|db| db.extensions.iter().any(|e| e.name == EXTENSION));
         let mut tables: BTreeMap<&str, Vec<&Block>> = BTreeMap::new();
-        for (db, block) in index.blocks_with_database() {
+        for (db, block, _) in index.blocks_and_runs_held() {
             if db == database && block.header.schema.as_deref() == Some(CATALOG_SCHEMA) {
                 tables.entry(block.header.table.as_str()).or_default().push(block);
             }

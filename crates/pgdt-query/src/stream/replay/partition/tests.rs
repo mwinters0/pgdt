@@ -324,6 +324,7 @@ fn sub_streams_get_contiguous_runs_balanced_by_bytes() {
     let piece = |start: u64, limit: u64| Segment {
         header: block.header.clone(),
         address: block.address,
+        syntax: block.syntax,
         start,
         limit,
         entry: SegmentEntry::Interior,

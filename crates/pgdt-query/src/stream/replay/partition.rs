@@ -266,7 +266,7 @@ pub(super) fn plan_partitions(
 }
 
 /// Cut `matches` — each whole, or the runs of row groups `kept` holds of it —
-/// into the pieces each block's `advice` permits, and group them into at most
+/// into the pieces each block's `advice` permits, an `INSERT` run never cut, and group them into at most
 /// `workers` sub-streams ([`distribute`]), byte-balanced over what they read.
 pub(in crate::stream) fn cut_blocks(
     matches: &[Block],
@@ -280,6 +280,16 @@ pub(in crate::stream) fn cut_blocks(
             Some(max) => workers.min(max),
             None => workers,
         };
+        // An `INSERT` run is read whole, from its first `INSERT INTO`, or
+        // not at all where its statistics keep none of its groups
+        // (`docs/design/decisions.md`, "D185").
+        if block.syntax.is_insert() {
+            if kept.get(&block.address.id()).is_none_or(|runs| !runs.is_empty()) {
+                let (start, end) = (block.address.header_offset, block.address.end_offset);
+                segments.push(Segment::new(block, start, end, SegmentEntry::Header));
+            }
+            continue;
+        }
         // A pruned block's runs are cut instead of its data, each into a
         // share of `want` proportional to its bytes, so the readers are
         // balanced over what remains to be read.

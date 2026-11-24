@@ -1,19 +1,20 @@
-//! One contiguous piece of one `COPY` block a sub-stream replays, and where
-//! a piece's first row starts.
+//! One contiguous piece of one block a sub-stream replays, and where a
+//! piece's first row starts.
 
 use std::ops::Range;
 
 use pgdt_core::BlockHeader;
 use pgdt_core::Result;
 use pgdt_io::ByteRangeSource;
-use pgdt_model::{Block, BlockAddress};
+use pgdt_model::{Block, BlockAddress, RowSyntax};
 
 /// What state a [`Segment`]'s scanner starts in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::stream) enum SegmentEntry {
     /// Outside a block, at [`Segment::start`] — the `COPY` header line for a
     /// whole block, so the header the scanner reads is what resolves the
-    /// schema. Also how a [`ResumeToken`](crate::stream::resume::ResumeToken) that paused *between* blocks
+    /// schema, or an `INSERT` run's first `INSERT INTO`, which is read only
+    /// so. Also how a [`ResumeToken`](crate::stream::resume::ResumeToken) that paused *between* blocks
     /// re-enters.
     Header,
     /// Inside the block's data: reading begins at the first row boundary
@@ -22,7 +23,9 @@ pub(in crate::stream) enum SegmentEntry {
     Interior,
 }
 
-/// One contiguous piece of one `COPY` block that a sub-stream replays.
+/// One contiguous piece of one block that a sub-stream replays: a `COPY`
+/// block's, or an `INSERT` run's whole, which no piece starts inside
+/// (`docs/design/decisions.md`, "D185").
 ///
 /// **The two offsets are not a byte range, and the difference is what makes
 /// the pieces tile** (`docs/design/decisions.md`, "D51"). `start` is where the
@@ -46,6 +49,8 @@ pub(in crate::stream) struct Segment {
     /// it — and a plan's cuts, which a dynamic filter's cut copies again, hold
     /// a segment per piece.
     pub(in crate::stream) address: BlockAddress,
+    /// How that block's rows are written, which a run's reader resumes under.
+    pub(in crate::stream) syntax: RowSyntax,
     pub(in crate::stream) start: u64,
     pub(in crate::stream) limit: u64,
     pub(in crate::stream) entry: SegmentEntry,
@@ -59,8 +64,8 @@ impl Segment {
         limit: u64,
         entry: SegmentEntry,
     ) -> Self {
-        let (header, address) = (block.header.clone(), block.address);
-        Segment { header, address, start, limit, entry }
+        let (header, address, syntax) = (block.header.clone(), block.address, block.syntax);
+        Segment { header, address, syntax, start, limit, entry }
     }
 
     /// The piece of `block` replaying `run`, a range in segment terms: the
@@ -78,13 +83,15 @@ impl Segment {
     /// This piece as a stream resuming at `offset` — a row's start, or 0 —
     /// replays it: `None` where every row it owns lies before `offset`, and
     /// starting at `offset`'s row where the piece began before it. A piece
-    /// begun at its block's header is then entered inside the data.
+    /// begun at its block's header is then entered inside the data — but an
+    /// `INSERT` run's, which is entered at its start, the replay passing by
+    /// the tuples the token says were read.
     pub(in crate::stream) fn resumed_at(mut self, offset: u64) -> Option<Self> {
         let Some(search) = offset.checked_sub(1) else { return Some(self) };
         if self.limit < offset {
             return None;
         }
-        if self.start < search {
+        if self.start < search && !self.syntax.is_insert() {
             self.start = search;
             self.entry = SegmentEntry::Interior;
         }
@@ -95,8 +102,9 @@ impl Segment {
     /// inside its data ([`DynamicRead::at_row`](super::dynamic::DynamicRead::at_row)): entered there, its limit
     /// unchanged.
     pub(in crate::stream) fn rest_from(&self, start: u64) -> Self {
-        let (header, address) = (self.header.clone(), self.address);
-        Segment { header, address, start, limit: self.limit, entry: SegmentEntry::Interior }
+        debug_assert!(!self.syntax.is_insert(), "a run is entered at its start alone");
+        let (header, address, syntax) = (self.header.clone(), self.address, self.syntax);
+        Segment { header, address, syntax, start, limit: self.limit, entry: SegmentEntry::Interior }
     }
 
     /// The bytes this piece is responsible for, for balancing sub-streams

@@ -1,8 +1,8 @@
 //! Pass 2, for one sub-stream: replaying its segments in file order, and a
-//! block made active — at a `COPY` header the scanner read, inside a block
-//! where a piece of it starts (a partition's, a pruned run's, or one a
-//! dynamic filter skips to), or where a token resumes — with what the loop
-//! records of where it is.
+//! block made active — at a `COPY` header or an `INSERT` run's first
+//! statement the scanner read, inside a block where a piece of it starts (a
+//! partition's, a pruned run's, or one a dynamic filter skips to), or where a
+//! token resumes — with what the loop records of where it is.
 
 pub(super) mod dynamic;
 pub(super) mod partition;
@@ -16,13 +16,15 @@ use arrow::array::RecordBatch;
 use async_stream::try_stream;
 use futures::Stream;
 
+use pgdt_codec::SchemaMode;
 use pgdt_core::BlockHeader;
-use pgdt_core::Result;
 use pgdt_core::internal::{RawRow, RowSplit, validated_prefix};
+use pgdt_core::{Error, Result};
 use pgdt_dump::internal::{Drawing, announce_read_loop};
-use pgdt_dump::{ChunkedScanner, Event, Row, Scanner};
+use pgdt_dump::{ChunkedScanner, Event, Row, RunRow, RunTuple, Scanner};
 use pgdt_io::{Admission, ByteRangeSource, Holder, Ledger};
-use pgdt_model::{BlockId, FileLine, StandardStrings};
+use pgdt_mapping::internal::open_run;
+use pgdt_model::{BlockId, FileLine, RowSyntax, StandardStrings};
 
 use self::dynamic::{DynamicRead, Skip};
 use self::plan::{ReplayPlan, charged, resolve_for_query};
@@ -34,9 +36,9 @@ use crate::batch::{RetainedChunks, RowBatcher};
 use crate::predicate::ResolvedExpr;
 use crate::prune::SortedStop;
 
-/// What a replay's scanner resumes under: the blocks it reads are `COPY`
-/// blocks, the accessors holding no run, and no
-/// `standard_conforming_strings` reads a `COPY` row.
+/// What a replay's scanner resumes under at a `COPY` block, whose rows no
+/// `standard_conforming_strings` reads; an `INSERT` run's is its tag's
+/// (`docs/design/decisions.md`, "D179").
 const COPY_ONLY: StandardStrings = StandardStrings::On;
 
 /// What a replay's scanner numbers lines from where it resumes inside a
@@ -114,6 +116,8 @@ pub(super) fn replay<'a>(
         let read = plan.read;
         let query_options = &plan.query_options;
         let semantics = query_options.semantics;
+        // A field read verbatim is refused by nothing ([`refused_read`]).
+        let typed = query_options.schema_mode != SchemaMode::Strings;
 
         // The chunk length every segment's replay repeats, announced once for
         // the whole sub-stream. The budget is the replay's own arrangement's:
@@ -129,17 +133,25 @@ pub(super) fn replay<'a>(
 
         let mut emits =
             Emits::new(&shared, resume.as_ref().map_or(0, |t| t.rows_emitted), fingerprint);
-        // Where a token paused inside a block, and which block: its scanner
-        // resumes the first segment only where that segment holds the pause.
-        let paused_in = resume
-            .as_ref()
-            .and_then(|t| t.in_copy.as_ref().map(|in_copy| (t.offset, in_copy.block)));
+        // Where a token paused inside a `COPY` block, and which block: its
+        // scanner resumes the first segment only where that segment holds the
+        // pause.
+        let in_copy = resume.as_ref().and_then(|t| t.in_copy.as_ref().map(|ic| (t, ic)));
+        let paused_in = in_copy
+            .filter(|(_, in_copy)| !in_copy.in_run)
+            .map(|(token, in_copy)| (token.offset, in_copy.block));
+        // Where one paused inside an `INSERT` run: the run is read again from
+        // its start, the tuples read before the pause passed by
+        // (`docs/design/decisions.md`, "D185").
+        let mut run_skip = in_copy
+            .filter(|(_, in_copy)| in_copy.in_run)
+            .map(|(_, in_copy)| (in_copy.block, in_copy.rows_in_block));
 
         // Only the first segment can start mid-row (a resumed stream paused
         // between two of one block's rows); its scanner and in-flight batcher
         // are prebuilt here.
         let (mut active, mut first_scanner) = match &resume {
-            Some(token) if token.in_copy.is_some() => {
+            Some(token) if paused_in.is_some() => {
                 let (scanner, active) = resume_state(token, &plan, max_rows)?;
                 (active, Some(scanner))
             }
@@ -181,8 +193,10 @@ pub(super) fn replay<'a>(
             let block_database = plan.database.clone();
             let stop = plan.stops.get(&id);
             if let Some(dynamic) = dynamic.as_mut() {
-                dynamic.enter(header, &address, &plan);
+                dynamic.enter((header, &address, segment.syntax), &plan);
             }
+            // The tuples of this segment's run a token paused past.
+            let skip = run_skip.take().filter(|(paused, _)| *paused == id).map_or(0, |(_, n)| n);
 
             let resumes_here = paused_in.is_some_and(|(offset, paused)| {
                 paused == id
@@ -200,9 +214,14 @@ pub(super) fn replay<'a>(
                 Some(scanner) => scanner,
                 None => match segment.entry {
                     SegmentEntry::Header => {
-                        Scanner::resume(segment.start, None, COPY_ONLY, address.line)
+                        let strings = match segment.syntax {
+                            RowSyntax::Insert { strings } => strings,
+                            RowSyntax::Copy => COPY_ONLY,
+                        };
+                        Scanner::resume(segment.start, None, strings, address.line)
                     }
                     SegmentEntry::Interior => {
+                        debug_assert!(!segment.syntax.is_insert(), "a run is entered at its start");
                         // Where this piece's first row starts — and whether
                         // it has one at all. A row starting past its limit is
                         // the next piece's, so the search ends there: a piece
@@ -232,8 +251,7 @@ pub(super) fn replay<'a>(
                         // comes off the map's own copy of it.
                         active = Some(activate(
                             id,
-                            header.clone(),
-                            address.header_offset,
+                            (header.clone(), address.header_offset, RowSyntax::Copy),
                             block_database.clone(),
                             &plan,
                             max_rows,
@@ -338,14 +356,17 @@ pub(super) fn replay<'a>(
                 while let Some(event) = chunk.next_event()? {
                     // Whether the scanner now stands at a row's start
                     // inside the block's data, and whether a row was taken.
-                    let counted = matches!(event, Event::Row(_) | Event::StreamedRow(_));
-                    let at_row = counted || matches!(event, Event::CopyStart(_));
+                    let counted = matches!(
+                        event,
+                        Event::Row(_) | Event::StreamedRow(_) | Event::RunTuple(_)
+                    );
+                    let at_row =
+                        counted || matches!(event, Event::CopyStart(_) | Event::RunStart(_));
                     match event {
                         Event::CopyStart(start) => {
                             let opened = activate(
                                 start.id(),
-                                start.header,
-                                start.header_offset,
+                                (start.header, start.header_offset, RowSyntax::Copy),
                                 block_database.clone(),
                                 &plan,
                                 max_rows,
@@ -427,8 +448,8 @@ pub(super) fn replay<'a>(
                                     // pause there resumes at its row, which
                                     // is counted as read and is the next.
                                     if open.batcher.cuts_before(raw, &mut split) {
-                                        let read = chunk.scanner().in_copy_rows().unwrap_or(1);
-                                        let in_copy = open.in_copy(read - 1);
+                                        let read = open.rows_read(chunk.scanner());
+                                        let in_copy = open.in_copy(read.saturating_sub(1));
                                         yield emits.emit(
                                             &mut open.batcher,
                                             &mut chunks,
@@ -500,23 +521,172 @@ pub(super) fn replay<'a>(
                                 )?;
                             }
                         }
+                        // An `INSERT` run's segment is the whole run, entered
+                        // at its first statement: its table declared as the
+                        // pass that mapped it declared it, so its tuples are
+                        // written in the columns its block lists.
+                        Event::RunStart(start) => {
+                            if start.offset != address.data_offset {
+                                Err(moved(address.header_offset))?;
+                            }
+                            let metadata = plan.metadata.as_deref();
+                            let qualified = start.qualified_name();
+                            let database = block_database.as_deref();
+                            chunk.declare_run(open_run(&qualified, metadata, database));
+                            let mut opened = activate(
+                                id,
+                                (header.clone(), address.header_offset, segment.syntax),
+                                block_database.clone(),
+                                &plan,
+                                max_rows,
+                            )?;
+                            if let Some(run) = opened.run.as_mut() {
+                                run.skip = skip;
+                            }
+                            active = Some(opened);
+                        }
+                        Event::RunTuple(tuple) => {
+                            let Some(open) = active.as_mut() else { continue };
+                            let Some(run) = open.run.as_mut() else { continue };
+                            run.tuples += 1;
+                            if run.skip > 0 {
+                                run.skip -= 1;
+                                continue;
+                            }
+                            // A statement holding a refused field is failed
+                            // as it closes; its later rows are not read.
+                            if run.refused.is_some() {
+                                continue;
+                            }
+                            if !run.founded {
+                                if chunk.run_columns().as_ref() != Some(&header.columns) {
+                                    Err(moved(address.header_offset))?;
+                                }
+                                run.founded = true;
+                            }
+                            let row = match chunk.run_row() {
+                                Some(Ok(row)) => row,
+                                // The table read refused a run holding one
+                                // (`Refused::Unread`), so the run moved.
+                                Some(Err(_)) | None => Err(moved(address.header_offset))?,
+                            };
+                            split.restart();
+                            let refused = typed
+                                .then(|| {
+                                    let dynamic = dynamic.as_ref();
+                                    refused_read(open, &row, &tuple, &mut split, dynamic)
+                                })
+                                .flatten();
+                            if let Some(refused) = refused {
+                                if let Some(run) = open.run.as_mut() {
+                                    run.refused = Some(refused);
+                                }
+                                continue;
+                            }
+                            let raw = RawRow::unchecked(row.raw);
+                            let keep = open.filter.matches(
+                                raw,
+                                &mut split,
+                                open.batcher.table(),
+                                tuple.offset,
+                            )?;
+                            let rejected = keep
+                                && dynamic.as_ref().is_some_and(|dynamic| {
+                                    let table = open.batcher.table();
+                                    dynamic.rejects(raw, &mut split, table, tuple.offset)
+                                });
+                            // As a `COPY` row's stops are asked, above.
+                            let dynamic_stop = dynamic.as_ref().and_then(DynamicRead::stop);
+                            let unevaluated =
+                                dynamic.as_ref().is_some_and(|dynamic| !dynamic.evaluates_rows());
+                            let passed = if keep {
+                                (rejected || unevaluated)
+                                    && dynamic_stop
+                                        .is_some_and(|stop| stop.passed(raw, &mut split))
+                            } else {
+                                stop.is_some_and(|stop| stop.passed(raw, &mut split))
+                                    || dynamic_stop
+                                        .is_some_and(|stop| stop.passed(raw, &mut split))
+                            };
+                            if passed {
+                                past_limit = true;
+                                stopped_at = Some(chunk.scanner().position());
+                            } else if keep && !rejected {
+                                if open.batcher.cuts_before(raw, &mut split) {
+                                    let read = open.rows_read(chunk.scanner());
+                                    let in_copy = open.in_copy(read - 1);
+                                    yield emits.emit(
+                                        &mut open.batcher,
+                                        &mut chunks,
+                                        &mut holder,
+                                        tuple.offset,
+                                        Some(in_copy),
+                                    )?;
+                                    if let Some((start, charge)) =
+                                        drawn.filter(|&(start, _)| start == tuple.offset)
+                                    {
+                                        loop {
+                                            match holder.draw(start, charge).await {
+                                                Admission::Held => break,
+                                                Admission::GiveUp => {}
+                                                Admission::Refused(floor) => {
+                                                    Err(floor.refusal(start, charge))?;
+                                                }
+                                            }
+                                        }
+                                        open.batcher.holds_drawn_line();
+                                    }
+                                }
+                                open.batcher.push_written_row(
+                                    open.header_offset,
+                                    tuple.offset..tuple.end,
+                                    raw,
+                                    &mut split,
+                                    &mut chunks,
+                                )?;
+                            }
+                        }
+                        Event::RunStatementEnd(end) => {
+                            if let Some(open) = active.as_mut()
+                                && let Some(run) = open.run.as_mut()
+                                && let Some(refused) = run.refused.take()
+                            {
+                                Err(refused.into_error(open, end.line, &plan))?;
+                            }
+                        }
+                        // The run is over, so its batch resumes outside it:
+                        // a statement its end closed with no `;` first.
+                        Event::RunEnd(end) => {
+                            if let Some(mut open) = active.take() {
+                                let refused = open.run.as_mut().and_then(|run| run.refused.take());
+                                if let (Some(refused), Some(unclosed)) = (refused, end.unclosed) {
+                                    Err(refused.into_error(&open, unclosed.line, &plan))?;
+                                }
+                                if !open.batcher.is_empty() {
+                                    let at = chunk.scanner().position();
+                                    yield emits.emit(
+                                        &mut open.batcher,
+                                        &mut chunks,
+                                        &mut holder,
+                                        at,
+                                        None,
+                                    )?;
+                                }
+                            }
+                        }
                         // A replay segment covers exactly one block, so
                         // the only non-row lines in range are the `COPY`
                         // header, which arrives as `CopyStart`, and its
                         // `\.`, as `CopyEnd`.
                         Event::Line(_) | Event::DollarQuoteEnd(_) => {}
                         Event::LargeObjectStart(_) | Event::LargeObjectEnd(_) => {}
-                        Event::RunStart(_)
-                        | Event::RunTuple(_)
-                        | Event::RunStatementEnd(_)
-                        | Event::RunEnd(_) => {}
                     }
                     if counted
                         && let Some(open) = active.as_mut()
                         && open.batcher.should_flush()
                     {
                         let scanner = chunk.scanner();
-                        let in_copy = open.in_copy(scanner.in_copy_rows().unwrap_or(0));
+                        let in_copy = open.in_copy(open.rows_read(scanner));
                         let at = scanner.position();
                         yield emits.emit(
                             &mut open.batcher,
@@ -627,7 +797,93 @@ fn record_unread(early_stops: &mut Vec<EarlyStop>, block: BlockId, unread: u64) 
     }
 }
 
-/// State for a `COPY` block whose table matches the query: the batcher
+/// **The run a token paused in, or a map no longer describing the file**:
+/// what a replay raises where an `INSERT` run reads otherwise than its
+/// record says — its first statement elsewhere, its columns other than its
+/// block lists, or a tuple with no row in a run whose record holds none.
+fn moved(header_offset: u64) -> Error {
+    Error::CachedBlockChanged { path: None, header_offset }
+}
+
+/// **The first field of `row` PostgreSQL refuses to assign that the query
+/// reads** — decodes, filters on, or might under its dynamic filter — of
+/// `tuple`, written as `row` in `active`'s run, `split` its boundaries: what
+/// fails the read as its statement closes, as a restore under
+/// `ON_ERROR_STOP` fails it (`docs/design/decisions.md`, "D183"). A field
+/// nothing reads fails nothing, as a `COPY` field no query decodes does not,
+/// and nor does one a query in the strings schema mode reads verbatim
+/// ("D185").
+fn refused_read(
+    active: &Active,
+    row: &RunRow<'_>,
+    tuple: &RunTuple,
+    split: &mut RowSplit,
+    dynamic: Option<&DynamicRead>,
+) -> Option<RefusedField> {
+    let dynamic = dynamic.is_some_and(DynamicRead::reads_fields);
+    let column = row.refused.iter().copied().find(|&index| {
+        dynamic || active.batcher.decodes_field(index) || active.filter.reads_field(index)
+    })?;
+    let ends = split.complete(row.raw);
+    let start = column.checked_sub(1).map_or(0, |before| ends[before] + 1);
+    let value = row.raw.get(start..ends[column]).map(String::from_utf8_lossy);
+    Some(RefusedField {
+        column,
+        value: value.map(|value| value.into_owned().into_boxed_str()),
+        tuple: tuple.place + 1,
+        field_offset: row.fields[column],
+    })
+}
+
+/// **A field of an `INSERT` run's statement PostgreSQL refuses to assign**,
+/// which the read raises once the statement closes, numbered by its `;`
+/// line ([`refused_read`]).
+struct RefusedField {
+    /// Its index in the block's own columns.
+    column: usize,
+    value: Option<Box<str>>,
+    /// Its tuple's place in its statement, from one.
+    tuple: u64,
+    field_offset: u64,
+}
+
+impl RefusedField {
+    /// The error a read of `active`'s run fails with, its statement's `;`
+    /// on `line`, its column's declared type the DDL's in `plan`.
+    fn into_error(self, active: &Active, line: FileLine, plan: &ReplayPlan) -> Error {
+        let column = active.header.columns.get(self.column).cloned().unwrap_or_default();
+        let qualified = active.header.qualified_name();
+        let ddl = plan.metadata.as_deref().and_then(|m| m.database(active.database.as_deref()));
+        let declared = ddl.and_then(|ddl| {
+            let columns = ddl.declared_columns(&qualified);
+            columns.into_iter().find(|c| c.name == column).map(|c| c.declared_type.clone())
+        });
+        Error::InsertFieldRefused {
+            table: qualified,
+            column,
+            declared_type: declared.unwrap_or_default(),
+            line: line.get(),
+            tuple: self.tuple,
+            field_offset: self.field_offset,
+            value: self.value,
+        }
+    }
+}
+
+/// **Where a replay stands in the `INSERT` run its block is**: the tuples
+/// read, those a token paused past still to pass by, whether its columns
+/// were checked against its block's, and the refused field its statement
+/// in flight fails on.
+#[derive(Default)]
+struct RunRead {
+    tuples: u64,
+    skip: u64,
+    founded: bool,
+    refused: Option<RefusedField>,
+}
+
+/// State for a block whose table matches the query — a `COPY` block's, or
+/// an `INSERT` run's, read as one: the batcher
 /// accumulating its rows, `QueryOptions::filter` resolved against this
 /// block's own schema (a table's blocks can order its columns differently),
 /// and the database this block is attributed to.
@@ -646,6 +902,8 @@ struct Active {
     /// evaluates one tree; resolved here where it does not.
     filter: Arc<ResolvedExpr>,
     database: Option<String>,
+    /// Where the replay stands in it, where it is an `INSERT` run.
+    run: Option<RunRead>,
 }
 
 impl Active {
@@ -658,6 +916,16 @@ impl Active {
             header_offset: self.header_offset,
             rows_in_block,
             database: self.database.clone(),
+            in_run: self.run.is_some(),
+        }
+    }
+
+    /// The rows of this block read so far, `scanner` reading it: a run's
+    /// tuples, or a `COPY` block's lines.
+    fn rows_read(&self, scanner: &Scanner) -> u64 {
+        match &self.run {
+            Some(run) => run.tuples,
+            None => scanner.in_copy_rows().unwrap_or(0),
         }
     }
 }
@@ -666,16 +934,16 @@ impl Active {
 /// plan holds none (`plan_blocks`) — and build the [`RowBatcher`] that will
 /// hold its rows.
 ///
-/// The three places a block becomes active — a `COPY` header the scanner
-/// read, a piece entered inside a block's data, and a resumed token —
-/// differ only in where the block's identity, header and address come from.
+/// The four places a block becomes active — a `COPY` header the scanner
+/// read, a run's first statement, a piece entered inside a block's data, and
+/// a resumed token — differ only in where the block's identity, header,
+/// address and row syntax come from.
 /// None publishes a schema: a
 /// stream holds its plan's from before its first poll
 /// ([`TableStream::resolved_schema`](crate::stream::TableStream::resolved_schema)).
 fn activate(
     id: BlockId,
-    header: BlockHeader,
-    header_offset: u64,
+    (header, header_offset, syntax): (BlockHeader, u64, RowSyntax),
     database: Option<String>,
     plan: &ReplayPlan,
     max_rows: usize,
@@ -709,6 +977,10 @@ fn activate(
         block.field_targets.clone(),
         block.unrepresentable.clone(),
     );
+    let (batcher, run) = match syntax {
+        RowSyntax::Insert { .. } => (batcher.rows_written(), Some(RunRead::default())),
+        RowSyntax::Copy => (batcher, None),
+    };
     Ok(Active {
         block: id,
         header_offset,
@@ -716,6 +988,7 @@ fn activate(
         batcher,
         filter: Arc::clone(&block.filter),
         database,
+        run,
     })
 }
 
@@ -739,8 +1012,7 @@ fn resume_state(
         .map(|ic| {
             activate(
                 ic.block,
-                ic.header.clone(),
-                ic.header_offset,
+                (ic.header.clone(), ic.header_offset, RowSyntax::Copy),
                 ic.database.clone(),
                 plan,
                 max_rows,

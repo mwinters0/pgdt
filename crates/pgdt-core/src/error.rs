@@ -358,16 +358,19 @@ pub enum Error {
         catalog_fault(missing, malformed)
     )]
     TimescaleCatalogUnreadable { table: String, missing: Vec<String>, malformed: Vec<String> },
-    /// A table whose rows, or a descendant's, the dump writes as `INSERT`
-    /// statements (`--inserts`, `--column-inserts`), in the runs whose first
-    /// statements start at `header_offsets`, which no read takes yet. Read
-    /// alone, a table refuses only on runs holding its own rows. Raised where
+    /// A table whose rows, or a descendant's, an `INSERT` run holds whose
+    /// statement beginning on file line `line`, at byte `offset`, a read
+    /// cannot take as written: `construct` says what in it, at the first
+    /// token that did — past the literal rule's ceiling, a value whose
+    /// meaning is the restoring server's, or one the server refuses
+    /// (`docs/design/decisions.md`, "D177"). The run's first such statement
+    /// is named, of the first such run a read reaches. Read alone, a table
+    /// refuses only on a run holding its own rows. Raised where
     /// [`Error::CompressedChunks`] is.
     #[error(
-        "table `{table}` has rows written as INSERT statements, in the runs at offsets {}, and INSERT statements' rows are not read yet — a dump taken without `--inserts` and `--column-inserts` writes them as COPY, which reads",
-        offsets(header_offsets)
+        "table `{table}` has rows in an INSERT statement this build does not read as written, beginning on line {line} at offset {offset}: {construct}"
     )]
-    InsertRuns { table: String, header_offsets: Vec<u64> },
+    InsertStatementUnread { table: String, line: u64, offset: u64, construct: String },
     /// A dump read through its map was handed one that stops short of the
     /// source's end, or none, so a table's blocks past that point would be
     /// missing from its rows and its schema without anything saying so. Raised
@@ -570,8 +573,8 @@ fn map_total(size: Option<u64>) -> String {
     }
 }
 
-/// The blocks [`Error::PartitionThroughRoot`] and [`Error::InsertRuns`] name,
-/// by their headers' offsets.
+/// The blocks [`Error::PartitionThroughRoot`] names, by their headers'
+/// offsets.
 fn offsets(header_offsets: &[u64]) -> String {
     header_offsets.iter().map(u64::to_string).collect::<Vec<_>>().join(", ")
 }

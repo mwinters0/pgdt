@@ -1,12 +1,14 @@
-//! Row/batch assembly: turns rows inside a `COPY` block into typed Arrow
-//! `RecordBatch`es, one column builder per [`pgdt_codec::ResolvedSchema`]
-//! field (`docs/design/decisions.md`, "D46").
+//! Row/batch assembly: turns rows inside a `COPY` block, or the rows an
+//! `INSERT` run's tuples are written as, into typed Arrow `RecordBatch`es,
+//! one column builder per [`pgdt_codec::ResolvedSchema`] field
+//! (`docs/design/decisions.md`, "D46").
 //!
-//! A `Utf8View` field that needs no unescaping is appended as a zero-copy
-//! view into the Arrow `Buffer` backing the read chunk or carried line it
-//! came from, rather
+//! A `Utf8View` field of a `COPY` row that needs no unescaping is appended as
+//! a zero-copy view into the Arrow `Buffer` backing the read chunk or carried
+//! line it came from, rather
 //! than copied into the builder's own storage, the chunks those views point
-//! into being held by [`chunks`]. Every other mapped type always copies: its
+//! into being held by [`chunks`]; a written row's lies in no chunk, and is
+//! copied. Every other mapped type always copies: its
 //! decoded value has its own representation (an `i32`, a `[u8; 16]`, …), not
 //! a byte range of the original field ([`builder`]).
 
@@ -87,11 +89,15 @@ pub(crate) struct RowBatcher {
     columns: Vec<ColumnBuilder>,
     rows_in_batch: usize,
     /// The bytes of the projected fields of the in-flight batch's held rows.
-    /// **Never more than its `span`**: each field lies inside its row, each
-    /// row inside the span, and rows arrive in file order without overlapping
-    /// ([`Self::push_row`] asserts the bound), which is what lets a span cap
-    /// stand in for [`OFFSET_CUT_BYTES`].
+    /// **Never more than its `span`** for a `COPY` block's: each field lies
+    /// inside its row, each row inside the span, and rows arrive in file
+    /// order without overlapping ([`Self::push_row`] asserts the bound),
+    /// which is what lets a span cap stand in for [`OFFSET_CUT_BYTES`]. A
+    /// written row's text is not its tuple's bytes, which it can outgrow.
     bytes_in_batch: usize,
+    /// Whether its rows are an `INSERT` run's, written rather than read
+    /// ([`Self::rows_written`]).
+    written: bool,
     /// The source byte span the in-flight batch covers: `Some((start, end))`
     /// once a row has been pushed, where `start` is the first pushed row's
     /// offset and `end` is one past the latest pushed row's last byte, its
@@ -189,6 +195,7 @@ impl RowBatcher {
             columns,
             rows_in_batch: 0,
             bytes_in_batch: 0,
+            written: false,
             span: None,
             unrepresentable: projected,
             not_null: resolved.columns().iter().map(|column| column.not_null()).collect(),
@@ -200,6 +207,19 @@ impl RowBatcher {
             holds_long: false,
             pinning: vec![false; resolved.columns().len()],
         }
+    }
+
+    /// **The same batcher, taking rows an `INSERT` run's tuples are written
+    /// as** ([`Self::push_written_row`]): their text lies in no read chunk,
+    /// and is not within their span, so [`OFFSET_CUT_BYTES`] holds unless
+    /// `max_bytes` implies it.
+    pub(crate) fn rows_written(mut self) -> Self {
+        self.written = true;
+        let bounded = self.schema.fields().iter().any(|field| offset_bounded(field.data_type()));
+        if bounded && self.options.max_bytes.is_none_or(|cap| cap > OFFSET_CUT_BYTES) {
+            self.options.max_bytes = Some(OFFSET_CUT_BYTES);
+        }
+        self
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -226,6 +246,12 @@ impl RowBatcher {
     /// Whether pushing a row here decodes anything — see the field.
     pub(crate) fn decodes_fields(&self) -> bool {
         self.decodes_fields
+    }
+
+    /// Whether pushing a row here decodes its field `index`, one of the
+    /// block's own.
+    pub(crate) fn decodes_field(&self, index: usize) -> bool {
+        self.field_targets.get(index).is_some_and(Option::is_some)
     }
 
     /// Whether any of the four flush triggers has fired: a long value held,
@@ -313,7 +339,44 @@ impl RowBatcher {
         split: &mut RowSplit,
         chunks: &mut RetainedChunks,
     ) -> Result<()> {
+        debug_assert!(!self.written, "a run's row is written, not read");
+        let end = row_offset + row.bytes().len() as u64;
+        self.push((header_offset, row_offset..end), row, split, chunks)?;
+        debug_assert!(
+            self.span.is_some_and(|(start, end)| self.bytes_in_batch as u64 <= end - start),
+            "a batch's text outgrew its span"
+        );
+        Ok(())
+    }
+
+    /// **Append the row an `INSERT` run's tuple spanning `tuple` was written
+    /// as**, as [`Self::push_row`] appends a `COPY` row, `split` its
+    /// boundaries: every field copied, the row lying in no read chunk, and
+    /// the batch's span the tuples' bytes (`docs/design/decisions.md`,
+    /// "D185").
+    pub(crate) fn push_written_row(
+        &mut self,
+        header_offset: u64,
+        tuple: Range<u64>,
+        row: RawRow<'_>,
+        split: &mut RowSplit,
+        chunks: &mut RetainedChunks,
+    ) -> Result<()> {
+        debug_assert!(self.written, "a written row in a batcher of read rows");
+        self.push((header_offset, tuple), row, split, chunks)
+    }
+
+    /// A row spanning `at.1` of the block whose address is `at.0`, each
+    /// projected field pushed and the row counted.
+    fn push(
+        &mut self,
+        (header_offset, at): (u64, Range<u64>),
+        row: RawRow<'_>,
+        split: &mut RowSplit,
+        chunks: &mut RetainedChunks,
+    ) -> Result<()> {
         let raw = row.bytes();
+        let row_offset = at.start;
         let expected = self.field_targets.len();
         let ends: &[usize] =
             if expected == 0 && raw.is_empty() { &[] } else { split.complete(raw) };
@@ -333,11 +396,7 @@ impl RowBatcher {
             }
             pos = end + 1;
         }
-        self.count_row(row_offset, row_offset + raw.len() as u64);
-        debug_assert!(
-            self.span.is_some_and(|(start, end)| self.bytes_in_batch as u64 <= end - start),
-            "a batch's text outgrew its span"
-        );
+        self.count_row(row_offset, at.end);
         Ok(())
     }
 
@@ -464,7 +523,17 @@ impl RowBatcher {
         let decoded = row.decode(field)?;
         // Disjoint-field borrow: `columns[col]` is mutated below while
         // `schema`/`table` are only ever read, on the (rare) error path.
-        let Self { schema, table, columns, unrepresentable, not_null, options, pinning, .. } = self;
+        let Self {
+            schema,
+            table,
+            columns,
+            unrepresentable,
+            not_null,
+            options,
+            pinning,
+            written,
+            ..
+        } = self;
         let builder = &mut columns[col];
         let Some(text) = decoded else {
             if not_null[col] && options.postgres_invalid_values != PostgresInvalidValues::Ignore {
@@ -489,7 +558,14 @@ impl RowBatcher {
         if let ColumnBuilder::Utf8View(b, length) = builder
             && !text_refused(&text, *length, options.postgres_invalid_values)
         {
-            pinning[col] |= push_utf8view_field(b, col, field_offset, field_len, text, chunks);
+            match text {
+                // A written row's field lies in no read chunk.
+                std::borrow::Cow::Borrowed(text) if *written => b.append_value(text),
+                text => {
+                    pinning[col] |=
+                        push_utf8view_field(b, col, field_offset, field_len, text, chunks);
+                }
+            }
             return Ok(());
         }
         append_typed(builder, &text, options.postgres_invalid_values)

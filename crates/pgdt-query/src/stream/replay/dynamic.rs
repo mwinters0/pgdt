@@ -19,7 +19,7 @@ use pgdt_core::{
     instrument::EvaluationPart,
     internal::{row_evaluated, timed},
 };
-use pgdt_model::{BlockAddress, BlockId, BlockRecord, PostgresInvalidValues};
+use pgdt_model::{BlockAddress, BlockId, BlockRecord, PostgresInvalidValues, RowSyntax};
 
 use super::plan::{ReplayPlan, query_reads, resolve_block};
 use super::segment::Segment;
@@ -126,12 +126,12 @@ pub(in crate::stream) struct DynamicBlock {
 
 impl DynamicBlock {
     /// The block of `plan`'s table holding rows of `header` at `address`,
-    /// whose record is `record`, pruned by its statistics where the query
-    /// uses them and they answer — or `None` where its schema does not
-    /// resolve.
+    /// written as `syntax` says and whose record is `record`, pruned by its
+    /// statistics where the query uses them and they answer, an `INSERT` run
+    /// never, being read whole (`docs/design/decisions.md`, "D185") — or
+    /// `None` where its schema does not resolve.
     pub(in crate::stream) fn new(
-        header: &BlockHeader,
-        address: &BlockAddress,
+        (header, address, syntax): (&BlockHeader, &BlockAddress, RowSyntax),
         record: &BlockRecord,
         plan: &ReplayPlan,
     ) -> Option<Self> {
@@ -148,7 +148,10 @@ impl DynamicBlock {
         let unrepresentable =
             query_reads(header, metadata, database, &full, counts, &plan.query_options);
         let reading = plan.query_options.statistics_view();
-        let statistics = record.statistics.as_ref().filter(|_| plan.query_options.use_statistics);
+        let statistics = record
+            .statistics
+            .as_ref()
+            .filter(|_| plan.query_options.use_statistics && !syntax.is_insert());
         let pruning = statistics.and_then(|statistics| {
             DynamicPruning::new(
                 header,
@@ -221,13 +224,12 @@ impl DynamicRead {
         Self { filter, evaluation, records, cut, block: None, pruned, rows }
     }
 
-    /// Make the block holding rows of `header` at `address` the block being
-    /// read, unless it already is. Its state is first read at the first group
-    /// it enters or chunk it takes.
+    /// Make the block holding rows of `header` at `address`, written as
+    /// `syntax` says, the block being read, unless it already is. Its state
+    /// is first read at the first group it enters or chunk it takes.
     pub(in crate::stream) fn enter(
         &mut self,
-        header: &BlockHeader,
-        address: &BlockAddress,
+        (header, address, syntax): (&BlockHeader, &BlockAddress, RowSyntax),
         plan: &ReplayPlan,
     ) {
         let id = address.id();
@@ -236,7 +238,8 @@ impl DynamicRead {
         }
         let record = self.records.get(&id);
         debug_assert!(record.is_some(), "a sub-stream reads a matched block");
-        let block = record.and_then(|record| DynamicBlock::new(header, address, record, plan));
+        let block =
+            record.and_then(|record| DynamicBlock::new((header, address, syntax), record, plan));
         self.block = Some((id, block));
     }
 

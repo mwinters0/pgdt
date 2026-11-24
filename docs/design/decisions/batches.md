@@ -153,6 +153,17 @@ real read to a line start, never handing the scanner a mid-row byte, since a val
 starts). Rejected: cutting at block boundaries, sparing a declared ordering its proof across them
 (`summary::partition_orders`) at every table's balance.
 
+### D185 A replay reads an `INSERT` run whole from its first statement, its written rows copied into its batch
+A run's segment is the run, entered at its first `INSERT INTO` under its tag's setting and its address's line (D179,
+D180), its table declared as the mapping pass declares it; no replay cuts one, pruning drops one only whole, a dynamic
+filter skips none inside one, and a token paused in one re-reads it, passing by the tuples read. A written row lies in
+no read chunk, so is copied. A field PostgreSQL refuses to assign fails a typed read reading it, in every value mode, as
+its statement closes (D183); a strings read reads it verbatim, as a `COPY` field its type refuses. Why: a run is
+entered elsewhere only at a checkpoint (D181), which a cut, a pruned group, a skip and a resume each need. Rejected: a
+cut at an LF as a block's (D51), a literal holding one; a refused field valued under `ignore`, as no server values it.
+Reopens: a read entering at a checkpoint. Code: `replay`, `cut_blocks`, `prune_blocks`, `Segment::resumed_at`,
+`RowBatcher::push_written_row`. Evidence: `tests/run_reads.rs`.
+
 ### D52 The worker is fused, and the earliest failing piece is the error
 A piece reads its range and parses each read in `spawn_blocking`; `scan_piece` does no I/O. Rejected: decode and parse
 pools over a channel (the ratio is a property of the command); speculative splitting ahead of the leader; cross-block

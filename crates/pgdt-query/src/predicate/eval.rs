@@ -636,6 +636,19 @@ impl ResolvedExpr {
             Self::Not(inner) => inner.reads_fields(),
         }
     }
+
+    /// Whether evaluating this tree reads field `index` of its block's row,
+    /// as [`Self::reads_fields`] reads any.
+    pub(crate) fn reads_field(&self, index: usize) -> bool {
+        match self {
+            Self::Term(term) => term.index == index,
+            Self::In(membership) => membership.index == index && !membership.terms.is_empty(),
+            Self::And(children) | Self::Or(children) => {
+                children.iter().any(|child| child.reads_field(index))
+            }
+            Self::Not(inner) => inner.reads_field(index),
+        }
+    }
 }
 
 impl Lookup {

@@ -447,27 +447,29 @@ fn info_says_a_catalog_held_without_its_extension() {
     assert!(catalog.iter().any(|l| l.starts_with("    hypertable public.metrics: 6 chunk(s): ")));
 }
 
-/// **A table reaching an `INSERT` run is refused by name**: `pgdt query`
-/// refuses it, read with its descendants and alone, and `pgdt sql` says so
-/// when it registers the dump and finds no such table.
+/// **A table reaching an `INSERT` run is read as one reaching `COPY` blocks
+/// is**: `pgdt query` prints its `COPY` dump's rows, read with its
+/// descendants and alone, and `pgdt sql` counts them alike.
 #[test]
-fn a_table_reaching_an_insert_run_is_refused_by_name() {
-    let (_dir, dump) = sandboxed(&inheritance_fixture(18, "inserts"), "dump.sql");
-    let dump = dump.to_str().unwrap();
-    for reading in [Reading::Descendants, Reading::Only] {
-        let args = ["query", "--source", dump, "--table", "public.animal"];
-        let out = run(&[&args[..], &["--inheritance", mode(reading)]].concat());
-        let said = text(&out.stderr);
-        assert!(!out.status.success(), "{reading:?} read");
-        assert!(said.contains("`public.animal` has rows written as INSERT statements"), "{said}");
+fn a_table_reaching_an_insert_run_is_read() {
+    let mut answers = Vec::new();
+    for flag_set in ["default", "inserts"] {
+        let (_dir, dump) = sandboxed(&inheritance_fixture(18, flag_set), "dump.sql");
+        let dump = dump.to_str().unwrap();
+        let mut answered = Vec::new();
+        for reading in [Reading::Descendants, Reading::Only] {
+            let args = ["query", "--source", dump, "--table", "public.animal"];
+            let out = run(&[&args[..], &["--inheritance", mode(reading)]].concat());
+            assert!(out.status.success(), "{flag_set} {reading:?}: {}", text(&out.stderr));
+            answered.push(text(&out.stdout));
+        }
+        common::run_ok(&["parse", "--source", dump]);
+        let source = format!("d={dump}");
+        let sql = "SELECT count(*) FROM d.public.animal";
+        let out = run(&["sql", "--format", "csv", "-q", "--source", &source, "-c", sql]);
+        assert!(out.status.success(), "{flag_set}: {}", text(&out.stderr));
+        answered.push(text(&out.stdout));
+        answers.push(answered);
     }
-    common::run_ok(&["parse", "--source", dump]);
-    let source = format!("d={dump}");
-    let sql = "SELECT count(*) FROM d.public.animal";
-    let out = run(&["sql", "--format", "csv", "-q", "--source", &source, "-c", sql]);
-    let said = text(&out.stdout) + &text(&out.stderr);
-    let refused = said.lines().find(|line| line.contains("d.public.animal: "));
-    let refused = refused.unwrap_or_else(|| panic!("{said}"));
-    assert!(refused.contains("`public.animal` has rows written as INSERT statements"), "{said}");
-    assert!(said.contains("not found"), "{said}");
+    assert_eq!(answers[1], answers[0]);
 }

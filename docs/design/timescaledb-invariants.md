@@ -189,7 +189,9 @@ own count beside its block ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
 `every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_generated_column`
 (`pgdt-dump`'s `insert/tests/fixtures.rs`), and its record left uncompared,
 `every_fixture_run_records_its_rows_as_its_copy_block_does`
-(`pgdt-mapping`'s `tests/run_rows.rs`).
+(`pgdt-mapping`'s `tests/run_rows.rs`), and its read
+`every_fixture_run_reads_its_copy_block_s_rows` (`pgdt-query`'s
+`tests/run_reads.rs`).
 **Re-verify:** `grep -n -A3 'CREATE TABLE _timescaledb_internal.*compress'
 fixtures/<major>/timescaledb/default.sql`, and the chunk's two answer lines;
 `git show 2.21.4:tsl/src/process_utility.c | grep -n -B2 -A8 'ts_is_hypercore_am(amoid)'`.
@@ -290,7 +292,9 @@ verifies it"),
 `every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_generated_column`
 (`pgdt-dump`'s `insert/tests/fixtures.rs`), and its record left uncompared,
 `every_fixture_run_records_its_rows_as_its_copy_block_does`
-(`pgdt-mapping`'s `tests/run_rows.rs`).
+(`pgdt-mapping`'s `tests/run_rows.rs`), and its read
+`every_fixture_run_reads_its_copy_block_s_rows` (`pgdt-query`'s
+`tests/run_reads.rs`).
 **Re-verify:** `grep -c ts_insert_blocker fixtures/<major>/timescaledb/default.sql`;
 `grep 'public.metrics' fixtures/<major>/timescaledb/default.answers.tsv | grep -v
 $'\trow\t'`; `git show <tag>:src/extension.c | grep -n -A2 'ts_guc_restoring ||'`.

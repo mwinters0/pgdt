@@ -81,7 +81,7 @@ pub(super) fn in_file_order(
                         Some(Ok(batch)) => {
                             let (offset, token) =
                                 (stream.batch_source_offset(), stream.resume_token());
-                            *slot = Slot::Held { offset, token, batch };
+                            *slot = Slot::Held { offset, token: Box::new(token), batch };
                             None
                         }
                         Some(Err(err)) => {
@@ -124,7 +124,7 @@ pub(super) fn in_file_order(
             rows_emitted += batch.num_rows() as u64;
             *shared_for_stream.batch_offset.lock().unwrap() = offset;
             *shared_for_stream.position.lock().unwrap() =
-                ResumeToken { rows_emitted, query_fingerprint: fingerprint, ..token };
+                ResumeToken { rows_emitted, query_fingerprint: fingerprint, ..*token };
             publish(&shared_for_stream, &streams);
             yield batch;
         }
@@ -143,7 +143,7 @@ enum Slot {
     /// Nothing held: polled in the next round.
     Empty,
     /// A batch waiting its turn.
-    Held { offset: u64, token: ResumeToken, batch: RecordBatch },
+    Held { offset: u64, token: Box<ResumeToken>, batch: RecordBatch },
     /// Drained, stopped at an error, or at or after one: never polled again.
     Done,
 }

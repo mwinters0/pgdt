@@ -406,7 +406,8 @@ impl TablePartitions {
                 continue;
             }
             let (header, address, record) = (&block.header, &block.address, &block.record);
-            let Some(mut dynamic) = DynamicBlock::new(header, address, record, &self.plan) else {
+            let at = (header, address, block.syntax);
+            let Some(mut dynamic) = DynamicBlock::new(at, record, &self.plan) else {
                 continue;
             };
             dynamic.read(generation, &state, semantics, RowEvaluation::Off);

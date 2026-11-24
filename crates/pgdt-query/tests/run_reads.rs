@@ -1,0 +1,444 @@
+//! **An `INSERT` run reads as the `COPY` block of the same table does**
+//! (`docs/design/decisions.md`, "D185"; `docs/design/roadmap-P8-inserts.md`,
+//! "What verifies it"): every table of every generated `INSERT` set, at
+//! every routine major, read alone in both schema modes, answers the rows its
+//! `COPY` reference's read answers, or refuses as it does — but where its
+//! server answers otherwise.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use arrow::array::{
+    Array, ArrayRef, AsArray, Float32Array, Float64Array, RecordBatch, RecordBatchOptions,
+    StringViewArray,
+};
+use arrow::compute::concat_batches;
+use arrow::datatypes::{DataType, Float32Type, Float64Type};
+use futures::StreamExt;
+use pgdt_codec::SchemaMode;
+use pgdt_core::Error;
+use pgdt_dump::ReadOptions;
+use pgdt_dump::cache::CacheMode;
+use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_mapping::map_file;
+use pgdt_mapping::statistics::{
+    RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+};
+use pgdt_model::PostgresInvalidValues;
+use pgdt_model::timescaledb::{Resolution, TimescaleDb};
+use pgdt_query::{
+    Dump, Expr, Inheritance, Predicate, PredicateOp, QueryOptions, Table, TableSelector,
+};
+use tokio_util::sync::CancellationToken;
+
+use common::{INSERT_FLAG_SETS, VERSIONS, arranged, fixture, fixtures_root, mapped, sweep_request};
+
+/// The generated `INSERT` sets, each beside its schema's `COPY` reference.
+fn insert_sets() -> Vec<(u32, String, PathBuf)> {
+    let mut sets = Vec::new();
+    for version in VERSIONS {
+        let mut schemas: Vec<_> = std::fs::read_dir(fixtures_root().join(version.to_string()))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        schemas.sort();
+        for schema in schemas {
+            for set in INSERT_FLAG_SETS {
+                let dump = fixture(version, &schema, set);
+                if dump.exists() {
+                    sets.push((version, schema.clone(), dump));
+                }
+            }
+        }
+    }
+    sets
+}
+
+/// `path` mapped whole at the data level, but a column holding a field
+/// PostgreSQL refuses.
+async fn dump(path: &Path) -> Dump {
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
+    mapped(source, &sweep_request(path)).await
+}
+
+/// `table` read alone under `schema_mode`, in file order, as one batch.
+async fn read(table: &Table, schema_mode: SchemaMode) -> pgdt_core::Result<RecordBatch> {
+    let options =
+        QueryOptions { schema_mode, inheritance: Inheritance::Only, ..Default::default() };
+    let plan = table.plan(ReadOptions::default(), options, &arranged(1))?;
+    let schema = plan.resolved_schema().schema().clone();
+    let mut stream = plan.in_file_order(97);
+    let mut batches = Vec::new();
+    while let Some(batch) = stream.next().await {
+        batches.push(batch?);
+    }
+    Ok(zero_signed(concat_batches(&schema, &batches).unwrap()))
+}
+
+/// `batch` with each float's `-0` read as `0`, as a restore of a run stores
+/// the integer constant `pg_dump` wrote for it (`docs/design/roadmap-P8-inserts.md`,
+/// "Which statements are read") — and a strings read's `-0` as `0`.
+fn zero_signed(batch: RecordBatch) -> RecordBatch {
+    let columns: Vec<ArrayRef> = batch
+        .columns()
+        .iter()
+        .map(|column| -> ArrayRef {
+            match column.data_type() {
+                DataType::Float64 => {
+                    let floats = column.as_primitive::<Float64Type>();
+                    Arc::new(floats.iter().map(|v| v.map(|v| v + 0.0)).collect::<Float64Array>())
+                }
+                DataType::Float32 => {
+                    let floats = column.as_primitive::<Float32Type>();
+                    Arc::new(floats.iter().map(|v| v.map(|v| v + 0.0)).collect::<Float32Array>())
+                }
+                DataType::Utf8View => {
+                    let text = column.as_string_view();
+                    let zeroed = text.iter().map(|v| v.map(|v| if v == "-0" { "0" } else { v }));
+                    Arc::new(zeroed.collect::<StringViewArray>())
+                }
+                _ => Arc::clone(column),
+            }
+        })
+        .collect();
+    let rows = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
+    RecordBatch::try_new_with_options(batch.schema(), columns, &rows).unwrap()
+}
+
+/// Each listed table's read alone under `schema_mode`, or the refusal's
+/// kind.
+async fn reads(
+    dump: &Dump,
+    schema_mode: SchemaMode,
+) -> BTreeMap<String, Result<RecordBatch, String>> {
+    let mut reads = BTreeMap::new();
+    for name in dump.tables() {
+        let table = dump.table(&TableSelector::from(name)).unwrap().unwrap();
+        let read = read(&table, schema_mode).await.map_err(|error| refusal(&error));
+        reads.insert(name.qualified_name(), read);
+    }
+    reads
+}
+
+/// A refusal by its kind, which a `COPY` block's and a run's share where
+/// they refuse alike.
+fn refusal(error: &Error) -> String {
+    match error {
+        Error::PartitionThroughRoot { .. } => "through a root".to_owned(),
+        Error::CompressedChunks { .. } => "compressed".to_owned(),
+        Error::TableAtMetadataLevel { .. } => "metadata level".to_owned(),
+        Error::FieldDecode { column, value, .. } => format!("{column} `{value}` decodes not"),
+        other => panic!("{other}"),
+    }
+}
+
+/// **Every run's table reads its `COPY` reference's rows**, typed and as
+/// strings, alone: a table of no rows listed by its run of no rows, and one
+/// its DDL declares nowhere listed by its `COPY` dump alone (D174) — but a
+/// compressed chunk where a plain run's catalog names no column, so does not
+/// read, which reads as a chunk unchecked for compression does
+/// (`docs/design/decisions.md`, "D137").
+#[tokio::test]
+async fn every_fixture_run_reads_its_copy_block_s_rows() {
+    let mut compared = 0;
+    for (version, schema, path) in insert_sets() {
+        let reference = dump(&fixture(version, &schema, "default")).await;
+        let inserts = dump(&path).await;
+        let unreadable = TimescaleDb::of(inserts.index(), None)
+            .is_some_and(|ts| matches!(ts.resolution, Resolution::Unreadable { .. }));
+        for schema_mode in [SchemaMode::Typed, SchemaMode::Strings] {
+            let expected = reads(&reference, schema_mode).await;
+            let found = reads(&inserts, schema_mode).await;
+            for (table, read) in &expected {
+                let at = format!("{} {table} {schema_mode:?}", path.display());
+                // timescaledb: TS5 — a `hypercore` chunk's run holds rows its block lacks.
+                // timescaledb: TS8 — a root's run from 2.28 holds none of its block's rows.
+                let otherwise = schema == "timescaledb"
+                    && matches!(
+                        (version, table.as_str()),
+                        (15, "_timescaledb_internal._hyper_6_20_chunk") | (18, "public.metrics")
+                    );
+                let Some(run) = found.get(table) else {
+                    // An empty table its DDL declares nowhere, an
+                    // extension's, is listed by its `COPY` dump alone.
+                    assert_eq!(read.as_ref().map(RecordBatch::num_rows), Ok(0), "{at}: unlisted");
+                    continue;
+                };
+                if otherwise {
+                    continue;
+                }
+                // A plain run of a table its DDL declares nowhere names its
+                // columns as PostgreSQL names an unnamed `VALUES` list's.
+                let unnamed = |batch: &RecordBatch| {
+                    let schema = batch.schema();
+                    let names = schema.fields().iter().enumerate();
+                    names.into_iter().all(|(i, field)| *field.name() == format!("column{}", i + 1))
+                };
+                match (run, read) {
+                    (Ok(run), Ok(read)) if unnamed(run) && !unnamed(read) => {
+                        assert_eq!(run.columns(), read.columns(), "{at}");
+                    }
+                    (Ok(_), Err(refused)) if unreadable && refused == "compressed" => continue,
+                    _ => assert_eq!(run, read, "{at}"),
+                }
+                compared += 1;
+            }
+            let extra: Vec<_> = found.keys().filter(|t| !expected.contains_key(*t)).collect();
+            assert!(extra.is_empty(), "{}: {extra:?}", path.display());
+        }
+    }
+    assert!(compared > 0);
+}
+
+/// **A table's summary counts a run's rows as its block's**: the rows a
+/// read of every table of an `INSERT` set settles before reading one, as its
+/// `COPY` reference's does.
+#[tokio::test]
+async fn a_run_s_table_summary_counts_its_rows() {
+    for version in VERSIONS {
+        let path = fixture(version, "types", "inserts");
+        let (reference, inserts) =
+            (dump(&fixture(version, "types", "default")).await, dump(&path).await);
+        for name in reference.tables() {
+            let options = QueryOptions::default();
+            let summary = |dump: &Dump| {
+                let table = dump.table(&TableSelector::from(name)).unwrap().unwrap();
+                table.summary(&options).map(|summary| summary.rows).map_err(|e| e.to_string())
+            };
+            assert_eq!(summary(&inserts), summary(&reference), "{} {name:?}", path.display());
+        }
+    }
+}
+
+/// The line `needle` begins in `text`, as psql numbers it.
+fn line_of(text: &str, needle: &str) -> u64 {
+    let at = text.find(needle).unwrap_or_else(|| panic!("{needle}"));
+    text[..at].matches('\n').count() as u64 + 1
+}
+
+/// **A run whose statement no read takes as written refuses its table's
+/// read, naming the line that statement begins on**, its offset and what
+/// refused it (`docs/design/decisions.md`, "D177") — every table of the
+/// hand-written `refused` dump but `readable`, which reads its restore's
+/// rows, and `with_query`, whose `WITH` opens no run (`KD188`).
+#[tokio::test]
+async fn a_run_s_unread_statement_refuses_its_table_by_its_line() {
+    let (path, reference) = pgdt_fixtures::inserts("refused");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let inserts = dump(&path).await;
+    let copy = reads(&dump(&reference).await, SchemaMode::Typed).await;
+    let firsts = [
+        ("public.cast", "INSERT INTO public.\"cast\""),
+        ("public.expression", "INSERT INTO public.expression"),
+        ("public.function_call", "INSERT INTO public.function_call"),
+        ("public.insert_select", "INSERT INTO public.insert_select"),
+        ("public.on_conflict_update", "INSERT INTO public.on_conflict_update"),
+        ("public.operator", "INSERT INTO public.operator"),
+        ("public.returning", "INSERT INTO public.\"returning\""),
+    ];
+    for (table, first) in firsts {
+        let selected = dump_table(&inserts, table);
+        let read = read(&selected, SchemaMode::Typed).await;
+        let refused = read.map(|_| ()).err().unwrap_or_else(|| panic!("{table} reads"));
+        let Error::InsertStatementUnread { table: named, line, offset, construct } = &refused
+        else {
+            panic!("{table}: {refused}");
+        };
+        assert_eq!((named.as_str(), *line), (table, line_of(&text, first)), "{refused}");
+        assert_eq!(*offset, text.find(first).unwrap() as u64, "{refused}");
+        assert!(!construct.is_empty(), "{refused}");
+    }
+    let readable = read(&dump_table(&inserts, "public.readable"), SchemaMode::Typed).await;
+    assert_eq!(Ok(readable.unwrap()), copy["public.readable"]);
+    let with_query = read(&dump_table(&inserts, "public.with_query"), SchemaMode::Typed).await;
+    assert_eq!(with_query.unwrap().num_rows(), 1, "KD188: the second statement's row alone");
+}
+
+/// The table `qualified` names in `dump`.
+fn dump_table(dump: &Dump, qualified: &str) -> Table {
+    let name = dump.tables().iter().find(|name| name.qualified_name() == qualified);
+    let name = name.unwrap_or_else(|| panic!("{qualified}: {:?}", dump.tables()));
+    dump.table(&TableSelector::from(name)).unwrap().unwrap()
+}
+
+/// `text` written to a dump in `dir` and mapped at the data level, each
+/// field PostgreSQL refuses gone past ([`PostgresInvalidValues::Ignore`]).
+async fn written(dir: &Path, text: &str) -> Dump {
+    let path = dir.join("dump.sql");
+    std::fs::write(&path, text).unwrap();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let (read, ignore) = (ReadOptions::default(), PostgresInvalidValues::Ignore);
+    let token = CancellationToken::new();
+    let request = StatisticsRequest::DATA;
+    let run = map_file(opened, read, &arranged(1), ignore, &request, &token).await.unwrap();
+    Dump::mapped(run).await.unwrap()
+}
+
+/// **A bare number PostgreSQL refuses to assign fails a typed read reading
+/// its field, as its statement closes** (`docs/design/decisions.md`, "D183"):
+/// `1` in a `boolean` column, whose input would read it as `true`, named by
+/// its statement's `;` line, its tuple and its offset — in every value mode,
+/// none giving it a value. A read not reading the field, or reading it
+/// verbatim in the strings schema mode, reads every row ("D185").
+#[tokio::test]
+async fn a_refused_bare_number_fails_a_read_of_its_field() {
+    let statement = "INSERT INTO public.t VALUES\n\t(true, 1),\n\t(1, 2);\n";
+    let text = format!(
+        "CREATE TABLE public.t (\n    a boolean,\n    b integer\n);\n\n\
+         INSERT INTO public.t VALUES (false, 0);\n{statement}"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let dump = written(dir.path(), &text).await;
+    let table = dump_table(&dump, "public.t");
+    for invalid in [
+        PostgresInvalidValues::Default,
+        PostgresInvalidValues::Strict,
+        PostgresInvalidValues::Ignore,
+    ] {
+        let options = QueryOptions { postgres_invalid_values: invalid, ..Default::default() };
+        let plan = table.plan(ReadOptions::default(), options, &arranged(1)).unwrap();
+        let mut stream = plan.in_file_order(1);
+        let mut refused = None;
+        while let Some(batch) = stream.next().await {
+            if let Err(error) = batch {
+                refused = Some(error);
+                break;
+            }
+        }
+        let refused = refused.unwrap_or_else(|| panic!("{invalid:?}: read"));
+        let Error::InsertFieldRefused { table, column, line, tuple, field_offset, value, .. } =
+            &refused
+        else {
+            panic!("{invalid:?}: {refused}");
+        };
+        let at = text.find(statement).unwrap();
+        let last = line_of(&text, statement) + 2;
+        let field = (at + statement.find("(1, 2)").unwrap() + 1) as u64;
+        assert_eq!((table.as_str(), column.as_str()), ("public.t", "a"), "{refused}");
+        assert_eq!((*line, *tuple, *field_offset), (last, 2, field), "{refused}");
+        assert_eq!(value.as_deref(), Some("1"), "{refused}");
+    }
+    let only_b = QueryOptions { projection: Some(vec!["b".into()]), ..Default::default() };
+    let plan = table.plan(ReadOptions::default(), only_b, &arranged(1)).unwrap();
+    let rows: usize = plan
+        .in_file_order(8)
+        .map(|b| b.unwrap().num_rows())
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .sum();
+    assert_eq!(rows, 3);
+    let strings = read(&table, SchemaMode::Strings).await.unwrap();
+    assert_eq!(strings.num_rows(), 3);
+}
+
+/// **A token pausing inside a run resumes it with no gap or repeat**, the
+/// run read again from its start and the tuples before the pause passed by
+/// (`docs/design/decisions.md`, "D185"), at each place a batch of one row
+/// ends.
+#[tokio::test]
+async fn a_token_paused_inside_a_run_resumes_it() {
+    let path = fixture(18, "types", "rows-per-insert");
+    let dump = dump(&path).await;
+    let name = dump.tables().iter().max_by_key(|name| {
+        let table = dump.table(&TableSelector::from(*name)).unwrap().unwrap();
+        table.summary(&QueryOptions::default()).map_or(0, |summary| summary.rows)
+    });
+    let table = dump.table(&TableSelector::from(name.unwrap())).unwrap().unwrap();
+    let whole = read(&table, SchemaMode::Typed).await.unwrap();
+    assert!(whole.num_rows() > 3, "{}", whole.num_rows());
+    let options = QueryOptions { inheritance: Inheritance::Only, ..Default::default() };
+    let plan = table.plan(ReadOptions::default(), options, &arranged(1)).unwrap();
+    let schema = plan.resolved_schema().schema().clone();
+    for stop_after in 1..whole.num_rows() {
+        let mut stream = plan.in_file_order(1);
+        let mut batches = Vec::new();
+        for _ in 0..stop_after {
+            batches.push(stream.next().await.unwrap().unwrap());
+        }
+        let token = stream.resume_token();
+        drop(stream);
+        let mut resumed = plan.resume(token, 1).unwrap();
+        while let Some(batch) = resumed.next().await {
+            batches.push(batch.unwrap());
+        }
+        let resumed = zero_signed(concat_batches(&schema, &batches).unwrap());
+        assert_eq!(resumed, whole, "stop after {stop_after}");
+    }
+}
+
+/// **Runs are read whole by a partitioned replay** (`docs/design/decisions.md`,
+/// "D185"): every table of an `INSERT` set read by four sub-streams in file
+/// order answers its serial read.
+#[tokio::test]
+async fn a_run_is_read_whole_by_a_partitioned_replay() {
+    let path = fixture(18, "statistics", "inserts");
+    let dump = dump(&path).await;
+    for name in dump.tables() {
+        let table = dump.table(&TableSelector::from(name)).unwrap().unwrap();
+        let serial = read(&table, SchemaMode::Typed).await;
+        let options = QueryOptions { inheritance: Inheritance::Only, ..Default::default() };
+        let plan = table.plan(ReadOptions::default(), options, &arranged(4));
+        let parallel = match plan {
+            Ok(plan) => {
+                let schema = plan.resolved_schema().schema().clone();
+                let batches: Vec<_> = plan.in_file_order(64).collect().await;
+                let batches: pgdt_core::Result<Vec<_>> = batches.into_iter().collect();
+                batches.map(|batches| zero_signed(concat_batches(&schema, &batches).unwrap()))
+            }
+            Err(error) => Err(error),
+        };
+        let at = name.qualified_name();
+        assert_eq!(parallel.map_err(|e| e.to_string()), serial.map_err(|e| e.to_string()), "{at}");
+    }
+}
+
+/// `path` mapped at the data level, its row groups `size` bytes.
+async fn grouped(path: &Path, size: u64) -> Dump {
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
+    let request = StatisticsRequest {
+        selection: StatisticsSelection::DATA,
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(size).unwrap()),
+    };
+    mapped(source, &request).await
+}
+
+/// **A filter its statistics prune by reads a run's rows as its block's**:
+/// over row groups of a kibibyte, a sorted column's `=`, `<` and `>` keep the
+/// rows its `COPY` reference's read keeps, and one past every row none, a
+/// run its groups rule out read whole or skipped whole, never cut
+/// (`docs/design/decisions.md`, "D185").
+#[tokio::test]
+async fn a_pruned_read_of_a_run_keeps_its_block_s_rows() {
+    let (reference, inserts) =
+        (fixture(18, "statistics", "default"), fixture(18, "statistics", "inserts"));
+    let (reference, inserts) = (grouped(&reference, 1024).await, grouped(&inserts, 1024).await);
+    let run = inserts.index().blocks_and_runs_held().find(|(_, b, _)| b.header.table == "ordered");
+    let groups = run.and_then(|(_, run, _)| run.record.statistics.as_ref().map(|s| s.groups.len()));
+    assert!(groups.is_some_and(|groups| groups > 2), "{groups:?}");
+    let past = PredicateOp::Eq("100000".into());
+    let ops = [
+        PredicateOp::Eq("500".into()),
+        PredicateOp::Lt("10".into()),
+        PredicateOp::Gt("990".into()),
+        past.clone(),
+    ];
+    for op in ops {
+        let term = Predicate { column: "id".into(), op: op.clone() };
+        let options = QueryOptions { filter: Expr::Term(term), ..Default::default() };
+        let mut answers = Vec::new();
+        for dump in [&reference, &inserts] {
+            let table = dump_table(dump, "public.ordered");
+            let plan = table.plan(ReadOptions::default(), options.clone(), &arranged(2)).unwrap();
+            let schema = plan.resolved_schema().schema().clone();
+            let batches: Vec<_> = plan.in_file_order(64).map(Result::unwrap).collect().await;
+            answers.push(concat_batches(&schema, &batches).unwrap());
+        }
+        assert_eq!(answers[0].num_rows() == 0, op == past, "{op:?}");
+        assert_eq!(answers[1], answers[0], "{op:?}");
+    }
+}

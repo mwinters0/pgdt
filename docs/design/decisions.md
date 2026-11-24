@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D184 -->
+<!-- decision-watermark: D185 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -132,6 +132,7 @@ are `docs/process.md`, "The decision register".
 - **D178** The partition-order finding is `pg_dump`'s, keyed on its comments, its plain run told by its columns
 - **D137** TimescaleDB is read from its Apache source alone, its catalog by column name at any release; no chunk is decoded
 - **D51** A segment's offsets are search bounds, and a resync is a real read
+- **D185** A replay reads an `INSERT` run whole from its first statement, its written rows copied into its batch
 - **D52** The worker is fused, and the earliest failing piece is the error
 - **D93** A dynamic filter's rows are evaluated only under `pgdump.dynamic_filter_rows`, off by default; its state is read at each group entered and each chunk
 - **D95** A dynamic filter enters by `TablePartitions::under` alone, and the byte cut is made once per handle, at the first poll

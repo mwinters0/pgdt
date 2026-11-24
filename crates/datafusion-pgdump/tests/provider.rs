@@ -140,12 +140,15 @@ async fn every_fixture_table_reads_as_the_library_reads_it() {
                 let query = select(&catalog_of(&catalogs, table), table, "*");
                 // A partition written through its root is refused, and so is
                 // a TimescaleDB chunk whose rows are compressed and each table
-                // reading one, and a table reaching an `INSERT` run, its
+                // reading one, a table reaching an `INSERT` statement no read
+                // takes, and one with descendants whose TimescaleDB catalog
+                // does not read — a plain run's, naming `column<N>` — its
                 // catalog leaving each unlisted (`KD158`, `KD159`).
                 if expected.as_ref().is_err_and(|e| {
                     e.contains("written through its partition root")
                         || e.contains("TimescaleDB holds compressed")
-                        || e.contains("written as INSERT statements")
+                        || e.contains("INSERT statement this build does not read")
+                        || e.contains("may be a TimescaleDB hypertable")
                 }) {
                     let unlisted = ctx.sql(&query).await.err().unwrap();
                     assert!(unlisted.to_string().contains("not found"), "{what}: {unlisted}");
