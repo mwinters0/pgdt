@@ -230,10 +230,12 @@ where a literal may hold one.
   a sparse line index apart from the blocks, a second index only refusals read.
 - **Every cut lands on one**: a partitioned replay's, a resume's, a row group's
   boundary. A run is never resynced at a newline (D51's resync is `COPY`'s).
-- **The longest line becomes a run's longest hold**: from a tuple's `(` to the
-  LF of the line ending it, what the carry keeps of it, the bound measures and
-  the ledger draws for a tuple held past its chunk as for a long line (D158,
-  D159), so a read's carve and floor are exact for a run (D160, D161).
+- **The longest line becomes a run's longest hold**: from the first byte the
+  carry holds at a line's end — a held tuple's `(`, or else the line's start —
+  to that LF, what the carry keeps, the bound measures and the ledger draws for
+  a tuple held past its chunk as for a long line (D158, D159), so a read's
+  carve and floor are exact for a run read from its start and over a read
+  resumed at a checkpoint by at most a line's head (D160, D161).
 - **A statement is bounded as a `COPY` line is**: a restore's psql collects a
   whole statement before sending it, and the server takes a query message of at
   most about `MaxAllocSize`, so a restore refuses a longer statement and every

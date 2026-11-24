@@ -32,11 +32,9 @@ run's record now keeps a `longest_line` (D140).
 
 ## Negative results
 
-- **The spec's literal measure, a tuple's `(` to the LF of the line ending
-  it, under-states what a read holds** wherever the line opening the tuple
-  begins before its `(`: by `INSERT INTO … VALUES ` under `--inserts` and
-  `--column-inserts`, whose column list is a wide table's, and by the `\t`
-  under `--rows-per-insert`. The carry holds that line whole until its LF, so
-  a carve from the tuple alone would be short; the measure takes the line
-  where it is longer, which "Decisions worth another look" puts to the
-  maintainer.
+- **A tuple's `(` to the LF of the line ending it, alone, under-states what
+  a read holds** wherever the line opening the tuple begins before its `(`: by
+  `INSERT INTO … VALUES ` under `--inserts` and `--column-inserts`, whose
+  column list is a wide table's, and by the `\t` under `--rows-per-insert`.
+  The carry holds that line whole until its LF, so a carve from the tuple
+  alone would be short; the measure takes the line where it is longer (D140).

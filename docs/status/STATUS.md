@@ -113,7 +113,7 @@ holds each row's contract.
 - [x] **8.10** psql's line count in the map: each block's first file line recorded (cache-format bump) and kept by every mapping pass, its resume and its interior pieces, an offset in a run turned into the line psql numbers from it — [notes](../design/roadmap-P8.10-line-count-notes.md)
 - [x] **8.4** A run's longest hold: what its read holds at each line's end — a tuple's `(` to the LF of the line ending it, or a line longer than any hold — measured by the scanner, stated by its end and recorded by every pass that maps it (cache-format bump) — [notes](../design/roadmap-P8.4-longest-hold-notes.md)
 - [ ] **8.4.1** A run's checkpoints, each with its line: the tuple starts a reader resumes a run at, recorded by every pass that maps it — a row group's start where the pass gathers, a fixed spacing elsewhere — each holding what a resume there needs (cache-format bump)
-- [ ] **8.4.2** A run's rows recorded: each written row handed to its block's recorder by the forward and eager passes — census, statistics and a strict parse's check — its groups starting at checkpoints, and a run holding an unwritten tuple or a `\v` keeping nothing a read could contradict
+- [ ] **8.4.2** A run's rows recorded: each written row handed to its block's recorder by the forward and eager passes — census, statistics and a strict parse's check — its groups starting at checkpoints, and a run holding an unwritten tuple or a `\v` keeping nothing a read could contradict, a run's refused field raised as a block's, its naming `8.4.3`'s
 - [ ] **8.4.3** A run's refused field: a row's `refused` indexes and a field its type's `*_in` refuses, raised as its statement closes under each value mode, named by its `;` line, its tuple's place in its statement and its offset
 - [ ] **8.4.4** The back-fill takes a run: re-read from its header under its tag and its address's line, a request's statistics and a strict parse's re-check reaching runs as blocks
 - [ ] **8.5** Reading a run: replay, `pgdt query`, the provider, `pgdt sql`, `pgdt info`, cut and resumed at checkpoints, the block accessors' run filter gone; the `COPY` differential over every fixture
@@ -151,23 +151,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **A run's longest is what its read holds at each line's end, a line
-  included where it is longer than the tuple** (`8.4`, D140). The spec's
-  "The row unit, and the positions the map records" defines it as a tuple's
-  `(` to the LF of the line ending it; `Scanner::measure_hold` measures from
-  the unit held before each line, or else the line's start, so a single-line
-  statement's longest starts at its `INSERT`, a `--rows-per-insert` tuple's
-  at its `\t`, and a blank line between statements counts. Why: the carry
-  holds a line whole until its LF, so the literal measure under-states it by
-  the line's head, a wide `--column-inserts` table's column list among them,
-  and the spec's stated purpose is a carve and floor exact for a run (D160,
-  D161). Reconsidering means the literal measure, `8.5`'s carve short by up
-  to a line's head, or the spec's sentence amended to this one.
-- **8.4 split into five rows** ([history](history/2026-11-23.md), "P8.4:
-  split, `8.4.1`–`8.4.4` earned"). The sizing and order are this session's: checkpoints
-  first, since a gathering run's groups start at them; the rows recorded
-  before the refused field, which names what their observer meets, so
-  `8.4.2` meets a run's refused field before `8.4.3` names it as psql
-  numbers it; the back-fill last. Reconsidering means other rows or order —
-  the refused field before the rows, or checkpoints after them — before
-  `8.4.1` is taken.
