@@ -32,5 +32,4 @@ change; D185 already states the ownership the code now keeps.
   statements of five tuples, a batch of one resumed after its first row
   answers `[0, 5, 6, …]`; the probe is
   `runs/p8.5.3-token-probe/probe_test.rs`. It is the flush and pause path,
-  not the segment end, so not this slice's contract; the next tuple's start
-  is not known where the flush is taken.
+  not the segment end, so not this slice's contract.

@@ -653,10 +653,3 @@ than reading as a phase nobody has sliced.
   parse, the one mapping it included, nothing in its record saying its rows
   were read. **(c) unowned**; promoted by such runs slowing a parse over a
   complete cache. Detail: `crates/pgdt-mapping/src/backfill.rs`.
-
-- **KD195** — a resume token taken where a batch fills after a tuple of an
-  `INSERT` run's line holding several resumes past the line's later tuples,
-  so a hand-written run read across a resume answers fewer rows than its
-  read whole; `pg_dump` writes no such line. **(b) owned by P8**: 8.5.4
-  gives such a token the next tuple's start.
-  Detail: `crates/pgdt-query/src/stream/replay.rs`.

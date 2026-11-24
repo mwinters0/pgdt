@@ -743,22 +743,16 @@ pub(super) fn replay<'a>(
                         Event::Line(_) | Event::DollarQuoteEnd(_) => {}
                         Event::LargeObjectStart(_) | Event::LargeObjectEnd(_) => {}
                     }
-                    // deficiency: KD195 — a run's batch flushed here carries
-                    // the scanner's position as its token's offset, the end
-                    // of the line its last tuple was on, so a token taken
-                    // after a tuple with others after it on its line resumes
-                    // past them and loses them: a hand-written statement's
-                    // tuples on one line, read in batches its tuples fill
-                    // mid-line, lose rows across a resume. `pg_dump` writes
-                    // no such line. **(b) owned by P8**: 8.5.4 gives such a
-                    // token the next tuple's start.
+                    // A run's batch resumes at its next tuple's start, which
+                    // its line may hold short of the scanner's position, as
+                    // its piece is owned by tuple starts (D185).
                     if counted
                         && let Some(open) = active.as_mut()
                         && open.batcher.should_flush()
                     {
                         let scanner = chunk.scanner();
                         let in_copy = open.in_copy(open.rows_read(scanner));
-                        let at = scanner.position();
+                        let at = scanner.run_next_tuple().unwrap_or_else(|| scanner.position());
                         yield emits.emit(
                             &mut open.batcher,
                             &mut chunks,
@@ -839,11 +833,14 @@ pub(super) fn replay<'a>(
             // being a different block with a different schema. Its token
             // carries no in-copy state: a resume re-enters the block's data at
             // its offset as an interior piece, or a run at the checkpoint
-            // before the first tuple it did not own (`Segment::resumed_at`).
+            // before the first tuple it did not own (`Segment::resumed_at`),
+            // or past a sorted stop, the next tuple's.
             if let Some(mut open) = active.take()
                 && !open.batcher.is_empty()
             {
-                let at = unowned.unwrap_or_else(|| chunked.scanner().position());
+                let scanner = chunked.scanner();
+                let next = unowned.or_else(|| scanner.run_next_tuple());
+                let at = next.unwrap_or_else(|| scanner.position());
                 yield emits.emit(&mut open.batcher, &mut chunks, &mut holder, at, None)?;
             }
         }

@@ -1066,6 +1066,15 @@ impl Run {
         Some(RunTuple { offset, end, index, place })
     }
 
+    /// **Where its next tuple starts, where the last line it read shows
+    /// it**: the next tuple that line closed and not yet handed out, else the
+    /// `(` of the one it ended inside — `None` where the next starts on a
+    /// line not yet read.
+    pub fn next_start(&self) -> Option<u64> {
+        let closed = self.closed.front().map(|closed| closed.offset);
+        closed.or(self.open_tuple.map(|(at, _)| at))
+    }
+
     /// The checkpoints it placed ([`RunEnd::checkpoints`]).
     pub fn take_checkpoints(&mut self) -> Vec<Checkpoint> {
         std::mem::take(&mut self.checkpoints)

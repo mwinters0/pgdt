@@ -466,6 +466,63 @@ async fn a_run_cut_inside_a_line_of_several_tuples_keeps_each() {
     }
 }
 
+/// **A token taken inside a run's line of several tuples resumes at the
+/// next one** (`docs/design/decisions.md`, "D185"): hand-written runs —
+/// statements of one line, two statements sharing a line, and a line ending
+/// inside a tuple whose literal holds an LF — read in batches of one,
+/// stopped after each and resumed, answer every row in order, mapped with
+/// checkpoints at the spacing and every few dozen bytes.
+#[tokio::test]
+async fn a_token_taken_inside_a_line_of_several_tuples_resumes_at_the_next() {
+    let tuple = |id: usize| format!("({id}, 'v{id}')");
+    let tuples = |ids: std::ops::Range<usize>| ids.map(tuple).collect::<Vec<_>>().join(", ");
+    let one_line: String = (0..4)
+        .map(|s| format!("INSERT INTO public.t VALUES {};\n", tuples(s * 5..s * 5 + 5)))
+        .collect();
+    let shared: String = (0..4)
+        .map(|s| {
+            let (first, second) = (tuples(s * 5..s * 5 + 3), tuples(s * 5 + 3..s * 5 + 5));
+            format!("INSERT INTO public.t VALUES {first}; INSERT INTO public.t VALUES {second};\n")
+        })
+        .collect();
+    let open: String = (0..4)
+        .map(|s| {
+            let (head, tail) = (tuples(s * 5..s * 5 + 2), tuples(s * 5 + 3..s * 5 + 5));
+            let id = s * 5 + 2;
+            format!("INSERT INTO public.t VALUES {head}, ({id}, 'v\n{id}'), {tail};\n")
+        })
+        .collect();
+    for statements in [one_line, shared, open] {
+        let text =
+            format!("CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n{statements}");
+        let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for dump in [written(d1.path(), &text).await, written_grouped(d2.path(), &text, 64).await] {
+            let t = dump_table(&dump, "public.t");
+            let plan = t.plan(ReadOptions::default(), QueryOptions::default(), &arranged(1));
+            let plan = plan.unwrap();
+            let schema = plan.resolved_schema().schema().clone();
+            for stop_after in 1..20 {
+                let mut stream = plan.in_file_order(1);
+                let mut batches = Vec::new();
+                for _ in 0..stop_after {
+                    batches.push(stream.next().await.unwrap().unwrap());
+                }
+                let token = stream.resume_token();
+                drop(stream);
+                let mut resumed = plan.resume(token, 1).unwrap();
+                while let Some(batch) = resumed.next().await {
+                    batches.push(batch.unwrap());
+                }
+                let all = concat_batches(&schema, &batches).unwrap();
+                let a = all.column_by_name("a").unwrap();
+                let a: Vec<i32> =
+                    a.as_primitive::<arrow::datatypes::Int32Type>().iter().flatten().collect();
+                assert_eq!(a, (0..20).collect::<Vec<_>>(), "{text}\nstop after {stop_after}");
+            }
+        }
+    }
+}
+
 /// `path` mapped at the data level, its row groups `size` bytes.
 async fn grouped(path: &Path, size: u64) -> Dump {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());

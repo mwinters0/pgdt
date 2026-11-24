@@ -825,6 +825,18 @@ impl Scanner {
         }
     }
 
+    /// **Where the open run's next tuple starts**, where the lines it has
+    /// read show it: one a line closed and not yet handed out, or one a line
+    /// ended inside — at or before [`position`](Self::position), which a line
+    /// may hold several tuples past. `None` outside a run, or where the next
+    /// starts on a line not yet read, so at or past `position`.
+    pub fn run_next_tuple(&self) -> Option<u64> {
+        match &self.state {
+            State::InRun(run) => run.next_start(),
+            _ => None,
+        }
+    }
+
     /// **The columns the open run lists**, in its order, once a tuple has
     /// been written for it: those its first such tuple founded
     /// ([`RunEnd::columns`]). `None` outside a run.
