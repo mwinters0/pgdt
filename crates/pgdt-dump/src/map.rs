@@ -768,10 +768,13 @@ impl Builder {
     /// a block of [`RowSyntax::Insert`], its header the table its start named
     /// and the columns its end lists, addressed from its first `INSERT INTO`
     /// byte, and its tuples as its rows (`docs/design/decisions.md`, "D33"),
-    /// its record saying its first statement a read cannot take as written
-    /// and its first holding a `\v` ("D177"), and its longest hold ("D140"). A run of no statement whose end lists no columns is no block: its
-    /// span is the comment it absorbed, as one closing alone is ("D174").
-    pub fn on_run_end(&mut self, end: RunEnd) {
+    /// its record what its pass recorded of its rows, `record`, saying too
+    /// its first statement a read cannot take as written and its first
+    /// holding a `\v` ("D177"), its checkpoints ("D181") and its longest
+    /// hold ("D140"). A run of no statement whose end lists no columns is no
+    /// block: its span is the comment it absorbed, as one closing alone is
+    /// ("D174").
+    pub fn on_run_end(&mut self, end: RunEnd, record: BlockRecord) {
         let Some(PendingRun { start, run, partition_root, toc, toc_owned }) =
             self.pending_run.take()
         else {
@@ -814,7 +817,7 @@ impl Builder {
                     .map(|checkpoint| checkpoint.in_block(run.offset, run.line))
                     .collect(),
                 longest_line: longest_line.map(|line| line.in_block(run.offset)),
-                ..BlockRecord::default()
+                ..record
             }),
         };
         self.push_span(start, SpanBody::Data(DataBlock::Rows(block)), toc, toc_owned);

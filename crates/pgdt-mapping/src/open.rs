@@ -1,15 +1,16 @@
 //! **A `COPY` block opened in one place**: what each pass records of a block
 //! and how it reads one, stated as that pass's policy, and turned into the
 //! block's [`Recorder`] here (`docs/design/decisions.md`, "D170") — and what
-//! an `INSERT` run's columns are founded over ([`open_run`]) and the size a
-//! pass gathers it at ([`run_group_size`]).
+//! an `INSERT` run's columns are founded over ([`open_run`]), the size a
+//! pass gathers it at ([`run_group_size`]) and what records its rows
+//! ([`OpenRun`]).
 
 use pgdt_codec::internal::{bare_number, counter_for};
-use pgdt_core::BlockHeader;
-use pgdt_dump::RunStart;
+use pgdt_core::{BlockHeader, Result};
 use pgdt_dump::internal::DeclaredColumn;
+use pgdt_dump::{RunEnd, RunRow, RunStart, RunTuple, Unwritten};
 use pgdt_model::internal::Recorder;
-use pgdt_model::{DumpMetadata, timescaledb};
+use pgdt_model::{BlockRecord, BlockStatistics, DumpMetadata, timescaledb};
 
 use crate::context::Gathering;
 use crate::statistics::gather;
@@ -191,4 +192,119 @@ pub fn run_group_size(
         None => request.gathers(),
     };
     tracked.then(|| request.gathered_size())
+}
+
+/// **What records an `INSERT` run's rows**, from its `RunStart` to its
+/// `RunEnd`, as a `COPY` block's [`Recorder`] records a block's
+/// (`docs/design/decisions.md`, "D182"): opened by [`open`] under its pass's
+/// policy once its header is known — at its first tuple written, whose
+/// columns its run founded, or at its end for a run of none — and handed each
+/// tuple's row at the tuple's offset, which a row group's window is counted
+/// from as a checkpoint's is ("D181").
+pub struct OpenRun {
+    /// The run's start: its table, and its first byte, its data's.
+    start: RunStart,
+    /// Its header and recorder, once opened.
+    opened: Option<(BlockHeader, Recorder)>,
+    /// Whether a tuple of it had no row written, after which nothing more is
+    /// recorded: its run keeps nothing a read could contradict.
+    unwritten: bool,
+}
+
+impl OpenRun {
+    /// The run `start` opens, recording nothing until its first row.
+    pub fn new(start: &RunStart) -> Self {
+        Self { start: start.clone(), opened: None, unwritten: false }
+    }
+
+    /// The header its rows are recorded under: its table, and `columns`.
+    fn header(&self, columns: Vec<String>) -> BlockHeader {
+        BlockHeader { schema: self.start.schema.clone(), table: self.start.table.clone(), columns }
+    }
+
+    /// **`tuple`'s row**, or why it has none: recorded, the recorder opened
+    /// first where this is the run's first row, with `columns` — the run's,
+    /// founded by now — and `open`, which opens a block under the pass's
+    /// policy given its header and data offset.
+    pub fn tuple(
+        &mut self,
+        tuple: &RunTuple,
+        row: std::result::Result<RunRow<'_>, Unwritten>,
+        columns: impl FnOnce() -> Option<Vec<String>>,
+        open: impl FnOnce(&BlockHeader, u64) -> OpenBlock,
+    ) {
+        if self.unwritten {
+            return;
+        }
+        let Ok(row) = row else {
+            self.unwritten = true;
+            self.opened = None;
+            return;
+        };
+        if self.opened.is_none() {
+            let header = self.header(columns().unwrap_or_default());
+            let recorder = open(&header, self.start.offset).recorder;
+            self.opened = Some((header, recorder));
+        }
+        if let Some((_, recorder)) = &mut self.opened {
+            recorder.row(tuple.offset, row.raw);
+        }
+    }
+
+    /// **Close the run at `end` into what its pass recorded**, the record
+    /// [`pgdt_dump::internal::Builder::on_run_end`] completes: its recorder
+    /// finished as a block's is, opened with `open` where no tuple opened it,
+    /// so a run of no rows records what an empty block does. **A run holding
+    /// an unwritten tuple or a `\v` keeps nothing**, since a read either
+    /// refuses its table or, under a floor, reads rows it never saw, and
+    /// raises nothing; nor does one listing no columns, which is no block.
+    /// A refused field fails the pass, as a block's does.
+    pub fn finish(
+        self,
+        end: &RunEnd,
+        open: impl FnOnce(&BlockHeader, u64) -> OpenBlock,
+    ) -> Result<BlockRecord> {
+        debug_assert!(
+            !self.unwritten || end.unread.is_some() || end.vertical_tab.is_some(),
+            "an unwritten tuple is its run's finding"
+        );
+        if self.unwritten || end.unread.is_some() || end.vertical_tab.is_some() {
+            return Ok(BlockRecord::default());
+        }
+        let (header, recorder) = match self.opened {
+            Some(opened) => opened,
+            None => {
+                let Some(columns) = end.columns.clone() else {
+                    return Ok(BlockRecord::default());
+                };
+                let header = self.header(columns);
+                let recorder = open(&header, self.start.offset).recorder;
+                (header, recorder)
+            }
+        };
+        // The run's end is its last line's, which its last row's ends.
+        let record = recorder.finish(&header, end.row_count, end.end_offset, None)?;
+        debug_assert!(
+            record.statistics.as_deref().is_none_or(|statistics| groups_start_on(
+                statistics,
+                |row| end.checkpoints.iter().any(|checkpoint| checkpoint.row == row)
+            )),
+            "{}: each of a run's row groups starts at a checkpoint",
+            header.table
+        );
+        Ok(record)
+    }
+}
+
+/// **Whether each of a run's row groups starts at a checkpoint**, which
+/// `checkpoint` says of a row by its index: the first row of every group of
+/// `statistics` holding any, the run's first excepted, which its header
+/// resumes at ("D181").
+pub fn groups_start_on(statistics: &BlockStatistics, checkpoint: impl Fn(u64) -> bool) -> bool {
+    let mut row = 0;
+    statistics.groups.iter().filter(|group| group.rows > 0).all(|group| {
+        let first = row;
+        row += group.rows;
+        first == 0 || checkpoint(first)
+    })
 }

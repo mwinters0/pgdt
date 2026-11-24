@@ -15,7 +15,7 @@ use pgdt_core::parse_copy_header;
 use pgdt_fixtures::{
     HAND_WRITTEN_INSERTS, INSERT_FLAG_SETS, VERSIONS, fixture, fixtures_root, inserts,
 };
-use pgdt_model::DumpMetadata;
+use pgdt_model::{BlockRecord, DumpMetadata};
 
 use super::*;
 use crate::ddl::dump_metadata_from_spans;
@@ -87,7 +87,7 @@ fn declared(text: &[u8]) -> DumpMetadata {
             Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
             Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
             Event::RunStart(start) => builder.on_run_start(*start),
-            Event::RunEnd(end) => builder.on_run_end(*end),
+            Event::RunEnd(end) => builder.on_run_end(*end, BlockRecord::default()),
             Event::RunTuple(_) => {}
             other => panic!("an `INSERT` dump's {other:?}"),
         }

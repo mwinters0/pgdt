@@ -210,9 +210,10 @@ fn every_fixture_gathers_the_same_statistics_at_every_stated_parallelism() {
 /// serially, and split by workers at a chunk the leader cuts at.
 ///
 /// **A fixture whose map holds an `INSERT` run is held out while a back-fill
-/// passes a run by**: a gathering parse places a run's checkpoints in windows
-/// of the size it states (`docs/design/decisions.md`, "D181"), and the
-/// back-fill keeps the coarser ones a pass gathering nothing placed. Read off
+/// passes a run by**: a gathering parse gathers a run's rows and places its
+/// checkpoints in windows of the size it states (`docs/design/decisions.md`,
+/// "D181", "D182"), and the back-fill keeps the run as a pass gathering
+/// nothing, or at another size, recorded it. Read off
 /// the gathered cache, since `pg_dumpall` and an omitting flag set write runs
 /// too.
 #[tokio::test]

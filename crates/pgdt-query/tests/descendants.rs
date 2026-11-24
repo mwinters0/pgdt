@@ -24,7 +24,7 @@ use pgdt_query::{Dump, Expr, Inheritance, Predicate, PredicateOp, QueryOptions, 
 
 use common::{
     Answer, Cold, INSERT_FLAG_SETS, Reading, VERSIONS, answers, inheritance_fixture, mapped,
-    partitions_fixture, read,
+    partitions_fixture, read, sweep_request,
 };
 
 const FLAG_SETS: [&str; 2] = ["default", "load-via-partition-root"];
@@ -260,7 +260,8 @@ async fn a_descendant_s_own_column_is_not_its_parent_s() {
 /// (`docs/design/decisions.md`, "D174").
 async fn runs_refused(path: &Path) {
     let answers = answers(path);
-    let dump = mapped(source(path), &StatisticsRequest::DATA).await;
+    // `shuffle`'s refused field kept unkeyed (`common::sweep_request`).
+    let dump = mapped(source(path), &sweep_request(path)).await;
     let runs: BTreeMap<u64, (String, Option<String>)> = dump
         .index()
         .blocks_and_runs_held()

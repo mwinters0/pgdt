@@ -1467,9 +1467,10 @@ fn copy_line(text: &[u8], line_offset: u64) -> u64 {
 }
 
 /// **Every fixture holding a field PostgreSQL refuses fails a data-level
-/// parse there, at every major** (`common::REFUSED_FIELDS`), naming the table,
+/// parse there, at each major holding it** (`common::REFUSED_FIELDS`), naming the table,
 /// the column and the line the field is on, by `COPY`'s number and by its
-/// offset, as a restore of it fails that table's `COPY`; mapped with that column at the metadata level, as the
+/// offset, as a restore of it fails that table's `COPY` — a run's, its
+/// value and its tuple's offset; mapped with that column at the metadata level, as the
 /// sweeps map it (`common::sweep_request`), it parses.
 #[tokio::test]
 async fn every_refused_field_fails_a_data_level_parse_reading_it() {
@@ -1492,11 +1493,17 @@ async fn every_refused_field_fails_a_data_level_parse_reading_it() {
             Err(Error::FieldRefused { table, column, line, line_offset, value, .. }) => {
                 assert_eq!((table.as_str(), column.as_str()), (refused.table, refused.column));
                 let text = std::fs::read(&path).unwrap();
-                assert_eq!(line, copy_line(&text, line_offset), "{}", path.display());
-                let line = &text[line_offset as usize..];
-                let line = &line[..line.iter().position(|&b| b == b'\n').unwrap()];
-                let line = String::from_utf8_lossy(line);
-                assert!(line.split('\t').any(|field| field == value), "{line:?} holds {value:?}");
+                let at = &text[line_offset as usize..];
+                let at =
+                    String::from_utf8_lossy(&at[..at.iter().position(|&b| b == b'\n').unwrap()]);
+                // A run's field is raised at its tuple's `(`, which line
+                // naming it psql's is `8.4.3`'s.
+                if common::holds_inserts(&path) {
+                    assert!(at.contains(&format!("'{value}'")), "{at:?} holds {value:?}");
+                } else {
+                    assert_eq!(line, copy_line(&text, line_offset), "{}", path.display());
+                    assert!(at.split('\t').any(|field| field == value), "{at:?} holds {value:?}");
+                }
             }
             other => panic!("{}: expected the parse to refuse, got {other:?}", path.display()),
         }
@@ -1511,7 +1518,7 @@ async fn every_refused_field_fails_a_data_level_parse_reading_it() {
         .await;
         run.unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     }
-    assert_eq!(copies, common::REFUSED_FIELDS.len() * common::VERSIONS.len());
+    assert_eq!(copies, common::REFUSED_FIELDS.iter().map(|r| r.versions.len()).sum::<usize>());
 }
 
 /// **A strict parse of every fixture refuses no field PostgreSQL wrote but

@@ -23,8 +23,9 @@ which is the spacing.
   `gathered_size`, where its request tracks the run — asked over the columns
   the DDL declares but a generated one, or wherever the request gathers
   where the DDL declares none — and nothing for a query's pass. `8.4.2`'s
-  recorders open at the same event and read the same request, so a run its
-  pass gathers has its group starts on checkpoints at every size.
+  recorders read the same request, opened at the run's first written row
+  over the columns it founded, so a run its pass gathers has its group
+  starts on checkpoints at every size.
 - **The eager pass (`pgdt_fixtures::build_map`) states nothing**, gathering
   nothing, and places a run at the spacing; a parallel piece (`8.7`) calls
   `run_group_size` as the serial pass does.

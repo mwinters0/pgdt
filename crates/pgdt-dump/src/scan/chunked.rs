@@ -1296,6 +1296,12 @@ impl<'a> ChunkEvents<'a> {
         self.scanner.run_row()
     }
 
+    /// The columns the open run lists once a tuple has been written for it
+    /// ([`Scanner::run_columns`]).
+    pub fn run_columns(&self) -> Option<Vec<String>> {
+        self.scanner.run_columns()
+    }
+
     /// Record what the pass just run out consumed, and move to the next —
     /// handing out the streamed row a carry pass stands for first — or say
     /// both have run out.

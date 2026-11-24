@@ -812,6 +812,16 @@ impl Scanner {
         }
     }
 
+    /// **The columns the open run lists**, in its order, once a tuple has
+    /// been written for it: those its first such tuple founded
+    /// ([`RunEnd::columns`]). `None` outside a run.
+    pub fn run_columns(&self) -> Option<Vec<String>> {
+        match &self.state {
+            State::InRun(run) => run.columns(),
+            _ => None,
+        }
+    }
+
     /// Consume a row of the open block its read loop counted without holding
     /// it ([`StreamedLine`]): `len` bytes from [`position`](Self::position),
     /// which stands at a buffer's start, of `fields` fields, ending as

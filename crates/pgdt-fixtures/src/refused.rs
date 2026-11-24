@@ -12,28 +12,50 @@ use std::path::Path;
 #[cfg(feature = "mapping")]
 use pgdt_mapping::statistics::{StatisticsLevel, StatisticsRequest, StatisticsTarget};
 
-/// A field PostgreSQL refuses, held by every major's copy of a fixture: a
+/// A field PostgreSQL refuses, held by some majors' copies of a fixture: a
 /// data-level parse fails on it, naming its table and column, and a query
 /// decoding it refuses it.
 pub struct RefusedField {
     /// `<schema>/<flag-set>`.
     pub fixture: &'static str,
+    /// The majors whose copy holds it.
+    pub versions: &'static [u32],
     pub table: &'static str,
     pub column: &'static str,
 }
 
-pub const REFUSED_FIELDS: &[RefusedField] = &[RefusedField {
-    // `--extra-float-digits=0` rounds `DBL_MAX` past itself (I57), which
-    // `float8in` refuses (I59).
-    fixture: "types/extra-float-digits-0",
-    table: "public.t_extremes",
-    column: "v_double",
-}];
+pub const REFUSED_FIELDS: &[RefusedField] = &[
+    RefusedField {
+        // `--extra-float-digits=0` rounds `DBL_MAX` past itself (I57), which
+        // `float8in` refuses (I59).
+        fixture: "types/extra-float-digits-0",
+        versions: &crate::VERSIONS,
+        table: "public.t_extremes",
+        column: "v_double",
+    },
+    // A plain run writes `shuffle_z`'s values, `note` first, through its
+    // root, whose first column is `id` (I101): `int4in` refuses `three`.
+    // Only 13's load hashes a row to `shuffle_z`, its enum's OIDs its own.
+    shuffle("partitions/inserts"),
+    shuffle("partitions/rows-per-insert"),
+    shuffle("partitions/on-conflict-do-nothing"),
+];
+
+/// `public.shuffle.id` in 13's copy of `fixture`, a plain `INSERT` set of
+/// `partitions`.
+const fn shuffle(fixture: &'static str) -> RefusedField {
+    RefusedField { fixture, versions: &[13], table: "public.shuffle", column: "id" }
+}
 
 /// The refused field `path` holds, where it is a copy of a fixture holding
 /// one.
 pub fn refused_field(path: &Path) -> Option<&'static RefusedField> {
-    REFUSED_FIELDS.iter().find(|r| path.ends_with(Path::new(r.fixture).with_extension("sql")))
+    let major = path.parent().and_then(Path::parent).and_then(Path::file_name);
+    let major = major.and_then(|major| major.to_str()?.parse::<u32>().ok());
+    REFUSED_FIELDS.iter().find(|r| {
+        path.ends_with(Path::new(r.fixture).with_extension("sql"))
+            && major.is_some_and(|major| r.versions.contains(&major))
+    })
 }
 
 impl RefusedField {

@@ -18,7 +18,9 @@ use pgdt_dump::{
     ChunkedScanner, Event, ReadOptions, ScanOptions, Scanner, attach_text, dump_metadata_from_spans,
 };
 use pgdt_io::{Arrangement, ByteRangeSource};
-use pgdt_mapping::internal::{OpenBlock, Policy, ReadContext, backfill_one, open, open_run};
+use pgdt_mapping::internal::{
+    OpenBlock, OpenRun, Policy, ReadContext, backfill_one, open, open_run,
+};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{
     Block, BlockRecord, DumpIndex, DumpMetadata, FileLine, PostgresInvalidValues, Span,
@@ -26,11 +28,11 @@ use pgdt_model::{
 };
 use tokio_util::sync::CancellationToken;
 
-/// Scan `source` end to end and build its full file map, every block
-/// censused and counted and none gathering statistics — the eager, serial
-/// pass the incremental one (`pgdt_mapping::map_file`) is held to. One pass:
-/// [`Builder`] is fed every [`Event`] but a row and a run's tuple, which go
-/// to the block's recorder or are dropped, and `DumpIndex::metadata`
+/// Scan `source` end to end and build its full file map, every block and
+/// run censused and counted and none gathering statistics — the eager,
+/// serial pass the incremental one (`pgdt_mapping::map_file`) is held to.
+/// One pass: [`Builder`] is fed every [`Event`] but a row and a run's tuple,
+/// which go to the block's or the run's recorder, and `DumpIndex::metadata`
 /// is [`dump_metadata_from_spans`] over the result and [`DumpIndex::blocks`]
 /// a filter over it (`docs/design/decisions.md`, "D34"). It reads with
 /// `options`, and nothing stops it from outside.
@@ -87,6 +89,8 @@ async fn eager_pass(
     let mut stated: Option<(Option<String>, DumpMetadata)> = None;
     // The open `COPY` block's header and what records its rows.
     let mut opened = None;
+    // What records the open `INSERT` run's rows.
+    let mut run: Option<OpenRun> = None;
     let extent = source.extent().await?;
     announce_read_loop(source, options.read, options.parallelism);
     let mut chunked = ChunkedScanner::to_source_end(Scanner::new(), extent, options.read);
@@ -127,12 +131,32 @@ async fn eager_pass(
                 Event::RunStart(start) => {
                     let boundary = builder.pending_comment_start().unwrap_or(start.offset);
                     let table = start.qualified_name();
+                    run = Some(OpenRun::new(&start));
                     builder.on_run_start(*start);
                     let (db, metadata) = state(&mut stated, &builder, boundary);
                     chunk.declare_run(open_run(&table, metadata, db));
                 }
-                Event::RunTuple(_) => {}
-                Event::RunEnd(end) => builder.on_run_end(*end),
+                Event::RunTuple(tuple) => {
+                    if let (Some(run), Some(row)) = (&mut run, chunk.run_row()) {
+                        let (db, metadata) = stated_ddl(&stated, &builder);
+                        run.tuple(
+                            &tuple,
+                            row,
+                            || chunk.run_columns(),
+                            |header, data| open(header, data, metadata, db, Policy::Eager),
+                        );
+                    }
+                }
+                Event::RunEnd(end) => {
+                    let record = match run.take() {
+                        Some(run) => run.finish(&end, |header, data| {
+                            let (db, metadata) = stated_ddl(&stated, &builder);
+                            open(header, data, metadata, db, Policy::Eager)
+                        })?,
+                        None => BlockRecord::default(),
+                    };
+                    builder.on_run_end(*end, record);
+                }
             }
         }
         if let Some(end) = chunked.end().filter(|_| chunked.at_end()) {
@@ -159,6 +183,14 @@ fn state<'s>(
         let metadata = dump_metadata_from_spans(&builder.snapshot(boundary));
         *stated = Some((db, metadata));
     }
+    (builder.database(), stated.as_ref().map(|(_, metadata)| metadata))
+}
+
+/// The DDL [`state`] last stated, and the database `builder` has in scope.
+fn stated_ddl<'s>(
+    stated: &'s Option<(Option<String>, DumpMetadata)>,
+    builder: &'s Builder,
+) -> (Option<&'s str>, Option<&'s DumpMetadata>) {
     (builder.database(), stated.as_ref().map(|(_, metadata)| metadata))
 }
 

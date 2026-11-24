@@ -1,0 +1,241 @@
+//! **An `INSERT` run's rows are recorded as a `COPY` block's are**
+//! (`docs/design/decisions.md`, "D182"): its census, its statistics and a
+//! strict parse's check, by the forward and the eager pass, each fixture run
+//! recording what its `COPY` reference's block does; each of its row groups
+//! starting at a checkpoint at every size ("D181"); nothing kept where a read
+//! could contradict it; and a field its type refuses failing the parse as a
+//! block's does.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use pgdt_core::Error;
+use pgdt_dump::cache::CacheMode;
+use pgdt_dump::internal::with_checkpoint_spacing;
+use pgdt_dump::{ReadOptions, ScanOptions};
+use pgdt_fixtures::{INSERT_FLAG_SETS, VERSIONS, arranged, build_index, fixture, fixtures_root};
+use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_mapping::internal::groups_start_on;
+use pgdt_mapping::map_file;
+use pgdt_mapping::statistics::{
+    RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+};
+use pgdt_model::{Block, DumpIndex, PostgresInvalidValues, StatisticsView};
+use tokio_util::sync::CancellationToken;
+
+/// Map `path` under `request` and `invalid`, read with `read`, serially.
+async fn mapped(
+    path: &Path,
+    read: ReadOptions,
+    request: &StatisticsRequest,
+    invalid: PostgresInvalidValues,
+) -> pgdt_core::Result<DumpIndex> {
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
+    let opened = CacheMode::DISABLED.open_source(source).await?;
+    let (arrangement, token) = (arranged(1), CancellationToken::new());
+    let run = map_file(opened, read, &arrangement, invalid, request, &token).await?;
+    Ok(run.index)
+}
+
+/// Every table at the data level, gathered at `size`.
+fn stated(size: u64) -> StatisticsRequest {
+    StatisticsRequest {
+        selection: StatisticsSelection::DATA,
+        sizing: StatisticsSizing::Stated(RowGroupSize::new(size).unwrap()),
+    }
+}
+
+/// The generated `INSERT` sets, each with its `COPY` reference and whether
+/// it is TimescaleDB's, whose chunk or root the server answers otherwise at
+/// two pins (TS5, TS8).
+fn insert_sets() -> Vec<(u32, String, std::path::PathBuf)> {
+    let mut sets = Vec::new();
+    for version in VERSIONS {
+        let mut schemas: Vec<_> = std::fs::read_dir(fixtures_root().join(version.to_string()))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        schemas.sort();
+        for schema in schemas {
+            for set in INSERT_FLAG_SETS {
+                let dump = fixture(version, &schema, set);
+                if dump.exists() {
+                    sets.push((version, schema.clone(), dump));
+                }
+            }
+        }
+    }
+    sets
+}
+
+/// The runs, or the `COPY` blocks, `index` holds, in file order.
+fn blocks(index: &DumpIndex, runs: bool) -> Vec<&Block> {
+    let held = index.blocks_and_runs_held().map(|(_, block, _)| block);
+    held.filter(|block| block.syntax.is_insert() == runs).collect()
+}
+
+/// **Each fixture run records what its `COPY` reference's block does**:
+/// its rows, its census and, gathered as one group, each column's NULLs —
+/// but where a run's field its type refuses was gone past, which no block
+/// holds, and a TimescaleDB chunk or root the server answers otherwise.
+#[tokio::test]
+async fn every_fixture_run_records_its_rows_as_its_copy_block_does() {
+    let read = ReadOptions::default();
+    let request = stated(1 << 40);
+    let ignore = PostgresInvalidValues::Ignore;
+    let (mut compared, mut gone_past) = (0, 0);
+    for (version, schema, dump) in insert_sets() {
+        let reference = fixture(version, &schema, "default");
+        let copy = mapped(&reference, read, &request, ignore).await.unwrap();
+        let inserts = mapped(&dump, read, &request, ignore).await.unwrap();
+        let mut runs = blocks(&inserts, true).into_iter().peekable();
+        let shown = dump.display();
+        for block in blocks(&copy, false) {
+            let table = block.header.qualified_name();
+            // An empty table its DDL declares nowhere, an extension's, is
+            // listed by its `COPY` dump alone (D174).
+            let Some(run) = runs.next_if(|run| run.header.qualified_name() == table) else {
+                assert_eq!(block.record.row_count, 0, "{shown}: {table} has no run");
+                continue;
+            };
+            // timescaledb: TS5 — a `hypercore` chunk's run holds rows its block lacks.
+            // timescaledb: TS8 — a root's run from 2.28 holds none of its block's rows.
+            let otherwise = schema == "timescaledb"
+                && matches!(
+                    (version, block.header.table.as_str()),
+                    (15, "_hyper_6_20_chunk") | (18, "metrics")
+                );
+            if otherwise {
+                continue;
+            }
+            let (run, block) = (&run.record, &block.record);
+            assert_eq!(run.row_count, block.row_count, "{shown}: {table}'s rows");
+            assert!(run.census.is_some(), "{shown}: {table} is censused");
+            assert_eq!(run.census, block.census, "{shown}: {table}'s census");
+            if run.ignored_refusals.is_some() {
+                gone_past += 1;
+                continue;
+            }
+            let (Some(ran), Some(copied)) = (&run.statistics, &block.statistics) else {
+                panic!("{shown}: {table} is gathered");
+            };
+            let groups = |s: &pgdt_model::BlockStatistics| -> Vec<u64> {
+                s.groups.iter().map(|group| group.rows).collect()
+            };
+            assert_eq!(groups(ran), groups(copied), "{shown}: {table}'s groups");
+            for (n, (ran, copied)) in ran.columns.iter().zip(&copied.columns).enumerate() {
+                let nulls = |c: &Option<pgdt_model::ColumnStatistics>| {
+                    c.as_ref().and_then(|c| c.null_count(0, StatisticsView::Every))
+                };
+                assert_eq!(nulls(ran), nulls(copied), "{shown}: {table}'s column {n}'s NULLs");
+            }
+            compared += 1;
+        }
+        assert!(runs.next().is_none(), "{shown}: a run with no block");
+    }
+    assert!(compared > 2000, "{compared} runs compared");
+    // `partitions`' `shuffle`, whose plain sets write a value its root's
+    // column refuses (`roadmap-P8-inserts.md`, "What verifies it").
+    assert!(gone_past > 0, "{gone_past} runs going past a refused field");
+}
+
+/// **Each run's row groups start at a checkpoint, at every size**: a stated
+/// size finer than the spacing, one coarser, and the default, under a
+/// spacing narrower than every fixture's longest run, so most are cut and
+/// some merged.
+#[tokio::test]
+async fn every_fixture_run_s_groups_start_at_a_checkpoint() {
+    let read = with_checkpoint_spacing(ReadOptions::default(), 256);
+    let requests = [stated(32), stated(1024), StatisticsRequest::DATA];
+    let mut cut = 0;
+    for (_, _, dump) in insert_sets() {
+        for request in &requests {
+            let index = mapped(&dump, read, request, PostgresInvalidValues::Ignore).await.unwrap();
+            for run in blocks(&index, true) {
+                let Some(statistics) = &run.record.statistics else { continue };
+                let checkpoints = &run.record.checkpoints;
+                let checkpoint = |row| checkpoints.iter().any(|c| c.row == row);
+                assert!(
+                    groups_start_on(statistics, checkpoint),
+                    "{}: {}'s groups {:?}, checkpoints {checkpoints:?}",
+                    dump.display(),
+                    run.header.table,
+                    statistics.groups,
+                );
+                cut += usize::from(statistics.groups.iter().filter(|g| g.rows > 0).count() > 1);
+            }
+        }
+    }
+    assert!(cut > 500, "{cut} runs gathered in more than one group");
+}
+
+/// A dump declaring `public.ok`, `public.vt` and `public.cast`, each
+/// `(a integer, b text)`, and one run of each: two rows, one holding a `\v`
+/// in its second statement, and one whose second statement holds a cast.
+const KEPT_AND_NOT: &str = "SET standard_conforming_strings = on;\n\n\
+    CREATE TABLE public.ok (\n    a integer,\n    b text\n);\n\n\
+    CREATE TABLE public.vt (\n    a integer,\n    b text\n);\n\n\
+    CREATE TABLE public.cast (\n    a integer,\n    b text\n);\n\n\
+    INSERT INTO public.ok VALUES (1, 'x');\nINSERT INTO public.ok VALUES (2, NULL);\n\n\
+    INSERT INTO public.vt VALUES (1, 'x');\nINSERT INTO public.vt VALUES (2, E'a\\vb');\n\n\
+    INSERT INTO public.cast VALUES (1, 'x');\nINSERT INTO public.cast VALUES (2::integer, 'y');\n";
+
+/// **A run a read could contradict keeps nothing of its rows**: one holding
+/// a `\v`, which a read under a floor reads and this pass never saw, and one
+/// holding a statement no read takes. Each keeps its count and its finding;
+/// the run beside them is censused, gathered and, under a strict parse,
+/// checked — by the eager pass too, which censuses alone.
+#[tokio::test]
+async fn a_run_a_read_could_contradict_keeps_nothing_of_its_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("runs.sql");
+    std::fs::write(&path, KEPT_AND_NOT).unwrap();
+    let read = ReadOptions::default();
+    let strict = PostgresInvalidValues::Strict;
+    let index = mapped(&path, read, &StatisticsRequest::DATA, strict).await.unwrap();
+    let source = LocalFileSource::open(&path).unwrap();
+    let eager = build_index(&source, &ScanOptions::default()).await.unwrap();
+    for (pass, index) in [("map_file", &index), ("build_index", &eager)] {
+        let runs = blocks(index, true);
+        let names: Vec<&str> = runs.iter().map(|run| run.header.table.as_str()).collect();
+        assert_eq!(names, ["ok", "vt", "cast"], "{pass}");
+        let [ok, vt, cast] = [&runs[0].record, &runs[1].record, &runs[2].record];
+        assert!(ok.census.is_some(), "{pass}: the kept run is censused");
+        assert_eq!(ok.statistics.is_some(), pass == "map_file", "{pass}");
+        assert_eq!(ok.checked_in_full, pass == "map_file", "{pass}");
+        assert!(vt.vertical_tab_statement.is_some() && cast.unread_statement.is_some(), "{pass}");
+        // A statement the reader refuses counts its tuples before the token
+        // refusing it.
+        for (record, rows) in [(vt, 2), (cast, 1)] {
+            assert_eq!(record.row_count, rows, "{pass}");
+            assert!(record.census.is_none() && record.statistics.is_none(), "{pass}");
+            assert!(!record.checked_in_full && record.ignored_refusals.is_none(), "{pass}");
+        }
+    }
+}
+
+/// **A field a run's column's type refuses fails a data-level parse keying
+/// it**, naming its table, its column and its value, as a block's does; a
+/// metadata-level parse keys nothing, and one told to ignore it goes on,
+/// recording it. Where it is named is `8.4.3`'s.
+#[tokio::test]
+async fn a_run_s_field_its_type_refuses_fails_a_data_level_parse() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("refused.sql");
+    let dump = "CREATE TABLE public.t (\n    a integer\n);\n\n\
+                INSERT INTO public.t VALUES (1);\nINSERT INTO public.t VALUES ('x');\n";
+    std::fs::write(&path, dump).unwrap();
+    let read = ReadOptions::default();
+    let default = PostgresInvalidValues::Default;
+    let error = mapped(&path, read, &StatisticsRequest::DATA, default).await.unwrap_err();
+    let Error::FieldRefused { table, column, value, .. } = &error else {
+        panic!("{error}");
+    };
+    assert_eq!((table.as_str(), column.as_str(), value.as_str()), ("public.t", "a", "x"));
+
+    let index = mapped(&path, read, &StatisticsRequest::METADATA, default).await.unwrap();
+    assert_eq!(blocks(&index, true)[0].record.row_count, 2);
+    let ignore = PostgresInvalidValues::Ignore;
+    let index = mapped(&path, read, &StatisticsRequest::DATA, ignore).await.unwrap();
+    assert!(blocks(&index, true)[0].record.ignored_refusals.is_some());
+}

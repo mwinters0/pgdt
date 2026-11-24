@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::context::PassContext;
 use crate::interior::{Region, RegionOutcome, RegionScan, report_shortfall, scan_region};
-use crate::open::{Pass, Policy, open as open_block, open_run, run_group_size};
+use crate::open::{OpenRun, Pass, Policy, open as open_block, open_run, run_group_size};
 
 mod save;
 
@@ -287,6 +287,9 @@ pub async fn map_forward(
     // The open `COPY` block's header and what records its rows, from its
     // `CopyStart` to its `CopyEnd`.
     let mut open: Option<(BlockHeader, Recorder)> = None;
+    // What records the open `INSERT` run's rows, from its `RunStart` to its
+    // `RunEnd`: read on this loop, never offered to the interior.
+    let mut run: Option<OpenRun> = None;
 
     loop {
         // Once per chunk, the `CopyEnd` arm carrying the other check
@@ -499,6 +502,7 @@ pub async fn map_forward(
                 Event::RunStart(start) => {
                     let boundary = builder.pending_comment_start().unwrap_or(start.offset);
                     let table = start.qualified_name();
+                    run = Some(OpenRun::new(&start));
                     let opened = (*start).clone();
                     builder.on_run_start(*start);
                     restate_metadata(index, &mut metadata_covers, &segment, &builder, boundary);
@@ -509,11 +513,34 @@ pub async fn map_forward(
                     }
                     chunk.declare_run(declared);
                 }
-                // A run's rows, each written by the scanner (`run_row`), are
-                // read by no reader yet: the map keeps its count and its
-                // first unread statements, which its end states.
-                Event::RunTuple(_) => {}
-                Event::RunEnd(end) => builder.on_run_end(*end),
+                // Each tuple's row, written by the scanner (D175), recorded
+                // as a block's is — the run opened under this pass's policy
+                // at its first, after the restatement, so against its
+                // database's DDL (D182).
+                Event::RunTuple(tuple) => {
+                    if let (Some(run), Some(row)) = (&mut run, chunk.run_row()) {
+                        let (metadata, db) = (index.metadata.as_deref(), builder.database());
+                        let policy = Policy::Maps(mapping);
+                        run.tuple(
+                            &tuple,
+                            row,
+                            || chunk.run_columns(),
+                            |header, data| open_block(header, data, metadata, db, policy),
+                        );
+                    }
+                }
+                // A refused field fails the pass here, as a block's close
+                // does.
+                Event::RunEnd(end) => {
+                    let record = match run.take() {
+                        Some(run) => run.finish(&end, |header, data| {
+                            let (metadata, db) = (index.metadata.as_deref(), builder.database());
+                            open_block(header, data, metadata, db, Policy::Maps(mapping))
+                        })?,
+                        None => BlockRecord::default(),
+                    };
+                    builder.on_run_end(*end, record);
+                }
             }
         }
 
