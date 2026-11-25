@@ -71,14 +71,14 @@ cap alone, refusing a line the ledger lends; refusing only the earliest. Code: `
 `arrangement/tests.rs`, `tests/ledger.rs`.
 
 ### D187 A held tuple's row is mapped past its chunk and charged at twice the unit, read as its reader's line
-A run's rows leave their buffer for a mapping (D139) where a tuple's row could take them past the chunk, reserved at
+A run's rows leave their buffer for a mapping (D139) where a tuple's row could pass the chunk, reserved at
 `RUN_ROW_FACTOR` times the tuple. A line a run holds past its chunk, or one opening `INSERT INTO`, is charged its bytes
 and that bound charged as the line its reader reads (`held_charge`): by a pass's draw (D158) and a query's plan (D160),
 whatever the plan decodes, the scanner holding a run's units regardless. Why: the row lies beside the unit until the
-next line, and a batch decodes the row, not the unit. Rejected: a doubling `Vec` (its outgrown block, and under the
-purge delay the rest); one reserved at the bound (the allocator keeps it, D165); the row's exact length drawn as the
-tuple closes (waiting holding the unit, D158) or counted absorb by absorb (escape counting on the scan `KD9` thins); the
-factor on the unit alone. Reopens: `KD197`. Code: `Written`, `held_charge`, `held_line`. Evidence:
+next line, a batch decoding it. Rejected: a doubling `Vec` (its outgrown block, and under the purge delay the rest); one
+reserved at the bound (the allocator keeps it, D165); the row's exact length drawn as the tuple closes (waiting holding
+the unit, D158) or counted absorb by absorb (escape counting on the scan `KD9` thins); the factor on the unit alone (a
+decode reserves off the escaped field, D154). Reopens: `KD197`. Code: `Written`, `held_charge`, `held_line`. Evidence:
 `a_held_tuple_is_charged_with_the_row_it_is_written_as`, `long-line-resident`.
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand

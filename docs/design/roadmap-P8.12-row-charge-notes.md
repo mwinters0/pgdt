@@ -57,6 +57,10 @@ sweep"). The decision is `decisions.md`'s D187.
 - **A `Vec` reserved at twice the tuple was not taken**: it would end the
   doubling but not what mimalloc keeps of it under the purge delay (D165),
   which a mapping never reaches.
-- **The query's term is not the unit at its factor plus twice the unit**,
-  the spec row's literal reading: STATUS's "Decisions worth another look"
-  holds that call.
+- **A query's term is not the unit at its factor plus twice the unit**,
+  four units for `text` where `held_charge` charges five: a nested column's
+  builders are reserved off its field as the row holds it, escaped, up to
+  twice the unit (D154, D187), so a floor of four admits a `text[]` query
+  committing past its charge. Charging the factor on the unit for a query
+  reading no walked column, and on the row otherwise, would give a query's
+  factor a second term to save one unit on one input's shape.

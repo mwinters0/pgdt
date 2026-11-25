@@ -165,16 +165,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A query charges a held tuple's row at its factor, not the unit**
-  (`docs/design/decisions.md`, "D187"; `held_charge`). `8.12`'s row says the
-  row is charged at twice the unit "beside it in a query's plan"; read
-  literally, a query is charged the unit at its factor and twice the unit,
-  four units for `text`. The plan charges instead the unit and twice it read
-  as the line its reader reads, at one plus the factor — five for `text` —
-  because a run's batch decodes the row, not the unit, and D154's factor is
-  per text byte decoded, of which the row holds up to twice the unit — a
-  standard string of backslashes, each written `\\`.
-  Reconsidering moves `held_charge`'s query arm and `long_line_allowance`'s
-  `insert` charge, and a floor of four units, not five, admits a query over a
-  long `text` tuple.

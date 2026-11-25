@@ -447,8 +447,8 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
 12. **A held tuple's row charged beside it**, admitted after the spec and taken
     after 8.8.1, before 6, whose profile and cuts then read the `Written` that
     ships: the row in a mapping grown as a long line's, charged at twice its
-    unit with it by a pass's draw and a query's plan, the bound pinned by a
-    test; `long-line-resident`'s `insert` legs re-taken as its evidence.
+    unit beside it, read as the line its reader reads, by a pass's draw and a
+    query's plan, the bound pinned by a test; `long-line-resident`'s `insert` legs re-taken as its evidence.
 13. **A row's excess drawn and a line's rows charged**, admitted after the
     spec and taken after 12, before 7, whose workers each hold both: a row's
     bytes past twice its tuple sized from the lexed tuple and drawn before it
