@@ -62,7 +62,9 @@ round takes them, handing off per `gosub` if they run long.
 
 An out-of-band round finishes differently — no notes doc and no spec row, the
 ledger line pointing at a history entry that *is* the notes. Fill the row's Date
-in, clear its Blocks column, and write that entry.
+in, clear its Blocks column, and write that entry. A row that builds an
+instrument stops before its readings as a slice does: Date empty, Blocks as it
+was, the entry saying only the readings remain and naming their command.
 
 ## Rules that bind an unattended session
 
