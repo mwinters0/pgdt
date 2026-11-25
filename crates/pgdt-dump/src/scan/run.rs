@@ -283,7 +283,7 @@ pub const RUN_CHECKPOINT_SPACING: u64 = 1 << 20;
 /// **The most a tuple's row is, as a multiple of the tuple**, its `(` to
 /// its `)`, for every form `pg_dump` writes: a byte `COPY TO` escapes, or a
 /// standard string's backslash, written as two, and every other byte of a
-/// value as at most one. Two hand-written forms pass it (`KD197`). A held
+/// value as at most one. Three hand-written forms pass it (`KD197`). A held
 /// tuple's row is reserved and charged at it (`docs/design/decisions.md`,
 /// "D187"); `insert/tests/fixtures.rs`'s `held` holds every fixture's rows
 /// to it.
@@ -617,13 +617,15 @@ struct WrittenAt {
 // deficiency: KD197 — every tuple a line closes is written here before any
 // is handed out, so this holds the line's rows, up to twice the line, which
 // no draw charges within a chunk (`ChunkCarry::charge_absorbing`) and no
-// reader's term carves. And two forms pass twice their tuple, past the
+// reader's term carves. And three forms pass twice their tuple, past the
 // reservation and charge `RUN_ROW_FACTOR` sets: an `X''` string
-// writes four bytes a hex digit (`insert/transcode.rs`, `hex`), and a bare
+// writes four bytes a hex digit (`insert/transcode.rs`, `hex`); a bare
 // number in a text or integer column every digit of its value, up to
 // `NUMERIC_INTEGER_DIGITS_MAX` and `NUMERIC_DSCALE_MAX` a field
 // (`insert/number.rs`, `assign`), so `(1e131071),` writes 131,072 bytes of 11
-// and a line of them has no bound. The fix: a row's excess over twice its
+// and a line of them has no bound; and a negative bare number in an
+// object-identifier column its `int4` wrapped (`assign`'s `Oid` arm), at
+// most ten digits a field, `-1,` writing ten of three. The fix: a row's excess over twice its
 // tuple sized from the lexed tuple and drawn before it is written, a draw that
 // would wait giving up what it holds (D158), and a line's rows a term of each
 // reader of a run at twice the chunk term.

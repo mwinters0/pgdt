@@ -654,11 +654,11 @@ than reading as a phase nobody has sliced.
   were read. **(c) unowned**; promoted by such runs slowing a parse over a
   complete cache. Detail: `crates/pgdt-mapping/src/backfill.rs`.
 
-- **KD197** — what a run writes of a tuple has no bound in the tuple: an
-  `X''` string writes four bytes a hex digit and a bare number in a text or
-  integer column as many digits as its value has, so a held tuple's row can
-  pass twice its tuple, the bound it is charged at beside its unit (D187),
-  and a line within its chunk writes rows no draw and no reader's term
-  charges, up to twice the line for every other form and unbounded for those
-  two. **(b) owned by P8**:
+- **KD197** — what a run writes of a tuple can pass twice the tuple: an
+  `X''` string writes four bytes a hex digit, a bare number in a text or
+  integer column as many digits as its value has, and a negative one in an
+  object-identifier column ten, its `int4` wrapped. So a held tuple's row can
+  pass the bound it is charged at beside its unit (D187), and a line within
+  its chunk writes rows no draw and no reader's term charges, up to twice the
+  line but for those forms, the first two unbounded. **(b) owned by P8**:
   8.13, 8.13.1. Detail: `crates/pgdt-dump/src/scan/run.rs`.

@@ -262,10 +262,13 @@ where a literal may hold one.
 - **A row's excess is drawn exactly, and a line's rows are a reader's term**:
   an `X''` string writes four bytes a hex digit, and a bare number in a text
   or integer column as many digits as its value has, so no multiple of a
-  tuple, and no term a column, bounds what a tuple or a line of them writes.
-  The excess of a row over twice its tuple is sized from the lexed tuple, one
-  whose lexer met an `X''` string or a bare number with an exponent, and
-  drawn at the `)` closing it, before the row is written, held or within its
+  tuple, and no term a column, bounds what a tuple or a line of them writes;
+  a negative bare number in an object-identifier column writes its `int4`
+  wrapped, as the binary-coercing cast stores it, ten digits of `-1,`'s
+  three. The excess of a row over twice its tuple is sized from the lexed
+  tuple, one whose lexer met an `X''` string, a bare number with an exponent,
+  or, in a run whose columns hold an object-identifier class (settled at its
+  founding), a negative bare number, and drawn at the `)` closing it, before the row is written, held or within its
   chunk: what its reader holds and the excess, drawn for the tuple, so the
   reader's next draw returns it. A draw that would wait gives up the chunk
   and what it carries and reads again from the tuple's `(` (D158), so nothing
@@ -287,7 +290,12 @@ where a literal may hold one.
   returns, a reader drawing for one line at a time; the excess drawn on the
   reader's present line, held until that line changes, a draw never
   shrinking its line's; sizing every tuple, which a real dump's scan pays
-  for forms it never holds; the excess left to a query's live draw, met
+  for forms it never holds, or every one holding a negative bare number,
+  which its signed columns pay for; a larger factor for a run with an
+  object-identifier column, charging each such run for a form `pg_dump` never
+  writes and carrying a factor a block beside its excess; a negative OID
+  written unwrapped, as `oidin` reads it, which a typed read leaves unparsed
+  (D55) and which takes a row out of `*_out`'s form; the excess left to a query's live draw, met
   mid-read where a plan refuses it at the floor; a term on every parse's
   readers, moving a `COPY` dump's carve for a form it never holds; a query's
   line term in bytes alone, its decode reserving off a row up to twice the
