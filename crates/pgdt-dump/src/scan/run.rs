@@ -553,6 +553,18 @@ impl Findings {
 }
 
 /// The rows a run wrote for the tuples one line closed, end to end.
+// deficiency: KD196 — a tuple held past its chunk is charged once, as a line
+// (`docs/design/decisions.md`, "D164" and "D173"), but its row is written
+// here beside it, 65/64 of it for a literal of 64-byte lines and at most
+// twice it, in a `Vec` grown by doubling and kept to the run's end. So a pass holds
+// the unit and this buffer's capacity, its last growth holding the block it
+// outgrew and that block's copy at once, and under `pgdt`'s purge delay the
+// blocks it outgrew besides; a query holds the row beside the unit and its
+// batch's copy, which the plan's factor charges (`measurements.md`,
+// `long-line-resident`). The ledger under-states every held unit by it, which
+// workers each holding a unit multiply. The fix: the row written where growing
+// keeps nothing it outgrew, a mapping as a held line's (D139), and charged
+// beside its unit.
 #[derive(Debug, Default)]
 struct Written {
     row: Vec<u8>,

@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 34 figures below come from that sitting.** The other 11 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`543e5877`), `parallel-scan-throughput` (`de2f6076`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 34 figures below come from that sitting.** The other 11 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`dff6dace`), `parallel-scan-throughput` (`de2f6076`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -4275,235 +4275,257 @@ download adds to a task's charge are unmeasured.
 
 ## What a held line holds resident
 
-<!-- figure: long-line-resident — taken at `543e5877` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure long-line-resident` -->
+<!-- figure: long-line-resident — taken at `dff6dace` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure long-line-resident` -->
 
 | Lines | default parse, 1j | default parse, 4j | strict parse, 1j | strict parse, 4j | query, 1p | query, 4p | ordering filter, 1j |
 |---|---|---|---|---|---|---|---|
-| text, 32 MiB | **24.84 MiB** (24.84–25.64) | **31.19 MiB** (30.88–31.28) | **24.98 MiB** (24.85–25.34) | **31.13 MiB** (30.78–31.52) | **85.10 MiB** (85.00–85.36) | **196.14 MiB** (194.71–197.11) | — |
-| text, 128 MiB | **26.91 MiB** (26.52–26.98) | **30.62 MiB** (29.84–32.19) | **26.57 MiB** (26.41–26.58) | **32.71 MiB** (32.44–34.42) | **180.96 MiB** (180.02–182.65) | **579.81 MiB** (579.53–579.89) | — |
-| text, 288 MiB | **30.27 MiB** (30.21–30.38) | **32.37 MiB** (32.12–32.44) | **30.54 MiB** (30.09–30.57) | **32.21 MiB** (32.20–34.64) | **340.66 MiB** (340.04–340.91) | **1220.00 MiB** (1219.14–1220.20) | — |
-| text, 512 MiB | **32.09 MiB** (31.30–32.20) | **36.67 MiB** (35.94–38.42) | **31.82 MiB** (31.64–31.91) | **38.09 MiB** (36.50–38.62) | **566.79 MiB** (566.26–567.16) | **2117.77 MiB** (2117.11–2117.99) | — |
-| text, 512 MiB, beside the bound | **31.84 MiB** (31.83–31.90) | — | **31.64 MiB** (31.54–33.91) | — | **566.45 MiB** (566.25–566.70) | — | — |
-| text, the bound, 1,073,741,822 B | **40.55 MiB** (40.34–40.79) | — | **40.37 MiB** (40.25–40.38) | — | **1080.38 MiB** (1080.22–1080.71) | — | — |
-| escaped, 32 MiB | **25.25 MiB** (24.78–25.30) | **31.25 MiB** (30.55–31.48) | **24.96 MiB** (24.91–25.14) | **30.61 MiB** (30.28–30.68) | **110.90 MiB** (110.48–111.01) | **307.36 MiB** (307.27–307.54) | — |
-| escaped, 128 MiB | **26.57 MiB** (26.40–26.80) | **32.65 MiB** (32.02–32.78) | **26.66 MiB** (26.47–26.70) | **32.41 MiB** (31.80–32.69) | **292.62 MiB** (292.40–293.24) | **1026.99 MiB** (1023.41–1027.07) | — |
-| escaped, 288 MiB | **30.38 MiB** (30.21–30.38) | **32.77 MiB** (32.54–34.07) | **30.47 MiB** (30.09–30.57) | **32.75 MiB** (32.09–33.25) | **592.66 MiB** (592.41–592.92) | **2164.57 MiB** (2149.21–2214.39) | — |
-| escaped, 512 MiB | **32.11 MiB** (31.72–32.48) | **36.66 MiB** (36.23–38.31) | **32.07 MiB** (31.71–32.40) | **36.58 MiB** (36.06–37.88) | **1014.55 MiB** (1014.45–1014.77) | **3804.11 MiB** (3793.83–3811.50) | — |
-| escaped, 512 MiB, beside the bound | **31.62 MiB** (31.49–31.92) | — | **31.97 MiB** (31.83–32.06) | — | **1014.79 MiB** (1014.36–1014.81) | — | — |
-| escaped, the bound, 1,073,741,822 B | **40.54 MiB** (40.38–40.68) | — | **40.47 MiB** (40.27–40.53) | — | **1978.41 MiB** (1978.05–1978.60) | — | — |
-| bytea, 32 MiB | **25.05 MiB** (24.69–25.21) | **31.27 MiB** (31.08–31.29) | **24.66 MiB** (24.63–25.11) | **31.06 MiB** (30.89–32.77) | **98.64 MiB** (98.36–100.39) | **257.55 MiB** (250.45–259.34) | — |
-| bytea, 128 MiB | **26.67 MiB** (26.00–26.93) | **32.49 MiB** (31.85–33.21) | **26.47 MiB** (26.47–27.10) | **31.01 MiB** (30.60–33.05) | **246.73 MiB** (246.06–246.80) | **818.28 MiB** (801.29–823.07) | — |
-| bytea, 288 MiB | **30.61 MiB** (30.24–30.81) | **32.28 MiB** (32.16–32.29) | **30.83 MiB** (30.11–31.14) | **33.54 MiB** (31.84–36.57) | **486.88 MiB** (485.32–487.13) | **1740.60 MiB** (1725.04–1743.55) | — |
-| bytea, 512 MiB | **31.54 MiB** (31.50–32.00) | **36.30 MiB** (36.16–36.46) | **31.70 MiB** (31.60–32.31) | **38.17 MiB** (36.52–38.61) | **822.53 MiB** (822.28–825.00) | **3030.02 MiB** (3010.82–3054.43) | — |
-| bytea, 512 MiB, beside the bound | **32.14 MiB** (31.33–32.17) | — | **31.89 MiB** (31.68–31.93) | — | **822.56 MiB** (822.29–824.14) | — | — |
-| bytea, the bound, 1,073,741,822 B | **40.46 MiB** (40.38–42.77) | — | **40.57 MiB** (40.12–42.21) | — | **1592.45 MiB** (1592.30–1593.11) | — | — |
-| int8array, 32 MiB | — | — | — | — | **210.71 MiB** (210.44–210.94) | — | — |
-| int8array, 128 MiB | — | — | — | — | **692.47 MiB** (692.11–692.99) | — | — |
-| int8array, 288 MiB | — | — | — | — | **1494.28 MiB** (1494.04–1494.83) | — | — |
-| int8array, 512 MiB | — | — | — | — | **2616.17 MiB** (2614.52–2616.20) | — | — |
-| int8array, 512 MiB, beside the bound | — | — | — | — | **2616.68 MiB** (2614.72–2616.85) | — | — |
-| int8array, the bound, 1,073,741,822 B | — | — | — | — | **5176.52 MiB** (5176.16–5176.75) | — | — |
-| textarray, 32 MiB | — | — | — | — | **338.83 MiB** (338.59–338.85) | — | — |
-| textarray, 128 MiB | — | — | — | — | **1206.53 MiB** (1206.27–1207.21) | — | — |
-| textarray, 288 MiB | — | — | — | — | **2646.84 MiB** (2646.63–2646.98) | — | — |
-| textarray, 512 MiB | — | — | — | — | **4662.73 MiB** (4661.75–4662.79) | — | — |
-| textarray, 512 MiB, beside the bound | — | — | — | — | **4664.66 MiB** (4664.36–4666.64) | — | — |
-| textarray, the bound, 1,073,741,822 B | — | — | — | — | **9273.24 MiB** (9271.91–9274.59) | — | — |
-| jsonb, 32 MiB | — | — | — | — | — | — | **83.88 MiB** (83.74–84.13) |
-| jsonb, 128 MiB | — | — | — | — | — | — | **258.16 MiB** (257.55–258.29) |
-| jsonb, 288 MiB | — | — | — | — | — | — | **548.27 MiB** (547.91–548.32) |
-| jsonb, 512 MiB | — | — | — | — | — | — | **952.01 MiB** (950.68–953.27) |
-| jsonb, 512 MiB, beside the bound | — | — | — | — | — | — | **952.13 MiB** (950.29–952.24) |
-| jsonb, the bound, 1,073,741,822 B | — | — | — | — | — | — | **1876.15 MiB** (1875.34–1876.24) |
+| text, 32 MiB | **27.75 MiB** (27.61–29.88) | **31.54 MiB** (29.59–31.86) | **27.84 MiB** (27.21–29.57) | **29.92 MiB** (29.63–31.57) | **85.38 MiB** (85.05–85.39) | **197.27 MiB** (195.68–197.72) | — |
+| text, 128 MiB | **29.46 MiB** (29.00–29.48) | **30.82 MiB** (30.39–31.16) | **29.04 MiB** (29.02–31.30) | **30.56 MiB** (30.15–32.34) | **181.16 MiB** (180.79–181.25) | **581.45 MiB** (580.51–581.92) | — |
+| text, 288 MiB | **30.86 MiB** (30.74–31.44) | **31.96 MiB** (31.92–32.56) | **31.19 MiB** (30.83–31.37) | **32.14 MiB** (31.38–32.45) | **341.08 MiB** (340.91–341.16) | **1220.91 MiB** (1220.18–1220.94) | — |
+| text, 512 MiB | **32.91 MiB** (32.61–32.98) | **35.58 MiB** (35.35–36.24) | **32.75 MiB** (32.43–32.95) | **35.32 MiB** (35.27–38.91) | **567.24 MiB** (567.07–567.40) | **2120.61 MiB** (2120.55–2120.90) | — |
+| text, 512 MiB, beside the bound | **32.74 MiB** (32.32–32.75) | — | **32.57 MiB** (32.37–32.88) | — | **566.76 MiB** (566.50–567.13) | — | — |
+| text, the bound, 1,073,741,822 B | **41.86 MiB** (41.83–41.93) | — | **42.24 MiB** (41.94–42.85) | — | **1080.91 MiB** (1079.97–1080.94) | — | — |
+| escaped, 32 MiB | **27.49 MiB** (27.26–27.62) | **29.53 MiB** (29.52–29.66) | **27.32 MiB** (27.32–27.54) | **31.16 MiB** (28.86–31.28) | **110.79 MiB** (110.29–110.98) | **307.45 MiB** (307.43–307.68) | — |
+| escaped, 128 MiB | **29.50 MiB** (29.32–29.72) | **32.27 MiB** (30.27–33.92) | **29.29 MiB** (29.17–29.52) | **30.43 MiB** (30.35–32.89) | **293.15 MiB** (292.54–293.26) | **1027.19 MiB** (1005.77–1029.66) | — |
+| escaped, 288 MiB | **31.19 MiB** (30.91–31.24) | **32.74 MiB** (32.33–32.86) | **31.07 MiB** (30.92–31.11) | **34.63 MiB** (34.25–34.96) | **593.09 MiB** (592.25–593.09) | **2212.30 MiB** (2190.68–2217.02) | — |
+| escaped, 512 MiB | **32.90 MiB** (32.70–34.76) | **35.66 MiB** (35.48–36.41) | **32.80 MiB** (32.59–34.68) | **35.89 MiB** (35.18–36.05) | **1015.04 MiB** (1014.52–1015.18) | **3866.65 MiB** (3786.50–3901.43) | — |
+| escaped, 512 MiB, beside the bound | **32.73 MiB** (32.42–32.76) | — | **32.48 MiB** (32.38–32.72) | — | **1015.25 MiB** (1014.82–1015.32) | — | — |
+| escaped, the bound, 1,073,741,822 B | **42.40 MiB** (41.87–42.66) | — | **42.61 MiB** (41.93–42.84) | — | **1978.68 MiB** (1978.02–1979.28) | — | — |
+| bytea, 32 MiB | **27.28 MiB** (27.11–27.52) | **30.78 MiB** (28.96–31.05) | **27.71 MiB** (27.16–27.82) | **29.48 MiB** (29.45–29.48) | **98.69 MiB** (98.13–98.69) | **259.38 MiB** (249.04–259.70) | — |
+| bytea, 128 MiB | **29.11 MiB** (28.97–29.97) | **30.92 MiB** (30.47–30.96) | **29.18 MiB** (29.09–29.25) | **30.93 MiB** (30.02–32.61) | **247.00 MiB** (246.85–247.07) | **822.37 MiB** (803.00–827.34) | — |
+| bytea, 288 MiB | **31.00 MiB** (30.97–31.41) | **32.21 MiB** (31.93–34.28) | **31.08 MiB** (31.05–33.54) | **32.57 MiB** (31.84–34.82) | **486.57 MiB** (486.12–487.11) | **1731.84 MiB** (1722.99–1745.01) | — |
+| bytea, 512 MiB | **32.96 MiB** (32.68–33.13) | **35.97 MiB** (35.80–38.17) | **33.02 MiB** (32.90–33.14) | **37.85 MiB** (37.18–38.22) | **824.87 MiB** (822.85–825.26) | **3100.14 MiB** (3056.49–3115.23) | — |
+| bytea, 512 MiB, beside the bound | **32.57 MiB** (31.67–32.86) | — | **32.43 MiB** (27.10–33.10) | — | **824.68 MiB** (820.93–824.83) | — | — |
+| bytea, the bound, 1,073,741,822 B | **42.35 MiB** (42.27–42.64) | — | **42.08 MiB** (41.94–42.58) | — | **1592.70 MiB** (1591.54–1593.15) | — | — |
+| insert, 32 MiB | **129.79 MiB** (129.76–130.23) | **130.05 MiB** (130.03–130.06) | **130.11 MiB** (129.65–130.14) | **129.66 MiB** (129.16–129.83) | **183.52 MiB** (174.30–189.53) | **362.06 MiB** (361.43–372.63) | — |
+| insert, 128 MiB | **423.67 MiB** (423.03–423.80) | **423.54 MiB** (423.43–423.64) | **423.53 MiB** (423.16–423.54) | **423.42 MiB** (423.32–423.49) | **451.53 MiB** (451.29–451.88) | **1099.89 MiB** (1096.83–1166.72) | — |
+| insert, 288 MiB | **880.82 MiB** (880.56–881.07) | **880.95 MiB** (880.84–883.41) | **882.67 MiB** (880.45–882.98) | **881.11 MiB** (880.82–881.13) | **1197.32 MiB** (1197.10–1197.45) | **2881.05 MiB** (2656.03–3151.35) | — |
+| insert, 512 MiB | **1330.87 MiB** (1330.77–1331.23) | **1331.25 MiB** (1330.75–1331.60) | **1330.82 MiB** (1330.78–1331.19) | **1330.80 MiB** (1330.61–1331.04) | **1612.81 MiB** (1612.54–1614.20) | **4860.29 MiB** (4572.07–4864.88) | — |
+| insert, 512 MiB, beside the bound | **1330.63 MiB** (1328.91–1331.09) | — | **1331.09 MiB** (1329.17–1331.16) | — | **1612.66 MiB** (1611.19–1612.86) | — | — |
+| insert, the bound, 1,073,741,822 B | **2631.09 MiB** (2630.78–2632.79) | — | **2629.03 MiB** (2628.75–2632.77) | — | **3150.75 MiB** (3149.30–3151.35) | — | — |
+| int8array, 32 MiB | — | — | — | — | **210.63 MiB** (210.48–211.06) | — | — |
+| int8array, 128 MiB | — | — | — | — | **692.83 MiB** (692.78–693.27) | — | — |
+| int8array, 288 MiB | — | — | — | — | **1494.96 MiB** (1494.66–1495.05) | — | — |
+| int8array, 512 MiB | — | — | — | — | **2614.12 MiB** (2613.66–2614.20) | — | — |
+| int8array, 512 MiB, beside the bound | — | — | — | — | **2616.58 MiB** (2614.80–2617.11) | — | — |
+| int8array, the bound, 1,073,741,822 B | — | — | — | — | **5176.16 MiB** (5175.91–5176.84) | — | — |
+| textarray, 32 MiB | — | — | — | — | **339.55 MiB** (338.64–341.54) | — | — |
+| textarray, 128 MiB | — | — | — | — | **1206.95 MiB** (1206.58–1207.02) | — | — |
+| textarray, 288 MiB | — | — | — | — | **2646.72 MiB** (2646.55–2646.81) | — | — |
+| textarray, 512 MiB | — | — | — | — | **4662.69 MiB** (4662.54–4662.81) | — | — |
+| textarray, 512 MiB, beside the bound | — | — | — | — | **4665.50 MiB** (4662.85–4667.26) | — | — |
+| textarray, the bound, 1,073,741,822 B | — | — | — | — | **9272.61 MiB** (9272.30–9273.09) | — | — |
+| jsonb, 32 MiB | — | — | — | — | — | — | **84.43 MiB** (84.07–84.45) |
+| jsonb, 128 MiB | — | — | — | — | — | — | **258.54 MiB** (258.23–258.61) |
+| jsonb, 288 MiB | — | — | — | — | — | — | **546.73 MiB** (546.42–548.42) |
+| jsonb, 512 MiB | — | — | — | — | — | — | **950.66 MiB** (950.58–952.70) |
+| jsonb, 512 MiB, beside the bound | — | — | — | — | — | — | **950.48 MiB** (950.37–950.59) |
+| jsonb, the bound, 1,073,741,822 B | — | — | — | — | — | — | **1876.54 MiB** (1874.44–1876.69) |
 
-Each cell is peak resident set; a length at the bound is read at one worker or partition alone, and a term's kind at one alone. Every input is one table of 8 short rows, a cluster of 4 consecutive rows each a line of the length its row names, terminator included, and 8 short rows (`generate_long_lines.py`): `text` decodes to itself, `escaped` to seven bytes in eight, `bytea` to half; `int8array` is a `bigint[]` of single digits, `textarray` a `text[]` of one-letter elements and `jsonb` an object of empty keys, each the densest text its term is held for. Every timed leg states `--memory 15502147560`, `parallel-peak-rss`'s allowance and the widest leg's lines held at once at their charge — a parse's its line, a query's or filter's its line and its kind's planned factor — every line read to I71's bound, `1073741822`, which no leg states, in a 15g container — an apparatus departure from the register's 512 MB, which one held line outgrows. A parse states `--statistics-level data --row-group-size 1048576`, and the strict one `--postgres-invalid-values strict` beside it. The query is `pgdt sql`'s `SELECT count(v) FROM bench.public.long_lines WHERE id IS NOT NULL` at the column's count of partitions, and the ordering filter `pgdt query`'s `--filter 'v>{}'` projecting `id`, each over a cache an untimed `parse` wrote in the same container, its answer held to the input's rows. Each kind is two sweeps: the lengths read at each count, and the bound beside the 512 MiB input again, its row marked so.
+Each cell is peak resident set; a length at the bound is read at one worker or partition alone, and a term's kind at one alone. Every input is one table of 8 short rows, a cluster of 4 consecutive rows each a line of the length its row names, terminator included, and 8 short rows (`generate_long_lines.py`): `text` decodes to itself, `escaped` to seven bytes in eight, `bytea` to half; `insert` is the rows as `INSERT` statements, one a row, each long row's unit — its tuple's `(` to the LF ending it, which the scanner holds whole and charges as a line — the length its row names, its `text` literal of 64-byte lines its value; `int8array` is a `bigint[]` of single digits, `textarray` a `text[]` of one-letter elements and `jsonb` an object of empty keys, each the densest text its term is held for. Every timed leg states `--memory 15502147560`, `parallel-peak-rss`'s allowance and the widest leg's lines held at once at their charge — a parse's its line or unit, a query's or filter's its line or unit and its kind's planned factor — every line and unit read to I71's bound, `1073741822`, which no leg states, in a 15g container — an apparatus departure from the register's 512 MB, which one held line outgrows. A parse states `--statistics-level data --row-group-size 1048576`, and the strict one `--postgres-invalid-values strict` beside it. The query is `pgdt sql`'s `SELECT count(v) FROM bench.public.long_lines WHERE id IS NOT NULL` at the column's count of partitions, and the ordering filter `pgdt query`'s `--filter 'v>{}'` projecting `id`, each over a cache an untimed `parse` wrote in the same container, its answer held to the input's rows. Each kind is two sweeps: the lengths read at each count, and the bound beside the 512 MiB input again, its row marked so.
 
-**Each planned factor**, read off its plan by the introspection build over the 32 MiB input, in its kind's first sweep ahead of every timed leg: `text` 1, `escaped` 1, `bytea` 1, `int8array` 65/16, `textarray` 177/16, `jsonb` 4/5.
+**Each planned factor**, read off its plan by the introspection build over the 32 MiB input, in its kind's first sweep ahead of every timed leg: `text` 1, `escaped` 1, `bytea` 1, `insert` 1, `int8array` 65/16, `textarray` 177/16, `jsonb` 4/5.
 
-Inputs: `long_text_32` 128.0 MB, `long_text_128` 512.0 MB, `long_text_288` 1.13 GiB, `long_text_512` 2.00 GiB, `long_text_bound` 4.00 GiB, `long_escaped_32` 128.0 MB, `long_escaped_128` 512.0 MB, `long_escaped_288` 1.13 GiB, `long_escaped_512` 2.00 GiB, `long_escaped_bound` 4.00 GiB, `long_bytea_32` 128.0 MB, `long_bytea_128` 512.0 MB, `long_bytea_288` 1.13 GiB, `long_bytea_512` 2.00 GiB, `long_bytea_bound` 4.00 GiB, `long_int8array_32` 128.0 MB, `long_int8array_128` 512.0 MB, `long_int8array_288` 1.13 GiB, `long_int8array_512` 2.00 GiB, `long_int8array_bound` 4.00 GiB, `long_textarray_32` 128.0 MB, `long_textarray_128` 512.0 MB, `long_textarray_288` 1.13 GiB, `long_textarray_512` 2.00 GiB, `long_textarray_bound` 4.00 GiB, `long_jsonb_32` 128.0 MB, `long_jsonb_128` 512.0 MB, `long_jsonb_288` 1.13 GiB, `long_jsonb_512` 2.00 GiB, `long_jsonb_bound` 4.00 GiB.
+Inputs: `long_text_32` 128.0 MB, `long_text_128` 512.0 MB, `long_text_288` 1.13 GiB, `long_text_512` 2.00 GiB, `long_text_bound` 4.00 GiB, `long_escaped_32` 128.0 MB, `long_escaped_128` 512.0 MB, `long_escaped_288` 1.13 GiB, `long_escaped_512` 2.00 GiB, `long_escaped_bound` 4.00 GiB, `long_bytea_32` 128.0 MB, `long_bytea_128` 512.0 MB, `long_bytea_288` 1.13 GiB, `long_bytea_512` 2.00 GiB, `long_bytea_bound` 4.00 GiB, `long_insert_32` 128.0 MB, `long_insert_128` 512.0 MB, `long_insert_288` 1.13 GiB, `long_insert_512` 2.00 GiB, `long_insert_bound` 4.00 GiB, `long_int8array_32` 128.0 MB, `long_int8array_128` 512.0 MB, `long_int8array_288` 1.13 GiB, `long_int8array_512` 2.00 GiB, `long_int8array_bound` 4.00 GiB, `long_textarray_32` 128.0 MB, `long_textarray_128` 512.0 MB, `long_textarray_288` 1.13 GiB, `long_textarray_512` 2.00 GiB, `long_textarray_bound` 4.00 GiB, `long_jsonb_32` 128.0 MB, `long_jsonb_128` 512.0 MB, `long_jsonb_288` 1.13 GiB, `long_jsonb_512` 2.00 GiB, `long_jsonb_bound` 4.00 GiB.
 
 **Each pass's secant**: the resident a line byte added between the 128 MiB and 512 MiB rows, beside a query's or filter's one plus its planned factor, then what it misses each other length's median by, measured less predicted — the bound's from the 512 MiB row of its own sweep. At four workers or partitions it sums every line held at once.
 
 | Kind | default parse, 1j | default parse, 4j | strict parse, 1j | strict parse, 4j | query, 1p | query, 4p | ordering filter, 1j |
 |---|---|---|---|---|---|---|---|
-| text | **×0.01** · 32: -791 KiB · 288: +1.20 MiB · bound: +1.81 MiB | **×0.02** · 32: +2.08 MiB · 288: -796 KiB | **×0.01** · 32: -293 KiB · 288: +1.78 MiB · bound: +1.73 MiB | **×0.01** · 32: -248 KiB · 288: -2.74 MiB | **×1.00** (planned ×2.00, one and 1) · 32: +611 KiB · 288: -1.06 MiB · bound: -507 KiB | **×4.01** (planned ×2.00, one and 1) · 32: +836 KiB · 288: -641 KiB | — |
-| escaped | **×0.01** · 32: +74 KiB · 288: +1.50 MiB · bound: +1.54 MiB | **×0.01** · 32: -410 KiB · 288: -1.55 MiB | **×0.01** · 32: -345 KiB · 288: +1.56 MiB · bound: +1.28 MiB | **×0.01** · 32: -776 KiB · 288: -1.40 MiB | **×1.88** (planned ×2.00, one and 1) · 32: -1.23 MiB · 288: -785 KiB · bound: +1.05 MiB | **×7.23** (planned ×2.00, one and 1) · 32: -25.35 MiB · 288: -19.55 MiB | — |
-| bytea | **×0.01** · 32: -418 KiB · 288: +1.91 MiB · bound: +1.83 MiB | **×0.01** · 32: -276 KiB · 288: -1.80 MiB | **×0.01** · 32: -521 KiB · 288: +2.18 MiB · bound: +1.71 MiB | **×0.02** · 32: +1.84 MiB · 288: -467 KiB | **×1.50** (planned ×2.00, one and 1) · 32: -4.14 MiB · 288: +237 KiB · bound: +2.16 MiB | **×5.76** (planned ×2.00, one and 1) · 32: -7.80 MiB · 288: +779 KiB | — |
-| int8array | — | — | — | — | **×5.01** (planned ×5.06, one and 65/16) · 32: -857 KiB · 288: +278 KiB · bound: -5.08 MiB | — | — |
-| textarray | — | — | — | — | **×9.00** (planned ×12.06, one and 177/16) · 32: -3.65 MiB · 288: +231 KiB · bound: +316 KiB | — | — |
-| jsonb | — | — | — | — | — | — | **×1.81** (planned ×1.80, one and 4/5) · 32: -843 KiB · 288: +1.01 MiB · bound: -1.11 MiB |
+| text | **×0.01** · 32: -869 KiB · 288: -36 KiB · bound: +4.52 MiB | **×0.01** · 32: +1.90 MiB · 288: -866 KiB | **×0.01** · 32: -286 KiB · 288: +613 KiB · bound: +4.72 MiB | **×0.01** · 32: +568 KiB · 288: -413 KiB | **×1.01** (planned ×2.00, one and 1) · 32: +761 KiB · 288: -972 KiB · bound: -639 KiB | **×4.01** (planned ×2.00, one and 1) · 32: +622 KiB · 288: -1.86 MiB | — |
+| escaped | **×0.01** · 32: -1.16 MiB · 288: +280 KiB · bound: +5.13 MiB | **×0.01** · 32: -1.89 MiB · 288: -967 KiB | **×0.01** · 32: -1.08 MiB · 288: +322 KiB · bound: +5.43 MiB | **×0.01** · 32: +2.10 MiB · 288: +1.92 MiB | **×1.88** (planned ×2.00, one and 1) · 32: -1.89 MiB · 288: -867 KiB · bound: +939 KiB | **×7.39** (planned ×2.00, one and 1) · 32: -9.88 MiB · 288: +2.00 MiB | — |
+| bytea | **×0.01** · 32: -887 KiB · 288: +298 KiB · bound: +4.65 MiB | **×0.01** · 32: +1.12 MiB · 288: -839 KiB | **×0.01** · 32: -522 KiB · 288: +307 KiB · bound: +4.54 MiB | **×0.02** · 32: +288 KiB · 288: -1.24 MiB | **×1.50** (planned ×2.00, one and 1) · 32: -3.84 MiB · 288: -1.21 MiB · bound: -2.47 MiB | **×5.93** (planned ×2.00, one and 1) · 32: +6.45 MiB · 288: -39.60 MiB | — |
+| insert | **×2.36** · 32: -67.08 MiB · 288: +79.15 MiB · bound: +90.86 MiB | **×2.36** · 32: -66.56 MiB · 288: +79.20 MiB | **×2.36** · 32: -66.60 MiB · 288: +81.10 MiB · bound: +88.22 MiB | **×2.36** · 32: -66.92 MiB · 288: +79.62 MiB | **×3.02** (planned ×2.00, one and 1) · 32: +22.32 MiB · 288: +261.93 MiB · bound: -10.29 MiB | **×9.79** (planned ×2.00, one and 1) · 32: +202.26 MiB · 288: +214.32 MiB | — |
+| int8array | — | — | — | — | **×5.00** (planned ×5.06, one and 65/16) · 32: -1.87 MiB · 288: +1.59 MiB · bound: -2.15 MiB | — | — |
+| textarray | — | — | — | — | **×9.00** (planned ×12.06, one and 177/16) · 32: -3.47 MiB · 288: -122 KiB · bound: -556 KiB | — | — |
+| jsonb | — | — | — | — | — | — | **×1.80** (planned ×1.80, one and 4/5) · 32: -1.08 MiB · 288: -192 KiB · bound: +3.22 MiB |
 
 Per-rep readings (peak RSS):
-- text, 32 MiB lines, default parse, 1j: 24.84 MiB, 24.84 MiB, 25.64 MiB
-- text, 32 MiB lines, default parse, 4j: 31.19 MiB, 31.28 MiB, 30.88 MiB
-- text, 32 MiB lines, strict parse, 1j: 24.85 MiB, 24.98 MiB, 25.34 MiB
-- text, 32 MiB lines, strict parse, 4j: 31.13 MiB, 30.78 MiB, 31.52 MiB
-- text, 32 MiB lines, query, 1p: 85.10 MiB, 85.00 MiB, 85.36 MiB
-- text, 32 MiB lines, query, 4p: 194.71 MiB, 197.11 MiB, 196.14 MiB
-- text, 128 MiB lines, default parse, 1j: 26.52 MiB, 26.98 MiB, 26.91 MiB
-- text, 128 MiB lines, default parse, 4j: 29.84 MiB, 30.62 MiB, 32.19 MiB
-- text, 128 MiB lines, strict parse, 1j: 26.58 MiB, 26.41 MiB, 26.57 MiB
-- text, 128 MiB lines, strict parse, 4j: 32.44 MiB, 32.71 MiB, 34.42 MiB
-- text, 128 MiB lines, query, 1p: 180.02 MiB, 182.65 MiB, 180.96 MiB
-- text, 128 MiB lines, query, 4p: 579.81 MiB, 579.53 MiB, 579.89 MiB
-- text, 288 MiB lines, default parse, 1j: 30.38 MiB, 30.21 MiB, 30.27 MiB
-- text, 288 MiB lines, default parse, 4j: 32.37 MiB, 32.12 MiB, 32.44 MiB
-- text, 288 MiB lines, strict parse, 1j: 30.54 MiB, 30.57 MiB, 30.09 MiB
-- text, 288 MiB lines, strict parse, 4j: 34.64 MiB, 32.20 MiB, 32.21 MiB
-- text, 288 MiB lines, query, 1p: 340.91 MiB, 340.66 MiB, 340.04 MiB
-- text, 288 MiB lines, query, 4p: 1220.20 MiB, 1219.14 MiB, 1220.00 MiB
-- text, 512 MiB lines, default parse, 1j: 32.09 MiB, 32.20 MiB, 31.30 MiB
-- text, 512 MiB lines, default parse, 4j: 36.67 MiB, 35.94 MiB, 38.42 MiB
-- text, 512 MiB lines, strict parse, 1j: 31.64 MiB, 31.82 MiB, 31.91 MiB
-- text, 512 MiB lines, strict parse, 4j: 38.62 MiB, 36.50 MiB, 38.09 MiB
-- text, 512 MiB lines, query, 1p: 566.79 MiB, 566.26 MiB, 567.16 MiB
-- text, 512 MiB lines, query, 4p: 2117.99 MiB, 2117.77 MiB, 2117.11 MiB
-- text, 512 MiB lines beside the bound, default parse, 1j: 31.84 MiB, 31.90 MiB, 31.83 MiB
-- text, 512 MiB lines beside the bound, strict parse, 1j: 31.54 MiB, 33.91 MiB, 31.64 MiB
-- text, 512 MiB lines beside the bound, query, 1p: 566.45 MiB, 566.70 MiB, 566.25 MiB
-- text, lines at the bound, default parse, 1j: 40.55 MiB, 40.79 MiB, 40.34 MiB
-- text, lines at the bound, strict parse, 1j: 40.38 MiB, 40.25 MiB, 40.37 MiB
-- text, lines at the bound, query, 1p: 1080.71 MiB, 1080.38 MiB, 1080.22 MiB
-- escaped, 32 MiB lines, default parse, 1j: 24.78 MiB, 25.30 MiB, 25.25 MiB
-- escaped, 32 MiB lines, default parse, 4j: 31.48 MiB, 30.55 MiB, 31.25 MiB
-- escaped, 32 MiB lines, strict parse, 1j: 24.91 MiB, 25.14 MiB, 24.96 MiB
-- escaped, 32 MiB lines, strict parse, 4j: 30.68 MiB, 30.61 MiB, 30.28 MiB
-- escaped, 32 MiB lines, query, 1p: 110.48 MiB, 111.01 MiB, 110.90 MiB
-- escaped, 32 MiB lines, query, 4p: 307.36 MiB, 307.54 MiB, 307.27 MiB
-- escaped, 128 MiB lines, default parse, 1j: 26.80 MiB, 26.40 MiB, 26.57 MiB
-- escaped, 128 MiB lines, default parse, 4j: 32.65 MiB, 32.78 MiB, 32.02 MiB
-- escaped, 128 MiB lines, strict parse, 1j: 26.70 MiB, 26.47 MiB, 26.66 MiB
-- escaped, 128 MiB lines, strict parse, 4j: 31.80 MiB, 32.41 MiB, 32.69 MiB
-- escaped, 128 MiB lines, query, 1p: 292.40 MiB, 293.24 MiB, 292.62 MiB
-- escaped, 128 MiB lines, query, 4p: 1027.07 MiB, 1026.99 MiB, 1023.41 MiB
-- escaped, 288 MiB lines, default parse, 1j: 30.38 MiB, 30.38 MiB, 30.21 MiB
-- escaped, 288 MiB lines, default parse, 4j: 32.54 MiB, 32.77 MiB, 34.07 MiB
-- escaped, 288 MiB lines, strict parse, 1j: 30.47 MiB, 30.09 MiB, 30.57 MiB
-- escaped, 288 MiB lines, strict parse, 4j: 32.09 MiB, 32.75 MiB, 33.25 MiB
-- escaped, 288 MiB lines, query, 1p: 592.66 MiB, 592.41 MiB, 592.92 MiB
-- escaped, 288 MiB lines, query, 4p: 2149.21 MiB, 2214.39 MiB, 2164.57 MiB
-- escaped, 512 MiB lines, default parse, 1j: 32.48 MiB, 31.72 MiB, 32.11 MiB
-- escaped, 512 MiB lines, default parse, 4j: 36.66 MiB, 38.31 MiB, 36.23 MiB
-- escaped, 512 MiB lines, strict parse, 1j: 32.40 MiB, 31.71 MiB, 32.07 MiB
-- escaped, 512 MiB lines, strict parse, 4j: 36.58 MiB, 36.06 MiB, 37.88 MiB
-- escaped, 512 MiB lines, query, 1p: 1014.55 MiB, 1014.77 MiB, 1014.45 MiB
-- escaped, 512 MiB lines, query, 4p: 3811.50 MiB, 3804.11 MiB, 3793.83 MiB
-- escaped, 512 MiB lines beside the bound, default parse, 1j: 31.92 MiB, 31.62 MiB, 31.49 MiB
-- escaped, 512 MiB lines beside the bound, strict parse, 1j: 31.97 MiB, 31.83 MiB, 32.06 MiB
-- escaped, 512 MiB lines beside the bound, query, 1p: 1014.79 MiB, 1014.81 MiB, 1014.36 MiB
-- escaped, lines at the bound, default parse, 1j: 40.38 MiB, 40.54 MiB, 40.68 MiB
-- escaped, lines at the bound, strict parse, 1j: 40.47 MiB, 40.27 MiB, 40.53 MiB
-- escaped, lines at the bound, query, 1p: 1978.41 MiB, 1978.60 MiB, 1978.05 MiB
-- bytea, 32 MiB lines, default parse, 1j: 25.05 MiB, 25.21 MiB, 24.69 MiB
-- bytea, 32 MiB lines, default parse, 4j: 31.27 MiB, 31.29 MiB, 31.08 MiB
-- bytea, 32 MiB lines, strict parse, 1j: 24.63 MiB, 25.11 MiB, 24.66 MiB
-- bytea, 32 MiB lines, strict parse, 4j: 30.89 MiB, 32.77 MiB, 31.06 MiB
-- bytea, 32 MiB lines, query, 1p: 100.39 MiB, 98.36 MiB, 98.64 MiB
-- bytea, 32 MiB lines, query, 4p: 259.34 MiB, 250.45 MiB, 257.55 MiB
-- bytea, 128 MiB lines, default parse, 1j: 26.67 MiB, 26.93 MiB, 26.00 MiB
-- bytea, 128 MiB lines, default parse, 4j: 31.85 MiB, 32.49 MiB, 33.21 MiB
-- bytea, 128 MiB lines, strict parse, 1j: 26.47 MiB, 27.10 MiB, 26.47 MiB
-- bytea, 128 MiB lines, strict parse, 4j: 33.05 MiB, 31.01 MiB, 30.60 MiB
-- bytea, 128 MiB lines, query, 1p: 246.80 MiB, 246.06 MiB, 246.73 MiB
-- bytea, 128 MiB lines, query, 4p: 823.07 MiB, 818.28 MiB, 801.29 MiB
-- bytea, 288 MiB lines, default parse, 1j: 30.24 MiB, 30.61 MiB, 30.81 MiB
-- bytea, 288 MiB lines, default parse, 4j: 32.29 MiB, 32.28 MiB, 32.16 MiB
-- bytea, 288 MiB lines, strict parse, 1j: 30.83 MiB, 30.11 MiB, 31.14 MiB
-- bytea, 288 MiB lines, strict parse, 4j: 31.84 MiB, 36.57 MiB, 33.54 MiB
-- bytea, 288 MiB lines, query, 1p: 485.32 MiB, 487.13 MiB, 486.88 MiB
-- bytea, 288 MiB lines, query, 4p: 1725.04 MiB, 1740.60 MiB, 1743.55 MiB
-- bytea, 512 MiB lines, default parse, 1j: 31.54 MiB, 31.50 MiB, 32.00 MiB
-- bytea, 512 MiB lines, default parse, 4j: 36.46 MiB, 36.16 MiB, 36.30 MiB
-- bytea, 512 MiB lines, strict parse, 1j: 31.70 MiB, 31.60 MiB, 32.31 MiB
-- bytea, 512 MiB lines, strict parse, 4j: 36.52 MiB, 38.61 MiB, 38.17 MiB
-- bytea, 512 MiB lines, query, 1p: 822.53 MiB, 822.28 MiB, 825.00 MiB
-- bytea, 512 MiB lines, query, 4p: 3010.82 MiB, 3054.43 MiB, 3030.02 MiB
-- bytea, 512 MiB lines beside the bound, default parse, 1j: 31.33 MiB, 32.17 MiB, 32.14 MiB
-- bytea, 512 MiB lines beside the bound, strict parse, 1j: 31.93 MiB, 31.68 MiB, 31.89 MiB
-- bytea, 512 MiB lines beside the bound, query, 1p: 822.29 MiB, 824.14 MiB, 822.56 MiB
-- bytea, lines at the bound, default parse, 1j: 40.38 MiB, 42.77 MiB, 40.46 MiB
-- bytea, lines at the bound, strict parse, 1j: 42.21 MiB, 40.57 MiB, 40.12 MiB
-- bytea, lines at the bound, query, 1p: 1592.30 MiB, 1592.45 MiB, 1593.11 MiB
-- int8array, 32 MiB lines, query, 1p: 210.71 MiB, 210.94 MiB, 210.44 MiB
-- int8array, 128 MiB lines, query, 1p: 692.99 MiB, 692.11 MiB, 692.47 MiB
-- int8array, 288 MiB lines, query, 1p: 1494.04 MiB, 1494.83 MiB, 1494.28 MiB
-- int8array, 512 MiB lines, query, 1p: 2616.20 MiB, 2614.52 MiB, 2616.17 MiB
-- int8array, 512 MiB lines beside the bound, query, 1p: 2614.72 MiB, 2616.85 MiB, 2616.68 MiB
-- int8array, lines at the bound, query, 1p: 5176.52 MiB, 5176.75 MiB, 5176.16 MiB
-- textarray, 32 MiB lines, query, 1p: 338.83 MiB, 338.85 MiB, 338.59 MiB
-- textarray, 128 MiB lines, query, 1p: 1206.27 MiB, 1206.53 MiB, 1207.21 MiB
-- textarray, 288 MiB lines, query, 1p: 2646.84 MiB, 2646.98 MiB, 2646.63 MiB
-- textarray, 512 MiB lines, query, 1p: 4661.75 MiB, 4662.79 MiB, 4662.73 MiB
-- textarray, 512 MiB lines beside the bound, query, 1p: 4664.36 MiB, 4664.66 MiB, 4666.64 MiB
-- textarray, lines at the bound, query, 1p: 9271.91 MiB, 9273.24 MiB, 9274.59 MiB
-- jsonb, 32 MiB lines, ordering filter, 1j: 84.13 MiB, 83.74 MiB, 83.88 MiB
-- jsonb, 128 MiB lines, ordering filter, 1j: 258.29 MiB, 257.55 MiB, 258.16 MiB
-- jsonb, 288 MiB lines, ordering filter, 1j: 547.91 MiB, 548.32 MiB, 548.27 MiB
-- jsonb, 512 MiB lines, ordering filter, 1j: 952.01 MiB, 950.68 MiB, 953.27 MiB
-- jsonb, 512 MiB lines beside the bound, ordering filter, 1j: 952.13 MiB, 952.24 MiB, 950.29 MiB
-- jsonb, lines at the bound, ordering filter, 1j: 1875.34 MiB, 1876.15 MiB, 1876.24 MiB
+- text, 32 MiB lines, default parse, 1j: 27.75 MiB, 29.88 MiB, 27.61 MiB
+- text, 32 MiB lines, default parse, 4j: 31.86 MiB, 29.59 MiB, 31.54 MiB
+- text, 32 MiB lines, strict parse, 1j: 27.84 MiB, 27.21 MiB, 29.57 MiB
+- text, 32 MiB lines, strict parse, 4j: 29.92 MiB, 29.63 MiB, 31.57 MiB
+- text, 32 MiB lines, query, 1p: 85.05 MiB, 85.38 MiB, 85.39 MiB
+- text, 32 MiB lines, query, 4p: 197.72 MiB, 195.68 MiB, 197.27 MiB
+- text, 128 MiB lines, default parse, 1j: 29.46 MiB, 29.00 MiB, 29.48 MiB
+- text, 128 MiB lines, default parse, 4j: 30.39 MiB, 30.82 MiB, 31.16 MiB
+- text, 128 MiB lines, strict parse, 1j: 29.04 MiB, 29.02 MiB, 31.30 MiB
+- text, 128 MiB lines, strict parse, 4j: 32.34 MiB, 30.56 MiB, 30.15 MiB
+- text, 128 MiB lines, query, 1p: 181.25 MiB, 181.16 MiB, 180.79 MiB
+- text, 128 MiB lines, query, 4p: 580.51 MiB, 581.92 MiB, 581.45 MiB
+- text, 288 MiB lines, default parse, 1j: 30.86 MiB, 31.44 MiB, 30.74 MiB
+- text, 288 MiB lines, default parse, 4j: 31.92 MiB, 31.96 MiB, 32.56 MiB
+- text, 288 MiB lines, strict parse, 1j: 30.83 MiB, 31.37 MiB, 31.19 MiB
+- text, 288 MiB lines, strict parse, 4j: 32.14 MiB, 32.45 MiB, 31.38 MiB
+- text, 288 MiB lines, query, 1p: 341.08 MiB, 340.91 MiB, 341.16 MiB
+- text, 288 MiB lines, query, 4p: 1220.18 MiB, 1220.91 MiB, 1220.94 MiB
+- text, 512 MiB lines, default parse, 1j: 32.98 MiB, 32.61 MiB, 32.91 MiB
+- text, 512 MiB lines, default parse, 4j: 35.35 MiB, 35.58 MiB, 36.24 MiB
+- text, 512 MiB lines, strict parse, 1j: 32.95 MiB, 32.43 MiB, 32.75 MiB
+- text, 512 MiB lines, strict parse, 4j: 38.91 MiB, 35.27 MiB, 35.32 MiB
+- text, 512 MiB lines, query, 1p: 567.07 MiB, 567.40 MiB, 567.24 MiB
+- text, 512 MiB lines, query, 4p: 2120.90 MiB, 2120.61 MiB, 2120.55 MiB
+- text, 512 MiB lines beside the bound, default parse, 1j: 32.75 MiB, 32.32 MiB, 32.74 MiB
+- text, 512 MiB lines beside the bound, strict parse, 1j: 32.37 MiB, 32.88 MiB, 32.57 MiB
+- text, 512 MiB lines beside the bound, query, 1p: 566.76 MiB, 566.50 MiB, 567.13 MiB
+- text, lines at the bound, default parse, 1j: 41.86 MiB, 41.83 MiB, 41.93 MiB
+- text, lines at the bound, strict parse, 1j: 42.85 MiB, 42.24 MiB, 41.94 MiB
+- text, lines at the bound, query, 1p: 1079.97 MiB, 1080.94 MiB, 1080.91 MiB
+- escaped, 32 MiB lines, default parse, 1j: 27.49 MiB, 27.62 MiB, 27.26 MiB
+- escaped, 32 MiB lines, default parse, 4j: 29.53 MiB, 29.66 MiB, 29.52 MiB
+- escaped, 32 MiB lines, strict parse, 1j: 27.32 MiB, 27.54 MiB, 27.32 MiB
+- escaped, 32 MiB lines, strict parse, 4j: 28.86 MiB, 31.28 MiB, 31.16 MiB
+- escaped, 32 MiB lines, query, 1p: 110.98 MiB, 110.29 MiB, 110.79 MiB
+- escaped, 32 MiB lines, query, 4p: 307.43 MiB, 307.68 MiB, 307.45 MiB
+- escaped, 128 MiB lines, default parse, 1j: 29.32 MiB, 29.50 MiB, 29.72 MiB
+- escaped, 128 MiB lines, default parse, 4j: 32.27 MiB, 30.27 MiB, 33.92 MiB
+- escaped, 128 MiB lines, strict parse, 1j: 29.17 MiB, 29.52 MiB, 29.29 MiB
+- escaped, 128 MiB lines, strict parse, 4j: 30.35 MiB, 30.43 MiB, 32.89 MiB
+- escaped, 128 MiB lines, query, 1p: 292.54 MiB, 293.15 MiB, 293.26 MiB
+- escaped, 128 MiB lines, query, 4p: 1005.77 MiB, 1027.19 MiB, 1029.66 MiB
+- escaped, 288 MiB lines, default parse, 1j: 30.91 MiB, 31.24 MiB, 31.19 MiB
+- escaped, 288 MiB lines, default parse, 4j: 32.86 MiB, 32.74 MiB, 32.33 MiB
+- escaped, 288 MiB lines, strict parse, 1j: 30.92 MiB, 31.07 MiB, 31.11 MiB
+- escaped, 288 MiB lines, strict parse, 4j: 34.25 MiB, 34.96 MiB, 34.63 MiB
+- escaped, 288 MiB lines, query, 1p: 593.09 MiB, 593.09 MiB, 592.25 MiB
+- escaped, 288 MiB lines, query, 4p: 2212.30 MiB, 2190.68 MiB, 2217.02 MiB
+- escaped, 512 MiB lines, default parse, 1j: 32.70 MiB, 34.76 MiB, 32.90 MiB
+- escaped, 512 MiB lines, default parse, 4j: 36.41 MiB, 35.66 MiB, 35.48 MiB
+- escaped, 512 MiB lines, strict parse, 1j: 32.80 MiB, 34.68 MiB, 32.59 MiB
+- escaped, 512 MiB lines, strict parse, 4j: 35.89 MiB, 35.18 MiB, 36.05 MiB
+- escaped, 512 MiB lines, query, 1p: 1014.52 MiB, 1015.18 MiB, 1015.04 MiB
+- escaped, 512 MiB lines, query, 4p: 3901.43 MiB, 3786.50 MiB, 3866.65 MiB
+- escaped, 512 MiB lines beside the bound, default parse, 1j: 32.42 MiB, 32.76 MiB, 32.73 MiB
+- escaped, 512 MiB lines beside the bound, strict parse, 1j: 32.38 MiB, 32.48 MiB, 32.72 MiB
+- escaped, 512 MiB lines beside the bound, query, 1p: 1015.32 MiB, 1014.82 MiB, 1015.25 MiB
+- escaped, lines at the bound, default parse, 1j: 41.87 MiB, 42.40 MiB, 42.66 MiB
+- escaped, lines at the bound, strict parse, 1j: 41.93 MiB, 42.61 MiB, 42.84 MiB
+- escaped, lines at the bound, query, 1p: 1978.02 MiB, 1979.28 MiB, 1978.68 MiB
+- bytea, 32 MiB lines, default parse, 1j: 27.11 MiB, 27.52 MiB, 27.28 MiB
+- bytea, 32 MiB lines, default parse, 4j: 30.78 MiB, 28.96 MiB, 31.05 MiB
+- bytea, 32 MiB lines, strict parse, 1j: 27.16 MiB, 27.71 MiB, 27.82 MiB
+- bytea, 32 MiB lines, strict parse, 4j: 29.45 MiB, 29.48 MiB, 29.48 MiB
+- bytea, 32 MiB lines, query, 1p: 98.13 MiB, 98.69 MiB, 98.69 MiB
+- bytea, 32 MiB lines, query, 4p: 259.70 MiB, 259.38 MiB, 249.04 MiB
+- bytea, 128 MiB lines, default parse, 1j: 29.11 MiB, 29.97 MiB, 28.97 MiB
+- bytea, 128 MiB lines, default parse, 4j: 30.96 MiB, 30.92 MiB, 30.47 MiB
+- bytea, 128 MiB lines, strict parse, 1j: 29.25 MiB, 29.09 MiB, 29.18 MiB
+- bytea, 128 MiB lines, strict parse, 4j: 30.93 MiB, 32.61 MiB, 30.02 MiB
+- bytea, 128 MiB lines, query, 1p: 246.85 MiB, 247.07 MiB, 247.00 MiB
+- bytea, 128 MiB lines, query, 4p: 822.37 MiB, 827.34 MiB, 803.00 MiB
+- bytea, 288 MiB lines, default parse, 1j: 31.41 MiB, 30.97 MiB, 31.00 MiB
+- bytea, 288 MiB lines, default parse, 4j: 31.93 MiB, 32.21 MiB, 34.28 MiB
+- bytea, 288 MiB lines, strict parse, 1j: 33.54 MiB, 31.05 MiB, 31.08 MiB
+- bytea, 288 MiB lines, strict parse, 4j: 32.57 MiB, 34.82 MiB, 31.84 MiB
+- bytea, 288 MiB lines, query, 1p: 486.12 MiB, 487.11 MiB, 486.57 MiB
+- bytea, 288 MiB lines, query, 4p: 1722.99 MiB, 1731.84 MiB, 1745.01 MiB
+- bytea, 512 MiB lines, default parse, 1j: 32.96 MiB, 33.13 MiB, 32.68 MiB
+- bytea, 512 MiB lines, default parse, 4j: 38.17 MiB, 35.80 MiB, 35.97 MiB
+- bytea, 512 MiB lines, strict parse, 1j: 32.90 MiB, 33.14 MiB, 33.02 MiB
+- bytea, 512 MiB lines, strict parse, 4j: 38.22 MiB, 37.85 MiB, 37.18 MiB
+- bytea, 512 MiB lines, query, 1p: 822.85 MiB, 825.26 MiB, 824.87 MiB
+- bytea, 512 MiB lines, query, 4p: 3100.14 MiB, 3056.49 MiB, 3115.23 MiB
+- bytea, 512 MiB lines beside the bound, default parse, 1j: 31.67 MiB, 32.57 MiB, 32.86 MiB
+- bytea, 512 MiB lines beside the bound, strict parse, 1j: 27.10 MiB, 32.43 MiB, 33.10 MiB
+- bytea, 512 MiB lines beside the bound, query, 1p: 820.93 MiB, 824.68 MiB, 824.83 MiB
+- bytea, lines at the bound, default parse, 1j: 42.64 MiB, 42.35 MiB, 42.27 MiB
+- bytea, lines at the bound, strict parse, 1j: 42.58 MiB, 41.94 MiB, 42.08 MiB
+- bytea, lines at the bound, query, 1p: 1591.54 MiB, 1593.15 MiB, 1592.70 MiB
+- insert, 32 MiB units, default parse, 1j: 129.76 MiB, 130.23 MiB, 129.79 MiB
+- insert, 32 MiB units, default parse, 4j: 130.05 MiB, 130.03 MiB, 130.06 MiB
+- insert, 32 MiB units, strict parse, 1j: 130.11 MiB, 130.14 MiB, 129.65 MiB
+- insert, 32 MiB units, strict parse, 4j: 129.83 MiB, 129.66 MiB, 129.16 MiB
+- insert, 32 MiB units, query, 1p: 174.30 MiB, 189.53 MiB, 183.52 MiB
+- insert, 32 MiB units, query, 4p: 361.43 MiB, 362.06 MiB, 372.63 MiB
+- insert, 128 MiB units, default parse, 1j: 423.67 MiB, 423.03 MiB, 423.80 MiB
+- insert, 128 MiB units, default parse, 4j: 423.43 MiB, 423.54 MiB, 423.64 MiB
+- insert, 128 MiB units, strict parse, 1j: 423.53 MiB, 423.54 MiB, 423.16 MiB
+- insert, 128 MiB units, strict parse, 4j: 423.49 MiB, 423.32 MiB, 423.42 MiB
+- insert, 128 MiB units, query, 1p: 451.88 MiB, 451.29 MiB, 451.53 MiB
+- insert, 128 MiB units, query, 4p: 1166.72 MiB, 1099.89 MiB, 1096.83 MiB
+- insert, 288 MiB units, default parse, 1j: 880.82 MiB, 881.07 MiB, 880.56 MiB
+- insert, 288 MiB units, default parse, 4j: 883.41 MiB, 880.95 MiB, 880.84 MiB
+- insert, 288 MiB units, strict parse, 1j: 882.67 MiB, 882.98 MiB, 880.45 MiB
+- insert, 288 MiB units, strict parse, 4j: 880.82 MiB, 881.13 MiB, 881.11 MiB
+- insert, 288 MiB units, query, 1p: 1197.45 MiB, 1197.10 MiB, 1197.32 MiB
+- insert, 288 MiB units, query, 4p: 3151.35 MiB, 2881.05 MiB, 2656.03 MiB
+- insert, 512 MiB units, default parse, 1j: 1330.87 MiB, 1331.23 MiB, 1330.77 MiB
+- insert, 512 MiB units, default parse, 4j: 1330.75 MiB, 1331.60 MiB, 1331.25 MiB
+- insert, 512 MiB units, strict parse, 1j: 1330.82 MiB, 1331.19 MiB, 1330.78 MiB
+- insert, 512 MiB units, strict parse, 4j: 1330.61 MiB, 1330.80 MiB, 1331.04 MiB
+- insert, 512 MiB units, query, 1p: 1612.81 MiB, 1614.20 MiB, 1612.54 MiB
+- insert, 512 MiB units, query, 4p: 4860.29 MiB, 4864.88 MiB, 4572.07 MiB
+- insert, 512 MiB units beside the bound, default parse, 1j: 1328.91 MiB, 1331.09 MiB, 1330.63 MiB
+- insert, 512 MiB units beside the bound, strict parse, 1j: 1329.17 MiB, 1331.09 MiB, 1331.16 MiB
+- insert, 512 MiB units beside the bound, query, 1p: 1611.19 MiB, 1612.86 MiB, 1612.66 MiB
+- insert, units at the bound, default parse, 1j: 2630.78 MiB, 2631.09 MiB, 2632.79 MiB
+- insert, units at the bound, strict parse, 1j: 2629.03 MiB, 2628.75 MiB, 2632.77 MiB
+- insert, units at the bound, query, 1p: 3149.30 MiB, 3150.75 MiB, 3151.35 MiB
+- int8array, 32 MiB lines, query, 1p: 210.48 MiB, 210.63 MiB, 211.06 MiB
+- int8array, 128 MiB lines, query, 1p: 692.78 MiB, 692.83 MiB, 693.27 MiB
+- int8array, 288 MiB lines, query, 1p: 1495.05 MiB, 1494.66 MiB, 1494.96 MiB
+- int8array, 512 MiB lines, query, 1p: 2614.20 MiB, 2614.12 MiB, 2613.66 MiB
+- int8array, 512 MiB lines beside the bound, query, 1p: 2616.58 MiB, 2614.80 MiB, 2617.11 MiB
+- int8array, lines at the bound, query, 1p: 5176.84 MiB, 5176.16 MiB, 5175.91 MiB
+- textarray, 32 MiB lines, query, 1p: 339.55 MiB, 341.54 MiB, 338.64 MiB
+- textarray, 128 MiB lines, query, 1p: 1206.58 MiB, 1206.95 MiB, 1207.02 MiB
+- textarray, 288 MiB lines, query, 1p: 2646.72 MiB, 2646.81 MiB, 2646.55 MiB
+- textarray, 512 MiB lines, query, 1p: 4662.69 MiB, 4662.81 MiB, 4662.54 MiB
+- textarray, 512 MiB lines beside the bound, query, 1p: 4662.85 MiB, 4667.26 MiB, 4665.50 MiB
+- textarray, lines at the bound, query, 1p: 9272.30 MiB, 9272.61 MiB, 9273.09 MiB
+- jsonb, 32 MiB lines, ordering filter, 1j: 84.07 MiB, 84.43 MiB, 84.45 MiB
+- jsonb, 128 MiB lines, ordering filter, 1j: 258.54 MiB, 258.23 MiB, 258.61 MiB
+- jsonb, 288 MiB lines, ordering filter, 1j: 548.42 MiB, 546.73 MiB, 546.42 MiB
+- jsonb, 512 MiB lines, ordering filter, 1j: 950.66 MiB, 952.70 MiB, 950.58 MiB
+- jsonb, 512 MiB lines beside the bound, ordering filter, 1j: 950.59 MiB, 950.37 MiB, 950.48 MiB
+- jsonb, lines at the bound, ordering filter, 1j: 1876.69 MiB, 1876.54 MiB, 1874.44 MiB
 
-Apparatus over every run in this table: CPU stall ≤0.42%, I/O stall ≤5.62%, machine ≤12% busy, steal ≤0.00%, busiest core ≥3.49 GHz, ≤73°C.
+Apparatus over every run in this table: CPU stall ≤1.36%, I/O stall ≤46.06%, machine ≤14% busy, steal ≤0.00%, busiest core ≥3.29 GHz, ≤74°C.
 
 **It is read twice**: against the falsifiers `measurement.figures.long_line.run_long_line_resident`
-states at `543e5877`, and against the account the spec's "What a held line
-costs" gives — a parse streaming its line, a query holding its line and what
-its plan's factor bounds. The previous sitting, at `4cb97fd4`, is
-`runs/measure-20261117T020756/tables.md`. Every leg states the same allowance
-there and here, and the shipped build differs in two things a leg can see:
-mimalloc's purge delay, its own 1000 ms there and `pgdt`'s 100 ms here (D166),
-and `RETAINED_BOUND`'s bill off the margin's ceiling, the ledger's room and the
-floor (D165); every other change between is a comment or the `introspect`
-build's. Each planned factor reads as it did there. The launch's log is
-`runs/long-line-resident-20261118-2206/log`.
+states at `dff6dace`, whose measured code is `9deb9753`'s, and against the
+accounts it reads — the spec's "What a held line costs", a parse streaming its
+line and a query holding its line and what its plan's factor bounds, and over
+`insert` its own, "Over `insert` the question is the charge". The previous
+sitting, at `543e5877`, is `runs/measure-20261118T220656/tables.md`: every leg
+states the same allowance there and here, and each `COPY` kind's input is the
+same bytes, regenerated under the generator's moved stamp. The launch's log is
+`runs/long-line-resident-20261125-0207/log`.
 
-**What the falsifiers say.** None of the seven fires:
+**What the falsifiers say over the `COPY` and term kinds.** None of the seven
+fires but one at four partitions, which re-sets no factor:
 
-- **No one-worker parse's secant is past one**: ×0.0127 to ×0.0144.
+- **No one-worker parse's secant is past one**: ×0.0089 to ×0.0100.
 - **No one-partition query's or filter's secant is under one, or past one plus
   twice its planned factor, and none passes one plus its factor by more than
-  a parse's own growth**, so no doubling is left to name: text ×1.0048,
-  escaped text ×1.880, bytea ×1.4995 against a planned ×2.00; `int8[]` ×5.010
-  against ×5.06, `text[]` ×9.0005 against ×12.06, the `jsonb` filter ×1.807
+  a parse's own growth**, so no doubling is left to name: text ×1.0054,
+  escaped text ×1.880, bytea ×1.505 against a planned ×2.00; `int8[]` ×5.003
+  against ×5.06, `text[]` ×8.999 against ×12.06, the `jsonb` filter ×1.802
   against ×1.80.
 - **No one-worker or one-partition residual passes a 32 MiB line, or departs
   from another by one**, at 32 MiB, 288 MiB or the bound: each is within
-  5.1 MiB, and within 6.3 MiB of another in its column. At the bound each is
-  within 2.2 MiB but `int8[]`'s, −5.08 MiB, where `4cb97fd4`'s was +213 KiB:
-  its 512 MiB cell rose 2.1 MiB in both sweeps and its bound cell not at all,
-  and the secant through the raised cell predicts 3.1 MiB more at the bound,
-  so the shift is the 512 MiB rows' rise, read twice; unattributed.
-  `text[]`'s is +316 KiB. So a factor is read off every kind's ladder, and the
-  ladder's secant reaches the bound over every kind.
-- **No four-partition residual departs from another by a 32 MiB line**: over
-  escaped text by 5.80 MiB, −25.35 at 32 MiB and −19.55 at 288, over bytea by
-  8.56 MiB. Escaped text's 288 MiB cell, 58.67 MiB under `4cb97fd4`'s, spans
-  65.18 MiB across its reps, which overlap that sitting's.
+  5.5 MiB, the parses' at the bound, +4.5 to +5.4 MiB, the largest. So a factor
+  is read off every kind's ladder, and the ladder's secant reaches the bound
+  over every kind.
+- **One four-partition residual departs from another by more than a 32 MiB
+  line**: bytea's, +6.45 MiB at 32 MiB and −39.60 MiB at 288. Its 512 MiB cell,
+  which the secant is read through, is 70.12 MiB over `543e5877`'s with every
+  rep outside that sitting's; unattributed. At four the residuals read how many
+  lines the cut holds at once, so no factor is re-set on it. Escaped text's
+  depart by 11.9 MiB.
 - **No four-reader secant passes four times its one-reader one**: a
-  four-partition query holds 3.84 to 3.99 times a one-partition one's, about a
-  line a partition, a four-worker parse 0.72 to 1.37 times a one-worker one's.
+  four-partition query holds 3.93 to 3.99 times a one-partition one's, about a
+  line a partition, a four-worker parse 0.99 to 1.80 times a one-worker one's.
 
-**No leg waits or is refused under the bill**, by arithmetic and by reading.
-At this allowance a stated count's budget is its source's for that count
-(`Parallelism::within_shared`), so the bill moves no leg's count or budget,
-only the ledger's room and floor. The room, the margin's ceiling less the bill
-and the readers' budget, is under 11 GiB, and the most four partitions charge
-at once, four 512 MiB lines at a factor of one, is 4 GiB; the one charge past
-it, `text[]`'s line at the bound at 12.06 GiB, is the earliest and alone, so
-it is admitted past the room (D157) under a floor of about 13.7 GiB. Every leg
-answered its input's rows with no refusal, and each four-partition column still
-holds four lines at once, text's secant ×4.005, where waiting would draw them
-toward one.
-
-**What the account says.** A query's base is text's one-partition cell less
-its line, 52.7 to 56.4 MiB from 32 MiB to the bound.
+**What the account says over them.** A query's base is text's one-partition
+cell less its line, 53.1 to 56.9 MiB from 32 MiB to the bound.
 
 - **Every one-partition query holds the base, its line and what its factor's
-  terms write**, to within 2.5 MiB at every length, the bound included:
+  terms write**, to within 2.8 MiB at every length, the bound included:
   nothing more over text, its value a view into the held line; seven eighths
   of the line again over escaped text and half over bytea, the one decoded
   copy; four bytes a line byte over `int8[]`, an eight-byte value for two text
-  bytes; eight over `text[]`, a sixteen-byte view for two — 9273.24 MiB at the
+  bytes; eight over `text[]`, a sixteen-byte view for two — 9272.61 MiB at the
   bound, the base and nine lines. The builders are reserved to the value and
   never grow (D154).
 - **So every planned factor is confirmed as a bound, none re-set**, `text[]`'s
@@ -4516,56 +4538,81 @@ its line, 52.7 to 56.4 MiB from 32 MiB to the bound.
   at the bound. A reservation's untouched pages are commit and address space,
   not resident, and D154 charges them whole.
 - **A `jsonb` ordering filter holds its line and its key's four fifths**
-  (D152): its secant is the planned factor, its residuals within 1.2 MiB.
-- **A parse is flat in its line length**: a one-worker parse holds 24.66 to
-  25.25 MiB at 32 MiB and 40.37 to 40.57 MiB at the bound, default or strict,
-  over every kind, and holds no line. What grows, a seventieth to a
-  seventy-ninth of a byte a line byte and not linear along the ladder, has
-  no name; the `introspect` build's live peak over a parse at 512 MiB and at
-  the bound would say whether it is Rust's heap. Query and filter secants pass
-  their account by up to 0.0096 a byte, `int8[]`'s, the same order.
+  (D152): its secant is the planned factor, its residuals within 3.3 MiB.
+- **A parse is flat in its line length**: a one-worker parse holds 27.3 to
+  27.8 MiB at 32 MiB and 41.9 to 42.6 MiB at the bound, default or strict,
+  over every kind, and holds no line. What grows, about a hundredth of a byte a
+  line byte and not linear along the ladder, has no name; the `introspect`
+  build's live peak over a parse at 512 MiB and at the bound would say whether
+  it is Rust's heap. Query and filter secants pass their account by up to
+  0.0054 a byte, text's, the same order.
 - **A four-partition query over escaped text or bytea holds less than four
   lines and four copies.** Against text's four-partition cell less its four
-  lines, the base, over escaped text it holds 0.8, 0.8, 63.4 and 105.7 MiB less
-  from 32 to 512 MiB, and over bytea 2.6, 17.5, 55.4 and 111.8 MiB less, where
+  lines, the base, over escaped text it holds 1.8, 2.3, 16.6 and 46.0 MiB less
+  from 32 to 512 MiB, and over bytea 1.9, 15.1, 65.1 and 44.5 MiB less, where
   over text it holds the four lines exactly. That shortfall has no name;
   whether every partition's copy is live at the peak, which nothing here
   reads, would name it.
 - **The allowance every leg states holds every cell**, 15,502,147,560 B: the
-  largest, `text[]` at the bound, is 9273.24 MiB. It is sized from `text[]`'s
+  largest, `text[]` at the bound, is 9272.61 MiB. It is sized from `text[]`'s
   charge at the bound, its factor the largest and its line the longest.
 - **The bound legs fit the 15g container**, none killed.
 
-**Against `4cb97fd4`'s, the parse columns read lower**: 51 of the 60 parse
-cells, by a median 0.42 MiB, and each of the 15 whose reps all fall outside
-that sitting's, by 1.88 MiB at most (escaped text's strict four-worker parse at
-512 MiB). Of the 48 query and filter cells, 17 pass that sitting's spread,
-in both directions, the one-partition cells' median moving 0.03 MiB: the
-largest, beside escaped
-text's 288 MiB cell above, are bytea's four-partition query at 32 MiB,
-+4.20 MiB with overlapping reps, and `int8[]`'s at 512 MiB, +2.07 MiB without.
-The bill moves none of them by the arithmetic above, which leaves the purge
-delay, and `purge-delay-resident` reads that one build over these legs at
-`7860c5fb`: its 100 ms leg holds a parse a median 0.35 MiB under mimalloc's
-own 1000 ms, 37 of 54 parse legs lower, and a query or filter a median
-0.01 MiB, about half either way. So the parse columns' fall is the shorter
-delay's, a shorter delay purging freed pages sooner; the query cells moving
-both ways are the delay's spread there and have no other name. **One build over one input
-reads alike between sweeps**: every 512 MiB leg beside the bound is within
-1.93 MiB of its ladder sweep's median.
+**What a held `INSERT` unit holds.** None of its account's three falsifiers
+fires: no secant is under one, a one-worker parse's ×2.36 is under one plus
+twice 65/64, ×3.03, and a one-partition query's ×3.02 under ×7.03. The
+ladder's fire: a parse's residual at 32 MiB is −67 MiB, past the unit, its
+288 MiB one departs from that by 146 MiB, and the bound's is +91 MiB. So
+resident is no factor times the unit, no factor is read off this ladder, and
+its secant is where a buffer's doubling falls on it. The `introspect` build
+names the buffer (`runs/m318-attribution/results.txt`, one run each, not
+readings):
+
+- **At a zero purge delay a one-worker parse holds a `COPY` parse's base, the
+  unit and the capacity of the buffer its row is written into**, to within
+  7.3 MiB at every length from 32 MiB to the bound. The row (`Written`,
+  `scan/run.rs`) is 65/64 of the unit, its literal and an escape a line, in a
+  `Vec` grown by doubling and kept to the run's end, whose last growth holds
+  the block it outgrew and that block's copy at once. So it holds 2.05 units
+  at 32 MiB, 128 MiB, 512 MiB and the bound, and 2.86 at 288 MiB, the most a
+  growth can place being one plus twice 65/64.
+- **At `pgdt`'s purge delay it holds besides the blocks the row outgrew**,
+  freed and not yet purged (D166): 35, 131, 27, 252 and 503 MiB over the
+  zero-delay run from 32 MiB to the bound — about all of them at 32 and
+  128 MiB, past those the part freed within the delay of the peak — at the
+  bound more than `RETAINED_BOUND` (D165). Net of the base the figure's cells
+  are 3.19, 3.08, 2.95, 2.53 and 2.53 units.
+- **A four-worker parse holds what a one-worker one does**, to 0.4 MiB: a run
+  is mapped by one reader (`KD9`).
+- **A one-partition query holds the text query's base, two units — the held
+  one and its value's copy in its batch — and the row**, to within 14 MiB at
+  128 MiB, 512 MiB and the bound, and 34 and 276 MiB more at 32 and 288 MiB,
+  the row's outgrown blocks under the delay the candidate, unread at a zero
+  delay over a query. Its plan charges the unit and a factor of one, two units,
+  and it holds about three. A four-partition query holds 3.24 times one's.
+- **So the ledger's charge, the unit once (D164), under-states a parse by its
+  row and the row's growth, and a query by its row** (`KD196`).
+
+**Against `543e5877`'s**: every one-worker parse cell is higher, by a median
+1.37 MiB and at most 3.05 MiB (bytea's strict parse at 32 MiB), 30 of 36 with
+every rep outside that sitting's, the most at 32 and 128 MiB; the four-worker
+parse cells a median 0.45 MiB lower, 7 of 24 outside; the one-partition query
+and filter cells a median 0.29 MiB higher, 3 of 36 outside, `int8[]`'s at
+512 MiB, −2.05 MiB, the largest; at four partitions bytea's 512 MiB cell
+above, and escaped text's at 288 and 512 MiB, +47.7 and +62.5 MiB, with reps
+overlapping. P8's slices between the two moved the scanner and its carry, which
+every pass reads through, and the recorder; what raised the one-worker parse is unattributed, and the
+`introspect` build's live peak over a one-worker text parse at 32 MiB at both
+commits would attribute it. **One
+build over one input reads alike between sweeps**: every 512 MiB leg beside
+the bound is within 2.81 MiB of its ladder sweep's median.
 
 **Not this figure's readings**: the log's wall clocks, under the resident
-wrapper, one to three reps a leg. A query over escaped text took 3.95–4.05 s
-at 512 MiB, as at `4cb97fd4`, and 8.54–8.70 s at the bound against
-9.70–9.94 s there; against 3.52–3.86 s and 7.48–7.93 s at `93428ef7`, its rise
-holds at 512 MiB and is about half at the bound, unattributed. A one-worker
-strict parse over bytea took 6% to 14% longer than at `4cb97fd4` at every
-length, 10.21–10.26 s at the bound against 9.34–9.62 s, and text's
-one-partition query at 512 MiB 1.28–1.44 s against 1.06–1.21 s; unattributed.
-A one-worker parse of four 512 MiB lines over escaped text took 3.88–4.03 s
-and a strict one 6.88–7.21 s, against 11.03–11.64 s and 14.25–14.79 s at
-`93428ef7`. Over `text[]` the query took 30.1–33.1 s at 512 MiB and
-66.6–73.3 s at the bound; the `jsonb` filter 159.0–167.5 s at the bound.
+wrapper. A parse over `insert` took 15.3–16.5 s at 512 MiB at one worker or
+four, and 31.7–33.5 s at the bound; the one-partition query 44.2–49.4 s at
+512 MiB and 95.5–101.1 s at the bound, four partitions 65.0–66.1 s at
+512 MiB. The apparatus's I/O stall, gated in no warm regime, reached 46.06% on
+a few `insert` legs at 32 and 128 MiB, against 5.62% at `543e5877`.
 
 ## What mimalloc's purge delay costs, and what it leaves resident
 

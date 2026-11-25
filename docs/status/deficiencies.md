@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD195 -->
+rather than being deleted. <!-- deficiency-watermark: KD196 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -653,3 +653,11 @@ than reading as a phase nobody has sliced.
   parse, the one mapping it included, nothing in its record saying its rows
   were read. **(c) unowned**; promoted by such runs slowing a parse over a
   complete cache. Detail: `crates/pgdt-mapping/src/backfill.rs`.
+
+- **KD196** — a tuple an `INSERT` run holds past its chunk is charged once, as
+  a line, where the run's read holds beside it the row it is written as, in a
+  buffer grown by doubling, and under the purge delay the blocks that buffer
+  outgrew, so the ledger under-states what a parse or a query holds over a long
+  tuple, past `RETAINED_BOUND` at the bound (`measurements.md`,
+  `long-line-resident`). **(b) owned by P8**: 8.7, whose workers each hold a
+  unit. Detail: `crates/pgdt-dump/src/scan/run.rs`.
