@@ -1,30 +1,24 @@
 # P8.12 — A held tuple's row charged beside it: notes
 
-Slice 8.12 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md). **The
-mechanism landed and its evidence has not been taken**: a figure is taken from
-a commit, never from the tree that changes what it measures
-([`measurements.md`](measurements.md), "A figure may be published outside the
-sweep"). The decision is `decisions.md`'s D187.
+Slice 8.12 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md). The
+decision is `decisions.md`'s D187; its evidence is `long-line-resident`, taken
+at `259bcd91` from `dcf9dc19`'s code ([`measurements.md`](measurements.md),
+"What a held line holds resident").
 
-## What the next round takes
+## What the evidence settled
 
-- **The re-take**: `cd scripts && uv run measure.py --figure
-  long-line-resident`, from the commit carrying this slice, detached per
-  `CLAUDE.md`'s protocol and `.claude/skills/gosub/handoff.md` — hours, as
-  `runs/long-line-resident-20261125-0207/HANDOFF.md` expected M318's, the
-  inputs kept by stamp. The whole figure moves, its
-  declared paths (the scanner, the carry, the replay's plan) having changed,
-  and its allowance is unchanged: `long_line_allowance`'s `insert` charge
-  grew, and `text[]`'s at the bound stays the widest.
-- **What it is read against**: `run_long_line_resident`'s docstring, "Over
-  `insert` the question is whether the charge bounds what a run's read
-  holds", rewritten in this slice before any reading. A one-worker parse
-  should hold about one and 65/64 units, flat along the ladder, nothing
-  outgrown at `pgdt`'s purge delay, where `dff6dace`'s held the row's
-  doubling and its outgrown blocks besides — and a one-partition query that
-  and its batch's copy, under its charge of five units. Its `insert` account in `measurements.md`,
-  "What a held line holds resident", is then rewritten from the reading, and
-  8.12 ticked.
+- **The charge bounds what a run's read holds**, read against
+  `run_long_line_resident`'s falsifiers, written before the reading: a parse
+  holds the unit and its row, a query those and its batch's copy, flat along
+  the ladder to the bound, nothing outgrown kept at `pgdt`'s purge delay. No
+  factor or charge moved.
+- **Two remainders are left unattributed**, each with what would attribute it
+  in the figure's account: what a four-partition query over a run holds at
+  once, which spreads widely between reps, and a run's one-reader read
+  running slower than at `dff6dace`'s take.
+- **The figure's secant table states one and the factor as a query's
+  "planned"**, the decode's bound, for `insert` as for `COPY`; a run's query is
+  charged by `held_charge`, which its account reads it against.
 
 ## What the next slices inherit
 
@@ -50,7 +44,9 @@ sweep"). The decision is `decisions.md`'s D187.
   nothing while its replay drew for each held unit.
 - **`8.6`'s profile reads the `Written` that ships**, as the 2026-11-25
   history entry settled; its third cut (`8.6.3`) stops a metadata-level pass
-  writing the row.
+  writing the row. The row's mapping, faulted afresh each unit, is the
+  candidate the figure names for a run's slower read, and that profile is
+  what would attribute it.
 
 ## Negative results
 
