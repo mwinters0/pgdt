@@ -145,7 +145,7 @@ RELEASE_VARIABLE = "PGDT_RELEASE_VERSION"
 CLOCK_VARIABLE = "SOURCE_DATE_EPOCH"
 CLOCK = 1792559464
 
-CONTAINER = os.environ.get("PGDT_RELEASE_CONTAINER", "sudo nerdctl")
+CONTAINER = os.environ.get("PGDT_RELEASE_CONTAINER", "docker")
 #: The memory limit of every container run that builds or tests: a
 #: whole-workspace test build links dozens of binaries at once, and this
 #: machine's rule is a limit on every such run. The smoke run alone has none

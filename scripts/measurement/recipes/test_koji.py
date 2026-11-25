@@ -77,7 +77,7 @@ class KojiRecipe(unittest.TestCase):
 
     def test_the_wrap_recipe_stops_reports_resumes_and_compares(self):
         wrap = self._recipe(wrap=True)
-        for fragment in ("nerdctl stop", "info --cache", "--detail", "cmp "):
+        for fragment in (f"{config.Config().container} stop", "info --cache", "--detail", "cmp "):
             with self.subTest(fragment=fragment):
                 self.assertIn(fragment, wrap)
 

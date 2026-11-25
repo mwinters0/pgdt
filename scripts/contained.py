@@ -57,7 +57,7 @@ DEFAULT_MEMORY = "4g"
 MAX_FRACTION = 0.5
 
 #: The container runtime, as `release.py` names it.
-CONTAINER = os.environ.get("PGDT_RELEASE_CONTAINER", "sudo nerdctl")
+CONTAINER = os.environ.get("PGDT_RELEASE_CONTAINER", "docker")
 
 #: Each path never mounted whole, however a command names it.
 UNMOUNTABLE = frozenset(

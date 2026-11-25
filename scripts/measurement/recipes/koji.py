@@ -28,9 +28,9 @@ def koji_recipe(
 
     Three things here have each cost a run, and a test asserts all three:
 
-    * `exec`, so `pgdt` is PID 1 and `nerdctl stop` reaches the interrupt guard.
+    * `exec`, so `pgdt` is PID 1 and the runtime's `stop` reaches the interrupt guard.
       A compound command cannot be `exec`'d, which is why nothing is appended to
-      report the exit status — `nerdctl inspect` reports it either way, for a
+      report the exit status — the runtime's `inspect` reports it either way, for a
       run that finished *or* was signalled.
     * the cgroup limit, which is part of the apparatus.
     * `--cache` under the mounted `/out`. The dump is read-only, so the
@@ -48,6 +48,7 @@ def koji_recipe(
     of its legs, since resuming a scan under a different arrangement is a
     second variable in a check that has one.
     """
+    runtime = cfg.container
     mounts = (
         f'  -v "{cfg.bin_pgdt}:/pgdt:ro" \\\n'
         f'  -v "{cfg.out_dir}:/out" \\\n'
@@ -55,7 +56,7 @@ def koji_recipe(
     )
     def leg(container: str, cache: str, log: str) -> str:
         return (
-            f"sudo nerdctl run -d --name {container} "
+            f"{runtime} run -d --name {container} "
             f"-m {cfg.memory} --memory-swap {cfg.memory} \\\n"
             + mounts
             + f"  {cfg.image} \\\n"
@@ -73,19 +74,19 @@ def koji_recipe(
         out += [
             leg(name, f"{name}.pgdt", f"{name}-scan.log"),
             "",
-            f"# still going?   sudo nerdctl inspect -f '{{{{.State.Status}}}}' {name}",
-            f"# peak RSS:      sudo grep VmHWM /proc/$(sudo nerdctl inspect -f "
+            f"# still going?   {runtime} inspect -f '{{{{.State.Status}}}}' {name}",
+            f"# peak RSS:      sudo grep VmHWM /proc/$({runtime} inspect -f "
             "'{{.State.Pid}}' " + name + ")/status",
             "#   Read it while the run is still going: the kernel keeps the high-water mark,",
             "#   so one read covers everything up to it, and it is gone the moment the",
             "#   process exits. `exec` above makes pgdt PID 1, so that is the pid to read.",
             "#   The container cgroup's memory.peak is the wrong instrument here — it is",
             "#   charged the page cache of a 784 GB read and reports the limit, not pgdt.",
-            f"# exit status:   sudo nerdctl inspect -f '{{{{.State.ExitCode}}}}' {name}",
-            "#   143 = SIGTERM, which is what `nerdctl stop` sends: the image sets no",
-            "#   STOPSIGNAL, and --stop-signal on `run` is accepted and then ignored.",
-            "#   For the SIGINT arm: sudo nerdctl kill -s SIGINT " + name + "  (exit 130)",
-            f"# wall clock:    sudo nerdctl inspect -f "
+            f"# exit status:   {runtime} inspect -f '{{{{.State.ExitCode}}}}' {name}",
+            "#   143 = SIGTERM, which is what `stop` sends: the image sets no STOPSIGNAL,",
+            "#   and nerdctl accepts --stop-signal on `run` and then ignores it.",
+            f"#   For the SIGINT arm: {runtime} kill -s SIGINT {name}  (exit 130)",
+            f"# wall clock:    {runtime} inspect -f "
             "'{{.State.StartedAt}} {{.State.FinishedAt}}' " + name,
             f"# the log:       runs/{name}-scan.log",
         ]
@@ -93,11 +94,11 @@ def koji_recipe(
         out += [
             "# leg 1 — cold, interrupted partway.",
             leg(f"{name}-wrap1", f"{name}-wrap.pgdt", f"{name}-wrap-scan.log"),
-            f"sleep 1200 && sudo nerdctl stop -t 120 {name}-wrap1",
-            f"sudo nerdctl inspect -f '{{{{.State.ExitCode}}}}' {name}-wrap1   # 143 (SIGTERM)",
+            f"sleep 1200 && {runtime} stop -t 120 {name}-wrap1",
+            f"{runtime} inspect -f '{{{{.State.ExitCode}}}}' {name}-wrap1   # 143 (SIGTERM)",
             "",
             "# the interrupted cache must come back typed — both counts zero",
-            f"sudo nerdctl run --rm -m {cfg.memory} --memory-swap {cfg.memory} \\",
+            f"{runtime} run --rm -m {cfg.memory} --memory-swap {cfg.memory} \\",
             # keep the trailing line-continuation: the mounts run straight on
             # into the image name below.
             mounts.rstrip("\n"),
@@ -105,7 +106,7 @@ def koji_recipe(
             "  | grep -c 'not declared\\|metadata not scanned'",
             "",
             "# leg 2 — resume the identical command, then compare to a full run's cache",
-            f"sudo nerdctl rm -f {name}-wrap1",
+            f"{runtime} rm -f {name}-wrap1",
             leg(f"{name}-wrap2", f"{name}-wrap.pgdt", f"{name}-wrap-scan.log"),
             f"cmp runs/{name}-wrap.pgdt runs/<a previous full run>.pgdt",
         ]
