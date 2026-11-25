@@ -27,6 +27,13 @@ pub(crate) trait Tuples {
     /// `VALUES`. A tuple handed on may still belong to
     /// a statement refused later, its `;` deciding.
     fn tuple(&mut self, tuple: &Tuple<'_>);
+    /// **Whether the reader stops at `tuple`'s `(`** rather than hand it on,
+    /// asked as its `)` is read: the line is read no further, and the reader
+    /// stands at that `(` as before it, so a line read next from there reads
+    /// the tuple again ([`InsertReader::stopped`]). Never, by default.
+    fn stops(&mut self, _tuple: &Tuple<'_>) -> bool {
+        false
+    }
 }
 
 /// Where a statement ended, and whether it was read.
@@ -93,6 +100,14 @@ impl InsertReader {
         self.parse.reset(at);
     }
 
+    /// **Where the last line it read stopped**, its out having stopped it at
+    /// a tuple ([`Tuples::stops`]): that tuple's `(`, where it stands between
+    /// tuples, its lexer as before the `(`, so its next line is read from
+    /// there. `None` where the line was read whole.
+    pub(crate) fn stopped(&self) -> Option<usize> {
+        self.parse.stopped
+    }
+
     /// Read the statement's next line, at positions `line` — its newline
     /// excluded, the line after a `;` starting there — out of `src`, whose
     /// first byte is at position `base` and which holds every byte from
@@ -107,6 +122,7 @@ impl InsertReader {
         out: &mut impl Tuples,
     ) -> Option<Statement> {
         debug_assert!(self.held_from().is_none_or(|held| held >= base), "a held byte dropped");
+        self.parse.stopped = None;
         self.boundaries.clear();
         let fed = self
             .scan
@@ -119,7 +135,15 @@ impl InsertReader {
             semicolon: fed.semicolon.map(|k| line.start + k),
             parse: &mut self.parse,
         };
-        let semicolon = read.line(line.start, line.end, &self.boundaries)?;
+        let semicolon = read.line(line.start, line.end, &self.boundaries);
+        if self.parse.stopped.is_some() {
+            // As at the tuple's `(`, which the whole line's lexing, and any
+            // region it opened after the `)`, moved past.
+            self.parse.at_tuple();
+            self.scan.at_tuple();
+            return None;
+        }
+        let semicolon = semicolon?;
         Some(Statement { semicolon: Some(semicolon), end: semicolon + 1, refused: self.refused() })
     }
 
@@ -313,6 +337,8 @@ enum Flow {
     LineDone,
     /// The statement's `;`, at this position.
     End(usize),
+    /// Its out stopped the reader at a tuple ([`Tuples::stops`]).
+    Stop,
 }
 
 /// What a statement's lines so far leave the grammar holding, every
@@ -338,6 +364,8 @@ struct Parse {
     open: Option<Open>,
     pending: Option<Pending>,
     refused: Option<Refusal>,
+    /// The `(` of the tuple its out stopped it at on the line last read.
+    stopped: Option<usize>,
 }
 
 impl Parse {
@@ -358,7 +386,19 @@ impl Parse {
             open: None,
             pending: None,
             refused: None,
+            stopped: None,
         }
+    }
+
+    /// Between tuples, as at a tuple's `(`: no field read, no region open
+    /// and no literal pending (`State::TupleOpen`).
+    fn at_tuple(&mut self) {
+        self.state = State::TupleOpen;
+        self.fields.clear();
+        self.pieces.clear();
+        self.open = None;
+        self.pending = None;
+        self.uescaped = false;
     }
 
     /// A statement starting at `start`, the buffers kept.
@@ -491,6 +531,7 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
                 // may follow it.
                 Flow::LineDone => return self.semicolon,
                 Flow::End(semicolon) => return Some(semicolon),
+                Flow::Stop => return None,
             }
         }
         if self.open.is_some() {
@@ -499,7 +540,7 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
         match self.code(i..end) {
             Flow::End(semicolon) => Some(semicolon),
             Flow::LineDone => self.semicolon,
-            Flow::Continue => None,
+            Flow::Continue | Flow::Stop => None,
         }
     }
 
@@ -559,6 +600,10 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
                 b'.' if k + 1 < end && src[k + 1].is_ascii_digit() => k = self.number(k, end),
                 _ => {
                     self.token(Tok::Punct(b, base + k));
+                    // A tuple's `)`, its out stopping the reader at its `(`.
+                    if self.stopped.is_some() {
+                        return Flow::Stop;
+                    }
                     if self.semicolon == Some(base + k) {
                         return Flow::End(base + k);
                     }
@@ -661,6 +706,8 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
             Punct(_, at) => *at,
         };
         match (self.state.clone(), tok) {
+            // Stopped at a tuple's `)`: the rest of the line is read again.
+            _ if self.stopped.is_some() => {}
             (S::Refused | S::Done, _) => {}
             (S::Insert, Word(r)) if self.is(&r, "insert") => self.state = S::Into,
             (S::Insert, Word(r)) if self.is(&r, "with") => self.refuse(Construct::With, at),
@@ -865,7 +912,14 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
         self.arity = Some(n);
         let parse = &*self.parse;
         let (fields, pieces) = (&parse.fields[..], &parse.pieces[..]);
-        self.out.tuple(&Tuple { start, end, fields, pieces, src: self.src, base: self.base });
+        let tuple = Tuple { start, end, fields, pieces, src: self.src, base: self.base };
+        if !self.default_values && self.out.stops(&tuple) {
+            // Read no further: the reader stands at its `(` once the line
+            // returns (`Parse::at_tuple`).
+            self.stopped = Some(start);
+            return;
+        }
+        self.out.tuple(&tuple);
         self.fields.clear();
         self.pieces.clear();
         self.state = State::AfterTuple;

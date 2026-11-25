@@ -154,6 +154,13 @@ impl RunColumns {
         &self.names
     }
 
+    /// Whether a column of the run takes a bare number as an object
+    /// identifier ([`BareNumber::Oid`]), which writes a negative one wrapped
+    /// (`docs/design/decisions.md`, "D189").
+    pub(crate) fn holds_oid(&self) -> bool {
+        self.classes.contains(&BareNumber::Oid)
+    }
+
     /// Append `tuple`, of a statement laid out as `layout`, to `out` as one
     /// `COPY`-text row in the run's column order, as [`transcode()`] does,
     /// a field the server refuses to assign pushing its column's index to

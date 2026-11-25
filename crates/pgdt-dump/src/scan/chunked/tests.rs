@@ -1,6 +1,8 @@
 use super::*;
+use crate::insert::DeclaredColumn;
 use crate::scan::{Row, StreamedRow};
 use pgdt_core::LineOf;
+use pgdt_core::internal::BareNumber;
 
 /// What [`drive`] saw: the events rendered as text, the high-water mark of
 /// the carry, and the bytes handed to the scanner over every pass.
@@ -1226,4 +1228,203 @@ fn a_run_s_held_line_is_charged_with_its_rows() {
         assert!(chunked.carried() > 0, "{}", String::from_utf8_lossy(bytes));
         assert_eq!(chunked.carry.writes_rows(), rows, "{}", String::from_utf8_lossy(bytes));
     }
+}
+
+// A row's excess drawn before it is written (`docs/design/decisions.md`,
+// "D189"; `KD197`): a read loop drawing on a ledger stops at a tuple whose
+// row passes `RUN_ROW_FACTOR` times it, draws the excess at its `(`, and
+// reads it again from there, handing out what a loop drawing nothing does.
+
+/// Runs holding each form whose row passes twice its tuple — an `X''`
+/// string, a bare number with an exponent in a text column, and a negative
+/// one in an object-identifier column — among tuples within it, a tuple
+/// across lines, several on a line, a statement ending before one on its
+/// line, and a float's exponent, within it; then a `COPY` block.
+fn excesses() -> Vec<u8> {
+    let hex = "F".repeat(40);
+    format!(
+        "SET standard_conforming_strings = on;\n\
+         INSERT INTO public.a VALUES (1, 'x'), (2, X'{hex}'), (3, 'y');\n\
+         INSERT INTO public.a VALUES (4, 1e40);INSERT INTO public.a VALUES (5,\n \
+         X'{hex}'), (6, X'F');\n\
+         INSERT INTO public.a VALUES (7, 'z'), (8, X'{hex}'),\n  (9, 1e3), (10, X'{hex}');\n\
+         \n\
+         INSERT INTO public.b VALUES (-1,-1,1), (5, 5, -3), (-2,-3,1e2);\n\
+         \n\
+         COPY public.c (a) FROM stdin;\n1\n\\.\n"
+    )
+    .into_bytes()
+}
+
+/// What `public.b` declares: two `oid` columns and a float's.
+fn declared(table: &str) -> Option<Vec<DeclaredColumn>> {
+    let column = |name: &str, class| DeclaredColumn { name: name.into(), generated: false, class };
+    (table == "public.b").then(|| {
+        vec![
+            column("o", BareNumber::Oid),
+            column("p", BareNumber::Oid),
+            column("f", BareNumber::Float),
+        ]
+    })
+}
+
+/// What a read of `file` in `chunk_size` chunks hands out — each event, a
+/// tuple's with its row — and, where it `draws`, the excess each stop drew,
+/// in order: the scanner's [`Scanner::run_drawn`] as a chunk is read, the
+/// chunk beginning at its tuple's `(` the first time.
+fn read(file: &[u8], chunk_size: usize, draws: bool) -> (Vec<String>, Vec<Excess>) {
+    let chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
+    let mut chunked = if draws { chunked.drawing() } else { chunked };
+    let (mut events, mut drawn) = (Vec::new(), Vec::<Excess>::new());
+    loop {
+        if let Some(excess) = chunked.scanner().run_drawn()
+            && drawn.last() != Some(&excess)
+        {
+            assert_eq!(chunked.read_pos(), excess.offset, "a stop's next chunk is at its `(`");
+            drawn.push(excess);
+        }
+        let mut chunk = chunked.next_chunk_of(file).unwrap();
+        while let Some(event) = chunk.next_event().unwrap() {
+            events.push(match event {
+                Event::RunStart(start) => {
+                    chunk.declare_run(declared(&start.qualified_name()));
+                    format!("RunStart({start:?})")
+                }
+                Event::RunTuple(tuple) => {
+                    let row = match chunk.run_row().expect("a tuple's row") {
+                        Ok(row) => String::from_utf8(row.raw.to_vec()).unwrap(),
+                        Err(unwritten) => format!("{unwritten:?}"),
+                    };
+                    format!("{tuple:?} {row}")
+                }
+                other => format!("{other:?}"),
+            });
+        }
+        if chunked.at_end() {
+            return (events, drawn);
+        }
+    }
+}
+
+/// **A loop that draws stops at each tuple whose row passes twice it, once,
+/// and reads as one drawing nothing**, wherever a chunk boundary falls: the
+/// same tuples, rows, statement ends, checkpoints, longest hold and largest
+/// excess, each stop's excess the one its row is written with — sized before
+/// the write as the record measures it after — and none for a tuple within
+/// twice it, a float's exponent and a negative bare number outside an
+/// object-identifier column among them.
+#[test]
+fn a_loop_drawing_a_row_s_excess_stops_at_its_tuple_and_reads_as_one_drawing_none() {
+    let file = excesses();
+    let at = |token: &str| {
+        let at = file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
+        at as u64
+    };
+    let hex = "F".repeat(40);
+    // A row of `row` bytes for the tuple at `token`, `len` bytes long.
+    let excess = |token: &str, len: usize, row: usize| Excess {
+        offset: at(token),
+        bytes: (row - RUN_ROW_FACTOR as usize * len) as u64,
+    };
+    let two = format!("(2, X'{hex}')");
+    let five = format!("(5,\n X'{hex}')");
+    let eight = format!("(8, X'{hex}')");
+    let ten = format!("(10, X'{hex}')");
+    // Each `X''` row its id, a tab and four digits a hex digit; `1e40`'s
+    // forty-one digits; a negative OID as its `int4` wrapped, ten digits.
+    let expected = vec![
+        excess(&two, two.len(), 2 + 160),
+        excess("(4, 1e40)", 9, 2 + 41),
+        excess(&five, five.len(), 2 + 160),
+        excess(&eight, eight.len(), 2 + 160),
+        excess(&ten, ten.len(), 3 + 160),
+        excess("(-1,-1,1)", 9, 11 + 11 + 1),
+        excess("(-2,-3,1e2)", 11, 11 + 11 + 3),
+    ];
+    for chunk_size in [1usize, 3, 7, 16, 64, 4096] {
+        let (reference, none) = read(&file, chunk_size, false);
+        assert!(none.is_empty(), "a loop drawing nothing stops nowhere");
+        let (events, drawn) = read(&file, chunk_size, true);
+        assert_eq!(events, reference, "chunk_size {chunk_size}");
+        assert_eq!(drawn, expected, "chunk_size {chunk_size}");
+    }
+}
+
+/// **A row's excess is drawn at its tuple's `(` before the row is written**,
+/// charged as a line its reader reads, and a draw that waits drops the chunk
+/// and reads it again from there: a reader on a ledger whose room an earlier
+/// line holds waits there, is admitted once that line is done, and hands out
+/// what a loop drawing nothing does (`docs/design/decisions.md`, "D189").
+#[test]
+fn a_row_s_excess_is_drawn_at_its_tuple_and_a_draw_that_waits_reads_it_again() {
+    use pgdt_io::{Admission, Allowance, Arrangement, ArrangementRequest};
+    use std::future::Future;
+    use std::task::{Context, Waker};
+
+    let hex = "F".repeat(40);
+    let text = format!("SET x = 1;\nINSERT INTO public.a VALUES (1, 'x'), (2, X'{hex}');\n");
+    let file = text.into_bytes();
+    let tuple = format!("(2, X'{hex}')");
+    let start = file.windows(tuple.len()).position(|w| w == tuple.as_bytes()).unwrap();
+    let excess = (2 + 160 - RUN_ROW_FACTOR as usize * tuple.len()) as u64;
+    let chunk_size = 4096;
+    let (reference, _) = read(&file, chunk_size, false);
+    let source = InMemory {
+        file: Bytes::from(file.clone()),
+        open: false,
+        reached: std::sync::atomic::AtomicBool::new(false),
+        read: std::sync::atomic::AtomicUsize::new(0),
+    };
+    // A ledger of no room, as `a_held_line_waits_behind_an_earlier_one_…`
+    // builds, an earlier line holding it.
+    let (allowance, request) =
+        (Allowance::Stated(1 << 30), ArrangementRequest::recommended(1, None));
+    let drawn = Arrangement::resolve(&allowance, request).ledger().capacity().unwrap();
+    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request });
+    let ledger = ledger.ledger().clone();
+    let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
+    let mut cx = Context::from_waker(Waker::noop());
+    let held = std::pin::pin!(earlier.draw(0, 1)).as_mut().poll(&mut cx);
+    assert_eq!(held, Poll::Ready(Admission::Held), "the earliest line alone");
+
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
+    let (mut events, mut waited, mut charges) = (Vec::new(), false, Vec::new());
+    while !chunked.at_end() {
+        let stopped = chunked.scanner().run_drawn();
+        let mut next = std::pin::pin!(chunked.next_chunk_folding(
+            &source,
+            None,
+            Some(Drawing::held(&mut reader))
+        ));
+        let mut chunk = loop {
+            match next.as_mut().poll(&mut cx) {
+                Poll::Ready(chunk) => break chunk.unwrap(),
+                Poll::Pending => {
+                    assert!(!waited && stopped.is_some(), "it waits once, for the excess");
+                    waited = true;
+                    earlier.release();
+                }
+            }
+        };
+        charges.push((stopped.map(|excess| excess.offset), ledger.drawn()));
+        while let Some(event) = chunk.next_event().unwrap() {
+            events.push(match event {
+                Event::RunTuple(tuple) => {
+                    let row = chunk.run_row().unwrap().unwrap();
+                    format!("{tuple:?} {}", String::from_utf8(row.raw.to_vec()).unwrap())
+                }
+                other => format!("{other:?}"),
+            });
+        }
+    }
+    assert!(waited, "the reader waited behind the earlier line");
+    assert_eq!(events, reference);
+    // What the ledger lends as each chunk is absorbed: the earlier line's
+    // alone, the reader drawing nothing, then the excess, the earlier line
+    // done.
+    assert_eq!(charges, [(None, 1), (Some(start as u64), excess)]);
+    // The whole file, then the chunk from the tuple's `(` read again once the
+    // draw was admitted, the one it waited with dropped.
+    let read = source.read.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(read, file.len() + (file.len() - start), "the chunk at its `(` read again");
 }

@@ -535,7 +535,8 @@ async fn scan_partition(
         let eof = end >= size;
         let drawing = Drawing::held(&mut holder).parking();
         let fold = folding(&mut recorder);
-        draw_absorbing(&mut carry, drawing, source, at, &mut bytes, eof, fold).await?;
+        // A `COPY` block's rows: no run's row excess to draw.
+        draw_absorbing(&mut carry, drawing, source, at, &mut bytes, eof, fold, None).await?;
         // The recorder and the carry go to the blocking pool with the bytes
         // and come back with the scan, one read of the piece at a time.
         let (scanned, returned, carried) = tokio::task::spawn_blocking(move || {

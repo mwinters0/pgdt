@@ -478,7 +478,7 @@ pub struct LongestLine {
 
 /// **An `INSERT` run's largest row excess**: the tuple whose row passes
 /// twice the tuple by the most — an `X''` string's four bytes a hex digit, a
-/// bare number's every digit, a negative one's wrapped OID (`KD197`) — the
+/// bare number's every digit, a negative one's wrapped OID — the
 /// earliest of them where several pass it by as much, and by how many bytes
 /// (`docs/design/decisions.md`, "D188").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

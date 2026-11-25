@@ -15,8 +15,8 @@ use self::line::CarriedLine;
 pub use self::line::LineMapping;
 use super::run::INSERT_INTO;
 use super::{
-    EndingScan, Event, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RowEnding, RunLine, RunRow, Scanner,
-    Unwritten,
+    EndingScan, Event, Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RowEnding, RunLine, RunRow,
+    Scanner, Unwritten,
 };
 use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
@@ -184,6 +184,11 @@ enum Leftover {
     /// lines after it where it scanned past `from`
     /// ([`Scanner::hold`]).
     Unit { from: usize, scanned: usize },
+    /// Nothing, the scanner having stopped at a tuple: what the passes held
+    /// from its `(` on is read again as the next chunk, and `line`, which
+    /// may still hold some of it, is cleared at the next absorb
+    /// ([`Passes::stop`]).
+    Dropped,
 }
 
 impl Leftover {
@@ -193,7 +198,7 @@ impl Leftover {
         match self {
             Self::Held { ahead, .. } | Self::Tail { ahead } => ahead,
             Self::Unit { from, scanned } => scanned - from,
-            Self::Nothing | Self::Waiting | Self::Streamed(_) => 0,
+            Self::Nothing | Self::Waiting | Self::Streamed(_) | Self::Dropped => 0,
         }
     }
 }
@@ -439,6 +444,13 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 /// **A [`parking`](Drawing::parking) reader asked to park drops `chunk`
 /// first**, parks holding none of it, and reads it again as it resumes
 /// (`docs/design/decisions.md`, "D163").
+///
+/// **A row's `excess` is drawn beside what it holds**, charged as a line its
+/// reader reads, where its scanner stopped at the tuple writing it: `chunk`
+/// then begins at the tuple's `(` or the carry holds the tuple from it, so
+/// the draw is keyed there, and a draw that waits drops `chunk` and reads it
+/// again from there (`docs/design/decisions.md`, "D189").
+#[allow(clippy::too_many_arguments)]
 pub async fn draw_absorbing(
     carry: &mut ChunkCarry,
     drawing: Drawing<'_>,
@@ -447,6 +459,7 @@ pub async fn draw_absorbing(
     chunk: &mut Bytes,
     eof: bool,
     fold: Option<&mut (dyn FieldFold + '_)>,
+    excess: Option<Excess>,
 ) -> Result<()> {
     let Drawing { holder, charge: charged, parks } = drawing;
     if parks && holder.stand(read_pos) {
@@ -463,13 +476,21 @@ pub async fn draw_absorbing(
         let held = carry.charge_absorbing(chunk, eof, fold);
         (held, carry.holding_from(read_pos, chunk, eof, fold))
     };
-    if held == 0 {
+    let Some(charge) = absorbing_charge(held, carry.writes_rows(), excess, charged) else {
         holder.release();
         return Ok(());
-    }
-    let charge = held_charge(held, carry.writes_rows(), charged);
+    };
+    debug_assert!(excess.is_none_or(|excess| excess.offset == start), "a row's excess at its `(`");
     let len = chunk.len();
     if admitted(holder, start, charge, chunk).await? == Admission::GiveUp {
+        // Holding nothing past its chunk, it has nothing to give up.
+        if held == 0 {
+            while admitted(holder, start, charge, chunk).await? == Admission::GiveUp {}
+            if chunk.len() < len {
+                *chunk = source.read_range(read_pos, len).await?;
+            }
+            return Ok(());
+        }
         let given = carry.give_up();
         while admitted(holder, start, charge, chunk).await? == Admission::GiveUp {}
         let range = given.range(read_pos);
@@ -485,6 +506,27 @@ pub async fn draw_absorbing(
         *chunk = source.read_range(read_pos, len).await?;
     }
     Ok(())
+}
+
+/// **What a reader absorbing a chunk draws**: `held` bytes past its chunk
+/// as [`held_charge`] charges them, `rows` where its line writes a run's
+/// rows, and a row's `excess` charged as a line its reader reads beside them
+/// (`docs/design/decisions.md`, "D189") — `None` where it holds neither,
+/// which returns its last draw.
+fn absorbing_charge(
+    held: u64,
+    rows: bool,
+    excess: Option<Excess>,
+    charged: impl Fn(u64) -> u64,
+) -> Option<u64> {
+    let excess = excess.map(|excess| charged(excess.bytes));
+    match (held, excess) {
+        (0, None) => None,
+        (0, Some(excess)) => Some(excess),
+        (held, excess) => {
+            Some(held_charge(held, rows, &charged).saturating_add(excess.unwrap_or(0)))
+        }
+    }
 }
 
 /// `holder`'s draw of `charge` for the line at `start`, `chunk` dropped
@@ -574,7 +616,7 @@ impl ChunkCarry {
     /// of those bytes lie before `next`.
     fn holding(&self, next: &[u8], eof: bool, fold: Option<&dyn FieldFold>) -> (usize, usize) {
         match self.left {
-            Leftover::Nothing => (0, 0),
+            Leftover::Nothing | Leftover::Dropped => (0, 0),
             Leftover::Streamed(_) if self.field.is_empty() => (0, 0),
             Leftover::Streamed(row) => {
                 let before = self.field.len() + usize::from(row.cr);
@@ -659,7 +701,7 @@ impl ChunkCarry {
             Leftover::Waiting => self.line.bytes(),
             Leftover::Tail { .. } => &self.tail,
             Leftover::Unit { from, .. } => &self.line.bytes()[from..],
-            Leftover::Nothing | Leftover::Streamed(_) => &[],
+            Leftover::Nothing | Leftover::Streamed(_) | Leftover::Dropped => &[],
         }
     }
 
@@ -698,7 +740,7 @@ impl ChunkCarry {
     /// [`restore`](Self::restore) to take back once they are read again.
     pub fn give_up(&mut self) -> GivenUp {
         let given = match self.left {
-            Leftover::Nothing => GivenUp { len: 0, after: 0 },
+            Leftover::Nothing | Leftover::Dropped => GivenUp { len: 0, after: 0 },
             Leftover::Streamed(row) => {
                 let given = GivenUp { len: self.field.len(), after: usize::from(row.cr) };
                 self.field.clear();
@@ -777,6 +819,8 @@ impl ChunkCarry {
                 self.line.swap_in(&mut self.tail);
             }
             Leftover::Unit { from, .. } => self.line.drop_front(from),
+            // What a pass over the line left of it is read again.
+            Leftover::Dropped => self.line.clear(),
             Leftover::Nothing | Leftover::Waiting | Leftover::Streamed(_) => {}
         }
         let left = match left {
@@ -787,6 +831,7 @@ impl ChunkCarry {
                     ahead => Leftover::Unit { from: 0, scanned: ahead },
                 }
             }
+            Leftover::Dropped => Leftover::Nothing,
             left => left,
         };
         // The last carry pass's line, freed here unless a batch kept it.
@@ -795,7 +840,7 @@ impl ChunkCarry {
         // Where in the chunk the in-place pass begins, and whether the chunk
         // ends no line the carry pass would scan.
         let (split, unfinished) = match left {
-            Leftover::Nothing => (0, false),
+            Leftover::Nothing | Leftover::Dropped => (0, false),
             Leftover::Streamed(mut line) => {
                 let newline = memchr::memchr(b'\n', chunk);
                 let split = newline.map_or(chunk.len(), |nl| nl + 1);
@@ -1009,6 +1054,16 @@ impl<'a> Passes<'a> {
         if self.keeps { self.rest.len() } else { 0 }
     }
 
+    /// **The scanner stopped at a tuple** in the pass now ending, scanning
+    /// nothing past its `(` (`Scanner::stopped`): the passes leave nothing,
+    /// what they held from it on being read again as the next chunk, and the
+    /// in-place pass, where it is the carry pass's, scans nothing
+    /// (`docs/design/decisions.md`, "D189").
+    fn stop(&mut self) {
+        *self.left = Leftover::Dropped;
+        self.keeps = true;
+    }
+
     /// Bytes carried over into the next chunk, once both passes have recorded
     /// what they used: a single line's prefix, or a unit its scanner holds and
     /// the lines after it — for a row streaming across the boundary, the row's
@@ -1023,6 +1078,7 @@ impl<'a> Passes<'a> {
             Leftover::Streamed(_) => self.streaming,
             // Left only where the carry pass scans the carry's line.
             Leftover::Unit { from, .. } => self.line.len() - from,
+            Leftover::Dropped => 0,
         }
     }
 }
@@ -1143,12 +1199,13 @@ impl ChunkedScanner {
             }
         };
         self.hold_to_bound(&bytes)?;
+        self.scanner.draws(drawing.is_some());
         if let Some(drawing) = drawing {
             // As `feed` reads the end, but before `read_pos` moves past it.
             let eof = self.end.is_some_and(|end| self.read_pos + bytes.len() as u64 >= end);
-            let (carry, at) = (&mut self.carry, self.read_pos);
+            let (carry, at, excess) = (&mut self.carry, self.read_pos, self.scanner.run_drawn());
             let folding = fold.as_deref_mut();
-            draw_absorbing(carry, drawing, source, at, &mut bytes, eof, folding).await?;
+            draw_absorbing(carry, drawing, source, at, &mut bytes, eof, folding, excess).await?;
         }
         Ok(self.feed(bytes, fold))
     }
@@ -1259,6 +1316,16 @@ impl ChunkedScanner {
         self.open = false;
     }
 
+    /// The same scanner, its read loop drawing on a ledger, so an open run
+    /// stops at a tuple whose row's excess is drawn ([`Scanner::draws`]), as
+    /// [`next_chunk_folding`](Self::next_chunk_folding) says of a loop
+    /// handed draws.
+    #[cfg(test)]
+    pub(crate) fn drawing(mut self) -> Self {
+        self.scanner.draws(true);
+        self
+    }
+
     /// Bytes carried into the next chunk.
     #[cfg(test)]
     pub(super) fn carried(&self) -> usize {
@@ -1362,8 +1429,12 @@ impl<'a> ChunkEvents<'a> {
     /// saving resting on inlining (`docs/design/decisions.md`, "D108").
     #[cold]
     fn end_pass(&mut self) -> Result<PassEnd<'a>> {
+        let stopped = self.scanner.stopped();
         let used = self.scanner.take_consumed();
         let ahead = self.scanner.ahead();
+        if stopped && self.pass.is_some() {
+            return Ok(self.stop());
+        }
         match self.pass {
             Some(ChunkPass::Carry) => {
                 self.passes.consumed_ahead(ChunkPass::Carry, used, ahead);
@@ -1386,6 +1457,7 @@ impl<'a> ChunkEvents<'a> {
             }
             Some(ChunkPass::InPlace) => {
                 self.passes.consumed_ahead(ChunkPass::InPlace, used, ahead);
+                self.scanner.drop_run_rows();
                 self.passes.streams(self.scanner.streams_rows());
                 self.passes.run_line(self.scanner.line_kind());
                 (self.span, self.span_eof) = (&[], false);
@@ -1395,6 +1467,30 @@ impl<'a> ChunkEvents<'a> {
             }
             None => Ok(PassEnd::Done),
         }
+    }
+
+    /// **End the chunk where the scanner stopped at a tuple**, in either
+    /// pass, so its read loop draws the tuple's row's excess before the
+    /// tuple is read again: the next chunk begins at its `(` — the rest of
+    /// this read from there where the read holds it, or else read again from
+    /// the source, what the carry held from it given up
+    /// (`docs/design/decisions.md`, "D189").
+    fn stop(&mut self) -> PassEnd<'a> {
+        let at = self.scanner.position();
+        debug_assert_eq!(at, self.scanner.held_from(), "stopped at the tuple it holds");
+        self.passes.stop();
+        *self.kept = match at.checked_sub(self.offset) {
+            Some(from) => self.chunk.slice(from as usize..),
+            None => Bytes::new(),
+        };
+        *self.read_pos = at;
+        self.scanner.drop_run_rows();
+        self.passes.streams(self.scanner.streams_rows());
+        self.passes.run_line(self.scanner.line_kind());
+        (self.span, self.span_eof) = (&[], false);
+        self.pass = None;
+        *self.open = false;
+        PassEnd::Done
     }
 
     /// The scanner, standing past the last event handed out.

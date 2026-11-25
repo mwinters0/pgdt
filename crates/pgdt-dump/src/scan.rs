@@ -566,6 +566,14 @@ pub struct Scanner {
     /// [`SCAN_CHUNK_DEFAULT_SIZE_BYTES`], or its read loop's
     /// ([`ReadOptions::chunk`]).
     chunk: usize,
+    /// Whether its read loop draws on a ledger, so an open run stops at a
+    /// tuple whose row's excess is drawn before it is written
+    /// ([`draws`](Self::draws)).
+    draws: bool,
+    /// Whether the open run stopped at a tuple on the line last read, so it
+    /// scans nothing more of this buffer: the next begins at that tuple's
+    /// `(`, which it holds.
+    stopped: bool,
 }
 
 impl Default for Scanner {
@@ -591,6 +599,8 @@ impl Scanner {
             entry: None,
             spacing: RUN_CHECKPOINT_SPACING,
             chunk: SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+            draws: false,
+            stopped: false,
         }
     }
 
@@ -651,6 +661,8 @@ impl Scanner {
             entry: None,
             spacing: RUN_CHECKPOINT_SPACING,
             chunk: SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+            draws: false,
+            stopped: false,
         }
     }
 
@@ -701,6 +713,44 @@ impl Scanner {
             self.state = State::InRun(Box::new(run.chunked(chunk)));
         }
         self
+    }
+
+    /// **Say whether its read loop draws on a ledger**: where it does, an
+    /// open run's reader stops at a tuple whose row passes
+    /// [`RUN_ROW_FACTOR`] times it by an excess not yet drawn, at the tuple's
+    /// `(`, and this scans nothing more of its buffer
+    /// ([`stopped`](Self::stopped)), so the loop draws the excess
+    /// ([`run_drawn`](Self::run_drawn)) before the next buffer, beginning
+    /// there, reads the tuple again and writes it
+    /// (`docs/design/decisions.md`, "D189").
+    pub(crate) fn draws(&mut self, draws: bool) {
+        self.draws = draws;
+    }
+
+    /// Whether the open run stopped at a tuple on the line last read: it
+    /// holds that tuple's `(`, has scanned nothing past it, and hands out
+    /// nothing more of this buffer ([`draws`](Self::draws)).
+    pub(crate) fn stopped(&self) -> bool {
+        self.stopped
+    }
+
+    /// **The tuple of the open run whose row's excess its read loop draws**
+    /// before the tuple is written, and that excess: set from where the run
+    /// stopped at it until its row is written (`docs/design/decisions.md`,
+    /// "D189"). `None` outside a run.
+    pub fn run_drawn(&self) -> Option<Excess> {
+        match &self.state {
+            State::InRun(run) => run.drawn(),
+            _ => None,
+        }
+    }
+
+    /// Drop the rows the open run wrote, its read loop's chunk having run
+    /// out of events ([`Run::drop_rows`]).
+    pub(crate) fn drop_run_rows(&mut self) {
+        if let State::InRun(run) = &mut self.state {
+            run.drop_rows();
+        }
     }
 
     /// **Whether the line it stands at may write an `INSERT` run's rows**
@@ -971,11 +1021,20 @@ impl Scanner {
         let end_line = self.line();
         let State::InRun(run) = &mut self.state else { unreachable!("a line read outside a run") };
         let begins = !run.in_statement();
-        run.read(buf, self.base, offset..offset + line.len() as u64, number, begins);
+        let line = offset..offset + line.len() as u64;
+        let stopped = run.read(buf, self.base, line, (number, begins, self.draws));
         run.end = self.base + self.pos as u64;
         run.end_line = end_line;
         let held = run.held_from();
-        self.hold(held)
+        self.hold(held)?;
+        if let Some(at) = stopped {
+            // Back to the tuple's `(`, the lines past it read again.
+            let from = (at - self.base) as usize;
+            self.newlines -= memchr::memchr_iter(b'\n', &buf[from..self.pos]).count() as u64;
+            self.pos = from;
+            self.stopped = true;
+        }
+        Ok(())
     }
 
     /// Step back over the line just scanned, `advance` bytes holding
@@ -1027,6 +1086,8 @@ impl Scanner {
         let used = (self.held_from() - self.base) as usize;
         self.base += used as u64;
         self.pos -= used;
+        // The next buffer begins at the tuple the run stopped at.
+        self.stopped = false;
         used
     }
 
@@ -1088,6 +1149,11 @@ impl Scanner {
                         && let Some(event) = closed_by_line(run)
                     {
                         return Ok(Some(event));
+                    }
+                    // Stopped at a tuple: its read loop draws before the
+                    // next buffer, beginning there, reads it again.
+                    if self.stopped {
+                        return Ok(None);
                     }
                     match memchr::memchr(b'\n', rest) {
                         Some(nl) => (&rest[..nl], nl + 1, false),

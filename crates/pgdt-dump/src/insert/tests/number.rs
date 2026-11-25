@@ -118,7 +118,7 @@ fn a_constant_numeric_in_does_not_store_is_refused_whatever_its_column() {
         refused("0e1073741824", class);
         refused(&format!("{}.5", digits(131073)), class);
     }
-    // Past a row's bound (`RUN_ROW_FACTOR`; `KD197`): a tuple of ten bytes.
+    // Past a row's bound (`RUN_ROW_FACTOR`; D189): a tuple of ten bytes.
     assert_eq!(written("1e131071", BareNumber::Text).len(), 131072);
     assert_eq!(written("0e1073741823", BareNumber::Text), "0");
     assert_eq!(written("0.0e1073741823", BareNumber::Integer), "0");

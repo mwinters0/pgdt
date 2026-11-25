@@ -520,6 +520,80 @@ async fn a_run_s_largest_row_excess_is_carved_beside_its_longest_line() {
     assert_eq!(table.line_charge(reads(CHUNK), &narrow).unwrap(), 3 * unit + excess);
 }
 
+/// **A row's excess is drawn at its tuple's `(` before the row is written**
+/// (`docs/design/decisions.md`, "D189"; `KD197`), charged as its line: a
+/// query's at its factor, `text`'s one, so twice the excess, and a mapping
+/// pass's alone. An earlier line holding a byte, a ledger lending exactly
+/// what the query draws reads every row, one a byte short waits at the
+/// tuple until the earlier line is returned, and each draw is returned as
+/// its batch is yielded; a mapping pass under a floor of the excess maps the
+/// run, and one a byte under is refused at the draw, naming the tuple's `(`.
+#[tokio::test]
+async fn a_row_s_excess_is_drawn_before_it_is_written() {
+    let hex = "F".repeat(200);
+    let tuple = format!("(2, X'{hex}')");
+    let excess = (2 + 4 * hex.len() - 2 * tuple.len()) as u64;
+    let file = format!(
+        "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
+         INSERT INTO public.t VALUES (1, 'short'), {tuple}, (3, 'short');\n\n"
+    );
+    let at = file.find(&tuple).unwrap() as u64;
+    let source: Arc<dyn ByteRangeSource> = Arc::new(Memory(Bytes::from(file)));
+    let unlimited = plan(Arc::clone(&source), "public.t", CHUNK, &arranged(1)).await;
+    let want: Vec<_> = unlimited.stream(0, 8192).map(Result::unwrap).collect().await;
+    let want = joined(&want);
+    assert_eq!(want.num_rows(), 3);
+    let charge = 2 * excess;
+    for short_by in [0, 1] {
+        let arrangement = lending(1, 1 + charge - short_by);
+        let ledger = arrangement.ledger();
+        let mut earlier = ledger.holder();
+        assert_eq!(earlier.draw(0, 1).await, Admission::Held);
+        let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
+        let mut stream = plan.stream(0, 8192);
+        let (mut batches, mut waited) = (Vec::new(), false);
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        loop {
+            let batch = match stream.poll_next_unpin(&mut cx) {
+                std::task::Poll::Ready(Some(batch)) => batch.unwrap(),
+                std::task::Poll::Ready(None) => break,
+                std::task::Poll::Pending => {
+                    assert!(short_by == 1 && !waited, "it waits only where it cannot fit");
+                    waited = true;
+                    earlier.release();
+                    continue;
+                }
+            };
+            assert_eq!(ledger.drawn(), earlier.held(), "returned as its batch is yielded");
+            batches.push(batch);
+        }
+        assert_eq!(joined(&batches), want, "short by {short_by}");
+        assert_eq!(waited, short_by == 1, "short by {short_by}");
+        let rows: Vec<_> = batches.iter().map(RecordBatch::num_rows).collect();
+        assert_eq!(rows, [2, 1], "the excess's row ends its batch");
+    }
+
+    let mapped = |holds| {
+        let source = Arc::clone(&source);
+        async move {
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+            let (extent, typed) = (ScanExtent::UntilTargetSettled, SchemaMode::Typed);
+            let arrangement = pgdt_fixtures::floored(holds);
+            let token = CancellationToken::new();
+            let read = reads(CHUNK);
+            Table::settle(opened, &selector("public.t"), read, &arrangement, extent, typed, &token)
+                .await
+                .map(|table| table.is_some())
+        }
+    };
+    assert!(mapped(excess).await.unwrap(), "the pass draws the excess alone");
+    let refused = mapped(excess - 1).await.unwrap_err();
+    let pgdt_core::Error::LineOutgrowsMemory { offset, needs, .. } = refused else {
+        panic!("not refused for memory: {refused}");
+    };
+    assert_eq!((offset, needs), (at, excess), "the tuple's `(`");
+}
+
 /// The tables of the `types` fixture whose lines a four-byte chunk holds
 /// past its term, among them each kind of factor: text and `bytea` one, an
 /// array's, a `jsonb`'s, a nested value's and a multirange's, which no dump

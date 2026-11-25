@@ -654,11 +654,8 @@ than reading as a phase nobody has sliced.
   were read. **(c) unowned**; promoted by such runs slowing a parse over a
   complete cache. Detail: `crates/pgdt-mapping/src/backfill.rs`.
 
-- **KD197** — what a run writes of a tuple can pass twice the tuple: an `X''`
-  string writes four bytes a hex digit, a bare number in a text or integer
-  column as many digits as its value has, and a negative one in an
-  object-identifier column ten. So a row's excess, which a query's plan carves
-  (D188), is drawn by no reader as it is written; and a line within its chunk
-  writes rows no draw and no reader's term charges, the first two forms
-  unbounded. **(b) owned by P8**: 8.13.2, 8.13.1. Detail:
+- **KD197** — the rows a run writes for the tuples a line within its chunk
+  closes are held until its chunk's events run out, up to twice the line but
+  for a row's excess, which is drawn (D189), and no reader's term charges
+  them. **(b) owned by P8**: 8.13.1. Detail:
   `crates/pgdt-dump/src/scan/run.rs`.

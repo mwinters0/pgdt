@@ -85,12 +85,23 @@ decode reserves off the escaped field, D154). Reopens: `KD197`. Code: `Written`,
 Every pass mapping a run records the most a row it wrote passes `RUN_ROW_FACTOR` times its tuple by, at that tuple's
 `(` (`BlockRecord::row_excess`), off the row it writes anyway; a query's plan charges it read as its line, beside the
 block's longest line or alone where that fits its chunk (`held_line`), so the floor refuses it before a byte (D161).
-Why: a tuple's draw is what its reader holds and its excess (`KD197`), its reader's line bounded only by the longest.
+Why: a tuple's draw is what its reader holds and its excess (D189), its reader's line bounded only by the longest.
 Rejected: the larger of the two (short where the tuple is held past its chunk); a block's frontier of holds and
 excesses, exact at any chunk: a record of no fixed size, gaining only on forms `pg_dump` never writes; a static factor
 on every unit, charging every real dump's for forms it never holds; the excess left to the live draw, met mid-read;
 sizing a second time to record it. Code: `Excess`, `held_line`. Evidence:
 `a_run_s_end_states_its_largest_row_excess`, `a_run_s_largest_row_excess_is_carved_beside_its_longest_line`.
+
+### D189 A row past twice its tuple is sized at its `)`, its reader stopped at its `(` to draw the excess first
+Where its loop draws, a reader sizes a tuple its lexer met an `X''` string, an exponent or, in a run holding an
+object-identifier column, a negative number in (`may_pass_its_bound`), counting its row unwritten (`Sizing`); one
+passing `RUN_ROW_FACTOR` times it stops the reader at its `(` and ends the chunk there. The next absorb draws the excess
+as a line, keyed at the `(` beside what the carry holds (`absorbing_charge`); the row ends a replay's batch (D159).
+Why: the row's bytes exist only once written, and a waiting draw holds no unit or chunk (D158). Rejected: drawing after
+the write (resident uncharged); sizing every tuple; keeping a carry's bytes from the `(` (joined to the next line,
+bound-measured as one); waiting at the `)` (the scanner is synchronous). Code: `Closing::stops`, `ChunkEvents::stop`.
+Evidence: `a_loop_drawing_a_row_s_excess_stops_at_its_tuple_and_reads_as_one_drawing_none`,
+`a_row_s_excess_is_drawn_before_it_is_written`.
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
 A reader parks holding no read (`ParkedReader`, `hint_parked`), and its source sizes its pools for the readers still

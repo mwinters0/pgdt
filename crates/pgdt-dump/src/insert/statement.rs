@@ -56,6 +56,14 @@ impl StatementScan {
         *self = Self::new(self.lexer.standard_strings());
     }
 
+    /// **Stand as at a tuple's `(`**, the lines fed having moved past it: a
+    /// statement in flight between tokens, outside every region and every
+    /// parenthesis, no literal to continue — where a reader stopped at a
+    /// tuple reads it again from ([`super::InsertReader::stopped`]).
+    pub(crate) fn at_tuple(&mut self) {
+        *self = Self { begun: true, ..Self::new(self.lexer.standard_strings()) };
+    }
+
     /// End the statement in flight without its `;`, where a caller's
     /// fallback closes one its producer left unterminated: its parentheses
     /// are forgotten, and where the lexer stands is kept.

@@ -222,11 +222,11 @@ fn escape_string<'a>(
             k += 2;
         }
     }
-    if verify {
-        let value = &out.written()[mark..];
-        if value.contains(&0) || std::str::from_utf8(value).is_err() {
-            return None;
-        }
+    if verify
+        && let Some(value) = out.since(mark)
+        && (value.contains(&0) || std::str::from_utf8(value).is_err())
+    {
+        return None;
     }
     Some(())
 }

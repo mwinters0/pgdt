@@ -44,8 +44,8 @@ use pgdt_model::{
 
 use crate::ddl::parse_qualified_parts;
 use crate::insert::{
-    Construct, DeclaredColumn, Header, InsertReader, Layout, Refusal, RowOut, RunColumns, Tuple,
-    Tuples, listed,
+    Construct, DeclaredColumn, Header, InsertReader, Layout, Refusal, RowOut, RunColumns, Sizing,
+    Tuple, Tuples, listed,
 };
 use crate::lex::{is_space, opens_with_line_comment};
 use crate::map::{parse_toc_header_line, partition_root_marker};
@@ -329,9 +329,9 @@ pub const RUN_CHECKPOINT_SPACING: u64 = 1 << 20;
 /// **The most a tuple's row is, as a multiple of the tuple**, its `(` to
 /// its `)`, for every form `pg_dump` writes: a byte `COPY TO` escapes, or a
 /// standard string's backslash, written as two, and every other byte of a
-/// value as at most one. Three hand-written forms pass it (`KD197`). A held
-/// tuple's row is reserved and charged at it (`docs/design/decisions.md`,
-/// "D187"); `insert/tests/fixtures.rs`'s `held` holds every fixture's rows
+/// value as at most one. Three hand-written forms pass it, each one's excess
+/// drawn before it is written ("D189"). A held tuple's row is reserved and
+/// charged at it (`docs/design/decisions.md`, "D187"); `insert/tests/fixtures.rs`'s `held` holds every fixture's rows
 /// to it.
 pub const RUN_ROW_FACTOR: u64 = 2;
 
@@ -494,6 +494,14 @@ pub(super) struct Run {
     written: Written,
     /// The largest excess of a row it wrote ([`RunEnd::row_excess`]).
     excess: Option<Excess>,
+    /// **The tuple whose row's excess its read loop draws before it is
+    /// written**, and that excess: set where its reader stopped at the
+    /// tuple's `(` to size it, and cleared once the tuple is read again and
+    /// its row written (`docs/design/decisions.md`, "D189").
+    drawn: Option<Excess>,
+    /// The `(` of the tuple its reader stopped at on the line last read,
+    /// where its next line is read from.
+    stopped: Option<u64>,
     /// Where the row of the tuple last handed out lies in `written`, or why
     /// it has none — `None` where none was handed out since the last line.
     current: Option<Result<WrittenAt, Unwritten>>,
@@ -663,22 +671,18 @@ struct WrittenAt {
 }
 
 // deficiency: KD197 — every tuple a line closes is written here before any
-// is handed out, so this holds the line's rows, up to twice the line, which
-// no draw charges within a chunk (`ChunkCarry::charge_absorbing`) and no
-// reader's term carves. And three forms pass twice their tuple, past the
-// reservation and charge `RUN_ROW_FACTOR` sets: an `X''` string
-// writes four bytes a hex digit (`insert/transcode.rs`, `hex`); a bare
-// number in a text or integer column every digit of its value, up to
-// `NUMERIC_INTEGER_DIGITS_MAX` and `NUMERIC_DSCALE_MAX` a field
-// (`insert/number.rs`, `assign`), so `(1e131071),` writes 131,072 bytes of 11
-// and a line of them has no bound; and a negative bare number in an
-// object-identifier column its `int4` wrapped (`assign`'s `Oid` arm), at
-// most ten digits a field, `-1,` writing ten of three. Each run's largest
-// excess is recorded and a query's plan carves it (`Excess`, D188), but no
-// draw holds it as it is written. The fix: a row's excess over twice its
-// tuple sized from the lexed tuple and drawn before it is written, a draw
-// that would wait giving up what it holds (D158), and a line's rows a term of
-// each reader of a run at twice the chunk term.
+// is handed out, and the rows are held until the read loop's chunk runs out
+// of events (`Run::drop_rows`), so this holds a line's rows, up to twice the
+// line, which no draw charges within a chunk (`ChunkCarry::charge_absorbing`)
+// and no reader's term carves. Three forms pass twice their tuple, past the
+// reservation and charge `RUN_ROW_FACTOR` sets — an `X''` string, four bytes
+// a hex digit (`insert/transcode.rs`, `hex`); a bare number in a text or
+// integer column, every digit of its value (`insert/number.rs`, `assign`), so
+// `(1e131071),` writes 131,072 bytes of 11; a negative one in an
+// object-identifier column, its `int4` wrapped, ten digits of `-1,`'s three —
+// and the excess of each is drawn before it is written (`Closing::stops`,
+// D189), so the line's rows are bounded but for the excesses, each drawn. The
+// fix: a line's rows a term of each reader of a run at twice the chunk term.
 impl Written {
     /// No rows, leaving its buffer for a mapping past `outgrows` bytes.
     fn new(outgrows: usize) -> Self {
@@ -853,18 +857,60 @@ impl Founding {
 
 /// A statement's tuples, each written as its row and queued as the reader
 /// closes it, the first founding the run's columns, and what refuses one
-/// said to the run's findings.
+/// said to the run's findings — or, where its read loop `draws`, one whose
+/// row may pass twice it sized first, the reader stopped at it where that
+/// row has an excess not yet drawn (`drawn`).
 struct Closing<'q> {
     closed: &'q mut VecDeque<Closed>,
     written: &'q mut Written,
     excess: &'q mut Option<Excess>,
     founding: &'q mut Founding,
     findings: &'q mut Findings,
+    draws: bool,
+    drawn: &'q mut Option<Excess>,
+}
+
+impl Closing<'_> {
+    /// **What `tuple`'s row passes [`RUN_ROW_FACTOR`] times it by**, sized
+    /// without writing it, where its lexer met a form that can (D189):
+    /// `None` for any other tuple, and for one whose row is not written.
+    fn sized(&mut self, tuple: &Tuple<'_>) -> Option<Excess> {
+        self.founding.settle(tuple);
+        let (Some(run), Some(Ok(layout))) = (&self.founding.columns, &self.founding.layout) else {
+            return None;
+        };
+        if !tuple.may_pass_its_bound(run.holds_oid()) {
+            return None;
+        }
+        let mut sizing = Sizing::default();
+        match run.transcode(layout, tuple, &mut sizing, &mut Vec::new()) {
+            Ok(()) | Err(Refusal { construct: Construct::VerticalTab, .. }) => {}
+            Err(_) => return None,
+        }
+        Excess::of(tuple.start as u64..tuple.end as u64, sizing.len() as u64)
+    }
 }
 
 impl Tuples for Closing<'_> {
     fn header(&mut self, header: &Header) {
         self.founding.header(header);
+    }
+
+    /// Where its read loop draws, at a tuple whose row has an excess not yet
+    /// drawn: the excess its loop draws before the tuple is read again
+    /// (`docs/design/decisions.md`, "D189").
+    fn stops(&mut self, tuple: &Tuple<'_>) -> bool {
+        let offset = tuple.start as u64;
+        if !self.draws || self.drawn.is_some_and(|drawn| drawn.offset == offset) {
+            return false;
+        }
+        match self.sized(tuple) {
+            Some(excess) => {
+                *self.drawn = Some(excess);
+                true
+            }
+            None => false,
+        }
     }
 
     fn tuple(&mut self, tuple: &Tuple<'_>) {
@@ -878,7 +924,15 @@ impl Tuples for Closing<'_> {
         let (offset, end) = (tuple.start as u64, tuple.end as u64);
         if let Ok(at) = &row {
             let excess = Excess::of(offset..end, at.row.len() as u64);
+            debug_assert!(
+                self.drawn.is_none_or(|drawn| drawn.offset != offset || excess == Some(drawn)),
+                "a row sized as {:?} written as {excess:?}",
+                self.drawn
+            );
             *self.excess = Excess::fold(*self.excess, excess);
+        }
+        if self.drawn.is_some_and(|drawn| drawn.offset == offset) {
+            *self.drawn = None;
         }
         // Where it lies is said once its reader returns ([`Run::read`]).
         let (line, place, statement, head_end) = (FileLine::FIRST, 0, 0, None);
@@ -899,6 +953,8 @@ impl Run {
             ends: VecDeque::new(),
             written: Written::default(),
             excess: None,
+            drawn: None,
+            stopped: None,
             current: None,
             founding: Founding::default(),
             findings: Findings::default(),
@@ -998,6 +1054,8 @@ impl Run {
                 excess: &mut run.excess,
                 founding: &mut run.founding,
                 findings: &mut run.findings,
+                draws: false,
+                drawn: &mut run.drawn,
             };
             if !run.reader.read_head(head, at as usize, &mut closing) {
                 return None;
@@ -1090,20 +1148,26 @@ impl Run {
     /// `begins`. A statement after a `;` on the line is read from there.
     /// The tuples the line before closed have all been handed out, so the
     /// rows written for them are dropped.
+    ///
+    /// **Where its read loop `draws`, it stops at a tuple whose row has an
+    /// excess not yet drawn** ([`Excess`]): the tuples before it are handed
+    /// out, none after, and the `(` it stopped at is answered — where the
+    /// next line is read from, the excess drawn first
+    /// ([`drawn`](Self::drawn); `docs/design/decisions.md`, "D189").
     pub fn read(
         &mut self,
         buf: &[u8],
         base: u64,
         line: Range<u64>,
-        number: FileLine,
-        begins: bool,
-    ) {
+        (number, begins, draws): (FileLine, bool, bool),
+    ) -> Option<u64> {
         debug_assert!(
             self.closed.is_empty() && self.ends.is_empty(),
             "a line read before its last's tuples and statements went out"
         );
         self.written.clear();
         self.current = None;
+        self.stopped = None;
         self.at_statement = false;
         self.last_line = number;
         let (base, end) = (base as usize, line.end as usize);
@@ -1120,6 +1184,8 @@ impl Run {
             excess: &mut self.excess,
             founding: &mut self.founding,
             findings: &mut self.findings,
+            draws,
+            drawn: &mut self.drawn,
         };
         loop {
             let before = closing.closed.len();
@@ -1161,6 +1227,15 @@ impl Run {
             Some(_) => self.open_tuple,
             None => None,
         };
+        self.stopped = self.reader.stopped().map(|at| at as u64);
+        self.stopped
+    }
+
+    /// The tuple whose excess its read loop draws before the tuple is read
+    /// again and written, and that excess: set where its reader stopped at
+    /// it ([`read`](Self::read)), `None` once its row is written.
+    pub fn drawn(&self) -> Option<Excess> {
+        self.drawn
     }
 
     /// **The statement in flight, closed by the run's end** with no `;`
@@ -1185,9 +1260,11 @@ impl Run {
     }
 
     /// The first byte the next buffer must hold: the statement in flight's,
-    /// or a tuple's, as the reader says — none between statements.
+    /// or a tuple's, as the reader says, or the `(` the reader stopped at —
+    /// none between statements.
     pub fn held_from(&self) -> Option<u64> {
-        self.in_statement().then(|| self.reader.held_from()).flatten().map(|at| at as u64)
+        let reader = self.in_statement().then(|| self.reader.held_from()).flatten();
+        self.stopped.or(reader.map(|at| at as u64))
     }
 
     /// **The end of a statement a line closed, once every tuple before it
@@ -1236,7 +1313,17 @@ impl Run {
     /// line not yet read.
     pub fn next_start(&self) -> Option<u64> {
         let closed = self.closed.front().map(|closed| closed.offset);
-        closed.or(self.open_tuple.map(|(at, _)| at))
+        closed.or(self.open_tuple.map(|(at, _)| at)).or(self.stopped)
+    }
+
+    /// **Drop the rows it wrote**, every tuple it closed having been handed
+    /// out and its read loop's chunk having run out of events: so a row past
+    /// twice its tuple is gone by the next draw, which returns its excess
+    /// (`docs/design/decisions.md`, "D189").
+    pub fn drop_rows(&mut self) {
+        debug_assert!(self.closed.is_empty(), "rows dropped before their tuples went out");
+        self.written.clear();
+        self.current = None;
     }
 
     /// The largest excess of a row it wrote ([`RunEnd::row_excess`]).

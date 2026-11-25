@@ -318,7 +318,7 @@ fn the_forms_between_floor_and_ceiling_read() {
     );
 }
 
-/// **An `X''` string passes a row's bound** ([`RUN_ROW_FACTOR`]; `KD197`):
+/// **An `X''` string passes a row's bound** ([`RUN_ROW_FACTOR`]; `docs/design/decisions.md`, "D189"):
 /// it writes four bytes a hex digit, so past five digits its row is more
 /// than twice its tuple, and a held one's outgrows its reservation.
 #[test]

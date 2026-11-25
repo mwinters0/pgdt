@@ -350,11 +350,15 @@ pub(super) fn replay<'a>(
                     .await
                     .map_err(|e| e.in_copy_of(|| header.qualified_name()))?;
                 // The line this chunk's carry pass completes, where it was
-                // drawn for past its chunk term, and its charge: its row, the
-                // chunk's first, ends its batch.
+                // drawn for past its chunk term, or the run's tuple whose
+                // row's excess was drawn, the chunk beginning at it, and its
+                // charge: its row, the chunk's first, ends its batch
+                // (`docs/design/decisions.md`, "D159", "D189").
                 let drawn = chunk
                     .held()
-                    .map(|(start, _)| (start, holder.held()))
+                    .map(|(start, _)| start)
+                    .or_else(|| chunk.scanner().run_drawn().map(|excess| excess.offset))
+                    .map(|start| (start, holder.held()))
                     .filter(|&(_, charge)| charge > 0);
                 if drawn.is_some()
                     && let Some(open) = active.as_mut()

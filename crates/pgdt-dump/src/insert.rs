@@ -82,6 +82,49 @@ pub(crate) trait RowOut {
     fn len(&self) -> usize {
         self.written().len()
     }
+
+    /// The bytes written since the first `mark`, for the transcoder to read
+    /// back — `None` from a sink keeping none ([`Sizing`]).
+    fn since(&self, mark: usize) -> Option<&[u8]> {
+        Some(&self.written()[mark..])
+    }
+}
+
+/// **A sink counting what a row would be written as**, keeping none of it:
+/// a tuple's row sized before it is written, so its excess is drawn first
+/// (`docs/design/decisions.md`, "D189"). It reads nothing back, so a value
+/// the transcoder verifies once written is sized unverified, a row refused
+/// only once written sized as it would have been.
+#[derive(Debug, Default)]
+pub(crate) struct Sizing {
+    len: usize,
+}
+
+impl RowOut for Sizing {
+    fn push(&mut self, _: u8) {
+        self.len += 1;
+    }
+
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
+        self.len += bytes.len();
+    }
+
+    /// None: it keeps no byte ([`since`](RowOut::since)).
+    fn written(&self) -> &[u8] {
+        &[]
+    }
+
+    fn extend_bytes(&mut self, bytes: impl IntoIterator<Item = u8>) {
+        self.len += bytes.into_iter().count();
+    }
+
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn since(&self, _: usize) -> Option<&[u8]> {
+        None
+    }
 }
 
 impl RowOut for Vec<u8> {
@@ -153,6 +196,25 @@ impl<'r> Tuple<'r> {
     /// The tuple's bytes at positions `range`.
     pub fn bytes(&self, range: Range<usize>) -> &'r [u8] {
         &self.src[range.start - self.base..range.end - self.base]
+    }
+
+    /// **Whether its row may pass [`RUN_ROW_FACTOR`] times it**, by the forms
+    /// its lexer met: an `X''` string, a bare number with an exponent, or,
+    /// where `signed_oid` — its run's columns hold an object-identifier class
+    /// — a negative bare number. The only tuples sized before their
+    /// row is written (`docs/design/decisions.md`, "D189").
+    ///
+    /// [`RUN_ROW_FACTOR`]: crate::scan::RUN_ROW_FACTOR
+    pub fn may_pass_its_bound(&self, signed_oid: bool) -> bool {
+        self.fields.iter().any(|field| match field.value {
+            Value::Text { kind: Text::Hex, .. } => true,
+            Value::Number => {
+                let token = self.bytes(field.span.clone());
+                token.iter().any(|b| matches!(b, b'e' | b'E'))
+                    || (signed_oid && token.first() == Some(&b'-'))
+            }
+            _ => false,
+        })
     }
 }
 
