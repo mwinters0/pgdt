@@ -78,7 +78,7 @@ the framing or the checks, so the per-entry decompression this phase designs
 needs a zlib arm. P42's directory entries are gzip files.
 
 **Origin.** An architecture review at `ec20c8fd`, 2026-11-20, checked against
-`/mnt/wd12t/upstream/postgres` at `release-v16.15`.
+`/mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres` at `release-v16.15`.
 
 ---
 

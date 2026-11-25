@@ -37,8 +37,9 @@ keeps the home it already has — this file, whose every entry carries its own
 re-verification step — and a second document would compete with it for the same
 trigger.
 
-Source checkouts live at `/mnt/wd12t/upstream/postgres/` (worktrees per
-release tag). All line numbers below are from `release-v18.6` and are a
+Source checkouts live at
+`/mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/` (worktrees per release tag).
+All line numbers below are from `release-v18.6` and are a
 starting point, not an anchor — grep for the quoted code instead.
 
 ---
@@ -1894,11 +1895,11 @@ grammar, at every site it appears, is I37.
 **Re-verify.**
 
 ```sh
-grep -n 'outputCreateDB' /mnt/wd12t/upstream/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
+grep -n 'outputCreateDB' /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
 pg_dump --no-owner mydb | grep -ci 'lc_collate\|locale'   # expect 0
 pg_dump --create --no-owner mydb | grep -ci 'locale'      # expect > 0
 grep -n -B4 'suppress uninteresting attcollations' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
 psql -c "select typname, typcollation from pg_type where typname in ('text','name')"
 ```
 
@@ -1982,7 +1983,7 @@ beside its neighbour.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n -A3 'float8_gt(const float8' src/include/utils/float.h
 grep -n 'memcmp(arg1->data, arg2->data, UUID_LEN)' src/backend/utils/adt/uuid.c
 awk '/^byteacmp/,/^}/' src/backend/utils/adt/varlena.c
@@ -2083,7 +2084,7 @@ non-finite variants — [`decisions.md`](decisions.md), "D55", whose `Date32`, `
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'define EARLY\|define LATE' src/include/utils/datetime.h
 grep -n 'define DATEVAL_NOBEGIN\|define DATEVAL_NOEND' src/include/utils/date.h
 grep -n 'define DT_NOBEGIN\|define DT_NOEND' src/include/datatype/timestamp.h
@@ -2187,7 +2188,7 @@ which are reported and never compared or ordered.
 
 ```sh
 grep -n -A3 'archiveRemoteVersion' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/bin/pg_dump/pg_backup_archiver.c
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/bin/pg_dump/pg_backup_archiver.c
 head -9 fixtures/16/types/default.sql | grep 'Dumped'
 head -9 /mnt/wd12t/fedora/koji/koji-2026-07-23.dump | grep 'Dumped'
 ```
@@ -2330,11 +2331,11 @@ the type's default.
 
 ```sh
 grep -n -B2 'COLLATE %s' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
 grep -n -B32 'Add collation if not default for the type' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
 grep -n -A6 "typname => 'name'" \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/include/catalog/pg_type.dat
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/include/catalog/pg_type.dat
 psql -c "select typname, typcollation::regtype from pg_type
          where typname in ('text','varchar','bpchar','name')"
 grep -n -A13 'CREATE TABLE public.t_collate' fixtures/*/types/default.sql
@@ -2431,9 +2432,9 @@ tab-bearing value under both collations.
 
 ```sh
 grep -n -A12 '^bpcharcmp' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/backend/utils/adt/varchar.c
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/backend/utils/adt/varchar.c
 grep -n -A6 'bpchartruelen(char' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/backend/utils/adt/varchar.c
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/backend/utils/adt/varchar.c
 grep -A4 'COPY public.t_text ' fixtures/16/types/default.sql | cat -A
 ```
 
@@ -2504,7 +2505,7 @@ not implement the wrap.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'snprintf(result, 12, "%u", o)' src/backend/utils/adt/oid.c
 awk '/^oidgt\(PG_FUNCTION_ARGS\)/,/^}/' src/backend/utils/adt/oid.c
 grep -rn 'cvt != (unsigned long) ((int) result)' src/backend/utils/adt/
@@ -2623,7 +2624,7 @@ the type cannot hold, [`decisions.md`](decisions.md), "D96".
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^AddPostgresIntPart/,/^}/' src/backend/utils/adt/datetime.c
 awk '/^EncodeTimezone/,/^}/' src/backend/utils/adt/datetime.c
 awk '/^interval_cmp_value/,/^}/' src/backend/utils/adt/timestamp.c
@@ -2774,7 +2775,7 @@ this is the row that agrees about structure and diverges at a string.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^compareJsonbContainers/,/^}/' src/backend/utils/adt/jsonb_util.c
 awk '/^compareJsonbScalarValue/,/^}/' src/backend/utils/adt/jsonb_util.c
 awk '/^lengthCompareJsonbPair/,/^}/' src/backend/utils/adt/jsonb_util.c
@@ -2915,11 +2916,11 @@ non-deterministic collation being ICU-only.
 
 ```sh
 grep -n -A3 'collisdeterministic' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
 grep -n -B4 -A6 'carry over the collation version' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/bin/pg_dump/pg_dump.c
 grep -n -B2 -A4 'nondeterministic collations not supported' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/backend/commands/collationcmds.c
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/backend/commands/collationcmds.c
 
 # And against the committed bytes: two lines per major with no version, one
 # with it, and the same option order everywhere.
@@ -3030,13 +3031,13 @@ names this set as the half that needs no environment.
 
 ```sh
 grep -n -A6 'collate_is_c' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/backend/utils/adt/varlena.c
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/backend/utils/adt/varlena.c
 # v18+: two files; v17 and earlier: pg_locale.c's lookup_collation_cache
 grep -rn 'collate_is_c = ' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/backend/utils/adt/
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/backend/utils/adt/
 grep -rn -A2 'ucs_basic' \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/include/catalog/pg_collation.dat \
-  /mnt/wd12t/upstream/postgres/release-v<N>/src/bin/initdb/initdb.c
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/include/catalog/pg_collation.dat \
+  /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/bin/initdb/initdb.c
 ```
 
 ---
@@ -3127,7 +3128,7 @@ implement the **newest** grammar unconditionally, per the union rule.
 **Re-verify.** Read the functions:
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n -A40 '^ReadArrayToken' src/backend/utils/adt/arrayfuncs.c   # v17+
 grep -n -A60 '^ArrayCount' src/backend/utils/adt/arrayfuncs.c       # through v16
 grep -n -A30 'Check for null: completely empty input' src/backend/utils/adt/rowtypes.c
@@ -3265,7 +3266,7 @@ observed in the committed oracle at all six, and the probe below run against
 **Re-verify.** Read the functions:
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n -A150 '^array_cmp(FunctionCallInfo' src/backend/utils/adt/arrayfuncs.c
 grep -n -A40  '^array_eq' src/backend/utils/adt/arrayfuncs.c
 grep -n -B5 -A40 'We consider two NULLs equal' src/backend/utils/adt/rowtypes.c
@@ -3409,7 +3410,7 @@ an operator this build could route around.
 **Re-verify.** Read the functions:
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n -A40 '^range_serialize(TypeCacheEntry' src/backend/utils/adt/rangetypes.c
 grep -n -A20 '^make_range(TypeCacheEntry'      src/backend/utils/adt/rangetypes.c
 grep -n -A45 '^daterange_canonical'            src/backend/utils/adt/rangetypes.c
@@ -3557,7 +3558,7 @@ constant `dims`/`lower_bounds` `nested_key` builds and `order_int2vector` reads)
 **Re-verify.** Read the two functions:
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 sed -n '/^int2vectorin/,/^}/p'  src/backend/utils/adt/int.c
 sed -n '/^int2vectorout/,/^}/p' src/backend/utils/adt/int.c
 grep -n -A6 "typname => 'int2vector'" src/include/catalog/pg_type.dat
@@ -3641,7 +3642,7 @@ its distinct Arrow values (`summary.rs`, `ColumnSummary::distinct`).
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^timestamptz_out\(PG_FUNCTION_ARGS\)/,/^}/' src/backend/utils/adt/timestamp.c | grep -n timestamp2tm
 awk '/^timestamp2tm\(/,/^}/' src/backend/utils/adt/timestamp.c | grep -n session_timezone
 grep -rniE 'SET +(TIME +ZONE|timezone)|PGTZ' src/bin/pg_dump/*.c
@@ -3691,7 +3692,7 @@ value and the refuse mode's filter orders it.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -nE 'typedef int64 Timestamp(Tz)?;|^#define (MIN|END)_TIMESTAMP|^#define POSTGRES_EPOCH_JDATE' src/include/datatype/timestamp.h
 awk '/^tm2timestamp\(/,/^}/' src/backend/utils/adt/timestamp.c | grep -n 'POSTGRES_EPOCH_JDATE\|IS_VALID_TIMESTAMP'
 ```
@@ -3755,7 +3756,7 @@ map records at its frontier, and "D179" — the setting a run's tag records.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'SET standard_conforming_strings = %s;' src/bin/pg_dump/pg_backup_archiver.c src/bin/pg_dump/pg_dumpall.c
 grep -c '_doSetFixedOutputState(AH);' src/bin/pg_dump/pg_backup_archiver.c
 grep -n 'SQL_STR_DOUBLE(c, !std_strings)' src/fe_utils/string_utils.c
@@ -3825,7 +3826,7 @@ that widening loses.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^apply_typmod\(/,/^}/' src/backend/utils/adt/numeric.c | grep -n 'round_var(var, scale)\|dscale < 0\|dscale = 0\|maxdigits = precision - scale'
 grep -n 'scale %d must be between' src/backend/utils/adt/numeric.c
 ```
@@ -3864,7 +3865,7 @@ generator takes none (`scripts/generate_fixtures.py`, `ROUTINE_VERSIONS`).
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n "doesn't have not-null names" src/bin/pg_dump/pg_dump.c
 awk '/^dumpTableSchema\(/,/^}/' src/bin/pg_dump/pg_dump.c | grep -n "conkey IN (\|notnull_constrs\[j\]\[0\] != '\\\\0'"
 ```
@@ -3905,7 +3906,7 @@ holds no constraint.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -E '^PG_KEYWORD\("(constraint|check|unique|primary|foreign|exclude|like|not|using)"' src/include/parser/kwlist.h
 grep -n "^ColId:" -A3 src/backend/parser/gram.y
 awk '/^ConstraintElem:/,/^\t\t;/' src/backend/parser/gram.y | grep -E "^\t\t\t(\| )?[A-Z]" | cut -c1-40
@@ -3945,7 +3946,7 @@ materialized view are other emitters.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'CREATE %s%s %s\|reltypename = "FOREIGN TABLE"' src/bin/pg_dump/pg_dump.c
 ```
 
@@ -3982,7 +3983,7 @@ majors.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^appendPsqlMetaConnect\(/,/^}$/' src/fe_utils/string_utils.c
 awk '/^appendConnStrVal\(/,/^}$/' src/fe_utils/string_utils.c
 grep -n 'appendPsqlMetaConnect\|\\\\connect' src/bin/pg_dump/*.c
@@ -4029,7 +4030,7 @@ prefix; `key/equality.rs`'s `Spellings`, an equality literal rendered in both;
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^byteaout\(/,/^}/' src/backend/utils/adt/varlena.c src/backend/utils/adt/bytea.c
 grep -n 'bytea_output' src/bin/pg_dump/*.c
 ```
@@ -4081,7 +4082,7 @@ holds that a data-level parse of a `pg_dump` output fails on the spelling
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'pg_strfromd(ascii, 32, ndig, num)' src/backend/utils/adt/float.c
 awk '/^pg_strfromd\(/,/^}/' src/port/snprintf.c | grep -n 'Infinity\|NaN\|precision'
 grep -n 'extra.float.digits' src/bin/pg_dump/pg_dump.c
@@ -4129,7 +4130,7 @@ no block has been read.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>/src/bin/pg_dump
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/bin/pg_dump
 grep -n '_reconnectToDB(AH, te->tag)\|object_is_db\|desc, "DATABASE' pg_backup_archiver.c
 grep -n '"DATABASE PROPERTIES"' -B4 -A2 pg_dump.c | grep 'tag\|section'
 grep -n 'outputCreateDB)' -A5 pg_dump.c
@@ -4178,7 +4179,7 @@ failing on it.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'val == 0.0 ||\|HUGE_VAL\|is out of range for type \(real\|double\)' src/backend/utils/adt/float.c
 ```
 
@@ -4220,7 +4221,7 @@ field failing on it.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n -A1 'is out of range for type %s' src/backend/utils/adt/numutils.c src/backend/utils/adt/int8.c
 ```
 
@@ -4280,7 +4281,7 @@ it at no major too (I83), a parse keying the field failing on it.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'tm_mday > day_tab\[isleap\|hr > MAX_TZDISP_HOUR\|min >= MINS_PER_HOUR\|sec >= SECS_PER_MINUTE\|time_overflows(tm->' src/backend/utils/adt/datetime.c
 grep -n -A3 '^time_overflows' src/backend/utils/adt/date.c
 grep -n '^#define \(MAX_TZDISP_HOUR\|DATE_END_JULIAN\|MIN_TIMESTAMP\|END_TIMESTAMP\)' src/include/datatype/timestamp.h
@@ -4334,7 +4335,7 @@ which refuse a filter literal so spelled, and a field where
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'tm_min > MINS_PER_HOUR - 1\|AdjustDays(val, 1\|int64_multiply_add(itm.tm_hour' src/backend/utils/adt/datetime.c
 grep -n 'total_months > INT_MAX' src/backend/utils/adt/timestamp.c
 ```
@@ -4396,7 +4397,7 @@ number past either, a constant but an `int8` going through `numeric_in`.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'define NUMERIC_DSCALE_MASK\|define NUMERIC_WEIGHT_MAX\|NUMERIC_WEIGHT(result) != weight\|exponent > PG_INT32_MAX / 2\|exponent >= INT_MAX / 2' src/backend/utils/adt/numeric.c
 awk '/^numeric_in\(/,/^}/' src/backend/utils/adt/numeric.c | grep -n 'apply_typmod(&value\|make_result\(_opt_error\)\?(&value'
 ```
@@ -4440,7 +4441,7 @@ literal by this grammar.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^string_to_uuid\(/,/^}/' src/backend/utils/adt/uuid.c | grep -n "'{'\|'-' && (i % 2) == 1\|'}'"
 ```
 
@@ -4475,7 +4476,7 @@ literal so spelled.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^parse_bool_with_len\(/,/^}/' src/backend/utils/adt/bool.c | grep -n 'pg_strncasecmp\|len == 1'
 ```
 
@@ -4517,7 +4518,7 @@ refuses a field and a filter literal every major refuses.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'cvt = strtoul' src/backend/utils/adt/oid.c src/backend/utils/adt/numutils.c
 ```
 
@@ -4564,7 +4565,7 @@ literal of either type by this grammar.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 diff ../release-v18.6/src/backend/utils/adt/inet_net_pton.c src/backend/utils/adt/inet_net_pton.c
 awk '/^network_in\(/,/^}/' src/backend/utils/adt/network.c | grep -n "strchr(src, ':')\|bits > ip_maxbits\|addressOK"
 ```
@@ -4610,7 +4611,7 @@ refuse a field and a filter literal so spelled.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'sscanf(str' src/backend/utils/adt/mac.c
 awk '/^macaddr8_in\(/,/^}/' src/backend/utils/adt/mac8.c | grep -n "spacer\|count == 6\|isspace"
 ```
@@ -4648,7 +4649,7 @@ parse's walk refuse a field and a filter literal so spelled.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^byteain\(/,/^}/' src/backend/utils/adt/varlena.c | grep -n "'x'\|'0' && tp\[1\] <= '3'\|tp\[1\] == '\\\\\\\\'"
 grep -n "\*s == ' ' || \*s == '\\\\n'" src/backend/utils/adt/encode.c
 ```
@@ -4691,7 +4692,7 @@ every field of an enum whose labels are exactly none.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^enum_in\(/,/^}/' src/backend/utils/adt/enum.c | grep -n 'NAMEDATALEN\|ENUMTYPOIDNAME\|ERRCODE'
 ```
 
@@ -4739,7 +4740,7 @@ in `pgdt-core`'s `copy.rs`, is this bound, every line held to it.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'MaxAllocSize - (Size) str->len' src/common/stringinfo.c src/backend/lib/stringinfo.c 2>/dev/null
 grep -n 'define MaxAllocSize' src/include/utils/memutils.h
 grep -n 'fe_msgbuf = makeStringInfo\|initStringInfo(&cstate->line_buf)\|line_buf.len -= 2' src/backend/commands/copy*.c
@@ -4792,7 +4793,7 @@ strict parse checks a `json` field by.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^json_in\(/,/^}/' src/backend/utils/adt/json.c | grep -n 'makeJsonLexContext\|pg_parse_json'
 grep -n -B4 'Combine surrogate pairs' src/common/jsonapi.c | grep 'if (lex'
 grep -n 'strchr("\\"\\\\/bfnrt", \*s) == NULL' src/common/jsonapi.c
@@ -4848,7 +4849,7 @@ into a `bit varying(2)` one. `format_type` names columns declared `bit`,
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^(bit_in|varbit_in)\(PG_FUNCTION_ARGS\)/,/^}/' src/backend/utils/adt/varbit.c | grep -n "== 'b'\|== 'x'\|VARBITMAXLEN / 4\|atttypmod <= 0\|bitlen [!>]= atttypmod\|bitlen > atttypmod"
 grep -n 'define VARBITMAXLEN' src/include/utils/varbit.h
 ```
@@ -4918,7 +4919,7 @@ supported major refuses.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^(point_sl|line_construct|point_eq_point)\(/,/^}/' src/backend/utils/adt/geo_ops.c
 grep -n -A14 '^float8_div' src/include/utils/float.h
 for f in single_decode pair_decode path_decode pair_count box_in line_decode line_in path_in point_in lseg_in poly_in circle_in; do awk -v f="$f" '$0 ~ "^"f"\\(" {p=1} p {print} p && /^}/ {p=0}' src/backend/utils/adt/geo_ops.c; done
@@ -4977,7 +4978,7 @@ query decoding and a strict parse checking such a field whole read it by, and
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^(bpchar_input|varchar_input)\(/,/^}/' src/backend/utils/adt/varchar.c | grep -n "atttypmod\|pg_mbcharcliplen\|!= ' '"
 grep -n -A12 '^CharacterWithoutLength' src/backend/parser/gram.y
 ```
@@ -5061,7 +5062,7 @@ refuse a NULL element or field by, and which a range's bound does not carry.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'print_notnull\|SET NOT NULL;\|"NOT NULL %s"\|NOT NULL %s",\|" NO INHERIT"' src/bin/pg_dump/pg_dump.c
 grep -n -A3 'typnotnull\[0\] ==' src/bin/pg_dump/pg_dump.c
 grep -n 'domain_check_input(value, (string == NULL)' src/backend/utils/adt/domains.c
@@ -5124,7 +5125,7 @@ what a strict parse does not check.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'ExecConstraints(resultRelInfo' src/backend/commands/copyfrom.c src/backend/commands/copy.c
 grep -n 'case DOM_CONSTRAINT_CHECK' src/backend/utils/adt/domains.c
 grep -n '"CONSTRAINT %s "\|ADD CONSTRAINT %s %s;\\n"\|"\\n\\tCONSTRAINT %s %s"' src/bin/pg_dump/pg_dump.c
@@ -5170,7 +5171,7 @@ refuses every non-NULL field of these types.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'DUMMY_INPUT_FUNC(pg_node_tree)' src/backend/utils/adt/pseudotypes.c
 grep -n -A8 '^pg_ndistinct_in\|^pg_dependencies_in\|^pg_mcv_list_in\|^brin_bloom_summary_in\|^brin_minmax_multi_summary_in\|^gtsvectorin' -r src/backend | grep -c 'ereport(ERROR'
 ```
@@ -5212,7 +5213,7 @@ where every supported major refuses it.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 sed -n '/^charin/,/^}/p' src/backend/utils/adt/char.c
 grep -n -A1 "typname => 'refcursor'" src/include/catalog/pg_type.dat
 sed -n '/^xidin/,/^}/p;/^xid8in/,/^}/p;/^cidin/,/^}/p' src/backend/utils/adt/xid.c
@@ -5258,7 +5259,7 @@ so only where every major does.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^pg_strtoint32(_safe)?\(/,/^}/' src/backend/utils/adt/numutils.c | grep -n "isspace\|'_'\|'x'\|'o'\|'b'"
 ```
 
@@ -5307,7 +5308,7 @@ range refuses it.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^float8in_internal/,/^}/' src/backend/utils/adt/float.c | grep -n 'isspace\|strtod\|endptr != .\\0.'
 ```
 
@@ -5360,7 +5361,7 @@ does not read only where both sides do.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 awk '/^set_var_from_str\(/,/^}/' src/backend/utils/adt/numeric.c | grep -n "strtol\|INT_MAX / 2\|'_'"
 ```
 
@@ -5448,7 +5449,7 @@ input's work buffer, a part's leading zeros running it out.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'case DTK_YEAR:\|reject consecutive unhandled units\|strspn(str, "0123456789.")\|TimeZoneAbbrevIsKnown(lowtoken' src/backend/utils/adt/datetime.c
 grep -n 'char.*workbuf\[' src/backend/utils/adt/date.c src/backend/utils/adt/timestamp.c
 grep -n 'define MAXDATELEN\|define MAXDATEFIELDS' src/include/utils/datetime.h
@@ -5520,7 +5521,7 @@ which refuses a text it reads a value from past the work buffer.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'AdjustYears(val, 1000\|tm_year += val \* 1000\|parsing_unit_val = true\|"ago" is only allowed\|MINUTE TO SECOND interval' src/backend/utils/adt/datetime.c
 grep -n 'pg_add_s64_overflow(interval->time,' src/backend/utils/adt/timestamp.c
 ```
@@ -5568,7 +5569,7 @@ which drop exactly `public` and `pg_default` from the inventory.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'strcmp(.1, "public") == 0\|errmsg("role name \\"%s\\" is reserved",' src/backend/parser/gram.y
 grep -n -A4 '^IsReservedName' src/backend/catalog/catalog.c
 grep -n 'IsReservedName' src/backend/commands/tablespace.c
@@ -5624,7 +5625,7 @@ bounds and its routing as unchecked.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'ATTACH PARTITION %s %s\|SECTION_PRE_DATA\|tbinfo->ispartition' src/bin/pg_dump/pg_dump.c
 grep -n 'ExecPartitionCheck\|ExecFindPartition' src/backend/commands/copyfrom.c
 grep -n 'relispartition\|found for row' src/backend/executor/execPartition.c
@@ -5659,7 +5660,7 @@ and `COMMIT;\nBEGIN;\n`, `EXEMPTIONS`.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>/src/bin/pg_dump
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/bin/pg_dump
 grep -n 'ropt->\(use_role\|single_txn\|txn_size\) *=' pg_dump.c pg_dumpall.c
 grep -n 'opts->\(use_role\|single_txn\|txn_size\)' pg_restore.c
 ```
@@ -5690,7 +5691,7 @@ dump"). `src/bin/pg_dump/pg_backup_archiver.c`, `_selectOutputSchema`: `if
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>/src/bin/pg_dump
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>/src/bin/pg_dump
 awk '/^main\(/,/^}/' pg_dump.c | grep -n 'dumpSearchPath(fout)'
 awk '/^dumpSearchPath\(/,/^}/' pg_dump.c | grep -n 'AH->searchpath ='
 awk '/^_selectOutputSchema\(/,/^}/' pg_backup_archiver.c | grep -n 'searchpath'
@@ -5722,7 +5723,7 @@ branch is `if (strlen(initacls) != 0 || strlen(initracls) != 0)`.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres
 grep -n "no such thing as initprivs for a default ACL" release-v15.19/src/bin/pg_dump/dumputils.c
 awk '/^SetDefaultACL\(/,/^}/' release-v<N>/src/backend/catalog/aclchk.c | grep -c 'recordExtensionInitPriv'
 ```
@@ -5767,7 +5768,7 @@ in the line it surfaces.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n 'fopen(filename, PG_BINARY_R)' src/bin/psql/command.c
 grep -n "buffer->data\[buffer->len - 1\] == '\\\\n'" src/bin/psql/input.c
 grep -n '^xqinside\|^xeinside\|^xdinside\|^space\|^newline' src/fe_utils/psqlscan.l
@@ -5829,7 +5830,7 @@ v16.15 (observed).
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 f=src/backend/commands/copyfromparse.c; [ -f $f ] || f=src/backend/commands/copy.c
 grep -n 'eol_type = EOL_\|literal carriage return found\|literal newline found\|considered an eof-of copy\|marker corrupt\|not alone on its line' $f
 grep -n -A4 'memcmp(fgresult, "\\\\.\\n", 3)\|strcmp(buf, "\\\\.\\n")' src/bin/psql/copy.c
@@ -5894,7 +5895,7 @@ and `nested`; `compare/walk.rs`, `at_position`.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n "castsource => 'bpchar', casttarget => 'text'\|castsource => 'varchar', casttarget => 'bpchar'" src/include/catalog/pg_cast.dat
 grep -n -B3 "prosrc => 'rtrim1'" src/include/catalog/pg_proc.dat
 grep -n 'dissimilar column types' src/backend/utils/adt/rowtypes.c
@@ -5946,7 +5947,7 @@ load-via-root block's rows never its header's table's own.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n -A6 'define RELKIND_HAS_STORAGE' src/include/catalog/pg_class.h
 grep -n 'no partition of relation' src/backend/executor/execPartition.c
 grep -n 'is not partitioned"\|cannot inherit from partition' src/backend/commands/tablecmds.c
@@ -5990,7 +5991,7 @@ counterpart, which `Error::FieldDecode` quotes by.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 f=src/backend/commands/copyfrom.c; [ -f $f ] || f=src/backend/commands/copy.c
 grep -n -A20 'define MAX_COPY_DATA_DISPLAY' $f
 grep -n 'PrintoutLength(cstate->cur_attval)\|printout_length(cstate->cur_attval)' $f
@@ -6042,7 +6043,7 @@ orders like is I42's and I43's. A domain subtype's own `COLLATE` is its
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n -A1 'rngcollation = st.typcollation' src/bin/pg_dump/pg_dump.c
 grep -n -B2 -A3 'collation = %s' src/bin/pg_dump/pg_dump.c
 grep -n -B3 -A12 'Identify collation to use' src/backend/commands/typecmds.c
@@ -6106,7 +6107,7 @@ none is in flight.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres/release-v<N>
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres/release-v<N>
 grep -n -A3 'insert newlines into query buffer' src/bin/psql/mainloop.c
 grep -n -A10 '^{whitespace}' src/fe_utils/psqlscan.l
 grep -n 'needed >= ((size_t) INT_MAX' src/interfaces/libpq/pqexpbuffer.c
@@ -6145,7 +6146,7 @@ reads a `\v` as v17 does, and `transcode` refuses its tuple as
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres
 for v in release-v*; do echo "$v $(grep -c "case 'v':" "$v/src/backend/parser/scan.l")"; done
 ```
 
@@ -6181,7 +6182,7 @@ number's OID in its column.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres
 for v in release-v*; do
   echo "$v $(grep -cE "castsource => 'int[48]', casttarget => 'reg" $v/src/include/catalog/pg_cast.dat)" \
     "$(grep -cE "castsource => 'numeric', casttarget => '(oid|reg)" $v/src/include/catalog/pg_cast.dat)" \
@@ -6233,7 +6234,7 @@ settles a run's columns by it; `crates/pgdt-dump/src/ddl/column.rs`,
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres
 for v in release-v*; do
   echo "$v $(sed -n '/^dumpTableData_insert(/,/^}/p' $v/src/bin/pg_dump/pg_dump.c | grep -cE 'attgenerated\[i\] && dopt->column_inserts|archputs\("DEFAULT", fout\)')" \
     "$(sed -n '/^checkInsertTargets(/,/^}/p' $v/src/backend/parser/parse_target.c | grep -cE 'attisdropped|specified more than once')" \
@@ -6274,7 +6275,7 @@ entry (`crates/pgdt-dump/src/scan/run.rs`, `Entry`).
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres
 for v in release-v*; do
   f=$v/src/bin/pg_dump/pg_dump.c
   echo "$v $(sed -n '/^dumpTableData_insert(/,/^}/p' $f | grep -cE '^	(archputs|archprintf)')" \
@@ -6325,7 +6326,7 @@ runs a read takes in its root's order.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres
 for v in release-v*; do
   f=$v/src/bin/pg_dump/pg_dump.c
   echo "$v $(sed -n '/^dumpTableData_insert(/,/^}/p' $f | grep -cE 'targettab = getRootTableInfo\(tbinfo\)|fmtId\(tbinfo->attnames\[i\]\)')" \
@@ -6363,7 +6364,7 @@ and `Scanner::line`, and an offset numbered from them (`pgdt_dump`'s `map/line.r
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres
 for v in release-v*; do
   echo "$v $(grep -c 'pset.lineno++' $v/src/bin/psql/mainloop.c)" \
     "$(grep -c 'pset.lineno++' $v/src/bin/psql/copy.c)" \

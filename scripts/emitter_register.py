@@ -130,7 +130,7 @@ REGISTER_NAME = "emitters.tsv"
 #: Where `release-v<minor>` checkouts live; `CLAUDE.local.md` names this
 #: machine's, and the variable moves it.
 SOURCE_ENV = "PGDT_POSTGRES_SOURCE"
-DEFAULT_SOURCE = Path("/mnt/wd12t/upstream/postgres")
+DEFAULT_SOURCE = Path("/mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres")
 
 @dataclass(frozen=True)
 class Emitter:

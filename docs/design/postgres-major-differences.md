@@ -50,7 +50,7 @@ with `division by zero`; 14.24 and 18.6 return `0`, `-0` and `NaN`.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/upstream/postgres
+cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres
 for v in release-v*; do echo "== $v"; sed -n '/^float4_div/,/^}/p;/^float8_div/,/^}/p' "$v/src/include/utils/float.h"; done
 ```
 

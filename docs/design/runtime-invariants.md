@@ -68,8 +68,9 @@ file and the claim together. The component is **optional**: a walk that finds
 the path missing should `rustup component add rust-src` rather than conclude the
 file moved.
 
-*Rejected: a local Linux clone at `/mnt/wd12t/upstream/linux/`, one worktree per
-tag, mirroring how `postgres-invariants.md`'s checkouts are kept.* The sibling
+*Rejected: a local Linux clone at
+`/mnt/wd12t/fedora/mwinters-upstream/3rdparty/linux/`, one worktree per tag,
+mirroring how `postgres-invariants.md`'s checkouts are kept.* The sibling
 needs its tree because its walk **is** the grep — 47 entries whose `Re-verify`
 greps `src/bin/pg_dump/`, none of which can run without it. This register's walk
 is seven *runs*, and its source proves the mechanism rather than checking the
