@@ -50,8 +50,11 @@ with `division by zero`; 14.24 and 18.6 return `0`, `-0` and `NaN`.
 **Re-verify.**
 
 ```sh
-cd /mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres
-for v in release-v*; do echo "== $v"; sed -n '/^float4_div/,/^}/p;/^float8_div/,/^}/p' "$v/src/include/utils/float.h"; done
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  echo "== $v"; sed -n '/^float4_div/,/^}/p;/^float8_div/,/^}/p' "$v/src/include/utils/float.h"
+done
 ```
 
 It prints both functions per release; v13 lacks `!isnan(val1)` in the

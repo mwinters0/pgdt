@@ -28,7 +28,7 @@ session in progress), and only the committed state is fit to vendor.
 
 from __future__ import annotations
 
-import os
+import argparse
 import re
 import shutil
 import subprocess
@@ -37,14 +37,11 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+import source_dirs
+
 REPO = Path(__file__).resolve().parent.parent
 DEST = REPO / "vendor" / "xz-seek"
 
-# This machine's xz-seek checkout (CLAUDE.local.md, "xz-seek (external crate,
-# vendored into this repo)"). A different machine points this elsewhere.
-SOURCE = Path(
-    os.environ.get("PGDT_XZ_SEEK_SOURCE", "/mnt/wd12t/fedora/experiments/xz-seek")
-)
 
 # Top-level manifest tables, and which side of the cut each falls on. Any
 # table found in the source manifest that names neither list is a manifest
@@ -105,7 +102,12 @@ def transform_manifest(text: str) -> str:
     return banner + "".join(kept_chunks)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    argparse.ArgumentParser(
+        description="Sync vendor/xz-seek/ from the committed HEAD of $XZ_SEEK_SOURCE_DIR.",
+        epilog=f"The variable: {source_dirs.LISTED_AT}.",
+    ).parse_args(argv)
+    SOURCE = source_dirs.require(source_dirs.XZ_SEEK, "vendor_xz_seek")
     if not (SOURCE / ".git").exists():
         raise SystemExit(f"vendor_xz_seek: {SOURCE} is not a git checkout")
 
@@ -161,7 +163,7 @@ def main() -> None:
         (DEST / "Cargo.toml").write_text(manifest_out)
 
     stamp = f"""\
-Vendored from {SOURCE}
+Vendored from xz-seek ($XZ_SEEK_SOURCE_DIR)
 commit {commit}
 committed {commit_date}
 

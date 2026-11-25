@@ -27,9 +27,9 @@ two to each other both ways, as `scripts/pg_refuses.py` holds
 `postgres-invariants.md`'s `pg-refuses: I<n>` sites. An entry no code relies on
 yet names the decision in the phase spec.
 
-Source: the bare clone at
-`/mnt/wd12t/fedora/mwinters-upstream/3rdparty/timescaledb/`, every release tag present,
-read with `git show <tag>:<path>`. **Identifiers are `TS<n>`**,
+Source: a clone holding every release tag, at `$TIMESCALEDB_SOURCE_DIR`
+([`../../CONTRIBUTING.md`](../../CONTRIBUTING.md), "Source checkouts"), read
+with `git -C "$TIMESCALEDB_SOURCE_DIR" show <tag>:<path>`. **Identifiers are `TS<n>`**,
 allocated on discovery and never reused; **`TS1`–`TS10` are allocated**.
 
 ---

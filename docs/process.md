@@ -540,8 +540,10 @@ moment. It also holds rules about how the agent works, and operational ones of
 the form "the obvious way is expensive in a way you cannot see".
 
 **`CLAUDE.local.md`** is gitignored and describes *this machine*: hardware,
-which volume is which, absolute paths to datasets and upstream checkouts, the
-container runtime, local scratch services. The test: would this sentence be
+which volume is which, absolute paths to datasets, the container runtime, local
+scratch services. An upstream checkout is the exception: a doc or a script names
+it by its variable ([`../CONTRIBUTING.md`](../CONTRIBUTING.md), "Source
+checkouts"), and the machine's `mise.local.toml` sets it. The test: would this sentence be
 wrong, or harmful, on a different machine? A *procedure* referencing a local
 path splits across both — the procedure in `CLAUDE.md`, the path in
 `CLAUDE.local.md`, named rather than inlined. **`docs/`** holds the thinking;

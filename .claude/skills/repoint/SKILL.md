@@ -48,7 +48,8 @@ the release files. Those are read again, by a second round, before anything
 is corrected. Collect every such claim from every first report, and **group
 them by where the deciding code lives**, not by which reader raised them — a
 module tree, the upstream engines (their source under `~/.cargo/registry/src/`
-at `Cargo.lock`'s versions, or the checkouts `CLAUDE.local.md` names), the
+at `Cargo.lock`'s versions, or the checkouts the `*_SOURCE_DIR` variables
+name — `CONTRIBUTING.md`, "Source checkouts"), the
 manual against the codec, the release environment.
 
 Dispatch fresh `general-purpose` subagents again, in parallel, never forks.

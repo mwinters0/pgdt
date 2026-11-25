@@ -122,3 +122,33 @@ Paths, volumes, sample datasets and local services differ per machine and are
 deliberately not in this file or in `CLAUDE.md`. On a machine already set up
 for this project they are in `CLAUDE.local.md`, which is gitignored; on a new
 one, that file is what you write as you go.
+
+### Source checkouts
+
+An upstream source tree a script or a doc reads is named by an environment
+variable, never by its path: a doc's command writes `"$POSTGRES_18_SOURCE_DIR"`,
+and a script reads the variable and refuses to guess. Set the ones you need in
+`mise.local.toml` (gitignored), which mise loads into every shell and task here:
+
+```toml
+[env]
+POSTGRES_18_SOURCE_DIR = "/path/to/postgres/release-v18.6"
+TIMESCALEDB_SOURCE_DIR = "/path/to/timescaledb"
+```
+
+| Variable | Points at | Read by |
+|---|---|---|
+| `POSTGRES_13_SOURCE_DIR` … `POSTGRES_19_SOURCE_DIR` | a Postgres source tree of that major, at the minor `scripts/generate_fixtures.py`'s `ROUTINE_VERSIONS` pins there (19, which it does not pin yet: the newest release) | `emitter_register.py --extract`; the `Re-verify` commands in `docs/design/postgres-invariants.md` and `postgres-major-differences.md` |
+| `TIMESCALEDB_SOURCE_DIR` | a TimescaleDB clone holding every release tag | the sources `docs/design/timescaledb-invariants.md` cites |
+| `XZ_SEEK_SOURCE_DIR` | the `xz-seek` git checkout `vendor/xz-seek/` is synced from | `vendor_xz_seek.py` |
+
+None is needed to build, test or run `mise run check`. A script that needs one
+stops and names it; one that can do part of its work without it — `emitter_register.py
+--extract` over every major — warns loudly about what it skipped and does the
+rest. `cd scripts && uv run source_dirs.py` reports each variable's state.
+
+A checkout read at a version gets one variable a version rather than a root
+with a layout assumed under it. A new variable is added to
+`scripts/source_dirs.py`'s `REGISTER` and to this table together, which
+`scripts/test_source_dirs.py` holds, along with every `*_SOURCE_DIR` a
+checked-in file names.

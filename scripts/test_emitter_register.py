@@ -467,12 +467,45 @@ class Dispositions(unittest.TestCase):
 class Extracting(unittest.TestCase):
     def test_a_checkout_of_another_release_is_refused(self):
         with TemporaryDirectory() as tmp:
-            checkout = Path(tmp) / f"release-v{er.pinned_release('18')}"
-            checkout.mkdir()
+            checkout = Path(tmp)
             (checkout / "configure").write_text("PACKAGE_VERSION='18.0'\n")
-            problems = er.extract_major("18", Path(tmp), Path(tmp) / "fixtures")
+            problems = er.extract_major("18", checkout, Path(tmp) / "fixtures")
         self.assertEqual(len(problems), 1)
         self.assertIn("'18.0'", problems[0])
+
+    def test_over_every_major_an_unset_one_is_warned_of_and_the_rest_extracted(self):
+        with TemporaryDirectory() as tmp:
+            env = {"POSTGRES_18_SOURCE_DIR": tmp}
+            err = io.StringIO()
+            with (
+                unittest.mock.patch.dict("os.environ", env, clear=True),
+                unittest.mock.patch.object(er, "extract_major", return_value=[]) as extract,
+                unittest.mock.patch("sys.stderr", err),
+            ):
+                code = er.extract_majors(["13", "18"], named=False)
+        self.assertEqual(code, 0)
+        extract.assert_called_once_with("18", Path(tmp))
+        self.assertIn("POSTGRES_13_SOURCE_DIR is unset", err.getvalue())
+        self.assertIn("WARNING", err.getvalue())
+
+    def test_with_no_major_set_nothing_is_extracted_and_it_fails(self):
+        with (
+            unittest.mock.patch.dict("os.environ", {}, clear=True),
+            unittest.mock.patch.object(er, "extract_major") as extract,
+            unittest.mock.patch("sys.stderr", io.StringIO()),
+        ):
+            self.assertEqual(er.extract_majors(["13", "18"], named=False), 1)
+        extract.assert_not_called()
+
+    def test_a_major_named_needs_its_checkout(self):
+        with (
+            unittest.mock.patch.dict("os.environ", {}, clear=True),
+            unittest.mock.patch.object(er, "extract_major") as extract,
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            er.extract_majors(["18"], named=True)
+        self.assertIn("POSTGRES_18_SOURCE_DIR", str(stopped.exception))
+        extract.assert_not_called()
 
     def test_a_function_gone_from_the_tree_is_a_problem_not_a_shorter_register(self):
         for major in ("13", "18"):

@@ -50,11 +50,13 @@ remembered.
 **Extraction is generation; the join is the check.** The upstream checkouts
 are machine-local, so `--extract` reads them and writes
 `fixtures/<major>/emitters.tsv`, and the join reads only committed files: it
-runs anywhere the scripts' tests do. The checkout is
-`$PGDT_POSTGRES_SOURCE/release-v<minor>`, the minor being the one
+runs anywhere the scripts' tests do. A major's checkout is
+`$POSTGRES_<major>_SOURCE_DIR` (`source_dirs.py`), at the minor
 `generate_fixtures.ROUTINE_VERSIONS` pins the fixtures at, and its
 `configure` must say it is that release -- a register read from a different
-minor than the fixtures were taken at would join two different producers.
+minor than the fixtures were taken at would join two different producers. A
+major named with `--major` needs its checkout; over every major, one whose
+variable is unset is warned of and left as it was, and the others extracted.
 
 * **The value-form half: a spelling.** What a backend `*_out` function writes
   under a setting `pg_dump` leaves unpinned (I4), or under an option that
@@ -113,7 +115,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import sys
 from collections import defaultdict
@@ -122,15 +123,11 @@ from pathlib import Path
 from typing import Iterable, Sequence, TextIO
 
 import generate_fixtures as gf
+import source_dirs
 
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "fixtures"
 REGISTER_NAME = "emitters.tsv"
-
-#: Where `release-v<minor>` checkouts live; `CLAUDE.local.md` names this
-#: machine's, and the variable moves it.
-SOURCE_ENV = "PGDT_POSTGRES_SOURCE"
-DEFAULT_SOURCE = Path("/mnt/wd12t/fedora/mwinters-upstream/3rdparty/postgres")
 
 @dataclass(frozen=True)
 class Emitter:
@@ -1275,13 +1272,8 @@ def extract(checkout: Path, major: str) -> tuple[list[Row], list[str]]:
     return rows, problems
 
 
-def source_root() -> Path:
-    return Path(os.environ.get(SOURCE_ENV) or DEFAULT_SOURCE)
-
-
-def extract_major(major: str, root: Path, fixtures: Path = FIXTURES) -> list[str]:
+def extract_major(major: str, checkout: Path, fixtures: Path = FIXTURES) -> list[str]:
     release = pinned_release(major)
-    checkout = root / f"release-v{release}"
     stated = checkout_release(checkout)
     if stated != release:
         return [f"{checkout}: says it is {stated!r}, the fixtures are {release!r}"]
@@ -1290,6 +1282,31 @@ def extract_major(major: str, root: Path, fixtures: Path = FIXTURES) -> list[str
         return problems
     (fixtures / major / REGISTER_NAME).write_text(render(rows, release))
     return []
+
+
+def extract_majors(chosen: Sequence[str], named: bool) -> int:
+    """Extract each major whose checkout is here: every one `named`, else
+    those whose variable is set, the rest warned of and left as they were."""
+    prog = "emitter_register.py --extract"
+    checkouts = {}
+    for major in chosen:
+        source = source_dirs.postgres(major)
+        if named:
+            checkouts[major] = source_dirs.require(source, prog)
+            continue
+        skipped = f"Postgres {major}'s register, fixtures/{major}/{REGISTER_NAME}, left as it was"
+        found = source_dirs.available(source, prog, skipped)
+        if found is not None:
+            checkouts[major] = found
+    if not checkouts:
+        print("problem: no major's checkout is set; nothing extracted", file=sys.stderr)
+        return 1
+    problems = []
+    for major, checkout in checkouts.items():
+        problems.extend(extract_major(major, checkout))
+    for p in problems:
+        print(f"problem: {p}", file=sys.stderr)
+    return 1 if problems else 0
 
 
 # --------------------------------------------------------------------------
@@ -1856,19 +1873,15 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout) -> int:
     parser.add_argument(
         "--extract",
         action="store_true",
-        help=f"read the checkouts under ${SOURCE_ENV} (default {DEFAULT_SOURCE}) "
-        f"and write fixtures/<major>/{REGISTER_NAME}",
+        help="read each major's checkout at $POSTGRES_<major>_SOURCE_DIR and write "
+        f"fixtures/<major>/{REGISTER_NAME}; over every major, one unset is warned "
+        f"of and skipped ({source_dirs.LISTED_AT})",
     )
     parser.add_argument("--major", action="append", help="limit to these majors")
     args = parser.parse_args(argv)
     chosen = args.major or majors()
     if args.extract:
-        problems = []
-        for major in chosen:
-            problems.extend(extract_major(major, source_root()))
-        for p in problems:
-            print(f"problem: {p}", file=sys.stderr)
-        return 1 if problems else 0
+        return extract_majors(chosen, named=args.major is not None)
     results = []
     problems = value_form_problems() + reason_problems() + reads_problems()
     for major in chosen:

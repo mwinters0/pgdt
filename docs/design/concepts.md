@@ -578,8 +578,10 @@ resolved, and the record's caps and growth
 
 - **scripts** — `citations.py`, `deficiencies.py`, `upstream.py`,
   `seam_register.py`, `pg_refuses.py`, `timescaledb_invariants.py`,
-  `major_differences.py`, `repoint.py`: a reconciler a register, and the
-  caps; read from outside, every crate's sources and docs alike.
+  `major_differences.py`, `repoint.py`, `source_dirs.py`: a reconciler a
+  register, and the caps, and the register of the upstream checkouts the
+  record and the scripts name by variable; read from outside, every crate's
+  sources and docs alike.
 
 ## The code's shape
 

@@ -5,8 +5,8 @@ description: Upgrade a dependency — DataFusion, arrow, chrono, any crate pin, 
 
 **Invoke the `process` skill first**: an upgrade is out-of-band work under its
 admission rule unless it changes a decision, and what it strikes is struck by
-the rules there. `vendor/xz-seek` is not upgraded here — `CLAUDE.local.md`'s
-`xz-seek` section and `scripts/vendor_xz_seek.py` govern it. **Invoke the
+the rules there. `vendor/xz-seek` is not upgraded here —
+`scripts/vendor_xz_seek.py` governs it, reading `$XZ_SEEK_SOURCE_DIR`. **Invoke the
 `upstream-issue` skill too**: it holds the register's rules, which step 5
 applies.
 
@@ -27,7 +27,8 @@ applies.
    invariants are walked for a tool as for a crate.
 2. **Read `docs/status/upstream.md` whole**, and test each entry naming a
    moved crate against its **Fixed when**: read the new release's source — a
-   local upstream checkout where `CLAUDE.local.md` names one, else the crate
+   local upstream checkout where a `*_SOURCE_DIR` variable names one
+   (`CONTRIBUTING.md`, "Source checkouts"), else the crate
    under `~/.cargo/registry/src` — or check the commit with `git merge-base
    --is-ancestor <commit> <tag>` and the changelog. Note each verdict.
 3. **Walk the invariants** whose **Verified against** names a moved crate
