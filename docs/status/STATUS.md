@@ -168,16 +168,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **`8.13.2` stops at every tuple whose row's excess it draws, and reads a
-  carried `(` again whether or not the draw waits.** The row asks only that a
-  draw that would wait give up the chunk and what it carries and read again
-  from the `(`. Here the scanner, synchronous where the draw is a future,
-  stops at each such tuple and ends its chunk there, the rest kept where the
-  read holds the `(`, and read again from the source where only the carry
-  does (`ChunkEvents::stop`, D189). Why: a carry's bytes from the `(`, kept,
-  join the next chunk's first line and are held to the bound with it as one
-  line, refusing two valid lines; the cost falls on forms `pg_dump` never
-  writes. Reconsidering means a carry keeping a stopped line from its `(` as
-  a unit is (`Leftover::Unit`), measured from there, and a draw polled once
-  before the chunk ends.
-

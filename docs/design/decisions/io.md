@@ -95,11 +95,12 @@ sizing a second time to record it. Code: `Excess`, `held_line`. Evidence:
 ### D189 A row past twice its tuple is sized at its `)`, its reader stopped at its `(` to draw the excess first
 Where its loop draws, a reader sizes a tuple its lexer met an `X''` string, an exponent or, in a run holding an
 object-identifier column, a negative number in (`may_pass_its_bound`), counting its row unwritten (`Sizing`); one
-passing `RUN_ROW_FACTOR` times it stops the reader at its `(` and ends the chunk there. The next absorb draws the excess
-as a line, keyed at the `(` beside what the carry holds (`absorbing_charge`); the row ends a replay's batch (D159).
-Why: the row's bytes exist only once written, and a waiting draw holds no unit or chunk (D158). Rejected: drawing after
-the write (resident uncharged); sizing every tuple; keeping a carry's bytes from the `(` (joined to the next line,
-bound-measured as one); waiting at the `)` (the scanner is synchronous). Code: `Closing::stops`, `ChunkEvents::stop`.
+passing `RUN_ROW_FACTOR` times it stops the reader at its `(` and ends the chunk. The next absorb draws the excess
+as a line, keyed at the `(` (`absorbing_charge`). Why: the row's bytes exist only once written, and a waiting draw
+holds no unit or chunk (D158); stops cost only forms `pg_dump` never writes. Rejected: drawing after the write;
+sizing every tuple; stopping only where the draw waits (a `(` the read holds is reread only then, `admitted` polling
+once); a carry kept from the `(`, given up on a wait (a `Leftover` not `Waiting`, joining the next line, nor
+`Unit`, its bytes unscanned); waiting at the `)`. Code: `Closing::stops`, `ChunkEvents::stop`.
 Evidence: `a_loop_drawing_a_row_s_excess_stops_at_its_tuple_and_reads_as_one_drawing_none`,
 `a_row_s_excess_is_drawn_before_it_is_written`.
 
