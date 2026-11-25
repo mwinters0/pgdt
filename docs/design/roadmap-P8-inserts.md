@@ -254,11 +254,24 @@ where a literal may hold one.
   carve and floor are exact for a run read from its start and over a read
   resumed at a checkpoint by at most a line's head (D160, D161).
 - **A held tuple's row is charged beside it**: the row its read writes of it,
-  at most twice the unit, is held in storage whose growth keeps nothing it
-  outgrew, as a line past its chunk is (D139), and charged at that bound with
-  the unit — drawn with it before the copy by a pass (D158), a term beside it
-  in a query's plan (D160) — so the floor refuses what one reader cannot hold
-  (`KD196`).
+  at most twice the unit for every form `pg_dump` writes, is held in storage
+  whose growth keeps nothing it outgrew, as a line past its chunk is (D139),
+  and charged at that bound with the unit — drawn with it before the copy by a
+  pass (D158), a term beside it in a query's plan (D160) — so the floor
+  refuses what one reader cannot hold (`KD196`).
+- **A row's excess is drawn exactly, and a line's rows are a reader's term**:
+  an `X''` string writes four bytes a hex digit, and a bare number in a text
+  or integer column as many digits as its value has, so no multiple of a
+  tuple, and no term a column, bounds what a tuple or a line of them writes.
+  The excess of a row over twice its tuple is sized from the lexed tuple and
+  drawn before the row is written, held or within its chunk, a draw that
+  would wait giving up what it holds and reading it again (D158), so nothing
+  waits holding a unit or a chunk. The rows a line within its chunk writes,
+  at most twice the chunk term but for that excess, are charged to each
+  reader of a run, not left to the reserve (D3) (`KD197`). Rejected: refusing
+  a row past twice its tuple, which a restore reads; a static bound of four
+  times the unit and a term a column, charging every real dump's unit for
+  forms it never holds and bounding no line.
 - **A statement is bounded as a `COPY` line is**: a restore's psql collects a
   whole statement before sending it, and the server takes a query message of at
   most about `MaxAllocSize`, so a restore refuses a longer statement and every
@@ -436,3 +449,9 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     ships: the row in a mapping grown as a long line's, charged at twice its
     unit with it by a pass's draw and a query's plan, the bound pinned by a
     test; `long-line-resident`'s `insert` legs re-taken as its evidence.
+13. **A row's excess drawn and a line's rows charged**, admitted after the
+    spec and taken after 12, before 7, whose workers each hold both: a row's
+    bytes past twice its tuple sized from the lexed tuple and drawn before it
+    is written, held or within its chunk, a draw that would wait giving up
+    what it holds; and the rows a line within its chunk writes charged to each
+    reader of a run at twice the chunk term.

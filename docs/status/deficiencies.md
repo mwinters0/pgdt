@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD196 -->
+rather than being deleted. <!-- deficiency-watermark: KD197 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -662,3 +662,11 @@ than reading as a phase nobody has sliced.
   outgrown blocks pass `RETAINED_BOUND` (`measurements.md`,
   `long-line-resident`). **(b) owned by P8**: 8.12. Detail:
   `crates/pgdt-dump/src/scan/run.rs`.
+
+- **KD197** — what a run writes of a tuple has no bound in the tuple: an
+  `X''` string writes four bytes a hex digit and a bare number in a text or
+  integer column as many digits as its value has, so a held tuple's row can
+  pass twice its unit, the charge `KD196` is closed by, and a line within its
+  chunk writes rows no draw and no reader's term charges, up to twice the line
+  for every other form and unbounded for those two. **(b) owned by P8**:
+  8.13. Detail: `crates/pgdt-dump/src/scan/run.rs`.

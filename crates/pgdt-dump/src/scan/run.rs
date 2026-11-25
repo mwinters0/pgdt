@@ -556,7 +556,7 @@ impl Findings {
 // deficiency: KD196 — a tuple held past its chunk is charged once, as a line
 // (`docs/design/decisions.md`, "D164" and "D173"), but its row is written
 // here beside it, 65/64 of it for a literal of 64-byte lines and at most
-// twice it, in a `Vec` grown by doubling and kept to the run's end. So a pass holds
+// twice it but for KD197's forms, in a `Vec` grown by doubling and kept to the run's end. So a pass holds
 // the unit and this buffer's capacity, its last growth holding the block it
 // outgrew and that block's copy at once, and under `pgdt`'s purge delay the
 // blocks it outgrew besides; a query holds the row beside the unit and its
@@ -583,6 +583,18 @@ struct WrittenAt {
     vertical_tab: Option<u64>,
 }
 
+// deficiency: KD197 — every tuple a line closes is written here before any
+// is handed out, so this holds the line's rows, up to twice the line, which
+// no draw charges within a chunk (`ChunkCarry::charge_absorbing`) and no
+// reader's term carves. And two forms pass twice their tuple: an `X''` string
+// writes four bytes a hex digit (`insert/transcode.rs`, `hex`), and a bare
+// number in a text or integer column every digit of its value, up to
+// `NUMERIC_INTEGER_DIGITS_MAX` and `NUMERIC_DSCALE_MAX` a field
+// (`insert/number.rs`, `assign`), so `(1e131071),` writes 131,072 bytes of 11
+// and a line of them has no bound. The fix: a row's excess over twice its
+// tuple sized from the lexed tuple and drawn before it is written, a draw that
+// would wait giving up what it holds (D158), and a line's rows a term of each
+// reader of a run at twice the chunk term.
 impl Written {
     /// Write `tuple`, of a statement laid out as `layout`, as a row in
     /// `run`'s columns, and say where it lies — or, nothing written, why its
