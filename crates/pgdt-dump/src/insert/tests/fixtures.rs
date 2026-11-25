@@ -5,7 +5,8 @@
 //! set to its schema's `default.sql` at the same major, of one load, but a
 //! table the server answers otherwise (`ANSWERED_OTHERWISE`) and a float's
 //! `-0`, which a restore stores as `0`, and each hand-written dump to the
-//! `COPY` dump of its restore.
+//! `COPY` dump of its restore — each row within [`RUN_ROW_FACTOR`] times its
+//! tuple.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -21,7 +22,7 @@ use super::*;
 use crate::ddl::dump_metadata_from_spans;
 use crate::lex::standard_conforming_strings;
 use crate::map::Builder;
-use crate::scan::{ChunkedScanner, Event, ReadOptions, Scanner, StatementStart};
+use crate::scan::{ChunkedScanner, Event, RUN_ROW_FACTOR, ReadOptions, Scanner, StatementStart};
 
 /// A `TABLE DATA` entry: its schema and name, as its TOC comment gives them.
 type Entry = (String, String);
@@ -263,6 +264,15 @@ fn held(dump: &Path, reference: &Path, expect: &Expect<'_>) -> (usize, usize, us
         let otherwise = expect.answered_otherwise.iter().find(|a| a.0 == name).map(|a| a.1);
         let mut k = 0;
         for (i, (statement, read)) in statements.iter().enumerate() {
+            // A row is within its bound, which a held tuple's is reserved and
+            // charged at (`RUN_ROW_FACTOR`).
+            for (row, tuple) in read.rows.iter().zip(&read.tuples) {
+                let (row, tuple) = (row.as_ref().map_or(0, String::len), tuple.len());
+                assert!(
+                    row as u64 <= RUN_ROW_FACTOR * tuple as u64,
+                    "{shown}: {name}'s statement {i}: a row of {row} bytes from a {tuple}-byte tuple"
+                );
+            }
             let refused = expect.refused.iter().find(|r| r.0 == name && r.1 == i).map(|r| r.2);
             assert_eq!(
                 statement.refused.map(|r| r.construct),

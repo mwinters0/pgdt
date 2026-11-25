@@ -41,7 +41,8 @@ pub mod internal {
     pub use crate::preamble::{Preamble, scan_preamble};
     pub use crate::scan::{
         ChunkCarry, ChunkPass, Drawing, FieldFold, GivenUp, LineMapping, Passes, PieceEndings,
-        RowEnding, ScannerExt, StreamedLine, announce_read_loop, draw_absorbing,
+        RUN_ROW_FACTOR, RowEnding, ScannerExt, StreamedLine, announce_read_loop, draw_absorbing,
+        held_charge,
     };
     /// [`ReadOptions`](crate::ReadOptions) at a line bound, or a run's
     /// checkpoints at a spacing, a test states.

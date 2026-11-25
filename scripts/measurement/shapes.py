@@ -283,6 +283,12 @@ def long_line_jobs(kind: str, length: str) -> tuple[int, ...]:
     return LONG_LINE_JOBS
 
 
+#: The most an `INSERT` run's row is, as a multiple of its tuple, which a
+#: held unit's row is charged at beside it (`pgdt_dump`'s `RUN_ROW_FACTOR`;
+#: `docs/design/decisions.md`, "D187").
+RUN_ROW_FACTOR = 2
+
+
 def long_line_allowance(factors: Mapping[str, Fraction]) -> int:
     """The `--memory` and `pgdump.memory` every `long-line-resident` timed leg
     states: `PARALLEL_BUDGET`'s readers, plus the widest leg's lines held at
@@ -293,9 +299,11 @@ def long_line_allowance(factors: Mapping[str, Fraction]) -> int:
     "D158"): a query's or a filter's its line once plus its kind's factor,
     `factors` holding each planned kind's as its instrument leg read it
     (`LONG_FACTOR_FAMILY`); a parse's at most its line — over a `COPY` kind it
-    streams its line and draws only for the scalar text it collects, and an
-    `INSERT` run's unit is charged whole, as a line ("D164", "D173"). So **it
-    is sized from the largest factor, read rather than restated**.
+    streams its line and draws only for the scalar text it collects. An
+    `INSERT` run's unit is charged whole, as a line ("D164", "D173"), with
+    its row at `RUN_ROW_FACTOR` times it, read as the line is: a parse's
+    alone, a query's at one plus its factor ("D187"). So **it is sized from
+    the largest factor, read rather than restated**.
 
     **Sized off the cluster so that it never binds on the lines.** Inert on
     today's code, which charges no held line. Once the ledger charges one, an
@@ -311,6 +319,8 @@ def long_line_allowance(factors: Mapping[str, Fraction]) -> int:
             if name in LONG_LINE_PLANNED and kind not in factors:
                 raise ValueError(f"no factor was read for {kind}'s {name}")
             charge = 1 + factors[kind] if name in LONG_LINE_PLANNED else Fraction(1)
+            if kind == "insert":
+                charge = 1 + RUN_ROW_FACTOR * charge
             for length in inputs.long_line_lengths(kind):
                 for jobs in long_line_jobs(kind, length):
                     held = max(held, jobs * charge * inputs.long_line_bytes(length))

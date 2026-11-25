@@ -4590,8 +4590,10 @@ readings):
   the row's outgrown blocks under the delay the candidate, unread at a zero
   delay over a query. Its plan charges the unit and a factor of one, two units,
   and it holds about three. A four-partition query holds 3.24 times one's.
-- **So the ledger's charge, the unit once (D164), under-states a parse by its
-  row and the row's growth, and a query by its row** (`KD196`).
+- **So the ledger's charge at `dff6dace`, the unit once (D164), under-states a
+  parse by its row and the row's growth, and a query by its row**, which D187
+  has charged since and maps; this figure's `insert` rows are re-taken as its
+  evidence.
 
 **Against `543e5877`'s**: every one-worker parse cell is higher, by a median
 1.37 MiB and at most 3.05 MiB (bytea's strict parse at 32 MiB), 30 of 36 with

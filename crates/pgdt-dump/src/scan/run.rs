@@ -37,18 +37,20 @@ use std::collections::VecDeque;
 use std::ops::Range;
 
 use pgdt_core::BlockHeader;
+use pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
 use pgdt_model::{
     BlockAddress, FileLine, RowSyntax, RunCheckpoint, StandardStrings, StatementLine,
 };
 
 use crate::ddl::parse_qualified_parts;
 use crate::insert::{
-    Construct, DeclaredColumn, Header, InsertReader, Layout, Refusal, RunColumns, Tuple, Tuples,
-    listed,
+    Construct, DeclaredColumn, Header, InsertReader, Layout, Refusal, RowOut, RunColumns, Tuple,
+    Tuples, listed,
 };
 use crate::lex::{is_space, opens_with_line_comment};
 use crate::map::{parse_toc_header_line, partition_root_marker};
 
+use super::chunked::LineMapping;
 use super::measure::ScannedLine;
 
 /// The start of an `INSERT` run: the line opening its first statement, which
@@ -278,7 +280,16 @@ impl Checkpoint {
 /// (`docs/design/decisions.md`, "D181").
 pub const RUN_CHECKPOINT_SPACING: u64 = 1 << 20;
 
-const INSERT_INTO: &[u8] = b"INSERT INTO ";
+/// **The most a tuple's row is, as a multiple of the tuple**, its `(` to
+/// its `)`, for every form `pg_dump` writes: a byte `COPY TO` escapes, or a
+/// standard string's backslash, written as two, and every other byte of a
+/// value as at most one. Two hand-written forms pass it (`KD197`). A held
+/// tuple's row is reserved and charged at it (`docs/design/decisions.md`,
+/// "D187"); `insert/tests/fixtures.rs`'s `held` holds every fixture's rows
+/// to it.
+pub const RUN_ROW_FACTOR: u64 = 2;
+
+pub(super) const INSERT_INTO: &[u8] = b"INSERT INTO ";
 
 /// `schema.table`, or `table` where no schema qualifies it.
 fn qualified(schema: Option<&str>, table: &str) -> String {
@@ -552,25 +563,45 @@ impl Findings {
     }
 }
 
-/// The rows a run wrote for the tuples one line closed, end to end.
-// deficiency: KD196 — a tuple held past its chunk is charged once, as a line
-// (`docs/design/decisions.md`, "D164" and "D173"), but its row is written
-// here beside it, 65/64 of it for a literal of 64-byte lines and at most
-// twice it but for KD197's forms, in a `Vec` grown by doubling and kept to the run's end. So a pass holds
-// the unit and this buffer's capacity, its last growth holding the block it
-// outgrew and that block's copy at once, and under `pgdt`'s purge delay the
-// blocks it outgrew besides; a query holds the row beside the unit and its
-// batch's copy, which the plan's factor charges (`measurements.md`,
-// `long-line-resident`). The ledger under-states every held unit by it, so the
-// floor (D161) admits a unit one reader cannot hold, and a partitioned query's
-// readers each holding one multiply it. The fix: the row written where growing
-// keeps nothing it outgrew, a mapping as a held line's (D139), and charged at
-// twice its unit beside it, by a pass's draw (D158) and a query's plan (D160).
-#[derive(Debug, Default)]
+/// **The rows a run wrote for the tuples one line closed, end to end**: in
+/// the run's buffer while they fit its chunk, and from the tuple whose row
+/// could take them past it, in a mapping of their own reserved at that row's
+/// bound, [`RUN_ROW_FACTOR`] times its tuple, as a line past its chunk is
+/// ([`LineMapping`]) — so a held tuple's row grows keeping nothing it
+/// outgrew, and is unmapped as the next line is read. What it holds past its
+/// chunk is charged beside the line its reader holds
+/// ([`held_charge`](super::held_charge); `docs/design/decisions.md`, "D187").
+#[derive(Debug)]
 struct Written {
-    row: Vec<u8>,
+    /// The rows while they fit `outgrows`; empty once they are mapped.
+    small: Vec<u8>,
+    /// The rows once one could take them past `outgrows`.
+    mapped: Option<LineMapping>,
+    /// The length past which the rows leave `small`: the chunk its read
+    /// loop asks for.
+    outgrows: usize,
     fields: Vec<u64>,
     refused: Vec<usize>,
+}
+
+impl Default for Written {
+    fn default() -> Self {
+        Self::new(SCAN_CHUNK_DEFAULT_SIZE_BYTES)
+    }
+}
+
+impl RowOut for LineMapping {
+    fn push(&mut self, byte: u8) {
+        self.extend(&[byte]);
+    }
+
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
+        self.extend(bytes);
+    }
+
+    fn written(&self) -> &[u8] {
+        self.as_ref()
+    }
 }
 
 /// Where one tuple's row lies in a run's [`Written`], and its first field
@@ -586,7 +617,8 @@ struct WrittenAt {
 // deficiency: KD197 — every tuple a line closes is written here before any
 // is handed out, so this holds the line's rows, up to twice the line, which
 // no draw charges within a chunk (`ChunkCarry::charge_absorbing`) and no
-// reader's term carves. And two forms pass twice their tuple: an `X''` string
+// reader's term carves. And two forms pass twice their tuple, past the
+// reservation and charge `RUN_ROW_FACTOR` sets: an `X''` string
 // writes four bytes a hex digit (`insert/transcode.rs`, `hex`), and a bare
 // number in a text or integer column every digit of its value, up to
 // `NUMERIC_INTEGER_DIGITS_MAX` and `NUMERIC_DSCALE_MAX` a field
@@ -596,6 +628,11 @@ struct WrittenAt {
 // would wait giving up what it holds (D158), and a line's rows a term of each
 // reader of a run at twice the chunk term.
 impl Written {
+    /// No rows, leaving its buffer for a mapping past `outgrows` bytes.
+    fn new(outgrows: usize) -> Self {
+        Self { small: Vec::new(), mapped: None, outgrows, fields: Vec::new(), refused: Vec::new() }
+    }
+
     /// Write `tuple`, of a statement laid out as `layout`, as a row in
     /// `run`'s columns, and say where it lies — or, nothing written, why its
     /// row is our shortfall ([`RunColumns::transcode`]). A `\v` refuses no
@@ -607,37 +644,72 @@ impl Written {
         layout: &Layout,
         tuple: &Tuple<'_>,
     ) -> Result<WrittenAt, Refusal> {
-        let (row, fields, refused) = (self.row.len(), self.fields.len(), self.refused.len());
-        let vertical_tab = match run.transcode(layout, tuple, &mut self.row, &mut self.refused) {
+        self.reserve((tuple.end - tuple.start).saturating_mul(RUN_ROW_FACTOR as usize));
+        let (row, fields, refused) = (self.bytes().len(), self.fields.len(), self.refused.len());
+        let written = match &mut self.mapped {
+            Some(mapped) => run.transcode(layout, tuple, mapped, &mut self.refused),
+            None => run.transcode(layout, tuple, &mut self.small, &mut self.refused),
+        };
+        let vertical_tab = match written {
             Ok(()) => None,
             Err(Refusal { construct: Construct::VerticalTab, at }) => Some(at as u64),
             Err(refusal) => {
-                self.row.truncate(row);
+                self.truncate(row);
                 self.refused.truncate(refused);
                 return Err(refusal);
             }
         };
         self.fields.extend(layout.fields(tuple).map(|at| at as u64));
         Ok(WrittenAt {
-            row: row..self.row.len(),
+            row: row..self.bytes().len(),
             fields: fields..self.fields.len(),
             refused: refused..self.refused.len(),
             vertical_tab,
         })
     }
 
+    /// Make room for a row of at most `row` bytes: where that could take
+    /// the rows past their chunk, they move to a mapping reserved for them
+    /// and it, which later rows of the line are written into too.
+    fn reserve(&mut self, row: usize) {
+        if self.mapped.is_none() && self.small.len().saturating_add(row) > self.outgrows {
+            let capacity = self.small.len().saturating_add(row);
+            self.mapped = Some(LineMapping::reserving(capacity, &self.small));
+            self.small.clear();
+        }
+    }
+
+    /// The rows written, end to end.
+    fn bytes(&self) -> &[u8] {
+        match &self.mapped {
+            Some(mapped) => mapped.as_ref(),
+            None => &self.small,
+        }
+    }
+
+    /// Drop every row byte past the first `len`.
+    fn truncate(&mut self, len: usize) {
+        match &mut self.mapped {
+            Some(mapped) => mapped.truncate(len),
+            None => self.small.truncate(len),
+        }
+    }
+
     /// The row written at `at`.
     fn at(&self, at: &WrittenAt) -> RunRow<'_> {
         RunRow {
-            raw: &self.row[at.row.clone()],
+            raw: &self.bytes()[at.row.clone()],
             fields: &self.fields[at.fields.clone()],
             refused: &self.refused[at.refused.clone()],
             vertical_tab: at.vertical_tab,
         }
     }
 
+    /// Drop the rows, unmapping a mapping and keeping the buffer short ones
+    /// reuse.
     fn clear(&mut self) {
-        self.row.clear();
+        self.small.clear();
+        self.mapped = None;
         self.fields.clear();
         self.refused.clear();
     }
@@ -787,6 +859,13 @@ impl Run {
             statementless: false,
             blank: None,
         }
+    }
+
+    /// The same run, its rows leaving its buffer for a mapping where they
+    /// could pass `chunk` bytes, its read loop's chunk ([`Written`]).
+    pub fn chunked(mut self, chunk: usize) -> Self {
+        self.written.outgrows = chunk;
+        self
     }
 
     /// The `standard_conforming_strings` its values are read under.
@@ -1110,5 +1189,17 @@ impl Run {
     pub fn row(&self) -> Option<Result<RunRow<'_>, Unwritten>> {
         let current = self.current.as_ref()?;
         Some(current.as_ref().map(|at| self.written.at(at)).map_err(|unwritten| *unwritten))
+    }
+}
+
+// After every reader's keyword, `emitter_register.py` reading this file to
+// its first `#[cfg(test)]`.
+#[cfg(test)]
+impl Run {
+    /// The row bytes it keeps allocated, its buffer's capacity and what it
+    /// maps ([`Written`]).
+    pub fn written_allocated(&self) -> (usize, Option<usize>) {
+        let written = &self.written;
+        (written.small.capacity(), written.mapped.as_ref().map(LineMapping::mapped))
     }
 }

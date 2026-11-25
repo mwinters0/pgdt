@@ -392,6 +392,78 @@ async fn a_charge_counts_only_lines_the_read_can_hold() {
     assert_eq!(table.line_charge(reads(CHUNK), &tested).unwrap(), line, "its filter reads `a`");
 }
 
+/// `public.t`, an `integer` beside a `text`, as an `INSERT` run of three
+/// statements, the second's literal `lines` lines of 64 bytes: a dump held in
+/// memory, and that tuple's unit, its `(` to the LF ending its statement,
+/// which its scanner holds whole.
+fn long_tuple(lines: usize) -> (Arc<dyn ByteRangeSource>, u64) {
+    let literal = format!("{}\n", "x".repeat(63)).repeat(lines);
+    let file = format!(
+        "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
+         INSERT INTO public.t VALUES (1, 'short');\n\
+         INSERT INTO public.t VALUES (2, '{literal}');\n\
+         INSERT INTO public.t VALUES (3, 'short');\n\n"
+    );
+    let unit = format!("(2, '{literal}');\n").len() as u64;
+    (Arc::new(Memory(Bytes::from(file))), unit)
+}
+
+/// **A tuple held past its chunk is charged with the row it is written as**
+/// (`docs/design/decisions.md`, "D187"): its unit, and its row at twice it
+/// read as a line is — a query's at its factor, `text`'s one, and a pass's
+/// alone — whatever the read decodes, its scanner holding the unit and
+/// writing the row whatever is projected. A query planned at a floor of
+/// that charge reads every row and one a byte under it is refused before it
+/// reads; a mapping pass under a floor of three units maps it, and one a byte
+/// under is refused at the unit's draw, naming its `(`.
+#[tokio::test]
+async fn a_held_tuple_is_charged_with_the_row_it_is_written_as() {
+    let (source, unit) = long_tuple(256);
+    assert!(unit > 8 * CHUNK as u64);
+    let table = settled(Arc::clone(&source), "public.t", CHUNK, &arranged(1)).await;
+    let every = QueryOptions::default();
+    let charge = table.line_charge(reads(CHUNK), &every).unwrap();
+    assert_eq!(charge, unit + 2 * (2 * unit), "the unit, its row and the row's copy");
+    let narrow = QueryOptions { projection: Some(vec!["a".into()]), ..every.clone() };
+    assert_eq!(table.line_charge(reads(CHUNK), &narrow).unwrap(), 3 * unit, "{narrow:?}");
+    let counted = QueryOptions { projection: Some(Vec::new()), ..every.clone() };
+    assert_eq!(table.line_charge(reads(CHUNK), &counted).unwrap(), 3 * unit, "no field read");
+
+    let at = table.plan(reads(CHUNK), every.clone(), &pgdt_fixtures::floored(charge)).unwrap();
+    let batches: Vec<_> = at.stream(0, 8192).map(Result::unwrap).collect().await;
+    let batch = joined(&batches);
+    assert_eq!(batch.num_rows(), 3, "at the floor, admitted alone");
+    assert_eq!(batch.column(1).as_string_view().value(1).len() as u64, unit - 9, "its literal");
+    let under = pgdt_fixtures::floored(charge - 1);
+    let refused = table.plan(reads(CHUNK), every, &under).map(|_| ()).unwrap_err();
+    assert!(
+        matches!(refused, pgdt_core::Error::LineOutgrowsMemory { needs, .. } if needs == charge),
+        "{refused}"
+    );
+
+    let mapped = |holds| {
+        let source = Arc::clone(&source);
+        async move {
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+            let (extent, typed) = (ScanExtent::UntilTargetSettled, SchemaMode::Typed);
+            let arrangement = pgdt_fixtures::floored(holds);
+            let token = CancellationToken::new();
+            let read = reads(CHUNK);
+            Table::settle(opened, &selector("public.t"), read, &arrangement, extent, typed, &token)
+                .await
+                .map(|table| table.is_some())
+        }
+    };
+    assert!(mapped(3 * unit).await.unwrap(), "the pass draws the unit and its row");
+    let refused = mapped(3 * unit - 1).await.unwrap_err();
+    let pgdt_core::Error::LineOutgrowsMemory { offset, needs, .. } = refused else {
+        panic!("not refused for memory: {refused}");
+    };
+    let before = "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
+                  INSERT INTO public.t VALUES (1, 'short');\nINSERT INTO public.t VALUES ";
+    assert_eq!((offset, needs), (before.len() as u64, 3 * unit), "the unit's `(`");
+}
+
 /// The tables of the `types` fixture whose lines a four-byte chunk holds
 /// past its term, among them each kind of factor: text and `bytea` one, an
 /// array's, a `jsonb`'s, a nested value's and a multirange's, which no dump

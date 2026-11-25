@@ -16,7 +16,7 @@
 
 use pgdt_core::internal::BareNumber;
 
-use super::{Construct, Header, Refusal, Tuple, Value, transcode};
+use super::{Construct, Header, Refusal, RowOut, Tuple, Value, transcode};
 
 /// **A column a run's table declares**, as the DDL its pass holds declares
 /// it, in the order the server gives them: its name, whether it is generated,
@@ -164,7 +164,7 @@ impl RunColumns {
         &self,
         layout: &Layout,
         tuple: &Tuple<'_>,
-        out: &mut Vec<u8>,
+        out: &mut impl RowOut,
         refused: &mut Vec<usize>,
     ) -> Result<(), Refusal> {
         for &position in &layout.generated {

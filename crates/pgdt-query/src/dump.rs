@@ -407,7 +407,9 @@ impl Table {
     /// ([`BlockRecord::longest_line`](pgdt_model::BlockRecord::longest_line)) —
     /// never a block whose every row group its filter prunes, nor one whose
     /// batch and filter read no field, its long rows streamed — and what the
-    /// query's batch decodes beside it, its one factor; or nothing where that
+    /// query's batch decodes beside it, its one factor, an `INSERT` run's
+    /// with the rows it writes beside it (`docs/design/decisions.md`,
+    /// "D187"); or nothing where that
     /// line fits its chunk, no reader holding it past its chunk term. What a
     /// caller hands
     /// [`ArrangementRequest::line_charge`](pgdt_io::ArrangementRequest::line_charge)

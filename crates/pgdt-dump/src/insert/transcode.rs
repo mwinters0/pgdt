@@ -5,7 +5,7 @@
 use pgdt_core::internal::{BareNumber, hex_val};
 
 use super::number::{Assigned, assign};
-use super::{Construct, Refusal, Text, Tuple, Value};
+use super::{Construct, Refusal, RowOut, Text, Tuple, Value};
 
 /// Append the fields of `tuple` that `columns` names, each by its position
 /// and its column's class, to `out` as one `COPY`-text row in that order:
@@ -23,7 +23,7 @@ use super::{Construct, Refusal, Text, Tuple, Value};
 pub(crate) fn transcode(
     tuple: &Tuple<'_>,
     columns: impl IntoIterator<Item = (usize, BareNumber)>,
-    out: &mut Vec<u8>,
+    out: &mut impl RowOut,
     refused: &mut Vec<usize>,
 ) -> Result<(), Refusal> {
     // The first field holding a `\v`.
@@ -92,7 +92,7 @@ const fn copy_escape(b: u8) -> Option<u8> {
 }
 
 /// Append a value's bytes escaped as `COPY TO` escapes them.
-fn push_copy(out: &mut Vec<u8>, bytes: &[u8]) {
+fn push_copy(out: &mut impl RowOut, bytes: &[u8]) {
     let mut from = 0;
     for (k, &b) in bytes.iter().enumerate() {
         if let Some(escaped) = copy_escape(b) {
@@ -105,7 +105,7 @@ fn push_copy(out: &mut Vec<u8>, bytes: &[u8]) {
 }
 
 /// A standard string's content: `''` is a quote, and nothing else escapes.
-fn standard(content: &[u8], out: &mut Vec<u8>) {
+fn standard(content: &[u8], out: &mut impl RowOut) {
     let mut rest = content;
     while let Some(k) = memchr::memchr(b'\'', rest) {
         push_copy(out, &rest[..=k]);
@@ -122,7 +122,7 @@ fn hex_digits(bytes: &[u8], at: usize, n: usize) -> Option<u32> {
 
 /// A code point appended as UTF-8, where the server takes one
 /// (`is_valid_unicode_codepoint`, surrogates paired before).
-fn push_code_point(out: &mut Vec<u8>, c: u32) -> Option<()> {
+fn push_code_point(out: &mut impl RowOut, c: u32) -> Option<()> {
     let c = char::from_u32(c).filter(|&c| c != '\0')?;
     push_copy(out, c.encode_utf8(&mut [0; 4]).as_bytes());
     Some(())
@@ -145,7 +145,7 @@ const fn low_surrogate(c: u32) -> bool {
 /// `vertical_tab` saying it was met.
 fn escape_string<'a>(
     pieces: impl Iterator<Item = &'a [u8]>,
-    out: &mut Vec<u8>,
+    out: &mut impl RowOut,
     vertical_tab: &mut bool,
 ) -> Option<()> {
     let mark = out.len();
@@ -223,7 +223,7 @@ fn escape_string<'a>(
         }
     }
     if verify {
-        let value = &out[mark..];
+        let value = &out.written()[mark..];
         if value.contains(&0) || std::str::from_utf8(value).is_err() {
             return None;
         }
@@ -237,7 +237,7 @@ fn escape_string<'a>(
 fn unicode<'a>(
     pieces: impl Iterator<Item = &'a [u8]>,
     escape: u8,
-    out: &mut Vec<u8>,
+    out: &mut impl RowOut,
 ) -> Option<()> {
     let mut high: Option<u32> = None;
     for s in pieces {
@@ -286,11 +286,11 @@ fn unicode<'a>(
 
 /// An `X''` string's content: each hex digit four binary digits, which is
 /// what `COPY` writes of the bit string the server makes of it.
-fn hex<'a>(pieces: impl Iterator<Item = &'a [u8]>, out: &mut Vec<u8>) -> Option<()> {
+fn hex<'a>(pieces: impl Iterator<Item = &'a [u8]>, out: &mut impl RowOut) -> Option<()> {
     for piece in pieces {
         for &b in piece {
             let v = hex_val(b)?;
-            out.extend((0..4).rev().map(|bit| if v >> bit & 1 == 1 { b'1' } else { b'0' }));
+            out.extend_bytes((0..4).rev().map(|bit| if v >> bit & 1 == 1 { b'1' } else { b'0' }));
         }
     }
     Some(())

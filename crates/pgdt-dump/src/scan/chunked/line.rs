@@ -175,6 +175,17 @@ impl LineMapping {
         return self.bytes.capacity();
     }
 
+    /// Drop every written byte past the first `len`, keeping what is
+    /// mapped.
+    pub fn truncate(&mut self, len: usize) {
+        #[cfg(target_os = "linux")]
+        {
+            self.len = self.len.min(len);
+        }
+        #[cfg(not(target_os = "linux"))]
+        self.bytes.truncate(len);
+    }
+
     /// The step the mapping grows in and its start is aligned to; a byte
     /// where it is a `Vec`.
     pub fn step() -> usize {

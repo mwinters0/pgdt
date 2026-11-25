@@ -145,29 +145,38 @@ class LongLineResident(unittest.TestCase):
         # `MaxAllocSize - 1`, `MaxAllocSize` being `0x3fffffff`.
         self.assertEqual(inputs.LONG_LINE_BOUND, 0x3FFFFFFF - 1)
 
+    def test_a_run_s_row_factor_mirrors_the_scanner_s(self):
+        run = (config.REPO / "crates/pgdt-dump/src/scan/run.rs").read_text()
+        self.assertIn(f"pub const RUN_ROW_FACTOR: u64 = {shapes.RUN_ROW_FACTOR};", run)
+
     def test_the_allowance_holds_the_widest_legs_lines_at_their_charge(self):
         mib = 1 << 20
         # The largest factor's kind, one line at the bound at one partition,
         # at its line and its factor: more than four lines of a query's at
-        # once, or its own 512 MiB line.
-        widest = (1 + self.FACTORS["textarray"]) * inputs.LONG_LINE_BOUND
-        self.assertGreater(widest, 4 * 2 * 512 * mib)
+        # once, or its own 512 MiB line — four `insert` units among them, each
+        # with its row at twice it at one and its factor (D187).
+        widest_factors = self.FACTORS | {"textarray": Fraction(11)}
+        widest = (1 + widest_factors["textarray"]) * inputs.LONG_LINE_BOUND
+        insert = 4 * (1 + shapes.RUN_ROW_FACTOR * (1 + self.FACTORS["insert"])) * 512 * mib
+        self.assertGreater(widest, insert)
         self.assertEqual(
-            shapes.long_line_allowance(self.FACTORS),
+            shapes.long_line_allowance(widest_factors),
             memory_model.stated_allowance(shapes.PARALLEL_BUDGET + widest),
         )
-        # Where every factor is small, four lines of the text query at four
-        # partitions, each at its line and its factor of one.
+        # Where every factor is small, four units of the `insert` query at
+        # four partitions, each its unit and its row at twice it, past four
+        # lines of the text query at its factor of one.
         small = dict.fromkeys(self.FACTORS, Fraction(0)) | {"text": Fraction(1)}
         self.assertEqual(
             shapes.long_line_allowance(small),
-            memory_model.stated_allowance(shapes.PARALLEL_BUDGET + 4 * 2 * 512 * mib),
+            memory_model.stated_allowance(shapes.PARALLEL_BUDGET + 4 * 3 * 512 * mib),
         )
-        # A parse's charge is its line alone: no factor, four lines.
+        # A parse's charge is its line alone, no factor, but for a run's
+        # unit, charged with its row: four units at three times each.
         none = dict.fromkeys(self.FACTORS, Fraction(0))
         self.assertEqual(
             shapes.long_line_allowance(none),
-            memory_model.stated_allowance(shapes.PARALLEL_BUDGET + 4 * 512 * mib),
+            memory_model.stated_allowance(shapes.PARALLEL_BUDGET + 4 * 3 * 512 * mib),
         )
         # `int8array`'s line at the bound, at its factor, where it binds.
         bound = self.FACTORS | {"int8array": Fraction(11)}

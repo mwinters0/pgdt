@@ -13,7 +13,11 @@ use bytes::Bytes;
 
 use self::line::CarriedLine;
 pub use self::line::LineMapping;
-use super::{EndingScan, Event, RUN_CHECKPOINT_SPACING, RowEnding, RunRow, Scanner, Unwritten};
+use super::run::INSERT_INTO;
+use super::{
+    EndingScan, Event, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RowEnding, RunLine, RunRow, Scanner,
+    Unwritten,
+};
 use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
 use pgdt_core::{Error, LINE_BOUND, Result};
@@ -104,7 +108,8 @@ pub enum ChunkPass {
 /// **What it holds past its chunk is drawn from the run's ledger**, where its
 /// read loop is handed one, before each chunk is absorbed ([`draw_absorbing`]), and dropped and read again
 /// where an earlier line needs the room ([`give_up`](Self::give_up))
-/// (`docs/design/decisions.md`, "D157", "D158").
+/// (`docs/design/decisions.md`, "D157", "D158") — with the rows an `INSERT`
+/// run writes beside a line of it ([`writes_rows`](Self::writes_rows), "D187").
 ///
 /// **A unit its scanner holds is carried with the lines after it**
 /// (`Scanner::hold`), so the buffer the scanner reads the unit's next
@@ -149,6 +154,9 @@ pub struct ChunkCarry {
     streams: bool,
     /// The field of a streamed row its fold holds whole, until it ends.
     field: CarriedLine,
+    /// Whether the line carried into the next chunk may write an `INSERT`
+    /// run's rows beside it, as its scanner last said.
+    run_line: RunLine,
 }
 
 /// **What a carry's last chunk left for the next**: nothing, a line in exactly
@@ -392,10 +400,26 @@ fn held_alone(bytes: u64) -> u64 {
     bytes
 }
 
+/// **What a reader holding `held` bytes past its chunk is charged**,
+/// `charged` its charge for a line its reader reads: that, or where the line
+/// writes an `INSERT` run's rows ([`ChunkCarry::writes_rows`]), the bytes
+/// held and the rows its reader reads in their place, charged as that line,
+/// at [`RUN_ROW_FACTOR`] times the bytes held — so a pass draws three times
+/// a held unit, and a query a held unit and twice it at its factor
+/// (`docs/design/decisions.md`, "D187"). The one formula a read loop's draw
+/// and a query's line charge are read off.
+pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
+    match rows {
+        true => held.saturating_add(charged(held.saturating_mul(RUN_ROW_FACTOR))),
+        false => charged(held),
+    }
+}
+
 /// **Draw from `drawing` what `carry` holds past its chunk once it absorbs
 /// `chunk`**, the bytes a read loop read from `read_pos`, ending the file
 /// where `eof`, before it absorbs them, a streamed row's fields folded by
-/// `fold` (`docs/design/decisions.md`, "D157", "D158"): the line it carries,
+/// `fold` (`docs/design/decisions.md`, "D157", "D158"), and an `INSERT`
+/// run's rows beside it ([`held_charge`], "D187"): the line it carries,
 /// or the field of a streamed row `fold` holds whole, keyed by where that
 /// starts ([`ChunkCarry::holding_from`]), or nothing, which returns the last
 /// draw.
@@ -443,7 +467,7 @@ pub async fn draw_absorbing(
         holder.release();
         return Ok(());
     }
-    let charge = charged(held);
+    let charge = held_charge(held, carry.writes_rows(), charged);
     let len = chunk.len();
     if admitted(holder, start, charge, chunk).await? == Admission::GiveUp {
         let given = carry.give_up();
@@ -501,6 +525,7 @@ impl ChunkCarry {
             tail: Vec::new(),
             streams: false,
             field: CarriedLine::new(chunk_size),
+            run_line: RunLine::No,
         }
     }
 
@@ -510,6 +535,19 @@ impl ChunkCarry {
         match self.left {
             Leftover::Streamed(row) => row.len as usize,
             _ => self.carried_line().len(),
+        }
+    }
+
+    /// **Whether the line it carries into the next chunk writes an `INSERT`
+    /// run's rows beside it**, which what it holds past its chunk is then
+    /// charged with ([`held_charge`]): a run's, or, outside a block and a
+    /// run, one opening `INSERT INTO` — a line past its chunk holding its
+    /// first bytes (`docs/design/decisions.md`, "D187").
+    pub fn writes_rows(&self) -> bool {
+        match self.run_line {
+            RunLine::No => false,
+            RunLine::Run => true,
+            RunLine::Opens => self.carried_line().starts_with(INSERT_INTO),
         }
     }
 
@@ -816,7 +854,7 @@ impl ChunkCarry {
             Leftover::Streamed(row) => row.len as usize,
             _ => 0,
         };
-        let Self { left, line, held, tail, streams, .. } = self;
+        let Self { left, line, held, tail, streams, run_line, .. } = self;
         let (held, line): (&'a Bytes, &'a CarriedLine) = (held, line);
         let scanned = if line_waits || unit { line.bytes() } else { held.as_ref() };
         Passes {
@@ -829,6 +867,7 @@ impl ChunkCarry {
             ended,
             streaming,
             streams,
+            run_line,
             // The carry pass runs to the true end of the file only when
             // nothing of the chunk is left over for the in-place pass.
             line_eof: eof && split == chunk.len(),
@@ -864,6 +903,7 @@ pub struct Passes<'a> {
     left: &'a mut Leftover,
     tail: &'a mut Vec<u8>,
     streams: &'a mut bool,
+    run_line: &'a mut RunLine,
 }
 
 impl<'a> Passes<'a> {
@@ -887,6 +927,12 @@ impl<'a> Passes<'a> {
     /// never streamed.
     pub fn streams(&mut self, streams: bool) {
         *self.streams = streams;
+    }
+
+    /// Say whether the line this chunk leaves for the next may write an
+    /// `INSERT` run's rows, as its scanner stands ([`ChunkCarry::writes_rows`]).
+    pub(crate) fn run_line(&mut self, run_line: RunLine) {
+        *self.run_line = run_line;
     }
 
     /// The bytes `pass` scans, and whether they run to the true end of the
@@ -1037,7 +1083,10 @@ impl ChunkedScanner {
     fn ending(scanner: Scanner, end: Option<u64>, read: ReadOptions) -> Self {
         Self {
             read_pos: scanner.position(),
-            scanner: scanner.held_to(read.line_bound()).spaced(read.checkpoint_spacing()),
+            scanner: scanner
+                .held_to(read.line_bound())
+                .spaced(read.checkpoint_spacing())
+                .chunked(read.chunk()),
             carry: ChunkCarry::new(read.chunk()),
             chunk: Bytes::new(),
             kept: Bytes::new(),
@@ -1200,8 +1249,10 @@ impl ChunkedScanner {
     /// those bytes; the `standard_conforming_strings` reached is kept.
     pub fn skip_to(&mut self, at: u64, line: FileLine) {
         let strings = self.scanner.standard_strings();
-        self.scanner =
-            Scanner::resume(at, None, strings, line).held_to(self.line_bound).spaced(self.spacing);
+        self.scanner = Scanner::resume(at, None, strings, line)
+            .held_to(self.line_bound)
+            .spaced(self.spacing)
+            .chunked(self.chunk_size);
         self.carry = ChunkCarry::new(self.chunk_size);
         self.kept = Bytes::new();
         self.read_pos = at;
@@ -1336,6 +1387,7 @@ impl<'a> ChunkEvents<'a> {
             Some(ChunkPass::InPlace) => {
                 self.passes.consumed_ahead(ChunkPass::InPlace, used, ahead);
                 self.passes.streams(self.scanner.streams_rows());
+                self.passes.run_line(self.scanner.line_kind());
                 (self.span, self.span_eof) = (&[], false);
                 self.pass = None;
                 *self.open = false;

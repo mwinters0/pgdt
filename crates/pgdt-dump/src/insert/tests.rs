@@ -3,6 +3,7 @@ use pgdt_core::internal::BareNumber;
 use pgdt_model::{ColumnDef, DatabaseMetadata};
 
 use super::*;
+use crate::scan::RUN_ROW_FACTOR;
 
 mod columns;
 mod fixtures;
@@ -315,6 +316,17 @@ fn the_forms_between_floor_and_ceiling_read() {
         row("INSERT INTO t VALUES (+1, +1.5e+3, 1_000_000, 1_000.000_1, .5);"),
         "1\t1.5e+3\t1000000\t1000.0001\t.5"
     );
+}
+
+/// **An `X''` string passes a row's bound** ([`RUN_ROW_FACTOR`]; `KD197`):
+/// it writes four bytes a hex digit, so past five digits its row is more
+/// than twice its tuple, and a held one's outgrows its reservation.
+#[test]
+fn a_hex_bit_string_passes_a_row_s_bound() {
+    let tuple = "(X'1F1F1F1F')";
+    let written = row(&format!("INSERT INTO t VALUES {tuple};"));
+    assert_eq!(written, "00011111".repeat(4));
+    assert!(written.len() as u64 > RUN_ROW_FACTOR * tuple.len() as u64);
 }
 
 #[test]

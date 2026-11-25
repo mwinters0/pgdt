@@ -161,7 +161,8 @@ pub(super) fn replay<'a>(
         // width, so it grows only at a block wider than any before.
         let mut split = RowSplit::default();
         // This sub-stream's draws, for one line at a time, each charged its
-        // bytes and the query's decode beside them.
+        // bytes and the query's decode beside them, and a run's rows
+        // (`pgdt_dump::internal::held_charge`).
         let mut holder = ledger.holder();
         let factor = plan.factor();
         let charge = move |held: u64| charged(factor, held);

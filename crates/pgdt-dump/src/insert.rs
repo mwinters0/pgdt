@@ -61,6 +61,51 @@ pub(crate) use read::{InsertReader, Tuples};
 pub(crate) use statement::StatementScan;
 pub(crate) use transcode::transcode;
 
+/// **Where a tuple's row is written**: a run's buffer while its rows fit
+/// their chunk, and past it a mapping of its own, which grows keeping nothing
+/// it outgrew (`docs/design/decisions.md`, "D187"). The transcoder appends
+/// and reads back what it wrote, nothing else.
+pub(crate) trait RowOut {
+    /// Append one byte.
+    fn push(&mut self, byte: u8);
+    /// Append `bytes`.
+    fn extend_from_slice(&mut self, bytes: &[u8]);
+    /// Every byte written so far.
+    fn written(&self) -> &[u8];
+
+    /// Append each of `bytes`.
+    fn extend_bytes(&mut self, bytes: impl IntoIterator<Item = u8>) {
+        bytes.into_iter().for_each(|byte| self.push(byte));
+    }
+
+    /// How many bytes are written.
+    fn len(&self) -> usize {
+        self.written().len()
+    }
+}
+
+impl RowOut for Vec<u8> {
+    fn push(&mut self, byte: u8) {
+        Vec::push(self, byte);
+    }
+
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
+        Vec::extend_from_slice(self, bytes);
+    }
+
+    fn written(&self) -> &[u8] {
+        self
+    }
+
+    fn extend_bytes(&mut self, bytes: impl IntoIterator<Item = u8>) {
+        self.extend(bytes);
+    }
+
+    fn len(&self) -> usize {
+        Vec::len(self)
+    }
+}
+
 /// What a statement says before its rows: the table it names and the columns
 /// it lists, as a `COPY` header says them.
 #[derive(Debug, Clone, PartialEq, Eq)]

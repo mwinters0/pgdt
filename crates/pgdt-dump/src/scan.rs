@@ -57,21 +57,39 @@ use crate::insert::{DeclaredColumn, StatementScan};
 use crate::lex::{Region, opens_with_line_comment, standard_conforming_strings};
 use pgdt_core::{BlockHeader, is_terminator, parse_copy_header};
 use pgdt_core::{Error, LINE_BOUND, LineOf, Result, RowEndingRefusal};
+use pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
 use pgdt_model::internal::BlockIdExt;
 use pgdt_model::{BlockAddress, BlockId, FileLine, RowSyntax, RunCheckpoint, StandardStrings};
 
 pub use self::chunked::{
     ChunkCarry, ChunkEvents, ChunkPass, ChunkedScanner, Drawing, FieldFold, GivenUp, LineMapping,
     Passes, ReadOptions, ScanOptions, Scanned, StreamedLine, announce_read_loop, draw_absorbing,
-    scan,
+    held_charge, scan,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use self::chunked::{with_checkpoint_spacing, with_line_bound};
 pub use self::measure::ScannedLine;
 pub use self::run::{
-    Checkpoint, RUN_CHECKPOINT_SPACING, RunEnd, RunRow, RunStart, RunTuple, StatementEnd,
-    StatementStart, Unwritten,
+    Checkpoint, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RunEnd, RunRow, RunStart, RunTuple,
+    StatementEnd, StatementStart, Unwritten,
 };
+
+/// **Whether a line a read loop carries may write an `INSERT` run's rows**
+/// beside it, as its scanner says at the end of each chunk: a run's line,
+/// one outside a block and a run that opens `INSERT INTO`, or neither — so
+/// what it holds past its chunk is charged with the rows it may write
+/// ([`held_charge`]; `docs/design/decisions.md`, "D187").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum RunLine {
+    /// Neither: a block's, the large-object region's, or a piece's.
+    #[default]
+    No,
+    /// A line of the run the scanner reads.
+    Run,
+    /// A line outside a block and a run, a run's first where it opens
+    /// `INSERT INTO`.
+    Opens,
+}
 
 /// The start of a COPY data block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -544,6 +562,10 @@ pub struct Scanner {
     /// [`RUN_CHECKPOINT_SPACING`], or its read loop's
     /// ([`ReadOptions::checkpoint_spacing`]).
     spacing: u64,
+    /// The chunk past which a run's rows leave their buffer for a mapping:
+    /// [`SCAN_CHUNK_DEFAULT_SIZE_BYTES`], or its read loop's
+    /// ([`ReadOptions::chunk`]).
+    chunk: usize,
 }
 
 impl Default for Scanner {
@@ -568,6 +590,7 @@ impl Scanner {
             longest: NO_ROW,
             entry: None,
             spacing: RUN_CHECKPOINT_SPACING,
+            chunk: SCAN_CHUNK_DEFAULT_SIZE_BYTES,
         }
     }
 
@@ -627,6 +650,7 @@ impl Scanner {
             longest: NO_ROW,
             entry: None,
             spacing: RUN_CHECKPOINT_SPACING,
+            chunk: SCAN_CHUNK_DEFAULT_SIZE_BYTES,
         }
     }
 
@@ -665,6 +689,30 @@ impl Scanner {
             self.state = State::InRun(Box::new(run.spaced(spacing)));
         }
         self
+    }
+
+    /// The same scanner, a run's rows leaving their buffer for a mapping
+    /// where they could pass `chunk` bytes — the run it is resumed in
+    /// included: its read loop's chunk ([`ReadOptions::chunk`];
+    /// `docs/design/decisions.md`, "D187").
+    pub(crate) fn chunked(mut self, chunk: usize) -> Self {
+        self.chunk = chunk;
+        if let State::InRun(run) = self.state {
+            self.state = State::InRun(Box::new(run.chunked(chunk)));
+        }
+        self
+    }
+
+    /// **Whether the line it stands at may write an `INSERT` run's rows**
+    /// beside it, which a read loop holding that line past its chunk charges
+    /// it with ([`held_charge`]): a run's, or, outside a block and a run,
+    /// one opening `INSERT INTO` ([`RunLine`]).
+    pub(crate) fn line_kind(&self) -> RunLine {
+        match self.state {
+            State::InRun(_) => RunLine::Run,
+            State::Outside => RunLine::Opens,
+            State::InCopy { .. } | State::InLargeObjectRegion { .. } => RunLine::No,
+        }
     }
 
     /// The `standard_conforming_strings` the file last stated, `On` before
@@ -1091,7 +1139,7 @@ impl Scanner {
                         && let Some((start, prefix)) =
                             run_target(line, (line_offset, line_at), strings)
                     {
-                        let run = Run::new(&start, prefix).spaced(self.spacing);
+                        let run = Run::new(&start, prefix).spaced(self.spacing).chunked(self.chunk);
                         self.state = State::InRun(Box::new(run));
                         self.longest = NO_ROW;
                         // Read again inside the run, once its reader has
@@ -1251,6 +1299,20 @@ impl Scanner {
                     continue;
                 }
             }
+        }
+    }
+}
+
+// After every reader's keyword, `emitter_register.py` reading this file to
+// its first `#[cfg(test)]`.
+#[cfg(test)]
+impl Scanner {
+    /// The row bytes the open run keeps allocated, its buffer's capacity and
+    /// what it maps — `None` outside a run.
+    pub(crate) fn run_written(&self) -> Option<(usize, Option<usize>)> {
+        match &self.state {
+            State::InRun(run) => Some(run.written_allocated()),
+            _ => None,
         }
     }
 }

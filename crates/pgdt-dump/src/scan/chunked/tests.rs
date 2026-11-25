@@ -1151,3 +1151,79 @@ fn a_unit_past_its_chunk_term_joins_a_read_a_line_at_a_time() {
     assert_eq!(charges, [10, 14, 18], "to each LF of the unit");
     assert!(got.high_water <= 18, "carried {}", got.high_water);
 }
+
+/// A tuple's length, its row, and the row bytes its run kept allocated as it
+/// was handed out ([`Scanner::run_written`]).
+type Seen = (u64, Vec<u8>, (usize, Option<usize>));
+
+/// **A held tuple's row leaves its run's buffer for a mapping reserved at
+/// its bound** (`docs/design/decisions.md`, "D187"): a tuple whose row could
+/// take the rows past their chunk is written into a mapping of twice its
+/// tuple, the buffer kept within the chunk, and the mapping unmapped as the
+/// next line is read, the rows read as at any chunk.
+#[test]
+fn a_held_tuple_s_row_leaves_its_run_s_buffer_for_a_mapping() {
+    let long = "x".repeat(300);
+    let file = format!(
+        "INSERT INTO public.t VALUES (1, 'a');\n\
+         INSERT INTO public.t VALUES (2, '{long}');\n\
+         INSERT INTO public.t VALUES (3, 'b');\n"
+    );
+    let tuples = |chunk: usize| {
+        let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk));
+        let mut seen = Vec::new();
+        while !chunked.at_end() {
+            let mut events = chunked.next_chunk_of(file.as_bytes()).unwrap();
+            while let Some(event) = events.next_event().unwrap() {
+                if let Event::RunTuple(tuple) = event {
+                    let row = events.run_row().unwrap().unwrap().raw.to_vec();
+                    let written = events.scanner().run_written().unwrap();
+                    seen.push((tuple.end - tuple.offset, row, written));
+                }
+            }
+        }
+        seen
+    };
+    let rows = |seen: &[Seen]| seen.iter().map(|(_, row, _)| row.clone()).collect::<Vec<_>>();
+    let whole = tuples(1 << 20);
+    assert_eq!(
+        rows(&whole),
+        [b"1\ta".to_vec(), format!("2\t{long}").into_bytes(), b"3\tb".to_vec()]
+    );
+    assert!(whole.iter().all(|(_, _, (_, mapped))| mapped.is_none()), "within its chunk");
+    let chunk = 16;
+    let held = tuples(chunk);
+    assert_eq!(rows(&held), rows(&whole));
+    for (k, (tuple, _, (small, mapped))) in held.iter().enumerate() {
+        assert!(*small <= chunk, "tuple {k}: a buffer of {small}");
+        match k {
+            1 => assert!(mapped.is_some_and(|m| m as u64 >= 2 * tuple), "tuple {k}: {mapped:?}"),
+            _ => assert_eq!(*mapped, None, "tuple {k}: unmapped"),
+        }
+    }
+}
+
+/// **What a read loop holds past its chunk is charged with the rows a run
+/// writes beside it** ([`held_charge`]; `docs/design/decisions.md`, "D187"):
+/// three times it for a pass, and the held bytes and twice them at a query's
+/// charge — where the line is a run's, or outside a block and a run opens
+/// `INSERT INTO`, and not a block's or another statement's.
+#[test]
+fn a_run_s_held_line_is_charged_with_its_rows() {
+    assert_eq!(held_charge(10, false, |held| held), 10);
+    assert_eq!(held_charge(10, true, |held| held), 30);
+    assert_eq!(held_charge(10, true, |held| 2 * held), 50);
+    let cases: [(&[u8], bool); 4] = [
+        (b"SET x;\nINSERT INTO public.t VALUES (1, 'ab", true),
+        (b"INSERT INTO public.t VALUES (1, 'a');\nINSERT INTO public.t VALUES (2, 'b", true),
+        (b"SET x;\nSELECT 'ab", false),
+        (b"COPY public.t (a) FROM stdin;\nab", false),
+    ];
+    for (bytes, rows) in cases {
+        let mut chunked = ChunkedScanner::new(Scanner::new(), 1 << 10, options(1 << 10));
+        let mut chunk = chunked.feed(Bytes::from_static(bytes), None);
+        while chunk.next_event().unwrap().is_some() {}
+        assert!(chunked.carried() > 0, "{}", String::from_utf8_lossy(bytes));
+        assert_eq!(chunked.carry.writes_rows(), rows, "{}", String::from_utf8_lossy(bytes));
+    }
+}

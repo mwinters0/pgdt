@@ -17,6 +17,7 @@ use pgdt_codec::{
 use pgdt_core::BlockHeader;
 use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
+use pgdt_dump::internal::held_charge;
 use pgdt_io::{ByteRangeSource, Parallelism, Partitioning};
 use pgdt_model::{
     ArrayShape, Block, BlockId, DumpMetadata, Unrepresentable, UnrepresentableTier, union_census,
@@ -180,7 +181,8 @@ fn query_factor(blocks: &BTreeMap<BlockId, PlannedBlock>) -> Option<Factor> {
 /// **What a line holding `held` bytes past its chunk term draws** under a
 /// query's one `factor`: its bytes and what its batch decodes beside them
 /// (`docs/design/decisions.md`, "D159") — the one formula a replay's draw and
-/// its arrangement's line charge are both read off.
+/// its arrangement's line charge are both read off, through
+/// [`held_charge`] where a run's rows are written beside the line.
 pub(in crate::stream) fn charged(factor: Option<Factor>, held: u64) -> u64 {
     held.saturating_add(factor.map_or(0, |f| f.of(held)))
 }
@@ -189,8 +191,9 @@ pub(in crate::stream) fn charged(factor: Option<Factor>, held: u64) -> u64 {
 /// reaches** — a block's own longest, whatever of it the pruning keeps — its pieces
 /// read `chunk` bytes at a time, under the factor `blocks` — `matches`
 /// planned for its query — fold to: what that line draws once it outgrows its
-/// chunk, its length as I71 measures it held whole, and nothing where every
-/// such line fits its chunk, which no reader draws for
+/// chunk, its length as I71 measures it held whole — a run's longest hold
+/// with the rows it writes beside it ([`held_charge`]; "D187") — and nothing
+/// where every such line fits its chunk, which no reader draws for
 /// (`docs/design/decisions.md`, "D160").
 ///
 /// **Only a block whose rows the read holds is charged**: not one whose every
@@ -198,9 +201,11 @@ pub(in crate::stream) fn charged(factor: Option<Factor>, held: u64) -> u64 {
 /// rows, nor one whose batch, static filter and sorted stop read no field
 /// ([`PlannedBlock::reads_fields`]), whose long rows the replay streams
 /// whatever a dynamic filter later reads (`docs/design/decisions.md`,
-/// "D138"). The replay's `reads_no_field` states the same rule off what
-/// `activate` builds from the header, so a header resolving otherwise than
-/// its plan would split them; no test dump does.
+/// "D138") — but an `INSERT` run's, whose units its scanner holds whatever
+/// the read decodes, and whose rows it writes ("D187"). The replay's
+/// `reads_no_field` states the same rule off what `activate` builds from the
+/// header, so a header resolving otherwise than its plan would split them;
+/// no test dump does.
 pub(in crate::stream) fn line_charge(
     blocks: &BTreeMap<BlockId, PlannedBlock>,
     matches: &[Block],
@@ -230,17 +235,18 @@ pub(in crate::stream) fn held_line(
         let at = &block.address.id();
         let reached = kept.get(at).is_none_or(|runs| !runs.iter().all(Range::is_empty));
         let reads = blocks.get(at).is_none_or(PlannedBlock::reads_fields) || stops.contains_key(at);
-        reached && reads
+        reached && (reads || block.syntax.is_insert())
     };
-    // The first of the longest, as a block's own record keeps its first,
-    // where the file holds it.
-    let longest = matches.iter().filter(holds).filter_map(|block| {
-        let line = block.record.longest_line?;
-        Some((block.address.data_offset + line.offset, line.len))
+    // Each block's longest past its chunk, charged with the rows a run's
+    // writes beside it; the first of the dearest, as a block's own record
+    // keeps its first, where the file holds it.
+    let factor = query_factor(blocks);
+    let charges = matches.iter().filter(holds).filter_map(|block| {
+        let line = block.record.longest_line.filter(|line| line.len > chunk as u64)?;
+        let charge = held_charge(line.len, block.syntax.is_insert(), |held| charged(factor, held));
+        Some((block.address.data_offset + line.offset, charge))
     });
-    let (offset, len) =
-        longest.reduce(|first, line| if line.1 > first.1 { line } else { first })?;
-    (len > chunk as u64).then(|| (offset, charged(query_factor(blocks), len)))
+    charges.reduce(|first, line| if line.1 > first.1 { line } else { first })
 }
 
 /// What every plan of `matches`, the blocks a read of `table` in `database`

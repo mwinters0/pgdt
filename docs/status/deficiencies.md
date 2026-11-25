@@ -654,19 +654,11 @@ than reading as a phase nobody has sliced.
   were read. **(c) unowned**; promoted by such runs slowing a parse over a
   complete cache. Detail: `crates/pgdt-mapping/src/backfill.rs`.
 
-- **KD196** — a tuple an `INSERT` run holds past its chunk is charged once, as
-  a line, where the run's read holds beside it the row it is written as, in a
-  buffer grown by doubling, and under the purge delay the blocks that buffer
-  outgrew, so the ledger under-states what a parse or a query holds over a long
-  tuple, the floor admits a unit one reader cannot hold, and at the bound the
-  outgrown blocks pass `RETAINED_BOUND` (`measurements.md`,
-  `long-line-resident`). **(b) owned by P8**: 8.12. Detail:
-  `crates/pgdt-dump/src/scan/run.rs`.
-
 - **KD197** — what a run writes of a tuple has no bound in the tuple: an
   `X''` string writes four bytes a hex digit and a bare number in a text or
   integer column as many digits as its value has, so a held tuple's row can
-  pass twice its unit, the charge `KD196` is closed by, and a line within its
-  chunk writes rows no draw and no reader's term charges, up to twice the line
-  for every other form and unbounded for those two. **(b) owned by P8**:
+  pass twice its tuple, the bound it is charged at beside its unit (D187),
+  and a line within its chunk writes rows no draw and no reader's term
+  charges, up to twice the line for every other form and unbounded for those
+  two. **(b) owned by P8**:
   8.13. Detail: `crates/pgdt-dump/src/scan/run.rs`.

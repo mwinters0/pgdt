@@ -235,27 +235,30 @@ def run_long_line_resident(session: Session) -> str:
       lines were held at once, which the leader's cut decides and nothing here
       assumes.
 
-    **Over `insert` the question is the charge**: its unit, a tuple's `(` to
-    the LF ending it, is held whole past its chunk (D173) and charged as a
-    line, measured to that LF (D164) — the unit once and nothing beside it.
-    What the code holds beside it is the row the run's transcoder writes of
-    it (`Written`, `crates/pgdt-dump/src/scan/run.rs`), its literal and an
-    escape a line, 65/64 of it, in a buffer the run keeps to its end; and in
-    a query that row's copy in its batch and its decode, which the plan's
-    factor bounds. So a parse's or a query's secant past one is not a
-    falsifier but the reading, **the charge under-stating what a run's read
-    holds by its excess**, which a pass reading several runs' units at once
-    multiplies. What would falsify that account:
+    **Over `insert` the question is whether the charge bounds what a run's
+    read holds**: its unit, a tuple's `(` to the LF ending it, is held whole
+    past its chunk (D173), measured to that LF (D164), and beside it the row
+    the run's transcoder writes of it, its literal and an escape a line, 65/64
+    of it, in a mapping reserved at twice its tuple and unmapped as the next
+    line is read (`Written`, `crates/pgdt-dump/src/scan/run.rs`; D187); a
+    query holds the row's copy in its batch and its decode besides. The
+    ledger charges the unit and twice it read as a line (`held_charge`): a
+    parse three units, a query one and twice one plus its planned factor. So
+    a parse should hold about one and 65/64 units, flat along the ladder and
+    nothing outgrown under any purge delay, and a query that and its copy.
+    What would falsify that account:
 
     - a one-worker parse or one-partition query over `insert` whose secant is
       under one: the unit is not held whole — an instrument not seeing it,
       before it is a finding;
-    - a one-worker parse over `insert` whose secant is past one plus twice
-      65/64: a term past the unit, its written row and that buffer's
-      doubling, to be named before any charge is set from it;
-    - a one-partition query over `insert` whose secant is past one plus
-      twice 65/64 plus twice one and its planned factor: likewise past the
-      unit, the row, its batch's copy and the decode, each at a doubling.
+    - a one-worker parse over `insert` whose secant is past three, or a
+      one-partition query's past one plus twice one and its planned factor:
+      the charge under-states what one reader holds, a term past the unit,
+      the row and the query's copy and decode, to be named before the charge
+      is moved;
+    - a one-worker parse's residual at 288 MiB or at the bound departing from
+      its 32 MiB one by more than a 32 MiB line: the row's storage still
+      follows a buffer's doubling, or keeps a block it outgrew.
 
     **No gate twin**: the container is headroom (`LONG_LINE_MEMORY`). A kill
     is still a kill, run once on the gate build before the error is raised.

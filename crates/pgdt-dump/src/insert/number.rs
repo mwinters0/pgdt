@@ -11,6 +11,8 @@
 
 use pgdt_core::internal::{BareNumber, NUMERIC_DSCALE_MAX, NUMERIC_INTEGER_DIGITS_MAX};
 
+use super::RowOut;
+
 /// What assigning a bare number to its column gave.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Assigned {
@@ -159,7 +161,7 @@ impl Constant {
 }
 
 /// Write an integer's digits, a zero as `0`.
-fn push_integer(out: &mut Vec<u8>, negative: bool, digits: &[u8]) {
+fn push_integer(out: &mut impl RowOut, negative: bool, digits: &[u8]) {
     if digits.is_empty() {
         out.push(b'0');
         return;
@@ -171,33 +173,33 @@ fn push_integer(out: &mut Vec<u8>, negative: bool, digits: &[u8]) {
 }
 
 /// `token` as spelled, but for a `+`, each `_`, and a zero's `-`.
-fn push_spelled(out: &mut Vec<u8>, token: &[u8], zero: bool) {
+fn push_spelled(out: &mut impl RowOut, token: &[u8], zero: bool) {
     let token = token.strip_prefix(b"+").unwrap_or(token);
     let token = if zero { token.strip_prefix(b"-").unwrap_or(token) } else { token };
-    out.extend(token.iter().filter(|&&b| b != b'_'));
+    out.extend_bytes(token.iter().copied().filter(|&b| b != b'_'));
 }
 
 /// What `numeric_out` writes of the constant: its digits before the point,
 /// a leading zero dropped, and as many after it as its display scale.
-fn push_numeric(out: &mut Vec<u8>, constant: &Constant) {
+fn push_numeric(out: &mut impl RowOut, constant: &Constant) {
     if constant.negative && !constant.zero() {
         out.push(b'-');
     }
     let mark = out.len();
-    out.extend(constant.whole());
+    out.extend_bytes(constant.whole());
     if out.len() == mark {
         out.push(b'0');
     }
     let scale = constant.scale.max(0);
     if scale > 0 {
         out.push(b'.');
-        out.extend((0..scale).map(|k| constant.digit(constant.point + k)));
+        out.extend_bytes((0..scale).map(|k| constant.digit(constant.point + k)));
     }
 }
 
 /// Write `token`, a bare number, as its column of class `class` holds it.
 // pg-refuses: I63 — a constant past the storage format's bounds, whatever its column.
-pub(crate) fn assign(token: &[u8], class: BareNumber, out: &mut Vec<u8>) -> Assigned {
+pub(crate) fn assign(token: &[u8], class: BareNumber, out: &mut impl RowOut) -> Assigned {
     let constant = Constant::read(token);
     let fits_int8 = constant.as_integer().is_some_and(|v| i64::try_from(v).is_ok());
     if !fits_int8 && !constant.stored() {

@@ -1265,7 +1265,9 @@ pass, naming what the rows are read under, and where the table holds
 statistics it pays for those and ends `held_bytes=…`, what they hold; where
 the longest line of the blocks it reads rows of is longer than a read chunk,
 and the query reads a field of them, it pays up front for holding that line
-while its row is decoded, and says so as `line_bytes=…`. A line one reader
+while its row is decoded — an `--inserts` dump's whatever it reads, with the
+`COPY` row each statement's values are written as beside it, at most twice
+the line — and says so as `line_bytes=…`. A line one reader
 could not hold under `--memory` — the allowance less what `pgdt` keeps back,
 one reader's budget and the statistics the pass starts out holding, whatever `--jobs`
 says — is refused for memory, naming where it starts, the bytes it needs and
