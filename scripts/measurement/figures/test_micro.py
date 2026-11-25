@@ -17,6 +17,7 @@ from measurement import staging
 from measurement import timing
 from measurement.builds import image
 from measurement.figures import micro
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class ResumableReader(unittest.TestCase):

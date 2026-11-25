@@ -23,8 +23,8 @@ image — `sudo nerdctl` unless `PGDT_RELEASE_CONTAINER` names another, such as
 **Taking a figure needs two things more**: a container runtime that can build
 the release image, `release/Dockerfile`, in which the harness builds every
 binary it times, and run that image's base, which every figure runs in
-(`sudo nerdctl` unless `PGDT_MEASURE_CONTAINER` names another); and the Rust
-target the resident-set helper `peak-rss` and the instruction counter
+(`docker` unless `PGDT_MEASURE_CONTAINER` names another, such as `sudo
+nerdctl`); and the Rust target the resident-set helper `peak-rss` and the instruction counter
 `count-instructions` are built static for, `rustup target add
 <machine>-unknown-linux-musl`, which the toolchain file already lists for an
 x86-64 host. A sweep's preflight builds the helper and starts it and `pgdt` in
@@ -152,3 +152,24 @@ with a layout assumed under it. A new variable is added to
 `scripts/source_dirs.py`'s `REGISTER` and to this table together, which
 `scripts/test_source_dirs.py` holds, along with every `*_SOURCE_DIR` a
 checked-in file names.
+
+### Measurement locations
+
+`scripts/measure.py` reads and writes outside the repo in places only a machine
+can name, and records no default for any of them. Set them in
+`mise.local.toml` as above:
+
+| Variable | Names | Needed by |
+|---|---|---|
+| `PGDT_MEASURE_CACHE_DIR` | a directory for the generated inputs, kept between sittings; the cold figures read them in place, so a disk, not tmpfs | every sitting, `--count-pair`, `--count-span`, and the profile, heaptrack and callgrind recipes |
+| `PGDT_MEASURE_ALLOC_BUILD_ROOT` | a directory for the harness's own cargo target dirs (the legs, the instrument, the recipes' builds), each a full build | the same |
+| `PGDT_MEASURE_NVME_DIR` | a directory on an NVMe device, the cold-NVMe figures' staging area | a sitting taking a cold-NVMe figure |
+| `PGDT_KOJI_DUMP` | the koji sample: a plain-format `pg_dump` of Fedora's Koji database | `--koji-recipe` |
+| `PGDT_KOJI_XZ` | the koji sample's `.xz` download, one block a stream | a sitting taking the figure that reads `koji_xz` |
+
+Each directory must exist. A sitting, a count pair or a recipe needing one that
+is unset, or that names no such directory or file, is refused before anything
+runs or prints; `--list`, `--stale`, `--check` and `--render` need none. The
+koji sample here is whatever dump you hold: the project's own readings were
+taken on one dump held unchanged, and a newer one differs in size, version
+and content.

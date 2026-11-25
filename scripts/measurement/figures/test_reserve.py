@@ -25,6 +25,7 @@ from measurement.builds import image
 from measurement.builds import leg_binaries
 from measurement.figures import register
 from measurement.figures import reserve
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class Reserve(unittest.TestCase):

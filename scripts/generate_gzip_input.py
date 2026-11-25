@@ -190,7 +190,7 @@ def load_zlib_ng_compat() -> ctypes.CDLL:
     """Fedora's `libz.so.1`, copied out of `FEDORA_IMAGE` once its package's
     version is checked, loaded, and its copy removed: the mapping outlives the
     file."""
-    container = os.environ.get("PGDT_MEASURE_CONTAINER", "sudo nerdctl").split()
+    container = os.environ.get("PGDT_MEASURE_CONTAINER", "docker").split()
     with tempfile.TemporaryDirectory() as tmp:
         ran = subprocess.run(
             [

@@ -32,6 +32,7 @@ from measurement.figures import register
 from measurement.staleness import doc_markers
 from measurement.staleness import outside_sections
 from measurement.staleness import stale
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class Glibc(unittest.TestCase):

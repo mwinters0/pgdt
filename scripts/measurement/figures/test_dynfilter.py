@@ -15,6 +15,7 @@ from measurement import staging
 from measurement import timing
 from measurement.figures import dynfilter
 from measurement.figures import register
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class DynamicFilterFigures(unittest.TestCase):

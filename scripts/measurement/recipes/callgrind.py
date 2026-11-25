@@ -249,11 +249,14 @@ def callgrind_recipe(cfg: config.Config) -> str:
 
 
 def cmd_callgrind() -> int:
+    cfg = config.Config()
+    if config.refused(cfg.location_problems(), "--callgrind-recipe"):
+        return 2
     print(
         "# A callgrind count is not a figure: no medians, no apparatus gate, no\n"
         "# marker in measurements.md. It places a rise `--count-pair` resolved\n"
         "# (decisions.md, \"D108\"), in a runs/ directory. A row's four runs are\n"
         "# minutes each; past ten minutes in all, launch it detached (CLAUDE.md).\n"
     )
-    print(callgrind_recipe(config.Config()))
+    print(callgrind_recipe(cfg))
     return 0

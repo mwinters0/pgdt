@@ -19,6 +19,7 @@ from measurement.figures import gate_table
 from measurement.figures import parallel
 from measurement.figures import register
 from measurement.figures import reserve
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class GateLegs(unittest.TestCase):

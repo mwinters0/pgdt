@@ -384,6 +384,8 @@ def heaptrack_recipe(cfg: config.Config) -> str:
 
 def cmd_heaptrack() -> int:
     cfg = config.Config()
+    if config.refused(cfg.location_problems(), "--heaptrack-recipe"):
+        return 2
     print(
         "# A heaptrack recording is not a figure: no medians, no apparatus gate,\n"
         "# no marker in measurements.md. It is a runs/ artifact read for\n"

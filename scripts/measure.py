@@ -257,6 +257,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 + ". Take the whole doc (`--all`), which re-stamps it, or `--alone` for a "
                 "diagnostic sitting, whose tables come back marked NOT PUBLISHABLE."
             )
+    problems = sitting_location_problems(cfg, figures)
+    if problems:
+        parser.error("this sitting needs what this machine has not named: " + "; ".join(problems))
     # The shipped binary, built in the first second, before the run directory
     # exists, and about provenance rather than existence. `print` rather than
     # the sitting's log, which `emit` has not opened yet — a build that fails
@@ -269,6 +272,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{config.REGISTER_BIN}."
         )
     return emit.emit(cfg, figures)
+
+def sitting_location_problems(cfg: config.Config, figures) -> list[str]:
+    """What the selected figures need that this machine has not named: the
+    cache and the build root always, the NVMe staging area and the koji
+    download where a figure reads them."""
+    problems = cfg.location_problems(nvme=any(f.nvme_inputs for f in figures))
+    wanted = {n for f in figures for n in (*f.cold_inputs, *f.warm_inputs, *f.nvme_inputs)}
+    if "koji_xz" in wanted:
+        problem = config.location_problem(config.KOJI_XZ, config.from_env(config.KOJI_XZ))
+        if problem:
+            problems.append(problem)
+    return problems
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import release
 
 from measurement import config
 from measurement import shapes
 
 
-KOJI_DUMP = config._env("PGDT_KOJI_DUMP", "/mnt/wd12t/fedora/koji/koji-2026-07-23.dump")
 
 
-def koji_recipe(cfg: config.Config, name: str, wrap: bool, jobs: int = shapes.SWEEP_JOBS) -> str:
+def koji_recipe(
+    cfg: config.Config,
+    name: str,
+    wrap: bool,
+    jobs: int = shapes.SWEEP_JOBS,
+    dump: Path = config.placeholder(config.KOJI_DUMP),
+) -> str:
     """The koji invocation, printed rather than run.
 
     koji is deliberately outside the sweep — a different medium, ~54 minutes,
@@ -44,7 +51,7 @@ def koji_recipe(cfg: config.Config, name: str, wrap: bool, jobs: int = shapes.SW
     mounts = (
         f'  -v "{cfg.bin_pgdt}:/pgdt:ro" \\\n'
         f'  -v "{cfg.out_dir}:/out" \\\n'
-        f'  -v "{KOJI_DUMP}:/dump.sql:ro" \\\n'
+        f'  -v "{dump}:/dump.sql:ro" \\\n'
     )
     def leg(container: str, cache: str, log: str) -> str:
         return (
@@ -107,11 +114,17 @@ def koji_recipe(cfg: config.Config, name: str, wrap: bool, jobs: int = shapes.SW
 
 def cmd_koji(wrap: bool, jobs: int) -> int:
     cfg = config.Config()
+    dump = config.from_env(config.KOJI_DUMP)
+    if config.refused(
+        [p for p in [config.location_problem(config.KOJI_DUMP, dump)] if p], "--koji-recipe"
+    ):
+        return 2
+    assert dump is not None
     print(
         "# koji is not part of the sweep: a different medium, ~54 minutes, and a\n"
         "# byte-for-byte regression check rather than a throughput figure. Run this\n"
         "# detached and read it in a later session (CLAUDE.md, \"Long-running processes\").\n"
         f"# The scan below runs at --jobs {jobs}; --koji-jobs states another.\n"
     )
-    print(koji_recipe(cfg, "pgdt-koji", wrap, jobs))
+    print(koji_recipe(cfg, "pgdt-koji", wrap, jobs, dump))
     return 0

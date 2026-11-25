@@ -20,6 +20,7 @@ from measurement import timing
 from measurement.figures import nested
 from measurement.figures import register
 from measurement.figures import throughput
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class Eviction(unittest.TestCase):

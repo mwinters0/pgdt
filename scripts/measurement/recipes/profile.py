@@ -501,6 +501,8 @@ def profile_recipe(cfg: config.Config) -> str:
 
 def cmd_profile() -> int:
     cfg = config.Config()
+    if config.refused(cfg.location_problems(), "--profile-recipe"):
+        return 2
     print(
         "# A profile is not a figure: no medians, no apparatus gate, no marker in\n"
         "# measurements.md. It is a runs/ artifact, read for proportions\n"

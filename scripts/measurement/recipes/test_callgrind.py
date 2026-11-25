@@ -17,6 +17,7 @@ from measurement import host
 from measurement import inputs
 from measurement import shapes
 from measurement.recipes import callgrind
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class CallgrindRecipe(unittest.TestCase):

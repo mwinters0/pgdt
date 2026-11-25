@@ -38,7 +38,7 @@ done: check says exited; then exit 0 = ok, 130 = SIGINT (cache saved, resumable)
 failed: exit nonzero and not 130/143; or log tail has "panicked"/"No space left"
 stuck: progress unchanged across two consecutive fires
 stop: sudo nerdctl stop pgdt-koji     # safe: parse saves cache, same command resumes
-volatile: /dev/shm/pgdt (warm staging, evicted per figure); container pgdt-koji (state lost on prune); /mnt/ssd/fedora/scratch/pgdump_query/measure (kept, but partial figures overwrite)
+volatile: /dev/shm/pgdt (warm staging, evicted per figure); container pgdt-koji (state lost on prune); $PGDT_MEASURE_CACHE_DIR (kept, but partial figures overwrite)
 result: runs/measure-20260829-1407/tables.md — one table per figure
 next: fold tables.md into docs/design/measurements.md per --check consumers, tick 8.3, notes doc
 ---

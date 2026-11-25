@@ -35,6 +35,7 @@ from measurement.figures import register
 from measurement.figures import release_profile
 from measurement.figures import throughput
 from measurement.staleness import doc_markers
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 def write_leg(cfg: "config.Config", leg: str) -> None:

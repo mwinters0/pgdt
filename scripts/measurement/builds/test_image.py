@@ -12,6 +12,7 @@ from measurement import config
 from measurement import host
 from measurement import test_support
 from measurement.builds import image
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class ShippedBinary(unittest.TestCase):

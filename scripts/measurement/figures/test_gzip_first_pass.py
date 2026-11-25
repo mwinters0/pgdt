@@ -25,6 +25,7 @@ from measurement.builds import leg_binaries
 from measurement.figures import declaration
 from measurement.figures import gzip_first_pass
 from measurement.figures import register
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class GzipFirstPass(unittest.TestCase):

@@ -19,6 +19,7 @@ from measurement import timing
 from measurement.builds import image
 from measurement.figures import parallel
 from measurement.figures import reserve
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class KillLicence(unittest.TestCase):

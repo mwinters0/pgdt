@@ -18,6 +18,7 @@ from measurement import parsing
 from measurement import preflight
 from measurement.builds import image
 from measurement.figures import register
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class ApparatusPreflight(unittest.TestCase):

@@ -23,6 +23,7 @@ import importlib
 import pkgutil
 import re
 import release
+import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -34,6 +35,35 @@ from measurement import runspec
 from measurement.builds import image
 from measurement.figures import declaration
 from measurement.figures import register
+
+
+#: A module's stand-in locations, while it runs (`setUpModule`).
+_LOCATIONS: list[tuple[tempfile.TemporaryDirectory, object]] = []
+
+
+def setUpModule() -> None:
+    """Stand in for the machine's locations (`config.LOCATIONS`) with a
+    directory or file of each kind under one temporary root, so a test's
+    `Config()` reads these and never the developer's: the suite runs the same
+    where nothing is named. A module imports this and `tearDownModule`."""
+    root = tempfile.TemporaryDirectory(prefix="pgdt-test-locations-")
+    env = {}
+    for loc in config.LOCATIONS:
+        path = Path(root.name) / loc.var.lower()
+        if loc.kind == "directory":
+            path.mkdir()
+        else:
+            path.touch()
+        env[loc.var] = str(path)
+    patch = unittest.mock.patch.dict("os.environ", env)
+    patch.start()
+    _LOCATIONS.append((root, patch))
+
+
+def tearDownModule() -> None:
+    root, patch = _LOCATIONS.pop()
+    patch.stop()
+    root.cleanup()
 
 
 def harness_modules() -> list[ModuleType]:

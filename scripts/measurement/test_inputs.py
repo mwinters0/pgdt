@@ -7,6 +7,7 @@ import unittest.mock
 
 from measurement import config
 from measurement import inputs
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class Stamps(unittest.TestCase):

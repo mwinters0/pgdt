@@ -365,8 +365,8 @@ def main() -> None:
     else:
         if not args.from_koji.exists():
             raise SystemExit(
-                f"{args.from_koji} does not exist — this leg reads the koji download named in "
-                "CLAUDE.local.md, and PGDT_KOJI_XZ is what points measure.py elsewhere"
+                f"{args.from_koji} does not exist — this leg reads the koji sample's .xz "
+                "download, which PGDT_KOJI_XZ names (CONTRIBUTING.md, \"Measurement locations\")"
             )
         start, end = koji_slice(args.from_koji, args.out, args.streams, args.from_offset)
         print(f"streams {args.streams} from {start} to {end}", file=sys.stderr)

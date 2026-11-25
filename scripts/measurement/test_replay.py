@@ -16,6 +16,7 @@ from measurement import emit
 from measurement import replay
 from measurement import runspec
 from measurement import staging
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class Render(unittest.TestCase):

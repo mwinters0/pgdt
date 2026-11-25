@@ -1,10 +1,19 @@
-"""The harness's configuration: where everything is on this machine, each default overridable by an
-environment variable (`Config`), and the image every figure's binary runs in."""
+"""The harness's configuration: where everything is on this machine (`Config`), and the image
+every figure's binary runs in.
+
+**What only a machine can name has no default** (`LOCATIONS`): the input cache, the NVMe staging
+area, the build root and the koji sample are each a variable a machine sets, usually in
+`mise.local.toml`, listed in `CONTRIBUTING.md`, "Measurement locations". A sitting, a count pair
+or a printed recipe needing one that is unset, or names no such file or directory, is refused
+before anything runs or prints (`location_problems`): a recipe is printed with every path filled
+in, and one it cannot fill is no recipe. The apparatus's own settings -- the size, the memory
+limit, the arms -- keep the defaults that make them the recorded apparatus."""
 
 from __future__ import annotations
 
 import os
 import shlex
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,13 +52,72 @@ def _env(name: str, default: str) -> str:
     return os.environ.get(name, default)
 
 
+@dataclass(frozen=True)
+class Location:
+    """A file or directory only a machine can name: the variable naming it,
+    and what it must be."""
+
+    var: str
+    kind: str  # "directory" or "file"
+    holds: str
+
+
+#: Where generated inputs live and are kept between sittings. Cold figures
+#: read them in place, so it is a disk, not tmpfs.
+CACHE = Location("PGDT_MEASURE_CACHE_DIR", "directory", "the input cache, on the disk the cold figures read")
+#: The cold-NVMe figures' staging area: a second *device*, not a second cache.
+NVME = Location("PGDT_MEASURE_NVME_DIR", "directory", "the cold-NVMe staging area, on an NVMe device")
+#: Where the legs, the instrument and the recipes' builds keep their cargo
+#: target dirs (`image.image_target_dir`).
+ALLOC_BUILDS = Location(
+    "PGDT_MEASURE_ALLOC_BUILD_ROOT", "directory", "the root of the harness's own cargo target dirs"
+)
+#: The koji sample, plain format, which the koji recipe scans.
+KOJI_DUMP = Location("PGDT_KOJI_DUMP", "file", "the koji sample, a plain-format dump")
+#: The koji sample's upstream `.xz` download, one block a stream, which the
+#: `koji_xz` input is cut from (`inputs.KOJI_XZ`).
+KOJI_XZ = Location("PGDT_KOJI_XZ", "file", "the koji sample's multistream .xz download")
+
+LOCATIONS: tuple[Location, ...] = (CACHE, NVME, ALLOC_BUILDS, KOJI_DUMP, KOJI_XZ)
+
+#: Where a reader finds the list, cited by every message naming one.
+LISTED_AT = 'CONTRIBUTING.md, "Measurement locations"'
+
+
+def from_env(loc: Location) -> Path | None:
+    """What `loc`'s variable names, unchecked, or `None` when it is unset."""
+    value = os.environ.get(loc.var)
+    return Path(value) if value else None
+
+
+def location_problem(loc: Location, value: Path | None) -> str | None:
+    """Why `value` cannot stand for `loc`, or `None` when it can."""
+    if value is None:
+        return f"{loc.var} is unset; it names {loc.holds}. Set it ({LISTED_AT})"
+    is_kind = value.is_dir() if loc.kind == "directory" else value.is_file()
+    if not is_kind:
+        return f"{loc.var} is {str(value)!r}, which is not a {loc.kind}; it names {loc.holds}"
+    return None
+
+
+def placeholder(loc: Location) -> Path:
+    """The variable itself, standing in an argv built at import for a value
+    no sitting reaches unset (`measure.sitting_location_problems`)."""
+    return Path(f"${loc.var}")
+
+
+def refused(problems: list[str], what: str) -> bool:
+    """Print each problem as `what`'s refusal; whether there was any."""
+    for problem in problems:
+        print(f"{what} refused: {problem}.", file=sys.stderr)
+    return bool(problems)
+
+
 @dataclass
 class Config:
-    # Where generated inputs live and are kept between sessions. Cold figures
-    # read them in place, so this must be the SSD, not tmpfs.
-    cache_dir: Path = Path(
-        _env("PGDT_MEASURE_CACHE_DIR", "/mnt/ssd/fedora/scratch/pgdump_query/measure")
-    )
+    # Where generated inputs live and are kept between sessions (`CACHE`).
+    # `None` until a machine names it.
+    cache_dir: Path | None = field(default_factory=lambda: from_env(CACHE))
     # tmpfs, for every warm figure.
     warm_dir: Path = Path(_env("PGDT_MEASURE_WARM_DIR", "/dev/shm/pgdt"))
     # A second *device*, not a second cache: the `cold-nvme` regime exists to
@@ -57,9 +125,7 @@ class Config:
     # behind it, so what this path names has to be NVMe and not the SSD
     # `cache_dir` points at. Inputs are copied here from that cache and kept,
     # exactly as they are kept there -- it is disk, not RAM.
-    nvme_dir: Path = Path(
-        _env("PGDT_MEASURE_NVME_DIR", "/var/tmp/pgdump_query/measure")
-    )
+    nvme_dir: Path | None = field(default_factory=lambda: from_env(NVME))
     # A cap on how much of the tmpfs the harness may fill, below the bound
     # `warm_bound` sets by design. It only ever lowers that bound: the room
     # is not grown (`docs/design/measurements.md`, "The apparatus").
@@ -70,7 +136,7 @@ class Config:
     )
     out_dir: Path = Path(_env("PGDT_MEASURE_OUT_DIR", str(REPO / "runs")))
 
-    container: str = _env("PGDT_MEASURE_CONTAINER", "sudo nerdctl")
+    container: str = _env("PGDT_MEASURE_CONTAINER", "docker")
     # **The one image every figure's binary runs in**, the release image's base
     # (`register_image`), so every binary the release image builds runs under
     # the glibc it linked against (`measurements.md`, "The apparatus").
@@ -91,12 +157,7 @@ class Config:
     # shipped build's output path, so building a leg in the shipped build's
     # dir would silently replace `bin_pgdt` and every other figure in the same
     # sweep would be timed under the wrong allocator (`image_target_dir`).
-    alloc_build_root: Path = Path(
-        _env(
-            "PGDT_MEASURE_ALLOC_BUILD_ROOT",
-            "/mnt/ssd/fedora/scratch/pgdump_query/alloc-builds",
-        )
-    )
+    alloc_build_root: Path | None = field(default_factory=lambda: from_env(ALLOC_BUILDS))
 
     # The size of the seven large inputs. 3.00 GiB is the recorded apparatus;
     # anything else marks the run unpublishable.
@@ -120,6 +181,14 @@ class Config:
     # property of the *run* rather than of the selection because of what it
     # makes the tables -- see `unpublishable_reason`.
     alone: bool = False
+
+    def location_problems(self, nvme: bool = False) -> list[str]:
+        """Why this config cannot take a sitting: the cache and the build root
+        always, the NVMe staging area when a figure reads from it."""
+        wanted = [(CACHE, self.cache_dir), (ALLOC_BUILDS, self.alloc_build_root)]
+        if nvme:
+            wanted.append((NVME, self.nvme_dir))
+        return [p for loc, value in wanted if (p := location_problem(loc, value))]
 
     @property
     def unpublishable_reason(self) -> str | None:

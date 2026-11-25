@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import io
+import os
 import unittest
 import unittest.mock
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+import measure
 from measurement import config
 from measurement import inputs
+from measurement.figures import register
+from measurement.recipes import callgrind, heaptrack, koji, profile
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class Apparatus(unittest.TestCase):
@@ -54,6 +61,61 @@ class Apparatus(unittest.TestCase):
             with self.subTest(input=spec.name):
                 self.assertEqual(spec.argv(cfg, Path("/tmp/out.sql"))[-1], "/tmp/out.sql")
 
+
+
+class Locations(unittest.TestCase):
+    """What only a machine can name has no default, and a sitting, a count
+    pair or a recipe needing one unnamed is refused before anything runs."""
+
+    UNSET = {loc.var: "" for loc in config.LOCATIONS}
+
+    def test_no_location_has_a_default(self):
+        with unittest.mock.patch.dict(os.environ, self.UNSET):
+            cfg = config.Config()
+        self.assertEqual((cfg.cache_dir, cfg.nvme_dir, cfg.alloc_build_root), (None, None, None))
+
+    def test_unset_and_the_wrong_kind_are_each_named(self):
+        with TemporaryDirectory() as tmp:
+            self.assertIn("is unset", config.location_problem(config.CACHE, None))
+            self.assertIn("not a directory", config.location_problem(config.CACHE, Path(tmp) / "gone"))
+            self.assertIn("not a file", config.location_problem(config.KOJI_DUMP, Path(tmp)))
+            self.assertIsNone(config.location_problem(config.CACHE, Path(tmp)))
+
+    def test_a_sitting_needs_the_cache_and_the_build_root_and_the_nvme_area_only_when_read(self):
+        with unittest.mock.patch.dict(os.environ, self.UNSET):
+            cfg = config.Config()
+        named = lambda problems: {p.split()[0] for p in problems}  # noqa: E731
+        both = {config.CACHE.var, config.ALLOC_BUILDS.var}
+        self.assertEqual(named(cfg.location_problems()), both)
+        self.assertEqual(named(cfg.location_problems(nvme=True)), both | {config.NVME.var})
+
+    def test_a_figure_reading_the_koji_download_needs_it(self):
+        readers = [f for f in register.FIGURES if "koji_xz" in (*f.cold_inputs, *f.warm_inputs)]
+        others = [f for f in register.FIGURES if f not in readers and not f.nvme_inputs]
+        self.assertTrue(readers)
+        with unittest.mock.patch.dict(os.environ, {config.KOJI_XZ.var: ""}):
+            cfg = config.Config()
+            self.assertEqual(measure.sitting_location_problems(cfg, others[:1]), [])
+            (problem,) = measure.sitting_location_problems(cfg, readers)
+        self.assertIn(config.KOJI_XZ.var, problem)
+
+    def test_a_recipe_needing_an_unnamed_location_prints_nothing_and_fails(self):
+        commands = {
+            "profile": profile.cmd_profile,
+            "heaptrack": heaptrack.cmd_heaptrack,
+            "callgrind": callgrind.cmd_callgrind,
+            "koji": lambda: koji.cmd_koji(False, 8),
+        }
+        for name, command in commands.items():
+            with (
+                self.subTest(recipe=name),
+                unittest.mock.patch.dict(os.environ, self.UNSET),
+                unittest.mock.patch("sys.stdout", io.StringIO()) as out,
+                unittest.mock.patch("sys.stderr", io.StringIO()) as err,
+            ):
+                self.assertEqual(command(), 2)
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("refused", err.getvalue())
 
 if __name__ == "__main__":
     unittest.main()

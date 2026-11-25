@@ -18,6 +18,7 @@ from measurement.builds import image
 from measurement.builds import leg_binaries
 from measurement.figures import release_profile
 from measurement.recipes import profile
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class ProfileRecipe(unittest.TestCase):

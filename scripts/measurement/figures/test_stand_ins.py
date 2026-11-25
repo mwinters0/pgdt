@@ -17,6 +17,7 @@ from measurement.figures import long_line
 from measurement.figures import register
 from measurement.figures import runners
 from measurement.figures import stand_ins
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class StandIns(unittest.TestCase):

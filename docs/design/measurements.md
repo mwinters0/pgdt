@@ -5267,7 +5267,8 @@ Apparatus over every run in this table: CPU stall ≤9.17%, I/O stall ≤6.55%, 
 
 <!-- outside-register: koji — taken at `f5768e7` — nothing in this section is a figure; see "The apparatus" -->
 
-The 784GB real sample (`CLAUDE.local.md` has the path). Roughly an hour on the
+The 784GB real sample, the 2026-07-23 dump `PGDT_KOJI_DUMP` names on the
+machine these readings were taken on (`CLAUDE.local.md`). Roughly an hour on the
 HDD; run it detached per `CLAUDE.md`.
 
 **Nothing in this section is a figure, and that is what licenses the readings

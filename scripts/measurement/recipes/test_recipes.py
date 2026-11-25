@@ -14,6 +14,7 @@ from measurement.recipes import callgrind
 from measurement.recipes import heaptrack
 from measurement.recipes import koji
 from measurement.recipes import profile
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class ReadingsContained(unittest.TestCase):

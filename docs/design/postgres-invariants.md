@@ -2169,9 +2169,11 @@ when `--with-extra-version` is given and as `$PACKAGE_VERSION` when it is not
 neither does on a vanilla build.
 
 **Observed.** Every fixture in `fixtures/` is a Debian (`-trixie`) build and
-carries the parenthetical on both lines; the koji sample, dumped by a build
-that sets no extra version, carries `16.14` on both. Both shapes are in the
-tree.
+carries the parenthetical on both lines. The koji sample — a plain-format
+`pg_dump` of Fedora's Koji database, at `$PGDT_KOJI_DUMP`
+([`../../CONTRIBUTING.md`](../../CONTRIBUTING.md), "Measurement locations") —
+was observed in the copy taken 2026-07-23 by `pg_dump` 16.14, a build that
+sets no extra version: `16.14` on both lines. Both shapes are in the tree.
 
 **Scope limit.** It says nothing about the *content* of the suffix, which is a
 packager's to choose, nor about the two lines agreeing with each other — a
@@ -2179,7 +2181,7 @@ dump taken by a client of a different build than the server writes two
 different strings.
 
 **Verified against.** 13.23, 14.24, 15.19, 16.15, 17.11, 18.6 (Debian PGDG),
-and `pg_dump` 16.14 (koji, no extra version).
+and `pg_dump` 16.14 (the 2026-07-23 koji sample, no extra version).
 
 **Relied on by.** pgdt-dump's `map::toc::version_header_field`, which keeps the rest
 of the line whole but for its surrounding whitespace, and `DatabaseMetadata::{server_version, pg_dump_version}`,
@@ -2191,8 +2193,12 @@ which are reported and never compared or ordered.
 grep -n -A3 'archiveRemoteVersion' \
   "$POSTGRES_<N>_SOURCE_DIR"/src/bin/pg_dump/pg_backup_archiver.c
 head -9 fixtures/16/types/default.sql | grep 'Dumped'
-head -9 /mnt/wd12t/fedora/koji/koji-2026-07-23.dump | grep 'Dumped'
+head -9 "$PGDT_KOJI_DUMP" | grep 'Dumped'
 ```
+
+A koji sample other than the 2026-07-23 one prints the versions of whatever
+build took it; the claim holds if neither line is a bare number the build did
+not write.
 
 ---
 

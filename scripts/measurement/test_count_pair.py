@@ -25,6 +25,7 @@ from measurement import staging
 from measurement.builds import image
 from measurement.builds import leg_binaries
 from measurement.figures import release_profile
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class CountPair(unittest.TestCase):
@@ -35,6 +36,8 @@ class CountPair(unittest.TestCase):
     PARENT = "a" * 40
 
     def _cfg(self, tmp: str) -> "config.Config":
+        for name in ("builds", "cache"):
+            (Path(tmp) / name).mkdir(exist_ok=True)
         return config.Config(
             out_dir=Path(tmp) / "runs",
             alloc_build_root=Path(tmp) / "builds",

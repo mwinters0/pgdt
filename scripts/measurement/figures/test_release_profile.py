@@ -25,6 +25,7 @@ from measurement.builds import leg_binaries
 from measurement.figures import declaration
 from measurement.figures import register
 from measurement.figures import release_profile
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class InstructionCounter(unittest.TestCase):

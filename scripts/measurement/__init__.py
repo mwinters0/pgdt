@@ -70,9 +70,9 @@ another tree publish nothing: `--count-pair`'s is of one change's parent alone
 `instructions:u`, and `--count-span`'s is of a run of landed commits, read only
 as the account the pairs on them must sum to.
 
-Machine facts stay out of here: every path is an environment variable whose
-default suits the machine CLAUDE.local.md describes, and the procedure lives in
-CLAUDE.md.
+Machine facts stay out of here: every path only a machine can name is an
+environment variable with no default (`config.LOCATIONS`), and the procedure
+lives in CLAUDE.md.
 
 **What another script owns is imported, never transcribed**: a generator's
 columns, bands and writer versions, `release`'s build and image, `contained`'s

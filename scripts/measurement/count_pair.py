@@ -411,7 +411,7 @@ def cmd_count_pair(rev: str, cfg: Config, span: bool = False) -> int:
         print(msg, flush=True)
 
     log(f"count pair: {parent[:10]} against {described}")
-    problems = preflight.counter_preflight(cfg, log)
+    problems = cfg.location_problems() or preflight.counter_preflight(cfg, log)
     if problems:
         for problem in problems:
             log(f"!! {problem}")

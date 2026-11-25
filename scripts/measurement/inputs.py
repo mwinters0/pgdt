@@ -288,9 +288,7 @@ INPUTS["repeated_gz"] = InputSpec(
 #: the middle. What that costs is confined to the absolute rates -- the scaling
 #: curve is a within-leg ratio and barely moves -- and it is why the ratio is
 #: gated rather than assumed (`docs/design/decisions.md`, "The compressed source and the cache").
-KOJI_XZ = config._env(
-    "PGDT_KOJI_XZ", "/mnt/wd12t/fedora/koji/koji-2026-07-23.dump.multistream.xz"
-)
+KOJI_XZ = str(config.from_env(config.KOJI_XZ) or config.placeholder(config.KOJI_XZ))
 
 KOJI_XZ_OFFSET = int(config._env("PGDT_KOJI_XZ_OFFSET", str(20_000_000_000)))
 

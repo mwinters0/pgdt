@@ -16,6 +16,7 @@ from measurement import emit
 from measurement.figures import register
 from measurement.staleness import doc_markers
 from measurement.staleness import sitting_checks
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class Sittings(unittest.TestCase):

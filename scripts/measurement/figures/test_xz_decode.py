@@ -18,6 +18,7 @@ from measurement import timing
 from measurement.figures import register
 from measurement.figures import xz_decode
 from measurement.staleness import stale
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class XzDecodeScaling(unittest.TestCase):

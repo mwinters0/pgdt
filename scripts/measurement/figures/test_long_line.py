@@ -20,6 +20,7 @@ from measurement import timing
 from measurement.figures import declaration
 from measurement.figures import long_line
 from measurement.figures import register
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class LongLineResident(unittest.TestCase):
