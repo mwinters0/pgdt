@@ -86,9 +86,10 @@ Every pass mapping a run records the most a row it wrote passes `RUN_ROW_FACTOR`
 `(` (`BlockRecord::row_excess`), off the row it writes anyway; a query's plan charges it read as its line, beside the
 block's longest line or alone where that fits its chunk (`held_line`), so the floor refuses it before a byte (D161).
 Why: a tuple's draw is what its reader holds and its excess (`KD197`), its reader's line bounded only by the longest.
-Rejected: the larger of the two (short where the tuple is held past its chunk); a static factor on every unit,
-charging every real dump's for forms it never holds; the excess left to the live draw, met mid-read; sizing a second
-time to record it. Code: `Excess`, `held_line`. Evidence:
+Rejected: the larger of the two (short where the tuple is held past its chunk); a block's frontier of holds and
+excesses, exact at any chunk: a record of no fixed size, gaining only on forms `pg_dump` never writes; a static factor
+on every unit, charging every real dump's for forms it never holds; the excess left to the live draw, met mid-read;
+sizing a second time to record it. Code: `Excess`, `held_line`. Evidence:
 `a_run_s_end_states_its_largest_row_excess`, `a_run_s_largest_row_excess_is_carved_beside_its_longest_line`.
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand

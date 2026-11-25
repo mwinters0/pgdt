@@ -273,8 +273,8 @@ where a literal may hold one.
   reader's next draw returns it. A draw that would wait gives up the chunk
   and what it carries and reads again from the tuple's `(` (D158), so nothing
   waits holding a unit or a chunk. The map records each block's largest
-  excess beside its longest line, and a query's plan carves the larger
-  (D160), so the floor refuses before a byte is read an excess one reader
+  excess beside its longest line, and a query's plan carves the two summed
+  (D160, D188), so the floor refuses before a byte is read an excess one reader
   cannot hold (D161). The rows a line within its chunk writes,
   at most twice the chunk term but for that excess, are charged to each
   reader of a run, not left to the reserve (D3) (`KD197`): the least a

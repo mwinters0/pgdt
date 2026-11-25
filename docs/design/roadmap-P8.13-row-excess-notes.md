@@ -34,4 +34,5 @@ split: the record and the carve, then the draw"). The decision is
   sentence says so: where the excess's tuple is held past its chunk, its
   draw is that line's charge and the excess, which the larger is short of —
   one `X''` field held past its chunk, its unit `U`, needs `U` and its row of
-  `4U` where the larger carves `3U`. Under "Decisions worth another look".
+  `4U` where the larger carves `3U`. Nor the exact carve, a frontier of holds
+  and excesses per block (D188).

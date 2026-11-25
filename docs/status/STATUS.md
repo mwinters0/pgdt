@@ -168,14 +168,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **`8.13` carves a run's line and its row excess summed, not the larger**
-  (D188; `held_line`). The spec says a query's plan "carves the larger"
-  (`roadmap-P8-inserts.md`, "The row unit, and the positions the map
-  records"), but it also says the draw at a tuple's `)` is what its reader
-  holds and the excess, and what a reader holds there is bounded only by its
-  block's longest line: one `X''` field held past its chunk, unit `U`, needs
-  `U` and its `4U` row where the larger carves `3U`, so `8.13.2`'s live draw
-  would be refused mid-read where D161 promises a refusal before a byte. The
-  sum costs no `pg_dump` run anything, none recording an excess.
-  Reconsidering to the larger is a one-line change to `held_line`'s match
-  and D188's `Rejected`; affirming amends the spec's sentence.
