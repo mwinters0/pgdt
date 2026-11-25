@@ -128,11 +128,12 @@ holds each row's contract.
 - [x] **8.5.4** A token taken where a batch fills inside a run's line of several tuples resuming at the next tuple's start, not past the line (`KD195`); every place a batch of one ends over a hand-written run of several tuples a line, resumed — [notes](../design/roadmap-P8.5.4-token-resume-notes.md)
 - [x] **8.8** A `\v` run kept as v17 reads it: the scanner writing a `\v` tuple's row as v17 reads it, said by `RunRow::vertical_tab` and `StatementEnd::vertical_tab`, the run's census and statistics kept as any run's, a run's observer going past every field PostgreSQL refuses until its statement's end, and one in a statement holding a `\v` raised by no parse, strict included, and recorded apart (`BlockRecord::vertical_tab_refusals`), which `pgdt info` lists; D182 and D183 rewritten (cache-format bump) — [notes](../design/roadmap-P8.8-vertical-tab-run-notes.md)
 - [x] **8.8.1** The restoring-major floor: an option on every surface D103's value modes have, fixed where a dump is opened, a run's `\v` rows read under a floor of 17 and its table refused under none, `pgdt info`'s `unread` lines and `Error::InsertStatementUnread` naming the floor, `roadmap.md`'s literal rule amended, the manual's row — [notes](../design/roadmap-P8.8.1-major-floor-notes.md)
+- [ ] **8.12** A held tuple's row charged beside it (`KD196`): the row a run's read writes held in a mapping grown as a long line's (D139), keeping nothing it outgrew, and charged at twice its unit with it — drawn with the unit by a pass (D158), a term beside it in a query's plan (D160) — the bound pinned by a test; `long-line-resident`'s `insert` legs re-taken as its evidence
 - [ ] **8.6** A profile of a run's mapping pass, units held past a chunk among its input: `insert_held`, `insert_run`'s rows with tuples held past a chunk among them, and both inputs read by `--count-pair`'s run rows and `--profile-recipe`'s run block — **the instrument landed; the profile remains**, its command in the [notes](../design/roadmap-P8.6-run-profile-notes.md)
 - [ ] **8.6.1** `KD9`'s first cut: a run's statement scan leaving the parenthesis count to its tuple reader, priced by `--count-pair`
 - [ ] **8.6.2** `KD9`'s second cut: a run's `INSERT INTO <table>` prefix crossed once, not matched (`Run::continues`) before the reader lexes it, priced by `--count-pair`
 - [ ] **8.6.3** `KD9`'s third cut: a pass reading no row, the metadata level's, writing no tuple's row (`Written`), the reader told so as `ChunkEvents::stream_rows` tells a `COPY` block's, priced by `--count-pair`
-- [ ] **8.7** The parallel mapping pass over a run, closing what remains of `KD9`, and `KD196` before its workers each hold a unit; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe — **its readings wait for the maintainer**: the round that would take them stops before the first timed reading and reports it needs the maintainer to confirm a quiet machine, the contention gate catching no memory-bandwidth contention ([`measurements.md`](../design/measurements.md), "The apparatus"); never an entry under "Decisions worth another look"
+- [ ] **8.7** The parallel mapping pass over a run, closing what remains of `KD9`; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe — **its readings wait for the maintainer**: the round that would take them stops before the first timed reading and reports it needs the maintainer to confirm a quiet machine, the contention gate catching no memory-bandwidth contention ([`measurements.md`](../design/measurements.md), "The apparatus"); never an entry under "Decisions worth another look"
 
 ## Not started
 
@@ -164,15 +165,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **`KD196` goes to `8.7`, and `M318` lands with it open.** The call: the
-  `insert` rows of `long-line-resident` find a held unit's charge short of
-  what a run's read holds by its written row and that row's growth
-  ([`measurements.md`](../design/measurements.md), "What a held line holds
-  resident"); the finding is filed as `KD196`, owned by `8.7`'s line, and
-  `M318`'s row is dated with its Blocks cleared, the reading being what it
-  asked for. Why: P8 was blocked on `M318` because `8.7`'s workers each hold a
-  unit ([history](history/2026-11-25.md), "Decisions reviewed: `insert_held`
-  reads no figure; `M318` admitted"), so the charge is `8.7`'s to set before
-  they multiply it. Reconsidering: a slice of its own ahead of `8.6.1`, since
-  the serial parse that ships today already holds its unit and row past the
-  charge, or the charge raised before `Written` changes.

@@ -253,6 +253,12 @@ where a literal may hold one.
   a tuple held past its chunk as for a long line (D158, D159), so a read's
   carve and floor are exact for a run read from its start and over a read
   resumed at a checkpoint by at most a line's head (D160, D161).
+- **A held tuple's row is charged beside it**: the row its read writes of it,
+  at most twice the unit, is held in storage whose growth keeps nothing it
+  outgrew, as a line past its chunk is (D139), and charged at that bound with
+  the unit — drawn with it before the copy by a pass (D158), a term beside it
+  in a query's plan (D160) — so the floor refuses what one reader cannot hold
+  (`KD196`).
 - **A statement is bounded as a `COPY` line is**: a restore's psql collects a
   whole statement before sending it, and the server takes a query message of at
   most about `MaxAllocSize`, so a restore refuses a longer statement and every
@@ -425,3 +431,8 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     spec and taken after 8.4.4, before 5, which names them: the LFs to each
     one's first line recorded beside its offset (a cache-format bump), as a
     checkpoint's and a refused field's are.
+12. **A held tuple's row charged beside it**, admitted after the spec and taken
+    after 8.8.1, before 6, whose profile and cuts then read the `Written` that
+    ships: the row in a mapping grown as a long line's, charged at twice its
+    unit with it by a pass's draw and a query's plan, the bound pinned by a
+    test; `long-line-resident`'s `insert` legs re-taken as its evidence.

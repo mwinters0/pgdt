@@ -658,6 +658,7 @@ than reading as a phase nobody has sliced.
   a line, where the run's read holds beside it the row it is written as, in a
   buffer grown by doubling, and under the purge delay the blocks that buffer
   outgrew, so the ledger under-states what a parse or a query holds over a long
-  tuple, past `RETAINED_BOUND` at the bound (`measurements.md`,
-  `long-line-resident`). **(b) owned by P8**: 8.7, whose workers each hold a
-  unit. Detail: `crates/pgdt-dump/src/scan/run.rs`.
+  tuple, the floor admits a unit one reader cannot hold, and at the bound the
+  outgrown blocks pass `RETAINED_BOUND` (`measurements.md`,
+  `long-line-resident`). **(b) owned by P8**: 8.12. Detail:
+  `crates/pgdt-dump/src/scan/run.rs`.

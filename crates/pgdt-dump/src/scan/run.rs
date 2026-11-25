@@ -561,10 +561,11 @@ impl Findings {
 // outgrew and that block's copy at once, and under `pgdt`'s purge delay the
 // blocks it outgrew besides; a query holds the row beside the unit and its
 // batch's copy, which the plan's factor charges (`measurements.md`,
-// `long-line-resident`). The ledger under-states every held unit by it, which
-// workers each holding a unit multiply. The fix: the row written where growing
-// keeps nothing it outgrew, a mapping as a held line's (D139), and charged
-// beside its unit.
+// `long-line-resident`). The ledger under-states every held unit by it, so the
+// floor (D161) admits a unit one reader cannot hold, and a partitioned query's
+// readers each holding one multiply it. The fix: the row written where growing
+// keeps nothing it outgrew, a mapping as a held line's (D139), and charged at
+// twice its unit beside it, by a pass's draw (D158) and a query's plan (D160).
 #[derive(Debug, Default)]
 struct Written {
     row: Vec<u8>,
