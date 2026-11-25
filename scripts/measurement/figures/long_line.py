@@ -1,5 +1,5 @@
-"""`long-line-resident`: what a pass holds resident over long lines, and the factors its allowance
-is sized from."""
+"""`long-line-resident`: what a pass holds resident over long lines and long `INSERT` units, and
+the factors its allowance is sized from."""
 
 from __future__ import annotations
 
@@ -80,8 +80,9 @@ def _long_line_specs(allowance: int) -> list[runspec.RunSpec]:
             for length in group:
                 anchor = k == 1 and length not in inputs.LONG_LINE_SERIAL_ONLY
                 jobs_read = (1,) if anchor else shapes.long_line_jobs(kind, length)
+                held = "units" if kind == "insert" else "lines"
                 where = (
-                    f"{length} MiB lines" if length.isdigit() else "lines at the bound"
+                    f"{length} MiB {held}" if length.isdigit() else f"{held} at the bound"
                 ) + (" beside the bound" if anchor else "")
                 for name in shapes.long_line_passes(kind):
                     for jobs in jobs_read:
@@ -188,9 +189,9 @@ def long_line_leg_problems(session: Session, figure: str, specs: Sequence[runspe
 
 
 def run_long_line_resident(session: Session) -> str:
-    """Peak resident set of each pass over a cluster of long lines, by value
-    kind, line length and count: what a pass holds beside a line it holds,
-    on code that charges none of it.
+    """Peak resident set of each pass over a cluster of long lines, or of an
+    `INSERT` run's long units, by value kind, length and count: what a pass
+    holds beside a line or unit it holds, against what the ledger charges.
 
     **What it prices is the copies and the factors**, the phase's spec's
     account ("What a held line costs"): a parse streams its line, holding at
@@ -206,8 +207,9 @@ def run_long_line_resident(session: Session) -> str:
 
     **What would falsify the account**, written before any reading:
 
-    - a one-worker parse whose secant is past one: a parse streams its line
-      (D138), holding no `text`, `bytea` or escaped field's bytes;
+    - a one-worker parse of a `COPY` kind whose secant is past one: a parse
+      streams its line (D138), holding no `text`, `bytea` or escaped field's
+      bytes;
     - a one-partition query or filter whose secant is under one: its line is
       held whole while its row is decoded (`docs/design/decisions.md`, "D23")
       — an instrument not seeing the line, before it is a finding;
@@ -232,6 +234,28 @@ def run_long_line_resident(session: Session) -> str:
       held line a worker. Between one and four times, the ratio is how many
       lines were held at once, which the leader's cut decides and nothing here
       assumes.
+
+    **Over `insert` the question is the charge**: its unit, a tuple's `(` to
+    the LF ending it, is held whole past its chunk (D173) and charged as a
+    line, measured to that LF (D164) — the unit once and nothing beside it.
+    What the code holds beside it is the row the run's transcoder writes of
+    it (`Written`, `crates/pgdt-dump/src/scan/run.rs`), its literal and an
+    escape a line, 65/64 of it, in a buffer the run keeps to its end; and in
+    a query that row's copy in its batch and its decode, which the plan's
+    factor bounds. So a parse's or a query's secant past one is not a
+    falsifier but the reading, **the charge under-stating what a run's read
+    holds by its excess**, which a pass reading several runs' units at once
+    multiplies. What would falsify that account:
+
+    - a one-worker parse or one-partition query over `insert` whose secant is
+      under one: the unit is not held whole — an instrument not seeing it,
+      before it is a finding;
+    - a one-worker parse over `insert` whose secant is past one plus twice
+      65/64: a term past the unit, its written row and that buffer's
+      doubling, to be named before any charge is set from it;
+    - a one-partition query over `insert` whose secant is past one plus
+      twice 65/64 plus twice one and its planned factor: likewise past the
+      unit, the row, its batch's copy and the decode, each at a doubling.
 
     **No gate twin**: the container is headroom (`LONG_LINE_MEMORY`). A kill
     is still a kill, run once on the gate build before the error is raised.
@@ -348,12 +372,15 @@ def run_long_line_resident(session: Session) -> str:
         f"Every input is one table of {long_lines.SHORT_ROWS} short rows, a cluster of {inputs.LONG_LINE_CLUSTER} "
         "consecutive rows each a line of the length its row names, terminator included, and "
         f"{long_lines.SHORT_ROWS} short rows (`generate_long_lines.py`): `text` decodes to "
-        "itself, `escaped` to seven bytes in eight, `bytea` to half; `int8array` is a "
+        "itself, `escaped` to seven bytes in eight, `bytea` to half; `insert` is the rows as "
+        "`INSERT` statements, one a row, each long row's unit — its tuple's `(` to the LF "
+        "ending it, which the scanner holds whole and charges as a line — the length its row "
+        f"names, its `text` literal of {long_lines.INSERT_LINE}-byte lines its value; `int8array` is a "
         "`bigint[]` of single digits, `textarray` a `text[]` of one-letter elements and `jsonb` "
         "an object of empty keys, each the densest text its term is held for. Every timed leg "
         f"states `--memory {allowance}`, `parallel-peak-rss`'s allowance and the widest leg's "
-        "lines held at once at their charge — a parse's its line, a query's or filter's its line "
-        "and its kind's planned factor — every line read to I71's bound, "
+        "lines held at once at their charge — a parse's its line or unit, a query's or filter's "
+        "its line or unit and its kind's planned factor — every line and unit read to I71's bound, "
         f"`{inputs.LONG_LINE_BOUND}`, which no leg states, in a {shapes.LONG_LINE_MEMORY} container — "
         "an apparatus departure from the register's 512 MB, which one held line outgrows. A "
         f"parse states `{shapes.GATHER_STATISTICS}`, and the strict one "

@@ -279,7 +279,13 @@ FIGURES: list[declaration.Figure] = [
         section="Scan throughput by input shape",
         table_label="Every run cold, on the SSD",
         stage="cold",
-        depends=(*declaration.SCAN, *declaration.MAP, *declaration.READ, *declaration.GEN_SHAPES),
+        depends=(
+            *declaration.SCAN,
+            *declaration.INSERT_RUN,
+            *declaration.MAP,
+            *declaration.READ,
+            *declaration.GEN_SHAPES,
+        ),
         cold_inputs=("control", "large_object", "insert_run"),
     ),
     declaration.Figure(
@@ -291,7 +297,13 @@ FIGURES: list[declaration.Figure] = [
         section="Scan throughput by input shape",
         table_label="Every run warm, on tmpfs",
         stage="warm",
-        depends=(*declaration.SCAN, *declaration.MAP, *declaration.READ, *declaration.GEN_SHAPES),
+        depends=(
+            *declaration.SCAN,
+            *declaration.INSERT_RUN,
+            *declaration.MAP,
+            *declaration.READ,
+            *declaration.GEN_SHAPES,
+        ),
         warm_inputs=("control", "large_object", "insert_run"),
         warm_groups=(("control",), ("large_object",), ("insert_run",)),
     ),
@@ -308,7 +320,13 @@ FIGURES: list[declaration.Figure] = [
         section="Scan throughput by input shape",
         table_label="Every run cold, on the NVMe",
         stage="cold-nvme",
-        depends=(*declaration.SCAN, *declaration.MAP, *declaration.READ, *declaration.GEN_SHAPES),
+        depends=(
+            *declaration.SCAN,
+            *declaration.INSERT_RUN,
+            *declaration.MAP,
+            *declaration.READ,
+            *declaration.GEN_SHAPES,
+        ),
         nvme_inputs=("control", "large_object", "insert_run"),
     ),
     # The one of the three I/O defaults that is a value rather than a scheme,
@@ -857,6 +875,7 @@ FIGURES: list[declaration.Figure] = [
         depends=(
             *declaration.RSS_INSTRUMENT,
             *declaration.SCAN,
+            *declaration.INSERT_RUN,
             *declaration.MAP,
             *declaration.READ,
             *declaration.CACHE,
@@ -1005,10 +1024,11 @@ FIGURES: list[declaration.Figure] = [
         ),
         memory=shapes.GZPASS_MEMORY,
     ),
-    # What a pass holds while it holds a long line, by value kind, line length
-    # and count: the parse and its gathering, the strict check, the
-    # provider's query and replay, which builds the column it reads, and
-    # `pgdt query`'s ordering filter, each query's factor read off its plan.
+    # What a pass holds while it holds a long line, or an `INSERT` run's long
+    # unit, by value kind, length and count: the parse and its gathering, the
+    # strict check, the provider's query and replay, which builds the column
+    # it reads, and `pgdt query`'s ordering filter, each query's factor read
+    # off its plan.
     declaration.Figure(
         id="long-line-resident",
         stand_in=stand_ins.long_line,
@@ -1017,6 +1037,7 @@ FIGURES: list[declaration.Figure] = [
         depends=declaration._declare(
             *declaration.RSS_INSTRUMENT,
             *declaration.SCAN,
+            *declaration.INSERT_RUN,
             *declaration.MAP,
             *declaration.READ,
             *declaration.INTERIOR,
@@ -1099,6 +1120,7 @@ FIGURES: list[declaration.Figure] = [
         depends=declaration._declare(
             *declaration.RSS_INSTRUMENT,
             *declaration.SCAN,
+            *declaration.INSERT_RUN,
             *declaration.MAP,
             *declaration.READ,
             *declaration.INTERIOR,

@@ -34,6 +34,7 @@ class LongLineResident(unittest.TestCase):
         "text": Fraction(1),
         "escaped": Fraction(1),
         "bytea": Fraction(1),
+        "insert": Fraction(1),
         "int8array": Fraction(3),
         "textarray": Fraction(9),
         "jsonb": Fraction(1, 2),
@@ -56,6 +57,7 @@ class LongLineResident(unittest.TestCase):
             "scripts/generate_long_lines.py",
             *declaration.RSS_INSTRUMENT,
             *declaration.SCAN,
+            *declaration.INSERT_RUN,
             *declaration.INTERIOR,
             *declaration.STATISTICS,
             *declaration.DECODE,
@@ -76,7 +78,7 @@ class LongLineResident(unittest.TestCase):
         lengths = dict(inputs.LONG_LINE_LENGTHS)
         self.assertEqual(fig.warm_inputs, inputs.LONG_LINE_INPUTS)
         # Every length of every kind.
-        self.assertEqual(len(fig.warm_inputs), 6 * len(lengths))
+        self.assertEqual(len(fig.warm_inputs), 7 * len(lengths))
         for kind in long_lines.KINDS:
             for length in inputs.long_line_lengths(kind):
                 name = inputs.long_line_input(kind, length)
@@ -125,7 +127,8 @@ class LongLineResident(unittest.TestCase):
             self.assertEqual(shapes.long_line_jobs(kind, "bound"), (1,))
 
     def test_a_term_is_read_by_the_one_pass_holding_it(self):
-        for kind in ("text", "escaped", "bytea"):
+        # An `INSERT` run's unit is read by every pass a `COPY` line is.
+        for kind in ("text", "escaped", "bytea", "insert"):
             self.assertEqual(shapes.long_line_passes(kind), ("parse", "strict", "query"))
         self.assertEqual(shapes.long_line_passes("int8array"), ("query",))
         self.assertEqual(shapes.long_line_passes("textarray"), ("query",))
@@ -325,7 +328,7 @@ class LongLineResident(unittest.TestCase):
         # A kind of three passes: four lengths at both counts, then the bound
         # and its anchor at one; a term's kind, its one pass at one partition,
         # four lengths, then the bound and its anchor.
-        self.assertEqual(len(specs), 3 * passes * (4 * 2 + 2) + 3 * (4 + 2))
+        self.assertEqual(len(specs), 4 * passes * (4 * 2 + 2) + 3 * (4 + 2))
         for spec in specs:
             with self.subTest(leg=spec.label):
                 self.assertIn(spec.command, shapes.command_shapes())
@@ -378,7 +381,7 @@ class LongLineResident(unittest.TestCase):
             for gi, part in staging.split_specs(self.FIGURE, specs, fig.staging_groups)
             for spec in part
         )
-        for kind in ("text", "escaped", "bytea"):
+        for kind in ("text", "escaped", "bytea", "insert"):
             bound = inputs.long_line_input(kind, "bound")
             anchor = inputs.long_line_input(kind, "512")
             serial_group = fig.staging_groups.index((anchor, bound))

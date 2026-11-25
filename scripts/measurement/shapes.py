@@ -292,9 +292,10 @@ def long_line_allowance(factors: Mapping[str, Fraction]) -> int:
     **A charge is the ledger's** (`docs/design/decisions.md`, "D154",
     "D158"): a query's or a filter's its line once plus its kind's factor,
     `factors` holding each planned kind's as its instrument leg read it
-    (`LONG_FACTOR_FAMILY`); a parse's, which streams its line and draws only
-    for the scalar text it collects, at most its line. So **it is sized from
-    the largest factor, read rather than restated**.
+    (`LONG_FACTOR_FAMILY`); a parse's at most its line — over a `COPY` kind it
+    streams its line and draws only for the scalar text it collects, and an
+    `INSERT` run's unit is charged whole, as a line ("D164", "D173"). So **it
+    is sized from the largest factor, read rather than restated**.
 
     **Sized off the cluster so that it never binds on the lines.** Inert on
     today's code, which charges no held line. Once the ledger charges one, an

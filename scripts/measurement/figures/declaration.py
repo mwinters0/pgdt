@@ -227,6 +227,18 @@ READ = tuple(
     )
 )
 
+#: An `INSERT` run's read, past the statement end `SCAN` holds: the run's
+#: state in the scanner, and the tuple reader and transcoder writing each
+#: tuple's row, which a figure over a run reads and a `COPY` input never
+#: reaches (`KD9`). Their tests are not declared.
+INSERT_RUN = (
+    "crates/pgdt-dump/src/scan/run.rs",
+    *(
+        f"crates/pgdt-dump/src/{name}.rs"
+        for name in ("insert", "insert/columns", "insert/number", "insert/read", "insert/transcode")
+    ),
+)
+
 MAP = (
     "crates/pgdt-dump/src/map.rs",
     "crates/pgdt-dump/src/insert/statement.rs",

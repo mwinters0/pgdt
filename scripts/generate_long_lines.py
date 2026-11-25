@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate a pg_dump-shaped dump whose one table holds a cluster of long lines.
+"""Generate a pg_dump-shaped dump whose one table holds a cluster of long lines,
+or of long `INSERT` tuples.
 
 Backs the decode factors (`docs/design/decisions.md`, "D154"): the
 `long-line-resident` figure (`measure.py`) reads what a pass holds resident
@@ -17,6 +18,14 @@ line depends on how far decoding shortens the value:
 - `text`: unescaped letters, which decode to themselves;
 - `escaped`: text with a `\\n` escape every eight bytes, decoding to seven;
 - `bytea`: hex output (`\\\\x...` in a `COPY` line), decoding to half;
+- `insert`: the table's rows as `pg_dump --inserts` writes them, one
+  `INSERT` a row, each long row's `text` literal of `INSERT_LINE`-byte lines,
+  so the scanner holds its tuple from its `(` across every one of them, joined
+  whole past its chunk (`docs/design/decisions.md`, "D173") -- **the unit, its
+  `(` to the LF ending its `);`, is the length asked**, measured as the bound
+  and the draw measure it ("D164"). The statement around a unit at the bound
+  passes `MaxAllocSize`, which no server restores; the unit is what the
+  scanner holds to I71's bound;
 - `int8array`: a `bigint[]` of single digits, `{1,2,...}`, the densest text a
   fixed-width element's form is decoded from;
 - `textarray`: a `text[]` of one-letter elements, `{a,b,...}`, each part's
@@ -42,13 +51,14 @@ from pathlib import Path
 MIB = 1 << 20
 
 #: The value kinds, in the figure's row order.
-KINDS: tuple[str, ...] = ("text", "escaped", "bytea", "int8array", "textarray", "jsonb")
+KINDS: tuple[str, ...] = ("text", "escaped", "bytea", "insert", "int8array", "textarray", "jsonb")
 
 #: The type each kind's `v` column is declared.
 COLUMN_TYPE: dict[str, str] = {
     "text": "text",
     "escaped": "text",
     "bytea": "bytea",
+    "insert": "text",
     "int8array": "bigint[]",
     "textarray": "text[]",
     "jsonb": "jsonb",
@@ -73,6 +83,7 @@ SHORT_VALUE: dict[str, tuple[bytes, int]] = {
     "text": (b"short", 5),
     "escaped": (b"a\\tb", 3),
     "bytea": (b"\\\\x00ff", 2),
+    "insert": (b"short", 5),
     "int8array": (b"{1,2}", 5),
     "textarray": (b"{a,b}", 5),
     "jsonb": (b'{"a": 1}', 8),
@@ -128,11 +139,34 @@ ALTER TABLE {table} OWNER TO postgres;
 -- Data for Name: long_lines; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
-COPY {table} (id, v) FROM stdin;
 """
 
+#: What opens a `COPY` kind's block.
+COPY_HEADER = "COPY {table} (id, v) FROM stdin;\n"
+
+#: What ends a `COPY` kind's block.
+COPY_END = "\\.\n"
+
+#: What an `insert` kind's statement opens with, up to its tuple's `(`.
+INSERT_HEAD = b"INSERT INTO %s VALUES " % TABLE.encode()
+
+#: A long `insert` tuple's `(` up to its literal, its id three digits, and
+#: what closes it, the LF ending its line included: the unit's bytes past its
+#: literal's.
+_INSERT_OPEN = b"(%d, '"
+_INSERT_CLOSE = b"');\n"
+
+#: An `insert` kind's literal is lines of this many bytes, its LF included:
+#: short, so the line-at-a-time join a unit past its chunk takes is crossed as
+#: often as a literal of prose would cross it, as `generate_insert_run_bench.py`'s
+#: `HELD_LINE_BYTES` is.
+INSERT_LINE = 64
+
+#: One line of an `insert` literal: no quote and no backslash, so it is written
+#: as is under `standard_conforming_strings`.
+_INSERT_UNIT = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-\n"
+
 FOOTER = """\
-\\.
 
 
 --
@@ -144,11 +178,19 @@ FOOTER = """\
 
 def field_bytes(kind: str, line_bytes: int) -> int:
     """The bytes of a long row's `v` field: the line less its three-digit id,
-    the tab and the terminator. Refused where the kind cannot fill it exactly:
-    a `bytea` field is its prefix and an even count of hex digits, an array's
-    an odd count, its elements and commas alternating inside its braces."""
+    the tab and the terminator -- or an `insert` unit of `line_bytes` less
+    its tuple's `(`, id and quote and its close, its literal's. Refused where
+    the kind cannot fill it exactly: a `bytea` field is its prefix and an even
+    count of hex digits, an array's an odd count, its elements and commas
+    alternating inside its braces, and an `insert` literal holds a whole line
+    at least, so its tuple spans two."""
     if kind not in KINDS:
         raise ValueError(f"no value kind {kind!r}; one of {', '.join(KINDS)}")
+    if kind == "insert":
+        n = line_bytes - len(_INSERT_OPEN % FIRST_LONG_ID) - len(_INSERT_CLOSE)
+        if n < INSERT_LINE:
+            raise ValueError(f"a {line_bytes}-byte unit leaves no room for a line of its literal")
+        return n
     n = line_bytes - len(str(FIRST_LONG_ID)) - 2
     floor = {
         "bytea": len(_HEX_PREFIX),
@@ -167,8 +209,9 @@ def field_bytes(kind: str, line_bytes: int) -> int:
 
 
 def decoded_bytes(kind: str, n: int) -> int:
-    """What a long field of `n` bytes as `COPY` writes it decodes to."""
-    if kind == "text":
+    """What a long field of `n` bytes as `COPY` writes it decodes to, or an
+    `insert` literal of `n` bytes, which is its value."""
+    if kind in ("text", "insert"):
         return n
     if kind == "escaped":
         units, rest = divmod(n, len(_ESCAPED_UNIT))
@@ -244,6 +287,27 @@ def _write_field(f, kind: str, n: int) -> None:
     f.write(_HEX_UNIT[:tail] if kind == "bytea" else b"a" * tail)
 
 
+def _write_literal(f, n: int) -> None:
+    """An `insert` literal of exactly `n` bytes: whole `_INSERT_UNIT` lines,
+    then a prefix of one."""
+    whole, tail = divmod(n, INSERT_LINE)
+    _repeat(f, _INSERT_UNIT, whole * INSERT_LINE)
+    f.write(_INSERT_UNIT[:tail])
+
+
+def _generate_inserts(f, n: int, lines: int) -> None:
+    """The table's rows as `INSERT` statements, one a row, under
+    `standard_conforming_strings`, each long row's literal `n` bytes."""
+    short = SHORT_VALUE["insert"][0]
+    for i in (*range(1, SHORT_ROWS + 1), *range(TAIL_FIRST_ID, TAIL_FIRST_ID + SHORT_ROWS)):
+        if i == TAIL_FIRST_ID:
+            for j in range(FIRST_LONG_ID, FIRST_LONG_ID + lines):
+                f.write(INSERT_HEAD + _INSERT_OPEN % j)
+                _write_literal(f, n)
+                f.write(_INSERT_CLOSE)
+        f.write(INSERT_HEAD + b"(%d, '%s');\n" % (i, short))
+
+
 def generate(out: Path, kind: str, line_bytes: int, lines: int) -> None:
     if not 1 <= lines <= MAX_LINES:
         raise ValueError(f"a cluster is 1 to {MAX_LINES} lines, not {lines}")
@@ -252,6 +316,11 @@ def generate(out: Path, kind: str, line_bytes: int, lines: int) -> None:
     short = SHORT_VALUE[kind][0]
     with out.open("wb") as f:
         f.write(HEADER.format(table=TABLE, column_type=column_type).encode())
+        if kind == "insert":
+            _generate_inserts(f, n, lines)
+            f.write(FOOTER.encode())
+            return
+        f.write(COPY_HEADER.format(table=TABLE).encode())
         for i in range(1, SHORT_ROWS + 1):
             f.write(b"%d\t%s\n" % (i, short))
         for i in range(FIRST_LONG_ID, FIRST_LONG_ID + lines):
@@ -260,6 +329,7 @@ def generate(out: Path, kind: str, line_bytes: int, lines: int) -> None:
             f.write(b"\n")
         for i in range(TAIL_FIRST_ID, TAIL_FIRST_ID + SHORT_ROWS):
             f.write(b"%d\t%s\n" % (i, short))
+        f.write(COPY_END.encode())
         f.write(FOOTER.encode())
 
 
@@ -270,7 +340,7 @@ def main() -> None:
         "--line-bytes",
         type=int,
         required=True,
-        help="Each long line's length in bytes, its terminator included",
+        help="Each long line's length in bytes, its terminator included; an insert kind's unit's",
     )
     parser.add_argument(
         "--lines", type=int, required=True, help=f"Long lines in the cluster, 1 to {MAX_LINES}"

@@ -1,6 +1,6 @@
 """Tests for generate_long_lines.py: a cluster of lines of one exact length,
-terminator included, between short rows, and the answer a query over them
-gives."""
+terminator included, between short rows, or of `INSERT` units of one, and the
+answer a query over them gives."""
 
 from __future__ import annotations
 
@@ -17,6 +17,9 @@ import generate_long_lines as gen
 #: `COPY`'s text-format escapes the generator writes, decoded as PostgreSQL's
 #: `CopyReadAttributesText` decodes them.
 _ESCAPES = {b"n": b"\n", b"t": b"\t", b"\\": b"\\"}
+
+#: The kinds written as a `COPY` block, every one but `insert`.
+COPY_KINDS = tuple(kind for kind in gen.KINDS if kind != "insert")
 
 
 def _copy_decode(field: bytes) -> bytes:
@@ -43,7 +46,8 @@ def _octets(kind: str, field: bytes) -> int:
 
 
 def _generate(kind: str, line_bytes: int, lines: int) -> list[bytes]:
-    """The data lines of a generated file, each with its terminator."""
+    """The data lines of a generated `COPY` kind's file, each with its
+    terminator."""
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "long.sql"
         gen.generate(out, kind, line_bytes, lines)
@@ -54,9 +58,33 @@ def _generate(kind: str, line_bytes: int, lines: int) -> list[bytes]:
     return data.splitlines(keepends=True)
 
 
+#: A statement of the `insert` kind: its head, its tuple's id and literal, and
+#: its close, which a literal of `_INSERT_UNIT`'s lines never holds.
+_STATEMENT = re.compile(
+    rb"INSERT INTO public\.long_lines VALUES (\((\d+), '([^']*)'\);\n)"
+)
+
+
+def _units(line_bytes: int, lines: int) -> list[tuple[int, bytes, bytes]]:
+    """Each statement of a generated `insert` file, in file order: its id,
+    its unit -- its tuple's `(` to the LF ending its line, which the scanner
+    holds and measures -- and its literal. Every byte of the data region is
+    one statement's."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "long.sql"
+        gen.generate(out, "insert", line_bytes, lines)
+        text = out.read_bytes()
+    _, _, body = text.partition(b"Type: TABLE DATA; Schema: public; Owner: postgres\n--\n\n")
+    data, sep, _ = body.partition(b"\n\n--\n-- PostgreSQL database dump complete")
+    assert sep, "the dump does not close"
+    statements = list(_STATEMENT.finditer(data))
+    assert b"".join(m.group(0) for m in statements) == data, "a byte no statement holds"
+    return [(int(m.group(2)), m.group(1), m.group(3)) for m in statements]
+
+
 class GenerateLongLines(unittest.TestCase):
     def test_every_long_line_is_exactly_the_length_asked_terminator_included(self):
-        for kind in gen.KINDS:
+        for kind in COPY_KINDS:
             for line_bytes in (64, 1000, 3 * gen.MIB):
                 with self.subTest(kind=kind, line_bytes=line_bytes):
                     rows = _generate(kind, line_bytes, 3)
@@ -80,7 +108,7 @@ class GenerateLongLines(unittest.TestCase):
                 self.assertEqual(len(_generate("bytea", 64, lines)), gen.row_count(lines))
 
     def test_each_value_decodes_as_the_kind_says(self):
-        for kind in gen.KINDS:
+        for kind in COPY_KINDS:
             for line_bytes in (64, 1000, 2 * gen.MIB + 6):
                 with self.subTest(kind=kind, line_bytes=line_bytes):
                     rows = _generate(kind, line_bytes, 2)
@@ -94,6 +122,7 @@ class GenerateLongLines(unittest.TestCase):
     def test_decoding_shortens_each_kind_as_its_docstring_says(self):
         n = 8 * 1000 + 3
         self.assertEqual(gen.decoded_bytes("text", n), n)
+        self.assertEqual(gen.decoded_bytes("insert", n), n)
         self.assertEqual(gen.decoded_bytes("escaped", 8 * 1000), 7 * 1000)
         self.assertEqual(gen.decoded_bytes("bytea", n), (n - 3) // 2)
 
@@ -128,6 +157,11 @@ class GenerateLongLines(unittest.TestCase):
                 gen.field_bytes(kind, 65)
         with self.assertRaises(ValueError):
             gen.field_bytes("jsonb", 10)
+        # An `insert` literal of less than a line keeps its tuple on one.
+        unit = len(b"(101, '');\n")
+        gen.field_bytes("insert", unit + gen.INSERT_LINE)
+        with self.assertRaises(ValueError):
+            gen.field_bytes("insert", unit + gen.INSERT_LINE - 1)
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):
                 gen.generate(Path(tmp) / "x.sql", "text", 64, gen.MAX_LINES + 1)
@@ -154,6 +188,8 @@ class GenerateLongLines(unittest.TestCase):
         for row in _generate("text", 64, 2):
             with self.subTest(row=row[:16]):
                 self.assertNotEqual(row.split(b"\t", 1)[0], b"\\N")
+        # Every statement of the `insert` kind names its id.
+        self.assertEqual(len(_units(1000, 2)), gen.row_count(2))
 
     def test_the_table_declares_the_kinds_type(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -161,13 +197,48 @@ class GenerateLongLines(unittest.TestCase):
                 ("text", "text"),
                 ("escaped", "text"),
                 ("bytea", "bytea"),
+                ("insert", "text"),
                 ("int8array", "bigint[]"),
                 ("textarray", "text[]"),
                 ("jsonb", "jsonb"),
             ):
                 out = Path(tmp) / f"{kind}.sql"
-                gen.generate(out, kind, 64, 1)
+                gen.generate(out, kind, 1000, 1)
                 self.assertIn(f"    v {declared}\n", out.read_text())
+
+    def test_every_insert_unit_is_exactly_the_length_asked_its_lf_included(self):
+        for line_bytes in (75, 1000, 3 * gen.MIB + 5):
+            with self.subTest(line_bytes=line_bytes):
+                units = _units(line_bytes, 3)
+                s = gen.SHORT_ROWS
+                self.assertEqual([len(unit) for _, unit, _ in units[s : s + 3]], [line_bytes] * 3)
+                self.assertTrue(all(len(unit) < 64 for _, unit, _ in units[:s] + units[s + 3 :]))
+                ids = [i for i, _, _ in units]
+                self.assertEqual(ids[s : s + 3], [101, 102, 103])
+                self.assertEqual(len(set(ids)), len(ids))
+
+    def test_an_insert_literal_is_short_lines_its_value_itself(self):
+        n = gen.field_bytes("insert", 1000)
+        for _, unit, literal in _units(1000, 2)[gen.SHORT_ROWS : gen.SHORT_ROWS + 2]:
+            with self.subTest(unit=unit[:16]):
+                # Written as is: no quote to double, no backslash to escape.
+                self.assertEqual(len(literal), n)
+                self.assertEqual(gen.decoded_bytes("insert", n), len(literal))
+                self.assertNotIn(b"\\", literal)
+                # A tuple held across lines: each of its literal's lines but
+                # the last `INSERT_LINE` long, its LF included.
+                parts = literal.split(b"\n")
+                self.assertGreater(len(parts), 1)
+                self.assertEqual({len(p) + 1 for p in parts[:-1]}, {gen.INSERT_LINE})
+
+    def test_an_insert_file_holds_no_copy_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "long.sql"
+            gen.generate(out, "insert", 1000, 1)
+            text = out.read_bytes()
+        self.assertNotIn(b"COPY ", text)
+        self.assertNotIn(b"\\.\n", text)
+        self.assertIn(b"SET standard_conforming_strings = on;\n", text)
 
     def test_help(self):
         out = subprocess.run(

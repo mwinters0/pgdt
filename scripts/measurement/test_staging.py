@@ -171,7 +171,7 @@ class WarmBound(unittest.TestCase):
                 # secant's longer end, the tmpfs holding no more.
                 "long-line-resident": tuple(
                     group
-                    for kind in ("text", "escaped", "bytea", "int8array", "textarray", "jsonb")
+                    for kind in ("text", "escaped", "bytea", "insert", "int8array", "textarray", "jsonb")
                     for group in (
                         tuple(f"long_{kind}_{length}" for length in ("32", "128", "288", "512")),
                         (f"long_{kind}_512", f"long_{kind}_bound"),
@@ -181,7 +181,7 @@ class WarmBound(unittest.TestCase):
                 # across the two.
                 "purge-delay-resident": tuple(
                     group
-                    for kind in ("text", "escaped", "bytea", "int8array", "textarray", "jsonb")
+                    for kind in ("text", "escaped", "bytea", "insert", "int8array", "textarray", "jsonb")
                     for group in (
                         tuple(f"long_{kind}_{length}" for length in ("32", "128", "288", "512")),
                         (f"long_{kind}_bound",),

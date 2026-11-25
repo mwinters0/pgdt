@@ -31,6 +31,22 @@ class Register(unittest.TestCase):
                 with self.subTest(figure=fig.id, dep=dep):
                     self.assertTrue((config.REPO / dep).exists(), dep)
 
+    def test_every_figure_reading_a_run_declares_the_runs_read(self):
+        # An `INSERT` run's input reaches the run's state and the tuple reader,
+        # which no `COPY` input does (`KD9`), so a figure reading one is moved
+        # by them.
+        runs = {*inputs.INSERT_RUN_INPUTS, *(n for n in inputs.LONG_LINE_INPUTS if "_insert_" in n)}
+        reading = [
+            fig
+            for fig in register.EVERY_FIGURE
+            if runs & {*fig.cold_inputs, *fig.warm_inputs, *fig.nvme_inputs}
+        ]
+        self.assertTrue(reading)
+        for fig in reading:
+            with self.subTest(figure=fig.id):
+                for path in declaration.INSERT_RUN:
+                    self.assertIn(path, fig.depends)
+
     def test_every_named_input_is_defined(self):
         for fig in register.FIGURES:
             for name in (*fig.cold_inputs, *fig.warm_inputs, *fig.nvme_inputs):
