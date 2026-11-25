@@ -661,4 +661,4 @@ than reading as a phase nobody has sliced.
   and a line within its chunk writes rows no draw and no reader's term
   charges, up to twice the line for every other form and unbounded for those
   two. **(b) owned by P8**:
-  8.13. Detail: `crates/pgdt-dump/src/scan/run.rs`.
+  8.13, 8.13.1. Detail: `crates/pgdt-dump/src/scan/run.rs`.

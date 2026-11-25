@@ -263,15 +263,35 @@ where a literal may hold one.
   an `X''` string writes four bytes a hex digit, and a bare number in a text
   or integer column as many digits as its value has, so no multiple of a
   tuple, and no term a column, bounds what a tuple or a line of them writes.
-  The excess of a row over twice its tuple is sized from the lexed tuple and
-  drawn before the row is written, held or within its chunk, a draw that
-  would wait giving up what it holds and reading it again (D158), so nothing
-  waits holding a unit or a chunk. The rows a line within its chunk writes,
+  The excess of a row over twice its tuple is sized from the lexed tuple, one
+  whose lexer met an `X''` string or a bare number with an exponent, and
+  drawn at the `)` closing it, before the row is written, held or within its
+  chunk: what its reader holds and the excess, drawn for the tuple, so the
+  reader's next draw returns it. A draw that would wait gives up the chunk
+  and what it carries and reads again from the tuple's `(` (D158), so nothing
+  waits holding a unit or a chunk. The map records each block's largest
+  excess beside its longest line, and a query's plan carves the larger
+  (D160), so the floor refuses before a byte is read an excess one reader
+  cannot hold (D161). The rows a line within its chunk writes,
   at most twice the chunk term but for that excess, are charged to each
-  reader of a run, not left to the reserve (D3) (`KD197`). Rejected: refusing
-  a row past twice its tuple, which a restore reads; a static bound of four
-  times the unit and a term a column, charging every real dump's unit for
-  forms it never holds and bounding no line.
+  reader of a run, not left to the reserve (D3) (`KD197`): the least a
+  reader draws while it reads a run, a held line's charge passing it, and a
+  query's plan carving it for each reader where it reads a run's block, read
+  as the line at its factor as a held line's rows are (D187).
+  Rejected: refusing a row past twice its tuple, which a restore reads; a
+  static bound of four times the unit and a term a column, charging every
+  real dump's unit for forms it never holds and bounding no line; holding a
+  tuple whose row passes twice it as a unit, its excess drawn at the next
+  absorb, which holds a tuple within its chunk and stalls the rest of that
+  chunk for a read; a draw standing for the whole run, which the next absorb
+  returns, a reader drawing for one line at a time; the excess drawn on the
+  reader's present line, held until that line changes, a draw never
+  shrinking its line's; sizing every tuple, which a real dump's scan pays
+  for forms it never holds; the excess left to a query's live draw, met
+  mid-read where a plan refuses it at the floor; a term on every parse's
+  readers, moving a `COPY` dump's carve for a form it never holds; a query's
+  line term in bytes alone, its decode reserving off a row up to twice the
+  line (D154).
 - **A statement is bounded as a `COPY` line is**: a restore's psql collects a
   whole statement before sending it, and the server takes a query message of at
   most about `MaxAllocSize`, so a restore refuses a longer statement and every
@@ -454,4 +474,6 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     bytes past twice its tuple sized from the lexed tuple and drawn before it
     is written, held or within its chunk, a draw that would wait giving up
     what it holds; and the rows a line within its chunk writes charged to each
-    reader of a run at twice the chunk term.
+    reader of a run at twice the chunk term. Two rows, the halves sharing no
+    mechanism: the excess, then the line's rows, each pinned by tests and no
+    figure re-taken, no form `pg_dump` writes passing twice its tuple.
