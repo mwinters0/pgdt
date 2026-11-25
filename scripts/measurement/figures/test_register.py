@@ -54,7 +54,11 @@ class Register(unittest.TestCase):
 
         **An input `--count-pair` counts is taken too** (`insert_held`): every
         pair re-reads it, regenerated where its stamp moved, so it is no
-        control left behind."""
+        control left behind, and a pair's counts are never a quoted number, so
+        none can go stale. What `insert_held` prices, the per-line join, D173
+        reopens on a profile's share of it, which no rate a figure publishes
+        gives; and the scan-throughput figures time each kind's usual shape,
+        a `COPY` field past its chunk having no row either."""
         used = {
             n
             for f in register.SELECTABLE

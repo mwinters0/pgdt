@@ -163,14 +163,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`insert_held` is an input no figure reads (8.6).** The call: the held-unit
-  input `--count-pair` and `--profile-recipe` read a run's mapping pass over
-  is registered with no figure, and `test_register.py`'s
-  `test_every_defined_input_is_consumed` counts an input a `--count-pair` row
-  reads as taken. Why: the spec asks a profile and the pairs to price a unit
-  joined a line at a time, not a figure, and a pair regenerates the input by
-  its stamp each time it runs, so it is no control gone stale in silence,
-  the failure that test guards. What reconsidering decides: whether a held
-  unit's scan earns a row of `scan-throughput-warm` instead, a figure then
-  timing what D173's `Reopens` reads, and the test keeping figures alone.

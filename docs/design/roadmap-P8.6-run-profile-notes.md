@@ -39,8 +39,7 @@ earned").
   --held-bytes 4 MiB`: every 10,000th row's `v_long_text` a literal of
   64-byte lines, its unit held past the shipped chunk. No figure reads it:
   `test_register.py`'s `test_every_defined_input_is_consumed` counts an input
-  a `--count-pair` row reads as taken, a call STATUS's "Decisions worth
-  another look" puts to the maintainer.
+  a `--count-pair` row reads as taken, and says why.
 - **A recipe generates an input no sweep stages** by
   `profile.generate_line`: the harness's argv and stamp, guarded on the stamp
   as `Stager.ensure_generated` is.

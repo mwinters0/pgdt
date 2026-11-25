@@ -5644,7 +5644,7 @@ count, so the series is not pricing saves (below).
 **The harness takes that row rather than a reader running it by hand**, because
 a control nothing runs is one that goes stale without anyone noticing.
 `scripts/measurement/figures/test_register.py` asserts that every declared input is consumed by some
-figure, which is the check that catches one sitting unread.
+figure or `--count-pair` row, which is the check that catches one sitting unread.
 
 **The series roughly doubles per doubling, 1.7× to 2.4×, rather than quadrupling**, which
 is the shape a scan of a file twice as long should have. Two mechanisms
