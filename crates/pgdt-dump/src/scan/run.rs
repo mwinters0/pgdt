@@ -39,7 +39,7 @@ use std::ops::Range;
 use pgdt_core::BlockHeader;
 use pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
 use pgdt_model::{
-    BlockAddress, FileLine, RowSyntax, RunCheckpoint, StandardStrings, StatementLine,
+    BlockAddress, FileLine, RowExcess, RowSyntax, RunCheckpoint, StandardStrings, StatementLine,
 };
 
 use crate::ddl::parse_qualified_parts;
@@ -210,6 +210,52 @@ pub struct RunEnd {
     /// ([`pgdt_model::BlockRecord::longest_line`]) once made relative to its
     /// data ([`ScannedLine::in_block`]; `docs/design/decisions.md`, "D140").
     pub longest_line: Option<ScannedLine>,
+    /// Its largest row excess ([`Excess`]), `None` where no row it wrote
+    /// passes twice its tuple: what its record keeps
+    /// ([`pgdt_model::BlockRecord::row_excess`]) once made relative to its
+    /// data ([`Excess::in_block`]; `docs/design/decisions.md`, "D188").
+    pub row_excess: Option<Excess>,
+}
+
+/// **A row a run wrote past twice its tuple, where the scanner wrote it**:
+/// its tuple's `(` by absolute offset, and the bytes the row passes twice
+/// the tuple by — what its block's record keeps as a [`RowExcess`], relative
+/// to its data (`docs/design/decisions.md`, "D188").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Excess {
+    /// Absolute file offset of the tuple's `(`.
+    pub offset: u64,
+    /// The bytes its row passes [`RUN_ROW_FACTOR`] times the tuple by.
+    pub bytes: u64,
+}
+
+impl Excess {
+    /// The excess of a row of `row` bytes written for a tuple at `tuple`,
+    /// its `(` to its `)`: `None` where the row is within
+    /// [`RUN_ROW_FACTOR`] times the tuple.
+    fn of(tuple: Range<u64>, row: u64) -> Option<Self> {
+        let bound = (tuple.end - tuple.start).saturating_mul(RUN_ROW_FACTOR);
+        let bytes = row.checked_sub(bound).filter(|&bytes| bytes > 0)?;
+        Some(Self { offset: tuple.start, bytes })
+    }
+
+    /// The larger of `earlier` and `later`, which follows it in the file,
+    /// and `earlier` where they are as large, as [`ScannedLine::fold`]
+    /// keeps a block's longest line.
+    fn fold(earlier: Option<Self>, later: Option<Self>) -> Option<Self> {
+        match (earlier, later) {
+            (Some(earlier), Some(later)) if later.bytes <= earlier.bytes => Some(earlier),
+            (earlier, None) => earlier,
+            (_, later) => later,
+        }
+    }
+
+    /// This excess as the record of the run whose data starts at
+    /// `data_offset` keeps it.
+    pub fn in_block(self, data_offset: u64) -> RowExcess {
+        debug_assert!(self.offset >= data_offset, "a tuple starts in its run's data");
+        RowExcess { offset: self.offset - data_offset, bytes: self.bytes }
+    }
 }
 
 /// **The line a statement of a run begins on**, by its absolute offset and
@@ -446,6 +492,8 @@ pub(super) struct Run {
     ends: VecDeque<(u64, StatementEnd)>,
     /// The rows written for the tuples the line last read closed.
     written: Written,
+    /// The largest excess of a row it wrote ([`RunEnd::row_excess`]).
+    excess: Option<Excess>,
     /// Where the row of the tuple last handed out lies in `written`, or why
     /// it has none — `None` where none was handed out since the last line.
     current: Option<Result<WrittenAt, Unwritten>>,
@@ -625,10 +673,12 @@ struct WrittenAt {
 // (`insert/number.rs`, `assign`), so `(1e131071),` writes 131,072 bytes of 11
 // and a line of them has no bound; and a negative bare number in an
 // object-identifier column its `int4` wrapped (`assign`'s `Oid` arm), at
-// most ten digits a field, `-1,` writing ten of three. The fix: a row's excess over twice its
-// tuple sized from the lexed tuple and drawn before it is written, a draw that
-// would wait giving up what it holds (D158), and a line's rows a term of each
-// reader of a run at twice the chunk term.
+// most ten digits a field, `-1,` writing ten of three. Each run's largest
+// excess is recorded and a query's plan carves it (`Excess`, D188), but no
+// draw holds it as it is written. The fix: a row's excess over twice its
+// tuple sized from the lexed tuple and drawn before it is written, a draw
+// that would wait giving up what it holds (D158), and a line's rows a term of
+// each reader of a run at twice the chunk term.
 impl Written {
     /// No rows, leaving its buffer for a mapping past `outgrows` bytes.
     fn new(outgrows: usize) -> Self {
@@ -807,6 +857,7 @@ impl Founding {
 struct Closing<'q> {
     closed: &'q mut VecDeque<Closed>,
     written: &'q mut Written,
+    excess: &'q mut Option<Excess>,
     founding: &'q mut Founding,
     findings: &'q mut Findings,
 }
@@ -825,6 +876,10 @@ impl Tuples for Closing<'_> {
             self.findings.tuple_refused(Construct::VerticalTab);
         }
         let (offset, end) = (tuple.start as u64, tuple.end as u64);
+        if let Ok(at) = &row {
+            let excess = Excess::of(offset..end, at.row.len() as u64);
+            *self.excess = Excess::fold(*self.excess, excess);
+        }
         // Where it lies is said once its reader returns ([`Run::read`]).
         let (line, place, statement, head_end) = (FileLine::FIRST, 0, 0, None);
         self.closed.push_back(Closed { offset, end, row, line, place, statement, head_end });
@@ -843,6 +898,7 @@ impl Run {
             closed: VecDeque::new(),
             ends: VecDeque::new(),
             written: Written::default(),
+            excess: None,
             current: None,
             founding: Founding::default(),
             findings: Findings::default(),
@@ -939,6 +995,7 @@ impl Run {
             let mut closing = Closing {
                 closed: &mut run.closed,
                 written: &mut run.written,
+                excess: &mut run.excess,
                 founding: &mut run.founding,
                 findings: &mut run.findings,
             };
@@ -1060,6 +1117,7 @@ impl Run {
         let mut closing = Closing {
             closed: &mut self.closed,
             written: &mut self.written,
+            excess: &mut self.excess,
             founding: &mut self.founding,
             findings: &mut self.findings,
         };
@@ -1179,6 +1237,11 @@ impl Run {
     pub fn next_start(&self) -> Option<u64> {
         let closed = self.closed.front().map(|closed| closed.offset);
         closed.or(self.open_tuple.map(|(at, _)| at))
+    }
+
+    /// The largest excess of a row it wrote ([`RunEnd::row_excess`]).
+    pub fn excess(&self) -> Option<Excess> {
+        self.excess
     }
 
     /// The checkpoints it placed ([`RunEnd::checkpoints`]).

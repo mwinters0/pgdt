@@ -194,7 +194,10 @@ pub(in crate::stream) fn charged(factor: Option<Factor>, held: u64) -> u64 {
 /// chunk, its length as I71 measures it held whole — a run's longest hold
 /// with the rows it writes beside it ([`held_charge`]; "D187") — and nothing
 /// where every such line fits its chunk, which no reader draws for
-/// (`docs/design/decisions.md`, "D160").
+/// (`docs/design/decisions.md`, "D160"). **A run's largest row excess is
+/// charged beside its block's line**, read as that line is, whether or not
+/// the line fits its chunk: what a tuple's draw holds is its reader's line
+/// and its excess ("D188").
 ///
 /// **Only a block whose rows the read holds is charged**: not one whose every
 /// run of groups the static filter prunes, the read reaching none of its
@@ -218,8 +221,9 @@ pub(in crate::stream) fn line_charge(
         .map_or(0, |(_, charge)| charge)
 }
 
-/// **[`line_charge`]'s line**: where it starts, and its charge, or `None`
-/// where that charge is nothing — what a plan holds against its ledger's
+/// **[`line_charge`]'s line**: where it starts — its block's longest line's,
+/// or where that fits its chunk, its largest row excess's tuple's — and its
+/// charge, or `None` where that charge is nothing — what a plan holds against its ledger's
 /// floor before it reads a byte (`docs/design/decisions.md`, "D161").
 pub(in crate::stream) fn held_line(
     blocks: &BTreeMap<BlockId, PlannedBlock>,
@@ -238,13 +242,25 @@ pub(in crate::stream) fn held_line(
         reached && (reads || block.syntax.is_insert())
     };
     // Each block's longest past its chunk, charged with the rows a run's
-    // writes beside it; the first of the dearest, as a block's own record
+    // writes beside it, and a run's largest row excess read as its line
+    // beside that (D188); the first of the dearest, as a block's own record
     // keeps its first, where the file holds it.
     let factor = query_factor(blocks);
     let charges = matches.iter().filter(holds).filter_map(|block| {
-        let line = block.record.longest_line.filter(|line| line.len > chunk as u64)?;
-        let charge = held_charge(line.len, block.syntax.is_insert(), |held| charged(factor, held));
-        Some((block.address.data_offset + line.offset, charge))
+        let data = block.address.data_offset;
+        let line = block.record.longest_line.filter(|line| line.len > chunk as u64).map(|line| {
+            let charge =
+                held_charge(line.len, block.syntax.is_insert(), |held| charged(factor, held));
+            (data + line.offset, charge)
+        });
+        let excess = block
+            .record
+            .row_excess
+            .map(|excess| (data + excess.offset, charged(factor, excess.bytes)));
+        match (line, excess) {
+            (Some((at, line)), Some((_, excess))) => Some((at, line.saturating_add(excess))),
+            (line, excess) => line.or(excess),
+        }
     });
     charges.reduce(|first, line| if line.1 > first.1 { line } else { first })
 }

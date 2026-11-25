@@ -464,6 +464,62 @@ async fn a_held_tuple_is_charged_with_the_row_it_is_written_as() {
     assert_eq!((offset, needs), (before.len() as u64, 3 * unit), "the unit's `(`");
 }
 
+/// **A run's largest row excess is carved beside its longest line**
+/// (`docs/design/decisions.md`, "D188"; `KD197`): a tuple within its chunk
+/// whose `X''` string writes four bytes a hex digit charges what its row
+/// passes twice it by, read as its line — at `text`'s factor of one, and
+/// alone where the query decodes nothing but a run's rows — though no line
+/// passes its chunk; a query planned at a floor of that charge reads every
+/// row and one a byte under it is refused before it reads, naming the
+/// tuple's `(`. Beside a tuple held past its chunk, the two are charged
+/// together, what a reader draws at that tuple's `)` being its line and the
+/// excess.
+#[tokio::test]
+async fn a_run_s_largest_row_excess_is_carved_beside_its_longest_line() {
+    let hex = "F".repeat(200);
+    let tuple = format!("(3, X'{hex}')");
+    // `3\t` and four bits a digit, past twice the tuple.
+    let excess = (2 + 4 * hex.len() - 2 * tuple.len()) as u64;
+    let dump = |held: &str| {
+        let file = format!(
+            "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
+             INSERT INTO public.t VALUES (1, 'short');\n{held}\
+             INSERT INTO public.t VALUES {tuple};\n\n"
+        );
+        let at = file.find(&tuple).unwrap() as u64;
+        (Arc::new(Memory(Bytes::from(file))) as Arc<dyn ByteRangeSource>, at)
+    };
+    let every = QueryOptions::default();
+    let narrow = QueryOptions { projection: Some(vec!["a".into()]), ..every.clone() };
+    let counted = QueryOptions { projection: Some(Vec::new()), ..every.clone() };
+
+    let (source, at) = dump("");
+    let table = settled(source, "public.t", CHUNK, &arranged(1)).await;
+    let charge = table.line_charge(reads(CHUNK), &every).unwrap();
+    assert_eq!(charge, 2 * excess, "the excess and its copy");
+    assert_eq!(table.line_charge(reads(CHUNK), &narrow).unwrap(), excess, "{narrow:?}");
+    assert_eq!(table.line_charge(reads(CHUNK), &counted).unwrap(), excess, "no field read");
+    let planned = table.plan(reads(CHUNK), every.clone(), &pgdt_fixtures::floored(charge)).unwrap();
+    let batches: Vec<_> = planned.stream(0, 8192).map(Result::unwrap).collect().await;
+    let batch = joined(&batches);
+    assert_eq!(batch.num_rows(), 2, "at the floor, admitted alone");
+    assert_eq!(batch.column(1).as_string_view().value(1), "1111".repeat(hex.len()), "its bits");
+    let under = pgdt_fixtures::floored(charge - 1);
+    let refused = table.plan(reads(CHUNK), every.clone(), &under).map(|_| ()).unwrap_err();
+    let pgdt_core::Error::LineOutgrowsMemory { offset, needs, .. } = refused else {
+        panic!("not refused for memory: {refused}");
+    };
+    assert_eq!((offset, needs), (at, charge), "the tuple's `(`");
+
+    let literal = format!("{}\n", "x".repeat(63)).repeat(256);
+    let (source, _) = dump(&format!("INSERT INTO public.t VALUES (2, '{literal}');\n"));
+    let unit = format!("(2, '{literal}');\n").len() as u64;
+    let table = settled(source, "public.t", CHUNK, &arranged(1)).await;
+    let line = unit + 2 * (2 * unit);
+    assert_eq!(table.line_charge(reads(CHUNK), &every).unwrap(), line + 2 * excess);
+    assert_eq!(table.line_charge(reads(CHUNK), &narrow).unwrap(), 3 * unit + excess);
+}
+
 /// The tables of the `types` fixture whose lines a four-byte chunk holds
 /// past its term, among them each kind of factor: text and `bytea` one, an
 /// array's, a `jsonb`'s, a nested value's and a multirange's, which no dump

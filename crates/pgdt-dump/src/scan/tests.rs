@@ -898,6 +898,51 @@ fn a_run_s_end_states_its_longest_hold() {
     }
 }
 
+/// **A run's end states its largest row excess** (`docs/design/decisions.md`,
+/// "D188"; `KD197`), wherever a chunk boundary falls: the most a row it
+/// wrote passes [`RUN_ROW_FACTOR`] times its tuple by — an `X''` string's
+/// four bytes a hex digit, a bare number's every digit — at that tuple's
+/// `(`, the earliest of two as large, a tuple among others on its line
+/// included; and none for a run whose rows are within it, nor for a tuple
+/// whose row is not written.
+#[test]
+fn a_run_s_end_states_its_largest_row_excess() {
+    let text = "SET standard_conforming_strings = on;\n\
+         INSERT INTO public.a VALUES (1, X'FF');\n\
+         INSERT INTO public.a VALUES (2, X'FFFFFFFFFFFF');\n\
+         INSERT INTO public.a VALUES (3, X'FFFFFFFFFFFF'), (4, 1e40), (5, X'FFFFFFFFFFFFFF');\n\
+         INSERT INTO public.a VALUES (6, 1e40);\n\
+         INSERT INTO public.b VALUES (1, 'x\\y', -1, 1.5e3, X'F');\n\
+         INSERT INTO public.c VALUES (1, X'FFFFFFFFFFFFFFFFFFFF' + 1);\n\
+         \n";
+    let file = text.as_bytes();
+    let at = |token: &str| file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
+    // A row of `row` bytes for a tuple of `tuple`, past twice it.
+    let excess = |token: &str, row: usize| Excess {
+        offset: at(token) as u64,
+        bytes: (row - RUN_ROW_FACTOR as usize * token.len()) as u64,
+    };
+    // `4\t` and `1e40`'s forty-one digits, past twice its nine bytes.
+    let expected = vec![
+        ("public.a".to_owned(), Some(excess("(4, 1e40)", 2 + 41))),
+        ("public.b".to_owned(), None),
+        ("public.c".to_owned(), None),
+    ];
+    assert_eq!(excess("(2, X'FFFFFFFFFFFF')", 2 + 48).bytes, 10, "the first passing twice");
+    assert_eq!(excess("(5, X'FFFFFFFFFFFFFF')", 2 + 56).bytes, 14, "less than `1e40`'s");
+    for chunk_size in [1usize, 3, 7, 16, 64, 4096] {
+        let mut excesses = Vec::new();
+        let mut table = String::new();
+        each_event(Scanner::new(), file, chunk_size, |event| match event {
+            Event::RunStart(start) => table = start.qualified_name(),
+            Event::RunEnd(end) => excesses.push((table.clone(), end.row_excess)),
+            _ => {}
+        })
+        .unwrap();
+        assert_eq!(excesses, expected, "chunk_size {chunk_size}");
+    }
+}
+
 /// A run's tuples read through `chunked` to its end, each tuple's bounds,
 /// index and row as text, or why it has none; and the run's start and end.
 type ReadRun = (Option<RunStart>, Vec<(u64, u64, u64, String)>, Option<RunEnd>);

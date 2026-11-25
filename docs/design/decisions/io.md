@@ -81,6 +81,16 @@ the unit, D158) or counted absorb by absorb (escape counting on the scan `KD9` t
 decode reserves off the escaped field, D154). Reopens: `KD197`. Code: `Written`, `held_charge`, `held_line`. Evidence:
 `a_held_tuple_is_charged_with_the_row_it_is_written_as`, `long-line-resident`.
 
+### D188 A run's largest row excess is recorded, and a query carves it beside its block's longest line
+Every pass mapping a run records the most a row it wrote passes `RUN_ROW_FACTOR` times its tuple by, at that tuple's
+`(` (`BlockRecord::row_excess`), off the row it writes anyway; a query's plan charges it read as its line, beside the
+block's longest line or alone where that fits its chunk (`held_line`), so the floor refuses it before a byte (D161).
+Why: a tuple's draw is what its reader holds and its excess (`KD197`), its reader's line bounded only by the longest.
+Rejected: the larger of the two (short where the tuple is held past its chunk); a static factor on every unit,
+charging every real dump's for forms it never holds; the excess left to the live draw, met mid-read; sizing a second
+time to record it. Code: `Excess`, `held_line`. Evidence:
+`a_run_s_end_states_its_largest_row_excess`, `a_run_s_largest_row_excess_is_carved_beside_its_longest_line`.
+
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
 A reader parks holding no read (`ParkedReader`, `hint_parked`), and its source sizes its pools for the readers still
 reading: a compressed source's block-pool depth is theirs, its retained blocks drained to one below it at the park, and

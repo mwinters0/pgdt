@@ -1267,7 +1267,9 @@ the longest line of the blocks it reads rows of is longer than a read chunk,
 and the query reads a field of them, it pays up front for holding that line
 while its row is decoded — an `--inserts` dump's whatever it reads, with the
 `COPY` row each statement's values are written as beside it, at most twice
-the line — and says so as `line_bytes=…`. A line one reader
+the line, and beside that the most a hand-written value — an `X''` string, a
+number with an exponent — writes past twice its tuple, however short its line
+— and says so as `line_bytes=…`. A line one reader
 could not hold under `--memory` — the allowance less what `pgdt` keeps back,
 one reader's budget and the statistics the pass starts out holding, whatever `--jobs`
 says — is refused for memory, naming where it starts, the bytes it needs and
@@ -1813,7 +1815,10 @@ data, its `COPY` `line`, its `column` by position in the header, its
 block a strict `parse` checked every value of. **`longest_line`** is the
 block's longest line, its `len` and its `offset` from the block's data, where
 `--detail` states it from the start of the file, or `null` for a block
-holding no row. Each of these is in the block's `record`.
+holding no row. **`row_excess`** is an `--inserts` run's tuple whose row
+passes twice the tuple by the most, its `offset` from the block's data and
+those `bytes`, or `null` for a `COPY` block and a run whose rows are within
+it, as every `pg_dump` writes. Each of these is in the block's `record`.
 
 **This is a raw dump of pgdt's internal representation, not a designed API.**
 There's no schema, no compatibility promise across versions, no version field

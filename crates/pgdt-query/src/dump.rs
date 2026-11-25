@@ -409,8 +409,10 @@ impl Table {
     /// batch and filter read no field, its long rows streamed — and what the
     /// query's batch decodes beside it, its one factor, an `INSERT` run's
     /// with the rows it writes beside it (`docs/design/decisions.md`,
-    /// "D187"); or nothing where that
-    /// line fits its chunk, no reader holding it past its chunk term. What a
+    /// "D187"), and its largest row excess beside that, read as its line
+    /// ([`BlockRecord::row_excess`](pgdt_model::BlockRecord::row_excess),
+    /// "D188"); or nothing where that line fits its chunk and no row passes
+    /// twice its tuple, no reader holding it past its chunk term. What a
     /// caller hands
     /// [`ArrangementRequest::line_charge`](pgdt_io::ArrangementRequest::line_charge)
     /// before resolving the arrangement it plans under ([`Self::plan`]), so

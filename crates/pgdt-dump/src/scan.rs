@@ -70,7 +70,7 @@ pub use self::chunked::{
 pub use self::chunked::{with_checkpoint_spacing, with_line_bound};
 pub use self::measure::ScannedLine;
 pub use self::run::{
-    Checkpoint, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RunEnd, RunRow, RunStart, RunTuple,
+    Checkpoint, Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RunEnd, RunRow, RunStart, RunTuple,
     StatementEnd, StatementStart, Unwritten,
 };
 
@@ -1013,6 +1013,7 @@ impl Scanner {
             vertical_tab,
             checkpoints: run.take_checkpoints(),
             longest_line: self.longest(),
+            row_excess: run.excess(),
         })))
     }
 

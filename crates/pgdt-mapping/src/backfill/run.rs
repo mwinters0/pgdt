@@ -27,8 +27,8 @@ use crate::open::{OpenBlock, OpenRun, Policy, Reread, open, open_run};
 ///
 /// `None` is `ctx`'s token stopping it, by its flag or by a read it dropped;
 /// a run no longer reading as its record says — its statement elsewhere, its
-/// end, its tuples, its columns, its longest hold or its first statement a
-/// read cannot take — is `moved`'s refusal. A field PostgreSQL refuses fails
+/// end, its tuples, its columns, its longest hold, its largest row excess or
+/// its first statement a read cannot take — is `moved`'s refusal. A field PostgreSQL refuses fails
 /// the read at its statement's end, as it fails the pass ("D183").
 pub(super) async fn reread_run(
     ctx: &ReadContext<'_>,
@@ -127,6 +127,7 @@ fn reads_as_recorded(block: &Block, end: &RunEnd) -> bool {
         && end.row_count == record.row_count
         && end.columns.as_ref() == Some(&block.header.columns)
         && end.longest_line.map(|line| line.in_block(data)) == record.longest_line
+        && end.row_excess.map(|excess| excess.in_block(data)) == record.row_excess
         && unread == record.unread_statement
         && end.vertical_tab.map(in_block) == record.vertical_tab_statement
 }

@@ -14,7 +14,7 @@ pub use ddl::dump_metadata_from_spans;
 pub use map::{attach_text, check_tiling};
 pub use preamble::preamble_only;
 pub use scan::{
-    Checkpoint, ChunkEvents, ChunkedScanner, CopyEnd, CopyStart, DollarQuoteEnd, Event,
+    Checkpoint, ChunkEvents, ChunkedScanner, CopyEnd, CopyStart, DollarQuoteEnd, Event, Excess,
     LargeObjectEnd, LargeObjectStart, Line, RUN_CHECKPOINT_SPACING, ReadOptions, Row, RunEnd,
     RunRow, RunStart, RunTuple, ScanOptions, Scanned, ScannedLine, Scanner, StatementEnd,
     StatementStart, StreamedRow, Unwritten, scan,

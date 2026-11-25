@@ -433,6 +433,13 @@ pub struct BlockRecord {
     /// dump's bytes, never what reading the line costs
     /// (`docs/design/decisions.md`, "D140").
     pub longest_line: Option<LongestLine>,
+    /// **An `INSERT` run's largest row excess** ([`RowExcess`]), recorded at
+    /// every level by every pass that maps the run, which writes every
+    /// tuple's row whether or not it holds it; `None` for a `COPY` block and
+    /// for a run no row of which passes twice its tuple, as none `pg_dump`
+    /// writes does. What a query's plan carves beside the block's longest
+    /// line (`docs/design/decisions.md`, "D188").
+    pub row_excess: Option<RowExcess>,
     /// **An `INSERT` run's first statement a read cannot take as written**,
     /// recorded at every level by every pass that maps the run: a read of
     /// its table refuses there under any floor on the restoring major
@@ -467,6 +474,19 @@ pub struct LongestLine {
     pub offset: u64,
     /// The line's bytes, its line ending included.
     pub len: u64,
+}
+
+/// **An `INSERT` run's largest row excess**: the tuple whose row passes
+/// twice the tuple by the most — an `X''` string's four bytes a hex digit, a
+/// bare number's every digit, a negative one's wrapped OID (`KD197`) — the
+/// earliest of them where several pass it by as much, and by how many bytes
+/// (`docs/design/decisions.md`, "D188").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RowExcess {
+    /// Where the tuple's `(` is, relative to the block's first data byte.
+    pub offset: u64,
+    /// The bytes its row passes twice the tuple, its `(` to its `)`, by.
+    pub bytes: u64,
 }
 
 /// The full file map discovered in a dump, in file order
