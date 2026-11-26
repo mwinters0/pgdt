@@ -11,7 +11,6 @@ from measurement import test_support
 from measurement import timing
 from measurement.figures import nested
 from measurement.figures import register
-from measurement.figures import throughput
 from measurement.staleness import doc_markers
 from measurement.staleness import outside_sections
 
@@ -33,9 +32,16 @@ class BorrowGraph(unittest.TestCase):
         # One list, not two: a second declaration of the same fact drifts, and
         # the one that drifts is the one no run function reads.
         fig = register.FIGURES_BY_ID["allocator"]
-        self.assertEqual(
-            fig.requires, ("scan-throughput-warm", "nested-end-to-end")
-        )
+        self.assertEqual(fig.requires, ("nested-end-to-end",))
+
+    def test_the_allocator_s_reference_runs_in_its_legs_container(self):
+        # A reading taken under another limit is another measurement: the
+        # allowance a run discovers moves its budget, so a borrowed reference
+        # cell would set one budget beside its legs' other.
+        fig = register.FIGURES_BY_ID["allocator"]
+        for shared in fig.shares:
+            with self.subTest(source=shared.source):
+                self.assertEqual(fig.memory, register.EVERY_BY_ID[shared.source].memory)
 
     def test_every_borrow_names_a_known_figure(self):
         for fig in register.EVERY_FIGURE:
@@ -52,9 +58,6 @@ class BorrowGraph(unittest.TestCase):
         producing a table that measures its own reference column and says it
         shared it."""
         taken = {
-            "scan-throughput-warm": {
-                spec.key("scan-throughput-warm") for spec in throughput._throughput_specs("warm")
-            },
             "nested-end-to-end": {
                 spec.key("nested-end-to-end") for spec in nested._nested_specs()
             },
@@ -102,7 +105,7 @@ class BorrowGraph(unittest.TestCase):
         )
 
     def test_a_satisfied_borrow_is_copied_and_said_to_be_shared(self):
-        source = runspec.RunSpec("pgdt", "control", "parse", "warm", "")
+        source = runspec.RunSpec("pgdt", "control", "query-strings", "warm", "")
         readings = {
             spec.key(shared.source): [1.0, 2.0]
             for shared in register.FIGURES_BY_ID["allocator"].shares
@@ -121,10 +124,10 @@ class BorrowGraph(unittest.TestCase):
         would report the spec satisfied and then leave the borrowing figure's
         renderer asking `get_rss` for a key nothing wrote — an hour into a
         sweep, not at the declaration."""
-        source = runspec.RunSpec("pgdt", "control", "parse", "warm", "")
+        source = runspec.RunSpec("pgdt", "control", "query-strings", "warm", "")
         session = self._session(
-            {source.key("scan-throughput-warm"): [1.0, 2.0]},
-            {source.key("scan-throughput-warm"): [5.9, 6.0]},
+            {source.key("nested-end-to-end"): [1.0, 2.0]},
+            {source.key("nested-end-to-end"): [5.9, 6.0]},
         )
         borrowing.share_readings(session, "allocator")
         self.assertEqual(session.rss[source.key("allocator")], [5.9, 6.0])
@@ -133,18 +136,18 @@ class BorrowGraph(unittest.TestCase):
         # An absent `rss` key means "this shape carries no RSS wrapper", which
         # `sweep` is careful to distinguish from an empty one. Manufacturing an
         # empty list here would turn the first fact into the second.
-        source = runspec.RunSpec("pgdt", "control", "parse", "warm", "")
-        session = self._session({source.key("scan-throughput-warm"): [1.0, 2.0]})
+        source = runspec.RunSpec("pgdt", "control", "query-strings", "warm", "")
+        session = self._session({source.key("nested-end-to-end"): [1.0, 2.0]})
         borrowing.share_readings(session, "allocator")
         self.assertNotIn(source.key("allocator"), session.rss)
 
     def test_an_all_killed_source_leg_crosses_as_an_empty_list(self):
         # The other side of the same distinction: the source opened the key and
         # every rep was censored. That is a fact about the leg and it travels.
-        source = runspec.RunSpec("pgdt", "control", "parse", "warm", "")
+        source = runspec.RunSpec("pgdt", "control", "query-strings", "warm", "")
         session = self._session(
-            {source.key("scan-throughput-warm"): [1.0]},
-            {source.key("scan-throughput-warm"): []},
+            {source.key("nested-end-to-end"): [1.0]},
+            {source.key("nested-end-to-end"): []},
         )
         borrowing.share_readings(session, "allocator")
         self.assertEqual(session.rss[source.key("allocator")], [])
@@ -205,9 +208,9 @@ class BorrowGraph(unittest.TestCase):
         )
 
     def test_a_republished_share_is_not_a_derivation(self):
-        # `allocator` publishes `scan-throughput-warm`'s reading as its own
+        # `allocator` publishes `peak-rss`'s readings as its own
         # number, which is the closure's business and not this edge's.
-        self.assertEqual(borrowing.derived_consumers("scan-throughput-warm"), [])
+        self.assertEqual(borrowing.derived_consumers("peak-rss"), [])
 
     def test_re_taking_a_source_alone_names_the_table_it_strands(self):
         gaps = borrowing.derivation_gaps(outside_sections.resolve_selection(["nested-end-to-end"]))

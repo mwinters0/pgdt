@@ -156,11 +156,14 @@ class CountPair(unittest.TestCase):
 
     def test_the_data_level_runs_under_the_statistics_figure_s_limit(self):
         # Every row gathering statistics, the strict parse's included, under
-        # that figure's limit, since its allowance is discovered from it (D85).
-        for command, label, memory, _ in count_pair.COUNT_PAIR_SHAPES:
+        # that figure's limit, since its allowance is discovered from it (D85);
+        # and every row reading an `INSERT` input, whose first run's opening
+        # line draws a term the recorded limit leaves no floor for (D191).
+        for command, label, memory, name in count_pair.COUNT_PAIR_SHAPES:
             gathers = command in ("parse-statistics-data", shapes.STRICT_PARSE)
+            reads_runs = name in inputs.INSERT_RUN_INPUTS
             with self.subTest(row=label):
-                self.assertEqual(memory, shapes.STATISTICS_MEMORY if gathers else None)
+                self.assertEqual(memory, shapes.STATISTICS_MEMORY if gathers or reads_runs else None)
 
     def test_a_run_is_the_counted_shape_in_the_register_s_image(self):
         cfg = config.Config()

@@ -138,7 +138,11 @@ def _attribution_specs() -> list[tuple[str, runspec.RunSpec, runspec.RunSpec]]:
 # -- the allocator ----------------------------------------------------------
 
 #: The three headline shapes, over the control file, warm, each paired with
-#: the figure whose reading of it is shared rather than retaken.
+#: the figure whose reading of it is shared rather than retaken, or `None`
+#: where this figure takes its own: `parse`, whose one other warm reading,
+#: `scan-throughput-warm`'s `COPY` row, runs in that figure's larger container,
+#: and a reference column taken under another allowance than its legs would
+#: price the budget beside the allocator.
 #:
 #: These are the shapes the phase's baseline table quotes and the shapes the
 #: profile was taken on: `parse` is discovery, and the two `query` modes are
@@ -147,8 +151,8 @@ def _attribution_specs() -> list[tuple[str, runspec.RunSpec, runspec.RunSpec]]:
 #: allocator is ~8% of a `typed` query's user time and does not appear in
 #: `parse`'s profile at all, and it is `parse` where the answer turned out to
 #: be decided.
-_ALLOCATOR_SHAPES: tuple[tuple[str, str, str], ...] = (
-    ("parse", "`pgdt parse` — structure discovery", "scan-throughput-warm"),
+_ALLOCATOR_SHAPES: tuple[tuple[str, str, str | None], ...] = (
+    ("parse", "`pgdt parse` — structure discovery", None),
     (
         "query-strings",
         "`query --schema-mode strings` — zero-copy extraction",
@@ -157,9 +161,9 @@ _ALLOCATOR_SHAPES: tuple[tuple[str, str, str], ...] = (
     ("query-typed", "`query --schema-mode typed`", "nested-end-to-end"),
 )
 
-#: The same three shapes as a borrow graph the register can read. Built from
-#: `_ALLOCATOR_SHAPES` rather than written out again, so a shape added there
-#: cannot be one the harness forgets to share.
+#: The shapes another figure takes, as a borrow graph the register can read.
+#: Built from `_ALLOCATOR_SHAPES` rather than written out again, so a shape
+#: added there cannot be one the harness forgets to share.
 ALLOCATOR_SHARES: tuple[runspec.Shared, ...] = tuple(
     runspec.Shared(
         source,
@@ -167,6 +171,7 @@ ALLOCATOR_SHARES: tuple[runspec.Shared, ...] = tuple(
         (runspec.RunSpec("pgdt", "control", command, "warm", ""),),
     )
     for command, _, source in _ALLOCATOR_SHAPES
+    if source is not None
 )
 
 #: The one reading this figure does not take on the budget axis: the shipped
@@ -270,6 +275,10 @@ def purge_delay_resident_groups() -> tuple[tuple[str, ...], ...]:
     )
 
 FIGURES: list[declaration.Figure] = [
+    # The three throughput regimes each run in `statistics-gathering`'s
+    # container, their `COPY` and `INSERT` rows alike: under the recorded
+    # 512 MB a pass is refused at a run's opening line (D191), and one
+    # allowance across a table keeps the budget its rows are set beside the same.
     declaration.Figure(
         id="scan-throughput-cold",
         also_quoted_by=(
@@ -287,6 +296,7 @@ FIGURES: list[declaration.Figure] = [
             *declaration.GEN_SHAPES,
         ),
         cold_inputs=("control", "large_object", "insert_run"),
+        memory=shapes.STATISTICS_MEMORY,
     ),
     declaration.Figure(
         id="scan-throughput-warm",
@@ -306,6 +316,7 @@ FIGURES: list[declaration.Figure] = [
         ),
         warm_inputs=("control", "large_object", "insert_run"),
         warm_groups=(("control",), ("large_object",), ("insert_run",)),
+        memory=shapes.STATISTICS_MEMORY,
     ),
     # The third device class, and the only one that can price the I/O
     # defaults: on the HDD and the SATA SSD the device is the whole cost and
@@ -328,6 +339,7 @@ FIGURES: list[declaration.Figure] = [
             *declaration.GEN_SHAPES,
         ),
         nvme_inputs=("control", "large_object", "insert_run"),
+        memory=shapes.STATISTICS_MEMORY,
     ),
     # The one of the three I/O defaults that is a value rather than a scheme,
     # and the only one that can be swept without a second build: `--chunk-size`

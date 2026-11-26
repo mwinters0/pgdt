@@ -95,7 +95,7 @@ class Sittings(unittest.TestCase):
         # What one sitting buys is differencing, so the condition is the borrow
         # graph: `allocator`'s reference column *is* two other tables' rows.
         self.assertEqual(borrowing.entangled_with("map-only"), [])
-        self.assertIn("scan-throughput-warm", borrowing.entangled_with("allocator"))
+        self.assertIn("nested-end-to-end", borrowing.entangled_with("allocator"))
 
     def test_the_unentangled_example_is_still_unentangled(self):
         """`map-only` is the figure the fabricated sittings below are written
@@ -121,7 +121,7 @@ class Sittings(unittest.TestCase):
     def test_an_entangled_sitting_is_refused_by_the_doc_and_by_the_run(self):
         problems = sitting_checks.sitting_problems({"allocator": "bbbbbbb"}, "aaaaaaa")
         self.assertEqual(len(problems), 1)
-        self.assertIn("scan-throughput-warm", problems[0])
+        self.assertIn("nested-end-to-end", problems[0])
         refusals = borrowing.publication_refusals([register.ALL_BY_ID["allocator"]])
         self.assertEqual(len(refusals), 1)
         self.assertIn("only a sweep", refusals[0])

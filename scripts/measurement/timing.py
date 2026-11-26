@@ -954,9 +954,8 @@ class Session:
         """Copy the readings one declared `Shared` names into `figure`'s keys.
 
         A reading another figure already took. The allocator table's reference
-        `parse` row *is* the warm scan-throughput table's `COPY` row --
-        re-measuring it would put two different numbers in the doc for one
-        measurement.
+        `query` rows *are* the nested table's control rows -- re-measuring them
+        would put two different numbers in the doc for one measurement.
 
         Returns the specs that were satisfied, which is empty when the source
         figure was not in this sitting. What is *not* satisfied is left absent

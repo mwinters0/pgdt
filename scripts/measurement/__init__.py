@@ -31,8 +31,8 @@ What it enforces, from that doc's standing rules:
 **Selection is per figure, never finer.** One figure is exactly one table, and
 a table is atomic -- half of one may not be re-taken. Figures that share a
 reading say so and pull the other figure in rather than measuring it twice
-(the allocator table's reference `parse` row *is* the warm scan-throughput
-table's `COPY` row, and must be the same number).
+(the allocator table's reference `query` rows *are* the nested table's
+control rows, and must be the same numbers).
 
 **Each figure declares the paths that invalidate it**, so `--stale` can say
 which figures a diff has made stale. That is the half a harness alone does not

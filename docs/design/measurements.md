@@ -396,8 +396,8 @@ above records the sweep that took the doc as a whole** — every figure, which i
 every section carrying a `<!-- figure: … -->` marker and no other. Figures that
 share a reading share it rather than measuring it twice: the preamble
 table's full-`parse` row *is* the quadratic table's 4000-block `parse` cell,
-and the allocator table's reference column *is* the warm throughput and nested
-tables' readings of the same three shapes.
+and the allocator table's reference `query` rows *are* the nested table's
+readings of the same two shapes.
 
 **A figure may be re-taken on its own, and its apparatus line is what says so.**
 Selection is per figure, so a table can be replaced between sweeps; what a
@@ -445,8 +445,8 @@ only job is to skip the borrow closure, `Figure.requires` is derived from
 for each of them `--figure <id>` and `--figure <id> --alone` resolve to
 the same selection and run the same sitting. The flag's whole behavioural
 footprint is on the entangled figures, which are exactly the ones a sitting of
-their own may not publish; four of those — `scan-throughput-warm`,
-`nested-end-to-end`, `per-block-quadratic`, `peak-rss` — are entangled while
+their own may not publish; three of those — `nested-end-to-end`,
+`per-block-quadratic`, `peak-rss` — are entangled while
 borrowing nothing, so there it decides only whether the sitting is refused
 outright or taken and marked. It is a diagnostic switch and not a mode.
 
@@ -1686,11 +1686,14 @@ Five reps rather than the other two tables' three — each reading here is a
 third of a cold SSD one, and what the table is read for is a ratio near 1 where
 a few percent decides three levers.
 
-**Each table's `COPY` row is its own reading**, and the warm one is also the
-allocator table's reference `parse` row — the same binary, the same command,
-the same input, which that table borrows rather than measuring twice.
+**Each table runs in `statistics-gathering`'s container, not the register's
+512 MB**, its `COPY` rows beside its `INSERT` row: under 512 MB a pass reading a
+run is refused at its first run's opening line ([`decisions.md`](decisions.md),
+"D191"), and one allowance across a table keeps the budget its rows are set
+beside the same. So no other table borrows a row of these: the allocator
+table's `parse` row, in the register's container, is its own reading.
 
-Every run completes inside the 512 MB cgroup, which is the memory claim *this*
+Every run completes inside its container, which is the memory claim *this*
 table can make. **It carries no max-RSS figure**: `/usr/bin/time -f %M` around
 `nerdctl run` reports the *nerdctl client's* peak, not pgdt's — it read the same
 ~40–45 MB for a 2 MB input as for a 3.00 GiB one. pgdt's own resident set is a

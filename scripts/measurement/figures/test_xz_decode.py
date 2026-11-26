@@ -177,6 +177,12 @@ class XzDecodeScaling(unittest.TestCase):
         "long-line-resident",
         # The same legs, at each purge delay.
         "purge-delay-resident",
+        # A pass reading an `INSERT` run draws its reader's term at the run's
+        # opening line (D191), which the recorded 512 MB leaves no floor for;
+        # each table's `COPY` rows share the allowance its `INSERT` row needs.
+        "scan-throughput-cold",
+        "scan-throughput-warm",
+        "scan-throughput-nvme",
     }
 
     def test_every_other_figure_runs_under_the_recorded_memory(self):

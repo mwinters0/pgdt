@@ -33,7 +33,6 @@ from measurement.figures import nested
 from measurement.figures import purge_delay
 from measurement.figures import register
 from measurement.figures import release_profile
-from measurement.figures import throughput
 from measurement.staleness import doc_markers
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
@@ -128,15 +127,14 @@ class Allocator(unittest.TestCase):
         # The borrow is what keeps one number in the doc per measurement, and
         # it silently does nothing if the source figure never takes that spec.
         order = [f.id for f in register.FIGURES]
-        for command, _, source in register._ALLOCATOR_SHAPES:
+        sources = {command: source for command, _, source in register._ALLOCATOR_SHAPES}
+        # `parse` is taken here: the warm throughput table's runs in another
+        # container (`test_borrowing`'s container test holds the rule).
+        self.assertIsNone(sources.pop("parse"))
+        for command, source in sources.items():
             with self.subTest(command=command):
                 self.assertIn(source, register.FIGURES_BY_ID)
                 self.assertLess(order.index(source), order.index("allocator"))
-        throughput_ = throughput._throughput_specs("warm")
-        self.assertIn(
-            runspec.RunSpec("pgdt", "control", "parse", "warm", "").key("scan-throughput-warm"),
-            {s.key("scan-throughput-warm") for s in throughput_},
-        )
         nested_ = nested._nested_specs()
         for command in ("query-strings", "query-typed"):
             with self.subTest(command=command):

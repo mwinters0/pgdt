@@ -18,7 +18,7 @@ def sharing_edges() -> dict[str, set[str]]:
     """The republication graph, undirected.
 
     Undirected because the defect is symmetric: `allocator` borrowing
-    `scan-throughput-warm`'s `COPY` reading puts the same number in two
+    `nested-end-to-end`'s control `query` readings puts the same number in two
     tables, and re-taking *either* of them alone leaves the doc carrying two
     numbers for one measurement. Direction only says which figure measures
     it."""
