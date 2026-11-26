@@ -1,51 +1,68 @@
 # P8.6 — A profile of a run's mapping pass: notes
 
-Slice 8.6 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md). **The
-instrument landed and the profile has not been taken**: a reading is taken
-from the commit carrying its instrument, never from the tree that adds it.
-`KD9`'s three cuts are `8.6.1`–`8.6.3`, each its own change for
-`--count-pair` to price against its parent
-([2026-11-24](../status/history/2026-11-24.md), "P8.6: split, `8.6.1`–`8.6.3`
-earned").
+Slice 8.6 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md): the
+instrument, and the profile taken from the commit carrying it. `KD9`'s three
+cuts are `8.6.1`–`8.6.3`, each its own change for `--count-pair` to price
+against its parent ([2026-11-24](../status/history/2026-11-24.md), "P8.6:
+split, `8.6.1`–`8.6.3` earned").
 
-**The recipe's call-graph recording is repaired and the profile waits on
-that commit.** As first landed, every `perf record --call-graph fp` line it
-printed was refused in the image before the workload ran, `perf_event_paranoid
-= 2` refusing a call-graph recording that would also take the kernel's chain
-(`runs/p8.6-profile-bf19088a.log`); each now records user-space chains alone
-(`profile.CALL_GRAPH`, `--user-callchains`, pinned by `test_profile.py`), shown
-recording `cycles:Pu` with chains through `pgdt`'s frames over a fixture
-(`runs/p8.6-recipe-check/`).
+## The reading
 
-## What the next round takes
+**Taken at `54f0343b`**: `measure.py --profile-recipe`'s steps 0, 1 and 3,
+the profiling build checked to be that tree's by a rebuild compiling nothing
+(`runs/p8.6-profiling-build-verify.log`), its four recordings
+`runs/profile-{parse,parse-statistics-data-rss}-{insert_run,insert_held}.data`
+and their log `runs/p8.6-profile-54f0343b.log`. A profile is read for
+proportions, so the shares are in `runs/p8.6-attribution/summary.txt` and
+nowhere here.
 
-- **The profile**: `cd scripts && uv run measure.py --profile-recipe`, steps
-  0, 1 and 3 — the tool, the profiling build, and the run block, which
-  generates `insert_held` where its stamp is not the harness's, then stages,
-  profiles and removes each `INSERT` input in turn. It writes
-  `runs/profile-{parse,parse-statistics-data-rss}-{insert_run,insert_held}.{data,txt}`.
-  Minutes, so not detached. Both inputs are generated at their stamps, so
-  step 3 stages them without regenerating, and step 1 rebuilds only what
-  moved since `bf19088a`'s profiling build, which is in its target dir.
-- **Read with `perf report -g srcline`**, in the image as the recipe runs it:
-  its `perf` is built without `libbfd`, so the printed `.txt` names Rust
-  frames by their mangled v0 symbols and expands no inlined frame, and the
-  cuts' code is read off the source line each sample's frames resolve to
-  through the image's `addr2line`.
-- **What it is read for**: over `insert_run`, the share of the three cuts'
-  code — `StatementScan::feed_line_boundaries`'s parenthesis count,
-  `Run::continues` matching each statement's prefix, and the `Written` row of
-  every tuple at the metadata level — against the tuple reader's lexing and
-  grammar, and the transcode against the lex (the P8 spec's "How a tuple
-  reaches the pipeline" reopens on the second); over `insert_held`, what a
-  unit past its chunk costs a line — `ChunkCarry::unit_join`, a `next_chunk`,
-  a draw and a bound check each — which D173's "Reopens" waits on.
-- **Each cut is priced** by `uv run measure.py --count-pair HEAD` on the tree
-  carrying it, detached as the pair has run past ten minutes, its three run
-  rows the ones it is read on.
+**Read off every frame's inlined chain, not `perf report`'s symbols.** The
+image's `perf` names neither inlined frames nor Rust's demangled names, and
+the cuts' code is inlined: the parenthesis count is a callback inside the
+lexer. `runs/p8.6-attribution/attrib.py` resolves each sample's frames through
+the image's `addr2line -f -C -i` and counts a sample towards every function
+in its expanded stack; `summarize.py` beside it prints the terms below, and
+`query.py` splits any function by its callees.
+
+Over `insert_run`, at the metadata level, nearly the whole pass is the tuple
+reader:
+
+- **`8.6.3`'s row written (`Written`) is about a third of it**, the transcode
+  nearly all of that; at the data level, where the row is read, about a sixth.
+  Not writing it also spares the excess sizing that only a written row needs
+  (`may_pass_its_bound`, D189), a small term beside it.
+- **`8.6.1`'s parenthesis count is about a twentieth**: the `memchr3` loop in
+  `StatementScan::feed_line_boundaries`'s callback, the `begun` test beside it
+  negligible, and the rest of the lexer about twice it.
+- **`8.6.2`'s match prices at nothing**: `Run::continues` holds too few samples
+  to price at either level. What a restated prefix costs is the reader's
+  crossing of it — its head's arms of the grammar and `Read::header`, several
+  hundredths — and **the layout `Founding::settle` settles afresh at each
+  statement's first tuple** (`RunColumns::layout`, from the header the
+  statement restated), about a seventh, which no cut names. STATUS's
+  "Decisions worth another look" carries the row's scope.
+- **The transcode does not dominate the read**: at either level the lexer and
+  the grammar together cost about what the transcode does, so the spec's "How a
+  tuple reaches the pipeline" does not reopen on this profile. The data level
+  adds the row's recording — statistics most of it — at about what the scan
+  costs.
+
+Over `insert_held`, half of whose bytes are held units of 64-byte lines:
+
+- **Each held line goes round the chunk loop** — a draw on the ledger
+  (`draw_absorbing`, the ledger's own draw the largest part), an absorb with
+  its join to the next LF (`unit_join`), a bound check — and that loop is
+  close to a third of a metadata-level pass and a fifth of a data-level one,
+  where over `insert_run` it does not register. This is the per-line join
+  D173 reopens on; STATUS's "Decisions worth another look" carries it. Its
+  share scales with lines per held byte, so 64-byte lines are its worst case
+  among realistic text.
 
 ## What the next slices inherit
 
+- **Each cut is priced** by `uv run measure.py --count-pair HEAD` on the tree
+  carrying it, detached as the pair has run past ten minutes, its three run
+  rows the ones it is read on.
 - **`--count-pair` has three run rows**: `pgdt parse` at the metadata and
   the data level over `insert_run`, and at the metadata level over
   `insert_held` (`count_pair.py`, `COUNT_PAIR_SHAPES`). `--callgrind-recipe`
@@ -59,6 +76,10 @@ recording `cycles:Pu` with chains through `pgdt`'s frames over a fixture
 - **A recipe generates an input no sweep stages** by
   `profile.generate_line`: the harness's argv and stamp, guarded on the stamp
   as `Stager.ensure_generated` is.
+- **The recipe records user-space call chains alone** (`profile.CALL_GRAPH`,
+  `--user-callchains`, pinned by `test_profile.py`): `perf_event_paranoid = 2`
+  refuses a call-graph recording that would also take the kernel's, before the
+  workload runs (`runs/p8.6-profile-bf19088a.log`).
 
 ## Negative results
 
@@ -68,4 +89,5 @@ recording `cycles:Pu` with chains through `pgdt`'s frames over a fixture
   the generator's source, so the next sweep regenerates the same bytes.
 - **No query row reads a run**: a query shape names the control's table, and
   a run's replay crosses the scanner the parse rows count. A cut moving the
-  replay alone would go uncounted.
+  replay alone would go uncounted, and this profile is of the mapping pass
+  only.

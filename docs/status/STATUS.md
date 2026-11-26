@@ -133,7 +133,7 @@ holds each row's contract.
 - [x] **8.13.2** A row's excess drawn (`KD197`): sized from a lexed tuple holding an `X''` string, a bare number with an exponent or, in a run whose columns hold an object-identifier class, a negative one, and drawn at the `)` closing it, before it is written, held or within its chunk, what its reader holds and the excess drawn for the tuple, a draw that would wait giving up the chunk and what it carries and reading again from the tuple's `(` (D158), by every read loop that draws; pinned by tests, no figure re-taken — [notes](../design/roadmap-P8.13.2-excess-draw-notes.md)
 - [x] **8.13.1** A line's rows carved (`KD197`): the rows a line within its chunk writes, at twice the chunk term read as the line at its query's factor (D187), each reader's term where a query reads a run's block (`Table::reader_charge`), no run's line charge less, and the arrangement carving it for each reader but the line's (`ArrangementRequest::reader_charge`) at `pgdt query` and the provider, not left to the reserve; pinned by tests, no figure re-taken — [notes](../design/roadmap-P8.13.1-reader-term-notes.md)
 - [x] **8.13.3** A line's rows drawn (`KD197`, struck): the term `8.13.1` carves the least a reader draws while it reads a run, a held line's charge passing it, by every read loop that draws, a pass's and a replay's, a replay drawing it again past each batch it emits in a run, and a chunk absorbed outside a run stopping at the first run opening line it meets to draw it (D191); pinned by tests, no figure re-taken — [notes](../design/roadmap-P8.13.3-line-rows-draw-notes.md)
-- [ ] **8.6** A profile of a run's mapping pass, units held past a chunk among its input: `insert_held`, `insert_run`'s rows with tuples held past a chunk among them, and both inputs read by `--count-pair`'s run rows and `--profile-recipe`'s run block — **the instrument landed, its call-graph recording repaired; the profile remains**, its command in the [notes](../design/roadmap-P8.6-run-profile-notes.md)
+- [x] **8.6** A profile of a run's mapping pass, units held past a chunk among its input: `insert_held`, `insert_run`'s rows with tuples held past a chunk among them, and both inputs read by `--count-pair`'s run rows and `--profile-recipe`'s run block, the profile taken at `54f0343b` — [notes](../design/roadmap-P8.6-run-profile-notes.md)
 - [ ] **8.6.1** `KD9`'s first cut: a run's statement scan leaving the parenthesis count to its tuple reader, priced by `--count-pair`
 - [ ] **8.6.2** `KD9`'s second cut: a run's `INSERT INTO <table>` prefix crossed once, not matched (`Run::continues`) before the reader lexes it, priced by `--count-pair`
 - [ ] **8.6.3** `KD9`'s third cut: a pass reading no row, the metadata level's, writing no tuple's row (`Written`), the reader told so as `ChunkEvents::stream_rows` tells a `COPY` block's, priced by `--count-pair`
@@ -169,3 +169,24 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
+- **`8.6.2` is left as written, though the profile prices its cut at
+  nothing.** Its row removes `Run::continues`'s match of a statement's
+  `INSERT INTO <table>` prefix ahead of the reader, and that match holds too
+  few samples to price; what a restated prefix costs is the reader's crossing
+  of it, and above all the layout `Founding::settle` settles afresh from each
+  statement's header at its first tuple, which no row names
+  ([notes](../design/roadmap-P8.6-run-profile-notes.md), "The reading"). Left
+  because a slice row's scope is the maintainer's, and the round taking it
+  would find its premise failed. Reconsidering re-scopes `8.6.2` — a
+  statement restating its run's header keeping the layout settled, its head
+  perhaps not re-tokenized — or strikes it, and `KD9`'s marker in
+  `insert/statement.rs` names the cut it settles on.
+- **D173 stands though the profile it reopens on is taken.** Over
+  `insert_held` the chunk loop each held line goes round — a ledger draw, an
+  absorb with its join to the next LF, a bound check — is close to a third of
+  a metadata-level pass, the draw the largest part, and nothing over
+  `insert_run` ([notes](../design/roadmap-P8.6-run-profile-notes.md), "The
+  reading"). Left because amending a decision is the maintainer's and no row
+  names the join. Reconsidering decides whether a held unit's join earns a
+  row before `8.7`, whose parallel pass inherits it, or whether a held unit
+  of many short lines is rare enough to leave at its serial cost.
