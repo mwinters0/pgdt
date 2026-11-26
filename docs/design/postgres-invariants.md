@@ -6106,8 +6106,8 @@ tighter bound. A field's input function may refuse less (I71's scope limit).
 unit, and the positions the map records": a statement, and so a tuple, past
 the bound is refused as a line past I71's is; [`decisions.md`](decisions.md),
 "D172" — `crates/pgdt-dump/src/insert/statement.rs`, `StatementScan`, whose
-`;` is psql's, which the scanner and `InsertReader::line` end a statement
-by, and whose statement in flight begins at its first token, as psql's buffer
+`;` is psql's, which the scanner ends a statement by and
+`InsertReader::line` applies to the tokens it cuts, and whose statement in flight begins at its first token, as psql's buffer
 does, but for `KD199`'s; "D33" — `crates/pgdt-dump/src/scan/run.rs`, a run starting only where
 none is in flight.
 

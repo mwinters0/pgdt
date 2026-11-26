@@ -102,11 +102,11 @@ than reading as a phase nobody has sliced.
 
 - **KD9** — an `INSERT` run costs an order of magnitude more than a `COPY`
   scan warm and most of a cold NVMe scan's time (`measurements.md`,
-  `scan-throughput-warm` and `scan-throughput-nvme`), and three cuts against
-  that remainder are known and untaken. **(b) owned by P8**: 8.6.1, 8.6.2
-  and 8.6.3 take the cuts, each priced by `--count-pair`, and 8.7 makes a
-  run's mapping pass parallel. Detail:
-  `crates/pgdt-dump/src/insert/statement.rs`.
+  `scan-throughput-warm` and `scan-throughput-nvme`); 8.6.1's cut is taken
+  and its `--count-pair` not read, and two more are known and untaken.
+  **(b) owned by P8**: 8.6.2 and 8.6.3 take them, each priced by
+  `--count-pair`, and 8.7 makes a run's mapping pass parallel. Detail:
+  `crates/pgdt-dump/src/scan/run.rs`.
 
 - **KD10** — a column whose declared type this build models no comparison for
   answers `=`/`!=` bytewise, which is not the server's answer for the geometric

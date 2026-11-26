@@ -34,8 +34,9 @@
 //! says ([`number`]). The type's input function reads each, as it reads a
 //! `COPY` field.
 //!
-//! [`StatementScan`] says where a statement ends, psql's `;`, for the reader,
-//! the scanner and the run it reads alike (`docs/design/decisions.md`,
+//! [`StatementScan`] says where a statement ends, psql's `;`, for the
+//! scanner; the reader ends a run's statement by the same rule over the
+//! tokens it cuts, its own scan lexing alone (`docs/design/decisions.md`,
 //! "D172").
 //!
 //! [`RunColumns`] settles which columns a run lists and where each

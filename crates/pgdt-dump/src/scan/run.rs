@@ -801,6 +801,17 @@ impl Founding {
 
     /// Settle the layout of the statement `tuple` is of at its first tuple,
     /// founding the run's columns there where none are yet.
+    // deficiency: KD9 — an `INSERT` run costs an order of magnitude more than
+    // a `COPY` scan warm, and the device is what decides whether a reader
+    // meets it (`measurements.md`, `scan-throughput-warm` and
+    // `scan-throughput-nvme`). Two cuts against the remainder are known. Each
+    // statement's layout is settled afresh here, its header and targets
+    // cloned and their names matched, where a statement whose header and
+    // width are the one before's could keep the layout that one settled, a
+    // refused layout marking its statement unread at either level; and every
+    // tuple's row is written as the reader closes it (`Written`), in a pass at
+    // the metadata level too, which reads none, where a say from the reader
+    // as `ChunkEvents::stream_rows` gives would skip it. **(b) owned by P8**.
     fn settle(&mut self, tuple: &Tuple<'_>) {
         if self.layout.is_some() {
             return;

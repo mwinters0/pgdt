@@ -40,8 +40,9 @@ pub(crate) trait Tuples {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Statement {
     /// The position of the `;` ending it: the first outside every region and
-    /// every parenthesis, psql's rule (I96), as [`StatementScan`] finds it.
-    /// `None` where the slice ended first.
+    /// every parenthesis, psql's rule (I96), as [`StatementScan`] finds it
+    /// for every other statement — here counted over the tokens the reader
+    /// cuts ([`InsertReader::line`]). `None` where the slice ended first.
     pub semicolon: Option<usize>,
     /// Just past its `;`, or the slice's end.
     pub end: usize,
@@ -55,7 +56,8 @@ pub(crate) struct Statement {
 #[derive(Debug)]
 pub(crate) struct InsertReader {
     standard_strings: bool,
-    /// Where the statement's lines leave the lexer, and where its `;` is.
+    /// Where the statement's lines leave the lexer; its `;` is the
+    /// reader's to find.
     scan: StatementScan,
     boundaries: Vec<Boundary>,
     parse: Parse,
@@ -114,6 +116,13 @@ impl InsertReader {
     /// [`held_from`](Self::held_from) on, handing `out` what it closes. The
     /// statement's end where the line holds its `;`, past which nothing of
     /// the line is read.
+    ///
+    /// **The reader counts the statement's parentheses itself**, at each
+    /// `(`, `)` and `;` it cuts from its code, its lexer counting none
+    /// ([`StatementScan::feed_line_uncounted`]): every byte of code becomes
+    /// a token here anyway. Its state alone would not do, a refused
+    /// statement still ending at psql's `;` (`docs/design/decisions.md`,
+    /// "D172").
     pub(crate) fn line(
         &mut self,
         src: &[u8],
@@ -124,15 +133,13 @@ impl InsertReader {
         debug_assert!(self.held_from().is_none_or(|held| held >= base), "a held byte dropped");
         self.parse.stopped = None;
         self.boundaries.clear();
-        let fed = self
-            .scan
-            .feed_line_boundaries(&src[line.start - base..line.end - base], &mut self.boundaries);
+        self.scan
+            .feed_line_uncounted(&src[line.start - base..line.end - base], &mut self.boundaries);
         let mut read = Read {
             src,
             base,
             out,
             standard_strings: self.standard_strings,
-            semicolon: fed.semicolon.map(|k| line.start + k),
             parse: &mut self.parse,
         };
         let semicolon = read.line(line.start, line.end, &self.boundaries);
@@ -144,6 +151,7 @@ impl InsertReader {
             return None;
         }
         let semicolon = semicolon?;
+        self.scan.ended();
         Some(Statement { semicolon: Some(semicolon), end: semicolon + 1, refused: self.refused() })
     }
 
@@ -333,7 +341,8 @@ enum State {
 /// How a run of code ended.
 enum Flow {
     Continue,
-    /// The rest of the line is a comment, or past a refusal's meta-command.
+    /// The rest of the line is a comment, or a refused meta-command's
+    /// arguments: no `;` on it ends the statement.
     LineDone,
     /// The statement's `;`, at this position.
     End(usize),
@@ -366,6 +375,9 @@ struct Parse {
     refused: Option<Refusal>,
     /// The `(` of the tuple its out stopped it at on the line last read.
     stopped: Option<usize>,
+    /// Parentheses open in the statement's code, psql's count (I96): a `)`
+    /// with none open closes nothing.
+    depth: u32,
 }
 
 impl Parse {
@@ -387,6 +399,7 @@ impl Parse {
             pending: None,
             refused: None,
             stopped: None,
+            depth: 0,
         }
     }
 
@@ -394,6 +407,7 @@ impl Parse {
     /// and no literal pending (`State::TupleOpen`).
     fn at_tuple(&mut self) {
         self.state = State::TupleOpen;
+        self.depth = 0;
         self.fields.clear();
         self.pieces.clear();
         self.open = None;
@@ -422,8 +436,6 @@ struct Read<'s, 'r, T> {
     base: usize,
     out: &'r mut T,
     standard_strings: bool,
-    /// The position of the `;` ending the statement, if the line holds it.
-    semicolon: Option<usize>,
     parse: &'r mut Parse,
 }
 
@@ -527,11 +539,8 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
             };
             match flow {
                 Flow::Continue => {}
-                // A `\;` sends a `;` that ends nothing, and the line's `;`
-                // may follow it.
-                Flow::LineDone => return self.semicolon,
                 Flow::End(semicolon) => return Some(semicolon),
-                Flow::Stop => return None,
+                Flow::LineDone | Flow::Stop => return None,
             }
         }
         if self.open.is_some() {
@@ -539,8 +548,7 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
         }
         match self.code(i..end) {
             Flow::End(semicolon) => Some(semicolon),
-            Flow::LineDone => self.semicolon,
-            Flow::Continue | Flow::Stop => None,
+            Flow::LineDone | Flow::Continue | Flow::Stop => None,
         }
     }
 
@@ -582,11 +590,18 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
             match b {
                 b' ' | b'\t' | b'\r' | 0x0b | 0x0c => k += 1,
                 b'-' if k + 1 < end && src[k + 1] == b'-' => return Flow::LineDone,
-                // A meta-command, or psql's `\;`: nothing a server reads.
+                // A meta-command, or psql's `\;` or `\:`: nothing a server
+                // reads. A `\;` sends a `;` that ends nothing, and the line's
+                // `;` may follow it; a meta-command's arguments are the rest
+                // of the line, as the lexer reads them.
                 b'\\' => {
                     self.flush();
                     self.refuse(Construct::Syntax, base + k);
-                    return Flow::LineDone;
+                    if k + 1 < end && matches!(src[k + 1], b';' | b':') {
+                        k += 2;
+                    } else {
+                        return Flow::LineDone;
+                    }
                 }
                 _ if ident_start(b) => {
                     let mut e = k + 1;
@@ -604,8 +619,11 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
                     if self.stopped.is_some() {
                         return Flow::Stop;
                     }
-                    if self.semicolon == Some(base + k) {
-                        return Flow::End(base + k);
+                    match b {
+                        b'(' => self.depth += 1,
+                        b')' => self.depth = self.depth.saturating_sub(1),
+                        b';' if self.depth == 0 => return Flow::End(base + k),
+                        _ => {}
                     }
                     k += 1;
                 }

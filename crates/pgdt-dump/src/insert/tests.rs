@@ -365,6 +365,46 @@ fn a_statement_ends_at_its_semicolon_and_a_slice_without_one_is_unended() {
     assert_eq!((statement.semicolon, statement.end, read.rows.len()), (None, 28, 1));
 }
 
+/// **The reader's `;` is the scanner's**, psql's (I96): the reader counts
+/// the parentheses of the tokens it cuts, its lexer none, so a statement it
+/// refuses still ends where [`StatementScan`] ends every other — past a `;`
+/// inside an open parenthesis, a `)` with none open, psql's `\;` and `\:`,
+/// and at no `;` after a meta-command or a `--`.
+#[test]
+fn the_reader_ends_a_statement_where_the_scanner_does() {
+    let scanned = |sql: &str| {
+        let mut scan = StatementScan::new(true);
+        let mut at = 0;
+        sql.split('\n').find_map(|line| {
+            let found = scan.feed_line(line.as_bytes()).semicolon.map(|k| at + k);
+            at += line.len() + 1;
+            found
+        })
+    };
+    for sql in [
+        "INSERT INTO t VALUES (1; 2);",
+        "INSERT INTO t VALUES (lower(1; 2), 3);",
+        "INSERT INTO t VALUES ((1;\n2));",
+        "INSERT INTO t VALUES (1)) ;",
+        "INSERT INTO t VALUES (1)) (;\n);",
+        "INSERT INTO t VALUES (1) \\; (2);",
+        "INSERT INTO t VALUES (1 \\: 2);",
+        "INSERT INTO t VALUES (1 \\; 2);\n);",
+        "INSERT INTO t VALUES (1) \\gset;",
+        "INSERT INTO t VALUES (1) \\gset;\n;",
+        "INSERT INTO t VALUES (1) -- ;\n;",
+        "INSERT INTO t VALUES (lower(\n';', $1;));",
+        "INSERT INTO t (a;b) VALUES (1);",
+        "INSERT INTO t (a, b VALUES (1);\n);",
+        "INSERT INTO t VALUES (1) ON CONFLICT (a;b) DO NOTHING;",
+        "INSERT INTO t VALUES ('a' /* ; ( */ ), (\"b;\");",
+        "INSERT INTO t VALUES (1), (2);",
+        "INSERT INTO t DEFAULT VALUES;",
+    ] {
+        assert_eq!(read(sql).0.semicolon, scanned(sql), "{sql:?}");
+    }
+}
+
 #[test]
 fn each_construct_past_the_ceiling_is_named_and_read_to_its_end() {
     for (sql, construct) in [

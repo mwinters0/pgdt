@@ -118,26 +118,6 @@ impl StatementScan {
     pub(crate) fn feed_line_boundaries(&mut self, line: &[u8], found: &mut impl Boundaries) -> Fed {
         let (depth, begun) = (&mut self.depth, &mut self.begun);
         let mut semicolon = None;
-        // Deficiency register: `deficiency: KD9` — an `INSERT` run costs an
-        // order of magnitude more than a `COPY` scan warm, and the device is
-        // what decides whether a reader meets it (`measurements.md`,
-        // `scan-throughput-warm` and `scan-throughput-nvme`). Three cuts
-        // against the remainder are known. No `INSERT` statement `pg_dump`
-        // writes holds a `;` in code inside its parentheses, and the tuple
-        // reader's grammar reads each tuple's own, so a run's scan would skip
-        // this count; and each statement's layout in the run's columns is
-        // settled afresh at its first tuple (`scan/run.rs`,
-        // `Founding::settle`), its header and targets cloned and their names
-        // matched, where a statement whose header and width are the one
-        // before's could keep the layout that one settled, a refused layout
-        // marking its statement unread at either level; and every tuple's
-        // row is written as the reader closes it (`scan/run.rs`, `Written`),
-        // in a pass at the metadata level too, which reads none, where a say
-        // from the reader as `ChunkEvents::stream_rows` gives would skip it.
-        // **(b) owned by P8**,
-        // whose row reader is the caller that can say the count is dead
-        // weight; it is not a licence to drop `depth`, which every other
-        // statement's end reads.
         let lex = self.lexer.line_observed(
             line,
             |code, at| {
@@ -176,6 +156,38 @@ impl StatementScan {
             found,
         );
         Fed { lex, semicolon }
+    }
+
+    /// **Lex one more line of an `INSERT` statement whose reader counts its
+    /// parentheses**, telling `found` where each region opens and closes:
+    /// the tuple reader cuts every `(`, `)` and `;` of its code into a token
+    /// and ends the statement by psql's rule over them
+    /// ([`super::InsertReader::line`]), so the count here would be a second
+    /// pass over the same bytes. Only whether a statement is in flight is
+    /// kept; the reader says where it ended ([`ended`](Self::ended)).
+    pub(crate) fn feed_line_uncounted(
+        &mut self,
+        line: &[u8],
+        found: &mut impl Boundaries,
+    ) -> LineLex {
+        let begun = &mut self.begun;
+        self.lexer.line_observed(
+            line,
+            |code, _| {
+                if !*begun {
+                    *begun = code.iter().any(|&b| !is_space(b));
+                }
+            },
+            found,
+        )
+    }
+
+    /// The statement in flight ended at a `;` its reader found
+    /// ([`feed_line_uncounted`](Self::feed_line_uncounted)): none is in
+    /// flight until a line read from past it holds a token.
+    pub(crate) fn ended(&mut self) {
+        self.depth = 0;
+        self.begun = false;
     }
 }
 
