@@ -1269,7 +1269,10 @@ while its row is decoded — an `--inserts` dump's whatever it reads, with the
 `COPY` row each statement's values are written as beside it, at most twice
 the line, and beside that the most a hand-written value — an `X''` string, a
 number with an exponent — writes past twice its tuple, however short its line
-— and says so as `line_bytes=…`. A line one reader
+— and says so as `line_bytes=…`. An `--inserts` dump's query also pays, for
+each reader, for the `COPY` rows a line within its read chunk is written as,
+at most twice the chunk however short its lines, and says so as
+`reader_bytes=…`, its `line_bytes=…` never less. A line one reader
 could not hold under `--memory` — the allowance less what `pgdt` keeps back,
 one reader's budget and the statistics the pass starts out holding, whatever `--jobs`
 says — is refused for memory, naming where it starts, the bytes it needs and

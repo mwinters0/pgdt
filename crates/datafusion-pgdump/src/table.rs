@@ -265,8 +265,10 @@ impl TableProvider for PgDumpTable {
         let read = settings.read_options();
         // The longest line it will hold at its query's factor, carved
         // inside the draw before its readers, its ledger the scan's own
-        // (`docs/design/decisions.md`, "D157").
+        // (`docs/design/decisions.md`, "D157"), and each reader's term of a
+        // run beside it ("D190").
         let line_charge = self.table.line_charge(read, &query_options).map_err(refused)?;
+        let reader_charge = self.table.reader_charge(read, &query_options).map_err(refused)?;
         // deficiency: KD112 — the count asked for is the session's
         // `target_partitions`, the core count where nothing states one, on any
         // device: a plain source's recommendation of one
@@ -285,6 +287,7 @@ impl TableProvider for PgDumpTable {
             pool_limit(state),
             settings.memory,
             line_charge,
+            reader_charge,
         ));
         let partitions =
             self.table.plan(read, query_options, draw.arrangement()).map_err(refused)?;

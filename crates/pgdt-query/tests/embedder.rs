@@ -205,7 +205,8 @@ async fn the_tables_and_their_arrow_types_are_listed() {
 }
 
 /// **4. A projection under a filter, streamed four ways**, each plan carved
-/// around the charge of the longest line the query reads: serially; over
+/// around the charge of the longest line the query reads and each reader's
+/// term beside it: serially; over
 /// several partitions, which together hold the serial rows; as one stream in
 /// file order, which is them in their order; and paused and resumed at its
 /// token, none twice.
@@ -221,9 +222,10 @@ async fn a_projection_and_a_filter_stream_four_ways() {
 
     let read = ReadOptions::default();
     let line_charge = table.line_charge(read, &blue_past_900()).unwrap();
+    let reader_charge = table.reader_charge(read, &blue_past_900()).unwrap();
     let arranged = |jobs| {
         let request = ArrangementRequest::of(dump.source().as_ref(), Some(jobs));
-        let request = ArrangementRequest { line_charge, ..request };
+        let request = ArrangementRequest { line_charge, reader_charge, ..request };
         Arrangement::resolve(&Allowance::Stated(ALLOWANCE), request)
     };
     let serial = table.plan(read, blue_past_900(), &arranged(1)).unwrap();

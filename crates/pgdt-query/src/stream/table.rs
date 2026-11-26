@@ -14,7 +14,7 @@ use pgdt_core::Result;
 use pgdt_model::{Block, DumpMetadata};
 
 use super::note::{EarlyStop, PlanNote};
-use super::replay::plan::{line_charge, plan_table};
+use super::replay::plan::{line_charge, plan_table, reader_charge};
 use super::resume::ResumeToken;
 use crate::options::QueryOptions;
 use crate::predicate::ComparisonNote;
@@ -229,8 +229,8 @@ pub(crate) fn table_schema(
 
 /// **The charge of the longest line a query of a table over `blocks` will
 /// hold**, each piece read `chunk` bytes at a time: that line's length and
-/// what its query's batch decodes beside it, nothing where it fits its chunk
-/// or the read holds no row of its block
+/// what its query's batch decodes beside it, nothing where it fits its chunk,
+/// writing no run's rows, or the read holds no row of its block
 /// ([`Table::line_charge`](crate::Table::line_charge)) — read off the
 /// opening every plan of the table shares, as [`table_schema`] is, or the
 /// refusal its plan would raise. No byte of the dump is read.
@@ -244,6 +244,25 @@ pub(crate) fn table_line_charge(
 ) -> Result<u64> {
     let (_, planned, _) = plan_table(database, table, blocks, query_options, metadata)?;
     Ok(line_charge(&planned, blocks, query_options, metadata, database, chunk))
+}
+
+/// **The rows each reader of a query of a table over `blocks` holds while
+/// it reads**, each piece read `chunk` bytes at a time: the rows a line
+/// within its chunk writes of an `INSERT` run the read holds, read as its
+/// line, or nothing ([`Table::reader_charge`](crate::Table::reader_charge))
+/// — read off the opening every plan of the table shares, as
+/// [`table_line_charge`] is, or the refusal its plan would raise. No byte of
+/// the dump is read.
+pub(crate) fn table_reader_charge(
+    database: Option<&str>,
+    table: &str,
+    blocks: &[Block],
+    metadata: Option<&DumpMetadata>,
+    query_options: &QueryOptions,
+    chunk: usize,
+) -> Result<u64> {
+    let (_, planned, _) = plan_table(database, table, blocks, query_options, metadata)?;
+    Ok(reader_charge(&planned, blocks, query_options, metadata, database, chunk))
 }
 
 /// Blocking [`Iterator`] wrapper over a [`TableStream`], for sync callers

@@ -390,6 +390,49 @@ fn a_line_charge_is_carved_into_the_ledger_off_the_ceiling() {
     assert_eq!(estimate.ledger().capacity(), Some(margin_room(GIB, 8 * READER)));
 }
 
+/// **Each reader's term is carved for every reader but the line's**
+/// (`docs/design/decisions.md`, "D190"): it comes off the ceiling the count
+/// is solved against, so fewer readers leave room for each one's term beside
+/// the line, whose reader holds its own term in the line's charge, and off
+/// what statistics may hold; an uncarved estimate fits its count to the cap
+/// with it on each reader past the first.
+#[test]
+fn a_reader_charge_is_carved_for_every_reader_but_the_line_s() {
+    const GIB: u64 = 1 << 30;
+    let memory = Some(WorkerMemory::per_worker(GIB));
+    let allowance = Allowance::Stated(10 * GIB);
+    let (line_charge, reader_charge) = (2 * GIB, GIB / 2);
+    let request = ArrangementRequest {
+        line_charge,
+        reader_charge,
+        ..ArrangementRequest::recommended(24, memory)
+    };
+    // Five readers and the line fit the ceiling alone; four, with three
+    // readers' terms beside the line, are what fit with them.
+    let lined = Arrangement::resolve(&allowance, request);
+    assert_eq!(lined.parallelism(), Parallelism::workers(4, 4 * GIB));
+    let capacity = lined.ledger().capacity().unwrap();
+    assert_eq!(capacity, margin_room(10 * GIB, 4 * GIB));
+    let readers = line_charge + 3 * reader_charge;
+    assert!(capacity >= readers, "every reader's term is admitted beside the line");
+    assert_eq!(lined.statistics_allowance(), Some(capacity - readers));
+
+    // One reader holds the line alone, its term in the line's charge.
+    let one = ArrangementRequest { jobs: Jobs::Stated(1), ..request };
+    let one = Arrangement::resolve(&allowance, one);
+    let capacity = one.ledger().capacity().unwrap();
+    assert_eq!(one.statistics_allowance(), Some(capacity - line_charge));
+
+    let reader = Some(WorkerMemory::per_worker(READER));
+    let request = ArrangementRequest {
+        line_charge: 512 << 20,
+        reader_charge: 32 << 20,
+        ..lowered_request(reader)
+    };
+    let estimate = Arrangement::resolve(&Allowance::HalfAvailable(GIB), request);
+    assert_eq!(estimate.parallelism(), Parallelism::workers(6, 6 * READER));
+}
+
 /// **The floor is what the allowance leaves one reader, whatever the count**
 /// (`docs/design/decisions.md`, "D161"): the cap less one reader's budget
 /// above the crossover, the margin's ceiling less it below, what others drew

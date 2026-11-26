@@ -10,7 +10,7 @@ use crate::memory::{
     DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, MemoryLimit, available_memory_in,
     discover_memory_limit_in, margin_allowance, margin_room,
 };
-use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::parallelism::{Lines, Parallelism, WorkerMemory};
 
 /// A resident allowance — the number a container is given — and where it
 /// came from.
@@ -135,6 +135,14 @@ pub struct ArrangementRequest {
     /// lines unknown — a mapping pass — whose ledger is what its readers
     /// leave.
     pub line_charge: u64,
+    /// **The rows each reader of the read holds while it reads**, carved
+    /// beside `line_charge` for every reader but the one holding that line,
+    /// whose term its charge holds: it comes off the margin's ceiling the
+    /// count is solved against, an uncarved estimate's cap, and what
+    /// statistics may hold, as the line does
+    /// (`docs/design/decisions.md`, "D190"). Zero but for a read over an
+    /// `INSERT` run's block, and for a mapping pass.
+    pub reader_charge: u64,
 }
 
 impl ArrangementRequest {
@@ -151,6 +159,7 @@ impl ArrangementRequest {
             retained: 0,
             carve_estimate: false,
             line_charge: 0,
+            reader_charge: 0,
         }
     }
 
@@ -267,6 +276,7 @@ impl Arrangement {
             retained,
             carve_estimate,
             line_charge,
+            reader_charge,
             ..
         } = request;
         let held = request.held();
@@ -275,21 +285,22 @@ impl Arrangement {
         };
         let shared = |bytes: u64| {
             let held = held.saturating_add(retained);
-            Parallelism::within_shared(asked, worker_memory, bytes, drawn, held, line_charge)
+            let lines = Lines { line: line_charge, reader: reader_charge };
+            Parallelism::within_shared(asked, worker_memory, bytes, drawn, held, lines)
         };
         let carved = match allowance {
             Allowance::Stated(bytes) | Allowance::Setting(bytes) => shared(*bytes),
             Allowance::Limit(limit) => shared(limit.bytes),
             Allowance::HalfAvailable(bytes) if carve_estimate => shared(*bytes),
             Allowance::HalfAvailable(bytes) => {
-                estimated(asked, worker_memory, bytes.saturating_sub(line_charge))
+                estimated(asked, worker_memory, bytes.saturating_sub(line_charge), reader_charge)
             }
             Allowance::NoneFound if carve_estimate => {
                 let cap = DEFAULT_MEMORY_BUDGET.saturating_sub(drawn);
-                let (jobs, budget) = Parallelism::fit(asked, worker_memory, cap, None);
+                let (jobs, budget) = Parallelism::fit(asked, worker_memory, cap, None, 0);
                 Parallelism::workers(jobs, budget)
             }
-            Allowance::NoneFound => estimated(asked, worker_memory, DEFAULT_MEMORY_BUDGET),
+            Allowance::NoneFound => estimated(asked, worker_memory, DEFAULT_MEMORY_BUDGET, 0),
         };
         let parallelism = match (jobs, carved.memory_bytes()) {
             (Jobs::Stated(stated), Some(bytes)) => Parallelism::workers(stated, bytes),
@@ -300,7 +311,8 @@ impl Arrangement {
                 .saturating_sub(drawn)
                 .saturating_sub(retained)
         });
-        let statistics_allowance = room.map(|room| room.saturating_sub(line_charge));
+        let readers = Lines { line: line_charge, reader: reader_charge }.at(parallelism.jobs());
+        let statistics_allowance = room.map(|room| room.saturating_sub(readers));
         let recommended_jobs = match jobs {
             Jobs::Stated(_) => None,
             Jobs::Recommended(jobs) => Some(jobs),
@@ -399,14 +411,15 @@ fn one_reader_leaves(
         true => allowance,
         false => allowance.saturating_sub(MEMORY_RESERVE),
     };
-    let (_, one) = Parallelism::fit(1, memory, cap.saturating_sub(drawn), None);
+    let (_, one) = Parallelism::fit(1, memory, cap.saturating_sub(drawn), None, 0);
     cap.max(margin_allowance(allowance)).saturating_sub(drawn).saturating_sub(one)
 }
 
 /// The arrangement under an estimate rather than an allowance: `cap` bounds
 /// the pools, with no reserve and no margin ([`Arrangement::resolve`],
-/// `docs/design/decisions.md`, "D11").
-fn estimated(jobs: usize, memory: Option<WorkerMemory>, cap: u64) -> Parallelism {
+/// `docs/design/decisions.md`, "D11"), and the count beside the `reader`
+/// term each reader past the first draws ("D190").
+fn estimated(jobs: usize, memory: Option<WorkerMemory>, cap: u64, reader: u64) -> Parallelism {
     if memory.is_none() {
         // Nothing recommended: no recommendation to cap, which is the
         // library's own default.
@@ -416,7 +429,7 @@ fn estimated(jobs: usize, memory: Option<WorkerMemory>, cap: u64) -> Parallelism
             Parallelism::default()
         };
     }
-    let (jobs, budget) = Parallelism::fit(jobs, memory, cap, None);
+    let (jobs, budget) = Parallelism::fit(jobs, memory, cap, Some(cap), reader);
     Parallelism::workers(jobs, budget)
 }
 

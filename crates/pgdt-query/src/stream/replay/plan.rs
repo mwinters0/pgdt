@@ -17,7 +17,7 @@ use pgdt_codec::{
 use pgdt_core::BlockHeader;
 use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
-use pgdt_dump::internal::held_charge;
+use pgdt_dump::internal::{RUN_ROW_FACTOR, held_charge};
 use pgdt_io::{ByteRangeSource, Parallelism, Partitioning};
 use pgdt_model::{
     ArrayShape, Block, BlockId, DumpMetadata, Unrepresentable, UnrepresentableTier, union_census,
@@ -192,8 +192,10 @@ pub(in crate::stream) fn charged(factor: Option<Factor>, held: u64) -> u64 {
 /// read `chunk` bytes at a time, under the factor `blocks` — `matches`
 /// planned for its query — fold to: what that line draws once it outgrows its
 /// chunk, its length as I71 measures it held whole — a run's longest hold
-/// with the rows it writes beside it ([`held_charge`]; "D187") — and nothing
-/// where every such line fits its chunk, which no reader draws for
+/// with the rows it writes beside it ([`held_charge`]; "D187"), or a run's
+/// line within its chunk, its rows a reader's term ([`reader_charge`];
+/// "D190") — and nothing where every such line fits its chunk and writes
+/// no run's rows, which no reader draws for
 /// (`docs/design/decisions.md`, "D160"). **A run's largest row excess is
 /// charged beside its block's line**, read as that line is, whether or not
 /// the line fits its chunk: what a tuple's draw holds is its reader's line
@@ -222,9 +224,12 @@ pub(in crate::stream) fn line_charge(
 }
 
 /// **[`line_charge`]'s line**: where it starts — its block's longest line's,
-/// or where that fits its chunk, its largest row excess's tuple's — and its
-/// charge, or `None` where that charge is nothing — what a plan holds against its ledger's
-/// floor before it reads a byte (`docs/design/decisions.md`, "D161").
+/// or where that fits its chunk, its largest row excess's tuple's, or a
+/// run's data — and its charge, or `None` where that charge is nothing —
+/// what a plan holds against its ledger's floor before it reads a byte
+/// (`docs/design/decisions.md`, "D161"). **A run's line is never less than
+/// what its reader holds while it reads** ([`reader_charge`], "D190"), its
+/// line's rows however short the line.
 pub(in crate::stream) fn held_line(
     blocks: &BTreeMap<BlockId, PlannedBlock>,
     matches: &[Block],
@@ -233,20 +238,14 @@ pub(in crate::stream) fn held_line(
     database: Option<&str>,
     chunk: usize,
 ) -> Option<(u64, u64)> {
-    let Pruned { kept, stops, .. } =
-        prune_blocks(matches, blocks, query_options, metadata, database);
-    let holds = |block: &&Block| {
-        let at = &block.address.id();
-        let reached = kept.get(at).is_none_or(|runs| !runs.iter().all(Range::is_empty));
-        let reads = blocks.get(at).is_none_or(PlannedBlock::reads_fields) || stops.contains_key(at);
-        reached && (reads || block.syntax.is_insert())
-    };
     // Each block's longest past its chunk, charged with the rows a run's
     // writes beside it, and a run's largest row excess read as its line
     // beside that (D188); the first of the dearest, as a block's own record
     // keeps its first, where the file holds it.
     let factor = query_factor(blocks);
-    let charges = matches.iter().filter(holds).filter_map(|block| {
+    let rows = line_rows(factor, chunk);
+    let held = held_blocks(blocks, matches, query_options, metadata, database);
+    let charges = held.into_iter().filter_map(|block| {
         let data = block.address.data_offset;
         let line = block.record.longest_line.filter(|line| line.len > chunk as u64).map(|line| {
             let charge =
@@ -257,12 +256,66 @@ pub(in crate::stream) fn held_line(
             .record
             .row_excess
             .map(|excess| (data + excess.offset, charged(factor, excess.bytes)));
-        match (line, excess) {
-            (Some((at, line)), Some((_, excess))) => Some((at, line.saturating_add(excess))),
-            (line, excess) => line.or(excess),
-        }
+        // A run's reader holds its line's rows however short the line, a
+        // held line's charge passing them (D190), keyed where it draws: at
+        // the held line, or the excess's tuple, or else the run's data.
+        let rows = if block.syntax.is_insert() { rows } else { 0 };
+        let (at, held) = line.or(excess.map(|(at, _)| (at, 0))).unwrap_or((data, 0));
+        let charge = held.max(rows).saturating_add(excess.map_or(0, |(_, excess)| excess));
+        (charge > 0).then_some((at, charge))
     });
     charges.reduce(|first, line| if line.1 > first.1 { line } else { first })
+}
+
+/// **The rows each reader of a read of `matches` holds while it reads**:
+/// where the read holds an `INSERT` run's block, the rows a line within its
+/// chunk writes, at most [`RUN_ROW_FACTOR`] times the chunk term but for a
+/// row's excess (D189), read as its line at the query's factor, as a held
+/// line's rows are (D187); nothing where it holds none, a `COPY` row being
+/// its line (`docs/design/decisions.md`, "D190"). What a plan carves for
+/// each of its readers but the one holding [`line_charge`]'s line, whose
+/// charge holds it.
+pub(in crate::stream) fn reader_charge(
+    blocks: &BTreeMap<BlockId, PlannedBlock>,
+    matches: &[Block],
+    query_options: &QueryOptions,
+    metadata: Option<&DumpMetadata>,
+    database: Option<&str>,
+    chunk: usize,
+) -> u64 {
+    let held = held_blocks(blocks, matches, query_options, metadata, database);
+    match held.iter().any(|block| block.syntax.is_insert()) {
+        true => line_rows(query_factor(blocks), chunk),
+        false => 0,
+    }
+}
+
+/// The rows a line within its `chunk` writes of a run, read as its line
+/// under the query's `factor` ([`reader_charge`]).
+fn line_rows(factor: Option<Factor>, chunk: usize) -> u64 {
+    charged(factor, (chunk as u64).saturating_mul(RUN_ROW_FACTOR))
+}
+
+/// **The blocks of `matches` whose rows a read holds** ([`line_charge`]): not
+/// one whose every run of groups the static filter prunes, nor one whose
+/// batch, static filter and sorted stop read no field — but an `INSERT`
+/// run's, its scanner holding its units whatever the read decodes.
+fn held_blocks<'m>(
+    blocks: &BTreeMap<BlockId, PlannedBlock>,
+    matches: &'m [Block],
+    query_options: &QueryOptions,
+    metadata: Option<&DumpMetadata>,
+    database: Option<&str>,
+) -> Vec<&'m Block> {
+    let Pruned { kept, stops, .. } =
+        prune_blocks(matches, blocks, query_options, metadata, database);
+    let holds = |block: &&Block| {
+        let at = &block.address.id();
+        let reached = kept.get(at).is_none_or(|runs| !runs.iter().all(Range::is_empty));
+        let reads = blocks.get(at).is_none_or(PlannedBlock::reads_fields) || stops.contains_key(at);
+        reached && (reads || block.syntax.is_insert())
+    };
+    matches.iter().filter(holds).collect()
 }
 
 /// What every plan of `matches`, the blocks a read of `table` in `database`

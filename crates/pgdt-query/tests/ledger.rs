@@ -469,11 +469,11 @@ async fn a_held_tuple_is_charged_with_the_row_it_is_written_as() {
 /// whose `X''` string writes four bytes a hex digit charges what its row
 /// passes twice it by, read as its line — at `text`'s factor of one, and
 /// alone where the query decodes nothing but a run's rows — though no line
-/// passes its chunk; a query planned at a floor of that charge reads every
-/// row and one a byte under it is refused before it reads, naming the
-/// tuple's `(`. Beside a tuple held past its chunk, the two are charged
-/// together, what a reader draws at that tuple's `)` being its line and the
-/// excess.
+/// passes its chunk, beside the rows its reader's line writes (D190); a
+/// query planned at a floor of that charge reads every row and one a byte
+/// under it is refused before it reads, naming the tuple's `(`. Beside a
+/// tuple held past its chunk, the two are charged together, what a reader
+/// draws at that tuple's `)` being its line and the excess.
 #[tokio::test]
 async fn a_run_s_largest_row_excess_is_carved_beside_its_longest_line() {
     let hex = "F".repeat(200);
@@ -496,9 +496,11 @@ async fn a_run_s_largest_row_excess_is_carved_beside_its_longest_line() {
     let (source, at) = dump("");
     let table = settled(source, "public.t", CHUNK, &arranged(1)).await;
     let charge = table.line_charge(reads(CHUNK), &every).unwrap();
-    assert_eq!(charge, 2 * excess, "the excess and its copy");
-    assert_eq!(table.line_charge(reads(CHUNK), &narrow).unwrap(), excess, "{narrow:?}");
-    assert_eq!(table.line_charge(reads(CHUNK), &counted).unwrap(), excess, "no field read");
+    let rows = 2 * CHUNK as u64;
+    assert_eq!(charge, 2 * rows + 2 * excess, "the rows, the excess and their copies");
+    assert_eq!(table.line_charge(reads(CHUNK), &narrow).unwrap(), rows + excess, "{narrow:?}");
+    let alone = table.line_charge(reads(CHUNK), &counted).unwrap();
+    assert_eq!(alone, rows + excess, "no field read");
     let planned = table.plan(reads(CHUNK), every.clone(), &pgdt_fixtures::floored(charge)).unwrap();
     let batches: Vec<_> = planned.stream(0, 8192).map(Result::unwrap).collect().await;
     let batch = joined(&batches);
@@ -518,6 +520,59 @@ async fn a_run_s_largest_row_excess_is_carved_beside_its_longest_line() {
     let line = unit + 2 * (2 * unit);
     assert_eq!(table.line_charge(reads(CHUNK), &every).unwrap(), line + 2 * excess);
     assert_eq!(table.line_charge(reads(CHUNK), &narrow).unwrap(), 3 * unit + excess);
+}
+
+/// **A run's reader is charged the rows its line writes, however short its
+/// lines** (`docs/design/decisions.md`, "D190"; `KD197`): twice the chunk,
+/// read as its line — at `text`'s factor of one, and alone where the query
+/// decodes nothing but a run's rows — as the line charge and as each
+/// reader's, where the same table as a `COPY` block charges neither. A query
+/// planned at a floor of that charge reads every row and one a byte under it
+/// is refused before it reads, naming the run's first byte; a static filter
+/// pruning the run's one group charges nothing.
+#[tokio::test]
+async fn a_run_s_reader_is_charged_its_line_s_rows() {
+    let ddl = "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n";
+    let run =
+        "INSERT INTO public.t VALUES (1, 'short');\nINSERT INTO public.t VALUES (2, 'short');\n\n";
+    let copy = "COPY public.t (a, b) FROM stdin;\n1\tshort\n2\tshort\n\\.\n\n";
+    let source = |data: &str| -> Arc<dyn ByteRangeSource> {
+        Arc::new(Memory(Bytes::from(format!("{ddl}{data}"))))
+    };
+    let every = QueryOptions::default();
+    let narrow = QueryOptions { projection: Some(vec!["a".into()]), ..every.clone() };
+    let counted = QueryOptions { projection: Some(Vec::new()), ..every.clone() };
+    let rows = 2 * CHUNK as u64;
+
+    let copied = common::mapped(source(copy), &StatisticsRequest::DATA).await;
+    let copied = copied.table(&selector("public.t")).unwrap().unwrap();
+    for options in [&every, &narrow, &counted] {
+        assert_eq!(copied.line_charge(reads(CHUNK), options).unwrap(), 0, "{options:?}");
+        assert_eq!(copied.reader_charge(reads(CHUNK), options).unwrap(), 0, "{options:?}");
+    }
+
+    let dump = common::mapped(source(run), &StatisticsRequest::DATA).await;
+    let table = dump.table(&selector("public.t")).unwrap().unwrap();
+    let charge = table.line_charge(reads(CHUNK), &every).unwrap();
+    assert_eq!(charge, 2 * rows, "the rows and their copy");
+    assert_eq!(table.reader_charge(reads(CHUNK), &every).unwrap(), charge);
+    for options in [&narrow, &counted] {
+        assert_eq!(table.line_charge(reads(CHUNK), options).unwrap(), rows, "{options:?}");
+        assert_eq!(table.reader_charge(reads(CHUNK), options).unwrap(), rows, "{options:?}");
+    }
+    let pruned = QueryOptions { filter: term("a", PredicateOp::Gt, "5"), ..every.clone() };
+    assert_eq!(table.line_charge(reads(CHUNK), &pruned).unwrap(), 0, "its one group is pruned");
+    assert_eq!(table.reader_charge(reads(CHUNK), &pruned).unwrap(), 0, "its one group is pruned");
+
+    let at = table.plan(reads(CHUNK), every.clone(), &pgdt_fixtures::floored(charge)).unwrap();
+    let batches: Vec<_> = at.stream(0, 8192).map(Result::unwrap).collect().await;
+    assert_eq!(joined(&batches).num_rows(), 2, "at the floor, admitted alone");
+    let under = pgdt_fixtures::floored(charge - 1);
+    let refused = table.plan(reads(CHUNK), every, &under).map(|_| ()).unwrap_err();
+    let pgdt_core::Error::LineOutgrowsMemory { offset, needs, .. } = refused else {
+        panic!("not refused for memory: {refused}");
+    };
+    assert_eq!((offset, needs), (ddl.len() as u64, charge), "the run's first byte");
 }
 
 /// **A row's excess is drawn at its tuple's `(` before the row is written**

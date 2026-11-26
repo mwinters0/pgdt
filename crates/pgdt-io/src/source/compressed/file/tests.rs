@@ -506,7 +506,7 @@ fn the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge() {
 
     // Four readers' worth of allowance, as `Parallelism::fit` would spend
     // it, then the scan's own announcement and its charge.
-    let (jobs, budget) = Parallelism::fit(24, Some(memory), memory.at(4), None);
+    let (jobs, budget) = Parallelism::fit(24, Some(memory), memory.at(4), None, 0);
     assert_eq!(jobs, 4);
     let parallelism = Parallelism::workers(jobs, budget);
     source.hint_read_size(crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES);

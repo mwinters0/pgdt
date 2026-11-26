@@ -271,7 +271,7 @@ impl Parallelism {
     /// the carving alone, which the tests pin.
     #[cfg(test)]
     pub(crate) fn within(jobs: usize, memory: Option<WorkerMemory>, allowance: u64) -> Self {
-        Self::within_shared(jobs, memory, allowance, 0, 0, 0)
+        Self::within_shared(jobs, memory, allowance, 0, 0, Lines::default())
     }
 
     /// The arrangement `jobs` workers take inside a **resident allowance** —
@@ -311,7 +311,10 @@ impl Parallelism {
     /// the ceiling the count is solved against, so the room the ceiling leaves
     /// the budget holds it, and never off the cap or the budget, so one
     /// reader is still budgeted whatever the cap is, the line at that floor
-    /// being the floor's to place (`docs/design/decisions.md`, "D157").
+    /// being the floor's to place (`docs/design/decisions.md`, "D157"). **So
+    /// does the term each reader past the first holds beside it**
+    /// ([`Lines`]; "D190"), the count solved with it on each reader against
+    /// the ceiling alone.
     ///
     /// **Whatever of `held` the ceiling's room cannot absorb at the resolved
     /// count comes off the budget**, for every source: where the count cannot
@@ -330,14 +333,15 @@ impl Parallelism {
         allowance: u64,
         drawn: u64,
         held: u64,
-        line: u64,
+        lines: Lines,
     ) -> Self {
         let ceiling = margin_allowance(allowance).saturating_sub(drawn);
         let (jobs, budget) = Self::fit(
             jobs,
             memory,
             allowance.saturating_sub(MEMORY_RESERVE).saturating_sub(drawn),
-            Some(ceiling.saturating_sub(held).saturating_sub(line)),
+            Some(ceiling.saturating_sub(held).saturating_sub(lines.line)),
+            lines.reader,
         );
         let unabsorbed = held.saturating_sub(ceiling.saturating_sub(budget));
         Self::workers(jobs, budget.saturating_sub(unabsorbed))
@@ -365,18 +369,26 @@ impl Parallelism {
     /// ([`margin_allowance`]), whether that allowance was discovered or typed
     /// (`docs/design/decisions.md`, "D83"). The budget stays `cap`-bounded
     /// rather than ceiling-bounded, so what a lowered count reports is still
-    /// what it spends (`docs/design/decisions.md`, "D3").
+    /// what it spends (`docs/design/decisions.md`, "D3"). **`reader` is what
+    /// each worker past the first holds beside its charge**, held to the
+    /// ceiling and never the cap, the budget never paying it ("D190").
     pub(crate) fn fit(
         jobs: usize,
         memory: Option<WorkerMemory>,
         cap: u64,
         charge_ceiling: Option<u64>,
+        reader: u64,
     ) -> (usize, u64) {
         let jobs = jobs.max(1);
         let Some(memory) = recommended(memory) else {
             return (jobs, DEFAULT_MEMORY_BUDGET.min(cap));
         };
-        let affords = memory.affords(charge_ceiling.map_or(cap, |ceiling| cap.min(ceiling)), jobs);
+        // `at(n) + reader × (n − 1) <= ceiling`, the first reader's term
+        // added to both sides.
+        let ceiling = charge_ceiling.map(|ceiling| {
+            memory.plus_per_worker(reader).affords(ceiling.saturating_add(reader), jobs)
+        });
+        let affords = ceiling.unwrap_or(jobs).min(memory.affords(cap, jobs));
         (affords, cap.min(memory.at(affords)))
     }
 
@@ -397,6 +409,24 @@ impl Parallelism {
     /// the cap or the margin, rather than `jobs`, bounded it.
     pub fn allowance_raises_budget(memory: Option<WorkerMemory>, budget: u64) -> bool {
         recommended(memory).is_some() || budget < DEFAULT_MEMORY_BUDGET
+    }
+}
+
+/// **What a read's lines draw beside its readers' budgets**: its longest
+/// line's charge, `line`, and the rows each other reader holds while it
+/// reads, `reader`, the line's reader holding its own in the line's charge
+/// (`docs/design/decisions.md`, "D157", "D190").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Lines {
+    pub(crate) line: u64,
+    pub(crate) reader: u64,
+}
+
+impl Lines {
+    /// What they draw at `workers` readers.
+    pub(crate) fn at(self, workers: usize) -> u64 {
+        let others = (workers.max(1) - 1) as u64;
+        self.line.saturating_add(self.reader.saturating_mul(others))
     }
 }
 

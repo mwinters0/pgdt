@@ -241,18 +241,14 @@ impl Discovered<'_> {
     /// What the allocator retains is held beside it on every pass
     /// ([`ParallelArgs::discover`]).
     pub(crate) fn resolve(&self, source: &dyn ByteRangeSource, held: u64) -> Resolved {
-        self.resolve_carving(source, held, 0)
+        self.resolve_carving(source, held, Carve::default())
     }
 
-    /// [`Discovered::resolve`], carving `line_charge` — the charge of the
-    /// longest line a read over mapped blocks will hold — before the readers
-    /// (`pgdt_io::ArrangementRequest::line_charge`).
-    fn resolve_carving(
-        &self,
-        source: &dyn ByteRangeSource,
-        held: u64,
-        line_charge: u64,
-    ) -> Resolved {
+    /// [`Discovered::resolve`], carving `carve` — the charge of the longest
+    /// line a read over mapped blocks will hold, and the rows each of its
+    /// readers holds — before the readers
+    /// (`pgdt_io::ArrangementRequest::line_charge`, `reader_charge`).
+    fn resolve_carving(&self, source: &dyn ByteRangeSource, held: u64, carve: Carve) -> Resolved {
         // A stated `--memory` replaces the discovered allowance rather than
         // bypassing the reserve and the margin: one carving, whichever end
         // the allowance came from. With neither, a machine that has said
@@ -263,7 +259,8 @@ impl Discovered<'_> {
         let allowance = self.args.memory.map_or_else(|| self.found.clone(), Allowance::Stated);
         let request = ArrangementRequest {
             statistics: held,
-            line_charge,
+            line_charge: carve.line,
+            reader_charge: carve.reader,
             retained: self.retained,
             ..ArrangementRequest::of(source, self.args.jobs)
         };
@@ -283,22 +280,35 @@ impl Discovered<'_> {
     /// run at once and the map is gone before a row is read
     /// (`docs/design/decisions.md`, "D85").
     pub(crate) fn resolve_pass(&self, source: &dyn ByteRangeSource, held: u64) -> QueryPass {
-        self.resolve_replay(source, held, 0)
+        self.resolve_replay(source, held, Carve::default())
     }
 
     /// **`query`'s replay**, carved as [`Discovered::resolve_pass`] carves a
-    /// pass and around `line_charge` too, the charge of the longest line the
+    /// pass and around `carve` too: the charge of the longest line the
     /// settled table's blocks hold at its query's factor
     /// (`pgdt_query::Table::line_charge`), so that line is admitted without
-    /// waiting on its readers (`docs/design/decisions.md`, "D157").
+    /// waiting on its readers (`docs/design/decisions.md`, "D157"), and the
+    /// rows each reader of a run holds beside it
+    /// (`pgdt_query::Table::reader_charge`, "D190").
     pub(crate) fn resolve_replay(
         &self,
         source: &dyn ByteRangeSource,
         held: u64,
-        line_charge: u64,
+        carve: Carve,
     ) -> QueryPass {
-        QueryPass { resolved: self.resolve_carving(source, held, line_charge), held, line_charge }
+        QueryPass { resolved: self.resolve_carving(source, held, carve), held, carve }
     }
+}
+
+/// What a replay's lines are carved before its readers
+/// ([`Discovered::resolve_replay`]): nothing for a mapping pass.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Carve {
+    /// The charge of its longest line (`pgdt_query::Table::line_charge`).
+    pub(crate) line: u64,
+    /// The rows each of its readers holds
+    /// (`pgdt_query::Table::reader_charge`).
+    pub(crate) reader: u64,
 }
 
 /// One of `query`'s passes, the arrangement it runs under beside the
@@ -311,8 +321,9 @@ pub(crate) struct QueryPass {
     pub(crate) resolved: Resolved,
     /// The statistics heap the pass holds while it runs.
     held: u64,
-    /// The longest line's charge the replay was carved around.
-    line_charge: u64,
+    /// The longest line's charge and each reader's the replay was carved
+    /// around.
+    carve: Carve,
 }
 
 impl QueryPass {
@@ -336,13 +347,14 @@ impl QueryPass {
 
     /// The replay's `resolved the arrangement`, said once the mapping pass
     /// has settled the table and the replay is carved: [`Resolved::announce`],
-    /// with `held_bytes=` where the settled table holds statistics and
-    /// `line_bytes=` where its longest line was carved. Said once,
+    /// with `held_bytes=` where the settled table holds statistics,
+    /// `line_bytes=` where its longest line was carved and `reader_bytes=`
+    /// where each reader's term was. Said once,
     /// after the pass: before it the line would name a count the held
     /// statistics may lower; a pass that maps nothing prints no carve of
     /// its own.
     pub(crate) fn announce_replay(&self) {
-        self.resolved.announce_holding(self.held, self.line_charge);
+        self.resolved.announce_holding(self.held, self.carve);
     }
 }
 
@@ -507,24 +519,26 @@ impl Resolved {
     /// (`RT8`), or the library's default where that cannot be read
     /// (`docs/design/decisions.md`, "D64").
     pub(crate) fn announce(&self) {
-        self.announce_holding(0, 0);
+        self.announce_holding(0, Carve::default());
     }
 
     /// [`Resolved::announce`], naming `held` as `held_bytes=` where the pass
     /// was carved around statistics it holds, and `line` as `line_bytes=`
     /// where it was carved around its longest line.
-    fn announce_holding(&self, held: u64, line: u64) {
+    fn announce_holding(&self, held: u64, carve: Carve) {
         let (jobs, memory_bytes) = (self.jobs_display(), self.budget_display());
         let statistics_bytes = self.statistics_allowance_display();
         // A field `None` names is left off the line.
         let held_bytes = (held > 0).then_some(held);
-        let line_bytes = (line > 0).then_some(line);
+        let line_bytes = (carve.line > 0).then_some(carve.line);
+        let reader_bytes = (carve.reader > 0).then_some(carve.reader);
         tracing::info!(
             %jobs,
             %memory_bytes,
             %statistics_bytes,
             held_bytes,
             line_bytes,
+            reader_bytes,
             "resolved the arrangement",
         );
     }

@@ -98,8 +98,9 @@ pub struct BudgetAccount {
     /// The read-buffer bytes the scans still alive had drawn.
     pub drawn: u64,
     /// The longest-line charges the scans still alive had carved
-    /// (`pgdt_query::Table::line_charge`), each held off the margin's
-    /// ceiling for as long as its scan lives.
+    /// (`pgdt_query::Table::line_charge`), and each of their readers' terms
+    /// beside them (`pgdt_query::Table::reader_charge`), each held off the
+    /// margin's ceiling for as long as its scan lives.
     pub lines: u64,
     /// What the process's allocator is billed for keeping of what it frees
     /// ([`ScanBudget::retaining`]), `0` where its binary states none.
@@ -111,7 +112,8 @@ pub struct BudgetAccount {
 struct Held {
     /// The read-buffer budgets of the scans alive.
     scans: u64,
-    /// The longest-line charges the scans alive carved.
+    /// The longest-line charges, and their readers' terms, the scans alive
+    /// carved.
     lines: u64,
     /// The statistics of the dumps billed to it and not yet dropped.
     maps: u64,
@@ -193,11 +195,13 @@ impl ScanBudget {
     /// of the holdings the margin cannot fit beside them
     /// ([`Arrangement::resolve`]), `line_charge` — the scan's longest line
     /// at its query's factor (`pgdt_query::Table::line_charge`) — carved
-    /// before its readers. **The scan's ledger is carved here**, inside its
+    /// before its readers, and `reader_charge` — the rows each holds
+    /// (`pgdt_query::Table::reader_charge`) — for each but the line's
+    /// (`docs/design/decisions.md`, "D190"). **The scan's ledger is carved here**, inside its
     /// draw, from what the margin's ceiling leaves its budget and the live
     /// scans' (`docs/design/decisions.md`, "D157"), the live scans' line
     /// charges opening its statistics' draw as the other holdings do, so it
-    /// lends none of their bytes. Budget and line charge are held until the
+    /// lends none of their bytes. Budget and line charges are held until the
     /// returned [`Draw`] drops, which keeps the arrangement and the
     /// [`BudgetAccount`] of what it was carved from.
     ///
@@ -219,6 +223,7 @@ impl ScanBudget {
         pool: u64,
         stated: Option<u64>,
         line_charge: u64,
+        reader_charge: u64,
     ) -> Draw {
         let mut held = self.held.lock().unwrap();
         let allowance = stated.map_or_else(|| self.allowance.clone(), Allowance::Setting);
@@ -232,8 +237,12 @@ impl ScanBudget {
             retained: self.retained,
             carve_estimate: true,
             line_charge,
+            reader_charge,
         };
         let arrangement = Arrangement::resolve(&allowance, request);
+        // Each reader but the line's draws its term beside the line.
+        let others = arrangement.parallelism().jobs().saturating_sub(1) as u64;
+        let line_charge = line_charge.saturating_add(reader_charge.saturating_mul(others));
         // Nothing found draws on `DEFAULT_MEMORY_BUDGET`, the session's
         // estimate there (`docs/design/decisions.md`, "D11").
         let bytes = arrangement.parallelism().memory_bytes().unwrap_or(0);
@@ -367,29 +376,29 @@ mod tests {
         let allowance = 10u64 << 30;
 
         let alone = Arc::new(ScanBudget::new(allowance));
-        assert_eq!(alone.draw(24, memory, 0, None, 0).parallelism().jobs(), 7);
+        assert_eq!(alone.draw(24, memory, 0, None, 0, 0).parallelism().jobs(), 7);
 
         let mapped = Arc::new(ScanBudget::new(allowance));
         let _map = mapped.hold(2 << 30);
         let pooled = Arc::new(ScanBudget::new(allowance));
         let scanned = Arc::new(ScanBudget::new(allowance));
-        let _scan = scanned.draw(2, memory, 0, None, 0);
+        let _scan = scanned.draw(2, memory, 0, None, 0, 0);
         for budget in [&mapped, &pooled, &scanned] {
             let pool = if Arc::ptr_eq(budget, &pooled) { 2 << 30 } else { 0 };
-            let draw = budget.draw(24, memory, pool, None, 0);
+            let draw = budget.draw(24, memory, pool, None, 0, 0);
             assert_eq!(draw.parallelism().jobs(), 5);
             assert_eq!(draw.parallelism().memory_bytes(), Some(5 * per_worker));
         }
 
         let full = Arc::new(ScanBudget::new(allowance));
         let _map = full.hold(allowance);
-        let draw = full.draw(4, memory, 0, None, 0);
+        let draw = full.draw(4, memory, 0, None, 0, 0);
         assert_eq!(draw.parallelism(), Parallelism::Serial { memory_bytes: Some(0) });
         assert_eq!(full.drawn(), 0);
 
         let drained = Arc::new(ScanBudget::new(allowance));
-        let _all = drained.draw(24, Some(WorkerMemory::per_worker(allowance)), 0, None, 0);
-        let starved = drained.draw(4, memory, 0, None, 0);
+        let _all = drained.draw(24, Some(WorkerMemory::per_worker(allowance)), 0, None, 0, 0);
+        let starved = drained.draw(4, memory, 0, None, 0, 0);
         assert_eq!(starved.parallelism(), Parallelism::Serial { memory_bytes: Some(0) });
     }
 
@@ -401,17 +410,17 @@ mod tests {
         let per_worker = 1u64 << 30;
         let memory = Some(WorkerMemory::per_worker(per_worker));
         let budget = Arc::new(ScanBudget::new(10 << 30));
-        assert_eq!(budget.draw(24, memory, 0, None, 0).parallelism().jobs(), 7);
-        assert_eq!(budget.draw(24, memory, 0, Some(20 << 30), 0).parallelism().jobs(), 15);
-        let first = budget.draw(24, memory, 0, Some(5 << 30), 0);
+        assert_eq!(budget.draw(24, memory, 0, None, 0, 0).parallelism().jobs(), 7);
+        assert_eq!(budget.draw(24, memory, 0, Some(20 << 30), 0, 0).parallelism().jobs(), 15);
+        let first = budget.draw(24, memory, 0, Some(5 << 30), 0, 0);
         assert_eq!(first.parallelism().jobs(), 3);
         assert_eq!(budget.drawn(), 3 * per_worker);
         // The live draw comes off the next one's, whichever allowance it is.
-        assert_eq!(budget.draw(24, memory, 0, None, 0).parallelism().jobs(), 4);
+        assert_eq!(budget.draw(24, memory, 0, None, 0, 0).parallelism().jobs(), 4);
         assert_eq!(budget.allowance(), &Allowance::Stated(10 << 30));
 
         let unfound = Arc::new(ScanBudget::of_allowance(Allowance::NoneFound));
-        let stated = unfound.draw(24, memory, 0, Some(10 << 30), 0);
+        let stated = unfound.draw(24, memory, 0, Some(10 << 30), 0, 0);
         assert_eq!(stated.parallelism().jobs(), 7);
         assert_eq!(unfound.drawn(), 7 * per_worker);
     }
@@ -430,18 +439,18 @@ mod tests {
         let unfound = Arc::new(ScanBudget::of_allowance(Allowance::NoneFound));
         let _map = unfound.hold(1 << 30);
 
-        let first = unfound.draw(24, memory, 1 << 30, None, 0);
+        let first = unfound.draw(24, memory, 1 << 30, None, 0, 0);
         assert_eq!(first.parallelism(), Parallelism::workers(2, 2 * per_worker));
         let left = DEFAULT_MEMORY_BUDGET - 2 * per_worker;
-        let second = unfound.draw(24, memory, 0, None, 0);
+        let second = unfound.draw(24, memory, 0, None, 0, 0);
         assert_eq!(second.parallelism(), Parallelism::workers(1, left));
         assert_eq!(unfound.drawn(), DEFAULT_MEMORY_BUDGET);
-        let starved = unfound.draw(4, None, 0, None, 0);
+        let starved = unfound.draw(4, None, 0, None, 0, 0);
         assert_eq!(starved.parallelism(), Parallelism::workers(4, 0));
 
         drop((first, second, starved));
         assert_eq!(unfound.drawn(), 0);
-        let plain = unfound.draw(4, None, 0, None, 0);
+        let plain = unfound.draw(4, None, 0, None, 0, 0);
         assert_eq!(plain.parallelism(), Parallelism::workers(4, DEFAULT_MEMORY_BUDGET));
     }
 
@@ -453,10 +462,10 @@ mod tests {
     fn a_draw_s_allowance_keeps_its_origin() {
         let stated = Arc::new(ScanBudget::new(10 << 30));
         assert_eq!(stated.allowance(), &Allowance::Stated(10 << 30));
-        let draw = stated.draw(2, None, 0, Some(4 << 30), 0);
+        let draw = stated.draw(2, None, 0, Some(4 << 30), 0, 0);
         assert_eq!(draw.account().allowance, Allowance::Setting(4 << 30));
         assert_eq!(
-            stated.draw(2, None, 0, None, 0).account().allowance,
+            stated.draw(2, None, 0, None, 0, 0).account().allowance,
             Allowance::Stated(10 << 30)
         );
     }
@@ -470,7 +479,7 @@ mod tests {
         let memory = Some(WorkerMemory::per_worker(per_worker));
         let budget = Arc::new(ScanBudget::new(10 << 30));
         let _map = budget.hold(1 << 20);
-        let first = budget.draw(2, memory, 0, None, 0);
+        let first = budget.draw(2, memory, 0, None, 0, 0);
         assert_eq!(
             first.account(),
             &BudgetAccount {
@@ -482,7 +491,7 @@ mod tests {
                 retained: 0,
             }
         );
-        let second = budget.draw(2, memory, 128 << 20, None, 0);
+        let second = budget.draw(2, memory, 128 << 20, None, 0, 0);
         assert_eq!(second.account().pool_limit, 128 << 20);
         assert_eq!(second.account().drawn, 2 * per_worker);
     }
@@ -497,17 +506,41 @@ mod tests {
         let memory = Some(WorkerMemory::per_worker(per_worker));
         let line = 2 << 30;
         let budget = Arc::new(ScanBudget::new(10 << 30));
-        let bare = budget.draw(24, memory, 0, None, 0);
+        let bare = budget.draw(24, memory, 0, None, 0, 0);
         assert!(bare.arrangement().ledger().capacity().unwrap() < line);
         drop(bare);
-        let lined = budget.draw(24, memory, 0, None, line);
+        let lined = budget.draw(24, memory, 0, None, line, 0);
         assert!(lined.arrangement().ledger().capacity().unwrap() >= line);
         assert!(lined.parallelism().jobs() < 7, "fewer readers than the line's absence affords");
-        let later = budget.draw(24, memory, 0, None, 0);
+        let later = budget.draw(24, memory, 0, None, 0, 0);
         let ledger = later.arrangement().ledger();
         let room = ledger.capacity().unwrap() - ledger.statistics();
-        let alone = Arc::new(ScanBudget::new(10 << 30)).draw(24, memory, 0, None, 0);
+        let alone = Arc::new(ScanBudget::new(10 << 30)).draw(24, memory, 0, None, 0, 0);
         assert!(room <= alone.arrangement().ledger().capacity().unwrap());
+    }
+
+    /// **A scan's readers' terms are carved beside its line and held for the
+    /// scan's life** (`docs/design/decisions.md`, "D190"): each reader but
+    /// the line's costs the count its term, and a later scan's account names
+    /// the line and those terms together, returned when the scan drops.
+    #[test]
+    fn a_draw_carves_its_readers_terms_beside_its_line() {
+        let per_worker = 1u64 << 30;
+        let memory = Some(WorkerMemory::per_worker(per_worker));
+        let (line, reader) = (2 << 30, 1 << 30);
+        let budget = Arc::new(ScanBudget::new(10 << 30));
+        let lined = budget.draw(24, memory, 0, None, line, 0);
+        let jobs = lined.parallelism().jobs();
+        drop(lined);
+        let carved = budget.draw(24, memory, 0, None, line, reader);
+        let readers = carved.parallelism().jobs();
+        assert!(readers < jobs, "{readers} readers beside their terms, {jobs} without");
+        let others = (readers as u64 - 1) * reader;
+        assert!(carved.arrangement().ledger().capacity().unwrap() >= line + others);
+        let later = budget.draw(24, memory, 0, None, 0, 0);
+        assert_eq!(later.account().lines, line + others);
+        drop((carved, later));
+        assert_eq!(budget.draw(24, memory, 0, None, 0, 0).account().lines, 0);
     }
 
     /// **Two live scans' ledgers lend no byte twice**: the second's room for
@@ -524,8 +557,8 @@ mod tests {
         let budget = Arc::new(ScanBudget::new(allowance));
         let _map = budget.hold(map);
 
-        let first = budget.draw(8, memory, pool, None, first_line);
-        let second = budget.draw(24, memory, pool, None, second_line);
+        let first = budget.draw(8, memory, pool, None, first_line, 0);
+        let second = budget.draw(24, memory, pool, None, second_line, 0);
         assert_eq!(second.account().lines, first_line);
         let ledger = second.arrangement().ledger();
         let lends = ledger.capacity().unwrap() - ledger.statistics();
@@ -539,7 +572,7 @@ mod tests {
         );
 
         drop((first, second));
-        let alone = budget.draw(24, memory, pool, None, second_line);
+        let alone = budget.draw(24, memory, pool, None, second_line, 0);
         assert_eq!(alone.account().lines, 0, "a dropped scan's line is returned");
     }
 
@@ -553,17 +586,17 @@ mod tests {
         let memory = Some(WorkerMemory::per_worker(256 << 20));
         let allowance = 10u64 << 30;
         let floor = |draw: &Draw| draw.arrangement().ledger().floor().unwrap();
-        let bare = floor(&Arc::new(ScanBudget::new(allowance)).draw(8, memory, 0, None, 0));
+        let bare = floor(&Arc::new(ScanBudget::new(allowance)).draw(8, memory, 0, None, 0, 0));
 
-        let pooled = Arc::new(ScanBudget::new(allowance)).draw(8, memory, 1 << 30, None, 0);
+        let pooled = Arc::new(ScanBudget::new(allowance)).draw(8, memory, 1 << 30, None, 0, 0);
         assert_eq!(floor(&pooled), bare, "a grant is no holding");
 
         let (map, line) = (512u64 << 20, 1u64 << 30);
         let budget = Arc::new(ScanBudget::new(allowance));
         let _map = budget.hold(map);
-        let first = budget.draw(1, memory, 0, None, line);
+        let first = budget.draw(1, memory, 0, None, line, 0);
         let first_budget = first.parallelism().memory_bytes().unwrap();
-        let second = budget.draw(8, memory, 1 << 30, None, 0);
+        let second = budget.draw(8, memory, 1 << 30, None, 0, 0);
         let expected = bare.holds - first_budget - map - line;
         assert_eq!((floor(&second).holds, floor(&second).beside), (expected, map + line));
     }
@@ -580,11 +613,11 @@ mod tests {
         let retained = 320u64 << 20;
         let mapped = Arc::new(ScanBudget::new(allowance));
         let _map = mapped.hold(retained);
-        let held = mapped.draw(24, memory, 0, None, 1 << 30);
+        let held = mapped.draw(24, memory, 0, None, 1 << 30, 0);
 
         let retaining = Arc::new(ScanBudget::new(allowance).retaining(retained));
         assert_eq!(retaining.retained(), retained);
-        let draw = retaining.draw(24, memory, 0, None, 1 << 30);
+        let draw = retaining.draw(24, memory, 0, None, 1 << 30, 0);
         assert_eq!(draw.parallelism(), held.parallelism());
         let ledger = |draw: &Draw| {
             let ledger = draw.arrangement().ledger();
@@ -595,7 +628,7 @@ mod tests {
         assert_eq!(draw.account().retained, retained);
         assert_eq!(draw.account().resident, 0, "no map is billed for it");
 
-        let none = Arc::new(ScanBudget::new(allowance)).draw(24, memory, 0, None, 1 << 30);
+        let none = Arc::new(ScanBudget::new(allowance)).draw(24, memory, 0, None, 1 << 30, 0);
         assert_eq!(none.account().retained, 0);
         assert!(none.parallelism().jobs() > draw.parallelism().jobs());
     }

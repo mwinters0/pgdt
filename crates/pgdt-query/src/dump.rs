@@ -19,7 +19,7 @@ use pgdt_model::{Block, DumpIndex, DumpMetadata, TableName};
 
 use crate::options::{Inheritance, QueryOptions};
 use crate::predicate::{ComparisonNote, column_divergences};
-use crate::stream::{TablePartitions, table_line_charge, table_schema};
+use crate::stream::{TablePartitions, table_line_charge, table_reader_charge, table_schema};
 use crate::summary::{TableSummary, table_summary};
 
 mod descendants;
@@ -409,10 +409,12 @@ impl Table {
     /// batch and filter read no field, its long rows streamed — and what the
     /// query's batch decodes beside it, its one factor, an `INSERT` run's
     /// with the rows it writes beside it (`docs/design/decisions.md`,
-    /// "D187"), and its largest row excess beside that, read as its line
+    /// "D187"), or a run's line within its chunk, its rows
+    /// [`Self::reader_charge`] ("D190"), and its largest row excess beside
+    /// that, read as its line
     /// ([`BlockRecord::row_excess`](pgdt_model::BlockRecord::row_excess),
-    /// "D188"); or nothing where that line fits its chunk and no row passes
-    /// twice its tuple, no reader holding it past its chunk term. What a
+    /// "D188"); or nothing where that line fits its chunk and no run is read,
+    /// no reader holding it past its chunk term. What a
     /// caller hands
     /// [`ArrangementRequest::line_charge`](pgdt_io::ArrangementRequest::line_charge)
     /// before resolving the arrangement it plans under ([`Self::plan`]), so
@@ -430,6 +432,29 @@ impl Table {
         let table = self.name.qualified_name();
         let metadata = self.metadata.as_deref();
         table_line_charge(database, &table, &blocks, metadata, options, read.chunk())
+    }
+
+    /// **The rows each reader of a query of this table under `options`
+    /// holds while it reads**, each piece read with `read`: where the read
+    /// holds an `INSERT` run's block — as [`Self::line_charge`] holds a
+    /// block — the rows a line within its chunk writes, at most
+    /// [`RUN_ROW_FACTOR`](pgdt_dump::internal::RUN_ROW_FACTOR) times the
+    /// chunk but for a row's excess, read as its line at the query's factor
+    /// (`docs/design/decisions.md`, "D187", "D190"); nothing otherwise. What a
+    /// caller hands
+    /// [`ArrangementRequest::reader_charge`](pgdt_io::ArrangementRequest::reader_charge)
+    /// beside the line charge, so each reader's term is carved beside that
+    /// line's. Reads no byte of the dump, and refuses what
+    /// [`Self::line_charge`] refuses.
+    pub fn reader_charge(&self, read: ReadOptions, options: &QueryOptions) -> Result<u64> {
+        let blocks = self.read(options)?;
+        if blocks.is_empty() {
+            return Ok(0);
+        }
+        let database = self.name.database.as_deref();
+        let table = self.name.qualified_name();
+        let metadata = self.metadata.as_deref();
+        table_reader_charge(database, &table, &blocks, metadata, options, read.chunk())
     }
 
     /// The partitioned replay of this table under `options`, each piece read

@@ -19,7 +19,7 @@ use tracing::Instrument;
 use crate::args::{
     IdentityArgs, ModeParser, OverwriteArgs, ReadFlags, cache_mode, parse_chunk_size,
 };
-use crate::parallel::{ParallelArgs, Resolved};
+use crate::parallel::{Carve, ParallelArgs, Resolved};
 use crate::refusal::{about_the_source, refusal};
 use filter::{parse_filter_flag, parse_where};
 
@@ -320,10 +320,12 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
     // settled table's statistics, which it and its plan keep
     // (`docs/design/decisions.md`, "D85"), and the longest line it will
     // hold, carved at its query's factor before the readers so it is
-    // admitted without waiting on them (D157, D160).
-    let line_charge = settled.line_charge(read.options(), &query_options).map_err(&report)?;
+    // admitted without waiting on them (D157, D160), each reader's term of
+    // a run beside it (D190).
+    let line = settled.line_charge(read.options(), &query_options).map_err(&report)?;
+    let reader = settled.reader_charge(read.options(), &query_options).map_err(&report)?;
     let held = statistics_held(&settled);
-    let replay = stated.resolve_replay(settled.source().as_ref(), held, line_charge);
+    let replay = stated.resolve_replay(settled.source().as_ref(), held, Carve { line, reader });
     replay.announce_replay();
     let replay = replay.resolved;
     // Partitioned, not serial: `Parallelism::Serial` — `--jobs 1` — is

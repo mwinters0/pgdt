@@ -290,7 +290,8 @@ impl BudgetedPlanNote {
                     "that budget was carved from an allowance of {allowance} resident byte(s), \
                      {origin}, against which {pool}{retention}, the attached dumps' statistics \
                      hold {resident} byte(s) and the scans still running had drawn {drawn} \
-                     byte(s) and carved {lines} byte(s) for their longest lines"
+                     byte(s) and carved {lines} byte(s) for their longest lines and their \
+                     readers' rows"
                 )
             }
             _ => format!(
@@ -370,7 +371,7 @@ mod tests {
             "the session's memory pool is granted 1048576 byte(s)",
             "statistics hold 7 byte(s)",
             "had drawn 11 byte(s)",
-            "carved 13 byte(s) for their longest lines",
+            "carved 13 byte(s) for their longest lines and their readers' rows",
         ] {
             assert!(message.contains(term), "{term}: {message}");
         }

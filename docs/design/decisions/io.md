@@ -104,6 +104,17 @@ once); a carry kept from the `(`, given up on a wait (a `Leftover` not `Waiting`
 Evidence: `a_loop_drawing_a_row_s_excess_stops_at_its_tuple_and_reads_as_one_drawing_none`,
 `a_row_s_excess_is_drawn_before_it_is_written`.
 
+### D190 A run's reader is charged its line's rows at twice its chunk, carved by a query for each reader
+A line within its chunk writes rows up to `RUN_ROW_FACTOR` times the chunk but for a row's excess (D189), held until the
+next line. Where a read holds a run's block that term, read as a line at its query's factor, is each reader's term
+(`reader_charge`): no run's line charge is less (`held_line`), a held line's passing it, and the arrangement carves it
+for each reader but the line's (`ArrangementRequest::reader_charge`) off the ceiling the count is solved against, an
+uncarved estimate's cap, the statistics' room. Why: the rows are a reader's, not the reserve's (D3), and the floor
+refuses a reader unable to hold them before a byte (D161). Rejected: a term on every reader, moving a `COPY` dump's
+carve for a form it never holds; the term in the budget, which a source's pools spend; carving it for the line's
+reader, whose line charge holds it; exact rows (unrecorded). Code: `reader_charge`, `Lines`. Evidence:
+`a_reader_charge_is_carved_for_every_reader_but_the_line_s`, `a_run_s_reader_is_charged_its_line_s_rows`.
+
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
 A reader parks holding no read (`ParkedReader`, `hint_parked`), and its source sizes its pools for the readers still
 reading: a compressed source's block-pool depth is theirs, its retained blocks drained to one below it at the park, and
