@@ -281,7 +281,7 @@ def profile_recipe(cfg: config.Config) -> str:
     * **warm input, on tmpfs.** A profile taken off the SSD is a profile of
       `pread` waiting for a device; the proportions this phase reads are CPU
       proportions. Staging is a host copy for the same reason the sweep's is --
-      writing 3 GiB of tmpfs from inside the 512 MB container charges those
+      writing 3 GiB of tmpfs from inside the register's container charges those
       pages to its cgroup.
     * **every recording and report in the image**, whose `libc6-dbg` names
       libc's frames (`PERF`): a report read where the recording's libc is not

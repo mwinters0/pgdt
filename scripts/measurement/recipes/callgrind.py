@@ -208,8 +208,8 @@ def callgrind_recipe(cfg: config.Config) -> str:
         "called as often is layout (D108).",
     )
     reps = CALLGRIND_REPS
-    for command, label, memory, name in count_pair.COUNT_PAIR_SHAPES:
-        allowance = contained.size_bytes(memory or cfg.memory)
+    allowance = contained.size_bytes(cfg.memory)
+    for command, label, name in count_pair.COUNT_PAIR_SHAPES:
         row_name = count_pair.count_pair_row(command, name)
         env, argv, builder = callgrind_invocation(command, dumps[name], cache, allowance)
         written = builder[builder.index("--cache") + 1] if builder else str(cache)

@@ -56,7 +56,7 @@ class CallgrindRecipe(unittest.TestCase):
         """`_script`'s timed line and builder, flag for flag, less the stated
         allowance: a moved flag would place a rise in a workload never
         counted."""
-        for command, _, _, _ in count_pair.COUNT_PAIR_SHAPES:
+        for command, _, _ in count_pair.COUNT_PAIR_SHAPES:
             with self.subTest(shape=command):
                 env, argv, builder = callgrind.callgrind_invocation(
                     command, "/dump.sql", "/tmp/x.pgdt", 1 << 29
@@ -93,8 +93,8 @@ class CallgrindRecipe(unittest.TestCase):
         cfg = config.Config()
         lines = re.sub(r"\\\n", " ", self._recipe()).splitlines()
         prefix = callgrind.callgrind_prefix(cfg)
-        for command, label, memory, _ in count_pair.COUNT_PAIR_SHAPES:
-            allowance = contained.size_bytes(memory or cfg.memory)
+        allowance = contained.size_bytes(cfg.memory)
+        for command, label, _ in count_pair.COUNT_PAIR_SHAPES:
             self.assertGreater(contained.size_bytes(callgrind.CALLGRIND_MEMORY), allowance)
             row = lines[lines.index(f"# {label}") + 1:]
             row = row[: next((i for i, ln in enumerate(row) if ln.startswith("# ") or not ln), len(row))]
@@ -121,7 +121,7 @@ class CallgrindRecipe(unittest.TestCase):
             file = inputs.input_file(name)
             links[name] = cfg.out_dir / "callgrind-count-pair" / file
             self.assertIn(f"ln -sf {cfg.cache_dir / file} {links[name]}", recipe)
-        for _, label, _, name in count_pair.COUNT_PAIR_SHAPES:
+        for _, label, name in count_pair.COUNT_PAIR_SHAPES:
             row = lines[lines.index(f"# {label}") + 1 :]
             row = row[: next((i for i, ln in enumerate(row) if ln.startswith("# ") or not ln), len(row))]
             sources = [ln for ln in row if "--source " in ln]
@@ -189,7 +189,7 @@ class CallgrindRecipe(unittest.TestCase):
                 count_pair.COUNT_PAIR_LEGS if rep - 1 < (reps + 1) // 2 else count_pair.COUNT_PAIR_LEGS[::-1]
             )
         ]
-        for command, _, _, name in count_pair.COUNT_PAIR_SHAPES:
+        for command, _, name in count_pair.COUNT_PAIR_SHAPES:
             row = count_pair.count_pair_row(command, name)
             runs = [
                 re.search(rf"/{re.escape(row)}-(\w+)-(\d+)\.out ", lines[i + 1])
@@ -203,7 +203,7 @@ class CallgrindRecipe(unittest.TestCase):
         cfg = config.Config()
         recipe = self._recipe()
         work = cfg.out_dir / "callgrind-count-pair"
-        for command, _, _, name in count_pair.COUNT_PAIR_SHAPES:
+        for command, _, name in count_pair.COUNT_PAIR_SHAPES:
             row = count_pair.count_pair_row(command, name)
             runs = [
                 work / f"{row}-{leg}-{rep}"

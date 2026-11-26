@@ -89,11 +89,11 @@ class Figure:
     #: figure's.
     subtracts: tuple[Subtraction, ...] = ()
     #: The container memory limit this figure's runs are given, where the
-    #: recorded 512 MB is not what it needs. It is an **apparatus** departure,
-    #: so a figure that sets it says so in its own table: the register's one
-    #: line is "3.00 GiB inputs read by a `glibc` binary in a 512 MB
-    #: container", and a figure holding N decoded 24 MiB blocks
-    #: at once cannot be one of them at 24 workers. Held under
+    #: register's (`config.REGISTER_MEMORY`) is not what it needs. It is an
+    #: **apparatus** departure, so a figure that sets it says so in its own
+    #: table: the register's one line names its container
+    #: (`measurements.md`, "The apparatus"), and a figure stating a budget the
+    #: size of that container cannot be one of them. Held under
     #: `contained.MAX_FRACTION` of the machine (`memory_preflight`).
     memory: str | None = None
     #: Consumers that repeat this figure's numbers **without naming it** — the

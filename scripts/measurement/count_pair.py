@@ -49,72 +49,57 @@ COUNT_PAIR_LONG_INPUTS: tuple[str, ...] = tuple(
 )
 
 #: `--count-pair`'s shapes, in its comparison's row order, each with what the
-#: row is called, the container limit it runs under (`None`: the recorded
-#: 512 MB) and the input it reads. The hot paths a reshape can move:
-#: discovery; the data level, the only shape reaching statistics gathering,
-#: under `statistics-gathering`'s limit, since the allowance it gathers within
-#: is discovered from the container (D85); both `query` modes; the provider's
-#: typed scan; and the typed `query` over the `arrays` input, the one row
-#: whose batch decodes a nested column, the control holding none, and
+#: row is called and the input it reads, every one in the register's container
+#: (`config.REGISTER_MEMORY`). The hot paths a reshape can move: discovery; the
+#: data level, the only shape reaching statistics gathering, within an
+#: allowance discovered from the container (D85); both `query` modes; the
+#: provider's typed scan; and the typed `query` over the `arrays` input, the
+#: one row whose batch decodes a nested column, the control holding none, and
 #: `pgdt sql -c` over it counting `perf`'s scalar columns alone. The same
 #: shapes the register times, so a count here and a figure there are one
 #: workload. `pgdt sql`'s runs fall on two counts, so a rise smaller than their
-#: step is unresolved there, and the typed `query` counts the same decode finer.
+#: step is unresolved there, and the typed `query` counts the same decode
+#: finer.
 #:
-#: **A long field's parse has four rows of its own** (`COUNT_PAIR_LONG_INPUTS`):
-#: the data-level parse and the strict one (`STRICT_PARSE`) over a cluster of
-#: escaped text and of `bytea` lines, each a `long-line-resident` input. Only
-#: a field past its chunk reaches the path a parse reads a long field on
-#: (`docs/design/decisions.md`, "D138"), and the control holds none; each runs
-#: under the data level's limit, for the same reason. **The ledger, parking,
-#: the floor and the bound have no row**: each adds work per chunk or per
-#: plan, and D108's trigger is per row or byte; a per-row change is priced on
-#: the control rows, the four long rows holding too few rows to resolve one.
+#: **A long field's parse has four rows of its own**
+#: (`COUNT_PAIR_LONG_INPUTS`): the data-level parse and the strict one
+#: (`STRICT_PARSE`) over a cluster of escaped text and of `bytea` lines, each a
+#: `long-line-resident` input. Only a field past its chunk reaches the path a
+#: parse reads a long field on (`docs/design/decisions.md`, "D138"), and the
+#: control holds none. **The ledger, parking, the floor and the bound have no
+#: row**: each adds work per chunk or per plan, and D108's trigger is per row
+#: or byte; a per-row change is priced on the control rows, the four long rows
+#: holding too few rows to resolve one.
 #:
 #: **An `INSERT` run has three rows of its own** (`inputs.INSERT_RUN_INPUTS`):
 #: the mapping pass at the metadata and the data level over `insert_run`, the
-#: scanner's run state and the tuple reader every line of it crosses, which
-#: no `COPY` row reaches (`KD9`), and the metadata level over `insert_held`,
-#: where a unit past its chunk is joined a line at a time (D173). A query has
-#: none: a run's replay shares the scanner these count, and each query shape
-#: names the control's table. **Each runs under the data level's limit too**: a
-#: pass reading a run draws its reader's term at the run's opening line,
-#: uncarved (D191), and under the recorded 512 MB one reader's floor is nothing
-#: once the allocator's retention is held beside it, so every `INSERT` dump is
-#: refused there.
-COUNT_PAIR_SHAPES: tuple[tuple[str, str, str | None, str], ...] = (
-    ("parse", "`pgdt parse` at the metadata level", None, COUNT_PAIR_INPUT),
-    (f"{shapes.STATISTICS_FAMILY}data", "`pgdt parse` at the data level", shapes.STATISTICS_MEMORY, COUNT_PAIR_INPUT),
-    ("query-strings", "`query --schema-mode strings`", None, COUNT_PAIR_INPUT),
-    ("query-typed", "`query --schema-mode typed`", None, COUNT_PAIR_INPUT),
-    (shapes.PARALLEL_SCAN, "`pgdt sql -c` — a typed DataFusion scan", None, COUNT_PAIR_INPUT),
-    ("query-typed", "`query --schema-mode typed` over `arrays`", None, "arrays"),
+#: scanner's run state and the tuple reader every line of it crosses, which no
+#: `COPY` row reaches (`KD9`), and the metadata level over `insert_held`, where
+#: a unit past its chunk is joined a line at a time (D173). A query has none: a
+#: run's replay shares the scanner these count, and each query shape names the
+#: control's table.
+COUNT_PAIR_SHAPES: tuple[tuple[str, str, str], ...] = (
+    ("parse", "`pgdt parse` at the metadata level", COUNT_PAIR_INPUT),
+    (f"{shapes.STATISTICS_FAMILY}data", "`pgdt parse` at the data level", COUNT_PAIR_INPUT),
+    ("query-strings", "`query --schema-mode strings`", COUNT_PAIR_INPUT),
+    ("query-typed", "`query --schema-mode typed`", COUNT_PAIR_INPUT),
+    (shapes.PARALLEL_SCAN, "`pgdt sql -c` — a typed DataFusion scan", COUNT_PAIR_INPUT),
+    ("query-typed", "`query --schema-mode typed` over `arrays`", "arrays"),
     *(
-        (command, f"{label} over `{name}`", shapes.STATISTICS_MEMORY, name)
+        (command, f"{label} over `{name}`", name)
         for name in COUNT_PAIR_LONG_INPUTS
         for command, label in (
             (f"{shapes.STATISTICS_FAMILY}data", "`pgdt parse` at the data level"),
             (shapes.STRICT_PARSE, "a strict `pgdt parse`"),
         )
     ),
-    (
-        "parse",
-        "`pgdt parse` at the metadata level over `insert_run`",
-        shapes.STATISTICS_MEMORY,
-        inputs.INSERT_RUN_INPUTS[0],
-    ),
+    ("parse", "`pgdt parse` at the metadata level over `insert_run`", inputs.INSERT_RUN_INPUTS[0]),
     (
         f"{shapes.STATISTICS_FAMILY}data",
         "`pgdt parse` at the data level over `insert_run`",
-        shapes.STATISTICS_MEMORY,
         inputs.INSERT_RUN_INPUTS[0],
     ),
-    (
-        "parse",
-        "`pgdt parse` at the metadata level over `insert_held`",
-        shapes.STATISTICS_MEMORY,
-        inputs.INSERT_RUN_INPUTS[1],
-    ),
+    ("parse", "`pgdt parse` at the metadata level over `insert_held`", inputs.INSERT_RUN_INPUTS[1]),
 )
 
 
@@ -304,17 +289,14 @@ def count_pair_checkout_binary(
         host.run(["git", "worktree", "remove", "--force", str(work)], cwd=config.REPO, quiet=True)
 
 
-def count_pair_argv(
-    cfg: Config, binary: Path, counter: Path, dump: Path, command: str, memory: str | None
-) -> list[str]:
+def count_pair_argv(cfg: Config, binary: Path, counter: Path, dump: Path, command: str) -> list[str]:
     """One counted run of `command`: `time_run`'s container, `_script`'s
     shape under the counter (`counted_script`), and nothing staged — a count
     is not a wall clock, so no binary is read ahead of it and no cache is
     dropped."""
-    limit = memory or cfg.memory
     return [
         *cfg.container_argv(), "run", "--rm",
-        "-m", limit, "--memory-swap", limit,
+        "-m", cfg.memory, "--memory-swap", cfg.memory,
         *(a for cap in parsing.COUNT_INSTRUCTIONS_CAPS for a in ("--cap-add", cap)),
         "-v", f"{binary}:/pgdt:ro",
         "-v", f"{counter}:{parsing.COUNT_INSTRUCTIONS}:ro",
@@ -343,7 +325,7 @@ def count_pair_table(counts: Mapping[str, Mapping[str, Sequence[int]]]) -> str:
     parent's, and whether the two legs' counts meet
     (`count_pair_resolution`)."""
     rows = []
-    for _, label, _, _ in COUNT_PAIR_SHAPES:
+    for _, label, _ in COUNT_PAIR_SHAPES:
         parent, tree = (counts[label][leg] for leg in COUNT_PAIR_LEGS)
         delta = formatting.median(tree) - formatting.median(parent)
         rows.append(
@@ -443,12 +425,12 @@ def cmd_count_pair(rev: str, cfg: Config, span: bool = False) -> int:
 
     reps = cfg.reps(release_profile.RELEASE_PROFILE_REPS)
     counts: dict[str, dict[str, list[int]]] = {}
-    for command, label, memory, name in COUNT_PAIR_SHAPES:
+    for command, label, name in COUNT_PAIR_SHAPES:
         answers: dict[str, dict[str, str]] = {}
         for rep in range(reps):
             legs = COUNT_PAIR_LEGS if rep < (reps + 1) // 2 else COUNT_PAIR_LEGS[::-1]
             for leg in legs:
-                argv = count_pair_argv(cfg, binaries[leg], counter, dumps[name], command, memory)
+                argv = count_pair_argv(cfg, binaries[leg], counter, dumps[name], command)
                 got = counts.setdefault(label, {}).setdefault(leg, [])
                 if dry_run:
                     if rep == 0:
@@ -473,7 +455,7 @@ def cmd_count_pair(rev: str, cfg: Config, span: bool = False) -> int:
     log("\n" + count_pair_table(counts))
     resolved = [
         label
-        for _, label, _, _ in COUNT_PAIR_SHAPES
+        for _, label, _ in COUNT_PAIR_SHAPES
         if count_pair_resolution(*(counts[label][leg] for leg in COUNT_PAIR_LEGS)) != "unresolved"
     ]
     log(

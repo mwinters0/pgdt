@@ -102,15 +102,13 @@ class Sittings(unittest.TestCase):
         against, and it is load-bearing that it stands in no edge.
 
         `peak-rss` used to be that figure, and the register move that put
-        `reserve` and `rss-attribution` into `FIGURES` gave it two — so seven
+        `rss-attribution` into `FIGURES` gave it an edge — so seven
         assertions started failing on a refusal that fired before the one they
         were checking, which reads as a doc problem and is not one. Asserting
         the premise here is what makes the next such move fail with a sentence
         that says which premise went."""
         self.assertEqual(borrowing.entangled_with("map-only"), [])
-        self.assertEqual(
-            borrowing.entangled_with("peak-rss"), ["reserve", "rss-attribution"]
-        )
+        self.assertEqual(borrowing.entangled_with("peak-rss"), ["rss-attribution"])
 
     def test_a_derivation_entangles_in_both_directions(self):
         # Not a closure edge, and still an edge: `cross-file-floor`'s first row

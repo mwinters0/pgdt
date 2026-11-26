@@ -40,9 +40,9 @@ class Reserve(unittest.TestCase):
     **budget the shape does not carry** would run at whatever was typed and be
     read as the row it is labelled with. A **worker count drifting onto
     `SWEEP_JOBS`** would read the stated axis at a count the flagless `.xz`
-    default never recommends on this machine. And a **`Shared` edge missing
-    from the taken figure** leaves two readings of `peak-rss`'s `control` run in
-    the doc a section apart.
+    default never recommends on this machine. And a **`Shared` edge onto
+    `peak-rss`** would cross containers: its `control` run is in the
+    register's, and this figure's baseline runs in its own.
     """
 
     def _fig(self):
@@ -139,28 +139,20 @@ class Reserve(unittest.TestCase):
         # loosest shape is read beside the tightest.
         self.assertEqual([n for n, _ in shapes.RESERVE_INPUTS], ["control_xz", "control"])
 
-    def test_the_serial_baseline_is_peak_rsss_own_row(self):
-        # Spec for spec, which is what makes it the borrow this figure declares
-        # when it is published rather than a second reading of one measurement.
+    def test_the_serial_baseline_is_peak_rsss_command_in_this_figure_s_container(self):
+        # `peak-rss`'s `control` argv, so the row reads the shipped serial
+        # arrangement; in this figure's container, so it is not that run.
         base = register._RESERVE_BASELINE
-        # By key, which is what identifies a reading: the label is what the
-        # table prints and is free to differ between two figures naming one run.
         keys = [s.key("peak-rss") for s in test_support._peak_rss_specs()]
         self.assertIn(base.key("peak-rss"), keys)
-        self.assertEqual(base.input, "control")
-        self.assertIn("control", register._RSS_ROWS)
+        self.assertIsNone(base.memory)
+        self.assertIsNotNone(self._fig().memory)
+        self.assertIsNone(register.SELECTABLE_BY_ID["peak-rss"].memory)
 
-    def test_it_declares_no_share_while_it_is_untaken(self):
-        """The same obligation `rss-attribution` carries, and for the same reason.
-
-        An entry in `UNTAKEN` declares no edge, since the edge would entangle
-        `peak-rss` with a figure no sweep takes; a taken one borrows the
-        `control` run, which `Session.borrow` carries with its resident set."""
-        fig = self._fig()
-        if fig in register.UNTAKEN:
-            self.assertEqual(fig.shares, ())
-        else:
-            self.assertIn("peak-rss", [s.source for s in fig.shares])
+    def test_it_declares_no_share(self):
+        # Its one candidate, the baseline, runs in another container than
+        # `peak-rss`'s, and a borrow crosses only within one.
+        self.assertEqual(self._fig().shares, ())
 
     def test_the_baselines_input_is_staged(self):
         # It is one of the two already; naming it anyway is what survives the

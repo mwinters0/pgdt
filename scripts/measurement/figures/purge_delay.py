@@ -288,7 +288,7 @@ def run_purge_delay_resident(session: Session) -> str:
         "\n\nEach cell is a peak resident set, and each stating leg's its median less the "
         "shipped leg's. The legs are `long-line-resident`'s but its anchors beside the bound, "
         f"over its inputs, in a {shapes.LONG_LINE_MEMORY} container — its apparatus departure from the "
-        "register's 512 MB, which one held line outgrows — each the shipped binary differing by "
+        f"register's {session.cfg.memory}, which one held line outgrows — each the shipped binary differing by "
         "its environment alone, and each was asked which purge delay it runs under before it "
         f"was read: {asked}. Every leg states "
         f"`--memory {allowance}`, sized as `long-line-resident` sizes it from the factors its "

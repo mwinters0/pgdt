@@ -124,7 +124,7 @@ class Session:
         self.step = 0
         self.figure_id = ""
         #: The container memory limit in force, which `emit` sets per figure.
-        #: `None` means the recorded 512 MB.
+        #: `None` means the register's (`Config.memory`).
         self.memory: str | None = None
         #: The key-value lines the last run's own stdout carried. Only the
         #: decode instrument writes any; a figure that wants one wants it

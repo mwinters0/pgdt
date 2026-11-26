@@ -25,8 +25,8 @@ class XzDecodeScaling(unittest.TestCase):
     """The decode-scaling figure: two `.xz` legs, seven worker counts.
 
     It is the register's first figure that runs no `pgdt` at all, its first
-    compressed input, its first fourth regime and its first departure from the
-    512 MB container — so what these hold is that each of those is *declared*
+    compressed input and its first fourth regime — so what these hold is that
+    each of those is *declared*
     rather than inherited, since every one of them fails by emitting a
     perfectly plausible table of something else.
     """
@@ -142,32 +142,25 @@ class XzDecodeScaling(unittest.TestCase):
             machine_state.contention_verdict({"cpu_steal_pct": 12.0}, "warm-parallel")
         )
 
-    def test_the_figure_declares_more_memory_than_the_recorded_apparatus(self):
+    def test_the_figure_runs_in_the_register_s_container(self):
         # 24 decoded 24 MiB blocks, their compressed windows and their
-        # dictionaries do not fit the register's 512 MB, and a figure that
-        # departs from the recorded apparatus has to say so rather than inherit
-        # it.
-        fig = register.SELECTABLE_BY_ID["xz-decode-scaling"]
-        self.assertEqual(fig.memory, shapes.DECODE_MEMORY)
-        self.assertNotEqual(shapes.DECODE_MEMORY, config.Config().memory)
+        # dictionaries fit the register's container, so the figure departs
+        # from nothing.
+        self.assertIsNone(register.SELECTABLE_BY_ID["xz-decode-scaling"].memory)
 
-    #: Every figure permitted to depart from the recorded 512 MB, and nothing
+    #: Every figure permitted to depart from the register's container, and nothing
     #: else. Each is a figure that holds more than the recorded container
     #: affords, or may: N decoded blocks at once, or statistics nothing bills.
     #: The departure is stated in that figure's own table.
     MEMORY_DEPARTURES = {
-        "xz-decode-scaling",
         "parallel-scan-throughput",
         "parallel-peak-rss",
-        # The reserve's largest stated budget is itself larger than the
-        # recorded 512 MB, so the container that holds a run of it cannot be
-        # the recorded one; its `.xz` legs hold N decoded blocks besides.
+        # Its stated axis runs in `parallel-peak-rss`'s container, its `.xz`
+        # legs holding N decoded blocks at `RESERVE_JOBS`; its flagless legs
+        # each carry their own allocation, which is that axis.
         "reserve",
-        # Its spec gives it a generous limit of its own, so that no kill
-        # interrupts the phase while what statistics hold is unbounded (`KD28`).
-        "statistics-gathering",
         # `parallel-peak-rss`'s stated allowance over gzip, twenty-four first
-        # pass workers' charge being far past the recorded 512 MB.
+        # pass workers' charge being far past the register's container.
         "gzip-resident",
         # Its own allowance, affording twenty-four first pass workers a task
         # each at either chunk length (`GZPASS_BUDGET`).
@@ -177,12 +170,6 @@ class XzDecodeScaling(unittest.TestCase):
         "long-line-resident",
         # The same legs, at each purge delay.
         "purge-delay-resident",
-        # A pass reading an `INSERT` run draws its reader's term at the run's
-        # opening line (D191), which the recorded 512 MB leaves no floor for;
-        # each table's `COPY` rows share the allowance its `INSERT` row needs.
-        "scan-throughput-cold",
-        "scan-throughput-warm",
-        "scan-throughput-nvme",
     }
 
     def test_every_other_figure_runs_under_the_recorded_memory(self):

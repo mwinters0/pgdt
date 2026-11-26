@@ -34,7 +34,8 @@ class KojiRecipe(unittest.TestCase):
                     self.assertNotIn("; echo", line)
 
     def test_the_cgroup_limit_is_part_of_the_apparatus(self):
-        self.assertIn("-m 512m --memory-swap 512m", self._recipe())
+        memory = config.REGISTER_MEMORY
+        self.assertIn(f"-m {memory} --memory-swap {memory}", self._recipe())
 
     def test_the_binary_is_the_register_s_in_the_register_s_image(self):
         # The binary it mounts is the release image's build, and it runs in

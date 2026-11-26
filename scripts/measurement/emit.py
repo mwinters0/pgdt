@@ -388,7 +388,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
         log(f"\n=== {fig.id} ({fig.stage}) — {fig.section}")
         session.figure_id = fig.id
         # Per figure and reset each time, so a figure that needs more than the
-        # recorded 512 MB cannot leave the next one running under its ceiling.
+        # register's container cannot leave the next one running under its ceiling.
         session.memory = fig.memory
         if fig.memory:
             log(f"    container memory {fig.memory}, against the recorded {cfg.memory}")

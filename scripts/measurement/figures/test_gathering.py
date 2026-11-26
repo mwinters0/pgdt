@@ -55,8 +55,9 @@ class StatisticsFigures(unittest.TestCase):
         warm = register.FIGURES_BY_ID["scan-throughput-warm"].warm_inputs
         self.assertEqual(set(fig.warm_inputs), set(warm) | {"arrays"})
         self.assertEqual(fig.warm_inputs[:2], ("control", "arrays"))
-        self.assertEqual(fig.memory, shapes.STATISTICS_MEMORY)
-        self.assertNotEqual(shapes.STATISTICS_MEMORY, config.Config().memory)
+        # In the register's container: one allowance with what the register's
+        # other figures carve, statistics included.
+        self.assertIsNone(fig.memory)
 
     def test_the_group_size_stated_is_the_librarys_default(self):
         src = (config.REPO / "crates/pgdt-mapping/src/statistics/request.rs").read_text()

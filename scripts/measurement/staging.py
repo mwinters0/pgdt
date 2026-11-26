@@ -128,7 +128,7 @@ class Stager:
     Copying beats regenerating: a 3 GiB copy is seconds where the generator is
     minutes, and a `--seed`ed generator is byte-for-byte reproducible so the
     cached file is the same file. Both happen on the **host** -- writing 3 GiB
-    of tmpfs from inside a 512 MB container charges those pages to its cgroup
+    of tmpfs from inside the register's container charges those pages to its cgroup
     and kills it."""
 
     def __init__(self, cfg: Config, log: Callable[[str], None]) -> None:

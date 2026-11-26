@@ -27,7 +27,7 @@ def _statistics_specs() -> list[runspec.RunSpec]:
 
 def run_statistics_gathering(session: Session) -> str:
     """Whole-file `parse` at the data level against the metadata level, warm,
-    in one container of the figure's own, with resident recorded beside each
+    in the register's container, with resident recorded beside each
     and not refined."""
     figure = "statistics-gathering"
     specs = _statistics_specs()
@@ -81,10 +81,9 @@ def run_statistics_gathering(session: Session) -> str:
         + f"\n\nEvery run is `pgdt parse` over the whole file at `--jobs {shapes.SWEEP_JOBS}`, "
         f"its level stated as `{shapes.NO_STATISTICS}` or `{shapes.GATHER_STATISTICS}` — the default's "
         "base size, gathered exactly where a flagless `parse` coarsens wide rows — "
-        f"**in a {shapes.STATISTICS_MEMORY} container**, against the register's "
-        f"{session.cfg.memory}: statistics are billed against the limit's margin "
-        '(`docs/design/decisions.md`, "D85"), so the limit is chosen generously that none '
-        "declines, and the resident column says what it left. The Δ is the census, the "
+        f"in the register's {session.cfg.memory} container: statistics are billed against the "
+        'limit\'s margin (`docs/design/decisions.md`, "D85"), and the resident column says what '
+        "the limit left. The Δ is the census, the "
         "unrepresentable count and the statistics together; which costs what is read off "
         "a profile of the data level, not off this table. Resident is recorded, not "
         "attributed.\n\nPer-rep readings (s; peak RSS):\n"

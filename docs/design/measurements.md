@@ -396,8 +396,11 @@ above records the sweep that took the doc as a whole** — every figure, which i
 every section carrying a `<!-- figure: … -->` marker and no other. Figures that
 share a reading share it rather than measuring it twice: the preamble
 table's full-`parse` row *is* the quadratic table's 4000-block `parse` cell,
-and the allocator table's reference `query` rows *are* the nested table's
-readings of the same two shapes.
+and the allocator table's reference column *is* the warm throughput and nested
+tables' readings of the same three shapes. **A borrow crosses only between
+figures in one container**: the allowance a run discovers is its budget, so a
+reading taken under another limit is another measurement (`test_borrowing.py`
+holds every edge to it).
 
 **A figure may be re-taken on its own, and its apparatus line is what says so.**
 Selection is per figure, so a table can be replaced between sweeps; what a
@@ -417,9 +420,9 @@ that legible:
   what it is read for is diagnosis: whether a change moved this figure, answered
   without the hour its borrowed sources cost.
 - **The harness names the closure, not its direct sources.** Re-taking a figure
-  that others borrow from drags them too: `peak-rss` is borrowed by both
-  `reserve` and `rss-attribution`, so the honest set behind the reserve table
-  is two figures where its direct source is one. Each figure declares what it
+  that others borrow from drags them too: `allocator` borrows from both
+  `scan-throughput-warm` and `nested-end-to-end`, so the honest set behind the
+  throughput table is two figures where it borrows from none. Each figure declares what it
   borrows, so the harness computes that closure rather than a session working
   it out by hand — `--figure` takes what a figure borrows and names the rest
   before the first reading, the partial-sweep note states the whole set to
@@ -445,8 +448,8 @@ only job is to skip the borrow closure, `Figure.requires` is derived from
 for each of them `--figure <id>` and `--figure <id> --alone` resolve to
 the same selection and run the same sitting. The flag's whole behavioural
 footprint is on the entangled figures, which are exactly the ones a sitting of
-their own may not publish; three of those — `nested-end-to-end`,
-`per-block-quadratic`, `peak-rss` — are entangled while
+their own may not publish; four of those — `scan-throughput-warm`,
+`nested-end-to-end`, `per-block-quadratic`, `peak-rss` — are entangled while
 borrowing nothing, so there it decides only whether the sitting is refused
 outright or taken and marked. It is a diagnostic switch and not a mode.
 
@@ -472,8 +475,12 @@ back to run artifacts that `runs/` does not keep — a much larger mechanism tha
 the markers it would police. So this boundary is discipline, recorded here.
 
 **One line, in three regimes: 3.00 GiB inputs read at `--jobs 1` by a `glibc`
-binary staged on tmpfs, in a 512 MB container of the pinned image, timed by
-that container's own `bash`.** Warm
+binary staged on tmpfs, in a 2 GB container of the pinned image, timed by
+that container's own `bash`.** The container is the shipped build's carve
+(`measurement.config.REGISTER_MEMORY`): a flagless run in it resolves the
+library's default read budget and room for statistics, where 512 MB resolved
+neither once [`decisions.md`](decisions.md), "D165" billed the allocator's
+retention beside the arrangement. Warm
 figures read from `/dev/shm`; cold ones read from the SSD with `drop_caches`
 before every run, including before the floor; `cold-nvme` and
 `cold-nvme-parallel` ones are that same discipline against a copy of the input
@@ -661,8 +668,8 @@ back, and any limit refuses the sweep there rather than twenty minutes in. An
 input is recorded as staged only once its copy has finished, and a staging
 failure aborts the sweep, since every later figure stages through the same
 area. Inputs are generated onto the SSD once and *copied* into tmpfs, both from
-the host: 3 GiB written from inside the 512 MB container would be charged to
-its cgroup and kill it. The
+the host: 3 GiB written from inside the register's container would be charged
+to its cgroup and kill it. The
 NVMe copies are made the same way and **kept** rather than evicted — that area
 is disk, not RAM, so there is no budget to reclaim and nothing to buy by
 re-copying 3 GiB before every sitting. Each copy carries the generator stamp
@@ -1547,7 +1554,7 @@ default and thin cells, and of fat's `strings` cell above.
 
 ## Scan throughput by input shape
 
-Three 3.00 GiB synthetic dumps, a whole-file `pgdt` scan in a 512MB-limited
+Three 3.00 GiB synthetic dumps, a whole-file `pgdt` scan in the register's
 container, in three regimes. **Cold** is `drop_caches` before every run,
 including before the floor, because that is the only regime in which a device
 floor means anything: this file fits page cache twice over, so a second read of
@@ -1686,14 +1693,12 @@ Five reps rather than the other two tables' three — each reading here is a
 third of a cold SSD one, and what the table is read for is a ratio near 1 where
 a few percent decides three levers.
 
-**Each table runs in `statistics-gathering`'s container, not the register's
-512 MB**, its `COPY` rows beside its `INSERT` row: under 512 MB a pass reading a
-run is refused at its first run's opening line ([`decisions.md`](decisions.md),
-"D191"), and one allowance across a table keeps the budget its rows are set
-beside the same. So no other table borrows a row of these: the allocator
-table's `parse` row, in the register's container, is its own reading.
+**Each table's `COPY` row is its own reading**, and the warm one is also the
+allocator table's reference `parse` row — the same binary, the same command,
+the same input, the same container — which that table borrows rather than
+measuring twice.
 
-Every run completes inside its container, which is the memory claim *this*
+Every run completes inside the register's container, which is the memory claim *this*
 table can make. **It carries no max-RSS figure**: `/usr/bin/time -f %M` around
 `nerdctl run` reports the *nerdctl client's* peak, not pgdt's — it read the same
 ~40–45 MB for a 2 MB input as for a 3.00 GiB one. pgdt's own resident set is a
@@ -1917,10 +1922,11 @@ that is not this figure's to license**: `blocks4000` gives every table exactly
 one `COPY` block, so per-table and per-block coincide in these inputs and only
 the preamble leg next door separates them.
 
-**This figure stands in a share.** `rss-attribution` and `reserve` each borrow
-a run from it — the two block-count `parse` legs and the shipped serial
-arrangement respectively — so it may only be re-taken with them ("A figure may
-be published outside the sweep", above).
+**This figure stands in a share.** `rss-attribution` borrows a run from it —
+the two block-count `parse` legs — so it may only be re-taken with that figure
+("A figure may be published outside the sweep", above). `reserve`'s shipped
+serial row runs its `control` command in that figure's own container, so it is
+not this figure's run.
 
 **No earlier sitting's reading is set beside this one.** The previous stamp's
 was mimalloc's on a host build under glibc 2.44 and each before it the platform
@@ -1956,7 +1962,7 @@ The section above measures the growth; this one attributes it.
 
 **The instrument is `peak-rss`'s**, which is what lets the first row be read
 against that table: the same `getrusage` wrapper, the same image under the
-same 512 MB limit, the same tmpfs-staged inputs, three reps,
+same limit, the same tmpfs-staged inputs, three reps,
 median. What differs is that every leg is taken at **two** block counts, so each
 reading is a *slope in blocks* rather than one absolute at 4,000 with a fixed
 baseline folded into it.
@@ -2065,7 +2071,7 @@ is the fixed step above, not a slope.
 Its legs are nine `nerdctl run`s of the form
 
 ```sh
-sudo nerdctl run --rm -m 512m --memory-swap 512m \
+sudo nerdctl run --rm -m 2g --memory-swap 2g \
   -v <binary>:/pgdt:ro -v /dev/shm/pgdt/blocks4000.sql:/dump.sql:ro \
   -v <peak-rss>:/peak-rss:ro \
   <image> bash -c '/peak-rss /pgdt <command> >/dev/null'
@@ -2413,8 +2419,8 @@ Per-rep readings (s):
 
 Apparatus over every run in this table: CPU stall ≤0.16%, I/O stall ≤1.31%, machine ≤7% busy, steal ≤0.00%, busiest core ≥3.87 GHz, ≤69°C.
 
-Every run completes inside the 512 MB cgroup; no max-RSS figure is quoted, for
-the reason under the scan-throughput table.
+Every run completes inside the register's container; no max-RSS figure is
+quoted, for the reason under the scan-throughput table.
 
 **The per-row difference is the figure; the ratio is derived and does not
 travel.** A ratio carries that session's `strings` leg in its denominator, and
@@ -2557,7 +2563,7 @@ NESTED=composite                       # then again with NESTED=arrays
    $D/composite.sql)                   # arrays: --arrays --composite
 for i in 1 2 3 4 5; do for f in control $NESTED; do for m in strings typed; do
   echo "### $f $m rep$i"; sudo nerdctl run --rm \
-    -m 512m --memory-swap 512m \
+    -m 2g --memory-swap 2g \
     -v "$PWD/$B:/pgdt:ro" \
     -v "$D/$f.sql:/dump.sql:ro" \
     "$IMAGE" bash -c \
@@ -3752,7 +3758,7 @@ publication.
 
 **Nothing here is a timing**, so the sweep's device and floor rules do not
 reach it; the apparatus that does is the allocation, and each flagless leg
-carries its own instead of the register's 512 MB.
+carries its own instead of the register's.
 
 <!-- figure: reserve — reproduce with `cd scripts && uv run measure.py --figure reserve` -->
 
@@ -5391,7 +5397,7 @@ pid, and the kernel maintains the high-water mark, so one read covers
 everything up to it. It adds nothing to the `exec`'d command, so all three
 load-bearing recipe details are untouched. The container cgroup's `memory.peak`
 is the wrong instrument: it is charged the page cache of a 784 GB read, so it
-reports the 512 MB limit rather than the process. No run has taken it yet — the
+reports the container's limit rather than the process. No run has taken it yet — the
 2026-09-05 container exited before the recipe could ask.
 
 **That run's wall clock is not a throughput reading, and neither is the number

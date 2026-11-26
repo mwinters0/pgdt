@@ -88,7 +88,7 @@ class CountPair(unittest.TestCase):
         self.assertEqual(set(at), set(release.image_inputs()))
 
     def test_the_shapes_are_the_spec_s_five_a_nested_decode_a_long_field_s_and_a_run_s_parses(self):
-        rows = [(command, name) for command, _, _, name in count_pair.COUNT_PAIR_SHAPES]
+        rows = [(command, name) for command, _, name in count_pair.COUNT_PAIR_SHAPES]
         control = count_pair.COUNT_PAIR_INPUT
         self.assertEqual(
             rows,
@@ -131,7 +131,7 @@ class CountPair(unittest.TestCase):
         # an input generated with them.
         self.assertIn("--arrays", inputs.INPUTS["arrays"].args)
         self.assertNotIn("--arrays", inputs.INPUTS[control].args)
-        labels = [label for _, label, _, _ in count_pair.COUNT_PAIR_SHAPES]
+        labels = [label for _, label, _ in count_pair.COUNT_PAIR_SHAPES]
         self.assertEqual(len(set(labels)), len(labels))
         rows_named = [count_pair.count_pair_row(c, n) for c, n in rows]
         self.assertEqual(len(set(rows_named)), len(rows_named))
@@ -154,21 +154,10 @@ class CountPair(unittest.TestCase):
         )
         self.assertIn("--postgres-invalid-values strict", strict)
 
-    def test_the_data_level_runs_under_the_statistics_figure_s_limit(self):
-        # Every row gathering statistics, the strict parse's included, under
-        # that figure's limit, since its allowance is discovered from it (D85);
-        # and every row reading an `INSERT` input, whose first run's opening
-        # line draws a term the recorded limit leaves no floor for (D191).
-        for command, label, memory, name in count_pair.COUNT_PAIR_SHAPES:
-            gathers = command in ("parse-statistics-data", shapes.STRICT_PARSE)
-            reads_runs = name in inputs.INSERT_RUN_INPUTS
-            with self.subTest(row=label):
-                self.assertEqual(memory, shapes.STATISTICS_MEMORY if gathers or reads_runs else None)
-
     def test_a_run_is_the_counted_shape_in_the_register_s_image(self):
         cfg = config.Config()
         argv = count_pair.count_pair_argv(
-            cfg, Path("/b/pgdt-x"), Path("/c/counter"), Path("/d/control.sql"), "query-typed", None
+            cfg, Path("/b/pgdt-x"), Path("/c/counter"), Path("/d/control.sql"), "query-typed"
         )
         joined = " ".join(argv)
         self.assertIn(f"-m {cfg.memory} --memory-swap {cfg.memory}", joined)
@@ -178,8 +167,6 @@ class CountPair(unittest.TestCase):
         self.assertIn("-v /d/control.sql:/dump.sql:ro", joined)
         self.assertEqual(argv[-4:-1], [cfg.image, "bash", "-c"])
         self.assertEqual(argv[-1], parsing.counted_script(shapes._script("query-typed")))
-        wide = count_pair.count_pair_argv(cfg, Path("/b"), Path("/c"), Path("/d"), "parse", "2g")
-        self.assertIn("-m 2g --memory-swap 2g", " ".join(wide))
 
     def test_a_leg_naming_another_profile_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -220,7 +207,7 @@ class CountPair(unittest.TestCase):
     def test_the_table_carries_each_leg_s_range_the_change_and_the_resolution(self):
         counts = {
             label: {"parent": [1_000_000, 1_000_200], "tree": [1_000_100, 1_000_300]}
-            for _, label, _, _ in count_pair.COUNT_PAIR_SHAPES
+            for _, label, _ in count_pair.COUNT_PAIR_SHAPES
         }
         counts["`query --schema-mode typed`"]["tree"] = [1_010_000, 1_010_400]
         table = count_pair.count_pair_table(counts)

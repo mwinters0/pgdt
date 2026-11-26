@@ -11,6 +11,7 @@ from measurement import test_support
 from measurement import timing
 from measurement.figures import nested
 from measurement.figures import register
+from measurement.figures import throughput
 from measurement.staleness import doc_markers
 from measurement.staleness import outside_sections
 
@@ -32,16 +33,24 @@ class BorrowGraph(unittest.TestCase):
         # One list, not two: a second declaration of the same fact drifts, and
         # the one that drifts is the one no run function reads.
         fig = register.FIGURES_BY_ID["allocator"]
-        self.assertEqual(fig.requires, ("nested-end-to-end",))
+        self.assertEqual(fig.requires, ("scan-throughput-warm", "nested-end-to-end"))
 
-    def test_the_allocator_s_reference_runs_in_its_legs_container(self):
-        # A reading taken under another limit is another measurement: the
-        # allowance a run discovers moves its budget, so a borrowed reference
-        # cell would set one budget beside its legs' other.
-        fig = register.FIGURES_BY_ID["allocator"]
-        for shared in fig.shares:
-            with self.subTest(source=shared.source):
-                self.assertEqual(fig.memory, register.EVERY_BY_ID[shared.source].memory)
+    def test_every_borrow_crosses_within_one_container(self):
+        """A reading taken under another limit is another measurement.
+
+        The allowance a run discovers moves its budget and what statistics may
+        hold, so a borrowed cell would set one arrangement beside its table's
+        other. A republished run's container is its spec's, else its figure's,
+        else the register's (`None`); a derived edge reads the source's reps
+        whole, so the two figures' own must agree."""
+        for fig in register.EVERY_FIGURE:
+            for shared in fig.shares:
+                source = register.EVERY_BY_ID[shared.source]
+                with self.subTest(figure=fig.id, source=source.id):
+                    self.assertEqual(fig.memory, source.memory)
+                for spec in shared.republished:
+                    with self.subTest(figure=fig.id, spec=spec.key(source.id)):
+                        self.assertEqual(spec.memory or fig.memory, spec.memory or source.memory)
 
     def test_every_borrow_names_a_known_figure(self):
         for fig in register.EVERY_FIGURE:
@@ -58,6 +67,9 @@ class BorrowGraph(unittest.TestCase):
         producing a table that measures its own reference column and says it
         shared it."""
         taken = {
+            "scan-throughput-warm": {
+                spec.key("scan-throughput-warm") for spec in throughput._throughput_specs("warm")
+            },
             "nested-end-to-end": {
                 spec.key("nested-end-to-end") for spec in nested._nested_specs()
             },
@@ -81,11 +93,13 @@ class BorrowGraph(unittest.TestCase):
                         self.assertIn(spec.key(shared.source), taken[shared.source])
 
     def test_the_closure_is_transitive(self):
-        # `reserve` borrows `peak-rss` alone, and `rss-attribution` borrows the
-        # same readings in turn, so re-taking `reserve` moves all three tables.
-        self.assertEqual(register.FIGURES_BY_ID["reserve"].requires, ("peak-rss",))
+        # `scan-throughput-warm` borrows nothing, and `allocator` borrows from it
+        # and from `nested-end-to-end`, so re-taking the throughput table moves
+        # all three.
+        self.assertEqual(register.FIGURES_BY_ID["scan-throughput-warm"].requires, ())
         self.assertEqual(
-            borrowing.sharing_closure("reserve"), ["peak-rss", "rss-attribution"]
+            borrowing.sharing_closure("scan-throughput-warm"),
+            ["nested-end-to-end", "allocator"],
         )
 
     def test_the_closure_is_symmetric(self):
@@ -180,11 +194,12 @@ class BorrowGraph(unittest.TestCase):
         self.assertEqual(session.readings, {})
 
     def test_closure_gaps_name_what_a_selection_leaves_out(self):
-        # Selection pulls `peak-rss` in, which `reserve` borrows; the table
-        # borrowing the same readings is what it leaves out.
-        gaps = borrowing.closure_gaps(outside_sections.resolve_selection(["reserve"]))
-        self.assertTrue(any(g.startswith("reserve —") for g in gaps))
-        self.assertIn("rss-attribution", " ".join(gaps))
+        # Selection pulls `peak-rss` in, which `rss-attribution` borrows; the
+        # table borrowing a reading of `nested-end-to-end`'s beside them is not.
+        selection = outside_sections.resolve_selection(["scan-throughput-warm"])
+        gaps = borrowing.closure_gaps(selection)
+        self.assertTrue(any(g.startswith("scan-throughput-warm —") for g in gaps))
+        self.assertIn("allocator", " ".join(gaps))
 
     def test_a_whole_closure_leaves_no_gap(self):
         ids = ["allocator", *borrowing.sharing_closure("allocator")]

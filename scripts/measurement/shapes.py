@@ -484,9 +484,10 @@ PARALLEL_BUDGET = 2 << 30
 PARALLEL_HEADROOM = 2 << 30
 
 #: What the two `parallel-*` figures' containers are given, against the
-#: register's 512 MB — an apparatus departure, and each figure's own table says
-#: so. **Derived, never typed**: it is the stated budget plus
-#: `PARALLEL_HEADROOM`, so raising the budget cannot leave the container behind.
+#: register's (`config.REGISTER_MEMORY`), which their stated budget alone fills
+#: — an apparatus departure, and each figure's own table says so. **Derived,
+#: never typed**: it is the stated budget plus `PARALLEL_HEADROOM`, so raising
+#: the budget cannot leave the container behind.
 #:
 #: **Never a literal.** A literal `3g` is this rule against a 1 GiB budget —
 #: budget plus 2 GiB — and nothing recomputes it when the budget moves: raising
@@ -621,9 +622,10 @@ DATA_LEVEL_QUERY = "--cache /tmp/x.pgdt --statistics none"
 #: the profile. The id stays
 #: `statistics-gathering`, `data` being a value of `--statistics-level`.
 #: **Both legs are the family's own**, the `metadata` leg included, though
-#: its argv is `parse-rss`'s: the figure's container is not the register's, so
-#: it is not that run, and a leg borrowed from `peak-rss` would stand this
-#: figure in a sharing edge that confines it to a stamped sweep.
+#: its argv is `parse-rss`'s: a leg borrowed from `peak-rss` would stand this
+#: figure in a sharing edge that confines it to a stamped sweep. Over `control`
+#: it is that figure's run, both in the register's container, and is taken here
+#: again rather than borrowed.
 STATISTICS_FAMILY = "parse-statistics-"
 
 #: The two legs, in the table's column order, each with the flags it states.
@@ -631,17 +633,6 @@ STATISTICS_LEGS: tuple[tuple[str, str], ...] = (
     ("metadata", NO_STATISTICS),
     ("data", GATHER_STATISTICS),
 )
-
-#: `statistics-gathering`'s container limit, against the register's 512 MB.
-#: **Chosen generously, so that no kill interrupts the figure**: statistics are
-#: held per group per tracked column, and the arithmetic's worst case — every
-#: one of a 3.00 GiB input's 3,072 groups holding a full dictionary of 256-byte
-#: entries and two capped bounds on each of the control's 16 columns — is about
-#: 800 MiB above the scan. The figure records resident beside the time, so the
-#: headroom this leaves is read rather than assumed. What statistics may hold is
-#: bounded (`docs/design/decisions.md`, "D85"); this limit sits above that bound
-#: rather than standing in for it.
-STATISTICS_MEMORY = "2g"
 
 #: The strict parse `--count-pair` counts: the data level's unwrapped `parse`
 #: (`STATISTICS_FAMILY`'s `data`) told to check every field, as
@@ -980,12 +971,6 @@ def long_line_filter(jobs: int, allowance: str | None = ALLOWANCE_SLOT) -> str:
         f"--column id --filter '{LONG_LINE_FILTER}' --jobs {jobs} {memory}>/dev/null"
     )
 
-#: What the decode figure's container is given, against the register's 512 MB.
-#: At 24 workers over 24 MiB blocks the decoder holds 24 decoded slots, 26
-#: compressed windows and 24 LZMA2 dictionaries — around 950 MB on the
-#: generated leg, whose compressed windows are the larger of the two. It is an
-#: apparatus departure and the figure's own table says so.
-DECODE_MEMORY = "2g"
 
 #: The stated budgets `reserve` reads a resident set across: its one axis.
 #:

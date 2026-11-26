@@ -26,9 +26,9 @@ def _allocator_reference(cfg: Config) -> str:
     two builds of one source can differ by ~10% from code layout alone
     (`measurements.md`, "Two builds of one source can differ by layout"), which
     is larger than the effect being measured. And it keeps the doc carrying
-    **one** number per measurement: the reference `query` readings are
-    borrowed from the nested table's control rows, which take them in the
-    same container; its `parse` row is its own (`register._ALLOCATOR_SHAPES`).
+    **one** number per measurement: the reference readings are borrowed from
+    the figures that already take them in the same container, the warm
+    throughput table's `COPY` row and the nested table's control rows.
 
     Reading the name off the binary rather than assuming the default is what
     makes the figure survive its own answer: adopt a leg and this becomes the
@@ -76,8 +76,8 @@ def run_allocator(session: Session) -> str:
     for leg in columns:
         if leg != reference:
             leg_binaries.ensure_allocator_binary(session.cfg, leg, session.log)
-    # The reference column's `query` rows, from the figure that already took
-    # them. Borrowed rather than retaken so the doc carries one number per
+    # The reference column, shape by shape, from whichever figure already took
+    # it. Borrowed rather than retaken so the doc carries one number per
     # measurement; measured here, with a note, when this figure runs alone.
     note = borrowing.share_readings(session, figure)
     to_run = [s for s in specs if s.key(figure) not in session.readings]

@@ -20,7 +20,7 @@ class RunSpec:
     label: str
     #: The container memory limit this one run is given, overriding the figure's
     #: own. `None` — every spec but the reserve figure's flagless legs — takes
-    #: the figure's `memory`, or the recorded 512 MB.
+    #: the figure's `memory`, or the register's (`Config.memory`).
     #:
     #: **A per-spec limit exists because one figure's axis *is* the limit.** A
     #: flagless run resolves its whole arrangement from the allocation it was

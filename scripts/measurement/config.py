@@ -36,6 +36,16 @@ MIB = 1024**2
 #: claim to have built `cfg.bin_pgdt` only when the two are the same file.
 REGISTER_BIN = release.Build().binary(release.STATE / "target")
 
+#: The register's container limit: every figure's runs but those of a figure
+#: declaring its own (`Figure.memory`), and every count pair's. **Chosen from
+#: the shipped build's carve**: a flagless run in it resolves the library's
+#: default read budget and room for statistics, where 512 MB resolved neither
+#: once the allocator's retention was billed beside the arrangement
+#: (`docs/design/decisions.md`, "D165"), and an `INSERT` run's reader term has
+#: a floor to draw from ("D191"). One allowance with what statistics gather in,
+#: so no figure departs from it to gather them.
+REGISTER_MEMORY = "2g"
+
 
 def register_image() -> str:
     """The image every figure's binary runs in: the release image's base, by
@@ -144,7 +154,7 @@ class Config:
     # figure names is the glibc the image answers (`glibc_of`) rather than a
     # tag's. A digest the machine lacks is pulled by the first run.
     image: str = field(default_factory=register_image)
-    memory: str = _env("PGDT_MEASURE_MEMORY", "512m")
+    memory: str = _env("PGDT_MEASURE_MEMORY", REGISTER_MEMORY)
     sudo: str = _env("PGDT_MEASURE_SUDO", "sudo")
 
     bin_pgdt: Path = Path(_env("PGDT_MEASURE_BIN", str(REGISTER_BIN)))

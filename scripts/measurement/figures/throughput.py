@@ -81,9 +81,10 @@ def _throughput_table(session: Session, figure: str, specs: Sequence[runspec.Run
 def _throughput_figure(session: Session, figure: str, regime: str, reps: int) -> str:
     """The throughput table, in one regime: three shapes and their floors.
 
-    **Every row runs in `shapes.STATISTICS_MEMORY`'s container**, not the
-    recorded one (`Figure.memory`), and the table says so: no figure borrows
-    its rows, the allocator's `parse` row being taken in that figure's own."""
+    Its warm `COPY` row is also the allocator table's reference `parse` row --
+    same binary, same command, same input, same container -- which borrows it
+    rather than measuring it twice, since two numbers in the doc for one
+    measurement is the defect the whole sweep exists to remove."""
     specs = _throughput_specs(regime)
     note = borrowing.share_readings(session, figure)
     to_run = [s for s in specs if s.key(figure) not in session.readings]
@@ -92,10 +93,7 @@ def _throughput_figure(session: Session, figure: str, regime: str, reps: int) ->
         _throughput_table(session, figure, specs)
         + "\n"
         + note
-        + f"\nEvery run is in a {shapes.STATISTICS_MEMORY} container, against the register's "
-        f"{session.cfg.memory}: under that, a pass reading an `INSERT` run is refused at the run's "
-        'opening line (`docs/design/decisions.md`, "D191"), and the `COPY` rows share the '
-        "allowance the `INSERT` row reads under.\n\n"
+        + "\n"
         + prose._per_rep(figure, session, specs)
     )
 

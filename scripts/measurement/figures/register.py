@@ -138,11 +138,9 @@ def _attribution_specs() -> list[tuple[str, runspec.RunSpec, runspec.RunSpec]]:
 # -- the allocator ----------------------------------------------------------
 
 #: The three headline shapes, over the control file, warm, each paired with
-#: the figure whose reading of it is shared rather than retaken, or `None`
-#: where this figure takes its own: `parse`, whose one other warm reading,
-#: `scan-throughput-warm`'s `COPY` row, runs in that figure's larger container,
-#: and a reference column taken under another allowance than its legs would
-#: price the budget beside the allocator.
+#: the figure whose reading of it is shared rather than retaken, in the
+#: register's container as its legs are (`test_borrowing.py` holds every edge
+#: to one).
 #:
 #: These are the shapes the phase's baseline table quotes and the shapes the
 #: profile was taken on: `parse` is discovery, and the two `query` modes are
@@ -151,8 +149,8 @@ def _attribution_specs() -> list[tuple[str, runspec.RunSpec, runspec.RunSpec]]:
 #: allocator is ~8% of a `typed` query's user time and does not appear in
 #: `parse`'s profile at all, and it is `parse` where the answer turned out to
 #: be decided.
-_ALLOCATOR_SHAPES: tuple[tuple[str, str, str | None], ...] = (
-    ("parse", "`pgdt parse` — structure discovery", None),
+_ALLOCATOR_SHAPES: tuple[tuple[str, str, str], ...] = (
+    ("parse", "`pgdt parse` — structure discovery", "scan-throughput-warm"),
     (
         "query-strings",
         "`query --schema-mode strings` — zero-copy extraction",
@@ -161,9 +159,9 @@ _ALLOCATOR_SHAPES: tuple[tuple[str, str, str | None], ...] = (
     ("query-typed", "`query --schema-mode typed`", "nested-end-to-end"),
 )
 
-#: The shapes another figure takes, as a borrow graph the register can read.
-#: Built from `_ALLOCATOR_SHAPES` rather than written out again, so a shape
-#: added there cannot be one the harness forgets to share.
+#: The same three shapes as a borrow graph the register can read. Built from
+#: `_ALLOCATOR_SHAPES` rather than written out again, so a shape added there
+#: cannot be one the harness forgets to share.
 ALLOCATOR_SHARES: tuple[runspec.Shared, ...] = tuple(
     runspec.Shared(
         source,
@@ -171,17 +169,16 @@ ALLOCATOR_SHARES: tuple[runspec.Shared, ...] = tuple(
         (runspec.RunSpec("pgdt", "control", command, "warm", ""),),
     )
     for command, _, source in _ALLOCATOR_SHAPES
-    if source is not None
 )
 
 #: The one reading this figure does not take on the budget axis: the shipped
 #: serial arrangement, at the library's own `DEFAULT_MEMORY_BUDGET`.
 #:
-#: **It is `peak-rss`'s `control` row, spec for spec**, which is why this
-#: figure declares it as its one `Shared` edge — the same binary, command,
-#: input and regime, so measuring it twice would put two numbers in the doc for
-#: one measurement. A sitting that took `peak-rss` borrows it; one that did not
-#: measures it here and says so in the table's own provenance paragraph.
+#: **It is `peak-rss`'s `control` row's argv, and not that run**: it runs in
+#: this figure's container, `peak-rss`'s in the register's, and a borrow
+#: crosses only between figures in one container. A plain source's serial
+#: budget is the library's default in either (`Parallelism::fit`), so the
+#: reserve this row subtracts is the same quantity.
 _RESERVE_BASELINE = runspec.RunSpec("pgdt", "control", "parse-rss", "warm", "plain, serial default")
 
 #: The read path a gzip `parse` adds to `READ`: the deflate adapter, its first
@@ -275,10 +272,6 @@ def purge_delay_resident_groups() -> tuple[tuple[str, ...], ...]:
     )
 
 FIGURES: list[declaration.Figure] = [
-    # The three throughput regimes each run in `statistics-gathering`'s
-    # container, their `COPY` and `INSERT` rows alike: under the recorded
-    # 512 MB a pass is refused at a run's opening line (D191), and one
-    # allowance across a table keeps the budget its rows are set beside the same.
     declaration.Figure(
         id="scan-throughput-cold",
         also_quoted_by=(
@@ -296,7 +289,6 @@ FIGURES: list[declaration.Figure] = [
             *declaration.GEN_SHAPES,
         ),
         cold_inputs=("control", "large_object", "insert_run"),
-        memory=shapes.STATISTICS_MEMORY,
     ),
     declaration.Figure(
         id="scan-throughput-warm",
@@ -316,7 +308,6 @@ FIGURES: list[declaration.Figure] = [
         ),
         warm_inputs=("control", "large_object", "insert_run"),
         warm_groups=(("control",), ("large_object",), ("insert_run",)),
-        memory=shapes.STATISTICS_MEMORY,
     ),
     # The third device class, and the only one that can price the I/O
     # defaults: on the HDD and the SATA SSD the device is the whole cost and
@@ -339,7 +330,6 @@ FIGURES: list[declaration.Figure] = [
             *declaration.GEN_SHAPES,
         ),
         nvme_inputs=("control", "large_object", "insert_run"),
-        memory=shapes.STATISTICS_MEMORY,
     ),
     # The one of the three I/O defaults that is a value rather than a scheme,
     # and the only one that can be swept without a second build: `--chunk-size`
@@ -597,6 +587,10 @@ FIGURES: list[declaration.Figure] = [
         stand_in=stand_ins.decode,
         section="What a second decode worker buys, and what the twenty-fourth does not",
         stage="warm-parallel",
+        # In the register's container: at 24 workers over 24 MiB blocks the
+        # decoder holds 24 decoded slots, 26 compressed windows and 24 LZMA2
+        # dictionaries, around 950 MB on the generated leg.
+        #
         # Not the library's read path: no `pgdt` runs here at all. What can move
         # this figure is the decoder, the instrument that drives it, and the
         # generators behind the two files — including the perf generator, which
@@ -608,7 +602,6 @@ FIGURES: list[declaration.Figure] = [
             *declaration.GEN_PERF,
         ),
         warm_inputs=("control_xz", "koji_xz"),
-        memory=shapes.DECODE_MEMORY,
     ),
     # A first pass's serial inflate against the plain parse, on every device.
     # What can move it is the instrument and the backends it pins, the
@@ -806,19 +799,15 @@ FIGURES: list[declaration.Figure] = [
     # The budget rule's one number, the compressed path's account, and the third
     # resident-set instrument.
     #
-    # **It stands in one edge, and the second is a stated non-edge.** Onto
-    # `peak-rss`: its serial-default row is that figure's `control` row spec for
-    # spec, so the two share a reading rather than take one each. Onto
-    # `rss-attribution`: **none**, and that is a reading of the leg set rather
-    # than an omission — that figure's every leg runs over
+    # **It stands in no edge.** Onto `peak-rss`: its serial-default row has
+    # that figure's `control` argv but runs in this figure's container, so it
+    # is this figure's own reading (`_RESERVE_BASELINE`). Onto
+    # `rss-attribution`: that figure's every leg runs over
     # `blocks500`/`blocks4000`, the two block-count shapes whose axis it is,
     # where every leg here runs over `control`, `control_xz` or `control_xz128`,
     # so no two of their runs are the same run. *Rejected:* manufacturing an
     # edge by adding a block-count leg here — it would re-measure the plain path
-    # on the compressed path's figure, to buy a borrow nothing reads. What the
-    # three do share is a *sitting*: all three read resident, so one sweep takes
-    # them together, and that collapse is the closure the harness computes
-    # rather than an edge any one of them declares.
+    # on the compressed path's figure, to buy a borrow nothing reads.
     declaration.Figure(
         id="reserve",
         stand_in=stand_ins.reserve,
@@ -863,19 +852,15 @@ FIGURES: list[declaration.Figure] = [
                 )
             )
         ),
-        #: The shipped serial arrangement, which is `peak-rss`'s `control` row
-        #: spec for spec.
-        shares=(
-            runspec.Shared(
-                "peak-rss",
-                "the shipped serial arrangement's peak resident set",
-                (_RESERVE_BASELINE,),
-            ),
-        ),
         memory=shapes.PARALLEL_MEMORY,
     ),
     # The data level's two figures, each standing in no sharing edge, so each
-    # publishes outside a sweep from its own commit. `depends` for the first is
+    # publishes outside a sweep from its own commit. The first runs in the
+    # register's container, which holds what statistics gather: their
+    # arithmetic's worst case — every one of a 3.00 GiB input's 3,072 groups
+    # holding a full dictionary of 256-byte entries and two capped bounds on
+    # each of the control's 16 columns — is about 800 MiB above the scan, and
+    # the resident column reads the headroom left rather than assuming it. `depends` for the first is
     # what a data-level scan runs through — the census in the map, the count
     # beside it, the gathering — and what writes what it recorded; its
     # `metadata` leg is the scan-throughput shape and declares that figure's
@@ -898,7 +883,6 @@ FIGURES: list[declaration.Figure] = [
         ),
         warm_inputs=tuple(name for name, _ in _STATISTICS_ROWS),
         warm_groups=tuple((name,) for name, _ in _STATISTICS_ROWS),
-        memory=shapes.STATISTICS_MEMORY,
     ),
     # Everything the timed query reads through — the replay, the cache it
     # loads, the pruning plan, the filter, the typed decode and batch build of

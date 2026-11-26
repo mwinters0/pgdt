@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Sequence
 from typing import TYPE_CHECKING
 
-from measurement import borrowing
 from measurement import config
 from measurement import formatting
 from measurement import gating
@@ -627,10 +626,6 @@ def run_reserve(session: Session) -> str:
     # interrogated here.
     if instrument or diagnostic:
         leg_binaries.ensure_instrument_binary(session.cfg, session.log)
-    # The serial baseline, from `peak-rss` where this sitting took it, and
-    # dropped from the interleave below rather than left in it — a spec the
-    # sitting already holds would spend a reading to overwrite one.
-    note = borrowing.share_readings(session, figure)
     specs = [
         # Each flagless leg beside its gate twin, so the pair is read under
         # one machine state.
@@ -1616,9 +1611,9 @@ def run_reserve(session: Session) -> str:
         f"is peak resident set, then that reading **minus the read-buffer budget the run's "
         f"`--memory` states** — what the reserve has to cover. Where the margin lowers a typed "
         f"count's budget below the one stated, the cell understates what the run holds above "
-        f"the budget it resolved, which the run reports. Every row states `--jobs {shapes.RESERVE_JOBS}` in a {shapes.PARALLEL_MEMORY} container, an "
-        f"apparatus departure from the register's 512 MB, which is smaller than the largest "
-        f"budget under test; the flagless legs above each carry their own allocation instead.\n\n"
+        f"the budget it resolved, which the run reports. Every row states `--jobs {shapes.RESERVE_JOBS}` in a {shapes.PARALLEL_MEMORY} container, "
+        f"`parallel-peak-rss`'s, an apparatus departure from the register's {session.cfg.memory}; "
+        f"the flagless legs above each carry their own allocation instead.\n\n"
         + table
         + f"\n\n**The worst cell of each arena leg**, which is what a `--jobs {shapes.RESERVE_JOBS}` scan "
         "holds above the budget its `--memory` states, the count typed so that the margin "
@@ -1632,11 +1627,10 @@ def run_reserve(session: Session) -> str:
         f"**The shipped serial arrangement is read beside it and not on either axis**: "
         f"`control` at `--jobs 1` with no budget stated runs at the library's "
         f"{_fmt_budget(memory_model.LIBRARY_DEFAULT_BUDGET)} default and holds "
-        f"{formatting.fmt_mib_median_spread(base)}, a reserve of **{formatting.fmt_rss_delta(base_reserve)}**. That "
-        "run is `peak-rss`'s own `control` row — the same binary, command, input and regime — "
-        "so it is one reading this table shares with that one rather than a second "
-        "measurement of it.\n"
-        + note
+        f"{formatting.fmt_mib_median_spread(base)}, a reserve of **{formatting.fmt_rss_delta(base_reserve)}**, "
+        f"in the {shapes.PARALLEL_MEMORY} container the stated axis runs in. It is `peak-rss`'s "
+        "`control` command, not that figure's run: `peak-rss` reads it in the register's "
+        "container, and a plain serial scan resolves the library's default budget in either.\n"
         + "\nPer-rep readings (peak RSS):\n"
         + "\n".join(per_rep)
         + "\n"
