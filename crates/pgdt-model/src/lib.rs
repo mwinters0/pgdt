@@ -13,6 +13,7 @@
 mod block;
 mod catalog;
 mod diagnostic;
+mod insert;
 mod persisted;
 mod recorder;
 mod span;

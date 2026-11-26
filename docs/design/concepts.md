@@ -159,7 +159,9 @@ block's rows reads a run's ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
 - **pgdt-model** — `persisted/insert.rs`: what refuses a statement
   (`Construct`) and a run's first such statement, and the tuples a reader
   resumes a run at (`RunCheckpoint`), which its block's record persists
-  (D177, D181), so below the reader.
+  (D177, D181), so below the reader; `insert.rs` beside it, the words a
+  refusal names a construct by, which the query layer and the binary both
+  read.
 - **pgdt-core** — `bare_number.rs`: a column's class for a bare number and
   the storage format's bounds, which the codec names a type's class by and
   the reader assigns by, so below both.
