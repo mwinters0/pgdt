@@ -102,8 +102,8 @@ than reading as a phase nobody has sliced.
 
 - **KD9** — an `INSERT` run costs an order of magnitude more than a `COPY`
   scan warm and most of a cold NVMe scan's time (`measurements.md`,
-  `scan-throughput-warm` and `scan-throughput-nvme`); 8.6.1's cut is taken
-  and its `--count-pair` not read, and two more are known and untaken.
+  `scan-throughput-warm` and `scan-throughput-nvme`); two cuts are known and
+  untaken.
   **(b) owned by P8**: 8.6.2 and 8.6.3 take them, each priced by
   `--count-pair`, and 8.7 makes a run's mapping pass parallel. Detail:
   `crates/pgdt-dump/src/scan/run.rs`.

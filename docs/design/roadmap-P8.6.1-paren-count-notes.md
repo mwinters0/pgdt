@@ -27,11 +27,17 @@ No format change; D172 now says who counts a run's parentheses.
 
 ## The price
 
-`uv run measure.py --count-pair HEAD` on the tree carrying the cut, launched
-detached: `runs/count-pair-8.6.1-20261126/log`, its handoff `HANDOFF.md`
-beside it. **Not yet read**; the box waits on it. The rows it is read on are
-the three run rows (`count_pair.py`, `COUNT_PAIR_SHAPES`); every `COPY` row
-should come back unresolved, the cut touching no line outside a run.
+`uv run measure.py --count-pair b2f3772f..33a48032`, the cut's commit against
+its parent, every row in the register's container; its table is the tail of
+`runs/count-pair-8.6.1-20261126-2252/log`.
+
+- **The three run rows resolve as falls**: 4.06% at the metadata level over
+  `insert_run`, of the order the 8.6 profile gave the count; 2.33% at the data
+  level over it, the same absolute count, the statement scan being alike at
+  both levels; 2.05% at the metadata level over `insert_held`.
+- **Every `COPY` row is unresolved**, each median within a millionth of its
+  parent's, as a cut touching no line outside a run should leave it.
+- **No rise to place** (D108), so nothing was read with `--callgrind-recipe`.
 
 ## Negative results
 
