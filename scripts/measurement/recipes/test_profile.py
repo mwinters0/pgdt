@@ -59,6 +59,17 @@ class ProfileRecipe(unittest.TestCase):
         self.assertIn("--call-graph fp", self._recipe())
         self.assertNotIn("--call-graph dwarf", self._recipe())
 
+    def test_every_call_graph_is_of_user_space_frames(self):
+        # `perf_event_paranoid = 2` refuses a call-graph recording that would
+        # take the kernel's chain too, so a line without `--user-callchains`
+        # records nothing.
+        graphs = [ln for ln in self._recipe().splitlines() if "--call-graph" in ln]
+        self.assertTrue(graphs)
+        for line in graphs:
+            with self.subTest(line=line):
+                self.assertIn(profile.CALL_GRAPH, line)
+                self.assertIn("--user-callchains", line)
+
     def test_the_input_is_warm(self):
         # Off the SSD this profiles `pread` waiting for a device; the
         # proportions the phase reads are CPU proportions. The cold cache dir

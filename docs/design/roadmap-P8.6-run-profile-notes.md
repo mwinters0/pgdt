@@ -8,6 +8,15 @@ from the commit carrying its instrument, never from the tree that adds it.
 ([2026-11-24](../status/history/2026-11-24.md), "P8.6: split, `8.6.1`–`8.6.3`
 earned").
 
+**The recipe's call-graph recording is repaired and the profile waits on
+that commit.** As first landed, every `perf record --call-graph fp` line it
+printed was refused in the image before the workload ran, `perf_event_paranoid
+= 2` refusing a call-graph recording that would also take the kernel's chain
+(`runs/p8.6-profile-bf19088a.log`); each now records user-space chains alone
+(`profile.CALL_GRAPH`, `--user-callchains`, pinned by `test_profile.py`), shown
+recording `cycles:Pu` with chains through `pgdt`'s frames over a fixture
+(`runs/p8.6-recipe-check/`).
+
 ## What the next round takes
 
 - **The profile**: `cd scripts && uv run measure.py --profile-recipe`, steps
@@ -15,7 +24,14 @@ earned").
   generates `insert_held` where its stamp is not the harness's, then stages,
   profiles and removes each `INSERT` input in turn. It writes
   `runs/profile-{parse,parse-statistics-data-rss}-{insert_run,insert_held}.{data,txt}`.
-  Minutes, so not detached.
+  Minutes, so not detached. Both inputs are generated at their stamps, so
+  step 3 stages them without regenerating, and step 1 rebuilds only what
+  moved since `bf19088a`'s profiling build, which is in its target dir.
+- **Read with `perf report -g srcline`**, in the image as the recipe runs it:
+  its `perf` is built without `libbfd`, so the printed `.txt` names Rust
+  frames by their mangled v0 symbols and expands no inlined frame, and the
+  cuts' code is read off the source line each sample's frames resolve to
+  through the image's `addr2line`.
 - **What it is read for**: over `insert_run`, the share of the three cuts'
   code — `StatementScan::feed_line_boundaries`'s parenthesis count,
   `Run::continues` matching each statement's prefix, and the `Written` row of

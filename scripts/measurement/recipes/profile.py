@@ -78,6 +78,13 @@ def recipe_build_line(build: release.Build, target_dir: Path) -> str:
 #: `perf_event_max_sample_rate` = 49000.
 PERF_FREQ = 4999
 
+#: How a profile records its call chains: by frame pointer, matching the
+#: build, and **user-space frames alone**. `perf_event_paranoid = 2` refuses a
+#: call-graph recording that would also take the kernel's chain, whatever its
+#: event says, so without `--user-callchains` `perf record` exits refusing
+#: before the workload runs.
+CALL_GRAPH = "--call-graph fp --user-callchains"
+
 #: The command shapes profiled. `parse` is discovery at the metadata level,
 #: read against the scan-throughput tables and `statistics-gathering`'s
 #: `metadata` leg; `query-strings` is row extraction
@@ -267,9 +274,10 @@ def profile_recipe(cfg: config.Config) -> str:
       key for frame pointers, so `[profile.profiling]` alone gives line tables
       and a call graph that stops at the leaf; `release.py build --rustflags`
       states them for this build alone.
-    * **`--call-graph fp`, matching that build.** `dwarf` would need full debug
-      info this profile does not carry, and its 8 KiB stack copies per sample
-      would change the thing being measured.
+    * **`--call-graph fp`, matching that build, of user-space frames**
+      (`CALL_GRAPH`). `dwarf` would need full debug info this profile does
+      not carry, and its 8 KiB stack copies per sample would change the
+      thing being measured.
     * **warm input, on tmpfs.** A profile taken off the SSD is a profile of
       `pread` waiting for a device; the proportions this phase reads are CPU
       proportions. Staging is a host copy for the same reason the sweep's is --
@@ -382,7 +390,7 @@ def profile_recipe(cfg: config.Config) -> str:
                 "",
                 f"rm -f {cache}",
                 *([f"{c} {binary} {' '.join(builder)} >/dev/null"] if builder else []),
-                f"{c} {PERF} record -F {PERF_FREQ} --call-graph fp "
+                f"{c} {PERF} record -F {PERF_FREQ} {CALL_GRAPH} "
                 f"-o {out / (stem + '.data')} \\",
                 f"  -- {binary} {argv} >/dev/null",
                 f"{c} {PERF} report -i {out / (stem + '.data')} --stdio --no-children \\",
@@ -434,7 +442,7 @@ def profile_recipe(cfg: config.Config) -> str:
             [
                 "",
                 f"{c} {' '.join(['env', *env]) + ' ' if env else ''}{PERF} record "
-                f"-F {PERF_FREQ} --call-graph fp -o {out / (stem + '.data')} \\",
+                f"-F {PERF_FREQ} {CALL_GRAPH} -o {out / (stem + '.data')} \\",
                 f"  -- {shapes.dfcli_shell([], sql, argv).lstrip()} >/dev/null",
                 f"{c} {PERF} report -i {out / (stem + '.data')} --stdio --no-children \\",
                 f"  --percent-limit 0.5 > {out / (stem + '.txt')}",
