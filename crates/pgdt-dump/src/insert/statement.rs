@@ -125,10 +125,12 @@ impl StatementScan {
         // against the remainder are known. No `INSERT` statement `pg_dump`
         // writes holds a `;` in code inside its parentheses, and the tuple
         // reader's grammar reads each tuple's own, so a run's scan would skip
-        // this count; and the scanner matches a run's `INSERT INTO <table>`
-        // prefix at each statement (`scan/run.rs`, `Run::continues`), whose
-        // lexing is provably a run of code, before the reader lexes and
-        // tokenizes it, so those bytes are crossed twice; and every tuple's
+        // this count; and each statement's layout in the run's columns is
+        // settled afresh at its first tuple (`scan/run.rs`,
+        // `Founding::settle`), its header and targets cloned and their names
+        // matched, where a statement whose header and width are the one
+        // before's could keep the layout that one settled, a refused layout
+        // marking its statement unread at either level; and every tuple's
         // row is written as the reader closes it (`scan/run.rs`, `Written`),
         // in a pass at the metadata level too, which reads none, where a say
         // from the reader as `ChunkEvents::stream_rows` gives would skip it.

@@ -34,13 +34,14 @@ reader:
 - **`8.6.1`'s parenthesis count is about a twentieth**: the `memchr3` loop in
   `StatementScan::feed_line_boundaries`'s callback, the `begun` test beside it
   negligible, and the rest of the lexer about twice it.
-- **`8.6.2`'s match prices at nothing**: `Run::continues` holds too few samples
-  to price at either level. What a restated prefix costs is the reader's
-  crossing of it — its head's arms of the grammar and `Read::header`, several
-  hundredths — and **the layout `Founding::settle` settles afresh at each
-  statement's first tuple** (`RunColumns::layout`, from the header the
-  statement restated), about a seventh, which no cut names. STATUS's
-  "Decisions worth another look" carries the row's scope.
+- **`Run::continues`'s prefix match prices at nothing**, too few samples at
+  either level. What a restated prefix costs is the reader's crossing of it —
+  its head's arms of the grammar and `Read::header`, several hundredths — and
+  **the layout `Founding::settle` settles afresh at each statement's first
+  tuple** (`RunColumns::layout`, from the header the statement restated), about
+  a seventh, which `8.6.2` is re-scoped to
+  ([2026-11-26](../status/history/2026-11-26.md), "Decisions reviewed: `8.6.2`
+  re-scoped to the layout").
 - **The transcode does not dominate the read**: at either level the lexer and
   the grammar together cost about what the transcode does, so the spec's "How a
   tuple reaches the pipeline" does not reopen on this profile. The data level
@@ -54,9 +55,8 @@ Over `insert_held`, half of whose bytes are held units of 64-byte lines:
   its join to the next LF (`unit_join`), a bound check — and that loop is
   close to a third of a metadata-level pass and a fifth of a data-level one,
   where over `insert_run` it does not register. This is the per-line join
-  D173 reopens on; STATUS's "Decisions worth another look" carries it. Its
-  share scales with lines per held byte, so 64-byte lines are its worst case
-  among realistic text.
+  D173 keeps. Its share scales with lines per held byte, so 64-byte lines are
+  its worst case among realistic text.
 
 ## What the next slices inherit
 
