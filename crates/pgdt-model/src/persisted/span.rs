@@ -388,8 +388,9 @@ pub struct BlockRecord {
     /// mapping pass and merged with a back-fill's re-read
     /// ([`IgnoredRefusals::merge`]); a default parse over this map fails
     /// with it where it tracks such a column, a strict one re-reading the block
-    /// ([`pgdt_core::Error::FieldRefusedRecorded`]). All an `INSERT` run a
-    /// read could contradict keeps of its rows, its shortfall's statement's
+    /// ([`pgdt_core::Error::FieldRefusedRecorded`]). With
+    /// [`Self::vertical_tab_refusals`], all an `INSERT` run a read could
+    /// contradict keeps of its rows, its shortfall's statement's
     /// left out (`docs/design/decisions.md`, "D182").
     #[serde(default)]
     pub ignored_refusals: Option<Box<IgnoredRefusals>>,

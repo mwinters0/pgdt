@@ -12,7 +12,7 @@ use pgdt_core::{escape_field, split_fields, unescape_field};
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::internal::with_line_bound;
 use pgdt_dump::{Event, ReadOptions, ScanOptions, scan};
-use pgdt_fixtures::build_index;
+use pgdt_fixtures::{arranged, build_index};
 use pgdt_io::LocalFileSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -20,17 +20,6 @@ use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_fixtures::{edge_cases, edge_cases_fixture, objects_fixture, types_fixture};
 use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
-
-/// `jobs` workers stated under no allowance, which `map_file` reads under
-/// here: `pgdt_fixtures::arranged`, written again because this crate's tests
-/// take `pgdt-fixtures` without the `mapping` feature carrying it.
-fn arranged(jobs: usize) -> pgdt_io::Arrangement {
-    let request = pgdt_io::ArrangementRequest {
-        jobs: pgdt_io::Jobs::Stated(jobs),
-        ..pgdt_io::ArrangementRequest::recommended(jobs, None)
-    };
-    pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::NoneFound, request)
-}
 
 /// Render the whole event stream, decoded, as stable text.
 async fn render(path: &Path, chunk_size: usize) -> String {

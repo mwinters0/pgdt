@@ -60,7 +60,8 @@ pub(crate) enum Backfill {
 ///
 /// **A block lacking statistics was loaded, or broke a stated maximum**: a
 /// block this pass mapped holds what its own request asked, except for a
-/// maximum no single read can deliver. So what a re-read replaces leaves the
+/// maximum no single read can deliver and a run a read could contradict,
+/// which keeps none (`KD193`). So what a re-read replaces leaves the
 /// term that carried it — `loaded`, the header offsets the cache supplied
 /// statistics for, telling the two apart. What a re-read gathers charges
 /// `gathering`'s account, under its allowance.
@@ -256,7 +257,8 @@ pub(crate) fn report_statistics_declines(
 /// ([`BlockRecord::checked_in_full`]).
 ///
 /// **It reads as a pass's readers do**: offered to the leader under `read`'s
-/// parallelism and read serially where it declines, its readers drawing what
+/// parallelism and read serially where it declines — an `INSERT` run read
+/// on one loop, never offered (`run::reread_run`) — its readers drawing what
 /// they hold past their chunk from `read`'s ledger, which the block's
 /// statistics draw on first (`docs/design/decisions.md`, "D157"), bounded by
 /// `allowance`, those it already holds included, a read past it declining.

@@ -80,7 +80,7 @@ pub enum StatisticsSizing {
         /// (`max_rows_group`) — and **there
         /// is no default**: a maximum applies only where a caller states one.
         ///
-        /// It is the only thing that makes a block finer than
+        /// It is the only thing that makes a density-sized block finer than
         /// [`ROW_GROUP_DEFAULT_SIZE_BYTES`], so where it is stated it
         /// **outranks both the minimum and [`BLOCK_MAX_ROW_GROUPS`]**, which it
         /// turns off ([`StatisticsRequest::group_cap`]) — a person sensitive to

@@ -175,8 +175,8 @@ impl InsertReader {
         self.parse.start
     }
 
-    /// Just past the statement's `VALUES`, once its header is handed on —
-    /// `None` before, and for `DEFAULT VALUES`, whose one tuple is in its
+    /// Just past the statement's `VALUES`, once it is read, its header handed
+    /// on or refused — `None` before, and for `DEFAULT VALUES`, whose one tuple is in its
     /// head.
     pub(crate) fn head_end(&self) -> Option<usize> {
         self.parse.head_end

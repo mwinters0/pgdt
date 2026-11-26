@@ -43,7 +43,8 @@ pub enum ChunkPass {
 /// [`ChunkedScanner`]'s, and an interior worker's over its piece
 /// (`pgdt_mapping`'s `scan_partition`), so each reads a line once, read by
 /// read, and again from its start only where the ledger has it give the line
-/// up ([`give_up`](ChunkCarry::give_up)).
+/// up ([`give_up`](ChunkCarry::give_up)) or its scanner stops inside it, at a
+/// tuple or a run's opening line (`docs/design/decisions.md`, "D189", "D191").
 ///
 /// [`Scanner`] consumes whole lines, so whatever a chunk leaves
 /// unconsumed is always a **single unterminated line** — never more, since
@@ -168,8 +169,7 @@ enum Leftover {
     Nothing,
     /// What the carry pass left of its line, `held` from `used` on, of which
     /// it scanned `ahead` bytes: a unit its scanner holds and the lines after
-    /// it, the read's rest kept as the next chunk, or with none ahead a
-    /// reader that stopped inside it, the in-place span then empty.
+    /// it, the read's rest kept as the next chunk.
     Held { used: usize, ahead: usize },
     /// A line no chunk has ended yet, in `line`, or one given up and read back.
     Waiting,
@@ -184,8 +184,9 @@ enum Leftover {
     /// lines after it where it scanned past `from`
     /// ([`Scanner::hold`]).
     Unit { from: usize, scanned: usize },
-    /// Nothing, the scanner having stopped at a tuple: what the passes held
-    /// from its `(` on is read again as the next chunk, and `line`, which
+    /// Nothing, the scanner having stopped at a tuple or a run's opening
+    /// line: what the passes held from its `(`, or that line's start, on is
+    /// read again as the next chunk, and `line`, which
     /// may still hold some of it, is cleared at the next absorb
     /// ([`Passes::stop`]).
     Dropped,
@@ -606,8 +607,8 @@ impl ChunkCarry {
         }
     }
 
-    /// **Whether the line it carries into the next chunk writes an `INSERT`
-    /// run's rows beside it**, which what it holds past its chunk is then
+    /// **Whether the line it carries into the next chunk may write an
+    /// `INSERT` run's rows beside it**, which what it holds past its chunk is then
     /// charged with ([`held_charge`]): a run's, or, outside a block and a
     /// run, one opening `INSERT INTO` — a line past its chunk holding its
     /// first bytes (`docs/design/decisions.md`, "D187").
@@ -1034,7 +1035,8 @@ impl<'a> Passes<'a> {
 
     /// Record that the scanner consumed `used` bytes of `pass`'s span. After
     /// the in-place pass this is what makes the next chunk's carry: the tail
-    /// the scanner could not finish, which is at most one line. A carry pass
+    /// the scanner could not finish — one line, or a unit it holds and the
+    /// lines after it. A carry pass
     /// that scanned nothing — its line waits, or it hands out a streamed row —
     /// leaves what the absorb left.
     pub fn consumed(&mut self, pass: ChunkPass, used: usize) {
@@ -1081,7 +1083,8 @@ impl<'a> Passes<'a> {
     }
 
     /// **The scanner stopped at a tuple** in the pass now ending, scanning
-    /// nothing past its `(` (`Scanner::stopped`): the passes leave nothing,
+    /// nothing past its `(`, or at a run's opening line
+    /// (`Scanner::stopped`): the passes leave nothing,
     /// what they held from it on being read again as the next chunk, and the
     /// in-place pass, where it is the carry pass's, scans nothing
     /// (`docs/design/decisions.md`, "D189").
@@ -1131,8 +1134,8 @@ pub struct ChunkedScanner {
     /// The chunk last read, which its events borrow.
     chunk: Bytes,
     /// The end of `chunk` its passes left unscanned behind a unit its
-    /// scanner holds, which is the next chunk, read from no source
-    /// ([`ChunkCarry`]); empty otherwise.
+    /// scanner holds, or from where it stopped ([`Passes::stop`]), which is
+    /// the next chunk, read from no source ([`ChunkCarry`]); empty otherwise.
     kept: Bytes,
     /// Where the next chunk is read from: `kept`'s first byte, where it
     /// holds any.
@@ -1210,7 +1213,8 @@ impl ChunkedScanner {
         // "D162", "D163"). Its events have run out by here, so nothing borrows
         // it. **(c) unowned**; promoted by the next slice touching the park.
         let mut bytes = match self.end {
-            // The last read's rest, behind a unit its scanner holds.
+            // The last read's rest, behind a unit its scanner holds or from
+            // where it stopped.
             _ if !self.kept.is_empty() => std::mem::take(&mut self.kept),
             Some(end) => {
                 let want = self.chunk_size.min((end - self.read_pos) as usize);
@@ -1379,7 +1383,8 @@ pub struct ChunkEvents<'a> {
     line_start: u64,
     open: &'a mut bool,
     /// Where the chunk's rest goes where the carry pass keeps it
-    /// ([`Passes::kept`]), and the read position it moves back to.
+    /// ([`Passes::kept`]) or the scanner stopped ([`Self::stop`]), and the
+    /// read position it moves back to.
     kept: &'a mut Bytes,
     read_pos: &'a mut u64,
     /// The bytes of the carried line the scanner had scanned already.
@@ -1499,7 +1504,8 @@ impl<'a> ChunkEvents<'a> {
 
     /// **End the chunk where the scanner stopped at a tuple**, in either
     /// pass, so its read loop draws the tuple's row's excess before the
-    /// tuple is read again: the next chunk begins at its `(` — the rest of
+    /// tuple is read again, or at a run's opening line, so it draws the
+    /// line's rows (D191): the next chunk begins there — the rest of
     /// this read from there where the read holds it, or else read again from
     /// the source, what the carry held from it given up
     /// (`docs/design/decisions.md`, "D189").

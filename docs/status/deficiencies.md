@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD197 -->
+rather than being deleted. <!-- deficiency-watermark: KD199 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -653,3 +653,16 @@ than reading as a phase nobody has sliced.
   parse, the one mapping it included, nothing in its record saying its rows
   were read. **(c) unowned**; promoted by such runs slowing a parse over a
   complete cache. Detail: `crates/pgdt-mapping/src/backfill.rs`.
+
+- **KD198** — a partitioned table read alone is refused for a statement no
+  read takes in an `INSERT` run written through it as a root, though the run
+  holds a partition's rows and the table none (I93). **(c) unowned**;
+  promoted by a `--load-via-partition-root` `--inserts` dump holding such a
+  statement. Detail: `crates/pgdt-query/src/dump/descendants.rs`.
+
+- **KD199** — a statement whose first token is a quoted literal or
+  identifier, a dollar-quoted body or a parameter, or which opens with a
+  block comment, is not in flight until code follows, so an `INSERT INTO`
+  line after one opens a run where psql sends one statement. No `pg_dump`
+  writes one. **(c) unowned**; promoted by a hand-written dump reaching a
+  user with one. Detail: `crates/pgdt-dump/src/insert/statement.rs`.

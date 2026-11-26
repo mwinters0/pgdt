@@ -297,6 +297,13 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
             continue;
         }
         if block.syntax.is_insert() {
+            // deficiency: KD198 — a run written through a root names the
+            // root, so a partitioned root read alone takes the run's unread
+            // statements as its own, though the run holds the partition
+            // `blocks_held` pairs it with and the root no rows (I93): `only`
+            // refuses where it should read none. **(c) unowned**; promoted by a
+            // `--load-via-partition-root` `--inserts` dump holding a
+            // statement no read takes.
             if named == *name {
                 runs_own.push(block);
             }

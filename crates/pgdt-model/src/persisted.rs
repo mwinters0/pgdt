@@ -9,8 +9,9 @@
 //! wherever that rule lives, as the constant's doc says.
 //!
 //! What reads, builds or concludes from these shapes sits beside this tree,
-//! an impl on a persisted type included, but for a test of its own variant or
-//! a conversion into it: the walks over the catalog, the
+//! an impl on a persisted type included, but for a test of its own variant,
+//! the words naming it (`insert::Construct::describe`) or a conversion into
+//! it: the walks over the catalog, the
 //! contracts over a block's rows, the diagnostics and TimescaleDB's recipe.
 //! A persisted type's field is private to the crate where its meaning is read
 //! only through a method beside it.

@@ -2062,8 +2062,9 @@ hold an infinite value.")`.
 **Scope limit.** Says nothing about `real`/`double precision`, whose three
 special values are IEEE's and are covered by I33. Says nothing about
 *materializing* one: this is the order, and no Arrow type gains a
-representation from it — `interval` included, which is held as a `Utf8View`
-and whose infinities therefore reach a comparison and never a batch.
+representation from it — `interval` included, built as Arrow's
+`Interval(MonthDayNano)`, which has no encoding for its infinities, so they
+fail at decode as `date`'s do.
 
 **Verified against.** The spellings, `DATEVAL_*`, `DT_*` and the `cmp_numerics`
 comment are byte-identical in v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 and
@@ -6107,7 +6108,7 @@ the bound is refused as a line past I71's is; [`decisions.md`](decisions.md),
 "D172" — `crates/pgdt-dump/src/insert/statement.rs`, `StatementScan`, whose
 `;` is psql's, which the scanner and `InsertReader::line` end a statement
 by, and whose statement in flight begins at its first token, as psql's buffer
-does; "D33" — `crates/pgdt-dump/src/scan/run.rs`, a run starting only where
+does, but for `KD199`'s; "D33" — `crates/pgdt-dump/src/scan/run.rs`, a run starting only where
 none is in flight.
 
 **Re-verify.**

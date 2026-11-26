@@ -252,7 +252,8 @@ impl Arrangement {
     /// floor's to place; under an uncarved estimate it comes off the cap the count is
     /// fitted to, which leaves that line room beside the readers, and the
     /// ledger, its room still the margin's, places it as the earliest line
-    /// alone. What statistics may hold is what the room leaves past the line.
+    /// alone. What statistics may hold is what the room leaves past the line
+    /// and the other readers' terms ("D190").
     /// With nothing found, a ledger without limit, nothing having been stated
     /// to carve (`docs/design/decisions.md`, "D157").
     ///
@@ -360,8 +361,8 @@ impl Arrangement {
 
     /// **What a gathering pass's statistics may hold**: what the margin
     /// leaves once the read-buffer budget, what others drew, what the
-    /// allocator retains and a read's longest line come off it — the
-    /// ledger's room past that line —
+    /// allocator retains, a read's longest line and each other reader's term
+    /// come off it — the ledger's room past its readers —
     /// carved after the workers (`docs/design/decisions.md`, "D85"), which
     /// `pgdt_mapping::map_file` and `pgdt_mapping::internal::backfill_one` bound their
     /// statistics by. `None`, where no allowance was found, declines nothing.

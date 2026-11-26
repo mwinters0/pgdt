@@ -19,9 +19,9 @@ Core, model, io and dump name no Arrow; codec and mapping only its schema types,
 do no I/O, the codec synchronous. A decoder takes an unescaped field and returns a value, never a builder: arrays are
 query's, whose views tie building to the read buffers (D46). Anything persisted is model vocabulary (a block's header
 core's) — declared type strings, never a `DataType` or another codec conclusion; a contract over a block's rows is
-model's. The core error carries a dependency's as an opaque `Cause`, and the provider's refusals reach DataFusion as
-`External(datafusion_pgdump::Error)` over it. Rejected: a `#[from]` variant per dependency (each compiled everywhere);
-the core error crossing bare; `OrderKey::Decimal` as digit strings or any integer but `Decimal256`'s.
+model's. The core error carries a dependency's as an opaque `Cause`, and the provider's library refusals reach
+DataFusion as `External(datafusion_pgdump::Error)` over it. Rejected: a `#[from]` variant per dependency (each compiled
+everywhere); the core error crossing bare; `OrderKey::Decimal` as digit strings or any integer but `Decimal256`'s.
 
 ### D106 A crate's API is a designed surface, and what a boundary forces public that is not API is `internal`'s
 A library's API is its root and the namespaces `layering.py`'s `NAMESPACES` lists: what an embedder would call given

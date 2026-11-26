@@ -110,7 +110,8 @@ pub(super) fn long_value(rng: &mut Rng, kind: &CompareKind) -> String {
 }
 
 /// `text` as `COPY` writes it, every fifth character but one past ASCII
-/// spelled as an octal escape, so a field of any length is escaped.
+/// spelled as an octal escape, so a field holding an ASCII character at a
+/// fifth is escaped.
 pub(super) fn copy_escaped(text: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len() * 2);
     for (i, c) in text.chars().enumerate() {

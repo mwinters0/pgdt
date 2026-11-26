@@ -477,7 +477,8 @@ fn the_floor_is_what_the_allowance_leaves_one_reader() {
 /// live scans' line charges and what the allocator retains come off what one
 /// reader is left, at any count, an uncarved estimate's included, and
 /// `Floor::beside` names them; a session pool's grant does not, though all
-/// four lower the count and open the statistics' draw alike. No line the
+/// four lower the count and all but what the allocator retains open the
+/// statistics' draw. No line the
 /// ledger lends room for is refused.
 #[test]
 fn the_floor_takes_off_what_stays_beside_the_line() {

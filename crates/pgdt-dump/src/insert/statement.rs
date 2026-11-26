@@ -30,7 +30,14 @@ pub(crate) struct StatementScan {
     /// been fed since the last statement ended or was abandoned. psql
     /// collects nothing ahead of a statement's first token, whitespace and
     /// `--` comments dropped (I96), so where this is false no statement is
-    /// in flight.
+    /// in flight, but for `KD199`'s.
+    // deficiency: KD199 — only the lexer's code runs set this, so a statement
+    // whose first token is a quoted literal or identifier, a dollar-quoted
+    // body or a `$1`, or which opens with a `/* */` comment, is not in flight
+    // until code follows, where psql's buffer holds it from that first byte:
+    // an `INSERT INTO` line after `'abc'` opens a run where psql sends one
+    // statement the server refuses. No `pg_dump` writes one. **(c)
+    // unowned**; promoted by a hand-written dump reaching a user with one.
     begun: bool,
 }
 

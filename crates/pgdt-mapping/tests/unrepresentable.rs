@@ -25,20 +25,9 @@ use pgdt_model::internal::{ColumnStatisticsExt, UnrepresentableExt};
 use pgdt_model::{Block, BoundsSet, DumpIndex, StatisticsView, Unrepresentable};
 
 use pgdt_dump::ReadOptions;
-use pgdt_fixtures::{VERSIONS, types_fixture};
+use pgdt_fixtures::{VERSIONS, arranged, types_fixture};
 use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
-
-/// `jobs` workers stated under no allowance, which `map_file` reads under
-/// here: `pgdt_fixtures::arranged`, written again because this crate's tests
-/// take `pgdt-fixtures` without the `mapping` feature carrying it.
-fn arranged(jobs: usize) -> pgdt_io::Arrangement {
-    let request = pgdt_io::ArrangementRequest {
-        jobs: pgdt_io::Jobs::Stated(jobs),
-        ..pgdt_io::ArrangementRequest::recommended(jobs, None)
-    };
-    pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::NoneFound, request)
-}
 
 /// `index`'s count for every column holding one, as `table.column`.
 fn counts(index: &DumpIndex) -> BTreeMap<String, Unrepresentable> {

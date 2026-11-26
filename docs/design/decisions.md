@@ -102,7 +102,7 @@ are `docs/process.md`, "The decision register".
 - **D179** A run's tag records the `standard_conforming_strings` it opened under, and every resume states its setting
 - **D180** The map records the line psql numbers each block's header and its frontier on, which every pass counts from
 - **D181** A run's checkpoints are the first tuple in each window of its data, each with its statement's head
-- **D182** A run's rows reach a recorder at its first written row; one a read could contradict keeps none, a `\v` one all
+- **D182** A run's rows reach a recorder at its first written row; one a read could contradict keeps only its refusals, a `\v` one all
 - **D183** A run's refused field is raised as its statement closes, named by its `;` line, its tuple's place and offset
 - **D184** A back-fill re-reads a run whole from its first statement, keeping every checkpoint either read placed
 

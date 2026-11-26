@@ -72,8 +72,9 @@ fn serial() -> ScanOptions {
 
 /// **A block past its cap gathers, split by the leader, what the serial pass
 /// gathers, and that is what gathering exactly at the size it reaches
-/// gathers** — every block of every fixture, re-read at a group size of a few
-/// bytes under a cap of two groups, so most blocks merge, at chunks the
+/// gathers** — every block of every fixture but the table holding a field
+/// PostgreSQL refuses, re-read at a group size of a few bytes under a cap of
+/// two groups, so most blocks merge, at chunks the
 /// leader cuts inside a group. What reaches the cap
 /// under a request is [`StatisticsRequest::backfill`]'s answer, asserted
 /// first.
@@ -154,7 +155,8 @@ fn chosen_merges(rows: &[u64], min_rows: u64) -> u32 {
 /// **A block sized by its density minimum gathers, split by the leader, what
 /// the serial pass gathers, at the size the rows its base size gathered
 /// choose, and that is what gathering exactly at that size gathers** — every
-/// block of every fixture, re-read at a group size of a few bytes under a
+/// block of every fixture but the table holding a field PostgreSQL refuses,
+/// re-read at a group size of a few bytes under a
 /// minimum of a few rows, so most blocks coarsen. What sizes a block under a
 /// request is [`StatisticsRequest::backfill`]'s answer, asserted first.
 #[tokio::test]

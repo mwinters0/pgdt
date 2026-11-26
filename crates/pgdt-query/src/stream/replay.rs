@@ -70,8 +70,8 @@ const UNNUMBERED: FileLine = FileLine::FIRST;
 /// **A row nothing planned here reads a field of is streamed** once it
 /// outgrows its chunk ([`reads_no_field`]): counted and held to its block's
 /// width, its bytes never held and kept whatever `dynamic` reads, so a
-/// replay whose plan reads no field holds no line at any length, as its
-/// line charge assumes (`docs/design/decisions.md`, "D138", "D160").
+/// replay whose plan reads no field of a `COPY` block holds none of its
+/// lines at any length, as its line charge assumes (`docs/design/decisions.md`, "D138", "D160").
 ///
 /// **A line held past its chunk term draws on `ledger`** before its chunk is
 /// absorbed (`docs/design/decisions.md`, "D158"), charged its bytes and what
@@ -734,9 +734,10 @@ pub(super) fn replay<'a>(
                             }
                         }
                         // A replay segment covers exactly one block, so
-                        // the only non-row lines in range are the `COPY`
-                        // header, which arrives as `CopyStart`, and its
-                        // `\.`, as `CopyEnd`.
+                        // the only non-row lines in range are a `COPY`
+                        // block's header and `\.`, arriving as `CopyStart`
+                        // and `CopyEnd`, or a run's statements, as the run's
+                        // events above.
                         Event::Line(_) | Event::DollarQuoteEnd(_) => {}
                         Event::LargeObjectStart(_) | Event::LargeObjectEnd(_) => {}
                     }
@@ -1054,9 +1055,9 @@ impl Active {
 /// plan holds none (`plan_blocks`) — and build the [`RowBatcher`] that will
 /// hold its rows.
 ///
-/// The four places a block becomes active — a `COPY` header the scanner
-/// read, a run's first statement, a piece entered inside a block's data, and
-/// a resumed token — differ only in where the block's identity, header,
+/// The five places a block becomes active — a `COPY` header the scanner
+/// read, a run's first statement, a piece entered inside a block's data, a
+/// run's checkpoint, and a resumed token — differ only in where the block's identity, header,
 /// address and row syntax come from.
 /// None publishes a schema: a
 /// stream holds its plan's from before its first poll

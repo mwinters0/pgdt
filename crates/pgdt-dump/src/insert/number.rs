@@ -4,7 +4,8 @@
 //! read").
 //!
 //! `scan.l` reads an integer as an `int4` where it fits and `make_const` as an
-//! `int8` where that does, and anything else — a point, an exponent, more
+//! `int8` where that does, narrowed back to `int4` where it fits once
+//! negated (`-2147483648`), and anything else — a point, an exponent, more
 //! digits — through `numeric_in`, so a constant past the storage format's
 //! bounds is refused before its column is consulted (I63). A leading `-` is
 //! the constant's own (`doNegate`), and a `numeric` holds no negative zero.
@@ -19,7 +20,7 @@ pub(crate) enum Assigned {
     /// Its value, written as `COPY` text.
     Written,
     /// Refused by the server, its spelling written in its place, which is no
-    /// value of the column.
+    /// value the server would hold there.
     Refused,
     /// A value the restoring server gives, or that this build cannot say;
     /// nothing written.

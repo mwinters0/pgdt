@@ -50,10 +50,11 @@ use crate::options::QueryOptions;
 /// **It is installed only where no cap already implies it**: a batch's text
 /// is within its span (`RowBatcher`'s `bytes_in_batch`), so a `max_bytes` or
 /// `max_source_span` at or below the cut flushes first, and a default batch
-/// tests no byte cap. Where a caller lifted both, the cut holds: making the
-/// span cap mandatory under a ceiling would have a knob that bounds pinning
-/// bound correctness too, and leaving Arrow's panic to whoever lifts the cap
-/// is no refusal at all.
+/// over a `COPY` block tests no byte cap (a run's:
+/// [`RowBatcher::rows_written`]). Where a caller lifted both, the cut holds:
+/// making the span cap mandatory under a ceiling would have a knob that
+/// bounds pinning bound correctness too, and leaving Arrow's panic to
+/// whoever lifts the cap is no refusal at all.
 pub(crate) const OFFSET_CUT_BYTES: usize = i32::MAX as usize + 1 - LINE_BOUND;
 
 /// Whether an Arrow type holds `i32` offsets into a buffer a batch grows

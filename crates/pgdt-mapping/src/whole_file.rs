@@ -169,8 +169,9 @@ impl Mapped {
 /// maps — a data-level table's census and its data-level columns' statistics,
 /// and of a metadata-level table no census — and then
 /// **re-reads every block that lacks it** — one the cache already held,
-/// a metadata-level one among them, or one this run gathered too coarsely for
-/// a stated maximum ([`backfill_one`](crate::internal::backfill_one)) — never replacing what a
+/// a metadata-level one among them, one this run gathered too coarsely for
+/// a stated maximum, or a run a read could contradict, which keeps none
+/// (`KD193`) ([`backfill_one`](crate::internal::backfill_one)) — never replacing what a
 /// block holds with less, one at a time in file order through the
 /// same per-block step [`backfill_one`](crate::internal::backfill_one) takes, saving as it
 /// goes and charging the run's own account. The back-fill runs once the

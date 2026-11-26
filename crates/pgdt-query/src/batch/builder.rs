@@ -46,7 +46,8 @@ pub(crate) enum ColumnBuilder {
     Int16(Int16Builder),
     Int32(Int32Builder),
     Int64(Int64Builder),
-    /// `oid`, and nothing else: PostgreSQL's only unsigned integer type.
+    /// `oid`, and nothing else: PostgreSQL's other unsigned integers (`xid`,
+    /// `cid`, `xid8`) are held as text.
     UInt32(UInt32Builder),
     Float32(Float32Builder),
     Float64(Float64Builder),

@@ -1154,8 +1154,8 @@ PostgreSQL refuses has no such option: write the value you mean.
 Some columns have no type information available:
 
 - A `--data-only` dump has no DDL in it at all, so **every** column is
-  untyped. This is not an error; you get string columns and one diagnostic
-  explaining why.
+  untyped. This is not an error; you get string columns and, for each, a
+  diagnostic saying no DDL declared it.
 - A C-level base type (`CREATE TYPE x (INPUT = …, OUTPUT = …)`) tells us how the
   *server* parses the value, which tells us nothing about the value itself.
 

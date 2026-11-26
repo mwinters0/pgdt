@@ -286,11 +286,12 @@ pub struct EarlyStop {
     /// row — the bound never passed, or passed only there — which saved
     /// nothing.
     ///
-    /// **Measured from the end of the stopping row to the piece's limit, that
-    /// byte included**, or
+    /// **Measured from the end of the stopping row — in an `INSERT` run, of
+    /// the line holding it — to the piece's limit, that byte included**, or
     /// to the block's `\.` where the piece runs to it. A piece owns the row
     /// straddling its limit, whose rest past the limit is not counted, so this
-    /// is short of the unread bytes by at most that one row's tail per piece
+    /// is short of the unread bytes by at most that one row's tail per piece,
+    /// and in a run by the rest of the stopping tuple's line,
     /// and never counts a byte a skipped group's
     /// [`PlanNoteKind::StatisticsPruned`] `skipped_bytes` does: the two add.
     pub unread_bytes: Option<u64>,

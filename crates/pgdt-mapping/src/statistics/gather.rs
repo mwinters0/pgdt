@@ -26,7 +26,7 @@
 //! and each ordered column's first value, which the rows before the piece
 //! place their last value against ([`RowOrder`](self::order::RowOrder)).
 //!
-//! **Every observer charges what it holds to the pass's
+//! **Every observer gathering statistics charges what it holds to the pass's
 //! [`StatisticsAccount`](super::account::StatisticsAccount)** (`docs/design/decisions.md`, "D81"): a block's
 //! observer as [`Term::Gathering`](super::account::Term::Gathering), a piece's as [`Term::Pieces`](super::account::Term::Pieces), each
 //! dictionary's interning map as [`Term::Interned`](super::account::Term::Interned). What it holds is

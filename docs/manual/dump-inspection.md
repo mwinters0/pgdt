@@ -822,8 +822,9 @@ carved up in exactly the same way, so the two are one setting reached two ways:
 
 - **384 MiB comes off the top** for everything a buffer budget does not cover:
   threads, the allocator's own retention, the program itself. What is left is
-  the **read-buffer budget**, and that is the number every message below and
-  every `memory_bytes=` on stderr names.
+  the most the read buffers may spend; what the worker count settled below
+  spends of it is the **read-buffer budget**, and that is the number every
+  message below and every `memory_bytes=` on stderr names.
 - **The worker count is then held so that a fifth of the whole allowance, plus
   a further 256 MiB and the 320 MiB set aside for what the allocator keeps of
   what pgdt frees (below), is predicted to stay unspent**, because what kills
@@ -839,9 +840,9 @@ carved up in exactly the same way, so the two are one setting reached two ways:
   `parse` over a cache with statistics in it pays for them out of the same
   share, so a large cache means fewer workers — and where the count
   cannot fall, a plain dump or a single worker, a smaller read-buffer budget.
-  A `query` pays for them only while it maps what the cache does not yet
-  reach: the rows it then reads hold none of them, so that part is sized as if
-  the cache held no statistics at all.
+  A `query` pays for all of them only while it maps what the cache does not
+  yet reach: the rows it then reads are sized around the statistics of the
+  table it reads alone.
 - **What is left under that margin is what a gathering `parse`'s statistics
   may hold**, the cache's own included, and a block whose statistics will not fit
   it is skipped rather than gathered — see "`--statistics-level`: what `parse`
@@ -868,8 +869,8 @@ about 9 MB all told for an ordinarily compressed file. A file whose blocks do
 not leave room for all of that is read
 through the streaming decoder instead. That is still correct and still complete; what
 it costs is that reading *backwards* means decoding forward from the start of
-the block again, which `query` does routinely and `parse` does once, at the end
-of a scan, to collect the schema text it saves. A run that stops partway into a
+the block again, which `query` does routinely and `parse` does twice, after the
+opening schema and at the end of a scan, to collect the schema text it saves. A run that stops partway into a
 block — a `query` whose table ends there — also decodes the rest of that block
 before it finishes, because the block's integrity check covers all of it: a
 damaged block fails the run with a non-zero exit, even where the rows read out
@@ -1668,7 +1669,8 @@ simply has no blocks yet for the ones it did not reach.
 
 ## Everything else in the file: `--map`
 
-The table listing above only shows `COPY` blocks — the actual row data.
+The table listing above only shows the blocks holding rows — `COPY` blocks and
+`INSERT` runs, the actual row data.
 Everything else in the file (every `CREATE TABLE`, index, trigger,
 publication, comment block, and stretch of framing) is there too; `--map`
 lists all of it, in file order, instead of just the tables:
@@ -1767,7 +1769,7 @@ not keep:
 
 The file map's own `COPY` blocks each carry their `header`, an `address` —
 the `header_offset`, `data_offset`, `terminator_offset` and `end_offset`
-`--detail` prints — and a `record` of what reading their rows found: its
+`--detail` prints, and the `line` the header begins on — and a `record` of what reading their rows found: its
 `row_count`, its **`census`**, `null` for a
 block recorded at the metadata level and otherwise its `shapes`, one per
 column, and its `unrepresentable` counts, one `{format, engine}` pair per

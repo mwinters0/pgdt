@@ -596,7 +596,8 @@ impl PlannedBlock {
     /// Whether a row of the block has a field read: its batch decoding a
     /// column or its filter reading a term. A block reading none, and
     /// holding no sorted stop, streams a row that outgrows its chunk
-    /// (`reads_no_field`), so its lines are charged nothing ([`line_charge`]).
+    /// (`reads_no_field`), so a `COPY` block's lines are charged nothing
+    /// ([`line_charge`]), a run's being charged whatever it reads.
     pub(in crate::stream) fn reads_fields(&self) -> bool {
         self.field_targets.iter().any(Option::is_some) || self.filter.reads_fields()
     }

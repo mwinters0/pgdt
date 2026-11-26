@@ -2842,7 +2842,8 @@ one group size per minimum row count the density merge binds and doubling a
 row's width halves the volume; many short columns raise it, as does a
 bytewise-comparable column earning per-group bounds. The allowance is itself
 non-monotone in the container limit, being
-`margin_allowance(allowance) − budget`.
+`margin_allowance(allowance) − budget`, less what others drew, what the
+allocator retains and the readers' lines.
 
 Per-rep readings (s; peak RSS):
 - `COPY` block, metadata level: 0.411, 0.410, 0.418, 0.469, 0.417; 23.02 MiB, 23.12 MiB, 22.86 MiB, 23.19 MiB, 23.12 MiB
@@ -5587,7 +5588,7 @@ does not read the byte total back at all; that is `pgdt info --cache <cache>
 <!-- figure: preamble-prepass — reproduce with `cd scripts && uv run measure.py --figure preamble-prepass` -->
 
 `pgdt parse` and every cold query open with `preamble::scan_preamble`, which reads
-from byte 0 to the first `COPY` block or `INSERT` run. It is the one region that never polls
+from byte 0 to the first `COPY` block or `INSERT` run. It polls none of
 `map_file`'s cancellation (see `decisions.md`, "D26"), so "bounded by its own length" is the claim that has to hold.
 
 **koji: 63,333 bytes of 784,019,857,152** — 0.00000008 of the file. The whole

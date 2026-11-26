@@ -112,9 +112,11 @@ pub trait BlockRecordExt {
     /// it** — the back-fill's one rule (`docs/design/decisions.md`, "D170").
     /// A read that `gathered` replaces the census, every row having been
     /// read, so a gathering block is at the data level whether its
-    /// statistics fitted or not; a check alone records only that it
-    /// checked. A read that declined keeps the statistics the block held and
-    /// records the allowance beside them (D85); one that gathered replaces
+    /// statistics fitted or not — but for a run a read could contradict,
+    /// whose read holds no census (D182); a check alone records that it
+    /// checked and, in a run, the checkpoints it placed. A read that
+    /// declined keeps the statistics the block held and records the
+    /// allowance beside them (D85); one that gathered replaces
     /// them and clears an earlier decline. Each merges the fields it went
     /// past, told to or in a statement holding a `\v`
     /// ([`IgnoredRefusals::merge`]), as a gathering read of an `INSERT`
@@ -163,8 +165,9 @@ impl BlockRecordExt for BlockRecord {
             Some(replaced)
         } else {
             // A check alone gathered nothing and declined nothing, and
-            // records only that it checked; a gathering read of a run keeping
-            // nothing kept the fields it went past (D182).
+            // records nothing past its check and checkpoints; a gathering
+            // read of a run keeping nothing kept the fields it went past
+            // (D182).
             if gathered {
                 gone_past(self);
             }
@@ -323,7 +326,8 @@ impl ThroughRoot<'_> {
 }
 
 /// **A partition whose rows are written through its root by `INSERT`
-/// runs naming no columns, in another column order than the root's**
+/// runs naming no columns, or the root's in its order, in another column
+/// order than the root's**
 /// ([`DumpIndex::reordered_partitions`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReorderedPartition<'a> {

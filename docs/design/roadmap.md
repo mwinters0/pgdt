@@ -1110,11 +1110,12 @@ corner-avoidance depth. It runs before P24, whose grilling settles the
 embedder surface both bindings stand on. It runs after the archive phases, so
 the open it moves covers their sources. What is written twice today:
 
-- **Planning is three calls that nothing ties together.** Each front end calls
-  `Table::line_charge(read, &options)`, resolves an `Arrangement` with the
-  answer, then calls `Table::plan(read, options, &arrangement)`
-  (`crates/pgdt/src/query.rs`, `crates/datafusion-pgdump/src/table.rs`).
-  Nothing binds the first call's options to the third's, and leaving out the
+- **Planning is four calls that nothing ties together.** Each front end calls
+  `Table::line_charge(read, &options)` and `Table::reader_charge(read,
+  &options)`, resolves an `Arrangement` with the answers, then calls
+  `Table::plan(read, options, &arrangement)` (`crates/pgdt/src/query.rs`,
+  `crates/datafusion-pgdump/src/table.rs`). Nothing binds the first calls'
+  options to the last's, and leaving out the
   first still compiles. The sequence also repeats work. `line_charge` and
   `plan` each run `plan_table` and `prune_blocks`, `held_line` prunes a third
   time under an allowance, and `schema`, `summary` and `divergences` each plan
@@ -1140,7 +1141,8 @@ the open it moves covers their sources. What is written twice today:
   is narrower than the `Remedy` D107 rejects, and does not reopen it.
 - **The note channels' adapters.** There are six channels, deliberately
   (D59). The provider adapts them to a `DiagnosticSink` through three wrappers
-  in `report.rs`, and `pgdt` uses five `announce_*` functions. These adapters
+  in `report.rs`, and `pgdt` uses the four `announce_*` functions in
+  `query.rs`. These adapters
   are what a third embedder would copy.
 
 What it must also decide:
@@ -1193,8 +1195,8 @@ What it inherits:
   D40 fuses `builtin_scalar`'s two answers, and D43 refuses widening its tuple.
   The grilling reads both before choosing a shape.
 - **The row path stays a closed-enum match**, with no dynamic dispatch added,
-  and `field_key`, the slice reader the batch and the order key read with
-  (P40), keeps a monomorphic entry. Scalar keying has six entry points for two
+  and `field_key`, the slice reader the order key and the row filter read
+  with (P40), keeps a monomorphic entry. Scalar keying has six entry points for two
   real parameters (`order_key`, `field_key`, `read_key`, `literal_key`,
   `special_order_key`, `ValueKey`), and only `nested_key` and `ValueKey`'s
   private `read` take a `Side`. They
@@ -1242,7 +1244,7 @@ reads. A parse streams only the types a dump's long fields hold and collects
 such a scalar's text, and such a container's field, whole, drawing it from the
 ledger ([`decisions.md`](decisions.md), "D138", "D144"). It is wanted only when a dump needs it, and what
 that dump is decides its scope. Its first question is the hot path's: a push
-machine in place of the slice reader `field_key` and the batch read with was
+machine in place of the slice reader `field_key` and the batch's `append_typed` read with was
 measured to cost every short value. Sketched to corner-avoidance depth. The
 facts are in [its inbox](roadmap-P40-every-reader-streams-inbox.md).
 

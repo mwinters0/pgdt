@@ -120,7 +120,8 @@ impl Recorder {
     /// every host's tests (`docs/design/decisions.md`, "D169").
     ///
     /// **A block whose observer met a field PostgreSQL refuses fails**, with
-    /// [`pgdt_core::Error::FieldRefused`] naming `header`'s table and column,
+    /// [`pgdt_core::Error::FieldRefused`] naming `header`'s table and column
+    /// ([`pgdt_core::Error::NullRefused`] where the field is a NULL),
     /// so a pass pushes no span for it (`roadmap.md`, "A literal is
     /// guaranteed in `*_out`'s form and never read past `*_in`'s"). An
     /// `INSERT` run's has failed as its statement closed

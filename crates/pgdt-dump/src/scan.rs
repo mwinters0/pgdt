@@ -953,9 +953,10 @@ impl Scanner {
         }
     }
 
-    /// **The columns the open run lists**, in its order, once a tuple has
-    /// been written for it: those its first such tuple founded
-    /// ([`RunEnd::columns`]). `None` outside a run.
+    /// **The columns the open run lists**, in its order: those its first
+    /// written tuple founded ([`RunEnd::columns`]), its table's declared ones
+    /// before it. `None` outside a run, and in a run of no statement whose
+    /// table nothing declares.
     pub fn run_columns(&self) -> Option<Vec<String>> {
         match &self.state {
             State::InRun(run) => run.columns(),

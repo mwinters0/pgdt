@@ -23,10 +23,10 @@ parse` command that would build it. So `pgdt parse` first, once per dump; see
 [dump inspection](dump-inspection.md). The cache is looked for where `pgdt`
 writes it — beside a local dump, and in the working directory for a URL.
 
-**A refusal ends with its remedy in parentheses**, in the words of whatever
-attached the dump — a `--source` suffix such as `:strings`, or a `pgdump.`
-option such as `'pgdump.schema_mode' 'strings'` — or the `pgdt` command that
-is one, at registration, from `-c` and `-f`, and in the REPL alike.
+**A refusal ends with its remedy in parentheses** where it has one, in the
+words of whatever attached the dump — a `--source` suffix such as `:strings`,
+or a `pgdump.` option such as `'pgdump.schema_mode' 'strings'` — a setting
+such as `SET pgdump.memory`, or the `pgdt` command that is one, at registration, from `-c` and `-f`, and in the REPL alike.
 
 **Run as a container's init process** — `docker run image pgdt sql …`
 makes it one — it exits 128 plus the number of any
@@ -176,7 +176,7 @@ warning: shop.logs.events: a memory budget of 0 byte(s) is less than the 8388608
 the allowance and whether `pgdump.memory` stated it, a memory limit's file
 did, or half of what was free; what `--memory-limit` granted DataFusion's own
 operators; what is set aside for the allocator; what the attached dumps'
-caches hold; and what queries still
+statistics hold; and what queries still
 running had taken, and kept for the longest line each reads and its
 readers' rows. Then it names the settings that would change what the warning reports for this dump and
 this budget, each as you would `SET` it, and no other: `pgdump.memory` where a larger allowance raises the budget, with
@@ -281,8 +281,8 @@ it, and the 320 MiB pgdt sets aside for what its allocator keeps of what it free
 so the scans never count on memory already spoken for. `SET pgdump.memory` states
 the allowance instead ([below](#scan-settings)). A query whose longest line
 one reader could not hold under that allowance — once the attached dumps'
-statistics, the longest lines of the queries still running and the
-allocator's 320 MiB are set aside, though not the `--memory-limit` — is refused before it reads, naming
+statistics, the budgets and longest lines of the queries still running and
+the allocator's 320 MiB are set aside, though not the `--memory-limit` — is refused before it reads, naming
 where the line starts, the bytes it needs and what was set aside.
 
 **A query reading long lines through fewer readers than `target_partitions`
@@ -294,7 +294,7 @@ the planning warning names takes that repartitioning out of the plan.
 
 ## Scan settings
 
-What `pgdt query` takes as flags, this shell takes as settings, set with `SET`
+Two of the flags `pgdt query` takes, this shell takes as settings, set with `SET`
 like DataFusion's own — in the REPL, by `-c`, or in an `--rc` file — and
 listed by `SHOW ALL`:
 

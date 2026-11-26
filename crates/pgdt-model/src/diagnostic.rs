@@ -211,7 +211,8 @@ pub enum DiagnosticKind {
         partitions: Option<Vec<String>>,
     },
     /// A partition's rows are written through its root `root` by `INSERT`
-    /// runs naming no columns, at `header_offsets`, where the partition
+    /// runs naming no columns, or the root's in its order, at
+    /// `header_offsets`, where the partition
     /// declares its columns in another order than the root: `pg_dump` lists
     /// its values in `partition_columns`' order under the root's name (I101),
     /// and a read takes them in `root_columns`', as a restore does — a value a

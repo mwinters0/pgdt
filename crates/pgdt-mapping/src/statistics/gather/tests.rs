@@ -224,8 +224,8 @@ fn gathered_serially(block: &RandomBlock, sizing: Sizing) -> BlockStatistics {
 
 /// `block` handed to pieces cut at random, sized by `sizing`, folded in file order a window
 /// of pieces at a time — made before any of them is folded, as the leader
-/// makes them — with an empty piece now and then and one left unfolded
-/// past the block's end. Answers the statistics, and how many cuts fell
+/// makes them — with an empty piece now and then, and now and then one left
+/// unfolded past the block's end. Answers the statistics, and how many cuts fell
 /// inside a group.
 fn gathered_in_pieces(
     rng: &mut Rng,
@@ -667,7 +667,8 @@ fn a_refusal_is_numbered_by_its_row_in_the_block_however_it_was_cut() {
 
 /// **A piece made before its block declined refuses, numbered past every
 /// row before it**, the rows of the pieces that declined among them: a
-/// declined observer reads no field, and counts its rows all the same.
+/// declined observer checking nothing reads no field, and counts its rows all
+/// the same.
 #[test]
 fn a_refusal_past_a_decline_counts_the_declined_rows() {
     let (lines, offsets) = refusing_block(10, &[8]);

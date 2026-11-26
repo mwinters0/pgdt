@@ -7,7 +7,7 @@
 //! by one dump attached twice; `pgdt info --json` stating what a
 //! TimescaleDB database's catalog concludes, and its listing opening with the
 //! logical model, a hypertable's chunks folded under it; and a table reaching
-//! an `INSERT` run refused by name by both.
+//! an `INSERT` run read by both.
 
 mod common;
 

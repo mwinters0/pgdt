@@ -104,15 +104,15 @@ Reopens: an identity that must outlive its process. Code: `pgdt_model::BlockId`.
 tests and `tests/pruning.rs`, which key on it.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
-`Block` holds what it holds rows of (`header`, `partition_root`), where it is (`BlockAddress`, four offsets,
-`BlockId` from the header's) and what a pass found (`BlockRecord`): count, census, statistics, refusals, recorded rows,
-longest line, each offset in it from the block's data, so a record means the same at any address. The record is behind
-an `Arc`: a map, a table's read or a plan copies a reference, and the two that change one, the back-fill and a query's
-census over a metadata-level table, copy it on write (`Arc::make_mut`). A replay's segment holds header and address
-alone; a dynamic filter takes the record of the block it enters from its plan, by id. An `INSERT` run is one too.
-Rejected: one struct holding all three, which an address that is not a file offset, or a run's rows, would each have to
-carve; a record unshared, every clone copying its census; a segment holding the block, every cut copying it. Code:
-`pgdt_model::Block`. Evidence: `pgdt-query`'s `a_replay_holds_no_block_s_statistics`.
+`Block` holds what it holds rows of (`header`, `partition_root`), where it is (`BlockAddress`, its id the header's) and
+what a pass found (`BlockRecord`), each offset in it from the block's data, so a record means the same at any address.
+The record is behind an `Arc`: a map, a table's read or a plan copies a reference, and the three that change one, the
+back-fill, a query's census over a metadata-level table and the cache dropping statistics it loaded, copy it on write
+(`Arc::make_mut`). A replay's segment holds header and address alone; a dynamic filter takes the record of the block it
+enters from its plan, by id. An `INSERT` run is one too. Rejected: one struct holding all three, which an address that
+is not a file offset, or a run's rows, would each have to carve; a record unshared, every clone copying its census; a
+segment holding the block, every cut copying it. Code: `pgdt_model::Block`. Evidence: `pgdt-query`'s
+`a_replay_holds_no_block_s_statistics`.
 
 ### D169 One recorder takes a block's rows, a held row split once, and a piece observes rows alone
 `Recorder` holds what a pass records of a block — census and unrepresentable count (D96), observer, rows as text — and
@@ -189,7 +189,7 @@ I71's bound; each statement's layout persisted; a finer group read on from the c
 windowed by its `gcd` with the spacing. Code: `Run::next_tuple`, `open::run_group_size`. Evidence:
 `every_pass_records_each_run_s_checkpoints`, `a_parse_places_a_run_s_checkpoints_at_the_size_it_gathers_it_at`.
 
-### D182 A run's rows reach a recorder at its first written row; one a read could contradict keeps none, a `\v` one all
+### D182 A run's rows reach a recorder at its first written row; one a read could contradict keeps only its refusals, a `\v` one all
 `OpenRun` hands each written tuple's row to a `Recorder` `open` builds as a block's (D170), at the run's first written
 row or its end. Its observer goes past each refused field, held with its statement, whose end raises the first (D183),
 forgets them where no read takes it, or keeps them apart where it holds a `\v` (`vertical_tab_refusals`). A run holding

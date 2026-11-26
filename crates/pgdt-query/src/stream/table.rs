@@ -101,8 +101,8 @@ impl<'a> TableStream<'a> {
     /// What the early stop did in each block this stream replays with one
     /// planned ([`EarlyStop`]), in file order — **found while rows are read,
     /// so reported after the fact** where [`Self::plan_notes`] is settled
-    /// before. Complete once the stream is drained; from the first poll every
-    /// block with a stop planned has an entry, one not yet read holding `None`
+    /// before. Complete once the stream is drained; once it has yielded a
+    /// batch every block with a stop planned has an entry, one not yet read holding `None`
     /// as one whose stop saved nothing does, and before it nothing. A block with no stop
     /// planned has no entry: the filter requires no bound its sort order
     /// closes, or statistics were not used — unless a [`DynamicFilter`](crate::stream::replay::dynamic::DynamicFilter)'s
@@ -146,7 +146,7 @@ impl<'a> TableStream<'a> {
     /// sub-stream and always emitting the lowest of these offsets re-assembles
     /// the serial order. It is a *start*, not the end [`Self::resume_token`]
     /// reports. A batch carrying no rows — reachable only through a `max_rows`
-    /// or `max_bytes` of 0 — reports the scanner's position instead, so the value is monotone
+    /// or `max_bytes` of 0 — reports where its next row starts instead, so the value is monotone
     /// within a sub-stream either way.
     pub fn batch_source_offset(&self) -> u64 {
         *self.batch_offset.lock().unwrap()

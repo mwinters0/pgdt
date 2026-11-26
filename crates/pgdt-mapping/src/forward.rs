@@ -632,8 +632,9 @@ pub async fn map_forward(
     ctx.watch.finish(source).await?;
     ctx.save(index).await?;
     // The true end of the file, as opposed to the early
-    // `Ok(MapStop::Reached)`s above: one for a map already there, three
-    // stopping a query at its settled target.
+    // `Ok(MapStop::Reached)`s above: two before the scan, for a map already
+    // there or a target it already settles, and three stopping a query at
+    // its settled target.
     tracing::info!(bytes = size, reached_eof = true, "scan complete");
     Ok(MapStop::Reached)
 }
