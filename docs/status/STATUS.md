@@ -168,12 +168,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **The `allocator` table's `parse` row is its own reading, no longer borrowed from `scan-throughput-warm`** (`M319`).
-  `M319` runs each `scan-throughput-*` table in `STATISTICS_MEMORY`'s 2g container, the `allocator` table's legs
-  stay in the register's 512 MB, and a reference cell taken under another discovered allowance than its legs sets one
-  budget beside another — the reason `M319` keeps a throughput table at one allowance. So `register._ALLOCATOR_SHAPES`'
-  `parse` row names no source (`scripts/measurement/test_borrowing.py`,
-  `test_the_allocator_s_reference_runs_in_its_legs_container`), and `scan-throughput-warm`, in no borrow edge now, may
-  publish from a sitting of its own, `8.7`'s included. Reconsidering: run the allocator's `parse` row on every leg at
-  2g, a `RunSpec.memory` on both sides keeping the borrow and the entanglement, the table then holding two containers.
