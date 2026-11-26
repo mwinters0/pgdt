@@ -257,6 +257,14 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
         // empty report rather than a truncated one.
         // A stop inside the statistics back-fill leaves the map
         // whole, and only the same statistics flags pick it up again.
+        // deficiency: KD200 — an interrupt `map_file` returns from its
+        // forward pass with the map already complete (`KD178`'s paths: in a
+        // block or run ending the file, or in a fetched gzip first pass's
+        // end-of-file finish) reports no back-fill, `checked` zero, so this
+        // arm tells any parse, a non-strict one included, it was
+        // "interrupted after checking 0 block(s) no strict parse had
+        // checked". **(c) unowned**; promoted by a user misled by it. The
+        // fix is `Mapped` saying which pass the interrupt stopped.
         if complete && run.lacking_statistics == 0 {
             eprintln!(
                 "interrupted after checking {} block(s) no strict parse had checked — the \

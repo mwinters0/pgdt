@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD199 -->
+rather than being deleted. <!-- deficiency-watermark: KD200 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -666,3 +666,9 @@ than reading as a phase nobody has sliced.
   line after one opens a run where psql sends one statement. No `pg_dump`
   writes one. **(c) unowned**; promoted by a hand-written dump reaching a
   user with one. Detail: `crates/pgdt-dump/src/insert/statement.rs`.
+
+- **KD200** — `pgdt parse` interrupted in its forward pass once the map is
+  complete — in a block or run ending the file, or a fetched gzip first
+  pass's end-of-file finish — says it was interrupted after checking 0
+  blocks no strict parse had checked, whatever its mode. **(c) unowned**;
+  promoted by a user misled by it. Detail: `crates/pgdt/src/parse.rs`.

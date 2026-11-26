@@ -101,6 +101,7 @@ short of what `:strings` emits; sizing `:strings` by bounds and type widths, an 
 A column whose type cannot hold every value counts them per group and bounds and orders the values it holds; a group
 holding one past a tier also keeps that tier's extremes apart, allocated at its first such value, and its block that
 tier's order, so a `StatisticsView` folds in the tiers it takes, exactly across pieces and merges (D82), believed only
-under D78's DDL. Every value PostgreSQL admits keys, a timestamp from PostgreSQL's epoch (I49). Rejected: every value's
-bounds and the count alone; a set per view per column from its first row; an `i128` timestamp key from 1970. Code:
-`gather::bounds::KeyedGroup`, `gather::order::ViewOrders`. Evidence: `each_view_bounds_and_orders_the_values_it_takes`.
+under D78's DDL. The key space holds a key for every value PostgreSQL admits, a timestamp's from PostgreSQL's epoch
+(I49). Rejected: every value's bounds and the count alone; a set per view per column from its first row; an `i128`
+timestamp key from 1970. Code: `gather::bounds::KeyedGroup`, `gather::order::ViewOrders`. Evidence:
+`each_view_bounds_and_orders_the_values_it_takes`.
