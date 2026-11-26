@@ -132,7 +132,7 @@ holds each row's contract.
 - [x] **8.13** A row's excess recorded and carved (`KD197`): each run's largest row excess — the most a row it writes passes twice its tuple by, at that tuple's `(` — recorded in the map beside its longest line by every pass that maps it (a cache-format bump), and a query's plan charging it read as its line beside the block's longest line (D160, D188); pinned by tests, no figure re-taken — [notes](../design/roadmap-P8.13-row-excess-notes.md)
 - [x] **8.13.2** A row's excess drawn (`KD197`): sized from a lexed tuple holding an `X''` string, a bare number with an exponent or, in a run whose columns hold an object-identifier class, a negative one, and drawn at the `)` closing it, before it is written, held or within its chunk, what its reader holds and the excess drawn for the tuple, a draw that would wait giving up the chunk and what it carries and reading again from the tuple's `(` (D158), by every read loop that draws; pinned by tests, no figure re-taken — [notes](../design/roadmap-P8.13.2-excess-draw-notes.md)
 - [x] **8.13.1** A line's rows carved (`KD197`): the rows a line within its chunk writes, at twice the chunk term read as the line at its query's factor (D187), each reader's term where a query reads a run's block (`Table::reader_charge`), no run's line charge less, and the arrangement carving it for each reader but the line's (`ArrangementRequest::reader_charge`) at `pgdt query` and the provider, not left to the reserve; pinned by tests, no figure re-taken — [notes](../design/roadmap-P8.13.1-reader-term-notes.md)
-- [ ] **8.13.3** A line's rows drawn (`KD197`): the term `8.13.1` carves the least a reader draws while it reads a run, a held line's charge passing it, by every read loop that draws, a pass's and a replay's; pinned by tests, no figure re-taken
+- [ ] **8.13.3** A line's rows drawn (`KD197`): the term `8.13.1` carves the least a reader draws while it reads a run, a held line's charge passing it, by every read loop that draws, a pass's and a replay's, a chunk absorbed outside a run stopping at the first run opening line it meets to draw it (the 2026-11-26 history entry, "8.13.1 split: the carve, then the draw"); pinned by tests, no figure re-taken
 - [ ] **8.6** A profile of a run's mapping pass, units held past a chunk among its input: `insert_held`, `insert_run`'s rows with tuples held past a chunk among them, and both inputs read by `--count-pair`'s run rows and `--profile-recipe`'s run block — **the instrument landed; the profile remains**, its command in the [notes](../design/roadmap-P8.6-run-profile-notes.md)
 - [ ] **8.6.1** `KD9`'s first cut: a run's statement scan leaving the parenthesis count to its tuple reader, priced by `--count-pair`
 - [ ] **8.6.2** `KD9`'s second cut: a run's `INSERT INTO <table>` prefix crossed once, not matched (`Run::continues`) before the reader lexes it, priced by `--count-pair`
@@ -168,19 +168,4 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`8.13.1` split into the carve and `8.13.3`, the draw, and how a
-  reader knows it reads a run is left to the draw's round.** The call: the
-  query plan's carve (D190) landed alone, additive, as `8.13` landed its record
-  and carve before `8.13.2`'s draw, because the draw reworks `draw_absorbing`,
-  which every read loop shares (2026-11-26 history entry). What the maintainer
-  is asked to decide before `8.13.3`: a reader meets a run only once its
-  scanner has read the `INSERT INTO` line, so a run opening inside a chunk
-  writes that chunk's rows before any absorb can draw for them. Options: the
-  scanner stopping at a run's opening line where its loop draws, as it stops
-  at a sized tuple (D189) — recommended, exact and paid once a run; drawing the
-  term for any chunk an `INSERT INTO ` line opens outside a block, a search over
-  the DDL a `COPY` dump's pass then pays; or that chunk left uncharged, a
-  `KD197` remainder. Reconsidering the split itself changes nothing landed:
-  the carve is what the draw would carve.
 
