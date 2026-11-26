@@ -179,6 +179,12 @@ ALLOCATOR_SHARES: tuple[runspec.Shared, ...] = tuple(
 #: crosses only between figures in one container. A plain source's serial
 #: budget is the library's default in either (`Parallelism::fit`), so the
 #: reserve this row subtracts is the same quantity.
+#:
+#: *Rejected:* this spec alone in the register's container, borrowed — an edge
+#: manufactured to drop a number the container already makes a second
+#: measurement, confining the figure to a stamped sweep; and the stated axis in
+#: the register's container, below what `PARALLEL_HEADROOM` sizes its
+#: largest budget at.
 _RESERVE_BASELINE = runspec.RunSpec("pgdt", "control", "parse-rss", "warm", "plain, serial default")
 
 #: The read path a gzip `parse` adds to `READ`: the deflate adapter, its first

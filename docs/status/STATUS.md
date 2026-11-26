@@ -168,16 +168,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`reserve`'s serial baseline is its own reading, no longer borrowed from `peak-rss`** (`M321`). A spec stating no
-  limit is keyed without one, so a borrow under `peak-rss`'s key runs only in the register's 2g, while `reserve` runs
-  in `PARALLEL_MEMORY`; the edge is dropped (`register._RESERVE_BASELINE`), and `reserve`, in no borrow edge now, may
-  publish from a sitting of its own. A plain serial scan resolves the library's default budget in either container
-  (`Parallelism::fit`), so the baseline's subtraction is the same quantity. Reconsidering: run `reserve`'s stated axis
-  in the register's container, which its largest stated allowance fits, keeping the borrow and the entanglement; that
-  re-takes the stated axis under another limit.
-- **`statistics-gathering`'s `control` metadata leg is `peak-rss`'s `control` run, taken twice** (`M321`). With both
-  in the register's 2g, `parse-statistics-metadata-rss` and `parse-rss` over `control` are one argv, input and
-  container; the leg stays its own (`shapes.STATISTICS_FAMILY`), a borrow standing `statistics-gathering` in an edge
-  that confines it to a stamped sweep. Reconsidering: borrow it, as the `allocator` review ruled one number per
-  measurement outweighs a shared sitting — a `Shared` onto `peak-rss`, the renderer reading that cell from it.
