@@ -899,7 +899,7 @@ fn a_run_s_end_states_its_longest_hold() {
 }
 
 /// **A run's end states its largest row excess** (`docs/design/decisions.md`,
-/// "D188"; `KD197`), wherever a chunk boundary falls: the most a row it
+/// "D188"), wherever a chunk boundary falls: the most a row it
 /// wrote passes [`RUN_ROW_FACTOR`] times its tuple by — an `X''` string's
 /// four bytes a hex digit, a bare number's every digit — at that tuple's
 /// `(`, the earliest of two as large, a tuple among others on its line

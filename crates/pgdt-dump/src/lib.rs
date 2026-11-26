@@ -42,7 +42,7 @@ pub mod internal {
     pub use crate::scan::{
         ChunkCarry, ChunkPass, Drawing, FieldFold, GivenUp, LineMapping, Passes, PieceEndings,
         RUN_ROW_FACTOR, RowEnding, ScannerExt, StreamedLine, announce_read_loop, draw_absorbing,
-        held_charge,
+        held_charge, line_rows,
     };
     /// [`ReadOptions`](crate::ReadOptions) at a line bound, or a run's
     /// checkpoints at a spacing, a test states.

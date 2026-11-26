@@ -653,9 +653,3 @@ than reading as a phase nobody has sliced.
   parse, the one mapping it included, nothing in its record saying its rows
   were read. **(c) unowned**; promoted by such runs slowing a parse over a
   complete cache. Detail: `crates/pgdt-mapping/src/backfill.rs`.
-
-- **KD197** — the rows a run writes for the tuples a line within its chunk
-  closes are held until its chunk's events run out, up to twice the line but
-  for a row's excess, which is drawn (D189); a query's plan carves them for
-  each reader (D190), but no reader draws them while it reads. **(b) owned by
-  P8**: 8.13.3. Detail: `crates/pgdt-dump/src/scan/run.rs`.

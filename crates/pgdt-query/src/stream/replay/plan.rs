@@ -17,7 +17,7 @@ use pgdt_codec::{
 use pgdt_core::BlockHeader;
 use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
-use pgdt_dump::internal::{RUN_ROW_FACTOR, held_charge};
+use pgdt_dump::internal::{held_charge, line_rows as rows_of};
 use pgdt_io::{ByteRangeSource, Parallelism, Partitioning};
 use pgdt_model::{
     ArrayShape, Block, BlockId, DumpMetadata, Unrepresentable, UnrepresentableTier, union_census,
@@ -269,7 +269,7 @@ pub(in crate::stream) fn held_line(
 
 /// **The rows each reader of a read of `matches` holds while it reads**:
 /// where the read holds an `INSERT` run's block, the rows a line within its
-/// chunk writes, at most [`RUN_ROW_FACTOR`] times the chunk term but for a
+/// chunk writes ([`rows_of`]), at most twice the chunk term but for a
 /// row's excess (D189), read as its line at the query's factor, as a held
 /// line's rows are (D187); nothing where it holds none, a `COPY` row being
 /// its line (`docs/design/decisions.md`, "D190"). What a plan carves for
@@ -293,7 +293,7 @@ pub(in crate::stream) fn reader_charge(
 /// The rows a line within its `chunk` writes of a run, read as its line
 /// under the query's `factor` ([`reader_charge`]).
 fn line_rows(factor: Option<Factor>, chunk: usize) -> u64 {
-    charged(factor, (chunk as u64).saturating_mul(RUN_ROW_FACTOR))
+    charged(factor, rows_of(chunk))
 }
 
 /// **The blocks of `matches` whose rows a read holds** ([`line_charge`]): not

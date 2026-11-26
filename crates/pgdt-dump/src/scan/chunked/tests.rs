@@ -1231,7 +1231,7 @@ fn a_run_s_held_line_is_charged_with_its_rows() {
 }
 
 // A row's excess drawn before it is written (`docs/design/decisions.md`,
-// "D189"; `KD197`): a read loop drawing on a ledger stops at a tuple whose
+// "D189"): a read loop drawing on a ledger stops at a tuple whose
 // row passes `RUN_ROW_FACTOR` times it, draws the excess at its `(`, and
 // reads it again from there, handing out what a loop drawing nothing does.
 
@@ -1285,24 +1285,30 @@ fn read(file: &[u8], chunk_size: usize, draws: bool) -> (Vec<String>, Vec<Excess
         }
         let mut chunk = chunked.next_chunk_of(file).unwrap();
         while let Some(event) = chunk.next_event().unwrap() {
-            events.push(match event {
-                Event::RunStart(start) => {
-                    chunk.declare_run(declared(&start.qualified_name()));
-                    format!("RunStart({start:?})")
-                }
-                Event::RunTuple(tuple) => {
-                    let row = match chunk.run_row().expect("a tuple's row") {
-                        Ok(row) => String::from_utf8(row.raw.to_vec()).unwrap(),
-                        Err(unwritten) => format!("{unwritten:?}"),
-                    };
-                    format!("{tuple:?} {row}")
-                }
-                other => format!("{other:?}"),
-            });
+            events.push(rendered(&mut chunk, event));
         }
         if chunked.at_end() {
             return (events, drawn);
         }
+    }
+}
+
+/// `event` as [`read`] hands it out — a tuple's with its row — a run's
+/// start declared to `chunk` as [`declared`] says.
+fn rendered(chunk: &mut ChunkEvents<'_>, event: Event<'_>) -> String {
+    match event {
+        Event::RunStart(start) => {
+            chunk.declare_run(declared(&start.qualified_name()));
+            format!("RunStart({start:?})")
+        }
+        Event::RunTuple(tuple) => {
+            let row = match chunk.run_row().expect("a tuple's row") {
+                Ok(row) => String::from_utf8(row.raw.to_vec()).unwrap(),
+                Err(unwritten) => format!("{unwritten:?}"),
+            };
+            format!("{tuple:?} {row}")
+        }
+        other => format!("{other:?}"),
     }
 }
 
@@ -1351,10 +1357,11 @@ fn a_loop_drawing_a_row_s_excess_stops_at_its_tuple_and_reads_as_one_drawing_non
 }
 
 /// **A row's excess is drawn at its tuple's `(` before the row is written**,
-/// charged as a line its reader reads, and a draw that waits drops the chunk
-/// and reads it again from there: a reader on a ledger whose room an earlier
-/// line holds waits there, is admitted once that line is done, and hands out
-/// what a loop drawing nothing does (`docs/design/decisions.md`, "D189").
+/// charged as a line its reader reads beside its line's rows, and a draw that
+/// waits drops the chunk and reads it again from there: a reader on a ledger
+/// whose room an earlier line holds but for the rows waits there, is admitted
+/// once that line is done, and hands out what a loop drawing nothing does
+/// (`docs/design/decisions.md`, "D189", "D191").
 #[test]
 fn a_row_s_excess_is_drawn_at_its_tuple_and_a_draw_that_waits_reads_it_again() {
     use pgdt_io::{Admission, Allowance, Arrangement, ArrangementRequest};
@@ -1375,13 +1382,16 @@ fn a_row_s_excess_is_drawn_at_its_tuple_and_a_draw_that_waits_reads_it_again() {
         reached: std::sync::atomic::AtomicBool::new(false),
         read: std::sync::atomic::AtomicUsize::new(0),
     };
-    // A ledger of no room, as `a_held_line_waits_behind_an_earlier_one_…`
-    // builds, an earlier line holding it.
+    // A ledger of room for an earlier line's byte and the run's line rows,
+    // the earlier line holding its byte.
+    let rows = line_rows(chunk_size);
     let (allowance, request) =
         (Allowance::Stated(1 << 30), ArrangementRequest::recommended(1, None));
-    let drawn = Arrangement::resolve(&allowance, request).ledger().capacity().unwrap();
+    let room = Arrangement::resolve(&allowance, request).ledger().capacity().unwrap();
+    let drawn = room - (1 + rows);
     let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request });
     let ledger = ledger.ledger().clone();
+    assert_eq!(ledger.capacity(), Some(1 + rows));
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let mut cx = Context::from_waker(Waker::noop());
     let held = std::pin::pin!(earlier.draw(0, 1)).as_mut().poll(&mut cx);
@@ -1420,11 +1430,133 @@ fn a_row_s_excess_is_drawn_at_its_tuple_and_a_draw_that_waits_reads_it_again() {
     assert!(waited, "the reader waited behind the earlier line");
     assert_eq!(events, reference);
     // What the ledger lends as each chunk is absorbed: the earlier line's
-    // alone, the reader drawing nothing, then the excess, the earlier line
-    // done.
-    assert_eq!(charges, [(None, 1), (Some(start as u64), excess)]);
+    // alone, the reader drawing nothing outside the run; beside it the run's
+    // line rows, the chunk beginning at its opening line; then the rows and
+    // the excess, the earlier line done.
+    assert_eq!(charges, [(None, 1), (None, 1 + rows), (Some(start as u64), rows + excess)]);
     // The whole file, then the chunk from the tuple's `(` read again once the
     // draw was admitted, the one it waited with dropped.
     let read = source.read.load(std::sync::atomic::Ordering::SeqCst);
     assert_eq!(read, file.len() + (file.len() - start), "the chunk at its `(` read again");
+}
+
+/// A dump of two runs about a `COPY` block, statements outside both, no line
+/// longer than 48 bytes.
+fn runs() -> Vec<u8> {
+    "SET x = 1;\n\
+     INSERT INTO public.a VALUES (1, 'x');\n\
+     INSERT INTO public.a VALUES (2, 'y'), (3, 'z');\n\
+     \n\
+     COPY public.c (a) FROM stdin;\n1\n2\n\\.\n\
+     \n\
+     SET y = 2;\n\
+     INSERT INTO public.b VALUES (4);\n\
+     \n\
+     SET z = 3;\n"
+        .as_bytes()
+        .to_vec()
+}
+
+/// **A loop that draws stops at a run's opening line where it drew no rows
+/// for the chunk, at most once a chunk, and reads as one drawing nothing**,
+/// wherever a chunk boundary falls: every chunk handing out a run's tuple
+/// is one its loop drew the run's line rows for, the first drawn for after
+/// one that was not standing at an `INSERT INTO` line — a stop's, or one
+/// its carry holds the start of — and a chunk reading the whole file stops
+/// once, at the first run, the second read under the rows drawn for it
+/// (`docs/design/decisions.md`, "D191").
+#[test]
+fn a_drawing_loop_stops_at_a_run_s_opening_line() {
+    let file = runs();
+    let first = file.windows(6).position(|w| w == b"INSERT").unwrap() as u64;
+    for chunk_size in [1usize, 3, 7, 16, 64, 4096] {
+        let (reference, _) = read(&file, chunk_size, false);
+        let mut chunked =
+            ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size)).drawing();
+        let (mut events, mut chunks) = (Vec::new(), Vec::new());
+        loop {
+            let (at, drawn) = (chunked.scanner().held_from(), chunked.carry.writes_rows());
+            let mut chunk = chunked.next_chunk_of(&file).unwrap();
+            let mut tuples = false;
+            while let Some(event) = chunk.next_event().unwrap() {
+                tuples |= matches!(event, Event::RunTuple(_));
+                events.push(rendered(&mut chunk, event));
+            }
+            assert!(drawn || !tuples, "chunk_size {chunk_size}: a tuple at {at} undrawn");
+            chunks.push((at, drawn));
+            if chunked.at_end() {
+                break;
+            }
+        }
+        assert_eq!(events, reference, "chunk_size {chunk_size}");
+        // A chunk drawing no rows whose next is drawn for, its scanner
+        // standing at the run's opening line.
+        for pair in chunks.windows(2) {
+            let ((_, before), (at, after)) = (pair[0], pair[1]);
+            if !before && after {
+                let at = at as usize;
+                assert!(file[at..].starts_with(b"INSERT INTO "), "chunk_size {chunk_size}: {at}");
+            }
+        }
+        if chunk_size == 4096 {
+            assert_eq!(chunks, [(0, false), (first, true)], "once, at the first run");
+        }
+    }
+}
+
+/// **A run's reader draws its line's rows as each chunk it reads the run in
+/// is absorbed, and returns them at the first absorbed outside a run**: the
+/// rows a line within its chunk writes, `RUN_ROW_FACTOR` times the chunk,
+/// charged as a line — alone by a pass, and at a query's charge — keyed
+/// where the chunk begins, nothing held past it
+/// (`docs/design/decisions.md`, "D191").
+#[test]
+fn a_run_s_reader_draws_its_line_s_rows_per_chunk() {
+    use pgdt_io::{Allowance, Arrangement, ArrangementRequest};
+    use std::future::Future;
+    use std::task::{Context, Waker};
+
+    let file = runs();
+    let (reference, _) = read(&file, 4096, false);
+    let source = InMemory {
+        file: Bytes::from(file.clone()),
+        open: false,
+        reached: std::sync::atomic::AtomicBool::new(false),
+        read: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let (allowance, request) =
+        (Allowance::Stated(1 << 30), ArrangementRequest::recommended(1, None));
+    let ledger = Arrangement::resolve(&allowance, request).ledger().clone();
+    let mut cx = Context::from_waker(Waker::noop());
+    let tripled = |bytes: u64| 3 * bytes;
+    for (chunk_size, query) in [(48usize, false), (64, true), (4096, false), (4096, true)] {
+        let mut reader = ledger.holder();
+        let mut chunked =
+            ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
+        let (mut events, mut drew) = (Vec::new(), Vec::new());
+        while !chunked.at_end() {
+            let (at, writes) = (chunked.read_pos(), chunked.carry.writes_rows());
+            let drawing = match query {
+                true => Drawing::charged(&mut reader, &tripled),
+                false => Drawing::held(&mut reader),
+            };
+            let mut next = std::pin::pin!(chunked.next_chunk_folding(&source, None, Some(drawing)));
+            let Poll::Ready(chunk) = next.as_mut().poll(&mut cx) else {
+                panic!("a ledger with room admits at once");
+            };
+            let mut chunk = chunk.unwrap();
+            let rows = line_rows(chunk_size);
+            let wants = if query { tripled(rows) } else { rows };
+            let want = if writes { wants } else { 0 };
+            assert_eq!(ledger.drawn(), want, "chunk_size {chunk_size} at {at}");
+            drew.push(writes);
+            while let Some(event) = chunk.next_event().unwrap() {
+                events.push(rendered(&mut chunk, event));
+            }
+        }
+        assert_eq!(events, reference, "chunk_size {chunk_size}");
+        assert!(drew.contains(&true) && drew.contains(&false), "chunk_size {chunk_size}");
+        drop(reader);
+        assert_eq!(ledger.drawn(), 0, "returned as its holder drops");
+    }
 }

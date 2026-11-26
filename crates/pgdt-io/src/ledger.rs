@@ -369,6 +369,12 @@ impl Holder {
         self.held
     }
 
+    /// The start of the line it draws for and what that holds, where it
+    /// holds anything: what a reader returning its draw early draws again.
+    pub fn drawn(&self) -> Option<(u64, u64)> {
+        self.line.filter(|_| self.held > 0).map(|start| (start, self.held))
+    }
+
     /// **Say that its reader reads from `at`**, before it reads there, and
     /// whether it is asked to park ([`Holder::park`]): a reader that never
     /// stands is never asked. Never asked without limit.

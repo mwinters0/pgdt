@@ -365,6 +365,11 @@ pub(super) fn replay<'a>(
                 {
                     open.batcher.holds_drawn_line();
                 }
+                // What the absorb drew, which a reader reading a run holds
+                // until the chunk's events run out, its rows the scanner's:
+                // drawn again past each batch emitted inside the run
+                // (`docs/design/decisions.md`, "D191").
+                let absorbed = holder.drawn();
                 // Whether the line this chunk leaves for the next may be
                 // streamed: said again each chunk, a block entered inside
                 // its data having no header to say it at.
@@ -506,18 +511,10 @@ pub(super) fn replay<'a>(
                                         // its batch whatever its value
                                         // reads as (`docs/design/decisions.md`,
                                         // "D159").
-                                        if let Some((start, charge)) = drawn
-                                            .filter(|&(start, _)| start == row.offset)
+                                        if let Some(line) =
+                                            drawn.filter(|&(start, _)| start == row.offset)
                                         {
-                                            loop {
-                                                match holder.draw(start, charge).await {
-                                                    Admission::Held => break,
-                                                    Admission::GiveUp => {}
-                                                    Admission::Refused(floor) => {
-                                                        Err(floor.refusal(start, charge))?;
-                                                    }
-                                                }
-                                            }
+                                            hold_again(&mut holder, line).await?;
                                             open.batcher.holds_drawn_line();
                                         }
                                     }
@@ -689,18 +686,13 @@ pub(super) fn replay<'a>(
                                         tuple.offset,
                                         Some(in_copy),
                                     )?;
-                                    if let Some((start, charge)) =
-                                        drawn.filter(|&(start, _)| start == tuple.offset)
-                                    {
-                                        loop {
-                                            match holder.draw(start, charge).await {
-                                                Admission::Held => break,
-                                                Admission::GiveUp => {}
-                                                Admission::Refused(floor) => {
-                                                    Err(floor.refusal(start, charge))?;
-                                                }
-                                            }
-                                        }
+                                    // The run's rows, and the line or
+                                    // excess drawn with them, are held
+                                    // still (D191).
+                                    if let Some(absorbed) = absorbed {
+                                        hold_again(&mut holder, absorbed).await?;
+                                    }
+                                    if drawn.is_some_and(|(start, _)| start == tuple.offset) {
                                         open.batcher.holds_drawn_line();
                                     }
                                 }
@@ -765,6 +757,12 @@ pub(super) fn replay<'a>(
                             at,
                             Some(in_copy),
                         )?;
+                        // Inside a run, its rows are held still (D191).
+                        if open.run.is_some()
+                            && let Some(absorbed) = absorbed
+                        {
+                            hold_again(&mut holder, absorbed).await?;
+                        }
                     }
                     // The line just consumed ended at or past this
                     // segment's limit, so it was its last. Checked after
@@ -970,6 +968,21 @@ struct RunRead {
 /// fails the read.
 fn draining(active: Option<&Active>) -> bool {
     active.and_then(|open| open.run.as_ref()).is_some_and(|run| run.refused.is_some())
+}
+
+/// **Draw `charge` for the line at `start` again**, its batch having been
+/// emitted while its reader still holds what the draw was for — the line
+/// whose row the batch held (`docs/design/decisions.md`, "D159"), or a run's
+/// rows ("D191") — waiting where an earlier line holds the room, and refused
+/// past the ledger's floor.
+async fn hold_again(holder: &mut Holder, (start, charge): (u64, u64)) -> Result<()> {
+    loop {
+        match holder.draw(start, charge).await {
+            Admission::Held => return Ok(()),
+            Admission::GiveUp => {}
+            Admission::Refused(floor) => return Err(floor.refusal(start, charge)),
+        }
+    }
 }
 
 /// `len` bytes of `source` from `offset`, read whole: a run's checkpoint's

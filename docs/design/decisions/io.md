@@ -78,7 +78,7 @@ whatever the plan decodes, the scanner holding a run's units regardless. Why: th
 next line, a batch decoding it. Rejected: a doubling `Vec` (its outgrown block, and under the purge delay the rest); one
 reserved at the bound (the allocator keeps it, D165); the row's exact length drawn as the tuple closes (waiting holding
 the unit, D158) or counted absorb by absorb (escape counting on the scan `KD9` thins); the factor on the unit alone (a
-decode reserves off the escaped field, D154). Reopens: `KD197`. Code: `Written`, `held_charge`, `held_line`. Evidence:
+decode reserves off the escaped field, D154). Code: `Written`, `held_charge`, `held_line`. Evidence:
 `a_held_tuple_is_charged_with_the_row_it_is_written_as`, `long-line-resident`.
 
 ### D188 A run's largest row excess is recorded, and a query carves it beside its block's longest line
@@ -114,6 +114,17 @@ refuses a reader unable to hold them before a byte (D161). Rejected: a term on e
 carve for a form it never holds; the term in the budget, which a source's pools spend; carving it for the line's
 reader, whose line charge holds it; exact rows (unrecorded). Code: `reader_charge`, `Lines`. Evidence:
 `a_reader_charge_is_carved_for_every_reader_but_the_line_s`, `a_run_s_reader_is_charged_its_line_s_rows`.
+
+### D191 A run's reader draws its line's rows at each chunk it reads a run in, stopping at a run's opening line
+Where its loop draws, a reader whose carried line writes a run's rows (`writes_rows`) draws D190's term at each absorb,
+keyed where what it holds begins, a held line's charge passing it, an excess beside (`absorbing_charge`); a chunk
+absorbed outside a run releases it. A scanner absorbed outside one stops at the first run opening line it meets
+(`rows_drawn`), at most once a chunk, the next absorb drawing the term; a replay draws it again past each batch it
+emits in a run (`hold_again`). Why: a run opening in a chunk writes rows no absorb drew for, held by the scanner until
+the chunk's events run out. Rejected: searching a chunk read outside a run for `INSERT INTO ` (DDL searched twice, a
+body's text drawing, a `COPY` dump's charge moved); a replay drawing off its plan beside a pass's stop; keying the term
+at the run's start, its earliest line all run long. Code: `draw_absorbing`, `Scanner::rows_drawn`. Evidence:
+`a_drawing_loop_stops_at_a_run_s_opening_line`, `a_run_s_reader_draws_its_line_s_rows_per_chunk`.
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
 A reader parks holding no read (`ParkedReader`, `hint_parked`), and its source sizes its pools for the readers still

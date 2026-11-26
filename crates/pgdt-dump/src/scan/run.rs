@@ -670,21 +670,17 @@ struct WrittenAt {
     vertical_tab: Option<u64>,
 }
 
-// deficiency: KD197 — every tuple a line closes is written here before any
-// is handed out, and the rows are held until the read loop's chunk runs out
-// of events (`Run::drop_rows`), so this holds a line's rows, up to twice the
-// line, which no draw charges within a chunk (`ChunkCarry::charge_absorbing`).
-// Three forms pass twice their tuple, past the
-// reservation and charge `RUN_ROW_FACTOR` sets — an `X''` string, four bytes
-// a hex digit (`insert/transcode.rs`, `hex`); a bare number in a text or
-// integer column, every digit of its value (`insert/number.rs`, `assign`), so
-// `(1e131071),` writes 131,072 bytes of 11; a negative one in an
-// object-identifier column, its `int4` wrapped, ten digits of `-1,`'s three —
-// and the excess of each is drawn before it is written (`Closing::stops`,
-// D189), so the line's rows are bounded but for the excesses, each drawn. A
-// query's plan carves that bound for each reader of a run (D190), but no read
-// loop draws it. The fix: each reader of a run drawing it while it reads, a
-// held line's charge passing it.
+// Every tuple a line closes is written here before any is handed out, and
+// the rows are held until the next line is read or the read loop's chunk
+// runs out of events (`Run::drop_rows`): a line's rows, up to twice the
+// line, which its reader draws while it reads a run (D191). Three forms pass
+// twice their tuple, past the reservation and charge `RUN_ROW_FACTOR` sets —
+// an `X''` string, four bytes a hex digit (`insert/transcode.rs`, `hex`); a
+// bare number in a text or integer column, every digit of its value
+// (`insert/number.rs`, `assign`), so `(1e131071),` writes 131,072 bytes of
+// 11; a negative one in an object-identifier column, its `int4` wrapped, ten
+// digits of `-1,`'s three — and the excess of each is drawn before it is
+// written (`Closing::stops`, D189).
 impl Written {
     /// No rows, leaving its buffer for a mapping past `outgrows` bytes.
     fn new(outgrows: usize) -> Self {

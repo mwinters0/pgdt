@@ -465,7 +465,7 @@ async fn a_held_tuple_is_charged_with_the_row_it_is_written_as() {
 }
 
 /// **A run's largest row excess is carved beside its longest line**
-/// (`docs/design/decisions.md`, "D188"; `KD197`): a tuple within its chunk
+/// (`docs/design/decisions.md`, "D188"): a tuple within its chunk
 /// whose `X''` string writes four bytes a hex digit charges what its row
 /// passes twice it by, read as its line — at `text`'s factor of one, and
 /// alone where the query decodes nothing but a run's rows — though no line
@@ -523,7 +523,7 @@ async fn a_run_s_largest_row_excess_is_carved_beside_its_longest_line() {
 }
 
 /// **A run's reader is charged the rows its line writes, however short its
-/// lines** (`docs/design/decisions.md`, "D190"; `KD197`): twice the chunk,
+/// lines** (`docs/design/decisions.md`, "D190"): twice the chunk,
 /// read as its line — at `text`'s factor of one, and alone where the query
 /// decodes nothing but a run's rows — as the line charge and as each
 /// reader's, where the same table as a `COPY` block charges neither. A query
@@ -575,14 +575,58 @@ async fn a_run_s_reader_is_charged_its_line_s_rows() {
     assert_eq!((offset, needs), (ddl.len() as u64, charge), "the run's first byte");
 }
 
+/// **A replay reading a run draws its line's rows again past each batch it
+/// emits inside the run** (`docs/design/decisions.md`, "D191"), the scanner
+/// holding them until its chunk's events run out: a batch of one row a tuple,
+/// three tuples on one line, a ledger lending an earlier line's byte and the
+/// rows. Each batch returns the draw as it is yielded; the earlier line taking
+/// the room meanwhile, the replay waits before its next batch until it is
+/// returned, and reads every row.
+#[tokio::test]
+async fn a_replay_draws_its_line_s_rows_again_past_each_batch_in_a_run() {
+    let file = "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
+                INSERT INTO public.t VALUES (1, 'x'), (2, 'y'), (3, 'z');\n\n";
+    let source: Arc<dyn ByteRangeSource> = Arc::new(Memory(Bytes::from(file)));
+    let rows = 2 * (2 * CHUNK as u64);
+    let arrangement = lending(1, 1 + rows);
+    let ledger = arrangement.ledger();
+    let mut earlier = ledger.holder();
+    assert_eq!(earlier.draw(0, 1).await, Admission::Held);
+    let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
+    let mut stream = plan.stream(0, 1);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    let (mut batches, mut waited) = (Vec::new(), 0);
+    loop {
+        match stream.poll_next_unpin(&mut cx) {
+            std::task::Poll::Ready(Some(batch)) => {
+                assert_eq!(ledger.drawn(), earlier.held(), "returned as its batch is yielded");
+                batches.push(batch.unwrap());
+                // The earlier line takes the room the replay returned.
+                if batches.len() == 1 {
+                    assert_eq!(earlier.draw(0, 1 + rows).await, Admission::Held);
+                }
+            }
+            std::task::Poll::Ready(None) => break,
+            std::task::Poll::Pending => {
+                waited += 1;
+                earlier.release();
+            }
+        }
+    }
+    assert_eq!(waited, 1, "it waits to draw the rows again past its first batch");
+    let read: Vec<_> = batches.iter().map(RecordBatch::num_rows).collect();
+    assert_eq!(read, [1, 1, 1]);
+}
+
 /// **A row's excess is drawn at its tuple's `(` before the row is written**
-/// (`docs/design/decisions.md`, "D189"; `KD197`), charged as its line: a
-/// query's at its factor, `text`'s one, so twice the excess, and a mapping
-/// pass's alone. An earlier line holding a byte, a ledger lending exactly
-/// what the query draws reads every row, one a byte short waits at the
-/// tuple until the earlier line is returned, and each draw is returned as
-/// its batch is yielded; a mapping pass under a floor of the excess maps the
-/// run, and one a byte under is refused at the draw, naming the tuple's `(`.
+/// (`docs/design/decisions.md`, "D189"), charged as its line beside the rows
+/// its reader's line writes (D191): a query's at its factor, `text`'s one,
+/// so twice each, and a mapping pass's alone. An earlier line holding a
+/// byte, a ledger lending exactly what the query draws reads every row, one
+/// a byte short waits at the tuple until the earlier line is returned, and
+/// each draw is returned as its batch is yielded; a mapping pass under a
+/// floor of the rows and the excess maps the run, and one a byte under is
+/// refused at the draw, naming the tuple's `(`.
 #[tokio::test]
 async fn a_row_s_excess_is_drawn_before_it_is_written() {
     let hex = "F".repeat(200);
@@ -598,7 +642,8 @@ async fn a_row_s_excess_is_drawn_before_it_is_written() {
     let want: Vec<_> = unlimited.stream(0, 8192).map(Result::unwrap).collect().await;
     let want = joined(&want);
     assert_eq!(want.num_rows(), 3);
-    let charge = 2 * excess;
+    let rows = 2 * CHUNK as u64;
+    let charge = 2 * rows + 2 * excess;
     for short_by in [0, 1] {
         let arrangement = lending(1, 1 + charge - short_by);
         let ledger = arrangement.ledger();
@@ -641,12 +686,12 @@ async fn a_row_s_excess_is_drawn_before_it_is_written() {
                 .map(|table| table.is_some())
         }
     };
-    assert!(mapped(excess).await.unwrap(), "the pass draws the excess alone");
-    let refused = mapped(excess - 1).await.unwrap_err();
+    assert!(mapped(rows + excess).await.unwrap(), "the pass draws the rows and the excess");
+    let refused = mapped(rows + excess - 1).await.unwrap_err();
     let pgdt_core::Error::LineOutgrowsMemory { offset, needs, .. } = refused else {
         panic!("not refused for memory: {refused}");
     };
-    assert_eq!((offset, needs), (at, excess), "the tuple's `(`");
+    assert_eq!((offset, needs), (at, rows + excess), "the tuple's `(`");
 }
 
 /// The tables of the `types` fixture whose lines a four-byte chunk holds

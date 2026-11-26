@@ -64,7 +64,7 @@ use pgdt_model::{BlockAddress, BlockId, FileLine, RowSyntax, RunCheckpoint, Stan
 pub use self::chunked::{
     ChunkCarry, ChunkEvents, ChunkPass, ChunkedScanner, Drawing, FieldFold, GivenUp, LineMapping,
     Passes, ReadOptions, ScanOptions, Scanned, StreamedLine, announce_read_loop, draw_absorbing,
-    held_charge, scan,
+    held_charge, line_rows, scan,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use self::chunked::{with_checkpoint_spacing, with_line_bound};
@@ -570,9 +570,13 @@ pub struct Scanner {
     /// tuple whose row's excess is drawn before it is written
     /// ([`draws`](Self::draws)).
     draws: bool,
-    /// Whether the open run stopped at a tuple on the line last read, so it
-    /// scans nothing more of this buffer: the next begins at that tuple's
-    /// `(`, which it holds.
+    /// Whether its read loop drew a run's line rows for the buffer it reads
+    /// ([`rows_drawn`](Self::rows_drawn)), so a run opening in it need not
+    /// stop.
+    rows_drawn: bool,
+    /// Whether the open run stopped at a tuple on the line last read, or at
+    /// its opening line, so it scans nothing more of this buffer: the next
+    /// begins at that tuple's `(`, which it holds, or at that line.
     stopped: bool,
 }
 
@@ -600,6 +604,7 @@ impl Scanner {
             spacing: RUN_CHECKPOINT_SPACING,
             chunk: SCAN_CHUNK_DEFAULT_SIZE_BYTES,
             draws: false,
+            rows_drawn: false,
             stopped: false,
         }
     }
@@ -662,6 +667,7 @@ impl Scanner {
             spacing: RUN_CHECKPOINT_SPACING,
             chunk: SCAN_CHUNK_DEFAULT_SIZE_BYTES,
             draws: false,
+            rows_drawn: false,
             stopped: false,
         }
     }
@@ -727,9 +733,21 @@ impl Scanner {
         self.draws = draws;
     }
 
-    /// Whether the open run stopped at a tuple on the line last read: it
-    /// holds that tuple's `(`, has scanned nothing past it, and hands out
-    /// nothing more of this buffer ([`draws`](Self::draws)).
+    /// **Say whether its read loop drew a run's line rows** for the buffer
+    /// it reads next — the term a line within its chunk writes, drawn where
+    /// the line it carries in writes a run's rows (`ChunkCarry::writes_rows`).
+    /// Where its loop draws and drew none, a run opening in the buffer stops
+    /// it at the run's opening line, as at a sized tuple, so its loop draws
+    /// the term before the run writes a row; once drawn, the term covers
+    /// every run the buffer opens (`docs/design/decisions.md`, "D191").
+    pub(crate) fn rows_drawn(&mut self, drawn: bool) {
+        self.rows_drawn = drawn;
+    }
+
+    /// Whether the open run stopped at a tuple on the line last read, or at
+    /// its opening line: it holds that tuple's `(`, or stands at that line,
+    /// has scanned nothing past it, and hands out nothing more of this
+    /// buffer ([`draws`](Self::draws), [`rows_drawn`](Self::rows_drawn)).
     pub(crate) fn stopped(&self) -> bool {
         self.stopped
     }
@@ -1210,8 +1228,12 @@ impl Scanner {
                         self.state = State::InRun(Box::new(run));
                         self.longest = NO_ROW;
                         // Read again inside the run, once its reader has
-                        // said what its table declares (`declare_run`).
+                        // said what its table declares (`declare_run`) —
+                        // in the next buffer, where its loop draws the
+                        // rows its lines write and drew none for this one
+                        // (D191).
                         self.step_back(unread);
+                        self.stopped = self.draws && !self.rows_drawn;
                         return Ok(Some(Event::RunStart(Box::new(start))));
                     }
                     if between_tokens && opens_with_line_comment(line) {

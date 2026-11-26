@@ -450,6 +450,13 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 /// then begins at the tuple's `(` or the carry holds the tuple from it, so
 /// the draw is keyed there, and a draw that waits drops `chunk` and reads it
 /// again from there (`docs/design/decisions.md`, "D189").
+///
+/// **Where the line it carries writes a run's rows, it draws no less than
+/// the rows a line within its chunk writes** ([`ChunkCarry::writes_rows`],
+/// [`line_rows`]), charged as a line its reader reads, keyed where what it
+/// holds begins, a held line's charge passing them: the term a query carves
+/// for each reader ("D190"), released by the first chunk absorbed outside a
+/// run, whose scanner stops at a run's opening line to draw it ("D191").
 #[allow(clippy::too_many_arguments)]
 pub async fn draw_absorbing(
     carry: &mut ChunkCarry,
@@ -476,7 +483,8 @@ pub async fn draw_absorbing(
         let held = carry.charge_absorbing(chunk, eof, fold);
         (held, carry.holding_from(read_pos, chunk, eof, fold))
     };
-    let Some(charge) = absorbing_charge(held, carry.writes_rows(), excess, charged) else {
+    let rows = carry.writes_rows().then(|| line_rows(carry.line.outgrows()));
+    let Some(charge) = absorbing_charge(held, rows, excess, charged) else {
         holder.release();
         return Ok(());
     };
@@ -509,24 +517,34 @@ pub async fn draw_absorbing(
 }
 
 /// **What a reader absorbing a chunk draws**: `held` bytes past its chunk
-/// as [`held_charge`] charges them, `rows` where its line writes a run's
-/// rows, and a row's `excess` charged as a line its reader reads beside them
-/// (`docs/design/decisions.md`, "D189") — `None` where it holds neither,
-/// which returns its last draw.
+/// as [`held_charge`] charges them, with a run's rows where its line writes
+/// them, `rows` its line's rows — `RUN_ROW_FACTOR` times its chunk —
+/// charged as a line its reader reads, the larger of the two
+/// (`docs/design/decisions.md`, "D191"), and a row's `excess` charged as a
+/// line beside them ("D189") — `None` where it holds none of them, which
+/// returns its last draw.
 fn absorbing_charge(
     held: u64,
-    rows: bool,
+    rows: Option<u64>,
     excess: Option<Excess>,
     charged: impl Fn(u64) -> u64,
 ) -> Option<u64> {
-    let excess = excess.map(|excess| charged(excess.bytes));
-    match (held, excess) {
-        (0, None) => None,
-        (0, Some(excess)) => Some(excess),
-        (held, excess) => {
-            Some(held_charge(held, rows, &charged).saturating_add(excess.unwrap_or(0)))
-        }
-    }
+    let line = match held {
+        0 => 0,
+        held => held_charge(held, rows.is_some(), &charged),
+    };
+    let charge = line
+        .max(rows.map_or(0, &charged))
+        .saturating_add(excess.map_or(0, |excess| charged(excess.bytes)));
+    (charge > 0).then_some(charge)
+}
+
+/// **The rows a line within a `chunk` writes of an `INSERT` run**, at most
+/// [`RUN_ROW_FACTOR`] times it but for a row's excess, held until its chunk's
+/// events run out: the least a reader reading a run draws, before its
+/// query's factor (`docs/design/decisions.md`, "D190", "D191").
+pub fn line_rows(chunk: usize) -> u64 {
+    (chunk as u64).saturating_mul(RUN_ROW_FACTOR)
 }
 
 /// `holder`'s draw of `charge` for the line at `start`, `chunk` dropped
@@ -569,6 +587,14 @@ impl ChunkCarry {
             field: CarriedLine::new(chunk_size),
             run_line: RunLine::No,
         }
+    }
+
+    /// The same carry, its line read as `scanner` stands: a run's where it
+    /// was resumed inside one, so its first chunk draws the run's line rows
+    /// ([`writes_rows`](Self::writes_rows)).
+    fn standing(mut self, scanner: &Scanner) -> Self {
+        self.run_line = scanner.line_kind();
+        self
     }
 
     /// [`Passes::carried`], between two chunks: the bytes ahead of the next
@@ -1138,12 +1164,12 @@ impl ChunkedScanner {
 
     fn ending(scanner: Scanner, end: Option<u64>, read: ReadOptions) -> Self {
         Self {
+            carry: ChunkCarry::new(read.chunk()).standing(&scanner),
             read_pos: scanner.position(),
             scanner: scanner
                 .held_to(read.line_bound())
                 .spaced(read.checkpoint_spacing())
                 .chunked(read.chunk()),
-            carry: ChunkCarry::new(read.chunk()),
             chunk: Bytes::new(),
             kept: Bytes::new(),
             end,
@@ -1258,6 +1284,8 @@ impl ChunkedScanner {
         let eof = self.at_end();
         self.chunk = bytes;
         self.open = true;
+        // What its draw, where its loop draws, drew a run's line rows for.
+        self.scanner.rows_drawn(self.carry.writes_rows());
         let passes = self.carry.absorb(&self.chunk, eof, line_start, fold);
         let (span, span_eof) = passes.span(ChunkPass::Carry);
         ChunkEvents {
@@ -1310,7 +1338,7 @@ impl ChunkedScanner {
             .held_to(self.line_bound)
             .spaced(self.spacing)
             .chunked(self.chunk_size);
-        self.carry = ChunkCarry::new(self.chunk_size);
+        self.carry = ChunkCarry::new(self.chunk_size).standing(&self.scanner);
         self.kept = Bytes::new();
         self.read_pos = at;
         self.open = false;
