@@ -58,7 +58,7 @@ pub(crate) use columns::{Layout, RunColumns, listed};
 pub(crate) use pgdt_model::Construct;
 #[cfg(test)]
 pub(crate) use read::Statement;
-pub(crate) use read::{InsertReader, Tuples, Within};
+pub(crate) use read::{InsertReader, Stop, Tuples, Within};
 pub(crate) use statement::StatementScan;
 pub(crate) use transcode::transcode;
 

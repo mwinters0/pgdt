@@ -30,13 +30,13 @@ pub(crate) trait Tuples {
     /// **Whether the reader stops at `tuple`'s `(`** rather than hand it on,
     /// asked as its `)` is read: the line is read no further, and the reader
     /// stands at that `(` as before it, so a line read next from there reads
-    /// the tuple again ([`InsertReader::stopped`]). Never, by default.
+    /// the tuple again ([`Stop::At`]). Never, by default.
     fn stops(&mut self, _tuple: &Tuple<'_>) -> bool {
         false
     }
     /// **Whether the reader reads no further past `tuple`'s `)`**, asked once
     /// it is handed on: the line is read no further, and the reader stands
-    /// between tuples ([`InsertReader::past`]). Never, by default.
+    /// between tuples ([`Stop::Past`]). Never, by default.
     fn ends(&mut self, _tuple: &Tuple<'_>) -> bool {
         false
     }
@@ -52,6 +52,18 @@ pub(crate) enum Within {
     Tuples { arity: Option<usize> },
     /// Inside a tuple the piece before owns, its tuples `arity` wide.
     Owned { arity: usize },
+}
+
+/// **Where its out stopped the last line a reader read**
+/// ([`InsertReader::stop`]), the rest of the line unread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stop {
+    /// At a tuple's `(`, at this position ([`Tuples::stops`]): it stands
+    /// between tuples, its lexer as before the `(`, so its next line is read
+    /// from there.
+    At(usize),
+    /// Past a tuple's `)` ([`Tuples::ends`]): it stands between tuples.
+    Past,
 }
 
 /// Where a statement ended, and whether it was read.
@@ -179,13 +191,6 @@ impl InsertReader {
         self.scan.lexer()
     }
 
-    /// **Whether the last line it read stopped past a tuple's `)`**, its out
-    /// having said so ([`Tuples::ends`]): it stands between tuples, the rest
-    /// of the line unread.
-    pub(crate) fn past(&self) -> bool {
-        self.parse.past
-    }
-
     /// Start a statement at position `at`, whitespace and comments ahead of
     /// it included, whatever the last one left open.
     pub(crate) fn begin(&mut self, at: usize) {
@@ -193,12 +198,10 @@ impl InsertReader {
         self.parse.reset(at);
     }
 
-    /// **Where the last line it read stopped**, its out having stopped it at
-    /// a tuple ([`Tuples::stops`]): that tuple's `(`, where it stands between
-    /// tuples, its lexer as before the `(`, so its next line is read from
-    /// there. `None` where the line was read whole.
-    pub(crate) fn stopped(&self) -> Option<usize> {
-        self.parse.stopped
+    /// **Where its out stopped the last line it read**, `None` where the
+    /// line was read whole.
+    pub(crate) fn stop(&self) -> Option<Stop> {
+        self.parse.stop
     }
 
     /// Read the statement's next line, at positions `line` — its newline
@@ -222,8 +225,7 @@ impl InsertReader {
         out: &mut impl Tuples,
     ) -> Option<Statement> {
         debug_assert!(self.held_from().is_none_or(|held| held >= base), "a held byte dropped");
-        self.parse.stopped = None;
-        self.parse.past = false;
+        self.parse.stop = None;
         self.boundaries.clear();
         self.scan
             .feed_line_uncounted(&src[line.start - base..line.end - base], &mut self.boundaries);
@@ -235,15 +237,16 @@ impl InsertReader {
             parse: &mut self.parse,
         };
         let semicolon = read.line(line.start, line.end, &self.boundaries);
-        if self.parse.past {
-            return None;
-        }
-        if self.parse.stopped.is_some() {
-            // As at the tuple's `(`, which the whole line's lexing, and any
-            // region it opened after the `)`, moved past.
-            self.parse.at_tuple();
-            self.scan.at_tuple();
-            return None;
+        match self.parse.stop {
+            None => {}
+            Some(Stop::Past) => return None,
+            Some(Stop::At(_)) => {
+                // As at the tuple's `(`, which the whole line's lexing, and
+                // any region it opened after the `)`, moved past.
+                self.parse.at_tuple();
+                self.scan.at_tuple();
+                return None;
+            }
         }
         let semicolon = semicolon?;
         self.scan.ended();
@@ -472,10 +475,8 @@ struct Parse {
     open: Option<Open>,
     pending: Option<Pending>,
     refused: Option<Refusal>,
-    /// The `(` of the tuple its out stopped it at on the line last read.
-    stopped: Option<usize>,
-    /// Its out stopped it past a tuple's `)` on the line last read.
-    past: bool,
+    /// Where its out stopped the line last read.
+    stop: Option<Stop>,
     /// Parentheses open in the statement's code, psql's count (I96): a `)`
     /// with none open closes nothing.
     depth: u32,
@@ -499,8 +500,7 @@ impl Parse {
             open: None,
             pending: None,
             refused: None,
-            stopped: None,
-            past: false,
+            stop: None,
             depth: 0,
         }
     }
@@ -719,7 +719,7 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
                     self.token(Tok::Punct(b, base + k));
                     // A tuple's `)`, its out stopping the reader at its `(`,
                     // or past it.
-                    if self.stopped.is_some() || self.past {
+                    if self.stop.is_some() {
                         return Flow::Stop;
                     }
                     match b {
@@ -828,7 +828,7 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
         };
         match (self.state.clone(), tok) {
             // Stopped at a tuple's `)`: the rest of the line is read again.
-            _ if self.stopped.is_some() => {}
+            _ if matches!(self.stop, Some(Stop::At(_))) => {}
             (S::Refused | S::Done, _) => {}
             (S::Insert, Word(r)) if self.is(&r, "insert") => self.state = S::Into,
             (S::Insert, Word(r)) if self.is(&r, "with") => self.refuse(Construct::With, at),
@@ -1039,13 +1039,14 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
         if !self.default_values && self.out.stops(&tuple) {
             // Read no further: the reader stands at its `(` once the line
             // returns (`Parse::at_tuple`).
-            self.stopped = Some(start);
+            self.stop = Some(Stop::At(start));
             return;
         }
         self.out.tuple(&tuple);
         // Read no further past it, standing between tuples.
-        let past = self.out.ends(&tuple);
-        self.past = past;
+        if self.out.ends(&tuple) {
+            self.stop = Some(Stop::Past);
+        }
         self.fields.clear();
         self.pieces.clear();
         self.state = State::AfterTuple;

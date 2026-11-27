@@ -53,6 +53,8 @@ mod measure;
 mod piece;
 mod run;
 
+use std::ops::ControlFlow;
+
 use self::run::{Entered, Entry, Reach, Run, run_target};
 use crate::insert::{DeclaredColumn, StatementScan};
 use crate::lex::{Region, opens_with_line_comment, standard_conforming_strings};
@@ -265,6 +267,33 @@ fn closed_by_line(run: &mut Run) -> Option<Event<'static>> {
         Some(end) => Some(Event::RunStatementEnd(end)),
         None => run.next_tuple().map(Event::RunTuple),
     }
+}
+
+/// **Whether the open run's line at `offset` ends it**, `line` its bytes
+/// before the LF stripped of a CR and `unstripped` not, `advance` bytes with
+/// its LF: `None` where it is a blank line between its statements, which the
+/// run holds ([`Run::blank_line`]).
+fn ends_run(
+    run: &mut Run,
+    (line, unstripped): (&[u8], &[u8]),
+    offset: u64,
+    advance: usize,
+) -> Option<bool> {
+    if run.in_statement() {
+        // The map's fallbacks for a statement its producer left without a
+        // `;` (D172).
+        return Some(
+            run.between_tokens()
+                && (opens_with_line_comment(line)
+                    || line == b"BEGIN;"
+                    || parse_copy_header(line).is_some()),
+        );
+    }
+    if Run::blank(unstripped) {
+        run.blank_line(ScannedLine { offset, len: advance as u64 });
+        return None;
+    }
+    Some(!run.continues(line))
 }
 
 /// How a `COPY` row's line ends, as `CopyReadLineText` reads it (I91): by the
@@ -1126,6 +1155,49 @@ impl Scanner {
         Ok(())
     }
 
+    /// **Read the line at `offset` of the run's piece**, `line` its bytes
+    /// before the LF stripped of a CR and `unstripped` not, which `buf`
+    /// holds, `unread` what stepping back over it takes: on to the next line,
+    /// or out of [`next_event`](Self::next_event) with what it returns —
+    /// stopped at its exit or where a tuple it owns is cut short, or the
+    /// run's end.
+    fn piece_line(
+        &mut self,
+        buf: &[u8],
+        (offset, number): (u64, FileLine),
+        (line, unstripped): (&[u8], &[u8]),
+        unread: (usize, u64),
+    ) -> Result<ControlFlow<Option<Event<'static>>>> {
+        let State::InRun(run) = &mut self.state else { unreachable!("a piece read outside a run") };
+        if let Reach::Stop = run.reach(offset) {
+            // The next piece's, read again there.
+            self.step_back(unread);
+            self.stopped = true;
+            return Ok(ControlFlow::Break(None));
+        }
+        let Some(ends) = ends_run(run, (line, unstripped), offset, unread.0) else {
+            return Ok(ControlFlow::Continue(()));
+        };
+        if ends && run.finishing() {
+            // The piece after it reads the run's end.
+            run.finish_short();
+            self.step_back(unread);
+            self.stopped = true;
+            return Ok(ControlFlow::Break(None));
+        }
+        if ends {
+            // The line is read again outside the run.
+            self.step_back(unread);
+            return self.end_run().map(|end| ControlFlow::Break(Some(end)));
+        }
+        self.run_line(buf, (offset, number), unstripped)?;
+        if let State::InRun(run) = &mut self.state {
+            run.after_line();
+            self.stopped |= run.piece_done();
+        }
+        Ok(ControlFlow::Continue(()))
+    }
+
     /// Step back over the line just scanned, `advance` bytes holding
     /// `newline` LFs, so it is read again.
     fn step_back(&mut self, (advance, newline): (usize, u64)) {
@@ -1208,14 +1280,16 @@ impl Scanner {
                     if let Some(event) = closed_by_line(run) {
                         return Ok(Some(event));
                     }
-                    if run.piece_done() {
-                        return Ok(None);
-                    }
-                    if eof && run.finishing() {
-                        // The piece after it reads the run's end.
-                        run.finish_short();
-                        self.stopped = true;
-                        return Ok(None);
+                    if run.is_piece() {
+                        if run.piece_done() {
+                            return Ok(None);
+                        }
+                        if eof && run.finishing() {
+                            // The piece after it reads the run's end.
+                            run.finish_short();
+                            self.stopped = true;
+                            return Ok(None);
+                        }
                     }
                     if eof {
                         return self.end_run().map(Some);
@@ -1437,42 +1511,24 @@ impl Scanner {
                     return Ok(Some(Event::Row(Row { offset: line_offset, index: rows, raw })));
                 }
                 State::InRun(ref mut run) => {
-                    if let Reach::Stop = run.reach(line_offset) {
-                        // The next piece's, read again there.
-                        self.step_back(unread);
-                        self.stopped = true;
-                        return Ok(None);
+                    // A piece's line, read by its own path, so the run's
+                    // serial read asks one test of it.
+                    if run.is_piece() {
+                        let at = (line_offset, line_at);
+                        match self.piece_line(buf, at, (line, unstripped), unread)? {
+                            ControlFlow::Continue(()) => continue,
+                            ControlFlow::Break(event) => return Ok(event),
+                        }
                     }
-                    let ends = if run.in_statement() {
-                        // The map's fallbacks for a statement its producer
-                        // left without a `;` (D172).
-                        run.between_tokens()
-                            && (opens_with_line_comment(line)
-                                || line == b"BEGIN;"
-                                || parse_copy_header(line).is_some())
-                    } else if Run::blank(unstripped) {
-                        run.blank_line(ScannedLine { offset: line_offset, len: advance as u64 });
+                    let Some(ends) = ends_run(run, (line, unstripped), line_offset, advance) else {
                         continue;
-                    } else {
-                        !run.continues(line)
                     };
-                    if ends && run.finishing() {
-                        // The piece after it reads the run's end.
-                        run.finish_short();
-                        self.step_back(unread);
-                        self.stopped = true;
-                        return Ok(None);
-                    }
                     if ends {
                         // The line is read again outside the run.
                         self.step_back(unread);
                         return self.end_run().map(Some);
                     }
                     self.run_line(buf, (line_offset, line_at), unstripped)?;
-                    if let State::InRun(run) = &mut self.state {
-                        run.after_line();
-                        self.stopped |= run.piece_done();
-                    }
                     continue;
                 }
                 State::InLargeObjectRegion { .. } => {

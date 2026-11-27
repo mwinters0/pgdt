@@ -9,7 +9,7 @@ the carve, then the draw"). The decision is `decisions.md`'s D189.
 - **The stop is the scanner's, and the read loops are unchanged**: a
   `ChunkedScanner` handed draws (`next_chunk_folding` with a `Drawing`) tells
   its scanner so (`Scanner::draws`), and a run's reader stops at a sized
-  tuple's `(` (`Tuples::stops`, `InsertReader::stopped`, `Parse::at_tuple`,
+  tuple's `(` (`Tuples::stops`, `Stop::At`, `Parse::at_tuple`,
   `StatementScan::at_tuple`). The chunk ends there (`ChunkEvents::stop`):
   its rest from the `(` is the next chunk where the read holds the `(`, and is
   read again from the source where only the carry did. The next absorb draws

@@ -50,10 +50,9 @@ use pgdt_model::{
 };
 
 use crate::ddl::parse_qualified_parts;
-use crate::insert::Within;
 use crate::insert::{
     Checking, Construct, DeclaredColumn, Header, InsertReader, Layout, Refusal, RowOut, RunColumns,
-    Sizing, Tuple, Tuples, listed,
+    Sizing, Stop, Tuple, Tuples, Within, listed,
 };
 use crate::lex::{Entry as LineEntry, is_space, opens_with_line_comment};
 use crate::map::{parse_toc_header_line, partition_root_marker};
@@ -562,11 +561,9 @@ pub(super) struct Run {
     /// The longest blank line between its statements since the last line it
     /// read, the run's once a statement follows it ([`Run::blank_line`]).
     blank: Option<ScannedLine>,
-    /// Where it reads a piece of its run rather than the run ([`RunEntry`]).
+    /// Where it reads a piece of its run rather than the run ([`RunEntry`]):
+    /// all a piece's state, so a run's serial read asks one test of it.
     piece: Option<Box<Piece>>,
-    /// The `(` of the tuple the piece before it owns, which it reads past
-    /// and hands on to no one ([`RunEntry`]).
-    owned: Option<u64>,
 }
 
 /// A tuple a line closed: its `(`, the byte past its `)`, and its row, that
@@ -1139,7 +1136,6 @@ impl Run {
             statementless: false,
             blank: None,
             piece: None,
-            owned: None,
         }
     }
 
@@ -1237,7 +1233,7 @@ impl Run {
                 findings: &mut run.findings,
                 draws: false,
                 drawn: &mut run.drawn,
-                owned: &mut run.owned,
+                owned: &mut None,
                 ends: false,
             };
             if !run.reader.read_head(head, at as usize, &mut closing) {
@@ -1353,10 +1349,6 @@ impl Run {
         self.stopped = None;
         self.at_statement = false;
         self.last_line = number;
-        let finishing = self.piece.as_ref().is_some_and(|piece| piece.finishing());
-        if let Some(piece) = &mut self.piece {
-            piece.read_line();
-        }
         let (base, end) = (base as usize, line.end as usize);
         let mut from = line.start as usize;
         if begins {
@@ -1365,6 +1357,18 @@ impl Run {
             self.place = 0;
             self.statement_line = number;
         }
+        // A piece's: whether it reads past its limit, the tuple the piece
+        // before owns, and whether the statement in flight is the one it was
+        // entered inside — only ever the line's first.
+        let mut unowned = None;
+        let (finishing, owned, mut entering) = match self.piece.as_deref_mut() {
+            None => (false, &mut unowned, false),
+            Some(piece) => {
+                piece.read = true;
+                let entering = self.findings.statement.as_ref().is_some_and(|s| s.entered);
+                (piece.finishing.is_some(), &mut piece.owned, entering)
+            }
+        };
         let mut closing = Closing {
             closed: &mut self.closed,
             written: &mut self.written,
@@ -1373,7 +1377,7 @@ impl Run {
             findings: &mut self.findings,
             draws,
             drawn: &mut self.drawn,
-            owned: &mut self.owned,
+            owned,
             ends: finishing,
         };
         // What it read of the statement a piece was entered inside: its
@@ -1398,9 +1402,9 @@ impl Run {
                 closed.head_end = head_end;
                 self.place += 1;
             }
-            if closing.findings.statement.as_ref().is_some_and(|s| s.entered) {
-                let (tuples, _, _) = entered.get_or_insert((0, None, false));
-                let tuples = *tuples + (closing.closed.len() - before) as u64;
+            if entering {
+                entering = false;
+                let tuples = (closing.closed.len() - before) as u64;
                 entered = Some((tuples, self.reader.head_end(), statement.is_some()));
             }
             let Some(statement) = statement else { break };
@@ -1427,7 +1431,10 @@ impl Run {
             Some(_) => self.open_tuple,
             None => None,
         };
-        self.stopped = self.reader.stopped().map(|at| at as u64);
+        self.stopped = match self.reader.stop() {
+            Some(Stop::At(at)) => Some(at as u64),
+            Some(Stop::Past) | None => None,
+        };
         self.stopped
     }
 
@@ -1763,6 +1770,9 @@ pub struct PieceEnd {
 pub(super) struct Piece {
     limit: u64,
     exact: bool,
+    /// The `(` of the tuple the piece before it owns, which it reads past
+    /// and hands on to no one.
+    owned: Option<u64>,
     /// The statement it was entered inside: the tuples it read of it, where
     /// its head ends as read, and whether a `;` closed it.
     entered: Option<(u64, Option<u64>, bool)>,
@@ -1777,16 +1787,6 @@ pub(super) struct Piece {
 }
 
 impl Piece {
-    /// Whether it reads past its limit, inside a tuple it owns.
-    pub(super) fn finishing(&self) -> bool {
-        self.finishing.is_some()
-    }
-
-    /// It reads a line.
-    pub(super) fn read_line(&mut self) {
-        self.read = true;
-    }
-
     /// A line it read handed out `tuples` of the statement it was entered
     /// inside, all told, its head ending at `head_end`, and `closed` it.
     pub(super) fn entered_read(&mut self, tuples: u64, head_end: Option<u64>, closed: bool) {
@@ -1837,7 +1837,7 @@ impl Run {
         run.founding = state.founding.clone();
         run.written = Written { keeps: state.keeps, ..Written::new(state.outgrows) };
         (run.data, run.spacing, run.gathered) = (state.data, state.spacing, state.gathered);
-        (run.end, run.statement_line, run.owned) = (at, statement_line, owned);
+        (run.end, run.statement_line) = (at, statement_line);
         let inside = run.in_statement();
         if inside {
             run.findings.enter(StatementStart { offset: at, line });
@@ -1846,6 +1846,7 @@ impl Run {
         run.piece = Some(Box::new(Piece {
             limit,
             exact,
+            owned,
             entered: inside.then_some((0, None, false)),
             finishing: None,
             exit: None,
@@ -1928,7 +1929,7 @@ impl Run {
         if piece.finishing.is_none() {
             return;
         }
-        let place = if self.reader.past() {
+        let place = if self.reader.stop() == Some(Stop::Past) {
             let (_, lexer) = piece.finishing.as_ref().expect("finishing");
             let at = self.reader.arity().map(|arity| At::Owned { arity });
             match (lexer, at) {
@@ -1961,7 +1962,7 @@ impl Run {
 
     /// Whether it reads a piece past its limit, inside a tuple it owns.
     pub(super) fn finishing(&self) -> bool {
-        self.piece.as_ref().is_some_and(|piece| piece.finishing())
+        self.piece.as_ref().is_some_and(|piece| piece.finishing.is_some())
     }
 
     /// Whether it reads a piece that has reached its exit.

@@ -78,7 +78,7 @@ impl StatementScan {
     /// **Stand as at a tuple's `(`**, the lines fed having moved past it: a
     /// statement in flight between tokens, outside every region and every
     /// parenthesis, no literal to continue — where a reader stopped at a
-    /// tuple reads it again from ([`super::InsertReader::stopped`]).
+    /// tuple reads it again from ([`super::Stop::At`]).
     pub(crate) fn at_tuple(&mut self) {
         *self = Self { begun: true, ..Self::new(self.lexer.standard_strings()) };
     }
