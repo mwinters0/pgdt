@@ -171,14 +171,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`M325`'s rise over `insert_held` is accepted, not reworked** (`M325`). Its `--count-pair` resolved falls on
-  every row but one, the `insert_run` rows past `8.7.1`'s rises, and a 0.424% rise at the metadata level over
-  `insert_held`. Callgrind puts it in `ends_run` and `Scanner::run_line` no longer inlined into `next_event`, each
-  now called from `piece_line` and the serial path both: two calls a run line, which a held literal's lines pay with
-  no tuple's saving beside them ([2026-11-27](history/2026-11-27.md), "M325: a piece's work off a run's serial
-  read"). The call: D108's acceptance, winning it back being a call site removed so the compiler inlines again —
-  rework resting on codegen, which D108 refuses. Reconsidering reshapes `next_event`'s run arm so each has one call
-  site, the piece's reach and short-finish checks ahead of the shared end test and its after-line checks behind the
-  shared `run_line`, each behind a test of the piece — two a serial line where `M325` asks one — or marks
-  both `#[inline]`; either priced by its own pair.
