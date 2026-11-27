@@ -33,7 +33,13 @@
 //! **Line at a time.** Every caller holds whole lines, and nothing in a
 //! region boundary straddles a newline but the regions themselves, which is
 //! what [`Lexer`] carries: a `''`, a `--`, a `/*` or a `$tag$` is always
-//! inside one line.
+//! inside one line. So a piece of an `INSERT` run cut at a line's start is
+//! lexed from each state a line's start can be in, and settled in file order
+//! ([`speculate`]).
+
+// Read by its tests alone until a mapping pass reads a run in pieces.
+#[cfg_attr(not(test), expect(dead_code))]
+mod speculate;
 
 /// Which kind of quoted literal is open, by what ends it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,7 +132,7 @@ pub(crate) struct LineLex {
 }
 
 /// The lexer's state across lines. See the module docs.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Lexer {
     region: Region,
     /// `standard_conforming_strings`, `on` until the dump says otherwise.

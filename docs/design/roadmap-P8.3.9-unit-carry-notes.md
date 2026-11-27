@@ -26,7 +26,7 @@ the run state's to call, which `8.3.10` builds.
   (`ChunkEvents::held` is `None`): a replay reading a run (`8.5`) keeps no
   view of the carry, a run's rows being transcoded.
 - **An interior piece holds nothing**: `scan_read` records what it consumed
-  through `Passes::consumed`, no bytes ahead. A run's pieces (`8.7`) need
+  through `Passes::consumed`, no bytes ahead. A run's pieces (`8.7.2`) need
   `consumed_ahead` reached from `pgdt-mapping`.
 - **A hold is never open at a `COPY` header or a large-object `BEGIN;`**:
   `hold` asserts it is outside a block, and nothing releases one there; the run

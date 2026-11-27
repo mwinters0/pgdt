@@ -176,7 +176,9 @@ reads it; a type name canonicalized.
 
 - **pgdt-dump** — `lex.rs`: read through the statement scan by the scanner
   and the `INSERT` reader, which reads values off the
-  region boundaries it reports, and by the DDL grammar.
+  region boundaries it reports, and by the DDL grammar; `lex/speculate.rs`,
+  a piece of an `INSERT` run cut at a line's start lexed from each state
+  one can start in, for a mapping pass reading a run in pieces.
 - **pgdt-core** — `identifier.rs`: the SQL identifier rule, the cursor the
   `COPY` header, the DDL grammar and the collation lookup read with, and a
   type name's canonical form, read by the DDL grammar and by the catalog and

@@ -137,7 +137,9 @@ holds each row's contract.
 - [x] **8.6.1** `KD9`'s first cut: a run's statement scan leaving the parenthesis count to its tuple reader, priced by `--count-pair b2f3772f..33a48032`, a fall on each run row — [notes](../design/roadmap-P8.6.1-paren-count-notes.md)
 - [x] **8.6.2** `KD9`'s second cut: a statement whose header and width are the one before's keeping the layout that one settled (`Founding::settle`, D192), its header not cloned, priced by `--count-pair` against `ca759360`, a fall on each run row — [notes](../design/roadmap-P8.6.2-layout-kept-notes.md)
 - [x] **8.6.3** `KD9`'s third cut: a pass reading no row, the metadata level's, writing no tuple's row (`Written`), the reader told so as `ChunkEvents::stream_rows` tells a `COPY` block's, each tuple checked from a metadata-level parse's first (`ChunkEvents::write_run_rows`, D193), priced by `--count-pair` against `0812898c`, a fall on each metadata-level run row, its four rises placed by callgrind (D108) and accepted — [notes](../design/roadmap-P8.6.3-rows-checked-notes.md)
-- [ ] **8.7** The parallel mapping pass over a run, closing what remains of `KD9`; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe — **its readings wait for the maintainer**: the round that would take them stops before the first timed reading and reports it needs the maintainer to confirm a quiet machine, the contention gate catching no memory-bandwidth contention ([`measurements.md`](../design/measurements.md), "The apparatus"); never an entry under "Decisions worth another look"
+- [x] **8.7** The entry-state speculation: a piece of a run cut at a line's start lexed from each of the three states a line's start can be in — between tokens, inside a plain literal, inside an escape literal — and settled in file order, a piece entered outside them lexed again from where it starts (`lex::speculate`), held to the serial lexer over every fixture run cut at every line — [notes](../design/roadmap-P8.7-entry-states-notes.md)
+- [ ] **8.7.1** A run's piece read from its settled entry: a scanner entered at a line's start inside a run, its place there — between statements, between a statement's tuples, inside a tuple the piece before owns — and its statement's layout settled, a tuple straddling its limit its own, answering its tuples, checkpoints, longest hold, row excess, statement ends, unread and `\v` records and lines as the run's serial read answers them over its bytes, held to that read over every fixture run cut at every line; synchronous, no I/O
+- [ ] **8.7.2** The parallel mapping pass over a run, closing what remains of `KD9`: a run offered to the interior split, its pieces speculated, read and folded in file order into its block's record and recorder, one whose entry or place its settle refutes read again serially, each worker drawing on the ledger, the parallel map held to the serial one over every fixture at several worker counts; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe — **its readings wait for the maintainer**: the round that would take them stops before the first timed reading and reports it needs the maintainer to confirm a quiet machine, the contention gate catching no memory-bandwidth contention ([`measurements.md`](../design/measurements.md), "The apparatus"); never an entry under "Decisions worth another look"
 
 ## Not started
 
@@ -168,3 +170,13 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`8.7` split three ways, its remainder a piece's read (`8.7.1`) and the parallel pass with its readings
+  (`8.7.2`)**, the row having paired a self-contained lexer half with a rework of the interior split and of `Run`
+  ([2026-11-27](history/2026-11-27.md), "P8.7: split, `8.7.1` and `8.7.2` earned"). The rows commit a piece to being
+  **read from its settled entry**: lexed from each state first, so its bytes are crossed twice or held between the
+  lexing and the read. Made so because the spec's "A run is held to the device-bound target" lexes a piece from each
+  state and settles it in file order, and a read from a settled entry needs nothing undone. Reconsidering reads each
+  piece speculatively from its likeliest entry — between tokens — and again on a miss, the settle then refuting a read
+  rather than choosing an exit: `8.7.1` rewritten to that read, and `lex::speculate` kept for the pieces a guess
+  misses or left unread.
