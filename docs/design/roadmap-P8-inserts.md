@@ -430,7 +430,10 @@ recognising runs and the replay reading them with a second, run-only reader.
 - **pgdt-model** — `persisted/span.rs` and the record: the block's row-syntax
   tag, a run's `data_offset` and its checkpoints, block-relative as the record's
   offsets are (D168).
-- **pgdt-mapping** — `interior/`: a run's pieces, beside a `COPY` block's.
+- **pgdt-dump** — `scan/piece.rs`: a block's piece read and its answers
+  folded, a run's beside a `COPY` block's, the fold being the scanner's own
+  rules; **pgdt-mapping** — `interior/`: the split, the dispatch, the settle
+  and the re-read, for either shape.
 - **The record and the scripts**: the statement bound in
   `postgres-invariants.md`; the flag sets in `generate_fixtures.py`, the
   `INSERT` forms in `emitter_register.py`.
@@ -493,3 +496,8 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     reader of a run at twice the chunk term. Two rows, the halves sharing no
     mechanism: the excess, then the line's rows, each pinned by tests and no
     figure re-taken, no form `pg_dump` writes passing twice its tuple.
+14. **A `COPY` block's piece read beside a run's**, admitted after the spec
+    and taken after 8.7.1, before 8.7.2, which builds the run's orchestration on
+    the split it leaves: `interior/piece.rs` whole moved into `pgdt-dump`'s
+    `scan/piece.rs`, its recorder still handed in, and the `internal` items
+    only it named made private; no behaviour changed.

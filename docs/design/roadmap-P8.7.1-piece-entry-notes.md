@@ -60,8 +60,7 @@ the allocator's terms move it, in `query
 
 - **The three run rows rise 0.691% and 0.282% over `insert_run` and 1.236%
   over `insert_held`, the piece's checks on the serial path, and are
-  accepted** ([STATUS](../status/STATUS.md), "Decisions worth another
-  look"). Four functions hold
+  owed to `M325`** ([out-of-band](out-of-band.md)). Four functions hold
   each rise, at whole instructions a line or a tuple on both inputs:
   `Read<Closing>::code`, 51 a tuple, the `past` test beside `stopped` after
   each punctuation token, 13 a tuple here; `Scanner::next_event`, 48 a line
