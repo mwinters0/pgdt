@@ -5,9 +5,8 @@
 //! writes for one ([`run`]): the caller owns a buffer, hands it out as a
 //! slice, and the scanner reports how much of it was consumed. That keeps the
 //! events zero-copy and lets the same state machine serve every driver: the
-//! serial read loops through [`ChunkedScanner`] (`chunked`), and a leader
-//! piece of `pgdt_mapping`'s interior split over each read it makes
-//! (`scan_piece`).
+//! serial read loops through [`ChunkedScanner`] (`chunked`), and a piece of
+//! `pgdt_mapping`'s interior split over each read it makes ([`piece`]).
 //!
 //! Robustness rules this implements (see `docs/design/decisions.md`,
 //! "D23"):
@@ -72,7 +71,11 @@ pub use self::chunked::{
 #[cfg(any(test, feature = "test-support"))]
 pub use self::chunked::{with_checkpoint_spacing, with_line_bound};
 pub use self::measure::ScannedLine;
-pub use self::piece::{RunFold, RunPiece};
+#[cfg(any(test, feature = "test-support"))]
+pub use self::piece::scan_piece;
+pub use self::piece::{
+    BlockEndings, PieceEntry, PieceScan, ReadScan, RunFold, RunPiece, folding, merge, scan_read,
+};
 pub use self::run::{
     At, BegunStatement, Checkpoint, EnteredStatement, Excess, Met, PieceEnd,
     RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RunEnd, RunEntry, RunExit, RunRow, RunStart, RunTuple,
@@ -335,7 +338,7 @@ impl RowEnding {
             // be refused where PostgreSQL reads it. Not refused as a
             // shortfall: that would fail the whole parse, and this match is
             // PostgreSQL's refusals alone. Reading one needs rows framed by
-            // CR in the leader's resync (`pgdt_mapping`'s `interior::scan_piece`), a query
+            // CR in the leader's resync (`scan_piece`), a query
             // segment's (`pgdt_query`'s `first_row_start`) and a streamed row's
             // (`ChunkCarry`) too, each of which searches for an LF such a
             // block's interior does not hold.
@@ -404,7 +407,7 @@ impl EndingScan {
 
 /// The rows of one piece of a block's interior, as their endings stand
 /// against each other: what the leader holds against the block's first row
-/// (`pgdt_mapping`'s `interior::scan_piece`).
+/// ([`BlockEndings`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PieceEndings {
     /// The ending of the piece's first row, and that row's offset.
@@ -414,37 +417,22 @@ pub struct PieceEndings {
     pub mismatch: Option<(u64, u64, RowEnding)>,
 }
 
-/// What the interior split asks of a [`Scanner`] beyond its API: a piece
-/// of a block's interior scanned with its rows' endings recorded rather than
-/// checked, the piece being unable to tell its first row from the block's.
-pub trait ScannerExt {
-    fn recording_endings(self) -> Self;
-    fn piece_endings(&self) -> PieceEndings;
-    fn longest_line(&self) -> Option<ScannedLine>;
-}
-
-impl ScannerExt for Scanner {
+impl Scanner {
     /// The same scanner, recording how the rows of the block it was resumed
     /// in end rather than checking nothing, for
-    /// [`piece_endings`](ScannerExt::piece_endings).
+    /// [`piece_endings`](Self::piece_endings): a piece of a block's interior
+    /// (`scan_piece`), unable to tell its first row from the block's.
     fn recording_endings(mut self) -> Self {
         self.endings = Endings::Recorded(PieceEndings::default());
         self
     }
 
-    /// What a scanner [`recording_endings`](ScannerExt::recording_endings) found.
+    /// What a scanner [`recording_endings`](Self::recording_endings) found.
     fn piece_endings(&self) -> PieceEndings {
         match &self.endings {
             Endings::Recorded(piece) => piece.clone(),
             Endings::Unchecked | Endings::Refused { .. } => PieceEndings::default(),
         }
-    }
-
-    /// The longest row consumed since the scanner was resumed or entered the
-    /// open block at its header — or the block it last closed, until another
-    /// opens — which a piece of the interior folds into its block's.
-    fn longest_line(&self) -> Option<ScannedLine> {
-        self.longest()
     }
 }
 

@@ -40,11 +40,15 @@ pub mod internal {
     pub use crate::lex::Entry;
     pub use crate::map::{Builder, derived_diagnostics, finish_block, line_at};
     pub use crate::preamble::{Preamble, scan_preamble};
+    /// A `COPY` block's piece scanned out of one span, which a piece's read
+    /// ([`scan_read`]) does over each span it holds.
+    #[cfg(any(test, feature = "test-support"))]
+    pub use crate::scan::scan_piece;
     pub use crate::scan::{
-        At, BegunStatement, ChunkCarry, ChunkPass, Drawing, EnteredStatement, FieldFold, GivenUp,
-        LineMapping, Met, Passes, PieceEnd, PieceEndings, RUN_ROW_FACTOR, RowEnding, RunEntry,
-        RunExit, RunFold, RunPiece, ScannerExt, StreamedLine, announce_read_loop, draw_absorbing,
-        held_charge, line_rows,
+        At, BegunStatement, BlockEndings, ChunkCarry, Drawing, EnteredStatement, FieldFold,
+        GivenUp, LineMapping, Met, Passes, PieceEnd, PieceEntry, PieceScan, RUN_ROW_FACTOR,
+        ReadScan, RunEntry, RunExit, RunFold, RunPiece, announce_read_loop, draw_absorbing,
+        folding, held_charge, line_rows, merge, scan_read,
     };
     /// [`ReadOptions`](crate::ReadOptions) at a line bound, or a run's
     /// checkpoints at a spacing, a test states.

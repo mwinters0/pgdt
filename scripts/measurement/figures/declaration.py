@@ -185,7 +185,7 @@ STREAM = (
 #: the scheduler handing them out.
 INTERIOR = (
     "crates/pgdt-mapping/src/interior.rs",
-    "crates/pgdt-mapping/src/interior/piece.rs",
+    "crates/pgdt-dump/src/scan/piece.rs",
 )
 
 SCAN = (

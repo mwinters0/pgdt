@@ -8,7 +8,8 @@
 //! the scheduler: it asks the source where a range may be cut, hands out a
 //! window of pieces at a time, and folds until one piece holds the
 //! terminator. What one piece answers on its own, and how the pieces fold
-//! back into the block's totals, is [`piece`]'s.
+//! back into the block's totals, is `pgdt_dump`'s, beside the scanner
+//! ([`scan_read`], [`merge`]).
 //!
 //! **[`map_forward`](crate::forward::map_forward) is a leader, as a
 //! back-fill's or a query's re-read is.** Its
@@ -21,7 +22,10 @@
 use std::ops::Range;
 
 use pgdt_core::{Error, Result};
-use pgdt_dump::internal::{ChunkCarry, Drawing, draw_absorbing};
+use pgdt_dump::internal::{
+    BlockEndings, ChunkCarry, Drawing, PieceEntry, PieceScan, draw_absorbing, folding, merge,
+    scan_read,
+};
 use pgdt_dump::{CopyEnd, ScanOptions, ScannedLine};
 use pgdt_io::{
     ByteRangeSource, PartitionRead, Partitioning, WaitPolicy,
@@ -30,10 +34,6 @@ use pgdt_io::{
 use pgdt_model::internal::{Recorder, RowObserver};
 
 use crate::context::ReadContext;
-
-mod piece;
-
-use self::piece::{BlockEndings, PieceEntry, PieceScan, folding, merge, scan_read};
 
 /// One open `COPY` region, as the leader is offered it: the block it opens,
 /// where its rows begin, and what records them.
@@ -185,7 +185,7 @@ pub(crate) fn report_shortfall(flag: &mut bool, shortfall: Option<Shortfall>) {
 /// unknown, and every cut is a range up to it — so it is left to the serial
 /// scanner as a source declining to be split is.
 /// [`Error::UnterminatedCopyBlock`] is this function's to raise: a
-/// [`scan_piece`] never claims end of file, and the leader is the only party
+/// `scan_piece` never claims end of file, and the leader is the only party
 /// that knows there is none left.
 ///
 /// **The region's recorder is the block's.** Each partition records its rows

@@ -96,7 +96,7 @@ pub enum ChunkPass {
 /// ([`streams`](Passes::streams)): once a whole chunk after the one it began
 /// in passes without ending such a row, the carry keeps no byte of it, only
 /// what its end needs — its
-/// length and how it ends — and its fields' count ([`StreamedLine`]), which
+/// length and how it ends — and its fields' count (`StreamedLine`), which
 /// a reader holds to its header's width; and the chunk that ends it, or
 /// the file's end, hands it to the carry pass in place of a held line. A
 /// reader folding some of its fields ([`FieldFold`]) is handed each run of

@@ -16,7 +16,6 @@ test-support = []
 arrow-schema = { workspace = true }
 bytes = { workspace = true }
 futures = { workspace = true }
-memchr = { workspace = true }
 pgdt-codec = { path = "../pgdt-codec" }
 pgdt-core = { path = "../pgdt-core" }
 pgdt-dump = { path = "../pgdt-dump" }

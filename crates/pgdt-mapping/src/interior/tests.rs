@@ -1,9 +1,8 @@
-use super::piece::{scan_piece, scan_read};
 use super::*;
 use pgdt_core::{BlockHeader, Error};
 use pgdt_dump::internal::Builder;
-use pgdt_dump::internal::ChunkCarry;
 use pgdt_dump::internal::with_line_bound;
+use pgdt_dump::internal::{ChunkCarry, scan_piece};
 use pgdt_dump::{Event, ScannedLine, Scanner};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{edge_cases, fixture};

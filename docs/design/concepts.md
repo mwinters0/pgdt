@@ -206,15 +206,16 @@ through ([`decisions.md`](decisions.md), "The scanner").
   at, and a reader resumed at one (D181), and a `TABLE DATA` entry no
   statement follows read as a run of no rows (D174), and read as a piece's,
   entered at a line's start inside it and read to a limit (D195);
-  `scan/piece.rs`: a piece of a run driven, its answers relative to its
-  entry folded in file order (D194), for a mapping pass reading a run in
-  pieces; `scan/measure.rs`: a
+  `scan/piece.rs`: a block's piece read and the pieces folded in file
+  order, a `COPY` block's interior to the first terminator (D52) and a run's
+  answers relative to its entry (D194), each fold the scanner's own rules,
+  for a mapping pass reading a block in pieces; `scan/measure.rs`: a
   line, or what a run holds at a line's end, as the scanner measures it, a
   block's longest kept in its record (D140); `scan/chunked.rs`: the read loop, its carried line,
   unit or streamed row held to the line bound (D164), a streamed row's
   fields handed to its reader's fold (`FieldFold`), what the carry holds past
   its chunk drawn on the run's ledger and given up to it (D158), and the
-  preamble scan over it; the carry is also an interior worker's over its piece;
+  preamble scan over it; the carry is also a `COPY` piece's over its reads;
   `scan/chunked/line.rs`: the carried line, in a mapping of its own grown in
   huge-page steps once it outgrows its chunk (D139). No decoding and no Arrow (D74).
 
@@ -252,8 +253,8 @@ pieces and folded back, each block closed, the cache saved on a throttle
   each block opened under its pass's policy (D170) and each run told what its
   table declares, each column classed by the codec (D33), a map extended from its
   frontier, each block's rows recorded and each run's as a block's (D182), the whole-file map and the
-  back-fill re-reading what a mapped block or run lacks, and a block's interior split
-  into pieces and folded. Above the codec, since a block it maps is gathered
+  back-fill re-reading what a mapped block or run lacks, and a block's interior cut
+  into pieces, dispatched and folded back. Above the codec, since a block it maps is gathered
   as it is read, and below the query layer, since it builds no array (D68).
 - **pgdt-query** — `dump/settle.rs`: a cold query's pass, yielding the
   table it settled as a complete map's `Table`, which query holds.

@@ -3832,7 +3832,6 @@ dependencies = [
  "bytes",
  "futures",
  "insta",
- "memchr",
  "pgdt-codec",
  "pgdt-core",
  "pgdt-dump",
