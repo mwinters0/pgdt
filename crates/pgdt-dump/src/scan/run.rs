@@ -16,7 +16,7 @@
 //!
 //! **Each tuple is written as its block's row** as the reader closes it, in
 //! the run's columns ([`RunColumns::transcode`]) — or only checked, where its
-//! reader reads no row ("D193") — the scanner holding the
+//! reader reads no row, which then has none ("D193") — the scanner holding the
 //! row a [`RunTuple`] stands for where a `COPY` row lends its line from its
 //! chunk ([`RunRow`]), or why it wrote none ([`Unwritten`];
 //! `docs/design/decisions.md`, "D175") — a tuple holding a `\v` written as
@@ -126,10 +126,11 @@ pub struct StatementEnd {
 /// reads it as it reads a `COPY` row's line, and where each field came from
 /// in the file, which no position in the row says
 /// (`docs/design/roadmap-P8-inserts.md`, "How a tuple reaches the
-/// pipeline"). **Where its reader said it reads no row**
+/// pipeline"). **Only a written tuple has one**: where its reader said it
+/// reads no row
 /// ([`ChunkEvents::write_run_rows`](crate::ChunkEvents::write_run_rows)),
-/// the tuple was checked and not written: `raw`, `fields` and `refused` are
-/// empty, and `vertical_tab` is still said.
+/// a tuple checked and not refused has none, a `\v` in it said by its
+/// statement's end ([`StatementEnd::vertical_tab`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunRow<'s> {
     /// The fields, tab-separated, each escaped as `COPY TO` escapes it, a
@@ -511,9 +512,10 @@ pub(super) struct Run {
     /// The `(` of the tuple its reader stopped at on the line last read,
     /// where its next line is read from.
     stopped: Option<u64>,
-    /// Where the row of the tuple last handed out lies in `written`, or why
-    /// it has none — `None` where none was handed out since the last line.
-    current: Option<Result<WrittenAt, Unwritten>>,
+    /// Where the row of the tuple last handed out lies in `written`, that it
+    /// was only checked, or why it has none — `None` where none was handed
+    /// out since the last line.
+    current: Option<Result<TupleRow, Unwritten>>,
     /// Its columns, founded at its first tuple — in the order its block lists
     /// them where it is resumed ([`Run::resumed`]) — and the statement in
     /// flight's layout.
@@ -555,15 +557,15 @@ pub(super) struct Run {
     blank: Option<ScannedLine>,
 }
 
-/// A tuple a line closed: its `(`, the byte past its `)`, and its row, or
-/// why it has none; once its line is read, the line its `(` is on — its
+/// A tuple a line closed: its `(`, the byte past its `)`, and its row, that
+/// it was only checked, or why it has none; once its line is read, the line its `(` is on — its
 /// statement's for `DEFAULT VALUES` — its place in its statement, and where
 /// that statement begins and its head ends, `None` for `DEFAULT VALUES`.
 #[derive(Debug)]
 struct Closed {
     offset: u64,
     end: u64,
-    row: Result<WrittenAt, Unwritten>,
+    row: Result<TupleRow, Unwritten>,
     line: FileLine,
     place: u64,
     statement: u64,
@@ -684,6 +686,27 @@ struct WrittenAt {
     vertical_tab: Option<u64>,
 }
 
+/// **What a run's [`Written`] made of a tuple it did not refuse**: its row,
+/// or, where its reader reads none, only its check, which writes no row and
+/// says its first field holding a `\v` to the run's findings alone
+/// (`docs/design/decisions.md`, "D193").
+#[derive(Debug, Clone)]
+enum TupleRow {
+    Written(WrittenAt),
+    Checked { vertical_tab: Option<u64> },
+}
+
+impl TupleRow {
+    /// Its first field holding a `\v`, which a read takes only under a floor
+    /// of 17 ([`RunRow::vertical_tab`]).
+    fn vertical_tab(&self) -> Option<u64> {
+        match self {
+            Self::Written(at) => at.vertical_tab,
+            Self::Checked { vertical_tab } => *vertical_tab,
+        }
+    }
+}
+
 // Every tuple a line closes is written here before any is handed out, and
 // the rows are held until the next line is read or the read loop's chunk
 // runs out of events (`Run::drop_rows`): a line's rows, up to twice the
@@ -719,9 +742,9 @@ impl Written {
         run: &RunColumns,
         layout: &Layout,
         tuple: &Tuple<'_>,
-    ) -> Result<WrittenAt, Refusal> {
+    ) -> Result<TupleRow, Refusal> {
         if !self.keeps {
-            return self.check(run, layout, tuple);
+            return Self::check(run, layout, tuple);
         }
         self.reserve((tuple.end - tuple.start).saturating_mul(RUN_ROW_FACTOR as usize));
         let (row, fields, refused) = (self.bytes().len(), self.fields.len(), self.refused.len());
@@ -739,37 +762,25 @@ impl Written {
             }
         };
         self.fields.extend(layout.fields(tuple).map(|at| at as u64));
-        Ok(WrittenAt {
+        Ok(TupleRow::Written(WrittenAt {
             row: row..self.bytes().len(),
             fields: fields..self.fields.len(),
             refused: refused..self.refused.len(),
             vertical_tab,
-        })
+        }))
     }
 
     /// **Check `tuple` as [`write`](Self::write) would write it, writing
-    /// nothing**: refused as its row would be, or a row of no bytes, said
-    /// to hold a `\v` where its row would (`docs/design/decisions.md`,
-    /// "D193").
-    fn check(
-        &self,
-        run: &RunColumns,
-        layout: &Layout,
-        tuple: &Tuple<'_>,
-    ) -> Result<WrittenAt, Refusal> {
-        let vertical_tab =
-            match run.transcode(layout, tuple, &mut Checking::default(), &mut Vec::new()) {
-                Ok(()) => None,
-                Err(Refusal { construct: Construct::VerticalTab, at }) => Some(at as u64),
-                Err(refusal) => return Err(refusal),
-            };
-        let (row, fields, refused) = (self.bytes().len(), self.fields.len(), self.refused.len());
-        Ok(WrittenAt {
-            row: row..row,
-            fields: fields..fields,
-            refused: refused..refused,
-            vertical_tab,
-        })
+    /// nothing**: refused as its row would be, or checked, said to hold a
+    /// `\v` where its row would (`docs/design/decisions.md`, "D193").
+    fn check(run: &RunColumns, layout: &Layout, tuple: &Tuple<'_>) -> Result<TupleRow, Refusal> {
+        match run.transcode(layout, tuple, &mut Checking::default(), &mut Vec::new()) {
+            Ok(()) => Ok(TupleRow::Checked { vertical_tab: None }),
+            Err(Refusal { construct: Construct::VerticalTab, at }) => {
+                Ok(TupleRow::Checked { vertical_tab: Some(at as u64) })
+            }
+            Err(refusal) => Err(refusal),
+        }
     }
 
     /// Make room for a row of at most `row` bytes: where that could take
@@ -919,7 +930,7 @@ impl Founding {
 
     /// The row `tuple` is written as, in `written`, at the layout its
     /// statement settled, or why it is none.
-    fn write(&mut self, tuple: &Tuple<'_>, written: &mut Written) -> Result<WrittenAt, Refusal> {
+    fn write(&mut self, tuple: &Tuple<'_>, written: &mut Written) -> Result<TupleRow, Refusal> {
         self.settle(tuple);
         match (&self.columns, &self.layout) {
             (Some(run), Some(Ok(layout))) => written.write(run, layout, tuple),
@@ -1005,16 +1016,16 @@ impl Tuples for Closing<'_> {
             self.findings.tuple_refused(refusal.construct);
             Unwritten::from(refusal)
         });
-        if row.as_ref().is_ok_and(|at| at.vertical_tab.is_some()) {
+        if row.as_ref().is_ok_and(|row| row.vertical_tab().is_some()) {
             self.findings.tuple_refused(Construct::VerticalTab);
         }
         let (offset, end) = (tuple.start as u64, tuple.end as u64);
-        if let Ok(at) = &row {
-            let excess = match self.written.keeps {
-                true => Excess::of(offset..end, at.row.len() as u64),
+        if let Ok(row) = &row {
+            let excess = match row {
+                TupleRow::Written(at) => Excess::of(offset..end, at.row.len() as u64),
                 // Checked, not written: sized as a row its reader stops at
                 // is, the map recording its excess at every level (D193).
-                false => self.sized(tuple),
+                TupleRow::Checked { .. } => self.sized(tuple),
             };
             debug_assert!(
                 self.drawn.is_none_or(|drawn| drawn.offset != offset || excess == Some(drawn)),
@@ -1442,10 +1453,14 @@ impl Run {
     }
 
     /// The row written for the tuple last handed out, or why none was —
-    /// `None` where none was handed out since the last line.
+    /// `None` where none was handed out since the last line, and where that
+    /// tuple was checked and not refused ("D193").
     pub fn row(&self) -> Option<Result<RunRow<'_>, Unwritten>> {
-        let current = self.current.as_ref()?;
-        Some(current.as_ref().map(|at| self.written.at(at)).map_err(|unwritten| *unwritten))
+        match self.current.as_ref()? {
+            Ok(TupleRow::Written(at)) => Some(Ok(self.written.at(at))),
+            Ok(TupleRow::Checked { .. }) => None,
+            Err(unwritten) => Some(Err(*unwritten)),
+        }
     }
 }
 

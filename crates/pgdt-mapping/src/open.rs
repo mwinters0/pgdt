@@ -247,7 +247,8 @@ impl OpenRun {
     /// **Where this opened the recorder, whether it reads a run's rows**: it
     /// folds or holds them, or else its scanner need write none, only check
     /// each (`pgdt_dump::ChunkEvents::write_run_rows`;
-    /// `docs/design/decisions.md`, "D193"). `None` for every other tuple.
+    /// `docs/design/decisions.md`, "D193"), a tuple checked and not refused
+    /// then having no row to hand here. `None` for every other tuple.
     pub fn tuple(
         &mut self,
         tuple: &RunTuple,

@@ -931,8 +931,9 @@ impl Scanner {
     /// false, its reader reads none — nothing it records folds a row or
     /// holds one — so each tuple of a line read from here on is checked, as
     /// writing its row would refuse it, its excess sized as before, and none
-    /// written ([`RunRow`]; `docs/design/decisions.md`, "D193"). A run
-    /// nothing is said of writes every row.
+    /// written, a tuple not refused having no [`run_row`](Self::run_row)
+    /// (`docs/design/decisions.md`, "D193"). A run nothing is said of writes
+    /// every row.
     pub(crate) fn write_run_rows(&mut self, writes: bool) {
         match &mut self.state {
             State::InRun(run) => run.write_rows(writes),
@@ -946,7 +947,9 @@ impl Scanner {
     /// tuple's row is our shortfall, why ([`Unwritten`]): a constant only
     /// writing it finds this build does not read, a value whose meaning is
     /// the restoring server's, or a statement's columns its run refuses.
-    /// `None` outside a run's tuple. Held until the next event.
+    /// `None` outside a run's tuple, and for one checked and not refused
+    /// where its run's rows are not written
+    /// (`write_run_rows`). Held until the next event.
     pub fn run_row(&self) -> Option<std::result::Result<RunRow<'_>, Unwritten>> {
         match &self.state {
             State::InRun(run) => run.row(),

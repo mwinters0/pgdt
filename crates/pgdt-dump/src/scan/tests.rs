@@ -1001,10 +1001,10 @@ fn a_run_s_end_states_its_largest_row_excess() {
 /// (`docs/design/decisions.md`, "D193"), wherever a chunk boundary falls:
 /// each tuple refused as writing it refuses it — an escape string the
 /// server refuses once its escapes are read, a `U&''` string's lone
-/// surrogate, an `X''` string's non-hex digit, a kept `DEFAULT` — a `\v`
-/// said as its row says it, and hiding no later refusal, each row holding no
-/// byte; and its end the one writing every row gives, its largest row excess
-/// sized from tuples it never wrote.
+/// surrogate, an `X''` string's non-hex digit, a kept `DEFAULT` — and every
+/// other having no row; a `\v` said by its statement's end as when its row
+/// says it, and hiding no later refusal; and its end the one writing every
+/// row gives, its largest row excess sized from tuples it never wrote.
 #[test]
 fn a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written() {
     let column = |name: &str, class| DeclaredColumn { name: name.into(), generated: false, class };
@@ -1018,7 +1018,7 @@ fn a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written() {
     let at = |token: &str| file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
     type Tuple = (u64, std::result::Result<Option<u64>, Unwritten>);
     let read = |chunk_size: usize, writes: bool| {
-        let (mut tuples, mut ends) = (Vec::<Tuple>::new(), Vec::new());
+        let (mut tuples, mut statements, mut ends) = (Vec::<Tuple>::new(), Vec::new(), Vec::new());
         let read = ReadOptions::default().with_chunk_size(chunk_size);
         let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
         while !chunked.at_end() {
@@ -1030,18 +1030,22 @@ fn a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written() {
                         chunk.write_run_rows(writes);
                     }
                     Event::RunTuple(tuple) => {
-                        let row = chunk.run_row().expect("a tuple's row").map(|row| {
-                            assert!(writes || row.raw.is_empty(), "a row written: {row:?}");
-                            row.vertical_tab
-                        });
+                        let row = match chunk.run_row() {
+                            Some(Ok(row)) if writes => Ok(row.vertical_tab),
+                            Some(Ok(row)) => panic!("a row written: {row:?}"),
+                            Some(Err(unwritten)) => Err(unwritten),
+                            None if writes => panic!("a written tuple's row"),
+                            None => Ok(None),
+                        };
                         tuples.push((tuple.index, row));
                     }
+                    Event::RunStatementEnd(end) => statements.push(end),
                     Event::RunEnd(end) => ends.push(*end),
                     _ => {}
                 }
             }
         }
-        (tuples, ends)
+        (tuples, statements, ends)
     };
     let refused = |construct, token: &str| Err(Unwritten { construct, offset: at(token) as u64 });
     let expected: Vec<Tuple> = vec![
@@ -1059,11 +1063,17 @@ fn a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written() {
         (11, Ok(None)),
         (0, refused(Construct::Literal, "X'GG'")),
     ];
+    // Checked, a tuple holding a `\v` has no row to say it.
+    let checked: Vec<Tuple> =
+        expected.iter().map(|(index, row)| (*index, row.map(|_| None))).collect();
     for chunk_size in [1usize, 3, 7, 16, 4096] {
         let written = read(chunk_size, true);
         assert_eq!(written.0, expected, "chunk_size {chunk_size}");
-        assert!(written.1[0].row_excess.is_some(), "chunk_size {chunk_size}");
-        assert_eq!(read(chunk_size, false), written, "chunk_size {chunk_size}");
+        assert!(written.1.iter().any(|end| end.vertical_tab), "chunk_size {chunk_size}");
+        assert!(written.2[0].row_excess.is_some(), "chunk_size {chunk_size}");
+        let read = read(chunk_size, false);
+        assert_eq!(read.0, checked, "chunk_size {chunk_size}");
+        assert_eq!((read.1, read.2), (written.1, written.2), "chunk_size {chunk_size}");
     }
 }
 

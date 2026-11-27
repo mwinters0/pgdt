@@ -812,7 +812,8 @@ enum Says {
 }
 
 /// A tuple as a reader of no row sees it: its `(`, the byte past its `)`,
-/// its index, and the field holding its row's `\v` or why it has no row.
+/// its index, and the field holding its row's `\v` — `None` for one checked,
+/// which has no row — or why it has no row.
 type Checked = (u64, u64, u64, std::result::Result<Option<u64>, crate::scan::Unwritten>);
 
 /// Every run `text` holds, read in `chunk_size` chunks, told what its table
@@ -839,13 +840,12 @@ fn checked(
                     }
                 }
                 Event::RunTuple(tuple) => {
-                    let row = chunk.run_row().expect("a tuple's row").map(|row| {
-                        if says == Says::AtStart {
-                            let empty = row.raw.is_empty() && row.fields.is_empty();
-                            assert!(empty && row.refused.is_empty(), "a row written: {row:?}");
-                        }
-                        row.vertical_tab
-                    });
+                    let row = match chunk.run_row() {
+                        Some(Ok(row)) if says == Says::AtStart => panic!("a row written: {row:?}"),
+                        Some(row) => row.map(|row| row.vertical_tab),
+                        None if says == Says::Never => panic!("a written tuple's row"),
+                        None => Ok(None),
+                    };
                     tuples.push((tuple.offset, tuple.end, tuple.index, row));
                     if says == Says::AtFirstTuple && tuple.index == 0 {
                         chunk.write_run_rows(false);
@@ -865,8 +865,8 @@ fn checked(
 /// (`docs/design/decisions.md`, "D193"): every fixture's runs, told from
 /// their start or, as a mapping pass tells them, from their first tuple
 /// that no row is read, hand out each tuple at the bounds and index, with
-/// the `\v` or the refusal, that writing every row gives, wherever the
-/// chunks fall, and end as they do written — the first statement a read
+/// the refusal, that writing every row gives, wherever the chunks fall, a
+/// tuple checked and not refused having no row, and end as they do written — the first statement a read
 /// cannot take and the first holding a `\v`, the largest row excess, the
 /// checkpoints, the longest hold and the columns. No fixture holds a `\v`
 /// or a row past twice its tuple, which

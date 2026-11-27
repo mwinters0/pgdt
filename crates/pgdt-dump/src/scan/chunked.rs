@@ -1450,8 +1450,10 @@ impl<'a> ChunkEvents<'a> {
     }
 
     /// The row the scanner wrote for the [`Event::RunTuple`] this chunk last
-    /// handed out, or why it wrote none ([`Scanner::run_row`]): held by the
-    /// scanner, not the chunk, so it is let go before the next event.
+    /// handed out, or why it wrote none, and nothing for a tuple checked and
+    /// not refused ([`write_run_rows`](Self::write_run_rows);
+    /// [`Scanner::run_row`]): held by the scanner, not the chunk, so it is let
+    /// go before the next event.
     pub fn run_row(&self) -> Option<std::result::Result<RunRow<'_>, Unwritten>> {
         self.scanner.run_row()
     }

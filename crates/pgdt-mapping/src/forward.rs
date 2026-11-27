@@ -527,7 +527,8 @@ pub async fn map_forward(
                 // as a block's is — the run opened under this pass's policy
                 // at its first, after the restatement, so against its
                 // database's DDL (D182) — and a run whose recorder reads no
-                // row checked from the next line, none written (D193).
+                // row checked from the next line, none written, a tuple then
+                // reaching it only where its check refused it (D193).
                 Event::RunTuple(tuple) => {
                     let mut reads = None;
                     if let (Some(run), Some(row)) = (&mut run, chunk.run_row()) {

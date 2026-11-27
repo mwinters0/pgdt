@@ -22,9 +22,10 @@ No format change; D193 is the decision.
   in full, its value kept from `RowOut::mark` so it is verified as written; a
   `U&''`, an `X''` and a bare number are read as before. The run's findings
   are the written read's.
-- **A checked tuple's `RunRow` is empty**: no `raw`, `fields` or `refused`,
-  its `vertical_tab` still said. Nothing reads one but a recorder that folds
-  and holds nothing.
+- **A checked tuple not refused has no row**: `run_row` answers `None` for
+  it, a refused one `Some(Err(Unwritten))`, and a `\v` in it is said by its
+  statement's end alone. The forward pass, the one reader saying
+  no row is read, hands its recorder nothing for it.
 - **Its largest row excess is still sized**, for a tuple whose row may pass
   twice it, by the `Sizing` transcode `Closing::sized` runs, since the map
   records it at every level (D188) and a query's carve reads it.
