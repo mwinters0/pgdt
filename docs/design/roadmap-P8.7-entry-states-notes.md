@@ -40,8 +40,10 @@ target", the lexer's half. A run's piece read from its settled entry is
 - **A speculation lexes its piece three times**, and the three do not
   converge under `pg_dump`'s output: entered at the wrong one of `Code` and
   `Plain`, a line's literals are read as code and its code as literals, each
-  `'` toggling the two. What a piece costs beyond its own read is `8.7.2`'s to
-  price.
+  `'` toggling the two. So a run's piece is read from a guessed entry instead,
+  and `8.7.1` strikes `Speculation`, keeping `Entry`
+  ([2026-11-27](../status/history/2026-11-27.md), "Decisions reviewed: a run's
+  piece read from a guessed entry").
 
 ## Negative results
 

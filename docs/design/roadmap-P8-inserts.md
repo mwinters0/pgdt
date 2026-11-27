@@ -346,11 +346,19 @@ apply unchanged, and a query decoding the field fails the same way
 memory" binds it** (`roadmap.md`, "Project goals"), and `KD9` records that it
 does not meet it. Checkpoints make a query over a run parallel; this phase also
 makes the parse that maps one parallel. A byte inside a run has a quote state
-the bytes before it decide, so a piece is lexed from each state a boundary can
-be in and settled in file order: under the floor the state is close to a quote
-parity, `E'…'` adding a backslash state. A piece whose entry state is outside
-that set — a dollar quote or a comment in a hand-written run — is re-lexed
-serially, correct and slower. `KD9`'s three cuts land first, after a profile
+the bytes before it decide: at a line's start, between tokens or inside a plain
+or an escape literal. So a piece is cut at the first line beginning as the
+run's statements or tuples do, which in `pg_dump`'s output only a line between
+tokens does (`dumpTableData_insert`), and read from there; the pieces are
+settled in file order, each one's guess held to where the piece before leaves
+the lexer and the run; a refuted
+piece is read again from where it starts, and one starting outside those
+states — a dollar quote or a comment in a hand-written run — is read serially,
+correct and slower. Rejected: lexing every piece from each state before any is
+read, which lexes each three times and crosses or holds its bytes twice, to
+spare the refuted pieces their second read
+([2026-11-27](../status/history/2026-11-27.md), "Decisions reviewed: a run's
+piece read from a guessed entry"). `KD9`'s three cuts land first, after a profile
 prices them.
 
 ## What verifies it
@@ -415,8 +423,8 @@ recognising runs and the replay reading them with a second, run-only reader.
   lexer (I50). What it documents and a caller reusing it leans on: the
   trailing-`;` test is ASCII whitespace, and `feed_line` joins lines with `\n`
   between them and never before the first.
-- **pgdt-dump** — `lex.rs`: the entry-state speculation of "A run is held to
-  the device-bound target", the one lexer.
+- **pgdt-dump** — `lex.rs`: the entry states a run's piece is read from, of
+  "A run is held to the device-bound target", the one lexer.
 - **pgdt-query** — `QueryOptions`: the restoring-major floor, beside D103's
   value modes, handed to the transcoder where a run is read.
 - **pgdt-model** — `persisted/span.rs` and the record: the block's row-syntax
