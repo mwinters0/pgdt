@@ -168,14 +168,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A checked tuple's row is an empty `RunRow`, not a type of its own**
-  (`8.6.3`, D193). Where a run's reader says it reads no row
-  (`ChunkEvents::write_run_rows`), `run_row` still answers `Ok(RunRow)` for a
-  tuple that would be written, its `raw`, `fields` and `refused` empty and its
-  `vertical_tab` said — documented on `RunRow`, and read only by the forward
-  pass's recorder, which folds and holds nothing. Made so because the four
-  readers of `run_row` keep one shape, and the one that says it is the one
-  that reads it. Reconsidering gives `run_row` a third answer (checked, with
-  its `\v`), so a reader that never said it cannot mistake an empty row for
-  one of a single empty field.
