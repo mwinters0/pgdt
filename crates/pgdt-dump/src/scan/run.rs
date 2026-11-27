@@ -15,7 +15,8 @@
 //! `--`, is a `COPY` header or a bare `BEGIN;`, or at the file's end.
 //!
 //! **Each tuple is written as its block's row** as the reader closes it, in
-//! the run's columns ([`RunColumns::transcode`]), the scanner holding the
+//! the run's columns ([`RunColumns::transcode`]) — or only checked, where its
+//! reader reads no row ("D193") — the scanner holding the
 //! row a [`RunTuple`] stands for where a `COPY` row lends its line from its
 //! chunk ([`RunRow`]), or why it wrote none ([`Unwritten`];
 //! `docs/design/decisions.md`, "D175") — a tuple holding a `\v` written as
@@ -44,8 +45,8 @@ use pgdt_model::{
 
 use crate::ddl::parse_qualified_parts;
 use crate::insert::{
-    Construct, DeclaredColumn, Header, InsertReader, Layout, Refusal, RowOut, RunColumns, Sizing,
-    Tuple, Tuples, listed,
+    Checking, Construct, DeclaredColumn, Header, InsertReader, Layout, Refusal, RowOut, RunColumns,
+    Sizing, Tuple, Tuples, listed,
 };
 use crate::lex::{is_space, opens_with_line_comment};
 use crate::map::{parse_toc_header_line, partition_root_marker};
@@ -125,7 +126,10 @@ pub struct StatementEnd {
 /// reads it as it reads a `COPY` row's line, and where each field came from
 /// in the file, which no position in the row says
 /// (`docs/design/roadmap-P8-inserts.md`, "How a tuple reaches the
-/// pipeline").
+/// pipeline"). **Where its reader said it reads no row**
+/// ([`ChunkEvents::write_run_rows`](crate::ChunkEvents::write_run_rows)),
+/// the tuple was checked and not written: `raw`, `fields` and `refused` are
+/// empty, and `vertical_tab` is still said.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunRow<'s> {
     /// The fields, tab-separated, each escaped as `COPY TO` escapes it, a
@@ -475,6 +479,11 @@ impl Entry {
 }
 
 /// The `INSERT` run a scanner is reading.
+// deficiency: KD9 — an `INSERT` run costs an order of magnitude more than a
+// `COPY` scan warm, and the device is what decides whether a reader meets it
+// (`measurements.md`, `scan-throughput-warm` and `scan-throughput-nvme`): a
+// mapping pass reads a run here, one line after another on one reader, where
+// it offers a `COPY` block's rows to the interior split. **(b) owned by P8**.
 #[derive(Debug)]
 pub(super) struct Run {
     pub table: String,
@@ -627,6 +636,8 @@ impl Findings {
 /// outgrew, and is unmapped as the next line is read. What it holds past its
 /// chunk is charged beside the line its reader holds
 /// ([`held_charge`](super::held_charge); `docs/design/decisions.md`, "D187").
+/// Where its reader reads no row, each tuple is checked and none written
+/// ("D193").
 #[derive(Debug)]
 struct Written {
     /// The rows while they fit `outgrows`; empty once they are mapped.
@@ -638,6 +649,9 @@ struct Written {
     outgrows: usize,
     fields: Vec<u64>,
     refused: Vec<usize>,
+    /// Whether its rows are written: `false` where its reader reads none,
+    /// each tuple then checked ([`Checking`]).
+    keeps: bool,
 }
 
 impl Default for Written {
@@ -684,27 +698,31 @@ struct WrittenAt {
 impl Written {
     /// No rows, leaving its buffer for a mapping past `outgrows` bytes.
     fn new(outgrows: usize) -> Self {
-        Self { small: Vec::new(), mapped: None, outgrows, fields: Vec::new(), refused: Vec::new() }
+        Self {
+            small: Vec::new(),
+            mapped: None,
+            outgrows,
+            fields: Vec::new(),
+            refused: Vec::new(),
+            keeps: true,
+        }
     }
 
     /// Write `tuple`, of a statement laid out as `layout`, as a row in
     /// `run`'s columns, and say where it lies — or, nothing written, why its
     /// row is our shortfall ([`RunColumns::transcode`]). A `\v` refuses no
     /// row: the transcoder writes the whole row as v17 reads it before
-    /// saying so, which the row then says ([`RunRow::vertical_tab`]).
-    // deficiency: KD9 — an `INSERT` run costs an order of magnitude more than
-    // a `COPY` scan warm, and the device is what decides whether a reader
-    // meets it (`measurements.md`, `scan-throughput-warm` and
-    // `scan-throughput-nvme`). One cut against the remainder is known: every
-    // tuple's row is written here as the reader closes it, in a pass at the
-    // metadata level too, which reads none, where a say from the reader as
-    // `ChunkEvents::stream_rows` gives would skip it. **(b) owned by P8**.
+    /// saying so, which the row then says ([`RunRow::vertical_tab`]). Where
+    /// it keeps no row, the tuple is checked instead ([`check`](Self::check)).
     fn write(
         &mut self,
         run: &RunColumns,
         layout: &Layout,
         tuple: &Tuple<'_>,
     ) -> Result<WrittenAt, Refusal> {
+        if !self.keeps {
+            return self.check(run, layout, tuple);
+        }
         self.reserve((tuple.end - tuple.start).saturating_mul(RUN_ROW_FACTOR as usize));
         let (row, fields, refused) = (self.bytes().len(), self.fields.len(), self.refused.len());
         let written = match &mut self.mapped {
@@ -725,6 +743,31 @@ impl Written {
             row: row..self.bytes().len(),
             fields: fields..self.fields.len(),
             refused: refused..self.refused.len(),
+            vertical_tab,
+        })
+    }
+
+    /// **Check `tuple` as [`write`](Self::write) would write it, writing
+    /// nothing**: refused as its row would be, or a row of no bytes, said
+    /// to hold a `\v` where its row would (`docs/design/decisions.md`,
+    /// "D193").
+    fn check(
+        &self,
+        run: &RunColumns,
+        layout: &Layout,
+        tuple: &Tuple<'_>,
+    ) -> Result<WrittenAt, Refusal> {
+        let vertical_tab =
+            match run.transcode(layout, tuple, &mut Checking::default(), &mut Vec::new()) {
+                Ok(()) => None,
+                Err(Refusal { construct: Construct::VerticalTab, at }) => Some(at as u64),
+                Err(refusal) => return Err(refusal),
+            };
+        let (row, fields, refused) = (self.bytes().len(), self.fields.len(), self.refused.len());
+        Ok(WrittenAt {
+            row: row..row,
+            fields: fields..fields,
+            refused: refused..refused,
             vertical_tab,
         })
     }
@@ -967,7 +1010,12 @@ impl Tuples for Closing<'_> {
         }
         let (offset, end) = (tuple.start as u64, tuple.end as u64);
         if let Ok(at) = &row {
-            let excess = Excess::of(offset..end, at.row.len() as u64);
+            let excess = match self.written.keeps {
+                true => Excess::of(offset..end, at.row.len() as u64),
+                // Checked, not written: sized as a row its reader stops at
+                // is, the map recording its excess at every level (D193).
+                false => self.sized(tuple),
+            };
             debug_assert!(
                 self.drawn.is_none_or(|drawn| drawn.offset != offset || excess == Some(drawn)),
                 "a row sized as {:?} written as {excess:?}",
@@ -1024,6 +1072,19 @@ impl Run {
     pub fn chunked(mut self, chunk: usize) -> Self {
         self.written.outgrows = chunk;
         self
+    }
+
+    /// **Say whether its rows are written**: where `writes` is false, its
+    /// reader reads none, so each tuple of a line read from here on is
+    /// checked and none written (`docs/design/decisions.md`, "D193").
+    // deficiency: KD201 — what its read loop draws while it reads the run is
+    // unchanged: a held tuple's row beside its unit (`held_charge`, D187), a
+    // line's rows at each chunk (D191), and a row's excess at the tuple's
+    // `(` (`Closing::stops`, D189), all for rows no longer written. A pass's
+    // reader then waits for, or is refused, room it does not use.
+    // **(c) unowned**.
+    pub fn write_rows(&mut self, writes: bool) {
+        self.written.keeps = writes;
     }
 
     /// The `standard_conforming_strings` its values are read under.

@@ -1440,6 +1440,15 @@ impl<'a> ChunkEvents<'a> {
         self.scanner.gather_run(group_size);
     }
 
+    /// Say whether the open run's rows are written, as
+    /// [`stream_rows`](Self::stream_rows) says whether a block's are held:
+    /// where its reader reads none, from the next line its tuples are checked
+    /// and none written (`Scanner::write_run_rows`). Said by a pass whose
+    /// recorder of the run folds no row and holds none.
+    pub fn write_run_rows(&mut self, writes: bool) {
+        self.scanner.write_run_rows(writes);
+    }
+
     /// The row the scanner wrote for the [`Event::RunTuple`] this chunk last
     /// handed out, or why it wrote none ([`Scanner::run_row`]): held by the
     /// scanner, not the chunk, so it is let go before the next event.

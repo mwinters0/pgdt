@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD200 -->
+rather than being deleted. <!-- deficiency-watermark: KD201 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -102,11 +102,9 @@ than reading as a phase nobody has sliced.
 
 - **KD9** — an `INSERT` run costs an order of magnitude more than a `COPY`
   scan warm and most of a cold NVMe scan's time (`measurements.md`,
-  `scan-throughput-warm` and `scan-throughput-nvme`); one cut is known and
-  untaken.
-  **(b) owned by P8**: 8.6.3 takes it, priced by `--count-pair`, and 8.7
-  makes a run's mapping pass parallel. Detail:
-  `crates/pgdt-dump/src/scan/run.rs`.
+  `scan-throughput-warm` and `scan-throughput-nvme`), a mapping pass reading
+  it on one reader. **(b) owned by P8**: 8.7, which makes a run's mapping
+  pass parallel. Detail: `crates/pgdt-dump/src/scan/run.rs`.
 
 - **KD10** — a column whose declared type this build models no comparison for
   answers `=`/`!=` bytewise, which is not the server's answer for the geometric
@@ -673,3 +671,10 @@ than reading as a phase nobody has sliced.
   pass's end-of-file finish — says it was interrupted after checking 0
   blocks no strict parse had checked, whatever its mode. **(c) unowned**;
   promoted by a user misled by it. Detail: `crates/pgdt/src/parse.rs`.
+
+- **KD201** — a pass whose recorder reads no row of an `INSERT` run still
+  draws for the rows it checks and writes none of: a held tuple's row, a
+  line's rows and a row's excess. **(c) unowned**;
+  promoted by a metadata-level parse refusing or narrowing for memory on a
+  run where these terms alone pass its allowance. Detail:
+  `crates/pgdt-dump/src/scan/run.rs`.

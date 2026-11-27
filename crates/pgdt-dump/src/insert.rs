@@ -67,6 +67,11 @@ pub(crate) use transcode::transcode;
 /// it outgrew (`docs/design/decisions.md`, "D187"). The transcoder appends
 /// and reads back what it wrote, nothing else.
 pub(crate) trait RowOut {
+    /// **Whether it keeps a row**: `false` for a sink only checking what
+    /// refuses one ([`Checking`]), for which the transcoder skips every value
+    /// that can refuse none.
+    const KEEPS: bool = true;
+
     /// Append one byte.
     fn push(&mut self, byte: u8);
     /// Append `bytes`.
@@ -84,10 +89,55 @@ pub(crate) trait RowOut {
         self.written().len()
     }
 
+    /// Mark where a value the transcoder reads back begins, the mark
+    /// [`since`](Self::since) is then asked from.
+    fn mark(&mut self) -> usize {
+        self.len()
+    }
+
     /// The bytes written since the first `mark`, for the transcoder to read
     /// back — `None` from a sink keeping none ([`Sizing`]).
     fn since(&self, mark: usize) -> Option<&[u8]> {
         Some(&self.written()[mark..])
+    }
+}
+
+/// **A sink checking what refuses a row, keeping no row**: a tuple checked
+/// rather than written, its reader reading no row
+/// (`docs/design/decisions.md`, "D193"). The transcoder skips each value no
+/// spelling of which refuses a row; it keeps the value it reads back, an
+/// escape string's, from its [`mark`](RowOut::mark) on, and is one tuple's.
+#[derive(Debug, Default)]
+pub(crate) struct Checking {
+    /// What was written since the last mark, none before the first.
+    value: Vec<u8>,
+    marked: bool,
+}
+
+impl RowOut for Checking {
+    const KEEPS: bool = false;
+
+    fn push(&mut self, byte: u8) {
+        if self.marked {
+            self.value.push(byte);
+        }
+    }
+
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
+        if self.marked {
+            self.value.extend_from_slice(bytes);
+        }
+    }
+
+    /// What was written since the last mark.
+    fn written(&self) -> &[u8] {
+        &self.value
+    }
+
+    fn mark(&mut self) -> usize {
+        self.value.clear();
+        self.marked = true;
+        0
     }
 }
 

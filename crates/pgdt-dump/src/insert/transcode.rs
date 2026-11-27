@@ -19,11 +19,14 @@ use super::{Construct, Refusal, RowOut, Text, Tuple, Value};
 /// floor on the restoring major reads (`docs/design/decisions.md`, "D177"),
 /// `out` then holding the whole row as v17 reads it.
 /// A bare number the server refuses to assign is a refused field, its index
-/// in the row pushed to `refused`, which the caller clears.
-pub(crate) fn transcode(
+/// in the row pushed to `refused`, which the caller clears. A sink keeping no
+/// row ([`RowOut::KEEPS`]) is handed no value whose every spelling is read —
+/// a standard string, a dollar-quoted one, a bit string — so it is told
+/// what refuses the row, and nothing it would hold.
+pub(crate) fn transcode<O: RowOut>(
     tuple: &Tuple<'_>,
     columns: impl IntoIterator<Item = (usize, BareNumber)>,
-    out: &mut impl RowOut,
+    out: &mut O,
     refused: &mut Vec<usize>,
 ) -> Result<(), Refusal> {
     // The first field holding a `\v`.
@@ -44,6 +47,8 @@ pub(crate) fn transcode(
                 Assigned::Refused => refused.push(column),
                 Assigned::Unread => return Err(refusal(Construct::Assignment)),
             },
+            // No spelling of these refuses a row.
+            Value::Text { kind: Text::Standard | Text::Bits | Text::Dollar, .. } if !O::KEEPS => {}
             Value::Text { kind, pieces, escape } => {
                 let mut pieces =
                     tuple.pieces[pieces.clone()].iter().map(|p| tuple.bytes(p.clone()));
@@ -148,7 +153,7 @@ fn escape_string<'a>(
     out: &mut impl RowOut,
     vertical_tab: &mut bool,
 ) -> Option<()> {
-    let mark = out.len();
+    let mark = out.mark();
     // An escape produced a byte past ASCII or a zero, so the value is
     // verified as the server verifies it (`saw_non_ascii`).
     let mut verify = false;

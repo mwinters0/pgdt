@@ -997,6 +997,76 @@ fn a_run_s_end_states_its_largest_row_excess() {
     }
 }
 
+/// **A run whose reader reads no row is checked as it would be written**
+/// (`docs/design/decisions.md`, "D193"), wherever a chunk boundary falls:
+/// each tuple refused as writing it refuses it — an escape string the
+/// server refuses once its escapes are read, a `U&''` string's lone
+/// surrogate, an `X''` string's non-hex digit, a kept `DEFAULT` — a `\v`
+/// said as its row says it, and hiding no later refusal, each row holding no
+/// byte; and its end the one writing every row gives, its largest row excess
+/// sized from tuples it never wrote.
+#[test]
+fn a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written() {
+    let column = |name: &str, class| DeclaredColumn { name: name.into(), generated: false, class };
+    let declared = Some(vec![column("id", BareNumber::Integer), column("v", BareNumber::Text)]);
+    let file: &[u8] = b"SET standard_conforming_strings = on;\n\
+        INSERT INTO public.t VALUES (1, 'a\tb\\c'), (2, E'\\303'), (3, E'\\000');\n\
+        INSERT INTO public.t VALUES (4, U&'\\D800'), (5, X'FG'), (6, DEFAULT);\n\
+        INSERT INTO public.t VALUES (7, E'\\303\\251'), (8, 1e40), (9, X'FFFFFFFFFFFF');\n\
+        INSERT INTO public.t VALUES (10, E'\\v'), (11, $$d$$), (12, B'101');\n\
+        INSERT INTO public.u VALUES (E'\\v', X'GG');\n";
+    let at = |token: &str| file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
+    type Tuple = (u64, std::result::Result<Option<u64>, Unwritten>);
+    let read = |chunk_size: usize, writes: bool| {
+        let (mut tuples, mut ends) = (Vec::<Tuple>::new(), Vec::new());
+        let read = ReadOptions::default().with_chunk_size(chunk_size);
+        let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
+        while !chunked.at_end() {
+            let mut chunk = chunked.next_chunk_of(file).unwrap();
+            while let Some(event) = chunk.next_event().unwrap() {
+                match event {
+                    Event::RunStart(_) => {
+                        chunk.declare_run(declared.clone());
+                        chunk.write_run_rows(writes);
+                    }
+                    Event::RunTuple(tuple) => {
+                        let row = chunk.run_row().expect("a tuple's row").map(|row| {
+                            assert!(writes || row.raw.is_empty(), "a row written: {row:?}");
+                            row.vertical_tab
+                        });
+                        tuples.push((tuple.index, row));
+                    }
+                    Event::RunEnd(end) => ends.push(*end),
+                    _ => {}
+                }
+            }
+        }
+        (tuples, ends)
+    };
+    let refused = |construct, token: &str| Err(Unwritten { construct, offset: at(token) as u64 });
+    let expected: Vec<Tuple> = vec![
+        (0, Ok(None)),
+        (1, refused(Construct::Literal, "E'\\303'")),
+        (2, refused(Construct::Literal, "E'\\000'")),
+        (3, refused(Construct::Literal, "U&'")),
+        (4, refused(Construct::Literal, "X'FG'")),
+        (5, refused(Construct::Default, "DEFAULT)")),
+        (6, Ok(None)),
+        (7, Ok(None)),
+        (8, Ok(None)),
+        (9, Ok(Some(at("E'\\v'), (11") as u64))),
+        (10, Ok(None)),
+        (11, Ok(None)),
+        (0, refused(Construct::Literal, "X'GG'")),
+    ];
+    for chunk_size in [1usize, 3, 7, 16, 4096] {
+        let written = read(chunk_size, true);
+        assert_eq!(written.0, expected, "chunk_size {chunk_size}");
+        assert!(written.1[0].row_excess.is_some(), "chunk_size {chunk_size}");
+        assert_eq!(read(chunk_size, false), written, "chunk_size {chunk_size}");
+    }
+}
+
 /// A run's tuples read through `chunked` to its end, each tuple's bounds,
 /// index and row as text, or why it has none; and the run's start and end.
 type ReadRun = (Option<RunStart>, Vec<(u64, u64, u64, String)>, Option<RunEnd>);

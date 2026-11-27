@@ -797,3 +797,108 @@ fn every_fixture_run_resumes_at_each_checkpoint_as_it_was_read() {
     }
     assert!(resumed > 50_000, "{resumed} checkpoints resumed at");
 }
+
+/// When a run's reader says its rows are not written, as a mapping pass
+/// whose recorder reads none says it (`ChunkEvents::write_run_rows`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Says {
+    /// Never: every row is written.
+    Never,
+    /// At its start, before its first line is read, so no row is written.
+    AtStart,
+    /// At its first tuple, as the forward pass says it: its first line's
+    /// rows are written, and the rest checked.
+    AtFirstTuple,
+}
+
+/// A tuple as a reader of no row sees it: its `(`, the byte past its `)`,
+/// its index, and the field holding its row's `\v` or why it has no row.
+type Checked = (u64, u64, u64, std::result::Result<Option<u64>, crate::scan::Unwritten>);
+
+/// Every run `text` holds, read in `chunk_size` chunks, told what its table
+/// declares in `metadata` and, as `says` says, that its rows are not
+/// written: each tuple as [`Checked`] has it, and the run's end.
+fn checked(
+    text: &[u8],
+    metadata: &DumpMetadata,
+    chunk_size: usize,
+    says: Says,
+) -> Vec<(Vec<Checked>, crate::scan::RunEnd)> {
+    let read = ReadOptions::default().with_chunk_size(chunk_size);
+    let mut chunked = ChunkedScanner::new(Scanner::new(), text.len() as u64, read);
+    let (mut runs, mut tuples) = (Vec::new(), Vec::new());
+    loop {
+        let mut chunk = chunked.next_chunk_of(text).unwrap();
+        while let Some(event) = chunk.next_event().unwrap() {
+            match event {
+                Event::RunStart(start) => {
+                    let table = start.qualified_name();
+                    chunk.declare_run(declared_of(metadata.database(None), &table));
+                    if says == Says::AtStart {
+                        chunk.write_run_rows(false);
+                    }
+                }
+                Event::RunTuple(tuple) => {
+                    let row = chunk.run_row().expect("a tuple's row").map(|row| {
+                        if says == Says::AtStart {
+                            let empty = row.raw.is_empty() && row.fields.is_empty();
+                            assert!(empty && row.refused.is_empty(), "a row written: {row:?}");
+                        }
+                        row.vertical_tab
+                    });
+                    tuples.push((tuple.offset, tuple.end, tuple.index, row));
+                    if says == Says::AtFirstTuple && tuple.index == 0 {
+                        chunk.write_run_rows(false);
+                    }
+                }
+                Event::RunEnd(end) => runs.push((std::mem::take(&mut tuples), *end)),
+                _ => {}
+            }
+        }
+        if chunked.at_end() {
+            return runs;
+        }
+    }
+}
+
+/// **A run whose reader reads no row is checked as it would be written**
+/// (`docs/design/decisions.md`, "D193"): every fixture's runs, told from
+/// their start or, as a mapping pass tells them, from their first tuple
+/// that no row is read, hand out each tuple at the bounds and index, with
+/// the `\v` or the refusal, that writing every row gives, wherever the
+/// chunks fall, and end as they do written — the first statement a read
+/// cannot take and the first holding a `\v`, the largest row excess, the
+/// checkpoints, the longest hold and the columns. No fixture holds a `\v`
+/// or a row past twice its tuple, which
+/// `a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written` holds.
+#[test]
+fn every_fixture_run_is_checked_as_it_is_written() {
+    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
+    for version in VERSIONS {
+        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
+            let schema = entry.unwrap().file_name().into_string().unwrap();
+            for set in INSERT_FLAG_SETS {
+                dumps.push(fixture(version, &schema, set));
+            }
+        }
+    }
+    let (mut tuples, mut unread) = (0, 0);
+    for dump in dumps.iter().filter(|dump| dump.exists()) {
+        let text = std::fs::read(dump).unwrap();
+        let metadata = declared(&text);
+        for chunk_size in [64, 1 << 16] {
+            let shown = format!("{} in {chunk_size}-byte chunks", dump.display());
+            let written = checked(&text, &metadata, chunk_size, Says::Never);
+            for says in [Says::AtStart, Says::AtFirstTuple] {
+                let got = checked(&text, &metadata, chunk_size, says);
+                assert_eq!(got, written, "{shown}, said {says:?}");
+            }
+            if chunk_size == 64 {
+                tuples += written.iter().map(|(tuples, _)| tuples.len()).sum::<usize>();
+                unread += written.iter().filter(|(_, end)| end.unread.is_some()).count();
+            }
+        }
+    }
+    assert!(tuples > 50_000, "{tuples} tuples");
+    assert!(unread > 0, "{unread} runs holding an unread statement");
+}

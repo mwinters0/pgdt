@@ -526,17 +526,22 @@ pub async fn map_forward(
                 // Each tuple's row, written by the scanner (D175), recorded
                 // as a block's is — the run opened under this pass's policy
                 // at its first, after the restatement, so against its
-                // database's DDL (D182).
+                // database's DDL (D182) — and a run whose recorder reads no
+                // row checked from the next line, none written (D193).
                 Event::RunTuple(tuple) => {
+                    let mut reads = None;
                     if let (Some(run), Some(row)) = (&mut run, chunk.run_row()) {
                         let (metadata, db) = (index.metadata.as_deref(), builder.database());
                         let policy = Policy::Maps(mapping);
-                        run.tuple(
+                        reads = run.tuple(
                             &tuple,
                             row,
                             || chunk.run_columns(),
                             |header, at| open_block(header, at, metadata, db, policy),
                         );
+                    }
+                    if let Some(reads) = reads {
+                        chunk.write_run_rows(reads);
                     }
                 }
                 // A refused field fails the pass as its statement closes, as

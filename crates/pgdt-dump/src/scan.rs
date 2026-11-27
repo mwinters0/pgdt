@@ -927,6 +927,19 @@ impl Scanner {
         }
     }
 
+    /// **Say whether the open run's rows are written**: where `writes` is
+    /// false, its reader reads none — nothing it records folds a row or
+    /// holds one — so each tuple of a line read from here on is checked, as
+    /// writing its row would refuse it, its excess sized as before, and none
+    /// written ([`RunRow`]; `docs/design/decisions.md`, "D193"). A run
+    /// nothing is said of writes every row.
+    pub(crate) fn write_run_rows(&mut self, writes: bool) {
+        match &mut self.state {
+            State::InRun(run) => run.write_rows(writes),
+            _ => debug_assert!(false, "a run's rows said outside one"),
+        }
+    }
+
     /// **The row the scanner wrote for the [`RunTuple`] it last handed out**,
     /// in its run's columns, where a `COPY` row's [`Row::raw`] is its line
     /// in the buffer (`docs/design/decisions.md`, "D175"), or, where that

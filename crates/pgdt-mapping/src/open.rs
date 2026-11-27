@@ -243,26 +243,34 @@ impl OpenRun {
     /// policy given its header and data offset. Each field the row says
     /// PostgreSQL refuses to assign reaches its observer as such
     /// ([`Recorder::run_row`]).
+    ///
+    /// **Where this opened the recorder, whether it reads a run's rows**: it
+    /// folds or holds them, or else its scanner need write none, only check
+    /// each (`pgdt_dump::ChunkEvents::write_run_rows`;
+    /// `docs/design/decisions.md`, "D193"). `None` for every other tuple.
     pub fn tuple(
         &mut self,
         tuple: &RunTuple,
         row: std::result::Result<RunRow<'_>, Unwritten>,
         columns: impl FnOnce() -> Option<Vec<String>>,
         open: impl FnOnce(&BlockHeader, (u64, FileLine)) -> OpenBlock,
-    ) {
+    ) -> Option<bool> {
         let Ok(row) = row else {
             self.short = true;
-            return;
+            return None;
         };
+        let mut opened = None;
         if self.opened.is_none() {
             let header = self.header(columns().unwrap_or_default());
             let recorder = open(&header, self.at()).recorder.with_statements();
+            opened = Some(recorder.folds() || recorder.holds_rows());
             self.opened = Some((header, recorder));
         }
         if let Some((_, recorder)) = &mut self.opened {
             let at = (tuple.offset, tuple.place, row.fields);
             recorder.run_row(at, row.raw, row.refused);
         }
+        opened
     }
 
     /// **A statement of the run ends**: a field of it PostgreSQL refuses
@@ -345,3 +353,6 @@ pub fn groups_start_on(statistics: &BlockStatistics, checkpoint: impl Fn(u64) ->
         first == 0 || checkpoint(first)
     })
 }
+
+#[cfg(test)]
+mod tests;

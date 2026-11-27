@@ -29,8 +29,9 @@ reader:
 
 - **`8.6.3`'s row written (`Written`) is about a third of it**, the transcode
   nearly all of that; at the data level, where the row is read, about a sixth.
-  Not writing it also spares the excess sizing that only a written row needs
-  (`may_pass_its_bound`, D189), a small term beside it.
+  The excess sizing beside it (`may_pass_its_bound`, D189) is not spared by
+  writing no row: the map records a run's largest row excess at every level
+  (D188).
 - **`8.6.1`'s parenthesis count is about a twentieth**: the `memchr3` loop in
   `StatementScan::feed_line_boundaries`'s callback, the `begun` test beside it
   negligible, and the rest of the lexer about twice it.

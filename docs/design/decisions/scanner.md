@@ -111,6 +111,18 @@ rather than kept (still per statement, and quadratic). Reopens: a profile pricin
 leaves, above the layout it saved. Code: `scan/run.rs` (`Founding`). Evidence:
 `a_statement_restating_the_one_before_keeps_its_layout`.
 
+### D193 A run whose reader reads no row has each tuple checked, its row not written
+Where a pass's recorder of a run neither folds nor holds a row, the pass says so as the recorder opens, at the first
+written tuple, and each tuple of a line read after is checked: transcoded into a sink keeping no row, which skips each
+value no spelling of which refuses one and keeps only an escape string's value to verify, a tuple whose row may pass
+twice it sized as D189 sizes one. Why: the metadata level reads no row, yet records each run's first unread and `\v`
+statements and its largest row excess, which only the transcode finds. Rejected: saying it at `RunStart` over the DDL's
+columns (a second guess at what the recorder opens); a validator apart from the transcoder (two rules for one refusal);
+no sizing (a query's carve reads the excess). Code: `scan/run.rs` (`Written::check`), `insert.rs` (`Checking`).
+Evidence: `every_fixture_run_is_checked_as_it_is_written`,
+`a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written`,
+`a_run_s_recorder_says_as_it_opens_whether_it_reads_the_run_s_rows`.
+
 ### D25 Parallelize what is CPU-bound
 One core's rate against the device's offer decides each kind of work (decode, extraction, discovery) per source; D2
 holds the answers, D7 who asks, D52 the worker. Readings that disagree reopen it. Evidence: `xz-decode-scaling`,

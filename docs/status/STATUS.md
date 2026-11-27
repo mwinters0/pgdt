@@ -136,7 +136,7 @@ holds each row's contract.
 - [x] **8.6** A profile of a run's mapping pass, units held past a chunk among its input: `insert_held`, `insert_run`'s rows with tuples held past a chunk among them, and both inputs read by `--count-pair`'s run rows and `--profile-recipe`'s run block, the profile taken at `54f0343b` — [notes](../design/roadmap-P8.6-run-profile-notes.md)
 - [x] **8.6.1** `KD9`'s first cut: a run's statement scan leaving the parenthesis count to its tuple reader, priced by `--count-pair b2f3772f..33a48032`, a fall on each run row — [notes](../design/roadmap-P8.6.1-paren-count-notes.md)
 - [x] **8.6.2** `KD9`'s second cut: a statement whose header and width are the one before's keeping the layout that one settled (`Founding::settle`, D192), its header not cloned, priced by `--count-pair` against `ca759360`, a fall on each run row — [notes](../design/roadmap-P8.6.2-layout-kept-notes.md)
-- [ ] **8.6.3** `KD9`'s third cut: a pass reading no row, the metadata level's, writing no tuple's row (`Written`), the reader told so as `ChunkEvents::stream_rows` tells a `COPY` block's, priced by `--count-pair`
+- [x] **8.6.3** `KD9`'s third cut: a pass reading no row, the metadata level's, writing no tuple's row (`Written`), the reader told so as `ChunkEvents::stream_rows` tells a `COPY` block's, each tuple checked from a metadata-level parse's first (`ChunkEvents::write_run_rows`, D193), priced by `--count-pair` against `0812898c`, a fall on each metadata-level run row, its four rises placed by callgrind (D108) and accepted — [notes](../design/roadmap-P8.6.3-rows-checked-notes.md)
 - [ ] **8.7** The parallel mapping pass over a run, closing what remains of `KD9`; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe — **its readings wait for the maintainer**: the round that would take them stops before the first timed reading and reports it needs the maintainer to confirm a quiet machine, the contention gate catching no memory-bandwidth contention ([`measurements.md`](../design/measurements.md), "The apparatus"); never an entry under "Decisions worth another look"
 
 ## Not started
@@ -168,3 +168,14 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A checked tuple's row is an empty `RunRow`, not a type of its own**
+  (`8.6.3`, D193). Where a run's reader says it reads no row
+  (`ChunkEvents::write_run_rows`), `run_row` still answers `Ok(RunRow)` for a
+  tuple that would be written, its `raw`, `fields` and `refused` empty and its
+  `vertical_tab` said — documented on `RunRow`, and read only by the forward
+  pass's recorder, which folds and holds nothing. Made so because the four
+  readers of `run_row` keep one shape, and the one that says it is the one
+  that reads it. Reconsidering gives `run_row` a third answer (checked, with
+  its `\v`), so a reader that never said it cannot mistake an empty row for
+  one of a single empty field.
