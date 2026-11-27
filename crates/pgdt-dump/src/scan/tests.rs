@@ -683,6 +683,60 @@ fn a_run_s_tuples_are_written_as_its_block_s_rows() {
     assert_eq!(first, "2\ta\\\\\\\\b\tt");
 }
 
+/// **A statement restating the header and width of the one before keeps the
+/// layout that one settled** (`docs/design/decisions.md`, "D192"): another
+/// header settles its own, as does a tuple of another width under the same
+/// header, which here refuses its statement; a refused layout is never kept,
+/// each refusal naming its own statement's tuple; and every row is what a
+/// layout settled afresh writes, wherever a chunk boundary falls.
+#[test]
+fn a_statement_restating_the_one_before_keeps_its_layout() {
+    let column = |name: &str| DeclaredColumn {
+        name: name.into(),
+        generated: false,
+        class: BareNumber::Integer,
+    };
+    let declared = Some(vec![column("id"), column("name")]);
+    let file: &[u8] = b"INSERT INTO public.t VALUES (1, 'a');\n\
+        INSERT INTO public.t VALUES (2, 'b'), (3, 'c');\n\
+        INSERT INTO public.t (name, id) VALUES ('d', 4);\n\
+        INSERT INTO public.t (name, id) VALUES ('e', 5);\n\
+        INSERT INTO public.t VALUES (6, 'f');\n\
+        INSERT INTO public.t VALUES (7);\n\
+        INSERT INTO public.t VALUES (8);\n\
+        INSERT INTO public.t VALUES (9, 'g');\n";
+    let at = |token: &str| file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
+    let unwritten =
+        |token: &str| Err(Unwritten { construct: Construct::Columns, offset: at(token) as u64 });
+    let mut expected: Vec<std::result::Result<String, Unwritten>> =
+        ["1\ta", "2\tb", "3\tc", "4\td", "5\te", "6\tf"].map(|row| Ok(row.to_owned())).into();
+    expected.extend([unwritten("(7)"), unwritten("(8)"), Ok("9\tg".to_owned())]);
+    // Settled at the first statement, at the column list, back at none, at
+    // the narrower tuple, again past its refusal, and at the wider one.
+    let settled = [1, 1, 1, 2, 2, 3, 4, 5, 6];
+    for chunk_size in [1usize, 5, 16, 4096] {
+        let read = ReadOptions::default().with_chunk_size(chunk_size);
+        let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
+        let (mut rows, mut counts) = (Vec::new(), Vec::new());
+        while !chunked.at_end() {
+            let mut chunk = chunked.next_chunk_of(file).unwrap();
+            while let Some(event) = chunk.next_event().unwrap() {
+                match event {
+                    Event::RunStart(_) => chunk.declare_run(declared.clone()),
+                    Event::RunTuple(_) => {
+                        let row = chunk.run_row().expect("a tuple's row");
+                        rows.push(row.map(|row| String::from_utf8(row.raw.to_vec()).unwrap()));
+                        counts.push(chunk.scanner().run_layouts_settled().unwrap());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(rows, expected, "chunk_size {chunk_size}");
+        assert_eq!(counts, settled, "chunk_size {chunk_size}");
+    }
+}
+
 /// **A run's end names the line each of its firsts begins on** — a statement
 /// after a `;` its line's, one the reader refuses past a tuple holding a
 /// `\v` both, and one the run's end closes with no `;` its refusal — and a

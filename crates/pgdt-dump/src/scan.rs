@@ -1405,6 +1405,15 @@ impl Scanner {
             _ => None,
         }
     }
+
+    /// How many layouts the open run settled afresh ([`Run::layouts_settled`])
+    /// — `None` outside a run.
+    pub(crate) fn run_layouts_settled(&self) -> Option<usize> {
+        match &self.state {
+            State::InRun(run) => Some(run.layouts_settled()),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]

@@ -692,6 +692,13 @@ impl Written {
     /// row is our shortfall ([`RunColumns::transcode`]). A `\v` refuses no
     /// row: the transcoder writes the whole row as v17 reads it before
     /// saying so, which the row then says ([`RunRow::vertical_tab`]).
+    // deficiency: KD9 — an `INSERT` run costs an order of magnitude more than
+    // a `COPY` scan warm, and the device is what decides whether a reader
+    // meets it (`measurements.md`, `scan-throughput-warm` and
+    // `scan-throughput-nvme`). One cut against the remainder is known: every
+    // tuple's row is written here as the reader closes it, in a pass at the
+    // metadata level too, which reads none, where a say from the reader as
+    // `ChunkEvents::stream_rows` gives would skip it. **(b) owned by P8**.
     fn write(
         &mut self,
         run: &RunColumns,
@@ -772,15 +779,19 @@ impl Written {
 /// **A run's columns, founded at its first tuple** over what its table
 /// declares, as [`RunColumns::found`] founds them — at the next statement's
 /// where a statement's columns are refused, as a restore inserts that one's —
-/// and each statement's layout in them, settled at its own first tuple.
+/// and each statement's layout in them, settled at its own first tuple, or
+/// kept from the statement before where it restates that one's header and
+/// width (`docs/design/decisions.md`, "D192").
 #[derive(Debug, Default)]
 struct Founding {
     /// What the run's reader said its table declares
     /// ([`Run::declare`]), `None` where it declares no such table.
     declared: Option<Vec<DeclaredColumn>>,
-    /// The header of the statement in flight, until its first tuple settles
-    /// its layout.
-    header: Option<Header>,
+    /// The statement in flight, until its first tuple settles its layout.
+    pending: Option<Pending>,
+    /// The header and first tuple's width `layout` was settled at, where it
+    /// was settled as one: what a later statement keeps it by.
+    kept: Option<(Header, usize)>,
     /// The columns a tuple founded.
     columns: Option<RunColumns>,
     /// The columns its block lists, in their order, where the run is
@@ -790,33 +801,55 @@ struct Founding {
     /// tuple has settled it: refused where its columns are not the run's,
     /// or where it founds none.
     layout: Option<Result<Layout, Refusal>>,
+    /// How many layouts it settled afresh rather than kept.
+    #[cfg(test)]
+    settled: usize,
+}
+
+/// A statement whose first tuple has not yet settled its layout.
+#[derive(Debug)]
+enum Pending {
+    /// Its header, which is not the kept one's.
+    Header(Header),
+    /// It restates the kept header, so its layout is kept where its first
+    /// tuple is as wide as the one that settled it.
+    Restated,
 }
 
 impl Founding {
-    /// A statement's header was read: its layout is settled afresh.
+    /// A statement's header was read: its layout is settled at its first
+    /// tuple, unless it restates the kept header.
     fn header(&mut self, header: &Header) {
-        self.header = Some(header.clone());
-        self.layout = None;
+        let restated = self.kept.as_ref().is_some_and(|(kept, _)| kept == header);
+        self.pending =
+            Some(if restated { Pending::Restated } else { Pending::Header(header.clone()) });
     }
 
     /// Settle the layout of the statement `tuple` is of at its first tuple,
-    /// founding the run's columns there where none are yet.
-    // deficiency: KD9 — an `INSERT` run costs an order of magnitude more than
-    // a `COPY` scan warm, and the device is what decides whether a reader
-    // meets it (`measurements.md`, `scan-throughput-warm` and
-    // `scan-throughput-nvme`). Two cuts against the remainder are known. Each
-    // statement's layout is settled afresh here, its header and targets
-    // cloned and their names matched, where a statement whose header and
-    // width are the one before's could keep the layout that one settled, a
-    // refused layout marking its statement unread at either level; and every
-    // tuple's row is written as the reader closes it (`Written`), in a pass at
-    // the metadata level too, which reads none, where a say from the reader
-    // as `ChunkEvents::stream_rows` gives would skip it. **(b) owned by P8**.
+    /// founding the run's columns there where none are yet — or keep the
+    /// statement before's, where this one restates its header and `tuple` is
+    /// as wide as the tuple that settled it.
     fn settle(&mut self, tuple: &Tuple<'_>) {
-        if self.layout.is_some() {
-            return;
+        let width = tuple.fields.len();
+        let header = match self.pending.take() {
+            None => return,
+            Some(Pending::Header(header)) => header,
+            Some(Pending::Restated) => match self.kept.take() {
+                Some((header, kept)) if kept == width => {
+                    self.kept = Some((header, kept));
+                    return;
+                }
+                Some((header, _)) => header,
+                None => {
+                    debug_assert!(false, "a header restated with none kept");
+                    return;
+                }
+            },
+        };
+        #[cfg(test)]
+        {
+            self.settled += 1;
         }
-        let Some(header) = self.header.take() else { return };
         let layout = match &self.columns {
             Some(run) => run.layout(&header, tuple),
             None => RunColumns::found(self.declared.as_deref(), &header, tuple)
@@ -836,6 +869,8 @@ impl Founding {
                     layout
                 }),
         };
+        // A refusal names its own statement's tuple, so only a layout is kept.
+        self.kept = layout.is_ok().then_some((header, width));
         self.layout = Some(layout);
     }
 
@@ -1362,5 +1397,11 @@ impl Run {
     pub fn written_allocated(&self) -> (usize, Option<usize>) {
         let written = &self.written;
         (written.small.capacity(), written.mapped.as_ref().map(LineMapping::mapped))
+    }
+
+    /// How many of its statements' layouts it settled afresh, the rest kept
+    /// from the statement before ([`Founding`]).
+    pub fn layouts_settled(&self) -> usize {
+        self.founding.settled
     }
 }

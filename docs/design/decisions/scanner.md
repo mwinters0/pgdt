@@ -100,6 +100,17 @@ allocation a row); each reader transcoding the tuple itself; a shortfall's tuple
 restore's). Code: `scan/run.rs` (`Written`, `RunRow`, `Unwritten`). Evidence:
 `a_run_s_tuples_are_written_as_its_block_s_rows`, `the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them`.
 
+### D192 A statement restating the header and width of the one before keeps the layout that one settled
+A run's statement whose header is the kept one's, its first tuple as wide as the one that settled it, keeps that
+layout; any other settles its own, and a refused layout is never kept. Why: `--inserts` and `--column-inserts` restate
+one header per statement, and settling afresh clones it and matches its names, quadratic in a column list; the width is
+in the key because a statement naming no columns fills the first as many as its tuple holds (I99); a refusal names its
+own statement's tuple. Rejected: skipping the head's tokenizing on a byte match with the statement before (a second path
+through every head, made outside the grammar, which builds the header the keep compares); making the layout cheap
+rather than kept (still per statement, and quadratic). Reopens: a profile pricing the head's tokenizing, which the keep
+leaves, above the layout it saved. Code: `scan/run.rs` (`Founding`). Evidence:
+`a_statement_restating_the_one_before_keeps_its_layout`.
+
 ### D25 Parallelize what is CPU-bound
 One core's rate against the device's offer decides each kind of work (decode, extraction, discovery) per source; D2
 holds the answers, D7 who asks, D52 the worker. Readings that disagree reopen it. Evidence: `xz-decode-scaling`,
