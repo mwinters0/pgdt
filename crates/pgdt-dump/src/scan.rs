@@ -50,9 +50,10 @@
 
 mod chunked;
 mod measure;
+mod piece;
 mod run;
 
-use self::run::{Entered, Entry, Run, run_target};
+use self::run::{Entered, Entry, Reach, Run, run_target};
 use crate::insert::{DeclaredColumn, StatementScan};
 use crate::lex::{Region, opens_with_line_comment, standard_conforming_strings};
 use pgdt_core::{BlockHeader, is_terminator, parse_copy_header};
@@ -69,8 +70,10 @@ pub use self::chunked::{
 #[cfg(any(test, feature = "test-support"))]
 pub use self::chunked::{with_checkpoint_spacing, with_line_bound};
 pub use self::measure::ScannedLine;
+pub use self::piece::{RunFold, RunPiece};
 pub use self::run::{
-    Checkpoint, Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RunEnd, RunRow, RunStart, RunTuple,
+    At, BegunStatement, Checkpoint, EnteredStatement, Excess, Met, PieceEnd,
+    RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RunEnd, RunEntry, RunExit, RunRow, RunStart, RunTuple,
     StatementEnd, StatementStart, Unwritten,
 };
 
@@ -576,8 +579,12 @@ pub struct Scanner {
     rows_drawn: bool,
     /// Whether the open run stopped at a tuple on the line last read, or at
     /// its opening line, so it scans nothing more of this buffer: the next
-    /// begins at that tuple's `(`, which it holds, or at that line.
+    /// begins at that tuple's `(`, which it holds, or at that line — or,
+    /// reading a piece of it, at its exit.
     stopped: bool,
+    /// What the piece of a run it read answers, once the run ended in it
+    /// ([`RunPiece`]).
+    piece_end: Option<Box<PieceEnd>>,
 }
 
 impl Default for Scanner {
@@ -606,6 +613,7 @@ impl Scanner {
             draws: false,
             rows_drawn: false,
             stopped: false,
+            piece_end: None,
         }
     }
 
@@ -669,6 +677,7 @@ impl Scanner {
             draws: false,
             rows_drawn: false,
             stopped: false,
+            piece_end: None,
         }
     }
 
@@ -695,6 +704,51 @@ impl Scanner {
         let mut scanner = Self::resume(offset, None, run.strings(), line);
         scanner.state = State::InRun(Box::new(run));
         Some(scanner)
+    }
+
+    /// **A scanner reading a piece of an `INSERT` run**, entered at `entry`,
+    /// at `at`, the start of a line on `line`, to `limit` ([`RunPiece`]): its
+    /// buffer begins at the first byte the entry holds, or else at `at`.
+    pub(crate) fn enter_run(entry: &RunEntry, at: u64, line: FileLine, limit: u64) -> Self {
+        let held = entry.held_from();
+        let base = held.unwrap_or(at);
+        let run = Run::entered(entry, at, line, limit);
+        let mut scanner = Self::resume(base, None, run.strings(), line);
+        scanner.pos = (at - base) as usize;
+        scanner.held = held;
+        scanner.state = State::InRun(Box::new(run));
+        scanner
+    }
+
+    /// **The open run's read exactly at the line's start it stands at**,
+    /// which a piece of it entered there reads on from ([`RunEntry`]):
+    /// `None` outside a run.
+    pub fn run_entry(&self) -> Option<RunEntry> {
+        match &self.state {
+            State::InRun(run) => Some(run.entry()),
+            _ => None,
+        }
+    }
+
+    /// Whether the piece of a run it reads has reached its exit or its run's
+    /// end.
+    pub(crate) fn piece_ended(&self) -> bool {
+        match &self.state {
+            State::InRun(run) => run.piece_done(),
+            _ => self.piece_end.is_some(),
+        }
+    }
+
+    /// What the piece of a run it reads answers, once it has ended.
+    pub(crate) fn take_piece_end(&mut self) -> Option<PieceEnd> {
+        if let Some(end) = self.piece_end.take() {
+            return Some(*end);
+        }
+        let longest = self.longest();
+        match &mut self.state {
+            State::InRun(run) if run.piece_done() => Some(run.piece_end(longest, None)),
+            _ => None,
+        }
     }
 
     /// The same scanner, placing a run's checkpoints in windows no wider
@@ -1097,7 +1151,7 @@ impl Scanner {
         self.statement.abandon();
         let unclosed = run.unclosed();
         let (unread, vertical_tab) = run.findings();
-        Ok(Event::RunEnd(Box::new(RunEnd {
+        let end = Box::new(RunEnd {
             end_offset: run.end,
             end_line: run.end_line,
             row_count: run.tuples,
@@ -1108,7 +1162,11 @@ impl Scanner {
             checkpoints: run.take_checkpoints(),
             longest_line: self.longest(),
             row_excess: run.excess(),
-        })))
+        });
+        if run.is_piece() {
+            self.piece_end = Some(Box::new(run.piece_end(self.longest(), Some(end.clone()))));
+        }
+        Ok(Event::RunEnd(end))
     }
 
     /// Bytes of the buffer consumed so far: those before the unit it holds,
@@ -1149,6 +1207,15 @@ impl Scanner {
                 if let State::InRun(run) = &mut self.state {
                     if let Some(event) = closed_by_line(run) {
                         return Ok(Some(event));
+                    }
+                    if run.piece_done() {
+                        return Ok(None);
+                    }
+                    if eof && run.finishing() {
+                        // The piece after it reads the run's end.
+                        run.finish_short();
+                        self.stopped = true;
+                        return Ok(None);
                     }
                     if eof {
                         return self.end_run().map(Some);
@@ -1370,6 +1437,12 @@ impl Scanner {
                     return Ok(Some(Event::Row(Row { offset: line_offset, index: rows, raw })));
                 }
                 State::InRun(ref mut run) => {
+                    if let Reach::Stop = run.reach(line_offset) {
+                        // The next piece's, read again there.
+                        self.step_back(unread);
+                        self.stopped = true;
+                        return Ok(None);
+                    }
                     let ends = if run.in_statement() {
                         // The map's fallbacks for a statement its producer
                         // left without a `;` (D172).
@@ -1383,12 +1456,23 @@ impl Scanner {
                     } else {
                         !run.continues(line)
                     };
+                    if ends && run.finishing() {
+                        // The piece after it reads the run's end.
+                        run.finish_short();
+                        self.step_back(unread);
+                        self.stopped = true;
+                        return Ok(None);
+                    }
                     if ends {
                         // The line is read again outside the run.
                         self.step_back(unread);
                         return self.end_run().map(Some);
                     }
                     self.run_line(buf, (line_offset, line_at), unstripped)?;
+                    if let State::InRun(run) = &mut self.state {
+                        run.after_line();
+                        self.stopped |= run.piece_done();
+                    }
                     continue;
                 }
                 State::InLargeObjectRegion { .. } => {

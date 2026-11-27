@@ -176,9 +176,9 @@ reads it; a type name canonicalized.
 
 - **pgdt-dump** — `lex.rs`: read through the statement scan by the scanner
   and the `INSERT` reader, which reads values off the
-  region boundaries it reports, and by the DDL grammar; `lex/speculate.rs`,
-  a piece of an `INSERT` run cut at a line's start lexed from each state
-  one can start in, for a mapping pass reading a run in pieces.
+  region boundaries it reports, and by the DDL grammar; with the three
+  states a line's start inside an `INSERT` run can be in, which a piece of
+  the run is entered in (`Entry`).
 - **pgdt-core** — `identifier.rs`: the SQL identifier rule, the cursor the
   `COPY` header, the DDL grammar and the collation lookup read with, and a
   type name's canonical form, read by the DDL grammar and by the catalog and
@@ -204,7 +204,11 @@ through ([`decisions.md`](decisions.md), "The scanner").
   start, tuples and end its events (D33), its checkpoints placed as its
   tuples go out, in windows no wider than the size a pass says it gathers
   at, and a reader resumed at one (D181), and a `TABLE DATA` entry no
-  statement follows read as a run of no rows (D174); `scan/measure.rs`: a
+  statement follows read as a run of no rows (D174), and read as a piece's,
+  entered at a line's start inside it and read to a limit (D195);
+  `scan/piece.rs`: a piece of a run driven, its answers relative to its
+  entry folded in file order (D194), for a mapping pass reading a run in
+  pieces; `scan/measure.rs`: a
   line, or what a run holds at a line's end, as the scanner measures it, a
   block's longest kept in its record (D140); `scan/chunked.rs`: the read loop, its carried line,
   unit or streamed row held to the line bound (D164), a streamed row's

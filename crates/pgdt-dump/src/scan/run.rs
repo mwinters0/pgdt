@@ -33,6 +33,12 @@
 //! windows those its pass gathers the run's rows in, no wider than a spacing
 //! ([`Run::gathered_at`]), with its statement's head, so a reader resumes the
 //! run there ([`Run::resumed`]; `docs/design/decisions.md`, "D181").
+//!
+//! **A run is read in pieces as well as whole** ([`RunEntry`]): a piece
+//! entered at a line's start inside it, read to its limit, answering what the
+//! run's read answers over its bytes relative to where it was entered
+//! (`docs/design/decisions.md`, "D194", "D195"); `crate::scan::RunPiece`
+//! drives one.
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -44,11 +50,12 @@ use pgdt_model::{
 };
 
 use crate::ddl::parse_qualified_parts;
+use crate::insert::Within;
 use crate::insert::{
     Checking, Construct, DeclaredColumn, Header, InsertReader, Layout, Refusal, RowOut, RunColumns,
     Sizing, Tuple, Tuples, listed,
 };
-use crate::lex::{is_space, opens_with_line_comment};
+use crate::lex::{Entry as LineEntry, is_space, opens_with_line_comment};
 use crate::map::{parse_toc_header_line, partition_root_marker};
 
 use super::chunked::LineMapping;
@@ -247,7 +254,7 @@ impl Excess {
     /// The larger of `earlier` and `later`, which follows it in the file,
     /// and `earlier` where they are as large, as [`ScannedLine::fold`]
     /// keeps a block's longest line.
-    fn fold(earlier: Option<Self>, later: Option<Self>) -> Option<Self> {
+    pub(super) fn fold(earlier: Option<Self>, later: Option<Self>) -> Option<Self> {
         match (earlier, later) {
             (Some(earlier), Some(later)) if later.bytes <= earlier.bytes => Some(earlier),
             (earlier, None) => earlier,
@@ -555,6 +562,11 @@ pub(super) struct Run {
     /// The longest blank line between its statements since the last line it
     /// read, the run's once a statement follows it ([`Run::blank_line`]).
     blank: Option<ScannedLine>,
+    /// Where it reads a piece of its run rather than the run ([`RunEntry`]).
+    piece: Option<Box<Piece>>,
+    /// The `(` of the tuple the piece before it owns, which it reads past
+    /// and hands on to no one ([`RunEntry`]).
+    owned: Option<u64>,
 }
 
 /// A tuple a line closed: its `(`, the byte past its `)`, and its row, that
@@ -580,6 +592,10 @@ struct Findings {
     statement: Option<InFlight>,
     unread: Option<(StatementStart, Construct)>,
     vertical_tab: Option<StatementStart>,
+    /// What a piece entered inside a statement met of it, once that
+    /// statement closed ([`RunEntry`]): not its run's firsts, the line it
+    /// begins on lying behind the piece.
+    entered: Option<Met>,
 }
 
 /// What a statement in flight has met so far.
@@ -592,12 +608,26 @@ struct InFlight {
     unread: Option<Construct>,
     /// Whether a tuple of it holds a `\v`.
     vertical_tab: bool,
+    /// Whether it is the statement a piece was entered inside.
+    entered: bool,
 }
 
 impl Findings {
     /// A statement begins on `line`.
     fn begin(&mut self, line: StatementStart) {
-        self.statement = Some(InFlight { line, unread: None, vertical_tab: false });
+        self.statement = Some(InFlight { line, unread: None, vertical_tab: false, entered: false });
+    }
+
+    /// A piece was entered inside a statement, at `line` ([`RunEntry`]).
+    fn enter(&mut self, line: StatementStart) {
+        self.statement = Some(InFlight { line, unread: None, vertical_tab: false, entered: true });
+    }
+
+    /// What the statement in flight has met so far, its reader's refusal
+    /// not yet among it.
+    fn met(&self) -> Option<Met> {
+        let statement = self.statement.as_ref()?;
+        Some(Met { unread: statement.unread, vertical_tab: statement.vertical_tab })
     }
 
     /// A tuple of the statement in flight was refused its row, for
@@ -615,11 +645,15 @@ impl Findings {
     /// written and whether it holds a `\v` ([`StatementEnd::read`],
     /// [`StatementEnd::vertical_tab`]).
     fn close(&mut self, refused: Option<Refusal>) -> (bool, bool) {
-        let Some(InFlight { line, unread, vertical_tab }) = self.statement.take() else {
+        let Some(InFlight { line, unread, vertical_tab, entered }) = self.statement.take() else {
             return (true, false);
         };
         // A tuple's refusal precedes the reader's, whose token closes none.
         let unread = unread.or(refused.map(|refusal| refusal.construct));
+        if entered {
+            self.entered = Some(Met { unread, vertical_tab });
+            return (unread.is_none(), vertical_tab);
+        }
         if let Some(construct) = unread {
             self.unread.get_or_insert((line, construct));
         }
@@ -836,7 +870,7 @@ impl Written {
 /// and each statement's layout in them, settled at its own first tuple, or
 /// kept from the statement before where it restates that one's header and
 /// width (`docs/design/decisions.md`, "D192").
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Founding {
     /// What the run's reader said its table declares
     /// ([`Run::declare`]), `None` where it declares no such table.
@@ -861,13 +895,26 @@ struct Founding {
 }
 
 /// A statement whose first tuple has not yet settled its layout.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Pending {
     /// Its header, which is not the kept one's.
     Header(Header),
     /// It restates the kept header, so its layout is kept where its first
     /// tuple is as wide as the one that settled it.
     Restated,
+}
+
+/// Founded alike: every field but the count of layouts settled, which says
+/// how a run came to them.
+impl PartialEq for Founding {
+    fn eq(&self, other: &Self) -> bool {
+        self.declared == other.declared
+            && self.pending == other.pending
+            && self.kept == other.kept
+            && self.columns == other.columns
+            && self.listed == other.listed
+            && self.layout == other.layout
+    }
 }
 
 impl Founding {
@@ -966,6 +1013,12 @@ struct Closing<'q> {
     findings: &'q mut Findings,
     draws: bool,
     drawn: &'q mut Option<Excess>,
+    /// The `(` of a tuple the piece before owns, read past and handed on
+    /// to no one, its layout still settled ([`RunEntry`]).
+    owned: &'q mut Option<u64>,
+    /// Whether the reader stops past the next tuple it closes: a piece's
+    /// own, read past its limit ([`RunEntry`]).
+    ends: bool,
 }
 
 impl Closing<'_> {
@@ -1011,7 +1064,17 @@ impl Tuples for Closing<'_> {
         }
     }
 
+    fn ends(&mut self, _tuple: &Tuple<'_>) -> bool {
+        self.ends
+    }
+
     fn tuple(&mut self, tuple: &Tuple<'_>) {
+        if *self.owned == Some(tuple.start as u64) {
+            // The piece before's, which writes it: only its layout here.
+            *self.owned = None;
+            self.founding.settle(tuple);
+            return;
+        }
         let row = self.founding.write(tuple, self.written).map_err(|refusal| {
             self.findings.tuple_refused(refusal.construct);
             Unwritten::from(refusal)
@@ -1075,6 +1138,8 @@ impl Run {
             at_statement: false,
             statementless: false,
             blank: None,
+            piece: None,
+            owned: None,
         }
     }
 
@@ -1172,6 +1237,8 @@ impl Run {
                 findings: &mut run.findings,
                 draws: false,
                 drawn: &mut run.drawn,
+                owned: &mut run.owned,
+                ends: false,
             };
             if !run.reader.read_head(head, at as usize, &mut closing) {
                 return None;
@@ -1286,6 +1353,10 @@ impl Run {
         self.stopped = None;
         self.at_statement = false;
         self.last_line = number;
+        let finishing = self.piece.as_ref().is_some_and(|piece| piece.finishing());
+        if let Some(piece) = &mut self.piece {
+            piece.read_line();
+        }
         let (base, end) = (base as usize, line.end as usize);
         let mut from = line.start as usize;
         if begins {
@@ -1302,7 +1373,12 @@ impl Run {
             findings: &mut self.findings,
             draws,
             drawn: &mut self.drawn,
+            owned: &mut self.owned,
+            ends: finishing,
         };
+        // What it read of the statement a piece was entered inside: its
+        // tuples, where its head ends, and whether it closed.
+        let mut entered: Option<(u64, Option<usize>, bool)> = None;
         loop {
             let before = closing.closed.len();
             let statement = self.reader.line(buf, base, from..end, &mut closing);
@@ -1322,6 +1398,11 @@ impl Run {
                 closed.head_end = head_end;
                 self.place += 1;
             }
+            if closing.findings.statement.as_ref().is_some_and(|s| s.entered) {
+                let (tuples, _, _) = entered.get_or_insert((0, None, false));
+                let tuples = *tuples + (closing.closed.len() - before) as u64;
+                entered = Some((tuples, self.reader.head_end(), statement.is_some()));
+            }
             let Some(statement) = statement else { break };
             let (read, vertical_tab) = closing.findings.close(statement.refused);
             // Its `;` is on this line, after every tuple it closed.
@@ -1336,6 +1417,9 @@ impl Run {
             self.place = 0;
             self.statement_line = number;
             closing.findings.begin(StatementStart { offset: line.start, line: number });
+        }
+        if let (Some((tuples, head_end, closed)), Some(piece)) = (entered, &mut self.piece) {
+            piece.entered_read(tuples, head_end.map(|at| at as u64), closed);
         }
         // A tuple left open is on this line where its `(` is.
         self.open_tuple = match self.reader.open_tuple().map(|at| at as u64) {
@@ -1406,18 +1490,23 @@ impl Run {
         self.tuples += 1;
         self.current = Some(row);
         let window = offset.saturating_sub(self.data) / self.window();
-        if self.last_window.is_some_and(|last| last != window) {
-            let checkpoint = match head_end {
-                Some(head_end) => {
-                    let head = head_end - statement;
-                    Checkpoint { offset, line, row: index, statement, head, place }
+        let checkpoint = || match head_end {
+            Some(head_end) => {
+                let head = head_end - statement;
+                Checkpoint { offset, line, row: index, statement, head, place }
+            }
+            // `DEFAULT VALUES`: resumed at its statement's start.
+            None => Checkpoint { offset: statement, line, row: index, statement, head: 0, place },
+        };
+        match self.last_window {
+            Some(last) if last != window => self.checkpoints.push(checkpoint()),
+            Some(_) => {}
+            // A piece's first, which the pieces before it decide.
+            None => {
+                if let Some(piece) = &mut self.piece {
+                    piece.first = Some((checkpoint(), window));
                 }
-                // `DEFAULT VALUES`: resumed at its statement's start.
-                None => {
-                    Checkpoint { offset: statement, line, row: index, statement, head: 0, place }
-                }
-            };
-            self.checkpoints.push(checkpoint);
+            }
         }
         self.last_window = Some(window);
         Some(RunTuple { offset, end, index, place })
@@ -1460,6 +1549,481 @@ impl Run {
             Ok(TupleRow::Written(at)) => Some(Ok(self.written.at(at))),
             Ok(TupleRow::Checked { .. }) => None,
             Err(unwritten) => Some(Err(*unwritten)),
+        }
+    }
+}
+
+// **A piece of the run** (`docs/design/decisions.md`, "D194", "D195"): where
+// one is entered and where it leaves the run, what it answers, and the run's
+// read as a piece's. `crate::scan::RunPiece` drives one, and
+// `crate::scan::RunFold` folds the answers.
+
+/// **Where a line's start inside a run stands in its statements**, which a
+/// piece is entered at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum At {
+    /// Between statements, the next line holding a token beginning one.
+    Statements,
+    /// Between a statement's tuples, its head read, a `(` expected next,
+    /// its tuples as wide as `arity` where its column list or its first
+    /// tuple says.
+    Tuples { arity: Option<usize> },
+    /// Inside a tuple the piece before owns, which it reads past to its `)`,
+    /// then between its statement's tuples, each `arity` wide.
+    Owned { arity: usize },
+}
+
+/// What a run reads every piece of it under: its table, its setting, its
+/// columns and its statement in flight's layout as founded so far, and where
+/// its checkpoints and rows go.
+#[derive(Debug, Clone, PartialEq)]
+struct RunState {
+    table: String,
+    prefix: Box<[u8]>,
+    strings: bool,
+    founding: Founding,
+    data: u64,
+    spacing: u64,
+    gathered: Option<u64>,
+    keeps: bool,
+    outgrows: usize,
+}
+
+/// How a piece is entered.
+#[derive(Debug, Clone)]
+enum How {
+    /// At a place, which a guess can name.
+    Place { lexer: LineEntry, at: At },
+    /// Exactly where the piece before left the run's read.
+    Exact(Box<Exact>),
+}
+
+/// The run's read exactly at a line's start: its reader, the first byte it
+/// holds, the tuple open there, which the piece before owns, and the line its
+/// statement in flight begins on.
+#[derive(Debug, Clone)]
+struct Exact {
+    reader: InsertReader,
+    held_from: Option<u64>,
+    owned: Option<u64>,
+    statement_line: FileLine,
+}
+
+/// **Where a piece of a run is entered**: a place ([`RunEntry::guess`]), or
+/// exactly where the piece before left the run's read ([`RunExit::exact`]).
+#[derive(Debug, Clone)]
+pub struct RunEntry {
+    state: RunState,
+    how: How,
+}
+
+impl RunEntry {
+    /// **The same run entered at a place**: `at`, its lexer in `lexer` — what
+    /// a guess at a line's start names.
+    pub fn guess(&self, lexer: LineEntry, at: At) -> Self {
+        Self { state: self.state.clone(), how: How::Place { lexer, at } }
+    }
+
+    /// The place it names, `None` where it is exact.
+    pub fn place(&self) -> Option<(LineEntry, At)> {
+        match self.how {
+            How::Place { lexer, at } => Some((lexer, at)),
+            How::Exact(_) => None,
+        }
+    }
+
+    /// The lexer state a line's start it stands at is in, `None` outside the
+    /// set.
+    #[cfg(test)]
+    pub(crate) fn lexer(&self) -> Option<LineEntry> {
+        match &self.how {
+            How::Place { lexer, .. } => Some(*lexer),
+            How::Exact(exact) => LineEntry::of(exact.reader.lexer()),
+        }
+    }
+
+    /// The first byte a piece entered here holds, which the buffer handed it
+    /// begins at: the head of the statement it stands in, or the tuple, where
+    /// it is exact and those begin behind it.
+    pub fn held_from(&self) -> Option<u64> {
+        match &self.how {
+            How::Place { .. } => None,
+            How::Exact(exact) => exact.held_from,
+        }
+    }
+}
+
+/// **Where a piece left its run**: the run's read exactly at its limit, and
+/// the place it stands in there, where it is one.
+#[derive(Debug, Clone)]
+pub struct RunExit {
+    exact: RunEntry,
+    place: Option<RunEntry>,
+}
+
+impl RunExit {
+    /// The run's read exactly at the limit, which a piece entered there reads
+    /// on from as the serial read does.
+    pub fn exact(&self) -> &RunEntry {
+        &self.exact
+    }
+
+    /// The place the limit stands in, where it is one: between statements,
+    /// between tuples, or after a straddling tuple's `)`.
+    pub fn place(&self) -> Option<&RunEntry> {
+        self.place.as_ref()
+    }
+
+    /// **Whether a piece entered at `guess` reads what one entered here
+    /// reads**: the limit stands at the place it names, under the same
+    /// columns and layout.
+    pub fn settles(&self, guess: &RunEntry) -> bool {
+        self.place.as_ref().is_some_and(|place| {
+            place.state == guess.state && place.place().is_some() && place.place() == guess.place()
+        })
+    }
+}
+
+/// What a statement has met: the first refusal of a tuple's row or of the
+/// statement, and whether a tuple of it holds a `\v` (`StatementEnd`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Met {
+    pub unread: Option<Construct>,
+    pub vertical_tab: bool,
+}
+
+/// **What a piece read of the statement it was entered inside.**
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnteredStatement {
+    /// Its tuples the piece handed out.
+    pub tuples: u64,
+    /// Where its head ends, where the piece was entered exactly and the head
+    /// is read: what a guessed piece's checkpoints in it take.
+    pub head_end: Option<u64>,
+    /// Whether it ended in the piece, at its `;` or the run's end.
+    pub closed: bool,
+    pub met: Met,
+}
+
+/// **A statement begun in a piece and in flight at its exit**: the line it
+/// begins on, where it begins, where its head ends once read, its
+/// statement's line, its tuples so far, and what they met.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BegunStatement {
+    pub start: StatementStart,
+    pub statement: u64,
+    pub head_end: Option<u64>,
+    pub line: FileLine,
+    pub tuples: u64,
+    pub met: Met,
+}
+
+/// **What a piece answers of its run**, relative to its entry: its tuples
+/// counted from its first, and those of the statement it was entered inside
+/// from its entry.
+#[derive(Debug, Clone)]
+pub struct PieceEnd {
+    /// Where it left its run, `None` where the run ended in it.
+    pub exit: Option<RunExit>,
+    /// The run's end where it ended in it, as the piece reads it.
+    pub end: Option<Box<RunEnd>>,
+    /// Whether it was entered exactly, so the statement it was entered
+    /// inside has its start and head in its reader.
+    pub exact: bool,
+    /// The tuples it handed out.
+    pub tuples: u64,
+    /// What it read of the statement it was entered inside, `None` where it
+    /// was entered between statements.
+    pub entered: Option<EnteredStatement>,
+    /// A statement it began, in flight at its exit.
+    pub begun: Option<BegunStatement>,
+    /// Its first statement a read cannot take, and its first holding a `\v`,
+    /// among those it began and ended.
+    pub unread: Option<(StatementStart, Construct)>,
+    pub vertical_tab: Option<StatementStart>,
+    /// Its first tuple's checkpoint and window: one where the tuple before it
+    /// is in another window.
+    pub first: Option<(Checkpoint, u64)>,
+    /// Its other checkpoints, and the window of its last tuple.
+    pub checkpoints: Vec<Checkpoint>,
+    pub last_window: Option<u64>,
+    /// Its longest hold, and the blank lines between statements at its exit,
+    /// which the run's are once a statement follows them.
+    pub longest_line: Option<ScannedLine>,
+    pub blank: Option<ScannedLine>,
+    /// Past its last line, that line's end's line and its own, `None` where
+    /// it read none.
+    pub last_line: Option<(u64, FileLine, FileLine)>,
+    pub row_excess: Option<Excess>,
+}
+
+/// **A run's read, a piece's**: its limit, how it was entered, and where it
+/// stands against both (`Run::piece`).
+#[derive(Debug)]
+pub(super) struct Piece {
+    limit: u64,
+    exact: bool,
+    /// The statement it was entered inside: the tuples it read of it, where
+    /// its head ends as read, and whether a `;` closed it.
+    entered: Option<(u64, Option<u64>, bool)>,
+    /// Past its limit inside a tuple it owns: the run's read at the limit,
+    /// and the lexer's state there.
+    finishing: Option<(RunEntry, Option<LineEntry>)>,
+    exit: Option<RunExit>,
+    done: bool,
+    /// Whether it read a line.
+    read: bool,
+    first: Option<(Checkpoint, u64)>,
+}
+
+impl Piece {
+    /// Whether it reads past its limit, inside a tuple it owns.
+    pub(super) fn finishing(&self) -> bool {
+        self.finishing.is_some()
+    }
+
+    /// It reads a line.
+    pub(super) fn read_line(&mut self) {
+        self.read = true;
+    }
+
+    /// A line it read handed out `tuples` of the statement it was entered
+    /// inside, all told, its head ending at `head_end`, and `closed` it.
+    pub(super) fn entered_read(&mut self, tuples: u64, head_end: Option<u64>, closed: bool) {
+        if let Some(entered) = &mut self.entered {
+            *entered = (entered.0 + tuples, head_end, closed);
+        }
+    }
+}
+
+/// What a line at or past a piece's limit is to it.
+pub(super) enum Reach {
+    /// Its line, or a line of the tuple it owns.
+    Read,
+    /// The next piece's: it stops before it.
+    Stop,
+}
+
+impl Run {
+    /// **A run's piece entered at `entry`, at `at`, a line's start on
+    /// `line`, read to `limit`.**
+    pub(super) fn entered(entry: &RunEntry, at: u64, line: FileLine, limit: u64) -> Self {
+        let state = &entry.state;
+        let strings = state.strings;
+        let (reader, owned, statement_line) = match &entry.how {
+            How::Place { lexer, at: At::Statements } => {
+                debug_assert_eq!(*lexer, LineEntry::Code, "between statements between tokens");
+                (InsertReader::new(strings), None, line)
+            }
+            How::Place { lexer, at: At::Tuples { arity } } => {
+                let within = Within::Tuples { arity: *arity };
+                (InsertReader::entered(strings, *lexer, at as usize, within), None, line)
+            }
+            How::Place { lexer, at: At::Owned { arity } } => {
+                let within = Within::Owned { arity: *arity };
+                (InsertReader::entered(strings, *lexer, at as usize, within), None, line)
+            }
+            How::Exact(exact) => (exact.reader.clone(), exact.owned, exact.statement_line),
+        };
+        let start = RunStart {
+            schema: None,
+            table: state.table.clone(),
+            offset: at,
+            line,
+            strings: strings.into(),
+        };
+        let mut run = Self::new(&start, state.prefix.clone());
+        run.reader = reader;
+        run.founding = state.founding.clone();
+        run.written = Written { keeps: state.keeps, ..Written::new(state.outgrows) };
+        (run.data, run.spacing, run.gathered) = (state.data, state.spacing, state.gathered);
+        (run.end, run.statement_line, run.owned) = (at, statement_line, owned);
+        let inside = run.in_statement();
+        if inside {
+            run.findings.enter(StatementStart { offset: at, line });
+        }
+        let exact = matches!(entry.how, How::Exact(_));
+        run.piece = Some(Box::new(Piece {
+            limit,
+            exact,
+            entered: inside.then_some((0, None, false)),
+            finishing: None,
+            exit: None,
+            done: false,
+            read: false,
+            first: None,
+        }));
+        run
+    }
+
+    fn state(&self) -> RunState {
+        RunState {
+            table: self.table.clone(),
+            prefix: self.prefix.clone(),
+            strings: self.reader.standard_strings(),
+            founding: self.founding.clone(),
+            data: self.data,
+            spacing: self.spacing,
+            gathered: self.gathered,
+            keeps: self.written.keeps,
+            outgrows: self.written.outgrows,
+        }
+    }
+
+    /// **Its read exactly at the line's start it stands at**, between two
+    /// lines: what a piece entered there reads on from.
+    pub(super) fn entry(&self) -> RunEntry {
+        let exact = Exact {
+            reader: self.reader.clone(),
+            held_from: self.held_from(),
+            owned: self.reader.open_tuple().map(|at| at as u64),
+            statement_line: self.statement_line,
+        };
+        RunEntry { state: self.state(), how: How::Exact(Box::new(exact)) }
+    }
+
+    /// The place the line's start it stands at is in, where it is one.
+    fn place_here(&self) -> Option<RunEntry> {
+        let lexer = LineEntry::of(self.reader.lexer())?;
+        let at = if self.in_statement() {
+            match self.reader.within()? {
+                Within::Tuples { arity } => At::Tuples { arity },
+                Within::Owned { arity } => At::Owned { arity },
+            }
+        } else {
+            (lexer == LineEntry::Code).then_some(At::Statements)?
+        };
+        Some(RunEntry { state: self.state(), how: How::Place { lexer, at } })
+    }
+
+    /// **What the line at `offset` is to its piece**: read where it starts
+    /// before the limit, or is of a tuple it owns; at the first past it,
+    /// its exit is taken, and it stops there unless a tuple it owns is open.
+    pub(super) fn reach(&mut self, offset: u64) -> Reach {
+        let Some(piece) = &self.piece else { return Reach::Read };
+        if piece.done {
+            return Reach::Stop;
+        }
+        if piece.finishing.is_some() || offset < piece.limit {
+            return Reach::Read;
+        }
+        let exact = self.entry();
+        let open = self.reader.open_tuple().is_some();
+        let (lexer, place) = (LineEntry::of(self.reader.lexer()), self.place_here());
+        let piece = self.piece.as_mut().expect("a piece");
+        if open {
+            piece.finishing = Some((exact, lexer));
+            return Reach::Read;
+        }
+        piece.exit = Some(RunExit { exact, place });
+        piece.done = true;
+        Reach::Stop
+    }
+
+    /// **A line of a tuple it owns past its limit was read**: done once the
+    /// tuple's `)` is, its exit the place after it, or once its statement is
+    /// refused, its exit no place.
+    pub(super) fn after_line(&mut self) {
+        let Some(piece) = &mut self.piece else { return };
+        if piece.finishing.is_none() {
+            return;
+        }
+        let place = if self.reader.past() {
+            let (_, lexer) = piece.finishing.as_ref().expect("finishing");
+            let at = self.reader.arity().map(|arity| At::Owned { arity });
+            match (lexer, at) {
+                (Some(lexer), Some(at)) => Some((*lexer, at)),
+                _ => None,
+            }
+        } else if self.reader.open_tuple().is_none() {
+            None
+        } else {
+            return;
+        };
+        let state = place.is_some().then(|| self.state());
+        let piece = self.piece.as_mut().expect("a piece");
+        let (exact, _) = piece.finishing.take().expect("finishing");
+        let place = place
+            .zip(state)
+            .map(|((lexer, at), state)| RunEntry { state, how: How::Place { lexer, at } });
+        piece.exit = Some(RunExit { exact, place });
+        piece.done = true;
+    }
+
+    /// **Its run ends before a tuple it owns past its limit closes**: the
+    /// piece after it reads that end, and its exit is no place.
+    pub(super) fn finish_short(&mut self) {
+        let Some(piece) = &mut self.piece else { return };
+        let (exact, _) = piece.finishing.take().expect("finishing");
+        piece.exit = Some(RunExit { exact, place: None });
+        piece.done = true;
+    }
+
+    /// Whether it reads a piece past its limit, inside a tuple it owns.
+    pub(super) fn finishing(&self) -> bool {
+        self.piece.as_ref().is_some_and(|piece| piece.finishing())
+    }
+
+    /// Whether it reads a piece that has reached its exit.
+    pub(super) fn piece_done(&self) -> bool {
+        self.piece.as_ref().is_some_and(|piece| piece.done)
+    }
+
+    /// Whether it reads a piece.
+    pub(super) fn is_piece(&self) -> bool {
+        self.piece.is_some()
+    }
+
+    /// **What its piece answers**, `longest_line` its longest hold and `end`
+    /// the run's end where it ended in it.
+    pub(super) fn piece_end(
+        &mut self,
+        longest_line: Option<ScannedLine>,
+        end: Option<Box<RunEnd>>,
+    ) -> PieceEnd {
+        let piece = self.piece.take().expect("a piece");
+        let exact = piece.exact;
+        let in_flight = self.findings.statement.as_ref();
+        let entered = piece.entered.map(|(tuples, read_head, by_semicolon)| {
+            let closed = self.findings.entered.is_some();
+            let met = match self.findings.entered {
+                Some(met) => met,
+                None => self.findings.met().unwrap_or_default(),
+            };
+            let head =
+                if by_semicolon { read_head } else { self.reader.head_end().map(|at| at as u64) };
+            EnteredStatement { tuples, head_end: head.filter(|_| exact), closed, met }
+        });
+        let begun =
+            in_flight.filter(|statement| !statement.entered).map(|statement| BegunStatement {
+                start: statement.line,
+                statement: self.reader.statement_start() as u64,
+                head_end: self.reader.head_end().map(|at| at as u64),
+                line: self.statement_line,
+                tuples: self.place,
+                met: Met { unread: statement.unread, vertical_tab: statement.vertical_tab },
+            });
+        // Taken for the run's end where it ended in the piece.
+        let checkpoints = match &end {
+            Some(end) => end.checkpoints.clone(),
+            None => std::mem::take(&mut self.checkpoints),
+        };
+        PieceEnd {
+            exit: piece.exit,
+            end,
+            exact,
+            tuples: self.tuples,
+            entered,
+            begun,
+            unread: self.findings.unread,
+            vertical_tab: self.findings.vertical_tab,
+            first: piece.first,
+            checkpoints,
+            last_window: self.last_window,
+            longest_line,
+            blank: self.blank,
+            last_line: piece.read.then_some((self.end, self.end_line, self.last_line)),
+            row_excess: self.excess,
         }
     }
 }

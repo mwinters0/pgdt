@@ -78,7 +78,7 @@ fn copy_blocks(text: &[u8]) -> BTreeMap<Entry, Block> {
 }
 
 /// The DDL an `INSERT` dump declares, read as the map reads it.
-fn declared(text: &[u8]) -> DumpMetadata {
+pub(crate) fn declared(text: &[u8]) -> DumpMetadata {
     let mut scanner = Scanner::new();
     let mut builder = Builder::new();
     while let Some(event) = scanner.next_event(text, true).unwrap() {

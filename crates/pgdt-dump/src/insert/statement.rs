@@ -58,6 +58,18 @@ impl StatementScan {
         Self { lexer: Lexer::with_standard_strings(standard_strings), depth: 0, begun: false }
     }
 
+    /// **A statement in flight whose line starts with its lexer at
+    /// `lexer`**, a reader entered inside it (`super::InsertReader::entered`)
+    /// counting its parentheses itself.
+    pub(crate) const fn entered(lexer: Lexer) -> Self {
+        Self { lexer, depth: 0, begun: true }
+    }
+
+    /// Where its lexer stands.
+    pub(crate) fn lexer(&self) -> &Lexer {
+        &self.lexer
+    }
+
     /// Start a fresh statement between tokens, under the same setting.
     pub(crate) fn reset(&mut self) {
         *self = Self::new(self.lexer.standard_strings());

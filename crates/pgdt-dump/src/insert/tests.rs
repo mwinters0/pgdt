@@ -6,7 +6,7 @@ use super::*;
 use crate::scan::RUN_ROW_FACTOR;
 
 mod columns;
-mod fixtures;
+pub(crate) mod fixtures;
 mod number;
 
 /// What reading one statement handed on: its header, and each tuple's
@@ -109,7 +109,10 @@ impl Tuples for Settle<'_> {
 
 /// The columns `table` declares in `database`, each classed as the mapping
 /// pass classes it — `None` where it declares no such table.
-fn declared_of(database: Option<&DatabaseMetadata>, table: &str) -> Option<Vec<DeclaredColumn>> {
+pub(crate) fn declared_of(
+    database: Option<&DatabaseMetadata>,
+    table: &str,
+) -> Option<Vec<DeclaredColumn>> {
     let database = database.filter(|db| db.tables.contains_key(table))?;
     let declared =
         database.declared_columns(table).into_iter().map(|c: &ColumnDef| DeclaredColumn {

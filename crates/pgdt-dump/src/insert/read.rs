@@ -17,7 +17,7 @@ use std::ops::Range;
 use pgdt_core::internal::Cursor;
 
 use super::{Construct, Field, Header, Refusal, StatementScan, Text, Tuple, Value};
-use crate::lex::{Boundary, Prefix, ident_cont, ident_start};
+use crate::lex::{Boundary, Entry, Lexer, Prefix, ident_cont, ident_start};
 
 /// What a statement's reader hands on as it reads.
 pub(crate) trait Tuples {
@@ -34,6 +34,24 @@ pub(crate) trait Tuples {
     fn stops(&mut self, _tuple: &Tuple<'_>) -> bool {
         false
     }
+    /// **Whether the reader reads no further past `tuple`'s `)`**, asked once
+    /// it is handed on: the line is read no further, and the reader stands
+    /// between tuples ([`InsertReader::past`]). Never, by default.
+    fn ends(&mut self, _tuple: &Tuple<'_>) -> bool {
+        false
+    }
+}
+
+/// **Where a reader entered at a line's start inside a statement stands**
+/// (`crate::scan::RunEntry`): between its tuples, a `(` expected next, or
+/// inside a tuple the piece before owns, which it reads past to its `)`
+/// handing nothing on, and then stands after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Within {
+    /// Between tuples, its tuples as wide as `arity` where it is known.
+    Tuples { arity: Option<usize> },
+    /// Inside a tuple the piece before owns, its tuples `arity` wide.
+    Owned { arity: usize },
 }
 
 /// Where a statement ended, and whether it was read.
@@ -53,7 +71,7 @@ pub(crate) struct Statement {
 /// Reads `INSERT` statements under one `standard_conforming_strings`
 /// setting (I50), a line at a time, its buffers reused from one statement to
 /// the next.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct InsertReader {
     standard_strings: bool,
     /// Where the statement's lines leave the lexer; its `;` is the
@@ -95,6 +113,79 @@ impl InsertReader {
         }
     }
 
+    /// **A reader entered at position `at`, a line's start inside a
+    /// statement**, its lexer in `entry`, standing `within` it: between its
+    /// tuples, or inside one a reader before it owns. Where its statement
+    /// begins and its head ends lie behind it, so it says neither
+    /// ([`statement_start`](Self::statement_start),
+    /// [`head_end`](Self::head_end)).
+    pub(crate) fn entered(standard_strings: bool, entry: Entry, at: usize, within: Within) -> Self {
+        let mut reader = Self::new(standard_strings);
+        reader.scan = StatementScan::entered(entry.lexer(standard_strings));
+        reader.parse.start = at;
+        reader.parse.head_end = Some(at);
+        match within {
+            Within::Tuples { arity } => {
+                reader.parse.state = State::TupleOpen;
+                reader.parse.arity = arity;
+            }
+            Within::Owned { arity } => {
+                reader.parse.state = State::Owned;
+                reader.parse.arity = Some(arity);
+                // The tuple's `(`, which its `)` closes.
+                reader.parse.depth = 1;
+            }
+        }
+        // A literal the line starts inside, read as one to its close.
+        let kind = match entry {
+            Entry::Code => None,
+            Entry::Plain => Some(Text::Standard),
+            Entry::Escape => Some(Text::Escape),
+        };
+        reader.parse.open =
+            kind.map(|kind| Open::Literal { start: at, quote: at, kind, continued: false });
+        reader
+    }
+
+    /// **Where a reader standing at a line's start inside a statement can
+    /// be entered from**: between its tuples, a `(` expected next, no region
+    /// open and none to continue; or inside a tuple a reader before it owns,
+    /// which it was entered in — `None` anywhere else.
+    pub(crate) fn within(&self) -> Option<Within> {
+        match self.parse.state {
+            State::TupleOpen
+                if self.parse.open.is_none()
+                    && self.parse.pending.is_none()
+                    && Entry::of(self.scan.lexer()) == Some(Entry::Code) =>
+            {
+                Some(Within::Tuples { arity: self.arity() })
+            }
+            State::Owned => self.parse.arity.map(|arity| Within::Owned { arity }),
+            _ => None,
+        }
+    }
+
+    /// The width the statement's tuples must have: its column list's, or its
+    /// first tuple's once read.
+    pub(crate) fn arity(&self) -> Option<usize> {
+        match self.parse.columns.len() {
+            0 => self.parse.arity,
+            listed => Some(listed),
+        }
+    }
+
+    /// Where its lexer stands.
+    pub(crate) fn lexer(&self) -> &Lexer {
+        self.scan.lexer()
+    }
+
+    /// **Whether the last line it read stopped past a tuple's `)`**, its out
+    /// having said so ([`Tuples::ends`]): it stands between tuples, the rest
+    /// of the line unread.
+    pub(crate) fn past(&self) -> bool {
+        self.parse.past
+    }
+
     /// Start a statement at position `at`, whitespace and comments ahead of
     /// it included, whatever the last one left open.
     pub(crate) fn begin(&mut self, at: usize) {
@@ -132,6 +223,7 @@ impl InsertReader {
     ) -> Option<Statement> {
         debug_assert!(self.held_from().is_none_or(|held| held >= base), "a held byte dropped");
         self.parse.stopped = None;
+        self.parse.past = false;
         self.boundaries.clear();
         self.scan
             .feed_line_uncounted(&src[line.start - base..line.end - base], &mut self.boundaries);
@@ -143,6 +235,9 @@ impl InsertReader {
             parse: &mut self.parse,
         };
         let semicolon = read.line(line.start, line.end, &self.boundaries);
+        if self.parse.past {
+            return None;
+        }
         if self.parse.stopped.is_some() {
             // As at the tuple's `(`, which the whole line's lexing, and any
             // region it opened after the `)`, moved past.
@@ -246,7 +341,9 @@ impl InsertReader {
             S::Value | S::Sign(_) | S::WordValue | S::AfterValue | S::Uescape => {
                 Some(self.parse.tuple_start)
             }
-            S::TupleOpen
+            // A tuple the reader before owns, which holds it.
+            S::Owned
+            | S::TupleOpen
             | S::AfterTuple
             | S::Conflict
             | S::ConflictDo
@@ -322,6 +419,8 @@ enum State {
     /// After `DEFAULT`, at its position.
     DefaultValues(usize),
     TupleOpen,
+    /// Inside a tuple a reader before it owns, read past to its `)`.
+    Owned,
     Value,
     /// After a `+` or `-` at this position.
     Sign(usize),
@@ -352,7 +451,7 @@ enum Flow {
 
 /// What a statement's lines so far leave the grammar holding, every
 /// position the caller's.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Parse {
     /// Where the statement starts.
     start: usize,
@@ -375,6 +474,8 @@ struct Parse {
     refused: Option<Refusal>,
     /// The `(` of the tuple its out stopped it at on the line last read.
     stopped: Option<usize>,
+    /// Its out stopped it past a tuple's `)` on the line last read.
+    past: bool,
     /// Parentheses open in the statement's code, psql's count (I96): a `)`
     /// with none open closes nothing.
     depth: u32,
@@ -399,6 +500,7 @@ impl Parse {
             pending: None,
             refused: None,
             stopped: None,
+            past: false,
             depth: 0,
         }
     }
@@ -615,8 +717,9 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
                 b'.' if k + 1 < end && src[k + 1].is_ascii_digit() => k = self.number(k, end),
                 _ => {
                     self.token(Tok::Punct(b, base + k));
-                    // A tuple's `)`, its out stopping the reader at its `(`.
-                    if self.stopped.is_some() {
+                    // A tuple's `)`, its out stopping the reader at its `(`,
+                    // or past it.
+                    if self.stopped.is_some() || self.past {
                         return Flow::Stop;
                     }
                     match b {
@@ -781,6 +884,8 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
                     self.emit(default, r.end);
                 }
             }
+            (S::Owned, Punct(b')', _)) => self.state = S::AfterTuple,
+            (S::Owned, _) => {}
             (S::TupleOpen, Punct(b'(', at)) => {
                 self.tuple_start = at;
                 self.state = S::Value;
@@ -938,6 +1043,9 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
             return;
         }
         self.out.tuple(&tuple);
+        // Read no further past it, standing between tuples.
+        let past = self.out.ends(&tuple);
+        self.past = past;
         self.fields.clear();
         self.pieces.clear();
         self.state = State::AfterTuple;

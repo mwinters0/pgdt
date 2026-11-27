@@ -233,3 +233,46 @@ fn each_region_is_told_where_it_opens_and_closes() {
         ],
     );
 }
+
+/// The lexer `text`'s lines, each ending at an LF, leave `from` at.
+fn lexed(from: &Lexer, text: &str) -> Lexer {
+    let mut lexer = from.clone();
+    for line in text.as_bytes().split_inclusive(|&b| b == b'\n') {
+        lexer.line(line.strip_suffix(b"\n").unwrap_or(line), |_| {});
+    }
+    lexer
+}
+
+#[test]
+fn a_line_s_start_is_one_of_three_entries_or_outside_them() {
+    let at = |lines: &str| Entry::of(&lexed(&Lexer::new(), lines));
+    assert_eq!(at("INSERT INTO t VALUES (1, 'a');\n"), Some(Entry::Code));
+    assert_eq!(at("INSERT INTO t VALUES\n"), Some(Entry::Code));
+    assert_eq!(at("INSERT INTO t VALUES (1, 'a\n"), Some(Entry::Plain));
+    assert_eq!(at("INSERT INTO t VALUES (1, U&'a\n"), Some(Entry::Plain));
+    assert_eq!(at("INSERT INTO t VALUES (1, E'a\n"), Some(Entry::Escape));
+    // A backslash ending the line escapes its newline: still inside.
+    assert_eq!(at("INSERT INTO t VALUES (1, E'a\\\n"), Some(Entry::Escape));
+    // A literal a quote after the newline would continue.
+    assert_eq!(at("INSERT INTO t VALUES (1, 'a'\n"), None);
+    assert_eq!(at("INSERT INTO t VALUES (1, 'a'  \n  -- c\n"), None);
+    assert_eq!(at("INSERT INTO t VALUES (1, /* a\n"), None);
+    assert_eq!(at("INSERT INTO t (\"a\n"), None);
+    assert_eq!(at("INSERT INTO t VALUES (B'1\n"), None);
+    assert_eq!(at("INSERT INTO t VALUES (1, $$a\n"), None);
+    // Under `off` a standard string escapes.
+    let off = lexed(&Lexer::with_standard_strings(false), "INSERT INTO t VALUES (1, 'a\n");
+    assert_eq!(Entry::of(&off), Some(Entry::Escape));
+}
+
+#[test]
+fn each_entry_s_lexer_stands_in_it() {
+    for standard_strings in [true, false] {
+        for entry in [Entry::Code, Entry::Plain, Entry::Escape] {
+            let lexer = entry.lexer(standard_strings);
+            assert_eq!(Entry::of(&lexer), Some(entry));
+            assert_eq!(lexer.standard_strings(), standard_strings);
+        }
+    }
+    assert_eq!(Entry::Code.lexer(true), Lexer::new());
+}

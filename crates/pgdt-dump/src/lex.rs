@@ -34,12 +34,7 @@
 //! region boundary straddles a newline but the regions themselves, which is
 //! what [`Lexer`] carries: a `''`, a `--`, a `/*` or a `$tag$` is always
 //! inside one line. So a piece of an `INSERT` run cut at a line's start is
-//! lexed from each state a line's start can be in, and settled in file order
-//! ([`speculate`]).
-
-// Read by its tests alone until a mapping pass reads a run in pieces.
-#[cfg_attr(not(test), expect(dead_code))]
-mod speculate;
+//! entered in one of three states ([`Entry`]).
 
 /// Which kind of quoted literal is open, by what ends it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +156,51 @@ const STOP: [bool; 256] = {
     }
     table
 };
+
+/// **A state a line's start inside an `INSERT` run can be in**, which a piece
+/// of the run cut there is entered in (`crate::scan::RunEntry`;
+/// `docs/design/roadmap-P8-inserts.md`, "A run is held to the device-bound
+/// target"): between tokens, inside a plain literal, or inside an escape
+/// literal. A backslash ending a line inside an escape literal escapes its
+/// newline and ends the line (`Lexer::line_observed`), so a line's start is
+/// never mid-escape and needs no state of its own. A line starting anywhere
+/// else — inside a quoted identifier, a bit string, a `/* */` comment or a
+/// dollar-quoted body, or after a literal a newline may continue — is
+/// outside the set, which a `pg_dump` run reaches only where a name it quotes
+/// holds an LF (`fmtId`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    /// Between tokens, no literal before it a newline may continue.
+    Code,
+    /// Inside a literal `''` alone escapes in (`Quote::Plain`).
+    Plain,
+    /// Inside a literal a backslash escapes in (`Quote::Escape`).
+    Escape,
+}
+
+impl Entry {
+    /// The entry `lexer` stands in at a line's start, `None` where it is
+    /// outside the set.
+    pub(crate) fn of(lexer: &Lexer) -> Option<Self> {
+        match (&lexer.region, lexer.continuation) {
+            (Region::Code, None) => Some(Self::Code),
+            (Region::Quoted(Quote::Plain), _) => Some(Self::Plain),
+            (Region::Quoted(Quote::Escape), _) => Some(Self::Escape),
+            _ => None,
+        }
+    }
+
+    /// A lexer standing in it under `standard_conforming_strings`, as a run
+    /// opened under it reads its values (I50).
+    pub(crate) const fn lexer(self, standard_strings: bool) -> Lexer {
+        let region = match self {
+            Self::Code => Region::Code,
+            Self::Plain => Region::Quoted(Quote::Plain),
+            Self::Escape => Region::Quoted(Quote::Escape),
+        };
+        Lexer { region, standard_strings, continuation: None }
+    }
+}
 
 /// `scan.l`'s `ident_start`, which is also `dolq_start`.
 pub(crate) const fn ident_start(b: u8) -> bool {

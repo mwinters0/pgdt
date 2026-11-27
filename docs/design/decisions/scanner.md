@@ -123,6 +123,27 @@ validator apart from the transcoder (two rules for one refusal); no sizing (a qu
 `a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written`,
 `a_run_s_recorder_says_as_it_opens_whether_it_reads_the_run_s_rows`.
 
+### D194 A run's piece answers relative to where it was entered, and its pieces fold in file order
+A piece of a run (`RunPiece`) counts its tuples from its first and those of the statement it was entered inside from its
+entry, and leaves its first tuple's checkpoint, that statement's refusals and head, its blank lines past its last
+statement and its last line to `RunFold`, which folds the pieces' answers in file order into what the serial read
+answers. Why: each depends on what lies behind the piece — the tuples before it, a statement begun there, the window of
+the tuple before — known only once the pieces before it are read, and either orchestration, the settle first or the
+guess first, reads a piece before that. Rejected: answers made absolute from a context the piece is handed (each piece
+read after the one before, serially). Code: `scan/run.rs` (`PieceEnd`), `scan/piece.rs` (`RunFold`). Evidence:
+`every_fixture_run_read_in_pieces_reads_as_it_reads_whole`.
+
+### D195 A tuple straddling a piece's limit is the piece's own, and its exit is the read at the limit and the place it stands in
+A piece reads each line starting before its limit and, where a tuple is open there, on to its `)`, stopping past it
+(`Tuples::ends`); the piece after, entered at the limit, reads past that tuple handing nothing out. Its exit is the
+run's read exactly at the limit, a statement's head or a tuple held from where it begins, and the place it stands in —
+between statements, between tuples, or, for a straddling tuple, after its `)` — which a guess is held to
+(`RunExit::settles`). Why: a tuple is a run's row, owned once; the fields a straddling tuple holds before the limit
+decide whether it closes or is refused, which no place at the limit says. Rejected: the piece after owning it (its start
+lies behind that piece); a piece leaving the places read on by its own scanner (held until settled). Code:
+`scan/run.rs` (`Run::reach`, `Run::after_line`). Evidence: `a_tuple_straddling_a_limit_is_the_piece_s_before`,
+`a_hand_written_run_read_in_pieces_reads_as_it_reads_whole`.
+
 ### D25 Parallelize what is CPU-bound
 One core's rate against the device's offer decides each kind of work (decode, extraction, discovery) per source; D2
 holds the answers, D7 who asks, D52 the worker. Readings that disagree reopen it. Evidence: `xz-decode-scaling`,

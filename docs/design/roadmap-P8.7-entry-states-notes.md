@@ -9,13 +9,10 @@ target", the lexer's half. A run's piece read from its settled entry is
 
 ## What the next slices inherit
 
-- **`lex::speculate`, unreachable but by its tests** (`lex.rs` expects its dead
-  code outside a test build). `Speculation::lex(piece, standard_strings)`
-  lexes a piece of whole lines from each `Entry` — `Code`, `Plain`, `Escape` —
-  and `settle(from, piece)` takes the exit of the entry `from` stands in, or
-  lexes the piece again from `from` where `Entry::of` finds it outside the
-  set. `Lexer::lines` is the lexing a line at a time it runs, each line's LF
-  stripped, the last unended where the file ends it.
+- **`lex::Entry`** — `Code`, `Plain`, `Escape` — is the lexer state a piece
+  is entered in, `Entry::of` placing a lexer at a line's start in it or
+  outside the set. The speculation over it, `Speculation` and `Lexer::lines`,
+  was struck by `8.7.1` ([notes](roadmap-P8.7.1-piece-entry-notes.md)).
 - **A piece is cut at a line's start**, as a `COPY` piece resyncs to one, and
   its speculation covers its bytes to the start of the next piece's.
 - **The lexer's state is all it speculates.** A piece entered between tokens
@@ -28,7 +25,7 @@ target", the lexer's half. A run's piece read from its settled entry is
   ones included, a few dozen inside a plain literal and one inside an escape
   literal (`every_fixture_run_settles_where_the_serial_lexer_does`). A piece
   entered outside it is held by the hand-written run in
-  `lex/speculate/tests.rs` alone: a literal a quote after the newline
+  `scan/piece/tests.rs` alone: a literal a quote after the newline
   continues, a `/* */` comment, a quoted identifier, a bit string and a
   dollar-quoted body, each over a line.
 - **A quoted name holding an LF leaves the set**: `pg_dump` quotes a table's
@@ -40,8 +37,7 @@ target", the lexer's half. A run's piece read from its settled entry is
 - **A speculation lexes its piece three times**, and the three do not
   converge under `pg_dump`'s output: entered at the wrong one of `Code` and
   `Plain`, a line's literals are read as code and its code as literals, each
-  `'` toggling the two. So a run's piece is read from a guessed entry instead,
-  and `8.7.1` strikes `Speculation`, keeping `Entry`
+  `'` toggling the two. So a run's piece is read from a guessed entry instead
   ([2026-11-27](../status/history/2026-11-27.md), "Decisions reviewed: a run's
   piece read from a guessed entry").
 

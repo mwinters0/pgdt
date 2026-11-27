@@ -58,7 +58,7 @@ pub(crate) use columns::{Layout, RunColumns, listed};
 pub(crate) use pgdt_model::Construct;
 #[cfg(test)]
 pub(crate) use read::Statement;
-pub(crate) use read::{InsertReader, Tuples};
+pub(crate) use read::{InsertReader, Tuples, Within};
 pub(crate) use statement::StatementScan;
 pub(crate) use transcode::transcode;
 
@@ -323,4 +323,4 @@ pub(crate) struct Refusal {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

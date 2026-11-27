@@ -37,11 +37,13 @@ pub mod internal {
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::cache::store::{load, load_offline, save};
     pub use crate::insert::DeclaredColumn;
+    pub use crate::lex::Entry;
     pub use crate::map::{Builder, derived_diagnostics, finish_block, line_at};
     pub use crate::preamble::{Preamble, scan_preamble};
     pub use crate::scan::{
-        ChunkCarry, ChunkPass, Drawing, FieldFold, GivenUp, LineMapping, Passes, PieceEndings,
-        RUN_ROW_FACTOR, RowEnding, ScannerExt, StreamedLine, announce_read_loop, draw_absorbing,
+        At, BegunStatement, ChunkCarry, ChunkPass, Drawing, EnteredStatement, FieldFold, GivenUp,
+        LineMapping, Met, Passes, PieceEnd, PieceEndings, RUN_ROW_FACTOR, RowEnding, RunEntry,
+        RunExit, RunFold, RunPiece, ScannerExt, StreamedLine, announce_read_loop, draw_absorbing,
         held_charge, line_rows,
     };
     /// [`ReadOptions`](crate::ReadOptions) at a line bound, or a run's

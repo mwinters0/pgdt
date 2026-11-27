@@ -138,7 +138,7 @@ holds each row's contract.
 - [x] **8.6.2** `KD9`'s second cut: a statement whose header and width are the one before's keeping the layout that one settled (`Founding::settle`, D192), its header not cloned, priced by `--count-pair` against `ca759360`, a fall on each run row — [notes](../design/roadmap-P8.6.2-layout-kept-notes.md)
 - [x] **8.6.3** `KD9`'s third cut: a pass reading no row, the metadata level's, writing no tuple's row (`Written`), the reader told so as `ChunkEvents::stream_rows` tells a `COPY` block's, each tuple checked from a metadata-level parse's first (`ChunkEvents::write_run_rows`, D193), priced by `--count-pair` against `0812898c`, a fall on each metadata-level run row, its four rises placed by callgrind (D108) and accepted — [notes](../design/roadmap-P8.6.3-rows-checked-notes.md)
 - [x] **8.7** The entry-state speculation: a piece of a run cut at a line's start lexed from each of the three states a line's start can be in — between tokens, inside a plain literal, inside an escape literal — and settled in file order, a piece entered outside them lexed again from where it starts (`lex::speculate`), held to the serial lexer over every fixture run cut at every line — [notes](../design/roadmap-P8.7-entry-states-notes.md)
-- [ ] **8.7.1** A run's piece read from the entry it is handed: a scanner entered at a line's start inside a run in a lexer state and a place — between statements, between a statement's tuples, inside a tuple the piece before owns — its statement's layout settled, a tuple straddling its limit its own, answering where it leaves the lexer and the run, and its tuples, checkpoints, longest hold, row excess, statement ends, unread and `\v` records and lines as the run's serial read answers them over its bytes, held to that read over every fixture run cut at every line; synchronous, no I/O; `lex::speculate`'s `Speculation` and `Lexer::lines` struck, `Entry` kept as the lexer state it is handed, every fixture line held inside its set
+- [x] **8.7.1** A run's piece read from the entry it is handed: a scanner entered at a line's start inside a run in a lexer state and a place — between statements, between a statement's tuples, inside a tuple the piece before owns — its statement's layout settled, a tuple straddling its limit its own, answering where it leaves the lexer and the run, and its tuples, checkpoints, longest hold, row excess, statement ends, unread and `\v` records and lines as the run's serial read answers them over its bytes, held to that read over every fixture run cut at every line; synchronous, no I/O; `lex::speculate`'s `Speculation` and `Lexer::lines` struck, `Entry` kept as the lexer state it is handed, every fixture line held inside its set, priced by `--count-pair` against `2409b040`, its nine rises placed by callgrind (D108) and accepted — [notes](../design/roadmap-P8.7.1-piece-entry-notes.md)
 - [ ] **8.7.2** The parallel mapping pass over a run, closing what remains of `KD9`: a run offered to the interior split, each piece cut at the first line beginning as the run's statements or tuples do and read from there, between tokens, the pieces settled and folded in file order into its block's record and recorder, one whose guessed entry or place its settle refutes read again from where it starts, each worker drawing on the ledger, the parallel map held to the serial one over every fixture at several worker counts; instrument: the scan-throughput figures for the `INSERT` shape, warm and cold-NVMe — **its readings wait for the maintainer**: the round that would take them stops before the first timed reading and reports it needs the maintainer to confirm a quiet machine, the contention gate catching no memory-bandwidth contention ([`measurements.md`](../design/measurements.md), "The apparatus"); never an entry under "Decisions worth another look"
 
 ## Not started
@@ -170,3 +170,35 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A run's piece and the fold of its answers live in `pgdt-dump`'s
+  `scan/run.rs` and `scan/piece.rs`, not `pgdt-mapping`'s `interior/`**
+  (`8.7.1`). The
+  spec's "Where it lives" puts a run's pieces in `interior/`, beside a `COPY`
+  block's. The call: entering a scanner inside a run needs the run's reader,
+  founding and findings, `pgdt-dump`'s private state, as `resume_in_run` does,
+  and the fold (D194) applies the scanner's own rules — a checkpoint's
+  window, a statement's refusals and head, a blank line held until a
+  statement follows — so both sit beside the scanner, exported through
+  `internal`, and `interior/` keeps `8.7.2`'s orchestration: the guess, the
+  settle, the re-read and the fold into a record and recorder.
+  Reconsidering moves `RunFold` into `interior/` beside `merge`, its fixture
+  test with it; the run's state as a piece's stays in `scan/run.rs` either
+  way.
+- **`8.7.1`'s rises on the serial pass are accepted, not reworked**
+  (`8.7.1`). Its `--count-pair` resolved a rise on every run row — 0.691%
+  and 0.282% over `insert_run`, 1.236% over `insert_held` — and on the six
+  `COPY` rows not over a long line, 0.772% at most, where its launch
+  expected a few hundredths. Callgrind puts the run rows' in the piece's
+  checks the serial read now makes, the `past` test beside `stopped` at each
+  punctuation token and the piece tests inlined into `Scanner::next_event`
+  at each line, and the `COPY` rows' in `next_event`'s registers, its `COPY`
+  path unchanged ([notes](../design/roadmap-P8.7.1-piece-entry-notes.md),
+  "The count pair"). The call: D108's acceptance, `8.7.2`'s pieces needing
+  every check, and the reworks that would cut the run rows' — `past` folded
+  into `stopped` as one stop, the piece's per-line work behind one test of
+  `Run::piece` — reshaping the tested read loop, which an unattended session
+  does not do on a judgement call ([`../process.md`](../process.md),
+  "Working unattended"); the `COPY` rows' would rest on codegen, which D108
+  refuses. Reconsidering lands those two reworks as a slice before `8.7.2`,
+  priced by its own pair.

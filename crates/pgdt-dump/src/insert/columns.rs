@@ -36,7 +36,7 @@ pub(crate) fn listed(declared: &[DeclaredColumn]) -> Vec<String> {
 }
 
 /// The columns a run lists, and each one's class for a bare number.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RunColumns {
     /// What a `COPY` of the table lists, in the order the run's first
     /// statement gives them.

@@ -1,0 +1,334 @@
+//! A run read in pieces, each entered where the piece before left it, held
+//! to the run's serial read: its tuples, their rows, its statement ends and
+//! its end, every checkpoint, refusal, line and hold among them.
+
+use std::collections::BTreeMap;
+
+use pgdt_fixtures::{
+    HAND_WRITTEN_INSERTS, INSERT_FLAG_SETS, VERSIONS, fixture, fixtures_root, inserts,
+};
+
+use super::*;
+use crate::insert::tests::declared_of;
+use crate::insert::tests::fixtures::declared;
+use crate::lex::Entry;
+use crate::scan::{At, RUN_CHECKPOINT_SPACING, RunExit, RunStart};
+
+/// What a run's read handed out, in order: a tuple and its row, as text, or
+/// a statement's end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Out {
+    Tuple(RunTuple, String),
+    End(StatementEnd),
+}
+
+/// A tuple's row as text, why it has none, or that it was only checked.
+fn row_text(row: Option<std::result::Result<RunRow<'_>, Unwritten>>) -> String {
+    match row {
+        Some(Ok(row)) => {
+            format!("{:?} {:?} {:?} {:?}", row.raw, row.fields, row.refused, row.vertical_tab)
+        }
+        Some(Err(unwritten)) => format!("{unwritten:?}"),
+        None => "checked".to_owned(),
+    }
+}
+
+/// A run read serially: its start, its read at its first line, what it
+/// handed out, and its end.
+struct Serial {
+    start: RunStart,
+    entry: RunEntry,
+    outs: Vec<Out>,
+    end: RunEnd,
+}
+
+/// How a run is read: its checkpoints' spacing, and whether its rows are
+/// written or only checked, as a pass reading no row says
+/// (`ChunkEvents::write_run_rows`).
+#[derive(Debug, Clone, Copy)]
+struct Read {
+    spacing: u64,
+    writes: bool,
+}
+
+/// Every run of a statement in `text`, read serially as `read` says, told
+/// what its table declares.
+fn serial_runs(text: &[u8], read: Read) -> Vec<Serial> {
+    let metadata = declared(text);
+    let mut scanner = Scanner::new().spaced(read.spacing);
+    let (mut runs, mut open) = (Vec::new(), None);
+    while let Some(event) = scanner.next_event(text, true).unwrap() {
+        match event {
+            Event::RunStart(start) => {
+                let table = start.qualified_name();
+                scanner.declare_run(declared_of(metadata.database(None), &table));
+                scanner.write_run_rows(read.writes);
+                open = Some((*start, scanner.run_entry().unwrap(), Vec::new()));
+            }
+            Event::RunTuple(tuple) => {
+                let row = row_text(scanner.run_row());
+                open.as_mut().unwrap().2.push(Out::Tuple(tuple, row));
+            }
+            Event::RunStatementEnd(end) => open.as_mut().unwrap().2.push(Out::End(end)),
+            Event::RunEnd(end) => {
+                let (start, entry, outs) = open.take().unwrap();
+                // A run of no statement has no line to cut at.
+                if end.end_offset > start.offset {
+                    runs.push(Serial { start, entry, outs, end: *end });
+                }
+            }
+            _ => {}
+        }
+    }
+    runs
+}
+
+/// What a chain of pieces met, by where each was entered.
+#[derive(Debug, Default)]
+struct Seen {
+    /// Pieces entered at each place, by its name, and exactly.
+    entered: BTreeMap<&'static str, usize>,
+    /// Each lexer state a cut's line starts in, `None` outside the set.
+    lexers: BTreeMap<String, usize>,
+}
+
+/// The lexer state the run's read stands in at an exit.
+fn lexer_at(exit: &RunExit) -> Option<Entry> {
+    exit.exact().lexer()
+}
+
+/// **`serial`'s run read in pieces cut at `cuts`**, line starts inside it in
+/// ascending order, each piece entered where the one before left it — at
+/// the place it stands in where `guess` and it is one, held to settle it —
+/// and folded in file order: what they handed out, and the run's end.
+fn pieces(
+    text: &[u8],
+    serial: &Serial,
+    cuts: &[u64],
+    guess: bool,
+    met: &mut Seen,
+) -> (Vec<Out>, RunEnd) {
+    let (mut fold, mut outs) = (RunFold::default(), Vec::new());
+    let mut entry = serial.entry.clone();
+    let (mut at, mut line) = (serial.start.offset, serial.start.line);
+    for limit in cuts.iter().copied().chain([u64::MAX]) {
+        let name = match entry.place() {
+            None => "exact",
+            Some((_, At::Statements)) => "statements",
+            Some((_, At::Tuples { .. })) => "tuples",
+            Some((_, At::Owned { .. })) => "owned",
+        };
+        *met.entered.entry(name).or_default() += 1;
+        let mut piece = RunPiece::new(&entry, at, line, limit);
+        let base = piece.base() as usize;
+        while let Some(event) = piece.next_event(&text[base..], true).unwrap() {
+            match event {
+                Event::RunTuple(tuple) => {
+                    outs.push(Out::Tuple(fold.tuple(tuple), row_text(piece.run_row())));
+                }
+                Event::RunStatementEnd(end) => outs.push(Out::End(fold.statement_end(end))),
+                other => panic!("a piece's {other:?}"),
+            }
+        }
+        let end = piece.end().expect("a piece read to its exit or its run's end");
+        if let Some(run_end) = &end.end {
+            let unclosed = run_end.unclosed.map(|unclosed| fold.statement_end(unclosed));
+            fold.piece(&end);
+            return (outs, fold.end(run_end, unclosed));
+        }
+        fold.piece(&end);
+        let exit = end.exit.expect("an exit where the run goes on");
+        *met.lexers.entry(format!("{:?}", lexer_at(&exit))).or_default() += 1;
+        entry = match exit.place().and_then(|place| place.place()).filter(|_| guess) {
+            Some((lexer, at)) => {
+                let guessed = exit.place().unwrap().guess(lexer, at);
+                assert!(exit.settles(&guessed), "a place settles its own guess");
+                guessed
+            }
+            None => exit.exact().clone(),
+        };
+        let lines = memchr::memchr_iter(b'\n', &text[at as usize..limit as usize]).count();
+        (at, line) = (limit, line.after(lines as u64));
+    }
+    unreachable!("the last piece reads to its run's end")
+}
+
+/// Every `every`-th line start inside `serial`'s run, past its first line.
+fn cuts(text: &[u8], serial: &Serial, every: usize) -> Vec<u64> {
+    let (start, end) = (serial.start.offset as usize, serial.end.end_offset as usize);
+    memchr::memchr_iter(b'\n', &text[start..end])
+        .map(|nl| (start + nl + 1) as u64)
+        .filter(|&cut| cut < end as u64)
+        .step_by(every)
+        .collect()
+}
+
+/// Each read a run is held at, and the lines it is cut at: every line,
+/// every other, every seventh and every sixty-fourth at the default spacing;
+/// at a spacing placing a checkpoint at most tuples, every line and every
+/// seventh, rows written and only checked.
+const READS: [(Read, &[usize]); 3] = [
+    (Read { spacing: RUN_CHECKPOINT_SPACING, writes: true }, &[1, 2, 7, 64]),
+    (Read { spacing: 64, writes: true }, &[1, 7]),
+    (Read { spacing: 64, writes: false }, &[1, 7]),
+];
+
+/// **Each run of `text` read in pieces reads as its serial read does**,
+/// under each of [`READS`], each piece entered exactly and, where a place
+/// is, at it.
+fn hold_runs(shown: &str, text: &[u8], met: &mut Seen) -> usize {
+    let mut held = 0;
+    for (read, everies) in READS {
+        for serial in serial_runs(text, read) {
+            for &every in everies {
+                let cuts = cuts(text, &serial, every);
+                for guess in [false, true] {
+                    let mut chain = Seen::default();
+                    let (outs, end) = pieces(text, &serial, &cuts, guess, &mut chain);
+                    let at = format!(
+                        "{shown}: {} every {every} {read:?}, guessing {guess}",
+                        serial.start.offset
+                    );
+                    assert_eq!(outs, serial.outs, "{at}");
+                    assert_eq!(end, serial.end, "{at}");
+                    if every == 1 && guess {
+                        for (name, count) in chain.entered {
+                            *met.entered.entry(name).or_default() += count;
+                        }
+                        for (lexer, count) in chain.lexers {
+                            *met.lexers.entry(lexer).or_default() += count;
+                        }
+                    }
+                }
+                held += cuts.len();
+            }
+        }
+    }
+    held
+}
+
+/// A hand-written run whose lines start in each entry and outside the set
+/// five ways: a literal over lines, plain and escape, one whose backslash
+/// escapes its newline, a literal closing a line that a quote after the
+/// newline continues, a `/* */` comment, a quoted identifier, a bit string
+/// and a dollar-quoted body each over a line; statements of several tuples
+/// a line, one a tuple a line, a refused one, and blank lines between them.
+const RUN: &str = "INSERT INTO public.t VALUES (1, 'a\n\
+b''\n\
+c');\n\
+INSERT INTO public.t VALUES (2, E'd\\\n\
+'', \\'e\n\
+f');\n\
+\n\
+INSERT INTO public.t VALUES (3, 'g'\n\
+'h'), (4, 'i\n\
+j'), (5, 'k');\n\
+INSERT INTO public.t VALUES\n\
+\t(6, 'l'),\n\
+\t(7, 'm\n\
+n'),\n\
+\t(8, 'o');\n\
+\n\
+\n\
+INSERT INTO public.t VALUES (9, /* p\n\
+*/ 'q');\n\
+INSERT INTO public.t VALUES (10, 1 +\n\
+2), (11, 'r\n\
+s');\n\
+INSERT INTO public.t (\"u\n\
+\") VALUES (B'1\n\
+0');\n\
+INSERT INTO public.t VALUES (12, $$v\n\
+$$);\n";
+
+/// **A hand-written run read in pieces reads as its serial read does**,
+/// under either setting, wherever it is cut: entered exactly where a line
+/// starts outside the set or inside a refused statement, and at its place
+/// everywhere else.
+#[test]
+fn a_hand_written_run_read_in_pieces_reads_as_it_reads_whole() {
+    for setting in ["", "SET standard_conforming_strings = off;\n"] {
+        let text = format!("{setting}{RUN}-- end\n");
+        let mut met = Seen::default();
+        let held = hold_runs("RUN", text.as_bytes(), &mut met);
+        assert!(held > 0);
+        for name in ["exact", "statements", "tuples", "owned"] {
+            assert!(met.entered.get(name).is_some_and(|&n| n > 0), "{setting}: {met:?}");
+        }
+        assert!(met.lexers.get("None").is_some_and(|&n| n > 0), "{setting}: {met:?}");
+    }
+}
+
+/// **A straddling tuple is the piece's before**: cut inside a tuple, the
+/// piece before reads it whole and stops past its `)`, handing out nothing
+/// after it, and its exit is the place after it; the piece after reads past
+/// it to the next tuple.
+#[test]
+fn a_tuple_straddling_a_limit_is_the_piece_s_before() {
+    let text = "INSERT INTO t VALUES (1, 'a\nb'), (2, 'c');\n-- end\n";
+    let read = Read { spacing: RUN_CHECKPOINT_SPACING, writes: true };
+    let serial = serial_runs(text.as_bytes(), read).pop().unwrap();
+    let limit = text.find("b'").unwrap() as u64;
+    let mut piece = RunPiece::new(&serial.entry, 0, FileLine::FIRST, limit);
+    let mut tuples = Vec::new();
+    while let Some(event) = piece.next_event(text.as_bytes(), true).unwrap() {
+        match event {
+            Event::RunTuple(tuple) => tuples.push(tuple.index),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(tuples, [0]);
+    let end = piece.end().unwrap();
+    let exit = end.exit.unwrap();
+    assert_eq!(
+        exit.place().and_then(RunEntry::place),
+        Some((Entry::Plain, At::Owned { arity: 2 }))
+    );
+    assert_eq!(exit.exact().held_from(), Some(text.find('(').unwrap() as u64));
+    for entry in [exit.exact().clone(), exit.place().unwrap().clone()] {
+        let mut after = RunPiece::new(&entry, limit, FileLine::FIRST.after(1), u64::MAX);
+        let base = after.base() as usize;
+        let mut events = Vec::new();
+        while let Some(event) = after.next_event(&text.as_bytes()[base..], true).unwrap() {
+            events.push(match event {
+                Event::RunTuple(tuple) => format!("tuple {} at {}", tuple.index, tuple.offset),
+                Event::RunStatementEnd(end) => format!("end on {}", end.line.get()),
+                other => panic!("{other:?}"),
+            });
+        }
+        let second = text.find("(2").unwrap();
+        assert_eq!(events, [format!("tuple 0 at {second}"), "end on 2".to_owned()]);
+    }
+}
+
+/// **Every fixture run read in pieces reads as its serial read does**,
+/// cut at every line, every other, every seventh and every sixty-fourth,
+/// each piece entered where the one before left it — exactly, and at the
+/// place it stands in wherever it is one. **Every line of every fixture run
+/// starts inside the set**, between tokens or inside a plain or an escape
+/// literal, hand-written ones included.
+#[test]
+fn every_fixture_run_read_in_pieces_reads_as_it_reads_whole() {
+    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
+    for version in VERSIONS {
+        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
+            let schema = entry.unwrap().file_name().into_string().unwrap();
+            for set in INSERT_FLAG_SETS {
+                dumps.push(fixture(version, &schema, set));
+            }
+        }
+    }
+    let (mut held, mut met) = (0, Seen::default());
+    for dump in dumps.iter().filter(|dump| dump.exists()) {
+        let text = std::fs::read(dump).unwrap();
+        held += hold_runs(&dump.display().to_string(), &text, &mut met);
+    }
+    assert!(held > 50_000, "{held} cuts");
+    assert_eq!(met.lexers.get("None"), None, "{met:?}");
+    for lexer in [Entry::Code, Entry::Plain, Entry::Escape] {
+        assert!(met.lexers.get(&format!("{:?}", Some(lexer))).is_some_and(|&n| n > 0), "{met:?}");
+    }
+    for name in ["statements", "tuples", "owned"] {
+        assert!(met.entered.get(name).is_some_and(|&n| n > 0), "{met:?}");
+    }
+}
