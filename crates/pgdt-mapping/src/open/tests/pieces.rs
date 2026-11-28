@@ -397,6 +397,11 @@ fn hand_written(raising: bool) -> String {
 /// in its statement kept apart, one in our shortfall's statement forgotten
 /// and one in a statement of its own raised, gone past or failing the parse
 /// — wherever the pieces cut the statements holding them.
+///
+/// **The one test that sees a piece's places and lines moved wrong**, a
+/// refusal in a later tuple of a statement a cut separates from its start
+/// being what shows them, and no generated fixture holding one. The join it
+/// holds is [`OpenRun::absorb`]'s, which the parallel pass calls too.
 #[tokio::test]
 async fn a_hand_written_run_recorded_in_pieces_records_as_it_reads_whole() {
     let dir = tempfile::tempdir().unwrap();
@@ -417,6 +422,11 @@ async fn a_hand_written_run_recorded_in_pieces_records_as_it_reads_whole() {
 /// **Every fixture run recorded in pieces cut anywhere records what its
 /// serial read does**, cut every 251 and 4099 bytes and read three pieces a
 /// window, under each value mode.
+///
+/// Breadth, not placement: a generated fixture is `pg_dump`'s output of
+/// valid data, holding a refused field only by accident, so a piece's places
+/// and lines moved wrong pass here and fail
+/// [`a_hand_written_run_recorded_in_pieces_records_as_it_reads_whole`].
 #[tokio::test]
 async fn every_fixture_run_recorded_in_pieces_records_as_it_reads_whole() {
     let mut dumps: Vec<_> =
