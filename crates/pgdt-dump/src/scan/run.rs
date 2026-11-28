@@ -500,8 +500,9 @@ impl Entry {
 // (`measurements.md`, `scan-throughput-warm` and `scan-throughput-nvme`): a
 // mapping pass on one reader reads a run here, one line after another, the
 // reader a plain file's unstated `--jobs` gives it (`docs/design/decisions.md`,
-// "D2"), and what its pieces read on several buys ("D199") no figure prices.
-// **(b) owned by P8**.
+// "D2"), though its pieces read on several ("D199") gain up to four workers,
+// under the NVMe's floor cold (`parallel-scan-throughput`). **(b) owned by
+// P8**.
 #[derive(Debug)]
 pub(super) struct Run {
     pub table: String,

@@ -1,27 +1,29 @@
 # P8.7.6 — The `INSERT` shape read in pieces, priced: notes
 
 Slice 8.7.6 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), row 7's
-instrument and readings. **The instrument has landed; the readings have not**:
-a figure is taken from a commit, never from a tree carrying its own apparatus
-(`measurements.md`, "A figure may be published outside the sweep"), so the
-box stays empty until the round after this commit takes them.
+instrument and readings. The instrument landed at `fb49e29e`; the readings
+are `parallel-scan-throughput`'s sitting at that commit, folded into
+`measurements.md`, "What a second scan worker buys, and where the plain path
+stops", which holds every number and what each is not attributed to.
 
-## The readings the next round takes
+## What `8.15` inherits
 
-- **The command**: `cd scripts && uv run measure.py --figure
-  parallel-scan-throughput`, the whole figure, its `COPY` and `.xz` columns
-  re-taken with the `INSERT` ones. Its last sitting without the `INSERT`
-  legs and without the cold column took 27 minutes
-  (`runs/parallel-scan-throughput-20261001-1318/log`), so this one passes 30:
-  it launches detached per `.claude/skills/gosub/handoff.md`, watched to its
-  first timed reading.
-- **It waits for the maintainer** (STATUS's `8.7.6` row): the round stops
-  before the first timed reading and reports it needs a quiet machine
-  confirmed. This round took no reading.
-- **What it decides is `8.15`'s**, grilled with the table in hand: the
-  `INSERT` columns' speedups against their one-job rows, warm and cold, and
-  whether the cold rows sit under the NVMe's floor. The serial row is the
-  arrangement a parse stating no `--jobs` reads a run at (D2).
+- **A run's pieces gain to four workers warm and stop there**; cold on the
+  NVMe, read at one, two and four, every cell reads well under the device's
+  floor rate, so the device's rate bounds none of them. What stops the warm
+  column past four is unattributed between two candidates the code names (the plain source's chunk slots, and a
+  window's every piece read before any settles). No count above four bought
+  anything in this sitting.
+- **The regime test's `INSERT` arithmetic rested on a red figure**:
+  `scan-throughput-warm`'s serial `INSERT` row reads far faster than this
+  figure's own one-worker row, so a run's serial read is
+  under the SATA floor, not past it, and no cold SATA leg reads the pieces
+  (STATUS, "Decisions worth another look").
+- **The sitting**: `runs/parallel-scan-throughput-p8.7.6-20261128-1615/`
+  (its log and `HANDOFF.md`), its tables and `raw.json` in
+  `runs/measure-20261128T161253/`. Every row passed the contention gate on
+  its first take, no rep was discarded or censored, and every `parse` row
+  above eight reported eight readers.
 
 ## What the instrument is
 

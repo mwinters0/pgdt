@@ -440,7 +440,7 @@ impl ByteRangeSource for CompressedFileSource {
     /// `--cpus=3.5` recommends three, and nothing here re-derives what `std`
     /// already reads.
     ///
-    /// **Decode is the one shape that demonstrably scales**
+    /// **Decode demonstrably scales**
     /// (`parallel-scan-throughput`; `docs/design/decisions.md`, "D2"). What
     /// the caller's budget affords still binds afterwards
     /// (`worker_count`).

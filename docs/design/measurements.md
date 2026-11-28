@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 34 figures below come from that sitting.** The other 11 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`de2f6076`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 34 figures below come from that sitting.** The other 11 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`fb49e29e`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -1603,20 +1603,23 @@ buys" — 36.3 MB/s at one worker rising to **395 MB/s at twenty-four**, against
 560 MB/s SATA floor and a 2608 MB/s NVMe one. It never reaches either device, so
 a cold compressed curve is the warm one plus queueing. A **plain** leg is the
 opposite: `parse` runs at 7876 MB/s warm, above every device this project owns,
-and a typed provider scan at 1062 MB/s is already above the SATA floor at one
-partition. On the NVMe the typed provider scan's warm demand is 1968 MB/s at two
-partitions, 0.75 of the 2608 MB/s floor, and 3348 MB/s at four, past it. An
+and a typed provider scan at 1061 MB/s is already above the SATA floor at one
+partition. On the NVMe the typed provider scan's warm demand is 1902 MB/s at two
+partitions, 0.73 of the 2608 MB/s floor, and 3264 MB/s at four, past it. An
 **`INSERT` run's** `parse`, read in pieces above one worker
-(`docs/design/decisions.md`, "D199"), demands 801 MB/s warm at one,
-`scan-throughput-warm`'s serial row: already past the SATA floor, 0.31 of the
-NVMe's, and past it by four workers if its pieces scale. So the test admits
-`cold-nvme-parallel` legs of the provider's typed plain scan and of an
-`INSERT` run's `parse`, at one, two and four workers, and the rejection holds
-for the SATA SSD alone. They are `parallel-scan-throughput`'s last two columns
-("What a second scan worker buys, and where the plain path stops"). The
-provider's leg reads the gain at two partitions the test predicts; at four it
-reads faster than the floor, which is one sequential reader's, so what holds
-it there is not known.
+(`docs/design/decisions.md`, "D199"), demands 289 MB/s warm at one, 0.11 of
+the NVMe's floor, and 968 MB/s at four, where its pieces stop gaining, 0.37 of
+it. So the test admits `cold-nvme-parallel` legs of the provider's typed plain
+scan and of an `INSERT` run's `parse`, at one, two and four workers:
+`parallel-scan-throughput`'s last two columns ("What a second scan worker
+buys, and where the plain path stops"), whose warm columns the provider's
+and the `INSERT` run's rates here are. The provider's leg reads the gain at two
+partitions the test predicts; at four it reads faster than the floor, which is
+one sequential reader's, so what holds it there is not known. **The SATA
+rejection was argued for the `INSERT` leg from `scan-throughput-warm`'s serial
+row**, red and read at 801 MB/s, past the SATA floor; at the figure's own the
+leg is 0.52 of that floor at one worker and past it by four, and no cold SATA
+leg reads it.
 
 The device question concurrency *does* raise — whether scattering reads across N
 workers costs a device its sequential advantage — is fatal on rotational media
@@ -3545,80 +3548,117 @@ within about 3%.
 
 ## What a second scan worker buys, and where the plain path stops
 
-<!-- figure: parallel-scan-throughput — taken at `de2f6076` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure parallel-scan-throughput` -->
+<!-- figure: parallel-scan-throughput — taken at `fb49e29e` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure parallel-scan-throughput` -->
 
-| `--jobs` · `target_partitions` | Plain, `parse` | Plain, typed provider scan | `.xz`, `parse` | `.xz`, typed provider scan | Plain, typed provider scan, cold on the NVMe |
-|---|---|---|---|---|---|
-| 1 *(serial)* | **0.463 s** (0.452–0.912) · ~6957 MB/s · 1.00× | **3.03 s** (2.86–3.05) · ~1062 MB/s · 1.00× | **16.36 s** (16.15–16.54) · ~197 MB/s · 1.00× | **18.77 s** (18.37–18.95) · ~172 MB/s · 1.00× | **3.22 s** (3.18–3.30) · ~1001 MB/s · 1.00× |
-| 2 | **0.304 s** (0.281–0.469) · ~10596 MB/s · 1.52× | **1.637 s** (1.631–1.673) · ~1968 MB/s · 1.85× | **16.85 s** (16.78–16.93) · ~191 MB/s · 0.97× | **10.10 s** (10.00–10.14) · ~319 MB/s · 1.86× | **1.876 s** (1.850–1.909) · ~1717 MB/s · 1.72× |
-| 4 | **0.342 s** (0.274–0.365) · ~9419 MB/s · 1.35× | **0.962 s** (0.936–0.968) · ~3348 MB/s · 3.15× | **9.28 s** (9.22–9.38) · ~347 MB/s · 1.76× | **5.60 s** (5.59–5.64) · ~575 MB/s · 3.35× | **1.145 s** (1.140–1.170) · ~2813 MB/s · 2.81× |
-| 8 | **0.382 s** (0.374–0.386) · ~8433 MB/s · 1.21× | **0.808 s** (0.800–0.847) · ~3987 MB/s · 3.75× · 7 sub-streams | **4.78 s** (4.70–4.84) · ~674 MB/s · 3.42× | **3.25 s** (3.13–3.34) · ~991 MB/s · 5.78× | — |
-| 12 | **0.390 s** (0.382–0.426) · ~8260 MB/s · 1.19× | **0.819 s** (0.801–0.832) · ~3933 MB/s · 3.70× · 7 sub-streams | **3.52 s** (3.46–3.54) · ~916 MB/s · 4.65× | **2.40 s** (2.37–2.68) · ~1344 MB/s · 7.84× | — |
-| 16 | **0.387 s** (0.363–0.391) · ~8324 MB/s · 1.20× | **0.824 s** (0.821–0.882) · ~3909 MB/s · 3.68× · 7 sub-streams | **2.88 s** (2.78–3.06) · ~1117 MB/s · 5.67× | **2.20 s** (2.11–2.59) · ~1463 MB/s · 8.53× | — |
-| 24 | **0.385 s** (0.381–0.393) · ~8367 MB/s · 1.20× | **0.861 s** (0.855–0.960) · ~3741 MB/s · 3.52× · 7 sub-streams | **2.43 s** (2.40–2.83) · ~1327 MB/s · 6.74× | **2.02 s** (2.01–2.53) · ~1593 MB/s · 9.28× | — |
+| `--jobs` · `target_partitions` | Plain, `parse` | Plain, typed provider scan | `.xz`, `parse` | `.xz`, typed provider scan | `INSERT` run, `parse` | Plain, typed provider scan, cold on the NVMe | `INSERT` run, `parse`, cold on the NVMe |
+|---|---|---|---|---|---|---|---|
+| 1 *(serial)* | **0.451 s** (0.439–0.452) · ~7142 MB/s · 1.00× | **3.04 s** (2.91–3.17) · ~1061 MB/s · 1.00× | **16.00 s** (15.84–17.27) · ~201 MB/s · 1.00× | **18.64 s** (18.51–18.72) · ~173 MB/s · 1.00× | **11.14 s** (10.81–11.36) · ~289 MB/s · 1.00× | **3.30 s** (3.19–3.35) · ~976 MB/s · 1.00× | **11.48 s** (11.20–11.57) · ~281 MB/s · 1.00× |
+| 2 | **0.327 s** (0.306–0.361) · ~9851 MB/s · 1.38× | **1.694 s** (1.684–1.724) · ~1902 MB/s · 1.79× | **16.76 s** (16.60–17.33) · ~192 MB/s · 0.95× | **10.03 s** (9.98–10.04) · ~321 MB/s · 1.86× | **5.89 s** (5.78–6.02) · ~547 MB/s · 1.89× | **1.931 s** (1.926–1.952) · ~1668 MB/s · 1.71× | **6.68 s** (6.53–6.74) · ~482 MB/s · 1.72× |
+| 4 | **0.337 s** (0.272–0.358) · ~9559 MB/s · 1.34× | **0.987 s** (0.968–1.015) · ~3264 MB/s · 3.07× | **9.17 s** (9.10–9.24) · ~351 MB/s · 1.75× | **5.59 s** (5.57–5.73) · ~576 MB/s · 3.33× | **3.33 s** (3.25–3.40) · ~968 MB/s · 3.35× | **1.195 s** (1.175–1.217) · ~2696 MB/s · 2.76× | **3.89 s** (3.84–3.91) · ~829 MB/s · 2.95× |
+| 8 | **0.373 s** (0.372–0.383) · ~8636 MB/s · 1.21× | **0.911 s** (0.881–1.296) · ~3536 MB/s · 3.33× · 7 sub-streams | **4.86 s** (4.77–5.39) · ~663 MB/s · 3.29× | **3.25 s** (3.16–3.50) · ~993 MB/s · 5.74× | **3.48 s** (3.43–3.53) · ~926 MB/s · 3.20× | — | — |
+| 12 | **0.378 s** (0.364–0.380) · ~8522 MB/s · 1.19× · 8 readers | **0.924 s** (0.893–1.337) · ~3486 MB/s · 3.28× · 7 sub-streams | **3.58 s** (3.51–5.24) · ~899 MB/s · 4.47× | **2.35 s** (2.29–2.78) · ~1374 MB/s · 7.95× | **3.50 s** (3.41–3.55) · ~921 MB/s · 3.18× · 8 readers | — | — |
+| 16 | **0.382 s** (0.371–0.386) · ~8433 MB/s · 1.18× · 8 readers | **0.961 s** (0.926–1.576) · ~3352 MB/s · 3.16× · 7 sub-streams | **2.90 s** (2.73–5.03) · ~1109 MB/s · 5.51× | **2.15 s** (2.10–2.53) · ~1496 MB/s · 8.66× | **3.48 s** (3.44–3.58) · ~925 MB/s · 3.20× · 8 readers | — | — |
+| 24 | **0.380 s** (0.376–0.386) · ~8477 MB/s · 1.19× · 8 readers | **0.983 s** (0.961–1.716) · ~3277 MB/s · 3.09× · 7 sub-streams | **2.52 s** (2.46–4.55) · ~1279 MB/s · 6.35× | **1.984 s** (1.948–2.56) · ~1624 MB/s · 9.40× | **3.47 s** (3.46–3.61) · ~929 MB/s · 3.21× · 8 readers | — | — |
 
 Each cell is wall clock, the plaintext rate it implies, and the speedup over that leg's own one-worker row. Both `.xz` legs decode the same 3.00 GiB of plaintext the plain legs read directly (563.8 MB on disk, 5.45×), so every rate is per the same bytes.
 
+**The `INSERT` legs are `pgdt parse` over another plaintext**, 3.00 GiB holding one table as a run of `INSERT` statements — `scan-throughput-warm`'s `INSERT` row at a stated count. Above one worker the leader reads the run in pieces, each guessed from the first line at or past its cut that opens a statement or a tuple and settled in file order, a refuted one read again (`docs/design/decisions.md`, "D199"); at one it reads the run whole, as a parse stating no `--jobs` does over a plain file (`docs/design/decisions.md`, "D2"). Its warm leg is swept on its own, the tmpfs budget not holding both plaintexts at once, and no cell is read across the two sweeps.
+
 **The `parse` legs run `pgdt parse` at `--jobs` N; the provider legs run `pgdt sql -c` at `DATAFUSION_EXECUTION_TARGET_PARTITIONS=N`**, the session's `target_partitions`, which the provider plans a scan's sub-streams against and DataFusion polls together. `pgdt query` is not timed: its in-order merge reads one sub-stream at a time past its first round ([`../status/deficiencies.md`](../status/deficiencies.md), `KD57`). The query is `SELECT count(id), …, count(v_escaped) FROM public.perf WHERE id IS NOT NULL`, a `count` of each of the table's 16 columns: every column decoded typed and one row out, the filter keeping every row and leaving the scan's exact NULL counts estimates, so no count is answered without the rows (`docs/design/decisions.md`, "D89"). Every provider cell answered alike, byte for byte, at every count over both files. A provider cell is read against its own leg and never against a `parse` cell: each carries the program's startup and the dump's registration, which `dynamic-filter-join`'s startup leg reads.
 
-Every row states the allowance `2550136832` — `--memory 2550136832` on a `parse` leg, `SET pgdump.memory = 2550136832` run ahead of the query in the same process on a provider leg — which leaves read buffers 2.00 GiB under the reserve, and the margin's ceiling below that from two workers up, in a 4g container — **not** the register's 512 MB, which cannot hold twenty-four decoded 24 MiB blocks. The one-worker row states the same allowance: `--jobs 1` is `Parallelism::Serial` carrying it, as is a provider scan planned at one partition, so an `.xz` leg's one-worker row is one block-decoding reader rather than the streaming fallback, and that serial path is what a speedup is a speedup over.
+Every row states the allowance `2550136832` — `--memory 2550136832` on a `parse` leg, `SET pgdump.memory = 2550136832` run ahead of the query in the same process on a provider leg — which leaves read buffers 2.00 GiB under the reserve, and the margin's ceiling below that from two workers up, in a 4g container — **not** the register's 2g, which the stated budget alone fills. The one-worker row states the same allowance: `--jobs 1` is `Parallelism::Serial` carrying it, as is a provider scan planned at one partition, so an `.xz` leg's one-worker row is one block-decoding reader rather than the streaming fallback, and that serial path is what a speedup is a speedup over.
 
-**A plain leg's count is what is asked for, not what is delivered.** `POOL_DEPTH` clamps the chunk pool to four slots and the interior split lets a worker wait for one, so a fifth fused worker on a plain source waits. What that wait costs the rows above four is not separated from anything else they pay (`docs/design/decisions.md`, "D25").
+**A plain `parse` leg's readers are solved against the library's default budget**, the source recommending no cost, and not against the stated one (`docs/design/decisions.md`, "D83"), so the rows above that count state the readers the leader actually ran: `8` over `control`, `8` over `insert_run`. Each run said so on its own `scan arrangement` line, and every other `parse` row said nothing, its leader having run every reader asked for. At any count, `POOL_DEPTH` clamps the chunk pool to four slots and the interior split lets a reader wait for one, so a fifth reader on a plain source waits. What that wait costs the rows above four is not separated from anything else they pay (`docs/design/decisions.md`, "D25").
 
 **A provider leg's count can be clamped a second way, and that one the table states per cell rather than footnotes once.** `plan_partitions` solves a scan's sub-stream count against the read-buffer budget, each sub-stream costing its read plus a batch span narrowed toward the chunk size before the count is cut (`docs/design/decisions.md`, "D4", "D84") — a budget the *harness* chose, not a ceiling the library ships. The rows at or above that count on such a leg state the count they actually planned: `7` on plain. Below that count a cell's sub-stream figure equals its row label; at or above it, every further worker asked for buys nothing more to plan.
 
-Each provider leg, at every count, reads a cache one untimed `pgdt parse` stating `--statistics-level data --row-group-size 1048576` wrote beside the dump in the same container, where `--source` looks for it — but the cold leg below — so its reading carries decoding that cache whole, statistics included, and no mapping pass, and its filter rules out no row group.
+Each provider leg, at every count, reads a cache one untimed `pgdt parse` stating `--statistics-level data --row-group-size 1048576` wrote beside the dump in the same container, where `--source` looks for it — but the cold one below — so its reading carries decoding that cache whole, statistics included, and no mapping pass, and its filter rules out no row group.
 
-**The last column is the plain typed provider scan again, every rep cold off the NVMe** (`cold-nvme-parallel`), at 1, 2, 4 partitions: the one leg the regime test admits on a real device ("Scan throughput by input shape"), each row read against its own one-partition row, and the device's floor being `scan-throughput-nvme`'s `dd`. The page cache is dropped before every rep, and the cache it reads is written by the same untimed `parse` once a sitting, in a container of its own, and mounted read-only beside the dump, so the dump and the cache both come off the device inside the timer. Every other column reads tmpfs.
+**The last two columns are the plain typed provider scan and the `INSERT` `parse` again, every rep cold off the NVMe** (`cold-nvme-parallel`), at 1, 2, 4 workers: the two legs the regime test admits on a real device ("Scan throughput by input shape"), each row read against its own one-worker row, and the device's floor being `scan-throughput-nvme`'s `dd`. The page cache is dropped before every rep. The provider's cache is written by the same untimed `parse` once a sitting, in a container of its own, and mounted read-only beside the dump, so the dump and the cache both come off the device inside the timer; the `parse` reads the dump alone. Every other column reads tmpfs.
 
 **`PARALLEL_BUDGET` is 2.00 GiB so that no `.xz` row is budget-clamped;** no stated allowance raises a plain source past the library's default budget (`docs/design/decisions.md`, "D83"), which is the clamp the counts above state. A compressed reader is charged its block, the chunk buffer and the decoder's own retention, and the readers together the block pool's retention list (`docs/design/decisions.md`, "I/O, memory and parallelism"), so a smaller budget would hold the widest `.xz` rows below the twenty-four they are labelled.
 
 Per-rep readings (s):
-- Plain, `parse`, 1j: 0.452, 0.912, 0.462, 0.463, 0.468
-- Plain, `parse`, 2j: 0.281, 0.297, 0.384, 0.469, 0.304
-- Plain, `parse`, 4j: 0.274, 0.363, 0.342, 0.365, 0.333
-- Plain, `parse`, 8j: 0.386, 0.377, 0.374, 0.382, 0.386
-- Plain, `parse`, 12j: 0.426, 0.382, 0.386, 0.406, 0.390
-- Plain, `parse`, 16j: 0.391, 0.363, 0.370, 0.387, 0.388
-- Plain, `parse`, 24j: 0.390, 0.385, 0.382, 0.381, 0.393
-- Plain, typed provider scan, 1p: 3.01, 3.03, 3.05, 2.86, 3.05
-- Plain, typed provider scan, 2p: 1.637, 1.652, 1.673, 1.635, 1.631
-- Plain, typed provider scan, 4p: 0.967, 0.936, 0.950, 0.968, 0.962
-- Plain, typed provider scan, 8p: 0.847, 0.813, 0.800, 0.801, 0.808
-- Plain, typed provider scan, 12p: 0.832, 0.801, 0.819, 0.819, 0.821
-- Plain, typed provider scan, 16p: 0.882, 0.825, 0.824, 0.821, 0.824
-- Plain, typed provider scan, 24p: 0.960, 0.863, 0.855, 0.861, 0.860
-- `.xz`, `parse`, 1j: 16.31, 16.15, 16.36, 16.54, 16.40
-- `.xz`, `parse`, 2j: 16.85, 16.82, 16.90, 16.93, 16.78
-- `.xz`, `parse`, 4j: 9.27, 9.28, 9.22, 9.30, 9.38
-- `.xz`, `parse`, 8j: 4.79, 4.84, 4.78, 4.70, 4.72
-- `.xz`, `parse`, 12j: 3.50, 3.46, 3.54, 3.52, 3.53
-- `.xz`, `parse`, 16j: 3.06, 2.89, 2.78, 2.80, 2.88
-- `.xz`, `parse`, 24j: 2.83, 2.74, 2.40, 2.43, 2.43
-- `.xz`, typed provider scan, 1p: 18.95, 18.77, 18.37, 18.63, 18.89
-- `.xz`, typed provider scan, 2p: 10.00, 10.13, 10.05, 10.10, 10.14
-- `.xz`, typed provider scan, 4p: 5.59, 5.60, 5.64, 5.59, 5.62
-- `.xz`, typed provider scan, 8p: 3.34, 3.13, 3.15, 3.33, 3.25
-- `.xz`, typed provider scan, 12p: 2.68, 2.40, 2.37, 2.45, 2.39
-- `.xz`, typed provider scan, 16p: 2.59, 2.11, 2.25, 2.20, 2.16
-- `.xz`, typed provider scan, 24p: 2.53, 2.02, 2.01, 2.02, 2.11
-- Plain, typed provider scan, cold on the NVMe, 1p: 3.21, 3.30, 3.22, 3.18, 3.27
-- Plain, typed provider scan, cold on the NVMe, 2p: 1.850, 1.876, 1.877, 1.871, 1.909
-- Plain, typed provider scan, cold on the NVMe, 4p: 1.170, 1.140, 1.153, 1.141, 1.145
+- Plain, `parse`, 1j: 0.439, 0.452, 0.450, 0.452, 0.451
+- Plain, `parse`, 2j: 0.327, 0.306, 0.361, 0.316, 0.338
+- Plain, `parse`, 4j: 0.326, 0.358, 0.272, 0.337, 0.341
+- Plain, `parse`, 8j: 0.372, 0.372, 0.383, 0.375, 0.373
+- Plain, `parse`, 12j: 0.379, 0.376, 0.364, 0.378, 0.380
+- Plain, `parse`, 16j: 0.386, 0.383, 0.382, 0.372, 0.371
+- Plain, `parse`, 24j: 0.376, 0.386, 0.383, 0.380, 0.378
+- Plain, typed provider scan, 1p: 3.04, 3.00, 2.91, 3.08, 3.17
+- Plain, typed provider scan, 2p: 1.724, 1.696, 1.684, 1.684, 1.694
+- Plain, typed provider scan, 4p: 0.968, 1.015, 0.987, 0.988, 0.972
+- Plain, typed provider scan, 8p: 1.296, 1.011, 0.911, 0.887, 0.881
+- Plain, typed provider scan, 12p: 1.337, 0.928, 0.924, 0.893, 0.915
+- Plain, typed provider scan, 16p: 1.576, 0.956, 0.988, 0.961, 0.926
+- Plain, typed provider scan, 24p: 1.716, 0.968, 0.961, 0.993, 0.983
+- `.xz`, `parse`, 1j: 16.34, 15.84, 17.27, 15.89, 16.00
+- `.xz`, `parse`, 2j: 16.69, 16.77, 17.33, 16.76, 16.60
+- `.xz`, `parse`, 4j: 9.24, 9.10, 9.17, 9.22, 9.15
+- `.xz`, `parse`, 8j: 5.39, 4.86, 4.92, 4.77, 4.81
+- `.xz`, `parse`, 12j: 5.24, 3.56, 3.71, 3.58, 3.51
+- `.xz`, `parse`, 16j: 5.03, 2.73, 3.00, 2.90, 2.83
+- `.xz`, `parse`, 24j: 4.55, 2.52, 2.65, 2.49, 2.46
+- `.xz`, typed provider scan, 1p: 18.69, 18.64, 18.56, 18.51, 18.72
+- `.xz`, typed provider scan, 2p: 10.04, 10.04, 9.99, 9.98, 10.03
+- `.xz`, typed provider scan, 4p: 5.73, 5.59, 5.57, 5.57, 5.62
+- `.xz`, typed provider scan, 8p: 3.50, 3.25, 3.17, 3.28, 3.16
+- `.xz`, typed provider scan, 12p: 2.78, 2.31, 2.29, 2.38, 2.35
+- `.xz`, typed provider scan, 16p: 2.53, 2.11, 2.10, 2.17, 2.15
+- `.xz`, typed provider scan, 24p: 2.56, 1.984, 2.05, 1.954, 1.948
+- `INSERT` run, `parse`, 1j: 11.36, 10.81, 11.14, 10.90, 11.33
+- `INSERT` run, `parse`, 2j: 5.87, 6.02, 5.89, 5.92, 5.78
+- `INSERT` run, `parse`, 4j: 3.33, 3.33, 3.40, 3.30, 3.25
+- `INSERT` run, `parse`, 8j: 3.53, 3.53, 3.48, 3.43, 3.46
+- `INSERT` run, `parse`, 12j: 3.41, 3.55, 3.52, 3.50, 3.47
+- `INSERT` run, `parse`, 16j: 3.48, 3.50, 3.58, 3.44, 3.46
+- `INSERT` run, `parse`, 24j: 3.48, 3.47, 3.61, 3.46, 3.46
+- Plain, typed provider scan, cold on the NVMe, 1p: 3.34, 3.19, 3.35, 3.30, 3.30
+- Plain, typed provider scan, cold on the NVMe, 2p: 1.931, 1.927, 1.926, 1.935, 1.952
+- Plain, typed provider scan, cold on the NVMe, 4p: 1.195, 1.175, 1.217, 1.202, 1.188
+- `INSERT` run, `parse`, cold on the NVMe, 1j: 11.53, 11.48, 11.57, 11.20, 11.44
+- `INSERT` run, `parse`, cold on the NVMe, 2j: 6.64, 6.69, 6.74, 6.68, 6.53
+- `INSERT` run, `parse`, cold on the NVMe, 4j: 3.91, 3.84, 3.85, 3.89, 3.89
 
-Apparatus over every run in this table: CPU stall ≤1.44%, I/O stall ≤7.93%, machine ≤40% busy, steal ≤0.00%, busiest core ≥3.57 GHz, ≤72°C.
+Apparatus over every run in this table: CPU stall ≤2.67%, I/O stall ≤9.22%, machine ≤45% busy, steal ≤0.00%, busiest core ≥3.57 GHz, ≤71°C.
+
+**An `INSERT` run read in pieces gains up to four workers and nothing past
+them.** Warm, its `parse` reads 11.14 s at one worker, 5.89 s at two (1.89×)
+and 3.33 s at four (3.35×), then 3.47–3.50 s at every count from eight to
+twenty-four, eight readers above eight, the eight-worker cell's range
+(3.43–3.53 s) wholly above the four's (3.25–3.40 s).
+
+- **A fixed serial share does not account the stop.** The share four workers'
+  3.35× implies, 6.5% of the one-worker read, predicts 5.5× at eight against
+  the 3.20× read. The code names two candidates, neither separated by a
+  reading here: the plain source's four chunk slots (`POOL_DEPTH`), for which
+  a fifth reader waits, as the plain `parse` column's do; and the window, every
+  piece of which is read before any settles
+  (`crates/pgdt-mapping/src/interior/run.rs`, `read_run`), so each waits on
+  its slowest. A count of the pieces' waits for a slot would attribute it; no
+  instrument takes one.
+- **Its one-worker row is this figure's own and is never set against
+  `scan-throughput-warm`'s `INSERT` row**, 4.02 s, which is red, taken at
+  `3a34f062` under another container and allowance. What separates the two
+  readings is not attributed.
+
+**Cold on the NVMe, the run's pieces stay well under the device.** At four
+workers it reads 3.89 s, 829 MB/s, 2.95× its one-worker cell and 0.33 of the
+rate `scan-throughput-nvme`'s `dd` reads the same file at (1.287 s, that
+figure's sitting rather than this one). Each cold cell sits above its warm
+one, by 0.34 s at one worker, 0.79 s at two and 0.56 s at four, every one under
+the floor's 1.29 s, so the read overlaps the device's time. Through `pgdt`, a
+parse stating no `--jobs` reads a run at the one-worker row
+(`docs/design/decisions.md`, "D2"; `KD9`).
 
 **Through the provider, a typed scan's sub-streams scale with
-`target_partitions`.** Over `.xz` it reads 18.77 s at one partition, 2.20 s
-at sixteen, 8.53×, and 2.02 s at twenty-four, whose range overlaps sixteen's.
-Over plain it reaches 3.75× at eight, the seven sub-streams the budget seats
-there, and reads 0.819–0.861 s at every count above. The
-`pgdt query` legs this table replaced read 1.11× on plain and 1.00× on `.xz` at
-the same counts in the `183a50eb` sitting, on the platform allocator: what held them flat was
-`pgdt query`'s in-order merge, not the sub-streams
-([`../status/deficiencies.md`](../status/deficiencies.md), `KD57`). Each is a
-speedup over its own leg's one-worker row, so the two sittings' ratios are set
-side by side and never subtracted.
+`target_partitions`.** Over `.xz` it reads 18.64 s at one partition, 2.15 s
+at sixteen, 8.66×, and 1.984 s at twenty-four, whose range overlaps sixteen's.
+Over plain it reaches 3.33× at eight, the seven sub-streams the budget seats
+there, and reads 0.911–0.983 s at every count above. Each is a speedup over
+its own leg's one-worker row; `pgdt query`'s in-order merge holds that path
+flat ([`../status/deficiencies.md`](../status/deficiencies.md), `KD57`).
 
 - **The plain count of seven is computed, not reported.** It is
   `measurement.figures.parallel.QUERY_SUBSTREAM_CAP`'s hand derivation, which an `EXPLAIN` by hand
@@ -3626,40 +3666,43 @@ side by side and never subtracted.
   "`M187`: the provider legs"). No run in this sitting reports it: on a
   provider leg `raw.json`'s resolution comes from the untimed builder's
   `--jobs 1` line, one reader at every count.
-- **From four sub-streams to seven, plain gains 1.19×** (0.962 s to 0.808 s).
+- **From four sub-streams to seven, plain gains 1.08×** (0.987 s to 0.911 s).
   What keeps the step that far below the count is not attributed. Nothing
   here shows whether the seven wait on the plain source's four chunk slots, as
-  `parse`'s fused workers do.
+  `parse`'s readers do.
+- **The plain provider rows from eight up read 0.911–0.983 s, against
+  0.808–0.861 s at `de2f6076`**, while its rows at one to four moved by at most
+  0.06 s. The two sittings are set side by side and never subtracted; what
+  moved the wide rows is not attributed.
 - **The `.xz` provider column passes half its count at every row from two to
   sixteen.** The `.xz` `parse` column does so at no row, its two-worker cell
-  reading 0.97× its one-worker one, at a commit where a fused worker's tail
-  read no longer decodes its successor's block a second time but waits on the
-  decode in flight (`crates/pgdt-io/src/source/compressed/blocks.rs`,
+  reading 0.95× its one-worker one, where a fused worker's tail read no longer
+  decodes its successor's block a second time but waits on the decode in
+  flight (`crates/pgdt-io/src/source/compressed/blocks.rs`,
   `BlockCache::claim`). What holds the column is not attributed. A replay
   sub-stream's last chunk reads past its limit into its successor's bytes too
   (`crates/pgdt-query/src/stream/replay.rs`, `replay`). Nothing explains why
   the provider column gains so little past sixteen.
-- **Rep 1 is slow**, as at the table's previous sitting: the slowest of five
-  on the plain provider rows from eight up, 0.013–0.099 s above its cell's
-  median, on the `.xz` provider rows at one partition and from eight up, up to
-  0.51 s above it (twenty-four, 2.53 s against 2.02 s), and on the `.xz`
-  `parse` rows at sixteen and twenty-four. The medians absorb it. It is
-  unattributed.
+- **Rep 1 is slow on the wide rows**, as at the table's previous sittings
+  and by more: the slowest of five on the plain provider rows from eight up,
+  0.39–0.73 s above its cell's median, on the `.xz` provider rows from eight
+  up, up to 0.58 s above it, and on the `.xz` `parse` rows from eight up, up to
+  2.13 s above it (sixteen, 5.03 s against 2.90 s). The `INSERT` and plain
+  `parse` rows show no rep 1 of that size. The medians absorb it. It is unattributed.
 
-**Cold on the NVMe, the plain typed scan split four ways reads the dump faster
-than one `dd` does.** At four partitions it reads 1.145 s, 0.93 of the 1.235 s
-`scan-throughput-nvme`'s `dd` takes to deliver the dump's bytes (its cache adds
-0.2% to them), and 2.81× its one-partition cell. That floor is one sequential
-reader's, read in the 2026-10-06 sweep rather than this sitting, and nothing
-measures what the device delivers to four readers, so whether four partitions
-are held by the device is not known. Below four the device leaves room: 3.22 s
-at one partition is 0.38 of the floor's rate and 1.72× gained at two, so on a
-real device a split outruns one worker. Each cold cell sits above its warm
-one, by 0.19 s at one partition, 0.24 s at two and 0.18 s at four; 0.19 s is
-less than the floor's 1.24 s, so one reader overlaps part of its reading with
-its decoding, and what sets that share is not attributed. Through `pgdt`, no
-plain scan splits by default
-(`docs/design/decisions.md`, "D2").
+**Cold on the NVMe, the plain typed scan split four ways reads the dump
+about as fast as one `dd` does.** At four partitions it reads 1.195 s, 0.97 of
+the 1.235 s `scan-throughput-nvme`'s `dd` takes to deliver the dump's bytes
+(its cache adds 0.2% to them), and 2.76× its one-partition cell. That floor is
+one sequential reader's, read in the 2026-10-06 sweep rather than this
+sitting, and nothing measures what the device delivers to four readers, so
+whether four partitions are held by the device is not known. Below four the
+device leaves room: 3.30 s at one partition is 0.37 of the floor's rate and
+1.71× gained at two. Each cold cell sits above its warm one, by 0.26 s at one
+partition, 0.24 s at two and 0.21 s at four, each less than the floor's
+1.24 s, so one reader overlaps part of its reading with its decoding, and what
+sets that share is not attributed. Through `pgdt`, no plain scan splits by
+default (`docs/design/decisions.md`, "D2").
 
 ## What a parallel scan holds resident, at two block sizes
 
