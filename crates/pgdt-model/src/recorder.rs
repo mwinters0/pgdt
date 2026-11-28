@@ -12,9 +12,9 @@ use pgdt_core::internal::StatisticsScope;
 use pgdt_core::{BlockHeader, Result, split_fields};
 
 use crate::block::{CensusFold, FieldCount, Reach};
-use crate::statistics::{BlockObserver, FieldRefusalExt, RowObserver};
+use crate::statistics::{BlockObserver, FieldRefusalExt, PieceJoin, RowObserver};
 use crate::timescaledb::{RecordedRows, recorded_field};
-use crate::{BlockGathered, BlockRecord, FileLine, LongestLine};
+use crate::{BlockGathered, BlockRecord, FieldRefusal, FileLine, LongestLine};
 
 /// **Records one `COPY` block's rows, or one piece's**, into every part the
 /// pass asked of it: the census and unrepresentable count, the block's
@@ -106,6 +106,28 @@ impl Recorder {
         }
         if let (Some(observer), Some(later)) = (&mut self.observer, later.observer) {
             observer.absorb(later);
+        }
+    }
+
+    /// **A recorder for a piece of this `INSERT` run**, which numbers its
+    /// lines from `line` ([`Self::end_piece_statement`]): a piece of it as
+    /// [`Self::piece`] makes one, its observer reading statements as this
+    /// one's does (`docs/design/decisions.md`, "D197").
+    pub fn run_piece(&self, line: FileLine) -> Recorder<dyn RowObserver> {
+        Recorder { line, ..self.piece() }
+    }
+
+    /// **Fold `later`, made by [`Self::run_piece`] and handed tuples that
+    /// all follow every tuple this recorder has been handed**, standing in
+    /// the run as `join` says ([`BlockObserver::absorb_run`]). The statement
+    /// in flight it joins is this recorder's to end
+    /// ([`Self::end_statement`]).
+    pub fn absorb_run(&mut self, later: Recorder<dyn RowObserver>, join: PieceJoin) {
+        if let (Some(census), Some(later)) = (&mut self.census, &later.census) {
+            census.absorb(later);
+        }
+        if let (Some(observer), Some(later)) = (&mut self.observer, later.observer) {
+            observer.absorb_run(later, join);
         }
     }
 
@@ -272,6 +294,21 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
             Some(refusal) => Err(refusal.into_error(header, self.data_offset, self.line.get())),
             None => Ok(()),
         }
+    }
+
+    /// **A statement of a run's piece ends**, as [`Self::end_statement`]
+    /// ends one, its `;` on `end` as the piece numbers it: the refusal it
+    /// raises answered rather than failing anything, its `;` line counted
+    /// from the line the piece was entered on, so the run raises it only
+    /// once the piece settles, and in file order
+    /// (`docs/design/decisions.md`, "D197").
+    pub fn end_piece_statement(
+        &mut self,
+        end: FileLine,
+        vertical_tab: bool,
+    ) -> Option<FieldRefusal> {
+        let observer = self.observer.as_mut()?;
+        observer.end_statement(end.get() - self.line.get(), vertical_tab)
     }
 
     /// **The statement holding every run row since the last is our

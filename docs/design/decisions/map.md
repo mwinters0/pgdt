@@ -222,3 +222,13 @@ the read's checkpoints replacing the record's, a coarser request losing a finer 
 skipped, its check and the fields it went past lost (`KD193`). Code: `reread_run`,
 `BlockRecordExt::merge`. Evidence: `tests/backfill_runs.rs`,
 `every_fixture_backfills_to_the_cache_one_gathering_parse_writes`.
+
+### D197 A run's piece records its first statement apart, ended as the piece is folded, and holds a later one's refusal
+A piece's tuples and statement ends reach `OpenRunPiece` relative to its entry (D194): one recorder until its first
+statement end, one after. Folding it joins the first's statement in flight to the run's (`absorb_run`: places moved past
+the tuples before the entry, lines by the entry's), ends it as the serial read does with what the pieces before met of
+it (`RunFold::statement_end`), and raises the first refusal a later statement held. A run is cut only once a tuple has
+opened its recorder. Why: whether that statement raises, holds a `\v` or is unread depends on tuples behind the piece,
+and a refuted piece is dropped with what it raised. Rejected: one recorder whose observer stashes its first statement (a
+field the serial read carries); a piece raising as it reads, ahead of an earlier piece's or for a refuted guess. Code:
+`open::OpenRunPiece`, `Reader::absorb_run`. Evidence: `a_hand_written_run_recorded_in_pieces_records_as_it_reads_whole`.

@@ -5,7 +5,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use pgdt_core::internal::StatisticsScope;
-use pgdt_model::internal::{BlockObserved, BlockObserver, RowObserver};
+use pgdt_model::internal::{BlockObserved, BlockObserver, PieceJoin, RowObserver};
 use pgdt_model::{BlockGathered, FieldRefusal, IgnoredRefusals};
 
 use super::read::{Absorbed, Reader};
@@ -113,6 +113,14 @@ impl BlockObserver for Checker {
             drop(later);
             self.reader.refuse(refusal, &mut ());
         }
+    }
+
+    /// A run's piece refuses nothing as it is folded: its statements raise
+    /// as each ends ([`Reader::absorb_run`]).
+    fn absorb_run(&mut self, later: Box<dyn RowObserver>, join: PieceJoin) {
+        let _attributed = StatisticsScope::enter();
+        let mut later = later.into_any().downcast::<Self>().expect("a piece of this checker");
+        self.reader.absorb_run(&mut later.reader, join);
     }
 
     fn discard(mut self: Box<Self>) -> (Option<IgnoredRefusals>, Option<IgnoredRefusals>) {

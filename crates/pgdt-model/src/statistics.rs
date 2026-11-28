@@ -425,6 +425,16 @@ pub trait BlockObserver: RowObserver {
     /// every row this observer has seen, into this one.
     fn absorb(&mut self, later: Box<dyn RowObserver>);
 
+    /// **Fold `later`, a piece of an `INSERT` run this observer reads**,
+    /// made by [`Self::piece`] and handed tuples that all follow every tuple
+    /// this observer has seen, standing in the run as `join` says
+    /// ([`PieceJoin`]): each field it went past in a statement it ended
+    /// counted with this observer's, its statement in flight joined to this
+    /// one's, its places and lines moved to the run's, and its rows counted
+    /// (`docs/design/decisions.md`, "D197"). Its statement's end is this
+    /// observer's to answer ([`RowObserver::end_statement`]).
+    fn absorb_run(&mut self, later: Box<dyn RowObserver>, join: PieceJoin);
+
     /// **Drop the block unfinished, keeping only the fields it went past**,
     /// told to ignore them, and those of its statements holding a `\v`, in
     /// that order: an `INSERT` run a read could contradict keeps nothing else
@@ -432,6 +442,19 @@ pub trait BlockObserver: RowObserver {
     /// rather than retained. Every statement has ended by then, each refusal
     /// raised, kept or forgotten.
     fn discard(self: Box<Self>) -> (Option<IgnoredRefusals>, Option<IgnoredRefusals>);
+}
+
+/// **Where a piece of an `INSERT` run stands in its run** as it is folded
+/// ([`BlockObserver::absorb_run`]): what the piece, read without what lies
+/// behind it, counted from its entry (`docs/design/decisions.md`, "D194").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PieceJoin {
+    /// The tuples of the statement in flight where it was entered, before
+    /// its entry: what each place in that statement it answers is moved by.
+    pub before: u64,
+    /// The LFs the block's numbering of a line stands past the piece's: what
+    /// each `;` line of a statement it ended is moved by.
+    pub lines: u64,
 }
 
 /// What a block's observer answers as it closes ([`BlockObserver::close`]):

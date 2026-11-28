@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use pgdt_codec::internal::FieldWalk;
 use pgdt_core::internal::{PRINTOUT_ESCAPED_BYTES, StatisticsScope, printout_head};
-use pgdt_model::internal::IgnoredRefusalsExt;
+use pgdt_model::internal::{IgnoredRefusalsExt, PieceJoin};
 use pgdt_model::{FieldRefusal, IgnoredRefusals, StatementPlace};
 
 use super::bounds::Refused;
@@ -203,9 +203,17 @@ impl Reader {
     }
 
     /// The reader of a piece of this reader's block: the same checks and
-    /// the same fields held whole, carrying a refusal already met.
+    /// the same fields held whole, carrying a refusal already met — or, for
+    /// an `INSERT` run's, reading statements as this one does, told the
+    /// same, and carrying nothing, a refusal met in a statement being that
+    /// statement's to raise (`docs/design/decisions.md`, "D197").
     pub(super) fn piece(&self) -> Self {
         let checks = self.checks.clone();
+        if self.statements {
+            let mut piece = Self::with(checks, Arc::clone(&self.holds), None);
+            piece.reads_statements(self.raises);
+            return piece;
+        }
         Self::with(checks, Arc::clone(&self.holds), self.refused.clone())
     }
 
@@ -423,6 +431,58 @@ impl Reader {
         }
         self.rows += later.rows;
         Absorbed::Rows
+    }
+
+    /// **Take in `later`'s tuples, `later` reading a piece of this reader's
+    /// `INSERT` run whose tuples all follow this reader's**, standing in the
+    /// run as `join` says: what it went past in each statement it ended is
+    /// counted with this reader's, its `;` line moved to the block's; and
+    /// its statement in flight is joined to this reader's — the refusal this
+    /// one would stop at staying first, each column's first gone past the
+    /// earliest, the places of a statement it was entered inside moved past
+    /// the tuples before its entry — for this reader to end
+    /// (`docs/design/decisions.md`, "D197"). Every refusal it holds is
+    /// numbered past this reader's rows, as [`Self::absorb`] numbers a
+    /// piece's.
+    pub(super) fn absorb_run(&mut self, later: &mut Reader, join: PieceJoin) {
+        debug_assert!(self.statements && later.statements, "a run's pieces read statements");
+        debug_assert!(later.unplaced.is_empty(), "a piece ends between tuples");
+        let rows = self.rows;
+        for (held, later) in [
+            (&mut self.ignored, &mut later.ignored),
+            (&mut self.vertical_tab, &mut later.vertical_tab),
+        ] {
+            let mut later = later.take();
+            for column in later.iter_mut().flat_map(|later| &mut later.columns) {
+                column.first.line += rows;
+                if let Some(at) = &mut column.first.statement {
+                    at.end_lines += join.lines;
+                }
+            }
+            IgnoredRefusals::fold(held, later);
+        }
+        let in_flight = |refusal: &mut FieldRefusal| {
+            refusal.line += rows;
+            if let Some(at) = &mut refusal.statement {
+                at.place += join.before;
+            }
+        };
+        if let Some(mut refused) = later.refused.take() {
+            in_flight(&mut refused);
+            self.refused.get_or_insert(refused);
+        }
+        let mut statement = later.statement.take();
+        for column in statement.iter_mut().flat_map(|statement| &mut statement.columns) {
+            in_flight(&mut column.first);
+        }
+        for column in later.unended.drain(..) {
+            let held = self.statement.as_mut().and_then(|held| held.first_mut(column));
+            if held.is_none() {
+                self.unended.push(column);
+            }
+        }
+        IgnoredRefusals::fold(&mut self.statement, statement);
+        self.rows += later.rows;
     }
 
     /// One field of the row begun, held whole: checked, then gathered.

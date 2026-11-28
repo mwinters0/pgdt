@@ -6,7 +6,7 @@ use pgdt_core::{BlockHeader, split_fields};
 use super::Recorder;
 use crate::block::{CensusFold, FieldCount, Kept};
 use crate::internal::{BlockCensusExt, IgnoredRefusalsExt};
-use crate::statistics::{BlockObserved, BlockObserver, RowObserver};
+use crate::statistics::{BlockObserved, BlockObserver, PieceJoin, RowObserver};
 use crate::{
     BlockCensus, BlockGathered, BlockStatistics, FieldRefusal, FileLine, GroupSizing,
     IgnoredRefusals, RowGroup, UnrepresentableTier,
@@ -106,6 +106,10 @@ impl BlockObserver for Rows {
     fn absorb(&mut self, later: Box<dyn RowObserver>) {
         let later = later.into_any().downcast::<Rows>().expect("a piece of these rows");
         self.rows.extend(later.rows);
+    }
+
+    fn absorb_run(&mut self, later: Box<dyn RowObserver>, _join: PieceJoin) {
+        self.absorb(later);
     }
 
     fn discard(self: Box<Self>) -> (Option<IgnoredRefusals>, Option<IgnoredRefusals>) {
@@ -326,6 +330,10 @@ impl BlockObserver for Counts {
 
     fn absorb(&mut self, later: Box<dyn RowObserver>) {
         self.rows += later.into_any().downcast::<Counts>().expect("a piece of these counts").rows;
+    }
+
+    fn absorb_run(&mut self, later: Box<dyn RowObserver>, _join: PieceJoin) {
+        self.absorb(later);
     }
 
     /// What it went past, as the rows it was handed, told to and in a

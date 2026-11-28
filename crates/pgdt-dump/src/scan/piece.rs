@@ -458,6 +458,20 @@ impl RunPiece {
         self.scanner.run_row()
     }
 
+    /// The columns its run lists, as [`Scanner::run_columns`] has them: what
+    /// a recorder opened at a tuple it handed out records its rows under.
+    pub fn run_columns(&self) -> Option<Vec<String>> {
+        self.scanner.run_columns()
+    }
+
+    /// Whether it writes its tuples' rows from its next line, or only
+    /// checks each ([`ChunkEvents::write_run_rows`](crate::ChunkEvents::write_run_rows)):
+    /// what a recorder opened at a tuple it handed out says, and its exit
+    /// carries.
+    pub fn write_run_rows(&mut self, writes: bool) {
+        self.scanner.write_run_rows(writes);
+    }
+
     /// **What it answers**, once it has handed out its last event: `None`
     /// before.
     pub fn end(mut self) -> Option<PieceEnd> {
@@ -475,6 +489,8 @@ impl RunPiece {
 pub struct RunFold {
     /// The LFs the run's numbering stands ahead of the piece being folded's.
     lines: u64,
+    /// The run's line the piece being folded was entered on.
+    entered: Option<FileLine>,
     /// The run's line at the last piece's exit, where the next is entered.
     next: Option<FileLine>,
     tuples: u64,
@@ -500,6 +516,19 @@ impl RunFold {
     /// (`docs/design/decisions.md`, "D196").
     pub fn enter(&mut self, line: FileLine) {
         self.lines = self.next.map_or(0, |next| next.get() - line.get());
+        self.entered = Some(self.next.unwrap_or(line));
+    }
+
+    /// **Where the piece folded next stands in the run**, once
+    /// [`enter`](Self::enter)ed and before any of its statement ends is
+    /// folded: the tuples of the statement it was entered inside before its
+    /// entry — none where it was entered between statements — and the run's
+    /// line it was entered on. What a recorder of the piece's tuples is
+    /// folded by (`docs/design/decisions.md`, "D197").
+    pub fn entered(&self) -> (u64, FileLine) {
+        let entered = self.statement.as_ref().filter(|_| self.entering);
+        let line = self.entered.expect("a piece entered");
+        (entered.map_or(0, |statement| statement.tuples), line)
     }
 
     /// A line the piece being folded answers, as the run numbers it.

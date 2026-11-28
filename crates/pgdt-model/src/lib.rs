@@ -60,7 +60,7 @@ pub mod internal {
     pub use crate::span::{BlockIdExt, BlockRecordExt};
     pub use crate::statistics::{
         BlockObserved, BlockObserver, ColumnStatisticsExt, ColumnStatisticsParts, FieldRefusalExt,
-        IgnoredRefusalsExt, RowObserver, text_heap, vec_heap,
+        IgnoredRefusalsExt, PieceJoin, RowObserver, text_heap, vec_heap,
     };
 }
 

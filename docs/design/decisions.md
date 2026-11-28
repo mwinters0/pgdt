@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D196 -->
+<!-- decision-watermark: D197 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -110,6 +110,7 @@ are `docs/process.md`, "The decision register".
 - **D182** A run's rows reach a recorder at its first written row; one a read could contradict keeps only its refusals, a `\v` one all
 - **D183** A run's refused field is raised as its statement closes, named by its `;` line, its tuple's place and offset
 - **D184** A back-fill re-reads a run whole from its first statement, keeping every checkpoint either read placed
+- **D197** A run's piece records its first statement apart, ended as the piece is folded, and holds a later one's refusal
 
 ## Type resolution and decoders
 [`decisions/types.md`](decisions/types.md)

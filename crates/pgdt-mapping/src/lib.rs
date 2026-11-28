@@ -27,7 +27,7 @@ pub mod internal {
     pub use crate::context::{PassContext, ReadContext};
     pub use crate::forward::{MapStop, Target, map_forward, splice};
     pub use crate::open::{
-        OpenBlock, OpenRun, Pass, Policy, Reread, groups_start_on, open, open_run,
+        OpenBlock, OpenRun, OpenRunPiece, Pass, Policy, Reread, groups_start_on, open, open_run,
     };
     #[cfg(feature = "test-support")]
     pub use crate::statistics::gather::one_group_bounds;

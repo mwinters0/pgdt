@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use pgdt_core::internal::StatisticsScope;
 use pgdt_model::{
     BlockGathered, BlockStatistics, FieldRefusal, GroupSizing, IgnoredRefusals,
-    internal::{BlockObserved, BlockObserver, RowObserver},
+    internal::{BlockObserved, BlockObserver, PieceJoin, RowObserver},
 };
 
 use super::charge::reserve_charged;
@@ -137,6 +137,24 @@ impl BlockGatherer {
         let rows: Vec<u64> = self.groups.groups.iter().map(|group| group.rows).collect();
         for _ in 0..density_merges(rows, min_rows, self.max_rows) {
             self.groups.merge_pairs();
+        }
+    }
+
+    /// **Fold a piece's rows**, its reader's taken in already: a declined
+    /// piece declines the block, a block that declined drops it, and
+    /// otherwise its groups are joined to the block's.
+    fn fold_piece(&mut self, later: PieceGatherer) {
+        match (self.groups.declined, later.groups.declined) {
+            (Some(_), _) => drop(later),
+            (None, Some(allowance)) => {
+                drop(later);
+                self.groups.decline(allowance);
+            }
+            (None, None) => {
+                self.join(later);
+                self.fit_cap(false);
+                self.decline_if_over();
+            }
         }
     }
 
@@ -353,19 +371,20 @@ impl BlockObserver for BlockGatherer {
                 drop(later);
                 self.reader.refuse(refusal, &mut self.groups);
             }
-            Absorbed::Rows => match (self.groups.declined, later.groups.declined) {
-                (Some(_), _) => drop(later),
-                (None, Some(allowance)) => {
-                    drop(later);
-                    self.groups.decline(allowance);
-                }
-                (None, None) => {
-                    self.join(later);
-                    self.fit_cap(false);
-                    self.decline_if_over();
-                }
-            },
+            Absorbed::Rows => self.fold_piece(later),
         }
+    }
+
+    /// **A run's piece refuses nothing as it is folded**: what it met is its
+    /// statements', each raised as it ends ([`Reader::absorb_run`]), and its
+    /// rows are folded as any piece's are (`docs/design/decisions.md`,
+    /// "D197").
+    fn absorb_run(&mut self, later: Box<dyn RowObserver>, join: PieceJoin) {
+        let _attributed = StatisticsScope::enter();
+        let later = later.into_any().downcast::<PieceGatherer>().expect("a piece of this run");
+        let mut later = *later;
+        self.reader.absorb_run(&mut later.reader, join);
+        self.fold_piece(later);
     }
     /// What it gathered is dropped, its charge released with it, never
     /// retained as a block's statistics are.

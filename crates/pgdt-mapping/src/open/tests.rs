@@ -8,6 +8,8 @@ use pgdt_model::{FileLine, PostgresInvalidValues, StandardStrings};
 use super::*;
 use crate::statistics::request::StatisticsRequest;
 
+mod pieces;
+
 /// **A run's recorder says, as it opens, whether it reads the run's rows**
 /// (`docs/design/decisions.md`, "D193"): a parse at the metadata level reads
 /// none, so its scanner checks each and writes none; a parse at the data

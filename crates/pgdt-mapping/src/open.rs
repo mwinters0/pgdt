@@ -7,10 +7,10 @@
 
 use pgdt_codec::internal::{bare_number, counter_for};
 use pgdt_core::{BlockHeader, Result};
-use pgdt_dump::internal::DeclaredColumn;
+use pgdt_dump::internal::{DeclaredColumn, RunFold};
 use pgdt_dump::{RunEnd, RunRow, RunStart, RunTuple, StatementEnd, Unwritten};
-use pgdt_model::internal::Recorder;
-use pgdt_model::{BlockRecord, BlockStatistics, DumpMetadata, FileLine, timescaledb};
+use pgdt_model::internal::{FieldRefusalExt, PieceJoin, Recorder, RowObserver};
+use pgdt_model::{BlockRecord, BlockStatistics, DumpMetadata, FieldRefusal, FileLine, timescaledb};
 
 use crate::context::Gathering;
 use crate::statistics::gather;
@@ -293,6 +293,43 @@ impl OpenRun {
         recorder.end_statement(header, end.line, end.vertical_tab)
     }
 
+    /// **A recorder of a piece of the run**, entered on `line` as the piece
+    /// numbers its lines (`pgdt_dump::internal::RunPiece`): `None` until a
+    /// tuple has opened its recorder, and for a run whose rows its pass
+    /// records, which is read whole (`docs/design/decisions.md`, "D133") —
+    /// such a run's pieces are read and folded as its serial read, by
+    /// [`Self::tuple`] and [`Self::statement_end`] (D197).
+    pub fn piece(&self, line: FileLine) -> Option<OpenRunPiece> {
+        let (_, recorder) = self.opened.as_ref().filter(|(_, r)| !r.holds_rows())?;
+        let (head, rest) = (recorder.run_piece(line), recorder.run_piece(line));
+        Some(OpenRunPiece { head, rest, first: None, raised: None, short: false })
+    }
+
+    /// **Fold `piece`, the next of the run's in file order**, `fold` folding
+    /// the pieces' answers ([`RunFold`]), entered on the piece's line and
+    /// not yet handed its answers: the statement in flight it entered joined
+    /// with what the pieces before met of it, and ended where the piece
+    /// ended it, as [`Self::statement_end`] ends a statement, then its
+    /// statements after that one, and the first field of them PostgreSQL
+    /// refuses that a statement's end raised failing the pass here, so the
+    /// run raises in file order (`docs/design/decisions.md`, "D197").
+    pub fn absorb(&mut self, piece: OpenRunPiece, fold: &mut RunFold) -> Result<()> {
+        let (before, entered) = fold.entered();
+        let join = PieceJoin { before, lines: entered.get() - self.start.line.get() };
+        self.short |= piece.short;
+        let (_, recorder) = self.opened.as_mut().expect("a piece of an opened run");
+        recorder.absorb_run(piece.head, join);
+        let Some(first) = piece.first else { return Ok(()) };
+        self.statement_end(&fold.statement_end(first))?;
+        let (header, recorder) = self.opened.as_mut().expect("a piece of an opened run");
+        recorder.absorb_run(piece.rest, PieceJoin { before: 0, ..join });
+        let Some(mut raised) = piece.raised else { return Ok(()) };
+        if let Some(at) = &mut raised.statement {
+            at.end_lines += join.lines;
+        }
+        Err(raised.into_error(header, self.start.offset, self.start.line.get()))
+    }
+
     /// **Close the run at `end` into what its pass recorded**, the record
     /// [`pgdt_dump::internal::Builder::on_run_end`] completes: the statement
     /// its end closed with no `;` ended first ([`Self::statement_end`]), and
@@ -339,6 +376,58 @@ impl OpenRun {
             header.table
         );
         Ok(record)
+    }
+}
+
+/// **What records a piece of an `INSERT` run's tuples**, made by
+/// [`OpenRun::piece`] and folded by [`OpenRun::absorb`]: each tuple and
+/// statement end handed as the piece answers it, relative to its entry
+/// (`docs/design/decisions.md`, "D194"), and two recorders, the first
+/// reading the statement the piece was entered inside until its first
+/// statement end — whose own end the run states only once the pieces before
+/// are folded — and the second the rest, each statement it ends ended as
+/// the run's serial read ends it but for the first refusal one raises, held
+/// until the piece is folded (D197).
+pub struct OpenRunPiece {
+    head: Recorder<dyn RowObserver>,
+    rest: Recorder<dyn RowObserver>,
+    /// The piece's first statement end, as the piece answered it.
+    first: Option<StatementEnd>,
+    /// The first field PostgreSQL refuses that a statement after it raised.
+    raised: Option<FieldRefusal>,
+    /// Whether a tuple of it is our shortfall, or a statement after its
+    /// first: [`OpenRun`]'s, as the serial read sets it.
+    short: bool,
+}
+
+impl OpenRunPiece {
+    /// **`tuple`'s row**, or why it has none, `tuple` as the piece answers
+    /// it: recorded, as [`OpenRun::tuple`] records one.
+    pub fn tuple(&mut self, tuple: &RunTuple, row: std::result::Result<RunRow<'_>, Unwritten>) {
+        let Ok(row) = row else {
+            self.short = true;
+            return;
+        };
+        let recorder = if self.first.is_none() { &mut self.head } else { &mut self.rest };
+        recorder.run_row((tuple.offset, tuple.place, row.fields), row.raw, row.refused);
+    }
+
+    /// **A statement of the piece ends**, `end` as the piece answers it: its
+    /// first kept for [`OpenRun::absorb`] to end, and each after it ended
+    /// as [`OpenRun::statement_end`] ends one, but for a refusal it raises,
+    /// the first of which is held.
+    pub fn statement_end(&mut self, end: &StatementEnd) {
+        if self.first.is_none() {
+            self.first = Some(*end);
+            return;
+        }
+        if !end.read {
+            self.short = true;
+            self.rest.forget_statement();
+            return;
+        }
+        let raised = self.rest.end_piece_statement(end.line, end.vertical_tab);
+        self.raised = self.raised.take().or(raised);
     }
 }
 
