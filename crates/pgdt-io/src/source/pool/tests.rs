@@ -190,6 +190,36 @@ fn a_permitted_wait_takes_a_slot_rather_than_allocating() {
     assert_eq!(pool.charged(), 0, "every charge is discharged when its buffer returns");
 }
 
+/// An instrumented binary counts the wait above under the pool's kind, with
+/// its length, and an acquisition granted no wait as uncharged: what `KD202`'s
+/// count reads. Counted as differences, the reading being the process's.
+#[cfg(feature = "introspect")]
+#[test]
+fn an_instrumented_wait_is_counted_under_its_pool() {
+    use pgdt_core::instrument::{SlotPool, slot_reading};
+    let unit = 1 << 20;
+    let pool = Arc::new(BufferPool::of_blocks());
+    pool.hint(unit);
+    pool.set_limits(unit, POOL_DEPTH);
+    let before = slot_reading(SlotPool::Block);
+
+    drop(pool.obtain(unit));
+    pool.set_policy(WaitPolicy::MayWait);
+    let held = pool.obtain(unit);
+    let waiting = Arc::clone(&pool);
+    let second = std::thread::spawn(move || drop(waiting.obtain(unit)));
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    drop(held);
+    second.join().unwrap();
+
+    let after = slot_reading(SlotPool::Block);
+    assert!(after.uncharged > before.uncharged, "{after:?}");
+    assert!(after.charged >= before.charged + 2, "{after:?}");
+    assert!(after.waited > before.waited, "{after:?}");
+    assert!(after.waited_ns >= before.waited_ns + 40_000_000, "{after:?}");
+    assert!(after.charged_peak >= 1 && after.slots_peak >= 1, "{after:?}");
+}
+
 /// The exemption, and it is stated by permission rather than by any
 /// setting: a loop that grants no wait allocates past the budget instead.
 /// Three buffers at once against a one-slot pool on **one** thread — a

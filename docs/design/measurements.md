@@ -1195,6 +1195,12 @@ each block past it by its allocating stack and reads, at each moment a held
 line's draw is first admitted or returned, which of them hold resident pages,
 live or freed — what mimalloc keeps of a freed block until its purge, which
 nothing else here attributes to a call stack (`crates/pgdt/src/introspect/blocks.rs`).
+**And it counts what a buffer pool keeps waiting**: each kind of pool's
+acquisitions, those charged a slot, those that waited for one and for how
+long, over the span it was charged in — off-CPU time no sampling profile sees,
+which `measure.py --slot-recipe` prints the sequence reading over
+`parallel-scan-throughput`'s plain legs
+([`../status/deficiencies.md`](../status/deficiencies.md), `KD202`).
 
 **One built instrument times rather than counts**: under
 `datafusion-cli-pgdump`'s own `introspect` feature, which `pgdt`'s turns on,

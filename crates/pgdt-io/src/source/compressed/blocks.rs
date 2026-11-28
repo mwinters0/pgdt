@@ -287,7 +287,7 @@ impl BlockCache {
             return None;
         }
         let unit = usize::try_from(unit).ok()?;
-        let pool = Arc::new(BufferPool::default());
+        let pool = Arc::new(BufferPool::of_blocks());
         pool.hint(unit);
         Some(BlockCache { unit, pool, retention: Mutex::new(Retention::default()) })
     }

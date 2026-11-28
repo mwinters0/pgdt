@@ -122,9 +122,10 @@ the gate is blind").
 - **pgdt-core** — `instrument/`: the hooks every crate calls, one child a
   concern — statistics attribution, evaluation timing, block decodes, the
   factor a query planned, the moments a held line's draw is admitted and
-  returned — with what an instrumented binary reads of it.
-- **pgdt** — `introspect.rs`: what the process says about its memory and the
-  factor its query planned, in an `introspect` build alone; `introspect/blocks.rs`
+  returned, a buffer pool's waits for a slot — with what an instrumented
+  binary reads of it.
+- **pgdt** — `introspect.rs`: what the process says about its memory, the
+  factor its query planned and its pools' slot waits, in an `introspect` build alone; `introspect/blocks.rs`
   its block tracker, the large blocks resident at each of those moments.
 - **peak-rss** — `main.rs`: the peak resident set the measurement harness reads.
 - **count-instructions** — `main.rs`: the user-space instructions
@@ -729,8 +730,8 @@ sittings differenced.
 
 ## Instruments outside the register
 
-What is not a figure: a profile, a heap recording, a callgrind count and the
-koji run printed rather than run, and a change's instructions counted against
+What is not a figure: a profile, a heap recording, a callgrind count, a slot
+count and the koji run printed rather than run, and a change's instructions counted against
 its parent ([`roadmap.md`](roadmap.md), "Attribution is introspective; only
 the gate is blind"; [`decisions.md`](decisions.md), "D108").
 

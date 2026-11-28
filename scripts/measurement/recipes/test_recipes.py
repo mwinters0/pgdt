@@ -14,6 +14,7 @@ from measurement.recipes import callgrind
 from measurement.recipes import heaptrack
 from measurement.recipes import koji
 from measurement.recipes import profile
+from measurement.recipes import slots
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
@@ -29,6 +30,7 @@ class ReadingsContained(unittest.TestCase):
             "profile": profile.profile_recipe(cfg),
             "heaptrack": heaptrack.heaptrack_recipe(cfg),
             "callgrind": callgrind.callgrind_recipe(cfg),
+            "slots": slots.slot_recipe(cfg),
             **{f"koji wrap={w}": koji.koji_recipe(cfg, "pgdt-koji", w, 8) for w in (False, True)},
         }
         for name, recipe in recipes.items():

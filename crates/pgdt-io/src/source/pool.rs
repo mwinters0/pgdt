@@ -46,7 +46,8 @@ use super::WaitPolicy;
 // in `BufferPool::obtain` on a slot the budget paid for: an `INSERT` run's
 // pieces read warm gain to four and none past
 // (`docs/design/measurements.md`, "What a second scan worker buys, and where
-// the plain path stops"). No count of those waits is taken. **(b) owned by
+// the plain path stops"). An instrumented binary counts those waits
+// (`measure.py --slot-recipe`); no count has been read. **(b) owned by
 // P8**; the depth following the readers, as the block pool's does
 // (`DecodeBudget::apportion`), would change what `POOL_DEPTH` is.
 pub(crate) const POOL_DEPTH: usize = 4;
@@ -154,6 +155,10 @@ pub(crate) struct BufferPool {
     /// changes between the read and the wait cannot leave a charge unmatched —
     /// the charge is carried by the buffer, not re-derived at release.
     policy: AtomicUsize,
+    /// Which kind of pool an instrumented binary counts this one's
+    /// acquisitions under ([`BufferPool::obtain`]).
+    #[cfg(feature = "introspect")]
+    role: pgdt_core::instrument::SlotPool,
 }
 
 /// What a [`BufferPool`] holds under its lock.
@@ -181,11 +186,26 @@ impl Default for BufferPool {
             reserved: AtomicUsize::new(0),
             hinted: AtomicUsize::new(0),
             policy: AtomicUsize::new(WaitPolicy::NeverWait as usize),
+            #[cfg(feature = "introspect")]
+            role: pgdt_core::instrument::SlotPool::Chunk,
         }
     }
 }
 
 impl BufferPool {
+    /// A block-decoding source's block pool: the default pool, but for the
+    /// kind an instrumented binary counts it under.
+    pub(super) fn of_blocks() -> Self {
+        #[cfg(feature = "introspect")]
+        {
+            Self { role: pgdt_core::instrument::SlotPool::Block, ..Self::default() }
+        }
+        #[cfg(not(feature = "introspect"))]
+        {
+            Self::default()
+        }
+    }
+
     /// The smallest free buffer that fits `len`, or a fresh allocation —
     /// taken under the guard [`BufferPool::obtain`] is already holding, so
     /// that a waiting acquisition's wait and its take are one critical
@@ -216,10 +236,16 @@ impl BufferPool {
     ///
     /// **The wait is safe only because a waiting loop holds one buffer** —
     /// the promise [`ByteRangeSource::hint_wait_policy`](crate::ByteRangeSource::hint_wait_policy) documents.
+    ///
+    /// An instrumented binary counts each acquisition, each wait and its
+    /// length (`pgdt_core::instrument::SlotReading`).
     pub(super) fn obtain(self: &Arc<Self>, len: usize) -> PooledBuffer {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let charged = self.policy() == WaitPolicy::MayWait;
         if charged {
+            #[cfg(feature = "introspect")]
+            let wait = (state.charged >= self.slots())
+                .then(|| pgdt_core::internal::slot_wait_began(self.role));
             // Re-read the ceiling every pass: `set_limits` may raise it while
             // this holder waits, and a wait against a stale number would
             // outlast the condition that caused it.
@@ -227,6 +253,16 @@ impl BufferPool {
                 state = self.returned.wait(state).unwrap_or_else(|e| e.into_inner());
             }
             state.charged += 1;
+            #[cfg(feature = "introspect")]
+            {
+                if let Some(wait) = wait {
+                    wait.ended();
+                }
+                pgdt_core::internal::slot_charged(self.role, state.charged, self.slots());
+            }
+        } else {
+            #[cfg(feature = "introspect")]
+            pgdt_core::internal::slot_uncharged(self.role);
         }
         let buf = Self::pick(&mut state, len);
         drop(state);

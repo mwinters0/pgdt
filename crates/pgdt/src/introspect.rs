@@ -66,6 +66,13 @@
 //!   beside its line per byte of it, or `none` where no plan held anything
 //!   that grows with its line (`docs/design/decisions.md`, "D154"); absent
 //!   where none was planned.
+//! * **`slots_<pool>_*`** — for each kind of buffer pool, chunk or block,
+//!   that handed out a buffer: how many were taken granted no wait, how many
+//!   were charged a slot, how many of those waited for one and for how long
+//!   in all, the most waiting and the most charged at once, the most slots
+//!   the pool seated, and the span from its first charge to its last, over
+//!   which the time waited is how many stood idle on average
+//!   (`pgdt_core::instrument::SlotReading`; `KD202`).
 //! * **`blocks_*`** — where `PGDT_INTROSPECT_BLOCKS_FROM` states a size: each
 //!   Rust heap block at least that size, live or freed, whose pages are resident at each
 //!   moment a held line's draw is first admitted or returned, named by the
@@ -361,6 +368,9 @@ mod enabled {
         out.push_str(&format!("live_peak_bytes={}\n", PEAK.load(Ordering::Relaxed)));
         push_statistics(&mut out);
         push_factor(&mut out);
+        for pool in pgdt_core::instrument::SlotPool::ALL {
+            out.push_str(&slot_lines(pool, pgdt_core::instrument::slot_reading(pool)));
+        }
         out.push_str(SCOPE_NOTE);
         out.push_str("mimalloc_scope=rust-heap\n");
         push_mimalloc(&mut out);
@@ -382,6 +392,30 @@ mod enabled {
             Some(None) => "planned_factor=none\n".to_string(),
             Some(Some((held, per))) => format!("planned_factor={held}/{per}\n"),
         }
+    }
+
+    /// `pool`'s `slots_*` lines: nothing where it handed out no buffer.
+    pub(super) fn slot_lines(
+        pool: pgdt_core::instrument::SlotPool,
+        reading: pgdt_core::instrument::SlotReading,
+    ) -> String {
+        if reading.uncharged == 0 && reading.charged == 0 {
+            return String::new();
+        }
+        let name = pool.name();
+        [
+            ("uncharged", reading.uncharged),
+            ("charged", reading.charged),
+            ("waited", reading.waited),
+            ("waited_ns", reading.waited_ns),
+            ("waiting_peak", reading.waiting_peak),
+            ("charged_peak", reading.charged_peak),
+            ("slots_peak", reading.slots_peak),
+            ("span_ns", reading.span_ns),
+        ]
+        .iter()
+        .map(|(key, value)| format!("slots_{name}_{key}={value}\n"))
+        .collect()
     }
 
     /// What the three scopes mean, in the report itself rather than only in
@@ -654,6 +688,22 @@ mod instrumented_tests {
         assert_eq!(planned_factor_line(None), "");
         assert_eq!(planned_factor_line(Some(None)), "planned_factor=none\n");
         assert_eq!(planned_factor_line(Some(Some((161, 16)))), "planned_factor=161/16\n");
+    }
+
+    /// A pool's slot reading is one `key=value` line a term, and none where
+    /// the pool handed out nothing.
+    #[test]
+    fn a_pool_s_slot_reading_is_one_line_a_term() {
+        use super::enabled::slot_lines;
+        use pgdt_core::instrument::{SlotPool, SlotReading};
+        assert_eq!(slot_lines(SlotPool::Chunk, SlotReading::default()), "");
+        let reading = SlotReading { charged: 9, waited: 5, waited_ns: 70, ..Default::default() };
+        let text = slot_lines(SlotPool::Chunk, reading);
+        assert_eq!(text.lines().count(), 8, "{text}");
+        assert!(text.contains("slots_chunk_charged=9\n"), "{text}");
+        assert!(text.contains("slots_chunk_waited=5\n"), "{text}");
+        assert!(text.contains("slots_chunk_waited_ns=70\n"), "{text}");
+        assert!(text.lines().all(|l| l.starts_with("slots_chunk_")), "{text}");
     }
 
     /// The note explaining the two scopes must not itself parse as a reading:

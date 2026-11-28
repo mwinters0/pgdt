@@ -98,9 +98,8 @@ CALL_GRAPH = "--call-graph fp --user-callchains"
 #: shape is profiled at one worker**, and the plain `parse`'s loss past four
 #: (D25, unseparated) is not profiled: its suspect, a fused worker waiting on
 #: a `POOL_DEPTH` slot, is off-CPU, where an on-CPU `perf record` sees
-#: nothing, so its attribution would be an introspective counter of time
-#: blocked on the pool, and nothing consumes one while D2 recommends one
-#: plain worker.
+#: nothing, so its attribution is the introspective count of time blocked on
+#: the pool, `--slot-recipe`'s (`slots.py`).
 PROFILE_SHAPES: tuple[str, ...] = (
     "parse",
     f"{shapes.STATISTICS_FAMILY}data-rss",
