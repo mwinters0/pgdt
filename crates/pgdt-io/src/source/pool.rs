@@ -24,12 +24,14 @@ use super::WaitPolicy;
 /// than only a read chunk.
 ///
 /// **It is also the floor under a stated worker count**, not a second number
-/// beside it: a block pool of one makes eviction drain before every decode and
-/// stops pooling exactly when a caller is holding a block. Neither depth is
-/// measured against what block retention buys a seeking query.
+/// beside it ([`Seats::depth`]): a block pool of one makes eviction drain
+/// before every decode and stops pooling exactly when a caller is holding a
+/// block, and a plain chunk pool of fewer than the replay retains drops what
+/// it would reuse. Neither depth is measured against what block retention
+/// buys a seeking query.
 // Deficiency register: `deficiency: KD54` — a replay batch pins every chunk
-// its rows came from, so a batch of rows wider than a chunk over `POOL_DEPTH`
-// pins more chunks than the free list keeps: at its flush the rest are
+// its rows came from, so a batch of rows wider than a chunk over the pool's
+// depth pins more chunks than the free list keeps: at its flush the rest are
 // dropped ([`BufferPool::release`]), and the reads after it allocate
 // `vec![0u8; len]` afresh ([`BufferPool::pick`]), the zeroing a `memset`
 // under mimalloc. The costing input's profiles find a third of the off leg's
@@ -38,20 +40,79 @@ use super::WaitPolicy;
 // query"). **(c) unowned**; promoted by a figure pricing the zeroing or a
 // phase taking up query-path memory, the fix being a depth that follows what
 // a batch retains, which the budget then has to bill (`KD24`).
-//
-// `deficiency: KD202` — a plain source's chunk pool seats this many chunks
-// whatever readers its arrangement bills (`BufferPool::slots`), and a reader
-// holds its chunk while it scans it (`ChunkedRunPiece::read_chunk` lets the
-// one before go only at its next read), so above four readers the rest wait
-// in `BufferPool::obtain` on a slot the budget paid for: an `INSERT` run's
-// pieces read warm gain to four and none past
-// (`docs/design/measurements.md`, "What a second scan worker buys, and where
-// the plain path stops"), and the waits an instrumented binary counts
-// (`measure.py --slot-recipe`) account the flat rows past four (same
-// section). **(b) owned by P8**: `8.18` has the depth follow the readers
-// still reading, `POOL_DEPTH` its floor, as the block pool's does
-// (`DecodeBudget::apportion`).
 pub(crate) const POOL_DEPTH: usize = 4;
+
+/// The readers a pool seats: those its source was announced
+/// ([`ByteRangeSource::hint_parallelism`](crate::ByteRangeSource::hint_parallelism)),
+/// less those parked now ([`ByteRangeSource::hint_parked`](crate::ByteRangeSource::hint_parked)).
+///
+/// **A pool whose readers each hold one buffer while they read is that many
+/// deep**, [`POOL_DEPTH`] its floor ([`Seats::depth`]): a compressed source's
+/// block pool, one retained block a reader, and a plain source's chunk pool,
+/// one chunk a reader scanning it, where a pool held at [`POOL_DEPTH`] would
+/// keep the readers past it waiting on a slot the budget paid for
+/// (`docs/design/decisions.md`, "D4", "D162").
+///
+/// The two counts are stored apart and read without a lock, as
+/// [`BufferPool::set_limits`]'s two numbers are: a park racing an
+/// announcement can seat one reader stale, which costs a wait or a kept
+/// buffer and never a hang, the floor being at least one slot and every
+/// charged buffer coming back.
+// Deficiency register: `deficiency: KD202` — a plain source's chunk pool held
+// at `POOL_DEPTH` kept a mapping pass's readers past four waiting in
+// `BufferPool::obtain` on a slot the budget paid for, a reader holding its
+// chunk while it scans it (`ChunkedRunPiece::read_chunk` lets it go before
+// its next read), and the waits an instrumented binary counts
+// (`measure.py --slot-recipe`) accounted the warm `INSERT` column's flat rows
+// past four (`docs/design/measurements.md`, "What a second scan worker buys,
+// and where the plain path stops"). `LocalFileSource` now seats every reader
+// announced; whether any reader past four still waits is unread until that
+// count is re-read on the commit seating them. **(b) owned by P8**: `8.18`.
+#[derive(Debug)]
+pub(super) struct Seats {
+    /// The readers announced — one until a count is.
+    jobs: AtomicUsize,
+    /// How many of them are parked now.
+    parked: AtomicUsize,
+}
+
+impl Default for Seats {
+    fn default() -> Self {
+        Self { jobs: AtomicUsize::new(1), parked: AtomicUsize::new(0) }
+    }
+}
+
+impl Seats {
+    /// The readers a caller's [`Parallelism`] announces.
+    pub(super) fn announce(&self, parallelism: Parallelism) {
+        self.jobs.store(parallelism.jobs(), Ordering::Relaxed);
+    }
+
+    /// One reader parks (`true`) or a parked one resumes (`false`); a resume
+    /// past every park counts nothing.
+    pub(super) fn park(&self, parked: bool) {
+        match parked {
+            true => self.parked.fetch_add(1, Ordering::Relaxed),
+            false => self
+                .parked
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)))
+                .unwrap_or(0),
+        };
+    }
+
+    /// How many are parked now.
+    #[cfg(test)]
+    pub(super) fn parked(&self) -> usize {
+        self.parked.load(Ordering::Relaxed)
+    }
+
+    /// The depth a pool seating them takes: [`POOL_DEPTH`] or the readers
+    /// still reading, whichever is more.
+    pub(super) fn depth(&self) -> usize {
+        let jobs = self.jobs.load(Ordering::Relaxed);
+        POOL_DEPTH.max(jobs.saturating_sub(self.parked.load(Ordering::Relaxed)))
+    }
+}
 
 /// The largest buffer worth keeping, in bytes, for a length nobody has
 /// announced as a read size.
@@ -123,9 +184,11 @@ pub(crate) struct BufferPool {
     /// `Relaxed` for the same reason [`BufferPool::hinted`] is.
     budget: AtomicUsize,
     /// The ceiling on the free list in slots, whatever the budget affords:
-    /// [`POOL_DEPTH`], which every chunk pool keeps whatever count is
-    /// announced, and which [`DecodeBudget::apportion`](crate::source::compressed::blocks::DecodeBudget::apportion) raises on the block pool
-    /// alone to one slot per announced reader still reading above it.
+    /// [`POOL_DEPTH`], which a compressed source's chunk pool keeps whatever
+    /// count is announced, and which a pool seating its readers raises to one
+    /// slot per announced reader still reading above it ([`Seats::depth`]):
+    /// a block pool ([`DecodeBudget::apportion`](crate::source::compressed::blocks::DecodeBudget::apportion))
+    /// and a plain source's chunk pool (`LocalFileSource::hint_parallelism`).
     depth: AtomicUsize,
     /// How many of [`BufferPool::slots`] are held by a holder outside the free
     /// list — `0` for every pool but [`BlockCache`](crate::source::compressed::blocks::BlockCache)'s, whose retained blocks
@@ -353,12 +416,19 @@ impl BufferPool {
         self.returned.notify_all();
     }
 
+    /// State the slot ceiling alone, under the budget already stated: a
+    /// reader parking or resuming moves the depth a pool seating its readers
+    /// takes and nothing else (`docs/design/decisions.md`, "D162").
+    pub(super) fn set_depth(&self, depth: usize) {
+        self.set_limits(self.budget(), depth);
+    }
+
     /// How many free buffers this pool holds: its depth where the budget
     /// affords it, fewer where a slot is large, never zero.
     ///
     /// **This is what makes the pool block-capable.** At the default chunk it
-    /// is [`POOL_DEPTH`]; at a decoded xz block over half the pool's budget, it
-    /// is one.
+    /// is its depth, [`POOL_DEPTH`] or the readers it seats; at a decoded xz
+    /// block over half the pool's budget, it is one.
     pub(super) fn slots(&self) -> usize {
         let depth = self.depth.load(Ordering::Relaxed).max(1);
         (self.budget() / self.slot_bytes()).clamp(1, depth)

@@ -149,9 +149,9 @@ class ParallelFigures(unittest.TestCase):
         self.assertEqual(shapes.PARALLEL_JOBS[0], shapes.PARALLEL_BASELINE)
 
     def test_the_range_runs_past_the_plain_path_ceiling(self):
-        # `POOL_DEPTH` clamps the chunk pool to four slots, so a fifth fused
-        # worker on a plain source waits. A table stopping at four would leave a
-        # reader to infer the scan stopped scaling.
+        # Four is `POOL_DEPTH`, the plain chunk pool's floor and the count the
+        # parallel paths are tuned against; a table stopping there would leave
+        # a reader to infer the scan stopped scaling.
         self.assertGreater(shapes.PARALLEL_JOBS[-1], 4)
         self.assertIn(4, shapes.PARALLEL_JOBS)
 

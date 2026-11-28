@@ -312,6 +312,6 @@ fn a_parked_reader_under_the_pool_depth_gives_back_its_last_block() {
     budget.hint_parked(false);
     budget.hint_parked(false);
     budget.hint_parked(true);
-    assert_eq!(budget.parked.load(Ordering::Relaxed), 1, "an unmatched resume counts nothing");
+    assert_eq!(budget.seats.parked(), 1, "an unmatched resume counts nothing");
     assert_eq!(cache.pool.slots(), POOL_DEPTH);
 }

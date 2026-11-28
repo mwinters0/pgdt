@@ -33,8 +33,9 @@ Options:
                                         escape hatch for a device unlike those, not a knob with a
                                         win behind it. A raised value keeps its buffer pooling and
                                         costs memory instead: the read path holds four buffers of
-                                        whatever size you ask for, or what `--memory` leaves for
-                                        read buffers, whichever is fewer
+                                        whatever size you ask for, or one per worker on a plain file
+                                        read by more, or what `--memory` leaves for read buffers,
+                                        whichever is fewer
       --statistics-level <LEVELS>       How much to record of each table: a level for every table,
                                         `data` (the default) or `metadata`, then comma-separated
                                         overrides naming a table (`schema.table`, or a bare `table`

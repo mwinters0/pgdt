@@ -162,7 +162,7 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-io/src/source/compressed/blocks.rs`.
 
 - **KD25** — the plain source bills `PLAIN_PARTITION_CHUNKS` chunks a reader,
-  capped at `POOL_MAX_BYTES`, where the path holds `POOL_DEPTH` chunks flat,
+  capped at `POOL_MAX_BYTES`, where the path holds one chunk a reader,
   and recommends no per-reader memory at all, so plain readers are bounded by
   a charge describing nothing held, and above a budget of that bill times
   `jobs` not at all. **(c) unowned**; promoted by a reading of a parallel
@@ -240,7 +240,8 @@ than reading as a phase nobody has sliced.
 
 - **KD54** — a query's replay keeps every chunk a batch's views point into
   until the batch flushes or its reader parks, and the read pool keeps
-  `POOL_DEPTH` of them, so a batch spanning more chunks drops the rest and the
+  `POOL_DEPTH` of them, or a plain source one a sub-stream past that, so a
+  batch spanning more chunks drops the rest and the
   reads after it zero fresh buffers — a third of the costing row's off-leg user cycles, under mimalloc.
   **(c) unowned**; promoted by a figure pricing the zeroing or a phase taking
   up query-path memory. Detail: `crates/pgdt-io/src/source/pool.rs`.
@@ -680,9 +681,8 @@ than reading as a phase nobody has sliced.
   run where these terms alone pass its allowance. Detail:
   `crates/pgdt-dump/src/scan/run.rs`.
 
-- **KD202** — a plain source's chunk pool seats `POOL_DEPTH` chunks whatever
-  readers its arrangement bills, and a reader holds its chunk while it scans
-  it, so above four readers the rest wait for a slot the budget paid for,
-  which holds a mapping pass's plain rows past four flat. **(b) owned by
-  P8**: `8.18` seats the readers billed. Detail:
-  `crates/pgdt-io/src/source/pool.rs`.
+- **KD202** — a mapping pass's plain rows past four readers read flat, which
+  `measure.py --slot-recipe` put on readers waiting for a plain source's four
+  chunk slots; the pool now seats every reader announced, and no count has
+  read whether any still waits. **(b) owned by P8**: `8.18`'s count, re-read on
+  its commit. Detail: `crates/pgdt-io/src/source/pool.rs`.

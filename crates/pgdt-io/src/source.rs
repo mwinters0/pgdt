@@ -251,9 +251,9 @@ pub trait ByteRangeSource: Send + Sync {
     /// [`ParkedReader`], whose drop is the resume.
     ///
     /// **Advisory, and it defaults to doing nothing**, which is right for a
-    /// source whose pools no reader count sizes — a plain file's chunk pool,
-    /// a reader's chunk being the read it dropped. A compressed source gives
-    /// back the parked reader's share of its retained blocks at once, and
+    /// source whose pools no reader count sizes. A plain file takes the
+    /// parked reader's seat off its chunk pool's depth, and a compressed
+    /// source gives back its share of the retained blocks, each at once, and
     /// moves nothing else: the budget announced, and with it which arm a read
     /// takes, stand (`docs/design/decisions.md`, "D162"). **A source stating a
     /// `WorkerMemory` implements it**, or a park's `Terms` credit bytes its
@@ -499,7 +499,8 @@ impl std::fmt::Debug for ParkedReader<'_> {
 /// **Raising it costs memory, not pooling.** Every read loop announces the
 /// size it is about to repeat ([`crate::ByteRangeSource::hint_read_size`]), so
 /// a chunk of any size is kept and reused by the local source's buffer pool.
-/// What a larger chunk costs is the pool holding four buffers of it, or the
+/// What a larger chunk costs is the pool holding four buffers of it, or one a
+/// reader on a plain file read by more ([`crate::LocalFileSource`]), or the
 /// caller's stated memory budget's worth ([`crate::Parallelism`], defaulting
 /// to [`crate::DEFAULT_MEMORY_BUDGET`]), whichever is fewer, and never fewer
 /// than one — the slot count

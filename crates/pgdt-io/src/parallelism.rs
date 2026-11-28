@@ -173,8 +173,8 @@ impl WorkerMemory {
 /// **Three mechanisms read it, and only the third spawns.** `memory_bytes`
 /// sizes both pools in a source and decides whether a compressed source can
 /// afford to decode a whole block (`docs/design/decisions.md`, "D15"); `jobs`
-/// sets the block pool's depth, `POOL_DEPTH` or the readers still reading
-/// if more, and — capped by what the bytes afford — how many
+/// sets the block pool's depth and a plain file's chunk pool's, `POOL_DEPTH`
+/// or the readers still reading if more, and — capped by what the bytes afford — how many
 /// sub-streams a partitioned replay is cut into
 /// (`pgdt_query::Table::plan`), a ceiling rather than a request. The
 /// third is `pgdt_mapping::interior::scan_region`

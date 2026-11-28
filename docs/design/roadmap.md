@@ -135,7 +135,7 @@ rather than in a phase doc because they outlived the phases that produced them.
 
 **Tune the parallel paths against four workers, and check twenty-four has not
 been made worse per worker.** Four is the count that survives moving between
-machines — it is what `POOL_DEPTH` delivers on a plain source, what the koji
+machines — it is `POOL_DEPTH`, the floor of every pool's depth, what the koji
 verification ran its parallel leg at, and a plausible allocation almost
 anywhere — so it is the target a future optimization pass aims at. A dev
 machine with twenty-four hardware threads is not something later work may

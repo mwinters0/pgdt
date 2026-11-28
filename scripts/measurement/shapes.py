@@ -365,11 +365,11 @@ GZPASS_BUDGET = 4 << 30
 #: 24 is every hardware thread.
 #:
 #: **The range deliberately runs past the count a plain source delivers.**
-#: `POOL_DEPTH` clamps `BufferPool::slots()` to four and the interior split
-#: grants `MayWait`, so a fifth fused worker on a plain file waits; the rows
-#: above four keep that arrangement in the table. What the wait costs them is
-#: not separated from anything else they pay (`docs/design/decisions.md`,
-#: "D25").
+#: A plain `parse` leg's leader runs no more readers than `PARSE_READER_CAP`
+#: states, so the rows above it keep that arrangement in the table; its chunk
+#: pool seats each reader it announces, `POOL_DEPTH` the floor, and the
+#: interior split grants `MayWait`, so a reader waits only for a slot the
+#: budget does not afford (`docs/design/decisions.md`, "D4", "D5").
 PARALLEL_JOBS: tuple[int, ...] = (1, 2, 4, 8, 12, 16, 24)
 
 #: The row every other parallel row is a ratio against: `--jobs 1`, which the

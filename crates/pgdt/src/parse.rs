@@ -55,8 +55,9 @@ pub(crate) struct ParseArgs {
     /// difference on the other two — so this is a tuning escape hatch for a
     /// device unlike those, not a knob with a win behind it. A raised
     /// value keeps its buffer pooling and costs memory instead: the read
-    /// path holds four buffers of whatever size you ask for, or what
-    /// `--memory` leaves for read buffers, whichever is fewer.
+    /// path holds four buffers of whatever size you ask for, or one per
+    /// worker on a plain file read by more, or what `--memory` leaves for
+    /// read buffers, whichever is fewer.
     #[arg(long, value_name = "BYTES", value_parser = parse_chunk_size)]
     chunk_size: Option<usize>,
     /// How much to record of each table: a level for every table, `data`

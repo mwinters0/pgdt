@@ -380,10 +380,10 @@ def _reader_note() -> str:
     Read off `shapes.PARSE_READER_CAP`, as `_substream_note` is off its
     dict, so the paragraph cannot assert a clamp the renderer did not print."""
     tail = (
-        "`POOL_DEPTH` clamps the chunk pool to four slots and the interior split lets a "
-        "reader wait for one, so a fifth reader on a plain source waits. What that wait "
-        "costs the rows above four is not separated from anything else they pay "
-        '(`docs/design/decisions.md`, "D25").\n\n'
+        "A plain source's chunk pool seats every reader announced, `POOL_DEPTH` its "
+        "floor, and the interior split lets a reader wait for a slot, so a reader waits "
+        "only for one the budget does not afford "
+        '(`docs/design/decisions.md`, "D4", "D5").\n\n'
     )
     if not shapes.PARSE_READER_CAP:
         return "**A plain leg's count is what is asked for, not what is delivered.** " + tail

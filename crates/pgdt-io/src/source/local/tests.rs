@@ -1,3 +1,6 @@
+use std::time::Duration;
+
+use crate::source::pool::POOL_DEPTH;
 use crate::test_support::*;
 use crate::*;
 
@@ -61,19 +64,81 @@ fn a_serial_budget_sizes_the_source_it_is_announced_to() {
     assert_eq!(source.pool.slots(), POOL_DEPTH, "stating nothing keeps the default depth");
 }
 
-/// A plain file has one read unit, so the stated budget sizes its free
-/// list and the worker count does not — a chunk buffer is held only until
-/// one read's bytes are dropped, where a retained block is kept.
+/// **A plain file seats the readers announced, `POOL_DEPTH` its floor, where
+/// the budget affords them** (`docs/design/decisions.md`, "D4"): a mapping
+/// pass's reader holds one chunk while it scans it, so a pool held at
+/// `POOL_DEPTH` keeps the readers past it waiting on a slot the budget paid
+/// for, and below it the depth is the replay's.
 #[test]
-fn a_plain_source_takes_the_budget_and_not_the_worker_count() {
+fn a_plain_source_seats_the_readers_announced_where_the_budget_affords_them() {
     let (_file, source) = source_of(b"0123456789abcdef");
     source.hint_read_size(1 << 20);
     assert_eq!(source.pool.slots(), POOL_DEPTH);
 
+    source.hint_parallelism(Parallelism::workers(8, 64 << 20));
+    assert_eq!(source.pool.slots(), 8, "a slot a reader");
+    source.hint_parallelism(Parallelism::workers(2, 64 << 20));
+    assert_eq!(source.pool.slots(), POOL_DEPTH, "the replay's depth the floor");
     source.hint_parallelism(Parallelism::workers(16, 2 << 20));
     assert_eq!(source.pool.slots(), 2, "the stated budget binds");
     source.hint_parallelism(Parallelism::default());
-    assert_eq!(source.pool.slots(), POOL_DEPTH, "the default states no number");
+    assert_eq!(source.pool.slots(), POOL_DEPTH, "the default announces one reader");
+}
+
+/// **A parked reader's seat comes off the depth, the free chunks over it
+/// dropped at once, and resuming puts it back** (`docs/design/decisions.md`,
+/// "D162"); the budget stands, the depth never falls under `POOL_DEPTH`, and
+/// a resume past every park counts nothing.
+#[test]
+fn a_parked_plain_reader_gives_back_its_seat_and_takes_it_again() {
+    let chunk = 1 << 20;
+    let (_file, source) = source_of(b"0123456789abcdef");
+    source.hint_read_size(chunk);
+    source.hint_parallelism(Parallelism::workers(8, 64 << 20));
+    (0..8).for_each(|_| source.pool.give(vec![0u8; chunk]));
+    assert_eq!(source.pool.free_len(), 8);
+
+    (0..3).for_each(|_| source.hint_parked(true));
+    assert_eq!(source.pool.slots(), 5, "the five readers still reading");
+    assert_eq!(source.pool.free_len(), 5, "the parked readers' chunks dropped as they park");
+    (0..2).for_each(|_| source.hint_parked(true));
+    assert_eq!(source.pool.slots(), POOL_DEPTH, "never under the floor");
+
+    (0..5).for_each(|_| source.hint_parked(false));
+    assert_eq!(source.pool.slots(), 8, "resumed, the seats are back");
+    source.hint_parked(false);
+    source.hint_parked(true);
+    assert_eq!(source.pool.slots(), 7, "an unmatched resume counts nothing");
+
+    source.hint_parallelism(Parallelism::workers(8, 6 * chunk as u64));
+    assert_eq!(source.pool.slots(), 6, "the stated budget binds");
+    source.hint_parked(false);
+    assert_eq!(source.pool.slots(), 6, "and a resume does not lift it");
+}
+
+/// **Eight readers announced each hold a chunk under a granted wait, none
+/// waiting**, and a ninth waits for one of theirs: the pool's slots bound
+/// what is outstanding at the readers' count, not at `POOL_DEPTH`
+/// (`docs/design/decisions.md`, "D5").
+#[tokio::test]
+async fn eight_readers_announced_each_hold_a_chunk_without_waiting() {
+    let (_file, source) = source_of(&[7u8; 128]);
+    source.hint_read_size(8);
+    source.hint_parallelism(Parallelism::workers(8, 64 << 20));
+    source.hint_wait_policy(WaitPolicy::MayWait);
+    let mut held = Vec::new();
+    for reader in 0..8u64 {
+        let read = tokio::time::timeout(Duration::from_secs(10), source.read_range(reader * 8, 8));
+        held.push(read.await.expect("a reader announced is seated").unwrap());
+    }
+    assert_eq!(source.pool.charged(), 8);
+
+    let ninth = tokio::time::timeout(Duration::from_millis(150), source.read_range(64, 8));
+    assert!(ninth.await.is_err(), "a reader past those announced waits for a slot");
+    drop(held);
+    let tenth = tokio::time::timeout(Duration::from_secs(10), source.read_range(72, 8));
+    assert_eq!(&tenth.await.expect("a released slot seats it").unwrap()[..], &[7u8; 8]);
+    source.hint_wait_policy(WaitPolicy::NeverWait);
 }
 
 /// The policy reaches the pool through the trait method, which is the only

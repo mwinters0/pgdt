@@ -15,7 +15,7 @@ use pgdt_core::{Error, Result};
 use crate::parallelism::Parallelism;
 use crate::partition::Partitioning;
 
-use super::pool::{BufferPool, POOL_DEPTH, POOL_MAX_BYTES, PooledBuffer, budget_bytes};
+use super::pool::{BufferPool, POOL_MAX_BYTES, PooledBuffer, Seats, budget_bytes};
 use super::{ByteRangeSource, Extent, WaitPolicy};
 
 /// How many read chunks a plain file's partition holds
@@ -65,13 +65,21 @@ pub struct LocalFileSource {
     path: PathBuf,
     file: Arc<std::fs::File>,
     pool: Arc<BufferPool>,
+    /// The readers the pool's depth seats
+    /// ([`LocalFileSource::hint_parallelism`]).
+    seats: Seats,
 }
 
 impl LocalFileSource {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
         let file = std::fs::File::open(&path).map_err(dump_failure(OPEN_DUMP, &path))?;
-        Ok(Self { path, file: Arc::new(file), pool: Arc::new(BufferPool::default()) })
+        Ok(Self {
+            path,
+            file: Arc::new(file),
+            pool: Arc::new(BufferPool::default()),
+            seats: Seats::default(),
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -153,39 +161,45 @@ impl ByteRangeSource for LocalFileSource {
     ///
     /// **It is the cut size, and not what a partition holds.**
     /// `pgdt_mapping::interior::scan_region` reads a [`PartitionRead::Chunked`](crate::PartitionRead::Chunked)
-    /// piece one announced chunk at a time and the interior split caps what is
-    /// outstanding at `BufferPool::slots`, so this source holds
-    /// `POOL_DEPTH` chunks flat in the reader count while
+    /// piece one announced chunk at a time, waiting for a slot where it
+    /// granted the wait, so this source holds a chunk a reader, `POOL_DEPTH`
+    /// at the fewest ([`LocalFileSource::hint_parallelism`]), while
     /// [`Partitioning::partition_bytes`] bills `PLAIN_PARTITION_CHUNKS` of
     /// them per reader (`docs/design/decisions.md`, "D4").
     // Deficiency register: `deficiency: KD25` — so plain readers are bounded
-    // by a charge describing nothing the path holds: the bill grows with the
-    // count while what is held is flat at `POOL_DEPTH` chunks, and above a
-    // budget of that bill times `jobs` nothing bounds them at all. **(c) unowned.** Closing it means billing the pool's real depth and
-    // recommending what a reader costs, which parks plain readers by that cost,
-    // so this source must then give its pool back as one parks (`hint_parked`)
-    // or the ledger lends bytes still resident (`docs/design/decisions.md`,
-    // "D162", "D163"); a reading of a parallel plain scan on a real device is
-    // what reopens it.
+    // by a charge describing nothing the path holds: the bill is
+    // `PLAIN_PARTITION_CHUNKS` chunks a reader while what is held is one, and
+    // above a budget of that bill times `jobs` nothing bounds them at all.
+    // **(c) unowned.** Closing it means billing a chunk a reader and
+    // recommending what a reader costs, which parks plain readers by that
+    // cost; this source gives its seat back as one parks (`hint_parked`), so
+    // the ledger would lend bytes no longer resident
+    // (`docs/design/decisions.md`, "D162", "D163"); a reading of a parallel
+    // plain scan on a real device is what reopens it.
     fn partitions(&self, _range: Range<u64>) -> Partitioning {
         let chunk = self.pool.slot_bytes();
         let bytes = chunk.saturating_mul(PLAIN_PARTITION_CHUNKS).min(POOL_MAX_BYTES).max(chunk);
         Partitioning::anywhere(bytes as u64)
     }
 
-    /// **The budget sizes the free list; the worker count does not.** This
-    /// source has one read unit, and a chunk buffer is taken by one
-    /// `read_range` and returned when its caller drops the bytes — so what the
-    /// free list has to hold is the
-    /// *replay* path's depth, which is what `POOL_DEPTH` is, and not a
-    /// worker count.
-    ///
-    /// Where the leader schedules concurrent readers over this source, a
-    /// `parse` at `--jobs n` runs `n` fused workers against at most
-    /// `POOL_DEPTH` chunk slots, so above that many the extra workers block for a slot
-    /// rather than allocating.
+    /// **The pool seats the readers announced, `POOL_DEPTH` its floor, where
+    /// the budget affords them** (`Seats::depth`). This source has one read
+    /// unit, and a mapping pass's reader holds one chunk while it scans it,
+    /// so a `parse` at `--jobs n` runs `n` fused workers against `n` chunk
+    /// slots, and a worker blocks for a slot only where the budget affords
+    /// fewer. Below `POOL_DEPTH` readers the depth is the *replay* path's,
+    /// which retains chunks past the read that produced them.
     fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.pool.set_limits(budget_bytes(parallelism), POOL_DEPTH);
+        self.seats.announce(parallelism);
+        self.pool.set_limits(budget_bytes(parallelism), self.seats.depth());
+    }
+
+    /// **A parked reader's seat comes off the depth**, and the free chunks
+    /// over it are dropped at once; resuming puts it back
+    /// (`docs/design/decisions.md`, "D162"). The budget stands.
+    fn hint_parked(&self, parked: bool) {
+        self.seats.park(parked);
+        self.pool.set_depth(self.seats.depth());
     }
 
     /// **One read unit, so one policy to state.** A loop that permits a wait

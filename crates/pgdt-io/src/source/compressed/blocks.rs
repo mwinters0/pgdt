@@ -16,7 +16,7 @@ use crate::memory::DEFAULT_MEMORY_BUDGET;
 use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::{PartitionRead, Partitioning, RetainedUnit};
 use crate::source::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
-use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer, budget_bytes};
+use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer, Seats, budget_bytes};
 
 use super::{Codec, piece_of, short_read};
 
@@ -467,17 +467,13 @@ pub(crate) struct DecodeBudget {
     /// either order, and [`DecodeBudget::apportion`] recomputes from this on both
     /// announcements.
     budget: AtomicUsize,
-    /// The worker ceiling the caller stated — 1 until one is announced. Less
-    /// the readers parked, it is the **block** pool's depth past
-    /// [`POOL_DEPTH`]: one retained block per concurrent reader,
-    /// where a chunk buffer is taken by one read and returned when its bytes
-    /// are dropped, and wants the replay path's depth instead
-    /// (`LocalFileSource::hint_parallelism`).
-    jobs: AtomicUsize,
-    /// How many of those readers are parked now
-    /// ([`DecodeBudget::hint_parked`]): the block pool's depth is that of the
-    /// readers still reading.
-    parked: AtomicUsize,
+    /// The worker ceiling the caller stated, and how many of those readers
+    /// are parked now ([`DecodeBudget::hint_parked`]): the **block** pool's
+    /// depth is the readers still reading past [`POOL_DEPTH`], one retained
+    /// block per concurrent reader. The chunk pool's is not: a chunk buffer
+    /// here is taken by one read and returned when its bytes are dropped, and
+    /// keeps the replay path's depth.
+    seats: Seats,
 }
 
 impl DecodeBudget {
@@ -495,8 +491,7 @@ impl DecodeBudget {
             blocks: BlockCache::for_unit(largest_unit).map(Arc::new),
             decode_bytes,
             budget: AtomicUsize::new(DEFAULT_MEMORY_BUDGET as usize),
-            jobs: AtomicUsize::new(1),
-            parked: AtomicUsize::new(0),
+            seats: Seats::default(),
         };
         budget.apportion();
         budget
@@ -521,8 +516,6 @@ impl DecodeBudget {
     /// ([`DecodeBudget::hint_parked`]).
     fn apportion(&self) {
         let budget = self.budget.load(Ordering::Relaxed);
-        let jobs = self.jobs.load(Ordering::Relaxed).max(1);
-        let reading = jobs.saturating_sub(self.parked.load(Ordering::Relaxed)).max(1);
         self.pool.set_limits(budget, POOL_DEPTH);
         if let Some(blocks) = &self.blocks {
             // One retained block per concurrent reader, and never fewer than
@@ -531,7 +524,7 @@ impl DecodeBudget {
             // block. That argues for a shallower floor; this is
             // `POOL_DEPTH`'s, inherited.
             //
-            // **`jobs` here is the count the caller *announced*, not the count
+            // **The count seated is the one the caller *announced*, not the count
             // `worker_count` then delivers.** They agree under
             // discovery and diverge where a stated `--jobs` outruns a stated
             // budget.
@@ -550,7 +543,7 @@ impl DecodeBudget {
             // fewer than it affords.
             blocks
                 .pool
-                .set_limits(budget.saturating_sub(self.pool.held_bytes()), POOL_DEPTH.max(reading));
+                .set_limits(budget.saturating_sub(self.pool.held_bytes()), self.seats.depth());
         }
     }
 
@@ -659,7 +652,7 @@ impl DecodeBudget {
     /// rather than exceeded by a slot the pool floors at one.
     pub(super) fn hint_parallelism(&self, parallelism: Parallelism) {
         self.budget.store(budget_bytes(parallelism), Ordering::Relaxed);
-        self.jobs.store(parallelism.jobs(), Ordering::Relaxed);
+        self.seats.announce(parallelism);
         self.apportion();
     }
 
@@ -678,13 +671,7 @@ impl DecodeBudget {
     /// its depth, which no reader count sizes; a parked reader's chunk is the
     /// read it dropped.
     pub(super) fn hint_parked(&self, parked: bool) {
-        match parked {
-            true => self.parked.fetch_add(1, Ordering::Relaxed),
-            false => self
-                .parked
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)))
-                .unwrap_or(0),
-        };
+        self.seats.park(parked);
         self.apportion();
         if parked && let Some(blocks) = &self.blocks {
             blocks.give_back();

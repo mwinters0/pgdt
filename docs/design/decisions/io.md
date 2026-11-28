@@ -128,13 +128,14 @@ at the run's start, its earliest line all run long. Code: `draw_absorbing`, `Sca
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
 A reader parks holding no read (`ParkedReader`, `hint_parked`), and its source sizes its pools for the readers still
-reading: a compressed source's block-pool depth is theirs, its retained blocks drained to one below it at the park, and
-any pool's free buffers over a lowered limit dropped then. Why: a ledger lending a parked reader's term needs its bytes
-gone now, not at the next decode. Rejected: re-announcing a smaller `Parallelism`, which moves the budget `block_path`
-and the cut read mid-run; a chunk pool shrinking per reader, its depth flat in the count (`KD24`); a count the pass
+reading (`Seats`): a compressed source's block-pool depth and a plain source's chunk-pool depth are theirs, retained
+blocks drained to one below it at the park, and any pool's free buffers over a lowered limit dropped then. Why: a
+ledger lending a parked reader's term needs its bytes gone now, not at the next decode. Rejected: re-announcing a
+smaller `Parallelism`, which moves the budget `block_path` and the cut read mid-run; a compressed source's chunk pool
+shrinking per reader, its depth flat in the count, its readers seated by the block pool (`KD24`); a count the pass
 sets, which concurrent parkers overwrite; giving up its carry, a line under its chunk term sitting in a buffer the
-per-worker term bills. Code: `DecodeBudget::hint_parked`, `BlockCache::give_back`. Evidence: `blocks/tests.rs`,
-`pool/tests.rs`.
+per-worker term bills. Code: `DecodeBudget::hint_parked`, `LocalFileSource::hint_parked`, `BlockCache::give_back`.
+Evidence: `blocks/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 A reader stands before absorbing a read, a sub-stream aside as it yields. Where lines and statistics hold past the room,
@@ -150,8 +151,12 @@ never asking one holding rows, admitting a line past the room; crediting an unsc
 ### D4 A budget is solved against a source's cost, never divided by it
 `WorkerMemory` carries a per-worker term and a shared pool term (`affords`, `at`): the block pool's retention list is
 flat below `POOL_DEPTH` and a unit per reader above, which no scalar expresses. `BufferPool` is bounded in bytes,
-floored at one slot; a unit the budget cannot hold is refused, never shrunk (`BlockCache::affordable`). Evidence:
-`reserve`, `parallel-peak-rss`.
+floored at one slot; a unit the budget cannot hold is refused, never shrunk (`BlockCache::affordable`). A pool each of
+whose readers holds one buffer while it reads seats them (`Seats::depth`): a block pool and a plain source's chunk
+pool are `POOL_DEPTH` or the readers still reading deep, a compressed source's chunk pool `POOL_DEPTH`, its readers
+seated by the block pool. Rejected: a plain chunk pool held at `POOL_DEPTH`, its readers past four waiting on slots
+the budget affords (`measure.py --slot-recipe`); capping plain mapping readers at the slots, which builds that
+ceiling in. Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
 
 ### D5 A wait is a permission the read loop grants
 `NeverWait` is the default and allocates past the budget. Only `interior::scan_region` grants `MayWait`, restoring it on
