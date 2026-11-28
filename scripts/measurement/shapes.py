@@ -465,6 +465,32 @@ PARALLEL_SCAN_PREBUILT = "dfcli-query-typed-prebuilt"
 #: measures has to be restated rather than footnoted.
 PARALLEL_BUDGET = 2 << 30
 
+#: The readers the leader actually runs on a plain `parse` leg of
+#: `parallel-scan-throughput`, keyed by input — `pgdt_mapping`'s
+#: `interior::arrange`, `worker_count` over the source's advice — **where it
+#: runs fewer than the row asks for inside `PARALLEL_JOBS`**; a leg absent
+#: from this dict is never cut short there. The row states it per cell, as
+#: `figures.parallel.QUERY_SUBSTREAM_CAP`'s do, and **every run is held to
+#: it** (`figures.parallel.parse_reader_problems`): a row above the cap must
+#: say `scan arrangement` at the cap, and every other row of a `parse` leg
+#: must say nothing.
+#:
+#: **Hand-computed, for `QUERY_SUBSTREAM_CAP`'s reason**, and here rather
+#: than beside it so a dry run's stand-in reports it (`figures.stand_ins`),
+#: against the arithmetic it names:
+#:  plain:   the source recommends nothing, so `fit` hands it
+#:           `DEFAULT_MEMORY_BUDGET` whatever is stated
+#:           (`docs/design/decisions.md`, "D83") — `64 MiB`. Its
+#:           advice bills a reader `PLAIN_PARTITION_CHUNKS` read chunks,
+#:           capped at `POOL_MAX_BYTES` — `8 MiB` at the shipped `1 MiB`
+#:           chunk — so `affords(64 MiB, n) = min(n, 8)`: **eight** on every
+#:           row above eight. A `COPY` block's interior and an `INSERT` run's
+#:           are both cut by `arrange` (`docs/design/decisions.md`,
+#:           "D199"), so both plain inputs land on it.
+#:  `.xz`:   solved against the stated budget, `QUERY_SUBSTREAM_CAP`'s
+#:           twenty-nine, past the top of the axis, so no entry.
+PARSE_READER_CAP: dict[str, int] = {"control": 8, "insert_run": 8}
+
 #: The fixed room the two `parallel-*` figures' containers hold *above* the
 #: budget they state: the decoder dictionaries, the batches in flight and the
 #: allocator's retention, none of which the stated budget covers.

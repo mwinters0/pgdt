@@ -411,8 +411,9 @@ for _kind in long_lines.KINDS:
 
 #: The `INSERT` run's inputs, which `--count-pair` and `--profile-recipe`
 #: read a run's mapping pass over: `insert_run`, the scan-throughput
-#: figures' run of one statement a line, and `insert_held`, where a unit past
-#: its chunk is joined a line at a time (`docs/design/decisions.md`, "D173").
+#: figures' and `parallel-scan-throughput`'s run of one statement a line,
+#: and `insert_held`, where a unit past its chunk is joined a line at a time
+#: (`docs/design/decisions.md`, "D173").
 #: No `COPY` input reaches the scanner's run state or the tuple reader
 #: (`KD9`), and no figure reads `insert_held`, D173 reopening on a profile
 #: (`figures/test_register.py`, `test_every_defined_input_is_consumed`).

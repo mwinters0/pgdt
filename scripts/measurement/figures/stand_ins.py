@@ -55,7 +55,14 @@ def dynamic_filter(spec: RunSpec, digest: bytes) -> StandIn:
 def parallel_scan(spec: RunSpec, digest: bytes) -> StandIn:
     """One answer for every provider leg (`PARALLEL_SCAN`, whose prefix the
     prebuilt family's shares), which `parallel_answer_problems` refuses
-    otherwise."""
+    otherwise; and for a `parse` leg, the readers `PARSE_READER_CAP` says its
+    leader ran short of the count, which `parse_reader_problems` holds it to."""
+    if spec.command.startswith("parse-jobs-"):
+        jobs = int(spec.command.rpartition("-")[2])
+        cap = shapes.PARSE_READER_CAP.get(spec.input, jobs)
+        if cap >= jobs:
+            return NOTHING
+        return StandIn({"arranged_jobs": str(cap), "arranged_asked": str(jobs)})
     if not spec.command.startswith(shapes.PARALLEL_SCAN):
         return NOTHING
     return StandIn(

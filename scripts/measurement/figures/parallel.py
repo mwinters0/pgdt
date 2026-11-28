@@ -4,6 +4,7 @@ worker count."""
 from __future__ import annotations
 
 from typing import Mapping
+from typing import Sequence
 from typing import TYPE_CHECKING
 
 import generate_perf_data as perf
@@ -21,12 +22,18 @@ if TYPE_CHECKING:
     from measurement.timing import Session
 
 
-#: The partition counts `parallel-scan-throughput`'s cold-NVMe leg is taken at:
-#: the first three of `PARALLEL_JOBS`. **The regime test admits no more**
-#: (`measurements.md`, "Scan throughput by input shape"): the warm typed scan's
-#: demand approaches the NVMe's floor at two partitions and passes it at four,
-#: so every row above four would read the device a second time.
+#: The throughput figure's id, which its legs' readings are keyed under.
+FIGURE = "parallel-scan-throughput"
+
+#: The counts `parallel-scan-throughput`'s cold-NVMe legs are taken at: the
+#: first three of `PARALLEL_JOBS`. **The regime test admits no more**
+#: (`measurements.md`, "Scan throughput by input shape"): the warm typed
+#: scan's demand approaches the NVMe's floor at two partitions and passes it
+#: at four, and an `INSERT` run's `parse`, a fraction of the floor at one
+#: worker, passes it by four if its pieces scale, so every row above four
+#: would read the device a second time.
 PARALLEL_NVME_JOBS: tuple[int, ...] = (1, 2, 4)
+
 
 #: The sub-stream count a provider leg of `parallel-scan-throughput` actually
 #: gets from `PARALLEL_BUDGET`, keyed by input — `worker_count`'s
@@ -112,37 +119,88 @@ PARALLEL_LEGS: tuple[tuple[str, str, str], ...] = (
 #: `xz-decode-scaling` could not do (its koji leg is a prefix of a file nothing
 #: here generates). Dividing by the *compressed* size instead would state a rate
 #: five times too low under a heading that reads like the plain one's.
-PARALLEL_PLAINTEXT: dict[str, str] = {"control": "control", "control_xz": "control"}
+PARALLEL_PLAINTEXT: dict[str, str] = {
+    "control": "control",
+    "control_xz": "control",
+    "insert_run": "insert_run",
+}
 
-#: `parallel-scan-throughput`'s fifth column: the plain typed provider scan
-#: again, every rep cold off the NVMe, at `PARALLEL_NVME_JOBS`. **The one leg
-#: the regime test admits on a real device** (`measurements.md`, "Scan
-#: throughput by input shape"): a compressed leg never reaches either SSD's
-#: floor, and `parse` is past both at one worker. Its cache is built ahead of
-#: the sweep (`PARALLEL_SCAN_PREBUILT`).
-PARALLEL_NVME_LEG: tuple[str, str, str] = (
-    "control",
-    shapes.PARALLEL_SCAN_PREBUILT,
-    "Plain, typed provider scan, cold on the NVMe",
+#: `parallel-scan-throughput`'s fifth column: `pgdt parse` over the `INSERT`
+#: shape, whose run the leader reads in pieces at any `--jobs` above one
+#: (`docs/design/decisions.md`, "D199"). **A third input, not a third axis**:
+#: it crosses neither of `PARALLEL_LEGS`' two, being plain and a `parse`, and
+#: is read against its own one-job row like every leg. It is
+#: `scan-throughput-warm`'s `INSERT` row under a stated count, so that figure
+#: and its siblings keep reading a run serially (`shapes.SWEEP_JOBS`).
+PARALLEL_INSERT_LEG: tuple[str, str, str] = ("insert_run", "parse", "`INSERT` run, `parse`")
+
+#: Every warm leg, in the table's column order.
+PARALLEL_WARM_LEGS: tuple[tuple[str, str, str], ...] = (*PARALLEL_LEGS, PARALLEL_INSERT_LEG)
+
+#: `parallel-scan-throughput`'s cold columns, every rep cold off the NVMe at
+#: `PARALLEL_NVME_JOBS`: **the two legs the regime test admits on a real
+#: device** (`measurements.md`, "Scan throughput by input shape"). A
+#: compressed leg never reaches either SSD's floor and a `COPY` block's
+#: `parse` is past both at one worker; the plain typed provider scan and an
+#: `INSERT` run's `parse` approach the NVMe's floor from below. The provider's
+#: cache is built ahead of the sweep (`PARALLEL_SCAN_PREBUILT`); the `parse`
+#: reads the dump alone.
+PARALLEL_NVME_LEGS: tuple[tuple[str, str, str], ...] = (
+    ("control", shapes.PARALLEL_SCAN_PREBUILT, "Plain, typed provider scan, cold on the NVMe"),
+    ("insert_run", "parse", "`INSERT` run, `parse`, cold on the NVMe"),
 )
+
+#: The regimes the two sets of columns are read in.
+WARM, COLD = "warm-parallel", "cold-nvme-parallel"
+
+
+def _unit(family: str) -> str:
+    """A row label's unit: partitions for a provider leg, jobs for `parse`."""
+    return "p" if family.startswith(shapes.PARALLEL_SCAN) else "j"
 
 
 def _parallel_specs() -> list[runspec.RunSpec]:
-    inp, family, label = PARALLEL_NVME_LEG
-    return [
-        runspec.RunSpec(
-            "dfcli" if family == shapes.PARALLEL_SCAN else "pgdt",
-            inp,
-            f"{family}-jobs-{jobs}",
-            "warm-parallel",
-            f"{label}, {jobs}{'p' if family == shapes.PARALLEL_SCAN else 'j'}",
+    def spec(inp: str, family: str, label: str, regime: str, jobs: int) -> runspec.RunSpec:
+        binary = "dfcli" if family.startswith(shapes.PARALLEL_SCAN) else "pgdt"
+        return runspec.RunSpec(
+            binary, inp, f"{family}-jobs-{jobs}", regime, f"{label}, {jobs}{_unit(family)}"
         )
-        for inp, family, label in PARALLEL_LEGS
+
+    return [
+        spec(inp, family, label, WARM, jobs)
+        for inp, family, label in PARALLEL_WARM_LEGS
         for jobs in shapes.PARALLEL_JOBS
     ] + [
-        runspec.RunSpec("dfcli", inp, f"{family}-jobs-{jobs}", "cold-nvme-parallel", f"{label}, {jobs}p")
+        spec(inp, family, label, COLD, jobs)
+        for inp, family, label in PARALLEL_NVME_LEGS
         for jobs in PARALLEL_NVME_JOBS
     ]
+
+
+def parse_reader_problems(
+    specs: Sequence[runspec.RunSpec], reported: Mapping[str, Mapping[str, str]]
+) -> list[str]:
+    """Why a `parse` leg of `parallel-scan-throughput` did not run the readers
+    its cells state, keyed by each spec's `RunSpec.key`.
+
+    **A row above its input's `shapes.PARSE_READER_CAP` must say `scan
+    arrangement` at the cap**, asked its own count; **every other `parse` row must say
+    nothing**, its leader having run every reader asked for. So the
+    hand-computed cap is held to what each run said, and a cell states no
+    count the run contradicted."""
+    bad = []
+    for spec in specs:
+        if spec.binary != "pgdt":
+            continue
+        jobs = int(spec.command.rpartition("-jobs-")[2])
+        want = min(jobs, shapes.PARSE_READER_CAP.get(spec.input, jobs))
+        said = reported.get(spec.key(FIGURE), {})
+        got = (said.get("arranged_jobs"), said.get("arranged_asked"))
+        expected = (str(want), str(jobs)) if want < jobs else (None, None)
+        if got != expected:
+            ran = "every reader asked for" if got == (None, None) else f"{got[0]} of {got[1]}"
+            bad.append(f"{spec.label}: the leader ran {ran}, where the cells state {want}")
+    return bad
 
 
 def parallel_answer_problems(reported: Mapping[str, Mapping[str, str]]) -> list[str]:
@@ -166,9 +224,9 @@ def parallel_answer_problems(reported: Mapping[str, Mapping[str, str]]) -> list[
 
 
 def run_parallel_scan_throughput(session: Session) -> str:
-    """Wall clock against the worker count, over four legs of one 3.00 GiB
-    plaintext: `pgdt parse` at each `--jobs`, and the provider's typed scan at
-    each `target_partitions`.
+    """Wall clock against the worker count, over five warm legs of two 3.00 GiB
+    plaintexts and two cold ones: `pgdt parse` at each `--jobs`, and the
+    provider's typed scan at each `target_partitions`.
 
     **Every cell is read against the one-job cell of its own leg**, which is
     both the figure's content — what the second worker through the twenty-fourth
@@ -176,20 +234,21 @@ def run_parallel_scan_throughput(session: Session) -> str:
     that occupies every hardware thread being busy by construction, so what
     stands in for the gate is that a machine busy with someone else's work moves
     a leg's whole column and leaves the ratio (`CONTENTION_LIMITS`). It is also
-    why two programs may share a table: no cell is read against another
-    leg's.
+    why two programs, and the two inputs' two warm sweeps (`Figure.warm_groups`),
+    may share a table: no cell is read against another leg's.
 
     **The baseline row is the serial path, not a pool of one.** `--jobs 1` is
     `Parallelism::Serial` carrying the same stated allowance as every other row,
     so a compressed leg's first row is one block-decoding reader rather than the
-    streaming fallback. That serial path is the arrangement this project ships,
-    which is what makes it the right denominator.
+    streaming fallback, and an `INSERT` leg's reads its run whole. That serial
+    path is the arrangement this project ships, which is what makes it the
+    right denominator.
 
     **Five reps**, for `xz-decode-scaling`'s reason: the increments that matter
     are between adjacent counts near the top of the curve, where three reps
     leave the ordering ambiguous.
     """
-    figure = "parallel-scan-throughput"
+    figure = FIGURE
     specs = _parallel_specs()
     session.prebuild(specs)
     session.sweep(figure, specs, session.cfg.reps(5))
@@ -202,52 +261,51 @@ def run_parallel_scan_throughput(session: Session) -> str:
     )
     if problems:
         raise RuntimeError(f"{figure} does not price one answer: " + "; ".join(problems))
+    problems = parse_reader_problems(specs, session.reported)
+    if problems:
+        raise RuntimeError(f"{figure} states readers its runs did not run: " + "; ".join(problems))
 
-    by_leg: dict[tuple[str, str], dict[int, list[float]]] = {}
+    by_leg: dict[tuple[str, str, str], dict[int, list[float]]] = {}
     for spec in specs:
         family, _, jobs = spec.command.rpartition("-jobs-")
-        by_leg.setdefault((spec.input, family), {})[int(jobs)] = session.get(figure, spec)
+        by_leg.setdefault((spec.input, family, spec.regime), {})[int(jobs)] = session.get(figure, spec)
 
+    columns = [(*leg, WARM) for leg in PARALLEL_WARM_LEGS] + [(*leg, COLD) for leg in PARALLEL_NVME_LEGS]
     rows = []
     for jobs in shapes.PARALLEL_JOBS:
         cells = [str(jobs) + (" *(serial)*" if jobs == shapes.PARALLEL_BASELINE else "")]
-        for inp, family, _ in (*PARALLEL_LEGS, PARALLEL_NVME_LEG):
-            values = by_leg[(inp, family)].get(jobs)
+        for inp, family, _, regime in columns:
+            leg = by_leg[(inp, family, regime)]
+            values = leg.get(jobs)
             if values is None:
-                # The cold leg's rows stop where the regime test does
+                # A cold leg's rows stop where the regime test does
                 # (`PARALLEL_NVME_JOBS`).
                 cells.append("—")
                 continue
-            got, base = formatting.median(values), formatting.median(by_leg[(inp, family)][shapes.PARALLEL_BASELINE])
-            nbytes = staging.file_size(
-                session.cfg,
-                session.input_path(PARALLEL_PLAINTEXT[inp], "warm-parallel"),
-                PARALLEL_PLAINTEXT[inp],
-            )
+            got, base = formatting.median(values), formatting.median(leg[shapes.PARALLEL_BASELINE])
+            nbytes = session.input_size(PARALLEL_PLAINTEXT[inp], WARM)
             cell = f"{formatting.fmt_median_spread(values)} · {formatting.fmt_rate(nbytes, got)} · {base / got:.2f}×"
             # A budget clamp is not `POOL_DEPTH`'s to footnote once — see
-            # `QUERY_SUBSTREAM_CAP`. A provider leg the budget clamps inside
-            # the axis states, on every row above four, the count it actually
-            # planned, so a reader never has to ask whether a given cell is
-            # the label or the ceiling; a leg absent from that dict is never
-            # clamped and carries nothing.
+            # `QUERY_SUBSTREAM_CAP` and `shapes.PARSE_READER_CAP`. A leg the
+            # budget clamps inside the axis states, on every row above its cap, the
+            # count it actually ran, so a reader never has to ask whether a
+            # given cell is the label or the ceiling; a leg absent from those
+            # dicts is never clamped and carries nothing.
             if family == shapes.PARALLEL_SCAN and jobs > 4 and inp in QUERY_SUBSTREAM_CAP:
                 achieved = min(jobs, QUERY_SUBSTREAM_CAP[inp])
                 cell += f" · {achieved} sub-stream{'s' if achieved != 1 else ''}"
+            if family == "parse" and jobs > shapes.PARSE_READER_CAP.get(inp, jobs):
+                cell += f" · {shapes.PARSE_READER_CAP[inp]} readers"
             cells.append(cell)
         rows.append(cells)
     table = formatting.md_table(
-        [
-            "`--jobs` · `target_partitions`",
-            *(label for _, _, label in (*PARALLEL_LEGS, PARALLEL_NVME_LEG)),
-        ],
+        ["`--jobs` · `target_partitions`", *(label for _, _, label, _ in columns)],
         rows,
     )
 
-    plain = staging.file_size(session.cfg, session.input_path("control", "warm-parallel"), "control")
-    compressed = staging.file_size(
-        session.cfg, session.input_path("control_xz", "warm-parallel"), "control_xz"
-    )
+    plain = session.input_size("control", WARM)
+    compressed = session.input_size("control_xz", WARM)
+    insert = session.input_size("insert_run", WARM)
     allowance = memory_model.stated_allowance(shapes.PARALLEL_BUDGET)
     notes = (
         "\n\nEach cell is wall clock, the plaintext rate it implies, and the speedup over that "
@@ -255,6 +313,15 @@ def run_parallel_scan_throughput(session: Session) -> str:
         f"{formatting._fmt_bytes(plain)} of plaintext the plain legs read directly "
         f"({formatting._fmt_bytes(compressed)} on disk, {plain / compressed:.2f}×), so every rate is per "
         "the same bytes.\n\n"
+        "**The `INSERT` legs are `pgdt parse` over another plaintext**, "
+        f"{formatting._fmt_bytes(insert)} holding one table as a run of `INSERT` statements — "
+        "`scan-throughput-warm`'s `INSERT` row at a stated count. Above one worker the leader "
+        "reads the run in pieces, each guessed from the first line at or past its cut that "
+        "opens a statement or a tuple and settled in file order, a refuted one read again "
+        '(`docs/design/decisions.md`, "D199"); at one it reads the run whole, as a parse '
+        'stating no `--jobs` does over a plain file (`docs/design/decisions.md`, "D2"). Its '
+        "warm leg is swept on its own, the tmpfs budget not holding both plaintexts at once, "
+        "and no cell is read across the two sweeps.\n\n"
         "**The `parse` legs run `pgdt parse` at `--jobs` N; the provider legs run "
         f"`pgdt sql -c` at `{shapes.DFCLI_PARTITIONS}=N`**, the session's "
         "`target_partitions`, which the provider plans a scan's sub-streams against and "
@@ -280,26 +347,22 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "carrying it, as is a provider scan planned at one partition, so an `.xz` leg's "
         "one-worker row is one block-decoding reader rather than the streaming fallback, and "
         "that serial path is what a speedup is a speedup over.\n\n"
-        "**A plain leg's count is what is asked for, not what is delivered.** "
-        "`POOL_DEPTH` clamps the chunk pool to four slots and the interior split lets a "
-        "worker wait for one, so a fifth fused worker on a plain source waits. What that "
-        "wait costs the rows above four is not separated from anything else they pay "
-        '(`docs/design/decisions.md`, "D25").\n\n'
+        + _reader_note()
         + _substream_note()
         + "Each provider leg, at every count, reads a cache one untimed `pgdt parse` stating "
         f"`{shapes.GATHER_STATISTICS}` wrote beside the dump in the same container, where `--source` "
-        "looks for it — but the cold leg below — so its reading carries decoding that cache "
+        "looks for it — but the cold one below — so its reading carries decoding that cache "
         "whole, statistics included, and no mapping pass, and its filter rules out no row "
         "group.\n\n"
-        "**The last column is the plain typed provider scan again, every rep cold off the "
-        f"NVMe** (`cold-nvme-parallel`), at {', '.join(map(str, PARALLEL_NVME_JOBS))} "
-        "partitions: the one leg the regime test admits on a real device (\"Scan throughput "
-        "by input shape\"), each row read against its own one-partition row, and the device's "
-        "floor being `scan-throughput-nvme`'s `dd`. The page cache is dropped before every "
-        "rep, and the cache it reads is written by the same untimed `parse` once a sitting, "
-        "in a container of its own, and mounted read-only beside the dump, so the dump and "
-        "the cache both come off the device inside the timer. Every other column reads "
-        "tmpfs.\n\n"
+        "**The last two columns are the plain typed provider scan and the `INSERT` `parse` "
+        f"again, every rep cold off the NVMe** (`cold-nvme-parallel`), at "
+        f"{', '.join(map(str, PARALLEL_NVME_JOBS))} workers: the two legs the regime test "
+        "admits on a real device (\"Scan throughput by input shape\"), each row read against "
+        "its own one-worker row, and the device's floor being `scan-throughput-nvme`'s `dd`. "
+        "The page cache is dropped before every rep. The provider's cache is written by the "
+        "same untimed `parse` once a sitting, in a container of its own, and mounted read-only "
+        "beside the dump, so the dump and the cache both come off the device inside the timer; "
+        "the `parse` reads the dump alone. Every other column reads tmpfs.\n\n"
         f"**`PARALLEL_BUDGET` is {formatting._fmt_bytes(shapes.PARALLEL_BUDGET)} so that no `.xz` row is "
         "budget-clamped;** no stated allowance raises a plain source past the library's default "
         'budget (`docs/design/decisions.md`, "D83"), which is the clamp the counts above '
@@ -309,6 +372,32 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "budget would hold the widest `.xz` rows below the twenty-four they are labelled.\n"
     )
     return table + notes + "\n" + prose._per_rep(figure, session, specs)
+
+
+def _reader_note() -> str:
+    """What the plain `parse` columns say about the readers their leader ran.
+
+    Read off `shapes.PARSE_READER_CAP`, as `_substream_note` is off its
+    dict, so the paragraph cannot assert a clamp the renderer did not print."""
+    tail = (
+        "`POOL_DEPTH` clamps the chunk pool to four slots and the interior split lets a "
+        "reader wait for one, so a fifth reader on a plain source waits. What that wait "
+        "costs the rows above four is not separated from anything else they pay "
+        '(`docs/design/decisions.md`, "D25").\n\n'
+    )
+    if not shapes.PARSE_READER_CAP:
+        return "**A plain leg's count is what is asked for, not what is delivered.** " + tail
+    clamped = ", ".join(
+        f"`{count}` over `{inp}`" for inp, count in sorted(shapes.PARSE_READER_CAP.items())
+    )
+    return (
+        "**A plain `parse` leg's readers are solved against the library's default budget**, "
+        "the source recommending no cost, and not against the stated one "
+        '(`docs/design/decisions.md`, "D83"), so the rows above that count state the readers '
+        f"the leader actually ran: {clamped}. Each run said so on its own `scan arrangement` "
+        "line, and every other `parse` row said nothing, its leader having run every reader "
+        "asked for. At any count, " + tail
+    )
 
 
 def _substream_note() -> str:

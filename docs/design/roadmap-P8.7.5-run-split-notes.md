@@ -19,11 +19,10 @@ earned").
   at `shapes.SWEEP_JOBS`, 1 (`scripts/measurement/shapes.py`), so a re-take
   reads the serial path this slice leaves unchanged.
   `parallel-scan-throughput`, the figure with a `--jobs` axis and warm and
-  cold-NVMe legs, reads one `COPY` plaintext and no `INSERT` input
-  (`scripts/measurement/figures/parallel.py`, `PARALLEL_LEGS`), and is the
-  one `8.7.6` gives the `INSERT` shape's legs
+  cold-NVMe legs, is the one `8.7.6` gives the `INSERT` shape's legs
   ([2026-11-28](../status/history/2026-11-28.md), "Decisions reviewed:
-  `8.7.6`'s instrument").
+  `8.7.6`'s instrument";
+  [`8.7.6`'s notes](roadmap-P8.7.6-run-pieces-priced-notes.md)).
 - **The maintainer's quiet-machine confirmation was relayed, not heard**:
   the orchestrating session reported that on 2026-11-27, around 22:00 UTC,
   the maintainer confirmed in that session that the machine was quiet and

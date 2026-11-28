@@ -88,6 +88,29 @@ class Reported(unittest.TestCase):
         self.assertEqual(parsing.parse_reported(""), {})
 
 
+class Arrangement(unittest.TestCase):
+    """The interior split's `scan arrangement` line, which prints only where
+    the leader ran fewer readers than asked."""
+
+    # The line as `tracing`'s formatter prints it: the message, then the
+    # fields in declaration order (a 2026-10-29 log's, under `runs/m255/`).
+    LINE = (
+        '2026-10-29T23:46:16.401Z  INFO scan arrangement jobs=8 asked=12 '
+        'bound_by="budget" would_hold_bytes=100663296\n'
+    )
+
+    def test_it_reads_the_readers_run_and_the_count_asked(self):
+        self.assertEqual(
+            parsing.parse_arrangement("INFO scan started jobs=12\n" + self.LINE),
+            {"arranged_jobs": "8", "arranged_asked": "12"},
+        )
+
+    def test_silence_is_an_empty_report(self):
+        # Every reader asked for was dispatched, or nothing was cut: a table
+        # holds silence to its own count rather than reading one off it.
+        self.assertEqual(parsing.parse_arrangement("INFO scan started jobs=4\n"), {})
+
+
 class OomKillOracle(unittest.TestCase):
     """Telling an OOM kill from any other failure.
 

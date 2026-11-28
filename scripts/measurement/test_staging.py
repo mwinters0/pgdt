@@ -159,6 +159,9 @@ class WarmBound(unittest.TestCase):
             {
                 "scan-throughput-warm": (("control",), ("large_object",), ("insert_run",)),
                 "nested-end-to-end": (("control", "composite"), ("control", "arrays")),
+                # Each plaintext with the legs read over it, the `.xz` its
+                # compression; no cell is read across the two.
+                "parallel-scan-throughput": (("control", "control_xz"), ("insert_run",)),
                 "statistics-gathering": (
                     ("control",), ("arrays",), ("large_object",), ("insert_run",)
                 ),
@@ -400,12 +403,22 @@ class SplitSweep(unittest.TestCase):
     def test_a_spec_no_group_stages_is_an_error(self):
         groups = register.FIGURES_BY_ID["scan-throughput-warm"].staging_groups
         for spec in (
-            runspec.RunSpec("pgdt", "control", "parse", "cold", "off tmpfs"),
+            runspec.RunSpec("pgdt", "arrays", "parse", "cold", "off tmpfs, no group"),
             runspec.RunSpec("pgdt", "arrays", "parse", "warm", "no group"),
+            runspec.RunSpec("pgdt", "insert_run", "parse", "cold", "naming a sweep", sweep=1),
         ):
             with self.subTest(spec=spec.label):
                 with self.assertRaises(ValueError):
                     staging.split_specs("scan-throughput-warm", [spec], groups)
+
+    def test_a_spec_off_tmpfs_is_swept_beside_the_group_staging_its_input(self):
+        # As an unsplit figure's cold legs are swept beside its warm ones: it
+        # reads its own device's copy, and names no group, none staging it.
+        groups = register.FIGURES_BY_ID["scan-throughput-warm"].staging_groups
+        cold = runspec.RunSpec("pgdt", "insert_run", "parse", "cold-nvme", "cold")
+        warm = runspec.RunSpec("pgdt", "insert_run", "parse", "warm", "warm")
+        parts = staging.split_specs("scan-throughput-warm", [warm, cold], groups)
+        self.assertEqual(parts, [(2, [warm, cold])])
 
     def test_each_group_is_staged_before_its_own_reps(self):
         session = self._session()

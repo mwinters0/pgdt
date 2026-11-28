@@ -343,7 +343,11 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
     PREFIX = f"{shapes.PARALLEL_SCAN_PREBUILT}-jobs-"
 
     def _cold(self):
-        return [s for s in parallel._parallel_specs() if s.regime == "cold-nvme-parallel"]
+        return [
+            s
+            for s in parallel._parallel_specs()
+            if s.regime == "cold-nvme-parallel" and s.binary == "dfcli"
+        ]
 
     def _session(self, tmp):
         logged = []
@@ -369,7 +373,27 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
             shapes.PARALLEL_JOBS[: len(parallel.PARALLEL_NVME_JOBS)],
         )
         self.assertEqual(parallel.PARALLEL_NVME_JOBS[-1], 4)
-        self.assertEqual(register.FIGURES_BY_ID[self.FIGURE].nvme_inputs, ("control",))
+        self.assertEqual(
+            register.FIGURES_BY_ID[self.FIGURE].nvme_inputs, ("control", "insert_run")
+        )
+
+    def test_the_insert_leg_is_a_parse_at_the_admitted_counts(self):
+        # The regime test admits the `INSERT` run's `parse` at the provider's
+        # counts; it reads the dump alone, so no builder and no cache.
+        specs = [
+            s
+            for s in parallel._parallel_specs()
+            if s.regime == "cold-nvme-parallel" and s.binary == "pgdt"
+        ]
+        self.assertEqual(
+            [s.command for s in specs], [f"parse-jobs-{n}" for n in parallel.PARALLEL_NVME_JOBS]
+        )
+        self.assertEqual({s.input for s in specs}, {"insert_run"})
+        for spec in specs:
+            with self.subTest(spec=spec.label):
+                script = shapes._script(spec.command)
+                self.assertTrue(script.startswith("time /pgdt parse "))
+                self.assertNotIn("&&", script)
 
     def test_the_regime_drops_the_page_cache_and_reads_the_nvme(self):
         self.assertEqual(
@@ -439,29 +463,146 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
             session.time_run(warm)
             self.assertFalse(any(".pgdt:/dump.sql.pgdt" in m for m in logged), logged)
 
-    def test_the_column_stops_where_the_regime_test_does(self):
-        specs = parallel._parallel_specs()
-        answer = {"result_rows": "1", "result_first": "814362", "result_digest": "ab"}
-        raw = {
-            "readings": {s.key(self.FIGURE): [1.0] * 5 for s in specs},
-            "reported": {s.key(self.FIGURE): answer for s in specs if s.binary == "dfcli"},
-            "input_sizes": {"control": 3221227790, "control_xz": 591190020},
-            "runs": [],
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
-            session.figure_id = self.FIGURE
-            body = parallel.run_parallel_scan_throughput(session)
+    def test_the_columns_stop_where_the_regime_test_does(self):
+        body = render(parallel._parallel_specs())
         rows = [r for r in body.splitlines() if r.startswith("| ")]
-        self.assertTrue(rows[0].rstrip().endswith(f"| {parallel.PARALLEL_NVME_LEG[2]} |"))
+        cold = [label for _, _, label in parallel.PARALLEL_NVME_LEGS]
+        self.assertTrue(rows[0].rstrip().endswith(f"| {' | '.join(cold)} |"))
         for row in rows[2:]:
             cells = [c.strip() for c in row.strip("|").split("|")]
             jobs = int(cells[0].split()[0])
-            with self.subTest(jobs=jobs):
-                if jobs in parallel.PARALLEL_NVME_JOBS:
-                    self.assertIn("MB/s", cells[-1])
-                else:
-                    self.assertEqual(cells[-1], "—")
+            for cell in cells[-len(cold):]:
+                with self.subTest(jobs=jobs):
+                    if jobs in parallel.PARALLEL_NVME_JOBS:
+                        self.assertIn("MB/s", cell)
+                    else:
+                        self.assertEqual(cell, "—")
+
+
+def stated(spec, cap=None) -> dict[str, str]:
+    """What a `parse` leg's run says of its arrangement where it ran the
+    readers `cap` (`PARSE_READER_CAP` by default) states."""
+    cap = shapes.PARSE_READER_CAP if cap is None else cap
+    jobs = int(spec.command.rpartition("-")[2])
+    if jobs <= cap.get(spec.input, jobs):
+        return {}
+    return {"arranged_jobs": str(cap[spec.input]), "arranged_asked": str(jobs)}
+
+
+def render(specs, reported=None) -> str:
+    """`parallel-scan-throughput`'s table over synthetic readings, one per rep
+    of every spec: each provider leg one answer, each `parse` leg reporting
+    the readers its cells state unless `reported` says otherwise."""
+    figure = parallel.FIGURE
+    answer = {"result_rows": "1", "result_first": "814362", "result_digest": "ab"}
+    said = {
+        s.key(figure): answer if s.binary == "dfcli" else stated(s) for s in specs
+    }
+    said.update(reported or {})
+    raw = {
+        "readings": {s.key(figure): [1.0] * 5 for s in specs},
+        "reported": said,
+        "input_sizes": {
+            "control": 3221227790, "control_xz": 591190020, "insert_run": 3221226318,
+        },
+        "runs": [],
+    }  # fmt: skip
+    with tempfile.TemporaryDirectory() as tmp:
+        session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
+        session.figure_id = figure
+        return parallel.run_parallel_scan_throughput(session)
+
+
+class ParseReaders(unittest.TestCase):
+    """A plain `parse` leg's readers: solved against the library's default
+    budget rather than the stated one, so the rows above `PARSE_READER_CAP`
+    run fewer than they are labelled. The cells state it, and every run is
+    held to it by what its own `scan arrangement` line said."""
+
+    def test_the_cap_is_the_default_budget_over_a_plain_readers_bill(self):
+        # `fit` hands a source recommending nothing `DEFAULT_MEMORY_BUDGET`
+        # (`D83`), and `LocalFileSource::partitions` bills a reader
+        # `PLAIN_PARTITION_CHUNKS` chunks up to `POOL_MAX_BYTES`: 8 MiB at the
+        # shipped 1 MiB chunk, eight readers of 64 MiB. `.xz` is solved
+        # against the stated budget and affords past the axis.
+        reader = min(8 * throughput.CHUNK_DEFAULT, 8 * config.MIB)
+        self.assertEqual(memory_model.LIBRARY_DEFAULT_BUDGET // reader, 8)
+        self.assertEqual(shapes.PARSE_READER_CAP, {"control": 8, "insert_run": 8})
+        for cap in shapes.PARSE_READER_CAP.values():
+            self.assertIn(cap, shapes.PARALLEL_JOBS)
+            self.assertLess(cap, shapes.PARALLEL_JOBS[-1])
+
+    def test_the_insert_leg_is_a_plain_parse_at_every_count(self):
+        inp, family, _ = parallel.PARALLEL_INSERT_LEG
+        self.assertEqual((inp, family), ("insert_run", "parse"))
+        self.assertEqual(inputs.INPUTS[inp].suffix, ".sql")
+        self.assertEqual(parallel.PARALLEL_PLAINTEXT[inp], inp)
+        warm = [
+            s.command
+            for s in parallel._parallel_specs()
+            if s.input == inp and s.regime == "warm-parallel"
+        ]
+        self.assertEqual(warm, [f"parse-jobs-{n}" for n in shapes.PARALLEL_JOBS])
+
+    def test_its_warm_sweep_is_its_own(self):
+        # Two plaintexts and the `.xz` do not fit the tmpfs budget together;
+        # no cell is read across the two sweeps, and each cold leg is swept
+        # beside its own input's warm one.
+        fig = register.FIGURES_BY_ID[parallel.FIGURE]
+        self.assertEqual(fig.warm_groups, (("control", "control_xz"), ("insert_run",)))
+        parts = dict(staging.split_specs(fig.id, parallel._parallel_specs(), fig.staging_groups))
+        self.assertEqual({s.input for s in parts[0]}, {"control", "control_xz"})
+        self.assertEqual({s.input for s in parts[1]}, {"insert_run"})
+        self.assertEqual(
+            {s.regime for s in parts[1]}, {"warm-parallel", "cold-nvme-parallel"}
+        )
+
+    def test_the_rows_above_the_cap_state_it_and_no_others(self):
+        body = render(parallel._parallel_specs())
+        rows = [r for r in body.splitlines() if r.startswith("| ")]
+        header = [c.strip() for c in rows[0].strip("|").split("|")]
+        capped = {
+            i
+            for i, c in enumerate(header)
+            if "`parse`" in c and "`.xz`" not in c and "cold" not in c
+        }
+        self.assertEqual(len(capped), 2, header)
+        for row in rows[2:]:
+            cells = [c.strip() for c in row.strip("|").split("|")]
+            jobs = int(cells[0].split()[0])
+            for i, cell in enumerate(cells):
+                with self.subTest(jobs=jobs, column=header[i]):
+                    if i in capped and jobs > 8:
+                        self.assertIn("· 8 readers", cell)
+                    else:
+                        self.assertNotIn("readers", cell)
+        self.assertIn("`8` over `insert_run`", body)
+
+    def test_a_run_that_ran_other_readers_is_refused(self):
+        specs = parallel._parallel_specs()
+        insert = [s for s in specs if s.input == "insert_run" and s.regime == "warm-parallel"]
+        top, low = insert[-1], insert[1]
+        for spec, said in (
+            # Above the cap, silence: every reader asked for ran.
+            (top, {}),
+            # Above the cap, another count.
+            (top, {"arranged_jobs": "4", "arranged_asked": "24"}),
+            # Below it, a shortfall the cells do not state.
+            (low, {"arranged_jobs": "1", "arranged_asked": "2"}),
+        ):
+            with self.subTest(spec=spec.label, said=said):
+                with self.assertRaises(RuntimeError) as caught:
+                    render(specs, {spec.key(parallel.FIGURE): said})
+                self.assertIn(spec.label, str(caught.exception))
+
+    def test_an_xz_parse_row_is_held_to_silence(self):
+        specs = parallel._parallel_specs()
+        xz = next(s for s in specs if s.input == "control_xz" and s.command == "parse-jobs-24")
+        problems = parallel.parse_reader_problems(
+            [xz], {xz.key(parallel.FIGURE): {"arranged_jobs": "20", "arranged_asked": "24"}}
+        )
+        self.assertEqual(len(problems), 1)
+        self.assertEqual(parallel.parse_reader_problems([xz], {}), [])
 
 
 class SubstreamAnnotationLandsOnTheRightColumn(unittest.TestCase):
@@ -482,24 +623,10 @@ class SubstreamAnnotationLandsOnTheRightColumn(unittest.TestCase):
     CAP = {"control": 14}
 
     def _render(self, cap=None):
-        figure = "parallel-scan-throughput"
-        specs = parallel._parallel_specs()
-        answer = {"result_rows": "1", "result_first": "814362", "result_digest": "ab"}
-        raw = {
-            "readings": {s.key(figure): [1.0, 1.0, 1.0, 1.0, 1.0] for s in specs},
-            "reported": {s.key(figure): answer for s in specs if s.binary == "dfcli"},
-            "input_sizes": {"control": 3221227790, "control_xz": 591190020},
-            "runs": [],
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            session = replay.ReplaySession(
-                config.Config(), raw, Path(tmp), lambda _m: None
-            )
-            session.figure_id = figure
-            with unittest.mock.patch.object(
-                parallel, "QUERY_SUBSTREAM_CAP", self.CAP if cap is None else cap
-            ):
-                return parallel.run_parallel_scan_throughput(session)
+        with unittest.mock.patch.object(
+            parallel, "QUERY_SUBSTREAM_CAP", self.CAP if cap is None else cap
+        ):
+            return render(parallel._parallel_specs())
 
     def test_the_shipped_cap_annotates_the_plain_provider_leg(self):
         # The plain provider leg is clamped to seven sub-streams once the

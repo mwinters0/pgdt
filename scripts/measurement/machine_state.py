@@ -199,7 +199,8 @@ REGIMES: dict[str, Regime] = {
     #: The same NVMe staging and cache drop as `cold-nvme`; what differs is the
     #: contention gate below, the reading occupying several workers by design.
     #: Admitted by the regime test in `measurements.md`, "Scan throughput by
-    #: input shape", for the provider's typed plain scan alone.
+    #: input shape", for the provider's typed plain scan and an `INSERT` run's
+    #: `parse`.
     "cold-nvme-parallel": Regime(area="nvme", drops_caches=True),
 }
 
@@ -282,11 +283,11 @@ def regime_spec(name: str) -> Regime:
 #: nothing, so the choice has to be visible.
 #:
 #: **`cold-nvme-parallel` gates as `warm-parallel` does, on steal alone**, for
-#: the same reason: its legs run the provider at several partitions, so its own
-#: workers are what `cpu_busy_pct` and `psi_cpu_some_pct` would see, and
-#: `cold-nvme`'s 15% would discard a four-partition rep for being the reading.
-#: Its witness is the same too: each cell is read against its leg's
-#: one-partition row of the same sitting.
+#: the same reason: its legs run the provider at several partitions and
+#: `parse` at several workers, so their own workers are what `cpu_busy_pct`
+#: and `psi_cpu_some_pct` would see, and `cold-nvme`'s 15% would discard a
+#: four-worker rep for being the reading. Its witness is the same too: each
+#: cell is read against its leg's one-worker row of the same sitting.
 CONTENTION_LIMITS: dict[str, dict[str, float]] = {
     "cold": {"cpu_busy_pct": 15.0, "psi_cpu_some_pct": 5.0, "cpu_steal_pct": 2.0},
     "cold-nvme": {"cpu_busy_pct": 15.0, "psi_cpu_some_pct": 5.0, "cpu_steal_pct": 2.0},

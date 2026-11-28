@@ -1596,7 +1596,7 @@ say so.
 
 **The SATA SSD is not a parallel regime.** *Rejected: `cold-parallel` legs of
 the two `parallel-*` figures, which are registered `warm-parallel`, and on the
-NVMe one leg of the first.* Applying the test leg by leg answers both devices without a
+NVMe two legs of the first.* Applying the test leg by leg answers both devices without a
 sitting. A **compressed** leg reads `control_xz`'s 563.8 MB while it decodes,
 so its demand is that size over the decode wall in "What a second decode worker
 buys" — 36.3 MB/s at one worker rising to **395 MB/s at twenty-four**, against a
@@ -1605,14 +1605,18 @@ a cold compressed curve is the warm one plus queueing. A **plain** leg is the
 opposite: `parse` runs at 7876 MB/s warm, above every device this project owns,
 and a typed provider scan at 1062 MB/s is already above the SATA floor at one
 partition. On the NVMe the typed provider scan's warm demand is 1968 MB/s at two
-partitions, 0.75 of the 2608 MB/s floor, and 3348 MB/s at four, past it. So the
-test admits a `cold-nvme-parallel` leg of the provider's typed plain scan, and
-the rejection holds for the SATA SSD alone. That leg is
-`parallel-scan-throughput`'s last column, at one, two and four partitions
-("What a second scan worker buys, and where the plain path stops"), and it
-reads the gain at two partitions the test predicts. At four it reads faster
-than the floor, which is one sequential reader's, so what holds it there is
-not known.
+partitions, 0.75 of the 2608 MB/s floor, and 3348 MB/s at four, past it. An
+**`INSERT` run's** `parse`, read in pieces above one worker
+(`docs/design/decisions.md`, "D199"), demands 801 MB/s warm at one,
+`scan-throughput-warm`'s serial row: already past the SATA floor, 0.31 of the
+NVMe's, and past it by four workers if its pieces scale. So the test admits
+`cold-nvme-parallel` legs of the provider's typed plain scan and of an
+`INSERT` run's `parse`, at one, two and four workers, and the rejection holds
+for the SATA SSD alone. They are `parallel-scan-throughput`'s last two columns
+("What a second scan worker buys, and where the plain path stops"). The
+provider's leg reads the gain at two partitions the test predicts; at four it
+reads faster than the floor, which is one sequential reader's, so what holds
+it there is not known.
 
 The device question concurrency *does* raise — whether scattering reads across N
 workers costs a device its sequential advantage — is fatal on rotational media

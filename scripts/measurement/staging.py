@@ -62,19 +62,30 @@ def split_specs(
     A spec is swept in the first group staging its input unless it names a
     later one (`RunSpec.sweep`).
 
-    **A spec a group cannot place is an error**, not a sweep of its own: a
-    split figure reads every input warm, and a spec off tmpfs, over an input
-    no group names, or naming a group that does not stage its input would be
-    measured beside nothing it was declared with. So is a spec naming its
-    first group, which would key one reading two ways."""
+    **A spec off tmpfs is swept beside the group that stages its input warm**,
+    as an unsplit figure's cold legs are swept beside its warm ones
+    (`parallel-scan-throughput`'s): it reads its own device's copy, and the
+    group is the input it was declared with. It names no group, being staged
+    by none.
+
+    **A spec a group cannot place is an error**, not a sweep of its own: one
+    over an input no group names, or naming a group that does not stage its
+    input, would be measured beside nothing it was declared with. So is a
+    spec naming its first group, which would key one reading two ways."""
     parts: list[list[RunSpec]] = [[] for _ in groups]
     for spec in specs:
         homes = [gi for gi, group in enumerate(groups) if spec.input in group]
         where = spec.label or spec.command
-        if machine_state.regime_spec(spec.regime).area != "warm" or not homes:
+        warm = machine_state.regime_spec(spec.regime).area == "warm"
+        if not homes:
             raise ValueError(
                 f"{figure} is split into warm groups, and {where} reads "
                 f"{spec.input!r} in the {spec.regime} regime, which no group stages"
+            )
+        if not warm and spec.sweep is not None:
+            raise ValueError(
+                f"{figure}: {where} reads {spec.input!r} off tmpfs and names sweep "
+                f"{spec.sweep}, which stages it warm"
             )
         if spec.sweep is not None and (spec.sweep not in homes or spec.sweep == homes[0]):
             raise ValueError(

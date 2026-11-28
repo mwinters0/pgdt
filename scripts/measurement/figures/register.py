@@ -681,9 +681,9 @@ FIGURES: list[declaration.Figure] = [
     # whose axis is the worker count of `pgdt` itself. `depends` is the union of
     # everything a parallel scan runs through — the scanner, the map, the read
     # path, the leader, the decoder, the CLI where `--jobs` is parsed, and the
-    # provider its typed legs scan through — plus both generators behind its
-    # inputs. It is wide on purpose: this figure is the one that would be
-    # quietly wrong if any of them changed.
+    # provider its typed legs scan through, the run its `INSERT` legs read —
+    # plus the generators behind its inputs. It is wide on purpose: this
+    # figure is the one that would be quietly wrong if any of them changed.
     declaration.Figure(
         id="parallel-scan-throughput",
         stand_in=stand_ins.parallel_scan,
@@ -703,6 +703,9 @@ FIGURES: list[declaration.Figure] = [
             "vendor/xz-seek/src/",
             "scripts/generate_xz_input.py",
             *declaration.GEN_PERF,
+            # Its `INSERT` legs read a run, in pieces above one worker.
+            *declaration.INSERT_RUN,
+            "scripts/generate_insert_run_bench.py",
             # Its provider legs read a data-level cache (`CACHED_QUERY`), and
             # prune by its statistics under their filter.
             *declaration.CACHE,
@@ -710,8 +713,12 @@ FIGURES: list[declaration.Figure] = [
             "crates/pgdt-query/src/prune.rs",
             *declaration.DATAFUSION,
         ),
-        warm_inputs=("control", "control_xz"),
-        nvme_inputs=("control",),
+        warm_inputs=("control", "control_xz", "insert_run"),
+        # Two plaintexts do not fit `warm_bound` beside the `.xz`, and no
+        # cell is read across them; each cold leg is swept beside its input's
+        # warm one (`staging.split_specs`).
+        warm_groups=(("control", "control_xz"), ("insert_run",)),
+        nvme_inputs=("control", "insert_run"),
         memory=shapes.PARALLEL_MEMORY,
     ),
     # The parallel scan's *memory* claim: one stated number bounds the read

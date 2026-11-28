@@ -183,6 +183,26 @@ def parse_resolution(text: str) -> dict[str, str]:
         return {}
     return {"resolved_jobs": match.group(1), "resolved_budget": match.group(2)}
 
+#: The interior split's shortfall, off its `scan arrangement` line
+#: (`pgdt_mapping`'s `interior.rs`, `report_shortfall`): the readers the
+#: leader runs and the count asked for, printed once a pass and only where
+#: the two differ.
+SCAN_ARRANGEMENT_RE = re.compile(r"\bscan arrangement jobs=(\d+) asked=(\d+)\b")
+
+
+def parse_arrangement(text: str) -> dict[str, str]:
+    """The readers a pass's leader ran where it ran fewer than asked, read
+    back off its own log.
+
+    `{}` where the run printed no such line: **every reader asked for was
+    dispatched, or no region was cut** — the line's silence is
+    `Shortfall`'s. So a table reading it states a count it computed and holds
+    the run to it, rather than reading a count off silence."""
+    match = SCAN_ARRANGEMENT_RE.search(text)
+    if not match:
+        return {}
+    return {"arranged_jobs": match.group(1), "arranged_asked": match.group(2)}
+
 #: A gzip first pass's started line (`first_pass.rs`, `announce`), and the
 #: worker count it names where its inflate runs ahead. A serial pass names
 #: none, saying `reading serially` instead.
