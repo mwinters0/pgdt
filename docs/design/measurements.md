@@ -3642,17 +3642,44 @@ twenty-four, eight readers above eight, the eight-worker cell's range
 
 - **A fixed serial share does not account the stop.** The share four workers'
   3.35× implies, 6.5% of the one-worker read, predicts 5.5× at eight against
-  the 3.20× read. The code names two candidates, neither separated by a
-  reading here: the plain source's four chunk slots, each held while its
-  chunk is scanned, which seat four readers whatever count is billed and so
-  predict a flat ceiling at four ([`../status/deficiencies.md`](../status/deficiencies.md),
-  `KD202`); and the window, every piece of which is read before any settles
+  the 3.20× read. The code names two candidates: the plain source's four
+  chunk slots, each held while its chunk is scanned, which seat four readers
+  whatever count is billed and so predict a flat ceiling at four
+  ([`../status/deficiencies.md`](../status/deficiencies.md), `KD202`); and
+  the window, every piece of which is read before any settles
   (`crates/pgdt-mapping/src/interior/run.rs`, `read_run`), so each waits on
-  its slowest. A count of the pieces' waits for a slot would attribute it; no
-  instrument takes one.
+  its slowest.
+- **The flat rows past four are the chunk pool's.** `measure.py
+  --slot-recipe`'s count at `f210427d`, an instrument reading and not a
+  figure (`runs/p8.16-slots-20261128/`, three runs a count on the
+  introspection build), reads the pool's acquisitions at every `INSERT` row:
+  at two and four workers none waited and the most charged at once was the
+  readers', so no reader holds a second slot; at eight readers, every row
+  from eight to twenty-four, 3.41–3.63 acquisitions stood waiting on average
+  over the span the pool was charged, against the four readers past its four
+  slots that `KD202` predicts. The rest of a reader past the slots, about a
+  half, is unattributed: a reader that has finished its piece and waits on
+  the window holds no slot and is not counted waiting, but nothing here
+  separates that from a reader's work between letting a chunk go and asking
+  for the next. What stops the column short of 4× at four, where nothing
+  waited, is not the pool and is unattributed.
+- **The introspection build's own span does not scale as the shipped build
+  does**: 6.45–6.50 s at two workers and 5.26–5.59 s at every count from four
+  up, 1.2× where the figure's cells gain 1.77×. It is not a timing and moves
+  no reading above, the pool's waits arising only past four; what slows the
+  build at four is unattributed, the counting allocator's atomics on every
+  allocation ("What an instrument can see, and what only a sitting can")
+  being the term the code names.
 - **Its one-worker row is this figure's own and is never set against
   `scan-throughput-warm`'s `INSERT` row**, 4.02 s, taken at `3a34f062`,
   before the scanner read a run as a block, so it prices another program.
+
+**The plain `COPY` `parse` stops by two workers, and not at the chunk pool.**
+It reads 0.327 s at two and 0.337 s at four, where the slot recipe's count
+(`runs/p8.16-slots-20261128/`) reads no acquisition waiting and four charged
+at most; at eight readers 3.52–3.54 stood waiting on average, as over the
+`INSERT` run, so the pool binds there too, past a stop it does not explain.
+What holds the column from two is unattributed.
 
 **Cold on the NVMe, the run's pieces stay well under the device.** At four
 workers it reads 3.89 s, 829 MB/s, 2.95× its one-worker cell and 0.33 of the
@@ -3678,9 +3705,12 @@ flat ([`../status/deficiencies.md`](../status/deficiencies.md), `KD57`).
   provider leg `raw.json`'s resolution comes from the untimed builder's
   `--jobs 1` line, one reader at every count.
 - **From four sub-streams to seven, plain gains 1.08×** (0.987 s to 0.911 s).
-  What keeps the step that far below the count is not attributed. Nothing
-  here shows whether the seven wait on the plain source's four chunk slots, as
-  `parse`'s readers do.
+  What keeps the step that far below the count is not attributed, and it is
+  not the plain source's four chunk slots: the slot recipe's count over this
+  leg at four and eight partitions (`runs/p8.16-slots-20261128/`) reads every
+  acquisition uncharged and none waiting, a provider scan never being granted
+  the wait (`crates/pgdt-mapping/src/interior.rs`, `granting_wait`, a mapping
+  pass's alone).
 - **The plain provider rows from eight up read 0.911–0.983 s, against
   0.808–0.861 s at `de2f6076`**, while its rows at one to four moved by at most
   0.06 s. The two sittings are set side by side and never subtracted; what

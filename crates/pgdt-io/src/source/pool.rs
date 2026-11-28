@@ -46,10 +46,11 @@ use super::WaitPolicy;
 // in `BufferPool::obtain` on a slot the budget paid for: an `INSERT` run's
 // pieces read warm gain to four and none past
 // (`docs/design/measurements.md`, "What a second scan worker buys, and where
-// the plain path stops"). An instrumented binary counts those waits
-// (`measure.py --slot-recipe`); no count has been read. **(b) owned by
-// P8**; the depth following the readers, as the block pool's does
-// (`DecodeBudget::apportion`), would change what `POOL_DEPTH` is.
+// the plain path stops"), and the waits an instrumented binary counts
+// (`measure.py --slot-recipe`) account the flat rows past four (same
+// section). **(c) unowned**; the depth following the readers, as the
+// block pool's does (`DecodeBudget::apportion`), would change what
+// `POOL_DEPTH` is.
 pub(crate) const POOL_DEPTH: usize = 4;
 
 /// The largest buffer worth keeping, in bytes, for a length nobody has
