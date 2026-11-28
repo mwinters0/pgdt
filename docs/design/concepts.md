@@ -256,8 +256,8 @@ pieces and folded back, each block closed, the cache saved on a throttle
   each block opened under its pass's policy (D170) and each run told what its
   table declares, each column classed by the codec (D33), a map extended from its
   frontier, each block's rows recorded and each run's as a block's (D182), the whole-file map and the
-  back-fill re-reading what a mapped block or run lacks, and a block's interior cut
-  into pieces, dispatched and folded back. Above the codec, since a block it maps is gathered
+  back-fill re-reading what a mapped block or run lacks, and a block's interior, or
+  a run whole (D199), cut into pieces, dispatched and folded back. Above the codec, since a block it maps is gathered
   as it is read, and below the query layer, since it builds no array (D68).
 - **pgdt-query** — `dump/settle.rs`: a cold query's pass, yielding the
   table it settled as a complete map's `Table`, which query holds.

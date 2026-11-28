@@ -498,8 +498,9 @@ impl Entry {
 // deficiency: KD9 — an `INSERT` run costs an order of magnitude more than a
 // `COPY` scan warm, and the device is what decides whether a reader meets it
 // (`measurements.md`, `scan-throughput-warm` and `scan-throughput-nvme`): a
-// mapping pass reads a run here, one line after another on one reader, where
-// it offers a `COPY` block's rows to the interior split. **(b) owned by P8**.
+// mapping pass on one reader reads a run here, one line after another, and
+// what its pieces read on several buys (`docs/design/decisions.md`, "D199")
+// no figure prices. **(b) owned by P8**.
 #[derive(Debug)]
 pub(super) struct Run {
     pub table: String,
@@ -1661,6 +1662,19 @@ impl RunEntry {
         let mut state = self.state.clone();
         state.founding.pending = None;
         Some(Self { state, how: How::Place { lexer: LineEntry::Code, at } })
+    }
+
+    /// **Whether its run opened at a statement**, not at a `TABLE DATA` entry
+    /// no statement follows, a run of none (`docs/design/decisions.md`,
+    /// "D174"), which has nothing to cut.
+    pub fn opens_statement(&self) -> bool {
+        !self.state.prefix.is_empty()
+    }
+
+    /// **Whether a cut line names a guess over it** ([`at_cut`](Self::at_cut)):
+    /// a statement of its run has kept a layout.
+    pub fn guesses(&self) -> bool {
+        self.state.founding.kept.is_some()
     }
 
     /// **The bytes of a line's start [`at_cut`](Self::at_cut) reads**: it

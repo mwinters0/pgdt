@@ -1,6 +1,7 @@
 //! A map extended from its frontier (`docs/design/decisions.md`, "D48"):
 //! each `COPY` block closed, its open region offered to the interior split,
-//! and the cache saved when a save has earned its cost.
+//! each `INSERT` run offered whole at its start (D199), and the cache saved
+//! when a save has earned its cost.
 
 use std::sync::Arc;
 
@@ -13,11 +14,12 @@ use pgdt_dump::internal::{Drawing, FieldFold, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
 use pgdt_io::internal::memory_budget_display;
 use pgdt_model::internal::Recorder;
-use pgdt_model::{BlockRecord, DumpIndex, FileLine, Span, SpanBody, StandardStrings};
+use pgdt_model::{BlockRecord, DumpIndex, FileLine, Span, SpanBody, StandardStrings, timescaledb};
 use tokio_util::sync::CancellationToken;
 
 use crate::context::PassContext;
-use crate::interior::{Region, RegionOutcome, RegionScan, report_shortfall, scan_region};
+use crate::interior::run::{RunRegion, RunScan, scan_run};
+use crate::interior::{Region, RegionOutcome, RegionScan, arrange, report_shortfall, scan_region};
 use crate::open::{OpenRun, Pass, Policy, open as open_block, open_run, run_group_size};
 
 mod save;
@@ -214,8 +216,9 @@ async fn interrupted(ctx: &PassContext<'_>, index: &DumpIndex) -> Result<MapStop
 ///
 /// **Each reader draws what its carry holds past its chunk from `ctx`'s
 /// ledger**, the run's (`docs/design/decisions.md`, "D157"): this loop's own,
-/// which returns its draw before the leader hands a region to workers that
-/// read past it, and each worker's (`scan_region`).
+/// which returns its draw before the leader hands a region or an `INSERT`
+/// run to workers that read past it, and each worker's (`scan_region`,
+/// `scan_run`).
 pub async fn map_forward(
     ctx: &PassContext<'_>,
     index: &mut DumpIndex,
@@ -263,8 +266,8 @@ pub async fn map_forward(
         index.metadata.as_ref().and_then(|m| m.databases.last()).map(|db| db.name.clone());
 
     // **This loop grants no wait** (`docs/design/decisions.md`, "D5"):
-    // [`scan_region`] grants it around an interior region's workers and
-    // restores this policy on the way out.
+    // [`scan_region`] and [`scan_run`] grant it around a region's or a run's
+    // workers and restore this policy on the way out.
     announce_read_loop(source, scan_options.read, scan_options.parallelism);
     // Lexing under the setting the map recorded at its frontier (D176), and
     // numbering lines from its line there (D180).
@@ -289,7 +292,8 @@ pub async fn map_forward(
     // `CopyStart` to its `CopyEnd`.
     let mut open: Option<(BlockHeader, Recorder)> = None;
     // What records the open `INSERT` run's rows, from its `RunStart` to its
-    // `RunEnd`: read on this loop, never offered to the interior.
+    // `RunEnd`, where this loop reads it: one its `RunStart` arm did not
+    // hand to [`scan_run`].
     let mut run: Option<OpenRun> = None;
 
     loop {
@@ -522,6 +526,65 @@ pub async fn map_forward(
                         chunk.gather_run(size);
                     }
                     chunk.declare_run(declared);
+                    // **The offer, as at `CopyStart`**: the run whole, from
+                    // its first line, every one but a TimescaleDB catalog
+                    // table's, whose rows this pass records (D133, D199),
+                    // and a run of no statement, which has nothing to cut
+                    // (D174).
+                    let entry = chunk.scanner().run_entry().expect("a run's start opens it");
+                    if timescaledb::records_rows(&header) || !entry.opens_statement() {
+                        continue;
+                    }
+                    let (arrangement, shortfall) = arrange(&ctx.read, opened.offset);
+                    report_shortfall(&mut shortfall_reported, shortfall);
+                    let Some(arrangement) = arrangement else { continue };
+                    // The line this loop drew for lies before the run, as
+                    // before a region.
+                    holder.release();
+                    let (metadata, db) = (index.metadata.as_deref(), builder.database());
+                    let opening = |header: &BlockHeader, at| {
+                        open_block(header, at, metadata, db, Policy::Maps(mapping))
+                    };
+                    let run = run.take().expect("a run opened above");
+                    let region = RunRegion { start: &opened, entry, run, opening: &opening };
+                    let (end, record) = match scan_run(&ctx.read, &arrangement, region).await? {
+                        RunScan::Closed(end, record) => (end, record),
+                        // `index` is consistent at the last spliced
+                        // watermark, which is before the run.
+                        RunScan::Cancelled => return interrupted(ctx, index).await,
+                    };
+                    // Closed as the `RunEnd` arm closes a run, the serial
+                    // scanner then put back down past it.
+                    let settles = target.filter(|_| open_block_targets);
+                    open_block_targets = false;
+                    let (end_offset, line) = (end.end_offset, end.end_line);
+                    builder.on_run_end(*end, *record);
+                    let strings = chunk.scanner().standard_strings();
+                    match close_block(
+                        ctx,
+                        index,
+                        &mut builder,
+                        &mut throttle,
+                        &segment,
+                        settles,
+                        (end_offset, strings, line),
+                    )
+                    .await?
+                    {
+                        BlockClose::Continue => {
+                            resume_at = Some((end_offset, line));
+                            break;
+                        }
+                        BlockClose::Settled => {
+                            tracing::info!(
+                                bytes = end_offset,
+                                reached_eof = false,
+                                "scan complete",
+                            );
+                            return Ok(MapStop::Reached);
+                        }
+                        BlockClose::Interrupted => return Ok(MapStop::Interrupted),
+                    }
                 }
                 // Each tuple's row, written by the scanner (D175), recorded
                 // as a block's is — the run opened under this pass's policy

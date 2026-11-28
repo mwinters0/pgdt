@@ -171,6 +171,16 @@ pipelining. Pieces drain in file order so the same truncated file names the same
 the lowest-indexed failed sub-stream's, after the rows before it; a resolution refusal comes from the plan (D54). Across
 a DataFusion query's partitions the first refusal wins, each true; rejected: ordering them.
 
+### D199 A run is offered whole at its start, read alone until a statement keeps its layout, then a window at a time
+A mapping pass offers an `INSERT` run to the interior split at its `RunStart`, as a block at its `CopyStart`, but a
+TimescaleDB catalog's (D133) or one of no statement (D174). The leader reads it from its first line a piece at a time,
+recorded as the serial read, until a tuple has opened its recorder and a statement has kept a layout
+(`RunEntry::guesses`), then a window of pieces on workers, the first exact, the rest guessed at their cut lines, all
+read before any is settled, a refuted one read again alone. Why: a guess needs a kept layout (D196), a piece recorded
+apart an opened recorder (D197), and a re-read amid the window waits on draws unpolled siblings hold (D157). Rejected:
+the serial scanner handing a run off mid-way (a line's events not all out; a test on each tuple); each piece settled as
+it lands. Code: `interior/run.rs`, `forward.rs`. Evidence: `tests/run_split.rs`, `determinism.rs`.
+
 ### D93 A dynamic filter's rows are evaluated only under `pgdump.dynamic_filter_rows`, off by default; its state is read at each group entered and each chunk
 Off still prunes groups, cuts the sub-streams and stops a sorted block; the setting states intent, which "Two tunables"
 does not refuse, and is the one way to the unclustered join's win. On, rows are evaluated in every block, less the

@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D198 -->
+<!-- decision-watermark: D199 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -146,6 +146,7 @@ are `docs/process.md`, "The decision register".
 - **D51** A segment's offsets are search bounds, and a resync is a real read
 - **D185** A replay enters an `INSERT` run at its first statement or a checkpoint, its written rows copied into its batch
 - **D52** The worker is fused, and the earliest failing piece is the error
+- **D199** A run is offered whole at its start, read alone until a statement keeps its layout, then a window at a time
 - **D93** A dynamic filter's rows are evaluated only under `pgdump.dynamic_filter_rows`, off by default; its state is read at each group entered and each chunk
 - **D95** A dynamic filter enters by `TablePartitions::under` alone, and the byte cut is made once per handle, at the first poll
 - **D98** The typed mode nulls what its front end cannot hold, tested before decode where the block's count says it holds one

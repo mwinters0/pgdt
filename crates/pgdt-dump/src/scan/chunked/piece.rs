@@ -130,15 +130,37 @@ impl ChunkedRunPiece {
     pub async fn next_chunk(
         &mut self,
         source: &dyn ByteRangeSource,
-        mut drawing: Option<Drawing<'_>>,
+        drawing: Option<Drawing<'_>>,
     ) -> Result<RunPieceEvents<'_>> {
+        let chunk = self.read_chunk(source, drawing).await?;
+        Ok(self.events(chunk))
+    }
+
+    /// **[`next_chunk`](Self::next_chunk)'s read, its scan left to
+    /// [`events`](Self::events)**: the chunk read from `source` and drawn
+    /// for, so a worker reads here and scans it on the blocking pool
+    /// (`docs/design/decisions.md`, "D52").
+    pub async fn read_chunk(
+        &mut self,
+        source: &dyn ByteRangeSource,
+        mut drawing: Option<Drawing<'_>>,
+    ) -> Result<RunChunk> {
         debug_assert!(!self.done, "a chunk read past a piece's end");
+        // The read before, whose events have run out, let go before the next
+        // is read: a worker waiting on its source for a buffer holds none,
+        // so one always finishes (`docs/design/decisions.md`, "D5").
+        self.chunked.chunk = Bytes::new();
         if let Some(held) = self.held.take() {
             let carry = &mut self.chunked.carry;
             read_back(carry, drawing.as_mut(), source, held).await?;
         }
-        let events = self.chunked.next_chunk_folding(source, None, drawing).await?;
-        Ok(RunPieceEvents { events, done: &mut self.done })
+        Ok(RunChunk(self.chunked.read_drawn(source, None, drawing).await?))
+    }
+
+    /// The events of `chunk`, its [`read_chunk`](Self::read_chunk)'s.
+    pub fn events(&mut self, chunk: RunChunk) -> RunPieceEvents<'_> {
+        let events = self.chunked.feed(chunk.0, None);
+        RunPieceEvents { events, done: &mut self.done }
     }
 
     /// **What it answers**, once [`done`](Self::done): `None` before.
@@ -146,6 +168,11 @@ impl ChunkedRunPiece {
         self.done.then(|| self.chunked.scanner.take_piece_end()).flatten()
     }
 }
+
+/// One chunk of a [`ChunkedRunPiece`], read and drawn for, its events not
+/// yet handed out ([`ChunkedRunPiece::events`]).
+#[derive(Debug)]
+pub struct RunChunk(Bytes);
 
 /// One chunk's events of a [`ChunkedRunPiece`], in file order.
 #[derive(Debug)]

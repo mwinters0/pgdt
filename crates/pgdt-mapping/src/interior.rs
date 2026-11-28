@@ -17,7 +17,8 @@
 //! (`crate::open`), every one but a TimescaleDB catalog block's
 //! (`docs/design/decisions.md`, "D133"), to [`scan_region`] and closes one
 //! it took through the same path a serial `CopyEnd` takes, then puts the
-//! serial scanner back down past it.
+//! serial scanner back down past it. Its `RunStart` arm offers an `INSERT`
+//! run so, whole, to [`run::scan_run`], cut as [`arrange`] says.
 
 use std::ops::Range;
 
@@ -239,41 +240,12 @@ pub(crate) async fn scan_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
 ) -> Result<RegionOutcome> {
-    let (source, options, data_offset) = (ctx.source, &ctx.scan, region.data_offset);
-    let Some(size) = ctx.extent.exact() else {
-        let shortfall = (options.parallelism.jobs() > 1).then(|| Shortfall {
-            asked: options.parallelism.jobs(),
-            delivered: 1,
-            bound_by: BoundBy::Source,
-            would_hold_bytes: source.block_decode_bytes(),
-        });
+    let (arrangement, shortfall) = arrange(ctx, region.data_offset);
+    let Some(arrangement) = arrangement else {
         return Ok(RegionOutcome { scan: RegionScan::Declined, shortfall });
     };
-    let advice = source.partitions(data_offset..size);
-    let partition_bytes = advice.partition_bytes();
-    let workers = worker_count(options.parallelism, advice.worker_memory());
-    // Whether this region could hold one of the source's own partitions — the
-    // floor above, and with a region the source advises one partition of,
-    // the refusals about *this* block rather than about the arrangement. A source stating no cost fails it always, and is never
-    // cut — which every such source's `max_partitions() == Some(1)` also says.
-    let region_fits = partition_bytes > 0 && size.saturating_sub(data_offset) >= partition_bytes;
-    let shortfall = shortfall(source, options, &advice, workers, size);
-    if workers <= 1 || !region_fits || advice.max_partitions() == Some(1) {
-        return Ok(RegionOutcome { scan: RegionScan::Declined, shortfall });
-    }
-
-    // **This loop grants the wait, and it is the only one that does**
-    // (`docs/design/decisions.md`, "D5"). Each worker holds exactly one read
-    // at a time, so a worker blocked for a slot is always waiting on a sibling
-    // that will finish. **It is restored on the way out**: this loop runs
-    // inside a top-level one and must leave the source as it found it, and
-    // each top-level loop announces `NeverWait` afresh, which covers a region
-    // dropped mid-await.
-    source.hint_parallelism(options.parallelism);
-    source.hint_wait_policy(WaitPolicy::MayWait);
     let header_offset = region.header_offset;
-    let scanned = run_region(ctx, region, &advice, workers, size).await;
-    source.hint_wait_policy(WaitPolicy::NeverWait);
+    let scanned = granting_wait(ctx, run_region(ctx, region, &arrangement)).await;
 
     let scan = match scanned? {
         Some(end) => RegionScan::Closed(end),
@@ -291,6 +263,64 @@ pub(crate) async fn scan_region(
         None => return Err(Error::UnterminatedCopyBlock { header_offset }),
     };
     Ok(RegionOutcome { scan, shortfall })
+}
+
+/// **How the leader cuts what it is offered from `data_offset` on**, a
+/// `COPY` block's rows or an `INSERT` run's: the source's advice over the
+/// rest of the file, the readers the caller's budget affords of it, and
+/// where the file ends.
+pub(crate) struct Arrangement {
+    pub advice: Partitioning,
+    pub workers: usize,
+    pub size: u64,
+}
+
+/// **Whether the leader cuts what it is offered from `data_offset` on**,
+/// and how ([`Arrangement`]), with what the arrangement delivers short of
+/// what was asked ([`Shortfall`]) — `None` where the region is left to the
+/// serial scanner, its rules [`scan_region`]'s.
+pub(crate) fn arrange(
+    ctx: &ReadContext<'_>,
+    data_offset: u64,
+) -> (Option<Arrangement>, Option<Shortfall>) {
+    let (source, options) = (ctx.source, &ctx.scan);
+    let Some(size) = ctx.extent.exact() else {
+        let shortfall = (options.parallelism.jobs() > 1).then(|| Shortfall {
+            asked: options.parallelism.jobs(),
+            delivered: 1,
+            bound_by: BoundBy::Source,
+            would_hold_bytes: source.block_decode_bytes(),
+        });
+        return (None, shortfall);
+    };
+    let advice = source.partitions(data_offset..size);
+    let partition_bytes = advice.partition_bytes();
+    let workers = worker_count(options.parallelism, advice.worker_memory());
+    // Whether this region could hold one of the source's own partitions — the
+    // floor above, and with a region the source advises one partition of,
+    // the refusals about *this* block rather than about the arrangement. A source stating no cost fails it always, and is never
+    // cut — which every such source's `max_partitions() == Some(1)` also says.
+    let region_fits = partition_bytes > 0 && size.saturating_sub(data_offset) >= partition_bytes;
+    let shortfall = shortfall(source, options, &advice, workers, size);
+    if workers <= 1 || !region_fits || advice.max_partitions() == Some(1) {
+        return (None, shortfall);
+    }
+    (Some(Arrangement { advice, workers, size }), shortfall)
+}
+
+/// **Run `leading`, a leader's windows, granting the wait**
+/// (`docs/design/decisions.md`, "D5"): the one place it is granted. Each
+/// worker holds exactly one read at a time, so a worker blocked for a slot is
+/// always waiting on a sibling that will finish. **It is restored on the way
+/// out**: a leader runs inside a top-level loop and must leave the source as
+/// it found it, and each top-level loop announces `NeverWait` afresh, which
+/// covers a region dropped mid-await.
+pub(crate) async fn granting_wait<T>(ctx: &ReadContext<'_>, leading: impl Future<Output = T>) -> T {
+    ctx.source.hint_parallelism(ctx.scan.parallelism);
+    ctx.source.hint_wait_policy(WaitPolicy::MayWait);
+    let led = leading.await;
+    ctx.source.hint_wait_policy(WaitPolicy::NeverWait);
+    led
 }
 
 /// What this arrangement delivers short of what was asked, for the two
@@ -353,11 +383,11 @@ fn shortfall(
 async fn run_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
-    advice: &Partitioning,
-    workers: usize,
-    size: u64,
+    arrangement: &Arrangement,
 ) -> Result<Option<CopyEnd>> {
     let Region { table, data_offset, recorder, .. } = region;
+    let Arrangement { advice, workers, size } = arrangement;
+    let (workers, size) = (*workers, *size);
     let mut rows = 0u64;
     let mut longest_line = None;
     let mut frontier = data_offset;
@@ -560,6 +590,8 @@ async fn scan_partition(
     }
     Ok((out, recorder))
 }
+
+pub(crate) mod run;
 
 #[cfg(test)]
 mod tests;

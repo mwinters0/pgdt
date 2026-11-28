@@ -14,7 +14,7 @@ use bytes::Bytes;
 
 use self::line::CarriedLine;
 pub use self::line::LineMapping;
-pub use self::piece::{ChunkedRunPiece, RunPieceEvents};
+pub use self::piece::{ChunkedRunPiece, RunChunk, RunPieceEvents};
 use super::run::INSERT_INTO;
 use super::{
     EndingScan, Event, Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RowEnding, RunLine, RunRow,
@@ -1206,6 +1206,21 @@ impl ChunkedScanner {
         mut fold: Option<&mut dyn FieldFold>,
         drawing: Option<Drawing<'_>>,
     ) -> Result<ChunkEvents<'_>> {
+        let refold = fold.as_mut().map(|fold| &mut **fold as &mut dyn FieldFold);
+        let bytes = self.read_drawn(source, refold, drawing).await?;
+        Ok(self.feed(bytes, fold))
+    }
+
+    /// **The bytes [`next_chunk_folding`](Self::next_chunk_folding) hands
+    /// out the events of**, read, held to the bound and drawn for, not yet
+    /// fed: what a loop scanning them on another thread reads here, its
+    /// scan taking them to [`feed`](Self::feed) there.
+    async fn read_drawn(
+        &mut self,
+        source: &dyn ByteRangeSource,
+        fold: Option<&mut dyn FieldFold>,
+        drawing: Option<Drawing<'_>>,
+    ) -> Result<Bytes> {
         // deficiency: KD172 — `self.chunk`, the read before this one, is
         // replaced only by `feed`, after the draw: a reader `draw_absorbing`
         // keeps waiting holds it for the whole wait, and one it parks for the
@@ -1236,10 +1251,9 @@ impl ChunkedScanner {
             // As `feed` reads the end, but before `read_pos` moves past it.
             let eof = self.end.is_some_and(|end| self.read_pos + bytes.len() as u64 >= end);
             let (carry, at, excess) = (&mut self.carry, self.read_pos, self.scanner.run_drawn());
-            let folding = fold.as_deref_mut();
-            draw_absorbing(carry, drawing, source, at, &mut bytes, eof, folding, excess).await?;
+            draw_absorbing(carry, drawing, source, at, &mut bytes, eof, fold, excess).await?;
         }
-        Ok(self.feed(bytes, fold))
+        Ok(bytes)
     }
 
     /// [`next_chunk`](Self::next_chunk) over `file`, held in memory whole:

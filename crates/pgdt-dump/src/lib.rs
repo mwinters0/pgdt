@@ -47,7 +47,7 @@ pub mod internal {
     pub use crate::scan::{
         At, BegunStatement, BlockEndings, ChunkCarry, ChunkedRunPiece, Drawing, EnteredStatement,
         FieldFold, GivenUp, LineMapping, Met, Passes, PieceEnd, PieceEntry, PieceScan,
-        RUN_ROW_FACTOR, ReadScan, RunEntry, RunExit, RunFold, RunPiece, RunPieceEvents,
+        RUN_ROW_FACTOR, ReadScan, RunChunk, RunEntry, RunExit, RunFold, RunPiece, RunPieceEvents,
         announce_read_loop, draw_absorbing, folding, held_charge, line_rows, merge, scan_read,
     };
     /// [`ReadOptions`](crate::ReadOptions) at a line bound, or a run's
