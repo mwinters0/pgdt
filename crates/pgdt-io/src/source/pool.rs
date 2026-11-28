@@ -48,9 +48,9 @@ use super::WaitPolicy;
 // (`docs/design/measurements.md`, "What a second scan worker buys, and where
 // the plain path stops"), and the waits an instrumented binary counts
 // (`measure.py --slot-recipe`) account the flat rows past four (same
-// section). **(c) unowned**; the depth following the readers, as the
-// block pool's does (`DecodeBudget::apportion`), would change what
-// `POOL_DEPTH` is.
+// section). **(b) owned by P8**: `8.18` has the depth follow the readers
+// still reading, `POOL_DEPTH` its floor, as the block pool's does
+// (`DecodeBudget::apportion`).
 pub(crate) const POOL_DEPTH: usize = 4;
 
 /// The largest buffer worth keeping, in bytes, for a length nobody has

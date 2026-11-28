@@ -683,7 +683,6 @@ than reading as a phase nobody has sliced.
 - **KD202** — a plain source's chunk pool seats `POOL_DEPTH` chunks whatever
   readers its arrangement bills, and a reader holds its chunk while it scans
   it, so above four readers the rest wait for a slot the budget paid for,
-  which holds a mapping pass's plain rows past four flat. **(c) unowned**;
-  promoted by a slice seating the readers billed, the maintainer's call under
-  STATUS's "Decisions worth another look". Detail:
+  which holds a mapping pass's plain rows past four flat. **(b) owned by
+  P8**: `8.18` seats the readers billed. Detail:
   `crates/pgdt-io/src/source/pool.rs`.

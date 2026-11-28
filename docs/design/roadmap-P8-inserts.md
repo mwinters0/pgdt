@@ -527,10 +527,23 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     ([2026-11-28](../status/history/2026-11-28.md), "Decisions reviewed: a
     run's pieces on every device").
 17. **A run's pieces read cold on the SATA SSD and the HDD**, admitted after
-    the spec and taken after 16, before 15: the regime test, read at 7's own
+    the spec and taken after 18, before 15: the regime test, read at 7's own
     serial row, admits a SATA leg, and a default that splits a run reaches
     the HDD, where seeks between pieces could lose to one reader, so each
     device reads the `INSERT` shape's `parse` cold at the counts the test
     admits, the HDD at one, two and four against a `dd` floor of the same
     file in the same sitting; instrument, then readings, which wait for the
-    maintainer's quiet machine as 7's did (same entry).
+    maintainer's quiet machine as 7's did (same entry). The same sitting
+    re-takes 7's warm `INSERT` column past four on 18's pool, so 15 is grilled
+    with what seating the readers bought in hand
+    ([2026-11-28](../status/history/2026-11-28.md), "Decisions reviewed: the plain chunk pool seats its readers").
+18. **A plain chunk pool seating its readers**, admitted after the spec and
+    taken after 16, before 17: 16's count puts 7's warm `INSERT` column's flat
+    rows past four on the plain source's four chunk slots (`KD202`), a ceiling
+    the budget does not set, so the plain source's chunk pool follows the
+    readers still reading with `POOL_DEPTH` its floor, as the block pool's
+    does, and a parked reader's slot comes off it; the plain source alone, no
+    other chunk pool's readers waiting on one. Done when 16's count, re-read
+    on this slice's commit, finds no acquisition waiting at eight readers;
+    the bill (`KD25`) is left to 15's grilling
+    ([2026-11-28](../status/history/2026-11-28.md), "Decisions reviewed: the plain chunk pool seats its readers").

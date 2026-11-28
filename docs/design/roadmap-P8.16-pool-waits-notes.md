@@ -5,9 +5,7 @@ instrument landed at `f210427d` and its count was read on that commit by
 `cd scripts && uv run measure.py --slot-recipe`, run as printed: every report
 and log in `runs/p8.16-slots-20261128/` (`recipe.sh` the sequence, `run.log`
 its trace, `commit` the commit, `table.txt` every report's `slots_chunk_*`
-lines and `scan arrangement` line as `tabulate.py` reads them). The round stops on the count; whether a
-chunk pool seats what its arrangement bills is the maintainer's, under
-STATUS's "Decisions worth another look".
+lines and `scan arrangement` line as `tabulate.py` reads them). The round stopped on the count; seating the readers billed is slice `8.18`.
 
 ## What `8.17` and `8.15` inherit
 
@@ -21,8 +19,8 @@ STATUS's "Decisions worth another look".
   there; the window barrier (`interior/run.rs`, `read_run`) is the candidate
   the code names, and no reading separates it.
 - **A count `8.17` admits on a device moves with the ceiling**: a plain
-  `parse` above four readers is held to four slots as the pool stands, so a
-  decision to seat the readers billed lands before `8.17`. Its HDD legs at
+  `parse` above four readers is held to four slots as the pool stands, so
+  `8.18`, seating the readers billed, lands before `8.17`. Its HDD legs at
   one, two and four are at or under the slots either way.
 
 ## What the count found off P8
