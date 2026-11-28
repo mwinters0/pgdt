@@ -1572,7 +1572,11 @@ only HDD question this design has — the scan is device-bound there by a factor
 of several, so no default measured above changes anything a user on that
 hardware sees. Adding the row would cost minutes of every sweep to re-confirm a
 bound two 54-minute runs agree on to within 1%. The HDD therefore stays
-koji-only and stays a *regression* check rather than a throughput one.
+koji-only and stays a *regression* check rather than a throughput one. **A
+split is not that question**: a default that splits a read reaches the HDD
+too, where seeks between its pieces could lose to one reader, which the koji
+bound does not answer; an `INSERT` run's pieces read cold there are owed
+([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "Slices", row 17).
 
 **A regime is admitted for a figure when that figure's legs demand bytes at a
 rate approaching the device's floor — computed from readings already held, not
@@ -1594,7 +1598,7 @@ falls through to the *warm* path while the cache drop fires on any name
 beginning `cold` publishes warm readings under a cold heading with nothing to
 say so.
 
-**The SATA SSD is not a parallel regime.** *Rejected: `cold-parallel` legs of
+**The SATA SSD is a parallel regime for no compressed or plain leg.** *Rejected: `cold-parallel` legs of
 the two `parallel-*` figures, which are registered `warm-parallel`, and on the
 NVMe two legs of the first.* Applying the test leg by leg answers both devices without a
 sitting. A **compressed** leg reads `control_xz`'s 563.8 MB while it decodes,
@@ -1615,11 +1619,12 @@ scan and of an `INSERT` run's `parse`, at one, two and four workers:
 buys, and where the plain path stops"), whose warm columns the provider's
 and the `INSERT` run's rates here are. The provider's leg reads the gain at two
 partitions the test predicts; at four it reads faster than the floor, which is
-one sequential reader's, so what holds it there is not known. **The SATA
-rejection was argued for the `INSERT` leg from `scan-throughput-warm`'s serial
-row**, red and read at 801 MB/s, past the SATA floor; at the figure's own the
-leg is 0.52 of that floor at one worker and past it by four, and no cold SATA
-leg reads it.
+one sequential reader's, so what holds it there is not known. **The test
+admits an `INSERT` run's `parse` on the SATA SSD**: at the figure's own serial
+row it is 0.52 of that floor at one worker and past it by four. Its rejection
+was argued from `scan-throughput-warm`'s serial row, taken before a run was
+read as a block; no figure takes the leg yet
+([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "Slices", row 17).
 
 The device question concurrency *does* raise — whether scattering reads across N
 workers costs a device its sequential advantage — is fatal on rotational media
@@ -3632,16 +3637,16 @@ twenty-four, eight readers above eight, the eight-worker cell's range
 - **A fixed serial share does not account the stop.** The share four workers'
   3.35× implies, 6.5% of the one-worker read, predicts 5.5× at eight against
   the 3.20× read. The code names two candidates, neither separated by a
-  reading here: the plain source's four chunk slots (`POOL_DEPTH`), for which
-  a fifth reader waits, as the plain `parse` column's do; and the window, every
-  piece of which is read before any settles
+  reading here: the plain source's four chunk slots, each held while its
+  chunk is scanned, which seat four readers whatever count is billed and so
+  predict a flat ceiling at four ([`../status/deficiencies.md`](../status/deficiencies.md),
+  `KD202`); and the window, every piece of which is read before any settles
   (`crates/pgdt-mapping/src/interior/run.rs`, `read_run`), so each waits on
   its slowest. A count of the pieces' waits for a slot would attribute it; no
   instrument takes one.
 - **Its one-worker row is this figure's own and is never set against
-  `scan-throughput-warm`'s `INSERT` row**, 4.02 s, which is red, taken at
-  `3a34f062` under another container and allowance. What separates the two
-  readings is not attributed.
+  `scan-throughput-warm`'s `INSERT` row**, 4.02 s, taken at `3a34f062`,
+  before the scanner read a run as a block, so it prices another program.
 
 **Cold on the NVMe, the run's pieces stay well under the device.** At four
 workers it reads 3.89 s, 829 MB/s, 2.95× its one-worker cell and 0.33 of the

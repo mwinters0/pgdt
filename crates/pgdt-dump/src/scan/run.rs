@@ -497,7 +497,7 @@ impl Entry {
 /// The `INSERT` run a scanner is reading.
 // deficiency: KD9 — an `INSERT` run costs an order of magnitude more than a
 // `COPY` scan warm, and the device is what decides whether a reader meets it
-// (`measurements.md`, `scan-throughput-warm` and `scan-throughput-nvme`): a
+// (`measurements.md`, `parallel-scan-throughput`'s one-worker row): a
 // mapping pass on one reader reads a run here, one line after another, the
 // reader a plain file's unstated `--jobs` gives it (`docs/design/decisions.md`,
 // "D2"), though its pieces read on several ("D199") gain up to four workers,

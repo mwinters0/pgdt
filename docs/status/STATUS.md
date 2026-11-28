@@ -145,7 +145,9 @@ holds each row's contract.
 - [x] **8.7.4** A run's piece read a chunk at a time from a source (`ChunkedRunPiece`): the chunked read entered at a piece from the first byte its entry holds, an exact entry's held bytes its carry's unit, drawn for before they are read back, its cut line found across reads (`ChunkedRunPiece::at_cut`), drawing on the ledger as the run's serial read does — a held unit and its row, a line's rows and a row's excess — never at a tuple the piece before owns, and a tuple it owns past its limit, stopped at to draw, read again rather than ended (D198); held to the piece read out of one buffer over every fixture run cut anywhere at reads of 64 bytes and 4 KiB, and a hand-written run at reads of a byte to 4 KiB, drawing and not; priced by `--count-pair` against `51fa7c44`, every row unresolved (D108) — [notes](../design/roadmap-P8.7.4-chunked-piece-notes.md)
 - [x] **8.7.5** The parallel mapping pass over a run: a run offered to the interior split at its start, but a TimescaleDB catalog table's, read a piece at a time on the leader until a tuple has opened its recorder and a statement has kept its layout, then a window of pieces dispatched to workers each reading and recording one, settled and folded in file order into its block's record and recorder, one refuted read again, one past the run's end discarded (`interior/run.rs`, D199), the parallel map held to the serial one over every fixture at several worker counts — priced by `--count-pair` against `3ba3334b`, every row resolved, its eleven rises placed by callgrind and accepted (D108) — [notes](../design/roadmap-P8.7.5-run-split-notes.md)
 - [x] **8.7.6** The `INSERT` shape read in pieces, priced, `KD9`'s pieces: `parallel-scan-throughput` given an `insert_run` `parse` leg warm at `PARALLEL_JOBS`, in a warm sweep of its own, and cold on the NVMe at `PARALLEL_NVME_JOBS`, the regime test admitting it, each plain `parse` leg's readers above `PARSE_READER_CAP` stated per cell as `QUERY_SUBSTREAM_CAP` states the provider's and every `parse` run held to its own `scan arrangement` line (`scripts/measurement/figures/parallel.py`); `scan-throughput-*` left at `SWEEP_JOBS`, still reading a run serially; the figure taken at `fb49e29e` and folded into [`measurements.md`](../design/measurements.md), "What a second scan worker buys, and where the plain path stops", the regime test's `INSERT` arithmetic read off it — [notes](../design/roadmap-P8.7.6-run-pieces-priced-notes.md)
-- [ ] **8.15** What a parse that states no `--jobs` reads a run at, closing what remains of `KD9`: D2's one worker for a plain file decided again from `8.7.6`'s readings, a run and a `COPY` block answerable apart (D7); grilled before code
+- [ ] **8.16** The four-worker ceiling attributed (`KD202`): an `introspect` count of each reader's waits for a chunk-pool slot over the `INSERT` shape read in pieces at four workers and above, held against `parallel-scan-throughput`'s `INSERT` column stopping at four, and over the plain provider and `COPY` `parse` legs at four and eight — **the round stops on the count**: what follows is the maintainer's, filed as an entry under "Decisions worth another look"
+- [ ] **8.17** A run's pieces read cold on the SATA SSD and the HDD: the `INSERT` shape's `parse` at the counts the regime test admits on each device, the HDD at one, two and four against a `dd` floor of the same file in the same sitting; instrument, then readings — **its readings wait for the maintainer**: the round that would take them stops before the first timed reading and reports it needs the maintainer to confirm a quiet machine; never an entry under "Decisions worth another look"
+- [ ] **8.15** What a parse that states no `--jobs` reads a run at, closing what remains of `KD9`: D2's one worker for a plain file decided again from `8.7.6`'s, `8.16`'s and `8.17`'s readings, a run and a `COPY` block answerable apart (D7); grilled before code
 
 ## Not started
 
@@ -176,16 +178,4 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`8.15` is grilled with no cold SATA reading of a run's pieces** (`8.7.6`).
-  The regime test rejected a cold SATA `INSERT` leg because a run's serial
-  read was past the SATA floor, read off `scan-throughput-warm`'s red row; at
-  `parallel-scan-throughput`'s own one-worker row it is under that floor and
-  passes it by four workers ([`../design/measurements.md`](../design/measurements.md),
-  "Scan throughput by input shape"). The fold corrected the arithmetic and
-  left the rejection and the figure's legs alone: adding a regime is an
-  apparatus decision, and on that device the gain would be bounded by the
-  SATA floor from about two workers. Reconsidering adds a `cold-parallel`
-  `insert_run` leg on the SATA SSD before `8.15`'s grilling, so D2's answer
-  for a plain file holding runs is weighed on both SSDs, not the NVMe alone.
 

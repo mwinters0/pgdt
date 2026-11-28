@@ -508,7 +508,7 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     `scan/piece.rs`, its recorder still handed in, and the `internal` items
     only it named made private; no behaviour changed.
 15. **What a parse that states no `--jobs` reads a run at**, admitted after
-    the spec and taken after 7, whose readings decide it: D2 recommends a
+    the spec and taken after 17, whose readings with 7's decide it: D2 recommends a
     plain file one worker on the premise that no split reaches a run, which 7
     refutes, so such a parse reads every run serially, short of the target
     ("A run is held to the device-bound target"). D7 leaves whether to cut to
@@ -516,3 +516,21 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     with 7's readings in hand
     ([2026-11-28](../status/history/2026-11-28.md), "Decisions reviewed:
     `8.7.6`'s instrument").
+16. **The four-worker ceiling attributed**, admitted after the spec and
+    taken after 7, before 17: an `introspect` count of each reader's waits
+    for a chunk-pool slot (`KD202`) over the `INSERT` shape read in pieces at
+    four workers and above, held against 7's warm column's stop at four, and
+    over the plain provider and `COPY` `parse` legs at four and eight, what
+    it finds there filed off this phase; the round stops on the count, a
+    chunk pool seating what its arrangement bills being the maintainer's
+    call and, if taken, a slice before 17
+    ([2026-11-28](../status/history/2026-11-28.md), "Decisions reviewed: a
+    run's pieces on every device").
+17. **A run's pieces read cold on the SATA SSD and the HDD**, admitted after
+    the spec and taken after 16, before 15: the regime test, read at 7's own
+    serial row, admits a SATA leg, and a default that splits a run reaches
+    the HDD, where seeks between pieces could lose to one reader, so each
+    device reads the `INSERT` shape's `parse` cold at the counts the test
+    admits, the HDD at one, two and four against a `dd` floor of the same
+    file in the same sitting; instrument, then readings, which wait for the
+    maintainer's quiet machine as 7's did (same entry).

@@ -38,6 +38,17 @@ use super::WaitPolicy;
 // query"). **(c) unowned**; promoted by a figure pricing the zeroing or a
 // phase taking up query-path memory, the fix being a depth that follows what
 // a batch retains, which the budget then has to bill (`KD24`).
+//
+// `deficiency: KD202` — a plain source's chunk pool seats this many chunks
+// whatever readers its arrangement bills (`BufferPool::slots`), and a reader
+// holds its chunk while it scans it (`ChunkedRunPiece::read_chunk` lets the
+// one before go only at its next read), so above four readers the rest wait
+// in `BufferPool::obtain` on a slot the budget paid for: an `INSERT` run's
+// pieces read warm gain to four and none past
+// (`docs/design/measurements.md`, "What a second scan worker buys, and where
+// the plain path stops"). No count of those waits is taken. **(b) owned by
+// P8**; the depth following the readers, as the block pool's does
+// (`DecodeBudget::apportion`), would change what `POOL_DEPTH` is.
 pub(crate) const POOL_DEPTH: usize = 4;
 
 /// The largest buffer worth keeping, in bytes, for a length nobody has

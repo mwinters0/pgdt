@@ -11,14 +11,16 @@ stops", which holds every number and what each is not attributed to.
 - **A run's pieces gain to four workers warm and stop there**; cold on the
   NVMe, read at one, two and four, every cell reads well under the device's
   floor rate, so the device's rate bounds none of them. What stops the warm
-  column past four is unattributed between two candidates the code names (the plain source's chunk slots, and a
-  window's every piece read before any settles). No count above four bought
-  anything in this sitting.
+  column past four is unattributed between two candidates the code names: the
+  plain source's four chunk slots, each held while its chunk is scanned,
+  which predict a flat ceiling at four (`KD202`), and a window's every piece
+  read before any settles. `8.16` counts the waits for a slot. No count above
+  four bought anything in this sitting.
 - **The regime test's `INSERT` arithmetic rested on a red figure**:
-  `scan-throughput-warm`'s serial `INSERT` row reads far faster than this
-  figure's own one-worker row, so a run's serial read is
-  under the SATA floor, not past it, and no cold SATA leg reads the pieces
-  (STATUS, "Decisions worth another look").
+  `scan-throughput-warm`'s serial `INSERT` row was taken before the scanner
+  read a run as a block, and at this figure's own one-worker row a run's
+  serial read is under the SATA floor, not past it, so the test admits a cold
+  SATA leg; `8.17` reads the pieces cold on the SATA SSD and the HDD.
 - **The sitting**: `runs/parallel-scan-throughput-p8.7.6-20261128-1615/`
   (its log and `HANDOFF.md`), its tables and `raw.json` in
   `runs/measure-20261128T161253/`. Every row passed the contention gate on

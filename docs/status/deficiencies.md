@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD201 -->
+rather than being deleted. <!-- deficiency-watermark: KD202 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -100,11 +100,10 @@ than reading as a phase nobody has sliced.
   Future item "collation-aware comparison", intent without a phase. Detail:
   `crates/pgdt-codec/src/compare.rs`.
 
-- **KD9** — an `INSERT` run costs an order of magnitude more than a `COPY`
-  scan warm and most of a cold NVMe scan's time (`measurements.md`,
-  `scan-throughput-warm` and `scan-throughput-nvme`), a mapping pass reading
-  it on one reader, the one a plain file's unstated `--jobs` gives it (D2),
-  though its pieces gain on several up to four (`parallel-scan-throughput`).
+- **KD9** — an `INSERT` run costs a mapping pass an order of magnitude more
+  than a `COPY` scan warm and most of a cold NVMe read's time, read on one
+  reader, the one a plain file's unstated `--jobs` gives it (D2), though its
+  pieces gain on several up to four (`parallel-scan-throughput`).
   **(b) owned by P8**: 8.15 decides what an unstated `--jobs` reads a run at.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
 
@@ -680,3 +679,9 @@ than reading as a phase nobody has sliced.
   promoted by a metadata-level parse refusing or narrowing for memory on a
   run where these terms alone pass its allowance. Detail:
   `crates/pgdt-dump/src/scan/run.rs`.
+
+- **KD202** — a plain source's chunk pool seats `POOL_DEPTH` chunks whatever
+  readers its arrangement bills, and a reader holds its chunk while it scans
+  it, so above four readers the rest wait for a slot the budget paid for.
+  **(b) owned by P8**: 8.16 counts those waits against the `INSERT` column's
+  ceiling at four. Detail: `crates/pgdt-io/src/source/pool.rs`.
