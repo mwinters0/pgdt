@@ -103,9 +103,10 @@ than reading as a phase nobody has sliced.
 - **KD9** — an `INSERT` run costs an order of magnitude more than a `COPY`
   scan warm and most of a cold NVMe scan's time (`measurements.md`,
   `scan-throughput-warm` and `scan-throughput-nvme`), a mapping pass reading
-  it on one reader; what reading it in pieces on several buys is unmeasured.
-  **(b) owned by P8**: 8.7.6, which takes those readings. Detail:
-  `crates/pgdt-dump/src/scan/run.rs`.
+  it on one reader, the one a plain file's unstated `--jobs` gives it (D2);
+  what reading it in pieces on several buys is unmeasured. **(b) owned by
+  P8**: 8.7.6 takes those readings, 8.15 decides what an unstated `--jobs`
+  reads a run at. Detail: `crates/pgdt-dump/src/scan/run.rs`.
 
 - **KD10** — a column whose declared type this build models no comparison for
   answers `=`/`!=` bytewise, which is not the server's answer for the geometric

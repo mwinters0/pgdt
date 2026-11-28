@@ -498,9 +498,10 @@ impl Entry {
 // deficiency: KD9 — an `INSERT` run costs an order of magnitude more than a
 // `COPY` scan warm, and the device is what decides whether a reader meets it
 // (`measurements.md`, `scan-throughput-warm` and `scan-throughput-nvme`): a
-// mapping pass on one reader reads a run here, one line after another, and
-// what its pieces read on several buys (`docs/design/decisions.md`, "D199")
-// no figure prices. **(b) owned by P8**.
+// mapping pass on one reader reads a run here, one line after another, the
+// reader a plain file's unstated `--jobs` gives it (`docs/design/decisions.md`,
+// "D2"), and what its pieces read on several buys ("D199") no figure prices.
+// **(b) owned by P8**.
 #[derive(Debug)]
 pub(super) struct Run {
     pub table: String,

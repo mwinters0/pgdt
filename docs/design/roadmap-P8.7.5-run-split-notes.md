@@ -12,17 +12,18 @@ earned").
   where `interior::arrange` cuts what a `COPY` region's offer would: an
   exact extent, more than one reader the budget affords, and at least one
   of the source's partitions left in the file past the run's start. A plain
-  file's unstated `--jobs` is one reader (D25), so a flagless parse reads
-  every run serially, as before.
+  file's unstated `--jobs` is one reader (D2), so a flagless parse reads
+  every run serially, as before; `8.15` decides that again.
 - **Every figure the slice names is taken at `--jobs 1`.**
   `scan-throughput-warm` and `scan-throughput-nvme` run their `INSERT` row
   at `shapes.SWEEP_JOBS`, 1 (`scripts/measurement/shapes.py`), so a re-take
   reads the serial path this slice leaves unchanged.
   `parallel-scan-throughput`, the figure with a `--jobs` axis and warm and
   cold-NVMe legs, reads one `COPY` plaintext and no `INSERT` input
-  (`scripts/measurement/figures/parallel.py`, `PARALLEL_LEGS`). Which figure
-  carries the `INSERT` shape's legs is `8.7.6`'s instrument, under STATUS's
-  "Decisions worth another look".
+  (`scripts/measurement/figures/parallel.py`, `PARALLEL_LEGS`), and is the
+  one `8.7.6` gives the `INSERT` shape's legs
+  ([2026-11-28](../status/history/2026-11-28.md), "Decisions reviewed:
+  `8.7.6`'s instrument").
 - **The maintainer's quiet-machine confirmation was relayed, not heard**:
   the orchestrating session reported that on 2026-11-27, around 22:00 UTC,
   the maintainer confirmed in that session that the machine was quiet and

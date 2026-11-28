@@ -359,7 +359,9 @@ read, which lexes each three times and crosses or holds its bytes twice, to
 spare the refuted pieces their second read
 ([2026-11-27](../status/history/2026-11-27.md), "Decisions reviewed: a run's
 piece read from a guessed entry"). `KD9`'s three cuts land first, after a profile
-prices them.
+prices them. **The target binds what a parse reads a run at unasked**, not a
+`--jobs` its user must know to state: a plain file's one worker (D2) is
+decided again from the pieces' readings (slice 15).
 
 ## What verifies it
 
@@ -464,9 +466,13 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
 6. **A profile of a run's mapping pass, then `KD9`'s three cuts**, each priced
    by `--count-pair` (D108); its input holds tuples held past a chunk, whose
    line-at-a-time join the profile prices.
-7. **The parallel mapping pass over a run.** Instrument: the scan-throughput
-   figures re-taken for the `INSERT` shape, warm and cold-NVMe
-   (`measurements.md`, "Scan throughput by input shape").
+7. **The parallel mapping pass over a run.** Instrument:
+   `parallel-scan-throughput` given the `INSERT` shape's `parse` legs, warm at
+   its `--jobs` axis and cold on the NVMe at the counts its regime test admits
+   (`measurements.md`, "Scan throughput by input shape"); the scan-throughput
+   figures, at one worker, keep reading a run serially
+   ([2026-11-28](../status/history/2026-11-28.md), "Decisions reviewed:
+   `8.7.6`'s instrument").
 8. **The restoring-major floor**, admitted after the spec and taken after
    5, which it reads through: the option on every surface, `\v` read under a
    floor of 17, the roadmap's literal rule amended, and the manual's row.
@@ -501,3 +507,12 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     the split it leaves: `interior/piece.rs` whole moved into `pgdt-dump`'s
     `scan/piece.rs`, its recorder still handed in, and the `internal` items
     only it named made private; no behaviour changed.
+15. **What a parse that states no `--jobs` reads a run at**, admitted after
+    the spec and taken after 7, whose readings decide it: D2 recommends a
+    plain file one worker on the premise that no split reaches a run, which 7
+    refutes, so such a parse reads every run serially, short of the target
+    ("A run is held to the device-bound target"). D7 leaves whether to cut to
+    the caller, so a run and a `COPY` block may be answered apart; grilled
+    with 7's readings in hand
+    ([2026-11-28](../status/history/2026-11-28.md), "Decisions reviewed:
+    `8.7.6`'s instrument").

@@ -144,7 +144,8 @@ holds each row's contract.
 - [x] **8.7.3** A run's recorder across its pieces: a piece's recorder handed its tuples and statement ends relative to its entry, absorbed in file order with the statement in flight at the exit before it — the entered statement's refusals, places and `\v` joined to that one's, each line moved as the fold moves it — and a refusal a piece's statement end raises held until the piece settles, raised in file order; held to the run's serial recording over every fixture run cut anywhere, under each value mode; synchronous, no I/O — [notes](../design/roadmap-P8.7.3-run-recorder-notes.md)
 - [x] **8.7.4** A run's piece read a chunk at a time from a source (`ChunkedRunPiece`): the chunked read entered at a piece from the first byte its entry holds, an exact entry's held bytes its carry's unit, drawn for before they are read back, its cut line found across reads (`ChunkedRunPiece::at_cut`), drawing on the ledger as the run's serial read does — a held unit and its row, a line's rows and a row's excess — never at a tuple the piece before owns, and a tuple it owns past its limit, stopped at to draw, read again rather than ended (D198); held to the piece read out of one buffer over every fixture run cut anywhere at reads of 64 bytes and 4 KiB, and a hand-written run at reads of a byte to 4 KiB, drawing and not; priced by `--count-pair` against `51fa7c44`, every row unresolved (D108) — [notes](../design/roadmap-P8.7.4-chunked-piece-notes.md)
 - [x] **8.7.5** The parallel mapping pass over a run: a run offered to the interior split at its start, but a TimescaleDB catalog table's, read a piece at a time on the leader until a tuple has opened its recorder and a statement has kept its layout, then a window of pieces dispatched to workers each reading and recording one, settled and folded in file order into its block's record and recorder, one refuted read again, one past the run's end discarded (`interior/run.rs`, D199), the parallel map held to the serial one over every fixture at several worker counts — priced by `--count-pair` against `3ba3334b`, every row resolved, its eleven rises placed by callgrind and accepted (D108) — [notes](../design/roadmap-P8.7.5-run-split-notes.md)
-- [ ] **8.7.6** The `INSERT` shape's scan throughput read in pieces, closing what remains of `KD9`: instrument: the `INSERT` shape's warm and cold-NVMe figures at the `--jobs` its pieces are read at, then its readings — **its readings wait for the maintainer**: the round that would take them stops before the first timed reading and reports it needs the maintainer to confirm a quiet machine, the contention gate catching no memory-bandwidth contention ([`measurements.md`](../design/measurements.md), "The apparatus"); never an entry under "Decisions worth another look"
+- [ ] **8.7.6** The `INSERT` shape read in pieces, priced, `KD9`'s pieces: instrument: `parallel-scan-throughput` given an `insert_run` `parse` leg warm at `PARALLEL_JOBS` and cold on the NVMe at `PARALLEL_NVME_JOBS`, the regime test admitting it, the readers the budget affords it at each count stated as `QUERY_SUBSTREAM_CAP` states the provider's (`scripts/measurement/figures/parallel.py`); `scan-throughput-*` left at `SWEEP_JOBS`, still reading a run serially; then its readings — **its readings wait for the maintainer**: the round that would take them stops before the first timed reading and reports it needs the maintainer to confirm a quiet machine, the contention gate catching no memory-bandwidth contention ([`measurements.md`](../design/measurements.md), "The apparatus"); never an entry under "Decisions worth another look"
+- [ ] **8.15** What a parse that states no `--jobs` reads a run at, closing what remains of `KD9`: D2's one worker for a plain file decided again from `8.7.6`'s readings, a run and a `COPY` block answerable apart (D7); grilled before code
 
 ## Not started
 
@@ -176,19 +177,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **`8.7.6`'s instrument: which figure reads the `INSERT` shape in pieces.**
-  The spec's row 7 names "the scan-throughput figures re-taken for the
-  `INSERT` shape, warm and cold-NVMe", and `scan-throughput-warm` and
-  `scan-throughput-nvme` run at `shapes.SWEEP_JOBS`, 1
-  (`scripts/measurement/shapes.py`), where a run is read serially (D199): a
-  re-take prices nothing `8.7.5` built. The call: no reading was taken, the
-  maintainer's relayed confirmation of a quiet machine notwithstanding
-  ([notes](../design/roadmap-P8.7.5-run-split-notes.md)), and `8.7.6` reads
-  the shape "at the `--jobs` its pieces are read at", naming no figure. The
-  candidates are an `INSERT` input among `parallel-scan-throughput`'s legs,
-  which has the `--jobs` axis and a warm and a cold-NVMe leg
-  (`scripts/measurement/figures/parallel.py`, `PARALLEL_LEGS`,
-  `PARALLEL_NVME_LEG`), or a stated `--jobs` on the throughput figures'
-  `INSERT` row, an apparatus change `SWEEP_JOBS`'s comment says obliges a
-  re-sweep. Reconsidering decides what `8.7.6` builds, and at what worker
-  count `KD9`'s device-bound target is judged.
