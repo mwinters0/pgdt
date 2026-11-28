@@ -2,20 +2,19 @@
 
 Slice 8.7.6 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), row 7's
 instrument and readings. The instrument landed at `fb49e29e`; the readings
-are `parallel-scan-throughput`'s sitting at that commit, folded into
-`measurements.md`, "What a second scan worker buys, and where the plain path
-stops", which holds every number and what each is not attributed to.
+are `parallel-scan-throughput`'s sitting at that commit, its tables in the
+run directory below; `measurements.md`, "What a second scan worker buys, and
+where the plain path stops", publishes `8.17`'s re-take, which sets the few
+of this sitting's rows it compares beside its own.
 
 ## What `8.15` inherits
 
-- **A run's pieces gain to four workers warm and stop there**; cold on the
-  NVMe, read at one, two and four, every cell reads well under the device's
-  floor rate, so the device's rate bounds none of them. What stops the warm
-  column past four is unattributed between two candidates the code names: the
-  plain source's four chunk slots, each held while its chunk is scanned,
-  which predict a flat ceiling at four (`KD202`), and a window's every piece
-  read before any settles. `8.16` counts the waits for a slot. No count above
-  four bought anything in this sitting.
+- **In this sitting a run's pieces gained to four workers warm and stopped
+  there**, on the plain source's four chunk slots (`8.16`'s count); cold on
+  the NVMe, read at one, two and four, every cell reads well under the
+  device's floor rate, so the device's rate bounds none of them. `8.18` seated
+  the readers and `8.17`'s sitting reads the column past four on that pool
+  ([`8.17`'s notes](roadmap-P8.17-pieces-cold-notes.md)).
 - **The regime test's `INSERT` arithmetic rested on a red figure**:
   `scan-throughput-warm`'s serial `INSERT` row was taken before the scanner
   read a run as a block, and at this figure's own one-worker row a run's

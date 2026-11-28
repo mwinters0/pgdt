@@ -30,8 +30,7 @@ where the plain path stops".
   `8.17`'s cold counts and its re-take of the warm `INSERT` column past four
   read a pool that grows with the readers. `parallel-scan-throughput`'s
   renderer (`figures/parallel.py`, `_reader_note`) and `shapes.PARALLEL_JOBS`'
-  comment now say so; the section published in `measurements.md` keeps its
-  sitting's words until that re-take renders it again.
+  comment say so, and `8.17`'s sitting rendered it.
 - **The replay seats its sub-streams too**: `hint_parallelism` is announced
   by every loop, so a provider scan over a plain file keeps a free list one
   chunk a sub-stream deep past four. It never waits (D5); what it keeps is

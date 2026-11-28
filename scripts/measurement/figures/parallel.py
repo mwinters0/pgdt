@@ -454,7 +454,7 @@ def _reader_note() -> str:
         '(`docs/design/decisions.md`, "D83"), so the rows above that count state the readers '
         f"the leader actually ran: {clamped}. Each run said so on its own `scan arrangement` "
         "line, and every other `parse` row said nothing, its leader having run every reader "
-        "asked for. At any count, " + tail
+        "asked for. At any count, " + tail[0].lower() + tail[1:]
     )
 
 

@@ -1,17 +1,58 @@
 # P8.17 — A run's pieces read cold on the SATA SSD and the HDD: notes
 
 Slice 8.17 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), row 17. The
-instrument is in the tree; the readings are owed, taken from the commit that
-carries it, by
+instrument landed at `f1f2862c`; the readings are one sitting of
 
 ```sh
 cd scripts && uv run measure.py --figure parallel-scan-throughput
 ```
 
-one sitting that re-takes the whole figure: the warm `INSERT` column past four
-on `8.18`'s pool among the rest, and the new cold columns beside their floors.
-It runs past half an hour, `8.7.6`'s sitting plus the new columns, so it is
-launched detached per `CLAUDE.md`, "Long-running processes".
+at that commit, re-taking the whole figure — the warm `INSERT` column past
+four on `8.18`'s pool among the rest, and the new cold columns beside their
+floors — folded into `measurements.md`, "What a second scan worker buys, and
+where the plain path stops", which holds every number and what each is not
+attributed to.
+
+## What would falsify what `8.15` expects
+
+Each criterion was written before the sitting
+(`.claude/skills/evidence/SKILL.md`, "Before planning a slice whose
+deliverable is a reading"); what the sitting read against it:
+
+- **On the HDD a split loses** if the two- or four-worker cell's range sits
+  wholly above the one-worker cell's, the one-worker cell expected near its
+  `dd` floor. One worker reads at the floor, two overlap it, and four's range
+  sits wholly above it: **a split at four loses on the HDD, and one at two
+  buys nothing.**
+- **On the SATA SSD the regime test predicts** one worker at about half the
+  floor's rate and four at the floor, four well short of it, where the warm
+  column at four reads past it, being scattered reads costing the device its
+  sequential rate. One worker reads at half; four read short of the floor,
+  their range wholly above it, and two keep far less of the overlap one
+  worker gets. Whether the device or the readers lose it is not separated:
+  the floor is one sequential reader's.
+- **The warm column past four** was predicted to move off its flat rows now
+  that the pool seats eight readers, flat again putting the stop on the
+  unattributed half of `8.16`'s count. **It moved**: eight workers' range sits
+  wholly below four's, so the stop at four was the pool's.
+
+## What `8.15` inherits
+
+- **Where a split of a run gains depends on the device, which the plain
+  source cannot name**: four workers gain on the NVMe, reading well under its
+  floor's rate, and on the SATA SSD, reading short of its floor, and on the
+  HDD they lose to one. A default that splits a run unasked reaches all three.
+- **Warm, the column stops at the eight readers the plain source's bill
+  affords against the default budget** (`KD25`, D83): the rows above eight run
+  the eight-reader arrangement, so what a ninth reader buys is unread, and the
+  ceiling is set by a charge describing nothing held. `KD25`'s promoting
+  reading, a parallel plain scan on a real device, is in hand; its stance is
+  `8.15`'s grilling's, as row 18 left it.
+- **The regime test admits a cold `INSERT` cell at eight on the NVMe** at this
+  sitting's warm row, past what `PARALLEL_COLD_JOBS` takes
+  (`measurements.md`, "Scan throughput by input shape"). No cell reads it.
+- **Each cold column now has its floor in its own sitting**, so no cold cell
+  is set against `scan-throughput-*`'s `dd` from another sitting.
 
 ## What the instrument is
 
@@ -24,10 +65,9 @@ launched detached per `CLAUDE.md`, "Long-running processes".
   cache before every rep (`scripts/measurement/machine_state.py`).
 - **A floor per cold column, in the same sitting**: `dd` over the column's
   file on its device, rendered as a table under the axis (`parallel._floor_specs`).
-  The NVMe columns get theirs too, so no cold cell is set against
-  `scan-throughput-*`'s floor from another sitting. Rejected: a floor on the
-  HDD alone, as the row names; the NVMe and SATA floors cost seconds a rep and
-  remove the cross-sitting comparison `8.7.6`'s prose had to caveat.
+  The NVMe columns get theirs too. Rejected: a floor on the HDD alone, as the
+  row names; the NVMe and SATA floors cost seconds a rep and remove the
+  cross-sitting comparison `8.7.6`'s prose had to caveat.
 - **One figure, not a second one**: the columns are `parallel-scan-throughput`'s,
   for the reason `8.7.6`'s instrument gave (the axis, budget, container and
   witness are its), and so the warm re-take and the cold columns are one
@@ -36,37 +76,21 @@ launched detached per `CLAUDE.md`, "Long-running processes".
   union every caller of the three lists now reads, so a fourth device list
   cannot be missed at one of them.
 
-## What would falsify what `8.15` expects
+## The sitting
 
-Written before the sitting (`.claude/skills/evidence/SKILL.md`, "Before
-planning a slice whose deliverable is a reading"):
-
-- **On the HDD a split loses** if the two- or four-worker cell's range sits
-  wholly above the one-worker cell's. The one-worker cell is expected near its
-  `dd` floor, a run's serial read off the NVMe being faster than koji's
-  whole-dump read off the HDD (`measurements.md`), so a split can at best
-  match the floor; one well under it at two or four is the seek cost the row
-  asks about.
-- **On the SATA SSD the regime test predicts** one worker at about half the
-  floor's rate and four at the floor. Four reading well short of the floor,
-  where the warm column at four reads past it, is scattered reads costing the
-  device its sequential rate.
-- **The warm column past four** is predicted to move off its flat rows now
-  that the pool seats eight readers; flat again would put the stop on the
-  unattributed half of `8.16`'s count, not the pool.
-
-## For the sitting
-
-- **The repository is on the HDD**: the harness writes its log and `runs/`
-  there while the HDD column reads, and the first sitting copies
-  `insert_run` to `PGDT_MEASURE_HDD_DIR` before its first rep.
-  Neither is in a timed window, but a log write's writeback can be; the
-  floor, read under the same harness, carries the same.
-- **Nothing else reads or writes the HDD for the sitting**, a database whose
-  data directory is there included.
-- **A dry run** (`--dry-run --reps 1`) renders the figure whole: four cold
-  columns at 1, 2 and 4, four floors, each HDD rep reading the copy under
-  `PGDT_MEASURE_HDD_DIR` after a `drop_caches`.
+- **`runs/parallel-scan-throughput-p8.17-20261128-2131/`** (its log and
+  `HANDOFF.md`), its tables and `raw.json` in `runs/measure-20261128T214153/`,
+  on the maintainer's quiet-machine confirmation relayed by the orchestrator.
+  Exit 0: every row passed the contention gate, no rep was discarded,
+  censored or killed, every `parse` row above eight reported eight readers
+  and none a shortfall, and every provider cell answered one digest.
+- **The repository is on the HDD**, so the harness wrote its log and `runs/`
+  there while the HDD column read. Neither is in a timed window, but a log
+  write's writeback can be; the floor, read under the same harness, carries
+  the same. Nothing else read or wrote the HDD: `koji-pg` was stopped.
+- **The renderer's reader note was re-rendered** from the sitting's
+  `raw.json` (`measure.py --render`), a capital mid-sentence fixed in
+  `parallel._reader_note`; nothing was measured again.
 
 ## Negative results
 
@@ -74,7 +98,6 @@ planning a slice whose deliverable is a reading"):
   `parse`, where `KD112` asks after the provider's sub-streams over a plain
   `COPY` file (`crates/datafusion-pgdump/src/table.rs`), which no column
   reads off the HDD.
-
-- **No crate code moved**, so nothing here is timed or counted; the harness's
-  own tests (`scripts/measurement/figures/test_parallel.py`,
+- **No crate code moved**, so nothing here is counted; the harness's own
+  tests (`scripts/measurement/figures/test_parallel.py`,
   `ParallelScanThroughputColdInsert`) hold the legs, devices and floors.
