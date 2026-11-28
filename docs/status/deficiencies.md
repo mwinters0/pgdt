@@ -680,9 +680,3 @@ than reading as a phase nobody has sliced.
   promoted by a metadata-level parse refusing or narrowing for memory on a
   run where these terms alone pass its allowance. Detail:
   `crates/pgdt-dump/src/scan/run.rs`.
-
-- **KD202** — a mapping pass's plain rows past four readers read flat, which
-  `measure.py --slot-recipe` put on readers waiting for a plain source's four
-  chunk slots; the pool now seats every reader announced, and no count has
-  read whether any still waits. **(b) owned by P8**: `8.18`'s count, re-read on
-  its commit. Detail: `crates/pgdt-io/src/source/pool.rs`.

@@ -1200,7 +1200,7 @@ acquisitions, those charged a slot, those that waited for one and for how
 long, over the span it was charged in — off-CPU time no sampling profile sees,
 which `measure.py --slot-recipe` prints the sequence reading over
 `parallel-scan-throughput`'s plain legs
-([`../status/deficiencies.md`](../status/deficiencies.md), `KD202`).
+([`decisions.md`](decisions.md), "D4").
 
 **One built instrument times rather than counts**: under
 `datafusion-cli-pgdump`'s own `introspect` feature, which `pgdt`'s turns on,
@@ -3642,10 +3642,10 @@ twenty-four, eight readers above eight, the eight-worker cell's range
 
 - **A fixed serial share does not account the stop.** The share four workers'
   3.35× implies, 6.5% of the one-worker read, predicts 5.5× at eight against
-  the 3.20× read. The code names two candidates: the plain source's four
-  chunk slots, each held while its chunk is scanned, which seat four readers
-  whatever count is billed and so predict a flat ceiling at four
-  ([`../status/deficiencies.md`](../status/deficiencies.md), `KD202`); and
+  the 3.20× read. The code at `fb49e29e` names two candidates: the plain
+  source's four chunk slots, each held while its chunk is scanned, which
+  seated four readers whatever count was billed and so predict a flat
+  ceiling at four; and
   the window, every piece of which is read before any settles
   (`crates/pgdt-mapping/src/interior/run.rs`, `read_run`), so each waits on
   its slowest.
@@ -3657,12 +3657,18 @@ twenty-four, eight readers above eight, the eight-worker cell's range
   readers', so no reader holds a second slot; at eight readers, every row
   from eight to twenty-four, 3.41–3.63 acquisitions stood waiting on average
   over the span the pool was charged, against the four readers past its four
-  slots that `KD202` predicts. The rest of a reader past the slots, about a
+  slots the pool predicts. The rest of a reader past the slots, about a
   half, is unattributed: a reader that has finished its piece and waits on
   the window holds no slot and is not counted waiting, but nothing here
   separates that from a reader's work between letting a chunk go and asking
   for the next. What stops the column short of 4× at four, where nothing
   waited, is not the pool and is unattributed.
+- **A pool seating its readers keeps none waiting.** The same count at
+  `1e2b3a65`, whose plain chunk pool seats every reader announced
+  ([`decisions.md`](decisions.md), "D4"), reads no acquisition waiting at
+  any `INSERT` row or either plain `COPY` `parse` row, eight readers charged
+  at once at eight and above (`runs/p8.18-slots-20261128/`). What seating
+  them buys this column past four is unread until the figure is re-taken.
 - **The introspection build's own span does not scale as the shipped build
   does**: 6.45–6.50 s at two workers and 5.26–5.59 s at every count from four
   up, 1.2× where the figure's cells gain 1.77×. It is not a timing and moves

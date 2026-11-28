@@ -58,16 +58,6 @@ pub(crate) const POOL_DEPTH: usize = 4;
 /// announcement can seat one reader stale, which costs a wait or a kept
 /// buffer and never a hang, the floor being at least one slot and every
 /// charged buffer coming back.
-// Deficiency register: `deficiency: KD202` — a plain source's chunk pool held
-// at `POOL_DEPTH` kept a mapping pass's readers past four waiting in
-// `BufferPool::obtain` on a slot the budget paid for, a reader holding its
-// chunk while it scans it (`ChunkedRunPiece::read_chunk` lets it go before
-// its next read), and the waits an instrumented binary counts
-// (`measure.py --slot-recipe`) accounted the warm `INSERT` column's flat rows
-// past four (`docs/design/measurements.md`, "What a second scan worker buys,
-// and where the plain path stops"). `LocalFileSource` now seats every reader
-// announced; whether any reader past four still waits is unread until that
-// count is re-read on the commit seating them. **(b) owned by P8**: `8.18`.
 #[derive(Debug)]
 pub(super) struct Seats {
     /// The readers announced — one until a count is.
@@ -83,7 +73,10 @@ impl Default for Seats {
 }
 
 impl Seats {
-    /// The readers a caller's [`Parallelism`] announces.
+    /// The readers a caller's [`Parallelism`] announces. **A mapping pass
+    /// announces the count it was asked** (`interior::granting_wait`), so
+    /// where its budget delivers fewer workers the pool seats more than read:
+    /// slack a reader never charges, never a wait.
     pub(super) fn announce(&self, parallelism: Parallelism) {
         self.jobs.store(parallelism.jobs(), Ordering::Relaxed);
     }

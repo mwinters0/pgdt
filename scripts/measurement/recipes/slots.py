@@ -1,6 +1,6 @@
 """The slot-wait recipe: what a plain source's chunk pool keeps readers waiting
-for on `parallel-scan-throughput`'s plain legs (`KD202`), read by the
-introspection build. An instrument reading is no figure, so printed."""
+for on `parallel-scan-throughput`'s plain legs, read by the introspection
+build. An instrument reading is no figure, so printed."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ SLOT_TARGET = "introspect"
 
 #: The legs counted, as `(input, family, counts)`: the `INSERT` shape's
 #: `parse` along the figure's whole axis, the rows at and below four the
-#: control that a pool of four seats them; and the plain `COPY` `parse` and
+#: control that the pool's floor seats them; and the plain `COPY` `parse` and
 #: provider legs at four and eight, where each stops.
 SLOT_LEGS: tuple[tuple[str, str, tuple[int, ...]], ...] = (
     (*parallel.PARALLEL_INSERT_LEG[:2], shapes.PARALLEL_JOBS),
@@ -59,20 +59,20 @@ def slot_argv(family: str, jobs: int, source: Path | str, cache: Path | str) -> 
 def slot_recipe(cfg: config.Config) -> str:
     """The whole sequence, with every path filled in.
 
-    **What it answers** is whether the plain path's stop at four is readers
-    waiting in `BufferPool::obtain` for one of its `POOL_DEPTH` chunk slots.
+    **What it answers** is whether a plain source's readers wait in
+    `BufferPool::obtain` for a chunk slot, the pool seating every reader
+    announced (`docs/design/decisions.md`, "D4").
     Each run writes `slots_chunk_*` (`crates/pgdt/src/introspect.rs`): how
     many acquisitions were charged a slot, how many waited and for how long,
     and the span the pool was charged over. `waited_ns / span_ns` is how many
     readers stood waiting on average.
 
-    **What would falsify `KD202`**, stated before any run: at eight readers
-    and above (`shapes.PARSE_READER_CAP`, each run's own `scan arrangement`
-    line in its log), a mean of readers waiting well under the readers past
-    the slots — `readers − slots_chunk_slots_peak` — is a ceiling the pool
-    does not account for, and the window barrier is left as the candidate;
-    a mean near it is the pool's. At two the pool seats every reader, so a
-    wait there is a reader holding more than one slot, which
+    **What would falsify D4's seating**, stated before any run: a wait at
+    any count, eight readers and above included (`shapes.PARSE_READER_CAP`,
+    each run's own `scan arrangement` line in its log), is a reader the pool
+    does not seat, `slots_chunk_slots_peak` saying how many it did. At two
+    the pool seats every reader, so a wait there is a reader holding more
+    than one slot, which
     `slots_chunk_charged_peak` then says. **A provider leg grants no wait**
     (`interior::granting_wait` is a mapping pass's alone), so its count must
     read every acquisition uncharged: a charged one there is a path this
@@ -161,7 +161,7 @@ def cmd_slots() -> int:
     print(
         "# A slot count is not a figure: no medians, no apparatus gate, no marker\n"
         "# in measurements.md. Each report is a runs/ artifact, read for what\n"
-        "# keeps a plain source's readers waiting (KD202). Minutes, so not a\n"
+        "# keeps a plain source's readers waiting (D4). Minutes, so not a\n"
         "# detached job.\n"
     )
     print(slot_recipe(cfg))

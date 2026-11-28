@@ -191,8 +191,9 @@ fn a_permitted_wait_takes_a_slot_rather_than_allocating() {
 }
 
 /// An instrumented binary counts the wait above under the pool's kind, with
-/// its length, and an acquisition granted no wait as uncharged: what `KD202`'s
-/// count reads. Counted as differences, the reading being the process's.
+/// its length, and an acquisition granted no wait as uncharged: what
+/// `measure.py --slot-recipe` reads. Counted as differences, the reading being
+/// the process's.
 #[cfg(feature = "introspect")]
 #[test]
 fn an_instrumented_wait_is_counted_under_its_pool() {

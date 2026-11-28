@@ -72,7 +72,7 @@
 //!   in all, the most waiting and the most charged at once, the most slots
 //!   the pool seated, and the span from its first charge to its last, over
 //!   which the time waited is how many stood idle on average
-//!   (`pgdt_core::instrument::SlotReading`; `KD202`).
+//!   (`pgdt_core::instrument::SlotReading`).
 //! * **`blocks_*`** — where `PGDT_INTROSPECT_BLOCKS_FROM` states a size: each
 //!   Rust heap block at least that size, live or freed, whose pages are resident at each
 //!   moment a held line's draw is first admitted or returned, named by the

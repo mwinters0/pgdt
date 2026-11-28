@@ -3,7 +3,7 @@
 //! how long it then waited, and how many waited beside it.
 //!
 //! What it answers is whether `pgdt_io`'s chunk pool seats the readers its
-//! arrangement bills (`docs/status/deficiencies.md`, `KD202`): a reader of a
+//! arrangement bills (`docs/design/decisions.md`, "D4"): a reader of a
 //! plain source holds its chunk while it scans it, so above the pool's slots
 //! the rest wait in `BufferPool::obtain`, and the time they wait, over the span
 //! the pool was charged in, is how many readers stood idle on average.

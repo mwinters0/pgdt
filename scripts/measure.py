@@ -143,7 +143,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--slot-recipe",
         action="store_true",
         help="print the sequence counting a plain source's chunk-pool waits on "
-        "parallel-scan-throughput's plain legs, the introspection build's (KD202) — the "
+        "parallel-scan-throughput's plain legs, the introspection build's (D4) — the "
         "harness owns it but never runs it",
     )
     parser.add_argument(

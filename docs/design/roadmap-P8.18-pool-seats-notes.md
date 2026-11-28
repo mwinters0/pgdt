@@ -1,15 +1,14 @@
 # P8.18 — A plain chunk pool seating its readers: notes
 
 Slice 8.18 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), row 18. The
-pool change has landed; the count that ticks the row has not been read. It is
-read on the commit carrying this change, never on a tree carrying it
-uncommitted: `cd scripts && uv run measure.py --slot-recipe`, run as printed,
-every report and log kept in a directory of its own under `runs/` (by hand,
-as `8.16`'s were, until `M326` lands). The row is done when no acquisition
-waits at eight readers — every `INSERT` `parse` run at eight, its
-`slots_chunk_waited` zero; `KD202` is struck in that round with every copy
-that names it (the slot recipe's docstrings, `instrument/slots.rs`,
-`introspect.rs`, `measure.py`'s recipe line).
+pool change landed at `1e2b3a65` and its count was read on that commit by
+`cd scripts && uv run measure.py --slot-recipe`, run as printed but for each
+report's and log's directory: every one in `runs/p8.18-slots-20261128/`
+(`recipe.sh` the sequence, `run.log` its trace, `commit` the commit,
+`table.txt` as `8.16`'s `tabulate.py` reads them). No acquisition waited at
+any count of any leg, so `KD202` is struck; what that reads is
+[`measurements.md`](measurements.md), "What a second scan worker buys, and
+where the plain path stops".
 
 ## What landed
 
@@ -41,6 +40,20 @@ that names it (the slot recipe's docstrings, `instrument/slots.rs`,
 - **The bill is unchanged** (`KD25`): `PLAIN_PARTITION_CHUNKS` chunks a
   reader against the one now held, a park crediting nothing (`Terms`), left
   to `8.15`'s grilling.
+
+## What the count found beside the waits
+
+- **Eight readers charge eight slots**: every `INSERT` and plain `COPY`
+  `parse` row at eight readers and above reads `slots_chunk_charged_peak`
+  eight, so each reader holds one chunk while it scans, as at two and four.
+- **The pool seats the count asked, not the workers delivered**: at
+  `--jobs` 12, 16 and 24 the budget delivers eight readers and the pool
+  seats 12, 16 and 24, a mapping pass announcing what it was asked
+  (`interior::granting_wait`). Slack nothing charges, stated beside
+  `Seats::announce`; no reading here prices it.
+- **The provider still charges nothing**, every acquisition uncharged at
+  four and eight partitions, as `granting_wait` being a mapping pass's alone
+  says.
 
 ## Negative results
 
