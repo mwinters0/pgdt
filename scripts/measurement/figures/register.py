@@ -691,7 +691,7 @@ FIGURES: list[declaration.Figure] = [
             f"{shapes.PARALLEL_SCAN_PREBUILT}-jobs-", shapes.PREBUILT_BUILDER
         ),
         section="What a second scan worker buys, and where the plain path stops",
-        stage="warm-parallel+cold-nvme-parallel",
+        stage="warm-parallel+cold-nvme-parallel+cold-parallel+cold-hdd-parallel",
         depends=declaration._declare(
             *declaration.SCAN,
             *declaration.MAP,
@@ -718,7 +718,10 @@ FIGURES: list[declaration.Figure] = [
         # cell is read across them; each cold leg is swept beside its input's
         # warm one (`staging.split_specs`).
         warm_groups=(("control", "control_xz"), ("insert_run",)),
+        # The SATA SSD's cold leg reads the input cache in place.
+        cold_inputs=("insert_run",),
         nvme_inputs=("control", "insert_run"),
+        hdd_inputs=("insert_run",),
         memory=shapes.PARALLEL_MEMORY,
     ),
     # The parallel scan's *memory* claim: one stated number bounds the read

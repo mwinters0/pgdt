@@ -484,7 +484,7 @@ retention beside the arrangement. Warm
 figures read from `/dev/shm`; cold ones read from the SSD with `drop_caches`
 before every run, including before the floor; `cold-nvme` and
 `cold-nvme-parallel` ones are that same discipline against a copy of the input
-on the NVMe. Nothing else builds or runs
+on the NVMe, and `cold-hdd-parallel` ones against a copy on the HDD. Nothing else builds or runs
 on the machine while a sweep does — a `cargo` job across 24 cores moves the
 numbers being taken, which is "a koji figure taken while local work ran is not
 a figure" one scale down.
@@ -642,7 +642,7 @@ threshold fitted to the one reading in view, precision about resident being the
 reserve's to set rather than the allocator's gate to judge.
 
 **A regime names a device, and a figure that reads the wrong one still emits a
-plausible table.** That is why the three staging areas are three directories
+plausible table.** That is why the four staging areas are four directories
 and never one, why `cold-nvme` is its own regime rather than a flag on `cold`,
 and why `--stage cold` does not reach a cold-NVMe figure: its absolutes belong
 to no cold-SSD sitting. The contention gate carries a row per regime for the
@@ -1581,7 +1581,9 @@ bound two 54-minute runs agree on to within 1%. The HDD therefore stays
 koji-only and stays a *regression* check rather than a throughput one. **A
 split is not that question**: a default that splits a read reaches the HDD
 too, where seeks between its pieces could lose to one reader, which the koji
-bound does not answer; an `INSERT` run's pieces read cold there are owed
+bound does not answer. `parallel-scan-throughput` carries an `INSERT` run's
+pieces read cold there, `cold-hdd-parallel`, beside a `dd` floor of the same
+file, and its published sitting predates them
 ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "Slices", row 17).
 
 **A regime is admitted for a figure when that figure's legs demand bytes at a
@@ -1605,8 +1607,8 @@ beginning `cold` publishes warm readings under a cold heading with nothing to
 say so.
 
 **The SATA SSD is a parallel regime for no compressed or plain leg.** *Rejected: `cold-parallel` legs of
-the two `parallel-*` figures, which are registered `warm-parallel`, and on the
-NVMe two legs of the first.* Applying the test leg by leg answers both devices without a
+the `COPY` and `.xz` columns of the two `parallel-*` figures, and on the NVMe
+two legs of the first.* Applying the test leg by leg answers both devices without a
 sitting. A **compressed** leg reads `control_xz`'s 563.8 MB while it decodes,
 so its demand is that size over the decode wall in "What a second decode worker
 buys" — 36.3 MB/s at one worker rising to **395 MB/s at twenty-four**, against a
@@ -1629,7 +1631,8 @@ one sequential reader's, so what holds it there is not known. **The test
 admits an `INSERT` run's `parse` on the SATA SSD**: at the figure's own serial
 row it is 0.52 of that floor at one worker and past it by four. Its rejection
 was argued from `scan-throughput-warm`'s serial row, taken before a run was
-read as a block; no figure takes the leg yet
+read as a block. `parallel-scan-throughput` carries the leg, `cold-parallel`,
+and its published sitting predates it
 ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "Slices", row 17).
 
 The device question concurrency *does* raise — whether scattering reads across N

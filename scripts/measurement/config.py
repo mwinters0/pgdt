@@ -1,8 +1,8 @@
 """The harness's configuration: where everything is on this machine (`Config`), and the image
 every figure's binary runs in.
 
-**What only a machine can name has no default** (`LOCATIONS`): the input cache, the NVMe staging
-area, the build root and the koji sample are each a variable a machine sets, usually in
+**What only a machine can name has no default** (`LOCATIONS`): the input cache, the NVMe and HDD
+staging areas, the build root and the koji sample are each a variable a machine sets, usually in
 `mise.local.toml`, listed in `CONTRIBUTING.md`, "Measurement locations". A sitting, a count pair
 or a printed recipe needing one that is unset, or names no such file or directory, is refused
 before anything runs or prints (`location_problems`): a recipe is printed with every path filled
@@ -77,6 +77,9 @@ class Location:
 CACHE = Location("PGDT_MEASURE_CACHE_DIR", "directory", "the input cache, on the disk the cold figures read")
 #: The cold-NVMe figures' staging area: a second *device*, not a second cache.
 NVME = Location("PGDT_MEASURE_NVME_DIR", "directory", "the cold-NVMe staging area, on an NVMe device")
+#: The cold-HDD legs' staging area: a third device, rotational, where a split
+#: read's seeks between its pieces can lose to one reader.
+HDD = Location("PGDT_MEASURE_HDD_DIR", "directory", "the cold-HDD staging area, on a rotational disk")
 #: Where the legs, the instrument and the recipes' builds keep their cargo
 #: target dirs (`image.image_target_dir`).
 ALLOC_BUILDS = Location(
@@ -88,7 +91,7 @@ KOJI_DUMP = Location("PGDT_KOJI_DUMP", "file", "the koji sample, a plain-format 
 #: `koji_xz` input is cut from (`inputs.KOJI_XZ`).
 KOJI_XZ = Location("PGDT_KOJI_XZ", "file", "the koji sample's multistream .xz download")
 
-LOCATIONS: tuple[Location, ...] = (CACHE, NVME, ALLOC_BUILDS, KOJI_DUMP, KOJI_XZ)
+LOCATIONS: tuple[Location, ...] = (CACHE, NVME, HDD, ALLOC_BUILDS, KOJI_DUMP, KOJI_XZ)
 
 #: Where a reader finds the list, cited by every message naming one.
 LISTED_AT = 'CONTRIBUTING.md, "Measurement locations"'
@@ -136,6 +139,8 @@ class Config:
     # `cache_dir` points at. Inputs are copied here from that cache and kept,
     # exactly as they are kept there -- it is disk, not RAM.
     nvme_dir: Path | None = field(default_factory=lambda: from_env(NVME))
+    # The rotational device, copied to and kept as the NVMe area is.
+    hdd_dir: Path | None = field(default_factory=lambda: from_env(HDD))
     # A cap on how much of the tmpfs the harness may fill, below the bound
     # `warm_bound` sets by design. It only ever lowers that bound: the room
     # is not grown (`docs/design/measurements.md`, "The apparatus").
@@ -192,12 +197,14 @@ class Config:
     # makes the tables -- see `unpublishable_reason`.
     alone: bool = False
 
-    def location_problems(self, nvme: bool = False) -> list[str]:
+    def location_problems(self, nvme: bool = False, hdd: bool = False) -> list[str]:
         """Why this config cannot take a sitting: the cache and the build root
-        always, the NVMe staging area when a figure reads from it."""
+        always, the NVMe and HDD staging areas when a figure reads from them."""
         wanted = [(CACHE, self.cache_dir), (ALLOC_BUILDS, self.alloc_build_root)]
         if nvme:
             wanted.append((NVME, self.nvme_dir))
+        if hdd:
+            wanted.append((HDD, self.hdd_dir))
         return [p for loc, value in wanted if (p := location_problem(loc, value))]
 
     @property

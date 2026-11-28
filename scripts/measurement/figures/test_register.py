@@ -39,7 +39,7 @@ class Register(unittest.TestCase):
         reading = [
             fig
             for fig in register.EVERY_FIGURE
-            if runs & {*fig.cold_inputs, *fig.warm_inputs, *fig.nvme_inputs}
+            if runs & set(fig.read_inputs)
         ]
         self.assertTrue(reading)
         for fig in reading:
@@ -49,7 +49,7 @@ class Register(unittest.TestCase):
 
     def test_every_named_input_is_defined(self):
         for fig in register.FIGURES:
-            for name in (*fig.cold_inputs, *fig.warm_inputs, *fig.nvme_inputs):
+            for name in fig.read_inputs:
                 with self.subTest(figure=fig.id, input=name):
                     self.assertIn(name, inputs.INPUTS)
 
@@ -78,7 +78,7 @@ class Register(unittest.TestCase):
         used = {
             n
             for f in register.SELECTABLE
-            for n in (*f.cold_inputs, *f.warm_inputs, *f.nvme_inputs)
+            for n in f.read_inputs
         } | {name for *_, name in count_pair.COUNT_PAIR_SHAPES}
         self.assertEqual(sorted(set(inputs.INPUTS) - used), [])
 
@@ -130,7 +130,7 @@ class Untaken(unittest.TestCase):
         # The structural checks `Register` applies to a figure apply here too:
         # an instrument nobody can stage is not built.
         for fig in register.UNTAKEN:
-            for name in (*fig.cold_inputs, *fig.warm_inputs, *fig.nvme_inputs):
+            for name in fig.read_inputs:
                 with self.subTest(figure=fig.id, input=name):
                     self.assertIn(name, inputs.INPUTS)
             for path in fig.depends:

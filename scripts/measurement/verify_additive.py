@@ -73,7 +73,7 @@ def cmd_verify_additive(since: str | None) -> int:
     generators: dict[str, set[str]] = {}
     for fig in register.ALL_FIGURES:
         rev = bases[fig.id]
-        for name in (*fig.cold_inputs, *fig.warm_inputs, *fig.nvme_inputs):
+        for name in fig.read_inputs:
             spec = inputs.INPUTS[name]
             if f"scripts/{spec.generator}" in changed_since[rev]:
                 wanted.setdefault(rev, {})[name] = spec

@@ -159,7 +159,7 @@ def recorded_input_sizes(stager: staging.Stager, figures: Sequence[Figure]) -> d
     """
     sizes: dict[str, int] = {}
     for fig in figures:
-        for name in (*fig.cold_inputs, *fig.warm_inputs, *fig.nvme_inputs):
+        for name in fig.read_inputs:
             while name is not None:
                 path = stager.cfg.cache_dir / inputs.input_file(name)
                 if path.exists():
@@ -334,7 +334,12 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     problems += preflight.memory_preflight(cfg, figures, contained.machine_bytes())
     problems += preflight.mount_preflight(
         cfg,
-        [cfg.cache_dir, cfg.warm_dir, *([cfg.nvme_dir] if any(fig.nvme_inputs for fig in figures) else [])],
+        [
+            cfg.cache_dir,
+            cfg.warm_dir,
+            *([cfg.nvme_dir] if any(fig.nvme_inputs for fig in figures) else []),
+            *([cfg.hdd_dir] if any(fig.hdd_inputs for fig in figures) else []),
+        ],
     )
     if any(fig.counts_instructions for fig in figures):
         problems += preflight.counter_preflight(cfg, log)
@@ -399,6 +404,8 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
                 stager.ensure_generated(name)
             for name in fig.nvme_inputs:
                 stager.nvme_path(name)
+            for name in fig.hdd_inputs:
+                stager.hdd_path(name)
             session.stage(fig.id, 0)
             body = runners.RUNS[fig.id](session)
         except staging.StagingError as exc:

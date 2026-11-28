@@ -25,14 +25,15 @@ if TYPE_CHECKING:
 #: The throughput figure's id, which its legs' readings are keyed under.
 FIGURE = "parallel-scan-throughput"
 
-#: The counts `parallel-scan-throughput`'s cold-NVMe legs are taken at: the
-#: first three of `PARALLEL_JOBS`. **The regime test admits no more**
-#: (`measurements.md`, "Scan throughput by input shape"): the warm typed
+#: The counts `parallel-scan-throughput`'s cold legs are taken at, on every
+#: device: the first three of `PARALLEL_JOBS`. **The regime test admits no
+#: more** (`measurements.md`, "Scan throughput by input shape"): the warm typed
 #: scan's demand approaches the NVMe's floor at two partitions and passes it
-#: at four, and an `INSERT` run's `parse`, a fraction of the floor at one
-#: worker, passes it by four if its pieces scale, so every row above four
-#: would read the device a second time.
-PARALLEL_NVME_JOBS: tuple[int, ...] = (1, 2, 4)
+#: at four, and an `INSERT` run's `parse` passes the SATA floor by four and
+#: stops gaining there warm, so every row above four would read the device a
+#: second time. The HDD is read at the same counts, a split's seeks being what
+#: it asks about rather than a demand near its floor.
+PARALLEL_COLD_JOBS: tuple[int, ...] = (1, 2, 4)
 
 
 #: The sub-stream count a provider leg of `parallel-scan-throughput` actually
@@ -137,21 +138,57 @@ PARALLEL_INSERT_LEG: tuple[str, str, str] = ("insert_run", "parse", "`INSERT` ru
 #: Every warm leg, in the table's column order.
 PARALLEL_WARM_LEGS: tuple[tuple[str, str, str], ...] = (*PARALLEL_LEGS, PARALLEL_INSERT_LEG)
 
-#: `parallel-scan-throughput`'s cold columns, every rep cold off the NVMe at
-#: `PARALLEL_NVME_JOBS`: **the two legs the regime test admits on a real
-#: device** (`measurements.md`, "Scan throughput by input shape"). A
-#: compressed leg never reaches either SSD's floor and a `COPY` block's
-#: `parse` is past both at one worker; the plain typed provider scan and an
-#: `INSERT` run's `parse` approach the NVMe's floor from below. The provider's
-#: cache is built ahead of the sweep (`PARALLEL_SCAN_PREBUILT`); the `parse`
-#: reads the dump alone.
-PARALLEL_NVME_LEGS: tuple[tuple[str, str, str], ...] = (
-    ("control", shapes.PARALLEL_SCAN_PREBUILT, "Plain, typed provider scan, cold on the NVMe"),
-    ("insert_run", "parse", "`INSERT` run, `parse`, cold on the NVMe"),
+#: `parallel-scan-throughput`'s cold columns, every rep cold off a device at
+#: `PARALLEL_COLD_JOBS`, each with the regime naming its device: **the legs
+#: the regime test admits on a real device** (`measurements.md`, "Scan
+#: throughput by input shape"), and the HDD's. A compressed leg never reaches
+#: either SSD's floor and a `COPY` block's `parse` is past both at one worker;
+#: the plain typed provider scan approaches the NVMe's floor from below, and
+#: an `INSERT` run's `parse` the NVMe's and the SATA SSD's. **On the HDD a
+#: split's seeks between its pieces could lose to one reader**, which a
+#: default splitting a run would reach (`roadmap-P8-inserts.md`, "Slices",
+#: row 17). The provider's cache is built ahead of the sweep
+#: (`PARALLEL_SCAN_PREBUILT`); a `parse` reads the dump alone.
+PARALLEL_COLD_LEGS: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "control",
+        shapes.PARALLEL_SCAN_PREBUILT,
+        "Plain, typed provider scan, cold on the NVMe",
+        "cold-nvme-parallel",
+    ),
+    ("insert_run", "parse", "`INSERT` run, `parse`, cold on the NVMe", "cold-nvme-parallel"),
+    ("insert_run", "parse", "`INSERT` run, `parse`, cold on the SATA SSD", "cold-parallel"),
+    ("insert_run", "parse", "`INSERT` run, `parse`, cold on the HDD", "cold-hdd-parallel"),
 )
 
-#: The regimes the two sets of columns are read in.
-WARM, COLD = "warm-parallel", "cold-nvme-parallel"
+#: The regime every warm column is read in.
+WARM = "warm-parallel"
+
+#: Each device a cold column reads, as its floor's label names it.
+DEVICES: dict[str, str] = {
+    "cold-nvme-parallel": "the NVMe",
+    "cold-parallel": "the SATA SSD",
+    "cold-hdd-parallel": "the HDD",
+}
+
+#: What a cold column's input is called in its floor's label.
+FLOOR_INPUTS: dict[str, str] = {"control": "`COPY` block", "insert_run": "`INSERT` run"}
+
+
+def _floor_specs() -> list[runspec.RunSpec]:
+    """**Each cold column's floor, read in its own sitting**: `dd` over the
+    column's file on its device, once for each file and device the cold
+    columns read. A floor from another sitting reads another copy of the file
+    under another machine state, and on the HDD the file's layout on the
+    platter is part of what the floor is; so a cold cell is set against the
+    `dd` beside it, never against `scan-throughput-*`'s."""
+    pairs = dict.fromkeys((inp, regime) for inp, _, _, regime in PARALLEL_COLD_LEGS)
+    return [
+        runspec.RunSpec(
+            "none", inp, "dd", regime, f"`dd` → `/dev/null`, {FLOOR_INPUTS[inp]}, {DEVICES[regime]}"
+        )
+        for inp, regime in pairs
+    ]
 
 
 def _unit(family: str) -> str:
@@ -171,10 +208,10 @@ def _parallel_specs() -> list[runspec.RunSpec]:
         for inp, family, label in PARALLEL_WARM_LEGS
         for jobs in shapes.PARALLEL_JOBS
     ] + [
-        spec(inp, family, label, COLD, jobs)
-        for inp, family, label in PARALLEL_NVME_LEGS
-        for jobs in PARALLEL_NVME_JOBS
-    ]
+        spec(inp, family, label, regime, jobs)
+        for inp, family, label, regime in PARALLEL_COLD_LEGS
+        for jobs in PARALLEL_COLD_JOBS
+    ] + _floor_specs()
 
 
 def parse_reader_problems(
@@ -225,8 +262,9 @@ def parallel_answer_problems(reported: Mapping[str, Mapping[str, str]]) -> list[
 
 def run_parallel_scan_throughput(session: Session) -> str:
     """Wall clock against the worker count, over five warm legs of two 3.00 GiB
-    plaintexts and two cold ones: `pgdt parse` at each `--jobs`, and the
-    provider's typed scan at each `target_partitions`.
+    plaintexts and four cold ones, each cold one beside its device's `dd`
+    floor: `pgdt parse` at each `--jobs`, and the provider's typed scan at each
+    `target_partitions`.
 
     **Every cell is read against the one-job cell of its own leg**, which is
     both the figure's content — what the second worker through the twenty-fourth
@@ -267,10 +305,12 @@ def run_parallel_scan_throughput(session: Session) -> str:
 
     by_leg: dict[tuple[str, str, str], dict[int, list[float]]] = {}
     for spec in specs:
+        if spec.command == "dd":
+            continue
         family, _, jobs = spec.command.rpartition("-jobs-")
         by_leg.setdefault((spec.input, family, spec.regime), {})[int(jobs)] = session.get(figure, spec)
 
-    columns = [(*leg, WARM) for leg in PARALLEL_WARM_LEGS] + [(*leg, COLD) for leg in PARALLEL_NVME_LEGS]
+    columns = [(*leg, WARM) for leg in PARALLEL_WARM_LEGS] + list(PARALLEL_COLD_LEGS)
     rows = []
     for jobs in shapes.PARALLEL_JOBS:
         cells = [str(jobs) + (" *(serial)*" if jobs == shapes.PARALLEL_BASELINE else "")]
@@ -279,7 +319,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
             values = leg.get(jobs)
             if values is None:
                 # A cold leg's rows stop where the regime test does
-                # (`PARALLEL_NVME_JOBS`).
+                # (`PARALLEL_COLD_JOBS`).
                 cells.append("—")
                 continue
             got, base = formatting.median(values), formatting.median(leg[shapes.PARALLEL_BASELINE])
@@ -301,6 +341,20 @@ def run_parallel_scan_throughput(session: Session) -> str:
     table = formatting.md_table(
         ["`--jobs` · `target_partitions`", *(label for _, _, label, _ in columns)],
         rows,
+    )
+    floors = formatting.md_table(
+        ["Each cold column's device floor, this sitting", "Wall", "Rate"],
+        [
+            [
+                spec.label,
+                formatting.fmt_median_spread(session.get(figure, spec)),
+                formatting.fmt_rate(
+                    session.input_size(spec.input, WARM), formatting.median(session.get(figure, spec))
+                ),
+            ]
+            for spec in specs
+            if spec.command == "dd"
+        ],
     )
 
     plain = session.input_size("control", WARM)
@@ -354,15 +408,19 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "looks for it — but the cold one below — so its reading carries decoding that cache "
         "whole, statistics included, and no mapping pass, and its filter rules out no row "
         "group.\n\n"
-        "**The last two columns are the plain typed provider scan and the `INSERT` `parse` "
-        f"again, every rep cold off the NVMe** (`cold-nvme-parallel`), at "
-        f"{', '.join(map(str, PARALLEL_NVME_JOBS))} workers: the two legs the regime test "
-        "admits on a real device (\"Scan throughput by input shape\"), each row read against "
-        "its own one-worker row, and the device's floor being `scan-throughput-nvme`'s `dd`. "
-        "The page cache is dropped before every rep. The provider's cache is written by the "
-        "same untimed `parse` once a sitting, in a container of its own, and mounted read-only "
-        "beside the dump, so the dump and the cache both come off the device inside the timer; "
-        "the `parse` reads the dump alone. Every other column reads tmpfs.\n\n"
+        "**The last four columns are read cold off a device**, at "
+        f"{', '.join(map(str, PARALLEL_COLD_JOBS))} workers: the plain typed provider scan "
+        "and the `INSERT` `parse` off the NVMe (`cold-nvme-parallel`), the legs the regime "
+        "test admits there (\"Scan throughput by input shape\"); the `INSERT` `parse` off "
+        "the SATA SSD (`cold-parallel`), which the test admits too; and off the HDD "
+        "(`cold-hdd-parallel`), where a split's seeks could lose to one reader. Each row is "
+        "read against its own column's one-worker row, and each column against its device's "
+        "floor, the table below the first: `dd` over the same file on the same device in "
+        "this sitting. The page cache is dropped before every rep, a floor's included. The "
+        "provider's cache is written by the same untimed `parse` once a sitting, in a "
+        "container of its own, and mounted read-only beside the dump, so the dump and the "
+        "cache both come off the device inside the timer; a `parse` reads the dump alone. "
+        "Every other column reads tmpfs.\n\n"
         f"**`PARALLEL_BUDGET` is {formatting._fmt_bytes(shapes.PARALLEL_BUDGET)} so that no `.xz` row is "
         "budget-clamped;** no stated allowance raises a plain source past the library's default "
         'budget (`docs/design/decisions.md`, "D83"), which is the clamp the counts above '
@@ -371,7 +429,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         '(`docs/design/decisions.md`, "I/O, memory and parallelism"), so a smaller '
         "budget would hold the widest `.xz` rows below the twenty-four they are labelled.\n"
     )
-    return table + notes + "\n" + prose._per_rep(figure, session, specs)
+    return table + "\n\n" + floors + notes + "\n" + prose._per_rep(figure, session, specs)
 
 
 def _reader_note() -> str:

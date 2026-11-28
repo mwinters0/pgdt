@@ -145,9 +145,9 @@ def harness_cpus(groups: Sequence[frozenset[int]]) -> frozenset[int]:
     return frozenset().union(*(groups[i] for i in PIN_HARNESS_GROUPS))
 
 #: The staging areas a regime can read from, and the only values a `Regime`
-#: may name. Three devices, three areas: the SSD cache, the NVMe copy of it,
-#: and the tmpfs staging.
-STAGING_AREAS = ("cold", "nvme", "warm")
+#: may name. Four areas: the SSD cache, the NVMe and HDD copies of it, and the
+#: tmpfs staging.
+STAGING_AREAS = ("cold", "nvme", "hdd", "warm")
 
 
 @dataclass(frozen=True)
@@ -159,8 +159,8 @@ class Regime:
     Both were once inferred from the string: `Session.input_path` matched
     `cold` and `cold-nvme` and returned the *warm* path for everything else,
     while the cache drop fired on any name starting with `cold`. Those two
-    guesses disagree for exactly the regime nobody had added yet -- a
-    `cold-parallel` row would have dropped the page cache and then read from
+    guesses disagree for exactly a regime nobody had declared -- an undeclared
+    `cold-tape` would have dropped the page cache and then read from
     tmpfs, publishing warm readings under a cold heading with no error, since
     each half is separately plausible and neither is checked against the other.
     Declaring them makes the pair the row's business.
@@ -202,6 +202,13 @@ REGIMES: dict[str, Regime] = {
     #: input shape", for the provider's typed plain scan and an `INSERT` run's
     #: `parse`.
     "cold-nvme-parallel": Regime(area="nvme", drops_caches=True),
+    #: The SSD cache read in place, as `cold` reads it, under the parallel
+    #: gate: the regime test admits an `INSERT` run's `parse` there.
+    "cold-parallel": Regime(area="cold", drops_caches=True),
+    #: The HDD copy, under the parallel gate: no throughput regime (the HDD
+    #: paragraph of "Scan throughput by input shape"), but where a split read
+    #: can lose to one reader.
+    "cold-hdd-parallel": Regime(area="hdd", drops_caches=True),
 }
 
 #: Stage values that name no regime, so the reconciliation does not ask them
@@ -288,8 +295,12 @@ def regime_spec(name: str) -> Regime:
 #: and `psi_cpu_some_pct` would see, and `cold-nvme`'s 15% would discard a
 #: four-worker rep for being the reading. Its witness is the same too: each
 #: cell is read against its leg's one-worker row of the same sitting.
+#: `cold-parallel` and `cold-hdd-parallel` gate the same way, for the same
+#: reason, each with its device's `dd` floor read beside it.
 CONTENTION_LIMITS: dict[str, dict[str, float]] = {
     "cold": {"cpu_busy_pct": 15.0, "psi_cpu_some_pct": 5.0, "cpu_steal_pct": 2.0},
+    "cold-parallel": {"cpu_steal_pct": 2.0},
+    "cold-hdd-parallel": {"cpu_steal_pct": 2.0},
     "cold-nvme": {"cpu_busy_pct": 15.0, "psi_cpu_some_pct": 5.0, "cpu_steal_pct": 2.0},
     "cold-nvme-parallel": {"cpu_steal_pct": 2.0},
     "warm": {"cpu_busy_pct": 15.0, "psi_cpu_some_pct": 5.0, "cpu_steal_pct": 2.0},

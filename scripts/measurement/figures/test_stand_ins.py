@@ -94,6 +94,7 @@ class EveryFigureDryRuns(unittest.TestCase):
                 cache_dir=root / "ssd",
                 warm_dir=root / "shm",
                 nvme_dir=root / "nvme",
+                hdd_dir=root / "hdd",
                 out_dir=root / "runs",
                 alloc_build_root=root / "builds",
             )
@@ -109,6 +110,8 @@ class EveryFigureDryRuns(unittest.TestCase):
                         stager.ensure_generated(name)
                     for name in fig.nvme_inputs:
                         stager.nvme_path(name)
+                    for name in fig.hdd_inputs:
+                        stager.hdd_path(name)
                     session.stage(fig.id, 0)
                     self.assertTrue(runners.RUNS[fig.id](session))
 

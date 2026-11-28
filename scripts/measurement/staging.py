@@ -194,10 +194,19 @@ class Stager:
             warm.unlink()
         return out
 
-    # -- NVMe staging -----------------------------------------------------
+    # -- NVMe and HDD staging ---------------------------------------------
 
     def nvme_path(self, name: str) -> Path:
-        """The input on the NVMe, copied from the SSD cache and kept there.
+        """The input on the NVMe (`kept_copy`)."""
+        return self.kept_copy(name, self.cfg.nvme_dir)
+
+    def hdd_path(self, name: str) -> Path:
+        """The input on the HDD (`kept_copy`): one file's layout on the
+        platter, which a cold-HDD leg and its `dd` floor both read."""
+        return self.kept_copy(name, self.cfg.hdd_dir)
+
+    def kept_copy(self, name: str, root: Path) -> Path:
+        """The input on another device, copied from the SSD cache and kept there.
 
         A copy rather than a second generation, for the reason the tmpfs
         staging copies: a `--seed`ed generator is byte-for-byte reproducible,
@@ -212,15 +221,15 @@ class Stager:
         figure that had to re-copy 3 GiB before every sitting would pay for
         nothing."""
         src = self.ensure_generated(name)
-        dst = self.cfg.nvme_dir / inputs.input_file(name)
-        stamp = self.cfg.nvme_dir / f"{name}.stamp"
+        dst = root / inputs.input_file(name)
+        stamp = root / f"{name}.stamp"
         want = inputs.input_stamp(inputs.INPUTS[name], self.cfg)
         if dst.exists() and stamp.exists() and stamp.read_text().strip() == want:
             return dst
         if self.cfg.dry_run:
             self.log(f"  [dry-run] would stage {name} -> {dst}")
             return dst
-        self.cfg.nvme_dir.mkdir(parents=True, exist_ok=True)
+        root.mkdir(parents=True, exist_ok=True)
         self.log(f"  staging {name} -> {dst}")
         shutil.copyfile(src, dst)
         stamp.write_text(want + "\n")
@@ -390,11 +399,7 @@ class Stager:
             problem = self.reserve(budget)
             if problem:
                 problems.append(problem)
-        wanted = {
-            n
-            for fig in figures
-            for n in (*fig.cold_inputs, *fig.warm_inputs, *fig.nvme_inputs)
-        }
+        wanted = {n for fig in figures for n in fig.read_inputs}
         # A derived input's source is generated onto the same disk, so it is
         # part of what the space check is about even where no figure names it.
         for name in list(wanted):
@@ -419,34 +424,46 @@ class Stager:
                 f"{missing / config.GIB:.2f} GiB of inputs still to generate"
             )
         problems += self._nvme_preflight(figures)
+        problems += self._hdd_preflight(figures)
         return problems
 
     def _nvme_preflight(self, figures: Sequence[Figure]) -> list[str]:
-        """Does the NVMe hold the copies the `cold-nvme` regime reads from.
-
-        Its own check rather than a third branch of the one above, because the
-        NVMe area is neither of the other two: it is not a budget to evict
-        against like tmpfs, and it is not where the generators write. What it
-        can fail on is a path that is not there and a device that is full, and
-        both are knowable in the first second."""
+        """Does the NVMe hold the copies the `cold-nvme` regimes read from
+        (`_copy_preflight`)."""
         wanted = {n for fig in figures for n in fig.nvme_inputs}
+        return self._copy_preflight(wanted, self.cfg.nvme_dir, config.NVME, "cold-NVMe", "an NVMe volume")
+
+    def _hdd_preflight(self, figures: Sequence[Figure]) -> list[str]:
+        """Does the HDD hold the copies `cold-hdd-parallel` reads from
+        (`_copy_preflight`)."""
+        wanted = {n for fig in figures for n in fig.hdd_inputs}
+        return self._copy_preflight(wanted, self.cfg.hdd_dir, config.HDD, "cold-HDD", "a rotational disk")
+
+    def _copy_preflight(
+        self, wanted: set[str], root: Path, loc: config.Location, what: str, device: str
+    ) -> list[str]:
+        """Does `root` have room for the copies still to be made there.
+
+        Its own check rather than a branch of the one above, because a copy
+        area is neither of the other two: it is not a budget to evict against
+        like tmpfs, and it is not where the generators write. What it can fail
+        on is a path that is not there and a device that is full, and both are
+        knowable in the first second."""
         if not wanted:
             return []
         try:
-            self.cfg.nvme_dir.mkdir(parents=True, exist_ok=True)
-            free = shutil.disk_usage(self.cfg.nvme_dir).free
+            root.mkdir(parents=True, exist_ok=True)
+            free = shutil.disk_usage(root).free
         except OSError as exc:
-            return [f"{self.cfg.nvme_dir} is not usable as an NVMe staging area: {exc}"]
+            return [f"{root} is not usable as a {what} staging area: {exc}"]
         want = sum(
-            self.expected_size(n)
-            for n in wanted
-            if not (self.cfg.nvme_dir / inputs.input_file(n)).exists()
+            self.expected_size(n) for n in wanted if not (root / inputs.input_file(n)).exists()
         )
         if want > free:
             return [
-                f"{self.cfg.nvme_dir} has {free / config.GIB:.2f} GiB free, under the "
-                f"{want / config.GIB:.2f} GiB of inputs the cold-NVMe figures still need copied "
-                "there. Point PGDT_MEASURE_NVME_DIR at an NVMe volume with room"
+                f"{root} has {free / config.GIB:.2f} GiB free, under the "
+                f"{want / config.GIB:.2f} GiB of inputs the {what} figures still need copied "
+                f"there. Point {loc.var} at {device} with room"
             ]
         return []
 

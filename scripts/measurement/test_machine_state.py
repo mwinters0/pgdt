@@ -147,17 +147,17 @@ class ColdNvme(unittest.TestCase):
     def test_an_unknown_regime_is_refused_rather_than_resolved(self):
         """The defect this closed: `input_path` matched two names and returned
         the *warm* path for everything else, while the cache drop fired on any
-        name starting with `cold` — so a `cold-parallel` regime added to a
+        name starting with `cold` — so a `cold-tape` regime added to a
         figure and nowhere else would have dropped the page cache and then read
         from tmpfs, publishing warm readings under a cold heading."""
         with self.assertRaises(ValueError) as raised:
-            machine_state.regime_spec("cold-parallel")
-        self.assertIn("cold-parallel", str(raised.exception))
+            machine_state.regime_spec("cold-tape")
+        self.assertIn("cold-tape", str(raised.exception))
         with tempfile.TemporaryDirectory() as tmp:
             cfg = config.Config(dry_run=True, cache_dir=Path(tmp) / "ssd")
             session = timing.Session(cfg, staging.Stager(cfg, lambda _m: None), lambda _m: None)
             with self.assertRaises(ValueError):
-                session.input_path("control", "cold-parallel")
+                session.input_path("control", "cold-tape")
 
     def test_the_staging_area_a_regime_reads_is_the_one_it_declares(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -166,16 +166,21 @@ class ColdNvme(unittest.TestCase):
                 dry_run=True,
                 cache_dir=root / "ssd",
                 nvme_dir=root / "nvme",
+                hdd_dir=root / "hdd",
                 warm_dir=root / "shm",
                 warm_budget=8.0,
             )
             session = timing.Session(cfg, staging.Stager(cfg, lambda _m: None), lambda _m: None)
             areas = {
                 "cold": root / "ssd",
+                "cold-parallel": root / "ssd",
                 "cold-nvme": root / "nvme",
+                "cold-nvme-parallel": root / "nvme",
+                "cold-hdd-parallel": root / "hdd",
                 "warm": root / "shm",
                 "warm-parallel": root / "shm",
             }
+            self.assertEqual(set(areas), set(machine_state.REGIMES))
             for regime, parent in areas.items():
                 with self.subTest(regime=regime):
                     self.assertEqual(session.input_path("control", regime).parent, parent)
@@ -193,6 +198,17 @@ class ColdNvme(unittest.TestCase):
             with unittest.mock.patch.object(shutil, "disk_usage", return_value=tiny):
                 problems = stager._nvme_preflight(figures)
         self.assertTrue(any("cold-NVMe" in p for p in problems), problems)
+
+    def test_the_hdd_area_being_full_is_refused_before_any_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = config.Config(dry_run=True, hdd_dir=Path(tmp) / "hdd")
+            stager = staging.Stager(cfg, lambda _m: None)
+            figures = [register.FIGURES_BY_ID["parallel-scan-throughput"]]
+            stager.plan(figures)
+            tiny = collections.namedtuple("usage", "total used free")(0, 0, 1024)
+            with unittest.mock.patch.object(shutil, "disk_usage", return_value=tiny):
+                problems = stager._hdd_preflight(figures)
+        self.assertTrue(any("cold-HDD" in p and config.HDD.var in p for p in problems), problems)
 
     def test_a_figure_with_no_nvme_inputs_checks_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:

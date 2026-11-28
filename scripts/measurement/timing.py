@@ -299,6 +299,8 @@ class Session:
             return self.stager.cold_path(name)
         if area == "nvme":
             return self.stager.nvme_path(name)
+        if area == "hdd":
+            return self.stager.hdd_path(name)
         if area == "warm":
             return self.stager.warm_path(name, self.step)
         raise ValueError(f"regime {regime!r} names an unknown staging area {area!r}")

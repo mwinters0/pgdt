@@ -286,10 +286,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def sitting_location_problems(cfg: config.Config, figures) -> list[str]:
     """What the selected figures need that this machine has not named: the
-    cache and the build root always, the NVMe staging area and the koji
-    download where a figure reads them."""
-    problems = cfg.location_problems(nvme=any(f.nvme_inputs for f in figures))
-    wanted = {n for f in figures for n in (*f.cold_inputs, *f.warm_inputs, *f.nvme_inputs)}
+    cache and the build root always, the NVMe and HDD staging areas and the
+    koji download where a figure reads them."""
+    problems = cfg.location_problems(
+        nvme=any(f.nvme_inputs for f in figures), hdd=any(f.hdd_inputs for f in figures)
+    )
+    wanted = {n for f in figures for n in f.read_inputs}
     if "koji_xz" in wanted:
         problem = config.location_problem(config.KOJI_XZ, config.from_env(config.KOJI_XZ))
         if problem:

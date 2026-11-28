@@ -30,10 +30,10 @@ stops", which holds every number and what each is not attributed to.
 ## What the instrument is
 
 - **Two `INSERT` columns of `pgdt parse` over `insert_run`**: warm at
-  `PARALLEL_JOBS`, and cold on the NVMe at `PARALLEL_NVME_JOBS` beside the
+  `PARALLEL_JOBS`, and cold on the NVMe at `PARALLEL_COLD_JOBS` beside the
   provider's cold column, both under `PARALLEL_BUDGET`'s allowance, each read
   against its own one-job row (`scripts/measurement/figures/parallel.py`,
-  `PARALLEL_INSERT_LEG`, `PARALLEL_NVME_LEGS`). The regime test's arithmetic
+  `PARALLEL_INSERT_LEG`, `PARALLEL_COLD_LEGS`). The regime test's arithmetic
   is `measurements.md`, "Scan throughput by input shape".
 - **Two warm sweeps** (`Figure.warm_groups`): `control` with `control_xz`,
   then `insert_run`, two plaintexts beside the `.xz` passing `warm_bound`.

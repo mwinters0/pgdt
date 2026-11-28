@@ -72,7 +72,9 @@ class Locations(unittest.TestCase):
     def test_no_location_has_a_default(self):
         with unittest.mock.patch.dict(os.environ, self.UNSET):
             cfg = config.Config()
-        self.assertEqual((cfg.cache_dir, cfg.nvme_dir, cfg.alloc_build_root), (None, None, None))
+        self.assertEqual(
+            (cfg.cache_dir, cfg.nvme_dir, cfg.hdd_dir, cfg.alloc_build_root), (None, None, None, None)
+        )
 
     def test_unset_and_the_wrong_kind_are_each_named(self):
         with TemporaryDirectory() as tmp:
@@ -81,13 +83,19 @@ class Locations(unittest.TestCase):
             self.assertIn("not a file", config.location_problem(config.KOJI_DUMP, Path(tmp)))
             self.assertIsNone(config.location_problem(config.CACHE, Path(tmp)))
 
-    def test_a_sitting_needs_the_cache_and_the_build_root_and_the_nvme_area_only_when_read(self):
+    def test_a_sitting_needs_the_cache_and_the_build_root_and_a_device_area_only_when_read(self):
         with unittest.mock.patch.dict(os.environ, self.UNSET):
             cfg = config.Config()
         named = lambda problems: {p.split()[0] for p in problems}  # noqa: E731
         both = {config.CACHE.var, config.ALLOC_BUILDS.var}
         self.assertEqual(named(cfg.location_problems()), both)
         self.assertEqual(named(cfg.location_problems(nvme=True)), both | {config.NVME.var})
+        self.assertEqual(named(cfg.location_problems(hdd=True)), both | {config.HDD.var})
+        hdd = [f for f in register.FIGURES if f.hdd_inputs]
+        self.assertTrue(hdd)
+        with unittest.mock.patch.dict(os.environ, self.UNSET):
+            got = named(measure.sitting_location_problems(config.Config(), hdd))
+        self.assertIn(config.HDD.var, got)
 
     def test_a_figure_reading_the_koji_download_needs_it(self):
         readers = [f for f in register.FIGURES if "koji_xz" in (*f.cold_inputs, *f.warm_inputs)]

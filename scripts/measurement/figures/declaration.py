@@ -80,6 +80,9 @@ class Figure:
     #: figure is free to want both -- which is what the throughput section
     #: does, one table per regime over the same three files.
     nvme_inputs: tuple[str, ...] = ()
+    #: Inputs this figure reads cold off the HDD, a fourth device, for the
+    #: same reason.
+    hdd_inputs: tuple[str, ...] = ()
     #: Readings this figure takes from another rather than measuring them.
     #: The borrow graph, declared: `requires` and `sharing_closure` are both
     #: read off it, and `share_readings` writes the table's provenance
@@ -144,7 +147,14 @@ class Figure:
         every input it reads as one sweep."""
         if self.warm_groups:
             return self.warm_groups
-        return (tuple(dict.fromkeys((*self.warm_inputs, *self.cold_inputs, *self.nvme_inputs))),)
+        return (self.read_inputs,)
+
+    @property
+    def read_inputs(self) -> tuple[str, ...]:
+        """Every input this figure reads, off any device, each once."""
+        return tuple(
+            dict.fromkeys((*self.warm_inputs, *self.cold_inputs, *self.nvme_inputs, *self.hdd_inputs))
+        )
 
 #: The paths behind each mechanism a figure can depend on. Declared narrowly
 #: on purpose: a blanket `crates/` would mark every figure stale on

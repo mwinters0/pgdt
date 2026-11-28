@@ -679,12 +679,12 @@ class ParallelScanThroughputProvider(unittest.TestCase):
             shapes.parallel_scan_invocation(3, "/dump.sql")
 
     def test_only_the_provider_legs_run_the_second_program(self):
+        # A device floor's `dd` runs neither.
         provider = (self.FAMILY, f"{shapes.PARALLEL_SCAN_PREBUILT}-jobs-")
         for spec in parallel._parallel_specs():
             with self.subTest(command=spec.command):
-                self.assertEqual(
-                    spec.binary, "dfcli" if spec.command.startswith(provider) else "pgdt"
-                )
+                want = "none" if spec.command == "dd" else "dfcli" if spec.command.startswith(provider) else "pgdt"
+                self.assertEqual(spec.binary, want)
 
     def test_one_answer_passes_and_anything_else_is_refused(self):
         one = {"result_rows": "1", "result_first": "814362", "result_digest": "ab"}

@@ -229,10 +229,12 @@ class ParallelFigures(unittest.TestCase):
     def test_both_figures_read_the_parallel_gate(self):
         # `warm-parallel` gates on steal alone: a reading that occupies every
         # hardware thread is busy by construction, so `warm`'s row would discard
-        # every rep of both these figures. The throughput figure's cold leg
-        # reads `cold-nvme-parallel`, which gates the same way.
+        # every rep of both these figures. The throughput figure's cold legs
+        # read a device each, every one of which gates the same way.
         stages = {
-            "parallel-scan-throughput": ["cold-nvme-parallel", "warm-parallel"],
+            "parallel-scan-throughput": [
+                "cold-hdd-parallel", "cold-nvme-parallel", "cold-parallel", "warm-parallel"
+            ],
             "parallel-peak-rss": ["warm-parallel"],
         }
         for fid, want in stages.items():
@@ -330,9 +332,9 @@ class SubstreamAnnotation(unittest.TestCase):
 
 
 class ParallelScanThroughputColdNvme(unittest.TestCase):
-    """`parallel-scan-throughput`'s cold-NVMe leg: the plain typed provider
-    scan again, every rep cold off the NVMe, over a cache built in a container
-    of its own.
+    """`parallel-scan-throughput`'s cold-NVMe provider leg: the plain typed
+    provider scan again, every rep cold off the NVMe, over a cache built in a
+    container of its own.
 
     What every check here is against is a reading of the wrong thing that
     still looks like a cold one: a builder in the timed container reading the
@@ -355,6 +357,7 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
             dry_run=True,
             cache_dir=Path(tmp) / "ssd",
             nvme_dir=Path(tmp) / "nvme",
+            hdd_dir=Path(tmp) / "hdd",
             warm_dir=Path(tmp) / "shm",
             warm_budget=8,
         )
@@ -365,35 +368,17 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
     def test_the_leg_is_the_plain_provider_scan_at_the_admitted_counts(self):
         specs = self._cold()
         self.assertEqual(
-            [s.command for s in specs], [f"{self.PREFIX}{n}" for n in parallel.PARALLEL_NVME_JOBS]
+            [s.command for s in specs], [f"{self.PREFIX}{n}" for n in parallel.PARALLEL_COLD_JOBS]
         )
         self.assertEqual({(s.binary, s.input) for s in specs}, {("dfcli", "control")})
         self.assertEqual(
-            parallel.PARALLEL_NVME_JOBS,
-            shapes.PARALLEL_JOBS[: len(parallel.PARALLEL_NVME_JOBS)],
+            parallel.PARALLEL_COLD_JOBS,
+            shapes.PARALLEL_JOBS[: len(parallel.PARALLEL_COLD_JOBS)],
         )
-        self.assertEqual(parallel.PARALLEL_NVME_JOBS[-1], 4)
+        self.assertEqual(parallel.PARALLEL_COLD_JOBS[-1], 4)
         self.assertEqual(
             register.FIGURES_BY_ID[self.FIGURE].nvme_inputs, ("control", "insert_run")
         )
-
-    def test_the_insert_leg_is_a_parse_at_the_admitted_counts(self):
-        # The regime test admits the `INSERT` run's `parse` at the provider's
-        # counts; it reads the dump alone, so no builder and no cache.
-        specs = [
-            s
-            for s in parallel._parallel_specs()
-            if s.regime == "cold-nvme-parallel" and s.binary == "pgdt"
-        ]
-        self.assertEqual(
-            [s.command for s in specs], [f"parse-jobs-{n}" for n in parallel.PARALLEL_NVME_JOBS]
-        )
-        self.assertEqual({s.input for s in specs}, {"insert_run"})
-        for spec in specs:
-            with self.subTest(spec=spec.label):
-                script = shapes._script(spec.command)
-                self.assertTrue(script.startswith("time /pgdt parse "))
-                self.assertNotIn("&&", script)
 
     def test_the_regime_drops_the_page_cache_and_reads_the_nvme(self):
         self.assertEqual(
@@ -409,7 +394,7 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
     def test_the_timed_container_runs_no_builder(self):
         # A `parse` after the drop reads the dump back into page cache before
         # the timer, so the query would read it warm.
-        for jobs in parallel.PARALLEL_NVME_JOBS:
+        for jobs in parallel.PARALLEL_COLD_JOBS:
             with self.subTest(jobs=jobs):
                 script = shapes._script(f"{self.PREFIX}{jobs}")
                 warm = shapes._script(f"{shapes.PARALLEL_SCAN}-jobs-{jobs}")
@@ -465,24 +450,120 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
 
     def test_the_columns_stop_where_the_regime_test_does(self):
         body = render(parallel._parallel_specs())
-        rows = [r for r in body.splitlines() if r.startswith("| ")]
-        cold = [label for _, _, label in parallel.PARALLEL_NVME_LEGS]
+        rows = axis_rows(body)
+        cold = [label for _, _, label, _ in parallel.PARALLEL_COLD_LEGS]
         self.assertTrue(rows[0].rstrip().endswith(f"| {' | '.join(cold)} |"))
         for row in rows[2:]:
             cells = [c.strip() for c in row.strip("|").split("|")]
             jobs = int(cells[0].split()[0])
             for cell in cells[-len(cold):]:
                 with self.subTest(jobs=jobs):
-                    if jobs in parallel.PARALLEL_NVME_JOBS:
+                    if jobs in parallel.PARALLEL_COLD_JOBS:
                         self.assertIn("MB/s", cell)
                     else:
                         self.assertEqual(cell, "—")
+
+
+class ParallelScanThroughputColdInsert(unittest.TestCase):
+    """`parallel-scan-throughput`'s cold `INSERT` legs: a run's `parse` read
+    in pieces off the NVMe, the SATA SSD and the HDD, each column beside its
+    device's `dd` floor of the same file in the same sitting.
+
+    What each check is against is a cold column read off the wrong device, or
+    set against a floor that is not its own: another file's, another device's,
+    or another sitting's, where on the HDD the file's layout is part of what
+    the floor is."""
+
+    FIGURE = "parallel-scan-throughput"
+    DEVICES = {"cold-nvme-parallel": "nvme", "cold-parallel": "ssd", "cold-hdd-parallel": "hdd"}
+
+    def _parses(self, regime):
+        return [
+            s
+            for s in parallel._parallel_specs()
+            if s.regime == regime and s.binary == "pgdt"
+        ]
+
+    def test_each_device_reads_the_run_at_the_admitted_counts(self):
+        # The regime test admits the `INSERT` run's `parse` at the provider's
+        # counts; it reads the dump alone, so no builder and no cache.
+        for regime in self.DEVICES:
+            specs = self._parses(regime)
+            with self.subTest(regime=regime):
+                self.assertEqual(
+                    [s.command for s in specs], [f"parse-jobs-{n}" for n in parallel.PARALLEL_COLD_JOBS]
+                )
+                self.assertEqual({s.input for s in specs}, {"insert_run"})
+                for spec in specs:
+                    script = shapes._script(spec.command)
+                    self.assertTrue(script.startswith("time /pgdt parse "))
+                    self.assertNotIn("&&", script)
+
+    def test_each_regime_drops_the_page_cache_and_reads_its_own_device(self):
+        fig = register.FIGURES_BY_ID[self.FIGURE]
+        self.assertEqual(fig.cold_inputs, ("insert_run",))
+        self.assertEqual(fig.hdd_inputs, ("insert_run",))
+        with tempfile.TemporaryDirectory() as tmp:
+            session, _ = ParallelScanThroughputColdNvme()._session(tmp)
+            for regime, device in self.DEVICES.items():
+                with self.subTest(regime=regime):
+                    self.assertTrue(machine_state.REGIMES[regime].drops_caches)
+                    self.assertEqual(
+                        session.input_path("insert_run", regime).parent, Path(tmp) / device
+                    )
+
+    def test_every_cold_column_has_its_own_floor_and_nothing_else_does(self):
+        floors = [s for s in parallel._parallel_specs() if s.command == "dd"]
+        self.assertEqual(
+            sorted((s.input, s.regime) for s in floors),
+            sorted({(inp, regime) for inp, _, _, regime in parallel.PARALLEL_COLD_LEGS}),
+        )
+        for spec in floors:
+            with self.subTest(floor=spec.label):
+                self.assertEqual(spec.binary, "none")
+                self.assertNotEqual(machine_state.regime_spec(spec.regime).area, "warm")
+                self.assertIn(parallel.DEVICES[spec.regime], spec.label)
+
+    def test_a_floor_is_swept_beside_the_column_it_floors(self):
+        # Each floor is swept in the group staging its input warm, as its
+        # column's reps are, so the two share a sweep's interleave.
+        fig = register.FIGURES_BY_ID[self.FIGURE]
+        parts = dict(staging.split_specs(fig.id, parallel._parallel_specs(), fig.staging_groups))
+        for gi, part in parts.items():
+            legs = {(s.input, s.regime) for s in part if s.command != "dd"}
+            for floor in (s for s in part if s.command == "dd"):
+                with self.subTest(floor=floor.label):
+                    self.assertIn((floor.input, floor.regime), legs)
+
+    def test_the_floors_render_beneath_the_axis(self):
+        body = render(parallel._parallel_specs())
+        floors = [s for s in parallel._parallel_specs() if s.command == "dd"]
+        table = body.split("Each cold column's device floor, this sitting", 1)[1]
+        for spec in floors:
+            with self.subTest(floor=spec.label):
+                row = next(r for r in table.splitlines() if r.startswith(f"| {spec.label} |"))
+                self.assertIn("MB/s", row)
+        self.assertNotIn("dd", "".join(axis_rows(body)))
+
+
+def axis_rows(body: str) -> list[str]:
+    """The worker-count table's rows, header and separator first: the rows
+    above the floor table."""
+    rows = []
+    for line in body.splitlines():
+        if line.startswith("|"):
+            rows.append(line)
+        elif rows:
+            break
+    return [r for r in rows if r.startswith("| ")]
 
 
 def stated(spec, cap=None) -> dict[str, str]:
     """What a `parse` leg's run says of its arrangement where it ran the
     readers `cap` (`PARSE_READER_CAP` by default) states."""
     cap = shapes.PARSE_READER_CAP if cap is None else cap
+    if spec.command == "dd":
+        return {}
     jobs = int(spec.command.rpartition("-")[2])
     if jobs <= cap.get(spec.input, jobs):
         return {}
@@ -554,12 +635,13 @@ class ParseReaders(unittest.TestCase):
         self.assertEqual({s.input for s in parts[0]}, {"control", "control_xz"})
         self.assertEqual({s.input for s in parts[1]}, {"insert_run"})
         self.assertEqual(
-            {s.regime for s in parts[1]}, {"warm-parallel", "cold-nvme-parallel"}
+            {s.regime for s in parts[1]},
+            {"warm-parallel", "cold-nvme-parallel", "cold-parallel", "cold-hdd-parallel"},
         )
 
     def test_the_rows_above_the_cap_state_it_and_no_others(self):
         body = render(parallel._parallel_specs())
-        rows = [r for r in body.splitlines() if r.startswith("| ")]
+        rows = axis_rows(body)
         header = [c.strip() for c in rows[0].strip("|").split("|")]
         capped = {
             i
@@ -634,7 +716,7 @@ class SubstreamAnnotationLandsOnTheRightColumn(unittest.TestCase):
         # that count and no other column does. An empty dict annotates nothing
         # at all, which is what a leg no budget clamps inside the axis gets.
         body = self._render(cap=parallel.QUERY_SUBSTREAM_CAP)
-        cells = [r for r in body.splitlines() if r.startswith("| ")]
+        cells = axis_rows(body)
         self.assertTrue(cells)
         annotated = [r for r in cells if "sub-stream" in r]
         self.assertTrue(annotated, "the shipped cap annotates nothing")
@@ -648,9 +730,9 @@ class SubstreamAnnotationLandsOnTheRightColumn(unittest.TestCase):
 
     def test_the_annotation_is_in_the_provider_columns_only(self):
         body = self._render()
-        rows = [r for r in body.splitlines() if r.startswith("| ")]
+        rows = axis_rows(body)
         header = [c.strip() for c in rows[0].strip("|").split("|")]
-        # The cold leg's rows stop at four (`PARALLEL_NVME_JOBS`), below any
+        # The cold legs' rows stop at four (`PARALLEL_COLD_JOBS`), below any
         # clamp, so it is no column an annotation may land in.
         typed = {i for i, c in enumerate(header) if "provider" in c and "cold" not in c}
         self.assertEqual(len(typed), 2, header)
