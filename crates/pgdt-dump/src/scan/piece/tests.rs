@@ -17,13 +17,13 @@ use crate::scan::{At, RUN_CHECKPOINT_SPACING, RunExit, RunStart};
 /// What a run's read handed out, in order: a tuple and its row, as text, or
 /// a statement's end.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Out {
+pub(in crate::scan) enum Out {
     Tuple(RunTuple, String),
     End(StatementEnd),
 }
 
 /// A tuple's row as text, why it has none, or that it was only checked.
-fn row_text(row: Option<std::result::Result<RunRow<'_>, Unwritten>>) -> String {
+pub(in crate::scan) fn row_text(row: Option<std::result::Result<RunRow<'_>, Unwritten>>) -> String {
     match row {
         Some(Ok(row)) => {
             format!("{:?} {:?} {:?} {:?}", row.raw, row.fields, row.refused, row.vertical_tab)
@@ -35,25 +35,25 @@ fn row_text(row: Option<std::result::Result<RunRow<'_>, Unwritten>>) -> String {
 
 /// A run read serially: its start, its read at its first line, what it
 /// handed out, and its end.
-struct Serial {
-    start: RunStart,
-    entry: RunEntry,
-    outs: Vec<Out>,
-    end: RunEnd,
+pub(in crate::scan) struct Serial {
+    pub(in crate::scan) start: RunStart,
+    pub(in crate::scan) entry: RunEntry,
+    pub(in crate::scan) outs: Vec<Out>,
+    pub(in crate::scan) end: RunEnd,
 }
 
 /// How a run is read: its checkpoints' spacing, and whether its rows are
 /// written or only checked, as a pass reading no row says
 /// (`ChunkEvents::write_run_rows`).
 #[derive(Debug, Clone, Copy)]
-struct Read {
-    spacing: u64,
-    writes: bool,
+pub(in crate::scan) struct Read {
+    pub(in crate::scan) spacing: u64,
+    pub(in crate::scan) writes: bool,
 }
 
 /// Every run of a statement in `text`, read serially as `read` says, told
 /// what its table declares.
-fn serial_runs(text: &[u8], read: Read) -> Vec<Serial> {
+pub(in crate::scan) fn serial_runs(text: &[u8], read: Read) -> Vec<Serial> {
     let metadata = declared(text);
     let mut scanner = Scanner::new().spaced(read.spacing);
     let (mut runs, mut open) = (Vec::new(), None);
@@ -157,13 +157,14 @@ fn pieces(
 
 /// What a piece handed out before it was folded: a tuple, its row as text,
 /// or a statement's end.
-enum Raw {
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::scan) enum Raw {
     Tuple(RunTuple, String),
     End(StatementEnd),
 }
 
 /// A piece read whole out of `text`: what it handed out, and its answers.
-fn read_piece(text: &[u8], mut piece: RunPiece) -> (Vec<Raw>, PieceEnd) {
+pub(in crate::scan) fn read_piece(text: &[u8], mut piece: RunPiece) -> (Vec<Raw>, PieceEnd) {
     let base = piece.base() as usize;
     let mut raws = Vec::new();
     while let Some(event) = piece.next_event(&text[base..], true).unwrap() {
@@ -178,7 +179,12 @@ fn read_piece(text: &[u8], mut piece: RunPiece) -> (Vec<Raw>, PieceEnd) {
 
 /// The first line start at or past `from` before `to` in `text` that is a
 /// cut line of `base`'s run, and the guess it names.
-fn cut_line(text: &[u8], base: &RunEntry, from: u64, to: u64) -> Option<(u64, RunEntry)> {
+pub(in crate::scan) fn cut_line(
+    text: &[u8],
+    base: &RunEntry,
+    from: u64,
+    to: u64,
+) -> Option<(u64, RunEntry)> {
     let first = match from {
         0 => Some(0),
         from if text[from as usize - 1] == b'\n' => Some(from),
@@ -199,10 +205,52 @@ fn cut_line(text: &[u8], base: &RunEntry, from: u64, to: u64) -> Option<(u64, Ru
 /// piece before settled, those read again exactly, and cuts no cut line
 /// followed before the next.
 #[derive(Debug, Default)]
-struct Settled {
-    settled: usize,
-    refuted: usize,
-    empty: usize,
+pub(in crate::scan) struct Settled {
+    pub(in crate::scan) settled: usize,
+    pub(in crate::scan) refuted: usize,
+    pub(in crate::scan) empty: usize,
+}
+
+/// **How a chain of pieces cut anywhere reads each**: out of one buffer
+/// ([`Buffer`]), or a chunk at a time from a source.
+pub(in crate::scan) trait Pieces {
+    /// The piece entered at `entry`, at `at` on `line`, to the first cut
+    /// line at or past `limit`, read whole.
+    fn read(&mut self, entry: &RunEntry, at: (u64, FileLine), limit: u64) -> (Vec<Raw>, PieceEnd);
+    /// The piece guessed at the first cut line at or past `from` before `to`
+    /// over `base`'s run, to the first at or past `limit`, read whole: its
+    /// cut line, its guess and what it read — `None` where no cut line is.
+    fn guessed(
+        &mut self,
+        base: &RunEntry,
+        span: (u64, u64),
+        limit: u64,
+    ) -> Option<(u64, RunEntry, (Vec<Raw>, PieceEnd))>;
+}
+
+/// A run's pieces read out of one buffer, the file whole.
+pub(in crate::scan) struct Buffer<'t>(pub(in crate::scan) &'t [u8]);
+
+impl Pieces for Buffer<'_> {
+    fn read(
+        &mut self,
+        entry: &RunEntry,
+        (at, line): (u64, FileLine),
+        limit: u64,
+    ) -> (Vec<Raw>, PieceEnd) {
+        read_piece(self.0, RunPiece::cut(entry, at, line, limit))
+    }
+
+    fn guessed(
+        &mut self,
+        base: &RunEntry,
+        (from, to): (u64, u64),
+        limit: u64,
+    ) -> Option<(u64, RunEntry, (Vec<Raw>, PieceEnd))> {
+        let (cut, guess) = cut_line(self.0, base, from, to)?;
+        let read = read_piece(self.0, RunPiece::cut(&guess, cut, FileLine::FIRST, limit));
+        Some((cut, guess, read))
+    }
 }
 
 /// **`serial`'s run read in pieces cut at `cuts`, any offsets inside it in
@@ -212,8 +260,8 @@ struct Settled {
 /// entry and numbering its lines from the first, all read before any is
 /// settled; each held in file order to the exit of the one before, and one
 /// it refutes read again exactly, on the line that exit numbers.
-fn cut_pieces(
-    text: &[u8],
+pub(in crate::scan) fn cut_pieces(
+    pieces: &mut dyn Pieces,
     serial: &Serial,
     cuts: &[u64],
     window: usize,
@@ -233,14 +281,11 @@ fn cut_pieces(
         }
         let ahead = window.min(bounds.len() - j);
         // Every piece of the window read before any is settled.
-        let first = read_piece(text, RunPiece::cut(&exact, at, line, limit(j)));
+        let first = pieces.read(&exact, (at, line), limit(j));
         let mut read = vec![(None, first)];
         for (k, &from) in bounds.iter().enumerate().take(j + ahead).skip(j + 1) {
-            match cut_line(text, &exact, from, limit(k).min(run_end)) {
-                Some((cut, guess)) => {
-                    let piece = RunPiece::cut(&guess, cut, FileLine::FIRST, limit(k));
-                    read.push((Some((cut, guess, k)), read_piece(text, piece)));
-                }
+            match pieces.guessed(&exact, (from, limit(k).min(run_end)), limit(k)) {
+                Some((cut, guess, piece)) => read.push((Some((cut, guess, k)), piece)),
                 None => met.empty += 1,
             }
         }
@@ -256,8 +301,7 @@ fn cut_pieces(
                         (raws, end, FileLine::FIRST)
                     } else {
                         met.refuted += 1;
-                        let piece = RunPiece::cut(exit.exact(), cut, exit.line(), limit(k));
-                        let (raws, end) = read_piece(text, piece);
+                        let (raws, end) = pieces.read(exit.exact(), (cut, exit.line()), limit(k));
                         (raws, end, exit.line())
                     }
                 }
@@ -292,6 +336,22 @@ fn cuts(text: &[u8], serial: &Serial, every: usize) -> Vec<u64> {
         .filter(|&cut| cut < end as u64)
         .step_by(every)
         .collect()
+}
+
+/// Every dump holding `INSERT` runs: the hand-written ones, and each
+/// generated schema's `INSERT` sets at every major.
+pub(in crate::scan) fn insert_dumps() -> Vec<std::path::PathBuf> {
+    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
+    for version in VERSIONS {
+        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
+            let schema = entry.unwrap().file_name().into_string().unwrap();
+            for set in INSERT_FLAG_SETS {
+                dumps.push(fixture(version, &schema, set));
+            }
+        }
+    }
+    dumps.retain(|dump| dump.exists());
+    dumps
 }
 
 /// Each read a run is held at, and the lines it is cut at: every line,
@@ -344,7 +404,7 @@ fn hold_runs(shown: &str, text: &[u8], met: &mut Seen) -> usize {
 /// newline continues, a `/* */` comment, a quoted identifier, a bit string
 /// and a dollar-quoted body each over a line; statements of several tuples
 /// a line, one a tuple a line, a refused one, and blank lines between them.
-const RUN: &str = "INSERT INTO public.t VALUES (1, 'a\n\
+pub(in crate::scan) const RUN: &str = "INSERT INTO public.t VALUES (1, 'a\n\
 b''\n\
 c');\n\
 INSERT INTO public.t VALUES (2, E'd\\\n\
@@ -440,18 +500,9 @@ fn a_tuple_straddling_a_limit_is_the_piece_s_before() {
 /// literal, hand-written ones included.
 #[test]
 fn every_fixture_run_read_in_pieces_reads_as_it_reads_whole() {
-    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
-    for version in VERSIONS {
-        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
-            let schema = entry.unwrap().file_name().into_string().unwrap();
-            for set in INSERT_FLAG_SETS {
-                dumps.push(fixture(version, &schema, set));
-            }
-        }
-    }
     let (mut held, mut met) = (0, Seen::default());
-    for dump in dumps.iter().filter(|dump| dump.exists()) {
-        let text = std::fs::read(dump).unwrap();
+    for dump in insert_dumps() {
+        let text = std::fs::read(&dump).unwrap();
         held += hold_runs(&dump.display().to_string(), &text, &mut met);
     }
     assert!(held > 50_000, "{held} cuts");
@@ -465,14 +516,14 @@ fn every_fixture_run_read_in_pieces_reads_as_it_reads_whole() {
 }
 
 /// Every `stride`-th byte inside `serial`'s run, past its first.
-fn byte_cuts(serial: &Serial, stride: u64) -> Vec<u64> {
+pub(in crate::scan) fn byte_cuts(serial: &Serial, stride: u64) -> Vec<u64> {
     let (start, end) = (serial.start.offset, serial.end.end_offset);
     (start + stride..end).step_by(stride as usize).collect()
 }
 
 /// Each read a run cut anywhere is held at, the strides it is cut at and the
 /// windows it is read in.
-const CUT_READS: [(Read, &[u64], &[usize]); 2] = [
+pub(in crate::scan) const CUT_READS: [(Read, &[u64], &[usize]); 2] = [
     (Read { spacing: RUN_CHECKPOINT_SPACING, writes: true }, &[17, 251, 4099], &[2, 5]),
     (Read { spacing: 64, writes: false }, &[17, 251], &[3]),
 ];
@@ -486,7 +537,7 @@ fn hold_cut_runs(shown: &str, text: &[u8], met: &mut Settled) -> usize {
             for &stride in strides {
                 let cuts = byte_cuts(&serial, stride);
                 for &window in windows {
-                    let (outs, end) = cut_pieces(text, &serial, &cuts, window, met);
+                    let (outs, end) = cut_pieces(&mut Buffer(text), &serial, &cuts, window, met);
                     let at = format!(
                         "{shown}: {} every {stride} bytes, {window} a window, {read:?}",
                         serial.start.offset
@@ -527,7 +578,8 @@ fn a_cut_line_inside_a_literal_is_refuted() {
     let read = Read { spacing: RUN_CHECKPOINT_SPACING, writes: true };
     let serial = serial_runs(text.as_bytes(), read).pop().unwrap();
     let mut met = Settled::default();
-    let (outs, end) = cut_pieces(text.as_bytes(), &serial, &[5, 10, 20, 60, 115], 3, &mut met);
+    let cuts = [5, 10, 20, 60, 115];
+    let (outs, end) = cut_pieces(&mut Buffer(text.as_bytes()), &serial, &cuts, 3, &mut met);
     assert_eq!((outs, end), (serial.outs, serial.end));
     assert_eq!((met.settled, met.refuted, met.empty), (1, 1, 2), "{met:?}");
 }
@@ -537,18 +589,9 @@ fn a_cut_line_inside_a_literal_is_refuted() {
 /// pieces guessed at a cut line settle.
 #[test]
 fn every_fixture_run_cut_anywhere_reads_as_it_reads_whole() {
-    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
-    for version in VERSIONS {
-        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
-            let schema = entry.unwrap().file_name().into_string().unwrap();
-            for set in INSERT_FLAG_SETS {
-                dumps.push(fixture(version, &schema, set));
-            }
-        }
-    }
     let (mut held, mut met) = (0, Settled::default());
-    for dump in dumps.iter().filter(|dump| dump.exists()) {
-        let text = std::fs::read(dump).unwrap();
+    for dump in insert_dumps() {
+        let text = std::fs::read(&dump).unwrap();
         held += hold_cut_runs(&dump.display().to_string(), &text, &mut met);
     }
     assert!(held > 10_000, "{held} cuts");

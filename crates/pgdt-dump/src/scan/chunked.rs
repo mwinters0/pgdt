@@ -5,6 +5,7 @@
 //! forward pass and statistics back-fill, and `pgdt_query`'s replay.
 
 mod line;
+mod piece;
 
 use std::ops::ControlFlow;
 use std::task::Poll;
@@ -13,6 +14,7 @@ use bytes::Bytes;
 
 use self::line::CarriedLine;
 pub use self::line::LineMapping;
+pub use self::piece::{ChunkedRunPiece, RunPieceEvents};
 use super::run::INSERT_INTO;
 use super::{
     EndingScan, Event, Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RowEnding, RunLine, RunRow,

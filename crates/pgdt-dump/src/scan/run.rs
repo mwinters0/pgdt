@@ -1062,6 +1062,8 @@ impl Tuples for Closing<'_> {
             return false;
         }
         match self.sized(tuple) {
+            // The piece before's, which writes it and draws for it (D198).
+            Some(_) if *self.owned == Some(offset) => false,
             Some(excess) => {
                 *self.drawn = Some(excess);
                 true
@@ -1661,6 +1663,14 @@ impl RunEntry {
         Some(Self { state, how: How::Place { lexer: LineEntry::Code, at } })
     }
 
+    /// **The bytes of a line's start [`at_cut`](Self::at_cut) reads**: it
+    /// answers of a line's first this many, or of a shorter line whole, what
+    /// it answers of the line — the run's `INSERT INTO` and the byte after
+    /// it, or `\t(`.
+    pub fn cut_head(&self) -> usize {
+        (self.state.prefix.len() + 1).max(2)
+    }
+
     /// The place it names, `None` where it is exact.
     pub fn place(&self) -> Option<(LineEntry, At)> {
         match self.how {
@@ -1981,10 +1991,12 @@ impl Run {
 
     /// **A line of a tuple it owns past its limit was read**: done once the
     /// tuple's `)` is, its exit the place after it, or once its statement is
-    /// refused, its exit no place.
+    /// refused, its exit no place — not where it stopped at the tuple to draw
+    /// its row's excess, reading it again (`docs/design/decisions.md`,
+    /// "D189").
     pub(super) fn after_line(&mut self) {
         let Some(piece) = &mut self.piece else { return };
-        if piece.finishing.is_none() {
+        if piece.finishing.is_none() || self.stopped.is_some() {
             return;
         }
         let place = if self.reader.stop() == Some(Stop::Past) {

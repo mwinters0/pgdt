@@ -338,12 +338,24 @@ fn a_file_ending_inside_a_copy_block_is_still_rejected() {
 
 /// A file held in memory, its extent `Exact` or — with `open` — not stated
 /// until a read meets the end.
-struct InMemory {
+pub(super) struct InMemory {
     file: Bytes,
     open: bool,
     reached: std::sync::atomic::AtomicBool,
     /// The bytes every read so far answered.
-    read: std::sync::atomic::AtomicUsize,
+    pub(super) read: std::sync::atomic::AtomicUsize,
+}
+
+impl InMemory {
+    /// `file`, its extent `Exact`.
+    pub(super) fn of(file: &[u8]) -> Self {
+        Self {
+            file: Bytes::copy_from_slice(file),
+            open: false,
+            reached: std::sync::atomic::AtomicBool::new(false),
+            read: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
 }
 
 impl ByteRangeSource for InMemory {

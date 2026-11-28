@@ -217,7 +217,10 @@ through ([`decisions.md`](decisions.md), "The scanner").
   its chunk drawn on the run's ledger and given up to it (D158), and the
   preamble scan over it; the carry is also a `COPY` piece's over its reads;
   `scan/chunked/line.rs`: the carried line, in a mapping of its own grown in
-  huge-page steps once it outgrows its chunk (D139). No decoding and no Arrow (D74).
+  huge-page steps once it outgrows its chunk (D139); `scan/chunked/piece.rs`:
+  a run's piece read a chunk at a time from a source, its cut line found
+  across reads and its draws the serial read's (D198). No decoding and no
+  Arrow (D74).
 
 ## The file map
 

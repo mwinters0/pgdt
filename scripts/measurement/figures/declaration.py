@@ -186,6 +186,7 @@ STREAM = (
 INTERIOR = (
     "crates/pgdt-mapping/src/interior.rs",
     "crates/pgdt-dump/src/scan/piece.rs",
+    "crates/pgdt-dump/src/scan/chunked/piece.rs",
 )
 
 SCAN = (

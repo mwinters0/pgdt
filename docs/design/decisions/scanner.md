@@ -154,6 +154,18 @@ a worker knows neither its line nor, before a layout, the run's columns. Rejecte
 it (its bytes crossed twice); guessing a `\t(` its statement's first tuple, one in N. Code: `scan/run.rs`
 (`cut_place`), `scan/piece.rs` (`RunFold`). Evidence: `every_fixture_run_cut_anywhere_reads_as_it_reads_whole`.
 
+### D198 A run's piece read from a source reads under its entry's state and draws as the serial read, what it holds first
+A piece read a chunk at a time (`ChunkedRunPiece`) reads its run under its entry's spacing and row chunk, not its read
+loop's; an exact entry's bytes behind its line are its carry's unit, drawn for before they are read back; a guessed one
+finds its cut line by `cut_head` bytes a line, drawing nothing, its last read the piece's first. It stops at
+a tuple to draw its excess as the serial read does, but at one the piece before owns, and one it owns past its limit is
+read again, not ended. Why: a guess settles only on equal state (`RunExit::settles`); bytes past a chunk
+are drawn before they are held (D158); a draw is its row's writer's. Rejected: the read loop's options (guesses
+refuted across readers); held bytes read at entry (held undrawn). Code: `scan/chunked/piece.rs`,
+`Closing::stops`, `Run::after_line`. Evidence: `every_fixture_run_cut_anywhere_reads_a_chunk_at_a_time_as_whole`,
+`an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back`,
+`a_run_s_pieces_drawing_on_a_ledger_read_as_ones_drawing_none`.
+
 ### D25 Parallelize what is CPU-bound
 One core's rate against the device's offer decides each kind of work (decode, extraction, discovery) per source; D2
 holds the answers, D7 who asks, D52 the worker. Readings that disagree reopen it. Evidence: `xz-decode-scaling`,
