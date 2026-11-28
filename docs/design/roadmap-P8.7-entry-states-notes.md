@@ -3,7 +3,7 @@
 Slice 8.7 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), split: what
 landed is the entry-state speculation of "A run is held to the device-bound
 target", the lexer's half. A run's piece read from its settled entry is
-`8.7.1`, the parallel pass and its readings `8.7.2`
+`8.7.1`, the parallel pass and its readings `8.7.2` to `8.7.5`
 ([2026-11-27](../status/history/2026-11-27.md), "P8.7: split, `8.7.1` and
 `8.7.2` earned"). No crate code reads it yet, and nothing moved in the cache.
 

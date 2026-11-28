@@ -6,7 +6,7 @@ answering what the run's serial read answers over its bytes relative to its
 entry (D194, D195). The serial read loop carries the piece's checks, and its
 `--count-pair` prices them ("The count pair").
 
-## What `8.7.2` inherits
+## What `8.7.2` to `8.7.5` inherit
 
 - **The API, through `pgdt_dump::internal`**: `Scanner::run_entry`, a run's
   read at the line it stands at — after its `RunStart`, its first line;
@@ -19,10 +19,10 @@ entry (D194, D195). The serial read loop carries the piece's checks, and its
   never leaves a `RunPiece`: the run's end is `PieceEnd::end`, its `unclosed`
   folded through `RunFold::statement_end` before that piece's `piece`, and
   `RunFold::end` makes it the run's. Folding into the block's record and
-  recorder is `8.7.2`'s.
-- **A piece is handed its line**, and the fold takes every line a piece
-  answers as it answers it. So a cut's line must be known before its piece's
-  lines are the run's: the LFs before it, which nothing counts yet.
+  recorder is `8.7.3`'s.
+- **A piece is handed its line**, numbering its lines from it: the fold
+  moves them to the run's from its exit's (`RunFold::enter`,
+  [`8.7.2`](roadmap-P8.7.2-cut-anywhere-notes.md)).
 - **A guess settles only where the run's state equals the exit's**,
   `Founding` compared whole but for its count of layouts settled. Under
   `--rows-per-insert` a `\t(` line holding its statement's first tuple stands
@@ -35,7 +35,7 @@ entry (D194, D195). The serial read loop carries the piece's checks, and its
   tuple's `(`. A piece owning a straddling tuple reads on past its limit to
   the tuple's `)`, at most I71's bound.
 - **No ledger is drawn**: a piece's scanner does not draw (`draws` off), so a
-  piece's charge, and KD201's, are `8.7.2`'s. Rows are written or only
+  piece's charge, and KD201's, are `8.7.4`'s. Rows are written or only
   checked as the run's state says (D193).
 - **`KD9` is untouched**: nothing reads a run in pieces yet.
 - **`scan/run.rs` is past both soft limits**, its function count near the

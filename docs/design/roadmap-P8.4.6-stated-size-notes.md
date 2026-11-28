@@ -27,7 +27,7 @@ which is the spacing.
   over the columns it founded, so a run its pass gathers has its group
   starts on checkpoints at every size.
 - **The eager pass (`pgdt_fixtures::build_map`) states nothing**, gathering
-  nothing, and places a run at the spacing; a parallel piece (`8.7.2`) calls
+  nothing, and places a run at the spacing; a parallel pass over a run (`8.7.5`) calls
   `run_group_size` as the serial pass does.
 - **`determinism.rs`'s back-fill comparison compares every fixture again**
   (`every_fixture_backfills_to_the_cache_one_gathering_parse_writes`), the

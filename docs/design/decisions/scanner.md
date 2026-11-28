@@ -144,6 +144,16 @@ lies behind that piece); a piece leaving the places read on by its own scanner (
 `scan/run.rs` (`Run::reach`, `Run::after_line`). Evidence: `a_tuple_straddling_a_limit_is_the_piece_s_before`,
 `a_hand_written_run_read_in_pieces_reads_as_it_reads_whole`.
 
+### D196 A run's piece is cut at a cut line, guessed from it, and numbers its lines from the line it is handed
+A piece enters at the first line at or past its cut restating the run's `INSERT INTO` or opening `\t(` — a cut line —
+and reads to the first at or past the next cut (`RunPiece::cut`), so pieces cut at any byte tile the run. Its guess is
+the place that line names: between statements, or between tuples as wide as the kept layout, no header pending, and
+none before a statement keeps one (`RunEntry::at_cut`). It numbers its lines from the line it is handed, and
+`RunFold::enter` moves them by the exit's (`RunExit::line`). Why: `pg_dump` starts a line between tokens only there, and
+a worker knows neither its line nor, before a layout, the run's columns. Rejected: counting a piece's LFs before reading
+it (its bytes crossed twice); guessing a `\t(` its statement's first tuple, one in N. Code: `scan/run.rs`
+(`cut_place`), `scan/piece.rs` (`RunFold`). Evidence: `every_fixture_run_cut_anywhere_reads_as_it_reads_whole`.
+
 ### D25 Parallelize what is CPU-bound
 One core's rate against the device's offer decides each kind of work (decode, extraction, discovery) per source; D2
 holds the answers, D7 who asks, D52 the worker. Readings that disagree reopen it. Evidence: `xz-decode-scaling`,

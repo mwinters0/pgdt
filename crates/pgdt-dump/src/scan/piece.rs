@@ -39,6 +39,12 @@
 //! piece before left the run's read, wherever that is, the statement in
 //! flight's head or the tuple it stands in held from where it begins.
 //!
+//! **A piece cut anywhere is entered at a cut line** — one restating the
+//! run's `INSERT INTO`, or opening `\t(` — guessed from it, and reads to the
+//! next piece's, numbering its lines from the line it is handed
+//! ([`RunPiece::cut`], [`RunEntry::at_cut`]; `docs/design/decisions.md`,
+//! "D196").
+//!
 //! **A piece reads every line starting before its limit, and a tuple
 //! straddling the limit is its own**: it reads on past the limit to that
 //! tuple's `)`, hands it out, and stops there. The piece after it is entered
@@ -407,7 +413,17 @@ impl RunPiece {
     /// `line` inside the run, to `limit`**: it reads every line starting
     /// before `limit`, and past it a tuple straddling it.
     pub fn new(entry: &RunEntry, at: u64, line: FileLine, limit: u64) -> Self {
-        Self { scanner: Scanner::enter_run(entry, at, line, limit), done: false }
+        Self { scanner: Scanner::enter_run(entry, at, line, (limit, false)), done: false }
+    }
+
+    /// **The piece entered at `entry`, at `at`, a line's start it numbers
+    /// `line`, to the first cut line at or past `limit`**: it reads every
+    /// line before that one, and past it a tuple straddling it — so pieces
+    /// cut anywhere, each entered at the first cut line at or past its cut
+    /// ([`RunEntry::at_cut`]), tile their run (`docs/design/decisions.md`,
+    /// "D196").
+    pub fn cut(entry: &RunEntry, at: u64, line: FileLine, limit: u64) -> Self {
+        Self { scanner: Scanner::enter_run(entry, at, line, (limit, true)), done: false }
     }
 
     /// The absolute offset the buffer it reads must begin at: the first
@@ -453,9 +469,14 @@ impl RunPiece {
 /// ends made the run's ([`tuple`](Self::tuple),
 /// [`statement_end`](Self::statement_end)), then its answers
 /// ([`piece`](Self::piece)), and the run's end as its serial read states it
-/// ([`end`](Self::end)).
+/// ([`end`](Self::end)) — each piece's lines numbered as the run's from the
+/// line it was entered on ([`enter`](Self::enter)).
 #[derive(Debug, Default)]
 pub struct RunFold {
+    /// The LFs the run's numbering stands ahead of the piece being folded's.
+    lines: u64,
+    /// The run's line at the last piece's exit, where the next is entered.
+    next: Option<FileLine>,
     tuples: u64,
     /// The statement in flight at the last piece's exit.
     statement: Option<BegunStatement>,
@@ -472,6 +493,26 @@ pub struct RunFold {
 }
 
 impl RunFold {
+    /// **The piece folded next was entered on `line`, as it numbers its
+    /// lines**, at the last piece's exit: each line it answers is moved to
+    /// the run's numbering by as many as the exit's stands past `line` — by
+    /// none for the run's first piece, entered on the run's own line
+    /// (`docs/design/decisions.md`, "D196").
+    pub fn enter(&mut self, line: FileLine) {
+        self.lines = self.next.map_or(0, |next| next.get() - line.get());
+    }
+
+    /// A line the piece being folded answers, as the run numbers it.
+    fn line(&self, line: FileLine) -> FileLine {
+        line.after(self.lines)
+    }
+
+    /// A statement's start the piece being folded answers, as the run
+    /// numbers its line.
+    fn start(&self, start: StatementStart) -> StatementStart {
+        StatementStart { line: self.line(start.line), ..start }
+    }
+
     /// The run's tuple a piece's `tuple` is.
     pub fn tuple(&self, tuple: RunTuple) -> RunTuple {
         let entered = self.statement.as_ref().filter(|_| self.entering);
@@ -483,6 +524,7 @@ impl RunFold {
     /// inside a statement hands out ends that one, which the pieces before
     /// it met too.
     pub fn statement_end(&mut self, end: StatementEnd) -> StatementEnd {
+        let end = StatementEnd { line: self.line(end.line), ..end };
         if !std::mem::take(&mut self.entering) {
             return end;
         }
@@ -518,17 +560,20 @@ impl RunFold {
                 }
             }
         }
-        if let Some(unread) = end.unread {
-            self.unread.get_or_insert(unread);
+        if let Some((start, construct)) = end.unread {
+            self.unread.get_or_insert((self.start(start), construct));
         }
         if let Some(vertical_tab) = end.vertical_tab {
-            self.vertical_tab.get_or_insert(vertical_tab);
+            self.vertical_tab.get_or_insert(self.start(vertical_tab));
         }
         if let Some(begun) = end.begun {
-            self.statement = Some(begun);
+            let (start, line) = (self.start(begun.start), self.line(begun.line));
+            self.statement = Some(BegunStatement { start, line, ..begun });
         }
+        let lines = self.lines;
         let rebased = |checkpoint: &Checkpoint| {
             let mut checkpoint = *checkpoint;
+            checkpoint.line = checkpoint.line.after(lines);
             if checkpoint.row < entered_tuples {
                 checkpoint.place += before;
                 // Its statement's start and head lie behind a guessed piece.
@@ -547,15 +592,16 @@ impl RunFold {
         }
         self.checkpoints.extend(end.checkpoints.iter().map(rebased));
         self.last_window = end.last_window.or(self.last_window);
-        if end.last_line.is_some() {
+        if let Some((offset, end_line, last)) = end.last_line {
             self.longest = ScannedLine::fold(self.longest, self.blank.take());
-            self.last_line = end.last_line;
+            self.last_line = Some((offset, self.line(end_line), self.line(last)));
         }
         self.longest = ScannedLine::fold(self.longest, end.longest_line);
         self.blank = ScannedLine::fold(self.blank, end.blank);
         self.excess = Excess::fold(self.excess, end.row_excess);
         self.tuples += end.tuples;
         self.entering = self.statement.is_some();
+        self.next = end.exit.as_ref().map(|exit| self.line(exit.line()));
     }
 
     /// **The run's end**, `end` as the piece it ended in read it and
@@ -563,8 +609,9 @@ impl RunFold {
     /// [`statement_end`](Self::statement_end) made it the run's — folded
     /// before that piece's answers.
     pub fn end(&self, end: &RunEnd, unclosed: Option<StatementEnd>) -> RunEnd {
+        let (end_line, end_offset) = (self.line(end.end_line), end.end_offset);
         let (end_offset, end_line, last) =
-            self.last_line.unwrap_or((end.end_offset, end.end_line, end.end_line));
+            self.last_line.unwrap_or((end_offset, end_line, end_line));
         RunEnd {
             end_offset,
             end_line,

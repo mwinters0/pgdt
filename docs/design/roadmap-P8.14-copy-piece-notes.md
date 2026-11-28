@@ -5,7 +5,7 @@ block's piece read and folded in `pgdt-dump`'s `scan/piece.rs`, beside a
 run's, where "Where it lives" places both. No behaviour changed, so no count
 pair: the code moved as it was, its tests unedited but for their imports.
 
-## What `8.7.2` inherits
+## What `8.7.5` inherits
 
 - **`interior.rs` reaches a `COPY` piece through `pgdt_dump::internal`**:
   `PieceEntry`, `PieceScan`, `ReadScan`, `BlockEndings`, `scan_read`,
@@ -14,8 +14,8 @@ pair: the code moved as it was, its tests unedited but for their imports.
   `scan_read` calls it outside the tests.
 - **A `COPY` piece's recorder is still handed in**, a
   `Recorder<dyn RowObserver>` from `pgdt_model::internal`, as `scan_read`
-  took it in `pgdt-mapping`. Whether a run's piece is handed one stays
-  `8.7.2`'s.
+  took it in `pgdt-mapping`. Whether a run's piece is handed one is
+  `8.7.3`'s.
 - **`PieceEndings`, `RowEnding`, `ChunkPass` and `StreamedLine` are out of
   `internal`** and still declared `pub`: a public field or method of an item
   `internal` exports names each (`PieceScan::endings`, `Passes::span`), so

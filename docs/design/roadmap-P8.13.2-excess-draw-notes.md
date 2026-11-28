@@ -29,7 +29,7 @@ the carve, then the draw"). The decision is `decisions.md`'s D189.
   they had lived until the next line was read; so a draw returning an excess
   is made once its row is gone. `8.13.1`'s term charges what a line within
   its chunk writes up to then.
-- **`interior.rs` passes no excess**: a piece reads `COPY` rows only. `8.7.2`'s
+- **`interior.rs` passes no excess**: a piece reads `COPY` rows only. `8.7.4`'s
   pieces over a run need the stop at a piece's read loop, which has no
   `ChunkedScanner`.
 

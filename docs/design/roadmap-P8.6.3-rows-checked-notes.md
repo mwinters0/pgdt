@@ -32,7 +32,7 @@ No format change; D193 is the decision.
 - **Its draws are unchanged** (`KD201`): a held tuple's row, a line's rows
   and a row's excess are drawn for though no row is written.
 - **`KD9`'s marker moved to `Run`**, the one reader a mapping pass reads a run
-  on, which `8.7.2` makes parallel.
+  on, which `8.7.5` makes parallel.
 
 ## The price
 

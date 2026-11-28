@@ -371,6 +371,15 @@ pub(super) fn run_target(
 /// A table's schema, where a statement names one, and its name.
 type Named = (Option<String>, String);
 
+/// Whether `line` opens with `prefix`, a run's `INSERT INTO <table>` bytes,
+/// byte for byte: the byte after it ends the identifier, or `INSERT INTO t`
+/// would match a line targeting `t2`.
+fn restates(prefix: &[u8], line: &[u8]) -> bool {
+    !prefix.is_empty()
+        && line.starts_with(prefix)
+        && line.get(prefix.len()).is_some_and(|b| b.is_ascii_whitespace() || *b == b'(')
+}
+
 /// The table a line opening `INSERT INTO <table>` names, and the bytes
 /// through the name as its text spells them — `None` for any other line.
 /// `pg_dump`'s `dumpTableData_insert` writes exactly this casing, at the
@@ -1304,12 +1313,7 @@ impl Run {
         if self.at_statement {
             return true;
         }
-        // The byte after the prefix ends the identifier, or `INSERT INTO t`
-        // would match a line targeting `t2`.
-        let restated = !self.prefix.is_empty()
-            && line.starts_with(&self.prefix)
-            && line.get(self.prefix.len()).is_some_and(|b| b.is_ascii_whitespace() || *b == b'(');
-        restated
+        restates(&self.prefix, line)
             || target(line).is_some_and(|((schema, table), _)| {
                 qualified(schema.as_deref(), &table) == self.table
             })
@@ -1580,6 +1584,19 @@ pub enum At {
     Owned { arity: usize },
 }
 
+/// **The place a cut line names**: a line beginning with `line` restating
+/// `prefix`, the run's, as its statements begin, between statements; one
+/// opening `\t(`, as `--rows-per-insert` begins a statement's tuples, between
+/// them, as wide as `founding` kept its statements' — `None` for any other
+/// line (`docs/design/decisions.md`, "D196").
+fn cut_place(prefix: &[u8], founding: &Founding, line: &[u8]) -> Option<At> {
+    if restates(prefix, line) {
+        return Some(At::Statements);
+    }
+    let arity = founding.kept.as_ref().map(|(_, width)| *width);
+    line.starts_with(b"\t(").then_some(At::Tuples { arity })
+}
+
 /// What a run reads every piece of it under: its table, its setting, its
 /// columns and its statement in flight's layout as founded so far, and where
 /// its checkpoints and rows go.
@@ -1631,6 +1648,19 @@ impl RunEntry {
         Self { state: self.state.clone(), how: How::Place { lexer, at } }
     }
 
+    /// **The guess a cut line names**, `line` its first bytes: the same run,
+    /// no statement's header pending, entered between tokens at the place
+    /// it names — `None` where it is no cut line, or where no statement of
+    /// the run has kept a layout yet, which a tuple of a later one would be
+    /// written in (`docs/design/decisions.md`, "D196").
+    pub fn at_cut(&self, line: &[u8]) -> Option<Self> {
+        self.state.founding.kept.as_ref()?;
+        let at = cut_place(&self.state.prefix, &self.state.founding, line)?;
+        let mut state = self.state.clone();
+        state.founding.pending = None;
+        Some(Self { state, how: How::Place { lexer: LineEntry::Code, at } })
+    }
+
     /// The place it names, `None` where it is exact.
     pub fn place(&self) -> Option<(LineEntry, At)> {
         match self.how {
@@ -1661,14 +1691,27 @@ impl RunEntry {
 }
 
 /// **Where a piece left its run**: the run's read exactly at its limit, and
-/// the place it stands in there, where it is one.
+/// the place it stands in there, where it is one, on the line the piece
+/// numbers it.
 #[derive(Debug, Clone)]
 pub struct RunExit {
     exact: RunEntry,
     place: Option<RunEntry>,
+    at: (u64, FileLine),
 }
 
 impl RunExit {
+    /// The line's start it stands at, where the piece after it is entered.
+    pub fn at(&self) -> u64 {
+        self.at.0
+    }
+
+    /// The line that line's start begins, numbered as the piece numbered its
+    /// lines: a piece entered there exactly is entered on it.
+    pub fn line(&self) -> FileLine {
+        self.at.1
+    }
+
     /// The run's read exactly at the limit, which a piece entered there reads
     /// on from as the serial read does.
     pub fn exact(&self) -> &RunEntry {
@@ -1769,6 +1812,9 @@ pub struct PieceEnd {
 #[derive(Debug)]
 pub(super) struct Piece {
     limit: u64,
+    /// Whether it stops only at a cut line at or past its limit, reading on
+    /// over any other ("D196").
+    cuts: bool,
     exact: bool,
     /// The `(` of the tuple the piece before it owns, which it reads past
     /// and hands on to no one.
@@ -1777,8 +1823,8 @@ pub(super) struct Piece {
     /// its head ends as read, and whether a `;` closed it.
     entered: Option<(u64, Option<u64>, bool)>,
     /// Past its limit inside a tuple it owns: the run's read at the limit,
-    /// and the lexer's state there.
-    finishing: Option<(RunEntry, Option<LineEntry>)>,
+    /// the lexer's state there, and that line's start and number.
+    finishing: Option<(RunEntry, Option<LineEntry>, (u64, FileLine))>,
     exit: Option<RunExit>,
     done: bool,
     /// Whether it read a line.
@@ -1806,8 +1852,14 @@ pub(super) enum Reach {
 
 impl Run {
     /// **A run's piece entered at `entry`, at `at`, a line's start on
-    /// `line`, read to `limit`.**
-    pub(super) fn entered(entry: &RunEntry, at: u64, line: FileLine, limit: u64) -> Self {
+    /// `line`, read to `limit`**, stopping only at a cut line there where it
+    /// `cuts`.
+    pub(super) fn entered(
+        entry: &RunEntry,
+        at: u64,
+        line: FileLine,
+        (limit, cuts): (u64, bool),
+    ) -> Self {
         let state = &entry.state;
         let strings = state.strings;
         let (reader, owned, statement_line) = match &entry.how {
@@ -1845,6 +1897,7 @@ impl Run {
         let exact = matches!(entry.how, How::Exact(_));
         run.piece = Some(Box::new(Piece {
             limit,
+            cuts,
             exact,
             owned,
             entered: inside.then_some((0, None, false)),
@@ -1897,10 +1950,12 @@ impl Run {
         Some(RunEntry { state: self.state(), how: How::Place { lexer, at } })
     }
 
-    /// **What the line at `offset` is to its piece**: read where it starts
-    /// before the limit, or is of a tuple it owns; at the first past it,
-    /// its exit is taken, and it stops there unless a tuple it owns is open.
-    pub(super) fn reach(&mut self, offset: u64) -> Reach {
+    /// **What the line at `offset`, on `number` and beginning with `line`,
+    /// is to its piece**: read where it starts before the limit, or is of a
+    /// tuple it owns, or, where the piece stops only at a cut line, is none;
+    /// at the first past it, its exit is taken, and it stops there unless a
+    /// tuple it owns is open.
+    pub(super) fn reach(&mut self, offset: u64, number: FileLine, line: &[u8]) -> Reach {
         let Some(piece) = &self.piece else { return Reach::Read };
         if piece.done {
             return Reach::Stop;
@@ -1908,15 +1963,18 @@ impl Run {
         if piece.finishing.is_some() || offset < piece.limit {
             return Reach::Read;
         }
+        if piece.cuts && cut_place(&self.prefix, &self.founding, line).is_none() {
+            return Reach::Read;
+        }
         let exact = self.entry();
         let open = self.reader.open_tuple().is_some();
         let (lexer, place) = (LineEntry::of(self.reader.lexer()), self.place_here());
         let piece = self.piece.as_mut().expect("a piece");
         if open {
-            piece.finishing = Some((exact, lexer));
+            piece.finishing = Some((exact, lexer, (offset, number)));
             return Reach::Read;
         }
-        piece.exit = Some(RunExit { exact, place });
+        piece.exit = Some(RunExit { exact, place, at: (offset, number) });
         piece.done = true;
         Reach::Stop
     }
@@ -1930,7 +1988,7 @@ impl Run {
             return;
         }
         let place = if self.reader.stop() == Some(Stop::Past) {
-            let (_, lexer) = piece.finishing.as_ref().expect("finishing");
+            let (_, lexer, _) = piece.finishing.as_ref().expect("finishing");
             let at = self.reader.arity().map(|arity| At::Owned { arity });
             match (lexer, at) {
                 (Some(lexer), Some(at)) => Some((*lexer, at)),
@@ -1943,11 +2001,11 @@ impl Run {
         };
         let state = place.is_some().then(|| self.state());
         let piece = self.piece.as_mut().expect("a piece");
-        let (exact, _) = piece.finishing.take().expect("finishing");
+        let (exact, _, at) = piece.finishing.take().expect("finishing");
         let place = place
             .zip(state)
             .map(|((lexer, at), state)| RunEntry { state, how: How::Place { lexer, at } });
-        piece.exit = Some(RunExit { exact, place });
+        piece.exit = Some(RunExit { exact, place, at });
         piece.done = true;
     }
 
@@ -1955,8 +2013,8 @@ impl Run {
     /// piece after it reads that end, and its exit is no place.
     pub(super) fn finish_short(&mut self) {
         let Some(piece) = &mut self.piece else { return };
-        let (exact, _) = piece.finishing.take().expect("finishing");
-        piece.exit = Some(RunExit { exact, place: None });
+        let (exact, _, at) = piece.finishing.take().expect("finishing");
+        piece.exit = Some(RunExit { exact, place: None, at });
         piece.done = true;
     }
 

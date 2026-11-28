@@ -99,8 +99,10 @@ fn lexer_at(exit: &RunExit) -> Option<Entry> {
 
 /// **`serial`'s run read in pieces cut at `cuts`**, line starts inside it in
 /// ascending order, each piece entered where the one before left it — at
-/// the place it stands in where `guess` and it is one, held to settle it —
-/// and folded in file order: what they handed out, and the run's end.
+/// the place it stands in where `guess` and it is one, held to settle it,
+/// numbering its lines from the first, and else exactly, on the line the
+/// exit numbers — and folded in file order: what they handed out, and the
+/// run's end.
 fn pieces(
     text: &[u8],
     serial: &Serial,
@@ -119,6 +121,7 @@ fn pieces(
             Some((_, At::Owned { .. })) => "owned",
         };
         *met.entered.entry(name).or_default() += 1;
+        fold.enter(line);
         let mut piece = RunPiece::new(&entry, at, line, limit);
         let base = piece.base() as usize;
         while let Some(event) = piece.next_event(&text[base..], true).unwrap() {
@@ -139,18 +142,146 @@ fn pieces(
         fold.piece(&end);
         let exit = end.exit.expect("an exit where the run goes on");
         *met.lexers.entry(format!("{:?}", lexer_at(&exit))).or_default() += 1;
-        entry = match exit.place().and_then(|place| place.place()).filter(|_| guess) {
+        (entry, line) = match exit.place().and_then(|place| place.place()).filter(|_| guess) {
             Some((lexer, at)) => {
                 let guessed = exit.place().unwrap().guess(lexer, at);
                 assert!(exit.settles(&guessed), "a place settles its own guess");
-                guessed
+                (guessed, FileLine::FIRST)
             }
-            None => exit.exact().clone(),
+            None => (exit.exact().clone(), exit.line()),
         };
-        let lines = memchr::memchr_iter(b'\n', &text[at as usize..limit as usize]).count();
-        (at, line) = (limit, line.after(lines as u64));
+        at = limit;
     }
     unreachable!("the last piece reads to its run's end")
+}
+
+/// What a piece handed out before it was folded: a tuple, its row as text,
+/// or a statement's end.
+enum Raw {
+    Tuple(RunTuple, String),
+    End(StatementEnd),
+}
+
+/// A piece read whole out of `text`: what it handed out, and its answers.
+fn read_piece(text: &[u8], mut piece: RunPiece) -> (Vec<Raw>, PieceEnd) {
+    let base = piece.base() as usize;
+    let mut raws = Vec::new();
+    while let Some(event) = piece.next_event(&text[base..], true).unwrap() {
+        raws.push(match event {
+            Event::RunTuple(tuple) => Raw::Tuple(tuple, row_text(piece.run_row())),
+            Event::RunStatementEnd(end) => Raw::End(end),
+            other => panic!("a piece's {other:?}"),
+        });
+    }
+    (raws, piece.end().expect("a piece read to its exit or its run's end"))
+}
+
+/// The first line start at or past `from` before `to` in `text` that is a
+/// cut line of `base`'s run, and the guess it names.
+fn cut_line(text: &[u8], base: &RunEntry, from: u64, to: u64) -> Option<(u64, RunEntry)> {
+    let first = match from {
+        0 => Some(0),
+        from if text[from as usize - 1] == b'\n' => Some(from),
+        from => memchr::memchr(b'\n', &text[from as usize..]).map(|nl| from + nl as u64 + 1),
+    };
+    let starts = first.into_iter().chain(
+        memchr::memchr_iter(b'\n', &text[first.unwrap_or(to) as usize..])
+            .map(move |nl| first.unwrap_or(to) + nl as u64 + 1),
+    );
+    starts.take_while(|&start| start < to).find_map(|start| {
+        let line = &text[start as usize..];
+        let line = &line[..memchr::memchr(b'\n', line).unwrap_or(line.len())];
+        base.at_cut(line).map(|guess| (start, guess))
+    })
+}
+
+/// How a run read in pieces cut anywhere settled: pieces whose guess the
+/// piece before settled, those read again exactly, and cuts no cut line
+/// followed before the next.
+#[derive(Debug, Default)]
+struct Settled {
+    settled: usize,
+    refuted: usize,
+    empty: usize,
+}
+
+/// **`serial`'s run read in pieces cut at `cuts`, any offsets inside it in
+/// ascending order, `window` pieces at a time**: the window's first entered
+/// exactly where the piece before left the run, and each other at the first
+/// cut line at or past its cut, guessed from it over the window's first's
+/// entry and numbering its lines from the first, all read before any is
+/// settled; each held in file order to the exit of the one before, and one
+/// it refutes read again exactly, on the line that exit numbers.
+fn cut_pieces(
+    text: &[u8],
+    serial: &Serial,
+    cuts: &[u64],
+    window: usize,
+    met: &mut Settled,
+) -> (Vec<Out>, RunEnd) {
+    let (mut fold, mut outs) = (RunFold::default(), Vec::new());
+    let (start, run_end) = (serial.start.offset, serial.end.end_offset);
+    let bounds: Vec<u64> = [start].into_iter().chain(cuts.iter().copied()).collect();
+    let limit = |k: usize| bounds.get(k + 1).copied().unwrap_or(u64::MAX);
+    let (mut exact, mut at, mut line) = (serial.entry.clone(), start, serial.start.line);
+    let mut j = 0;
+    loop {
+        // A window begins with the piece whose cut its first line's start
+        // passes: those before it hold no cut line.
+        while limit(j) <= at {
+            j += 1;
+        }
+        let ahead = window.min(bounds.len() - j);
+        // Every piece of the window read before any is settled.
+        let first = read_piece(text, RunPiece::cut(&exact, at, line, limit(j)));
+        let mut read = vec![(None, first)];
+        for (k, &from) in bounds.iter().enumerate().take(j + ahead).skip(j + 1) {
+            match cut_line(text, &exact, from, limit(k).min(run_end)) {
+                Some((cut, guess)) => {
+                    let piece = RunPiece::cut(&guess, cut, FileLine::FIRST, limit(k));
+                    read.push((Some((cut, guess, k)), read_piece(text, piece)));
+                }
+                None => met.empty += 1,
+            }
+        }
+        // Settled in file order.
+        let mut before: Option<RunExit> = None;
+        for (guessed, (raws, end)) in read {
+            let (raws, end, entered) = match (guessed, &before) {
+                (None, _) => (raws, end, line),
+                (Some((cut, guess, k)), Some(exit)) => {
+                    assert_eq!(exit.at(), cut, "a piece exits at the next one's cut line");
+                    if exit.settles(&guess) {
+                        met.settled += 1;
+                        (raws, end, FileLine::FIRST)
+                    } else {
+                        met.refuted += 1;
+                        let piece = RunPiece::cut(exit.exact(), cut, exit.line(), limit(k));
+                        let (raws, end) = read_piece(text, piece);
+                        (raws, end, exit.line())
+                    }
+                }
+                (Some(_), None) => unreachable!("a window's first is exact"),
+            };
+            fold.enter(entered);
+            for raw in raws {
+                outs.push(match raw {
+                    Raw::Tuple(tuple, row) => Out::Tuple(fold.tuple(tuple), row),
+                    Raw::End(end) => Out::End(fold.statement_end(end)),
+                });
+            }
+            if let Some(run_end) = &end.end {
+                let unclosed = run_end.unclosed.map(|unclosed| fold.statement_end(unclosed));
+                fold.piece(&end);
+                return (outs, fold.end(run_end, unclosed));
+            }
+            fold.piece(&end);
+            before = Some(end.exit.expect("an exit where the run goes on"));
+        }
+        let exit = before.expect("a window's last piece exits");
+        (exact, at, line) = (exit.exact().clone(), exit.at(), exit.line());
+        j += ahead;
+    }
 }
 
 /// Every `every`-th line start inside `serial`'s run, past its first line.
@@ -331,4 +462,95 @@ fn every_fixture_run_read_in_pieces_reads_as_it_reads_whole() {
     for name in ["statements", "tuples", "owned"] {
         assert!(met.entered.get(name).is_some_and(|&n| n > 0), "{met:?}");
     }
+}
+
+/// Every `stride`-th byte inside `serial`'s run, past its first.
+fn byte_cuts(serial: &Serial, stride: u64) -> Vec<u64> {
+    let (start, end) = (serial.start.offset, serial.end.end_offset);
+    (start + stride..end).step_by(stride as usize).collect()
+}
+
+/// Each read a run cut anywhere is held at, the strides it is cut at and the
+/// windows it is read in.
+const CUT_READS: [(Read, &[u64], &[usize]); 2] = [
+    (Read { spacing: RUN_CHECKPOINT_SPACING, writes: true }, &[17, 251, 4099], &[2, 5]),
+    (Read { spacing: 64, writes: false }, &[17, 251], &[3]),
+];
+
+/// **Each run of `text` read in pieces cut anywhere reads as its serial read
+/// does**, under each of [`CUT_READS`].
+fn hold_cut_runs(shown: &str, text: &[u8], met: &mut Settled) -> usize {
+    let mut held = 0;
+    for (read, strides, windows) in CUT_READS {
+        for serial in serial_runs(text, read) {
+            for &stride in strides {
+                let cuts = byte_cuts(&serial, stride);
+                for &window in windows {
+                    let (outs, end) = cut_pieces(text, &serial, &cuts, window, met);
+                    let at = format!(
+                        "{shown}: {} every {stride} bytes, {window} a window, {read:?}",
+                        serial.start.offset
+                    );
+                    assert_eq!(outs, serial.outs, "{at}");
+                    assert_eq!(end, serial.end, "{at}");
+                    held += cuts.len();
+                }
+            }
+        }
+    }
+    held
+}
+
+/// **A hand-written run cut anywhere reads as its serial read does**, under
+/// either setting: its pieces entered at cut lines — a restated `INSERT
+/// INTO` and a `\t(` tuple — some guesses settled and the rest read again.
+#[test]
+fn a_hand_written_run_cut_anywhere_reads_as_it_reads_whole() {
+    for setting in ["", "SET standard_conforming_strings = off;\n"] {
+        let text = format!("{setting}{RUN}-- end\n");
+        let mut met = Settled::default();
+        assert!(hold_cut_runs("RUN", text.as_bytes(), &mut met) > 0);
+        assert!(met.settled > 0 && met.refuted > 0 && met.empty > 0, "{setting}: {met:?}");
+    }
+}
+
+/// **A cut line inside a literal is no place a guess settles**: a line of a
+/// value restating the run's `INSERT INTO` is cut at and guessed between
+/// statements, and the piece before, owning the tuple open there, refutes
+/// it; the cut line after it, guessed alike, settles. The first window,
+/// before any statement kept a layout, guesses nothing.
+#[test]
+fn a_cut_line_inside_a_literal_is_refuted() {
+    let text = "INSERT INTO public.t VALUES (0, 'z');\n\
+        INSERT INTO public.t VALUES (1, 'a\nINSERT INTO public.t VALUES (2, ''b'');\nc');\n\
+        INSERT INTO public.t VALUES (3, 'd');\n-- end\n";
+    let read = Read { spacing: RUN_CHECKPOINT_SPACING, writes: true };
+    let serial = serial_runs(text.as_bytes(), read).pop().unwrap();
+    let mut met = Settled::default();
+    let (outs, end) = cut_pieces(text.as_bytes(), &serial, &[5, 10, 20, 60, 115], 3, &mut met);
+    assert_eq!((outs, end), (serial.outs, serial.end));
+    assert_eq!((met.settled, met.refuted, met.empty), (1, 1, 2), "{met:?}");
+}
+
+/// **Every fixture run cut anywhere reads as its serial read does**, cut
+/// every 17, 251 and 4099 bytes and read a few pieces a window, and most
+/// pieces guessed at a cut line settle.
+#[test]
+fn every_fixture_run_cut_anywhere_reads_as_it_reads_whole() {
+    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
+    for version in VERSIONS {
+        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
+            let schema = entry.unwrap().file_name().into_string().unwrap();
+            for set in INSERT_FLAG_SETS {
+                dumps.push(fixture(version, &schema, set));
+            }
+        }
+    }
+    let (mut held, mut met) = (0, Settled::default());
+    for dump in dumps.iter().filter(|dump| dump.exists()) {
+        let text = std::fs::read(dump).unwrap();
+        held += hold_cut_runs(&dump.display().to_string(), &text, &mut met);
+    }
+    assert!(held > 10_000, "{held} cuts");
+    assert!(met.settled > met.refuted, "{met:?}");
 }

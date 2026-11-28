@@ -724,12 +724,18 @@ impl Scanner {
     }
 
     /// **A scanner reading a piece of an `INSERT` run**, entered at `entry`,
-    /// at `at`, the start of a line on `line`, to `limit` ([`RunPiece`]): its
-    /// buffer begins at the first byte the entry holds, or else at `at`.
-    pub(crate) fn enter_run(entry: &RunEntry, at: u64, line: FileLine, limit: u64) -> Self {
+    /// at `at`, the start of a line on `line`, to `limit`, there at a cut
+    /// line alone where it `cuts` ([`RunPiece`]): its buffer begins at the
+    /// first byte the entry holds, or else at `at`.
+    pub(crate) fn enter_run(
+        entry: &RunEntry,
+        at: u64,
+        line: FileLine,
+        (limit, cuts): (u64, bool),
+    ) -> Self {
         let held = entry.held_from();
         let base = held.unwrap_or(at);
-        let run = Run::entered(entry, at, line, limit);
+        let run = Run::entered(entry, at, line, (limit, cuts));
         let mut scanner = Self::resume(base, None, run.strings(), line);
         scanner.pos = (at - base) as usize;
         scanner.held = held;
@@ -1157,7 +1163,7 @@ impl Scanner {
         unread: (usize, u64),
     ) -> Result<ControlFlow<Option<Event<'static>>>> {
         let State::InRun(run) = &mut self.state else { unreachable!("a piece read outside a run") };
-        if let Reach::Stop = run.reach(offset) {
+        if let Reach::Stop = run.reach(offset, number, line) {
             // The next piece's, read again there.
             self.step_back(unread);
             self.stopped = true;
