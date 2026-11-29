@@ -184,14 +184,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **`KD172` left unowned though its trigger fired** (`8.19.2`). `KD172`
-  names "the next slice touching the park" as what promotes it, and `8.19.2`
-  changed what a park is credited. The call: leave it **(c)**, the row's
-  contract being what a sub-stream's batch keeps, so the read
-  `ChunkedScanner` holds across a park — a plain pool slot, or a view
-  pinning a decoded block — still comes off no credit. Folding it in is one
-  more term in what `Drawing::keeping` hands `Holder::park`, the held read's
-  length within the reader's chunk term, and would strike `KD172`;
-  reconsidering decides whether that is a P8 slice before `8.15`, or `KD172`
-  stays **(c)** under a trigger that has not already fired.
-

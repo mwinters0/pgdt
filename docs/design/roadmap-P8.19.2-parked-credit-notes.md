@@ -40,8 +40,10 @@ reviewed: a parked sub-stream's credit"). Strikes `KD204`; D163 rewritten.
   slightly less than it frees, never more.
 - **`KD172`'s held read is not measured**: the read before the park, which
   `ChunkedScanner` still holds, still comes off no credit. Its trigger, the
-  next slice touching the park, fired with this slice; see STATUS's
-  "Decisions worth another look".
+  next slice touching the park, fired with this slice; the read is let go
+  rather than credited, `M328`
+  ([2026-11-29](../status/history/2026-11-29.md), "Decisions reviewed:
+  `KD172`, the read a park holds").
 - **`KD203`** stands apart, as decided: a plain pool's depth floor keeping a
   parked reader's chunk.
 
