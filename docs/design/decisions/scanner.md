@@ -13,8 +13,8 @@ line's bytes all pass). Past the line bound a line errors, never truncates (D164
 … FROM stdin;` grammar, a bare `BEGIN;` and the `COMMIT;` ending its region, a run's `INSERT INTO` where no statement is
 in flight (D33), or a `TABLE DATA` entry no statement follows (D174), is structural; inside a block only an exact `\.`
 line and a row's ending are read (I7, I91). Outside one and the large-object region a line is lexed as psql lexes it
-(I50), one beginning inside a string, identifier, comment or dollar-quoted body never structure (I1). Rejected: tracking
-`$` alone, or quotes too (a `$$` in a name or comment hid every block).
+(I50), one beginning inside a string, identifier, comment or dollar-quoted body never structure. Rejected: tracking `$`
+alone, or quotes too (a `$$` in a name or comment hid every block).
 
 ### D138 A row its reader holds no byte of is streamed once a whole chunk passes inside it
 A block whose rows nothing reads whole streams them: a row a whole chunk passes inside is handed out as a `StreamedRow`.
@@ -113,13 +113,13 @@ leaves, above the layout it saved. Code: `scan/run.rs` (`Founding`). Evidence:
 
 ### D193 A run whose reader reads no row has each tuple checked, its row not written
 Where a pass's recorder of a run neither folds nor holds a row, the pass says so as the recorder opens, at the first
-written tuple, and each tuple of a line read after is checked: transcoded into a sink keeping no row, a tuple whose row
-may pass twice it sized as D189 sizes one, and one not refused handed out with no row (`run_row`'s `None`). Why: the
-metadata level reads no row, yet records each run's first unread and `\v` statements and its largest row excess, which
-only the transcode finds. Rejected: saying it at `RunStart` over the DDL's columns (a second guess at the recorder); a
+written tuple, and each tuple of a line read after is checked: transcoded into a sink keeping at most a tuple's tail, a
+tuple whose row may pass twice it sized as D189 sizes one, and one not refused handed out with no row (`run_row`'s
+`None`). Why: the metadata level reads no row, yet records each run's first unread and `\v` statements and its largest
+row excess, which only the transcode finds. Rejected: saying it at `RunStart` over the DDL's columns (a second guess); a
 validator apart from the transcoder (two rules for one refusal); no sizing (a query's carve reads the excess); an empty
-`RunRow` (read as one empty field). Code: `scan/run.rs` (`Written::check`, `TupleRow`), `insert.rs`
-(`Checking`). Evidence: `every_fixture_run_is_checked_as_it_is_written`,
+`RunRow` (read as one empty field). Code: `scan/run.rs` (`Written::check`, `TupleRow`), `insert.rs` (`Checking`).
+Evidence: `every_fixture_run_is_checked_as_it_is_written`,
 `a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written`,
 `a_run_s_recorder_says_as_it_opens_whether_it_reads_the_run_s_rows`.
 
@@ -137,12 +137,12 @@ read after the one before, serially). Code: `scan/run.rs` (`PieceEnd`), `scan/pi
 A piece reads each line starting before its limit and, where a tuple is open there, on to its `)`, stopping past it
 (`Tuples::ends`); the piece after, entered at the limit, reads past that tuple handing nothing out. Its exit is the
 run's read exactly at the limit, a statement's head or a tuple held from where it begins, and the place it stands in —
-between statements, between tuples, or, for a straddling tuple, after its `)` — which a guess is held to
-(`RunExit::settles`). Why: a tuple is a run's row, owned once; the fields a straddling tuple holds before the limit
-decide whether it closes or is refused, which no place at the limit says. Rejected: the piece after owning it (its start
-lies behind that piece); a piece leaving the places read on by its own scanner (held until settled). Code:
-`scan/run.rs` (`Run::reach`, `Run::after_line`). Evidence: `a_tuple_straddling_a_limit_is_the_piece_s_before`,
-`a_hand_written_run_read_in_pieces_reads_as_it_reads_whole`.
+between statements, between tuples, or, for a straddling tuple, inside it, the piece after reading past its `)` — which
+a guess is held to (`RunExit::settles`). Why: a tuple is a run's row, owned once; the fields a straddling tuple holds
+before the limit decide whether it closes or is refused, which no place at the limit says. Rejected: the piece after
+owning it (its start lies behind that piece); a piece leaving the places read on by its own scanner (held until
+settled). Code: `scan/run.rs` (`Run::reach`, `Run::after_line`). Evidence:
+`a_tuple_straddling_a_limit_is_the_piece_s_before`, `a_hand_written_run_read_in_pieces_reads_as_it_reads_whole`.
 
 ### D196 A run's piece is cut at a cut line, guessed from it, and numbers its lines from the line it is handed
 A piece enters at the first line at or past its cut restating the run's `INSERT INTO` or opening `\t(` — a cut line —
@@ -156,13 +156,13 @@ it (its bytes crossed twice); guessing a `\t(` its statement's first tuple, one 
 
 ### D198 A run's piece read from a source reads under its entry's state and draws as the serial read, what it holds first
 A piece read a chunk at a time (`ChunkedRunPiece`) reads its run under its entry's spacing and row chunk, not its read
-loop's; an exact entry's bytes behind its line are its carry's unit, drawn for before they are read back; a guessed one
-finds its cut line by `cut_head` bytes a line, drawing nothing, its last read the piece's first. It stops at
+loop's; an exact entry's bytes behind its line are its carry's unit, drawn for before read back; a guessed one finds its
+cut line by `cut_head` bytes a line, drawing nothing, its last read the piece's first where its line began. It stops at
 a tuple to draw its excess as the serial read does, but at one the piece before owns, and one it owns past its limit is
-read again, not ended. Why: a guess settles only on equal state (`RunExit::settles`); bytes past a chunk
-are drawn before they are held (D158); a draw is its row's writer's. Rejected: the read loop's options (guesses
-refuted across readers); held bytes read at entry (held undrawn). Code: `scan/chunked/piece.rs`,
-`Closing::stops`, `Run::after_line`. Evidence: `every_fixture_run_cut_anywhere_reads_a_chunk_at_a_time_as_whole`,
+read again, not ended. Why: a guess settles only on equal state (`RunExit::settles`); bytes past a chunk are drawn
+before they are held (D158); a draw is its row's writer's. Rejected: the read loop's options (guesses refuted); held
+bytes read at entry (held undrawn). Code: `scan/chunked/piece.rs`, `Closing::stops`, `Run::after_line`. Evidence:
+`every_fixture_run_cut_anywhere_reads_a_chunk_at_a_time_as_whole`,
 `an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back`,
 `a_run_s_pieces_drawing_on_a_ledger_read_as_ones_drawing_none`.
 

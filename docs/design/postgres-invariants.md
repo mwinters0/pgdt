@@ -3748,7 +3748,8 @@ hand-written `off` file whose `'it\'s $$ here'` ends where `off` says.
 `off` holding `\'` in a plain literal lexes right only past its `SET` line, so
 a scan resumed past it lexes right only under the setting stated there, which
 `Scanner::resume` takes from its caller: the map's frontier for the mapping
-pass's resume (D176), a run's tag for a reader resuming in it (D179), the
+pass's resume (D176), a run's tag for a reader resuming in it (D179), a run
+piece's entry for a piece entered inside a run (`Scanner::enter_run`), the
 scanner's own where a chunked scanner skips bytes read elsewhere, and `on` for
 a reader of `COPY` rows alone.
 
@@ -6147,8 +6148,9 @@ the restorer's.
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 (source).
 
 **Relied on by:** `crates/pgdt-dump/src/insert/transcode.rs`: `escape_string`
-reads a `\v` as v17 does, and `transcode` refuses its tuple as
-`Construct::VerticalTab`, its value being the restoring server's major's.
+reads a `\v` as v17 does, and `transcode` answers `Construct::VerticalTab`
+for its tuple, whose row `Written::write` keeps whole as v17 reads it, its
+value being the restoring server's major's.
 
 **Re-verify.**
 

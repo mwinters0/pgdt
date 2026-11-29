@@ -19,7 +19,9 @@ use super::WaitPolicy;
 /// is alive until that batch flushes or its reader parks, which this depth
 /// does not cover (`KD54`).
 ///
-/// **It is the chunk pool's ceiling on the slot count, and the stated budget lowers it**
+/// **It is a compressed source's chunk pool's ceiling on the slot count, and
+/// a plain one's floor under the readers it seats (`Seats::depth`); the
+/// stated budget lowers it**
 /// where a slot is large; the two together are what make a slot able to hold a decoded xz block rather
 /// than only a read chunk.
 ///

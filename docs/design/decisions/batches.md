@@ -57,13 +57,13 @@ Evidence: `tests/ledger.rs`.
 ### D84 The batch span is carved with the readers, at its floor, and spent before the count is cut
 `max_source_span` is a ceiling: a replay's carve holds it beside each reader's charge (`ArrangementRequest::span`,
 `Table::span_charge`), the count solved at its floor, the announced read chunk (`ReadOptions::chunk_size_bytes`, the
-unit a batch pins), the budget rising toward the stated span at that count within the cap and the margin; the replay
-derives the span it charges from that budget and its count (`BatchSpan::derived`), never below the floor, and its
-sub-streams read under it. A source retaining by the partition carves none. Rejected: a third flag (`roadmap.md`, "Two
-tunables fit pgdt to hardware"); the stated span on each reader's cost, cutting the count before the span; the floor
-alone, the span on the chunk under every allowance; a `WorkerMemory` term, a caller's batch in a source's cost shape
-(D4); a floor above the read chunk, no batch-size figure behind it. Reopens: a floored span measurably slower than an
-unfloored one. Evidence: `parallel-scan-throughput`, `arrangement/tests.rs`.
+unit a batch pins) or a span stated below it, the budget rising toward the stated span at that count within the cap and
+the margin; the replay derives the span it charges from that budget and its count (`BatchSpan::derived`), never below
+the floor, and its sub-streams read under it. A source retaining by the partition carves none. Rejected: a third flag
+(`roadmap.md`, "Two tunables fit pgdt to hardware"); the stated span on each reader's cost, cutting the count before the
+span; the floor alone, the span on the chunk under every allowance; a `WorkerMemory` term, a caller's batch in a
+source's cost shape (D4); a floor above the read chunk, no figure behind it. Reopens: a floored span measurably slower
+than an unfloored one. Evidence: `parallel-scan-throughput`, `arrangement/tests.rs`.
 
 ### D48 Mapping and replay are separate passes, and `splice` owns the seam
 A mapping pass settles a table's blocks and yields no row; replay reads them again, so the map is never behind the rows
@@ -167,11 +167,12 @@ reader; a refused field valued under `ignore`, as no server values it. Code: `re
 `on_checkpoints`, `RowBatcher::push_written_row`. Evidence: `tests/run_reads.rs`, `tests/dynamic_filter.rs`.
 
 ### D52 The worker is fused, and the earliest failing piece is the error
-A piece reads its range and parses each read in `spawn_blocking`; `scan_piece` does no I/O. Rejected: decode and parse
-pools over a channel (the ratio is a property of the command); speculative splitting ahead of the leader; cross-block
-pipelining. Pieces drain in file order so the same truncated file names the same byte. A failure only reading finds is
-the lowest-indexed failed sub-stream's, after the rows before it; a resolution refusal comes from the plan (D54). Across
-a DataFusion query's partitions the first refusal wins, each true; rejected: ordering them.
+A mapping pass's piece reads its range and parses each read in `spawn_blocking`, `scan_piece` doing no I/O; a replay's
+sub-stream parses each read as it is polled. Rejected: decode and parse pools over a channel (the ratio is a property of
+the command); speculative splitting ahead of the leader; cross-block pipelining. Pieces drain in file order so the same
+truncated file names the same byte. A failure only reading finds is the lowest-indexed failed sub-stream's, after the
+rows before it; a resolution refusal comes from the plan (D54). Across a DataFusion query's partitions the first refusal
+wins, each true; rejected: ordering them.
 
 ### D199 A run is offered whole at its start, read alone until a statement keeps its layout, then a window at a time
 A mapping pass offers an `INSERT` run to the interior split at its `RunStart`, as a block at its `CopyStart`, but a

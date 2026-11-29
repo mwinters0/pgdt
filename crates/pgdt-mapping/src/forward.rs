@@ -702,7 +702,7 @@ pub async fn map_forward(
     ctx.save(index).await?;
     // The true end of the file, as opposed to the early
     // `Ok(MapStop::Reached)`s above: two before the scan, for a map already
-    // there or a target it already settles, and three stopping a query at
+    // there or a target it already settles, and four stopping a query at
     // its settled target.
     tracing::info!(bytes = size, reached_eof = true, "scan complete");
     Ok(MapStop::Reached)
@@ -729,7 +729,8 @@ fn restate_metadata(
     }
 }
 
-/// What closing one `COPY` block asks of the loop that closed it.
+/// What closing one `COPY` block or `INSERT` run asks of the loop that
+/// closed it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BlockClose {
     /// Nothing: carry on scanning.
@@ -768,9 +769,10 @@ fn close_open(
 /// Do everything [`map_forward`] owes once a block has closed at
 /// `watermark` — a `COPY` block ([`close_open`]) or an `INSERT` run — the
 /// file having stated `strings` there, on `line`: the splice, the throttled
-/// save, and the early-stop check. **One body, three call sites** — the
-/// serial scanner's `CopyEnd` and `RunEnd`, and a region [`scan_region`]
-/// closed (`docs/design/decisions.md`, "D52") — and the ordering it holds is
+/// save, and the early-stop check. **One body, four call sites** — the
+/// serial scanner's `CopyEnd` and `RunEnd`, a region [`scan_region`] closed
+/// and a run `scan_run` closed (`docs/design/decisions.md`, "D52") — and the
+/// ordering it holds is
 /// splice before the settled test, save before the return. `settles` is the
 /// target, where this block's header could be the one that settles it, read
 /// at `CopyStart` or `RunStart`, and `None` otherwise.
@@ -791,8 +793,8 @@ async fn close_block(
     // **The splice rides the throttle's gate** (`docs/design/decisions.md`,
     // "D62"). Nothing between gate openings needs `index.spans` current: an
     // interrupt's save persists the last spliced map, consistent as it
-    // stands, the metadata recompute in the `CopyStart` arm splices its own
-    // copy, and
+    // stands, the metadata recompute in the `CopyStart` and `RunStart` arms
+    // splices its own copy, and
     // `target_settled` is the one reader that would — which is why a block
     // whose header could satisfy it opens the gate too.
     if settles.is_some() || cancelled || due {

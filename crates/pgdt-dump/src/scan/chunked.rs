@@ -147,7 +147,7 @@ pub struct ChunkCarry {
     /// does ([`Leftover::Waiting`]). Never written while the chunk is scanned.
     line: CarriedLine,
     /// The current chunk's carry pass: `line` frozen once a chunk completes
-    /// it or the file ends, empty while it waits.
+    /// it or the file ends, but for one carrying a unit, empty while it waits.
     held: Bytes,
     /// What the in-place pass left unconsumed ([`Leftover::Tail`]): the start
     /// of the next chunk's line.
@@ -992,7 +992,8 @@ pub struct Passes<'a> {
 
 impl<'a> Passes<'a> {
     /// The line the carry pass scans, as the allocation holding it — empty
-    /// where there is none, or it waits for a chunk to end it. A replay keeps
+    /// where there is none, it waits for a chunk to end it, or it carries a
+    /// unit. A replay keeps
     /// it beside the chunks its views point into.
     pub fn held(&self) -> &'a Bytes {
         self.held
@@ -1232,7 +1233,8 @@ impl ChunkedScanner {
         drawing: Option<Drawing<'_>>,
     ) -> Result<Bytes> {
         // deficiency: KD172 — `self.chunk`, the read before this one, is
-        // replaced only by `feed`, after the draw: a reader `draw_absorbing`
+        // replaced only by `feed`, after the draw, but where a run piece let
+        // it go first (`ChunkedRunPiece::read_chunk`): a reader `draw_absorbing`
         // keeps waiting holds it for the whole wait, and one it parks for the
         // whole park — a plain source's pool slot, or a
         // view pinning a compressed source's decoded block — so the share

@@ -1,8 +1,8 @@
 //! Line-anchored structural scanner for `pg_dump` plain-format files.
 //!
 //! [`Scanner`] is a pure synchronous state machine. It owns or copies none of
-//! the bytes it scans but an `INSERT` run's table prefix and the rows it
-//! writes for one ([`run`]): the caller owns a buffer, hands it out as a
+//! the bytes it scans but the names a header states, an `INSERT` run's table
+//! prefix and the rows it writes for one ([`run`]): the caller owns a buffer, hands it out as a
 //! slice, and the scanner reports how much of it was consumed. That keeps the
 //! events zero-copy and lets the same state machine serve every driver: the
 //! serial read loops through [`ChunkedScanner`] (`chunked`), and a piece of
@@ -168,8 +168,9 @@ pub struct CopyEnd {
     pub longest_line: Option<ScannedLine>,
 }
 
-/// One line encountered outside a COPY block and an `INSERT` run that is
-/// neither a COPY header nor part of a dollar-quoted string — DDL, comments,
+/// One line encountered outside a COPY block, an `INSERT` run and the
+/// large-object region that is neither a COPY header nor part of a
+/// dollar-quoted string — DDL, comments,
 /// blank lines, or a psql meta-command (`\connect`, `\restrict`, ...). This
 /// is the raw material `crate::map::Builder::feed_line` classifies into
 /// spans, using
@@ -645,10 +646,12 @@ impl Scanner {
     /// `data_offset` or `end_offset`), a row start inside a block's data
     /// (a leader piece after its resync), or a run's checkpoint
     /// ([`Self::resume_in_run`]), none of them inside a quoted region, so the
-    /// lexer restarts between tokens. It restarts under `strings`, which
+    /// lexer restarts between tokens — or a run piece's entry
+    /// (`Self::enter_run`), whose run reader takes the lexer state the
+    /// entry carries. It restarts under `strings`, which
     /// every caller states: the map's frontier for the mapping pass's resume
     /// (`docs/design/decisions.md`, "D176"), a run's tag for a reader resuming
-    /// in it ("D179"), the scanner's own where a chunked scanner skips bytes
+    /// in it ("D179"), a run piece's entry for a piece, the scanner's own where a chunked scanner skips bytes
     /// read elsewhere (`ChunkedScanner::skip_to`), and `On` for one reading
     /// only `COPY` rows, which no setting changes. A literal `pg_dump` writes
     /// under `off` lexes alike under either (I50), and a value it holds does
@@ -824,7 +827,7 @@ impl Scanner {
     /// Whether the open run stopped at a tuple on the line last read, or at
     /// its opening line: it holds that tuple's `(`, or stands at that line,
     /// has scanned nothing past it, and hands out nothing more of this
-    /// buffer ([`draws`](Self::draws), [`rows_drawn`](Self::rows_drawn)).
+    /// buffer but what the line closed before it ([`draws`](Self::draws), [`rows_drawn`](Self::rows_drawn)).
     pub(crate) fn stopped(&self) -> bool {
         self.stopped
     }
@@ -850,8 +853,8 @@ impl Scanner {
 
     /// **Whether the line it stands at may write an `INSERT` run's rows**
     /// beside it, which a read loop holding that line past its chunk charges
-    /// it with ([`held_charge`]): a run's, or, outside a block and a run,
-    /// one opening `INSERT INTO` ([`RunLine`]).
+    /// it with ([`held_charge`]): a run's, or any outside a block and a run,
+    /// which the read loop narrows to one opening `INSERT INTO` ([`RunLine`]).
     pub(crate) fn line_kind(&self) -> RunLine {
         match self.state {
             State::InRun(_) => RunLine::Run,

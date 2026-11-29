@@ -87,7 +87,8 @@ impl ChunkedRunPiece {
     /// guessed from it over `base`'s run ([`RunEntry::at_cut`]), numbering
     /// its lines from the first, to the first cut line at or past `limit`:
     /// the guess, which the exit before it settles or refutes, and the piece,
-    /// its first chunk the rest of the search's last read. `None` where no
+    /// its first chunk the rest of the search's last read where the cut line
+    /// began in it, read again from the line's start otherwise. `None` where no
     /// cut line starts there, the piece empty.
     ///
     /// **It draws nothing while it searches**: it holds a read and the first
@@ -267,7 +268,7 @@ async fn read_back(
 /// **The first cut line at or past `from` before `to`**, read from `source`
 /// a chunk at a time: where it starts, the guess it names over `base`'s run,
 /// and the rest of the last read from it on — empty where the line's head
-/// began in an earlier read. A line's start is looked at no further than
+/// began in an earlier read, or the file's end ends the line. A line's start is looked at no further than
 /// [`RunEntry::cut_head`] bytes, across reads.
 async fn find_cut_line(
     base: &RunEntry,

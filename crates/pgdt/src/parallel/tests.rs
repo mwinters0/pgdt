@@ -14,8 +14,9 @@ struct Recommends {
 }
 
 impl Recommends {
-    /// A source that recommends a worker count and no cost of its own —
-    /// the plain file's shape, which asks for no budget.
+    /// A source that recommends a worker count and no cost of its own, which
+    /// asks for no budget — not a plain file's shape, which charges a chunk a
+    /// reader (`LocalFileSource::default_worker_memory`).
     fn jobs(jobs: usize) -> Self {
         Self { jobs, memory: None }
     }
@@ -149,8 +150,8 @@ fn a_flagless_run_resolves_inside_a_discovered_limit_on_either_cgroup_version() 
     assert_eq!(v1.parallelism().jobs(), 2);
     assert_eq!(v1.parallelism().memory_bytes(), Some(2 * READER));
 
-    // A plain source recommends nothing and is left where it was, capped
-    // by the same limit.
+    // A source recommending no cost is left where it was, capped by the
+    // same limit.
     let plain = flagless.resolve_under(v2_limit(), &Recommends::jobs(1));
     assert!(plain.parallelism().is_serial());
     assert_eq!(plain.parallelism().memory_bytes(), Some(pgdt_io::DEFAULT_MEMORY_BUDGET));
@@ -713,8 +714,7 @@ fn stating_no_parallelism_flag_asks_the_source() {
 /// compressed file whose blocks the default cannot hold
 /// (`docs/design/decisions.md`, "I/O, memory and parallelism").
 ///
-/// The source here recommends nothing, which is the plain-file shape, so
-/// the budget it lands on is the library's constant under the allowance's
+/// The source here recommends no cost, so the budget it lands on is the library's constant under the allowance's
 /// cap — the same number a discovered limit of that size leaves it
 /// (`docs/design/decisions.md`, "D83").
 #[test]

@@ -33,7 +33,8 @@ struct Constant {
     /// Every digit, before the point and after it, `_` dropped.
     digits: Vec<u8>,
     /// Where the point falls among `digits` once the exponent moves it: how
-    /// many of them precede it, which may be none or more than there are.
+    /// many of them precede it, which may be none, fewer than none or more
+    /// than there are.
     point: i64,
     /// The digits after the point as written, less the exponent:
     /// `numeric_in`'s display scale before it is floored at zero.

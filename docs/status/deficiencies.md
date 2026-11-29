@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD204 -->
+rather than being deleted. <!-- deficiency-watermark: KD205 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -351,9 +351,9 @@ than reading as a phase nobody has sliced.
   holding one. Detail: `crates/pgdt-dump/src/map.rs`.
 
 - **KD107** — a block's recorded first refused field, under
-  `--postgres-invalid-values ignore`, can be a later one than a restore
-  fails at, where a read in pieces declined before it and another read of
-  the block is merged into it, so a refusing parse over the cache names that
+  `--postgres-invalid-values ignore`, can be a later one than a restore fails
+  at, where a read in pieces declined before it, its declining piece recording
+  nothing past the decline, so a refusing parse over the cache names that
   later line. **(c) unowned**; promoted by a refusing parse naming the wrong
   line. Detail: `crates/pgdt-model/src/statistics.rs`.
 
@@ -520,12 +520,12 @@ than reading as a phase nobody has sliced.
   unowned**; promoted by a phase taking up query-path memory. Detail:
   `crates/pgdt-query/src/batch/chunks.rs`.
 
-- **KD172** — a reader reading through `ChunkedScanner` waits on a draw and
-  parks still holding the chunk it read last, a pool slot or a view pinning a
-  decoded block, so its park gives back less than D162's share and the line
-  waiting on it is admitted short of what `Terms` credited. **(c) unowned**;
-  promoted by the next slice touching the park. Detail:
-  `crates/pgdt-dump/src/scan/chunked.rs`.
+- **KD172** — a reader reading through `ChunkedScanner`'s own read loop, not a
+  run piece's, waits on a draw and parks still holding the chunk it read last,
+  a pool slot or a view pinning a decoded block, so its park gives back less
+  than D162's share and the line waiting on it is admitted short of what
+  `Terms` credited. **(c) unowned**; promoted by the next slice touching the
+  park. Detail: `crates/pgdt-dump/src/scan/chunked.rs`.
 
 - **KD174** — a `pgdt sql` scan exposing fewer partitions than
   `target_partitions` passes its `--memory`: DataFusion's round-robin
@@ -612,11 +612,11 @@ than reading as a phase nobody has sliced.
   one. **(c) unowned**; promoted by a hand-written dump reaching a user.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
 
-- **KD189** — merging a read into a block's record frees the read's boxed
-  refusals outside the statistics scope they were allocated in, so an
-  introspecting build bills that free to no scope. **(c) unowned**; promoted
-  by an attribution reading short by them. Detail:
-  `crates/pgdt-model/src/span.rs`.
+- **KD189** — merging a read into a block's record frees boxed refusals in
+  another statistics scope than boxed them — a gathered read's outside it, an
+  unkept run's record's inside one — so an introspecting build bills that free
+  to the wrong scope. **(c) unowned**; promoted by an attribution reading
+  short by them. Detail: `crates/pgdt-model/src/span.rs`.
 
 - **KD190** — the map builder trims a line's trailing whitespace before
   asking whether it is a TOC entry's header, so an entry with an empty owner
@@ -647,12 +647,13 @@ than reading as a phase nobody has sliced.
   promoted by a `--load-via-partition-root` `--inserts` dump holding such a
   statement. Detail: `crates/pgdt-query/src/dump/descendants.rs`.
 
-- **KD199** — a statement whose first token is a quoted literal or
-  identifier, a dollar-quoted body or a parameter, or which opens with a
-  block comment, is not in flight until code follows, so an `INSERT INTO`
-  line after one opens a run where psql sends one statement. No `pg_dump`
-  writes one. **(c) unowned**; promoted by a hand-written dump reaching a
-  user with one. Detail: `crates/pgdt-dump/src/insert/statement.rs`.
+- **KD199** — a statement whose first token is a quoted literal or identifier,
+  a dollar-quoted body, a parameter, a lone `-` or `/`, or psql's `\;` or
+  `\:`, or which opens with a block comment, is not in flight until code
+  follows, so an `INSERT INTO` line after one opens a run where psql sends one
+  statement. No `pg_dump` writes one. **(c) unowned**; promoted by a
+  hand-written dump reaching a user with one. Detail:
+  `crates/pgdt-dump/src/insert/statement.rs`.
 
 - **KD200** — `pgdt parse` interrupted in its forward pass once the map is
   complete — in a block or run ending the file, or a fetched gzip first
@@ -673,3 +674,9 @@ than reading as a phase nobody has sliced.
   to three chunks a run. **(c) unowned**; promoted by a chunk large beside a
   ledger's room, or a phase reworking the pool's depth. Detail:
   `crates/pgdt-io/src/source/local.rs`.
+
+- **KD205** — an `INSERT` run's bit-string constant holding a character
+  other than `0` or `1`, which the server refuses with its statement, is
+  written into its row as its text and skipped by a check. No `pg_dump`
+  writes one. **(c) unowned**; promoted by a hand-written dump reaching a
+  user with one. Detail: `crates/pgdt-dump/src/insert/transcode.rs`.

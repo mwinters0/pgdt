@@ -706,7 +706,8 @@ where the work in front of you would not require them.
   offset N". Every dump format stores table data as this same COPY TEXT
   payload, so this decoder is the one component every archive format reuses verbatim.
 - **Structure discovery is a separate concern from row decoding.** `scan.rs`
-  finds `COPY` boundaries in a plain file; an archive reads them from a TOC.
+  finds `COPY` blocks and `INSERT` runs in a plain file, writing a run's rows
+  as `COPY` text; an archive reads them from a TOC.
   Keeping "what entries exist and where are their bytes" apart from "decode
   these bytes into rows" is what lets a container layer slot in later.
 - **The cache format is versioned and records what produced it.** The cache
@@ -1105,9 +1106,10 @@ corner-avoidance depth. It runs before P24, whose grilling settles the
 embedder surface both bindings stand on. It runs after the archive phases, so
 the open it moves covers their sources. What is written twice today:
 
-- **Planning is four calls that nothing ties together.** Each front end calls
-  `Table::line_charge(read, &options)` and `Table::reader_charge(read,
-  &options)`, resolves an `Arrangement` with the answers, then calls
+- **Planning is five calls that nothing ties together.** Each front end calls
+  `Table::line_charge(read, &options)`, `Table::reader_charge(read,
+  &options)` and `Table::span_charge(read, &options)`, resolves an
+  `Arrangement` with the answers, then calls
   `Table::plan(read, options, &arrangement)` (`crates/pgdt/src/query.rs`,
   `crates/datafusion-pgdump/src/table.rs`). Nothing binds the first calls'
   options to the last's, and leaving out the

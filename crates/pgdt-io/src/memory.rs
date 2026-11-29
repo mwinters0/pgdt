@@ -175,8 +175,8 @@ pub(super) fn margin_allowance(allowance: u64) -> u64 {
 ///
 /// **Which of the two bounds binds decides what is left, and the bands run the
 /// other way round from the intuition.** For a carved allowance and a source
-/// recommending a per-worker cost — a compressed one; a plain file's count is
-/// never held to the ceiling — [`Parallelism::fit`](crate::Parallelism::fit)
+/// recommending a per-worker cost — a local one, plain or compressed —
+/// [`Parallelism::fit`](crate::Parallelism::fit)
 /// solves the count against `cap.min(ceiling)` — an uncarved estimate's against
 /// the cap alone, which may leave nothing here at any size — so below `5 ×
 /// (MEMORY_RESERVE − MEMORY_UNPOOLED_BOUND)` the *cap* binds and, above the

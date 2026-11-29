@@ -74,7 +74,8 @@ def slot_recipe(cfg: config.Config) -> str:
     the pool seats every reader, so a wait there is a reader holding more
     than one slot, which
     `slots_chunk_charged_peak` then says. **A provider leg grants no wait**
-    (`interior::granting_wait` is a mapping pass's alone), so its count must
+    (`interior::granting_wait` is the interior split's alone, which no
+    provider scan reaches), so its count must
     read every acquisition uncharged: a charged one there is a path this
     account has not named.
 

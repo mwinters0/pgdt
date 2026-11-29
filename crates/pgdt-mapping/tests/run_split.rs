@@ -89,7 +89,9 @@ impl ByteRangeSource for Recording {
 /// The file at `path` mapped at `jobs` workers, reading `chunk` bytes a read,
 /// under `statistics` and `invalid`: its map, or the refusal that failed it,
 /// as text, and whether a read went back behind one before it — which a
-/// serial pass, reading forward, never does.
+/// serial pass does too, attaching its spans' text after the scan
+/// (`attach_text`) and back-filling a run that keeps nothing, so it alone
+/// does not show a run was read in pieces.
 async fn mapped(
     path: &Path,
     jobs: usize,

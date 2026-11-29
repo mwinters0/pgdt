@@ -103,8 +103,8 @@ impl<'a> TableStream<'a> {
     /// What the early stop did in each block this stream replays with one
     /// planned ([`EarlyStop`]), in file order — **found while rows are read,
     /// so reported after the fact** where [`Self::plan_notes`] is settled
-    /// before. Complete once the stream is drained; once it has yielded a
-    /// batch every block with a stop planned has an entry, one not yet read holding `None`
+    /// before. Complete once the stream is drained; from its first poll every
+    /// block with a stop planned has an entry, one not yet read holding `None`
     /// as one whose stop saved nothing does, and before it nothing. A block with no stop
     /// planned has no entry: the filter requires no bound its sort order
     /// closes, or statistics were not used — unless a [`DynamicFilter`](crate::stream::replay::dynamic::DynamicFilter)'s
@@ -270,7 +270,8 @@ pub(crate) fn table_reader_charge(
 /// **The span each reader of a replay of `blocks` from `source` holds
 /// through its batch beside its charge**, each piece read `chunk` bytes at a
 /// time ([`Table::span_charge`](crate::Table::span_charge)): the stated
-/// `max_source_span` floored at the chunk, or nothing where every block's
+/// `max_source_span`, its floor the chunk or the span where stated below it,
+/// or nothing where every block's
 /// advice retains by the partition or no span was stated
 /// (`docs/design/decisions.md`, "D84"). No byte of the dump is read.
 pub(crate) fn table_span_charge(

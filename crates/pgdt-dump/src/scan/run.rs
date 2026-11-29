@@ -99,7 +99,8 @@ pub struct RunTuple {
     pub offset: u64,
     /// Absolute file offset just past its `)`, or past `VALUES`.
     pub end: u64,
-    /// Zero-based index of the tuple within its run.
+    /// Zero-based index of the tuple within its run, or within its piece
+    /// where a piece entered it (`Run::entered`).
     pub index: u64,
     /// The tuples of its statement before it.
     pub place: u64,
@@ -221,8 +222,8 @@ pub struct RunEnd {
     /// ([`pgdt_model::BlockRecord::longest_line`]) once made relative to its
     /// data ([`ScannedLine::in_block`]; `docs/design/decisions.md`, "D140").
     pub longest_line: Option<ScannedLine>,
-    /// Its largest row excess ([`Excess`]), `None` where no row it wrote
-    /// passes twice its tuple: what its record keeps
+    /// Its largest row excess ([`Excess`]), `None` where no row it wrote or
+    /// checked passes twice its tuple: what its record keeps
     /// ([`pgdt_model::BlockRecord::row_excess`]) once made relative to its
     /// data ([`Excess::in_block`]; `docs/design/decisions.md`, "D188").
     pub row_excess: Option<Excess>,
@@ -302,7 +303,8 @@ pub struct Checkpoint {
     pub offset: u64,
     /// The line `offset` is on, as psql numbers it (I102).
     pub line: FileLine,
-    /// The tuple's index in the run.
+    /// The tuple's index in the run, or in its piece where a piece entered
+    /// it ([`RunTuple::index`]).
     pub row: u64,
     /// Absolute file offset where its statement begins, as its reader began
     /// it.
@@ -506,12 +508,15 @@ impl Entry {
 #[derive(Debug)]
 pub(super) struct Run {
     pub table: String,
-    /// The `INSERT INTO <table>` bytes its first line opens with, which a
+    /// The `INSERT INTO <table>` bytes its first line opens with — none for a
+    /// run resumed at a `DEFAULT VALUES` checkpoint, which no piece enters
+    /// from — which a
     /// line restating them byte for byte continues it with, its name not
     /// parsed again.
     prefix: Box<[u8]>,
     reader: InsertReader,
-    /// Tuples handed out as events.
+    /// Tuples handed out as events, from the checkpoint's row where it
+    /// resumed (`Run::resumed`).
     pub tuples: u64,
     /// Tuples a line closed not yet handed out.
     closed: VecDeque<Closed>,
@@ -520,7 +525,7 @@ pub(super) struct Run {
     ends: VecDeque<(u64, StatementEnd)>,
     /// The rows written for the tuples the line last read closed.
     written: Written,
-    /// The largest excess of a row it wrote ([`RunEnd::row_excess`]).
+    /// The largest excess of a row it wrote or checked ([`RunEnd::row_excess`]).
     excess: Option<Excess>,
     /// **The tuple whose row's excess its read loop draws before it is
     /// written**, and that excess: set where its reader stopped at the
@@ -1033,7 +1038,7 @@ struct Closing<'q> {
 impl Closing<'_> {
     /// **What `tuple`'s row passes [`RUN_ROW_FACTOR`] times it by**, sized
     /// without writing it, where its lexer met a form that can (D189):
-    /// `None` for any other tuple, and for one whose row is not written.
+    /// `None` for any other tuple, a checked one's included (D193).
     fn sized(&mut self, tuple: &Tuple<'_>) -> Option<Excess> {
         self.founding.settle(tuple);
         let (Some(run), Some(Ok(layout))) = (&self.founding.columns, &self.founding.layout) else {
@@ -1547,7 +1552,7 @@ impl Run {
         self.current = None;
     }
 
-    /// The largest excess of a row it wrote ([`RunEnd::row_excess`]).
+    /// The largest excess of a row it wrote or checked ([`RunEnd::row_excess`]).
     pub fn excess(&self) -> Option<Excess> {
         self.excess
     }
@@ -1668,7 +1673,9 @@ impl RunEntry {
 
     /// **Whether its run opened at a statement**, not at a `TABLE DATA` entry
     /// no statement follows, a run of none (`docs/design/decisions.md`,
-    /// "D174"), which has nothing to cut.
+    /// "D174"), which has nothing to cut — and `false` for a run resumed at a
+    /// `DEFAULT VALUES` checkpoint, whose prefix is none, no piece entering
+    /// from it.
     pub fn opens_statement(&self) -> bool {
         !self.state.prefix.is_empty()
     }
@@ -1745,7 +1752,8 @@ impl RunExit {
     }
 
     /// The place the limit stands in, where it is one: between statements,
-    /// between tuples, or after a straddling tuple's `)`.
+    /// between tuples, or inside a straddling tuple, which the piece after
+    /// reads past to its `)`.
     pub fn place(&self) -> Option<&RunEntry> {
         self.place.as_ref()
     }
@@ -2006,7 +2014,7 @@ impl Run {
     }
 
     /// **A line of a tuple it owns past its limit was read**: done once the
-    /// tuple's `)` is, its exit the place after it, or once its statement is
+    /// tuple's `)` is, its exit the place inside it at the limit, or once its statement is
     /// refused, its exit no place — not where it stopped at the tuple to draw
     /// its row's excess, reading it again (`docs/design/decisions.md`,
     /// "D189").

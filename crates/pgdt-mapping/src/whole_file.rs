@@ -45,7 +45,8 @@ pub struct MapRun {
     /// against the baseline this run started from.
     pub watch: SourceWatch,
     /// The map as it stands after the run: whole-file when `interrupted` is
-    /// false or the interrupt came during the back-fill, and otherwise
+    /// false, or the interrupt came during the back-fill or the end-of-file
+    /// finish's read (`KD178`), and otherwise
     /// everything up to the last *spliced* watermark, which is also the last
     /// save (`SaveThrottle`).
     pub index: DumpIndex,

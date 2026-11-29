@@ -1,7 +1,8 @@
 //! **The probe** (the P8 spec, "A run is held to the device-bound target"):
-//! what the interior split measures of each window of pieces it dispatches,
-//! a `COPY` block's rows and an `INSERT` run's alike, and the width it reads
-//! the next window at.
+//! what the interior split measures of each window of pieces it dispatches
+//! that carries its block forward — not one that fails, nor a `COPY` window
+//! the file's end leaves nothing to carry — a `COPY` block's rows and an
+//! `INSERT` run's alike, and the width it reads the next window at.
 //!
 //! **It holds no clock.** The dispatch times each window, from its cut to
 //! its last piece folded, and hands the probe the bytes the window carried

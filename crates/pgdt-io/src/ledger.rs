@@ -40,7 +40,8 @@
 //! (`docs/design/decisions.md`, "D163").
 //!
 //! **A ledger without limit** ([`Ledger::unlimited`]) meets every draw at once:
-//! an allowance nobody stated carves nothing to wait on, and refuses nothing.
+//! where no allowance was found nothing is carved to wait on, and nothing is
+//! refused.
 //!
 //! **One ledger lends to every reader at once.** One reader at a time
 //! holding more than its chunk is a ledger of one, wasting the concurrency
@@ -175,7 +176,7 @@ pub enum Admission {
 }
 
 impl Ledger {
-    /// The ledger of an allowance nobody stated: every draw is met at once.
+    /// The ledger where no allowance was found: every draw is met at once.
     pub fn unlimited() -> Self {
         Self { shared: None }
     }

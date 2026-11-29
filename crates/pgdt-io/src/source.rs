@@ -151,7 +151,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// and what one of those readers costs it resident.
     ///
     /// **Advisory, and the caller never learns what is underneath**: a local
-    /// file answers "anywhere, a few chunk buffers each" and a compressed one
+    /// file answers "anywhere, a few chunks a piece, one a reader" and a compressed one
     /// "at these block boundaries, a block each" where its budget
     /// block-decodes, and one partition where it does not.
     ///

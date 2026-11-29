@@ -24,7 +24,8 @@ pub struct PlanNote {
     /// **A subset of what the sentence names, never more**: the message
     /// offers a lever wherever it can apply and says where it cannot, as
     /// [`PlanNoteKind::ParallelismBudgetLimited`]'s does of the budget on a
-    /// plain source, while this lists only the ones that apply.
+    /// source recommending no per-reader cost, while this lists only the ones
+    /// that apply.
     pub levers: Vec<PlanLever>,
 }
 

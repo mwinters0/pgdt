@@ -111,10 +111,11 @@ fn init_status_output() {
 /// (`docs/design/decisions.md`, "D200").
 const STATUS_DIRECTIVES: &str = "PGDT_LOG";
 
-/// **What the status output admits**: `INFO` and above from every target,
-/// and what `stated` adds, its default level replacing `INFO` only where it
-/// states one; a directive that does not parse leaves `INFO` alone and is
-/// answered, to be said once the output is up.
+/// **What the status output admits**: `INFO` and above from every target
+/// no directive `stated` prefixes, each stated directive's level — above or
+/// below `INFO` — for the targets it prefixes, and its default level in place
+/// of `INFO` only where it states one; a directive that does not parse leaves
+/// `INFO` alone and is answered, to be said once the output is up.
 fn status_filter(stated: Option<&str>) -> (tracing_subscriber::filter::Targets, Option<String>) {
     use tracing_subscriber::filter::{LevelFilter, Targets};
     let default = Targets::new().with_default(LevelFilter::INFO);

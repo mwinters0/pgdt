@@ -205,7 +205,8 @@ impl ByteRangeSource for LocalFileSource {
     // Deficiency register: `deficiency: KD203` — the depth is floored at
     // `POOL_DEPTH` for the replay's retained chunks (`Seats::depth`), and the
     // budget a mapping pass is carved holds a chunk a reader, so while fewer
-    // than `POOL_DEPTH` readers read the slots stay at the readers carved, and
+    // than `POOL_DEPTH` readers read the slots stay at the lesser of the
+    // readers carved and `POOL_DEPTH`, and
     // the chunk a parked reader dropped stays on the free list: the ledger
     // lends what `Terms` credits it, up to `POOL_DEPTH − 1` chunks still
     // resident. **(c) unowned**; promoted by a chunk large beside a ledger's

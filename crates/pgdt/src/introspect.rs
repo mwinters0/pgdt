@@ -91,7 +91,10 @@
 //!
 //! The instrument must not move the plan it reports on, so `parallel/tests.rs`'s
 //! `the_instrument_build_resolves_what_the_default_build_resolves` pins the
-//! resolved `jobs=`/`memory_bytes=` pair across every committed runtime root.
+//! resolved `jobs=`/`memory_bytes=` pair at every committed runtime root's
+//! allowance — billing no allocator retention, so the instrument's
+//! `alloc::RETAINED_BOUND` is the default build's by `alloc.rs`'s `cfg`
+//! alone, which nothing here checks.
 //! It is compiled into **both** configurations, so
 //! `cargo test -p pgdt --features introspect` re-runs that assertion under the
 //! counting allocator.
@@ -124,9 +127,11 @@ pub enum Sections {
 /// on an error propagated out of it, while tokio's blocking pool threads are
 /// still alive — a per-thread arena already torn down reports nothing. `sql`'s
 /// is held in `main` around `datafusion_cli_pgdump::run`, whose runtime is its
-/// own and is gone by then. The interrupt path's `std::process::exit` calls
-/// [`report`] itself; a second signal's exit, and clap's own on a usage error,
-/// `--help` or `--version`, write none.
+/// own and is gone by then. The interrupt path writes [`report`] itself
+/// before it ends the process by the signal (`interrupt::die_by`); a signal
+/// its handler ends the process on — a second one, or any once the guard is
+/// armed — and clap's own exit on a usage error, `--help` or `--version`,
+/// write none.
 pub struct AtExit(Sections);
 
 /// Record what a mapping pass's statistics account held when it returned,
@@ -280,7 +285,9 @@ mod enabled {
     }
 
     // SAFETY: every method forwards to `MiMalloc`, which satisfies the trait's
-    // contract, and the counters are plain atomics that allocate nothing.
+    // contract; the counters are plain atomics that allocate nothing, and the
+    // block tracker, which allocates once `PGDT_INTROSPECT_BLOCKS_FROM` arms
+    // it, re-enters this allocator only behind its `INSIDE` guard.
     #[allow(unsafe_code)]
     unsafe impl GlobalAlloc for Counting {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {

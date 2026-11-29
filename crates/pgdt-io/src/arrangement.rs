@@ -227,8 +227,9 @@ impl Arrangement {
     /// **A stated or discovered allowance is carved one way**
     /// (`docs/design/decisions.md`, "D83"): [`MEMORY_RESERVE`](crate::internal::MEMORY_RESERVE)
     /// off the top, what is `drawn` off the cap and the margin's ceiling, what
-    /// is `held` off the ceiling alone, the count solved against the tighter
-    /// and its budget held inside it (`Parallelism::within_shared`).
+    /// is `held` off the ceiling alone, the count solved against the tighter,
+    /// its budget held inside the cap and lowered by what of `held` the
+    /// ceiling does not absorb (`Parallelism::within_shared`).
     ///
     /// **An estimate is not an allowance** unless the request says to carve
     /// it: half of what the machine reports available caps the pools with no

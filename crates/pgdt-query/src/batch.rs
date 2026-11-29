@@ -41,11 +41,13 @@ use self::chunks::{own_views, push_utf8view_field};
 use crate::options::QueryOptions;
 
 /// **The most a batch holding an offset-bounded column takes in before a row
-/// and still takes any row**: a row's fields are shorter than its line, at
-/// most [`LINE_BOUND`], so a batch flushed once its text reaches this never
-/// carries an `i32` offset past `i32::MAX` — a decoded value, an element
-/// count or a child's bytes being no more than the text it is read from
-/// (`docs/design/decisions.md`, "D164").
+/// and still takes any row**: a `COPY` row's fields are shorter than its
+/// line, at most [`LINE_BOUND`], so a batch flushed once its text reaches
+/// this never carries an `i32` offset past `i32::MAX` — a decoded value, an
+/// element count or a child's bytes being no more than the text it is read
+/// from (`docs/design/decisions.md`, "D164"). A row written from an `INSERT`
+/// tuple can outgrow its tuple ([`RowBatcher::rows_written`]); that its
+/// offset-bounded values cannot pass [`LINE_BOUND`] is checked by nothing.
 ///
 /// **It is installed only where no cap already implies it**: a batch's text
 /// is within its span (`RowBatcher`'s `bytes_in_batch`), so a `max_bytes` or
@@ -72,7 +74,8 @@ fn offset_bounded(data_type: &DataType) -> bool {
     }
 }
 
-/// Accumulates rows from a single `COPY` block into typed `RecordBatch`es,
+/// Accumulates rows from a single `COPY` block or `INSERT` run into typed
+/// `RecordBatch`es,
 /// one [`ColumnBuilder`] per field of the query's
 /// [`pgdt_codec::ResolvedSchema`].
 pub(crate) struct RowBatcher {
@@ -321,8 +324,9 @@ impl RowBatcher {
     /// **The whole row is walked whatever the projection is.** Skipping is
     /// per column — `RawRow::decode` and the builder append — never an early
     /// stop at the last projected field, because this is the system's only
-    /// field-count check, beside a counted row's: the two raise
-    /// `Error::ColumnCountMismatch` alone, through `hold_to_width`, the mapping
+    /// field-count check, beside a counted row's and a written row's: the
+    /// three raise `Error::ColumnCountMismatch` alone, through
+    /// `hold_to_width`, the mapping
     /// pass never erroring on a
     /// count (`docs/design/decisions.md`, "D28").
     ///

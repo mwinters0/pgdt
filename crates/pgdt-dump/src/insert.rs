@@ -68,8 +68,8 @@ pub(crate) use transcode::transcode;
 /// and reads back what it wrote, nothing else.
 pub(crate) trait RowOut {
     /// **Whether it keeps a row**: `false` for a sink only checking what
-    /// refuses one ([`Checking`]), for which the transcoder skips every value
-    /// that can refuse none.
+    /// refuses one ([`Checking`]), for which the transcoder skips each
+    /// standard, dollar-quoted and bit string.
     const KEEPS: bool = true;
 
     /// Append one byte.
@@ -95,18 +95,19 @@ pub(crate) trait RowOut {
         self.len()
     }
 
-    /// The bytes written since the first `mark`, for the transcoder to read
+    /// The bytes written since `mark`, for the transcoder to read
     /// back — `None` from a sink keeping none ([`Sizing`]).
     fn since(&self, mark: usize) -> Option<&[u8]> {
         Some(&self.written()[mark..])
     }
 }
 
-/// **A sink checking what refuses a row, keeping no row**: a tuple checked
-/// rather than written, its reader reading no row
+/// **A sink checking what refuses a row, keeping no row whole**: a tuple
+/// checked rather than written, its reader reading no row
 /// (`docs/design/decisions.md`, "D193"). The transcoder skips each value no
-/// spelling of which refuses a row; it keeps the value it reads back, an
-/// escape string's, from its [`mark`](RowOut::mark) on, and is one tuple's.
+/// spelling of which refuses a row; it keeps what is written from the last
+/// escape string's [`mark`](RowOut::mark) to the tuple's end, which it reads
+/// back, and is one tuple's.
 #[derive(Debug, Default)]
 pub(crate) struct Checking {
     /// What was written since the last mark, none before the first.

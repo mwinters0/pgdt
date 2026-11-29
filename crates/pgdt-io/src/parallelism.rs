@@ -68,7 +68,9 @@ impl WorkerMemory {
     }
 
     /// The per-worker term alone — **what one concurrent reader holds on its
-    /// own**, and what a *cut* is sized by ([`Partitioning::window_end`](crate::Partitioning::window_end)).
+    /// own**, and what a reader is billed
+    /// ([`Partitioning::partition_bytes`](crate::Partitioning::partition_bytes)),
+    /// a cut being sized apart from it (`docs/design/decisions.md`, "D8").
     ///
     /// It is deliberately not "what one more reader adds", which is not one
     /// number: the shared pool grows by a unit for every reader past

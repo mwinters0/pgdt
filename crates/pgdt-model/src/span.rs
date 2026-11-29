@@ -127,7 +127,8 @@ pub trait BlockRecordExt {
     /// Answers the heap bytes of the statistics a gathered read replaced,
     /// `Some(0)` where the block held none, and `None` where it replaced
     /// none: what the caller's account credits. What is freed is freed
-    /// inside a statistics scope, as it was allocated (`pgdt_core::instrument`).
+    /// inside a statistics scope, as a gathered read's statistics were
+    /// allocated (`pgdt_core::instrument`), but for `KD189`'s refusals.
     fn merge(&mut self, read: BlockRecord, gathered: bool) -> Option<u64>;
 }
 
@@ -138,9 +139,12 @@ impl BlockRecordExt for BlockRecord {
         }
         self.checked_in_full |= read.checked_in_full;
         merge_checkpoints(&mut self.checkpoints, read.checkpoints);
-        // deficiency: KD189 — the read's boxed refusals, both sets, allocated
-        // inside a statistics scope, are unboxed and so freed before this one
-        // is entered, so an introspecting build bills their free to no scope.
+        // deficiency: KD189 — the read's boxed refusals, both sets, boxed
+        // inside a statistics scope where a gathered read finished
+        // (`Recorder::finish`), are unboxed and so freed before this one is
+        // entered, and a held record's boxed outside one where an unkept run
+        // finished (`Recorder::finish_unkept`) are freed inside it below, so
+        // an introspecting build bills either free to the wrong scope.
         // **(c) unowned**; promoted by an attribution reading short by them.
         let ignored = read.ignored_refusals.map(|ignored| *ignored);
         let vertical_tab = read.vertical_tab_refusals.map(|refusals| *refusals);

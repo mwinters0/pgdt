@@ -22,7 +22,7 @@ use super::{Construct, Refusal, RowOut, Text, Tuple, Value};
 /// in the row pushed to `refused`, which the caller clears. A sink keeping no
 /// row ([`RowOut::KEEPS`]) is handed no value whose every spelling is read —
 /// a standard string, a dollar-quoted one, a bit string — so it is told
-/// what refuses the row, and nothing it would hold.
+/// what refuses the row, and holds no more than a tuple's tail.
 pub(crate) fn transcode<O: RowOut>(
     tuple: &Tuple<'_>,
     columns: impl IntoIterator<Item = (usize, BareNumber)>,
@@ -47,7 +47,13 @@ pub(crate) fn transcode<O: RowOut>(
                 Assigned::Refused => refused.push(column),
                 Assigned::Unread => return Err(refusal(Construct::Assignment)),
             },
-            // No spelling of these refuses a row.
+            // No spelling of these refuses a row, but a bit string's.
+            // deficiency: KD205 — `make_const` passes a `B''` constant through
+            // `bit_in`, which refuses any character but `0` and `1`, so the
+            // server refuses `VALUES (B'102')` and its statement; here its
+            // content is written as text, below, and skipped here, refusing
+            // nothing. **(c) unowned**; promoted by a hand-written dump
+            // reaching a user with one.
             Value::Text { kind: Text::Standard | Text::Bits | Text::Dollar, .. } if !O::KEEPS => {}
             Value::Text { kind, pieces, escape } => {
                 let mut pieces =

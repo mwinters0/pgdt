@@ -29,14 +29,15 @@ pub(crate) trait Tuples {
     fn tuple(&mut self, tuple: &Tuple<'_>);
     /// **Whether the reader stops at `tuple`'s `(`** rather than hand it on,
     /// asked as its `)` is read: the line is read no further, and the reader
-    /// stands at that `(` as before it, so a line read next from there reads
-    /// the tuple again ([`Stop::At`]). Never, by default.
+    /// stands at that `(` as before it, but for the arity the tuple settled,
+    /// so a line read next from there reads the tuple again ([`Stop::At`]). Never, by default.
     fn stops(&mut self, _tuple: &Tuple<'_>) -> bool {
         false
     }
     /// **Whether the reader reads no further past `tuple`'s `)`**, asked once
     /// it is handed on: the line is read no further, and the reader stands
-    /// between tuples ([`Stop::Past`]). Never, by default.
+    /// past the `)`, its grammar between tuples but its depth and lexer where
+    /// they stood, so it is read no further ([`Stop::Past`]). Never, by default.
     fn ends(&mut self, _tuple: &Tuple<'_>) -> bool {
         false
     }
@@ -62,7 +63,8 @@ pub(crate) enum Stop {
     /// between tuples, its lexer as before the `(`, so its next line is read
     /// from there.
     At(usize),
-    /// Past a tuple's `)` ([`Tuples::ends`]): it stands between tuples.
+    /// Past a tuple's `)` ([`Tuples::ends`]): its grammar stands between
+    /// tuples, its depth and lexer not, so it reads no further.
     Past,
 }
 
@@ -128,7 +130,7 @@ impl InsertReader {
     /// **A reader entered at position `at`, a line's start inside a
     /// statement**, its lexer in `entry`, standing `within` it: between its
     /// tuples, or inside one a reader before it owns. Where its statement
-    /// begins and its head ends lie behind it, so it says neither
+    /// begins and its head ends lie behind it, so it says `at` for both
     /// ([`statement_start`](Self::statement_start),
     /// [`head_end`](Self::head_end)).
     pub(crate) fn entered(standard_strings: bool, entry: Entry, at: usize, within: Within) -> Self {
@@ -282,14 +284,14 @@ impl InsertReader {
     }
 
     /// Just past the statement's `VALUES`, once it is read, its header handed
-    /// on or refused — `None` before, and for `DEFAULT VALUES`, whose one tuple is in its
-    /// head.
+    /// on or refused — `None` before, but in a reader [`entered`](Self::entered), and for
+    /// `DEFAULT VALUES`, whose one tuple is in its head.
     pub(crate) fn head_end(&self) -> Option<usize> {
         self.parse.head_end
     }
 
     /// The `(` of the tuple the lines read end inside, `None` between
-    /// tuples.
+    /// tuples and inside one a reader before it owns.
     pub(crate) fn open_tuple(&self) -> Option<usize> {
         use State as S;
         matches!(
@@ -304,7 +306,7 @@ impl InsertReader {
     /// then stands between its tuples, as at a run's checkpoint, so a tuple
     /// read next is laid out as the statement's first was
     /// (`docs/design/decisions.md`, "D181"). `false` where `head` is not
-    /// one, the statement refused or its `VALUES` not its last token.
+    /// one, the statement refused or anything following its `VALUES`.
     pub(crate) fn read_head(&mut self, head: &[u8], at: usize, out: &mut impl Tuples) -> bool {
         self.begin(at);
         let mut start = 0;

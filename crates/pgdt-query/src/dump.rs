@@ -470,8 +470,9 @@ impl Table {
     /// [`ArrangementRequest::span`](pgdt_io::ArrangementRequest::span) beside
     /// the line charge, so the replay's budget holds its batches before
     /// [`Self::plan`] narrows them. Reads no byte of the dump, the source's
-    /// advice asked under one reader of what it recommends, and refuses what
-    /// [`Self::plan`] refuses of the blocks it reads under `options`.
+    /// advice asked under one reader of what it recommends, and refuses only
+    /// what `Self::read` refuses under `options`: the inheritance mode's
+    /// refusals, none of `plan_table`'s.
     pub fn span_charge(&self, read: ReadOptions, options: &QueryOptions) -> Result<BatchSpan> {
         let blocks = self.read(options)?;
         Ok(table_span_charge(self.source.as_ref(), &blocks, options, read.chunk()))

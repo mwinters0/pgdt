@@ -3188,8 +3188,8 @@ roughly half, the equality on the hit most of the other.
 **A third of the off leg's user cycles are neither leg's filter**: `memset`
 under `BufferPool::pick`'s fresh `vec![0u8; len]`, **800 to 830 million
 cycles** in every leg of both pairs, alike off and on and so in no Δ. A batch
-keeps every chunk its views point into and the pool keeps `POOL_DEPTH`, so
-the chunks past it are zeroed afresh ([`../status/deficiencies.md`](../status/deficiencies.md),
+keeps every chunk its views point into and the pool keeps no more than
+`POOL_DEPTH` or the readers still reading, so the chunks past it are zeroed afresh ([`../status/deficiencies.md`](../status/deficiencies.md),
 `KD54`); no figure prices it.
 
 ## What a session's own drift costs, measured rather than asserted
@@ -3771,8 +3771,9 @@ path flat ([`../status/deficiencies.md`](../status/deficiencies.md), `KD57`).
   leg at four and eight partitions (`runs/p8.16-slots-20261128/`,
   `runs/p8.18-slots-20261128/`) reads every acquisition uncharged and none
   waiting, a provider scan never being granted the wait
-  (`crates/pgdt-mapping/src/interior.rs`, `granting_wait`, a mapping pass's
-  alone).
+  (`crates/pgdt-mapping/src/interior.rs`, `granting_wait`, the interior
+  split's alone: a mapping pass's, and a back-fill's or a query census's
+  re-read).
 - **The plain provider rows from eight up read 0.891–0.979 s, against
   0.808–0.861 s at `de2f6076`**, while its rows at one to four moved by at most
   0.11 s. The two sittings are set side by side and never subtracted; what

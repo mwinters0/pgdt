@@ -33,7 +33,8 @@ pub(crate) struct StatementScan {
     /// in flight, but for `KD199`'s.
     // deficiency: KD199 — only the lexer's code runs set this, so a statement
     // whose first token is a quoted literal or identifier, a dollar-quoted
-    // body or a `$1`, or which opens with a `/* */` comment, is not in flight
+    // body, a `$1`, a lone `-` or `/`, or psql's `\;` or `\:`, or which
+    // opens with a `/* */` comment, is not in flight
     // until code follows, where psql's buffer holds it from that first byte:
     // an `INSERT INTO` line after `'abc'` opens a run where psql sends one
     // statement the server refuses. No `pg_dump` writes one. **(c)
