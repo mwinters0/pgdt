@@ -1137,9 +1137,10 @@ file is split like any compressed one.
 A plain (uncompressed) file *is* split, and it is the shape where the number
 you state is not always the number you get. Its read buffers are held to
 64 MiB whatever `--memory` says, or less where `--memory` leaves less, and
-each worker is charged eight read chunks of it, so at the default 1 MiB
-`--chunk-size` above `--jobs 8` you get eight, and a `scan arrangement` line
-says so. What the workers buy depends on what the file holds and where it is
+each worker is charged the one read chunk it holds, so at the default 1 MiB
+`--chunk-size` a `parse` above `--jobs 64` gets 64, and a `scan arrangement`
+line says so; a `query`'s workers each hold a batch besides, so it reaches
+its ceiling sooner, and says so too. What the workers buy depends on what the file holds and where it is
 read from (above): a dump of `COPY` blocks keeps up with the disk on one, and
 an `--inserts` dump read off solid-state storage gains from several.
 

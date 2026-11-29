@@ -18,10 +18,12 @@ use crate::partition::Partitioning;
 use super::pool::{BufferPool, POOL_MAX_BYTES, PooledBuffer, Seats, budget_bytes};
 use super::{ByteRangeSource, Extent, WaitPolicy};
 
-/// How many read chunks a plain file's partition holds
-/// ([`LocalFileSource::partitions`]).
+/// How many read chunks one piece of a plain file's window covers
+/// ([`LocalFileSource::partitions`]) — **the cut width, never the charge**:
+/// a reader holds one chunk while it scans, and is billed that
+/// (`docs/design/decisions.md`, "D8").
 ///
-/// **A partition is not one chunk, because a worker reads its piece and then
+/// **A piece is not one chunk, because a worker reads its piece and then
 /// one chunk more**: `pgdt_mapping::interior::scan_region` reads `[start, end)` and
 /// a chunk-sized tail read follows to finish the line ending at or past `end`,
 /// so those bytes are the next partition's body read a second time
@@ -29,15 +31,14 @@ use super::{ByteRangeSource, Extent, WaitPolicy};
 /// per partition, so this multiple caps it at the multiple's reciprocal.
 ///
 /// **The product is capped at [`POOL_MAX_BYTES`].** Nothing allocates a
-/// partition-length buffer, so what the cap bounds is the **cut** — and,
-/// because this number is also [`Partitioning::partition_bytes`], what a
-/// budget is solved against (`KD25`). The multiple therefore shrinks as the
-/// announced chunk grows, reaching **one** at [`POOL_MAX_BYTES`] and above.
+/// piece-length buffer, so what the cap bounds is the **cut** alone. The
+/// multiple therefore shrinks as the announced chunk grows, reaching **one**
+/// at [`POOL_MAX_BYTES`] and above.
 ///
 /// **The shipped default sits exactly on the cap** — this multiple of
 /// [`crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES`] is [`POOL_MAX_BYTES`] — and the two constants
 /// are justified independently, so
-/// [`a_shipped_plain_partition_is_eight_whole_chunks`] is what stops a later
+/// [`a_shipped_plain_piece_is_eight_whole_chunks`] is what stops a later
 /// change to either from silently capping the default configuration.
 /// *Rejected:* deriving this from [`POOL_MAX_BYTES`].
 pub(crate) const PLAIN_PARTITION_CHUNKS: usize = 8;
@@ -150,36 +151,37 @@ impl ByteRangeSource for LocalFileSource {
         self.pool.hint(len);
     }
 
-    /// **Anywhere, `PLAIN_PARTITION_CHUNKS` read chunks each.** A positioned
-    /// read costs the same at every offset, so nothing about this source
-    /// prefers one split point to another.
+    /// **Anywhere, pieces `PLAIN_PARTITION_CHUNKS` read chunks wide, one
+    /// chunk a reader.** A positioned read costs the same at every offset, so
+    /// nothing about this source prefers one split point to another.
     ///
-    /// The unit it is a multiple of is the pool's own slot size — the length a
+    /// The unit both are stated in is the pool's own slot size — the length a
     /// read loop announced, or the ceiling where none has
     /// (`BufferPool::slot_bytes`) — so a chunk already at or past
-    /// `POOL_MAX_BYTES` is a partition on its own.
+    /// `POOL_MAX_BYTES` is a piece on its own.
     ///
-    /// **It is the cut size, and not what a partition holds.**
+    /// **The charge is what a reader holds, and the cut is sized apart from
+    /// it** (`docs/design/decisions.md`, "D8").
     /// `pgdt_mapping::interior::scan_region` reads a [`PartitionRead::Chunked`](crate::PartitionRead::Chunked)
     /// piece one announced chunk at a time, waiting for a slot where it
     /// granted the wait, so this source holds a chunk a reader, `POOL_DEPTH`
-    /// at the fewest ([`LocalFileSource::hint_parallelism`]), while
-    /// [`Partitioning::partition_bytes`] bills `PLAIN_PARTITION_CHUNKS` of
-    /// them per reader (`docs/design/decisions.md`, "D4").
-    // Deficiency register: `deficiency: KD25` — so plain readers are bounded
-    // by a charge describing nothing the path holds: the bill is
-    // `PLAIN_PARTITION_CHUNKS` chunks a reader while what is held is one, and
-    // above a budget of that bill times `jobs` nothing bounds them at all.
-    // **(c) unowned.** Closing it means billing a chunk a reader and
-    // recommending what a reader costs, which parks plain readers by that
-    // cost; this source gives its seat back as one parks (`hint_parked`), so
-    // the ledger would lend bytes no longer resident
-    // (`docs/design/decisions.md`, "D162", "D163"); a reading of a parallel
-    // plain scan on a real device is what reopens it.
+    /// at the fewest ([`LocalFileSource::hint_parallelism`]), and
+    /// [`Partitioning::partition_bytes`] bills that chunk
+    /// (`docs/design/decisions.md`, "D4").
+    // Deficiency register: `deficiency: KD25` — this source recommends no
+    // per-reader memory (`ByteRangeSource::default_worker_memory`), so a
+    // plain budget is `DEFAULT_MEMORY_BUDGET` whatever allowance is stated or
+    // discovered, a stated `--memory` carving none of it, and a park is
+    // credited nothing (`Terms`). **(b) owned by P8**: 8.19.1 recommends what
+    // a reader costs, which parks plain readers by that cost; this source
+    // gives its seat back as one parks (`hint_parked`), so the ledger lends
+    // only bytes no longer resident (`docs/design/decisions.md`, "D162",
+    // "D163"). A replay's carve would see that cost and not the span its
+    // sub-streams pin beside it (`plan_partitions`).
     fn partitions(&self, _range: Range<u64>) -> Partitioning {
         let chunk = self.pool.slot_bytes();
-        let bytes = chunk.saturating_mul(PLAIN_PARTITION_CHUNKS).min(POOL_MAX_BYTES).max(chunk);
-        Partitioning::anywhere(bytes as u64)
+        let piece = chunk.saturating_mul(PLAIN_PARTITION_CHUNKS).min(POOL_MAX_BYTES).max(chunk);
+        Partitioning::anywhere(piece as u64, chunk as u64)
     }
 
     /// **The pool seats the readers announced, `POOL_DEPTH` its floor, where

@@ -76,15 +76,13 @@ PARALLEL_COLD_JOBS: tuple[int, ...] = (1, 2, 4)
 #:  plain:   the source recommends nothing, so `fit` hands it
 #:           `DEFAULT_MEMORY_BUDGET` whatever is stated
 #:           (`docs/design/decisions.md`, "D83") — `64 MiB`, not the stated
-#:           `PARALLEL_BUDGET`. A reader costs `8 MiB` (`POOL_MAX_BYTES`, which
-#:           is also what `LocalFileSource::partitions` applies its multiple to
-#:           and is capped straight back to), so `n` readers leave
-#:           `(64 - 8n) / n MiB` of span apiece: `24 MiB` at two and `8 MiB` at
-#:           four, both of which seat every worker asked for. At eight there is
-#:           nothing left, the span stops at the `1 MiB` floor, and `9 MiB` a
-#:           sub-stream affords **seven** — which is the cap, every higher row
-#:           of `PARALLEL_JOBS` landing on the same floor and the same seven.
-QUERY_SUBSTREAM_CAP: dict[str, int] = {"control": 7}
+#:           `PARALLEL_BUDGET`. A reader costs the `1 MiB` chunk it holds
+#:           (`LocalFileSource::partitions`, "D8"), so `n` readers leave
+#:           `(64 - n) / n MiB` of span apiece: `31 MiB` at two and `1.67 MiB`
+#:           at twenty-four, which still clears the `1 MiB` floor and seats
+#:           every worker asked for, so no entry; the span first falls to the
+#:           floor past thirty-two.
+QUERY_SUBSTREAM_CAP: dict[str, int] = {}
 
 # -- what a second scan worker buys -----------------------------------------
 

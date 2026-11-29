@@ -5,11 +5,12 @@ use crate::*;
 
 use super::*;
 
-/// **A plain file's window is unchanged by the split above**: with no
-/// boundaries to respect the charge *is* the cut size, so a window is
-/// `workers` charges wide exactly as it always was.
+/// **A plain file's window is its pieces, never its charge**: with no
+/// boundaries to respect a window is `workers` pieces wide, and the piece is
+/// stated apart from the one chunk a reader is billed, so a change to either
+/// cannot move the other (`docs/design/decisions.md`, "D8").
 #[test]
-fn a_plain_window_is_still_the_charge_times_the_worker_count() {
+fn a_plain_window_is_its_pieces_times_the_worker_count_and_not_its_charge() {
     let (_file, source) = source_of(&[0u8; 64]);
     source.hint_read_size(8);
     let advice = source.partitions(0..64);
@@ -23,10 +24,14 @@ fn a_plain_window_is_still_the_charge_times_the_worker_count() {
         PartitionRead::Chunked,
         "and a source that has said nothing is read the conservative way"
     );
-    let charge = advice.partition_bytes();
-    assert_eq!(advice.window_end(0, 3, u64::MAX), 3 * charge);
-    assert_eq!(advice.window_end(charge, 3, u64::MAX), 4 * charge);
+    assert_eq!(advice.partition_bytes(), 8, "a reader is billed its one chunk");
+    let piece = advice.window_end(0, 1, u64::MAX);
+    assert!(piece > advice.partition_bytes(), "the piece is not the charge");
+    assert_eq!(advice.window_end(0, 3, u64::MAX), 3 * piece);
+    assert_eq!(advice.window_end(piece, 3, u64::MAX), 4 * piece);
     assert_eq!(advice.window_end(0, 3, 17), 17, "the limit binds");
+    let charged = Partitioning::anywhere(64, 1 << 20);
+    assert_eq!(charged.window_end(0, 2, u64::MAX), 128, "a charge moves no window");
 }
 
 /// The two properties every cut has to have, whatever the source advised:
@@ -47,7 +52,7 @@ fn assert_tiles(range: Range<u64>, pieces: &[Range<u64>], want: usize) {
 /// finer, a piece with no bytes being able to own no rows.
 #[test]
 fn an_anywhere_source_is_cut_evenly_and_never_below_a_byte() {
-    let advice = Partitioning::anywhere(1 << 20);
+    let advice = Partitioning::anywhere(1 << 20, 1 << 20);
     for want in [1usize, 2, 3, 4, 7, 8, 64] {
         let pieces = cut(100..900, &advice, want);
         assert_tiles(100..900, &pieces, want);

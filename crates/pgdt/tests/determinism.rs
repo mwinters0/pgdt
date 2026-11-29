@@ -26,10 +26,10 @@
 //! `docs/design/decisions.md`, "D20"), so one reused path would fail
 //! the second fixture rather than assert anything about the first.
 //!
-//! **Why the small-chunk legs state a chunk size.** `LocalFileSource`'s
-//! partition is a fixed multiple of the read chunk, and `pgdt_mapping`'s `scan_region`
-//! declines a region with less than one partition left in the file — so at the
-//! shipped 1 MiB every fixture here (none reaching one partition) is declined whole
+//! **Why the small-chunk legs state a chunk size.** `LocalFileSource` bills a
+//! reader one read chunk, and `pgdt_mapping`'s `scan_region` declines a region
+//! with less than one reader's charge left in the file — so at the shipped
+//! 1 MiB every fixture here (none reaching one chunk) is declined whole
 //! and a `--jobs 8` leg would be the serial path compared to itself, which is
 //! the trap `map_file.rs` names. 64 bytes cuts nearly every block and 512
 //! cuts the larger ones and leaves the rest to the serial scanner, so the
@@ -229,29 +229,33 @@ fn every_fixture_backfills_to_the_cache_one_gathering_parse_writes() {
     }
 }
 
-/// What one partition costs a plain source at the shipped chunk size — the
-/// floor `pgdt_mapping`'s `scan_region` applies.
+/// How wide one piece of a plain source's window is at the shipped chunk
+/// size, which is never less than the floor `pgdt_mapping`'s `scan_region`
+/// applies, one reader's charge.
 ///
-/// **Read off the source rather than restated as a chunk count.** A
-/// partition is a multiple of the read chunk and the multiple is the
-/// library's to choose, so a test that spelled the product out would go
-/// quietly vacuous the next time it moved: the dump below would stop clearing
-/// the floor and every leg would be the serial path compared to itself.
-fn plain_partition_bytes(dir: &Path) -> u64 {
+/// **Read off the source rather than restated as a chunk count.** A piece is
+/// a multiple of the read chunk and the multiple is the library's to choose,
+/// so a test that spelled the product out would go quietly vacuous the next
+/// time it moved: the dump below would stop clearing the floor and every leg
+/// would be the serial path compared to itself.
+fn plain_piece_bytes(dir: &Path) -> u64 {
     let probe = dir.join("probe.bin");
     std::fs::write(&probe, b"x").unwrap();
     let source = LocalFileSource::open(&probe).unwrap();
     source.hint_read_size(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
-    source.partitions(0..1).partition_bytes()
+    let advice = source.partitions(0..1);
+    let piece = advice.window_end(0, 1, u64::MAX);
+    assert!(piece >= advice.partition_bytes(), "a piece narrower than the leader's floor");
+    piece
 }
 
 /// A dump whose single `COPY` region runs well past one of the source's own
-/// partitions, with the offset its data starts at.
+/// pieces, with the offset its data starts at.
 ///
-/// Rows are generated until the file clears four partitions, so the leader's
+/// Rows are generated until the file clears four pieces, so the leader's
 /// floor — less than one `partition_bytes()` left in the file below the
 /// region's data offset — is cleared by a margin rather than exactly, and four
-/// workers have a partition each.
+/// workers have a piece each.
 fn dump_past_the_chunk_size(dir: &Path, partition: u64) -> (PathBuf, u64) {
     let header = "SET client_encoding = 'UTF8';\n\n\
          CREATE TABLE public.wide (\n    id integer,\n    name text\n);\n\n\
@@ -276,18 +280,18 @@ fn dump_past_the_chunk_size(dir: &Path, partition: u64) -> (PathBuf, u64) {
 /// dump actually runs.
 ///
 /// The precondition is asserted rather than assumed: if the source's own
-/// partition ever grows past what this dump clears, the test fails saying so
+/// piece ever grows past what this dump clears, the test fails saying so
 /// instead of quietly degrading into the serial path compared to itself.
 #[test]
 fn a_region_past_the_shipped_chunk_size_writes_the_serial_cache() {
     let dir = tempfile::tempdir().unwrap();
-    let partition = plain_partition_bytes(dir.path());
+    let partition = plain_piece_bytes(dir.path());
     let (dump, data_offset) = dump_past_the_chunk_size(dir.path(), partition);
     let size = std::fs::metadata(&dump).unwrap().len();
     assert!(
         size - data_offset >= 4 * partition,
         "the generated dump no longer clears the leader's floor: {} data bytes against a \
-         {partition}-byte partition",
+         {partition}-byte piece",
         size - data_offset,
     );
 
@@ -329,7 +333,7 @@ fn xz_beside(dump: &Path, args: &[&str]) -> PathBuf {
 #[test]
 fn an_xz_dump_writes_the_serial_cache_at_every_stated_parallelism() {
     let dir = tempfile::tempdir().unwrap();
-    let partition = plain_partition_bytes(dir.path());
+    let partition = plain_piece_bytes(dir.path());
     let (dump, data_offset) = dump_past_the_chunk_size(dir.path(), partition);
     let xz = xz_beside(&dump, &["-0", "--block-size=1MiB"]);
 

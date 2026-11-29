@@ -97,10 +97,10 @@ async fn drained(plan: &TablePartitions, max_rows: usize) -> Rows {
 /// query announces — the first term of the sub-stream divisor
 /// (`docs/design/decisions.md`, "D4").
 ///
-/// **Asked of the source rather than restated as a chunk count.** A plain
-/// file's partition is several read chunks and the multiple is the library's
-/// to choose, so a test that spelled the product out would be asserting the
-/// constant rather than the arithmetic that divides by it. The read size is
+/// **Asked of the source rather than restated as a chunk count.** What a
+/// plain file bills a reader is the library's to choose, so a test that
+/// spelled it out would be asserting the constant rather than the arithmetic
+/// that divides by it. The read size is
 /// announced first because the answer scales with it, exactly as the mapping
 /// pass announces it before the plan is made — and it is the caller's own
 /// `ReadOptions::chunk_size_bytes`, for the reason the span's floor is
@@ -215,26 +215,26 @@ async fn serial_parallelism_is_exactly_one_sub_stream() {
 /// A stated `--jobs` the memory budget cannot afford in full says so,
 /// naming the numbers that would raise it — **and it says it only after the
 /// batch span has been spent** (`docs/design/decisions.md`, "D84"). The
-/// shipped CLI defaults are exactly this case: `QueryOptions::max_source_span`'s
-/// 64 MiB alone meets `DEFAULT_MEMORY_BUDGET`'s 64 MiB, so the eight workers
-/// asked for are unaffordable at the stated span, the span narrows to the
-/// announced read chunk, and what that buys — seven of the eight — is what
-/// the shortfall is reported against.
+/// shipped CLI defaults reach this case: `QueryOptions::max_source_span`'s
+/// 64 MiB alone meets `DEFAULT_MEMORY_BUDGET`'s 64 MiB, so forty-eight
+/// workers asked for are unaffordable at the stated span, the span narrows to
+/// the announced read chunk, and what that buys — thirty-two of the
+/// forty-eight — is what the shortfall is reported against.
 ///
 /// Two notes, in that order, and the arithmetic of both is pinned: the span
-/// at its floor beside an 8 MiB footprint is 9 MiB a sub-stream, which
-/// `DEFAULT_MEMORY_BUDGET` affords seven of.
+/// at its floor beside a 1 MiB footprint is 2 MiB a sub-stream, which
+/// `DEFAULT_MEMORY_BUDGET` affords thirty-two of.
 #[tokio::test]
 async fn a_budget_bound_worker_count_announces_why() {
     let source = local(edge_cases());
     let scan = ScanOptions::default();
     let floor = scan.read.chunk_size_bytes as u64;
     let options = QueryOptions::default();
-    let replay = Parallelism::workers(8, DEFAULT_MEMORY_BUDGET);
+    let replay = Parallelism::workers(48, DEFAULT_MEMORY_BUDGET);
     let plan = plan_of(source.clone(), "public.widgets", scan, options.clone(), replay).await;
     let footprint = partition_unit(&source, &scan);
     let planned = (DEFAULT_MEMORY_BUDGET / (footprint + floor)) as usize;
-    assert_eq!(planned, 7, "the floored span leaves room for seven of the eight");
+    assert_eq!(planned, 32, "the floored span leaves room for thirty-two of the forty-eight");
     assert_eq!(plan.len(), planned, "the budget affords exactly this many sub-streams");
     let diagnostics = plan.plan_notes().to_vec();
     assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
@@ -257,7 +257,7 @@ async fn a_budget_bound_worker_count_announces_why() {
     else {
         panic!("{diagnostics:?}")
     };
-    assert_eq!(*requested, 8);
+    assert_eq!(*requested, 48);
     assert_eq!(*planned_workers, planned);
     assert_eq!(*charged_footprint, footprint);
     assert_eq!(
@@ -918,14 +918,14 @@ async fn a_gzip_decline_names_its_units() {
 /// source (`partition_bytes`) plus what a sub-stream's held batch pins
 /// (`max_source_span`, charged here because a plain file retains by the read
 /// chunk). **The second term is a ceiling the plan spends before it cuts the
-/// count** (`docs/design/decisions.md`, "D84"), so a budget of four
-/// partition-units against eight jobs narrows a one-unit span to the announced
+/// count** (`docs/design/decisions.md`, "D84"), so a budget of six
+/// reader-units against eight jobs narrows a two-unit span to the announced
 /// read chunk and then affords three workers — the count binds only once the
 /// span has nothing left to give.
 ///
 /// **The unit is read off the source rather than restated**
 /// ([`partition_unit`]), so the arithmetic below stays the arithmetic under
-/// test when the plain source's own partition size moves.
+/// test when the plain source's own reader charge moves.
 ///
 /// **The plan says why, too**: [`PlanNoteKind::ParallelismBudgetLimited`]
 /// names the same two divisor terms and the budget that declined them, so this
@@ -936,16 +936,17 @@ async fn a_tight_budget_hands_out_fewer_sub_streams_than_jobs() {
     let source = local(types_fixture(16, "default"));
     let expected = serial_rows(source.clone(), "public.t_int", QueryOptions::default()).await;
 
-    // One partition-unit read plus a floored span pinned makes a budget of
-    // four such units afford three workers however many jobs are asked for.
+    // One reader-unit read plus a floored span pinned makes a budget of six
+    // such units afford three workers however many jobs are asked for.
     let scan = ScanOptions::default();
     let floor = scan.read.chunk_size_bytes as u64;
     let chunk = partition_unit(&source, &scan);
-    let planned = (4 * chunk / (chunk + floor)) as usize;
+    let budget = 6 * chunk;
+    let planned = (budget / (chunk + floor)) as usize;
     assert_eq!(planned, 3, "eight jobs at this budget plan down to three");
-    let options = QueryOptions { max_source_span: Some(chunk as usize), ..Default::default() };
+    let options = QueryOptions { max_source_span: Some(2 * chunk as usize), ..Default::default() };
     let plan =
-        plan_of(source, "public.t_int", scan, options, Parallelism::workers(8, 4 * chunk)).await;
+        plan_of(source, "public.t_int", scan, options, Parallelism::workers(8, budget)).await;
     assert_eq!(plan.len(), planned, "the budget binds before the job count does");
     match plan.plan_notes() {
         [narrowed, d] => {
@@ -954,7 +955,7 @@ async fn a_tight_budget_hands_out_fewer_sub_streams_than_jobs() {
             else {
                 panic!("{narrowed:?}")
             };
-            assert_eq!(*stated_bytes, chunk);
+            assert_eq!(*stated_bytes, 2 * chunk);
             assert_eq!(*planned_bytes, floor);
             let PlanNoteKind::ParallelismBudgetLimited {
                 requested,
@@ -970,7 +971,7 @@ async fn a_tight_budget_hands_out_fewer_sub_streams_than_jobs() {
             assert_eq!(*planned_workers, planned);
             assert_eq!(*footprint, chunk);
             assert_eq!(*max_source_span, Some(floor));
-            assert_eq!(*memory_bytes, 4 * chunk);
+            assert_eq!(*memory_bytes, budget);
         }
         other => panic!("expected the narrowing note and the count note, got {other:?}"),
     }
@@ -984,11 +985,10 @@ async fn a_tight_budget_hands_out_fewer_sub_streams_than_jobs() {
 /// size the replay loop announces (`ReadOptions::chunk_size_bytes`).
 ///
 /// The shape is the test above at a sixteenth of the shipped chunk and at a
-/// budget of exactly what the readers asked for cost, so the room left for a
-/// span is nothing and the floor is the whole answer. The plain source's
-/// partition follows the announced chunk down, the floor does too, and the
+/// budget leaving the readers asked for under a unit of span each, so the
+/// floor is the whole answer. The plain source's reader charge follows the announced chunk down, the floor does too, and the
 /// budget seats seven of the eight; at the shipped 1 MiB the span would have
-/// floored sixteen times above the unit a batch actually pins and five of those
+/// floored sixteen times above the unit a batch actually pins and six of those
 /// seven would have been declined for bytes nothing holds — which is the defect
 /// this pins.
 #[tokio::test]
@@ -1003,18 +1003,19 @@ async fn the_span_floors_at_the_announced_chunk_not_the_shipped_one() {
     let floor = scan.read.chunk_size_bytes as u64;
     let shipped_floor = ScanOptions::default().read.chunk_size_bytes as u64;
     let unit = partition_unit(&source, &scan);
-    assert!(unit < shipped_floor, "the partition follows the announced chunk down: {unit}");
-    let planned = (8 * unit / (unit + floor)) as usize;
+    assert!(unit < shipped_floor, "the reader charge follows the announced chunk down: {unit}");
+    let budget = 14 * unit;
+    let planned = (budget / (unit + floor)) as usize;
     assert_eq!(planned, 7, "seven of the eight, at the announced floor");
-    assert_eq!(
-        (8 * unit / (unit + shipped_floor)) as usize,
-        2,
-        "two at the shipped floor, which is what makes this test discriminating"
+    assert!(
+        budget / (unit + shipped_floor) <= 1,
+        "one at most at the shipped floor, which is what makes this test discriminating"
     );
 
-    // Eight readers of one unit inside eight units: the count is afforded at no
-    // span at all, so what the span narrows to is the floor and nothing else.
-    let replay = Parallelism::workers(8, 8 * unit);
+    // Eight readers of one unit inside fourteen units: the count is afforded
+    // with under a unit of span each, so what the span narrows to is the floor
+    // and nothing else.
+    let replay = Parallelism::workers(8, budget);
     let plan = plan_of(source, "public.t_int", scan, Default::default(), replay).await;
     assert_eq!(plan.len(), planned);
     match plan.plan_notes() {
@@ -1055,7 +1056,8 @@ async fn a_plan_over_a_complete_cache_prices_its_own_chunk() {
     let small = ReadOptions::default().with_chunk_size(64 << 10);
     let scan = ScanOptions { read: small, ..ScanOptions::default() };
     let unit = partition_unit(&local(&path), &scan);
-    let replay = arranged_as(Parallelism::workers(8, 8 * unit));
+    // A unit and its floored span apiece, seven of them.
+    let replay = arranged_as(Parallelism::workers(8, 14 * unit));
 
     let mapper = local(&path);
     let index = pgdt_fixtures::build_index(mapper.as_ref(), &ScanOptions::default()).await.unwrap();

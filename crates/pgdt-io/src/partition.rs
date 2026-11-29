@@ -24,7 +24,9 @@ const BOUNDARIED_PARTITION_UNITS: usize = 1;
 pub enum PartitionBoundaries {
     /// Anywhere in the range: no offset costs more to start reading at than
     /// another. A plain file's answer, and what a caller may cut into as many
-    /// equal pieces as it has workers. **A fact about seeking, not a verdict
+    /// equal pieces as it has workers, a leader's window being that many
+    /// pieces of the width the source states apart from its charge
+    /// ([`Partitioning::anywhere`]). **A fact about seeking, not a verdict
     /// on concurrency** — a scheduler must not read this arm as
     /// "device-bound, stay serial" (`docs/design/decisions.md`, "D7").
     Anywhere,
@@ -128,16 +130,24 @@ pub struct Partitioning {
     /// constructor takes, plus whatever shared pool
     /// [`Partitioning::pooling`] has stated ([`WorkerMemory`]).
     memory: WorkerMemory,
+    /// What one piece of a leader's window covers where the source may be
+    /// cut [`PartitionBoundaries::Anywhere`] — **the cut width, stated apart
+    /// from the charge** (`docs/design/decisions.md`, "D8"). Zero on
+    /// [`PartitionBoundaries::At`], whose width is its boundaries'.
+    piece_bytes: u64,
     retained: RetainedUnit,
     read: PartitionRead,
 }
 
 impl Partitioning {
-    /// Split anywhere; each partition holds `partition_bytes`.
-    pub fn anywhere(partition_bytes: u64) -> Self {
+    /// Split anywhere, a window's pieces `piece_bytes` wide, each reader
+    /// holding `partition_bytes` — **two numbers, so the cut cannot follow
+    /// the charge** (`docs/design/decisions.md`, "D8").
+    pub fn anywhere(piece_bytes: u64, partition_bytes: u64) -> Self {
         Self {
             boundaries: PartitionBoundaries::Anywhere,
             memory: WorkerMemory::per_worker(partition_bytes),
+            piece_bytes,
             retained: RetainedUnit::default(),
             read: PartitionRead::default(),
         }
@@ -152,6 +162,7 @@ impl Partitioning {
         Self {
             boundaries: PartitionBoundaries::At(offsets),
             memory: WorkerMemory::per_worker(partition_bytes),
+            piece_bytes: 0,
             retained: RetainedUnit::default(),
             read: PartitionRead::default(),
         }
@@ -204,10 +215,10 @@ impl Partitioning {
     /// **the buffers the source itself allocates per partition**, and nothing
     /// else.
     ///
-    /// For a plain file that is `PLAIN_PARTITION_CHUNKS` read chunks, capped
-    /// at `POOL_MAX_BYTES` and floored at one chunk, which is the **cut**
-    /// size and not what a worker of it holds, so this over-bills that source
-    /// (`KD25`). For a block-decoding compressed one it
+    /// For a plain file that is **one read chunk**, the buffer a reader
+    /// holds while it scans, its window's pieces being
+    /// `PLAIN_PARTITION_CHUNKS` of them apart from it
+    /// ([`Partitioning::window_end`]). For a block-decoding compressed one it
     /// is the block unit **once** — the block being decoded is the block the
     /// reader then retains — plus the chunk buffer a straddling read is
     /// assembled into, plus the decoder's own retention. The rest of the
@@ -246,9 +257,9 @@ impl Partitioning {
     /// answers of [`Partitioning::partition_bytes`].
     ///
     /// **Read off how a reader reads**: a [`PartitionRead::Chunked`] reader
-    /// holds chunk buffers, so what it is charged is a count of chunks — a
-    /// plain file's `PLAIN_PARTITION_CHUNKS`, and the one chunk a compressed
-    /// source's piecewise arm charges. A [`PartitionRead::Whole`] reader holds
+    /// holds chunk buffers, so what it is charged is a count of chunks — the
+    /// one chunk a plain file and a compressed source's piecewise arm each
+    /// charge. A [`PartitionRead::Whole`] reader holds
     /// the source's own unit, a decoded block the chunk does not size, and a
     /// source charging nothing has no reader cost to lower.
     pub fn sized_by_read_chunk(&self) -> bool {
@@ -271,12 +282,13 @@ impl Partitioning {
     /// charge**.
     ///
     /// [`Partitioning::partition_bytes`] is what one reader *holds*; this is
-    /// what one reader *covers*, computed apart for a boundaried source so a
-    /// change made for one cannot silently move the other
+    /// what one reader *covers*, computed apart on either arm so a change
+    /// made for one cannot silently move the other
     /// (`docs/design/decisions.md`, "D8"):
     ///
     /// - [`PartitionBoundaries::Anywhere`] has no seams to respect, so a
-    ///   window is `want` charges wide;
+    ///   window is `want` pieces of the width the source stated beside its
+    ///   charge ([`Partitioning::anywhere`]);
     /// - [`PartitionBoundaries::At`] ends the window at the
     ///   **`want × ``BOUNDARIED_PARTITION_UNITS`-th boundary strictly past
     ///   `start`**, so the window holds `want` pieces of that many units each
@@ -293,9 +305,9 @@ impl Partitioning {
     pub fn window_end(&self, start: u64, want: usize, limit: u64) -> u64 {
         let want = want.max(1);
         match &self.boundaries {
-            PartitionBoundaries::Anywhere => start
-                .saturating_add((want as u64).saturating_mul(self.partition_bytes()))
-                .min(limit),
+            PartitionBoundaries::Anywhere => {
+                start.saturating_add((want as u64).saturating_mul(self.piece_bytes)).min(limit)
+            }
             PartitionBoundaries::At(offsets) => offsets
                 .iter()
                 .copied()

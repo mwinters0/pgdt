@@ -177,10 +177,13 @@ extent, which it never cuts, the scheduler's only refusal is a memory floor agai
 (`KD22`). Rejected: `Anywhere` as "stay serial".
 
 ### D8 The cut is one unit wide, sized apart from the charge
-`BOUNDARIED_PARTITION_UNITS = 1`, and a boundaried source's cut (`window_end`) is sized apart from the charge
-(`partition_bytes`), so a change to one cannot move the other (`KD25`); a plain file's cut is its charge. A wider cut
+`BOUNDARIED_PARTITION_UNITS = 1`, and every source's cut (`window_end`) is sized apart from its charge
+(`partition_bytes`), so a change to one cannot move the other: a plain file's piece is `PLAIN_PARTITION_CHUNKS` chunks,
+capping a tail read's re-read, and its reader is billed the one chunk it holds (`Partitioning::anywhere`). A wider cut
 amortised only a tail read's second decode of its successor's block, which a miss on a block in flight no longer costs
-(`BlockCache::claim`), and it costs granularity. Rejected: a wider cut; deriving the width from the charge.
+(`BlockCache::claim`), and it costs granularity. Rejected: a wider cut; deriving the width from the charge; a plain
+piece billed whole, which stopped its readers at the default budget over a bill nothing held. Evidence:
+`partition/tests.rs`, `parallel-scan-throughput`.
 
 ### D10 mmap, `fadvise` and double-buffered readahead are refused
 Positioned reads on `spawn_blocking`, one chunk at a time, into pooled buffers. Refused: mmap, `fadvise` and

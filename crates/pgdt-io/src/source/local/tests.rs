@@ -154,18 +154,19 @@ fn a_source_states_the_wait_policy_to_its_pool() {
     assert_eq!(source.pool.policy(), WaitPolicy::NeverWait);
 }
 
-/// A plain file prefers no split point to another, and a partition costs
-/// [`PLAIN_PARTITION_CHUNKS`] read chunks — the caller's own announced
-/// number where it announced one, so the size scales with the unit the
-/// pool sizes a slot by, and never past the ceiling above which a released
-/// buffer stops being kept.
+/// A plain file prefers no split point to another, a window's piece is
+/// [`PLAIN_PARTITION_CHUNKS`] read chunks wide, and a reader is billed one
+/// chunk — the caller's own announced number where it announced one, so both
+/// scale with the unit the pool sizes a slot by, and the piece never passes
+/// the ceiling above which a released buffer stops being kept.
 ///
-/// **What a partition is a multiple of, and where the multiple stops, are
-/// two rules and both are asserted**: a hint under the ceiling multiplies,
-/// one that would carry the product past it is capped, and one already at
-/// or past it is a partition on its own.
+/// **What a piece is a multiple of, and where the multiple stops, are two
+/// rules and both are asserted**: a hint under the ceiling multiplies, one
+/// that would carry the product past it is capped, and one already at or past
+/// it is a piece on its own. **The charge follows neither**: it is the chunk
+/// at every size (`docs/design/decisions.md`, "D8").
 #[test]
-fn a_plain_file_advises_anywhere_at_several_chunks_each() {
+fn a_plain_file_advises_anywhere_at_several_chunks_a_piece_and_one_a_reader() {
     let (_file, source) = source_of(b"0123456789abcdef");
     let advice = source.partitions(0..16);
     assert_eq!(advice.boundaries(), &PartitionBoundaries::Anywhere);
@@ -175,36 +176,40 @@ fn a_plain_file_advises_anywhere_at_several_chunks_each() {
         RetainedUnit::ReadChunk,
         "a batch pins the chunks it was read into, which partition_bytes has not charged"
     );
-    // Nothing announced: the slot size is the ceiling, and the multiple is
-    // capped back to it.
+    let piece = |source: &LocalFileSource| source.partitions(0..16).window_end(0, 1, u64::MAX);
+    // Nothing announced: the slot size is the ceiling, the multiple capped
+    // back to it, and a reader billed a slot.
+    assert_eq!(piece(&source), POOL_MAX_BYTES as u64);
     assert_eq!(advice.partition_bytes(), POOL_MAX_BYTES as u64);
 
-    source.hint_read_size(64 << 10);
-    assert_eq!(
-        source.partitions(0..16).partition_bytes(),
-        (PLAIN_PARTITION_CHUNKS as u64) * (64 << 10)
-    );
-
-    source.hint_read_size(4 << 20);
-    assert_eq!(source.partitions(0..16).partition_bytes(), POOL_MAX_BYTES as u64);
-
-    source.hint_read_size(16 << 20);
-    assert_eq!(source.partitions(0..16).partition_bytes(), 16 << 20);
+    for (chunk, want) in [
+        (64 << 10, (PLAIN_PARTITION_CHUNKS as u64) * (64 << 10)),
+        (4 << 20, POOL_MAX_BYTES as u64),
+        (16 << 20, 16 << 20),
+    ] {
+        source.hint_read_size(chunk);
+        assert_eq!(piece(&source), want, "the piece at a {chunk}-byte chunk");
+        assert_eq!(
+            source.partitions(0..16).partition_bytes(),
+            chunk as u64,
+            "a reader is billed the one chunk it holds, whatever the piece"
+        );
+    }
 }
 
 /// **The shipped configuration must be whole chunks, not capped ones.**
 /// `SCAN_CHUNK_DEFAULT_SIZE_BYTES * PLAIN_PARTITION_CHUNKS` is exactly
 /// [`POOL_MAX_BYTES`], on the cap, and the three constants are justified
 /// independently, so this assertion is what stops a later change to any
-/// one of them from silently converting the default from whole chunks to
-/// capped.
+/// one of them from silently converting the default piece from whole chunks
+/// to capped.
 #[test]
-fn a_shipped_plain_partition_is_eight_whole_chunks() {
+fn a_shipped_plain_piece_is_eight_whole_chunks() {
     let file = tempfile::NamedTempFile::new().unwrap();
     let source = LocalFileSource::open(file.path()).unwrap();
     source.hint_read_size(crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES);
     assert_eq!(
-        source.partitions(0..16).partition_bytes(),
+        source.partitions(0..16).window_end(0, 1, u64::MAX),
         (PLAIN_PARTITION_CHUNKS as u64) * (crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64),
         "the shipped chunk size must yield a whole multiple, uncapped"
     );

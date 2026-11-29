@@ -58,9 +58,9 @@ Evidence: `tests/ledger.rs`.
 `max_source_span` is a ceiling: a partitioned replay derives the span it charges from the budget and the reader count,
 narrowing the span before it cuts the count, never below the announced read chunk (`ReadOptions::chunk_size_bytes`, the
 unit a batch pins), and its sub-streams read under the span it was solved for. Rejected: a third flag (`roadmap.md`,
-"Two tunables fit pgdt to hardware"); pricing a plain reader (`KD25`); a floor above the read chunk, a performance claim
-with no batch-size figure behind it; the shipped chunk as the floor, which under a smaller `--chunk-size` declines
-readers the announced one seats. Reopens: a floored span measurably slower than an unfloored one. Evidence:
+"Two tunables fit pgdt to hardware"); a floor above the read chunk, a performance claim with no batch-size figure
+behind it; the shipped chunk as the floor, which under a smaller `--chunk-size` declines readers the announced one
+seats. Reopens: a floored span measurably slower than an unfloored one. Evidence:
 `parallel-scan-throughput`.
 
 ### D48 Mapping and replay are separate passes, and `splice` owns the seam

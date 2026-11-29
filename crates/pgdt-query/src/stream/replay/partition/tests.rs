@@ -84,9 +84,8 @@ fn a_stated_span_is_spent_down_to_seat_the_readers_and_no_further() {
 /// what the source retains, and what it retains is what the replay loop
 /// asked it to read in (`pgdt_dump::ReadOptions::chunk_size_bytes`).
 ///
-/// The shape is `--chunk-size 64k` on a plain source, whose per-worker
-/// footprint is eight of whatever chunk it was told to read
-/// (`pgdt_io::PLAIN_PARTITION_CHUNKS`), against a budget of exactly what
+/// The shape is `--chunk-size 64k` on a source whose per-worker footprint
+/// is eight of whatever chunk it was told to read, against a budget of exactly what
 /// the readers asked for cost — so the room left for a span is nothing and
 /// the floor is the whole answer. The two floors differ by a factor of
 /// sixteen there, and so does what the budget then seats.
@@ -179,7 +178,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
         note.levers.clone()
     };
     assert_eq!(floor(1 << 20, 0), vec![LargerAllowance]);
-    assert_eq!(floor(1 << 20, 4 << 20), vec![LargerAllowance, SmallerReadChunk]);
+    assert_eq!(floor(1 << 20, 512 << 10), vec![LargerAllowance, SmallerReadChunk]);
     let cap = pgdt_io::DEFAULT_MEMORY_BUDGET;
     assert_eq!(floor(2 * cap as usize, cap), vec![SmallerReadChunk]);
     // The cap is what an allowance of any size carves for this source.
@@ -187,7 +186,9 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     let carved = pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::Stated(64 << 30), request);
     assert_eq!(carved.parallelism().memory_bytes(), Some(cap));
 
-    let notes = plan(1 << 20, Parallelism::workers(8, cap), Some(64 << 20));
+    // Past thirty-two readers of a 1 MiB chunk the span is on its floor and
+    // the count is cut too.
+    let notes = plan(1 << 20, Parallelism::workers(48, cap), Some(64 << 20));
     let levers: Vec<_> = notes.iter().map(|note| (&note.kind, note.levers.clone())).collect();
     assert!(
         matches!(
@@ -203,8 +204,8 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
 
     // Four readers at the cap seat every one on a narrowed span, so the
     // span note is alone, and the chunk it offers is what widens it: each
-    // reader's charge is a multiple of the chunk, and the span is what
-    // the budget leaves over the readers.
+    // reader's charge is the chunk, and the span is what the budget leaves
+    // over the readers.
     let (notes, narrowed) = planned(1 << 20, Parallelism::workers(4, cap), Some(64 << 20));
     let [note] = notes.as_slice() else { panic!("{notes:?}") };
     assert!(matches!(note.kind, PlanNoteKind::BatchSpanNarrowed { .. }), "{note:?}");

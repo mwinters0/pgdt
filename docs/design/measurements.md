@@ -3658,18 +3658,19 @@ Per-rep readings (s):
 Apparatus over every run in this table: CPU stall ≤1.00%, I/O stall ≤51.56%, machine ≤40% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤70°C.
 
 **An `INSERT` run read in pieces gains up to the eight readers a plain
-`parse` runs.** Warm, its `parse` reads 11.01 s at one worker, 5.82 s at two
+`parse` ran at the figure's commit.** Warm, its `parse` reads 11.01 s at one worker, 5.82 s at two
 (1.89×), 3.29 s at four (3.34×) and 1.812 s at eight (6.07×), the
 eight-worker cell's range (1.798–1.837 s) wholly below the four's
 (3.23–3.30 s). From twelve to twenty-four it reads 1.787–1.807 s, eight
 readers at each, so those rows read the eight-reader arrangement again and
 what a ninth reader buys is unread.
 
-- **The rows past eight are held by the plain source's bill, not by anything
-  it holds**: a reader is billed `PLAIN_PARTITION_CHUNKS` chunks against the
-  default budget (`measurement.shapes.PARSE_READER_CAP`'s derivation;
-  `docs/design/decisions.md`, "D83") and holds one
-  ([`../status/deficiencies.md`](../status/deficiencies.md), `KD25`).
+- **The rows past eight were held by the plain source's bill, not by anything
+  it held**: at the figure's commit a reader was billed
+  `PLAIN_PARTITION_CHUNKS` chunks against the default budget
+  (`docs/design/decisions.md`, "D83") and held one. It is billed the one it
+  holds now ([`decisions.md`](decisions.md), "D8"), so the rows past eight
+  are a re-take's to read.
 - **No fixed serial share accounts the column.** The share four workers'
   3.34× implies, 6.6% of the one-worker read, predicts 5.5× at eight against
   the 6.07× read; each doubling of the workers gains 1.77–1.89×. What each

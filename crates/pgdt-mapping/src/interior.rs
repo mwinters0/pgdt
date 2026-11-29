@@ -373,12 +373,12 @@ fn shortfall(
 /// `WorkerMemory` `Parallelism::memory_bytes` was solved against to reach
 /// that count, a block pool's retention included — while no line outgrows its chunk, a worker's carried line
 /// drawing on the run's ledger where one does (`docs/design/decisions.md`,
-/// "D157"). **On a boundaried source, wide in the source's partitions, not
-/// in its charge** (`Partitioning::window_end`, and
-/// `docs/design/decisions.md`, "D8"): the charge covers a block unit, a chunk
-/// and a decoder, so sizing the window by it would offer `cut` more boundaries
-/// than there are workers. A source cut anywhere has no boundary to count, and
-/// its window is `workers` charges wide. `size` is where the file ends,
+/// "D157"). **Wide in the source's pieces, not in its charge**
+/// (`Partitioning::window_end`, and `docs/design/decisions.md`, "D8"): on a
+/// boundaried source the charge covers a block unit, a chunk and a decoder,
+/// so sizing the window by it would offer `cut` more boundaries than there are
+/// workers; a source cut anywhere has no boundary to count, and its window is
+/// `workers` of the pieces it states beside its charge. `size` is where the file ends,
 /// which a region is cut only once the source has said.
 async fn run_region(
     ctx: &ReadContext<'_>,

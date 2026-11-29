@@ -955,10 +955,10 @@ What it inherits:
   starving case. **That band is priced** — the reading, and what it says about
   shrinking this phase, is
   [`roadmap-P22-third-tunable-inbox.md`](roadmap-P22-third-tunable-inbox.md).
-- **`KD32` and `KD25`**, both `(c) unowned` today and both the same seam from
-  the other end — a stated allowance is inert on a plain source. This phase is
-  their destination, and re-stancing them to `(b)` is part of specifying it, a
-  `(b)` owner having to exist before an entry may name it.
+- **`KD32` and `KD25`**, both the same seam from the other end — a stated
+  allowance is inert on a plain source. `KD25` is owned by P8's slice 8.19.1;
+  `KD32` is `(c) unowned`, and whether this phase is its destination is part
+  of specifying it, a `(b)` owner having to exist before an entry may name it.
 - **`decisions.md`, "D83"** (the typed number bounds the process, the budget
   the pools) and **"D3"** (the reserve is a subtraction, not a fraction).
 
@@ -1352,13 +1352,8 @@ which is what makes the difference worth minding at the moment one is found.
   "`19.20`: the cut width stays at one unit"), which is a different mechanism
   but the same question asked of the same number
   ([`decisions.md`](decisions.md), "D8"). It wants a reading at `--chunk-size 2m`/`4m`/`8m`
-  before it lands, not a spec. **It also raises what the charge bills**, the
-  same product being `Partitioning::partition_bytes` — which over-bills the
-  plain path already
-  (`KD25`, [`../status/deficiencies.md`](../status/deficiencies.md),
-  "Known deficiencies"),
-  so whichever of the two lands
-  first decides whether the other is arithmetic or a second decision.
+  before it lands, not a spec. **It moves no charge**: a plain reader is
+  billed the one chunk it holds, sized apart from the piece (same entry).
 
 - **TOC attribution across an intervening statement, so `--disable-triggers`
   dumps stay attributed.** I31 puts `ALTER TABLE … DISABLE TRIGGER ALL;` — and

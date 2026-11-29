@@ -103,8 +103,8 @@ than reading as a phase nobody has sliced.
 - **KD9** — an `INSERT` run costs a mapping pass an order of magnitude more
   than a `COPY` scan warm and most of a cold NVMe read's time, read on one
   reader, the one a plain file's unstated `--jobs` gives it (D2), though its
-  pieces gain on several up to the eight readers a plain parse seats, and
-  four lose to one on the HDD (`parallel-scan-throughput`).
+  pieces gain on several up to eight readers, the most a reading has seated,
+  and four lose to one on the HDD (`parallel-scan-throughput`).
   **(b) owned by P8**: 8.15 decides what an unstated `--jobs` reads a run at
   and 8.20 reads it on every device, leaving a run's cost a byte.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
@@ -163,13 +163,11 @@ than reading as a phase nobody has sliced.
   `WorkerMemory`, which has no count-independent term to bill it with. Detail:
   `crates/pgdt-io/src/source/compressed/blocks.rs`.
 
-- **KD25** — the plain source bills `PLAIN_PARTITION_CHUNKS` chunks a reader,
-  capped at `POOL_MAX_BYTES`, where the path holds one chunk a reader,
-  and recommends no per-reader memory at all, so plain readers are bounded by
-  a charge describing nothing held, and above a budget of that bill times
-  `jobs` not at all. **(b) owned by P8**: 8.19 bills a plain reader what it
-  holds, before an unstated `--jobs` is fitted to it.
-  Detail: `crates/pgdt-io/src/source/local.rs`.
+- **KD25** — the plain source recommends no per-reader memory, so a plain
+  budget is `DEFAULT_MEMORY_BUDGET` whatever allowance is stated or
+  discovered, `--memory` carving none of it, and a parked plain reader is
+  credited nothing. **(b) owned by P8**: 8.19.1 recommends what a plain
+  reader costs. Detail: `crates/pgdt-io/src/source/local.rs`.
 
 - **KD26** — no charge bills a compressed source's index — an `.xz` seek
   table, a gzip index — the only

@@ -419,16 +419,17 @@ async fn region_recorded(
 
 /// The byte counts a fixture-sized block has to be scheduled against.
 ///
-/// A dump fixture is kilobytes and the source's own partition is several
-/// read chunks (`pgdt_io`'s `PLAIN_PARTITION_CHUNKS`), so at the shipped
-/// chunk size every block here sits inside one partition and the scheduler
-/// declines it. Announcing 8 bytes as the read size makes the source
-/// advise 64-byte partitions, which is what exercises the window loop, the
-/// tail read and a line carried across a worker's reads at all. **It is bounded above by the
-/// smallest region any fixture here ends with**: [`scan_region`]'s floor
-/// is one whole partition, so a larger partition would decline a trailing
-/// block and the sweeps below, which assert a closed region and a non-empty
-/// read list for every block, would fail on it.
+/// A dump fixture is kilobytes and the source's own piece is several read
+/// chunks (`pgdt_io`'s `PLAIN_PARTITION_CHUNKS`), so at the shipped chunk
+/// size every block here sits inside one window's first piece and the
+/// scheduler gains nothing. Announcing 8 bytes as the read size makes the
+/// source advise 64-byte pieces, each reader billed its 8-byte chunk, which
+/// is what exercises the window loop, the tail read and a line carried
+/// across a worker's reads at all. **It is bounded above by the smallest
+/// region any fixture here ends with**: [`scan_region`]'s floor is one
+/// reader's charge, so a larger chunk would decline a trailing block and
+/// the sweeps below, which assert a closed region and a non-empty read list
+/// for every block, would fail on it.
 fn scheduled(source: &LocalFileSource, jobs: usize) -> ScanOptions {
     source.hint_read_size(8);
     ScanOptions {
@@ -638,7 +639,8 @@ async fn no_read_a_worker_makes_exceeds_the_stated_unit() {
             // The piece is wider than the stated unit, so an unbounded
             // `Whole` would read past `UNIT`: the assertion is not vacuous.
             let advice = source.partitions(block.data_offset..size);
-            if advice.partition_bytes() > UNIT {
+            let piece = advice.window_end(block.data_offset, 1, u64::MAX) - block.data_offset;
+            if piece > UNIT {
                 wide_pieces += 1;
             }
             let reads = source.reads.lock().unwrap();
@@ -660,7 +662,7 @@ async fn no_read_a_worker_makes_exceeds_the_stated_unit() {
 
 /// **Two ways to be declined, and neither is a branch on the source's
 /// type**: a caller that states no parallelism keeps the serial path, and a
-/// region too small for one of the source's own partitions is left alone
+/// region too small for one reader's charge is left alone
 /// however many jobs were stated.
 #[tokio::test]
 async fn a_region_too_small_to_cut_is_left_to_the_serial_scanner() {
@@ -701,7 +703,7 @@ async fn a_region_too_small_to_cut_is_left_to_the_serial_scanner() {
     )
     .await
     .unwrap();
-    assert_eq!(got.scan, RegionScan::Declined, "a kilobyte block against a shipped partition");
+    assert_eq!(got.scan, RegionScan::Declined, "a kilobyte block against a shipped chunk");
 }
 
 /// Cancellation is answered between windows, and is neither a closed block
@@ -740,13 +742,12 @@ async fn a_budget_affording_fewer_readers_than_asked_for_answers_a_shortfall() {
     let block = &reference(&file)[0];
     let source = LocalFileSource::open(&path).unwrap();
     source.hint_read_size(8);
-    // `scheduled` announces an 8-byte chunk, so a partition is 64 bytes,
-    // and a 128-byte budget buys two readers where four were asked for.
+    // `scheduled` announces an 8-byte chunk, so a reader is billed 8 bytes,
+    // and a 16-byte budget buys two readers where four were asked for.
     let advice = source.partitions(block.data_offset..size);
-    assert_eq!(advice.partition_bytes(), 64, "the fixture's own partition size moved");
+    assert_eq!(advice.partition_bytes(), 8, "the fixture's own reader charge moved");
 
-    let options =
-        ScanOptions { parallelism: Parallelism::workers(4, 128), ..scheduled(&source, 4) };
+    let options = ScanOptions { parallelism: Parallelism::workers(4, 16), ..scheduled(&source, 4) };
     let got = region(
         &source,
         &options,
@@ -766,7 +767,7 @@ async fn a_budget_affording_fewer_readers_than_asked_for_answers_a_shortfall() {
             bound_by: BoundBy::Budget,
             // What the four asked for would have held — the source's own
             // per-worker term.
-            would_hold_bytes: Some(64 * 4),
+            would_hold_bytes: Some(8 * 4),
         }),
     );
 }
@@ -799,7 +800,7 @@ async fn an_arrangement_that_delivers_what_was_asked_answers_no_shortfall() {
     assert_eq!(got.scan, RegionScan::Declined, "one job is the serial path");
     assert_eq!(got.shortfall, None, "one reader asked for is one reader delivered");
 
-    // A shipped-size partition against a file of kilobytes: declined by
+    // A shipped chunk's charge against a file of kilobytes: declined by
     // the floor, a fact about where the leader stands and not about the
     // arrangement.
     let shipped = ScanOptions {

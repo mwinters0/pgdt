@@ -364,12 +364,11 @@ GZPASS_BUDGET = 4 << 30
 #: 1 is the serial path this project ships, 12 is the machine's physical cores,
 #: 24 is every hardware thread.
 #:
-#: **The range deliberately runs past the count a plain source delivers.**
-#: A plain `parse` leg's leader runs no more readers than `PARSE_READER_CAP`
-#: states, so the rows above it keep that arrangement in the table; its chunk
-#: pool seats each reader it announces, `POOL_DEPTH` the floor, and the
-#: interior split grants `MayWait`, so a reader waits only for a slot the
-#: budget does not afford (`docs/design/decisions.md`, "D4", "D5").
+#: **A plain `parse` leg's leader runs no more readers than `PARSE_READER_CAP`
+#: states**, where it states any, so the rows above it keep that arrangement in
+#: the table; its chunk pool seats each reader it announces, `POOL_DEPTH` the
+#: floor, and the interior split grants `MayWait`, so a reader waits only for
+#: a slot the budget does not afford (`docs/design/decisions.md`, "D4", "D5").
 PARALLEL_JOBS: tuple[int, ...] = (1, 2, 4, 8, 12, 16, 24)
 
 #: The row every other parallel row is a ratio against: `--jobs 1`, which the
@@ -481,15 +480,15 @@ PARALLEL_BUDGET = 2 << 30
 #:  plain:   the source recommends nothing, so `fit` hands it
 #:           `DEFAULT_MEMORY_BUDGET` whatever is stated
 #:           (`docs/design/decisions.md`, "D83") — `64 MiB`. Its
-#:           advice bills a reader `PLAIN_PARTITION_CHUNKS` read chunks,
-#:           capped at `POOL_MAX_BYTES` — `8 MiB` at the shipped `1 MiB`
-#:           chunk — so `affords(64 MiB, n) = min(n, 8)`: **eight** on every
-#:           row above eight. A `COPY` block's interior and an `INSERT` run's
-#:           are both cut by `arrange` (`docs/design/decisions.md`,
-#:           "D199"), so both plain inputs land on it.
+#:           advice bills a reader the one read chunk it holds, apart from
+#:           the piece its window is cut in ("D8") — `1 MiB` at the shipped
+#:           chunk — so `affords(64 MiB, n) = min(n, 64)`, past the top of
+#:           the axis, so no entry. A `COPY` block's interior and an `INSERT`
+#:           run's are both cut by `arrange` (`docs/design/decisions.md`,
+#:           "D199"), so both plain inputs are read alike.
 #:  `.xz`:   solved against the stated budget, `QUERY_SUBSTREAM_CAP`'s
 #:           twenty-nine, past the top of the axis, so no entry.
-PARSE_READER_CAP: dict[str, int] = {"control": 8, "insert_run": 8}
+PARSE_READER_CAP: dict[str, int] = {}
 
 #: The fixed room the two `parallel-*` figures' containers hold *above* the
 #: budget they state: the decoder dictionaries, the batches in flight and the

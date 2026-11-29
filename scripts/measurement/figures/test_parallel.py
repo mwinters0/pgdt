@@ -297,8 +297,8 @@ class SubstreamAnnotation(unittest.TestCase):
     def test_an_empty_cap_says_so_in_the_prose(self):
         # The paragraph is emitted from the dict, so the two cannot disagree:
         # empty means the note says neither leg is clamped, and an entry means
-        # it names the count. The dict is not empty at today's carving, so the
-        # empty branch is reached by patching one in.
+        # it names the count. The dict is empty at today's carving, so the
+        # clamped branch is reached by patching one in.
         with unittest.mock.patch.object(parallel, "QUERY_SUBSTREAM_CAP", {}):
             empty = parallel._substream_note()
         self.assertIn("neither provider leg reaches it", empty)
@@ -316,7 +316,7 @@ class SubstreamAnnotation(unittest.TestCase):
         for inp, cap in parallel.QUERY_SUBSTREAM_CAP.items():
             self.assertLess(cap, shapes.PARALLEL_JOBS[-1], inp)
 
-    def test_only_the_plain_leg_carries_a_cap_at_this_budget(self):
+    def test_no_leg_carries_a_cap_at_this_budget(self):
         # `plan_partitions` charges the held batch's span only where the source
         # retains by the read chunk, and a block-decoding `CompressedFileSource` retains by
         # the partition — so the `.xz` leg is charged what one reader holds,
@@ -324,11 +324,14 @@ class SubstreamAnnotation(unittest.TestCase):
         # reader past four, and affords twenty-nine against the margin ceiling,
         # past the top of the axis. The plain leg recommends nothing, so it is
         # handed `DEFAULT_MEMORY_BUDGET` whatever `--memory` states (`D83`):
-        # 64 MiB, spent on readers first and on the span with what is left
-        # (`D84`), which seats every worker up to four and stops at seven once
-        # the span is on its 1 MiB floor. The table's own paragraph is emitted
+        # 64 MiB, spent on readers of one 1 MiB chunk each first (`D8`) and on
+        # the span with what is left (`D84`), which clears the 1 MiB floor at
+        # every count up to thirty-two. The table's own paragraph is emitted
         # from this dict so it cannot disagree with it.
-        self.assertEqual(parallel.QUERY_SUBSTREAM_CAP, {"control": 7})
+        chunk = throughput.CHUNK_DEFAULT
+        top = shapes.PARALLEL_JOBS[-1]
+        self.assertGreaterEqual((memory_model.LIBRARY_DEFAULT_BUDGET - top * chunk) // top, chunk)
+        self.assertEqual(parallel.QUERY_SUBSTREAM_CAP, {})
 
 
 class ParallelScanThroughputColdNvme(unittest.TestCase):
@@ -598,20 +601,35 @@ class ParseReaders(unittest.TestCase):
     """A plain `parse` leg's readers: solved against the library's default
     budget rather than the stated one, so the rows above `PARSE_READER_CAP`
     run fewer than they are labelled. The cells state it, and every run is
-    held to it by what its own `scan arrangement` line said."""
+    held to it by what its own `scan arrangement` line said.
 
-    def test_the_cap_is_the_default_budget_over_a_plain_readers_bill(self):
+    **The cap is supplied to the renderer's tests rather than read off the
+    shipped constant**, which is empty at today's bill, for
+    `SubstreamAnnotationLandsOnTheRightColumn`'s reason."""
+
+    CAP = {"control": 8, "insert_run": 8}
+
+    def _capped(self):
+        return unittest.mock.patch.object(shapes, "PARSE_READER_CAP", self.CAP)
+
+    def test_no_plain_leg_is_capped_at_the_default_budget_over_a_plain_readers_bill(self):
         # `fit` hands a source recommending nothing `DEFAULT_MEMORY_BUDGET`
-        # (`D83`), and `LocalFileSource::partitions` bills a reader
-        # `PLAIN_PARTITION_CHUNKS` chunks up to `POOL_MAX_BYTES`: 8 MiB at the
-        # shipped 1 MiB chunk, eight readers of 64 MiB. `.xz` is solved
-        # against the stated budget and affords past the axis.
-        reader = min(8 * throughput.CHUNK_DEFAULT, 8 * config.MIB)
-        self.assertEqual(memory_model.LIBRARY_DEFAULT_BUDGET // reader, 8)
-        self.assertEqual(shapes.PARSE_READER_CAP, {"control": 8, "insert_run": 8})
-        for cap in shapes.PARSE_READER_CAP.values():
+        # (`D83`), and `LocalFileSource::partitions` bills a reader the one
+        # chunk it holds (`D8`): 1 MiB at the shipped chunk, sixty-four
+        # readers of 64 MiB, past the top of the axis. `.xz` is solved against
+        # the stated budget and affords past the axis too.
+        reader = throughput.CHUNK_DEFAULT
+        self.assertGreater(memory_model.LIBRARY_DEFAULT_BUDGET // reader, shapes.PARALLEL_JOBS[-1])
+        self.assertEqual(shapes.PARSE_READER_CAP, {})
+        for cap in self.CAP.values():
             self.assertIn(cap, shapes.PARALLEL_JOBS)
             self.assertLess(cap, shapes.PARALLEL_JOBS[-1])
+
+    def test_an_uncapped_axis_states_no_readers(self):
+        body = render(parallel._parallel_specs())
+        for row in axis_rows(body)[2:]:
+            self.assertNotIn("readers", row)
+        self.assertIn("A plain leg's count is what is asked for", body)
 
     def test_the_insert_leg_is_a_plain_parse_at_every_count(self):
         inp, family, _ = parallel.PARALLEL_INSERT_LEG
@@ -640,7 +658,8 @@ class ParseReaders(unittest.TestCase):
         )
 
     def test_the_rows_above_the_cap_state_it_and_no_others(self):
-        body = render(parallel._parallel_specs())
+        with self._capped():
+            body = render(parallel._parallel_specs())
         rows = axis_rows(body)
         header = [c.strip() for c in rows[0].strip("|").split("|")]
         capped = {
@@ -672,7 +691,7 @@ class ParseReaders(unittest.TestCase):
             # Below it, a shortfall the cells do not state.
             (low, {"arranged_jobs": "1", "arranged_asked": "2"}),
         ):
-            with self.subTest(spec=spec.label, said=said):
+            with self.subTest(spec=spec.label, said=said), self._capped():
                 with self.assertRaises(RuntimeError) as caught:
                     render(specs, {spec.key(parallel.FIGURE): said})
                 self.assertIn(spec.label, str(caught.exception))
@@ -710,21 +729,22 @@ class SubstreamAnnotationLandsOnTheRightColumn(unittest.TestCase):
         ):
             return render(parallel._parallel_specs())
 
-    def test_the_shipped_cap_annotates_the_plain_provider_leg(self):
-        # The plain provider leg is clamped to seven sub-streams once the
-        # span is on its floor, so every one of its annotated cells carries
-        # that count and no other column does. An empty dict annotates nothing
-        # at all, which is what a leg no budget clamps inside the axis gets.
-        body = self._render(cap=parallel.QUERY_SUBSTREAM_CAP)
+    def test_a_cap_annotates_the_plain_provider_leg(self):
+        # A plain provider leg clamped to a count states it in every one of
+        # its annotated cells, and no other column does. The shipped dict is
+        # empty and annotates nothing at all, which is what a leg no budget
+        # clamps inside the axis gets.
+        body = self._render()
         cells = axis_rows(body)
         self.assertTrue(cells)
         annotated = [r for r in cells if "sub-stream" in r]
-        self.assertTrue(annotated, "the shipped cap annotates nothing")
+        self.assertTrue(annotated, "the supplied cap annotates nothing")
         for row in annotated:
             self.assertEqual(row.count("sub-stream"), 1, row)
-            self.assertIn("7 sub-streams", row)
-        with unittest.mock.patch.object(parallel, "QUERY_SUBSTREAM_CAP", {}):
-            empty = self._render(cap={})
+            jobs = int(row.strip("| ").split()[0])
+            self.assertIn(f"{min(jobs, self.CAP['control'])} sub-streams", row)
+        self.assertTrue(any("14 sub-streams" in r for r in annotated), annotated)
+        empty = self._render(cap=parallel.QUERY_SUBSTREAM_CAP)
         for row in (r for r in empty.splitlines() if r.startswith("| ")):
             self.assertNotIn("sub-stream", row)
 

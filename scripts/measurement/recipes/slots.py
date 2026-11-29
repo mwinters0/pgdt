@@ -68,8 +68,8 @@ def slot_recipe(cfg: config.Config) -> str:
     readers stood waiting on average.
 
     **What would falsify D4's seating**, stated before any run: a wait at
-    any count, eight readers and above included (`shapes.PARSE_READER_CAP`,
-    each run's own `scan arrangement` line in its log), is a reader the pool
+    any count, however many readers ran (`shapes.PARSE_READER_CAP`, each
+    run's own `scan arrangement` line in its log), is a reader the pool
     does not seat, `slots_chunk_slots_peak` saying how many it did. At two
     the pool seats every reader, so a wait there is a reader holding more
     than one slot, which

@@ -49,7 +49,7 @@ fn the_pool_keeps_a_buffer_of_the_announced_read_length() {
 /// `held_bytes()` is an upper bound — the number that divides one stated
 /// budget between a source's two pools (`DecodeBudget::apportion`).
 ///
-/// The buffer it refuses is a whole plain partition against a pool whose
+/// The buffer it refuses is a whole plain piece against a pool whose
 /// slot is a chunk: a second read unit, which the plain path does not
 /// allocate, reading its piece [`PartitionRead::Chunked`] instead.
 #[test]
