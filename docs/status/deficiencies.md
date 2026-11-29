@@ -182,8 +182,8 @@ than reading as a phase nobody has sliced.
   `MEMORY_RESERVE` and what is drawn, less what is held the margin cannot
   absorb) on a plain source whatever `--memory` states, so `query`'s sub-stream
   count and batch size are fixed at the number D3 picked to decline block decode
-  on an ordinary `.xz`, only `--chunk-size` moving them. **(c) unowned**; promoted with `KD112`, by the work
-  that settles the provider's split of a plain scan. Detail: `crates/pgdt-query/src/stream/replay/partition.rs`.
+  on an ordinary `.xz`, only `--chunk-size` moving them. **(b) owned by P8**: 8.19.1 carves a replay's
+  span beside a plain reader's cost. Detail: `crates/pgdt-query/src/stream/replay/partition.rs`.
 
 - **KD14** — peak resident set is flat in dump bytes but grows several
   kilobytes per table, about a fifth of it live structure the preamble alone
@@ -397,8 +397,8 @@ than reading as a phase nobody has sliced.
 - **KD112** — the provider splits a plain scan by `target_partitions` on any
   device, never reading the source's recommendation of one, so where one
   reader saturates the device the split buys nothing, and on a rotational one
-  its scattered reads are unread. **(c) unowned**; promoted by a reading of the
-  split cold on the HDD. Detail: `crates/datafusion-pgdump/src/table.rs`.
+  its scattered reads are unread. **(c) unowned**; promoted by `M327`'s reading
+  of the split cold on the HDD. Detail: `crates/datafusion-pgdump/src/table.rs`.
 
 - **KD133** — two concatenated dumps of one database name resolve every block
   against the first's DDL, so a column the second retyped is typed as the

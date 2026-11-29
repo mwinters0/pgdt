@@ -956,16 +956,14 @@ What it inherits:
   shrinking this phase, is
   [`roadmap-P22-third-tunable-inbox.md`](roadmap-P22-third-tunable-inbox.md).
 - **`KD32` and `KD25`**, both the same seam from the other end — a stated
-  allowance is inert on a plain source. `KD25` is owned by P8's slice 8.19.1;
-  `KD32` is `(c) unowned`, and whether this phase is its destination is part
-  of specifying it, a `(b)` owner having to exist before an entry may name it.
+  allowance is inert on a plain source. Both are owned by P8's slice 8.19.1,
+  which carves a plain budget and a replay's span beside it.
 - **`decisions.md`, "D83"** (the typed number bounds the process, the budget
   the pools) and **"D3"** (the reserve is a subtraction, not a fraction).
 
 What it must decide: whether the new number is statistics-only or a second
-allowance the other consumers also read; what an unset one derives, given that
-today's derivation is what every figure was taken against; and whether the
-plain-source inertness `KD32` names is fixed by the same change or stays.
+allowance the other consumers also read; and what an unset one derives, given
+that today's derivation is what every figure was taken against.
 
 ## P21 — Statistics gathered by a query
 

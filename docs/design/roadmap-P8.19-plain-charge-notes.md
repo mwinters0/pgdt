@@ -3,9 +3,9 @@
 Slice 8.19 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), row 19, split:
 this slice is its first half, the bill; the second, a plain source
 recommending what a reader costs so `--memory` carves a plain budget, is
-`8.19.1`, which waits on the decision STATUS's "Decisions worth another look"
-names ([2026-11-29](../status/history/2026-11-29.md), "8.19 split: the bill
-landed, the recommendation waits").
+`8.19.1`, its replay's carve holding the span beside that cost
+([2026-11-29](../status/history/2026-11-29.md), "Decisions reviewed: `8.19`'s
+split and the plain provider's count").
 
 ## What landed
 

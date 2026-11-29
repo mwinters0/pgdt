@@ -597,10 +597,15 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     apart from the charge as D8 sizes a boundaried source's, and a cost a
     reader recommended, so `--memory` carves a plain budget as it does a
     compressed one, the lending the `KD25` marker names (D162, D163)
-    settled with it. `KD32` is not this slice's target, and is struck by it
-    if the change removes it
+    settled with it. **A replay's carve holds the span its sub-streams pin**:
+    the count solved with the span at the read chunk, the budget rising
+    toward the stated span at that count within the cap and the margin, D84
+    carried into the carve at both front ends, the span an
+    `ArrangementRequest` term a `Table` term answers as it answers
+    `line_charge`, so `KD32` is struck by it
     ([2026-11-29](../status/history/2026-11-29.md), "Decisions reviewed:
-    `8.15`'s grilling").
+    `8.15`'s grilling", and "Decisions reviewed: `8.19`'s split and the
+    plain provider's count").
 20. **An unstated `--jobs` read on every device**, admitted after the spec
     and taken after 15: `parallel-scan-throughput` given a row stating no
     `--jobs` in every `parse` column, warm and cold on the NVMe, the SATA SSD

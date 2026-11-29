@@ -149,7 +149,7 @@ holds each row's contract.
 - [x] **8.18** A plain chunk pool seating its readers (`KD202`, struck): the plain source's chunk pool follows the readers still reading, `POOL_DEPTH` its floor, as the block pool's does, and a parked reader's slot comes off it (`Seats`, `LocalFileSource::hint_parallelism` and `hint_parked`, D4, D162); `measure.py --slot-recipe` re-read at `1e2b3a65` finds no acquisition waiting at any count, filed in [`measurements.md`](../design/measurements.md), "What a second scan worker buys, and where the plain path stops"; the plain source's bill left to `8.15` — [notes](../design/roadmap-P8.18-pool-seats-notes.md)
 - [x] **8.17** A run's pieces read cold on the SATA SSD and the HDD: `parallel-scan-throughput`'s `INSERT` `parse` cold on the SATA SSD (`cold-parallel`) and the HDD (`cold-hdd-parallel`, `PGDT_MEASURE_HDD_DIR`) at `PARALLEL_COLD_JOBS`, every cold column beside a `dd` floor of its file on its device in the sitting (`scripts/measurement/figures/parallel.py`); the figure taken at `f1f2862c` and folded into [`measurements.md`](../design/measurements.md), "What a second scan worker buys, and where the plain path stops" — the warm `INSERT` column past four moving on `8.18`'s pool to the eight readers the plain bill affords, four workers short of the SATA floor, and on the HDD four losing to one — [notes](../design/roadmap-P8.17-pieces-cold-notes.md)
 - [x] **8.19** A plain reader billed what it holds (`KD25`'s first half): the plain source's charge a reader the one chunk it holds, its window's pieces still `PLAIN_PARTITION_CHUNKS` chunks wide and stated apart (`Partitioning::anywhere`, D8), so the warm `INSERT` column's stop at eight readers is no longer set by a bill; the harness's `PARSE_READER_CAP` and `QUERY_SUBSTREAM_CAP` emptied — [notes](../design/roadmap-P8.19-plain-charge-notes.md)
-- [ ] **8.19.1** A plain source recommending what a reader costs (`KD25`): `--memory` carving a plain budget as a compressed one's, a park credited the chunk its seat gives back (D162, D163), and a replay's carve holding the span its sub-streams pin beside that cost, or not — waiting on "Decisions worth another look"
+- [ ] **8.19.1** A plain source recommending what a reader costs (`KD25`): `--memory` carving a plain budget as a compressed one's, a park credited the chunk and span its seat gives back (D162, D163), and a replay's carve holding the span its sub-streams pin beside that cost, the count solved at the chunk floor and the budget rising toward the stated span (D84; `KD32`, struck by it); before `8.15` (the P8 spec's row 19)
 - [ ] **8.15** What a parse that states no `--jobs` reads a block at, narrowing `KD9` to a run's cost a byte: a plain source recommending a ceiling, the CPU quota, that the mapping pass's interior split probes up to from one, a window read wider kept only where its rate rises past a margin, the width carried across the pass; the margin and the window read off the probe's own per-window measurements; a compressed source keeping D2's count and a query's replay the floor; the probe's choice stated by `scan arrangement`, the closing status, the manual and `--jobs` help (the P8 spec's row 15)
 - [ ] **8.20** An unstated `--jobs` read on every device: `parallel-scan-throughput` given a row stating no `--jobs` in every `parse` column, warm and cold on the NVMe, the SATA SSD and the HDD, each cell held to its column's best stated row, `KD9`'s narrowing read off it; on the maintainer's quiet machine
 
@@ -183,32 +183,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **`8.19` split; what a replay's carve holds once a plain source recommends a
-  reader's cost.** The call: `8.19` landed the bill alone, a reader charged
-  its one chunk, and its second half — a recommendation, so `--memory` carves
-  a plain budget — is `8.19.1`, unbuilt. Why: `Parallelism::fit` hands a
-  recommending source the budget its count spends, `memory.at(n)`
-  (`crates/pgdt-io/src/parallelism.rs`), which for a plain source would be
-  `n` chunks; but `plan_partitions` adds `max_source_span` to a
-  `RetainedUnit::ReadChunk` source's charge (`crates/pgdt-query/src/stream/replay/partition.rs`)
-  and the carve never sees it, so every plain replay above one sub-stream
-  would narrow its span to the chunk (D84) and seat half its count, its notes
-  offering a larger allowance that raises nothing. A compressed source escapes
-  both: its block path retains by the partition, and its budget dwarfs the
-  chunk pool. The decision: whether a replay's request adds its span to the
-  recommendation at both front ends (`pgdt`'s `Discovered::resolve_carving`,
-  the provider's `ScanBudget::draw`, from a `Table` term as
-  `line_charge` is), which strikes `KD32` with it — recommended — or the
-  recommendation is the mapping pass's alone and a replay keeps
-  `DEFAULT_MEMORY_BUDGET`, `KD32` staying. Reconsidering changes `8.19.1`'s
-  scope, and whether it precedes `8.15`, whose ceiling `8.19`'s bill alone
-  already frees.
-- **`8.19` lifts a plain provider scan from seven sub-streams to its
-  `target_partitions`.** The call: landed without `KD112`'s fix, the provider
-  still asking `target_partitions` of a plain source on any device. Why: the
-  seven was the eight-chunk bill against the default budget, never a choice,
-  and the grilling settled the bill; a plain scan now seats every count up to
-  32 under the default budget (`figures.parallel.QUERY_SUBSTREAM_CAP`'s
-  derivation). Reconsidering promotes `KD112` into P8 — `pgdt sql` stating a
-  plain source's recommendation, or the session's count kept — before a
-  plain provider scan reaches an HDD at 24 sub-streams unread.
