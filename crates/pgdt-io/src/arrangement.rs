@@ -348,6 +348,14 @@ impl Arrangement {
                 let holds = leaves.saturating_sub(beside.saturating_sub(retained));
                 let floor = Floor { holds, beside, allowance: bytes };
                 // A parked reader gives back its charge and its batch's span.
+                // Deficiency register: `deficiency: KD204` — a replay's
+                // sub-stream parks keeping its batch, its views re-owned
+                // (`RowBatcher::own_views`), so it frees the chunks they
+                // pinned and keeps the copies, which on a text-heavy table
+                // near its span are close to the span; the term credits the
+                // whole span, and the ledger lends what the parked kept.
+                // **(b) owned by P8**: a park credited its term less what it
+                // kept, measured as it parks.
                 let lent = worker_memory
                     .filter(|memory| !memory.is_zero())
                     .map(|memory| memory.plus_per_worker(span.derived(memory, parallelism)));

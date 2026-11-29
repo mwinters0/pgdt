@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD203 -->
+rather than being deleted. <!-- deficiency-watermark: KD204 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -673,3 +673,10 @@ than reading as a phase nobody has sliced.
   to three chunks a run. **(c) unowned**; promoted by a chunk large beside a
   ledger's room, or a phase reworking the pool's depth. Detail:
   `crates/pgdt-io/src/source/local.rs`.
+
+- **KD204** — a replay's sub-stream parking keeps its batch's re-owned
+  values, up to nearly its span on a text-heavy table, while the ledger
+  lends the whole span its carved term credits, so a line can be admitted
+  past the room by what the parked sub-streams kept. **(b) owned by P8**:
+  `8.19.2` credits a park its term less what it kept, measured as it parks.
+  Detail: `crates/pgdt-io/src/arrangement.rs`.

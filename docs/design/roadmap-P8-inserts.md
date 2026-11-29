@@ -605,7 +605,11 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     `line_charge`, so `KD32` is struck by it
     ([2026-11-29](../status/history/2026-11-29.md), "Decisions reviewed:
     `8.15`'s grilling", and "Decisions reviewed: `8.19`'s split and the
-    plain provider's count").
+    plain provider's count"). **A parked sub-stream is credited what it
+    frees**: its carved term less what its batch keeps, its views re-owned,
+    measured as it parks, so the span it lends is never the values it holds
+    (`KD204`, `8.19.2`; [2026-11-29](../status/history/2026-11-29.md),
+    "Decisions reviewed: a parked sub-stream's credit").
 20. **An unstated `--jobs` read on every device**, admitted after the spec
     and taken after 15: `parallel-scan-throughput` given a row stating no
     `--jobs` in every `parse` column, warm and cold on the NVMe, the SATA SSD
