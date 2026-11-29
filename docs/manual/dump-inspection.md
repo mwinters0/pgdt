@@ -1339,8 +1339,14 @@ performance number only as a measurement taken under its own stated apparatus
 machine and disk happened to be doing at the time, not something to quote as
 a benchmark.
 
-There is no flag yet to raise, lower, or silence this output — a `-vvv` and a
-`--quiet` are on the list, unallocated.
+**`PGDT_LOG` filters it.** The variable takes `tracing`'s target
+directives, comma-separated: a bare level replaces `INFO` for everything, and
+`<target>=<level>` raises or lowers one target, a module path of pgdt's or a
+dependency's crate name. `PGDT_LOG=warn` keeps the warnings and drops the
+progress lines; `PGDT_LOG=object_store=debug` adds what the HTTP client does
+while reading a dump over HTTP. A value that does not parse is ignored, with
+one warning saying so. `pgdt sql` does not read it. There is no flag yet to do
+either — a `-vvv` and a `--quiet` are on the list, unallocated.
 
 ## `info`: reporting what is known
 

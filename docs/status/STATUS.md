@@ -187,14 +187,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **`8.15`: the probe is read through an environment variable, `PGDT_LOG`**,
-  in `tracing_subscriber`'s `Targets` syntax, added to the status output's
-  `INFO` (D200), and the manual does not name it. The spec settled that the
-  instrument is a `debug` event a window in the shipped build which the
-  harness reads, not how a run raises it; a variable reaches every
-  subcommand but `sql` without a flag the "two tunables" rule would have to
-  classify (`crates/pgdt/src/tests.rs`), and the harness already passes a
-  leg's environment (`RunSpec.env`). Reconsidering changes the switch — a
-  hidden flag, or a fixed variable naming the probe alone rather than any
-  target — and whether the manual documents it; `8.15.1`'s harness reads
-  whichever it is.

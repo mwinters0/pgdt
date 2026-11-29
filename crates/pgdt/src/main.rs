@@ -81,11 +81,11 @@ enum Command {
 /// for `parse`, `info` and `query` alike, with no terminal detection
 /// (`docs/design/decisions.md`, "D64").
 ///
-/// One level, `INFO`, and no flag to raise or lower it — `-vvv` and
-/// `--quiet` are deferred and unallocated. RFC3339 timestamps
-/// (`UtcTime::rfc_3339`) match the koji orchestrator's logs. No ANSI color,
-/// and stderr rather than stdout, which carries `query`'s row data. What
-/// [`STATUS_DIRECTIVES`] states is added to it ([`status_filter`]).
+/// `INFO`, filtered by target through [`STATUS_DIRECTIVES`]
+/// ([`status_filter`]), and no flag to raise or lower it — `-vvv` and
+/// `--quiet` are unallocated. RFC3339 timestamps (`UtcTime::rfc_3339`) match
+/// the koji orchestrator's logs. No ANSI color, and stderr rather than
+/// stdout, which carries `query`'s row data.
 fn init_status_output() {
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
@@ -105,10 +105,10 @@ fn init_status_output() {
     }
 }
 
-/// **The variable whose directives raise a target past `INFO`**: the probe's
-/// windows, `pgdt::probe=debug`, being what a measurement reads
-/// (`docs/design/decisions.md`, "D200"). Not a verbosity flag: an
-/// instrument's switch, in `tracing_subscriber`'s `Targets` syntax.
+/// **The variable whose `Targets` directives filter the status output**,
+/// raising a target or lowering them all; the probe's windows,
+/// `pgdt::probe=debug`, are what a measurement reads through it
+/// (`docs/design/decisions.md`, "D200").
 const STATUS_DIRECTIVES: &str = "PGDT_LOG";
 
 /// **What the status output admits**: `INFO` and above from every target,

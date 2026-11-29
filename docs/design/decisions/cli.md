@@ -47,10 +47,13 @@ suffix, as `query --filter`'s keeps its grammar. Rejected: `long_help` per flag;
 suffix (past the page: an embedder's `Args` without `next_line_help` prints help a word to a line); `OPTION` for
 `SUFFIX`, which `STORED AS PGDUMP`'s `OPTIONS` means.
 
-### D200 `PGDT_LOG` raises a target past `INFO`; the probe's windows are read through it
-The status output admits `tracing_subscriber`'s `Targets` directives from `PGDT_LOG` beside `INFO`, and the interior
-split's probe says each window it dispatches at `debug` under `pgdt::probe`: its width, pieces, bytes, duration and
-whether it closes its block. So the shipped build, the one a figure times, measures what a width delivers a window at a
-time. Rejected: an `introspect` build's count, never timed; timing from the harness, which sees whole runs and no
-window; the events at `info`, a line a window on every parse; a verbosity flag, deferred (D64). Code: `pgdt`'s
+### D200 `PGDT_LOG` filters the status output by target; the probe's windows are read through it
+The status output admits `tracing_subscriber`'s `Targets` directives from `PGDT_LOG`, added to `INFO` and a default
+level it states replacing it, so one variable raises a target or lowers them all; the interior split's probe says each
+window it dispatches at `debug` under `pgdt::probe`: its width, pieces, bytes, duration and whether it closes its
+block. So the shipped build, the one a figure times, measures what a width delivers a window at a time, and a
+dependency's events are a directive away. Rejected: an `introspect` build's count, never timed; timing from the
+harness, which sees whole runs and no window; the events at `info`, a line a window on every parse; a variable naming
+the probe alone, a switch per instrument; a hidden flag, which a wrapper owning a run's environment and not its argv
+cannot reach; refusing a stated default, so it only raises. A verbosity flag stays unallocated. Code: `pgdt`'s
 `status_filter`, `interior/width.rs`. Evidence: `status_output.rs`, `pgdt-mapping`'s `tests/probe.rs`.

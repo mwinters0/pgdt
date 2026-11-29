@@ -194,7 +194,7 @@ are `docs/process.md`, "The decision register".
 - **D64** An omitted `--jobs` asks the source; provenance is the CLI's fact
 - **D66** Output of what `pg_dump` writes is byte-identical whether typing is on or off, but for a value its type cannot hold or an `escape` `bytea`
 - **D67** `--json` is the internal struct; a flag's help is its doc comment
-- **D200** `PGDT_LOG` raises a target past `INFO`; the probe's windows are read through it
+- **D200** `PGDT_LOG` filters the status output by target; the probe's windows are read through it
 
 ## Layering
 [`decisions/layering.md`](decisions/layering.md)

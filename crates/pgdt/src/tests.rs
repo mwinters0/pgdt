@@ -171,7 +171,7 @@ fn the_two_tunables_rule_skips_sql_alone() {
     }
 }
 
-/// **`PGDT_LOG` raises what it names and nothing else**: unset or empty,
+/// **`PGDT_LOG` moves what it names and nothing else**: unset or empty,
 /// `INFO` from every target; naming the probe at `debug`, its windows and
 /// still `INFO` elsewhere; a default it states replacing `INFO`; and a
 /// directive that does not parse leaving `INFO` alone, answered.
