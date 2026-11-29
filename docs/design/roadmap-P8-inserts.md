@@ -436,6 +436,14 @@ recognising runs and the replay reading them with a second, run-only reader.
   folded, a run's beside a `COPY` block's, the fold being the scanner's own
   rules; **pgdt-mapping** — `interior/`: the split, the dispatch, the settle
   and the re-read, for either shape.
+- **pgdt-io** — `source.rs` and `arrangement.rs`, under "Memory and
+  parallelism": a source's recommendation as a ceiling to probe up to from
+  one, beside the count it already answers, and the `Jobs` it resolves to.
+  **pgdt-mapping** — `interior/width.rs`: the probe, a controller handed each
+  window's bytes and duration by the dispatch and answering the next width,
+  holding no clock; the readers above the width parked as D162's are, their
+  seats off. **pgdt** — `parallel.rs`: the ceiling and the probe on the
+  `scan arrangement` line, the widths settled in the pass's closing status.
 - **The record and the scripts**: the statement bound in
   `postgres-invariants.md`; the flag sets in `generate_fixtures.py`, the
   `INSERT` forms in `emitter_register.py`.
@@ -513,9 +521,42 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     refutes, so such a parse reads every run serially, short of the target
     ("A run is held to the device-bound target"). D7 leaves whether to cut to
     the caller, so a run and a `COPY` block may be answered apart; grilled
-    with 7's readings in hand
-    ([2026-11-28](../status/history/2026-11-28.md), "Decisions reviewed:
-    `8.7.6`'s instrument").
+    with 7's, 16's and 17's readings in hand, and taken after 19. **Whether
+    an unstated `--jobs` splits a run is decided from what the run's own read
+    observes, never from the device's name** (D10's refusal kept): no fixed
+    count suits every device read, four gaining on the NVMe and the SATA SSD
+    and losing to one on the HDD. **The signal is a rate probe**: a window
+    of pieces read wider is kept only where the bytes it delivers a second
+    rise past a margin, so the decision measures what it decides. **It
+    reaches a `COPY` block as it reaches a run**, one mechanism, and **widens
+    at most to the CPU quota the budget affords**, four being the tuning
+    baseline and never the ceiling. **A plain source alone is probed**, a
+    local compressed one keeping D2's count, whose `.xz` column dips at two
+    before it gains. **A source's recommendation gains a second shape, a
+    ceiling to probe up to from one**, which the plain source answers at
+    the quota; the mapping pass's interior split probes, and a reader
+    planning before it reads, a query's replay, takes the floor, so
+    `pgdt query` over plain is unchanged (`KD57`). **The settled width
+    carries across the pass**, each block entered at it and probed a step
+    wider and narrower where it holds the windows, a smaller one read at
+    it. **The margin and the window are read off an instrument**, each
+    window's rate at a fixed width warm and cold on each device, never
+    picked. Held by tests over a source of injected read delays, a
+    device-bound one settling at one and a CPU-bound one widening, and the
+    parallel map still held to the serial one; the instrument and the
+    reading setting both constants are this slice's, and 20 the figure
+    judging them. **The instrument is the shipped build's probe reporting
+    what it measured**, a `debug` event a window, which the harness reads;
+    at a stated `--jobs` the probe measures and never steers, so each fixed
+    width's dispersion is read as the margin must beat it. **A parse says
+    what the probe chose**: the ceiling on its `scan arrangement` line, the
+    widths settled in its closing status, and the manual's and `--jobs`
+    help's account of an unstated `--jobs` over a plain file. **It narrows `KD9` rather than striking
+    it**: the default's part closes, and a run costing more a byte to parse
+    than the NVMe delivers at the count an allocation affords stays,
+    unowned, with what would promote it named
+    ([2026-11-29](../status/history/2026-11-29.md), "Decisions reviewed:
+    `8.15`'s grilling").
 16. **The four-worker ceiling attributed**, admitted after the spec and
     taken after 7, before 17: an `introspect` count of each reader's waits
     for a chunk-pool slot (`KD202`) over the `INSERT` shape read in pieces at
@@ -547,3 +588,25 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     on this slice's commit, finds no acquisition waiting at eight readers;
     the bill (`KD25`) is left to 15's grilling
     ([2026-11-28](../status/history/2026-11-28.md), "Decisions reviewed: the plain chunk pool seats its readers").
+19. **A plain reader billed what it holds**, admitted after the spec and
+    taken before 15: the plain source bills `PLAIN_PARTITION_CHUNKS` chunks a
+    reader where it holds one (`KD25`), and that charge alone stops 17's warm
+    `INSERT` column at eight readers, so 15's default is not fitted to it. Its
+    promoting reading, a parallel plain scan on a real device, is 17's.
+    **Both halves of `KD25` close**: a reader billed one chunk, the cut sized
+    apart from the charge as D8 sizes a boundaried source's, and a cost a
+    reader recommended, so `--memory` carves a plain budget as it does a
+    compressed one, the lending the `KD25` marker names (D162, D163)
+    settled with it. `KD32` is not this slice's target, and is struck by it
+    if the change removes it
+    ([2026-11-29](../status/history/2026-11-29.md), "Decisions reviewed:
+    `8.15`'s grilling").
+20. **An unstated `--jobs` read on every device**, admitted after the spec
+    and taken after 15: `parallel-scan-throughput` given a row stating no
+    `--jobs` in every `parse` column, warm and cold on the NVMe, the SATA SSD
+    and the HDD, `INSERT` and `COPY`, each cell held to its column's best
+    stated row — within its range where that is above one, within the
+    one-worker range on the HDD — the reading `KD9`'s narrowing is read off;
+    it waits for the maintainer's quiet machine as 17's did
+    ([2026-11-29](../status/history/2026-11-29.md), "Decisions reviewed:
+    `8.15`'s grilling").

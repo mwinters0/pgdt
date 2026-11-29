@@ -105,7 +105,8 @@ than reading as a phase nobody has sliced.
   reader, the one a plain file's unstated `--jobs` gives it (D2), though its
   pieces gain on several up to the eight readers a plain parse seats, and
   four lose to one on the HDD (`parallel-scan-throughput`).
-  **(b) owned by P8**: 8.15 decides what an unstated `--jobs` reads a run at.
+  **(b) owned by P8**: 8.15 decides what an unstated `--jobs` reads a run at
+  and 8.20 reads it on every device, leaving a run's cost a byte.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
 
 - **KD10** — a column whose declared type this build models no comparison for
@@ -166,8 +167,8 @@ than reading as a phase nobody has sliced.
   capped at `POOL_MAX_BYTES`, where the path holds one chunk a reader,
   and recommends no per-reader memory at all, so plain readers are bounded by
   a charge describing nothing held, and above a budget of that bill times
-  `jobs` not at all. **(c) unowned**; promoted by a reading of a parallel
-  plain scan on a real device, which is that path's own reopening condition.
+  `jobs` not at all. **(b) owned by P8**: 8.19 bills a plain reader what it
+  holds, before an unstated `--jobs` is fitted to it.
   Detail: `crates/pgdt-io/src/source/local.rs`.
 
 - **KD26** — no charge bills a compressed source's index — an `.xz` seek
@@ -183,8 +184,8 @@ than reading as a phase nobody has sliced.
   `MEMORY_RESERVE` and what is drawn, less what is held the margin cannot
   absorb) on a plain source whatever `--memory` states, so `query`'s sub-stream
   count and batch size are fixed at the number D3 picked to decline block decode
-  on an ordinary `.xz`, only `--chunk-size` moving them. **(c) unowned**; promoted with `KD25` by a parallel plain scan read on a
-  real device. Detail: `crates/pgdt-query/src/stream/replay/partition.rs`.
+  on an ordinary `.xz`, only `--chunk-size` moving them. **(c) unowned**; promoted with `KD112`, by the work
+  that settles the provider's split of a plain scan. Detail: `crates/pgdt-query/src/stream/replay/partition.rs`.
 
 - **KD14** — peak resident set is flat in dump bytes but grows several
   kilobytes per table, about a fifth of it live structure the preamble alone
