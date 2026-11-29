@@ -381,17 +381,19 @@ pub struct Drawing<'a> {
     holder: &'a mut Holder,
     charge: &'a (dyn Fn(u64) -> u64 + Sync),
     parks: bool,
+    /// What its reader keeps while parked ([`keeping`](Self::keeping)).
+    kept: u64,
 }
 
 impl<'a> Drawing<'a> {
     /// `holder`'s draws, charged the bytes held alone.
     pub fn held(holder: &'a mut Holder) -> Self {
-        Self { holder, charge: &held_alone, parks: false }
+        Self { holder, charge: &held_alone, parks: false, kept: 0 }
     }
 
     /// `holder`'s draws, charged `charge` of the bytes held.
     pub fn charged(holder: &'a mut Holder, charge: &'a (dyn Fn(u64) -> u64 + Sync)) -> Self {
-        Self { holder, charge, parks: false }
+        Self { holder, charge, parks: false, kept: 0 }
     }
 
     /// These draws, their reader standing where it reads before each and
@@ -400,6 +402,14 @@ impl<'a> Drawing<'a> {
     /// (`docs/design/decisions.md`, "D163").
     pub fn parking(self) -> Self {
         Self { parks: true, ..self }
+    }
+
+    /// These draws [`parking`](Self::parking), their reader keeping `kept`
+    /// bytes while parked — a replay's batch, its views re-owned — which
+    /// come off what its park gives back (`Holder::park`,
+    /// `docs/design/decisions.md`, "D163").
+    pub fn keeping(self, kept: u64) -> Self {
+        Self { parks: true, kept, ..self }
     }
 }
 
@@ -471,11 +481,11 @@ pub async fn draw_absorbing(
     fold: Option<&mut (dyn FieldFold + '_)>,
     excess: Option<Excess>,
 ) -> Result<()> {
-    let Drawing { holder, charge: charged, parks } = drawing;
+    let Drawing { holder, charge: charged, parks, kept } = drawing;
     if parks && holder.stand(read_pos) {
         let len = chunk.len();
         *chunk = Bytes::new();
-        holder.park(source).await;
+        holder.park(source, kept).await;
         if len > 0 {
             *chunk = source.read_range(read_pos, len).await?;
         }

@@ -284,8 +284,9 @@ impl Arrangement {
     /// at its floor, the budget rising toward its ceiling at that count, and
     /// what one reader leaves its line is short of that reader's span. A
     /// parked reader is credited its source's charge and the span the budget
-    /// pays it beside that ([`BatchSpan::derived`]), both given back as it
-    /// parks (`docs/design/decisions.md`, "D84", "D162", "D163").
+    /// pays it beside that ([`BatchSpan::derived`]), less what its batch keeps
+    /// as it parks ([`Holder::park`](crate::Holder::park))
+    /// (`docs/design/decisions.md`, "D84", "D162", "D163").
     pub fn resolve(allowance: &Allowance, request: ArrangementRequest) -> Self {
         let ArrangementRequest {
             jobs,
@@ -347,19 +348,11 @@ impl Arrangement {
                     .max(room);
                 let holds = leaves.saturating_sub(beside.saturating_sub(retained));
                 let floor = Floor { holds, beside, allowance: bytes };
-                // A parked reader gives back its charge and its batch's span.
-                // Deficiency register: `deficiency: KD204` — a replay's
-                // sub-stream parks keeping its batch, its views re-owned
-                // (`RowBatcher::own_views`), so it frees the chunks they
-                // pinned and keeps the copies, which on a text-heavy table
-                // near its span are close to the span; the term credits the
-                // whole span, and the ledger lends what the parked kept.
-                // **(b) owned by P8**: a park credited its term less what it
-                // kept, measured as it parks.
-                let lent = worker_memory
-                    .filter(|memory| !memory.is_zero())
-                    .map(|memory| memory.plus_per_worker(span.derived(memory, parallelism)));
-                let ledger = Ledger::limited(room, floor, Terms::of(parallelism, lent));
+                // A parked reader gives back its charge and its batch's span,
+                // less what its batch keeps (`Holder::park`, "D163").
+                let batch = worker_memory.map_or(0, |memory| span.derived(memory, parallelism));
+                let terms = Terms::of(parallelism, worker_memory, batch);
+                let ledger = Ledger::limited(room, floor, terms);
                 ledger.draw_statistics(held);
                 ledger
             }

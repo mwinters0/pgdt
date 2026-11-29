@@ -4,7 +4,8 @@
 //! (`docs/design/decisions.md`, "D163").
 //!
 //! The ledger decides when parks are needed and how many ([`Terms`]); this
-//! keeps where each reader last stood and which are asked and parked
+//! keeps where each reader last stood, which are asked and parked, and what
+//! each parked one keeps, so what they give back is measured, not scheduled
 //! ([`Readers`]). **The readers asked are those reading later in the file
 //! than the earliest line**, holding no line and waiting on none — a reader
 //! whose line waits reads nothing already, nor does one standing aside at a
@@ -29,25 +30,36 @@ use crate::parallelism::{Parallelism, WorkerMemory};
 /// what one reader leaves (`docs/design/decisions.md`, "D161") — already
 /// holds beside every reader. A plain file states the chunk a reader holds,
 /// which its seat gives back as it parks, and a replay's sub-stream the span
-/// its batch pinned beside it (`ArrangementRequest::span`, "D162", "D163").
+/// its batch pinned beside it (`ArrangementRequest::span`, "D162", "D163"),
+/// **less what its batch keeps** ([`Readers::returned`]): these are what the
+/// parks are scheduled to give back, the bound on what they do.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Terms(pub(super) Vec<u64>);
+pub(crate) struct Terms {
+    /// What each count of parked readers gives back, by the count.
+    pub(super) falls: Vec<u64>,
+    /// The span each reader's term holds for its batch: the most a parked
+    /// reader's batch keeps takes off its credit.
+    pub(super) batch: u64,
+}
 
 impl Terms {
     /// What parking gives back under `parallelism`, carved for readers each
-    /// holding `memory`; nothing for one reader, which is never parked.
-    pub(crate) fn of(parallelism: Parallelism, memory: Option<WorkerMemory>) -> Self {
+    /// holding `memory` and a batch of `batch` beside it; nothing for one
+    /// reader, which is never parked.
+    pub(crate) fn of(parallelism: Parallelism, memory: Option<WorkerMemory>, batch: u64) -> Self {
         let Some(memory) = memory.filter(|memory| !memory.is_zero()) else {
             return Self::default();
         };
+        let memory = memory.plus_per_worker(batch);
         let (jobs, budget) = (parallelism.jobs(), parallelism.budget_bytes());
         let holds = |reading: usize| memory.at(reading).min(budget);
-        Self((0..jobs).map(|parked| holds(jobs) - holds(jobs - parked)).collect())
+        let falls = (0..jobs).map(|parked| holds(jobs) - holds(jobs - parked)).collect();
+        Self { falls, batch }
     }
 
-    /// What `parked` readers give back.
+    /// What `parked` readers are scheduled to give back.
     pub(super) fn of_parked(&self, parked: usize) -> u64 {
-        self.0.get(parked).or(self.0.last()).copied().unwrap_or(0)
+        self.falls.get(parked).or(self.falls.last()).copied().unwrap_or(0)
     }
 
     /// The fewest readers whose parking gives back `short` bytes, or as many
@@ -56,7 +68,7 @@ impl Terms {
         let short = short.min(self.of_parked(usize::MAX));
         match short {
             0 => 0,
-            short => self.0.iter().position(|&back| back >= short).unwrap_or(0),
+            short => self.falls.iter().position(|&back| back >= short).unwrap_or(0),
         }
     }
 }
@@ -73,6 +85,9 @@ struct Reader {
     parked: bool,
     /// What wakes it, while it is parked.
     waker: Option<Waker>,
+    /// What it keeps while it is parked: a sub-stream's batch, its views
+    /// re-owned.
+    kept: u64,
 }
 
 /// Each live holder's reader, by the holder's identity.
@@ -115,6 +130,19 @@ impl Readers {
         self.0.values().filter(|reader| reader.parked).count()
     }
 
+    /// What the parked readers keep of what `terms` schedules them to give
+    /// back, each taking no more than its batch's term off it.
+    pub(super) fn kept(&self, terms: &Terms) -> u64 {
+        let parked = self.0.values().filter(|reader| reader.parked);
+        parked.map(|reader| reader.kept.min(terms.batch)).sum()
+    }
+
+    /// **What the parked readers give back now**: what `terms` schedules for
+    /// their count, less what they keep (`docs/design/decisions.md`, "D163").
+    pub(super) fn returned(&self, terms: &Terms) -> u64 {
+        terms.of_parked(self.parked()).saturating_sub(self.kept(terms))
+    }
+
     /// Whether every reader asked has parked: none is left reading to wait
     /// on.
     pub(super) fn settled(&self) -> bool {
@@ -155,13 +183,14 @@ impl Readers {
         moved
     }
 
-    /// **The holder `id`'s reader parks, or stays parked, woken by `waker`**
-    /// — `Some(true)` where it parks now, `Some(false)` where it was already
-    /// parked — or `None` where it is not asked, and goes on reading.
-    pub(super) fn park(&mut self, id: u64, waker: &Waker) -> Option<bool> {
+    /// **The holder `id`'s reader parks, or stays parked, woken by `waker`,
+    /// keeping `kept` bytes** — `Some(true)` where it parks now, `Some(false)`
+    /// where it was already parked — or `None` where it is not asked, and
+    /// goes on reading.
+    pub(super) fn park(&mut self, id: u64, waker: &Waker, kept: u64) -> Option<bool> {
         let reader = self.0.get_mut(&id).filter(|reader| reader.asked)?;
         let newly = !reader.parked;
-        reader.parked = true;
+        (reader.parked, reader.kept) = (true, kept);
         if !reader.waker.as_ref().is_some_and(|known| known.will_wake(waker)) {
             reader.waker = Some(waker.clone());
         }
@@ -171,7 +200,7 @@ impl Readers {
     /// The holder `id`'s reader resumes.
     pub(super) fn resume(&mut self, id: u64) {
         if let Some(reader) = self.0.get_mut(&id) {
-            (reader.parked, reader.waker) = (false, None);
+            (reader.parked, reader.waker, reader.kept) = (false, None, 0);
         }
     }
 }

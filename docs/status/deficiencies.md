@@ -673,10 +673,3 @@ than reading as a phase nobody has sliced.
   to three chunks a run. **(c) unowned**; promoted by a chunk large beside a
   ledger's room, or a phase reworking the pool's depth. Detail:
   `crates/pgdt-io/src/source/local.rs`.
-
-- **KD204** — a replay's sub-stream parking keeps its batch's re-owned
-  values, up to nearly its span on a text-heavy table, while the ledger
-  lends the whole span its carved term credits, so a line can be admitted
-  past the room by what the parked sub-streams kept. **(b) owned by P8**:
-  `8.19.2` credits a park its term less what it kept, measured as it parks.
-  Detail: `crates/pgdt-io/src/arrangement.rs`.

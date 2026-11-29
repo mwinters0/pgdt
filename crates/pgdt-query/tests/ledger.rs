@@ -32,8 +32,8 @@ use pgdt_codec::SchemaMode;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::{
-    Admission, Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Extent, Jobs,
-    LocalFileSource, Parallelism, Partitioning, WaitPolicy, WorkerMemory,
+    Admission, Allowance, Arrangement, ArrangementRequest, BatchSpan, ByteRangeSource, Extent,
+    Jobs, LocalFileSource, Parallelism, Partitioning, WaitPolicy, WorkerMemory,
 };
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_query::{Expr, Predicate, PredicateOp, QueryOptions, ScanExtent, Table, TablePartitions};
@@ -795,12 +795,13 @@ async fn a_query_s_partitions_on_a_full_ledger_answer_as_on_an_unlimited_one() {
 /// parked gives that back to the ledger.
 const PARKED_TERM: u64 = 64 << 20;
 
-/// `jobs` workers of `source`'s stated cost under a gibibyte whose room
-/// other scans drew whole: every line a reader holds past its chunk passes
-/// the room, so the earliest, alone, parks the readers after it.
-fn parking(source: &dyn ByteRangeSource, jobs: usize) -> Arrangement {
+/// `jobs` workers of `source`'s stated cost, each pinning a batch of `span`,
+/// under a gibibyte whose room other scans drew whole: every line a reader
+/// holds past its chunk passes the room, so the earliest, alone, parks the
+/// readers after it.
+fn parking(source: &dyn ByteRangeSource, jobs: usize, span: BatchSpan) -> Arrangement {
     let allowance = Allowance::Stated(1 << 30);
-    let stated = ArrangementRequest::of(source, Some(jobs));
+    let stated = ArrangementRequest { span, ..ArrangementRequest::of(source, Some(jobs)) };
     let room = Arrangement::resolve(&allowance, stated).ledger().capacity().unwrap();
     let arrangement =
         Arrangement::resolve(&allowance, ArrangementRequest { drawn: room, ..stated });
@@ -903,7 +904,7 @@ async fn a_query_parking_its_sub_streams_answers_as_on_an_unlimited_ledger() {
                 "{at}: nothing parks unlimited"
             );
 
-            let arrangement = parking(source.as_ref(), JOBS);
+            let arrangement = parking(source.as_ref(), JOBS, BatchSpan::default());
             let ordered =
                 settled.plan(reads(CHUNK), QueryOptions::default(), &arrangement).unwrap();
             cut |= ordered.len() > 1;
@@ -989,6 +990,9 @@ impl ByteRangeSource for Gated {
 /// Rows a parking test's batches are cut at.
 const PARKING_BATCH: usize = 16;
 
+/// The span a parking test's arrangement carves each sub-stream's batch.
+const PARKING_SPAN: u64 = 1 << 20;
+
 /// **A sub-stream asked to park keeps its batch, emitting nothing for the
 /// park, and pins no read chunk while parked** (`docs/design/decisions.md`,
 /// "D162", "D163"): forty rows of `public.t (a <declared>)`, the `n`th
@@ -998,7 +1002,14 @@ const PARKING_BATCH: usize = 16;
 /// its next read without yielding, holding no read but the one before its
 /// park (`KD172`), the line is admitted once it has, and the replay resumes as
 /// the line's draw is returned, its batches those it yields without limit.
-async fn parks_keeping_its_batch(declared: &str, value: fn(usize) -> String, chunk: usize) {
+/// **Its park gives back its term less what its batch keeps**: a whole
+/// number of `long`-byte values, or nothing where `long` is zero.
+async fn parks_keeping_its_batch(
+    declared: &str,
+    value: fn(usize) -> String,
+    chunk: usize,
+    long: u64,
+) {
     let rows: String = (1..=40).map(|row| format!("{}\n", value(row))).collect();
     let before =
         format!("CREATE TABLE public.t (\n    a {declared}\n);\n\nCOPY public.t (a) FROM stdin;\n");
@@ -1021,8 +1032,16 @@ async fn parks_keeping_its_batch(declared: &str, value: fn(usize) -> String, chu
     let reads_held = || source.live.load(Ordering::SeqCst);
     let before_the_stream = reads_held();
 
-    let arrangement = parking(source.as_ref(), 2);
+    let span = BatchSpan::new(chunk as u64, PARKING_SPAN);
+    let arrangement = parking(source.as_ref(), 2, span);
     let ledger = arrangement.ledger();
+    // What one of its two readers' parks is scheduled to give back.
+    let parallelism = arrangement.parallelism();
+    let memory = WorkerMemory::per_worker(PARKED_TERM);
+    let lent = memory.plus_per_worker(span.derived(memory, parallelism));
+    let holds = |readers| lent.at(readers).min(parallelism.budget_bytes());
+    let scheduled = holds(2) - holds(1);
+    assert!(scheduled > PARKED_TERM, "its batch's span is lent beside its chunk");
     let plan = table.plan(reads(chunk), every, &arrangement).unwrap();
     assert_eq!(plan.len(), 1);
     source.open.store(false, Ordering::SeqCst);
@@ -1041,6 +1060,13 @@ async fn parks_keeping_its_batch(declared: &str, value: fn(usize) -> String, chu
         source.open.store(true, Ordering::SeqCst);
         assert!(stream.poll_next_unpin(&mut cx).is_pending(), "it parks, yielding nothing");
         assert_eq!((ledger.parked(), source.parked.now.load(Ordering::SeqCst)), (1, 1));
+        let kept = scheduled - ledger.returned();
+        match long {
+            0 => assert_eq!(kept, 0, "a batch of integers keeps nothing it was lent"),
+            long => {
+                assert!(kept > 0 && kept.is_multiple_of(long), "its batch keeps its values: {kept}")
+            }
+        }
         assert!(
             reads_held() - before_the_stream <= 1,
             "parked, it holds no read but the one before its park: {}",
@@ -1077,13 +1103,13 @@ fn owned(batch: RecordBatch) -> RecordBatch {
 /// [`parks_keeping_its_batch`] over integers, which take no view.
 #[tokio::test]
 async fn a_sub_stream_asked_to_park_keeps_its_batch() {
-    parks_keeping_its_batch("integer", |row| row.to_string(), 4).await;
+    parks_keeping_its_batch("integer", |row| row.to_string(), 4, 0).await;
 }
 
 /// [`parks_keeping_its_batch`] over text past a view's inline twelve bytes,
 /// read in chunks holding several rows whole, so its batch views the reads
-/// it parks between and re-owns them.
+/// it parks between and re-owns them, keeping their nineteen bytes each.
 #[tokio::test]
 async fn a_sub_stream_asked_to_park_re_owns_its_views() {
-    parks_keeping_its_batch("text", |row| format!("the value of row {row:02}"), 64).await;
+    parks_keeping_its_batch("text", |row| format!("the value of row {row:02}"), 64, 19).await;
 }

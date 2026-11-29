@@ -88,7 +88,8 @@ const UNNUMBERED: FileLine = FileLine::FIRST;
 /// emits nothing for it: the batch it holds rows of is kept, its text
 /// columns' views into read chunks re-owned first
 /// ([`RowBatcher::own_views`]), so its batches are cut where an unlimited
-/// ledger's are. It resumes as what passes the room falls, a draw returned or
+/// ledger's are, and what the batch keeps comes off what its park gives back,
+/// a sub-stream more parked where that leaves the excess uncovered. It resumes as what passes the room falls, a draw returned or
 /// statistics freed; it stands aside before every yield, so a caller holding
 /// it back at a batch stalls no line (`docs/design/decisions.md`, "D163").
 // upstream: UF5 -- a plan may hold a yielded batch, and its line's copy, unreserved.
@@ -331,20 +332,20 @@ pub(super) fn replay<'a>(
                 }
                 // A reader asked to park parks holding no read but the one
                 // before it (`KD172`; `docs/design/decisions.md`, "D162"), and
-                // with its batch:
-                // the read chunks its views point into are given up first.
-                let parks = match active.as_mut() {
-                    Some(open) if !open.batcher.is_empty() => {
-                        let asked = holder.stand(chunked.read_pos());
-                        if asked {
-                            open.batcher.own_views(&mut chunks);
-                        }
-                        asked
-                    }
-                    _ => true,
+                // with its batch: the read chunks its views point into are
+                // given up first, and what the batch keeps of them comes off
+                // what the park gives back ("D163").
+                let kept = match active.as_mut() {
+                    Some(open) if !open.batcher.is_empty() => holder
+                        .stand(chunked.read_pos())
+                        .then(|| open.batcher.own_views(&mut chunks)),
+                    _ => Some(0),
                 };
                 let drawing = Drawing::charged(&mut holder, &charge);
-                let drawing = if parks { drawing.parking() } else { drawing };
+                let drawing = match kept {
+                    Some(kept) => drawing.keeping(kept),
+                    None => drawing,
+                };
                 let mut chunk = chunked
                     .next_chunk_folding(source, None, Some(drawing))
                     .await

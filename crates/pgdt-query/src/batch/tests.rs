@@ -492,7 +492,9 @@ fn a_tested_nested_field_is_null_whole_as_walked() {
 /// ([`RowBatcher::own_views`]): a text column viewing a retained chunk
 /// re-owns its values, so the chunk is freed once its read loop releases
 /// it, and the batch reads as it would have, a row pushed after it viewing a
-/// chunk afresh.
+/// chunk afresh. **It answers what it keeps**: its values past a view's
+/// inline twelve bytes, those re-owned before counted again by a later
+/// re-owning, and nothing once it flushes.
 #[test]
 fn a_batch_owning_its_views_holds_no_chunk_and_keeps_its_rows() {
     use std::sync::Arc;
@@ -530,8 +532,9 @@ fn a_batch_owning_its_views_holds_no_chunk_and_keeps_its_rows() {
     }
     chunks.release_through(first.len() as u64);
     assert_eq!(held.load(Ordering::SeqCst), 1, "the batch's views hold the chunk");
-    batcher.own_views(&mut chunks);
+    assert_eq!(batcher.own_views(&mut chunks), 25, "the long value; `short` is inline");
     assert_eq!(held.load(Ordering::SeqCst), 0, "the batch holds no chunk");
+    assert_eq!(batcher.own_views(&mut chunks), 25, "nothing pinned, it keeps the same");
 
     chunks.retain(32, &chunk(second));
     let row = RawRow::validated(std::str::from_utf8(&second[..18]).unwrap());
@@ -539,7 +542,9 @@ fn a_batch_owning_its_views_holds_no_chunk_and_keeps_its_rows() {
     batcher.push_row(0, 32, row, &mut split, &mut chunks).unwrap();
     chunks.release_through(32 + second.len() as u64);
     assert_eq!(held.load(Ordering::SeqCst), 1, "a later row views its chunk");
+    assert_eq!(batcher.own_views(&mut chunks), 25 + 18, "every long value it holds");
     let batch = batcher.flush().unwrap();
+    assert_eq!(batcher.own_views(&mut chunks), 0, "flushed, it keeps nothing");
     let want = ["a value past twelve bytes", "short", "another long value"];
     assert_eq!(rendered(&batch), want.map(|value| Some(value.to_string())));
     drop(batch);

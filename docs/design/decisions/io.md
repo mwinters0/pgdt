@@ -138,14 +138,14 @@ per-worker term bills. Code: `DecodeBudget::hint_parked`, `LocalFileSource::hint
 Evidence: `blocks/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
-A reader stands before absorbing a read, a sub-stream aside as it yields. Where lines and statistics hold past the room,
-the standing readers after the earliest busy line holding and awaiting no line park, latest first, as few as the carve's
-fall covers (`Terms`); a line alone waiting past it is admitted once they have parked or left. They park dropping the
-read in hand (D162, `KD172`), a sub-stream with its batch, views re-owned, resuming as the excess falls. Why: the floor
-is the room and what others free (D161); a park gives back at once, a give-up at its holder's next draw. Rejected:
-admitting it first; parking only behind a line alone; asking a reader whose line waits, which waits on it, or one at a
-yield, unpolled under a merge; emitting its batch, which a consumer may hold; keeping views no carve states (`KD23`);
-never asking one holding rows, admitting a line past the room; crediting an unscaled term (`KD21`). Code:
+Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as
+few as what they return covers: the carve's fall (`Terms`) less what each keeps as it parks, a sub-stream its batch,
+views re-owned; a line alone past it is admitted once they have parked or left. A park drops the read in hand (D162,
+`KD172`). Why: the floor is the room and what others free (D161); a park gives back at once, a give-up at its holder's
+next draw. Rejected: admitting it first; parking only behind a line alone; asking a reader whose line waits, which waits
+on it, or one at a yield, unpolled under a merge; emitting its batch, which a consumer may hold; dropping it, rewinding
+its rows; crediting its span whole, admitting a line past the room, or the chunk alone, parking past need; keeping
+views no carve states (`KD23`); never asking one holding rows; crediting an unscaled term (`KD21`). Code:
 `ledger/park.rs`, `draw_absorbing`, `replay`. Evidence: `ledger/tests.rs`, `tests/ledger.rs`.
 
 ### D4 A budget is solved against a source's cost, never divided by it

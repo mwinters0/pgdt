@@ -31,7 +31,10 @@
 //! **Lines and statistics past the room park the latest readers**
 //! ([`Holder::park`]): the readers later in the file than the earliest line
 //! are asked to park, the latest first, until what their parking gives back
-//! covers the excess, and resume as it falls. Only a line alone is admitted on
+//! covers the excess, and resume as it falls. What a parked reader gives
+//! back is its term less what it keeps, which it says as it parks, so a
+//! reader more is asked where what the parked keep leaves the excess
+//! uncovered. Only a line alone is admitted on
 //! their parking: where no other line holds and the earliest still does not
 //! fit, it is admitted once they have, or once none is left reading to ask
 //! (`docs/design/decisions.md`, "D163").
@@ -197,11 +200,20 @@ impl Ledger {
         self.shared.as_ref().map(|shared| shared.limits.floor)
     }
 
-    /// What `parked` of its readers give back as they park, nothing without
-    /// limit: what a test of the carve reads its credit off.
+    /// What `parked` of its readers give back as they park, keeping
+    /// nothing, nothing without limit: what a test of the carve reads its
+    /// credit off.
     #[cfg(test)]
     pub(crate) fn credit(&self, parked: usize) -> u64 {
         self.shared.as_ref().map_or(0, |shared| shared.limits.terms.of_parked(parked))
+    }
+
+    /// **What its parked readers give back now**: their terms less what
+    /// each keeps ([`Holder::park`]), nothing without limit.
+    pub fn returned(&self) -> u64 {
+        self.shared
+            .as_ref()
+            .map_or(0, |shared| shared.lock().readers.returned(&shared.limits.terms))
     }
 
     /// What its lines and its statistics hold now: zero without limit, which
@@ -415,16 +427,19 @@ impl Holder {
     }
 
     /// **Park its reader until the ledger no longer asks it to**, holding
-    /// no read of `source` meanwhile: the park is announced to `source`
-    /// ([`ParkedReader`]), so its pools give back the reader's share, and a
-    /// line waiting on the park is woken. Returns at once where it is not
-    /// asked — on a limited ledger the park announced and withdrawn, on an
-    /// unlimited one announcing nothing; dropped, the reader resumes (`docs/design/decisions.md`,
-    /// "D163").
-    pub async fn park(&mut self, source: &dyn ByteRangeSource) {
+    /// no read of `source` meanwhile and keeping `kept` bytes of what its
+    /// term was carved for — a sub-stream's batch, its views re-owned —
+    /// which come off what its park gives back: the park is announced to
+    /// `source` ([`ParkedReader`]), so its pools give back the reader's
+    /// share, and a line waiting on the park is woken, a reader more asked
+    /// where what it keeps leaves the excess uncovered. Returns at once where
+    /// it is not asked — on a limited ledger the park announced and withdrawn,
+    /// on an unlimited one announcing nothing; dropped, the reader resumes
+    /// (`docs/design/decisions.md`, "D163").
+    pub async fn park(&mut self, source: &dyn ByteRangeSource, kept: u64) {
         let Some(shared) = self.ledger.shared.clone() else { return };
         let _parked = ParkedReader::park(source);
-        let mut parking = Parking { shared: &shared, id: self.id };
+        let mut parking = Parking { shared: &shared, id: self.id, kept };
         poll_fn(|cx| parking.poll(cx)).await;
     }
 
@@ -448,6 +463,8 @@ impl Holder {
 struct Parking<'a> {
     shared: &'a Shared,
     id: u64,
+    /// What the reader keeps while it is parked.
+    kept: u64,
 }
 
 impl Parking<'_> {
@@ -455,10 +472,12 @@ impl Parking<'_> {
         let mut woken = Vec::new();
         let poll = {
             let mut state = self.shared.lock();
-            match state.readers.park(self.id, cx.waker()) {
-                // What it gave back may admit the line that asked it.
+            match state.readers.park(self.id, cx.waker(), self.kept) {
+                // What it gave back may admit the line that asked it, and
+                // what it kept may ask a reader more.
                 Some(true) => {
                     state.wake_waiters(&mut woken);
+                    state.rebalance(&self.shared.limits, &mut woken);
                     Poll::Pending
                 }
                 Some(false) => Poll::Pending,
@@ -633,12 +652,12 @@ impl State {
     }
 
     /// **Ask the readers after the earliest busy line to park as the lines
-    /// and statistics pass the capacity**, the latest in the file first, and
-    /// let every other reader resume — gathering into `woken` the parked
-    /// readers let go and, where any reader's ask moved, every waiting line —
-    /// and answer what they hold past the capacity, the earliest line's
-    /// waiting charge included where it is alone
-    /// (`docs/design/decisions.md`, "D163").
+    /// and statistics pass the capacity**, the latest in the file first, as
+    /// many as the excess and what the parked keep need, and let every other
+    /// reader resume — gathering into `woken` the parked readers let go and,
+    /// where any reader's ask moved, every waiting line — and answer what
+    /// they hold past the capacity, the earliest line's waiting charge
+    /// included where it is alone (`docs/design/decisions.md`, "D163").
     fn rebalance(&mut self, limits: &Limits, woken: &mut Vec<Waker>) -> u64 {
         let busy = |line: &Line| line.held > 0 || line.wants.is_some();
         let first = self.lines.iter().find(|(_, line)| busy(line));
@@ -652,7 +671,17 @@ impl State {
                 };
                 let holds = self.drawn.saturating_add(self.statistics).saturating_add(waiting);
                 let short = holds.saturating_sub(limits.capacity);
-                (short, start, limits.terms.parks_for(short))
+                // What the parked keep is short of their schedule, which a
+                // reader more parked covers, `Terms` the bound; nothing past
+                // the capacity asks none.
+                let parks = match short {
+                    0 => 0,
+                    short => {
+                        let kept = self.readers.kept(&limits.terms);
+                        limits.terms.parks_for(short.saturating_add(kept))
+                    }
+                };
+                (short, start, parks)
             }
         };
         // The line's own reader, and every reader whose line holds or waits.
@@ -665,11 +694,11 @@ impl State {
     }
 
     /// Whether the line alone past the capacity may be admitted: what the
-    /// parked readers give back covers it, or every reader asked has parked,
-    /// none being left to ask.
+    /// parked readers give back, less what they keep, covers it, or every
+    /// reader asked has parked, none being left to ask.
     fn parked_enough(&mut self, limits: &Limits, woken: &mut Vec<Waker>) -> bool {
         let short = self.rebalance(limits, woken);
-        limits.terms.of_parked(self.readers.parked()) >= short || self.readers.settled()
+        self.readers.returned(&limits.terms) >= short || self.readers.settled()
     }
 }
 

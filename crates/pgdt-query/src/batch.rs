@@ -139,6 +139,9 @@ pub(crate) struct RowBatcher {
     /// Parallel to `columns`: whether each holds a retained read chunk its
     /// views point into, which [`Self::own_views`] gives up.
     pinning: Vec<bool>,
+    /// Parallel to `columns`: the bytes of the values each text column held
+    /// as [`Self::own_views`] last re-owned it, kept until the batch flushes.
+    owned: Vec<u64>,
 }
 
 impl RowBatcher {
@@ -207,6 +210,7 @@ impl RowBatcher {
             long_field,
             holds_long: false,
             pinning: vec![false; resolved.columns().len()],
+            owned: vec![0; resolved.columns().len()],
         }
     }
 
@@ -589,21 +593,26 @@ impl RowBatcher {
     /// **Give up every read chunk the in-flight batch's views point into**,
     /// its rows kept: each text column holding one re-owns its values
     /// ([`own_views`]) and the block indices `chunks` cached go, so a replay
-    /// parking with the batch pins no chunk through it
-    /// (`docs/design/decisions.md`, "D163").
-    pub(crate) fn own_views(&mut self, chunks: &mut RetainedChunks) {
-        let mut owned = false;
-        for (column, pinning) in self.columns.iter_mut().zip(&mut self.pinning) {
+    /// parking with the batch pins no chunk through it — and **what the batch
+    /// keeps of them**: the bytes of every value past a view's inline twelve
+    /// its re-owned columns hold, as they were each last re-owned, which come
+    /// off what the replay's park gives back (`docs/design/decisions.md`,
+    /// "D163").
+    pub(crate) fn own_views(&mut self, chunks: &mut RetainedChunks) -> u64 {
+        let mut re_owned = false;
+        let columns = self.columns.iter_mut().zip(&mut self.pinning).zip(&mut self.owned);
+        for ((column, pinning), owned) in columns {
             if let ColumnBuilder::Utf8View(builder, _) = column
                 && std::mem::take(pinning)
             {
-                own_views(builder);
-                owned = true;
+                *owned = own_views(builder);
+                re_owned = true;
             }
         }
-        if owned {
+        if re_owned {
             chunks.invalidate_block_cache();
         }
+        self.owned.iter().sum()
     }
 
     /// Finish the in-flight batch. The row count is passed explicitly rather
@@ -618,6 +627,7 @@ impl RowBatcher {
         self.span = None;
         self.holds_long = false;
         self.pinning.fill(false);
+        self.owned.fill(0);
         let arrays: Vec<ArrayRef> = self.columns.iter_mut().map(finish_column).collect();
         RecordBatch::try_new_with_options(
             self.schema.clone(),

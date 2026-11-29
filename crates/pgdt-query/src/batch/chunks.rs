@@ -205,12 +205,15 @@ pub(super) fn push_utf8view_field(
 
 /// **Re-own a `Utf8View` column's values**, so it holds none of the read
 /// chunks its views pointed into: its values so far are copied, the bytes its
-/// views read alone, into a fresh builder that goes on as it would have. A
+/// views read alone, into a fresh builder that goes on as it would have — and
+/// the bytes the copies hold, every value past a view's inline twelve. A
 /// block index [`RetainedChunks`] cached for it is then stale, which the
 /// caller clears ([`RetainedChunks::invalidate_block_cache`]).
-pub(super) fn own_views(builder: &mut StringViewBuilder) {
+pub(super) fn own_views(builder: &mut StringViewBuilder) -> u64 {
     let held = builder.finish().gc();
+    let copied = held.data_buffers().iter().map(|buffer| buffer.len() as u64).sum();
     let mut owned = StringViewBuilder::with_capacity(held.len());
     owned.append_array(&held);
     *builder = owned;
+    copied
 }
