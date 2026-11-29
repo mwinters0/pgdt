@@ -170,3 +170,32 @@ fn the_two_tunables_rule_skips_sql_alone() {
         );
     }
 }
+
+/// **`PGDT_LOG` raises what it names and nothing else**: unset or empty,
+/// `INFO` from every target; naming the probe at `debug`, its windows and
+/// still `INFO` elsewhere; a default it states replacing `INFO`; and a
+/// directive that does not parse leaving `INFO` alone, answered.
+#[test]
+fn the_status_filter_raises_only_what_pgdt_log_names() {
+    use tracing::Level;
+    let probe = "pgdt::probe";
+    for unset in [None, Some(""), Some("  ")] {
+        let (filter, refused) = status_filter(unset);
+        assert!(refused.is_none());
+        assert!(filter.would_enable("pgdt_mapping::forward", &Level::INFO));
+        assert!(!filter.would_enable(probe, &Level::DEBUG));
+    }
+    let (filter, refused) = status_filter(Some("pgdt::probe=debug"));
+    assert!(refused.is_none());
+    assert!(filter.would_enable(probe, &Level::DEBUG));
+    assert!(!filter.would_enable(probe, &Level::TRACE));
+    assert!(filter.would_enable("pgdt_mapping::forward", &Level::INFO));
+    assert!(!filter.would_enable("pgdt_mapping::forward", &Level::DEBUG));
+    let (filter, _) = status_filter(Some("warn,pgdt::probe=debug"));
+    assert!(!filter.would_enable("pgdt_mapping::forward", &Level::INFO));
+    assert!(filter.would_enable(probe, &Level::DEBUG));
+    let (filter, refused) = status_filter(Some("pgdt::probe=loud"));
+    assert!(refused.is_some_and(|refused| refused.contains("pgdt::probe=loud")));
+    assert!(filter.would_enable("pgdt_mapping::forward", &Level::INFO));
+    assert!(!filter.would_enable(probe, &Level::DEBUG));
+}

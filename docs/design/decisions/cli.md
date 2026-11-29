@@ -46,3 +46,11 @@ width and bare-flag assertions. `sql --source`'s value name is `[NAME=]SOURCE[:S
 suffix, as `query --filter`'s keeps its grammar. Rejected: `long_help` per flag; a rollup; a value name spelling every
 suffix (past the page: an embedder's `Args` without `next_line_help` prints help a word to a line); `OPTION` for
 `SUFFIX`, which `STORED AS PGDUMP`'s `OPTIONS` means.
+
+### D200 `PGDT_LOG` raises a target past `INFO`; the probe's windows are read through it
+The status output admits `tracing_subscriber`'s `Targets` directives from `PGDT_LOG` beside `INFO`, and the interior
+split's probe says each window it dispatches at `debug` under `pgdt::probe`: its width, pieces, bytes, duration and
+whether it closes its block. So the shipped build, the one a figure times, measures what a width delivers a window at a
+time. Rejected: an `introspect` build's count, never timed; timing from the harness, which sees whole runs and no
+window; the events at `info`, a line a window on every parse; a verbosity flag, deferred (D64). Code: `pgdt`'s
+`status_filter`, `interior/width.rs`. Evidence: `status_output.rs`, `pgdt-mapping`'s `tests/probe.rs`.

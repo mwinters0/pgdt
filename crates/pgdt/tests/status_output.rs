@@ -804,6 +804,47 @@ fn a_gathering_parse_is_not_corrected() {
     }
 }
 
+/// **`PGDT_LOG` reads the probe**: a `parse` the leader cuts says one
+/// `scan window` line a window it dispatched, at the width `--jobs` states,
+/// only where `PGDT_LOG` raises `pgdt::probe` to `debug`, and nothing else
+/// it prints changes (`docs/design/decisions.md`, "D200").
+#[test]
+fn pgdt_log_reads_the_probe_s_windows() {
+    let dir = tempfile::tempdir().unwrap();
+    let parse = |leg: &str, directives: Option<&str>| {
+        let cache = dir.path().join(format!("{leg}.pgdt"));
+        let mut command = common::pgdt();
+        command.env_remove("PGDT_LOG");
+        if let Some(directives) = directives {
+            command.env("PGDT_LOG", directives);
+        }
+        let out = command
+            .args(["parse", "--source", plain_dump().to_str().unwrap()])
+            .args(["--cache", cache.to_str().unwrap(), "--jobs", "2", "--chunk-size", "64"])
+            .args(["--statistics-level", "metadata"])
+            .output()
+            .expect("the pgdt binary runs");
+        assert!(out.status.success(), "{}", stderr_of(&out));
+        stderr_of(&out)
+    };
+    let windows = |stderr: &str| -> Vec<String> {
+        stderr.lines().filter(|l| l.contains("scan window")).map(str::to_owned).collect()
+    };
+    let quiet = parse("quiet", None);
+    assert_eq!(windows(&quiet), Vec::<String>::new(), "{quiet}");
+    let probed = parse("probed", Some("pgdt::probe=debug"));
+    let said = windows(&probed);
+    assert!(!said.is_empty(), "{probed}");
+    for line in &said {
+        assert!(line.contains("DEBUG"), "{line}");
+        assert!(line.contains("width=2"), "{line}");
+        assert!(line.contains("nanos="), "{line}");
+    }
+    assert!(said.iter().any(|line| line.contains("closes=true")), "{probed}");
+    let others = |stderr: &str| stderr.lines().filter(|l| !l.contains("scan window")).count();
+    assert_eq!(others(&probed), others(&quiet), "{probed}");
+}
+
 /// **Each of a query's passes says what it was carved around.** Over a cache
 /// holding statistics, `scan started` and `scan complete` are said inside a
 /// `mapping` span carrying `held_bytes`, the heap those statistics hold; a

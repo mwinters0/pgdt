@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D199 -->
+<!-- decision-watermark: D200 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -194,6 +194,7 @@ are `docs/process.md`, "The decision register".
 - **D64** An omitted `--jobs` asks the source; provenance is the CLI's fact
 - **D66** Output of what `pg_dump` writes is byte-identical whether typing is on or off, but for a value its type cannot hold or an `escape` `bytea`
 - **D67** `--json` is the internal struct; a flag's help is its doc comment
+- **D200** `PGDT_LOG` raises a target past `INFO`; the probe's windows are read through it
 
 ## Layering
 [`decisions/layering.md`](decisions/layering.md)

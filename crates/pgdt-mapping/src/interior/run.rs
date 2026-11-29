@@ -15,6 +15,7 @@
 //! them `crate::open`'s (`OpenRun`; "D197").
 
 use std::ops::Range;
+use std::time::Instant;
 
 use pgdt_core::{BlockHeader, Error, Result};
 use pgdt_dump::internal::{
@@ -24,6 +25,7 @@ use pgdt_dump::{Event, RunEnd, RunStart};
 use pgdt_io::internal::cut;
 use pgdt_model::{BlockRecord, FileLine};
 
+use super::width::{Probe, Shape, Window};
 use super::{Arrangement, granting_wait};
 use crate::context::ReadContext;
 use crate::open::{OpenBlock, OpenRun, OpenRunPiece};
@@ -78,7 +80,9 @@ pub(crate) async fn scan_run(
 /// **A window is `workers` partitions wide and every piece of it is read
 /// before any is settled**, so each is polled while any waits on the ledger
 /// (`docs/design/decisions.md`, "D157"); a refuted piece is read again alone
-/// once the window has drained, holding no sibling's draw.
+/// once the window has drained, holding no sibling's draw. **Each window is
+/// timed and handed to the run's [`Probe`]** as a `COPY` region's is
+/// (`super::width`); a piece read alone is no window.
 async fn read_run(
     ctx: &ReadContext<'_>,
     arrangement: &Arrangement,
@@ -88,6 +92,7 @@ async fn read_run(
     let Arrangement { advice, workers, size } = arrangement;
     let mut fold = RunFold::default();
     let (mut exact, mut at, mut line) = (entry, start.offset, start.line);
+    let mut probe = Probe::fixed(*workers, Shape::Run);
     loop {
         // Once per window or piece read alone, as a `COPY` region checks
         // once per window (`docs/design/decisions.md`, "D26").
@@ -95,7 +100,9 @@ async fn read_run(
             return Ok(RunScan::Cancelled);
         }
         debug_assert!(at < *size, "a run going on past the file's end");
-        let ranges = cut(at..advice.window_end(at, *workers, *size), advice, *workers);
+        let started = Instant::now();
+        let width = probe.width();
+        let ranges = cut(at..advice.window_end(at, width, *size), advice, width);
         let limit = ranges[0].end;
         // A piece is guessed only once a statement has kept its layout, and
         // recorded apart only once a tuple has opened the run's recorder:
@@ -114,6 +121,14 @@ async fn read_run(
             }
             continue;
         };
+        // What the window carried the run forward by, measured as it closes
+        // or exits ([`Probe`]): a window read alone above is no window.
+        let window_at = at;
+        let pieces = ranges.len();
+        let mut measure = |through: u64, closes: bool| {
+            let bytes = through.saturating_sub(window_at);
+            probe.window(Window { pieces, bytes, elapsed: started.elapsed(), closes });
+        };
         let mut asks = vec![(Ask::Exact { entry: exact.clone(), at: (at, line), limit }, first)];
         for range in ranges.into_iter().skip(1) {
             let recorder = run.piece(FileLine::FIRST).expect("an opened run");
@@ -131,7 +146,10 @@ async fn read_run(
         let (end, recorder) = read?;
         fold.enter(line);
         let mut before = match folded(&mut run, &mut fold, end, Some(recorder))? {
-            Folded::End(end) => return closed(run, *end, opening),
+            Folded::End(end) => {
+                measure(end.end_offset, true);
+                return closed(run, *end, opening);
+            }
             Folded::Exit(exit) => *exit,
         };
         for read in reads {
@@ -163,10 +181,14 @@ async fn read_run(
             };
             fold.enter(entered);
             before = match folded(&mut run, &mut fold, end, Some(recorder))? {
-                Folded::End(end) => return closed(run, *end, opening),
+                Folded::End(end) => {
+                    measure(end.end_offset, true);
+                    return closed(run, *end, opening);
+                }
                 Folded::Exit(exit) => *exit,
             };
         }
+        measure(before.at(), false);
         (exact, at, line) = (before.exact().clone(), before.at(), before.line());
     }
 }

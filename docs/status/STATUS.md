@@ -151,7 +151,10 @@ holds each row's contract.
 - [x] **8.19** A plain reader billed what it holds (`KD25`'s first half): the plain source's charge a reader the one chunk it holds, its window's pieces still `PLAIN_PARTITION_CHUNKS` chunks wide and stated apart (`Partitioning::anywhere`, D8), so the warm `INSERT` column's stop at eight readers is no longer set by a bill; the harness's `PARSE_READER_CAP` and `QUERY_SUBSTREAM_CAP` emptied — [notes](../design/roadmap-P8.19-plain-charge-notes.md)
 - [x] **8.19.1** A plain source recommending what a reader costs (`KD25`, struck): the chunk a reader holds (`LocalFileSource::default_worker_memory`), so `--memory` carves a plain budget as a compressed one's and a park is credited the chunk, and a sub-stream the span its batch pins (D162, D163); a replay's carve holding that span (`ArrangementRequest::span`, `Table::span_charge`), the count solved at the chunk floor and the budget rising toward the stated span at both front ends (D84; `KD32`, struck); `KD203` filed — [notes](../design/roadmap-P8.19.1-plain-recommendation-notes.md)
 - [x] **8.19.2** A parked sub-stream credited what it frees (`KD204`, struck): a park credited its carved term less what its batch kept, its views re-owned, measured as it parks (`RowBatcher::own_views`, `Drawing::keeping`, `Holder::park`), a reader more parked where the measured return falls short of what `Terms` schedules (D163; the P8 spec's row 19) — [notes](../design/roadmap-P8.19.2-parked-credit-notes.md)
-- [ ] **8.15** What a parse that states no `--jobs` reads a block at, narrowing `KD9` to a run's cost a byte: a plain source recommending a ceiling, the CPU quota, that the mapping pass's interior split probes up to from one, a window read wider kept only where its rate rises past a margin, the width carried across the pass; the margin and the window read off the probe's own per-window measurements; a compressed source keeping D2's count and a query's replay the floor; the probe's choice stated by `scan arrangement`, the closing status, the manual and `--jobs` help (the P8 spec's row 15)
+- [x] **8.15** The probe's measurement: `interior/width.rs`'s `Probe`, handed each window the interior split dispatches — a `COPY` block's and an `INSERT` run's, timed from its cut to its fold, its bytes what it carried the block forward — measuring and never steering, a `debug` event a window under `pgdt::probe`, which `PGDT_LOG` raises (D200); held by tests, no reading taken — [notes](../design/roadmap-P8.15-probe-instrument-notes.md)
+- [ ] **8.15.1** The probe's readings: the harness keeping each `parse` rep's windows under `PGDT_LOG`, then each window's rate at a fixed width read warm and cold on the NVMe, the SATA SSD and the HDD, `INSERT` and `COPY`, the probe's margin and window set from them; the readings on the maintainer's quiet machine
+- [ ] **8.15.2** What a parse that states no `--jobs` reads a block at, narrowing `KD9` to a run's cost a byte: a plain source recommending a ceiling, the CPU quota the budget affords, that the mapping pass's interior split probes up to from one under `8.15.1`'s margin and window, a window read wider kept only where its rate rises past the margin, the readers above the width parked (D162), the width carried across the pass and probed a step either way; a compressed source keeping D2's count and a query's replay the floor; held by tests over injected read delays, the parallel map held to the serial one
+- [ ] **8.15.3** A parse saying what the probe chose: the ceiling on its `scan arrangement` line, the widths settled in its closing status, and the manual's and `--jobs` help's account of an unstated `--jobs` over a plain file (the P8 spec's row 15)
 - [ ] **8.20** An unstated `--jobs` read on every device: `parallel-scan-throughput` given a row stating no `--jobs` in every `parse` column, warm and cold on the NVMe, the SATA SSD and the HDD, each cell held to its column's best stated row, `KD9`'s narrowing read off it; on the maintainer's quiet machine
 
 ## Not started
@@ -184,3 +187,14 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
+- **`8.15`: the probe is read through an environment variable, `PGDT_LOG`**,
+  in `tracing_subscriber`'s `Targets` syntax, added to the status output's
+  `INFO` (D200), and the manual does not name it. The spec settled that the
+  instrument is a `debug` event a window in the shipped build which the
+  harness reads, not how a run raises it; a variable reaches every
+  subcommand but `sql` without a flag the "two tunables" rule would have to
+  classify (`crates/pgdt/src/tests.rs`), and the harness already passes a
+  leg's environment (`RunSpec.env`). Reconsidering changes the switch — a
+  hidden flag, or a fixed variable naming the probe alone rather than any
+  target — and whether the manual documents it; `8.15.1`'s harness reads
+  whichever it is.

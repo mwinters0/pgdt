@@ -21,6 +21,7 @@
 //! run so, whole, to [`run::scan_run`], cut as [`arrange`] says.
 
 use std::ops::Range;
+use std::time::Instant;
 
 use pgdt_core::{Error, Result};
 use pgdt_dump::internal::{
@@ -35,6 +36,7 @@ use pgdt_io::{
 use pgdt_model::internal::{Recorder, RowObserver};
 
 use crate::context::ReadContext;
+use width::{Probe, Shape, Window};
 
 /// One open `COPY` region, as the leader is offered it: the block it opens,
 /// where its rows begin, and what records them.
@@ -380,6 +382,11 @@ fn shortfall(
 /// workers; a source cut anywhere has no boundary to count, and its window is
 /// `workers` of the pieces it states beside its charge. `size` is where the file ends,
 /// which a region is cut only once the source has said.
+///
+/// **Each window is timed from its cut to its fold** and handed to the
+/// region's [`Probe`] with the bytes it carried the block forward, which
+/// answers the next window's width: the arrangement's, the probe measuring
+/// and never steering ([`width`]).
 async fn run_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
@@ -393,6 +400,7 @@ async fn run_region(
     let mut frontier = data_offset;
     let mut entry = PieceEntry::RowStart;
     let mut endings = BlockEndings::default();
+    let mut probe = Probe::fixed(workers, Shape::Rows);
 
     while frontier < size {
         // Once per window, on the same argument the mapping loop checks once
@@ -401,7 +409,10 @@ async fn run_region(
         if ctx.cancel.is_cancelled() {
             return Ok(None);
         }
-        let ranges = cut(frontier..advice.window_end(frontier, workers, size), advice, workers);
+        let started = Instant::now();
+        let width = probe.width();
+        let ranges = cut(frontier..advice.window_end(frontier, width, size), advice, width);
+        let pieces_cut = ranges.len();
         let mut scans: Vec<PieceScan> = Vec::with_capacity(ranges.len());
         // One future per piece, each a read followed by the parse of what it
         // read, on the blocking pool: the fused worker
@@ -416,7 +427,7 @@ async fn run_region(
             })
             .collect();
         // Each partition's recorder, and whether it read a terminator.
-        let mut pieces: Vec<(Recorder<dyn RowObserver>, bool)> = Vec::with_capacity(workers);
+        let mut pieces: Vec<(Recorder<dyn RowObserver>, bool)> = Vec::with_capacity(width);
         // **The lowest-offset error is the one raised, and this is what
         // arranges it** (`docs/design/decisions.md`, "D52"). A window's pieces
         // tile the region in ascending order, so partition order *is* file
@@ -468,7 +479,14 @@ async fn run_region(
             }
         }
 
+        let measured = |through: u64, closes: bool| Window {
+            pieces: pieces_cut,
+            bytes: through.saturating_sub(frontier),
+            elapsed: started.elapsed(),
+            closes,
+        };
         if let Some(end) = merge(&scans) {
+            probe.window(measured(end.end_offset, true));
             return Ok(Some(CopyEnd {
                 row_count: rows + end.row_count,
                 longest_line: ScannedLine::fold(longest_line, end.longest_line),
@@ -490,6 +508,7 @@ async fn run_region(
         if last.through <= frontier {
             return Ok(None);
         }
+        probe.window(measured(last.through, false));
         frontier = last.through;
         entry = last.next;
     }
@@ -592,6 +611,7 @@ async fn scan_partition(
 }
 
 pub(crate) mod run;
+pub(crate) mod width;
 
 #[cfg(test)]
 mod tests;

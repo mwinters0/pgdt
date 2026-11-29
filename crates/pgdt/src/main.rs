@@ -81,18 +81,51 @@ enum Command {
 /// for `parse`, `info` and `query` alike, with no terminal detection
 /// (`docs/design/decisions.md`, "D64").
 ///
-/// One level, `INFO`, and no way yet to raise or lower it — `-vvv` and
+/// One level, `INFO`, and no flag to raise or lower it — `-vvv` and
 /// `--quiet` are deferred and unallocated. RFC3339 timestamps
 /// (`UtcTime::rfc_3339`) match the koji orchestrator's logs. No ANSI color,
-/// and stderr rather than stdout, which carries `query`'s row data.
+/// and stderr rather than stdout, which carries `query`'s row data. What
+/// [`STATUS_DIRECTIVES`] states is added to it ([`status_filter`]).
 fn init_status_output() {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    let stated = std::env::var(STATUS_DIRECTIVES).ok();
+    let (filter, refused) = status_filter(stated.as_deref());
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .with_target(false)
-        .with_max_level(tracing::Level::INFO)
+        .with_max_level(tracing::Level::TRACE)
         .with_timer(tracing_subscriber::fmt::time::UtcTime::rfc_3339())
+        .finish()
+        .with(filter)
         .init();
+    if let Some(refused) = refused {
+        tracing::warn!(variable = STATUS_DIRECTIVES, error = %refused, "ignored");
+    }
+}
+
+/// **The variable whose directives raise a target past `INFO`**: the probe's
+/// windows, `pgdt::probe=debug`, being what a measurement reads
+/// (`docs/design/decisions.md`, "D200"). Not a verbosity flag: an
+/// instrument's switch, in `tracing_subscriber`'s `Targets` syntax.
+const STATUS_DIRECTIVES: &str = "PGDT_LOG";
+
+/// **What the status output admits**: `INFO` and above from every target,
+/// and what `stated` adds, its default level replacing `INFO` only where it
+/// states one; a directive that does not parse leaves `INFO` alone and is
+/// answered, to be said once the output is up.
+fn status_filter(stated: Option<&str>) -> (tracing_subscriber::filter::Targets, Option<String>) {
+    use tracing_subscriber::filter::{LevelFilter, Targets};
+    let default = Targets::new().with_default(LevelFilter::INFO);
+    let Some(stated) = stated.filter(|stated| !stated.trim().is_empty()) else {
+        return (default, None);
+    };
+    match stated.parse::<Targets>() {
+        Ok(targets) if targets.default_level().is_some() => (targets, None),
+        Ok(targets) => (targets.with_default(LevelFilter::INFO), None),
+        Err(error) => (default, Some(format!("{stated:?}: {error}"))),
+    }
 }
 
 /// **Parse first, then set up the process the chosen command needs.** Each
