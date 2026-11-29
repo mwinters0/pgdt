@@ -28,13 +28,16 @@ pub(crate) struct ParallelArgs {
     ///
     /// **It states what is asked for, not what is delivered.** Some input
     /// shapes admit no parallelism whatever this says, among them a `.xz` file
-    /// with one block, a compressed file whose blocks the memory allowance
-    /// cannot hold, and an `INSERT` run (`docs/manual/dump-inspection.md`).
+    /// with one block and a compressed file whose blocks the memory allowance
+    /// cannot hold, and a plain file reads with no more workers than its
+    /// read-buffer budget pays for, eight at the default `--chunk-size`
+    /// (`docs/manual/dump-inspection.md`).
     ///
     /// What it reaches is `query`'s row replay, cut into at most this many
     /// sub-streams read at once and merged back into file order; a `parse`'s
-    /// structure scan, which splits the interior of every `COPY` block large
-    /// enough to cut and folds the answers back into one block list; and how
+    /// structure scan, which splits the interior of every `COPY` block and
+    /// `INSERT` run large enough to cut and folds the answers back into one
+    /// block list; and how
     /// many decoded `.xz` blocks the source retains, and read buffers a plain
     /// file's pool keeps: four, or one per would-be reader where that is
     /// more, as far as the budget holds them.

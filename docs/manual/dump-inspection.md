@@ -959,12 +959,19 @@ If that is more than you want a flagless run to take, state `--memory`; a
 number you type wins over anything discovered, in both directions.
 
 **`--jobs <n>` is how many workers pgdt may ask for. Left unstated, the file
-decides.** A plain (uncompressed) dump reads serially: on every disk we have
-measured, a single worker already reads such a dump at the speed the disk
-delivers the bytes, and we have no measurement of several workers doing better
-on one. State `--jobs` if you want workers on one anyway — from a RAM disk or a
-page cache the file is already sitting in, where the disk is not the cost, a
-second is worth about a third, and more give some of it back. An `.xz` dump on disk takes the CPUs this process was
+decides.** A plain (uncompressed) dump reads serially. On a dump of `COPY`
+blocks that is all a disk leaves room for: one worker parses one faster than
+any disk we have measured delivers its bytes. From a RAM disk or a page cache
+the file is already sitting in, where the disk is not the cost, a second
+worker is worth about a third, and more give some of it back. **A dump
+taken with `pg_dump --inserts` is the exception**: its `INSERT` runs cost many
+times a `COPY` block's CPU per byte, so one worker falls short of a fast disk.
+Off the SATA SSD and the NVMe drive we have measured, four workers read such a
+dump well over one and a half times as fast as one, and from a RAM disk
+eight read it about six times as fast; off a hard disk one worker already reads
+at the disk's speed and four are slower. So state `--jobs` for an `--inserts`
+dump on solid-state storage or in memory, and leave it unstated on a spinning
+disk. An `.xz` dump on disk takes the CPUs this process was
 given — the machine's cores, or fewer where a container quota says so, since
 decompression is the part of the work that more cores finish sooner, from four
 of them up: two workers read a compressed dump no faster than one — and fewer
@@ -992,14 +999,14 @@ compressed dump serially, `--jobs 8` splits a plain one, and neither is lowered
 by any budget — how many of those workers really read is then decided from the
 budget, as it always was.
 
-It states what is asked for rather than what you get: two input shapes admit no
-parallelism at all whatever you set, and a plain file gets fewer workers than
-you named. Both are below. The `scan started` line says the count that was
-resolved (below, "Status on stderr"), which is where to look if you want to know
-what a flagless run chose — and where the budget or the file then delivers fewer
-readers than that, a `scan arrangement` line beneath it says so and says what
-would buy them back. The four-worker ceiling on a plain file, below, prints no
-such line.
+It states what is asked for rather than what you get: one input shape admits no
+parallelism at all whatever you set, and a plain file gets no more workers than
+its read buffers pay for. Both are below. The `scan started` line says the
+count that was resolved (below, "Status on stderr"), which is where to look if
+you want to know what a flagless run chose — and where the budget or the file
+then delivers fewer readers than that, a `scan arrangement` line beneath it
+says so and says what would buy them back. The ceiling on a plain file, below,
+is one of those, and says `bound_by="budget"`.
 
 For `query` it cuts the row reading up: the parts of the file holding the rows
 you asked for are split into at most this many pieces and printed back in the
@@ -1107,26 +1114,34 @@ with no room to hold what they decode buys less than either number suggests.
 > typed, and per-thread memory does not fall away in proportion to the thread count
 > in any case.
 
-**Two shapes will never get parallelism, whatever you set.** An `.xz` file with
+**One shape will never get parallelism, whatever you set**: an `.xz` file with
 a single block has no seam to split at — the warning above says so when you hit
-it. And an `INSERT` run — a dump taken with `pg_dump --inserts` — has no
-line-anchored statement boundary a second reader could start from, which is
-unfortunate, because it is also the shape that costs the most: about five times
-a `COPY` block's CPU per byte.
+it.
+
+An `INSERT` run — a dump taken with `pg_dump --inserts` — is split at whatever
+count is in force, as a `COPY` block's rows are, so on a plain file only once
+`--jobs` is stated above one. It is not split from its first byte: `parse`
+reads the run alone until one of its statements has shown the layout its rows
+are written in, then hands the rest out a few pieces at a time, each started at
+the first line past its cut that opens a statement or a row, and a piece that
+started on a line that only looked like one is read again on its own. The
+answer is the same at every setting. `query` cuts a run only at the rows its
+cache records a later read can start at (the `checkpoints` `info --detail`
+prints, below).
 
 A gzip file's first pass is one more until it ends: its scan is one reader
 whatever you set, and only its decompression runs on the workers (above,
 "gzip files: the first pass builds the index"). Once the index is built the
 file is split like any compressed one.
 
-A plain (uncompressed) file *is* split, but do not expect much from it, and it
-is the shape where the number you state is not the number you get. pgdt's read
-buffers are pooled four deep on such a file, and a worker needs one to read
-with, so a fifth worker waits for a fourth to finish: above `--jobs 4` you get
-four. What that ceiling costs has not been measured on its own; on every disk
-we have measured, a single worker's structure scan of a plain file already
-keeps up with the disk, so on that shape the disk is what you are waiting
-for.
+A plain (uncompressed) file *is* split, and it is the shape where the number
+you state is not always the number you get. Its read buffers are held to
+64 MiB whatever `--memory` says, or less where `--memory` leaves less, and
+each worker is charged eight read chunks of it, so at the default 1 MiB
+`--chunk-size` above `--jobs 8` you get eight, and a `scan arrangement` line
+says so. What the workers buy depends on what the file holds and where it is
+read from (above): a dump of `COPY` blocks keeps up with the disk on one, and
+an `--inserts` dump read off solid-state storage gains from several.
 
 ### Status on stderr
 
@@ -1302,9 +1317,9 @@ its own sake: a file's tail shorter than one reader's share, or a block the
 source advises reading as one piece.
 
 **What no line means is that the count was started — not that every worker
-read at once, nor that it was the right count.** On a plain file above
-`--jobs 4` the workers past the fourth wait their turn for a read buffer (see
-`--jobs` above). On a dump of many small tables every reader you asked for does run,
+read at once, nor that it was the right count.** A `query` reads its pieces
+one after another once each has handed over its first batch (see `--jobs`
+above). On a dump of many small tables every reader you asked for does run,
 and reading past the end of each small block is what most of them spend their
 time on, so the scan is slower than `--jobs 1` with nothing printed to say so.
 See `--jobs` above.
