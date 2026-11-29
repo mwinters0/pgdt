@@ -13,13 +13,15 @@ use pgdt_codec::ResolvedSchema;
 use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{Held, Opened, SourceWatch};
-use pgdt_io::{Arrangement, ByteRangeSource};
+use pgdt_io::{Arrangement, BatchSpan, ByteRangeSource};
 use pgdt_mapping::MapRun;
 use pgdt_model::{Block, DumpIndex, DumpMetadata, TableName};
 
 use crate::options::{Inheritance, QueryOptions};
 use crate::predicate::{ComparisonNote, column_divergences};
-use crate::stream::{TablePartitions, table_line_charge, table_reader_charge, table_schema};
+use crate::stream::{
+    TablePartitions, table_line_charge, table_reader_charge, table_schema, table_span_charge,
+};
 use crate::summary::{TableSummary, table_summary};
 
 mod descendants;
@@ -455,6 +457,24 @@ impl Table {
         let table = self.name.qualified_name();
         let metadata = self.metadata.as_deref();
         table_reader_charge(database, &table, &blocks, metadata, options, read.chunk())
+    }
+
+    /// **The span each reader of a query of this table under `options` holds
+    /// through its batch beside its source's charge**, each piece read with
+    /// `read`: its ceiling the stated
+    /// [`QueryOptions::max_source_span`](crate::QueryOptions::max_source_span),
+    /// its floor the read chunk or that span where smaller, and nothing where
+    /// the source retains by the partition, its charge holding what a batch
+    /// pins, or no span was stated (`docs/design/decisions.md`, "D84"). What a
+    /// caller hands
+    /// [`ArrangementRequest::span`](pgdt_io::ArrangementRequest::span) beside
+    /// the line charge, so the replay's budget holds its batches before
+    /// [`Self::plan`] narrows them. Reads no byte of the dump, the source's
+    /// advice asked under one reader of what it recommends, and refuses what
+    /// [`Self::plan`] refuses of the blocks it reads under `options`.
+    pub fn span_charge(&self, read: ReadOptions, options: &QueryOptions) -> Result<BatchSpan> {
+        let blocks = self.read(options)?;
+        Ok(table_span_charge(self.source.as_ref(), &blocks, options, read.chunk()))
     }
 
     /// The partitioned replay of this table under `options`, each piece read

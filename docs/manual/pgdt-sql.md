@@ -169,7 +169,7 @@ through its streaming decoder because one of its blocks would not fit
 ([Memory](#memory)).
 
 ```
-warning: shop.logs.events: a memory budget of 0 byte(s) is less than the 8388608 byte(s) one reader of this source holds, so this runs at its one-slot floor whatever concurrency is asked for — what lifts it off the floor is a larger memory budget, which is not the same as a larger allowance on a source that recommends no per-reader cost of its own — that budget was carved from an allowance of 4294967296 resident byte(s), the limit /sys/fs/cgroup/memory.max states, against which the session's memory pool is granted 8589934592 byte(s), the allocator is billed 335544320 byte(s) for what it keeps of what it frees, the attached dumps' statistics hold 7598 byte(s) and the scans still running had drawn 0 byte(s) and carved 0 byte(s) for their longest lines and their readers' rows; the settings that move it: pgdump.memory (the allowance), datafusion.runtime.memory_limit (the pool's grant)
+warning: shop.logs.events: a memory budget of 0 byte(s) is less than the 1048576 byte(s) one reader of this source holds, so this runs at its one-slot floor whatever concurrency is asked for — what lifts it off the floor is a larger memory budget, which a larger allowance raises — that budget was carved from an allowance of 4294967296 resident byte(s), the limit /sys/fs/cgroup/memory.max states, against which the session's memory pool is granted 8589934592 byte(s), the allocator is billed 335544320 byte(s) for what it keeps of what it frees, the attached dumps' statistics hold 7598 byte(s) and the scans still running had drawn 0 byte(s) and carved 0 byte(s) for their longest lines and their readers' rows; the settings that move it: pgdump.memory (the allowance), datafusion.runtime.memory_limit (the pool's grant)
 ```
 
 **A warning that quotes a memory budget says where that budget came from**:
@@ -183,8 +183,9 @@ this budget, each as you would `SET` it, and no other: `pgdump.memory` where a l
 `datafusion.runtime.memory_limit` beside it where a pool limit was taken;
 `pgdump.chunk_size` where a smaller read makes a reader cheaper; and
 `datafusion.execution.target_partitions` where fewer readers would each get
-more. A plain dump's budget stops rising at 64 MiB whatever the allowance, so
-past that its warnings name the chunk and not `pgdump.memory`.
+more. A dump whose reads state no cost of their own — a plain one read over
+HTTP — has a budget that stops rising at 64 MiB whatever the allowance, so past
+that its warnings name the chunk and not `pgdump.memory`.
 
 `-q` keeps these warnings off and leaves errors on. **An error that ends the
 run is here too**, `Error: …` — a `--source` refused, a `-c` statement that

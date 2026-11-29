@@ -41,7 +41,7 @@ pub enum PlanLever {
     /// A smaller read chunk (`pgdt_dump::ReadOptions::chunk_size_bytes`) —
     /// listed only where the source sizes a reader from it
     /// ([`pgdt_io::Partitioning::sized_by_read_chunk`]) or the batch span
-    /// the plan charged sits on the chunk floor (`derived_source_span`),
+    /// the plan charged sits on the chunk floor (`pgdt_io::BatchSpan::derived`),
     /// never for a span stated below the chunk, which is charged as stated.
     SmallerReadChunk,
     /// Fewer sub-streams asked for (`Parallelism::jobs`), which leaves each a
@@ -63,21 +63,21 @@ pub enum PlanNoteKind {
     ///
     /// **`max_source_span` here is what was charged, not what was stated**:
     /// the span is derived down before the count is cut
-    /// (`derived_source_span`), so this note beside a
+    /// (`pgdt_io::BatchSpan::derived`), so this note beside a
     /// [`PlanNoteKind::BatchSpanNarrowed`] names that smaller number and the
     /// span is not among the levers left.
     ///
-    /// **Both levers that are left are named, because the budget does not
-    /// always work** (`KD32`, as [`PlanNoteKind::BatchSpanNarrowed`] states it
-    /// too): a source recommending no per-reader cost is left on
-    /// `pgdt_io::DEFAULT_MEMORY_BUDGET` however large an allowance is stated
-    /// (`docs/design/decisions.md`, "D83"), so a message offering the budget
-    /// alone is inert exactly where this fires on a plain one. The other is
+    /// **Both levers that are left are named, and whether an allowance moves
+    /// the budget** ([`PlanNote::levers`]): a source recommending no
+    /// per-reader cost is left on `pgdt_io::DEFAULT_MEMORY_BUDGET` however
+    /// large an allowance is stated (`docs/design/decisions.md`, "D83"),
+    /// where one recommending a cost, a plain file's chunk among them, is
+    /// carved more by a larger one. The other is
     /// the read chunk (`pgdt_dump::ReadOptions::chunk_size_bytes`), which the
     /// plan announces before asking the source's advice, which a source
     /// cutting by it sizes `footprint` from, a fixed multiple of it
     /// (`pgdt_io::Partitioning::partition_bytes`), and which floors the
-    /// span unless the span was stated below it (`derived_source_span`).
+    /// span unless the span was stated below it (`pgdt_io::BatchSpan::derived`).
     /// The arm with no span names it with that condition; **the span arm
     /// names it only where [`PlanNote::levers`] lists it**, where it moves
     /// one of the two terms, and is otherwise left with the budget alone.
@@ -155,39 +155,37 @@ pub enum PlanNoteKind {
     /// anything.
     ///
     /// **It names its levers as its siblings do**: a larger memory budget
-    /// always, with their caveat that a larger allowance is not one on a
-    /// source recommending no per-reader cost (`KD32`), and a smaller read
-    /// chunk only where [`PlanNote::levers`] lists one — where the source
-    /// sizes a reader from the chunk and the budget is above zero, a budget of
-    /// zero being below every reader however small its chunk. On a plain
-    /// source the three arrangements differ: a zero budget moves with memory
-    /// alone, one between zero and a reader with memory or the chunk, and one
-    /// at `pgdt_io::DEFAULT_MEMORY_BUDGET` under a chunk past it with the
-    /// chunk alone.
+    /// always, saying whether a larger allowance raises it, which it does not
+    /// on a source recommending no per-reader cost, and a smaller read chunk
+    /// only where [`PlanNote::levers`] lists one — where the source sizes a
+    /// reader from the chunk and the budget is above zero, a budget of zero
+    /// being below every reader however small its chunk.
     AllocationBelowFloor { unit_bytes: u64, memory_bytes: u64 },
     /// The batch span this query stated
     /// (`crate::options::QueryOptions::max_source_span`) did not leave room for
     /// the workers it asked for, so the plan charged `planned_bytes` instead
     /// of `stated_bytes` and the sub-streams' batches are that much smaller
-    /// (`derived_source_span`; `docs/design/decisions.md`, "D84").
+    /// (`pgdt_io::BatchSpan::derived`; `docs/design/decisions.md`, "D84").
     ///
     /// **Not a shortfall in itself**: `workers` is what the narrowed span did
     /// buy, and where it still came up short of what was asked for a
     /// [`PlanNoteKind::ParallelismBudgetLimited`] says so beside this. A span
     /// at one announced read chunk
     /// (`pgdt_dump::ReadOptions::chunk_size_bytes`) is the floor, and what
-    /// moves a span off it is what `derived_source_span` divides: a larger
+    /// moves a span off it is what `pgdt_io::BatchSpan::derived` divides: a larger
     /// `memory_bytes`, a smaller `Parallelism::jobs`, or a smaller charge per
     /// reader — which a source sizing its reader from the read chunk
     /// ([`pgdt_io::Partitioning::sized_by_read_chunk`]) lowers with the
     /// chunk.
     ///
-    /// **The sub-streams and the budget are always named, because only the
-    /// first is always the caller's** (`KD32`): a source recommending no
-    /// per-reader cost is left on `pgdt_io::DEFAULT_MEMORY_BUDGET` however
-    /// large an allowance is stated (`docs/design/decisions.md`, "D83"), and
+    /// **The sub-streams and the budget are always named**, the budget saying
+    /// whether a larger allowance raises it, which it does not on a source
+    /// recommending no per-reader cost (`docs/design/decisions.md`, "D83");
     /// which end this run's `memory_bytes` came from is a caller's own fact to
     /// add ([`PlanNote::budget_bytes`]; `docs/design/decisions.md`, "D64").
+    /// The replay's arrangement was carved holding the stated span
+    /// (`pgdt_io::ArrangementRequest::span`, "D84"), so this fires only where
+    /// the allowance itself is short of the sub-streams at whole spans.
     /// **The chunk is named only where [`PlanNote::levers`] lists it**, in
     /// [`PlanNoteKind::AllocationBelowFloor`]'s clause.
     ///
@@ -404,6 +402,21 @@ impl PlanNote {
         }
     }
 
+    /// The clause offering a larger memory budget, saying whether a larger
+    /// allowance is what raises it: one does exactly where
+    /// [`PlanNote::levers`] lists [`PlanLever::LargerAllowance`], and on a
+    /// source recommending no per-reader cost an allowance is carved to
+    /// `pgdt_io::DEFAULT_MEMORY_BUDGET` at most (`docs/design/decisions.md`,
+    /// "D83").
+    fn budget_clause(&self) -> &'static str {
+        if self.levers.contains(&PlanLever::LargerAllowance) {
+            "a larger memory budget, which a larger allowance raises"
+        } else {
+            "a larger memory budget, which a larger allowance does not raise on a source that \
+             recommends no per-reader cost of its own"
+        }
+    }
+
     /// The clause offering a smaller read chunk, exactly where
     /// [`PlanNote::levers`] lists one, and empty elsewhere — one wording for
     /// every sentence that appends it.
@@ -462,22 +475,21 @@ impl Finding for PlanNote {
                     } else {
                         ""
                     };
+                    let budget = self.budget_clause();
                     format!(
                         "asked for up to {requested} sub-stream(s), but a memory budget of \
                          {memory_bytes} byte(s) affords only {planned}: each costs {footprint} \
                          byte(s) to decode plus {span} byte(s) held by its own batch — the batch \
                          span is already as small as the plan will make it, so what seats more \
-                         is {chunk}a larger memory budget, which is not the same as a larger \
-                         allowance on a source that recommends no per-reader cost of its own"
+                         is {chunk}{budget}"
                     )
                 }
                 None => format!(
                     "asked for up to {requested} sub-stream(s), but a memory budget of \
                      {memory_bytes} byte(s) affords only {planned} at {footprint} byte(s) to \
                      decode each — what seats more is a smaller read chunk, which a source \
-                     cutting by one sizes that cost from, or a larger memory budget, which is \
-                     not the same as a larger allowance on a source that recommends no \
-                     per-reader cost of its own"
+                     cutting by one sizes that cost from, or {}",
+                    self.budget_clause()
                 ),
             },
             PlanNoteKind::CompressedBlockPathDeclined {
@@ -507,13 +519,12 @@ impl Finding for PlanNote {
                 )
             }
             PlanNoteKind::AllocationBelowFloor { unit_bytes, memory_bytes } => {
-                let chunk = self.chunk_clause();
+                let (budget, chunk) = (self.budget_clause(), self.chunk_clause());
                 format!(
                     "a memory budget of {memory_bytes} byte(s) is less than the {unit_bytes} \
                      byte(s) one reader of this source holds, so this runs at its one-slot floor \
-                     whatever concurrency is asked for — what lifts it off the floor is a larger \
-                     memory budget, which is not the same as a larger allowance on a source that \
-                     recommends no per-reader cost of its own{chunk}"
+                     whatever concurrency is asked for — what lifts it off the floor is \
+                     {budget}{chunk}"
                 )
             }
             PlanNoteKind::BatchSpanNarrowed {
@@ -522,15 +533,13 @@ impl Finding for PlanNote {
                 workers,
                 memory_bytes,
             } => {
-                let chunk = self.chunk_clause();
+                let (budget, chunk) = (self.budget_clause(), self.chunk_clause());
                 format!(
                     "a memory budget of {memory_bytes} byte(s) cannot seat the sub-streams asked \
                      for beside batches spanning {stated_bytes} byte(s) of the source each, so \
                      each batch spans at most {planned_bytes} byte(s) instead and {workers} \
                      sub-stream(s) were planned — asking for fewer sub-streams leaves each a \
-                     larger batch; so does a larger memory budget, which is not the same as a \
-                     larger allowance on a source that recommends no per-reader cost of its \
-                     own{chunk}"
+                     larger batch; so does {budget}{chunk}"
                 )
             }
             PlanNoteKind::StatisticsPruned { skipped_groups, groups, skipped_bytes, bytes } => {

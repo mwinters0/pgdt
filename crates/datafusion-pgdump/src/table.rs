@@ -269,6 +269,9 @@ impl TableProvider for PgDumpTable {
         // run beside it ("D190").
         let line_charge = self.table.line_charge(read, &query_options).map_err(refused)?;
         let reader_charge = self.table.reader_charge(read, &query_options).map_err(refused)?;
+        // The span each reader's batch pins, carved with the readers (D84),
+        // the source told the read chunk before it states what one costs.
+        let span = self.table.span_charge(read, &query_options).map_err(refused)?;
         // deficiency: KD112 — the count asked for is the session's
         // `target_partitions`, the core count where nothing states one, on any
         // device: a plain source's recommendation of one
@@ -288,6 +291,7 @@ impl TableProvider for PgDumpTable {
             settings.memory,
             line_charge,
             reader_charge,
+            span,
         ));
         let partitions =
             self.table.plan(read, query_options, draw.arrangement()).map_err(refused)?;

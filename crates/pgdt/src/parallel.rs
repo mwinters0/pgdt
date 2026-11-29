@@ -2,7 +2,9 @@
 //! the arrangement each pass resolves to.
 
 use clap::Args;
-use pgdt_io::{Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Parallelism};
+use pgdt_io::{
+    Allowance, Arrangement, ArrangementRequest, BatchSpan, ByteRangeSource, Parallelism,
+};
 
 use crate::alloc::RETAINED_BOUND;
 
@@ -30,7 +32,7 @@ pub(crate) struct ParallelArgs {
     /// shapes admit no parallelism whatever this says, among them a `.xz` file
     /// with one block and a compressed file whose blocks the memory allowance
     /// cannot hold, and a plain file reads with no more workers than its
-    /// read-buffer budget pays for, eight at the default `--chunk-size`
+    /// read-buffer budget pays a read chunk each for
     /// (`docs/manual/dump-inspection.md`).
     ///
     /// What it reaches is `query`'s row replay, cut into at most this many
@@ -91,16 +93,17 @@ pub(crate) struct ParallelArgs {
     /// budget affords none of them — which is why a discovered allowance is
     /// sized off the count the source recommends rather than off a constant.
     ///
-    /// **On `query` the buffer budget divides by two terms rather than one**:
+    /// **On `query` the buffer budget covers two terms rather than one**:
     /// what a worker costs to read, plus the 64 MiB a sub-stream's held batch
     /// may pin — charged on a plain file, where a batch pins read buffers the
     /// first term never counted, and not on a block-decoding `.xz`, whose
-    /// first term already counts a decoded block. At 64 MiB — which is what a
-    /// plain file gets unless a limit or this flag says otherwise — the plain
-    /// file's sum already exceeds the budget, so rather than decline the
-    /// readers the plan narrows each sub-stream's batch span to seat them:
-    /// `--jobs N` buys sub-streams with batch size rather than with buffers,
-    /// down to a span of one read chunk, below which the count is cut.
+    /// first term already counts a decoded block. The workers are counted at
+    /// a batch of one read chunk each, and the budget then grows toward the
+    /// whole 64 MiB a batch as far as the allowance leaves room, so where it
+    /// is short, rather than decline the readers, the plan narrows each
+    /// sub-stream's batch span to seat them: `--jobs N` buys sub-streams with
+    /// batch size rather than with buffers, down to a span of one read chunk,
+    /// below which the count is cut.
     /// `parse` is unaffected by the second term: it builds no batches, so
     /// nothing on that path pins a span.
     #[arg(long, value_name = "BYTES", value_parser = parse_memory)]
@@ -246,9 +249,9 @@ impl Discovered<'_> {
     }
 
     /// [`Discovered::resolve`], carving `carve` — the charge of the longest
-    /// line a read over mapped blocks will hold, and the rows each of its
-    /// readers holds — before the readers
-    /// (`pgdt_io::ArrangementRequest::line_charge`, `reader_charge`).
+    /// line a read over mapped blocks will hold, the rows each of its
+    /// readers holds, and the span each one's batch pins — with the readers
+    /// (`pgdt_io::ArrangementRequest::line_charge`, `reader_charge`, `span`).
     fn resolve_carving(&self, source: &dyn ByteRangeSource, held: u64, carve: Carve) -> Resolved {
         // A stated `--memory` replaces the discovered allowance rather than
         // bypassing the reserve and the margin: one carving, whichever end
@@ -262,12 +265,14 @@ impl Discovered<'_> {
             statistics: held,
             line_charge: carve.line,
             reader_charge: carve.reader,
+            span: carve.span,
             retained: self.retained,
             ..ArrangementRequest::of(source, self.args.jobs)
         };
         let arrangement = Arrangement::resolve(&allowance, request);
         let asks = request.worker_memory.filter(|memory| !memory.is_zero()).map(|memory| {
-            memory.at(arrangement.recommended_jobs().unwrap_or(arrangement.parallelism().jobs()))
+            let jobs = arrangement.recommended_jobs().unwrap_or(arrangement.parallelism().jobs());
+            memory.plus_per_worker(carve.span.ceiling).at(jobs)
         });
         Resolved { arrangement, asks }
     }
@@ -290,7 +295,9 @@ impl Discovered<'_> {
     /// (`pgdt_query::Table::line_charge`), so that line is admitted without
     /// waiting on its readers (`docs/design/decisions.md`, "D157"), and the
     /// rows each reader of a run holds beside it
-    /// (`pgdt_query::Table::reader_charge`, "D190").
+    /// (`pgdt_query::Table::reader_charge`, "D190"), and the span each
+    /// reader's batch pins, its budget rising toward it at the count solved at
+    /// its floor (`pgdt_query::Table::span_charge`, "D84").
     pub(crate) fn resolve_replay(
         &self,
         source: &dyn ByteRangeSource,
@@ -310,6 +317,9 @@ pub(crate) struct Carve {
     /// The rows each of its readers holds
     /// (`pgdt_query::Table::reader_charge`).
     pub(crate) reader: u64,
+    /// The span each of its readers' batches pins
+    /// (`pgdt_query::Table::span_charge`).
+    pub(crate) span: BatchSpan,
 }
 
 /// One of `query`'s passes, the arrangement it runs under beside the
@@ -368,8 +378,9 @@ impl QueryPass {
 pub(crate) struct Resolved {
     arrangement: Arrangement,
     /// What the source's recommended charge spends at the count asked for,
-    /// uncapped, or `None` where it recommends no charge: a budget below it
-    /// is one the allowance or the estimate bound rather than the source.
+    /// a replay's whole batch span beside it, uncapped, or `None` where it
+    /// recommends no charge: a budget below it is one the allowance or the
+    /// estimate bound rather than the source.
     asks: Option<u64>,
 }
 

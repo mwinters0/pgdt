@@ -566,14 +566,13 @@ fn query_skips_the_groups_its_statistics_rule_out_unless_told_none() {
                 "id >= 990 or id < 3",
                 "--jobs",
                 jobs,
-                // A stated allowance buys a plain source no more read
-                // buffers than the library's own constant
-                // (`docs/design/decisions.md`, "D83"), so what splits this
-                // is the batch span the plan spends to seat the readers
-                // asked for ("D84") — three sub-streams at `--jobs 3`,
-                // asserted below off the note that says so.
+                // An allowance whose margin cannot hold whole batches for
+                // the readers asked, so the plan narrows each batch's span
+                // to seat them (`docs/design/decisions.md`, "D84") — three
+                // sub-streams at `--jobs 3`, asserted below off the note
+                // that says so.
                 "--memory",
-                "1073741824",
+                "805306368",
             ];
             args.extend_from_slice(extra);
             let out = run(&args);
@@ -623,14 +622,13 @@ fn query_notes_what_an_early_stop_left_unread_only_where_one_fired() {
                 filter,
                 "--jobs",
                 jobs,
-                // A stated allowance buys a plain source no more read
-                // buffers than the library's own constant
-                // (`docs/design/decisions.md`, "D83"), so what splits this
-                // is the batch span the plan spends to seat the readers
-                // asked for ("D84") — three sub-streams at `--jobs 3`,
-                // asserted below off the note that says so.
+                // An allowance whose margin cannot hold whole batches for
+                // the readers asked, so the plan narrows each batch's span
+                // to seat them (`docs/design/decisions.md`, "D84") — three
+                // sub-streams at `--jobs 3`, asserted below off the note
+                // that says so.
                 "--memory",
-                "1073741824",
+                "805306368",
             ];
             args.extend_from_slice(extra);
             let out = run(&args);

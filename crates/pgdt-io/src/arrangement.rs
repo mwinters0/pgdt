@@ -10,7 +10,7 @@ use crate::memory::{
     DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, MemoryLimit, available_memory_in,
     discover_memory_limit_in, margin_allowance, margin_room,
 };
-use crate::parallelism::{Lines, Parallelism, WorkerMemory};
+use crate::parallelism::{BatchSpan, Lines, Parallelism, WorkerMemory};
 
 /// A resident allowance — the number a container is given — and where it
 /// came from.
@@ -143,6 +143,14 @@ pub struct ArrangementRequest {
     /// (`docs/design/decisions.md`, "D190"). Zero but for a read over an
     /// `INSERT` run's block, and for a mapping pass.
     pub reader_charge: u64,
+    /// **The span each reader's held batch pins beside its charge**, where a
+    /// replay of a source retaining by the read chunk holds one
+    /// (`pgdt_query::Table::span_charge`): the count is solved with each
+    /// reader at its floor, and the budget rises toward its ceiling at that
+    /// count, inside the cap and the margin's ceiling
+    /// (`docs/design/decisions.md`, "D84"). Zero for a mapping pass, which
+    /// holds no batch, and wherever the source recommends no cost.
+    pub span: BatchSpan,
 }
 
 impl ArrangementRequest {
@@ -160,6 +168,7 @@ impl ArrangementRequest {
             carve_estimate: false,
             line_charge: 0,
             reader_charge: 0,
+            span: BatchSpan::default(),
         }
     }
 
@@ -269,6 +278,14 @@ impl Arrangement {
     /// its room; a back-fill shrinking the statistics later lends room the
     /// floor, fixed at the opening, still refuses
     /// (`docs/design/decisions.md`, "D161", "D165").
+    ///
+    /// **A replay's [`span`](ArrangementRequest::span) is carved with its
+    /// readers** on every arm a source's cost is fitted on: the count solved
+    /// at its floor, the budget rising toward its ceiling at that count, and
+    /// what one reader leaves its line is short of that reader's span. A
+    /// parked reader is credited its source's charge and the span the budget
+    /// pays it beside that ([`BatchSpan::derived`]), both given back as it
+    /// parks (`docs/design/decisions.md`, "D84", "D162", "D163").
     pub fn resolve(allowance: &Allowance, request: ArrangementRequest) -> Self {
         let ArrangementRequest {
             jobs,
@@ -278,6 +295,7 @@ impl Arrangement {
             carve_estimate,
             line_charge,
             reader_charge,
+            span,
             ..
         } = request;
         let held = request.held();
@@ -287,21 +305,22 @@ impl Arrangement {
         let shared = |bytes: u64| {
             let held = held.saturating_add(retained);
             let lines = Lines { line: line_charge, reader: reader_charge };
-            Parallelism::within_shared(asked, worker_memory, bytes, drawn, held, lines)
+            Parallelism::within_shared(asked, worker_memory, bytes, drawn, held, lines, span)
         };
         let carved = match allowance {
             Allowance::Stated(bytes) | Allowance::Setting(bytes) => shared(*bytes),
             Allowance::Limit(limit) => shared(limit.bytes),
             Allowance::HalfAvailable(bytes) if carve_estimate => shared(*bytes),
             Allowance::HalfAvailable(bytes) => {
-                estimated(asked, worker_memory, bytes.saturating_sub(line_charge), reader_charge)
+                let cap = bytes.saturating_sub(line_charge);
+                estimated(asked, worker_memory, cap, reader_charge, span)
             }
             Allowance::NoneFound if carve_estimate => {
                 let cap = DEFAULT_MEMORY_BUDGET.saturating_sub(drawn);
-                let (jobs, budget) = Parallelism::fit(asked, worker_memory, cap, None, 0);
+                let (jobs, budget) = Parallelism::fit(asked, worker_memory, cap, None, 0, span);
                 Parallelism::workers(jobs, budget)
             }
-            Allowance::NoneFound => estimated(asked, worker_memory, DEFAULT_MEMORY_BUDGET, 0),
+            Allowance::NoneFound => estimated(asked, worker_memory, DEFAULT_MEMORY_BUDGET, 0, span),
         };
         let parallelism = match (jobs, carved.memory_bytes()) {
             (Jobs::Stated(stated), Some(bytes)) => Parallelism::workers(stated, bytes),
@@ -323,12 +342,16 @@ impl Arrangement {
             (Some(room), Some(bytes)) => {
                 // The room is short of what the allocator retains already.
                 let beside = request.beside_the_line();
-                let leaves = one_reader_leaves(bytes, uncarved, worker_memory, drawn)
+                let leaves = one_reader_leaves(bytes, uncarved, worker_memory, drawn, span)
                     .saturating_sub(retained)
                     .max(room);
                 let holds = leaves.saturating_sub(beside.saturating_sub(retained));
                 let floor = Floor { holds, beside, allowance: bytes };
-                let ledger = Ledger::limited(room, floor, Terms::of(parallelism, worker_memory));
+                // A parked reader gives back its charge and its batch's span.
+                let lent = worker_memory
+                    .filter(|memory| !memory.is_zero())
+                    .map(|memory| memory.plus_per_worker(span.derived(memory, parallelism)));
+                let ledger = Ledger::limited(room, floor, Terms::of(parallelism, lent));
                 ledger.draw_statistics(held);
                 ledger
             }
@@ -400,27 +423,35 @@ pub fn arrangement_of(parallelism: Parallelism) -> Arrangement {
 /// estimate — or the margin's ceiling where that is higher, as the ledger
 /// lends under it below their crossing, less what others drew and the budget
 /// one reader of a source recommending `memory` is carved
-/// ([`Parallelism::fit`]). What stays beside the line comes off it after
-/// ([`Arrangement::resolve`]).
+/// ([`Parallelism::fit`]), its batch's `span` beside it. What stays beside
+/// the line comes off it after ([`Arrangement::resolve`]).
 fn one_reader_leaves(
     allowance: u64,
     uncarved: bool,
     memory: Option<WorkerMemory>,
     drawn: u64,
+    span: BatchSpan,
 ) -> u64 {
     let cap = match uncarved {
         true => allowance,
         false => allowance.saturating_sub(MEMORY_RESERVE),
     };
-    let (_, one) = Parallelism::fit(1, memory, cap.saturating_sub(drawn), None, 0);
+    let (_, one) = Parallelism::fit(1, memory, cap.saturating_sub(drawn), None, 0, span);
     cap.max(margin_allowance(allowance)).saturating_sub(drawn).saturating_sub(one)
 }
 
 /// The arrangement under an estimate rather than an allowance: `cap` bounds
 /// the pools, with no reserve and no margin ([`Arrangement::resolve`],
 /// `docs/design/decisions.md`, "D11"), and the count beside the `reader`
-/// term each reader past the first draws ("D190").
-fn estimated(jobs: usize, memory: Option<WorkerMemory>, cap: u64, reader: u64) -> Parallelism {
+/// term each reader past the first draws ("D190") and the `span` each
+/// one's batch pins ("D84").
+fn estimated(
+    jobs: usize,
+    memory: Option<WorkerMemory>,
+    cap: u64,
+    reader: u64,
+    span: BatchSpan,
+) -> Parallelism {
     if memory.is_none() {
         // Nothing recommended: no recommendation to cap, which is the
         // library's own default.
@@ -430,7 +461,7 @@ fn estimated(jobs: usize, memory: Option<WorkerMemory>, cap: u64, reader: u64) -
             Parallelism::default()
         };
     }
-    let (jobs, budget) = Parallelism::fit(jobs, memory, cap, Some(cap), reader);
+    let (jobs, budget) = Parallelism::fit(jobs, memory, cap, Some(cap), reader, span);
     Parallelism::workers(jobs, budget)
 }
 

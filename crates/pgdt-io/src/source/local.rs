@@ -12,11 +12,11 @@ use bytes::Bytes;
 
 use pgdt_core::{Error, Result};
 
-use crate::parallelism::Parallelism;
+use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
 
 use super::pool::{BufferPool, POOL_MAX_BYTES, PooledBuffer, Seats, budget_bytes};
-use super::{ByteRangeSource, Extent, WaitPolicy};
+use super::{ByteRangeSource, Extent, SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy};
 
 /// How many read chunks one piece of a plain file's window covers
 /// ([`LocalFileSource::partitions`]) — **the cut width, never the charge**:
@@ -168,20 +168,23 @@ impl ByteRangeSource for LocalFileSource {
     /// at the fewest ([`LocalFileSource::hint_parallelism`]), and
     /// [`Partitioning::partition_bytes`] bills that chunk
     /// (`docs/design/decisions.md`, "D4").
-    // Deficiency register: `deficiency: KD25` — this source recommends no
-    // per-reader memory (`ByteRangeSource::default_worker_memory`), so a
-    // plain budget is `DEFAULT_MEMORY_BUDGET` whatever allowance is stated or
-    // discovered, a stated `--memory` carving none of it, and a park is
-    // credited nothing (`Terms`). **(b) owned by P8**: 8.19.1 recommends what
-    // a reader costs, which parks plain readers by that cost; this source
-    // gives its seat back as one parks (`hint_parked`), so the ledger lends
-    // only bytes no longer resident (`docs/design/decisions.md`, "D162",
-    // "D163"). A replay's carve would see that cost and not the span its
-    // sub-streams pin beside it (`plan_partitions`).
     fn partitions(&self, _range: Range<u64>) -> Partitioning {
         let chunk = self.pool.slot_bytes();
         let piece = chunk.saturating_mul(PLAIN_PARTITION_CHUNKS).min(POOL_MAX_BYTES).max(chunk);
         Partitioning::anywhere(piece as u64, chunk as u64)
+    }
+
+    /// **What a reader holds: the one chunk it reads**, the chunk a read loop
+    /// announced or, before one has, the chunk a scan settles at — the
+    /// fallback a compressed source prices its readers by, an allowance being
+    /// carved before the file's first read (`DecodeBudget::charged_chunk_bytes`).
+    /// So an allowance carves a plain budget as it carves a compressed one,
+    /// and a parked reader is credited the chunk its seat gives back
+    /// (`docs/design/decisions.md`, "D4", "D83", "D162"); a replay's batch is
+    /// carved beside it by the replay (`ArrangementRequest::span`, "D84").
+    fn default_worker_memory(&self) -> Option<WorkerMemory> {
+        let chunk = self.pool.announced_bytes().unwrap_or(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
+        Some(WorkerMemory::per_worker(chunk as u64))
     }
 
     /// **The pool seats the readers announced, `POOL_DEPTH` its floor, where
@@ -199,6 +202,15 @@ impl ByteRangeSource for LocalFileSource {
     /// **A parked reader's seat comes off the depth**, and the free chunks
     /// over it are dropped at once; resuming puts it back
     /// (`docs/design/decisions.md`, "D162"). The budget stands.
+    // Deficiency register: `deficiency: KD203` — the depth is floored at
+    // `POOL_DEPTH` for the replay's retained chunks (`Seats::depth`), and the
+    // budget a mapping pass is carved holds a chunk a reader, so while fewer
+    // than `POOL_DEPTH` readers read the slots stay at the readers carved, and
+    // the chunk a parked reader dropped stays on the free list: the ledger
+    // lends what `Terms` credits it, up to `POOL_DEPTH − 1` chunks still
+    // resident. **(c) unowned**; promoted by a chunk large beside a ledger's
+    // room, or a phase reworking the pool's depth, the fix a floor the
+    // replay's retention alone states.
     fn hint_parked(&self, parked: bool) {
         self.seats.park(parked);
         self.pool.set_depth(self.seats.depth());

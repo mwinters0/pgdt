@@ -224,32 +224,41 @@ async fn a_budget_quoting_note_carries_the_scan_s_account() {
     );
 }
 
-/// **A narrowed batch span on a plain source names the read chunk and not
-/// the allowance**: the budget stops at `DEFAULT_MEMORY_BUDGET` however large
-/// an allowance is stated (`docs/design/decisions.md`, "D83"), and each
-/// reader's charge is a multiple of the chunk, so a smaller one leaves every
-/// seated sub-stream a wider batch.
+/// **A plain scan's batches are carved with its readers, and a narrowed span
+/// names the allowance and the read chunk**: under a roomy allowance every
+/// sub-stream's batch is whole and nothing is said; under a tight one the
+/// batches narrow to seat the readers, and the note names `pgdump.memory`,
+/// which raises a plain budget, and the chunk, of which each reader's charge
+/// is one (`docs/design/decisions.md`, "D83", "D84").
 #[tokio::test(flavor = "multi_thread")]
-async fn a_narrowed_span_on_a_plain_source_names_the_chunk() {
+async fn a_narrowed_span_on_a_plain_source_names_the_allowance_and_the_chunk() {
     let dir = tempfile::tempdir().unwrap();
     let copy = gathered_copy(dir.path()).await;
     let dump = PgDump::open(copy.to_str().unwrap(), PgDumpOptions::default()).await.unwrap();
-    let budget = Arc::new(ScanBudget::new(4 << 30));
-    let ctx = SessionContext::new_with_config(
-        SessionConfig::new().with_target_partitions(4).with_extension(budget),
-    );
-    let plans = Arc::new(Plans::default());
-    register_dump(&ctx, Some("shop"), &dump, Arc::clone(&plans) as _).unwrap();
-    let _plan = plan(&ctx, &format!("SELECT * FROM {ORDERED}")).await;
-    let heard = plans.take();
-    let [(severity, message, note)] = heard.as_slice() else { panic!("{heard:#?}") };
-    assert!(matches!(note.kind, PlanNoteKind::BatchSpanNarrowed { .. }), "{heard:#?}");
+    let heard = |allowance: u64| {
+        let dump = &dump;
+        async move {
+            let budget = Arc::new(ScanBudget::new(allowance));
+            let ctx = SessionContext::new_with_config(
+                SessionConfig::new().with_target_partitions(4).with_extension(budget),
+            );
+            let plans = Arc::new(Plans::default());
+            register_dump(&ctx, Some("shop"), dump, Arc::clone(&plans) as _).unwrap();
+            let _plan = plan(&ctx, &format!("SELECT * FROM {ORDERED}")).await;
+            plans.take()
+        }
+    };
+    let roomy = heard(4 << 30).await;
+    assert!(roomy.is_empty(), "whole batches at every sub-stream: {roomy:#?}");
+
+    let tight = heard(512 << 20).await;
+    let [(severity, message, note)] = tight.as_slice() else { panic!("{tight:#?}") };
+    assert!(matches!(note.kind, PlanNoteKind::BatchSpanNarrowed { .. }), "{tight:#?}");
     assert_eq!(*severity, Severity::Info);
     let (_, keys) = message.split_once("the settings that move it: ").expect(message);
-    for key in ["pgdump.chunk_size", "datafusion.execution.target_partitions"] {
+    for key in ["pgdump.memory", "pgdump.chunk_size", "datafusion.execution.target_partitions"] {
         assert!(keys.contains(key), "{key}: {message}");
     }
-    assert!(!keys.contains("pgdump.memory"), "{message}");
 }
 
 /// **The groups statistics pruned and the bytes an early stop left unread

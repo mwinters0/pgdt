@@ -310,7 +310,7 @@ async fn a_budget_below_one_readers_worth_says_the_allocation_bound_it() {
     // and not the budget's origin; at zero the chunk is not among them.
     assert_eq!(notes[0].levers, vec![PlanLever::LargerAllowance]);
     assert!(
-        notes[0].message().ends_with("recommends no per-reader cost of its own"),
+        notes[0].message().ends_with("which a larger allowance raises"),
         "the message claims no provenance: {}",
         notes[0].message()
     );

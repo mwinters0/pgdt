@@ -6,17 +6,28 @@ use bytes::Bytes;
 use pgdt_core::Result;
 use pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
 use pgdt_io::internal::worker_count;
-use pgdt_io::{ByteRangeSource, Parallelism, WorkerMemory};
+use pgdt_io::{BatchSpan, ByteRangeSource, Parallelism, WorkerMemory};
 use pgdt_model::{Block, BlockAddress, BlockRecord, Finding};
 
-use super::{derived_source_span, distribute, plan_partitions};
+use super::{distribute, plan_partitions};
 use crate::stream::replay::segment::{Segment, SegmentEntry};
 use crate::stream::tests::two_blocks;
 use crate::stream::{PlanLever, PlanNoteKind};
 
+/// The span [`plan_partitions`] charges a sub-stream stated at `stated`,
+/// read in chunks of `chunk` ([`BatchSpan::derived`]).
+fn derived_source_span(
+    charge: WorkerMemory,
+    parallelism: Parallelism,
+    stated: usize,
+    chunk: usize,
+) -> usize {
+    BatchSpan::new(chunk as u64, stated as u64).derived(charge, parallelism) as usize
+}
+
 /// **The span is spent before the count is cut, and it stops at the
 /// floor** (`docs/design/decisions.md`, "D84"). Every arm of
-/// [`derived_source_span`], against a plain source's shape — an 8 MiB
+/// [`BatchSpan::derived`], against a plain source's shape — an 8 MiB
 /// per-worker charge with no pool term — the shipped 64 MiB ceiling, and
 /// the shipped 1 MiB read chunk as the floor.
 ///
@@ -123,13 +134,13 @@ fn the_floor_is_one_announced_read_chunk_and_a_small_one_buys_readers() {
 /// **A plan note lists only the levers that move it, for this source and
 /// this budget**, and `AllocationBelowFloor`'s sentence offers the chunk
 /// exactly where its levers list one. Over a plain file, whose budget a
-/// larger allowance raises only below `DEFAULT_MEMORY_BUDGET` and whose
-/// reader the chunk sizes, the floor note has three arrangements: a zero
-/// budget moved by memory alone, one between zero and a reader by memory
-/// or the chunk, and one at that cap under a chunk past it by the chunk
-/// alone. At the cap the count note keeps only the chunk, and the span
-/// note the chunk and fewer sub-streams — a smaller chunk being a cheaper
-/// reader, which leaves each seated sub-stream a wider batch.
+/// larger allowance raises, its reader's cost being the chunk, and whose
+/// reader the chunk sizes, the floor note has two arrangements: a zero
+/// budget moved by memory alone, and one above zero by memory or the
+/// chunk. The count note keeps both, and the span note both and fewer
+/// sub-streams — a smaller chunk being a cheaper reader, which leaves each
+/// seated sub-stream a wider batch (`docs/design/decisions.md`, "D83",
+/// "D84").
 #[test]
 fn a_plan_note_lists_only_the_levers_that_move_it() {
     use PlanLever::{FewerSubStreams, LargerAllowance, SmallerReadChunk};
@@ -180,11 +191,18 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     assert_eq!(floor(1 << 20, 0), vec![LargerAllowance]);
     assert_eq!(floor(1 << 20, 512 << 10), vec![LargerAllowance, SmallerReadChunk]);
     let cap = pgdt_io::DEFAULT_MEMORY_BUDGET;
-    assert_eq!(floor(2 * cap as usize, cap), vec![SmallerReadChunk]);
-    // The cap is what an allowance of any size carves for this source.
-    let request = pgdt_io::ArrangementRequest::recommended(1, None);
-    let carved = pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::Stated(64 << 30), request);
-    assert_eq!(carved.parallelism().memory_bytes(), Some(cap));
+    assert_eq!(floor(2 * cap as usize, cap), vec![LargerAllowance, SmallerReadChunk]);
+    // A larger allowance carves this source a larger budget.
+    source.hint_read_size(1 << 20);
+    let request = pgdt_io::ArrangementRequest {
+        span: pgdt_io::BatchSpan::new(1 << 20, 64 << 20),
+        ..pgdt_io::ArrangementRequest::recommended(48, source.default_worker_memory())
+    };
+    let carved = |bytes| {
+        let allowance = pgdt_io::Allowance::Stated(bytes);
+        pgdt_io::Arrangement::resolve(&allowance, request).parallelism().memory_bytes()
+    };
+    assert!(carved(1 << 30) < carved(64 << 30));
 
     // Past thirty-two readers of a 1 MiB chunk the span is on its floor and
     // the count is cut too.
@@ -196,8 +214,8 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
             [
                 (PlanNoteKind::BatchSpanNarrowed { .. }, narrowed),
                 (PlanNoteKind::ParallelismBudgetLimited { .. }, limited),
-            ] if narrowed == &[SmallerReadChunk, FewerSubStreams]
-                && limited == &[SmallerReadChunk]
+            ] if narrowed == &[LargerAllowance, SmallerReadChunk, FewerSubStreams]
+                && limited == &[LargerAllowance, SmallerReadChunk]
         ),
         "{notes:?}"
     );
@@ -209,7 +227,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     let (notes, narrowed) = planned(1 << 20, Parallelism::workers(4, cap), Some(64 << 20));
     let [note] = notes.as_slice() else { panic!("{notes:?}") };
     assert!(matches!(note.kind, PlanNoteKind::BatchSpanNarrowed { .. }), "{note:?}");
-    assert_eq!(note.levers, [SmallerReadChunk, FewerSubStreams]);
+    assert_eq!(note.levers, [LargerAllowance, SmallerReadChunk, FewerSubStreams]);
     assert!(note.message().contains("a smaller read chunk"), "{}", note.message());
     let (_, widened) = planned(256 << 10, Parallelism::workers(4, cap), Some(64 << 20));
     assert!(widened > narrowed, "{widened:?} against {narrowed:?}");

@@ -195,7 +195,7 @@ Options:
           **It states what is asked for, not what is delivered.** Some input shapes admit no
           parallelism whatever this says, among them a `.xz` file with one block and a compressed
           file whose blocks the memory allowance cannot hold, and a plain file reads with no more
-          workers than its read-buffer budget pays for, eight at the default `--chunk-size`
+          workers than its read-buffer budget pays a read chunk each for
           (`docs/manual/dump-inspection.md`).
           
           What it reaches is `query`'s row replay, cut into at most this many sub-streams read at
@@ -245,15 +245,16 @@ Options:
           so a 64 MiB buffer budget affords none of them — which is why a discovered allowance is
           sized off the count the source recommends rather than off a constant.
           
-          **On `query` the buffer budget divides by two terms rather than one**: what a worker costs
-          to read, plus the 64 MiB a sub-stream's held batch may pin — charged on a plain file,
-          where a batch pins read buffers the first term never counted, and not on a block-decoding
-          `.xz`, whose first term already counts a decoded block. At 64 MiB — which is what a plain
-          file gets unless a limit or this flag says otherwise — the plain file's sum already
-          exceeds the budget, so rather than decline the readers the plan narrows each sub-stream's
-          batch span to seat them: `--jobs N` buys sub-streams with batch size rather than with
-          buffers, down to a span of one read chunk, below which the count is cut. `parse` is
-          unaffected by the second term: it builds no batches, so nothing on that path pins a span.
+          **On `query` the buffer budget covers two terms rather than one**: what a worker costs to
+          read, plus the 64 MiB a sub-stream's held batch may pin — charged on a plain file, where a
+          batch pins read buffers the first term never counted, and not on a block-decoding `.xz`,
+          whose first term already counts a decoded block. The workers are counted at a batch of one
+          read chunk each, and the budget then grows toward the whole 64 MiB a batch as far as the
+          allowance leaves room, so where it is short, rather than decline the readers, the plan
+          narrows each sub-stream's batch span to seat them: `--jobs N` buys sub-streams with batch
+          size rather than with buffers, down to a span of one read chunk, below which the count is
+          cut. `parse` is unaffected by the second term: it builds no batches, so nothing on that
+          path pins a span.
 
   -h, --help
           Print help (see a summary with '-h')

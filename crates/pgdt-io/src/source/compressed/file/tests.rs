@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::parallelism::worker_count;
 use crate::source::pool::POOL_DEPTH;
 use crate::test_support::*;
-use crate::{Extent, PartitionBoundaries, RetainedUnit};
+use crate::{BatchSpan, Extent, PartitionBoundaries, RetainedUnit};
 
 use super::*;
 
@@ -466,7 +466,8 @@ async fn xz_source_reads_a_single_block_non_seekable_file() {
 fn a_compressed_source_recommends_what_its_workers_hold() {
     assert_eq!(BareSource.default_worker_memory(), None);
     let (_file, plain) = source_of(b"0123456789abcdef");
-    assert_eq!(plain.default_worker_memory(), None);
+    let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
+    assert_eq!(plain.default_worker_memory(), Some(WorkerMemory::per_worker(chunk)));
 
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
@@ -506,7 +507,8 @@ fn the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge() {
 
     // Four readers' worth of allowance, as `Parallelism::fit` would spend
     // it, then the scan's own announcement and its charge.
-    let (jobs, budget) = Parallelism::fit(24, Some(memory), memory.at(4), None, 0);
+    let (jobs, budget) =
+        Parallelism::fit(24, Some(memory), memory.at(4), None, 0, BatchSpan::default());
     assert_eq!(jobs, 4);
     let parallelism = Parallelism::workers(jobs, budget);
     source.hint_read_size(crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES);

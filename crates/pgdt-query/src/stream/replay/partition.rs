@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use pgdt_io::{
-    ByteRangeSource, Parallelism, Partitioning, RetainedUnit, WorkerMemory,
+    BatchSpan, ByteRangeSource, Parallelism, Partitioning, RetainedUnit,
     internal::{cut, worker_count},
 };
 use pgdt_model::{Block, BlockId};
@@ -90,11 +90,14 @@ fn compressed_first_pass(source: &dyn ByteRangeSource) -> Option<PlanNote> {
 /// back to the decode footprint alone — the same answer a discovery worker's
 /// call gets.
 ///
-/// **And that second term is derived, not taken** ([`derived_source_span`];
+/// **And that second term is derived, not taken** ([`BatchSpan::derived`];
 /// `docs/design/decisions.md`, "D84"): the stated span is a ceiling, and a
 /// budget that cannot seat `jobs` readers beside it narrows the span before it
 /// cuts the count, stopping at `chunk_size` — the length this caller's replay
 /// will announce to the source, and so the unit a batch actually pins. The
+/// arrangement handed in was carved holding that span already
+/// ([`span_term`]), so the span narrows only where the allowance itself is
+/// short of the readers at whole spans. The
 /// third return value is the span charged — the stated one where none was,
 /// every block's advice retaining by partition — which the caller writes back onto
 /// the sub-streams' own `QueryOptions` so the batches are the size the plan
@@ -171,11 +174,7 @@ pub(super) fn plan_partitions(
     let chunk_sized = widest.is_some_and(Partitioning::sized_by_read_chunk);
     let recommended = source.default_worker_memory();
     let raises = |budget| Parallelism::allowance_raises_budget(recommended, budget);
-    // The span is a cost of a chunk-shaped source only. `all` over an empty
-    // advice would be vacuously true, so the emptiness is tested.
-    let retains_partitions =
-        !advice.is_empty() && advice.iter().all(|a| a.retained_unit() == RetainedUnit::Partition);
-    let stated_span = if retains_partitions { None } else { max_source_span };
+    let stated_span = charged_span(&advice, max_source_span);
     // The charge the count is solved against: the largest per-worker footprint
     // above, carrying that source's shared pool term, plus this caller's span.
     let charge = advice
@@ -186,8 +185,10 @@ pub(super) fn plan_partitions(
     // The span is derived from what the budget leaves once the readers asked
     // for are paid for, so `jobs` readers cost batch size rather than being
     // declined (`docs/design/decisions.md`, "D84").
-    let charged_span =
-        stated_span.map(|span| derived_source_span(charge, parallelism, span, chunk_size));
+    let charged_span = stated_span.map(|span| {
+        let span = BatchSpan::new(chunk_size as u64, span as u64).derived(charge, parallelism);
+        usize::try_from(span).unwrap_or(usize::MAX)
+    });
     // A span is on the chunk floor where it equals the chunk: the derived span
     // is the stated one where the budget affords it, else
     // `min(stated, max(room, chunk))`, which is the chunk only where the room
@@ -318,51 +319,51 @@ pub(in crate::stream) fn cut_blocks(
     distribute(segments, workers)
 }
 
-/// The span a sub-stream's held batch is charged, given what one reader of
-/// this source costs and what the caller stated
-/// (`crate::options::QueryOptions::max_source_span`, which is a ceiling).
+/// **The span a sub-stream's batch is charged beside its reader, where the
+/// advice says it is charged at all**: the stated span over a source
+/// retaining by the read chunk, which pins bytes `partition_bytes` never
+/// charged, and none where every block's advice retains by the partition,
+/// which did (`pgdt_io::RetainedUnit`). `all` over an empty advice would be
+/// vacuously true, so an empty one keeps the stated span, the arm charging
+/// more ([`plan_partitions`]).
+fn charged_span(advice: &[Partitioning], max_source_span: Option<usize>) -> Option<usize> {
+    let retains_partitions =
+        !advice.is_empty() && advice.iter().all(|a| a.retained_unit() == RetainedUnit::Partition);
+    if retains_partitions { None } else { max_source_span }
+}
+
+/// **The span a replay of `matches` carves beside each reader's charge**
+/// (`pgdt_io::ArrangementRequest::span`): its floor the read chunk `chunk`
+/// the replay announces, or the span where that is stated below it, and its
+/// ceiling `max_source_span` — by [`charged_span`]'s rule, so nothing where
+/// every block's advice retains by the partition, and nothing where the
+/// caller left the span unbounded (`docs/design/decisions.md`, "D84").
 ///
-/// **It moves down or not at all** (`docs/design/decisions.md`, "D84"). Where
-/// the stated span already affords the count asked for, it is returned
-/// unchanged — so a serial replay, whose count is one whatever the charge, is
-/// never narrowed. Where it does not, the span becomes what the budget has
-/// left once `jobs` readers of the source are paid for:
-/// `charge.plus_per_worker(s).at(jobs)` is `charge.at(jobs) + s × jobs`, so
-/// the largest `s` that fits is `(budget − charge.at(jobs)) / jobs` — an
-/// inversion of [`pgdt_io::WorkerMemory::at`] rather than a second copy of
-/// its arithmetic, which keeps the shared pool term out of this function's
-/// hands.
-///
-/// **The floor is `chunk_size`**, the length the replay loop announces to the
-/// source (`pgdt_dump::ReadOptions::chunk_size_bytes`,
-/// [`pgdt_io::ByteRangeSource::hint_read_size`]), so a budget that affords
-/// the count at no span at all narrows to one read chunk and leaves the
-/// shortfall to [`worker_count`]; below that the span would cost rows per
-/// batch while bounding nothing the retained unit does not already bound.
-/// **It is the announced chunk and not the shipped default**: the pin is the
-/// span rounded out to what this source actually retains, which is what this
-/// caller asked it to read in.
-///
-/// A caller stating no budget (`Parallelism::default`) derives nothing: there
-/// is no number to solve against.
-// Deficiency register: `deficiency: KD32` — the budget divided here is the
-// read-buffer budget, which a plain source holds at `DEFAULT_MEMORY_BUDGET`
-// whatever allowance was stated, so a plain `query`'s span and its sub-stream
-// count are both fixed at a number picked to answer a different question.
-// **(b) owned by P8**: 8.19.1 carves the span beside a plain reader's cost.
-fn derived_source_span(
-    charge: WorkerMemory,
-    parallelism: Parallelism,
-    stated: usize,
-    chunk_size: usize,
-) -> usize {
-    let Some(budget) = parallelism.memory_bytes() else { return stated };
-    let jobs = parallelism.jobs();
-    if charge.plus_per_worker(stated as u64).affords(budget, jobs) >= jobs {
-        return stated;
-    }
-    let room = budget.saturating_sub(charge.at(jobs)) / jobs.max(1) as u64;
-    stated.min(usize::try_from(room.max(chunk_size as u64)).unwrap_or(usize::MAX))
+/// **The advice is asked under the source's one-reader recommendation**,
+/// announced with the chunk first, as [`plan_partitions`] announces its own
+/// arrangement before it asks: whether a compressed source decodes whole
+/// blocks is read off the budget it holds, and one reader of what it
+/// recommends is the block path's own price
+/// (`pgdt_io::ByteRangeSource::block_decode_bytes`), so a source with a block
+/// path states no span and one without, or a plain file, states it. A source
+/// recommending no cost is asked under the library's default.
+pub(in crate::stream) fn span_term(
+    source: &dyn ByteRangeSource,
+    matches: &[Block],
+    max_source_span: Option<usize>,
+    chunk: usize,
+) -> BatchSpan {
+    source.hint_read_size(chunk);
+    let one = source.default_worker_memory().filter(|memory| !memory.is_zero());
+    source.hint_parallelism(
+        one.map_or_else(Parallelism::default, |memory| Parallelism::workers(1, memory.at(1))),
+    );
+    let advice: Vec<Partitioning> = matches
+        .iter()
+        .map(|b| source.partitions(b.address.data_offset..b.address.end_offset))
+        .collect();
+    charged_span(&advice, max_source_span)
+        .map_or_else(BatchSpan::default, |span| BatchSpan::new(chunk as u64, span as u64))
 }
 
 /// Group `segments` into at most `streams` contiguous, byte-balanced runs,

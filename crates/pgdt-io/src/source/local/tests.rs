@@ -214,3 +214,20 @@ fn a_shipped_plain_piece_is_eight_whole_chunks() {
         "the shipped chunk size must yield a whole multiple, uncapped"
     );
 }
+
+/// **A plain reader is recommended the one chunk it holds**: the shipped
+/// chunk before a read loop announces one, the chunk a loop announced after,
+/// and the charge its advice bills then, so the count an allowance is solved
+/// for is the count the cut meets (`docs/design/decisions.md`, "D4", "D83").
+#[test]
+fn a_plain_source_recommends_the_chunk_a_reader_holds() {
+    let (_file, source) = source_of(b"0123456789abcdef");
+    let shipped = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
+    assert_eq!(source.default_worker_memory(), Some(WorkerMemory::per_worker(shipped)));
+    for chunk in [64 << 10, 16 << 20] {
+        source.hint_read_size(chunk);
+        let memory = source.default_worker_memory().expect("a cost to carve");
+        assert_eq!(memory, WorkerMemory::per_worker(chunk as u64));
+        assert_eq!(memory, source.partitions(0..16).worker_memory(), "the charge the cut meets");
+    }
+}

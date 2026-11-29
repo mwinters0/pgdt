@@ -42,7 +42,9 @@ pub use self::partitions::{DynamicPartitions, TablePartitions};
 pub use self::replay::dynamic::{DynamicFilter, RowEvaluation};
 pub use self::resume::ResumeToken;
 pub use self::table::{BlockingTableIter, TableStream};
-pub(crate) use self::table::{table_line_charge, table_reader_charge, table_schema};
+pub(crate) use self::table::{
+    table_line_charge, table_reader_charge, table_schema, table_span_charge,
+};
 
 #[cfg(test)]
 mod tests;

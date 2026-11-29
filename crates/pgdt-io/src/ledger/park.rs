@@ -25,11 +25,11 @@ use crate::parallelism::{Parallelism, WorkerMemory};
 /// what its budget affords (`KD21`).
 ///
 /// **Where the source stated no cost, a park is credited nothing**: such a
-/// source, a plain file among them, is budgeted no more at its count than at
-/// one reader, so the floor — what one reader leaves
-/// (`docs/design/decisions.md`, "D161") — already holds beside every reader,
-/// and the one chunk a parked plain reader's seat frees was never carved for
-/// it (`KD25`).
+/// source is budgeted no more at its count than at one reader, so the floor —
+/// what one reader leaves (`docs/design/decisions.md`, "D161") — already
+/// holds beside every reader. A plain file states the chunk a reader holds,
+/// which its seat gives back as it parks, and a replay's sub-stream the span
+/// its batch pinned beside it (`ArrangementRequest::span`, "D162", "D163").
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Terms(pub(super) Vec<u64>);
 

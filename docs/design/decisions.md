@@ -133,7 +133,7 @@ are `docs/process.md`, "The decision register".
 - **D153** A nested value is decoded into its builders as the output grammars' walk reads it, its tier tested by a walk of its own
 - **D154** A decode factor is what a column's reserved builders and walk hold per text byte; a query's, its largest
 - **D159** A query's drawn line ends its batch, and a replay returns every draw before it yields
-- **D84** The batch span is derived from the budget and the count, and spent before the count is cut
+- **D84** The batch span is carved with the readers, at its floor, and spent before the count is cut
 - **D48** Mapping and replay are separate passes, and `splice` owns the seam
 - **D49** One target per query, the early stop conservative, and `ResumeToken` opaque, fingerprinting the query
 - **D131** A table reads its blocks and every descendant's, projected to its columns; a parent's cold pass runs to the end

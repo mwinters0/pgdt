@@ -406,15 +406,14 @@ async fn scans_draw_on_the_session_budget_and_return_it() {
 /// **What the session holds besides its scans is billed to its budget**: each
 /// registered dump's resident statistics, once per budget and returned when the
 /// dump is dropped, and a finite memory pool's limit read at every draw. Both
-/// come off the margin's ceiling, and what its room cannot absorb at the
-/// count a scan resolves comes off that scan's budget: a plain
-/// source, which recommends no per-reader memory and so keeps its count,
-/// draws only what they leave under the ceiling, and still reads. What they
-/// do to a source that recommends one is `budget.rs`'s unit tests.
+/// come off the margin's ceiling, so a plain scan, its readers each a chunk
+/// and a batch's span, draws only what they leave under it, its batches
+/// narrowed, and still reads (`docs/design/decisions.md`, "D84"). What they
+/// do to a count is `budget.rs`'s unit tests.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_resident_statistics_are_billed_and_lower_a_budget_the_margin_cannot_hold() {
     use datafusion::execution::runtime_env::RuntimeEnvBuilder;
-    use pgdt_io::{Allowance, Arrangement, ArrangementRequest, DEFAULT_MEMORY_BUDGET};
+    use pgdt_io::{Allowance, Arrangement, ArrangementRequest, BatchSpan};
 
     let dir = tempfile::tempdir().unwrap();
     let fixture = fixtures_root().join("16/edge_cases/default.sql");
@@ -437,10 +436,10 @@ async fn the_resident_statistics_are_billed_and_lower_a_budget_the_margin_cannot
     let statistics = dump.statistics_bytes();
     assert!(statistics > 0, "a parse gathering statistics leaves some resident");
 
-    // An allowance whose cap past the reserve holds the plain scan's
-    // default, and whose margin, once the statistics and the pool are off
-    // it, does not: the resolution's budget for a plain scan holding both,
-    // which the provider must bill both to reach.
+    // An allowance whose cap past the reserve holds more of the plain scan's
+    // batches than its margin does once the statistics and the pool are off
+    // it: the resolution's budget for a plain scan holding both, which the
+    // provider must bill both to reach.
     let pool = 128u64 << 20;
     let allowance = (512 << 20) + statistics;
     let plain = |statistics, granted| {
@@ -448,13 +447,13 @@ async fn the_resident_statistics_are_billed_and_lower_a_budget_the_margin_cannot
             statistics,
             granted,
             carve_estimate: true,
+            span: BatchSpan::new(1 << 20, 64 << 20),
             ..ArrangementRequest::recommended(4, source.default_worker_memory())
         };
         Arrangement::resolve(&Allowance::Stated(allowance), request).parallelism().budget_bytes()
     };
-    assert_eq!(plain(0, 0), DEFAULT_MEMORY_BUDGET);
     let ceiling = plain(statistics, pool);
-    assert!(0 < ceiling && ceiling < DEFAULT_MEMORY_BUDGET);
+    assert!(4 * (2 << 20) < ceiling && ceiling < plain(0, 0), "{ceiling} against {}", plain(0, 0));
     let query = "SELECT * FROM shop.public.widgets";
 
     let budget = Arc::new(ScanBudget::new(allowance));

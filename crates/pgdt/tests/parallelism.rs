@@ -164,10 +164,8 @@ fn a_declined_block_path_is_announced_once_on_stderr() {
 /// **The origin clause follows the budget a note quotes, not the severity it
 /// is printed at.** A narrowed batch span is a `note:` and no fault
 /// (`docs/design/decisions.md`, "D84"), and it still names the carved budget
-/// with the allowance it came from beside it — which on a plain source is the
-/// only thing that says the two are different numbers, the budget being held
-/// at the library's own constant however large an allowance is stated
-/// (`docs/design/decisions.md`, "D83"; `KD32`).
+/// with the allowance it came from beside it — the only thing that says the
+/// two are different numbers (`docs/design/decisions.md`, "D83").
 ///
 /// **And the remedies it names are ones reachable there**: the sub-stream
 /// count, which `--jobs` states and the plan divides the budget by, and the

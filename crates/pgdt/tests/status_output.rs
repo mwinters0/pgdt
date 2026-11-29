@@ -259,10 +259,10 @@ async fn a_genuine_resume_reports_no_preamble_pass_and_names_the_frontier() {
 ///
 /// The number on the line is the **read-buffer budget** carved out of the
 /// stated allowance, never the allowance itself
-/// (`docs/design/decisions.md`, "D83"): a plain source recommends no
-/// per-reader memory, so a 1 GiB allowance leaves it the library's own
-/// 64 MiB constant under a ceiling above it, once the allocator's retention
-/// is billed (`docs/design/decisions.md`, "D165").
+/// (`docs/design/decisions.md`, "D83"): a plain source recommends the one
+/// chunk a reader holds, so a 1 GiB allowance, its ceiling above four of
+/// them once the allocator's retention is billed, leaves it four chunks
+/// (`docs/design/decisions.md`, "D4", "D165").
 #[test]
 fn scan_started_names_jobs_and_the_stated_memory_budget_as_a_quantity() {
     let dir = tempfile::tempdir().unwrap();
@@ -285,9 +285,9 @@ fn scan_started_names_jobs_and_the_stated_memory_budget_as_a_quantity() {
         .find(|l| l.contains("started"))
         .unwrap_or_else(|| panic!("no main \"scan started\" line: {stderr}"));
     assert!(started.contains("jobs=4"), "{started}");
-    // A bare quantity — not `Some(67108864)`, `Option`'s debug spelling
+    // A bare quantity — not `Some(4194304)`, `Option`'s debug spelling
     // reaching a user-facing line.
-    assert!(started.contains("memory_bytes=67108864"), "{started}");
+    assert!(started.contains("memory_bytes=4194304"), "{started}");
     assert!(!started.contains("Some("), "{started}");
     assert!(!started.contains("None"), "{started}");
 }
@@ -297,12 +297,12 @@ fn scan_started_names_jobs_and_the_stated_memory_budget_as_a_quantity() {
 /// the line states the number actually in force, and marks it `(default)` on
 /// the one arrangement that carries no number at all.
 ///
-/// **Which arrangement that is now depends on the machine.** A plain file
-/// recommends no budget, so a flagless scan reads `67108864 (default)` where no
-/// memory limit is discovered and, unmarked, the default carved from the
-/// discovered allowance where one is — so the assertion is written against `discover_memory_limit` rather than
-/// against the constant, which would pass on a bare host and fail in exactly
-/// the container this default exists for.
+/// **Which arrangement that is depends on the machine**, so the assertion is
+/// written against what this machine's allowance carves rather than against a
+/// constant, which would pass on one host and fail in the container this
+/// default exists for. A plain file recommends the chunk a reader holds, so a
+/// flagless scan carves that, unmarked, from whatever allowance is found
+/// (`docs/design/decisions.md`, "D4", "D83").
 #[test]
 fn scan_started_names_the_default_memory_budget_when_none_was_stated() {
     let dir = tempfile::tempdir().unwrap();
@@ -321,17 +321,13 @@ fn scan_started_names_the_default_memory_budget_when_none_was_stated() {
         .find(|l| l.contains("started"))
         .unwrap_or_else(|| panic!("no main \"scan started\" line: {stderr}"));
     assert!(started.contains("jobs=1"), "{started}");
-    match pgdt_io::discover_memory_limit() {
-        None => assert!(started.contains("memory_bytes=67108864 (default)"), "{started}"),
-        Some(_) => {
-            let request = pgdt_io::ArrangementRequest::recommended(1, None);
-            let found = pgdt_io::Allowance::discover();
-            let budget =
-                pgdt_io::Arrangement::resolve(&found, request).parallelism().budget_bytes();
-            assert!(started.contains(&format!("memory_bytes={budget}")), "{started}");
-            assert!(!started.contains("(default)"), "a discovered budget is not it: {started}");
-        }
-    }
+    let chunk =
+        Some(pgdt_io::WorkerMemory::per_worker(pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64));
+    let request = pgdt_io::ArrangementRequest::recommended(1, chunk);
+    let found = pgdt_io::Allowance::discover();
+    let budget = pgdt_io::Arrangement::resolve(&found, request).parallelism().budget_bytes();
+    assert!(started.contains(&format!("memory_bytes={budget}")), "{started}");
+    assert!(!started.contains("(default)"), "a carved budget is not it: {started}");
 }
 
 /// **A run says which of two arrangements it is in, before it opens the
@@ -379,10 +375,7 @@ fn a_scanning_command_reports_the_arrangement_it_resolved() {
     match pgdt_io::discover_memory_limit() {
         None => {
             assert!(stated.contains("no memory limit found"), "{stated}");
-            assert!(
-                resolved.contains("(default: this source states no charge of its own)"),
-                "{resolved}"
-            );
+            assert!(resolved.contains("(no limit found: what this source asks for)"), "{resolved}");
         }
         Some(limit) => {
             assert!(stated.contains("running inside a stated memory allocation"), "{stated}");
@@ -488,7 +481,7 @@ fn the_mode_report_marks_a_stated_flag_as_stated() {
     // The budget beside it is carved, so the line carries both numbers rather
     // than the typed one twice (`docs/design/decisions.md`, "D83").
     assert!(
-        resolved.contains("memory_bytes=67108864 (stated: --memory allows 1073741824 resident"),
+        resolved.contains("memory_bytes=3145728 (stated: --memory allows 1073741824 resident"),
         "{resolved}"
     );
     assert!(!resolved.contains("recommended"), "{resolved}");
@@ -501,10 +494,9 @@ fn the_mode_report_marks_a_stated_flag_as_stated() {
 /// budget") readable from the log without a second worker being stated beside
 /// it (`docs/design/decisions.md`, "I/O, memory and parallelism").
 ///
-/// **The number here is the library's constant and the marking is still
-/// absent**, which is the whole assertion: a plain source recommends nothing,
-/// so an allowance leaves it `DEFAULT_MEMORY_BUDGET` under the cap, and a run
-/// that had stated nothing would print that same number marked `(default)`.
+/// **The marking is absent**, which is the whole assertion: a plain source
+/// recommends the chunk a reader holds, so an allowance leaves one reader
+/// that chunk, a number a run stating nothing could print too.
 #[test]
 fn a_stated_memory_budget_at_a_serial_job_count_is_not_marked_default() {
     let dir = tempfile::tempdir().unwrap();
@@ -525,7 +517,7 @@ fn a_stated_memory_budget_at_a_serial_job_count_is_not_marked_default() {
         .find(|l| l.contains("started"))
         .unwrap_or_else(|| panic!("no main \"scan started\" line: {stderr}"));
     assert!(started.contains("jobs=1"), "{started}");
-    assert!(started.contains("memory_bytes=67108864"), "{started}");
+    assert!(started.contains("memory_bytes=1048576"), "{started}");
     assert!(!started.contains("(default)"), "a stated allowance is not the default: {started}");
     assert!(!started.contains("None"), "{started}");
     assert!(!started.contains("Some("), "{started}");

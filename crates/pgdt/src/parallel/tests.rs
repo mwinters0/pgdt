@@ -451,13 +451,13 @@ fn the_replay_carves_its_longest_line_and_names_it() {
     let bare = flagless.resolve_replay(&reader, 0, Carve::default());
     let room = bare.resolved.arrangement().ledger().capacity().unwrap();
     let line = room + 1;
-    let lined = flagless.resolve_replay(&reader, 0, Carve { line, reader: 0 });
+    let lined = flagless.resolve_replay(&reader, 0, Carve { line, ..Carve::default() });
     assert!(lined.resolved.arrangement().ledger().capacity().unwrap() >= line);
     assert!(lined.resolved.parallelism().jobs() < bare.resolved.parallelism().jobs());
     let said = rendered(|| lined.announce_replay());
     assert!(said.contains(&format!("line_bytes={line}")), "{said}");
     assert!(!said.contains("held_bytes"), "{said}");
-    let both = flagless.resolve_replay(&reader, READER, Carve { line, reader: 0 });
+    let both = flagless.resolve_replay(&reader, READER, Carve { line, ..Carve::default() });
     let said = rendered(|| both.announce_replay());
     assert!(said.contains(&format!("held_bytes={READER} line_bytes={line}")), "{said}");
     assert!(!said.contains("reader_bytes"), "{said}");
@@ -465,7 +465,7 @@ fn the_replay_carves_its_longest_line_and_names_it() {
 
     // Each reader's term of a run beside the line lowers the count again,
     // and is named as `reader_bytes=` (`docs/design/decisions.md`, "D190").
-    let run = Carve { line, reader: READER };
+    let run = Carve { line, reader: READER, ..Carve::default() };
     let readers = flagless.resolve_replay(&reader, 0, run);
     assert!(readers.resolved.parallelism().jobs() < lined.resolved.parallelism().jobs());
     let said = rendered(|| readers.announce_replay());

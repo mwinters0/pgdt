@@ -197,6 +197,13 @@ impl Ledger {
         self.shared.as_ref().map(|shared| shared.limits.floor)
     }
 
+    /// What `parked` of its readers give back as they park, nothing without
+    /// limit: what a test of the carve reads its credit off.
+    #[cfg(test)]
+    pub(crate) fn credit(&self, parked: usize) -> u64 {
+        self.shared.as_ref().map_or(0, |shared| shared.limits.terms.of_parked(parked))
+    }
+
     /// What its lines and its statistics hold now: zero without limit, which
     /// keeps no account.
     pub fn drawn(&self) -> u64 {

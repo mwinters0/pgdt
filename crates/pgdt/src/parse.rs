@@ -223,6 +223,9 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
         Held::Loaded(loaded) => loaded.index.statistics_heap_bytes(),
         Held::Missing | Held::Disabled | Held::Replacing(_) => 0,
     };
+    // The read chunk is announced before the pass is carved, a source
+    // pricing its readers by the chunk it will be read in (D4).
+    source.hint_read_size(read.options().chunk());
     let parallel = stated.resolve(source.as_ref(), cached_statistics);
     parallel.announce();
     if preamble_only_flag {

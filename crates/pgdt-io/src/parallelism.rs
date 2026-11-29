@@ -271,7 +271,7 @@ impl Parallelism {
     /// the carving alone, which the tests pin.
     #[cfg(test)]
     pub(crate) fn within(jobs: usize, memory: Option<WorkerMemory>, allowance: u64) -> Self {
-        Self::within_shared(jobs, memory, allowance, 0, 0, Lines::default())
+        Self::within_shared(jobs, memory, allowance, 0, 0, Lines::default(), BatchSpan::default())
     }
 
     /// The arrangement `jobs` workers take inside a **resident allowance** —
@@ -325,8 +325,11 @@ impl Parallelism {
     /// than the budget can give up, and a budget pushed below a
     /// unit declines it (`docs/design/decisions.md`, "D4"). The cap is
     /// untouched, and with nothing held the budget is [`Parallelism::fit`]'s.
-    /// *Rejected: a plain-source exception*, what a plain budget is worth
-    /// being `KD25`'s and `KD32`'s question rather than this rule's.
+    ///
+    /// **A replay's `span` is carved with its readers** ([`BatchSpan`]): the
+    /// count solved at its floor, the budget rising toward its ceiling at that
+    /// count inside the cap and the margin (`docs/design/decisions.md`,
+    /// "D84").
     pub(crate) fn within_shared(
         jobs: usize,
         memory: Option<WorkerMemory>,
@@ -334,6 +337,7 @@ impl Parallelism {
         drawn: u64,
         held: u64,
         lines: Lines,
+        span: BatchSpan,
     ) -> Self {
         let ceiling = margin_allowance(allowance).saturating_sub(drawn);
         let (jobs, budget) = Self::fit(
@@ -342,6 +346,7 @@ impl Parallelism {
             allowance.saturating_sub(MEMORY_RESERVE).saturating_sub(drawn),
             Some(ceiling.saturating_sub(held).saturating_sub(lines.line)),
             lines.reader,
+            span,
         );
         let unabsorbed = held.saturating_sub(ceiling.saturating_sub(budget));
         Self::workers(jobs, budget.saturating_sub(unabsorbed))
@@ -372,24 +377,38 @@ impl Parallelism {
     /// what it spends (`docs/design/decisions.md`, "D3"). **`reader` is what
     /// each worker past the first holds beside its charge**, held to the
     /// ceiling and never the cap, the budget never paying it ("D190").
+    ///
+    /// **`span` is what each worker's batch pins beside its charge**: the
+    /// count is solved with it at its floor, and the budget then rises toward
+    /// what that many workers spend at its ceiling, held to the cap and to
+    /// what `charge_ceiling` leaves beside their `reader` terms
+    /// (`docs/design/decisions.md`, "D84"). A source recommending no cost
+    /// carves no span, its budget no count's.
     pub(crate) fn fit(
         jobs: usize,
         memory: Option<WorkerMemory>,
         cap: u64,
         charge_ceiling: Option<u64>,
         reader: u64,
+        span: BatchSpan,
     ) -> (usize, u64) {
         let jobs = jobs.max(1);
         let Some(memory) = recommended(memory) else {
             return (jobs, DEFAULT_MEMORY_BUDGET.min(cap));
         };
+        let floor = memory.plus_per_worker(span.floor);
         // `at(n) + reader × (n − 1) <= ceiling`, the first reader's term
         // added to both sides.
         let ceiling = charge_ceiling.map(|ceiling| {
-            memory.plus_per_worker(reader).affords(ceiling.saturating_add(reader), jobs)
+            floor.plus_per_worker(reader).affords(ceiling.saturating_add(reader), jobs)
         });
-        let affords = ceiling.unwrap_or(jobs).min(memory.affords(cap, jobs));
-        (affords, cap.min(memory.at(affords)))
+        let affords = ceiling.unwrap_or(jobs).min(floor.affords(cap, jobs));
+        // What the margin leaves that many charges beside the other readers'
+        // terms: the span rises into it, and into the cap.
+        let others = reader.saturating_mul(affords as u64 - 1);
+        let room = charge_ceiling.map_or(cap, |ceiling| ceiling.saturating_sub(others).min(cap));
+        let toward = memory.plus_per_worker(span.ceiling).at(affords).min(room);
+        (affords, cap.min(floor.at(affords)).max(toward))
     }
 
     /// Whether a larger allowance, carved as `Parallelism::within_shared`
@@ -400,7 +419,7 @@ impl Parallelism {
     /// **It is the carving's cap read backwards**, so the rule stays in one
     /// place: a source recommending no cost is carved to
     /// [`DEFAULT_MEMORY_BUDGET`] at most whatever the allowance
-    /// (`docs/design/decisions.md`, "D83", and `KD32`), so a budget already
+    /// (`docs/design/decisions.md`, "D83"), so a budget already
     /// there is one no allowance raises, and one below it — an allowance
     /// under [`MEMORY_RESERVE`] plus that constant, or holdings the margin
     /// could not absorb —
@@ -409,6 +428,59 @@ impl Parallelism {
     /// the cap or the margin, rather than `jobs`, bounded it.
     pub fn allowance_raises_budget(memory: Option<WorkerMemory>, budget: u64) -> bool {
         recommended(memory).is_some() || budget < DEFAULT_MEMORY_BUDGET
+    }
+}
+
+/// **The span a replay's sub-stream may pin through its held batch beside
+/// what its source charges a reader** (`pgdt_query`'s
+/// `QueryOptions::max_source_span`): `ceiling` the span stated, `floor` the
+/// read chunk the replay announces, or the stated span where that is smaller
+/// — zero for a pass holding no batch, and for a source retaining by the
+/// partition, whose charge holds what a batch pins
+/// ([`RetainedUnit`](crate::RetainedUnit)).
+///
+/// **A ceiling, spent before the count is cut**
+/// (`docs/design/decisions.md`, "D84"): an arrangement solves its count at
+/// the floor and lets the budget rise toward the ceiling at that count
+/// ([`Arrangement::resolve`](crate::Arrangement::resolve)), and the replay
+/// charges each reader what that budget pays beside its source's charge
+/// ([`BatchSpan::derived`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BatchSpan {
+    /// The least a sub-stream's batch is narrowed to.
+    pub floor: u64,
+    /// The span stated, which a budget affording it charges whole.
+    pub ceiling: u64,
+}
+
+impl BatchSpan {
+    /// A span stated at `stated` bytes, read in chunks of `chunk`: floored
+    /// at the chunk, or at the span where it is stated below it.
+    pub const fn new(chunk: u64, stated: u64) -> Self {
+        let floor = if chunk < stated { chunk } else { stated };
+        Self { floor, ceiling: stated }
+    }
+
+    /// **The span `parallelism`'s budget pays each of its readers beside
+    /// `charge`, their source's cost**: the ceiling where the budget seats
+    /// every reader at it, else what it leaves once that many readers are paid
+    /// for, never below the floor — the largest `s` with
+    /// `charge.plus_per_worker(s).at(jobs)` inside the budget,
+    /// `(budget − charge.at(jobs)) / jobs`, an inversion of
+    /// [`WorkerMemory::at`] rather than a second copy of its arithmetic
+    /// (`docs/design/decisions.md`, "D84"). So a serial replay is narrowed
+    /// only where one reader at the ceiling passes its budget, and a budget
+    /// affording no span at all narrows to the floor, leaving the shortfall to
+    /// [`worker_count`]. The ceiling where no budget was stated, there being
+    /// nothing to solve against.
+    pub fn derived(self, charge: WorkerMemory, parallelism: Parallelism) -> u64 {
+        let Some(budget) = parallelism.memory_bytes() else { return self.ceiling };
+        let jobs = parallelism.jobs();
+        if charge.plus_per_worker(self.ceiling).affords(budget, jobs) >= jobs {
+            return self.ceiling;
+        }
+        let room = budget.saturating_sub(charge.at(jobs)) / jobs.max(1) as u64;
+        self.ceiling.min(room.max(self.floor))
     }
 }
 

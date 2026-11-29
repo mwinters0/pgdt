@@ -54,35 +54,6 @@ gap.
 
 ---
 
-## The plain-source inertness now has a user-facing consumer
-
-**Fact.** `PlanNoteKind::ParallelismBudgetLimited` no longer offers "raise the
-memory budget to get more" alone. On a plain source both arms name the
-**announced read chunk** (`pgdt_dump::ReadOptions::chunk_size_bytes`) as the
-lever it actually has — a source cutting by it sizes the decode term from it,
-and it floors the span term unless the span was stated below it; the span arm
-names it only where `PlanNote::levers` lists it.
-[`../manual/dump-inspection.md`](../manual/dump-inspection.md),
-"`--chunk-size`: you almost certainly do not need it" says the same to a user.
-
-**Why P22 cares.** The sketch's last open decision is whether the plain-source
-inertness `KD32` names is fixed by the same change or stays, and that is no
-longer an internal question. **If the phase makes a stated allowance reach a
-plain source**, both surfaces above stop being true and move in that change —
-the remedy becomes the budget again and the manual paragraph goes. **If it
-leaves the inertness standing**, the phase is choosing to keep a diagnostic and
-a manual section pointing a user at the read chunk, whose gain on a query's
-replay nothing has measured: the one figure pricing a chunk size,
-`chunk-size`, measures a mapping pass. Either way the wording is part of the
-decision's cost rather than a follow-up to it.
-
-**Origin.** 2026-09-19, out-of-band `M119` and the review that closed the entry
-it raised under STATUS's "Decisions worth another look";
-[`../status/history/2026-09-19.md`](../status/history/2026-09-19.md).
-*Contingent on* `KD32` standing.
-
----
-
 ## The carve's cap and margin ceiling are each derived in several places
 
 **Fact.** The carve arithmetic is spread across `parallelism.rs`,

@@ -535,12 +535,13 @@ disk does, and it is not what the default is chosen on.
 
 Two things are worth knowing if you change it anyway. **Small is slower**:
 64 KiB costs about 50% more CPU than 1 MiB, because the per-chunk work is paid
-sixteen times as often. **Large costs memory, and the cost levels off**: read
-buffers are reused at whatever size you ask for, and the pool holds four of
-them or the read-buffer budget's worth, whichever is fewer — so under a 64 MiB
-budget a 16 MiB chunk is 64 MiB of resident memory on top of whatever the scan
-already holds, and a 32 MiB chunk is the same 64 MiB rather than double it.
-Past that the pool keeps a single buffer, which is the size you asked for.
+sixteen times as often. **Large costs memory**: read buffers are reused at
+whatever size you ask for, and the pool holds four of them, or one a worker
+where more read, or the read-buffer budget's worth, whichever is fewer. On a
+plain dump that budget is one chunk a worker, so a serial `parse` keeps one
+buffer of the size you asked for; a `query` pays for its batch beside it, so
+its pool keeps up to four — a 16 MiB chunk is 64 MiB of resident memory on
+top of whatever the scan already holds.
 
 What it already holds does not grow with the *size* of the dump — a 3 GiB file
 costs no more than a 2 MB one, to within a megabyte — but it does grow with
@@ -908,10 +909,10 @@ told the orchestrator.
 the *file* asks for — one reader's worth for each worker it would run, which is
 about 1.3 GiB for a 24 MiB-block `.xz` on a 24-core host, so that file in the
 3 GiB container reads at about 1.3 GiB and not at 1.84. **A plain dump asks
-for nothing of its own and gets the 64 MiB pgdt has always used**, or the
-ceiling where that is smaller — and that is true of a stated allowance as much
-as a discovered limit, so `--memory` does not buy a plain dump larger read
-buffers. `--chunk-size` is what changes what a plain read holds. And where the
+for one read chunk a worker**, so its `parse` holds 1 MiB a worker at the
+default `--chunk-size`; a `query` over it asks beside that for the batch each
+worker holds, up to 64 MiB of the dump each, and narrows those batches where
+the ceiling cannot hold them whole (below, "`--jobs` and `--memory`"). And where the
 ceiling affords fewer readers than the file
 would have run, **the worker count comes down with the budget** instead of being
 asked for and left undelivered: the same compressed file in a 1 GiB container
@@ -1025,14 +1026,13 @@ time, on a plain file or a compressed one.
 > plain file it also holds its in-flight batch until that batch is handed
 > over — up to 64 MiB worth, the size `query` batches to when nothing is in its
 > way — so the number of pieces you get is that budget divided by *that sum*.
-> **The batch is what gives way, not the piece count**: under a 64 MiB budget —
-> which is what a plain file gets whatever `--memory` says, or the ceiling where
-> that is smaller, its reads asking for
-> no budget of their own — 64 MiB batches leave room for one piece, so `query`
-> shrinks the batches until the pieces you asked for fit, down to a floor of one
-> read buffer, and says on stderr how big the batches ended up and how many
-> pieces that bought. More pieces therefore cost batch size rather than being
-> refused, and `--memory` is what buys the batch size back. On an `.xz` file read a block at a time
+> **The batch is what gives way, not the piece count**: the budget is sized for
+> the pieces at a batch of one read buffer each and then grows toward whole
+> 64 MiB batches as far as the allowance leaves room, so where it is short,
+> `query` shrinks the batches until the pieces you asked for fit, down to that
+> floor of one read buffer, and says on stderr how big the batches ended up and
+> how many pieces that bought. More pieces therefore cost batch size rather
+> than being refused, and `--memory` is what buys the batch size back. On an `.xz` file read a block at a time
 > no second cost is charged: the batch is counted as holding its rows inside the
 > block its worker already decoded, so the pieces are bounded by what one reader
 > holds — a block, a read buffer and the decompressor's own working memory, over
@@ -1134,13 +1134,13 @@ whatever you set, and only its decompression runs on the workers (above,
 "gzip files: the first pass builds the index"). Once the index is built the
 file is split like any compressed one.
 
-A plain (uncompressed) file *is* split, and it is the shape where the number
-you state is not always the number you get. Its read buffers are held to
-64 MiB whatever `--memory` says, or less where `--memory` leaves less, and
-each worker is charged the one read chunk it holds, so at the default 1 MiB
-`--chunk-size` a `parse` above `--jobs 64` gets 64, and a `scan arrangement`
-line says so; a `query`'s workers each hold a batch besides, so it reaches
-its ceiling sooner, and says so too. What the workers buy depends on what the file holds and where it is
+A plain (uncompressed) file *is* split, each worker charged the one read
+chunk it holds, so its read buffers are what the workers asked for hold, as
+far as the allowance in force pays for them — 1 MiB a worker at the default
+`--chunk-size`, which any allowance but a very small one affords at every
+count; where it does not, a `scan arrangement` line says so. A `query`'s
+workers each hold a batch besides, so it reaches its ceiling sooner, and says
+so too. What the workers buy depends on what the file holds and where it is
 read from (above): a dump of `COPY` blocks keeps up with the disk on one, and
 an `--inserts` dump read off solid-state storage gains from several.
 
@@ -1244,8 +1244,8 @@ asked for one, and it names its own origin the same way:
 - `(default: no limit found and the machine's available memory could not be
   read)` — the same, held under the 64 MiB default.
 - `(default: this source states no charge of its own)` — 64 MiB, which is what
-  a plain file gets without a limit, its reads asking for no budget of their
-  own.
+  a source whose reads ask for no budget of their own gets without a limit — a
+  plain dump read over HTTP among them.
 
 `statistics_bytes` is what a gathering `parse`'s statistics may hold, carved
 from the same allowance once `memory_bytes` is spent, with where the allowance

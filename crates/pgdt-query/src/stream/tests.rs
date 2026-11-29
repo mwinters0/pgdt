@@ -8,32 +8,44 @@ use pgdt_io::Parallelism;
 use pgdt_model::{Block, BlockAddress, BlockRecord, Finding, Severity, TableName};
 use std::sync::Arc;
 
-/// **The count note names a lever a plain source actually has** (`KD32`):
-/// a source recommending no per-reader cost keeps
-/// `pgdt_io::DEFAULT_MEMORY_BUDGET` however large an allowance is
-/// stated (`docs/design/decisions.md`, "D83"), so a remedy offering the
-/// budget alone is inert exactly where this note fires on one. Both arms
-/// are checked, the span-carrying one and the bare, and the second half
-/// is the premise itself — without it the first half is a string
-/// asserting its own wording.
+/// **The count note says whether an allowance raises its budget**, which it
+/// does for a source recommending a per-reader cost — a plain file's chunk,
+/// a replay's batch span beside it — and does not for one recommending none,
+/// left on `pgdt_io::DEFAULT_MEMORY_BUDGET` however large an allowance is
+/// stated (`docs/design/decisions.md`, "D83", "D84"). Both arms are
+/// checked, the span-carrying one and the bare, and the second half is the
+/// premise itself — without it the first half is a string asserting its own
+/// wording.
 #[test]
-fn the_count_note_names_a_lever_a_plain_source_has() {
+fn the_count_note_says_whether_an_allowance_raises_its_budget() {
     for span in [Some(1 << 20), None] {
-        let note = PlanNote::parallelism_budget_limited(8, 2, 8 << 20, span, 64 << 20, false, true);
-        let message = note.message();
-        assert!(message.contains("a smaller read chunk"), "{message}");
+        for (raises, clause) in [(true, "which a larger allowance raises"), (false, "not raise")] {
+            let note =
+                PlanNote::parallelism_budget_limited(8, 2, 8 << 20, span, 64 << 20, raises, true);
+            let message = note.message();
+            assert!(message.contains("a smaller read chunk"), "{message}");
+            assert!(message.contains(clause), "{message}");
+        }
     }
 
-    // What makes the budget clause alone inert: twice the allowance is
-    // the same budget, both of them `DEFAULT_MEMORY_BUDGET`.
-    let budget = |bytes| {
-        let request = pgdt_io::ArrangementRequest::recommended(8, None);
+    // Twice the allowance is the same budget where the source recommends
+    // nothing, and a larger one where it recommends a reader's chunk and its
+    // batch's span.
+    let budget = |bytes, memory, span| {
+        let request = pgdt_io::ArrangementRequest {
+            span,
+            ..pgdt_io::ArrangementRequest::recommended(8, memory)
+        };
         pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::Stated(bytes), request)
             .parallelism()
             .memory_bytes()
     };
-    assert_eq!(budget(2 << 30), Some(pgdt_io::DEFAULT_MEMORY_BUDGET));
-    assert_eq!(budget(4 << 30), budget(2 << 30));
+    let none = pgdt_io::BatchSpan::default();
+    assert_eq!(budget(2 << 30, None, none), Some(pgdt_io::DEFAULT_MEMORY_BUDGET));
+    assert_eq!(budget(4 << 30, None, none), budget(2 << 30, None, none));
+    let chunk = Some(pgdt_io::WorkerMemory::per_worker(1 << 20));
+    let span = pgdt_io::BatchSpan::new(1 << 20, 64 << 20);
+    assert!(budget(768 << 20, chunk, span) < budget(4 << 30, chunk, span));
 }
 
 /// **[`PlanNote::budget_bytes`] answers for exactly the notes whose

@@ -534,3 +534,73 @@ fn a_clone_shares_its_ledger() {
     assert_eq!(admitted, Some(crate::Admission::Held));
     assert_eq!(arrangement.ledger().drawn(), 1 << 20);
 }
+
+/// **A replay's batch span is carved with its readers**
+/// (`docs/design/decisions.md`, "D84"): the count solved with each reader at
+/// the span's floor, the budget rising toward its ceiling at that count, the
+/// whole of it where the allowance affords it and the margin's ceiling where
+/// it does not, so a replay seats its count at narrowed spans rather than
+/// fewer readers at whole ones; an uncarved estimate's cap and the default
+/// budget bound it alike; a stated count keeps its count and budget; and a
+/// span of zero, a mapping pass's, moves nothing.
+#[test]
+fn a_replay_s_span_is_carved_at_its_floor_and_rises_toward_its_ceiling() {
+    const MIB: u64 = 1 << 20;
+    const GIB: u64 = 1 << 30;
+    let memory = Some(WorkerMemory::per_worker(MIB));
+    let span = BatchSpan::new(MIB, 64 * MIB);
+    let replay = ArrangementRequest { span, ..ArrangementRequest::recommended(32, memory) };
+    let carve = |allowance: &Allowance, request| Arrangement::resolve(allowance, request);
+
+    let roomy = carve(&Allowance::Stated(64 * GIB), replay).parallelism();
+    assert_eq!(roomy, Parallelism::workers(32, 32 * 65 * MIB), "every span whole");
+    assert_eq!(span.derived(WorkerMemory::per_worker(MIB), roomy), 64 * MIB);
+    let bare = ArrangementRequest::recommended(32, memory);
+    let mapping = carve(&Allowance::Stated(64 * GIB), bare).parallelism();
+    assert_eq!(mapping, Parallelism::workers(32, 32 * MIB), "no span, no batch to carve");
+
+    let tight = Allowance::Stated(GIB);
+    let cut = carve(&tight, replay);
+    let room = margin_allowance(GIB).min(GIB - MEMORY_RESERVE);
+    assert_eq!(cut.parallelism(), Parallelism::workers(32, room), "the count kept, spans narrowed");
+    let narrowed = span.derived(WorkerMemory::per_worker(MIB), cut.parallelism());
+    assert!(MIB < narrowed && narrowed < 64 * MIB, "between the floor and the ceiling");
+    assert!(32 * (MIB + narrowed) <= room, "the narrowed spans inside the budget");
+    let stated = ArrangementRequest { jobs: Jobs::Stated(32), ..replay };
+    assert_eq!(carve(&tight, stated).parallelism(), cut.parallelism());
+
+    let half = carve(&Allowance::HalfAvailable(GIB), replay).parallelism();
+    assert_eq!(half, Parallelism::workers(32, GIB), "the estimate's cap bounds the rise");
+    let blind = ArrangementRequest { carve_estimate: true, ..replay };
+    let blind = carve(&Allowance::NoneFound, blind).parallelism();
+    assert_eq!(blind, Parallelism::workers(32, DEFAULT_MEMORY_BUDGET));
+}
+
+/// **A parked reader is credited what it gives back**: a plain mapping
+/// pass's reader the chunk it holds, and a replay's sub-stream that chunk and
+/// the span the budget pays its batch (`docs/design/decisions.md`, "D162",
+/// "D163"); and one reader's line is left the allowance short of its span
+/// ("D161").
+#[test]
+fn a_park_is_credited_the_chunk_and_the_span_and_the_floor_holds_the_span() {
+    const MIB: u64 = 1 << 20;
+    const GIB: u64 = 1 << 30;
+    let chunk = WorkerMemory::per_worker(MIB);
+    let span = BatchSpan::new(MIB, 64 * MIB);
+    let allowance = Allowance::Stated(GIB);
+    let mapping = Arrangement::resolve(&allowance, ArrangementRequest::recommended(8, Some(chunk)));
+    assert_eq!(mapping.ledger().credit(1), MIB);
+    assert_eq!(mapping.ledger().credit(3), 3 * MIB);
+
+    let request = ArrangementRequest { span, ..ArrangementRequest::recommended(32, Some(chunk)) };
+    let replay = Arrangement::resolve(&allowance, request);
+    let narrowed = span.derived(chunk, replay.parallelism());
+    assert_eq!(replay.ledger().credit(1), MIB + narrowed);
+    assert_eq!(replay.ledger().credit(2), 2 * (MIB + narrowed));
+
+    let one = |span| {
+        let request = ArrangementRequest { span, ..lowered_request(Some(chunk)) };
+        Arrangement::resolve(&allowance, request).ledger().floor().unwrap().holds
+    };
+    assert_eq!(one(span) + 64 * MIB, one(BatchSpan::default()), "one reader's span off its line");
+}

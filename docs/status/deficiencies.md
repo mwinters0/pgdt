@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD202 -->
+rather than being deleted. <!-- deficiency-watermark: KD203 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -163,12 +163,6 @@ than reading as a phase nobody has sliced.
   `WorkerMemory`, which has no count-independent term to bill it with. Detail:
   `crates/pgdt-io/src/source/compressed/blocks.rs`.
 
-- **KD25** — the plain source recommends no per-reader memory, so a plain
-  budget is `DEFAULT_MEMORY_BUDGET` whatever allowance is stated or
-  discovered, `--memory` carving none of it, and a parked plain reader is
-  credited nothing. **(b) owned by P8**: 8.19.1 recommends what a plain
-  reader costs. Detail: `crates/pgdt-io/src/source/local.rs`.
-
 - **KD26** — no charge bills a compressed source's index — an `.xz` seek
   table, a gzip index — the only
   unbilled term in the account that grows with the file rather than the count —
@@ -176,14 +170,6 @@ than reading as a phase nobody has sliced.
   read off. **(c) unowned**; promoted by a source whose index is not small
   beside `MEMORY_UNPOOLED_BOUND`, or by a phase reworking `WorkerMemory`, which
   has no per-source term to bill it with. Detail: `crates/pgdt-io/src/source/compressed/file.rs`.
-
-- **KD32** — `max_source_span` is solved against the read-buffer budget, which
-  D83 leaves at `DEFAULT_MEMORY_BUDGET` (capped by the allowance less
-  `MEMORY_RESERVE` and what is drawn, less what is held the margin cannot
-  absorb) on a plain source whatever `--memory` states, so `query`'s sub-stream
-  count and batch size are fixed at the number D3 picked to decline block decode
-  on an ordinary `.xz`, only `--chunk-size` moving them. **(b) owned by P8**: 8.19.1 carves a replay's
-  span beside a plain reader's cost. Detail: `crates/pgdt-query/src/stream/replay/partition.rs`.
 
 - **KD14** — peak resident set is flat in dump bytes but grows several
   kilobytes per table, about a fifth of it live structure the preamble alone
@@ -680,3 +666,10 @@ than reading as a phase nobody has sliced.
   promoted by a metadata-level parse refusing or narrowing for memory on a
   run where these terms alone pass its allowance. Detail:
   `crates/pgdt-dump/src/scan/run.rs`.
+
+- **KD203** — a plain reader parking while fewer than `POOL_DEPTH` read
+  leaves its chunk on the pool's free list, the depth's floor seating it,
+  so the ledger lends the chunk a park credits while it stays resident, up
+  to three chunks a run. **(c) unowned**; promoted by a chunk large beside a
+  ledger's room, or a phase reworking the pool's depth. Detail:
+  `crates/pgdt-io/src/source/local.rs`.

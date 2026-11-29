@@ -948,16 +948,13 @@ code keeps describing what is built.
 What it inherits:
 
 - **The two bands** (`crates/pgdt-io/src/memory.rs`, `margin_room`), for a
-  source recommending a per-worker cost (a compressed one): below
+  source recommending a per-worker cost (a local one, plain or compressed): below
   `5 × (MEMORY_RESERVE − MEMORY_UNPOOLED_BOUND)` the cap binds and statistics
   have a floor; at and above it the ceiling binds and statistics get only the
   slack one worker's step leaves, so a **wide** host at a high `--jobs` is the
   starving case. **That band is priced** — the reading, and what it says about
   shrinking this phase, is
   [`roadmap-P22-third-tunable-inbox.md`](roadmap-P22-third-tunable-inbox.md).
-- **`KD32` and `KD25`**, both the same seam from the other end — a stated
-  allowance is inert on a plain source. Both are owned by P8's slice 8.19.1,
-  which carves a plain budget and a replay's span beside it.
 - **`decisions.md`, "D83"** (the typed number bounds the process, the budget
   the pools) and **"D3"** (the reserve is a subtraction, not a fraction).
 

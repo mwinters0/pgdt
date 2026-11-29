@@ -273,6 +273,9 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
         Held::Loaded(loaded) => loaded.index.statistics_heap_bytes(),
         Held::Missing | Held::Disabled | Held::Replacing(_) => 0,
     };
+    // The read chunk is announced before the pass is carved, a source
+    // pricing its readers by the chunk it will be read in (D4).
+    opened.source.hint_read_size(read.options().chunk());
     let mapping = stated.resolve_pass(opened.source.as_ref(), cached_statistics);
     // The refusals a query can raise that want more than the
     // library's own words: those about the source gain its name, and
@@ -321,11 +324,13 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
     // (`docs/design/decisions.md`, "D85"), and the longest line it will
     // hold, carved at its query's factor before the readers so it is
     // admitted without waiting on them (D157, D160), each reader's term of
-    // a run beside it (D190).
+    // a run beside it (D190), and the span each reader's batch pins (D84).
     let line = settled.line_charge(read.options(), &query_options).map_err(&report)?;
     let reader = settled.reader_charge(read.options(), &query_options).map_err(&report)?;
+    let span = settled.span_charge(read.options(), &query_options).map_err(&report)?;
     let held = statistics_held(&settled);
-    let replay = stated.resolve_replay(settled.source().as_ref(), held, Carve { line, reader });
+    let carve = Carve { line, reader, span };
+    let replay = stated.resolve_replay(settled.source().as_ref(), held, carve);
     replay.announce_replay();
     let replay = replay.resolved;
     // Partitioned, not serial: `Parallelism::Serial` — `--jobs 1` — is
@@ -529,9 +534,9 @@ fn announce_comparisons(stream: &pgdt_query::TableStream<'_>) {
 /// the second.** A note quoting a budget is followed by where that budget came
 /// from ([`Resolved::plan_note_origin`]), which only this layer knows, and
 /// that is asked of [`pgdt_query::PlanNote::budget_bytes`] rather than read
-/// off the arms below: a `note:` may quote a budget, and on a plain source the
-/// clause is the only thing saying the carved number is not the allowance that
-/// was typed (`docs/design/decisions.md`, "D83", and `KD32`).
+/// off the arms below: a `note:` may quote a budget, and the clause is the
+/// only thing saying the carved number is not the allowance that was typed
+/// (`docs/design/decisions.md`, "D83").
 fn announce_plan_notes(notes: &[pgdt_query::PlanNote], parallel: &Resolved) {
     let origin = parallel.plan_note_origin();
     for note in notes {

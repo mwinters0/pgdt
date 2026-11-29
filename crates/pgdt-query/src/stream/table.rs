@@ -11,9 +11,11 @@ use futures::Stream;
 
 use pgdt_codec::ResolvedSchema;
 use pgdt_core::Result;
+use pgdt_io::{BatchSpan, ByteRangeSource};
 use pgdt_model::{Block, DumpMetadata};
 
 use super::note::{EarlyStop, PlanNote};
+use super::replay::partition::span_term;
 use super::replay::plan::{line_charge, plan_table, reader_charge};
 use super::resume::ResumeToken;
 use crate::options::QueryOptions;
@@ -263,6 +265,21 @@ pub(crate) fn table_reader_charge(
 ) -> Result<u64> {
     let (_, planned, _) = plan_table(database, table, blocks, query_options, metadata)?;
     Ok(reader_charge(&planned, blocks, query_options, metadata, database, chunk))
+}
+
+/// **The span each reader of a replay of `blocks` from `source` holds
+/// through its batch beside its charge**, each piece read `chunk` bytes at a
+/// time ([`Table::span_charge`](crate::Table::span_charge)): the stated
+/// `max_source_span` floored at the chunk, or nothing where every block's
+/// advice retains by the partition or no span was stated
+/// (`docs/design/decisions.md`, "D84"). No byte of the dump is read.
+pub(crate) fn table_span_charge(
+    source: &dyn ByteRangeSource,
+    blocks: &[Block],
+    query_options: &QueryOptions,
+    chunk: usize,
+) -> BatchSpan {
+    span_term(source, blocks, query_options.max_source_span, chunk)
 }
 
 /// Blocking [`Iterator`] wrapper over a [`TableStream`], for sync callers
