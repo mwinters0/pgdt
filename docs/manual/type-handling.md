@@ -996,6 +996,15 @@ Domains over domains resolve transitively, a `NOT NULL` with them.
 Constraints beyond `NOT NULL` are not enforced — we are reading a dump, not
 validating it.
 
+A table made from one of `information_schema`'s views has columns of its
+domains — `cardinal_number`, `character_data`, `sql_identifier`, `time_stamp`
+and `yes_or_no` — which `pg_dump` never writes a `CREATE DOMAIN` for. pgdt
+knows them as every supported PostgreSQL defines them, so such a column is an
+`Int32`, a `Utf8View` or a timestamp, as its base type is, and
+`character_data` and `yes_or_no` compare bytewise, as their `COLLATE "C"` does.
+A domain an extension defines is not known this way: its column reads as text,
+and an `--inserts` dump's number in it refuses the table's read.
+
 ## Where PostgreSQL majors differ
 
 A dump is read the same way whichever major wrote it. Where a newer

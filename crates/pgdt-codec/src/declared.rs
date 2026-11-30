@@ -1,10 +1,13 @@
-//! A declared type read against the catalog the preamble holds: its typmod
+//! A declared type read against the catalog the preamble holds, with
+//! `information_schema`'s domains behind it: its typmod
 //! split off, a built-in's canonical name, the definition a reference names,
 //! an array's element, a domain's terminal type and its `NOT NULL`, a base
 //! type's delimiter, and the position a container holds a value at. Beneath
 //! every module reading a declared type — the type mapping, the comparison
 //! register, a strict parse's grammar and the datetime grammar — and reading
 //! none of them.
+
+use std::sync::LazyLock;
 
 use pgdt_core::internal::canonical_type_name;
 use pgdt_model::{TypeDef, TypeKind};
@@ -260,13 +263,48 @@ fn catalog_name(name: &str) -> Option<&'static str> {
     CATALOG_NAMES.iter().find(|&&(catalog, _)| catalog == name).map(|&(_, sql)| sql)
 }
 
+/// **`information_schema`'s five domains, as every supported server defines
+/// them** (I104): `pg_dump` never dumps the schema, yet a table created from
+/// one of its views carries them, and its rows are written as their base
+/// types' (`docs/design/roadmap-P8-inserts.md`, "Which statements are read").
+/// Each is as the preamble would read its `CREATE DOMAIN`, its `COLLATE "C"`
+/// spelled as `pg_dump` writes the built-in's.
+static INFORMATION_SCHEMA: LazyLock<[TypeDef; 5]> = LazyLock::new(|| {
+    let domain = |name: &str, base: &str, collation: Option<&str>, check: bool| TypeDef {
+        name: format!("information_schema.{name}"),
+        kind: TypeKind::Domain {
+            base_type: base.to_owned(),
+            collation: collation.map(str::to_owned),
+            not_null: false,
+            check,
+        },
+    };
+    let c = Some(r#"pg_catalog."C""#);
+    [
+        domain("cardinal_number", "integer", None, true),
+        domain("character_data", "character varying", c, false),
+        domain("sql_identifier", "name", None, false),
+        domain("time_stamp", "timestamp(2) with time zone", None, false),
+        domain("yes_or_no", "character varying(3)", c, true),
+    ]
+});
+
 /// The definition `reference` names — a declared type, a domain's base —
 /// found by comparing both sides in their canonical spelling, so a quoted and
 /// an unquoted spelling of one name agree and the server's case folding is
-/// applied to each (I29). `None` for a reference that is not one type name.
+/// applied to each (I29). A dump's own definition wins, and otherwise one of
+/// `information_schema`'s domains is found (I104). `None` for a reference
+/// that is not one type name.
 pub(crate) fn find_type<'a>(reference: &str, types: &'a [TypeDef]) -> Option<&'a TypeDef> {
     let key = canonical_type_name(reference)?;
-    types.iter().find(|t| canonical_type_name(&t.name).is_some_and(|name| name == key))
+    let named = |t: &&TypeDef| canonical_type_name(&t.name).is_some_and(|name| name == key);
+    types.iter().find(named).or_else(|| INFORMATION_SCHEMA.iter().find(named))
+}
+
+/// How many definitions one walk over `types` may visit: the list's and
+/// `information_schema`'s domains, each at most once on an acyclic path.
+pub(crate) fn definitions(types: &[TypeDef]) -> usize {
+    types.len() + INFORMATION_SCHEMA.len()
 }
 
 /// The range whose `multirange_type_name` is `reference`, compared as
@@ -286,7 +324,7 @@ pub(crate) fn companion_range<'a>(reference: &str, types: &'a [TypeDef]) -> Opti
 /// alike.
 ///
 /// PostgreSQL's type graph is acyclic (I24), so a path visits each definition
-/// at most once and the list's length is always enough. A path that runs out
+/// at most once and [`definitions`] is always enough. A path that runs out
 /// has visited one twice: a cycle a hand-edited file made, or one the
 /// name-keyed list holds where the server's did not, a rename the preamble
 /// does not follow being enough. That walk answers `Unknown` — and a
@@ -300,7 +338,7 @@ pub(crate) struct Visits(usize);
 impl Visits {
     /// The allowance for one walk over `types`.
     pub(crate) fn over(types: &[TypeDef]) -> Self {
-        Self(types.len())
+        Self(definitions(types))
     }
 
     /// One definition visited: what is left, or `None` where nothing was.
@@ -398,12 +436,12 @@ fn strip_array_keyword(declared: &str) -> Option<&str> {
 /// `pgtype`'s `resolve_array` and the register's `array_comparison` test
 /// this terminal rather than the declared spelling (I22, I26).
 ///
-/// The loop is bounded by the type list's length — a domain chain visits each
-/// `CREATE DOMAIN` at most once — which keeps a hand-edited file from
-/// spinning rather than merely failing.
+/// The loop is bounded by [`definitions`] — a domain chain visits each
+/// domain at most once — which keeps a hand-edited file from spinning rather
+/// than merely failing.
 pub(crate) fn domain_terminal<'a>(name: &'a str, types: &'a [TypeDef]) -> &'a str {
     let mut name = name.trim();
-    for _ in 0..=types.len() {
+    for _ in 0..=definitions(types) {
         match find_type(name, types).map(|t| &t.kind) {
             Some(TypeKind::Domain { base_type, .. }) => name = base_type.trim(),
             _ => break,
@@ -421,7 +459,7 @@ pub(crate) fn domain_terminal<'a>(name: &'a str, types: &'a [TypeDef]) -> &'a st
 // pg-refuses: I76 — a domain's `NOT NULL`, which `domain_in` checks of a NULL.
 pub(crate) fn domain_not_null(declared: &str, types: &[TypeDef]) -> bool {
     let mut name = declared.trim();
-    for _ in 0..=types.len() {
+    for _ in 0..=definitions(types) {
         match find_type(name, types).map(|t| &t.kind) {
             Some(TypeKind::Domain { not_null: true, .. }) => return true,
             Some(TypeKind::Domain { base_type, .. }) => name = base_type.trim(),

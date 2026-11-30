@@ -25,8 +25,8 @@ use crate::compare::{
 };
 pub use crate::declared::{IntervalQualifier, NumericTypmod, Position};
 use crate::declared::{
-    Visits, array_element, builtin_name, companion_range, domain_terminal, find_type, is_box,
-    split_typmod,
+    Visits, array_element, builtin_name, companion_range, definitions, domain_terminal, find_type,
+    is_box, split_typmod,
 };
 
 /// The outcome of mapping one declared type string, mirroring
@@ -436,7 +436,7 @@ pub fn extension_for(declared: &str, types: &[TypeDef]) -> Option<CanonicalExten
     let mut declared = declared.trim();
     // Bounded as `domain_terminal` is: a chain visits each `CREATE DOMAIN` at
     // most once, so a walk still going past the list's length is in a cycle.
-    for _ in 0..=types.len() {
+    for _ in 0..=definitions(types) {
         if array_element(declared).is_some() {
             return None;
         }

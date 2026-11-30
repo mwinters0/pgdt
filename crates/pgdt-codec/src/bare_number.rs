@@ -51,15 +51,15 @@ fn walk(declared: &str, types: &[TypeDef], visits: Visits) -> Assignee {
             }
             Some(TypeKind::Base { .. } | TypeKind::Shell) => Assignee::Unread,
             None if companion_range(base, types).is_some() => Assignee::Refused,
-            // deficiency: KD206 — a domain the dump never declares lands
-            // here, `information_schema`'s five (never dumped) and an
-            // extension's alike, yet `pg_dump` writes its base type's bare
-            // number or `B''` string into its column, the server's row
-            // description naming a domain by its base type
+            // deficiency: KD206 — an extension's domain lands here, the dump
+            // declaring none of its members, yet `pg_dump` writes its base
+            // type's bare number or `B''` string into its column, the
+            // server's row description naming a domain by its base type
             // (`printtup.c`, `getBaseTypeAndTypmod`), so the table's read
-            // is refused over `pg_dump`'s own output. **(b) owned by P8**:
-            // 8.22 reads `information_schema`'s as their base types; an
-            // extension's definition is its version's, which no dump states.
+            // is refused over `pg_dump`'s own output. **(c) unowned**: the
+            // definition is the extension version's, which no dump states;
+            // promoted by an extension whose domain a user's column holds.
+            // `information_schema`'s five are found (I104).
             None => Assignee::Unread,
         };
     }

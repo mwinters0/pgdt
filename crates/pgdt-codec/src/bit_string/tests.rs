@@ -89,3 +89,20 @@ fn a_user_type_is_classed_by_its_kind_and_a_domain_by_its_base() {
         assert_eq!(bit_string(declared, &types), class, "{declared}");
     }
 }
+
+/// **`information_schema`'s domains take a bit string as their bases do**
+/// (I103, I104): the string ones its digits, `cardinal_number` and
+/// `time_stamp` refusing it.
+#[test]
+fn an_information_schema_domain_is_classed_by_its_base() {
+    for (declared, class) in [
+        ("information_schema.cardinal_number", BitString::Refused),
+        ("information_schema.character_data", BitString::Digits),
+        ("information_schema.sql_identifier", BitString::Digits),
+        ("information_schema.yes_or_no", BitString::Digits),
+        ("information_schema.time_stamp", BitString::Refused),
+        ("an_extension.flags", BitString::Unread),
+    ] {
+        assert_eq!(bit_string(declared, &[]), class, "{declared}");
+    }
+}

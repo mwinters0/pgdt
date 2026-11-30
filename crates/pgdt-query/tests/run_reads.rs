@@ -338,6 +338,42 @@ async fn a_refused_bare_number_fails_a_read_of_its_field() {
     assert_eq!(strings.num_rows(), 3);
 }
 
+/// **A column of an `information_schema` domain reads as its base type**
+/// (I104; `docs/design/roadmap-P8-inserts.md`, "Which statements are read"):
+/// a table made from `information_schema.columns`, as `pg_dump --inserts`
+/// writes it — the schema never dumped, `cardinal_number`'s integer bare —
+/// types each column as its base and reads its run as the `COPY` block of
+/// the same rows, a bit-string constant written into a string domain as its
+/// digits.
+#[tokio::test]
+async fn an_information_schema_domain_reads_as_its_base_type() {
+    let columns = "    table_name information_schema.sql_identifier,\n    \
+                   ordinal_position information_schema.cardinal_number,\n    \
+                   is_nullable information_schema.yes_or_no,\n    \
+                   created information_schema.time_stamp,\n    \
+                   note information_schema.character_data\n";
+    let text = format!(
+        "CREATE TABLE public.cols (\n{columns});\n\nCREATE TABLE public.copied (\n{columns});\n\n\
+         INSERT INTO public.cols VALUES ('pg_class', 1, 'NO', '2020-01-01 00:00:00.12+00', B'101');\n\
+         INSERT INTO public.cols VALUES ('pg_class', 2, 'YES', NULL, NULL);\n\n\
+         COPY public.copied (table_name, ordinal_position, is_nullable, created, note) FROM stdin;\n\
+         pg_class\t1\tNO\t2020-01-01 00:00:00.12+00\t101\n\
+         pg_class\t2\tYES\t\\N\t\\N\n\\.\n\n"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let dump = written(dir.path(), &text).await;
+    let run = read(&dump_table(&dump, "public.cols"), SchemaMode::Typed).await.unwrap();
+    let block = read(&dump_table(&dump, "public.copied"), SchemaMode::Typed).await.unwrap();
+    assert_eq!(run.columns(), block.columns());
+    let types: Vec<_> = run.schema().fields().iter().map(|f| f.data_type().clone()).collect();
+    assert_eq!(types[..3], [DataType::Utf8View, DataType::Int32, DataType::Utf8View]);
+    assert!(matches!(types[3], DataType::Timestamp(_, Some(_))), "{types:?}");
+    assert_eq!(types[4], DataType::Utf8View);
+    let ordinals = run.column(1).as_primitive::<arrow::datatypes::Int32Type>();
+    assert_eq!(ordinals.values().as_ref(), [1, 2]);
+    assert_eq!(run.column(4).as_string_view().value(0), "101");
+}
+
 /// How much each `i32` offset buffer of `array` grows over its rows `rows`:
 /// a `Binary`'s or a `Utf8`'s bytes, a `List`'s or a `Map`'s elements and
 /// then its child's, a `Struct`'s children's and a dictionary's values'.

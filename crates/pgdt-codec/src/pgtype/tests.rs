@@ -1067,3 +1067,31 @@ fn spellings_of_one_name_are_one_definition() {
         ComparisonPlan::agrees(CompareKind::Uuid)
     );
 }
+
+/// **A column of an `information_schema` domain types and compares as its
+/// base**, the two string domains under their `COLLATE "C"` (I104), where
+/// the dump declares no type of its name.
+#[test]
+fn an_information_schema_domain_types_and_compares_as_its_base() {
+    let c = Some(r#"pg_catalog."C""#);
+    for (domain, base, collation) in [
+        ("cardinal_number", "integer", None),
+        ("character_data", "character varying", c),
+        ("sql_identifier", "name", None),
+        ("time_stamp", "timestamp(2) with time zone", None),
+        ("yes_or_no", "character varying(3)", c),
+    ] {
+        let declared = format!("information_schema.{domain}");
+        assert_eq!(resolve_declared_type(&declared, &[]), resolve_declared_type(base, &[]));
+        assert_eq!(
+            comparison_for(&declared, None, &[], &[]),
+            comparison_for(base, collation, &[], &[]),
+            "{declared}"
+        );
+    }
+    assert_ne!(
+        comparison_for("information_schema.character_data", None, &[], &[]),
+        comparison_for("character varying", None, &[], &[])
+    );
+    assert_eq!(resolve_declared_type("an_extension.positive", &[]), TypeOutcome::Unknown);
+}

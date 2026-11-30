@@ -675,10 +675,9 @@ than reading as a phase nobody has sliced.
   ledger's room, or a phase reworking the pool's depth. Detail:
   `crates/pgdt-io/src/source/local.rs`.
 
-- **KD206** — a column of a domain the dump does not declare, an
-  `information_schema` domain's or an extension's, takes no bare number or
-  bit-string constant an `INSERT` holds, refusing its table's read, though
-  `pg_dump` writes its base type's constant there, the server reporting a
-  domain as its base type. **(b) owned by P8**: 8.22 reads
-  `information_schema`'s five, leaving an extension's.
+- **KD206** — a column of an extension's domain, which the dump does not
+  declare, takes no bare number or bit-string constant an `INSERT` holds,
+  refusing its table's read, though `pg_dump` writes its base type's constant
+  there, the server reporting a domain as its base type. **(c) unowned**;
+  promoted by an extension's domain a user's column holds.
   Detail: `crates/pgdt-codec/src/bare_number.rs`.

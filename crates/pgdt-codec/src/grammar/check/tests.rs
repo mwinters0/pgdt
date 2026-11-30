@@ -104,6 +104,16 @@ fn what_a_strict_parse_leaves_unchecked_is_named_where_it_lies() {
         ("public.nowhere", vec![at("", "public.nowhere", Unchecked::UndeclaredType)]),
         ("nowhere", vec![at("", "nowhere", Unchecked::UndeclaredType)]),
         ("public.nowhere[]", vec![at("[]", "public.nowhere", Unchecked::UndeclaredType)]),
+        // `information_schema`'s, which no dump declares (I104): its `CHECK`s.
+        (
+            "information_schema.cardinal_number",
+            vec![at("", "information_schema.cardinal_number", Unchecked::DomainCheck)],
+        ),
+        ("information_schema.sql_identifier", vec![]),
+        (
+            "information_schema.yes_or_no",
+            vec![at("", "information_schema.yes_or_no", Unchecked::DomainCheck)],
+        ),
         ("public.shell", vec![at("", "public.shell", Unchecked::BaseType)]),
         ("public.unparsed", vec![at("", "public.unparsed", Unchecked::Unparsed)]),
         ("public.nosub", vec![at("", "public.nosub", Unchecked::Unparsed)]),

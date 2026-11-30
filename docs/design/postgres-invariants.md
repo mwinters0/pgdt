@@ -6444,3 +6444,55 @@ done
 
 It prints `'varbit' 'i' 'int8' 'e' 'int4' 'e' 'bit' 'i' 1 1` at every major, then
 `typcategory => 'S'` for 13 and 14 and `typcategory => 'Z'` from 15.
+
+## I104 — `information_schema`'s five domains are every supported server's, alike, and `pg_dump` dumps none of them
+
+**Claim.** Every supported server's `information_schema` defines five domains,
+alike from 13 through 19: `cardinal_number` over `integer` with a `CHECK`,
+`character_data` over `character varying` `COLLATE "C"`, `sql_identifier` over
+`name`, `time_stamp` over `timestamp(2) with time zone` with a default, and
+`yes_or_no` over `character varying(3)` `COLLATE "C"` with a `CHECK`, none `NOT
+NULL`. `pg_dump` dumps nothing of that schema, so no dump declares them, though a
+table created from one of its views has columns of them, which `format_type`
+writes qualified. A query's row description names a domain's column by its base
+type, so `pg_dump --inserts` writes a `cardinal_number` value as a bare integer.
+
+**Proof.** `src/backend/catalog/information_schema.sql`, each `CREATE DOMAIN`.
+`src/bin/pg_dump/pg_dump.c`, `selectDumpableNamespace`:
+`strcmp(nsinfo->dobj.name, "information_schema") == 0` gives
+`DUMP_COMPONENT_NONE` where no `-n` or `-t` names a schema or table.
+`src/backend/access/common/printtup.c`, `SendRowDescriptionMessage`:
+`getBaseTypeAndTypmod`; `pg_dump.c`, `dumpTableData_insert`'s
+`switch (PQftype(res, field))`, writing an integer type's value unquoted. A
+`CREATE TABLE … AS SELECT` from `information_schema.columns` dumped with
+`--inserts` by 17.11 was observed as the claim says.
+
+**Scope limit.** A dump made with `-n information_schema` declares the schema's
+domains itself, and the dump's own definition is read. An extension's domain is
+its version's and stays unread (`KD206`).
+
+**Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6, v19.0
+(source); 17.11 observed.
+
+**Relied on by:** `crates/pgdt-codec/src/declared.rs`, `INFORMATION_SCHEMA`,
+which `find_type` falls back to where the dump declares no type of the name,
+so a column of one types, compares and classes a bare number and a bit-string
+constant as its base (`docs/design/roadmap-P8-inserts.md`, "Which statements
+are read").
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  echo "$v" \
+    "$(grep -A1 '^CREATE DOMAIN' $v/src/backend/catalog/information_schema.sql | grep -v '^--' | md5sum | cut -c1-8)" \
+    "$(grep -c 'strcmp(nsinfo->dobj.name, "information_schema") == 0' $v/src/bin/pg_dump/pg_dump.c)" \
+    "$(grep -q 'atttypid = getBaseTypeAndTypmod' $v/src/backend/access/common/printtup.c && echo base)"
+done
+grep -A1 '^CREATE DOMAIN' "$POSTGRES_18_SOURCE_DIR/src/backend/catalog/information_schema.sql"
+```
+
+It prints `ee564654 1 base` at every major, the definitions being one text
+throughout, then the five definitions the claim lists.

@@ -98,3 +98,29 @@ fn a_user_type_is_classed_by_its_kind_and_a_domain_by_its_base() {
         assert_eq!(bare_number(declared, &types), class, "{declared}");
     }
 }
+
+/// **`information_schema`'s domains are classed by their bases** wherever
+/// the dump declares no type of their names (I104), in any spelling, and as
+/// a base beneath a domain of the dump's; a dump's own definition of one of
+/// the names wins. An extension's domain stays unread (`KD206`).
+#[test]
+fn an_information_schema_domain_is_classed_by_its_base() {
+    for (declared, class) in [
+        ("information_schema.cardinal_number", BareNumber::Integer),
+        (r#""information_schema"."cardinal_number""#, BareNumber::Integer),
+        ("INFORMATION_SCHEMA.CARDINAL_NUMBER", BareNumber::Integer),
+        ("information_schema.character_data", BareNumber::Text),
+        ("information_schema.sql_identifier", BareNumber::Text),
+        ("information_schema.yes_or_no", BareNumber::Text),
+        ("information_schema.time_stamp", BareNumber::Refused),
+        ("information_schema.cardinal_number[]", BareNumber::Refused),
+        ("information_schema.unknown", BareNumber::Unread),
+        ("an_extension.positive", BareNumber::Unread),
+    ] {
+        assert_eq!(bare_number(declared, &[]), class, "{declared}");
+    }
+    let over = [domain("public.count", "information_schema.cardinal_number")];
+    assert_eq!(bare_number("public.count", &over), BareNumber::Integer);
+    let own = [domain("information_schema.cardinal_number", "boolean")];
+    assert_eq!(bare_number("information_schema.cardinal_number", &own), BareNumber::Refused);
+}
