@@ -580,11 +580,11 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     the quota; the mapping pass's interior split probes, and a reader
     planning before it reads, a query's replay, takes the floor, so
     `pgdt query` over plain is unchanged (`KD57`). **The settled width
-    carries across the pass**, each block entered at it and probed a step
-    wider and narrower where it holds the windows, a smaller one read at
-    it. **The margin and the window are read off an instrument**, each
-    window's rate at a fixed width warm and cold on each device, never
-    picked. Held by tests over a source of injected read delays, a
+    carries across the pass, a `COPY` block's apart from a run's**, each
+    block entered at its shape's and probed a step wider and narrower where
+    it holds the windows, a smaller one read at it. **The margin and the
+    window are read off an instrument**, each window's rate at a fixed
+    width warm and cold on each device, never picked. Held by tests over a source of injected read delays, a
     device-bound one settling at one and a CPU-bound one widening, and the
     parallel map still held to the serial one; the instrument and the
     reading setting both constants are this slice's, and 20 the figure
