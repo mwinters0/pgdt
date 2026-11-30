@@ -10,19 +10,37 @@
 //! probe answers the width of the next. A test therefore hands it any
 //! duration it likes.
 //!
-//! **It measures and never steers**: every width is the arrangement's, which
-//! a stated `--jobs` fixes and a source's recommendation answers today, so
-//! [`Probe::window`] answers the width it was made at. What it measures is a
-//! `debug` event a window under [`PROBE_TARGET`], the instrument the
-//! probe's margin and window are read off at fixed widths, in the shipped
-//! build, which `pgdt` raises to `debug` under `PGDT_LOG`
-//! (`docs/design/decisions.md`, "D200").
+//! **A count stated, or recommended as a count, is read at that count**: the
+//! probe measures and never steers. **A ceiling is probed**
+//! (`pgdt_io::Jobs::Ceiling`): each window's rate is read, and the width is
+//! the one [`Climb`] keeps, from one up to the readers the budget affords at
+//! the ceiling, the readers above it parked (`docs/design/decisions.md`,
+//! "D162", "D201"). Either way each window is a `debug` event under
+//! [`PROBE_TARGET`], the instrument the probe's margin and window were read
+//! off at fixed widths, in the shipped build, which `pgdt` raises to `debug`
+//! under `PGDT_LOG` (`docs/design/decisions.md`, "D200").
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+
+use pgdt_io::{Arrangement, ByteRangeSource, ParkedReader};
 
 /// The target each window's event is emitted under, so a subscriber raises
 /// it alone: what `PGDT_LOG` names to read the probe.
 pub(crate) const PROBE_TARGET: &str = "pgdt::probe";
+
+/// **The windows a width's rate is read over**: the probe's window, the
+/// widest span the probe's window table reads (`docs/design/measurements.md`,
+/// "What a second scan worker buys, and where the plain path stops";
+/// `docs/design/decisions.md`, "D201").
+pub(crate) const PROBE_SPAN: usize = 4;
+
+/// **What a wider width's rate must pass the width kept's by to be kept**:
+/// the widest later-over-earlier p90 that table reads at spans of
+/// [`PROBE_SPAN`], over every probed column and width
+/// (`docs/design/measurements.md`, "What a second scan worker buys, and where
+/// the plain path stops"; `docs/design/decisions.md`, "D201").
+pub(crate) const PROBE_MARGIN: f64 = 1.33;
 
 /// What a window's pieces read: a `COPY` block's rows or an `INSERT` run's
 /// tuples, the token the event carries.
@@ -61,19 +79,83 @@ pub(crate) struct Window {
     pub closes: bool,
 }
 
-/// The width each window of a pass's interior split is read at, and what
-/// it measured of each.
+/// **How a pass sets each window's width, and the width it carries from one
+/// block to the next**: one a pass, which every block and run its interior
+/// split reads takes its probe from (`Width::probe`).
+///
+/// **The width carried is the one the last probe kept**, one for the pass
+/// whatever the shape, each block entered at it — one before any block has
+/// kept one — and probed a step either way from there (`Climb`).
 #[derive(Debug)]
-pub(crate) struct Probe {
-    width: usize,
-    shape: Shape,
+pub struct Width {
+    probes: bool,
+    carried: AtomicUsize,
 }
 
-impl Probe {
+impl Width {
+    /// A pass reading every window at the readers the budget affords at its
+    /// count: a stated count, or one recommended as a count.
+    pub const fn fixed() -> Self {
+        Self { probes: false, carried: AtomicUsize::new(1) }
+    }
+
+    /// A pass under `arrangement`: probed where its count is a ceiling
+    /// ([`Arrangement::probes`]), fixed otherwise.
+    pub fn of(arrangement: &Arrangement) -> Self {
+        Self { probes: arrangement.probes(), ..Self::fixed() }
+    }
+
+    /// **The probe one block or run is read under**, reading at most
+    /// `ceiling` pieces a window, the readers the budget affords at the
+    /// pass's count: at `ceiling` where the pass is fixed, and from the width
+    /// carried where it probes, the readers of `source` above each window's
+    /// width parked while it is read ([`ParkedReader`]).
+    pub(crate) fn probe<'a>(
+        &'a self,
+        source: &'a dyn ByteRangeSource,
+        ceiling: usize,
+        shape: Shape,
+    ) -> Probe<'a> {
+        let ceiling = ceiling.max(1);
+        if !self.probes {
+            return Probe { shape, width: ceiling, steering: None, parked: Vec::new() };
+        }
+        let climb = Climb::entered(self.carried.load(Ordering::Relaxed), ceiling);
+        let mut probe = Probe {
+            shape,
+            width: climb.width(),
+            steering: Some(Steering { climb, carried: &self.carried, source, ceiling }),
+            parked: Vec::new(),
+        };
+        probe.park();
+        probe
+    }
+}
+
+/// What a probed pass's probe steers by: its climb, the pass's carried width,
+/// and the source whose readers above the width it parks.
+struct Steering<'a> {
+    climb: Climb,
+    carried: &'a AtomicUsize,
+    source: &'a dyn ByteRangeSource,
+    ceiling: usize,
+}
+
+/// The width each window of one block or run is read at, and what it
+/// measured of each ([`Width::probe`]).
+pub(crate) struct Probe<'a> {
+    shape: Shape,
+    width: usize,
+    steering: Option<Steering<'a>>,
+    parked: Vec<ParkedReader<'a>>,
+}
+
+impl Probe<'_> {
     /// A probe reading every window `width` pieces wide, measuring and never
     /// steering.
+    #[cfg(test)]
     pub(crate) fn fixed(width: usize, shape: Shape) -> Self {
-        Self { width, shape }
+        Self { shape, width, steering: None, parked: Vec::new() }
     }
 
     /// The width the next window is read at.
@@ -82,7 +164,8 @@ impl Probe {
     }
 
     /// **Take one window's measurement, and answer the next one's width**:
-    /// the event this window is, and the width it was read at.
+    /// the event this window is, at the width it was read at, then the width
+    /// the climb answers, which the pass carries, where it probes.
     pub(crate) fn window(&mut self, window: Window) -> usize {
         let Window { pieces, bytes, elapsed, closes } = window;
         tracing::debug!(
@@ -95,7 +178,165 @@ impl Probe {
             closes,
             "scan window",
         );
+        if let Some(steering) = &mut self.steering {
+            self.width = steering.climb.window(&window);
+            steering.carried.store(steering.climb.kept(), Ordering::Relaxed);
+        }
+        self.park();
         self.width
+    }
+
+    /// Hold the readers above the width parked, and no others.
+    fn park(&mut self) {
+        let Some(steering) = &self.steering else { return };
+        let above = steering.ceiling.saturating_sub(self.width);
+        self.parked.truncate(above);
+        while self.parked.len() < above {
+            self.parked.push(ParkedReader::park(steering.source));
+        }
+    }
+}
+
+/// What a climb is reading its current width for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// The width it was entered at, whose rate every step is set against.
+    Entered,
+    /// A step wider than the width kept; `through` where it passed through
+    /// the one before it.
+    Wider { through: bool },
+    /// A step narrower than the width it was entered at.
+    Narrower,
+    /// The width kept, read to the block's end.
+    Settled,
+}
+
+/// **The climb one block's probe steers by** (`docs/design/decisions.md`,
+/// "D201"): pure, handed each window, answering the next one's width.
+///
+/// Entered at the width the pass carries, it reads that width's rate, then
+/// a step wider — double the width kept, at most the ceiling — **kept only
+/// where its rate passes the kept one's by [`PROBE_MARGIN`]**, and climbs on
+/// from it. **A step under the margin that is no loss is passed through
+/// once** to the next, which is set against the width kept, not the step
+/// passed. A step lost, or a second short of the margin, settles at the width
+/// kept. **Where no wider step is kept, a step narrower** — half the width
+/// entered at — **is kept where its rate is no loss against it**, so a width
+/// carried past what this block's read needs comes back down a step a block.
+///
+/// **A rate is [`PROBE_SPAN`] windows' bytes over their summed time**, and
+/// the windows it reads are a block's steady ones: its opening window, which
+/// reads slow on a `COPY` block, its closing one, whose pieces read past its
+/// end, and one the file's end cut short are read and counted for nothing.
+/// A block ending mid-step leaves the width kept to be carried.
+#[derive(Debug, Clone)]
+pub(crate) struct Climb {
+    ceiling: usize,
+    entered: usize,
+    kept: usize,
+    width: usize,
+    phase: Phase,
+    /// The width kept's rate, in bytes a nanosecond, once read.
+    kept_rate: f64,
+    /// The steady windows read at the current width so far: their count,
+    /// bytes and time.
+    span: (usize, u64, u128),
+    opened: bool,
+}
+
+impl Climb {
+    /// A climb entered at `width`, at most `ceiling`.
+    pub(crate) fn entered(width: usize, ceiling: usize) -> Self {
+        let ceiling = ceiling.max(1);
+        let width = width.clamp(1, ceiling);
+        Self {
+            ceiling,
+            entered: width,
+            kept: width,
+            width,
+            phase: Phase::Entered,
+            kept_rate: 0.0,
+            span: (0, 0, 0),
+            opened: false,
+        }
+    }
+
+    /// The width the next window is read at.
+    pub(crate) fn width(&self) -> usize {
+        self.width
+    }
+
+    /// The width kept so far: what the pass carries.
+    pub(crate) fn kept(&self) -> usize {
+        self.kept
+    }
+
+    /// Take one window's measurement, and answer the next one's width.
+    pub(crate) fn window(&mut self, window: &Window) -> usize {
+        let steady = self.opened && !window.closes && window.pieces >= self.width;
+        self.opened = true;
+        if !steady || self.phase == Phase::Settled || window.elapsed.is_zero() {
+            return self.width;
+        }
+        let (windows, bytes, nanos) = &mut self.span;
+        *windows += 1;
+        *bytes = bytes.saturating_add(window.bytes);
+        *nanos = nanos.saturating_add(window.elapsed.as_nanos());
+        if *windows < PROBE_SPAN {
+            return self.width;
+        }
+        let rate = *bytes as f64 / *nanos as f64;
+        self.span = (0, 0, 0);
+        match self.phase {
+            Phase::Entered => {
+                self.kept_rate = rate;
+                self.wider();
+            }
+            Phase::Wider { through } => {
+                if rate > self.kept_rate * PROBE_MARGIN {
+                    (self.kept, self.kept_rate) = (self.width, rate);
+                    self.wider();
+                } else if !through && rate >= self.kept_rate && self.width < self.ceiling {
+                    self.width = self.width.saturating_mul(2).min(self.ceiling);
+                    self.phase = Phase::Wider { through: true };
+                } else {
+                    self.unwidened();
+                }
+            }
+            Phase::Narrower => {
+                if rate >= self.kept_rate {
+                    self.kept = self.width;
+                }
+                self.settle();
+            }
+            Phase::Settled => {}
+        }
+        self.width
+    }
+
+    /// A step wider than the width kept, or none past the ceiling.
+    fn wider(&mut self) {
+        if self.kept >= self.ceiling {
+            return self.unwidened();
+        }
+        self.width = self.kept.saturating_mul(2).min(self.ceiling);
+        self.phase = Phase::Wider { through: false };
+    }
+
+    /// No wider step kept from here: a step narrower where none was kept in
+    /// this block, settled at the width kept otherwise.
+    fn unwidened(&mut self) {
+        if self.kept == self.entered && self.entered > 1 {
+            self.width = self.entered / 2;
+            self.phase = Phase::Narrower;
+        } else {
+            self.settle();
+        }
+    }
+
+    fn settle(&mut self) {
+        self.width = self.kept;
+        self.phase = Phase::Settled;
     }
 }
 

@@ -36,7 +36,7 @@ use pgdt_io::{
 use pgdt_model::internal::{Recorder, RowObserver};
 
 use crate::context::ReadContext;
-use width::{Probe, Shape, Window};
+use width::{Shape, Window};
 
 /// One open `COPY` region, as the leader is offered it: the block it opens,
 /// where its rows begin, and what records them.
@@ -370,7 +370,7 @@ fn shortfall(
 /// holds the terminator. `None` is either cancellation or end of file with no
 /// terminator, which [`scan_region`] tells apart.
 ///
-/// **A window is `workers` partitions wide**, so the memory the region holds
+/// **A window is at most `workers` partitions wide**, so the memory the region holds
 /// at its peak is what the source said that many workers cost — the
 /// `WorkerMemory` `Parallelism::memory_bytes` was solved against to reach
 /// that count, a block pool's retention included — while no line outgrows its chunk, a worker's carried line
@@ -384,9 +384,11 @@ fn shortfall(
 /// which a region is cut only once the source has said.
 ///
 /// **Each window is timed from its cut to its fold** and handed to the
-/// region's [`Probe`] with the bytes it carried the block forward, which
-/// answers the next window's width: the arrangement's, the probe measuring
-/// and never steering ([`width`]).
+/// region's probe with the bytes it carried the block forward, which
+/// answers the next window's width, at most `workers`: `workers` itself
+/// where the pass's count is fixed, the probe measuring and never steering,
+/// and the width its climb keeps where the count is a ceiling
+/// ([`width`]; `docs/design/decisions.md`, "D201").
 async fn run_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
@@ -400,7 +402,7 @@ async fn run_region(
     let mut frontier = data_offset;
     let mut entry = PieceEntry::RowStart;
     let mut endings = BlockEndings::default();
-    let mut probe = Probe::fixed(workers, Shape::Rows);
+    let mut probe = ctx.width.probe(ctx.source, workers, Shape::Rows);
 
     while frontier < size {
         // Once per window, on the same argument the mapping loop checks once

@@ -14,7 +14,8 @@ use pgdt_dump::internal::{announce_read_loop, scan_preamble};
 use pgdt_dump::{ReadOptions, ScanOptions, attach_text};
 use pgdt_io::{Arrangement, ByteRangeSource, Ledger};
 use pgdt_mapping::internal::{
-    MapStop, Pass, PassContext, ReadContext, Reread, Target, map_forward, reread_rows, splice,
+    MapStop, Pass, PassContext, ReadContext, Reread, Target, Width, map_forward, reread_rows,
+    splice,
 };
 use pgdt_model::timescaledb::TimescaleDb;
 use pgdt_model::{Block, DumpIndex, DumpMetadata, TableName};
@@ -85,8 +86,16 @@ impl Table {
         watch.require_checkable(source.as_ref())?;
         let scan = ScanOptions { read, parallelism: arrangement.parallelism() };
         let ledger = arrangement.ledger().clone();
-        let pass =
-            ColdPass { source: source.as_ref(), watch: &watch, mode: &mode, scan, ledger, cancel };
+        let width = Width::of(arrangement);
+        let pass = ColdPass {
+            source: source.as_ref(),
+            watch: &watch,
+            mode: &mode,
+            scan,
+            ledger,
+            cancel,
+            width: &width,
+        };
         let settled = pass.settle(cache, selector, extent, schema_mode).await;
         let settled = watch.attribute(source.as_ref(), settled).await?;
         let watch = Arc::new(watch);
@@ -113,6 +122,8 @@ struct ColdPass<'a> {
     scan: ScanOptions,
     ledger: Ledger,
     cancel: &'a CancellationToken,
+    /// The pass's window width (`docs/design/decisions.md`, "D201").
+    width: &'a Width,
 }
 
 impl ColdPass<'_> {
@@ -185,6 +196,7 @@ impl ColdPass<'_> {
                 ledger: &self.ledger,
                 cancel: self.cancel,
                 extent: source_extent,
+                width: self.width,
             },
             cache: mode,
             watch,

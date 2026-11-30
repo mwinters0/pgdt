@@ -377,8 +377,12 @@ fn reads<'a>(
     cancel: &'a CancellationToken,
     size: u64,
 ) -> ReadContext<'a> {
-    ReadContext { source, scan: *options, ledger, cancel, extent: pgdt_io::Extent::Exact(size) }
+    let extent = pgdt_io::Extent::Exact(size);
+    ReadContext { source, scan: *options, ledger, cancel, extent, width: &FIXED }
 }
+
+/// Every window at the arrangement's count, as a stated `--jobs` reads.
+static FIXED: width::Width = width::Width::fixed();
 
 /// [`scan_region`] over the region of `public.t` whose header is at
 /// `header_offset` and whose rows begin at `data_offset`, in a file of `size`

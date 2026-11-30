@@ -19,7 +19,7 @@ use pgdt_dump::{
 };
 use pgdt_io::{Arrangement, ByteRangeSource};
 use pgdt_mapping::internal::{
-    OpenBlock, OpenRun, Policy, ReadContext, backfill_one, open, open_run,
+    OpenBlock, OpenRun, Policy, ReadContext, Width, backfill_one, open, open_run,
 };
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{
@@ -224,7 +224,8 @@ pub async fn backfill_block(
     let extent = source.extent().await?;
     let cancel = CancellationToken::new();
     let ledger = arrangement.ledger();
-    let ctx = ReadContext { source, scan, ledger, cancel: &cancel, extent };
+    let width = Width::of(arrangement);
+    let ctx = ReadContext { source, scan, ledger, cancel: &cancel, extent, width: &width };
     let allowance = arrangement.statistics_allowance();
     backfill_one(ctx, allowance, invalid, request, metadata, database, block).await
 }

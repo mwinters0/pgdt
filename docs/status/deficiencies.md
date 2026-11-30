@@ -105,7 +105,7 @@ than reading as a phase nobody has sliced.
   reader, the one a plain file's unstated `--jobs` gives it (D2), though its
   pieces gain on several up to twenty-four, the most a reading has seated,
   and four lose to one on the HDD (`parallel-scan-throughput`).
-  **(b) owned by P8**: 8.15.2 decides what an unstated `--jobs` reads a run
+  **(b) owned by P8**: 8.15.4 decides what an unstated `--jobs` reads a run
   at and 8.20 reads it on every device, leaving a run's cost a byte.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
 

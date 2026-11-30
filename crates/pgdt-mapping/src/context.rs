@@ -11,14 +11,15 @@ use pgdt_io::{ByteRangeSource, Extent, Ledger};
 use pgdt_model::{DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 
+use crate::interior::width::Width;
 use crate::statistics::account::StatisticsAccount;
 use crate::statistics::request::StatisticsRequest;
 
 /// What every reader of a pass reads under: the source, the read options
 /// and parallelism, the run's ledger, which each reader draws a line held
 /// past its chunk from (`docs/design/decisions.md`, "D157"), the caller's ask
-/// that it stop (`docs/design/decisions.md`, "D26"), and where the file ends,
-/// where the source has said so.
+/// that it stop (`docs/design/decisions.md`, "D26"), where the file ends,
+/// where the source has said so, and the pass's window width.
 ///
 /// **The half of a [`PassContext`] a read needs**, apart because a block read
 /// again outside a pass ([`backfill_one`](crate::internal::backfill_one)) reads
@@ -37,6 +38,9 @@ pub struct ReadContext<'a> {
     pub cancel: &'a CancellationToken,
     /// Where the file ends, or that it is not known yet.
     pub extent: Extent,
+    /// How the interior split sets each window's width, and the width the
+    /// pass carries between blocks (`docs/design/decisions.md`, "D201").
+    pub width: &'a Width,
 }
 
 impl<'a> ReadContext<'a> {

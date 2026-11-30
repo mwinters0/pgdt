@@ -158,6 +158,24 @@ fn a_stated_count_is_kept_and_a_recommended_one_lowered() {
     assert_eq!(Arrangement::resolve(&unlimited, request).parallelism(), Parallelism::default());
 }
 
+/// **A ceiling is carved and lowered as a recommendation is**, and is the
+/// one count an arrangement says its pass probes up to.
+#[test]
+fn a_ceiling_is_lowered_as_a_recommendation_and_probed() {
+    let reader = Some(WorkerMemory::per_worker(READER));
+    for allowance in [Allowance::Stated(MEMORY_RESERVE + (32 << 20)), Allowance::NoneFound] {
+        let recommended = Arrangement::resolve(&allowance, lowered_request(reader));
+        let request = ArrangementRequest { jobs: Jobs::Ceiling(24), ..lowered_request(reader) };
+        let ceiling = Arrangement::resolve(&allowance, request);
+        assert_eq!(ceiling.parallelism(), recommended.parallelism(), "{allowance:?}");
+        assert_eq!(ceiling.recommended_jobs(), Some(24));
+        assert_eq!(ceiling.statistics_allowance(), recommended.statistics_allowance());
+        assert!(ceiling.probes() && !recommended.probes(), "{allowance:?}");
+    }
+    let request = ArrangementRequest { jobs: Jobs::Stated(24), ..lowered_request(reader) };
+    assert!(!Arrangement::resolve(&Allowance::NoneFound, request).probes());
+}
+
 fn lowered_request(memory: Option<WorkerMemory>) -> ArrangementRequest {
     ArrangementRequest::recommended(24, memory)
 }

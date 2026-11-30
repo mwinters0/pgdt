@@ -21,6 +21,16 @@ no more; a first pass's logical count or one less, neither beating the physical.
 pieces reaching the device (`KD9`); either beating it on a file it or the physical lifts. Evidence: `scan-throughput-*`,
 `parallel-scan-throughput`, `gzip-first-pass`.
 
+### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
+Under `Jobs::Ceiling` a mapping pass's interior split reads each window at the width its climb keeps (`Climb`): a
+width's rate over `PROBE_SPAN` steady windows, a block's first and closing aside; a step wider kept past `PROBE_MARGIN`
+over the width kept, one short of it and no loss passed through once; with none kept, a step narrower kept at no loss;
+one width carried across the pass, each block probed from it; the readers above it parked (D162). Why: a width is
+decided by what it delivers, never by a device's name (D10). Rejected: stopping at the first step short of the margin,
+holding the SATA SSD's run at one; a margin under the widest noise, where that run's step to two sits; the narrower
+step held to the margin, walking a kept pass-through back down; the ledger lending parked readers' terms. Code:
+`interior/width.rs`. Evidence: `parallel-scan-throughput`, `width/tests.rs`, `tests/climb.rs`.
+
 ### D3 The memory constants, and what each one is
 `MEMORY_RESERVE` is a subtraction, not a fraction, which under-reserves the small allowances where being wrong kills the
 process. `MEMORY_MARGIN_PERCENT` is a judgement about the worst rep, enforced on the count. `MEMORY_UNPOOLED_BOUND` is

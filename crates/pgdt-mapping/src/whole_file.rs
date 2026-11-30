@@ -22,6 +22,7 @@ use crate::backfill::{
 };
 use crate::context::{Gathering, PassContext, ReadContext};
 use crate::forward::{MapStop, cancelled_read, map_forward, splice};
+use crate::interior::width::Width;
 use crate::open::Pass;
 use crate::statistics::account::{StatisticsAccount, StatisticsHeld, Term};
 use crate::statistics::request::StatisticsRequest;
@@ -244,6 +245,7 @@ pub async fn map_file(
     // source told of the token is what stops a read it has in flight.
     source.hint_cancellation(cancel.clone());
     let extent = watch.attribute(source.as_ref(), source.extent().await).await?;
+    let width = Width::of(arrangement);
     let ctx = PassContext {
         read: ReadContext {
             source: source.as_ref(),
@@ -251,6 +253,7 @@ pub async fn map_file(
             ledger: arrangement.ledger(),
             cancel,
             extent,
+            width: &width,
         },
         cache: &mode,
         watch: &watch,

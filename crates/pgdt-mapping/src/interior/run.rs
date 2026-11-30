@@ -25,7 +25,7 @@ use pgdt_dump::{Event, RunEnd, RunStart};
 use pgdt_io::internal::cut;
 use pgdt_model::{BlockRecord, FileLine};
 
-use super::width::{Probe, Shape, Window};
+use super::width::{Shape, Window};
 use super::{Arrangement, granting_wait};
 use crate::context::ReadContext;
 use crate::open::{OpenBlock, OpenRun, OpenRunPiece};
@@ -77,12 +77,12 @@ pub(crate) async fn scan_run(
 /// piece at a time until its pieces can be guessed, then a window of pieces
 /// at a time, until one reads its end.
 ///
-/// **A window is `workers` partitions wide and every piece of it is read
+/// **A window is at most `workers` partitions wide and every piece of it is read
 /// before any is settled**, so each is polled while any waits on the ledger
 /// (`docs/design/decisions.md`, "D157"); a refuted piece is read again alone
 /// once the window has drained, holding no sibling's draw. **Each window is
-/// timed and handed to the run's [`Probe`]** as a `COPY` region's is
-/// (`super::width`); a piece read alone is no window.
+/// timed and handed to the run's probe**, which answers the next one's width,
+/// as a `COPY` region's is (`super::width`); a piece read alone is no window.
 async fn read_run(
     ctx: &ReadContext<'_>,
     arrangement: &Arrangement,
@@ -92,7 +92,7 @@ async fn read_run(
     let Arrangement { advice, workers, size } = arrangement;
     let mut fold = RunFold::default();
     let (mut exact, mut at, mut line) = (entry, start.offset, start.line);
-    let mut probe = Probe::fixed(*workers, Shape::Run);
+    let mut probe = ctx.width.probe(ctx.source, *workers, Shape::Run);
     loop {
         // Once per window or piece read alone, as a `COPY` region checks
         // once per window (`docs/design/decisions.md`, "D26").

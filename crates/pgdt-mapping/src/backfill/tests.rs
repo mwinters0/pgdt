@@ -11,6 +11,7 @@ use pgdt_model::internal::{ColumnStatisticsExt, ColumnStatisticsParts};
 use pgdt_model::{ColumnStatistics, GroupSizing};
 use tokio_util::sync::CancellationToken;
 
+use crate::interior::width::Width;
 use crate::map_file;
 use crate::statistics::request::{
     BLOCK_MAX_ROW_GROUPS, ROW_GROUP_DEFAULT_MIN_ROWS, RowGroupSize, StatisticsSelection,
@@ -50,7 +51,14 @@ async fn gathered_at(
     let (cancel, account, ledger) = (CancellationToken::new(), Arc::default(), Ledger::unlimited());
     let extent = source.extent().await.unwrap();
     let mut reader = Rereads {
-        read: ReadContext { source, scan: options, ledger: &ledger, cancel: &cancel, extent },
+        read: ReadContext {
+            source,
+            scan: options,
+            ledger: &ledger,
+            cancel: &cancel,
+            extent,
+            width: &Width::fixed(),
+        },
         cache_path: None,
         gathering: Gathering {
             request: &StatisticsRequest::DATA,
