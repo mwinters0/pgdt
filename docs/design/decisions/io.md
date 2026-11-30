@@ -22,15 +22,15 @@ pieces reaching the device (`KD9`); either beating it on a file it or the physic
 `parallel-scan-throughput`, `gzip-first-pass`.
 
 ### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
-Under `Jobs::Ceiling` a mapping pass's interior split reads each window at the width its climb keeps (`Climb`): a step
-wider kept past `PROBE_MARGIN` over the width kept, one short of it and no loss passed through once; with none kept, a
-step narrower kept at no loss; one width carried across the pass; the readers above it parked with the source alone
-(D162). Why: a width is decided by what it delivers, never by a device's name (D10). Rejected: stopping at the first
-step short of the margin, holding the SATA SSD's run at one; a margin under the widest noise, where that run's step to
-two sits; the narrower step held to the margin, walking a kept pass-through back down; the ledger lending parked
-readers' room, which a widening takes back from a line it lent, so the climb waits on lines or each step asks them to
-give up, where unlent a long line only waits, alone not at all (D157). Code: `interior/width.rs`. Evidence:
-`parallel-scan-throughput`, `width/tests.rs`, `tests/climb.rs`.
+Under `Jobs::Ceiling` the interior split reads each window at the width its climb keeps (`Climb`): a step wider kept
+past `PROBE_MARGIN` over the width kept, one short of it and no loss passed through once; with none kept, the width the
+kept one was set against kept at no loss; that pair a shape's, carried across the pass (`Kept`); the readers above the
+width parked with the source alone (D162). Why: a width is what it delivers on one shape's cost curve, never a device's
+name (D10). Rejected: stopping at the first step short of the margin, holding the SATA SSD's run at one; a margin under
+the widest noise, where that run's step to two sits; a step down of half, kept for good by one noisy read after a
+pass-through, or held to the margin; one carry for both shapes; the ledger lending parked readers' room, which a
+widening must take back from lines it lent, where unlent a long line only waits (D157). Code: `interior/width.rs`.
+Evidence: `parallel-scan-throughput`, `width/tests.rs`, `tests/climb.rs`.
 
 ### D3 The memory constants, and what each one is
 `MEMORY_RESERVE` is a subtraction, not a fraction, which under-reserves the small allowances where being wrong kills the

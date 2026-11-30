@@ -5,6 +5,10 @@
 //! the one the test states, settles where that rate says — and maps what the
 //! serial pass maps.
 //!
+//! **What a pass carries is a shape's**: a dump mixing `COPY` blocks and
+//! `INSERT` runs whose reads cost apart enters each block at what its own
+//! shape's last block kept.
+//!
 //! **The width the source sees is the probe's**: the readers above it are
 //! parked (`pgdt_io::ParkedReader`), so the readers announced less those
 //! parked is the width each window reads at, which the delay is a function
@@ -34,11 +38,15 @@ use tokio_util::sync::CancellationToken;
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::{Context, SubscriberExt};
 
+/// What a read at an offset takes, for the readers reading.
+type Delay = Box<dyn Fn(u64, usize) -> Duration + Send + Sync>;
+
 /// A local file whose reads inside an interior split — where the leader
-/// grants the wait — each take what `delay` answers for the readers reading.
+/// grants the wait — each take what `delay` answers for its offset and the
+/// readers reading.
 struct Delayed {
     inner: LocalFileSource,
-    delay: fn(usize) -> Duration,
+    delay: Delay,
     announced: AtomicUsize,
     parked: AtomicUsize,
     split: AtomicBool,
@@ -57,7 +65,8 @@ impl ByteRangeSource for Delayed {
         offset: u64,
         len: usize,
     ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
-        let delay = self.split.load(Ordering::Relaxed).then(|| (self.delay)(self.reading()));
+        let split = self.split.load(Ordering::Relaxed);
+        let delay = split.then(|| (self.delay)(offset, self.reading()));
         Box::pin(async move {
             if let Some(delay) = delay {
                 let slept = tokio::task::spawn_blocking(move || std::thread::sleep(delay));
@@ -104,27 +113,44 @@ impl ByteRangeSource for Delayed {
     }
 }
 
-/// The width each `scan window` event under `pgdt::probe` was read at.
+/// Each `scan window` event under `pgdt::probe`, in order.
 #[derive(Clone, Default)]
-struct Widths(Arc<Mutex<Vec<u64>>>);
+struct Windows(Arc<Mutex<Vec<Window>>>);
 
-struct Width(u64);
+/// What one window's event says: its shape, the width it was read at, and
+/// whether it held its block's end.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Window {
+    shape: String,
+    width: u64,
+    closes: bool,
+}
 
-impl Visit for Width {
+impl Visit for Window {
     fn record_u64(&mut self, field: &Field, value: u64) {
         if field.name() == "width" {
-            self.0 = value;
+            self.width = value;
+        }
+    }
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        if field.name() == "closes" {
+            self.closes = value;
+        }
+    }
+    fn record_str(&mut self, field: &Field, value: &str) {
+        if field.name() == "shape" {
+            self.shape = value.to_owned();
         }
     }
     fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
 }
 
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Widths {
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Windows {
     fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
         if event.metadata().target() == "pgdt::probe" {
-            let mut width = Width(0);
-            event.record(&mut width);
-            self.0.lock().unwrap().push(width.0);
+            let mut window = Window::default();
+            event.record(&mut window);
+            self.0.lock().unwrap().push(window);
         }
     }
 }
@@ -143,11 +169,33 @@ fn dump(rows: usize) -> String {
     file
 }
 
+/// A dump of four blocks: a `COPY` block of `rows` rows, an `INSERT` run of
+/// `tuples` one-tuple statements, then another of each.
+fn mixed(rows: usize, tuples: usize) -> String {
+    let mut file = String::from(
+        "SET standard_conforming_strings = on;\n\n\
+         CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
+         CREATE TABLE public.r (\n    a integer,\n    b text\n);\n\n",
+    );
+    for _ in 0..2 {
+        file.push_str("COPY public.t (a, b) FROM stdin;\n");
+        for i in 0..rows {
+            file.push_str(&format!("{i}\tq{i}\n"));
+        }
+        file.push_str("\\.\n\n");
+        for i in 0..tuples {
+            file.push_str(&format!("INSERT INTO public.r VALUES ({i}, 'q{i}');\n"));
+        }
+        file.push('\n');
+    }
+    file
+}
+
 /// The file at `path` mapped under `jobs`, 64 bytes a read, each read inside
-/// the split taking what `delay` answers: its map as text, and the width of
-/// every window, in order.
-async fn mapped(path: &Path, jobs: Jobs, delay: fn(usize) -> Duration) -> (String, Vec<u64>) {
-    let widths = Widths::default();
+/// the split taking what `delay` answers: its map as text, and every window,
+/// in order.
+async fn mapped(path: &Path, jobs: Jobs, delay: Delay) -> (String, Vec<Window>) {
+    let widths = Windows::default();
     let subscriber = tracing_subscriber::registry().with(widths.clone());
     let _default = tracing::subscriber::set_default(subscriber);
     let source: Arc<dyn ByteRangeSource> = Arc::new(Delayed {
@@ -181,18 +229,25 @@ fn settled(widths: &[u64]) -> u64 {
     widths[widths.len() - 2]
 }
 
-/// **A block of `rows` rows mapped under `jobs`**, each read inside the split
-/// taking what `delay` answers, held to the serial map of it: the width of
-/// every window, in order.
-async fn probed(rows: usize, jobs: Jobs, delay: fn(usize) -> Duration) -> Vec<u64> {
+/// **`file` mapped under `jobs`**, each read inside the split taking what
+/// `delay` answers, held to the serial map of it: every window, in order.
+async fn mapped_file(file: &str, jobs: Jobs, delay: Delay) -> Vec<Window> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("climb.sql");
-    std::fs::write(&path, dump(rows)).unwrap();
-    let (serial, none) = mapped(&path, Jobs::Stated(1), |_| Duration::ZERO).await;
+    std::fs::write(&path, file).unwrap();
+    let (serial, none) = mapped(&path, Jobs::Stated(1), Box::new(|_, _| Duration::ZERO)).await;
     assert!(none.is_empty(), "a serial pass dispatches no window");
-    let (map, widths) = mapped(&path, jobs, delay).await;
+    let (map, windows) = mapped(&path, jobs, delay).await;
     assert_eq!(map, serial, "the probed map is the serial one");
-    widths
+    windows
+}
+
+/// **A block of `rows` rows mapped under `jobs`**, each read inside the split
+/// taking what `delay` answers for the readers reading, held to the serial
+/// map of it: the width of every window, in order.
+async fn probed(rows: usize, jobs: Jobs, delay: fn(usize) -> Duration) -> Vec<u64> {
+    let windows = mapped_file(&dump(rows), jobs, Box::new(move |_, width| delay(width))).await;
+    windows.iter().map(|window| window.width).collect()
 }
 
 /// The SATA SSD's cold run (`parallel-scan-throughput`), its reads taking `millis` at one reader: gaining
@@ -236,4 +291,45 @@ async fn a_cpu_bound_read_widens_to_the_ceiling() {
 async fn a_stated_count_reads_every_window_at_it() {
     let widths = probed(1800, Jobs::Stated(8), |width| sata(4.0, width)).await;
     assert!(!widths.is_empty() && widths.iter().all(|width| *width == 8), "{widths:?}");
+}
+
+/// **Each block is entered at what its own shape's last block kept**: a
+/// dump of a `COPY` block, an `INSERT` run, then one of each again, a read
+/// in a `COPY` block's rows CPU-bound and one in a run's device-bound, so the
+/// first `COPY` block widens to the ceiling and the first run settles at
+/// one, and the second of each opens at its own shape's width, not the other
+/// shape's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dump_mixing_the_shapes_enters_each_block_at_its_own_shapes_width() {
+    let file = mixed(3600, 400);
+    let runs: Vec<Range<u64>> = file.match_indices("INSERT INTO").map(|(at, _)| at as u64).fold(
+        Vec::<Range<u64>>::new(),
+        |mut runs, at| {
+            match runs.last_mut() {
+                Some(run) if file[run.end as usize..at as usize].lines().count() <= 1 => {
+                    run.end = at + 1;
+                }
+                _ => runs.push(at..at + 1),
+            }
+            runs
+        },
+    );
+    assert_eq!(runs.len(), 2);
+    let delay = move |offset: u64, width: usize| match runs.iter().any(|run| run.contains(&offset))
+    {
+        true => at(4.0, width, 1.0),
+        false => at(4.0, width, width as f64),
+    };
+    let windows = mapped_file(&file, Jobs::Ceiling(8), Box::new(delay)).await;
+    let blocks: Vec<&[Window]> = windows.split_inclusive(|window| window.closes).collect();
+    let shapes: Vec<&str> = blocks.iter().map(|block| block[0].shape.as_str()).collect();
+    assert_eq!(shapes, ["rows", "run", "rows", "run"], "{windows:?}");
+    for block in &blocks {
+        assert!(block.iter().all(|window| window.shape == block[0].shape), "{block:?}");
+    }
+    let widths = |block: &[Window]| block.iter().map(|window| window.width).collect::<Vec<_>>();
+    assert_eq!(settled(&widths(blocks[0])), 8, "{windows:?}");
+    assert_eq!(settled(&widths(blocks[1])), 1, "{windows:?}");
+    assert_eq!(blocks[2][0].width, 8, "the second `COPY` block opens at the first's");
+    assert_eq!(blocks[3][0].width, 1, "the second run opens at the first's");
 }

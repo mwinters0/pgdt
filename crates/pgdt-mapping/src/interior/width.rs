@@ -20,7 +20,7 @@
 //! off at fixed widths, in the shipped build, which `pgdt` raises to `debug`
 //! under `PGDT_LOG` (`docs/design/decisions.md`, "D200").
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use pgdt_io::{Arrangement, ByteRangeSource, ParkedReader};
@@ -59,6 +59,36 @@ impl Shape {
             Self::Run => "run",
         }
     }
+
+    /// Where a pass carries this shape's [`Kept`].
+    const fn carry(self) -> usize {
+        match self {
+            Self::Rows => 0,
+            Self::Run => 1,
+        }
+    }
+}
+
+/// **What a climb keeps, and a pass carries for one shape**: the width kept,
+/// and the width it was set against — the one whose rate it passed by
+/// [`PROBE_MARGIN`] — which is the step narrower the next block reads it
+/// against (`docs/design/decisions.md`, "D201").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Kept {
+    /// The width kept.
+    pub width: usize,
+    /// The width it was set against: half it after a step past the margin, a
+    /// quarter after a pass-through, and half it where it beat none, zero at
+    /// one, which has no step narrower.
+    pub against: usize,
+}
+
+impl Kept {
+    /// A width beating no narrower one past the margin, its step narrower
+    /// half it.
+    const fn unset(width: usize) -> Self {
+        Self { width, against: width / 2 }
+    }
 }
 
 /// One window, as the dispatch measured it.
@@ -83,20 +113,32 @@ pub(crate) struct Window {
 /// block to the next**: one a pass, which every block and run its interior
 /// split reads takes its probe from (`Width::probe`).
 ///
-/// **The width carried is the one the last probe kept**, one for the pass
-/// whatever the shape, each block entered at it — one before any block has
-/// kept one — and probed a step either way from there (`Climb`).
+/// **What it carries is a shape's**: a `COPY` block is entered at what the
+/// last `COPY` block's probe kept, a run at what the last run's kept — one
+/// before any has kept one — each a width and the one it was set against
+/// (`Kept`), and probed a step either way from there (`Climb`). A width is
+/// read off one cost curve, and the shape decides it.
 #[derive(Debug)]
 pub struct Width {
     probes: bool,
-    carried: AtomicUsize,
+    carried: Mutex<[Kept; 2]>,
 }
 
 impl Width {
     /// A pass reading every window at the readers the budget affords at its
     /// count: a stated count, or one recommended as a count.
     pub const fn fixed() -> Self {
-        Self { probes: false, carried: AtomicUsize::new(1) }
+        Self { probes: false, carried: Mutex::new([Kept::unset(1); 2]) }
+    }
+
+    /// What the pass carries for `shape`.
+    fn carried(&self, shape: Shape) -> Kept {
+        self.carried.lock().unwrap_or_else(PoisonError::into_inner)[shape.carry()]
+    }
+
+    /// Carry `kept` for `shape`'s next block.
+    fn carry(&self, shape: Shape, kept: Kept) {
+        self.carried.lock().unwrap_or_else(PoisonError::into_inner)[shape.carry()] = kept;
     }
 
     /// A pass under `arrangement`: probed where its count is a ceiling
@@ -107,9 +149,9 @@ impl Width {
 
     /// **The probe one block or run is read under**, reading at most
     /// `ceiling` pieces a window, the readers the budget affords at the
-    /// pass's count: at `ceiling` where the pass is fixed, and from the width
-    /// carried where it probes, the readers of `source` above each window's
-    /// width parked while it is read ([`ParkedReader`]).
+    /// pass's count: at `ceiling` where the pass is fixed, and from what the
+    /// pass carries for `shape` where it probes, the readers of `source`
+    /// above each window's width parked while it is read ([`ParkedReader`]).
     pub(crate) fn probe<'a>(
         &'a self,
         source: &'a dyn ByteRangeSource,
@@ -120,11 +162,11 @@ impl Width {
         if !self.probes {
             return Probe { shape, width: ceiling, steering: None, parked: Vec::new() };
         }
-        let climb = Climb::entered(self.carried.load(Ordering::Relaxed), ceiling);
+        let climb = Climb::entered(self.carried(shape), ceiling);
         let mut probe = Probe {
             shape,
             width: climb.width(),
-            steering: Some(Steering { climb, carried: &self.carried, source, ceiling }),
+            steering: Some(Steering { climb, carried: self, source, ceiling }),
             parked: Vec::new(),
         };
         probe.park();
@@ -132,11 +174,11 @@ impl Width {
     }
 }
 
-/// What a probed pass's probe steers by: its climb, the pass's carried width,
-/// and the source whose readers above the width it parks.
+/// What a probed pass's probe steers by: its climb, the pass carrying what it
+/// keeps, and the source whose readers above the width it parks.
 struct Steering<'a> {
     climb: Climb,
-    carried: &'a AtomicUsize,
+    carried: &'a Width,
     source: &'a dyn ByteRangeSource,
     ceiling: usize,
 }
@@ -180,7 +222,7 @@ impl Probe<'_> {
         );
         if let Some(steering) = &mut self.steering {
             self.width = steering.climb.window(&window);
-            steering.carried.store(steering.climb.kept(), Ordering::Relaxed);
+            steering.carried.carry(self.shape, steering.climb.kept());
         }
         self.park();
         self.width
@@ -205,7 +247,8 @@ enum Phase {
     /// A step wider than the width kept; `through` where it passed through
     /// the one before it.
     Wider { through: bool },
-    /// A step narrower than the width it was entered at.
+    /// The step narrower than the width it was entered at: the width that
+    /// one was set against.
     Narrower,
     /// The width kept, read to the block's end.
     Settled,
@@ -214,15 +257,19 @@ enum Phase {
 /// **The climb one block's probe steers by** (`docs/design/decisions.md`,
 /// "D201"): pure, handed each window, answering the next one's width.
 ///
-/// Entered at the width the pass carries, it reads that width's rate, then
-/// a step wider — double the width kept, at most the ceiling — **kept only
-/// where its rate passes the kept one's by [`PROBE_MARGIN`]**, and climbs on
-/// from it. **A step under the margin that is no loss is passed through
-/// once** to the next, which is set against the width kept, not the step
-/// passed. A step lost, or a second short of the margin, settles at the width
-/// kept. **Where no wider step is kept, a step narrower** — half the width
-/// entered at — **is kept where its rate is no loss against it**, so a width
-/// carried past what this block's read needs comes back down a step a block.
+/// Entered at what the pass carries for its shape, it reads that width's
+/// rate, then a step wider — double the width kept, at most the ceiling —
+/// **kept only where its rate passes the kept one's by [`PROBE_MARGIN`]**,
+/// and climbs on from it. **A step under the margin that is no loss is
+/// passed through once** to the next, which is set against the width kept,
+/// not the step passed. A step lost, or a second short of the margin, settles
+/// at the width kept. **Where no wider step is kept, the step narrower is the
+/// width the one entered at was set against** — half it after a step past the
+/// margin, a quarter after a pass-through — **kept where its rate is no loss
+/// against it**, so a width carried past what this block's read needs comes
+/// back down, while one noisy read cannot take a width the pass holds, which
+/// beat that step by the margin. A step narrower kept beat nothing narrower,
+/// so its own step narrower is half it.
 ///
 /// **A rate is [`PROBE_SPAN`] windows' bytes over their summed time**, and
 /// the windows it reads are a block's steady ones: its opening window, which
@@ -233,7 +280,7 @@ enum Phase {
 pub(crate) struct Climb {
     ceiling: usize,
     entered: usize,
-    kept: usize,
+    kept: Kept,
     width: usize,
     phase: Phase,
     /// The width kept's rate, in bytes a nanosecond, once read.
@@ -245,14 +292,20 @@ pub(crate) struct Climb {
 }
 
 impl Climb {
-    /// A climb entered at `width`, at most `ceiling`.
-    pub(crate) fn entered(width: usize, ceiling: usize) -> Self {
+    /// A climb entered at `carried`, its width at most `ceiling`: a width
+    /// the ceiling lowers is set against half it, unless what it carried was
+    /// set against less.
+    pub(crate) fn entered(carried: Kept, ceiling: usize) -> Self {
         let ceiling = ceiling.max(1);
-        let width = width.clamp(1, ceiling);
+        let width = carried.width.clamp(1, ceiling);
+        let kept = match carried.against < width {
+            true => Kept { width, against: carried.against },
+            false => Kept::unset(width),
+        };
         Self {
             ceiling,
             entered: width,
-            kept: width,
+            kept,
             width,
             phase: Phase::Entered,
             kept_rate: 0.0,
@@ -266,8 +319,9 @@ impl Climb {
         self.width
     }
 
-    /// The width kept so far: what the pass carries.
-    pub(crate) fn kept(&self) -> usize {
+    /// The width kept so far, and what it was set against: what the pass
+    /// carries.
+    pub(crate) fn kept(&self) -> Kept {
         self.kept
     }
 
@@ -294,7 +348,8 @@ impl Climb {
             }
             Phase::Wider { through } => {
                 if rate > self.kept_rate * PROBE_MARGIN {
-                    (self.kept, self.kept_rate) = (self.width, rate);
+                    self.kept = Kept { width: self.width, against: self.kept.width };
+                    self.kept_rate = rate;
                     self.wider();
                 } else if !through && rate >= self.kept_rate && self.width < self.ceiling {
                     self.width = self.width.saturating_mul(2).min(self.ceiling);
@@ -305,7 +360,7 @@ impl Climb {
             }
             Phase::Narrower => {
                 if rate >= self.kept_rate {
-                    self.kept = self.width;
+                    self.kept = Kept::unset(self.width);
                 }
                 self.settle();
             }
@@ -316,18 +371,18 @@ impl Climb {
 
     /// A step wider than the width kept, or none past the ceiling.
     fn wider(&mut self) {
-        if self.kept >= self.ceiling {
+        if self.kept.width >= self.ceiling {
             return self.unwidened();
         }
-        self.width = self.kept.saturating_mul(2).min(self.ceiling);
+        self.width = self.kept.width.saturating_mul(2).min(self.ceiling);
         self.phase = Phase::Wider { through: false };
     }
 
-    /// No wider step kept from here: a step narrower where none was kept in
-    /// this block, settled at the width kept otherwise.
+    /// No wider step kept from here: the step narrower where none was kept
+    /// in this block, settled at the width kept otherwise.
     fn unwidened(&mut self) {
-        if self.kept == self.entered && self.entered > 1 {
-            self.width = self.entered / 2;
+        if self.kept.width == self.entered && self.kept.against >= 1 {
+            self.width = self.kept.against;
             self.phase = Phase::Narrower;
         } else {
             self.settle();
@@ -335,7 +390,7 @@ impl Climb {
     }
 
     fn settle(&mut self) {
-        self.width = self.kept;
+        self.width = self.kept.width;
         self.phase = Phase::Settled;
     }
 }

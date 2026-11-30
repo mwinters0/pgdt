@@ -38,8 +38,9 @@ pub struct ReadContext<'a> {
     pub cancel: &'a CancellationToken,
     /// Where the file ends, or that it is not known yet.
     pub extent: Extent,
-    /// How the interior split sets each window's width, and the width the
-    /// pass carries between blocks (`docs/design/decisions.md`, "D201").
+    /// How the interior split sets each window's width, and what the pass
+    /// carries between blocks of each shape (`docs/design/decisions.md`,
+    /// "D201").
     pub width: &'a Width,
 }
 
