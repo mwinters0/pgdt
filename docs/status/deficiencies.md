@@ -675,8 +675,10 @@ than reading as a phase nobody has sliced.
   ledger's room, or a phase reworking the pool's depth. Detail:
   `crates/pgdt-io/src/source/local.rs`.
 
-- **KD205** — an `INSERT` run's bit-string constant holding a character
-  other than `0` or `1`, which the server refuses with its statement, is
-  written into its row as its text and skipped by a check. No `pg_dump`
-  writes one. **(c) unowned**; promoted by a hand-written dump reaching a
-  user with one. Detail: `crates/pgdt-dump/src/insert/transcode.rs`.
+- **KD205** — an `INSERT` run's bit-string constant the server refuses with
+  its statement — a character other than `0` or `1`, or a column no
+  assignment cast from `bit` reaches — is written into its row as its text,
+  and an `X''` string in a `bytea` column decodes to a byte a binary digit,
+  carrying a batch's offsets past the cut, which Arrow panics on. No
+  `pg_dump` writes one. **(b) owned by P8**: 8.21 refuses it as a field.
+  Detail: `crates/pgdt-dump/src/insert/transcode.rs`.

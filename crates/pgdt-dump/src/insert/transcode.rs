@@ -49,11 +49,13 @@ pub(crate) fn transcode<O: RowOut>(
             },
             // No spelling of these refuses a row, but a bit string's.
             // deficiency: KD205 — `make_const` passes a `B''` constant through
-            // `bit_in`, which refuses any character but `0` and `1`, so the
-            // server refuses `VALUES (B'102')` and its statement; here its
-            // content is written as text, below, and skipped here, refusing
-            // nothing. **(c) unowned**; promoted by a hand-written dump
-            // reaching a user with one.
+            // `bit_in`, which refuses any character but `0` and `1`, and
+            // assigns the `bit` it makes only to a `bit`, `varbit` or string
+            // column, so the server refuses `VALUES (B'102')`, or `X'41'` into
+            // a `bytea`, and its statement; here its content is written as
+            // text whatever the column, below, and skipped here, refusing
+            // nothing, and `decode_bytea` reads `X'41'`'s `01000001` as eight
+            // bytes. **(b) owned by P8**: 8.21 refuses it as a field.
             Value::Text { kind: Text::Standard | Text::Bits | Text::Dollar, .. } if !O::KEEPS => {}
             Value::Text { kind, pieces, escape } => {
                 let mut pieces =

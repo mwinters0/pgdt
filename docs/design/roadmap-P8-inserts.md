@@ -106,6 +106,24 @@ and sign are still the locale's; a `SET lc_monetary` read for SQL `pg_dump`
 never writes (`KD13`); `reg*` as our shortfall, refusing a table over a value
 every server assigns alike.
 
+**A bit-string constant is the `bit` the server makes of it, assigned to its
+column as the server assigns it**, as a bare number is. `X''` and `B''` are one
+`bit` constant (`make_const`, `bit_in` refusing a digit but `0` or `1`), which
+a `bit` or `varbit` column takes and a string column takes by the I/O cast,
+storing `bit_out`'s digits; every other column — `bytea`, an integer, an array,
+an enum, a composite — refuses it as a field, the server refusing the
+statement. A `"char"` column refuses it too, as it refuses a bare number,
+where 13 and 14 store its first digit (`KD192`), and a dump's own assignment
+cast from `bit` goes unread (`KD185`). Why: the ceiling gives no value a
+meaning no server gives, and `X'41'` read into a `bytea` as escape-format text is `01000001`, four bytes a
+hex digit, a value no server holds and one that carries a batch's `i32`
+offsets past the bound they are cut at (`OFFSET_CUT_BYTES`). Rejected:
+bounding the cut alone — a written value's decoded size counted toward it, or a
+value longer than its tuple refused — which keeps the wrong value and checks
+every value for a premise the rule makes true
+([2026-11-30](../status/history/2026-11-30.md), "Decisions reviewed: the
+2026-11-29 repoint findings").
+
 **An escape string's `\v` is our shortfall**: v17 reads it as a vertical tab
 and v13 to v16 as `v` (I97), and which major restores a dump is not the dump's
 to say, so either reading is a meaning some supported server does not give.
@@ -619,3 +637,16 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     it waits for the maintainer's quiet machine as 17's did
     ([2026-11-29](../status/history/2026-11-29.md), "Decisions reviewed:
     `8.15`'s grilling").
+21. **A bit-string constant assigned as the server assigns it**, admitted
+    after the spec and taken after 8.15, before 8.15.1, a panic on a run the
+    scanner reads and code alone: each run column given a class for a
+    bit-string constant beside its bare number's, classed in `pgdt-codec`
+    beside `bare_number.rs` and read by the transcoder, so an `X''` or `B''`
+    string in a column no assignment cast from `bit` reaches, or holding a
+    digit but `0` or `1`, is a refused field (`KD205`), `KD192` and `KD185`
+    widened to name it; and the premise
+    `OFFSET_CUT_BYTES` stands on held by a test, every form a written row
+    grows by written into each offset-bounded type — `bytea`, an array, an
+    enum, a composite or range — refused or decoding to no more than its
+    tuple ([2026-11-30](../status/history/2026-11-30.md), "Decisions
+    reviewed: the 2026-11-29 repoint findings").
