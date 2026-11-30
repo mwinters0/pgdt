@@ -960,8 +960,10 @@ If that is more than you want a flagless run to take, state `--memory`; a
 number you type wins over anything discovered, in both directions.
 
 **`--jobs <n>` is how many workers pgdt may ask for. Left unstated, the file
-decides.** A plain (uncompressed) dump reads serially. On a dump of `COPY`
-blocks that is all a disk leaves room for: one worker parses one faster than
+decides.** A plain (uncompressed) dump's `parse` starts on one worker and
+reads wider only where reading wider is measurably faster, up to the CPUs this
+process was given; `query` reads its rows back serially. On a dump of `COPY`
+blocks one worker is all a disk leaves room for: it parses one faster than
 any disk we have measured delivers its bytes. From a RAM disk or a page cache
 the file is already sitting in, where the disk is not the cost, a second
 worker is worth about a third, and more give some of it back. **A dump
@@ -970,9 +972,8 @@ times a `COPY` block's CPU per byte, so one worker falls short of a fast disk.
 Off the SATA SSD and the NVMe drive we have measured, four workers read such a
 dump well over one and a half times as fast as one, and from a RAM disk
 eight read it about six times as fast; off a hard disk one worker already reads
-at the disk's speed and four are slower. So state `--jobs` for an `--inserts`
-dump on solid-state storage or in memory, and leave it unstated on a spinning
-disk. An `.xz` dump on disk takes the CPUs this process was
+at the disk's speed and four are slower. Left unstated, `parse` finds which
+of these it is reading from by trying. An `.xz` dump on disk takes the CPUs this process was
 given — the machine's cores, or fewer where a container quota says so, since
 decompression is the part of the work that more cores finish sooner, from four
 of them up: two workers read a compressed dump no faster than one — and fewer
@@ -1212,8 +1213,9 @@ fit, since the cutting is that recommendation meeting the budget.
 
 `jobs` is the worker count, and it reads differently depending on who chose
 it. `(recommended by the source)` is the flagless case above: an `.xz` dump
-takes the CPUs the process was given, where a plain dump would say `jobs=1
-(recommended by the source)`. Where the memory available could not afford that
+takes the CPUs the process was given, as a plain dump's `parse` does, the
+most its read may widen to, where its `query` would say `jobs=1 (recommended
+by the source)`. Where the memory available could not afford that
 many readers it says so — `(recommended by the source; lowered from 24 by the
 allocation)` — and that lowered number is what will actually run. A
 `--memory` you typed lowers it the same way, and the clause then reads

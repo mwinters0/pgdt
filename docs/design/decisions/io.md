@@ -11,15 +11,16 @@ these entries rest on are `measurements.md`'s `scan-throughput-*`, `reserve` and
 `ScanBudget` unless built with an allowance (`ScanBudget::new`). Rejected: `default_workers` read in the library, so
 silence means concurrency.
 
-### D2 A plain file recommends one worker; a local compressed one the machine's cores
-A plain file recommends one: a serial plain `parse` is device-bound wherever a split reaches but an `INSERT` run's
-(D199, priced: `KD9`), each piece's tail read adds bytes, and `query`'s typed scan, unbound on the NVMe, is held flat
-by `KD57` (D25). A local compressed source recommends its cores capped at its units, a gzip first pass at its chunks
-(`RT7`) and its affinity's physical cores (`RT27`); a fetched one, one: more connects to a third party unasked.
-Rejected: a plain split once a typed one outran one worker on the NVMe; a fetched first pass's cores, its tasks fetching
-no more; a first pass's logical count or one less, neither beating the physical. Reopens: `KD57` closing (D7); a run's
-pieces reaching the device (`KD9`); either beating it on a file it or the physical lifts. Evidence: `scan-throughput-*`,
-`parallel-scan-throughput`, `gzip-first-pass`.
+### D2 A local plain file recommends a ceiling at its CPU quota; a local compressed one its cores
+A local plain file recommends a ceiling at `available_parallelism`, which a mapping pass probes from one (D201) and a
+query's replay, planned before it reads, takes at one (`ArrangementRequest::planned`): a run's pieces gain on solid
+state and lose on the HDD, where one reader is device-bound: no count suits all (D10), and a replay's
+sub-streams are held flat by `KD57` (D25). A local compressed source recommends its cores capped at its units, a gzip
+first pass at its chunks (`RT7`) and its affinity's physical cores (`RT27`); a fetched one, one: more connects to a
+third party unasked. Rejected: a plain count of one, a run read serially unasked (`KD9`); a plain count of the quota,
+which a replay reads too; a compressed ceiling, `.xz` dipping at two; a fetched first pass's cores, its tasks fetching
+no more; a first pass's logical count or one less, neither beating the physical. Reopens: `KD57` closing (D7); a
+compressed curve a probe settles. Evidence: `scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
 
 ### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
 Under `Jobs::Ceiling` the split reads each window at the width its climb keeps (`Climb`): a step wider kept past

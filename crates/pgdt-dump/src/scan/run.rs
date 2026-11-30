@@ -497,14 +497,14 @@ impl Entry {
 }
 
 /// The `INSERT` run a scanner is reading.
-// deficiency: KD9 — an `INSERT` run costs an order of magnitude more than a
-// `COPY` scan warm, and the device is what decides whether a reader meets it
-// (`measurements.md`, `parallel-scan-throughput`'s one-worker row): a
-// mapping pass on one reader reads a run here, one line after another, the
-// reader a plain file's unstated `--jobs` gives it (`docs/design/decisions.md`,
-// "D2"), though its pieces read on several ("D199") gain up to twenty-four
-// readers, the most a reading has seated, under the NVMe's floor cold, and
-// four lose to one on the HDD (`parallel-scan-throughput`). **(b) owned by P8**.
+// deficiency: KD9 — an `INSERT` run costs an order of magnitude more a byte
+// than a `COPY` scan warm, and a mapping pass on one reader reads a run here,
+// one line after another (`measurements.md`, `parallel-scan-throughput`'s
+// one-worker row). Its pieces read on several ("D199") stay under the NVMe's
+// floor cold at the readers this machine's arrangement affords, and a plain
+// file's unstated `--jobs` probes them up to the CPU quota
+// (`docs/design/decisions.md`, "D2", "D201"), a default no device has read
+// yet. **(b) owned by P8**.
 #[derive(Debug)]
 pub(super) struct Run {
     pub table: String,

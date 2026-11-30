@@ -146,8 +146,9 @@ fn assert_same_cache(got: &[u8], reference: &[u8], dump: &Path, leg: &[&str]) {
 /// moment it is written.
 ///
 /// The flagless leg is what makes this say "and what this build produces
-/// today": it is the invocation a person types, and it must agree with the
-/// serial path it currently resolves to.
+/// today": it is the invocation a person types, a plain file's ceiling
+/// probed from one (`docs/design/decisions.md`, "D2", "D201"), and it must
+/// agree with the serial path.
 #[test]
 fn every_fixture_parses_to_the_same_cache_at_every_stated_parallelism() {
     let dir = tempfile::tempdir().unwrap();

@@ -1,6 +1,7 @@
 //! The local file source: positioned reads into the buffer pool.
 
 use std::future::Future;
+use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
@@ -16,7 +17,7 @@ use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
 
 use super::pool::{BufferPool, POOL_MAX_BYTES, PooledBuffer, Seats, budget_bytes};
-use super::{ByteRangeSource, Extent, SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy};
+use super::{ByteRangeSource, Extent, Recommendation, SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy};
 
 /// How many read chunks one piece of a plain file's window covers
 /// ([`LocalFileSource::partitions`]) — **the cut width, never the charge**:
@@ -172,6 +173,16 @@ impl ByteRangeSource for LocalFileSource {
         let chunk = self.pool.slot_bytes();
         let piece = chunk.saturating_mul(PLAIN_PARTITION_CHUNKS).min(POOL_MAX_BYTES).max(chunk);
         Partitioning::anywhere(piece as u64, chunk as u64)
+    }
+
+    /// **A ceiling at the CPUs this process was given**, which a mapping
+    /// pass probes up to from one and a query's replay reads at its floor,
+    /// one: whether a second reader pays is the device's and the dump's,
+    /// never this file's to know (`docs/design/decisions.md`, "D2", "D201").
+    /// A failure to read the count answers a ceiling of one.
+    fn default_workers(&self) -> Recommendation {
+        let cpus = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+        Recommendation::Ceiling(cpus)
     }
 
     /// **What a reader holds: the one chunk it reads**, the chunk a read loop

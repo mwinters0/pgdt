@@ -72,7 +72,7 @@ impl ByteRangeSource for Recording {
     fn partitions(&self, range: Range<u64>) -> Partitioning {
         self.inner.partitions(range)
     }
-    fn default_workers(&self) -> usize {
+    fn default_workers(&self) -> pgdt_io::Recommendation {
         self.inner.default_workers()
     }
     fn hint_parallelism(&self, parallelism: Parallelism) {

@@ -12,7 +12,7 @@ are `docs/process.md`, "The decision register".
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
 - **D1** The library never spawns threads by surprise
-- **D2** A plain file recommends one worker; a local compressed one the machine's cores
+- **D2** A local plain file recommends a ceiling at its CPU quota; a local compressed one its cores
 - **D201** A ceiling is probed from one, a wider width kept only past the margin over the width kept
 - **D3** The memory constants, and what each one is
 - **D83** `--memory` states what the process may hold; one carving serves stated and discovered

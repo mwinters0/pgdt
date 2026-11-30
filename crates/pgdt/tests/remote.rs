@@ -179,7 +179,11 @@ async fn the_source_declines_every_advisory_answer_it_has_no_reading_for() {
     let source = source_of(&oracle.url()).await;
     let size = source.extent().await.unwrap().exact().unwrap();
 
-    assert_eq!(source.default_workers(), 1, "no block structure to cut at");
+    assert_eq!(
+        source.default_workers(),
+        pgdt_io::Recommendation::Workers(1),
+        "no block structure to cut at"
+    );
     assert!(source.default_worker_memory().is_none(), "no per-worker recommendation");
     assert!(source.block_decode_bytes().is_none(), "there is no block path to price");
     assert_eq!(source.partitions(0..size).max_partitions(), Some(1), "one partition");
@@ -1241,7 +1245,7 @@ async fn a_remote_gzip_member_is_downloaded_once_by_a_first_pass_inflating_ahead
     assert!(bytes.len() > 12 << 20, "{} bytes, a few of the pass's chunks", bytes.len());
     let oracle = Oracle::serving(bytes.clone()).start();
     let source = source_of(&oracle.url_for("dump.sql.gz")).await;
-    assert_eq!(source.default_workers(), 1);
+    assert_eq!(source.default_workers(), pgdt_io::Recommendation::Workers(1));
     source.hint_parallelism(Parallelism::workers(4, 4 << 30));
     let mut plaintext = 0;
     loop {

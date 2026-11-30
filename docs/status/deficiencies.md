@@ -101,12 +101,11 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-codec/src/compare.rs`.
 
 - **KD9** — an `INSERT` run costs a mapping pass an order of magnitude more
-  than a `COPY` scan warm and most of a cold NVMe read's time, read on one
-  reader, the one a plain file's unstated `--jobs` gives it (D2), though its
-  pieces gain on several up to twenty-four, the most a reading has seated,
-  and four lose to one on the HDD (`parallel-scan-throughput`).
-  **(b) owned by P8**: 8.15.4 decides what an unstated `--jobs` reads a run
-  at and 8.20 reads it on every device, leaving a run's cost a byte.
+  a byte than a `COPY` scan warm, more than the NVMe delivers cold even at
+  the readers this machine's arrangement affords; a plain file's unstated
+  `--jobs` probes its pieces up to the CPU quota (D2, D201), on no device
+  read yet (`parallel-scan-throughput`). **(b) owned by P8**: 8.20 reads
+  the unstated `--jobs` on every device, leaving a run's cost a byte.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
 
 - **KD10** — a column whose declared type this build models no comparison for
@@ -381,9 +380,9 @@ than reading as a phase nobody has sliced.
   Detail: `crates/pgdt-io/src/parallelism.rs`.
 
 - **KD112** — the provider splits a plain scan by `target_partitions` on any
-  device, never reading the source's recommendation of one, so where one
-  reader saturates the device the split buys nothing, and on a rotational one
-  its scattered reads are unread. **(c) unowned**; promoted by `M327`'s reading
+  device, never reading the floor of one a plain source sets a replay, so
+  where one reader saturates the device the split buys nothing, and on a
+  rotational one its scattered reads are unread. **(c) unowned**; promoted by `M327`'s reading
   of the split cold on the HDD. Detail: `crates/datafusion-pgdump/src/table.rs`.
 
 - **KD133** — two concatenated dumps of one database name resolve every block

@@ -38,6 +38,21 @@ pub use self::origin::{KnownCompression, Origin, OriginProbe, Recognized, open};
 #[cfg(feature = "http")]
 pub use self::remote::{REMOTE_READ_TIMEOUT, RemoteSource};
 
+/// **What a source recommends to a caller stating no count**
+/// ([`ByteRangeSource::default_workers`]), in one of two shapes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recommendation {
+    /// This many workers, lowered to what the allowance affords.
+    Workers(usize),
+    /// **A ceiling a mapping pass's interior split probes up to from one**,
+    /// lowered to what the allowance affords as a count is: the readers are
+    /// carved at it, and how many read each window is the probe's. A reader
+    /// planning its cut before it reads, a query's replay, takes its floor,
+    /// one ([`ArrangementRequest::planned`](crate::ArrangementRequest::planned);
+    /// `docs/design/decisions.md`, "D2", "D201").
+    Ceiling(usize),
+}
+
 /// Minimal async byte-range read abstraction.
 ///
 /// The three required methods mirror `object_store`'s `get_range`/`head`
@@ -180,21 +195,24 @@ pub trait ByteRangeSource: Send + Sync {
     }
 
     /// How many concurrent readers this source recommends to a caller that has
-    /// stated no count of its own — a **recommendation**, never a bound.
+    /// stated no count of its own — a **recommendation**, never a bound: a
+    /// count, or a ceiling a mapping pass probes up to from one
+    /// ([`Recommendation`]).
     ///
-    /// **The default is one, which is the serial path**, the same convention
-    /// [`ByteRangeSource::partitions`] follows. The library reads it only
-    /// where a caller states no count ([`ArrangementRequest::of`](crate::ArrangementRequest::of))
-    /// — a caller that states one gets that count — for the layer above, which
-    /// has a person's flags to fill in (`pgdt`'s `Discovered::resolve`).
+    /// **The default is one worker, which is the serial path**, the same
+    /// convention [`ByteRangeSource::partitions`] follows. The library reads
+    /// it only where a caller states no count
+    /// ([`ArrangementRequest::of`](crate::ArrangementRequest::of)) — a caller
+    /// that states one gets that count — for the layer above, which has a
+    /// person's flags to fill in (`pgdt`'s `Discovered::resolve`).
     ///
     /// **It is a raw count, not a budgeted one**: what the byte budget affords
-    /// is `worker_count`'s question, asked of every count
-    /// alike. [`LocalFileSource`](crate::LocalFileSource) and the remote
-    /// source inherit the default; the compressed sources and a gzip first
-    /// pass override it. See `docs/design/decisions.md`, "D1" and "D2".
-    fn default_workers(&self) -> usize {
-        1
+    /// is `worker_count`'s question, asked of every count alike. The remote
+    /// source inherits the default; [`LocalFileSource`](crate::LocalFileSource)
+    /// answers a ceiling, and the compressed sources and a gzip first pass a
+    /// count. See `docs/design/decisions.md`, "D1" and "D2".
+    fn default_workers(&self) -> Recommendation {
+        Recommendation::Workers(1)
     }
 
     /// What the workers of this source hold, where the caller has stated no

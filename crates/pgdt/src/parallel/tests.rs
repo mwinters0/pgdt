@@ -9,7 +9,7 @@ use pgdt_io::MemoryLimit;
 /// flag — can be told apart without a real file of either shape. The three
 /// required methods answer nothing; `resolve` touches no byte.
 struct Recommends {
-    jobs: usize,
+    jobs: pgdt_io::Recommendation,
     memory: Option<pgdt_io::WorkerMemory>,
 }
 
@@ -18,12 +18,19 @@ impl Recommends {
     /// asks for no budget — not a plain file's shape, which charges a chunk a
     /// reader (`LocalFileSource::default_worker_memory`).
     fn jobs(jobs: usize) -> Self {
-        Self { jobs, memory: None }
+        Self { jobs: pgdt_io::Recommendation::Workers(jobs), memory: None }
     }
 
     /// A source that recommends both, which is what a compressed one does:
     /// a count, and what **one** of those workers holds.
     fn reader(jobs: usize, per_worker: u64) -> Self {
+        let jobs = pgdt_io::Recommendation::Workers(jobs);
+        Self { jobs, memory: Some(pgdt_io::WorkerMemory::per_worker(per_worker)) }
+    }
+
+    /// A plain file's shape: a ceiling, and the chunk each reader holds.
+    fn ceiling(jobs: usize, per_worker: u64) -> Self {
+        let jobs = pgdt_io::Recommendation::Ceiling(jobs);
         Self { jobs, memory: Some(pgdt_io::WorkerMemory::per_worker(per_worker)) }
     }
 
@@ -31,7 +38,7 @@ impl Recommends {
     /// retention list the pool shares over a `depth`-slot pool.
     fn block_reader(jobs: usize, per_worker: u64, unit: u64, depth: usize) -> Self {
         Self {
-            jobs,
+            jobs: pgdt_io::Recommendation::Workers(jobs),
             memory: Some(pgdt_io::WorkerMemory::per_worker(per_worker).pooling(unit, depth)),
         }
     }
@@ -65,7 +72,7 @@ impl ByteRangeSource for Recommends {
     > {
         Box::pin(async { Ok(None) })
     }
-    fn default_workers(&self) -> usize {
+    fn default_workers(&self) -> pgdt_io::Recommendation {
         self.jobs
     }
     fn default_worker_memory(&self) -> Option<pgdt_io::WorkerMemory> {
@@ -770,4 +777,45 @@ fn a_run_bills_what_the_allocator_retains() {
     assert_eq!(ledger(&billed.arrangement), ledger(&library));
     let floor = billed.arrangement.ledger().floor().unwrap();
     assert_eq!(floor.beside, RETAINED_BOUND);
+}
+
+/// **A source's ceiling reaches a mapping pass, and a replay takes its
+/// floor** (`docs/design/decisions.md`, "D2", "D201"): `parse` and a cold
+/// `query`'s mapping pass probe up to the ceiling the allowance affords,
+/// while `query`'s replay, planning its cut before it reads, is carved at
+/// one, as a plain file's replay was before it recommended a ceiling. A
+/// stated `--jobs` is never probed.
+#[test]
+fn a_ceiling_reaches_a_mapping_pass_and_a_replay_takes_its_floor() {
+    let source = Recommends::ceiling(24, 1 << 20);
+    let flagless = ParallelArgs { jobs: None, memory: None };
+    let found = flagless.found(no_limit());
+
+    let parse = found.resolve(&source, 0);
+    assert!(parse.arrangement().probes());
+    assert_eq!(parse.parallelism().jobs(), 24);
+    assert_eq!(parse.jobs_display(), "24 (recommended by the source)");
+    let pass = found.resolve_pass(&source, 0);
+    assert!(pass.resolved.arrangement().probes());
+    assert_eq!(pass.resolved.parallelism().jobs(), 24);
+
+    let replay = found.resolve_replay(&source, 0, Carve::default());
+    assert!(!replay.resolved.arrangement().probes());
+    assert_eq!(replay.resolved.parallelism().jobs(), 1);
+    assert_eq!(replay.resolved.jobs_display(), "1 (recommended by the source)");
+
+    // The ceiling is lowered to what the allowance affords, as a count is.
+    let cramped = ParallelArgs { jobs: None, memory: Some(reserve() + (4 << 20)) };
+    let lowered = cramped.found(no_limit()).resolve(&source, 0);
+    assert!(lowered.arrangement().probes());
+    assert!(lowered.parallelism().jobs() < 24, "{:?}", lowered.parallelism());
+
+    let stated = ParallelArgs { jobs: Some(4), memory: None };
+    let found = stated.found(no_limit());
+    for resolved in
+        [found.resolve(&source, 0), found.resolve_replay(&source, 0, Carve::default()).resolved]
+    {
+        assert!(!resolved.arrangement().probes());
+        assert_eq!(resolved.parallelism().jobs(), 4);
+    }
 }

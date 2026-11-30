@@ -16,7 +16,7 @@ use pgdt_core::{Error, Result};
 use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
 use crate::source::pool::BufferPool;
-use crate::source::{ByteRangeSource, Extent, WaitPolicy};
+use crate::source::{ByteRangeSource, Extent, Recommendation, WaitPolicy};
 
 use super::blocks::{BlockCache, Claim, DecodeBudget, DecodedBlock};
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
@@ -452,9 +452,9 @@ impl ByteRangeSource for CompressedFileSource {
     /// it ([`Arrangement::resolve`](crate::Arrangement::resolve)).
     ///
     /// A failure to read the count answers **one** rather than propagating.
-    fn default_workers(&self) -> usize {
+    fn default_workers(&self) -> Recommendation {
         let cores = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-        cores.min(self.codec.unit_count().max(1))
+        Recommendation::Workers(cores.min(self.codec.unit_count().max(1)))
     }
 
     /// **What readers of this file hold**: `DecodeBudget::block_worker_memory`

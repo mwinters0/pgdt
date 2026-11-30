@@ -53,7 +53,7 @@ use crate::cores::physical_cores;
 use crate::parallelism::{Parallelism, WorkerMemory, worker_count};
 use crate::partition::Partitioning;
 use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer, budget_bytes};
-use crate::source::{ByteRangeSource, Extent, RemoteIdentity, WaitPolicy};
+use crate::source::{ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy};
 
 #[cfg(any(feature = "http", test))]
 use super::super::FetchedCompressedSource;
@@ -889,7 +889,7 @@ impl ByteRangeSource for FirstPass {
     /// count, each reading the one download its frontier reads
     /// (`docs/design/decisions.md`, "D2"). The indexed source's, once the
     /// pass has handed over to it.
-    fn default_workers(&self) -> usize {
+    fn default_workers(&self) -> Recommendation {
         if let Some(done) = self.done.get() {
             return done.default_workers();
         }
@@ -898,10 +898,10 @@ impl ByteRangeSource for FirstPass {
                 let cores = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
                 let cores = physical_cores().map_or(cores, |physical| cores.min(physical));
                 let chunks = self.chunking.chunks(self.stored_size);
-                cores.min(usize::try_from(chunks).unwrap_or(usize::MAX))
+                Recommendation::Workers(cores.min(usize::try_from(chunks).unwrap_or(usize::MAX)))
             }
             #[cfg(any(feature = "http", test))]
-            Feed::Fetched(_) => 1,
+            Feed::Fetched(_) => Recommendation::Workers(1),
         }
     }
 

@@ -77,13 +77,38 @@ fn a_source_that_does_not_advise_gets_one_partition() {
 }
 
 /// **Silence recommends the serial path**, the same convention
-/// `partitions` above answers with — and [`LocalFileSource`] inherits it
-/// rather than overriding (`docs/design/decisions.md`, "D2").
+/// `partitions` above answers with (`docs/design/decisions.md`, "D2").
 #[test]
 fn a_source_that_does_not_advise_recommends_the_serial_path() {
-    assert_eq!(BareSource.default_workers(), 1);
+    assert_eq!(BareSource.default_workers(), Recommendation::Workers(1));
+}
+
+/// **A plain file recommends a ceiling at the CPUs this process was given**,
+/// which a mapping pass probes up to from one, and a reader planning before
+/// it reads takes at its floor, one (`docs/design/decisions.md`, "D2",
+/// "D201").
+#[test]
+fn a_plain_file_recommends_a_ceiling_a_replay_takes_at_one() {
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
     let (_file, source) = source_of(b"0123456789abcdef");
-    assert_eq!(source.default_workers(), 1);
+    assert_eq!(source.default_workers(), Recommendation::Ceiling(cpus));
+
+    let pass = ArrangementRequest::of(&source, None);
+    assert_eq!(pass.jobs, Jobs::Ceiling(cpus));
+    let replay = ArrangementRequest::planned(&source, None);
+    assert_eq!(replay.jobs, Jobs::Recommended(1));
+    assert_eq!(replay.worker_memory, pass.worker_memory, "the floor costs what a reader does");
+    let replay = Arrangement::resolve(&Allowance::NoneFound, replay);
+    assert!(!replay.probes() && replay.parallelism().is_serial(), "{replay:?}");
+
+    // A stated count is the caller's at both, never probed.
+    for stated in
+        [ArrangementRequest::of(&source, Some(3)), ArrangementRequest::planned(&source, Some(3))]
+    {
+        assert_eq!(stated.jobs, Jobs::Stated(3));
+    }
+    // A count a source recommends is the same to both.
+    assert_eq!(ArrangementRequest::planned(&BareSource, None).jobs, Jobs::Recommended(1));
 }
 
 /// **A parked reader resumes as its guard drops**, however it leaves —

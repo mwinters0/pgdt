@@ -87,7 +87,7 @@ async fn a_first_pass_reads_the_file_and_builds_its_index() {
         )
         .unwrap();
         assert_eq!(pass.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{feed_name}");
-        assert_eq!(pass.default_workers(), 1, "{feed_name}");
+        assert_eq!(pass.default_workers(), Recommendation::Workers(1), "{feed_name}");
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
         assert_eq!(&half[..], &payload[..payload.len() / 2], "{feed_name}");
         let Extent::Open { at_least } = pass.extent().await.unwrap() else {
@@ -668,7 +668,7 @@ async fn a_pass_inflates_ahead_on_either_feed_and_builds_the_serial_index() {
                 "pulled" => cores.min(CHUNKING.chunks(stored) as usize),
                 _ => 1,
             };
-            assert_eq!(pass.default_workers(), recommended, "{what}");
+            assert_eq!(pass.default_workers(), Recommendation::Workers(recommended), "{what}");
             pass.hint_parallelism(lifted(jobs));
             assert_eq!(pass.ahead_tasks(), jobs - 1, "{what}");
 

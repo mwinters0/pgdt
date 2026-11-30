@@ -17,7 +17,7 @@ use pgdt_core::{Error, Result};
 use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
 use crate::source::pool::PooledBuffer;
-use crate::source::{ByteRangeSource, Extent, RemoteIdentity, WaitPolicy};
+use crate::source::{ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy};
 
 use super::blocks::{BlockCache, Claim, DecodeBudget, DecodedBlock};
 use super::{Codec, CompressionIndex, LiveBlock, Positioned, codec_over, piece_of, short_read};
@@ -606,8 +606,8 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// server for a command that carries no flag saying so. So a later reading
     /// showing the link underused does not raise this number — it argues for
     /// raising `--jobs`, which is the caller's to type.
-    fn default_workers(&self) -> usize {
-        1
+    fn default_workers(&self) -> Recommendation {
+        Recommendation::Workers(1)
     }
 
     /// What a reader of *this file* holds, which the transport does not change

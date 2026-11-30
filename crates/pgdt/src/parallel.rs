@@ -19,10 +19,12 @@ use crate::alloc::RETAINED_BOUND;
 #[derive(Args)]
 pub(crate) struct ParallelArgs {
     /// How many workers pgdt may ask for. Left unstated, the file decides: a
-    /// plain dump reads serially, and a local `.xz` or indexed gzip one takes
-    /// the CPUs this process was given, or its own block count where that is
-    /// smaller, a gzip one's first pass its physical cores at most, a
-    /// fetched one a single worker — lowered again
+    /// local plain dump's `parse` starts on one worker and reads wider only
+    /// where that is measurably faster, up to the CPUs this process was
+    /// given, and `query` reads its rows serially; a local `.xz` or indexed
+    /// gzip one takes the CPUs this process was given, or its own block
+    /// count where that is smaller, a gzip one's first pass its physical
+    /// cores at most; and a fetched one of any kind a single worker — lowered again
     /// to the number of readers the memory allowance can pay for, where that is
     /// fewer, whether that allowance was discovered or stated with `--memory`,
     /// or is the library's default where no available memory can be read.
@@ -244,15 +246,21 @@ impl Discovered<'_> {
     /// ("D161"). A caller holding none passes `0`.
     /// What the allocator retains is held beside it on every pass
     /// ([`ParallelArgs::discover`]).
+    ///
+    /// **A mapping pass asks what the source recommends to one**
+    /// (`pgdt_io::ArrangementRequest::of`): a plain file's ceiling, which its
+    /// interior split probes up to from one (`docs/design/decisions.md`,
+    /// "D2", "D201").
     pub(crate) fn resolve(&self, source: &dyn ByteRangeSource, held: u64) -> Resolved {
-        self.resolve_carving(source, held, Carve::default())
+        let request = ArrangementRequest::of(source, self.args.jobs);
+        self.resolve_carving(request, held, Carve::default())
     }
 
-    /// [`Discovered::resolve`], carving `carve` — the charge of the longest
+    /// `request` resolved, carving `carve` — the charge of the longest
     /// line a read over mapped blocks will hold, the rows each of its
     /// readers holds, and the span each one's batch pins — with the readers
     /// (`pgdt_io::ArrangementRequest::line_charge`, `reader_charge`, `span`).
-    fn resolve_carving(&self, source: &dyn ByteRangeSource, held: u64, carve: Carve) -> Resolved {
+    fn resolve_carving(&self, request: ArrangementRequest, held: u64, carve: Carve) -> Resolved {
         // A stated `--memory` replaces the discovered allowance rather than
         // bypassing the reserve and the margin: one carving, whichever end
         // the allowance came from. With neither, a machine that has said
@@ -267,7 +275,7 @@ impl Discovered<'_> {
             reader_charge: carve.reader,
             span: carve.span,
             retained: self.retained,
-            ..ArrangementRequest::of(source, self.args.jobs)
+            ..request
         };
         let arrangement = Arrangement::resolve(&allowance, request);
         let asks = request.worker_memory.filter(|memory| !memory.is_zero()).map(|memory| {
@@ -286,7 +294,7 @@ impl Discovered<'_> {
     /// run at once and the map is gone before a row is read
     /// (`docs/design/decisions.md`, "D85").
     pub(crate) fn resolve_pass(&self, source: &dyn ByteRangeSource, held: u64) -> QueryPass {
-        self.resolve_replay(source, held, Carve::default())
+        QueryPass { resolved: self.resolve(source, held), held, carve: Carve::default() }
     }
 
     /// **`query`'s replay**, carved as [`Discovered::resolve_pass`] carves a
@@ -297,14 +305,17 @@ impl Discovered<'_> {
     /// rows each reader of a run holds beside it
     /// (`pgdt_query::Table::reader_charge`, "D190"), and the span each
     /// reader's batch pins, its budget rising toward it at the count solved at
-    /// its floor (`pgdt_query::Table::span_charge`, "D84").
+    /// its floor (`pgdt_query::Table::span_charge`, "D84"). **It plans its
+    /// cut before it reads**, so a source's ceiling is taken at its floor, one
+    /// (`pgdt_io::ArrangementRequest::planned`; "D2", "D201").
     pub(crate) fn resolve_replay(
         &self,
         source: &dyn ByteRangeSource,
         held: u64,
         carve: Carve,
     ) -> QueryPass {
-        QueryPass { resolved: self.resolve_carving(source, held, carve), held, carve }
+        let request = ArrangementRequest::planned(source, self.args.jobs);
+        QueryPass { resolved: self.resolve_carving(request, held, carve), held, carve }
     }
 }
 

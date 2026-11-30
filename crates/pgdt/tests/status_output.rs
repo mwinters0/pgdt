@@ -301,8 +301,9 @@ fn scan_started_names_jobs_and_the_stated_memory_budget_as_a_quantity() {
 /// written against what this machine's allowance carves rather than against a
 /// constant, which would pass on one host and fail in the container this
 /// default exists for. A plain file recommends the chunk a reader holds, so a
-/// flagless scan carves that, unmarked, from whatever allowance is found
-/// (`docs/design/decisions.md`, "D4", "D83").
+/// flagless scan carves that for each reader of its ceiling, unmarked, from
+/// whatever allowance is found (`docs/design/decisions.md`, "D2", "D4",
+/// "D83").
 #[test]
 fn scan_started_names_the_default_memory_budget_when_none_was_stated() {
     let dir = tempfile::tempdir().unwrap();
@@ -320,12 +321,12 @@ fn scan_started_names_the_default_memory_budget_when_none_was_stated() {
         .into_iter()
         .find(|l| l.contains("started"))
         .unwrap_or_else(|| panic!("no main \"scan started\" line: {stderr}"));
-    assert!(started.contains("jobs=1"), "{started}");
-    let chunk =
-        Some(pgdt_io::WorkerMemory::per_worker(pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64));
-    let request = pgdt_io::ArrangementRequest::recommended(1, chunk);
+    let source = pgdt_io::LocalFileSource::open(plain_dump()).unwrap();
+    let request = pgdt_io::ArrangementRequest::of(&source, None);
     let found = pgdt_io::Allowance::discover();
-    let budget = pgdt_io::Arrangement::resolve(&found, request).parallelism().budget_bytes();
+    let parallelism = pgdt_io::Arrangement::resolve(&found, request).parallelism();
+    assert!(started.contains(&format!("jobs={}", parallelism.jobs())), "{started}");
+    let budget = parallelism.budget_bytes();
     assert!(started.contains(&format!("memory_bytes={budget}")), "{started}");
     assert!(!started.contains("(default)"), "a carved budget is not it: {started}");
 }
@@ -368,10 +369,10 @@ fn a_scanning_command_reports_the_arrangement_it_resolved() {
     // to infer it from a number's absence.
     assert!(stated.contains("jobs_flag=(not stated)"), "{stated}");
     assert!(stated.contains("memory_flag=(not stated)"), "{stated}");
-    // A flagless plain scan takes the source's own recommendation, which is
-    // the serial path — and says so as a recommendation rather than as
-    // something a person typed.
-    assert!(resolved.contains("jobs=1 (recommended by the source)"), "{resolved}");
+    // A flagless plain scan takes the source's own recommendation, a ceiling
+    // its mapping pass probes up to — and says so as a recommendation rather
+    // than as something a person typed.
+    assert!(resolved.contains(" (recommended by the source"), "{resolved}");
     match pgdt_io::discover_memory_limit() {
         None => {
             assert!(stated.contains("no memory limit found"), "{stated}");
@@ -489,7 +490,7 @@ fn the_mode_report_marks_a_stated_flag_as_stated() {
 
 /// **`(default)` says nobody asked, not that nobody could ask.** The serial
 /// path carries a carved budget like any other, so `--memory` over a plain
-/// file — whose own recommendation is the serial path — prints that budget
+/// file read at `--jobs 1` prints that budget
 /// bare, which is what makes the flag's own recourse ("raise the memory
 /// budget") readable from the log without a second worker being stated beside
 /// it (`docs/design/decisions.md`, "I/O, memory and parallelism").
@@ -507,6 +508,8 @@ fn a_stated_memory_budget_at_a_serial_job_count_is_not_marked_default() {
         plain_dump().to_str().unwrap(),
         "--cache",
         cache.to_str().unwrap(),
+        "--jobs",
+        "1",
         "--memory",
         "1073741824",
     ]);
@@ -631,11 +634,11 @@ fn the_seek_table_walk_is_announced_once_and_only_on_a_fresh_open() {
 }
 
 /// **The shipped default is the source's, and the status line is where a user
-/// sees which one they got.** A plain `parse` with no `--jobs` says `jobs=1`
-/// (above); the same command over an `.xz` file says the cores this process was
-/// given, capped at the blocks the file offers to cut at, because decode is the
-/// one shape that scales and a seam past the last block does not exist
-/// (`docs/design/decisions.md`, "D2").
+/// sees which one they got.** A plain `parse` with no `--jobs` says the cores
+/// this process was given, the ceiling its mapping pass probes up to; the same
+/// command over an `.xz` file says them capped at the blocks the file offers to
+/// cut at, because a seam past the last block does not exist
+/// (`docs/design/decisions.md`, "D2", "D201").
 ///
 /// Asserted against `available_parallelism()` and the file's own table rather
 /// than a literal — the count is the machine's and the cap is the fixture's,
@@ -645,15 +648,15 @@ fn the_seek_table_walk_is_announced_once_and_only_on_a_fresh_open() {
 /// fixture has a handful of blocks, so on any ordinary workstation it is the
 /// **cap** that is being read here.
 #[test]
-fn an_xz_parse_defaults_to_the_cores_and_a_plain_one_to_serial() {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+fn an_xz_parse_defaults_to_the_cores_its_blocks_cap_and_a_plain_one_to_the_cores() {
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
     let (_dir, xz_path) = seekable_xz();
     let blocks = CompressedFileSource::open(&xz_path)
         .unwrap()
         .compression_index()
         .expect("a compressed source always has an index")
         .unit_count();
-    let cores = cores.min(blocks);
+    let cores = cpus.min(blocks);
     let cache_dir = tempfile::tempdir().unwrap();
 
     let started_of = |source: &str, cache: PathBuf| -> String {
@@ -671,7 +674,7 @@ fn an_xz_parse_defaults_to_the_cores_and_a_plain_one_to_serial() {
     assert!(compressed.contains(&format!("jobs={cores}")), "{compressed}");
 
     let plain = started_of(plain_dump().to_str().unwrap(), cache_dir.path().join("plain.pgdt"));
-    assert!(plain.contains("jobs=1"), "{plain}");
+    assert!(plain.contains(&format!("jobs={cpus}")), "{plain}");
 }
 
 /// Lines correcting the arrangement (`pgdt_mapping`'s `interior::report_shortfall`).

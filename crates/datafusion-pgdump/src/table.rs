@@ -274,7 +274,7 @@ impl TableProvider for PgDumpTable {
         let span = self.table.span_charge(read, &query_options).map_err(refused)?;
         // deficiency: KD112 — the count asked for is the session's
         // `target_partitions`, the core count where nothing states one, on any
-        // device: a plain source's recommendation of one
+        // device: the floor of one a plain source sets a replay
         // (`docs/design/decisions.md`, "D2") is never read, so on a device one
         // reader already saturates the split buys nothing, and on a rotational
         // one it scatters reads the record calls fatal there

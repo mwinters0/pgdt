@@ -202,11 +202,10 @@ pub(crate) fn report_shortfall(flag: &mut bool, shortfall: Option<Shortfall>) {
 /// region too short for one of its partitions. That is the
 /// caller's economics, stated as
 /// `ScanOptions::parallelism` — which is why a plain file is cut here exactly
-/// as a compressed one is, and why the refusal of parallel plain-file
-/// discovery lives in the plain source's own worker recommendation
-/// (`ByteRangeSource::default_workers`), reaching an unstated `--jobs`, rather
-/// than in a branch
-/// (`docs/design/decisions.md`, "D25").
+/// as a compressed one is, and why how wide an unstated `--jobs` reads a
+/// plain file lives in the plain source's own recommendation, a ceiling the
+/// split probes (`ByteRangeSource::default_workers`), rather than in a branch
+/// (`docs/design/decisions.md`, "D2", "D25", "D201").
 ///
 /// **Past a region of open extent, which it never cuts, the one rule of its
 /// own it applies is a floor**, and it is derived rather than chosen: cutting
