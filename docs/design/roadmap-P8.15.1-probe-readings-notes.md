@@ -85,12 +85,19 @@ deliverable is a reading"); what the sitting read against it:
   "What a second scan worker buys, and where the plain path stops", "What
   the probe's windows read"): warm `COPY` at four workers. A wider span is
   kept only where its rate over the narrower span's passes it.
-- **Under it the SATA SSD's run stays at one worker.** Its gain from one to two
-  lies under that margin and under the HDD run's own p90 at spans of four, so no
-  margin clearing the noise as read takes it, though the column's own noise
-  would; as the criteria have it, row 15's signal is refuted for that column,
-  not tuned. Under
-  "Decisions worth another look" in `STATUS.md`.
+- **The climb sets each step against the width it kept, and passes once
+  through a step under the margin that is no loss past it.** The SATA SSD's
+  run gains under the margin at two and past it at four, the shape
+  2026-11-29 refused to probe `.xz` for, so a climb stopping at its first
+  step short of the margin holds it at one, and no margin clearing the noise
+  as read takes it at two. Read against the cells, that climb settles every
+  probed column where its wall clock does: the SATA SSD's run at four, the
+  HDD's columns and the NVMe's cold `COPY` block at one, warm `COPY` at two,
+  the `INSERT` runs widest. A false widening must beat the step's own loss
+  as well as the noise, the HDD's at two and warm `COPY`'s from two to four
+  among them, so the margin stands as read
+  ([2026-11-30](../status/history/2026-11-30.md), "Decisions reviewed: the
+  probe's climb").
 
 ## What `8.15.2` inherits
 
@@ -107,8 +114,9 @@ deliverable is a reading"); what the sitting read against it:
   and at four, the optimization baseline, well under it: `KD9`'s residual, a
   run's cost a byte, is a property of the count an allocation affords.
 - **Four readers draw a `COPY` block off the NVMe faster than one `dd`**, a
-  step to two losing before four gains, so a doubling probe holds a plain
-  `COPY` block at one there; the floor is one sequential reader's.
+  step to two losing before four gains under the margin, so the probe holds a
+  plain `COPY` block at one there, and that meets the target: the floor is
+  one sequential reader's, which one worker reads at.
 
 ## The sitting
 
