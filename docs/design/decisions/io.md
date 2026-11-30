@@ -22,15 +22,15 @@ pieces reaching the device (`KD9`); either beating it on a file it or the physic
 `parallel-scan-throughput`, `gzip-first-pass`.
 
 ### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
-Under `Jobs::Ceiling` the interior split reads each window at the width its climb keeps (`Climb`): a step wider kept
-past `PROBE_MARGIN` over the width kept, one short of it and no loss passed through once; with none kept, the width the
-kept one was set against kept at no loss; that pair a shape's, carried across the pass (`Kept`); the readers above the
-width parked with the source alone (D162). Why: a width is what it delivers on one shape's cost curve, never a device's
-name (D10). Rejected: stopping at the first step short of the margin, holding the SATA SSD's run at one; a margin under
-the widest noise, where that run's step to two sits; a step down of half, kept for good by one noisy read after a
-pass-through, or held to the margin; one carry for both shapes; the ledger lending parked readers' room, which a
-widening must take back from lines it lent, where unlent a long line only waits (D157). Code: `interior/width.rs`.
-Evidence: `parallel-scan-throughput`, `width/tests.rs`, `tests/climb.rs`.
+Under `Jobs::Ceiling` the split reads each window at the width its climb keeps (`Climb`): a step wider kept past
+`PROBE_MARGIN` over the width kept, one short of it and no loss passed through once; with none kept, the rung under the
+width entered at kept at no loss; each width kept a rung on the one it beat, a shape's ladder carried across the pass
+(`Ladder`), a block entered at its widest rung under the ceiling; the readers above the width parked with the source
+alone (D162). Why: a width is what it delivers on one shape's cost curve, never a device's name (D10); each rung beats
+its step down past the margin. Rejected: stopping at the first step under the margin; a step down of half, or the width
+a kept one beat, lost once a step down is kept; a popped-to width given no step down; one carry for both shapes; a
+lower ceiling entered unread; the ledger lending parked readers' room, taken back from lines it lent (D157).
+Code: `interior/width.rs`. Evidence: `parallel-scan-throughput`, `width/tests.rs`, `tests/climb.rs`.
 
 ### D3 The memory constants, and what each one is
 `MEMORY_RESERVE` is a subtraction, not a fraction, which under-reserves the small allowances where being wrong kills the

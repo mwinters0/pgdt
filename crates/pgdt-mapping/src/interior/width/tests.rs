@@ -24,11 +24,30 @@ fn steady(width: usize, rate: f64) -> Window {
     Window { pieces: width, bytes, elapsed, closes: false }
 }
 
+/// A ladder of `rungs`, one first, each wider than the one under it.
+fn ladder(rungs: &[usize]) -> Ladder {
+    assert_eq!(rungs.first(), Some(&1), "a ladder's foot is one");
+    let mut ladder = Ladder::new();
+    for &rung in &rungs[1..] {
+        ladder.push(rung);
+    }
+    ladder
+}
+
+/// The ladder of doublings from one to `width`, each beating the one under
+/// it past the margin.
+fn doublings(width: usize) -> Ladder {
+    let rungs: Vec<usize> = std::iter::successors(Some(1), |rung| Some(rung * 2))
+        .take_while(|rung| *rung <= width)
+        .collect();
+    ladder(&rungs)
+}
+
 /// **The widths a climb entered at `entered` under `ceiling` reads one block
 /// at, in order, and what it keeps**, each window read at the rate `rate`
 /// answers for its width, the block's opening window first: each width once,
 /// however many windows it read.
-fn climb(entered: Kept, ceiling: usize, rate: impl Fn(usize) -> f64) -> (Vec<usize>, Kept) {
+fn climb(entered: &Ladder, ceiling: usize, rate: impl Fn(usize) -> f64) -> (Vec<usize>, Ladder) {
     let mut climb = Climb::entered(entered, ceiling);
     let mut widths = vec![climb.width()];
     // Far more windows than any climb needs, so it settles inside the block.
@@ -38,15 +57,15 @@ fn climb(entered: Kept, ceiling: usize, rate: impl Fn(usize) -> f64) -> (Vec<usi
             widths.push(width);
         }
     }
-    assert_eq!(climb.width(), climb.kept().width, "settled at the width kept");
-    (widths, climb.kept())
+    assert_eq!(climb.width(), climb.kept().width(), "settled at the width kept");
+    (widths, climb.kept().clone())
 }
 
-/// [`climb`] entered at `entered` beating nothing narrower, answering the
+/// [`climb`] entered at the top of [`doublings`] to `entered`, answering the
 /// width kept.
 fn climbed(entered: usize, ceiling: usize, rate: impl Fn(usize) -> f64) -> (Vec<usize>, usize) {
-    let (widths, kept) = climb(Kept::unset(entered), ceiling, rate);
-    (widths, kept.width)
+    let (widths, kept) = climb(&doublings(entered), ceiling, rate);
+    (widths, kept.width())
 }
 
 /// **A device-bound read settles at one**: no wider width reads faster, so
@@ -107,8 +126,8 @@ fn each_step_is_set_against_the_width_kept() {
 
 /// **A block entered at a carried width probes a step either way**: wider
 /// kept past the margin and climbing on, narrower kept where it is no loss,
-/// the width carried kept where the narrower loses — here a width beating
-/// nothing narrower, whose step narrower is half it.
+/// the width carried kept where the narrower loses — here a width standing on
+/// its half.
 #[test]
 fn a_carried_width_is_probed_a_step_either_way() {
     assert_eq!(climbed(4, 16, |width| 100.0 * width as f64), (vec![4, 8, 16], 16));
@@ -125,51 +144,49 @@ fn a_carried_width_is_probed_a_step_either_way() {
     assert_eq!(climbed(8, 8, |_| 100.0), (vec![8, 4], 4));
     // Entered at one, there is no narrower.
     assert_eq!(climbed(1, 1, |_| 100.0), (vec![1], 1));
-    // A carried width past the ceiling is read at it, set against half it
-    // unless what it carried was set against less.
-    assert_eq!(Climb::entered(Kept::unset(24), 8).kept(), Kept { width: 8, against: 4 });
-    assert_eq!(Climb::entered(Kept { width: 16, against: 2 }, 8).kept().against, 2);
 }
 
-/// **What a climb keeps is a width and the width it was set against**: the
-/// one before it after a step past the margin, two before it after a
-/// pass-through, a ceiling no doubling lands on set against the width kept
-/// under it.
+/// **A width kept is pushed on the rung it beat**: the width before it after
+/// a step past the margin, two steps under it after a pass-through, a ceiling
+/// no doubling lands on on the width kept under it.
 #[test]
-fn a_kept_width_carries_the_width_it_was_set_against() {
+fn a_kept_width_is_pushed_on_the_rung_it_beat() {
     let cpu = |width: usize| 100.0 * width as f64;
-    assert_eq!(climb(Kept::unset(1), 8, cpu).1, Kept { width: 8, against: 4 });
-    assert_eq!(climb(Kept::unset(1), 6, cpu).1, Kept { width: 6, against: 4 });
+    assert_eq!(climb(&Ladder::new(), 8, cpu).1, ladder(&[1, 2, 4, 8]));
+    assert_eq!(climb(&Ladder::new(), 6, cpu).1, ladder(&[1, 2, 4, 6]));
     let sata = |width: usize| match width {
         1 => 100.0,
         2 => 115.0,
         _ => 250.0,
     };
-    assert_eq!(climb(Kept::unset(1), 8, sata).1, Kept { width: 4, against: 1 });
+    assert_eq!(climb(&Ladder::new(), 8, sata).1, ladder(&[1, 4]));
     // Nothing kept wider and nothing narrower: what it was entered at.
     let knee = |width: usize| if width >= 4 { 200.0 } else { 100.0 };
-    let carried = Kept { width: 4, against: 1 };
-    assert_eq!(climb(carried, 16, knee), (vec![4, 8, 16, 1, 4], carried));
+    let carried = ladder(&[1, 4]);
+    assert_eq!(climb(&carried, 16, knee), (vec![4, 8, 16, 1, 4], carried));
 }
 
-/// **The step narrower is the width the one entered at was set against**,
-/// kept at no loss, and a step narrower kept beats nothing narrower, so its
-/// own is half it.
+/// **The step narrower is the rung under the width entered at**, kept at no
+/// loss and popped to, so the width kept stands on the rung it beat in turn,
+/// never on half it.
 #[test]
-fn the_step_narrower_is_the_width_the_kept_one_was_set_against() {
-    // A width kept by passing through steps down a quarter.
-    let (widths, kept) = climb(Kept { width: 4, against: 1 }, 16, |_| 100.0);
-    assert_eq!((widths, kept), (vec![4, 8, 16, 1], Kept { width: 1, against: 0 }));
-    // One kept past the margin, a half.
-    let (widths, kept) = climb(Kept { width: 8, against: 4 }, 8, |_| 100.0);
-    assert_eq!((widths, kept), (vec![8, 4], Kept { width: 4, against: 2 }));
+fn the_step_narrower_is_the_rung_under_the_width_entered_at() {
+    // A width kept by passing through steps down to the width it beat.
+    let (widths, kept) = climb(&ladder(&[1, 4]), 16, |_| 100.0);
+    assert_eq!((widths, kept), (vec![4, 8, 16, 1], Ladder::new()));
+    let (widths, kept) = climb(&doublings(8), 8, |_| 100.0);
+    assert_eq!((widths, kept), (vec![8, 4], doublings(4)));
+    // Four, popped to, steps down to one, the rung it beat, not two.
+    let (widths, kept) = climb(&ladder(&[1, 4, 8]), 8, |_| 100.0);
+    assert_eq!((widths, kept.clone()), (vec![8, 4], ladder(&[1, 4])));
+    assert_eq!(climb(&kept, 8, |_| 100.0), (vec![4, 8, 1], Ladder::new()));
 }
 
 /// **Two steps each gaining under the margin keep the width a pass-through
 /// reached, read narrower noisily**: on 1:100, 2:118, 4:140 under a ceiling
-/// of four, four is kept against one, which no read inside the margin's
-/// noise brings to no loss; set against its half, as a width beating
-/// nothing narrower is, a read of two a fifth fast keeps two.
+/// of four, four is kept on one, which no read inside the margin's noise
+/// brings to no loss; standing on its half, as a width kept by a step past
+/// the margin does, a read of two a fifth fast keeps two.
 #[test]
 fn two_steps_under_the_margin_keep_their_width_through_a_noisy_step_down() {
     let curve = |width: usize| match width {
@@ -177,23 +194,39 @@ fn two_steps_under_the_margin_keep_their_width_through_a_noisy_step_down() {
         2 => 118.0,
         _ => 140.0,
     };
-    let (widths, kept) = climb(Kept::unset(1), 4, curve);
-    assert_eq!((widths, kept), (vec![1, 2, 4], Kept { width: 4, against: 1 }));
+    let (widths, kept) = climb(&Ladder::new(), 4, curve);
+    assert_eq!((widths, kept.clone()), (vec![1, 2, 4], ladder(&[1, 4])));
     let noisy = |width: usize| if width < 4 { curve(width) * 1.25 } else { curve(width) };
-    assert_eq!(climb(kept, 4, noisy), (vec![4, 1, 4], kept));
-    assert_eq!(climb(Kept::unset(4), 4, noisy).1.width, 2);
+    assert_eq!(climb(&kept, 4, noisy), (vec![4, 1, 4], kept));
+    assert_eq!(climb(&doublings(4), 4, noisy).1.width(), 2);
 }
 
-/// Each window of one block read under `width`'s probe for `shape` at the
-/// rate `rate` answers for its width, the opening window first and a closing
-/// one last: the widths it read at, each once.
+/// **A ceiling under the ladder's top enters at its widest rung under it**,
+/// the rungs above dropped, so every width carried was read; the ceiling is
+/// its step wider.
+#[test]
+fn a_ceiling_under_the_ladders_top_enters_at_the_widest_rung_under_it() {
+    let carried = ladder(&[1, 2, 4, 8, 16]);
+    assert_eq!(Climb::entered(&carried, 6).kept(), &doublings(4));
+    assert_eq!(Climb::entered(&carried, 6).width(), 4);
+    assert_eq!(Climb::entered(&ladder(&[1, 4]), 3).kept(), &Ladder::new());
+    assert_eq!(Climb::entered(&carried, 16).kept(), &carried);
+    let cpu = |width: usize| 100.0 * width as f64;
+    assert_eq!(climb(&carried, 6, cpu), (vec![4, 6], ladder(&[1, 2, 4, 6])));
+    assert_eq!(climb(&ladder(&[1, 4]), 3, cpu), (vec![1, 2, 3], ladder(&[1, 2, 3])));
+}
+
+/// Each window of one block read under `width`'s probe for `shape`, at most
+/// `ceiling` wide, at the rate `rate` answers for its width, the opening
+/// window first and a closing one last: the widths it read at, each once.
 fn block(
     width: &Width,
     source: &dyn ByteRangeSource,
     shape: Shape,
+    ceiling: usize,
     rate: impl Fn(usize) -> f64,
 ) -> Vec<usize> {
-    let mut probe = width.probe(source, 4, shape);
+    let mut probe = width.probe(source, ceiling, shape);
     let mut widths = vec![probe.width()];
     for _ in 0..200 {
         let next = probe.window(steady(probe.width(), rate(probe.width())));
@@ -225,13 +258,54 @@ fn a_pass_of_many_blocks_keeps_the_width_a_pass_through_reached() {
         _ => 140.0,
     };
     let noisy = |width: usize| if width < 4 { curve(width) * 1.25 } else { curve(width) };
-    let width = Width { probes: true, carried: Mutex::new([Kept::unset(1); 2]) };
+    let width = Width { probes: true, ..Width::fixed() };
     let (_dir, source) = one_byte();
-    assert_eq!(block(&width, &source, Shape::Run, curve), vec![1, 2, 4]);
+    assert_eq!(block(&width, &source, Shape::Run, 4, curve), vec![1, 2, 4]);
     for _ in 0..50 {
-        assert_eq!(block(&width, &source, Shape::Run, noisy), vec![4, 1, 4]);
+        assert_eq!(block(&width, &source, Shape::Run, 4, noisy), vec![4, 1, 4]);
     }
-    assert_eq!(width.carried(Shape::Run), Kept { width: 4, against: 1 });
+    assert_eq!(width.carried(Shape::Run), ladder(&[1, 4]));
+}
+
+/// **A step narrower kept stands on the rung it beat**: a run's first block
+/// passes two through and keeps four on one and eight on four; the next
+/// reads eight no faster than four and steps down to four; the one after
+/// loses its step wider and steps down to one, the rung four beat, not two,
+/// which loses, so four stands.
+#[test]
+fn a_step_narrower_kept_stands_on_the_rung_it_beat() {
+    let first = |width: usize| match width {
+        1 => 100.0,
+        2 => 115.0,
+        4 => 250.0,
+        _ => 400.0,
+    };
+    let after = |width: usize| if width == 8 { 240.0 } else { first(width) };
+    let width = Width { probes: true, ..Width::fixed() };
+    let (_dir, source) = one_byte();
+    assert_eq!(block(&width, &source, Shape::Run, 8, first), vec![1, 2, 4, 8]);
+    assert_eq!(width.carried(Shape::Run), ladder(&[1, 4, 8]));
+    assert_eq!(block(&width, &source, Shape::Run, 8, after), vec![8, 4]);
+    assert_eq!(width.carried(Shape::Run), ladder(&[1, 4]));
+    for _ in 0..3 {
+        assert_eq!(block(&width, &source, Shape::Run, 8, after), vec![4, 8, 1, 4]);
+    }
+    assert_eq!(width.carried(Shape::Run), ladder(&[1, 4]));
+}
+
+/// **A pass whose ceiling falls under its ladder's top** enters the next
+/// block at the widest rung under it, the ceiling its step wider, and keeps
+/// what that block reads.
+#[test]
+fn a_falling_ceiling_enters_at_the_widest_rung_under_it() {
+    let cpu = |width: usize| 100.0 * width as f64;
+    let width = Width { probes: true, ..Width::fixed() };
+    let (_dir, source) = one_byte();
+    assert_eq!(block(&width, &source, Shape::Rows, 8, cpu), vec![1, 2, 4, 8]);
+    assert_eq!(block(&width, &source, Shape::Rows, 6, cpu), vec![4, 6]);
+    assert_eq!(width.carried(Shape::Rows), ladder(&[1, 2, 4, 6]));
+    assert_eq!(block(&width, &source, Shape::Rows, 3, cpu), vec![2, 3]);
+    assert_eq!(width.carried(Shape::Rows), ladder(&[1, 2, 3]));
 }
 
 /// **Each shape is entered at what its own last block kept**: a `COPY`
@@ -241,16 +315,16 @@ fn a_pass_of_many_blocks_keeps_the_width_a_pass_through_reached() {
 fn each_shape_enters_at_its_own_shapes_width() {
     let cpu = |width: usize| 100.0 * width as f64;
     let device = |width: usize| 100.0 / width as f64;
-    let width = Width { probes: true, carried: Mutex::new([Kept::unset(1); 2]) };
+    let width = Width { probes: true, ..Width::fixed() };
     let (_dir, source) = one_byte();
-    assert_eq!(block(&width, &source, Shape::Rows, cpu), vec![1, 2, 4]);
-    assert_eq!(block(&width, &source, Shape::Run, device), vec![1, 2, 1]);
+    assert_eq!(block(&width, &source, Shape::Rows, 4, cpu), vec![1, 2, 4]);
+    assert_eq!(block(&width, &source, Shape::Run, 4, device), vec![1, 2, 1]);
     for _ in 0..3 {
-        assert_eq!(block(&width, &source, Shape::Rows, cpu), vec![4, 2, 4]);
-        assert_eq!(block(&width, &source, Shape::Run, device), vec![1, 2, 1]);
+        assert_eq!(block(&width, &source, Shape::Rows, 4, cpu), vec![4, 2, 4]);
+        assert_eq!(block(&width, &source, Shape::Run, 4, device), vec![1, 2, 1]);
     }
-    assert_eq!(width.carried(Shape::Rows), Kept { width: 4, against: 2 });
-    assert_eq!(width.carried(Shape::Run), Kept { width: 1, against: 0 });
+    assert_eq!(width.carried(Shape::Rows), doublings(4));
+    assert_eq!(width.carried(Shape::Run), Ladder::new());
 }
 
 /// **A rate is read over [`PROBE_SPAN`] steady windows**: the opening
@@ -258,7 +332,7 @@ fn each_shape_enters_at_its_own_shapes_width() {
 /// nothing, so the width changes only at the span's last steady window.
 #[test]
 fn a_rate_is_read_over_the_steady_windows_alone() {
-    let mut climb = Climb::entered(Kept::unset(2), 8);
+    let mut climb = Climb::entered(&doublings(2), 8);
     // The opening window reads slow and counts for nothing.
     assert_eq!(climb.window(&steady(2, 1.0)), 2);
     for _ in 1..PROBE_SPAN {
@@ -272,14 +346,14 @@ fn a_rate_is_read_over_the_steady_windows_alone() {
     }
     let closing = Window { closes: true, ..steady(4, 1.0) };
     assert_eq!(climb.window(&closing), 4);
-    assert_eq!(climb.kept().width, 2, "the step wider read only three steady windows");
+    assert_eq!(climb.kept().width(), 2, "the step wider read only three steady windows");
 }
 
 /// **A block ending mid-step carries the width kept**, not the step's: a
 /// pass's probe answers the climb's width and stores what it kept.
 #[test]
 fn a_block_ending_mid_step_carries_the_width_kept() {
-    let width = Width { probes: true, carried: Mutex::new([Kept::unset(2); 2]) };
+    let width = Width { probes: true, carried: Mutex::new([doublings(2), doublings(2)]) };
     let (_dir, source) = one_byte();
     let mut probe = width.probe(&source, 8, Shape::Rows);
     assert_eq!(probe.parked.len(), 6, "the readers above the width parked");
@@ -292,8 +366,8 @@ fn a_block_ending_mid_step_carries_the_width_kept() {
     assert_eq!(probe.parked.len(), 4);
     probe.window(steady(4, 1000.0));
     drop(probe);
-    assert_eq!(width.carried(Shape::Rows), Kept::unset(2));
-    assert_eq!(width.carried(Shape::Run), Kept::unset(2), "a run's untouched");
+    assert_eq!(width.carried(Shape::Rows), doublings(2));
+    assert_eq!(width.carried(Shape::Run), doublings(2), "a run's untouched");
 
     let fixed = Width::fixed();
     let mut probe = fixed.probe(&source, 8, Shape::Run);
