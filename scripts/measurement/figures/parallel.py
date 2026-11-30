@@ -183,7 +183,9 @@ PROBED_SHAPES: dict[str, str] = {"control": "rows", "insert_run": "run"}
 #: How many consecutive windows the window table reads a rate over, the
 #: spans a step's mean could be taken across: each is set against the span
 #: before it at the same width, so what a cell reads is how far two spans
-#: of one width differ, the margin a wider span must clear.
+#: of one width differ, the margin a wider span must clear. No longer span:
+#: at the widest width a block holds too few windows to pair two such spans
+#: more than once a rep.
 PROBE_SPANS: tuple[int, ...] = (1, 2, 4)
 
 #: The regime every warm column is read in.
