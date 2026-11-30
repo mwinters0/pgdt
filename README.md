@@ -1,12 +1,12 @@
 # Postgres Dump Tool
 
-Inspect Postgres dumps and query them like parquet (with streaming Arrow batches).
+Query Postgres dumps like parquet (with streaming Arrow batches).
+
+Or, just inspect them / convert them.
 
 Available as:
 - Rust library: `pgdt-query`
 - A CLI: `pgdt`
-    - Parse your dump's metadata
-    - Inspect its contents: tables, roles, functions, row counts, etc.
 - A DataFusion shell: `pgdt sql`
     - Full SQL support (See: the [Datafusion SQL reference](https://datafusion.apache.org/user-guide/sql/index.html))
     - Export to Parquet, CSV, etc
@@ -19,9 +19,9 @@ Available as:
 </summary>
 
 **Short version:**
-My goal is a code base where the code quality is high and the code is navigable / approachable by
-humans, and I'm willing to sacrifice some noisy AI commentary and git burden (carrying extensive
-context) to get there.
+My goal is a code base where the architecture quality is high and the code is navigable /
+approachable by humans. I handle the architecture and the LLM handles the code.  I'm willing to
+sacrifice some noisy AI commentary and git burden (carrying extensive context) to get there.
 
 **Longer version:**
 I'm experimenting in this repo to ask -- what would it look like to _collaborate_ with AI? This is a
@@ -50,16 +50,13 @@ Anyone is welcome to open human- or AI-generated PRs and Issues.
 </details>
 
 ## Why
-I have a 40Gb .xz dump which expands to 1.5Tb by the time it's loaded into Postgres. I want just
-last week's data from it (3% of the data) as Parquet.
-
 **Traditional approach:**
-1. Load it into Postgres: 36 hours + 1.5Tb of disk
-2. Extract it to Parquet: 5 minutes
+1. Load large Fedora dump into Postgres: 36 hours on HDD + 1.5Tb of disk
+2. Extract last week's data to Parquet: 5 minutes
 
 **With `pgdt`:**
 1. Build the cache: 20 minutes + 15Mb of disk
-2. Extract it to Parquet: 15 minutes
+2. Extract last week's data to Parquet: 15 minutes
 
 
 ## Install
@@ -178,6 +175,7 @@ our API, CLI, or data until we reach v1.0.
 - Postgres Correctness
     - [x] Tests cover all major Postgres releases, v13-v18.
     - [x] Extensive test fixtures against every literal that `pg_dump` can write, and every option it takes.
+    - [x] Rows of any length PostgreSQL writes, up to its 1 GiB line bound.
     - Data types
         - [x] Almost all common base types parsed into Arrow types (see: [type
         handling](docs/manual/type-handling.md))
@@ -249,9 +247,6 @@ our API, CLI, or data until we reach v1.0.
         - [ ] Optimal per-machine config
     - Adaptation to your data:
         - [x] Minimal adaptation to keep memory flat with large files
-        - [x] Rows of any length PostgreSQL writes, up to its 1 GiB line bound: a parse streams a long
-        line, a query charges it against its `--memory`, and one no reader could hold is refused for
-        memory
         - [ ] Optimal per-dump and per-table config
 
 Two things set the direction:
