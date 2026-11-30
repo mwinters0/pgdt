@@ -577,8 +577,9 @@ class ProbeWindows(unittest.TestCase):
     What each check is against is a table of the wrong windows that still
     looks like one: a leg the environment never reached, read as a width
     saying nothing; a probe that steered, its windows filed under a count it
-    left; a serial rep's windows; or a window holding a block's end read as
-    the width's rate."""
+    left; a serial rep's windows; a window opening or closing a block read as
+    the width's rate; or a step pairing two blocks, or folding a drift into
+    noise."""
 
     def test_the_plain_parse_legs_alone_are_probed(self):
         for spec in parallel._parallel_specs():
@@ -592,7 +593,7 @@ class ProbeWindows(unittest.TestCase):
 
     def test_every_probed_column_has_a_row_at_each_width_above_one(self):
         body = render(parallel._parallel_specs())
-        table = body.split("Adjacent spans of 4, p90 |", 1)[1]
+        table = body.split("Spans of 4, later over earlier, p10–p90 |", 1)[1]
         for spec in parallel._parallel_specs():
             jobs = int(spec.command.rpartition("-")[2]) if spec.command != "dd" else 0
             row = f"| {spec.label.rpartition(', ')[0]} | {jobs} |"
@@ -640,36 +641,59 @@ class ProbeWindows(unittest.TestCase):
             render(specs, windows={})
         self.assertIn("windows are not its probe's", str(caught.exception))
 
-    def test_a_closing_window_is_counted_apart_and_a_rep_s_level_is_no_dispersion(self):
-        def window(nanos, closes=False):
-            return {"shape": "rows", "width": 2, "pieces": 2, "bytes": 1000, "nanos": nanos, "closes": closes}
+    @staticmethod
+    def _window(nanos, closes=False, shape="rows", width=2):
+        return {"shape": shape, "width": width, "pieces": width, "bytes": 1000, "nanos": nanos, "closes": closes}
 
-        # Two reps at levels a factor of two apart, each even within itself:
-        # no dispersion between windows, and every adjacent pair alike.
-        fast = [window(100)] * 8 + [window(1, closes=True)]
-        slow = [window(200)] * 8
+    def test_opening_and_closing_windows_are_counted_apart_and_a_rep_s_level_is_no_dispersion(self):
+        w = self._window
+        # Two reps at levels a factor of two apart, each even within itself
+        # past its opening window: no dispersion between windows, and every
+        # step alike. The fast rep opens at twice its level, the slow at it.
+        fast = [w(50)] + [w(100)] * 8 + [w(1, closes=True)]
+        slow = [w(200)] * 8
         row = parallel.window_rows("leg", 2, [fast, slow])
-        self.assertEqual(row[2], "16 (+1 closing)")
+        self.assertEqual(row[2], "15 (+2 opening, +1 closing)")
         self.assertEqual(row[5], "1.00–1.00")
-        self.assertEqual(row[6:], ["1.00× (14)", "1.00× (6)", "1.00× (2)"])
+        self.assertEqual(row[6], "1.00–2.00 (2)")
+        self.assertEqual(row[7:], ["1.00–1.00× (13)", "1.00–1.00× (5)", "1.00–1.00× (1)"])
 
-    def test_a_span_reads_its_bytes_over_its_time(self):
-        # Alternating windows: each against the next differs twofold, and a
-        # span of two, its bytes over its time, not at all.
-        rep = [
-            {"shape": "run", "width": 4, "pieces": 4, "bytes": 1000, "nanos": n, "closes": False}
-            for n in (100, 200) * 4
-        ]
+    def test_a_span_reads_its_bytes_over_its_time_later_over_earlier(self):
+        # Alternating windows: each against the next reads half or twice, so
+        # the step keeps both; a span of two, its bytes over its time, not at
+        # all.
+        rep = [self._window(n, shape="run", width=4) for n in (100,) + (100, 200) * 4]
         row = parallel.window_rows("leg", 4, [rep])
-        self.assertEqual(row[6:], ["2.00× (7)", "1.00× (3)", "1.00× (1)"])
+        self.assertEqual(row[7:], ["0.50–2.00× (7)", "1.00–1.00× (3)", "1.00–1.00× (1)"])
         # 1000 bytes in 100 ns and in 200 ns: 10 and 5 GB/s, their median 7.5.
         self.assertEqual(row[4], "~7500 MB/s")
+        self.assertEqual(row[6], "1.33–1.33 (1)")
 
-    def test_a_width_with_no_open_window_says_so(self):
-        rep = [{"shape": "rows", "width": 2, "pieces": 1, "bytes": 10, "nanos": 5, "closes": True}]
+    def test_a_drift_along_a_block_reads_in_one_direction(self):
+        # Each window a tenth slower than the one before: every step below
+        # one, where the larger over the smaller would read it as noise above.
+        rep = [self._window(100)] + [self._window(round(100 * 1.1**i)) for i in range(9)]
         row = parallel.window_rows("leg", 2, [rep])
-        self.assertEqual(row[2], "0 (+1 closing)")
-        self.assertEqual(set(row[3:]), {"—"})
+        self.assertEqual(row[7], "0.91–0.91× (8)")
+
+    def test_no_span_pairs_two_blocks(self):
+        w = self._window
+        # Two blocks of one rep, the second at half the first's rate: within
+        # each block every step is one, and no pair crosses the boundary.
+        rep = [w(10), w(100), w(100), w(1, closes=True), w(10), w(200), w(200), w(1, closes=True)]
+        row = parallel.window_rows("leg", 2, [rep])
+        self.assertEqual(row[2], "4 (+2 opening, +2 closing)")
+        self.assertEqual(row[7:], ["1.00–1.00× (2)", "—", "—"])
+
+    def test_a_width_with_no_steady_window_says_so(self):
+        for rep, counted in (
+            ([self._window(5, closes=True)], "0 (+0 opening, +1 closing)"),
+            ([self._window(5), self._window(5, closes=True)], "0 (+1 opening, +1 closing)"),
+        ):
+            with self.subTest(counted=counted):
+                row = parallel.window_rows("leg", 2, [rep])
+                self.assertEqual(row[2], counted)
+                self.assertEqual(set(row[3:]), {"—"})
 
 
 def axis_rows(body: str) -> list[str]:

@@ -182,10 +182,11 @@ PROBED_SHAPES: dict[str, str] = {"control": "rows", "insert_run": "run"}
 
 #: How many consecutive windows the window table reads a rate over, the
 #: spans a step's mean could be taken across: each is set against the span
-#: before it at the same width, so what a cell reads is how far two spans
-#: of one width differ, the margin a wider span must clear. No longer span:
-#: at the widest width a block holds too few windows to pair two such spans
-#: more than once a rep.
+#: before it in its block at the same width, later over earlier, so what a
+#: cell reads is how far a later span of one width reads from an earlier
+#: one, the margin a wider span must clear and the drift along a pass. No
+#: longer span: at the widest width a block holds too few windows to pair two
+#: such spans more than once.
 PROBE_SPANS: tuple[int, ...] = (1, 2, 4)
 
 #: The regime every warm column is read in.
@@ -318,54 +319,92 @@ def _quantile(values: Sequence[float], p: float) -> float:
     return ordered[max(0, math.ceil(p * len(ordered)) - 1)]
 
 
+def _blocks(rep: Sequence[Mapping]) -> list[list[Mapping]]:
+    """A rep's windows cut into its blocks', in order: a window holding its
+    block's end closes one, and the next window opens the next. The event
+    carries no other block boundary."""
+    blocks: list[list[Mapping]] = [[]]
+    for w in rep:
+        blocks[-1].append(w)
+        if w["closes"]:
+            blocks.append([])
+    return [b for b in blocks if b]
+
+
+def _rate(windows: Sequence[Mapping]) -> float | None:
+    """Windows' bytes over their time, as a probe reading them together
+    would take it; `None` where they took none."""
+    nanos = sum(w["nanos"] for w in windows)
+    return sum(w["bytes"] for w in windows) / nanos if nanos > 0 else None
+
+
+def _spread(values: Sequence[float], unit: str = "") -> str:
+    """`p10–p90`, with how many values it is over, or `—` for none."""
+    if not values:
+        return "—"
+    return f"{_quantile(values, 0.1):.2f}–{_quantile(values, 0.9):.2f}{unit} ({len(values)})"
+
+
 def window_rows(label: str, width: int, reps: Sequence[Sequence[Mapping]]) -> list[str]:
     """One row of the window table: a probed leg's windows at one width,
     every rep's pooled.
 
-    **A window holding its block's end is counted and set apart**: its last
-    pieces read past the end and its bytes stop there, so its rate is not the
-    width's alone. **Each
-    rep's rates are read against that rep's own median** before they are
-    pooled, so a level one rep holds throughout — a machine state, a page
-    cache warming — is no dispersion between windows. A span's rate is its
-    bytes over its time, as a probe reading `k` windows would take it, and
-    each span is set against the span before it in the same rep, the larger
-    over the smaller."""
-    open_windows, closing = [], 0
+    **A block's closing and opening windows are counted and set apart**: a
+    closing one's last pieces read past the block's end and its bytes stop
+    there, and an opening one reads the block's start, which may cost what no
+    later window does, so neither rate is the width's alone. The rest, a block's steady windows, are what
+    the medians, the within-rep spread and the steps read. **Each rep's rates
+    are read against that rep's own median** of its steady windows before
+    they are pooled, so a level one rep holds throughout — a machine state, a
+    page cache warming — is no dispersion between windows; an opening
+    window's rate is read against it too, in a column of its own. A span's
+    rate is its bytes over its time, as a probe reading `k` windows would take
+    it, and each span is set against the span before it in its block, **later
+    over earlier**, at p10 and p90: a drift along a pass reads as their
+    asymmetry rather than as noise. No span pairs two blocks."""
+    steady: list[Mapping] = []
+    opening = closing = 0
     within: list[float] = []
+    openers: list[float] = []
     steps: dict[int, list[float]] = {k: [] for k in PROBE_SPANS}
     for rep in reps:
-        kept = [w for w in rep if not w["closes"]]
-        closing += len(rep) - len(kept)
-        open_windows += kept
-        rates = [w["bytes"] / w["nanos"] for w in kept if w["nanos"] > 0]
+        rep_steady: list[list[Mapping]] = []
+        rep_openers: list[Mapping] = []
+        for block in _blocks(rep):
+            if block[-1]["closes"]:
+                closing += 1
+                block = block[:-1]
+            if block:
+                opening += 1
+                rep_openers.append(block[0])
+                block = block[1:]
+            rep_steady.append(block)
+            steady += block
+        rates = [r for w in (w for b in rep_steady for w in b) if (r := _rate([w])) is not None]
         if rates:
             mid = formatting.median(rates)
             within += [r / mid for r in rates]
-        for k in PROBE_SPANS:
-            spans = [kept[i : i + k] for i in range(0, len(kept) - k + 1, k)]
-            span_rates = [
-                sum(w["bytes"] for w in span) / sum(w["nanos"] for w in span)
-                for span in spans
-                if sum(w["nanos"] for w in span) > 0
-            ]
-            steps[k] += [max(a, b) / min(a, b) for a, b in zip(span_rates, span_rates[1:]) if min(a, b) > 0]
-    if not open_windows:
-        return [label, str(width), f"0 (+{closing} closing)", "—", "—", "—", *("—" for _ in PROBE_SPANS)]
-    nbytes = formatting.median([w["bytes"] for w in open_windows])
-    nanos = formatting.median([w["nanos"] for w in open_windows])
-    rate = formatting.median([w["bytes"] / w["nanos"] for w in open_windows if w["nanos"] > 0])
+            openers += [r / mid for w in rep_openers if (r := _rate([w])) is not None]
+        for block in rep_steady:
+            for k in PROBE_SPANS:
+                spans = [block[i : i + k] for i in range(0, len(block) - k + 1, k)]
+                span_rates = [r for span in spans if (r := _rate(span)) is not None]
+                steps[k] += [b / a for a, b in zip(span_rates, span_rates[1:]) if a > 0]
+    counted = f"{len(steady)} (+{opening} opening, +{closing} closing)"
+    if not steady:
+        return [label, str(width), counted, "—", "—", "—", "—", *("—" for _ in PROBE_SPANS)]
+    nbytes = formatting.median([w["bytes"] for w in steady])
+    nanos = formatting.median([w["nanos"] for w in steady])
+    rate = formatting.median([w["bytes"] / w["nanos"] for w in steady if w["nanos"] > 0])
     return [
         label,
         str(width),
-        f"{len(open_windows)} (+{closing} closing)",
+        counted,
         f"{formatting._fmt_bytes(int(nbytes))} in {nanos / 1e6:.2f} ms",
         f"~{rate * 1e3:.0f} MB/s",
         f"{_quantile(within, 0.1):.2f}–{_quantile(within, 0.9):.2f}",
-        *(
-            f"{_quantile(steps[k], 0.9):.2f}× ({len(steps[k])})" if steps[k] else "—"
-            for k in PROBE_SPANS
-        ),
+        _spread(openers),
+        *(_spread(steps[k], "×") for k in PROBE_SPANS),
     ]
 
 
@@ -391,7 +430,8 @@ def window_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
             "Median window",
             "Median rate",
             "Within a rep, p10–p90",
-            *(f"Adjacent spans of {k}, p90" for k in PROBE_SPANS),
+            "Opening, against its rep, p10–p90",
+            *(f"Spans of {k}, later over earlier, p10–p90" for k in PROBE_SPANS),
         ],
         rows,
     )
@@ -615,14 +655,19 @@ def _window_note() -> str:
         'its last piece folded (`docs/design/decisions.md`, "D200") — and the harness '
         "keeps every rep's. At a stated `--jobs` the probe measures and never steers, so "
         "every window of a row is read at its count, and every run was held to that, a "
-        "serial rep saying none. A window holding its block's end reads past it, so it "
-        "is counted and set apart. *Within a rep* is each window's rate against its rep's "
-        "own median, pooled over the reps: the dispersion between windows at one width, "
-        "a level a whole rep holds excluded. *Adjacent spans of k* reads a rep's windows "
-        f"k at a time, k one of {spans}, each span's rate its bytes over its time, and "
-        "sets each span against the one before it, the larger over the smaller: the p90 "
-        "of how far two spans of one width differ, with how many pairs it is over, which "
-        "a step's rate must clear to be read as a width's.\n\n"
+        "serial rep saying none. A window holding its block's end reads past it, and one "
+        "opening a block reads its start, which may cost what no later window does, so each "
+        "is counted and set apart; the "
+        "rest are a block's steady windows, which the medians and spreads read. *Within a "
+        "rep* is each steady window's rate against its rep's own median, pooled over the "
+        "reps: the dispersion between windows at one width, a level a whole rep holds "
+        "excluded. *Opening* is each block's opening window's rate against the same median. "
+        f"*Spans of k* reads a block's steady windows k at a time, k one of {spans}, each "
+        "span's rate its bytes over its time, and sets each span against the one before it "
+        "in its block, later over earlier, no span pairing two blocks: p90 bounds what a "
+        "later span of one width reads above an earlier one, which a wider span's rate must "
+        "clear to be read as a width's gain, p10 what it reads below, and their asymmetry "
+        "is a drift along the pass; each with how many pairs it is over.\n\n"
     )
 
 

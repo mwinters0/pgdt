@@ -38,11 +38,14 @@ Every reading of the figure is re-keyed (below), so nothing of the
   not for a gain (`measurements.md`, "Scan throughput by input shape"). The
   HDD and NVMe copies of `control` are staged by the sitting.
 - **The window table** (`parallel.window_table`), under the floors: per
-  probed column and width above one, the windows counted with those holding
-  their block's end set apart, the median window and rate, each window's rate
-  against its rep's median at p10–p90, and for spans of 1, 2 and 4
-  consecutive windows (`PROBE_SPANS`) the p90 of how far adjacent spans of one
-  width differ, the larger over the smaller.
+  probed column and width above one, the windows counted with each block's
+  opening and closing ones set apart, a rep's sequence cut at each closing
+  window (`parallel._blocks`); over the rest, a block's steady windows, the
+  median window and rate and each window's rate against its rep's median at
+  p10–p90; each opening window's rate against that median, p10–p90, in a
+  column of its own; and for spans of 1, 2 and 4 consecutive steady windows
+  (`PROBE_SPANS`) each span's rate over the one before it in its block, later
+  over earlier, at p10 and p90, no span pairing two blocks.
 
 Checked against `pgdt`'s own status output: a contained debug build's `parse
 --jobs 2` of a fixture under `PROBE_ENV` printed six `scan window` lines, all
@@ -54,11 +57,14 @@ Written before the sitting (`.claude/skills/evidence/SKILL.md`, "Before
 planning a slice whose deliverable is a reading"):
 
 - **The rate probe cannot decide a column** if, at every span the table reads,
-  its adjacent-span p90 at a fixed width is not below the smallest gain a
+  its later-over-earlier p90 at a fixed width is not below the smallest gain a
   doubling buys there in the same sitting — the warm `COPY` column's one to
   two, the `INSERT` columns' on each device. No margin then separates a
   width's noise from a step's gain at that span, and row 15's signal is
   refuted for that column rather than tuned.
+- **A drift along a pass reads as a widening's gain** where a span's p10 and
+  p90 sit unevenly about one; the margin must then clear the p90 as read, not
+  as a symmetric band, or a probe narrows where the drift runs the other way.
 - **The window is bounded by the windows a block holds**: at 24 workers a
   3 GiB block is a few dozen windows (the table's count per rep says how
   many). A span the noise demands longer than a block holds at the width it
