@@ -2,7 +2,7 @@ use super::*;
 use crate::insert::DeclaredColumn;
 use crate::scan::{Row, StreamedRow};
 use pgdt_core::LineOf;
-use pgdt_core::internal::BareNumber;
+use pgdt_core::internal::{BareNumber, BitString};
 
 /// What [`drive`] saw: the events rendered as text, the high-water mark of
 /// the carry, and the bytes handed to the scanner over every pass.
@@ -1270,7 +1270,12 @@ fn excesses() -> Vec<u8> {
 
 /// What `public.b` declares: two `oid` columns and a float's.
 fn declared(table: &str) -> Option<Vec<DeclaredColumn>> {
-    let column = |name: &str, class| DeclaredColumn { name: name.into(), generated: false, class };
+    let column = |name: &str, class| DeclaredColumn {
+        name: name.into(),
+        generated: false,
+        class,
+        bits: BitString::Digits,
+    };
     (table == "public.b").then(|| {
         vec![
             column("o", BareNumber::Oid),

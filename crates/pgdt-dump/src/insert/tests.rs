@@ -1,5 +1,5 @@
-use pgdt_codec::internal::bare_number;
-use pgdt_core::internal::BareNumber;
+use pgdt_codec::internal::{bare_number, bit_string};
+use pgdt_core::internal::{BareNumber, BitString};
 use pgdt_model::{ColumnDef, DatabaseMetadata};
 
 use super::*;
@@ -47,7 +47,7 @@ impl Tuples for Collect {
         assert!(self.read.header.is_some(), "a tuple after its header");
         let columns = (0..tuple.fields.len())
             .filter(|&k| tuple.fields[k].value != Value::Default)
-            .map(|k| (k, BareNumber::Numeric));
+            .map(|k| (k, BareNumber::Numeric, BitString::Digits));
         let row = transcode(tuple, columns, &mut row, &mut unassigned)
             .map(|()| String::from_utf8(row).unwrap());
         self.read.rows.push(row);
@@ -119,6 +119,7 @@ pub(crate) fn declared_of(
             name: c.name.clone(),
             generated: c.generated,
             class: bare_number(&c.declared_type, &database.types),
+            bits: bit_string(&c.declared_type, &database.types),
         });
     Some(declared.collect())
 }
@@ -292,7 +293,7 @@ fn a_kept_default_refuses_its_row() {
     impl Tuples for Keep {
         fn header(&mut self, _: &Header) {}
         fn tuple(&mut self, tuple: &Tuple<'_>) {
-            let keep = (0..tuple.fields.len()).map(|k| (k, BareNumber::Integer));
+            let keep = (0..tuple.fields.len()).map(|k| (k, BareNumber::Integer, BitString::Digits));
             self.0 = transcode(tuple, keep, &mut Vec::new(), &mut Vec::new()).err();
         }
     }
@@ -330,6 +331,83 @@ fn a_hex_bit_string_passes_a_row_s_bound() {
     let written = row(&format!("INSERT INTO t VALUES {tuple};"));
     assert_eq!(written, "00011111".repeat(4));
     assert!(written.len() as u64 > RUN_ROW_FACTOR * tuple.len() as u64);
+}
+
+/// `sql`'s one tuple, each field a column taking a bare number as text and a
+/// bit string as `bits` says, transcoded into an `O`: the row or what refused
+/// it, and the fields the server refuses.
+fn assigned_bits<O: RowOut + Default>(
+    sql: &str,
+    bits: BitString,
+) -> (Result<O, Refusal>, Vec<usize>) {
+    struct Assign<O> {
+        bits: BitString,
+        out: Option<(Result<O, Refusal>, Vec<usize>)>,
+    }
+    impl<O: RowOut + Default> Tuples for Assign<O> {
+        fn header(&mut self, _: &Header) {}
+        fn tuple(&mut self, tuple: &Tuple<'_>) {
+            let columns = (0..tuple.fields.len()).map(|k| (k, BareNumber::Text, self.bits));
+            let (mut out, mut refused) = (O::default(), Vec::new());
+            let row = transcode(tuple, columns, &mut out, &mut refused).map(|()| out);
+            self.out = Some((row, refused));
+        }
+    }
+    let mut assign = Assign { bits, out: None };
+    let statement = InsertReader::new(true).statement(sql.as_bytes(), 0, &mut assign);
+    assert_eq!(statement.refused, None, "{sql}");
+    assign.out.unwrap()
+}
+
+/// A row [`assigned_bits`] wrote, and the fields the server refuses.
+fn written_bits(sql: &str, bits: BitString) -> (String, Vec<usize>) {
+    let (row, refused) = assigned_bits::<Vec<u8>>(sql, bits);
+    (String::from_utf8(row.unwrap()).unwrap(), refused)
+}
+
+/// **A bit-string constant is assigned as the server assigns it**
+/// (`docs/design/roadmap-P8-inserts.md`, "Which statements are read"): a
+/// column taking one holds `bit_out`'s digits of what `bit_in` reads, and a
+/// digit `bit_in` refuses is a refused field (I73), as is every constant in a
+/// column no cast from `bit` reaches, its spelling written in its place; a
+/// column whose casts are the dump's own refuses the row as our shortfall,
+/// a sink checking the row and keeping none told the same.
+#[test]
+fn a_bit_string_is_assigned_by_its_column_s_class() {
+    let sql = "INSERT INTO t VALUES (B'0101', X'1F', x'a', B'', B'01'\n  '10', NULL, 7);";
+    let digits = "0101\t00011111\t1010\t\t0110\t\\N\t7";
+    assert_eq!(written_bits(sql, BitString::Digits), (digits.to_owned(), vec![]));
+    let sql = "INSERT INTO t VALUES (B'102', X'1G', B'0 1', B'01'\n'2', X'', 'x');";
+    let spelled = "B'102'\tX'1G'\tB'0 1'\tB'01'\\n'2'\t\tx";
+    assert_eq!(written_bits(sql, BitString::Digits), (spelled.to_owned(), vec![0, 1, 2, 3]));
+    let sql = "INSERT INTO t VALUES (X'41', B'1', NULL, '01');";
+    let spelled = "X'41'\tB'1'\t\\N\t01";
+    assert_eq!(written_bits(sql, BitString::Refused), (spelled.to_owned(), vec![0, 1]));
+    let sql = "INSERT INTO t VALUES (1, B'1');";
+    let unread = Err(Refusal { construct: Construct::Assignment, at: 25 });
+    assert_eq!(assigned_bits::<Vec<u8>>(sql, BitString::Unread).0.map(drop), unread);
+    assert_eq!(assigned_bits::<Checking>(sql, BitString::Unread).0.map(drop), unread);
+    let sql = "INSERT INTO t VALUES (B'2', X'41');";
+    for bits in [BitString::Digits, BitString::Refused] {
+        let (checked, refused) = assigned_bits::<Checking>(sql, bits);
+        assert!(checked.is_ok(), "{bits:?}");
+        assert_eq!(refused, if bits == BitString::Digits { vec![0] } else { vec![0, 1] });
+    }
+}
+
+/// **An `X''` string is read to `bit_in`'s length**: its digits up to
+/// `VARBITMAXLEN / 4`, one more refused (I73).
+#[test]
+fn a_hex_bit_string_is_read_to_bit_in_s_length() {
+    let chunk = vec![b'f'; 1 << 20];
+    let pieces = |digits: usize| {
+        let whole = digits / chunk.len();
+        let rest = &chunk[..digits % chunk.len()];
+        std::iter::repeat_n(&chunk[..], whole).chain(std::iter::once(rest))
+    };
+    assert!(transcode::bit_in(Text::Hex, pieces(transcode::BIT_HEX_DIGITS_MAX)));
+    assert!(!transcode::bit_in(Text::Hex, pieces(transcode::BIT_HEX_DIGITS_MAX + 1)));
+    assert!(transcode::bit_in(Text::Bits, pieces(0)));
 }
 
 #[test]
@@ -473,7 +551,6 @@ fn a_literal_the_server_lexer_refuses_or_whose_meaning_differs_by_major_refuses_
         "INSERT INTO t VALUES (U&'\\00');",
         "INSERT INTO t VALUES (U&'\\D83D');",
         "INSERT INTO t VALUES (U&'\\q');",
-        "INSERT INTO t VALUES (X'1G');",
     ] {
         assert_eq!(refused_row(sql), Construct::Literal, "{sql}");
     }
@@ -492,7 +569,7 @@ fn a_vertical_tab_refuses_its_row_behind_every_other_construct() {
     for sql in [
         "INSERT INTO t VALUES (E'\\v\\u12');",
         "INSERT INTO t VALUES (E'\\v', E'\\u12');",
-        "INSERT INTO t VALUES (E'\\v', X'1G');",
+        "INSERT INTO t VALUES (E'\\v', X'1', U&'\\q');",
     ] {
         assert_eq!(refused_row(sql), Construct::Literal, "{sql}");
     }

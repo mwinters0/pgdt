@@ -2,7 +2,11 @@
 //! bare number an `INSERT` assigns it, read off `pg_cast`'s assignment and
 //! implicit casts from `int4`, `int8` and `numeric`, which no supported major
 //! differs in, and the automatic I/O cast to a string type
-//! (`docs/design/roadmap-P8-inserts.md`, "Which statements are read").
+//! (`docs/design/roadmap-P8-inserts.md`, "Which statements are read"). What a
+//! declared type is to any assignment ([`assignee`]) is shared with a
+//! bit-string constant's class ([`crate::bit_string`]).
+
+use std::borrow::Cow;
 
 use pgdt_core::internal::BareNumber;
 use pgdt_model::{TypeDef, TypeKind};
@@ -11,36 +15,58 @@ use crate::declared::{
     Visits, array_element, builtin_name, companion_range, find_type, split_typmod,
 };
 
-/// The class of a column declared `declared` in a database whose
-/// `CREATE TYPE`/`CREATE DOMAIN` list is `types`: a domain's is its base
-/// type's, an assignment coercing to the base before the domain's checks.
-pub fn bare_number(declared: &str, types: &[TypeDef]) -> BareNumber {
+/// **What a column declared so is to an assignment from a constant**,
+/// through domains to their base, an assignment coercing to the base before
+/// the domain's checks.
+pub(crate) enum Assignee {
+    /// A built-in, named as [`builtin_name`] spells it.
+    Builtin(Cow<'static, str>),
+    /// An array, an enum, a composite or a range, which no cast from a
+    /// constant's type reaches.
+    Refused,
+    /// A base type or a shell, whose casts are its `CREATE CAST`s, which the
+    /// preamble does not read; an extension's type, or one this dump never
+    /// declares.
+    Unread,
+}
+
+/// What a column declared `declared` is to an assignment, in a database
+/// whose `CREATE TYPE`/`CREATE DOMAIN` list is `types`.
+pub(crate) fn assignee(declared: &str, types: &[TypeDef]) -> Assignee {
     walk(declared, types, Visits::over(types))
 }
 
-fn walk(declared: &str, types: &[TypeDef], visits: Visits) -> BareNumber {
+fn walk(declared: &str, types: &[TypeDef], visits: Visits) -> Assignee {
     let declared = declared.trim();
-    // No cast reaches an array, of any element.
     if array_element(declared).is_some() {
-        return BareNumber::Refused;
+        return Assignee::Refused;
     }
     let (base, _) = split_typmod(declared);
     if base.contains('.') {
-        let Some(visits) = visits.spend() else { return BareNumber::Unread };
+        let Some(visits) = visits.spend() else { return Assignee::Unread };
         return match find_type(base, types).map(|t| &t.kind) {
             Some(TypeKind::Domain { base_type, .. }) => walk(base_type, types, visits),
             Some(TypeKind::Enum { .. } | TypeKind::Composite { .. } | TypeKind::Range { .. }) => {
-                BareNumber::Refused
+                Assignee::Refused
             }
-            // A base type's casts are its `CREATE CAST`s, which the preamble
-            // does not read.
-            Some(TypeKind::Base { .. } | TypeKind::Shell) => BareNumber::Unread,
-            None if companion_range(base, types).is_some() => BareNumber::Refused,
-            // An extension's type, or one this dump never declares.
-            None => BareNumber::Unread,
+            Some(TypeKind::Base { .. } | TypeKind::Shell) => Assignee::Unread,
+            None if companion_range(base, types).is_some() => Assignee::Refused,
+            None => Assignee::Unread,
         };
     }
-    match &*builtin_name(declared).0 {
+    Assignee::Builtin(builtin_name(declared).0)
+}
+
+/// The class of a column declared `declared` in a database whose
+/// `CREATE TYPE`/`CREATE DOMAIN` list is `types`: a domain's is its base
+/// type's.
+pub fn bare_number(declared: &str, types: &[TypeDef]) -> BareNumber {
+    let name = match assignee(declared, types) {
+        Assignee::Builtin(name) => name,
+        Assignee::Refused => return BareNumber::Refused,
+        Assignee::Unread => return BareNumber::Unread,
+    };
+    match &*name {
         "smallint" | "integer" | "bigint" => BareNumber::Integer,
         "numeric" => BareNumber::Numeric,
         "real" | "double precision" => BareNumber::Float,
@@ -56,21 +82,22 @@ fn walk(declared: &str, types: &[TypeDef], visits: Visits) -> BareNumber {
         "money" => BareNumber::Unread,
         // `"char"` and `bit` by an explicit cast alone, the rest by none.
         // deficiency: KD192 — on 13 and 14 `"char"` is a string-category
-        // type, so the automatic I/O cast reaches it from `int8` and
-        // `numeric`, which `pg_cast` gives no row: a restore stores the
-        // constant's first byte, where this class refuses the field. `pg_dump`
-        // quotes every `"char"` value. **(c) unowned**; promoted by a
-        // hand-written run reaching a user.
+        // type, so the automatic I/O cast reaches it from `int8`, `numeric`
+        // and `bit`, which `pg_cast` gives no row: a restore stores the
+        // constant's first byte, or a bit string's first digit, where this
+        // class and `bit_string`'s refuse the field. `pg_dump` quotes every
+        // `"char"` value. **(c) unowned**; promoted by a hand-written run
+        // reaching a user.
         // deficiency: KD185 — a dump's own `CREATE CAST … AS ASSIGNMENT`
-        // (or `AS IMPLICIT`) from `int4`, `int8` or `numeric` to one of these,
-        // or to an enum, a composite or a range above, reaches it on the
-        // restoring server, which then takes the bare number its function
+        // (or `AS IMPLICIT`) from `int4`, `int8`, `numeric` or `bit` to one of
+        // these, or to an enum, a composite or a range above, reaches it on
+        // the restoring server, which then takes the value its function
         // makes of the constant; the preamble reads no `CREATE CAST`, so
-        // such a field is refused, failing a parse over SQL a restore reads.
-        // `pg_dump` writes no bare number into such a column. **(c)
-        // unowned**: reading `CREATE CAST` would name the cast, whose
-        // function this build cannot run, so the class would become
-        // `Unread`.
+        // such a field is refused by this class or `bit_string`'s, failing a
+        // parse over SQL a restore reads. `pg_dump` writes no bare number
+        // or bit string into such a column. **(c) unowned**: reading
+        // `CREATE CAST` would name the cast, whose function this build
+        // cannot run, so the class would become `Unread`.
         name if REFUSING.contains(&name) => BareNumber::Refused,
         // A name no supported major gives a built-in, or a built-in neither
         // list names.
@@ -81,7 +108,7 @@ fn walk(declared: &str, types: &[TypeDef], visits: Visits) -> BareNumber {
 /// Every other built-in type a column is declared, as [`builtin_name`]
 /// spells it: no assignment or implicit cast reaches one from `int4`, `int8`
 /// or `numeric` (`pg_cast.dat`, 13 through 18).
-const REFUSING: [&str; 52] = [
+pub(crate) const REFUSING: [&str; 52] = [
     "aclitem",
     "bit",
     "bit varying",

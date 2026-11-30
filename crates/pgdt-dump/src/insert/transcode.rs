@@ -2,7 +2,7 @@
 //! server's lexer reads it (`scan.l`, and `str_udeescape` for `U&''`), then
 //! escaped as `COPY TO` escapes a field (I15).
 
-use pgdt_core::internal::{BareNumber, hex_val};
+use pgdt_core::internal::{BareNumber, BitString, hex_val};
 
 use super::number::{Assigned, assign};
 use super::{Construct, Refusal, RowOut, Text, Tuple, Value};
@@ -18,20 +18,21 @@ use super::{Construct, Refusal, RowOut, Text, Tuple, Value};
 /// refusing the row under every major is never hidden behind one that a
 /// floor on the restoring major reads (`docs/design/decisions.md`, "D177"),
 /// `out` then holding the whole row as v17 reads it.
-/// A bare number the server refuses to assign is a refused field, its index
-/// in the row pushed to `refused`, which the caller clears. A sink keeping no
-/// row ([`RowOut::KEEPS`]) is handed no value whose every spelling is read —
-/// a standard string, a dollar-quoted one, a bit string — so it is told
-/// what refuses the row, and holds no more than a tuple's tail.
+/// A bare number or a bit-string constant the server refuses to assign is a
+/// refused field, its index in the row pushed to `refused`, which the caller
+/// clears, its spelling written in its place. A sink keeping no row
+/// ([`RowOut::KEEPS`]) is handed no value whose every spelling is read — a
+/// standard string, a dollar-quoted one, a bit string's digits — so it is
+/// told what refuses the row, and holds no more than a tuple's tail.
 pub(crate) fn transcode<O: RowOut>(
     tuple: &Tuple<'_>,
-    columns: impl IntoIterator<Item = (usize, BareNumber)>,
+    columns: impl IntoIterator<Item = (usize, BareNumber, BitString)>,
     out: &mut O,
     refused: &mut Vec<usize>,
 ) -> Result<(), Refusal> {
     // The first field holding a `\v`.
     let mut vertical_tab = None;
-    for (column, (position, class)) in columns.into_iter().enumerate() {
+    for (column, (position, class, bits)) in columns.into_iter().enumerate() {
         let field = &tuple.fields[position];
         if column > 0 {
             out.push(b'\t');
@@ -47,16 +48,16 @@ pub(crate) fn transcode<O: RowOut>(
                 Assigned::Refused => refused.push(column),
                 Assigned::Unread => return Err(refusal(Construct::Assignment)),
             },
-            // No spelling of these refuses a row, but a bit string's.
-            // deficiency: KD205 — `make_const` passes a `B''` constant through
-            // `bit_in`, which refuses any character but `0` and `1`, and
-            // assigns the `bit` it makes only to a `bit`, `varbit` or string
-            // column, so the server refuses `VALUES (B'102')`, or `X'41'` into
-            // a `bytea`, and its statement; here its content is written as
-            // text whatever the column, below, and skipped here, refusing
-            // nothing, and `decode_bytea` reads `X'41'`'s `01000001` as eight
-            // bytes. **(b) owned by P8**: 8.21 refuses it as a field.
-            Value::Text { kind: Text::Standard | Text::Bits | Text::Dollar, .. } if !O::KEEPS => {}
+            Value::Text { kind: kind @ (Text::Bits | Text::Hex), pieces, .. } => {
+                let pieces = || tuple.pieces[pieces.clone()].iter().map(|p| tuple.bytes(p.clone()));
+                match assign_bits(*kind, pieces, tuple.bytes(field.span.clone()), bits, out) {
+                    Assigned::Written => {}
+                    Assigned::Refused => refused.push(column),
+                    Assigned::Unread => return Err(refusal(Construct::Assignment)),
+                }
+            }
+            // No spelling of these refuses a row.
+            Value::Text { kind: Text::Standard | Text::Dollar, .. } if !O::KEEPS => {}
             Value::Text { kind, pieces, escape } => {
                 let mut pieces =
                     tuple.pieces[pieces.clone()].iter().map(|p| tuple.bytes(p.clone()));
@@ -74,11 +75,11 @@ pub(crate) fn transcode<O: RowOut>(
                         read
                     }
                     Text::Unicode => unicode(&mut pieces, *escape, out),
-                    Text::Bits | Text::Dollar => {
+                    Text::Dollar => {
                         pieces.for_each(|p| push_copy(out, p));
                         Some(())
                     }
-                    Text::Hex => hex(&mut pieces, out),
+                    Text::Bits | Text::Hex => unreachable!("a bit string is assigned above"),
                 };
                 read.ok_or_else(|| refusal(Construct::Literal))?;
             }
@@ -297,14 +298,67 @@ fn unicode<'a>(
     high.is_none().then_some(())
 }
 
-/// An `X''` string's content: each hex digit four binary digits, which is
-/// what `COPY` writes of the bit string the server makes of it.
-fn hex<'a>(pieces: impl Iterator<Item = &'a [u8]>, out: &mut impl RowOut) -> Option<()> {
+/// `VARBITMAXLEN / 4`: the most hex digits `bit_in` reads (I73).
+pub(super) const BIT_HEX_DIGITS_MAX: usize = (i32::MAX as usize - 8 + 1) / 4;
+
+/// **Whether `bit_in` reads a bit string's content**, as `make_const` hands
+/// it: a `B''` string's every character `0` or `1`, an `X''` string's a hex
+/// digit and no more than [`BIT_HEX_DIGITS_MAX`] of them (I73). The server
+/// refuses any other, and its statement.
+// pg-refuses: I73 — a digit `bit_in` does not read, or a hex spelling past its length.
+pub(super) fn bit_in<'a>(kind: Text, pieces: impl Iterator<Item = &'a [u8]>) -> bool {
+    let mut digits = 0usize;
     for piece in pieces {
+        let read = match kind {
+            Text::Hex => piece.iter().all(u8::is_ascii_hexdigit),
+            _ => piece.iter().all(|b| matches!(b, b'0' | b'1')),
+        };
+        digits += piece.len();
+        if !read {
+            return false;
+        }
+    }
+    kind != Text::Hex || digits <= BIT_HEX_DIGITS_MAX
+}
+
+/// **Write a bit-string constant as its column of class `bits` holds it**:
+/// `token` its spelling, `pieces` its content. Where its class takes it and
+/// `bit_in` reads it, `bit_out`'s digits, which a sink keeping no row is not
+/// handed; where the server refuses it, its spelling in its place.
+fn assign_bits<'a, O: RowOut, I: Iterator<Item = &'a [u8]>>(
+    kind: Text,
+    pieces: impl Fn() -> I,
+    token: &[u8],
+    bits: BitString,
+    out: &mut O,
+) -> Assigned {
+    match bits {
+        BitString::Unread => Assigned::Unread,
+        BitString::Digits if bit_in(kind, pieces()) => {
+            if O::KEEPS {
+                bit_out(kind, pieces(), out);
+            }
+            Assigned::Written
+        }
+        BitString::Digits | BitString::Refused => {
+            push_copy(out, token);
+            Assigned::Refused
+        }
+    }
+}
+
+/// What `COPY` writes of the bit string the server makes of a bit string
+/// `bit_in` reads ([`bit_in`]): a `B''` string's digits, and an `X''`
+/// string's each hex digit as four binary ones.
+fn bit_out<'a>(kind: Text, pieces: impl Iterator<Item = &'a [u8]>, out: &mut impl RowOut) {
+    for piece in pieces {
+        if kind != Text::Hex {
+            out.extend_from_slice(piece);
+            continue;
+        }
         for &b in piece {
-            let v = hex_val(b)?;
+            let v = hex_val(b).unwrap_or_default();
             out.extend_bytes((0..4).rev().map(|bit| if v >> bit & 1 == 1 { b'1' } else { b'0' }));
         }
     }
-    Some(())
 }

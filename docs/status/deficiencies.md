@@ -583,11 +583,11 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by a hand-written dump holding one. Detail:
   `crates/pgdt-query/src/batch/builder.rs`.
 
-- **KD185** — a bare number in an `INSERT` into a column of a built-in type,
-  an enum, a composite or a range that a dump's own `CREATE CAST … AS
-  ASSIGNMENT` reaches from `int4`, `int8` or `numeric` is classed refused,
-  where the restoring server reads it through that cast's function. No
-  `pg_dump` writes a bare number there. **(c) unowned**; promoted by a dump
+- **KD185** — a bare number or a bit-string constant in an `INSERT` into a
+  column of a built-in type, an enum, a composite or a range that a dump's
+  own `CREATE CAST … AS ASSIGNMENT` reaches from `int4`, `int8`, `numeric` or
+  `bit` is classed refused, where the restoring server reads it through that
+  cast's function. No `pg_dump` writes either there. **(c) unowned**; promoted by a dump
   declaring such a cast. Detail: `crates/pgdt-codec/src/bare_number.rs`.
 
 - **KD186** — an `INSERT` run giving a `GENERATED ALWAYS AS IDENTITY`
@@ -630,9 +630,9 @@ than reading as a phase nobody has sliced.
   one block at `--jobs` above one. Detail:
   `crates/pgdt-mapping/src/interior.rs`.
 
-- **KD192** — a bare `int8` or `numeric` constant in an `INSERT` into a
-  `"char"` column is refused, where a restore on 13 or 14 stores its first
-  byte. No `pg_dump` writes one. **(c) unowned**; promoted by a hand-written
+- **KD192** — a bare `int8` or `numeric` constant, or a bit-string constant,
+  in an `INSERT` into a `"char"` column is refused, where a restore on 13 or
+  14 stores its first byte. No `pg_dump` writes one. **(c) unowned**; promoted by a hand-written
   run reaching a user. Detail: `crates/pgdt-codec/src/bare_number.rs`.
 
 - **KD193** — an `INSERT` run a read could contradict is re-read by every
@@ -674,11 +674,3 @@ than reading as a phase nobody has sliced.
   to three chunks a run. **(c) unowned**; promoted by a chunk large beside a
   ledger's room, or a phase reworking the pool's depth. Detail:
   `crates/pgdt-io/src/source/local.rs`.
-
-- **KD205** — an `INSERT` run's bit-string constant the server refuses with
-  its statement — a character other than `0` or `1`, or a column no
-  assignment cast from `bit` reaches — is written into its row as its text,
-  and an `X''` string in a `bytea` column decodes to a byte a binary digit,
-  carrying a batch's offsets past the cut, which Arrow panics on. No
-  `pg_dump` writes one. **(b) owned by P8**: 8.21 refuses it as a field.
-  Detail: `crates/pgdt-dump/src/insert/transcode.rs`.

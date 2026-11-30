@@ -4853,7 +4853,9 @@ into a `bit varying(2)` one. `format_type` names columns declared `bit`,
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 (source).
 
 **Relied on by:** `value::bit::BitWalk::end`, which a strict parse checks a
-`bit` or `bit varying` field by, through `grammar::input::text_grammar`.
+`bit` or `bit varying` field by, through `grammar::input::text_grammar`, and
+pgdt-dump's `insert::transcode::bit_in`, which refuses an `INSERT`'s bit-string
+constant `bit_in` refuses as a field (I103).
 
 **Re-verify.**
 
@@ -6390,3 +6392,55 @@ done
 ```
 
 It prints `1 1 1` at every major.
+
+## I103 — A bit-string constant is a `bit` from `bit_in`, assigned only to `bit`, `varbit` and a string-category type
+
+**Claim.** The server's lexer reads `B'…'` and `X'…'` as one constant, its content
+behind a `b` or an `x`, and `make_const` turns it into a `bit` through `bit_in`
+before any column is consulted, so a digit `bit_in` refuses (I73) refuses the
+statement whatever the column. An `INSERT` assigns the `bit` to its column under
+`COERCION_ASSIGNMENT`, a domain read as its base type: `pg_cast` reaches `varbit`
+implicitly and `bit` by its length coercion, `int4` and `int8` by an explicit cast
+alone, and nothing else, and the automatic I/O cast reaches a string-category
+type — `text`, `varchar`, `bpchar`, `name`, and `"char"` at 13 and 14 alone,
+`'Z'` from 15 — storing `bit_out`'s digits. Every other column refuses the
+statement.
+
+**Proof.** `src/backend/parser/scan.l`, `{xbstart}` and `{xhstart}`
+(`addlitchar('b')`, `addlitchar('x')`), returning `BCONST` and `XCONST`;
+`src/backend/parser/parse_node.c`, `make_const`, `case T_BitString`:
+`DirectFunctionCall3(bit_in, …)`, `typeid = BITOID`. `src/include/catalog/pg_cast.dat`,
+the rows whose `castsource` is `bit`. `src/backend/parser/parse_coerce.c`,
+`find_coercion_pathway`: base types first, then `COERCION_PATH_COERCEVIAIO` where
+`ccontext >= COERCION_ASSIGNMENT` and the target's category is
+`TYPCATEGORY_STRING`. `src/include/catalog/pg_type.dat`, each type's
+`typcategory`.
+
+**Scope limit.** A dump's own `CREATE CAST` from `bit` is the restoring server's
+to apply (`KD185`); a type's category set by a dump's `CREATE TYPE … CATEGORY` is
+not read either, so an extension's or a base type's column is our shortfall.
+
+**Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6, v19.0
+(source).
+
+**Relied on by:** `crates/pgdt-codec/src/bit_string.rs`, `bit_string`, which
+classes each column, and pgdt-dump's `insert::transcode::assign_bits`, which
+writes `bit_out`'s digits or refuses the field by it.
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  echo "$v" \
+    "$(grep -A1 -E "castsource => 'bit'" $v/src/include/catalog/pg_cast.dat \
+       | grep -oE "casttarget => '[a-z0-9]+'|castcontext => '.'" | grep -oE "'[a-z0-9]+'" | paste -sd' ')" \
+    "$(grep -c 'DirectFunctionCall3(bit_in' $v/src/backend/parser/parse_node.c)" \
+    "$(grep -c 'TypeCategory(targetTypeId) == TYPCATEGORY_STRING' $v/src/backend/parser/parse_coerce.c)" \
+    "$(grep -A1 "typname => 'char'," $v/src/include/catalog/pg_type.dat | grep -oE "typcategory => '.'")"
+done
+```
+
+It prints `'varbit' 'i' 'int8' 'e' 'int4' 'e' 'bit' 'i' 1 1` at every major, then
+`typcategory => 'S'` for 13 and 14 and `typcategory => 'Z'` from 15.

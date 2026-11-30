@@ -1,6 +1,6 @@
 use super::*;
 use crate::insert::Construct;
-use pgdt_core::internal::BareNumber;
+use pgdt_core::internal::{BareNumber, BitString};
 use pgdt_model::Block;
 
 /// Every event `scanner` reads of `file` in `chunk_size` chunks, through
@@ -480,6 +480,7 @@ fn a_run_s_columns_are_founded_over_what_its_table_declares() {
         name: name.into(),
         generated,
         class: BareNumber::Text,
+        bits: BitString::Digits,
     };
     let declared = Some(vec![column("id", false), column("name", false), column("g", true)]);
     let plain = b"INSERT INTO public.t VALUES (1, 'a', DEFAULT);\n";
@@ -567,8 +568,12 @@ fn a_data_entry_no_statement_follows_is_a_run_of_no_rows() {
         .unwrap();
         assert_eq!(got, expected, "chunk_size {chunk_size}");
     }
-    let declared =
-        Some(vec![DeclaredColumn { name: "id".into(), generated: false, class: BareNumber::Text }]);
+    let declared = Some(vec![DeclaredColumn {
+        name: "id".into(),
+        generated: false,
+        class: BareNumber::Text,
+        bits: BitString::Digits,
+    }]);
     let empty = entry("empty");
     assert_eq!(run_columns(empty.as_bytes(), declared), [["id"]]);
 }
@@ -629,8 +634,12 @@ fn run_rows(file: &[u8], chunk_size: usize, declared: &Option<Vec<DeclaredColumn
 /// and of its first holding a `\v` (`docs/design/decisions.md`, "D177").
 #[test]
 fn a_run_s_tuples_are_written_as_its_block_s_rows() {
-    let column =
-        |name: &str, generated, class| DeclaredColumn { name: name.into(), generated, class };
+    let column = |name: &str, generated, class| DeclaredColumn {
+        name: name.into(),
+        generated,
+        class,
+        bits: BitString::Digits,
+    };
     let declared = Some(vec![
         column("id", false, BareNumber::Integer),
         column("name", false, BareNumber::Text),
@@ -695,6 +704,7 @@ fn a_statement_restating_the_one_before_keeps_its_layout() {
         name: name.into(),
         generated: false,
         class: BareNumber::Integer,
+        bits: BitString::Digits,
     };
     let declared = Some(vec![column("id"), column("name")]);
     let file: &[u8] = b"INSERT INTO public.t VALUES (1, 'a');\n\
@@ -744,8 +754,12 @@ fn a_statement_restating_the_one_before_keeps_its_layout() {
 /// (`docs/design/decisions.md`, "D177").
 #[test]
 fn a_run_s_end_names_its_first_unread_and_vertical_tab_statements() {
-    let column =
-        |name: &str, generated, class| DeclaredColumn { name: name.into(), generated, class };
+    let column = |name: &str, generated, class| DeclaredColumn {
+        name: name.into(),
+        generated,
+        class,
+        bits: BitString::Digits,
+    };
     let declared = Some(vec![
         column("id", false, BareNumber::Integer),
         column("name", false, BareNumber::Text),
@@ -788,7 +802,12 @@ fn a_run_s_end_names_its_first_unread_and_vertical_tab_statements() {
 /// the run's end (`docs/design/decisions.md`, "D183").
 #[test]
 fn each_statement_of_a_run_ends_on_its_semicolon_s_line() {
-    let column = |name: &str, class| DeclaredColumn { name: name.into(), generated: false, class };
+    let column = |name: &str, class| DeclaredColumn {
+        name: name.into(),
+        generated: false,
+        class,
+        bits: BitString::Digits,
+    };
     let declared = Some(vec![column("id", BareNumber::Integer), column("name", BareNumber::Text)]);
     let file: &[u8] = b"INSERT INTO public.t VALUES\n\t(1, 'a'),\n\t(2, 'b');\n\
         INSERT INTO public.t VALUES (3, 'c'); INSERT INTO public.t VALUES (4, 'd')\n;\n\
@@ -1001,20 +1020,25 @@ fn a_run_s_end_states_its_largest_row_excess() {
 /// (`docs/design/decisions.md`, "D193"), wherever a chunk boundary falls:
 /// each tuple refused as writing it refuses it — an escape string the
 /// server refuses once its escapes are read, a `U&''` string's lone
-/// surrogate, an `X''` string's non-hex digit, a kept `DEFAULT` — and every
-/// other having no row; a `\v` said by its statement's end as when its row
+/// surrogate, a kept `DEFAULT` — and every other having no row, an `X''`
+/// string's non-hex digit a refused field and not a refused row; a `\v` said by its statement's end as when its row
 /// says it, and hiding no later refusal; and its end the one writing every
 /// row gives, its largest row excess sized from tuples it never wrote.
 #[test]
 fn a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written() {
-    let column = |name: &str, class| DeclaredColumn { name: name.into(), generated: false, class };
+    let column = |name: &str, class| DeclaredColumn {
+        name: name.into(),
+        generated: false,
+        class,
+        bits: BitString::Digits,
+    };
     let declared = Some(vec![column("id", BareNumber::Integer), column("v", BareNumber::Text)]);
     let file: &[u8] = b"SET standard_conforming_strings = on;\n\
         INSERT INTO public.t VALUES (1, 'a\tb\\c'), (2, E'\\303'), (3, E'\\000');\n\
         INSERT INTO public.t VALUES (4, U&'\\D800'), (5, X'FG'), (6, DEFAULT);\n\
         INSERT INTO public.t VALUES (7, E'\\303\\251'), (8, 1e40), (9, X'FFFFFFFFFFFF');\n\
         INSERT INTO public.t VALUES (10, E'\\v'), (11, $$d$$), (12, B'101');\n\
-        INSERT INTO public.u VALUES (E'\\v', X'GG');\n";
+        INSERT INTO public.u VALUES (E'\\v', U&'\\DBFF');\n";
     let at = |token: &str| file.windows(token.len()).position(|w| w == token.as_bytes()).unwrap();
     type Tuple = (u64, std::result::Result<Option<u64>, Unwritten>);
     let read = |chunk_size: usize, writes: bool| {
@@ -1053,7 +1077,7 @@ fn a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written() {
         (1, refused(Construct::Literal, "E'\\303'")),
         (2, refused(Construct::Literal, "E'\\000'")),
         (3, refused(Construct::Literal, "U&'")),
-        (4, refused(Construct::Literal, "X'FG'")),
+        (4, Ok(None)),
         (5, refused(Construct::Default, "DEFAULT)")),
         (6, Ok(None)),
         (7, Ok(None)),
@@ -1061,7 +1085,7 @@ fn a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written() {
         (9, Ok(Some(at("E'\\v'), (11") as u64))),
         (10, Ok(None)),
         (11, Ok(None)),
-        (0, refused(Construct::Literal, "X'GG'")),
+        (0, refused(Construct::Literal, "U&'\\DBFF'")),
     ];
     // Checked, a tuple holding a `\v` has no row to say it.
     let checked: Vec<Tuple> =

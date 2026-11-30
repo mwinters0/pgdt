@@ -164,10 +164,13 @@ block's rows reads a run's ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
   refusal names a construct by, which the query layer and the binary both
   read.
 - **pgdt-core** — `bare_number.rs`: a column's class for a bare number and
-  the storage format's bounds, which the codec names a type's class by and
-  the reader assigns by, so below both.
+  the storage format's bounds, and `bit_string.rs` its class for a bit-string
+  constant, which the codec names a type's class by and the reader assigns
+  by, so below both.
 - **pgdt-codec** — `bare_number.rs`: which class a declared type is, through
-  the type register's names and domains, value semantics being the codec's.
+  the type register's names and domains, value semantics being the codec's,
+  and what a declared type is to any assignment, which `bit_string.rs` reads
+  for a bit-string constant's class.
 
 ## SQL lexing
 

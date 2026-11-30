@@ -152,7 +152,7 @@ holds each row's contract.
 - [x] **8.19.1** A plain source recommending what a reader costs (`KD25`, struck): the chunk a reader holds (`LocalFileSource::default_worker_memory`), so `--memory` carves a plain budget as a compressed one's and a park is credited the chunk, and a sub-stream the span its batch pins (D162, D163); a replay's carve holding that span (`ArrangementRequest::span`, `Table::span_charge`), the count solved at the chunk floor and the budget rising toward the stated span at both front ends (D84; `KD32`, struck); `KD203` filed — [notes](../design/roadmap-P8.19.1-plain-recommendation-notes.md)
 - [x] **8.19.2** A parked sub-stream credited what it frees (`KD204`, struck): a park credited its carved term less what its batch kept, its views re-owned, measured as it parks (`RowBatcher::own_views`, `Drawing::keeping`, `Holder::park`), a reader more parked where the measured return falls short of what `Terms` schedules (D163; the P8 spec's row 19) — [notes](../design/roadmap-P8.19.2-parked-credit-notes.md)
 - [x] **8.15** The probe's measurement: `interior/width.rs`'s `Probe`, handed each window the interior split dispatches — a `COPY` block's and an `INSERT` run's, timed from its cut to its fold, its bytes what it carried the block forward — measuring and never steering, a `debug` event a window under `pgdt::probe`, which `PGDT_LOG` raises (D200); held by tests, no reading taken — [notes](../design/roadmap-P8.15-probe-instrument-notes.md)
-- [ ] **8.21** A bit-string constant assigned as the server assigns it (`KD205`): an `X''` or `B''` string a refused field in a column no assignment cast from `bit` reaches, or holding a digit but `0` or `1`, as a bare number is (the P8 spec's row 21); every form a written row grows by held to `OFFSET_CUT_BYTES`' premise in each offset-bounded type by a test
+- [x] **8.21** A bit-string constant assigned as the server assigns it (`KD205`, struck): an `X''` or `B''` string a refused field in a column no assignment cast from `bit` reaches, or holding a digit `bit_in` refuses, as a bare number is (`BitString`, `bit_string`, I103; the P8 spec's row 21), `KD192` and `KD185` widened; every form a written row grows by held to `OFFSET_CUT_BYTES`' premise in each offset-bounded type by a test — [notes](../design/roadmap-P8.21-bit-string-notes.md)
 - [ ] **8.15.1** The probe's readings: the harness keeping each `parse` rep's windows under `PGDT_LOG`, then each window's rate at a fixed width read warm and cold on the NVMe, the SATA SSD and the HDD, `INSERT` and `COPY`, the probe's margin and window set from them; the readings on the maintainer's quiet machine
 - [ ] **8.15.2** What a parse that states no `--jobs` reads a block at, narrowing `KD9` to a run's cost a byte: a plain source recommending a ceiling, the CPU quota the budget affords, that the mapping pass's interior split probes up to from one under `8.15.1`'s margin and window, a window read wider kept only where its rate rises past the margin, the readers above the width parked (D162), the width carried across the pass and probed a step either way; a compressed source keeping D2's count and a query's replay the floor; held by tests over injected read delays, the parallel map held to the serial one
 - [ ] **8.15.3** A parse saying what the probe chose: the ceiling on its `scan arrangement` line, the widths settled in its closing status, and the manual's and `--jobs` help's account of an unstated `--jobs` over a plain file (the P8 spec's row 15)
@@ -187,4 +187,17 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A bit-string constant in a column whose casts this build cannot read is
+  our shortfall** (`8.21`). A base type's, a shell's, an extension's or an
+  undeclared type's column now refuses a run's row holding an `X''` or `B''`
+  string (`Construct::Assignment`), its table's read refused by that
+  statement's line, where before the digits were written; `citext`, a
+  string-category type the I/O cast reaches, read them right by accident. The
+  call: `BitString::Unread`, as `BareNumber::Unread` is for the same columns
+  (the P8 spec, "Which statements are read", whose bit-string paragraph names
+  only built-ins). Reconsidering would write the digits there instead, reading
+  a value no server gives wherever the type is not string-category, or read a
+  dump's `CREATE TYPE … CATEGORY = 'S'` to class it, which `pg_dump` states
+  for a base type it dumps but not for an extension's.
 

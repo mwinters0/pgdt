@@ -14,19 +14,21 @@
 //! its columns; each later one must name the same set, read in the run's
 //! order.
 
-use pgdt_core::internal::BareNumber;
+use pgdt_core::internal::{BareNumber, BitString};
 
 use super::{Construct, Header, Refusal, RowOut, Tuple, Value, transcode};
 
 /// **A column a run's table declares**, as the DDL its pass holds declares
 /// it, in the order the server gives them: its name, whether it is generated,
-/// and its class for a bare number, which the crate above that reads types
-/// gives it. What a run's columns are founded over.
+/// and its class for a bare number and for a bit-string constant, which the
+/// crate above that reads types gives it. What a run's columns are founded
+/// over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclaredColumn {
     pub name: String,
     pub generated: bool,
     pub class: BareNumber,
+    pub bits: BitString,
 }
 
 /// The names a `COPY` of a table declaring `declared` lists: every column
@@ -35,14 +37,15 @@ pub(crate) fn listed(declared: &[DeclaredColumn]) -> Vec<String> {
     declared.iter().filter(|c| !c.generated).map(|c| c.name.clone()).collect()
 }
 
-/// The columns a run lists, and each one's class for a bare number.
+/// The columns a run lists, and each one's class for a bare number and for a
+/// bit-string constant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RunColumns {
     /// What a `COPY` of the table lists, in the order the run's first
     /// statement gives them.
     names: Vec<String>,
     /// One per name.
-    classes: Vec<BareNumber>,
+    classes: Vec<(BareNumber, BitString)>,
     /// The columns a statement naming none fills, in order, each with whether
     /// the run leaves it out: the table's declared columns, where the DDL
     /// declares the table its statements name, or with no DDL `column1` …
@@ -82,8 +85,9 @@ impl RunColumns {
     /// The columns of a run whose first statement has `header` and `first`
     /// as its first tuple, its table declaring `declared` where the DDL
     /// declares it, and that statement's layout. A column with no
-    /// declaration is a string's, a bare number in it written as the
-    /// constant the server makes of it; with no declaration and no column list, a
+    /// declaration is a string's, a bare number or a bit-string constant in
+    /// it written as the server's output of the constant it makes; with no
+    /// declaration and no column list, a
     /// position `first` holds `DEFAULT` in is left out.
     pub(crate) fn found(
         declared: Option<&[DeclaredColumn]>,
@@ -113,7 +117,8 @@ impl RunColumns {
         let mut classes = Vec::new();
         for (name, _) in targets.iter().filter(|(_, left_out)| !left_out) {
             let column = declared.and_then(|c| c.iter().find(|c| &c.name == name));
-            classes.push(column.map_or(BareNumber::Text, |c| c.class));
+            classes
+                .push(column.map_or((BareNumber::Text, BitString::Digits), |c| (c.class, c.bits)));
             names.push(name.clone());
         }
         let run = match positions {
@@ -158,7 +163,7 @@ impl RunColumns {
     /// identifier ([`BareNumber::Oid`]), which writes a negative one wrapped
     /// (`docs/design/decisions.md`, "D189").
     pub(crate) fn holds_oid(&self) -> bool {
-        self.classes.contains(&BareNumber::Oid)
+        self.classes.iter().any(|&(class, _)| class == BareNumber::Oid)
     }
 
     /// Append `tuple`, of a statement laid out as `layout`, to `out` as one
@@ -182,7 +187,8 @@ impl RunColumns {
                 return Err(Refusal { construct, at: field.span.start });
             }
         }
-        let columns = layout.from.iter().copied().zip(self.classes.iter().copied());
+        let columns =
+            layout.from.iter().zip(&self.classes).map(|(&at, &(class, bits))| (at, class, bits));
         transcode(tuple, columns, out, refused)
     }
 

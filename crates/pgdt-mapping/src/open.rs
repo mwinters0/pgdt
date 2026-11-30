@@ -5,7 +5,7 @@
 //! pass gathers it at ([`run_group_size`]) and what records its rows
 //! ([`OpenRun`]).
 
-use pgdt_codec::internal::{bare_number, counter_for};
+use pgdt_codec::internal::{bare_number, bit_string, counter_for};
 use pgdt_core::{BlockHeader, Result};
 use pgdt_dump::internal::{DeclaredColumn, RunFold};
 use pgdt_dump::{RunEnd, RunRow, RunStart, RunTuple, StatementEnd, Unwritten};
@@ -146,10 +146,10 @@ pub fn open(
 
 /// **What the `INSERT` run of `table` declares**, `table` qualified as the
 /// DDL's keys spell it: each of its columns as `metadata` declares it in
-/// `database`, classed for a bare number by its declared type, which the
-/// scanner founds the run's columns over at its first tuple
-/// (`pgdt_dump::ChunkEvents::declare_run`) — `None` where the DDL declares no
-/// such table.
+/// `database`, classed for a bare number and a bit-string constant by its
+/// declared type, which the scanner founds the run's columns over at its
+/// first tuple (`pgdt_dump::ChunkEvents::declare_run`) — `None` where the DDL
+/// declares no such table.
 pub fn open_run(
     table: &str,
     metadata: Option<&DumpMetadata>,
@@ -160,6 +160,7 @@ pub fn open_run(
         name: column.name.clone(),
         generated: column.generated,
         class: bare_number(&column.declared_type, &ddl.types),
+        bits: bit_string(&column.declared_type, &ddl.types),
     });
     Some(declared.collect())
 }

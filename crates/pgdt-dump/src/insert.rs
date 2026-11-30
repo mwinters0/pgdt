@@ -29,10 +29,10 @@
 //!
 //! [`transcode()`] writes a tuple's fields as `COPY` writes them: a string's
 //! value escaped as `COPY TO` escapes it, `NULL` as `\N`, a boolean as `t` or
-//! `f`, a bit string as its digits, and a bare number as the constant the
-//! server makes of it, assigned to its column as its [`BareNumber`] class
-//! says ([`number`]). The type's input function reads each, as it reads a
-//! `COPY` field.
+//! `f`, and a bare number or a bit-string constant as the constant the
+//! server makes of it, assigned to its column as its [`BareNumber`] or
+//! [`BitString`] class says ([`number`]). The type's input function reads
+//! each, as it reads a `COPY` field.
 //!
 //! [`StatementScan`] says where a statement ends, psql's `;`, for the
 //! scanner; the reader ends a run's statement by the same rule over the
@@ -44,6 +44,7 @@
 //! run's column order, as a `COPY` block of the table would hold them.
 //!
 //! [`BareNumber`]: pgdt_core::internal::BareNumber
+//! [`BitString`]: pgdt_core::internal::BitString
 
 use std::ops::Range;
 
@@ -69,7 +70,7 @@ pub(crate) use transcode::transcode;
 pub(crate) trait RowOut {
     /// **Whether it keeps a row**: `false` for a sink only checking what
     /// refuses one ([`Checking`]), for which the transcoder skips each
-    /// standard, dollar-quoted and bit string.
+    /// standard and dollar-quoted string and writes no bit string's digits.
     const KEEPS: bool = true;
 
     /// Append one byte.

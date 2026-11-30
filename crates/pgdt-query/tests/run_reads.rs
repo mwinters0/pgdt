@@ -338,6 +338,133 @@ async fn a_refused_bare_number_fails_a_read_of_its_field() {
     assert_eq!(strings.num_rows(), 3);
 }
 
+/// How much each `i32` offset buffer of `array` grows over its rows `rows`:
+/// a `Binary`'s or a `Utf8`'s bytes, a `List`'s or a `Map`'s elements and
+/// then its child's, a `Struct`'s children's and a dictionary's values'.
+fn offset_growth(array: &dyn Array, rows: std::ops::Range<usize>, out: &mut Vec<usize>) {
+    match array.data_type() {
+        DataType::Binary => {
+            let offsets = array.as_binary::<i32>().value_offsets();
+            out.push((offsets[rows.end] - offsets[rows.start]) as usize);
+        }
+        DataType::Utf8 => {
+            let offsets = array.as_string::<i32>().value_offsets();
+            out.push((offsets[rows.end] - offsets[rows.start]) as usize);
+        }
+        DataType::List(_) => {
+            let list = array.as_list::<i32>();
+            let offsets = list.value_offsets();
+            let elements = offsets[rows.start] as usize..offsets[rows.end] as usize;
+            out.push(elements.len());
+            offset_growth(list.values().as_ref(), elements, out);
+        }
+        DataType::Map(..) => {
+            let map = array.as_map();
+            let offsets = map.value_offsets();
+            let entries = offsets[rows.start] as usize..offsets[rows.end] as usize;
+            out.push(entries.len());
+            offset_growth(map.entries(), entries, out);
+        }
+        DataType::Struct(_) => {
+            for column in array.as_struct().columns() {
+                offset_growth(column.as_ref(), rows.clone(), out);
+            }
+        }
+        DataType::Dictionary(..) => {
+            let dictionary = array.as_any_dictionary();
+            for row in rows {
+                let key = dictionary.normalized_keys()[row];
+                offset_growth(dictionary.values().as_ref(), key..key + 1, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// **A row written from a tuple carries no offset-bounded value longer than
+/// its tuple**, the premise `OFFSET_CUT_BYTES` stands on for a run's rows
+/// (`docs/design/decisions.md`, "D164"): every form a written row grows by —
+/// an `X''` string, a bare number with an exponent or a sign, and a byte
+/// each spelling of a string doubles — assigned to a `bytea`, an array, an
+/// enum, a composite holding a `bytea`, a range over one and a multirange,
+/// is refused — as the server refuses it, or as a spelling this build does
+/// not read — or decodes to no more in any of its `i32` offset buffers than
+/// its token's bytes.
+#[tokio::test]
+async fn no_written_value_grows_an_offset_past_its_tuple() {
+    let types = [
+        ("bytea", "bytea"),
+        ("array", "integer[]"),
+        ("bytes", "bytea[]"),
+        ("enum", "public.mood"),
+        ("composite", "public.pair"),
+        ("range", "public.byterange"),
+        ("multirange", "int4multirange"),
+    ];
+    let forms = [
+        "X'41424344'",
+        "x'0'",
+        "B'0101'",
+        "1e9",
+        "-1",
+        "'\\\\\\\\'",
+        "E'\\\\\\\\'",
+        "U&'\\005C\\005C'",
+        "$$\\\\$$",
+        "'\t\t\n\r'",
+        "'\\x4142'",
+        "'{1,22}'",
+        "'{\"\\\\x41\",\"\\\\\\\\\"}'",
+        "'b'",
+        "'(\"\\\\x41\",1)'",
+        "'[\"\\\\x41\",\"\\\\x4142\")'",
+        "'{[1,22)}'",
+    ];
+    let mut text = String::from(
+        "CREATE TYPE public.mood AS ENUM (\n    'a',\n    'b'\n);\n\n\
+         CREATE TYPE public.pair AS (\n\tb bytea,\n\tn integer\n);\n\n\
+         CREATE TYPE public.byterange AS RANGE (\n    subtype = bytea\n);\n\n",
+    );
+    let mut tables = Vec::new();
+    for (name, declared) in types {
+        for (k, form) in forms.iter().enumerate() {
+            let table = format!("public.{name}_{k}");
+            text.push_str(&format!("CREATE TABLE {table} (\n    v {declared}\n);\n\n"));
+            tables.push((table, name, *form));
+        }
+    }
+    for (table, _, form) in &tables {
+        text.push_str(&format!("INSERT INTO {table} VALUES ({form});\n\n"));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let dump = written(dir.path(), &text).await;
+    let (mut refused, mut read) = (0, std::collections::BTreeSet::new());
+    for (name, kind, form) in tables {
+        let table = dump_table(&dump, &name);
+        let plan = table.plan(ReadOptions::default(), QueryOptions::default(), &arranged(1));
+        let plan = plan.unwrap_or_else(|error| panic!("{name} {form}: {error}"));
+        let mut stream = plan.in_file_order(8);
+        while let Some(batch) = stream.next().await {
+            let batch = match batch {
+                Ok(batch) => batch,
+                Err(Error::InsertFieldRefused { .. } | Error::FieldDecode { .. }) => {
+                    refused += 1;
+                    break;
+                }
+                Err(error) => panic!("{name} {form}: {error}"),
+            };
+            let column = batch.column(0);
+            let mut growth = Vec::new();
+            offset_growth(column.as_ref(), 0..batch.num_rows(), &mut growth);
+            assert!(!growth.is_empty(), "{name}: {:?} holds no offset", column.data_type());
+            assert!(growth.iter().all(|&g| g <= form.len()), "{name} {form}: {growth:?}");
+            read.insert(kind);
+        }
+    }
+    assert!(refused > 0, "none refused");
+    assert_eq!(read.len(), types.len(), "each type read a value: {read:?}");
+}
+
 /// **A token pausing inside a run resumes it with no gap or repeat**, the
 /// run entered again at the checkpoint before the pause, or its first
 /// statement where none is, and the tuples between passed by

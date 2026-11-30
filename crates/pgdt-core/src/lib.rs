@@ -1,13 +1,15 @@
 //! What every other `pgdt-*` crate reads and nothing else owns: the error
 //! type, the `introspect` hooks, the SQL identifier rule with a type name's
 //! canonical form, the `COPY` text format, a block's header, and a column's
-//! class for an `INSERT`'s bare number (`docs/design/decisions.md`, "D68").
+//! class for an `INSERT`'s bare number and bit-string constant
+//! (`docs/design/decisions.md`, "D68").
 //! The error type names no dependency's error; a dependency's is a cause it
 //! carries opaquely (D74).
 
 #![cfg_attr(not(feature = "introspect"), forbid(unsafe_code))]
 
 mod bare_number;
+mod bit_string;
 mod copy;
 mod error;
 mod header;
@@ -27,6 +29,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// past the API names the word.
 pub mod internal {
     pub use crate::bare_number::{BareNumber, NUMERIC_DSCALE_MAX, NUMERIC_INTEGER_DIGITS_MAX};
+    pub use crate::bit_string::BitString;
     pub use crate::copy::{
         MAX_COPY_DATA_DISPLAY, PRINTOUT_ESCAPED_BYTES, RawField, RawRow, RowSplit, Unescape,
         Unescaped, delimiters, hex_val, printout, printout_head, unescaped, validated_prefix,

@@ -238,7 +238,8 @@ fn a_data_entry_no_statement_follows_is_its_own_span() {
                 Event::RunStart(start) => {
                     let said = (declared && start.table == "empty").then(|| {
                         let class = pgdt_core::internal::BareNumber::Text;
-                        vec![DeclaredColumn { name: "id".into(), generated: false, class }]
+                        let bits = pgdt_core::internal::BitString::Digits;
+                        vec![DeclaredColumn { name: "id".into(), generated: false, class, bits }]
                     });
                     builder.on_run_start(*start);
                     scanner.declare_run(said);
@@ -335,7 +336,8 @@ fn a_run_s_tag_records_the_strings_it_opened_under() {
                 Event::RunStart(start) => {
                     let said = (start.table == "empty").then(|| {
                         let class = pgdt_core::internal::BareNumber::Text;
-                        vec![DeclaredColumn { name: "id".into(), generated: false, class }]
+                        let bits = pgdt_core::internal::BitString::Digits;
+                        vec![DeclaredColumn { name: "id".into(), generated: false, class, bits }]
                     });
                     builder.on_run_start(*start);
                     scanner.declare_run(said);

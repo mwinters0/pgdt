@@ -46,8 +46,10 @@ use crate::options::QueryOptions;
 /// this never carries an `i32` offset past `i32::MAX` — a decoded value, an
 /// element count or a child's bytes being no more than the text it is read
 /// from (`docs/design/decisions.md`, "D164"). A row written from an `INSERT`
-/// tuple can outgrow its tuple ([`RowBatcher::rows_written`]); that its
-/// offset-bounded values cannot pass [`LINE_BOUND`] is checked by nothing.
+/// tuple can outgrow its tuple ([`RowBatcher::rows_written`]), but none of
+/// its offset-bounded values outgrows the tuple, which is under
+/// [`LINE_BOUND`] (`tests/run_reads.rs`,
+/// `no_written_value_grows_an_offset_past_its_tuple`).
 ///
 /// **It is installed only where no cap already implies it**: a batch's text
 /// is within its span (`RowBatcher`'s `bytes_in_batch`), so a `max_bytes` or
