@@ -1,21 +1,17 @@
 # P8.15.1 — The probe's readings: notes
 
 Slice 8.15.1 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), row 15,
-after [`8.15`](roadmap-P8.15-probe-instrument-notes.md). **The instrument has
-landed; the readings remain**: one sitting of
+after [`8.15`](roadmap-P8.15-probe-instrument-notes.md). The instrument
+landed at `8fec6d01`; the readings are one sitting of
 
 ```sh
 cd scripts && uv run measure.py --figure parallel-scan-throughput
 ```
 
-at the commit carrying the instrument, re-taking the whole figure, folded into
-`measurements.md`, "What a second scan worker buys, and where the plain path
-stops", then the probe's margin and window set from its window table. The
-sitting runs past an hour (the last one's runs alone summed to 40 minutes,
-before three cold columns were added), so it launches detached per `CLAUDE.md`,
-"Long-running processes", handed off per `.claude/skills/gosub/handoff.md`.
-Every reading of the figure is re-keyed (below), so nothing of the
-`f1f2862c` sitting is reused.
+at that commit, re-taking the whole figure, folded into `measurements.md`,
+"What a second scan worker buys, and where the plain path stops", which holds
+every number below and what each is not attributed to; the probe's margin and
+window are set from its window table (below).
 
 ## What the instrument is
 
@@ -53,32 +49,80 @@ six read by `parse_windows`. A dry run renders every table.
 
 ## What would falsify what `8.15.2` expects
 
-Written before the sitting (`.claude/skills/evidence/SKILL.md`, "Before
-planning a slice whose deliverable is a reading"):
+Each criterion was written before the sitting
+(`.claude/skills/evidence/SKILL.md`, "Before planning a slice whose
+deliverable is a reading"); what the sitting read against it:
 
 - **The rate probe cannot decide a column** if, at every span the table reads,
-  its later-over-earlier p90 at a fixed width is not below the smallest gain a
-  doubling buys there in the same sitting — the warm `COPY` column's one to
-  two, the `INSERT` columns' on each device. No margin then separates a
-  width's noise from a step's gain at that span, and row 15's signal is
-  refuted for that column rather than tuned.
+  its later-over-earlier p90 at a fixed width is not below the smallest gain
+  a doubling buys there in the same sitting. **No column is refuted on its
+  own noise**: every column that gains — warm `COPY` from one to two, warm
+  `INSERT`, and the run cold on the NVMe and the SATA SSD — reads its widest
+  p90, at any width and span, below its smallest doubling gain. On the HDD no
+  doubling gains, so the question there is a margin clearing its noise.
 - **A drift along a pass reads as a widening's gain** where a span's p10 and
-  p90 sit unevenly about one; the margin must then clear the p90 as read, not
-  as a symmetric band, or a probe narrows where the drift runs the other way.
-- **The window is bounded by the windows a block holds**: at 24 workers a
-  3 GiB block is a few dozen windows (the table's count per rep says how
-  many). A span the noise demands longer than a block holds at the width it
-  probes cannot settle inside one block, which "the settled width carries
-  across the pass" must then answer.
-- **A device-bound column should read wider noise cold than warm** at the same
-  width. If the cold `COPY` columns read no wider than the warm one, what they
-  read is the parse's own variation, and the margin is set by the warm
-  columns.
+  p90 sit unevenly about one. **The upper tail is the wider** where the noise
+  is widest, on the HDD and warm `COPY` at four workers, so the margin clears
+  the p90 as read, not a band symmetric about one.
+- **The window is bounded by the windows a block holds**: at twenty-four
+  workers a 3 GiB block holds enough steady windows for three spans of four,
+  so a step narrower inside one block fits there and a step either way at
+  every narrower width.
+- **A device-bound column should read wider noise cold than warm.** It does
+  on the HDD and on the NVMe at two workers, not on the SATA SSD, whose
+  `COPY` column is the steadiest of any; and the widest of every column is
+  warm `COPY` at four workers, whose windows wander in level within a pass,
+  unattributed. So neither the warm nor the cold columns alone set the
+  margin: the widest as read does.
+
+## The margin and the window
+
+- **The window is four windows**, the widest span the table reads: every cold
+  column's p90 is at or near its narrowest there, the HDD's narrowing with
+  each span, and a block at the widest width holds three.
+- **The margin is the widest later-over-earlier p90 the window table reads at
+  spans of four, over every probed column and width** (`measurements.md`,
+  "What a second scan worker buys, and where the plain path stops", "What
+  the probe's windows read"): warm `COPY` at four workers. A wider span is
+  kept only where its rate over the narrower span's passes it.
+- **Under it the SATA SSD's run stays at one worker.** Its gain from one to two
+  lies under that margin and under the HDD run's own p90 at spans of four, so no
+  margin clearing the noise as read takes it, though the column's own noise
+  would; as the criteria have it, row 15's signal is refuted for that column,
+  not tuned. Under
+  "Decisions worth another look" in `STATUS.md`.
+
+## What `8.15.2` inherits
+
+- **A window's rate ranks the widths as the pass's wall clock does** in every
+  probed column, so the probe measures what it decides.
+- **A block's opening window reads slow on a warm `COPY` block**, and on it at
+  two workers the windows after it read below their rep's median for several
+  more (read off `raw.json`'s windows; no table renders it). A run's opening
+  window reads at its rep's level. Whether the probe discounts more than the
+  opening window is `8.15.2`'s.
+- **No window has been read at one worker**: a serial rep says none, so the
+  probe's first step, two against one, is set against noise read at two.
+- **Warm, a run read at twenty-four workers is faster than the NVMe's floor**,
+  and at four, the optimization baseline, well under it: `KD9`'s residual, a
+  run's cost a byte, is a property of the count an allocation affords.
+- **Four readers draw a `COPY` block off the NVMe faster than one `dd`**, a
+  step to two losing before four gains, so a doubling probe holds a plain
+  `COPY` block at one there; the floor is one sequential reader's.
+
+## The sitting
+
+`runs/parallel-scan-throughput-p8.15.1-20261130-1649/` (its log, wrapper and
+`HANDOFF.md`), its tables and `raw.json`, every rep's windows among them, in
+`runs/measure-20261130T164938/`. Exit 0: 310 reps, every one passed the
+contention gate, none discarded, censored or killed, every probed rep's
+windows held to its `--jobs`, every `parse` row running the readers it
+asked for, and every provider cell answering one digest.
 
 ## Negative results
 
-- **No figure is re-taken here**: a figure is taken from a commit, never from
-  a tree carrying its own uncommitted apparatus.
-- **`measurements.md`'s "no plain `COPY` split has been read on" the HDD stays
-  true until the sitting**, whose cold HDD `COPY` column reads one; the fold-in
-  amends it.
+- **No crate code moved**: the `KD9` marker's text alone, to what the sitting
+  read.
+- **No span longer than four is rendered** (`PROBE_SPANS`), so whether a
+  longer window narrows the HDD's noise under the SATA SSD's gain is unread
+  by any table.

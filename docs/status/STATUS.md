@@ -154,7 +154,7 @@ holds each row's contract.
 - [x] **8.15** The probe's measurement: `interior/width.rs`'s `Probe`, handed each window the interior split dispatches — a `COPY` block's and an `INSERT` run's, timed from its cut to its fold, its bytes what it carried the block forward — measuring and never steering, a `debug` event a window under `pgdt::probe`, which `PGDT_LOG` raises (D200); held by tests, no reading taken — [notes](../design/roadmap-P8.15-probe-instrument-notes.md)
 - [x] **8.21** A bit-string constant assigned as the server assigns it (`KD205`, struck): an `X''` or `B''` string a refused field in a column no assignment cast from `bit` reaches, or holding a digit `bit_in` refuses, as a bare number is (`BitString`, `bit_string`, I103; the P8 spec's row 21), `KD192` and `KD185` widened; every form a written row grows by held to `OFFSET_CUT_BYTES`' premise in each offset-bounded type by a test — [notes](../design/roadmap-P8.21-bit-string-notes.md)
 - [x] **8.22** `information_schema`'s domains read as their base types (`KD206`): the five resolved wherever a declared type is (`INFORMATION_SCHEMA`, behind the dump's own list in `find_type`), their collation with them, a column of one typed as its base and classing a bare number and a bit-string constant as its base does (cache-format bump); an invariant for their definitions and `pg_dump`'s skipping the schema (I104); `KD206` rewritten to an extension's undeclared domain (the P8 spec's row 22) — [notes](../design/roadmap-P8.22-information-schema-notes.md)
-- [ ] **8.15.1** The probe's readings: the harness keeping each `parse` rep's windows under `PGDT_LOG`, then each window's rate at a fixed width read warm and cold on the NVMe, the SATA SSD and the HDD, `INSERT` and `COPY`, the probe's margin and window set from them; the readings on the maintainer's quiet machine. **Landed**: the instrument — every plain `parse` leg of `parallel-scan-throughput` run under `PGDT_LOG=pgdt::probe=debug`, each rep's windows kept and held to its `--jobs`, a cold `COPY` `parse` column on each device beside its floor, and the window table, each block's opening and closing windows set apart and its steps read later over earlier at p10 and p90. **Remaining**: the sitting, and the margin and window set from it — [notes](../design/roadmap-P8.15.1-probe-readings-notes.md)
+- [x] **8.15.1** The probe's readings: every plain `parse` leg of `parallel-scan-throughput` run under `PGDT_LOG=pgdt::probe=debug`, each rep's windows kept and held to its `--jobs`, a cold `COPY` `parse` column on each device beside its floor, and the window table, each block's opening and closing windows set apart and its steps read later over earlier at p10 and p90; the figure taken at `8fec6d01` and folded into [`measurements.md`](../design/measurements.md), "What a second scan worker buys, and where the plain path stops"; the probe's window four windows and its margin the widest p90 the table reads at that span, under which the SATA SSD's run stays at one worker — [notes](../design/roadmap-P8.15.1-probe-readings-notes.md)
 - [ ] **8.15.2** What a parse that states no `--jobs` reads a block at, narrowing `KD9` to a run's cost a byte: a plain source recommending a ceiling, the CPU quota the budget affords, that the mapping pass's interior split probes up to from one under `8.15.1`'s margin and window, a window read wider kept only where its rate rises past the margin, the readers above the width parked (D162), the width carried across the pass and probed a step either way; a compressed source keeping D2's count and a query's replay the floor; held by tests over injected read delays, the parallel map held to the serial one
 - [ ] **8.15.3** A parse saying what the probe chose: the ceiling on its `scan arrangement` line, the widths settled in its closing status, and the manual's and `--jobs` help's account of an unstated `--jobs` over a plain file (the P8 spec's row 15)
 - [ ] **8.20** An unstated `--jobs` read on every device: `parallel-scan-throughput` given a row stating no `--jobs` in every `parse` column, warm and cold on the NVMe, the SATA SSD and the HDD, each cell held to its column's best stated row, `KD9`'s narrowing read off it; on the maintainer's quiet machine
@@ -188,4 +188,21 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`8.15.1`: the probe's margin clears every column's noise, so the SATA SSD's
+  run stays at one worker.** The call: `8.15.2`'s window is four windows and
+  its margin the widest later-over-earlier p90 the window table reads at that
+  span over every probed column and width, warm `COPY` at four workers
+  ([`roadmap-P8.15.1-probe-readings-notes.md`](../design/roadmap-P8.15.1-probe-readings-notes.md),
+  "The margin and the window"). Why: the criteria written before the sitting
+  have a margin clear the p90 as read, and neither the warm nor the cold
+  columns read uniformly the wider; no column's own noise refutes the rate
+  probe. What reconsidering changes: the SATA SSD's run gains less from one
+  worker to two than that margin, and than the HDD run's own p90 at spans of
+  four, so under it a parse stating no `--jobs` reads that run serially where
+  four workers gain on it. A margin under the HDD's p90 takes that gain and
+  lets the HDD widen on noise for a probe's window; a longer window at narrow
+  widths, which `PROBE_SPANS` does not render, is what would say whether the
+  HDD's noise narrows under the gain; a margin per width or read off the
+  pass's own noise is a different mechanism from row 15's one constant.
 

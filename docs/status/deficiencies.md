@@ -103,7 +103,7 @@ than reading as a phase nobody has sliced.
 - **KD9** — an `INSERT` run costs a mapping pass an order of magnitude more
   than a `COPY` scan warm and most of a cold NVMe read's time, read on one
   reader, the one a plain file's unstated `--jobs` gives it (D2), though its
-  pieces gain on several up to eight readers, the most a reading has seated,
+  pieces gain on several up to twenty-four, the most a reading has seated,
   and four lose to one on the HDD (`parallel-scan-throughput`).
   **(b) owned by P8**: 8.15.2 decides what an unstated `--jobs` reads a run
   at and 8.20 reads it on every device, leaving a run's cost a byte.

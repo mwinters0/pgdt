@@ -10,8 +10,8 @@ cd scripts && uv run measure.py --figure parallel-scan-throughput
 at that commit, re-taking the whole figure — the warm `INSERT` column past
 four on `8.18`'s pool among the rest, and the new cold columns beside their
 floors — folded into `measurements.md`, "What a second scan worker buys, and
-where the plain path stops", which holds every number and what each is not
-attributed to.
+where the plain path stops", which publishes `8.15.1`'s re-take since; this
+sitting's numbers are its tables in `runs/measure-20261128T214153/`.
 
 ## What would falsify what `8.15` expects
 

@@ -4,7 +4,7 @@ Slice 8.7.6 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), row 7's
 instrument and readings. The instrument landed at `fb49e29e`; the readings
 are `parallel-scan-throughput`'s sitting at that commit, its tables in the
 run directory below; `measurements.md`, "What a second scan worker buys, and
-where the plain path stops", publishes `8.17`'s re-take, which sets the few
+where the plain path stops", publishes `8.15.1`'s re-take, which sets the few
 of this sitting's rows it compares beside its own.
 
 ## What `8.15` inherits
