@@ -1,5 +1,6 @@
 """Reading what a timed run printed: bash's `time`, the resident-set wrapper, the instruction
-counter, an instrument build's report, the OOM killer's verdict, criterion's estimates."""
+counter, an instrument build's report, the probe's windows, the OOM killer's verdict, criterion's
+estimates."""
 
 from __future__ import annotations
 
@@ -267,6 +268,46 @@ def parse_query_notes(text: str) -> dict[str, str]:
     elif NO_ROWS_RE.search(text):
         out["rows_returned"] = "0"
     return out
+
+#: The environment a probed leg runs under (`RunSpec.env`): `PGDT_LOG` raising
+#: the probe's target to `debug` and nothing else, so the run says one `scan
+#: window` line a window its interior split dispatched
+#: (`docs/design/decisions.md`, "D200").
+PROBE_ENV = "PGDT_LOG=pgdt::probe=debug"
+
+#: One window's event (`pgdt_mapping`'s `interior/width.rs`, `Probe::window`),
+#: its fields read off what follows the message, past any span prefix.
+PROBE_WINDOW_RE = re.compile(r"^.*\bDEBUG\b.*?\bscan window\b(.*)$", re.MULTILINE)
+
+PROBE_FIELD_RE = re.compile(r'\b([a-z]+)=("[^"]*"|\S+)')
+
+#: Each field a window's event carries, and how its value reads.
+PROBE_FIELDS = {
+    "shape": str,
+    "width": int,
+    "pieces": int,
+    "bytes": int,
+    "nanos": int,
+    "closes": lambda v: {"true": True, "false": False}[v],
+}
+
+
+def parse_windows(text: str) -> list[dict]:
+    """Every window the probe measured, in the order the run said them: its
+    `shape`, `width`, `pieces`, `bytes`, `nanos` and `closes`.
+
+    `[]` where the run said none — a serial pass, or a leg not run under
+    `PROBE_ENV`. **A line missing a field is refused**, not skipped: the event
+    changed shape, and a table reading the rest would describe fewer windows
+    than the run measured."""
+    windows = []
+    for match in PROBE_WINDOW_RE.finditer(text):
+        fields = {k: v.strip('"') for k, v in PROBE_FIELD_RE.findall(match.group(1))}
+        missing = [name for name in PROBE_FIELDS if name not in fields]
+        if missing:
+            raise ValueError(f"a `scan window` line lacks {missing}: {match.group(0)!r}")
+        windows.append({name: read(fields[name]) for name, read in PROBE_FIELDS.items()})
+    return windows
 
 #: Where `peak-rss` is mounted in every container: the resident-set
 #: instrument, a workspace crate (`crates/peak-rss/src/main.rs` says what it reads and

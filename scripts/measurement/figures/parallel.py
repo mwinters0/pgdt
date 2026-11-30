@@ -3,6 +3,7 @@ worker count."""
 
 from __future__ import annotations
 
+import math
 from typing import Mapping
 from typing import Sequence
 from typing import TYPE_CHECKING
@@ -12,6 +13,7 @@ import generate_perf_data as perf
 from measurement import formatting
 from measurement import gating
 from measurement import memory_model
+from measurement import parsing
 from measurement import runspec
 from measurement import shapes
 from measurement import staging
@@ -147,6 +149,12 @@ PARALLEL_WARM_LEGS: tuple[tuple[str, str, str], ...] = (*PARALLEL_LEGS, PARALLEL
 #: default splitting a run would reach (`roadmap-P8-inserts.md`, "Slices",
 #: row 17). The provider's cache is built ahead of the sweep
 #: (`PARALLEL_SCAN_PREBUILT`); a `parse` reads the dump alone.
+#:
+#: **A `COPY` block's `parse` is read cold on every device for the probe's
+#: windows, not for a gain**: it is past every device's floor at one worker,
+#: so what its column reads is what a width's windows vary by on a
+#: device-bound read, the noise the probe's margin must beat there
+#: (`roadmap-P8-inserts.md`, "Slices", row 15).
 PARALLEL_COLD_LEGS: tuple[tuple[str, str, str, str], ...] = (
     (
         "control",
@@ -154,10 +162,29 @@ PARALLEL_COLD_LEGS: tuple[tuple[str, str, str, str], ...] = (
         "Plain, typed provider scan, cold on the NVMe",
         "cold-nvme-parallel",
     ),
+    ("control", "parse", "Plain, `parse`, cold on the NVMe", "cold-nvme-parallel"),
     ("insert_run", "parse", "`INSERT` run, `parse`, cold on the NVMe", "cold-nvme-parallel"),
+    ("control", "parse", "Plain, `parse`, cold on the SATA SSD", "cold-parallel"),
     ("insert_run", "parse", "`INSERT` run, `parse`, cold on the SATA SSD", "cold-parallel"),
+    ("control", "parse", "Plain, `parse`, cold on the HDD", "cold-hdd-parallel"),
     ("insert_run", "parse", "`INSERT` run, `parse`, cold on the HDD", "cold-hdd-parallel"),
 )
+
+#: The inputs whose `parse` legs run under `parsing.PROBE_ENV`, every rep's
+#: windows kept (`Session.windows`): **the plain ones, the probe steering a
+#: plain source alone** (`roadmap-P8-inserts.md`, "Slices", row 15). A `.xz`
+#: leg runs without it, its windows being no constant's evidence.
+PROBED_INPUTS: tuple[str, ...] = ("control", "insert_run")
+
+#: The shape each probed input's windows carry (`Probe`'s `Shape`): a
+#: `COPY` block's rows, or an `INSERT` run's tuples.
+PROBED_SHAPES: dict[str, str] = {"control": "rows", "insert_run": "run"}
+
+#: How many consecutive windows the window table reads a rate over, the
+#: spans a step's mean could be taken across: each is set against the span
+#: before it at the same width, so what a cell reads is how far two spans
+#: of one width differ, the margin a wider span must clear.
+PROBE_SPANS: tuple[int, ...] = (1, 2, 4)
 
 #: The regime every warm column is read in.
 WARM = "warm-parallel"
@@ -197,8 +224,14 @@ def _unit(family: str) -> str:
 def _parallel_specs() -> list[runspec.RunSpec]:
     def spec(inp: str, family: str, label: str, regime: str, jobs: int) -> runspec.RunSpec:
         binary = "dfcli" if family.startswith(shapes.PARALLEL_SCAN) else "pgdt"
+        probed = family == "parse" and inp in PROBED_INPUTS
         return runspec.RunSpec(
-            binary, inp, f"{family}-jobs-{jobs}", regime, f"{label}, {jobs}{_unit(family)}"
+            binary,
+            inp,
+            f"{family}-jobs-{jobs}",
+            regime,
+            f"{label}, {jobs}{_unit(family)}",
+            env=parsing.PROBE_ENV if probed else None,
         )
 
     return [
@@ -238,6 +271,130 @@ def parse_reader_problems(
     return bad
 
 
+def probe_problems(
+    specs: Sequence[runspec.RunSpec], windows: Mapping[str, Sequence[Sequence[Mapping]]]
+) -> list[str]:
+    """Why a probed `parse` leg's windows are not the instrument its table
+    reads, keyed by each spec's `RunSpec.key`.
+
+    **Every rep of a leg above one worker must say windows, each at the
+    width its `--jobs` states and of its input's shape**, the probe measuring
+    and never steering at a stated count; **a one-worker rep must say
+    none**, a serial pass cutting no window. A rep with none above one is the
+    environment not reaching the run, or no block cut; a window at another
+    width is a probe steering, or a row labelled with a count it did not
+    run."""
+    bad = []
+    for spec in specs:
+        if spec.env != parsing.PROBE_ENV:
+            continue
+        jobs = int(spec.command.rpartition("-jobs-")[2])
+        reps = windows.get(spec.key(FIGURE))
+        if not reps:
+            bad.append(f"{spec.label}: no rep's windows were kept")
+            continue
+        for i, rep in enumerate(reps, 1):
+            if jobs == shapes.PARALLEL_BASELINE:
+                if rep:
+                    bad.append(f"{spec.label}, rep {i}: a serial pass said {len(rep)} windows")
+                continue
+            if not rep:
+                bad.append(f"{spec.label}, rep {i}: said no window")
+            widths = {w["width"] for w in rep} - {jobs}
+            if widths:
+                bad.append(f"{spec.label}, rep {i}: windows at widths {sorted(widths)}")
+            shapes_said = {w["shape"] for w in rep} - {PROBED_SHAPES[spec.input]}
+            if shapes_said:
+                bad.append(f"{spec.label}, rep {i}: windows of shape {sorted(shapes_said)}")
+    return bad
+
+
+def _quantile(values: Sequence[float], p: float) -> float:
+    """The nearest-rank `p` quantile: a value the readings hold, never an
+    interpolation between two."""
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(p * len(ordered)) - 1)]
+
+
+def window_rows(label: str, width: int, reps: Sequence[Sequence[Mapping]]) -> list[str]:
+    """One row of the window table: a probed leg's windows at one width,
+    every rep's pooled.
+
+    **A window holding its block's end is counted and set apart**: its last
+    pieces read past the end and its bytes stop there, so its rate is not the
+    width's alone. **Each
+    rep's rates are read against that rep's own median** before they are
+    pooled, so a level one rep holds throughout — a machine state, a page
+    cache warming — is no dispersion between windows. A span's rate is its
+    bytes over its time, as a probe reading `k` windows would take it, and
+    each span is set against the span before it in the same rep, the larger
+    over the smaller."""
+    open_windows, closing = [], 0
+    within: list[float] = []
+    steps: dict[int, list[float]] = {k: [] for k in PROBE_SPANS}
+    for rep in reps:
+        kept = [w for w in rep if not w["closes"]]
+        closing += len(rep) - len(kept)
+        open_windows += kept
+        rates = [w["bytes"] / w["nanos"] for w in kept if w["nanos"] > 0]
+        if rates:
+            mid = formatting.median(rates)
+            within += [r / mid for r in rates]
+        for k in PROBE_SPANS:
+            spans = [kept[i : i + k] for i in range(0, len(kept) - k + 1, k)]
+            span_rates = [
+                sum(w["bytes"] for w in span) / sum(w["nanos"] for w in span)
+                for span in spans
+                if sum(w["nanos"] for w in span) > 0
+            ]
+            steps[k] += [max(a, b) / min(a, b) for a, b in zip(span_rates, span_rates[1:]) if min(a, b) > 0]
+    if not open_windows:
+        return [label, str(width), f"0 (+{closing} closing)", "—", "—", "—", *("—" for _ in PROBE_SPANS)]
+    nbytes = formatting.median([w["bytes"] for w in open_windows])
+    nanos = formatting.median([w["nanos"] for w in open_windows])
+    rate = formatting.median([w["bytes"] / w["nanos"] for w in open_windows if w["nanos"] > 0])
+    return [
+        label,
+        str(width),
+        f"{len(open_windows)} (+{closing} closing)",
+        f"{formatting._fmt_bytes(int(nbytes))} in {nanos / 1e6:.2f} ms",
+        f"~{rate * 1e3:.0f} MB/s",
+        f"{_quantile(within, 0.1):.2f}–{_quantile(within, 0.9):.2f}",
+        *(
+            f"{_quantile(steps[k], 0.9):.2f}× ({len(steps[k])})" if steps[k] else "—"
+            for k in PROBE_SPANS
+        ),
+    ]
+
+
+def window_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
+    """**What each probed leg's windows read at a fixed width**, warm and cold
+    on each device: the instrument the probe's margin and window are read off
+    (`roadmap-P8-inserts.md`, "Slices", row 15), a row a column and width
+    above one."""
+    rows = []
+    for spec in specs:
+        if spec.env != parsing.PROBE_ENV:
+            continue
+        jobs = int(spec.command.rpartition("-jobs-")[2])
+        if jobs == shapes.PARALLEL_BASELINE:
+            continue
+        label = spec.label.rpartition(", ")[0]
+        rows.append(window_rows(label, jobs, session.windows.get(spec.key(FIGURE), [])))
+    return formatting.md_table(
+        [
+            "Probed column",
+            "Width",
+            "Windows",
+            "Median window",
+            "Median rate",
+            "Within a rep, p10–p90",
+            *(f"Adjacent spans of {k}, p90" for k in PROBE_SPANS),
+        ],
+        rows,
+    )
+
+
 def parallel_answer_problems(reported: Mapping[str, Mapping[str, str]]) -> list[str]:
     """Why `parallel-scan-throughput`'s provider legs, or `release-profile`'s
     `PARALLEL_SCAN` row across its builds, do not price one answer, keyed by
@@ -260,9 +417,10 @@ def parallel_answer_problems(reported: Mapping[str, Mapping[str, str]]) -> list[
 
 def run_parallel_scan_throughput(session: Session) -> str:
     """Wall clock against the worker count, over five warm legs of two 3.00 GiB
-    plaintexts and four cold ones, each cold one beside its device's `dd`
+    plaintexts and seven cold ones, each cold one beside its device's `dd`
     floor: `pgdt parse` at each `--jobs`, and the provider's typed scan at each
-    `target_partitions`.
+    `target_partitions`; and each plain `parse` leg's windows, as its probe
+    measured them at each fixed width (`window_table`).
 
     **Every cell is read against the one-job cell of its own leg**, which is
     both the figure's content — what the second worker through the twenty-fourth
@@ -300,6 +458,9 @@ def run_parallel_scan_throughput(session: Session) -> str:
     problems = parse_reader_problems(specs, session.reported)
     if problems:
         raise RuntimeError(f"{figure} states readers its runs did not run: " + "; ".join(problems))
+    problems = probe_problems(specs, session.windows)
+    if problems:
+        raise RuntimeError(f"{figure}'s windows are not its probe's: " + "; ".join(problems))
 
     by_leg: dict[tuple[str, str, str], dict[int, list[float]]] = {}
     for spec in specs:
@@ -406,12 +567,15 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "looks for it — but the cold one below — so its reading carries decoding that cache "
         "whole, statistics included, and no mapping pass, and its filter rules out no row "
         "group.\n\n"
-        "**The last four columns are read cold off a device**, at "
+        f"**The last {len(PARALLEL_COLD_LEGS)} columns are read cold off a device**, at "
         f"{', '.join(map(str, PARALLEL_COLD_JOBS))} workers: the plain typed provider scan "
         "and the `INSERT` `parse` off the NVMe (`cold-nvme-parallel`), the legs the regime "
         "test admits there (\"Scan throughput by input shape\"); the `INSERT` `parse` off "
         "the SATA SSD (`cold-parallel`), which the test admits too; and off the HDD "
-        "(`cold-hdd-parallel`), where a split's seeks could lose to one reader. Each row is "
+        "(`cold-hdd-parallel`), where a split's seeks could lose to one reader. A `COPY` "
+        "block's `parse` is read off each device too, though past every floor at one "
+        "worker, for its windows rather than a gain: on a device-bound read they are the "
+        "noise the probe's margin must beat (below). Each row is "
         "read against its own column's one-worker row, and each column against its device's "
         "floor, the table below the first: `dd` over the same file on the same device in "
         "this sitting. The page cache is dropped before every rep, a floor's included. The "
@@ -427,7 +591,37 @@ def run_parallel_scan_throughput(session: Session) -> str:
         '(`docs/design/decisions.md`, "I/O, memory and parallelism"), so a smaller '
         "budget would hold the widest `.xz` rows below the twenty-four they are labelled.\n"
     )
-    return table + "\n\n" + floors + notes + "\n" + prose._per_rep(figure, session, specs)
+    return (
+        table
+        + "\n\n"
+        + floors
+        + notes
+        + _window_note()
+        + window_table(session, specs)
+        + "\n\n"
+        + prose._per_rep(figure, session, specs)
+    )
+
+
+def _window_note() -> str:
+    """What the window table reads, ahead of it."""
+    spans = ", ".join(map(str, PROBE_SPANS))
+    return (
+        "\n**What the probe measured of each window**, on every plain `parse` leg: each runs "
+        f"under `{parsing.PROBE_ENV}`, so every window its interior split dispatched says "
+        "one `scan window` line — its width, its bytes and how long it took from its cut to "
+        'its last piece folded (`docs/design/decisions.md`, "D200") — and the harness '
+        "keeps every rep's. At a stated `--jobs` the probe measures and never steers, so "
+        "every window of a row is read at its count, and every run was held to that, a "
+        "serial rep saying none. A window holding its block's end reads past it, so it "
+        "is counted and set apart. *Within a rep* is each window's rate against its rep's "
+        "own median, pooled over the reps: the dispersion between windows at one width, "
+        "a level a whole rep holds excluded. *Adjacent spans of k* reads a rep's windows "
+        f"k at a time, k one of {spans}, each span's rate its bytes over its time, and "
+        "sets each span against the one before it, the larger over the smaller: the p90 "
+        "of how far two spans of one width differ, with how many pairs it is over, which "
+        "a step's rate must clear to be read as a width's.\n\n"
+    )
 
 
 def _reader_note() -> str:

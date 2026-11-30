@@ -149,6 +149,14 @@ class Session:
         self._instrument_reports = 0
         #: The report the last run wrote, or `{}` where the leg declared none.
         self._last_instrument: dict[str, str] = {}
+        #: The windows the probe measured, **one list per rep**, under the same
+        #: keys as `rss`, for each leg run under `parsing.PROBE_ENV`: `instrument`'s
+        #: shape, a rep's windows being readings rather than a fact alike
+        #: across reps, and a rep that said none — a serial one — kept as an
+        #: empty list, so a rep's windows stay beside its reading.
+        self.windows: dict[str, list[list[dict]]] = {}
+        #: The windows the last run said (`parsing.parse_windows`).
+        self._last_windows: list[dict] = []
         #: How many of each key's reps the kernel OOM-killed. A censored
         #: reading: it is in neither `readings` nor `rss`, because the peak it
         #: reports is a bound the process never got past rather than the peak
@@ -464,6 +472,7 @@ class Session:
     def time_run(self, spec: RunSpec) -> float:
         self._last_killed = False
         self._last_instrument = {}
+        self._last_windows = []
         dump = self.input_path(spec.input, spec.regime)
         script = with_allowance(shapes._script(spec.command), spec)
         counted = self.counted(spec)
@@ -579,6 +588,7 @@ class Session:
             fig = register.EVERY_BY_ID.get(self.figure_id)
             stand_in = fig.stand_in(spec, digest) if fig and fig.stand_in else None
             self._last_stdout = dict(stand_in.reported) if stand_in else {}
+            self._last_windows = [dict(w) for w in stand_in.windows] if stand_in else []
             if spec.instrument:
                 # A stand-in report, so a dry run reaches whatever an
                 # attribution computes from these rather than stopping at the
@@ -698,6 +708,7 @@ class Session:
         }
         if report_path is not None:
             self._last_instrument = self._read_instrument(spec, report_path)
+        self._last_windows = parsing.parse_windows(proc.stderr)
         telemetry = contention.counter_delta(before, after)
         telemetry.update(self.sampler.window(mono_start, mono_end))
         self.records.append(
@@ -840,6 +851,8 @@ class Session:
                     self.instrument.setdefault(spec.key(figure), []).append(
                         self._last_instrument
                     )
+                if spec.env == parsing.PROBE_ENV:
+                    self.windows.setdefault(spec.key(figure), []).append(self._last_windows)
 
     def take(self, spec: RunSpec, rep: int) -> float:
         """One reading, retaken while the machine says it was contended.
@@ -977,11 +990,11 @@ class Session:
         carries no RSS wrapper" and an empty one means "every rep of it was
         killed", which is the distinction `sweep` opens the key to preserve.
 
-        The other two channels are deliberately not copied. `reported` and
-        `instrument` are read by the run function of the figure that *declared*
-        them — `RunSpec.instrument` is a declaration of what the harness must
-        find, not a property of the run — and no republished spec is such a
-        leg, which a test holds. Copying them would hand a borrower a report it
+        The other three channels are deliberately not copied. `reported`,
+        `instrument` and `windows` are read by the run function of the figure
+        that *declared* them — `RunSpec.instrument` and `parsing.PROBE_ENV` are
+        declarations of what the harness must find, not properties of the run —
+        and no republished spec is such a leg, which a test holds. Copying them would hand a borrower a report it
         never asked the harness to look for."""
         got = []
         for spec in shared.republished:

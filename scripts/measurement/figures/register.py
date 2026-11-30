@@ -706,6 +706,9 @@ FIGURES: list[declaration.Figure] = [
             # Its `INSERT` legs read a run, in pieces above one worker.
             *declaration.INSERT_RUN,
             "scripts/generate_insert_run_bench.py",
+            # Its plain `parse` legs' windows are the probe's event, read
+            # through the status output's filter (`crates/pgdt/src/`).
+            "crates/pgdt-mapping/src/interior/width.rs",
             # Its provider legs read a data-level cache (`CACHED_QUERY`), and
             # prune by its statistics under their filter.
             *declaration.CACHE,
@@ -718,10 +721,10 @@ FIGURES: list[declaration.Figure] = [
         # cell is read across them; each cold leg is swept beside its input's
         # warm one (`staging.split_specs`).
         warm_groups=(("control", "control_xz"), ("insert_run",)),
-        # The SATA SSD's cold leg reads the input cache in place.
-        cold_inputs=("insert_run",),
+        # The SATA SSD's cold legs read the input cache in place.
+        cold_inputs=("control", "insert_run"),
         nvme_inputs=("control", "insert_run"),
-        hdd_inputs=("insert_run",),
+        hdd_inputs=("control", "insert_run"),
         memory=shapes.PARALLEL_MEMORY,
     ),
     # The parallel scan's *memory* claim: one stated number bounds the read

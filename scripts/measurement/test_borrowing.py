@@ -6,6 +6,7 @@ import unittest
 import unittest.mock
 
 from measurement import borrowing
+from measurement import parsing
 from measurement import runspec
 from measurement import test_support
 from measurement import timing
@@ -167,18 +168,20 @@ class BorrowGraph(unittest.TestCase):
         self.assertEqual(session.rss[source.key("allocator")], [])
 
     def test_no_republished_spec_is_an_instrument_leg(self):
-        """Why `borrow` copies two channels and not four.
+        """Why `borrow` copies two channels and not five.
 
-        `reported` and `instrument` are read by the figure that *declared* the
-        leg, and `RunSpec.instrument` is that declaration rather than a
-        property of the run. A borrow that carried them would hand a borrower a
-        report it never asked the harness to find — sound only while no shared
-        spec is such a leg, which is what this holds."""
+        `reported`, `instrument` and `windows` are read by the figure that
+        *declared* the leg, and `RunSpec.instrument` and `parsing.PROBE_ENV`
+        are that declaration rather than properties of the run. A borrow that
+        carried them would hand a borrower a report it never asked the harness
+        to find — sound only while no shared spec is such a leg, which is what
+        this holds."""
         for fig in register.EVERY_FIGURE:
             for shared in fig.shares:
                 for spec in shared.republished:
                     with self.subTest(figure=fig.id, spec=spec.key(shared.source)):
                         self.assertFalse(spec.instrument)
+                        self.assertNotEqual(spec.env, parsing.PROBE_ENV)
 
     def test_an_unsatisfied_borrow_names_the_whole_closure(self):
         note = borrowing.share_readings(self._session(), "allocator")

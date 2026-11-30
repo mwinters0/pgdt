@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from measurement import config
 from measurement import gzip_charge
 from measurement import inputs
+from measurement import parsing
 from measurement import shapes
 from measurement.figures.declaration import StandIn
 
@@ -56,13 +57,13 @@ def parallel_scan(spec: RunSpec, digest: bytes) -> StandIn:
     """One answer for every provider leg (`PARALLEL_SCAN`, whose prefix the
     prebuilt family's shares), which `parallel_answer_problems` refuses
     otherwise; and for a `parse` leg, the readers `PARSE_READER_CAP` says its
-    leader ran short of the count, which `parse_reader_problems` holds it to."""
+    leader ran short of the count, which `parse_reader_problems` holds it to,
+    and a probed one's windows (`_windows`)."""
     if spec.command.startswith("parse-jobs-"):
         jobs = int(spec.command.rpartition("-")[2])
         cap = shapes.PARSE_READER_CAP.get(spec.input, jobs)
-        if cap >= jobs:
-            return NOTHING
-        return StandIn({"arranged_jobs": str(cap), "arranged_asked": str(jobs)})
+        said = {} if cap >= jobs else {"arranged_jobs": str(cap), "arranged_asked": str(jobs)}
+        return StandIn(said, windows=_windows(spec, jobs, digest))
     if not spec.command.startswith(shapes.PARALLEL_SCAN):
         return NOTHING
     return StandIn(
@@ -72,6 +73,28 @@ def parallel_scan(spec: RunSpec, digest: bytes) -> StandIn:
             "result_digest": hashlib.sha256(shapes.PARALLEL_SCAN_SQL.encode()).hexdigest(),
         }
     )
+
+
+def _windows(spec: RunSpec, jobs: int, digest: bytes) -> list[dict]:
+    """A probed leg's windows above one worker, at the width it states and
+    its input's shape, the last holding its block's end, their times varied
+    by the rep: what `probe_problems` holds a run to and the window table
+    reads. None for a serial rep or a leg not run under `PROBE_ENV`."""
+    if spec.env != parsing.PROBE_ENV or jobs == shapes.PARALLEL_BASELINE:
+        return []
+    shape = "run" if spec.input == "insert_run" else "rows"
+    piece = 8 * config.MIB
+    return [
+        {
+            "shape": shape,
+            "width": jobs,
+            "pieces": jobs,
+            "bytes": jobs * piece,
+            "nanos": jobs * piece // 2 + digest[i % len(digest)] * 10_000,
+            "closes": i == 11,
+        }
+        for i in range(12)
+    ]
 
 
 def pruning(spec: RunSpec, digest: bytes) -> StandIn:

@@ -4,7 +4,7 @@ legs read built ahead of them (`Prebuilt`), and the library paths its `depends` 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Mapping
+from typing import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -22,6 +22,9 @@ class StandIn:
     #: generic stand-in report; read only where the spec declares the
     #: instrument.
     instrument: Mapping[str, str] = field(default_factory=dict)
+    #: The windows a probed leg's run would say (`parsing.parse_windows`),
+    #: kept as `Session.windows` where the leg runs under `parsing.PROBE_ENV`.
+    windows: Sequence[Mapping[str, object]] = ()
 
 
 @dataclass(frozen=True)

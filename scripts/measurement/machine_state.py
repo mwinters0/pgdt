@@ -200,10 +200,12 @@ REGIMES: dict[str, Regime] = {
     #: contention gate below, the reading occupying several workers by design.
     #: Admitted by the regime test in `measurements.md`, "Scan throughput by
     #: input shape", for the provider's typed plain scan and an `INSERT` run's
-    #: `parse`.
+    #: `parse`; a `COPY` block's `parse` is read here for the probe's windows
+    #: alone (`figures.parallel.PARALLEL_COLD_LEGS`).
     "cold-nvme-parallel": Regime(area="nvme", drops_caches=True),
     #: The SSD cache read in place, as `cold` reads it, under the parallel
-    #: gate: the regime test admits an `INSERT` run's `parse` there.
+    #: gate: the regime test admits an `INSERT` run's `parse` there, and a
+    #: `COPY` block's is read for the probe's windows.
     "cold-parallel": Regime(area="cold", drops_caches=True),
     #: The HDD copy, under the parallel gate: no throughput regime (the HDD
     #: paragraph of "Scan throughput by input shape"), but where a split read

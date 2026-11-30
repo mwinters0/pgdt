@@ -11,6 +11,7 @@ from pathlib import Path
 
 from measurement import config
 from measurement import gating
+from measurement import parsing
 from measurement import runspec
 from measurement import shapes
 from measurement import staging
@@ -131,6 +132,11 @@ class TimeRunHandlesAKill(unittest.TestCase):
         self.assertAlmostEqual(seconds, 0.012)
         self.assertEqual(session.records[0]["oom_kill"], 0)
 
+    def test_a_run_s_windows_are_read_off_its_stderr(self):
+        window = 'DEBUG scan window shape="rows" width=2 pieces=2 bytes=9 nanos=3 closes=false\n'
+        session, _ = self._run(self._flagless(), window + self.TIMED, 0)
+        self.assertEqual([w["bytes"] for w in session._last_windows], [9])
+
     def _kill_then(self, spec, twin_stderr, twin_returncode):
         """The shipped leg killed, then its gate twin's run as given; the
         error raised, and the binaries each run asked for."""
@@ -224,6 +230,36 @@ class TimeRunMountsTheCacheOut(unittest.TestCase):
     def test_another_shape_has_nothing_there(self):
         mounts = self._mounts("parse")
         self.assertFalse([m for m in mounts if m.endswith(f":{shapes.CACHE_OUT_MOUNT}")], mounts)
+
+
+
+class SweepKeepsTheProbesWindows(unittest.TestCase):
+    """A probed leg's windows are kept a list per accepted rep, a serial
+    rep's empty one included, and an unprobed leg's not at all."""
+
+    def test_only_a_probed_leg_s_reps_are_kept(self):
+        cfg = config.Config(dry_run=True)
+        session = timing.Session(cfg, staging.Stager(cfg, lambda _m: None), lambda _m: None)
+        session.figure_id = parallel.FIGURE
+        session.input_path = lambda name, regime: Path("/dev/null")
+        session.binary_path = lambda which: Path(f"/bin/{which}")
+        specs = [
+            s
+            for s in parallel._parallel_specs()
+            if s.regime == "warm-parallel" and s.command in ("parse-jobs-1", "parse-jobs-2")
+        ]
+        session._sweep_one(parallel.FIGURE, specs, 2)
+        for spec in specs:
+            key = spec.key(parallel.FIGURE)
+            with self.subTest(spec=spec.label):
+                if spec.env != parsing.PROBE_ENV:
+                    self.assertNotIn(key, session.windows)
+                elif spec.command == "parse-jobs-1":
+                    self.assertEqual(session.windows[key], [[], []])
+                else:
+                    self.assertEqual(len(session.windows[key]), 2)
+                    self.assertTrue(all(rep for rep in session.windows[key]))
+        self.assertTrue(any(s.env is None for s in specs))
 
 
 if __name__ == "__main__":

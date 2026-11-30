@@ -584,6 +584,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
                 "killed": session.killed,
                 "reported": session.reported,
                 "instrument": session.instrument,
+                "windows": session.windows,
                 "telemetry": session.telemetry,
                 # Every arm's readings, where a leg was taken under more than
                 # one; `readings` above is the first arm's (`Arm`).

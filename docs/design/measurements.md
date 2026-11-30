@@ -1634,7 +1634,11 @@ at the figure's own serial row it is 0.52 of that floor at one worker and past
 it by four. Its rejection was argued from `scan-throughput-warm`'s serial row,
 taken before a run was read as a block. `parallel-scan-throughput` reads the
 leg, `cold-parallel`: one worker at half its floor's rate, four short of the
-floor.
+floor. **A `COPY` block's `parse` is read cold on each device all the same, for
+the probe's windows rather than a gain**: past every floor at one worker, what
+its windows at a fixed width read is the noise a device-bound read carries,
+which the probe's margin must beat there (`roadmap-P8-inserts.md`, "Slices",
+row 15), each column beside its device's floor in `parallel-scan-throughput`.
 
 The device question concurrency *does* raise — whether scattering reads across N
 workers costs a device its sequential advantage — is fatal on rotational media

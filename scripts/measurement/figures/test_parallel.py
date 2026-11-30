@@ -11,12 +11,14 @@ from measurement import config
 from measurement import inputs
 from measurement import machine_state
 from measurement import memory_model
+from measurement import parsing
 from measurement import replay
 from measurement import shapes
 from measurement import staging
 from measurement import timing
 from measurement.figures import parallel
 from measurement.figures import register
+from measurement.figures import stand_ins
 from measurement.figures import throughput
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
@@ -480,11 +482,13 @@ class ParallelScanThroughputColdInsert(unittest.TestCase):
     FIGURE = "parallel-scan-throughput"
     DEVICES = {"cold-nvme-parallel": "nvme", "cold-parallel": "ssd", "cold-hdd-parallel": "hdd"}
 
+    INPUT = "insert_run"
+
     def _parses(self, regime):
         return [
             s
             for s in parallel._parallel_specs()
-            if s.regime == regime and s.binary == "pgdt"
+            if s.regime == regime and s.binary == "pgdt" and s.input == self.INPUT
         ]
 
     def test_each_device_reads_the_run_at_the_admitted_counts(self):
@@ -496,7 +500,6 @@ class ParallelScanThroughputColdInsert(unittest.TestCase):
                 self.assertEqual(
                     [s.command for s in specs], [f"parse-jobs-{n}" for n in parallel.PARALLEL_COLD_JOBS]
                 )
-                self.assertEqual({s.input for s in specs}, {"insert_run"})
                 for spec in specs:
                     script = shapes._script(spec.command)
                     self.assertTrue(script.startswith("time /pgdt parse "))
@@ -504,15 +507,16 @@ class ParallelScanThroughputColdInsert(unittest.TestCase):
 
     def test_each_regime_drops_the_page_cache_and_reads_its_own_device(self):
         fig = register.FIGURES_BY_ID[self.FIGURE]
-        self.assertEqual(fig.cold_inputs, ("insert_run",))
-        self.assertEqual(fig.hdd_inputs, ("insert_run",))
+        self.assertIn(self.INPUT, fig.cold_inputs)
+        self.assertIn(self.INPUT, fig.nvme_inputs)
+        self.assertIn(self.INPUT, fig.hdd_inputs)
         with tempfile.TemporaryDirectory() as tmp:
             session, _ = ParallelScanThroughputColdNvme()._session(tmp)
             for regime, device in self.DEVICES.items():
                 with self.subTest(regime=regime):
                     self.assertTrue(machine_state.REGIMES[regime].drops_caches)
                     self.assertEqual(
-                        session.input_path("insert_run", regime).parent, Path(tmp) / device
+                        session.input_path(self.INPUT, regime).parent, Path(tmp) / device
                     )
 
     def test_every_cold_column_has_its_own_floor_and_nothing_else_does(self):
@@ -549,6 +553,125 @@ class ParallelScanThroughputColdInsert(unittest.TestCase):
         self.assertNotIn("dd", "".join(axis_rows(body)))
 
 
+class ParallelScanThroughputColdCopy(ParallelScanThroughputColdInsert):
+    """`parallel-scan-throughput`'s cold `COPY` `parse` legs: past every
+    device's floor at one worker, read on each for the probe's windows, each
+    beside its device's floor as the `INSERT` legs are."""
+
+    INPUT = "control"
+
+    def test_each_device_reads_both_plain_parses_and_no_xz(self):
+        for regime in self.DEVICES:
+            with self.subTest(regime=regime):
+                self.assertEqual(
+                    {s.input for s in parallel._parallel_specs() if s.regime == regime and s.binary == "pgdt"},
+                    {"control", "insert_run"},
+                )
+
+
+class ProbeWindows(unittest.TestCase):
+    """Each plain `parse` leg's windows, kept per rep and read at the width
+    its `--jobs` states: the instrument the probe's margin and window are
+    read off.
+
+    What each check is against is a table of the wrong windows that still
+    looks like one: a leg the environment never reached, read as a width
+    saying nothing; a probe that steered, its windows filed under a count it
+    left; a serial rep's windows; or a window holding a block's end read as
+    the width's rate."""
+
+    def test_the_plain_parse_legs_alone_are_probed(self):
+        for spec in parallel._parallel_specs():
+            probed = spec.command.startswith("parse-jobs-") and spec.input in ("control", "insert_run")
+            with self.subTest(spec=spec.label):
+                self.assertEqual(spec.env, parsing.PROBE_ENV if probed else None)
+        self.assertEqual(parallel.PROBED_INPUTS, tuple(parallel.PROBED_SHAPES))
+        # The environment is part of the reading's key, as a flag's argv is.
+        spec = next(s for s in parallel._parallel_specs() if s.env)
+        self.assertTrue(spec.key(parallel.FIGURE).endswith(f"/env={parsing.PROBE_ENV}"))
+
+    def test_every_probed_column_has_a_row_at_each_width_above_one(self):
+        body = render(parallel._parallel_specs())
+        table = body.split("Adjacent spans of 4, p90 |", 1)[1]
+        for spec in parallel._parallel_specs():
+            jobs = int(spec.command.rpartition("-")[2]) if spec.command != "dd" else 0
+            row = f"| {spec.label.rpartition(', ')[0]} | {jobs} |"
+            with self.subTest(spec=spec.label):
+                if spec.env and jobs > 1:
+                    self.assertIn(row, table)
+                else:
+                    self.assertNotIn(row, table)
+
+    def _problems(self, spec, reps):
+        return parallel.probe_problems([spec], {spec.key(parallel.FIGURE): reps})
+
+    def _spec(self, jobs, inp="control"):
+        return next(
+            s
+            for s in parallel._parallel_specs()
+            if s.env and s.input == inp and s.command == f"parse-jobs-{jobs}" and s.regime == "warm-parallel"
+        )
+
+    def test_a_leg_whose_windows_are_its_probe_s_passes(self):
+        for jobs, inp in ((1, "control"), (2, "control"), (24, "insert_run")):
+            spec = self._spec(jobs, inp)
+            reps = [stand_ins._windows(spec, jobs, bytes([i] * 8)) for i in range(5)]
+            with self.subTest(spec=spec.label):
+                self.assertEqual(self._problems(spec, reps), [])
+
+    def test_windows_that_are_not_its_probe_s_are_refused(self):
+        two, serial = self._spec(2), self._spec(1)
+        good = stand_ins._windows(two, 2, bytes(8))
+        for spec, reps in (
+            (two, None),
+            (two, [good, []]),
+            (two, [good, [{**good[0], "width": 4}]]),
+            (two, [good, [{**good[0], "shape": "run"}]]),
+            (serial, [[], good]),
+        ):
+            with self.subTest(spec=spec.label, reps=reps and [len(r) for r in reps]):
+                problems = self._problems(spec, reps)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(spec.label, problems[0])
+
+    def test_unkept_windows_refuse_the_figure(self):
+        specs = parallel._parallel_specs()
+        with self.assertRaises(RuntimeError) as caught:
+            render(specs, windows={})
+        self.assertIn("windows are not its probe's", str(caught.exception))
+
+    def test_a_closing_window_is_counted_apart_and_a_rep_s_level_is_no_dispersion(self):
+        def window(nanos, closes=False):
+            return {"shape": "rows", "width": 2, "pieces": 2, "bytes": 1000, "nanos": nanos, "closes": closes}
+
+        # Two reps at levels a factor of two apart, each even within itself:
+        # no dispersion between windows, and every adjacent pair alike.
+        fast = [window(100)] * 8 + [window(1, closes=True)]
+        slow = [window(200)] * 8
+        row = parallel.window_rows("leg", 2, [fast, slow])
+        self.assertEqual(row[2], "16 (+1 closing)")
+        self.assertEqual(row[5], "1.00–1.00")
+        self.assertEqual(row[6:], ["1.00× (14)", "1.00× (6)", "1.00× (2)"])
+
+    def test_a_span_reads_its_bytes_over_its_time(self):
+        # Alternating windows: each against the next differs twofold, and a
+        # span of two, its bytes over its time, not at all.
+        rep = [
+            {"shape": "run", "width": 4, "pieces": 4, "bytes": 1000, "nanos": n, "closes": False}
+            for n in (100, 200) * 4
+        ]
+        row = parallel.window_rows("leg", 4, [rep])
+        self.assertEqual(row[6:], ["2.00× (7)", "1.00× (3)", "1.00× (1)"])
+        # 1000 bytes in 100 ns and in 200 ns: 10 and 5 GB/s, their median 7.5.
+        self.assertEqual(row[4], "~7500 MB/s")
+
+    def test_a_width_with_no_open_window_says_so(self):
+        rep = [{"shape": "rows", "width": 2, "pieces": 1, "bytes": 10, "nanos": 5, "closes": True}]
+        row = parallel.window_rows("leg", 2, [rep])
+        self.assertEqual(row[2], "0 (+1 closing)")
+        self.assertEqual(set(row[3:]), {"—"})
+
+
 def axis_rows(body: str) -> list[str]:
     """The worker-count table's rows, header and separator first: the rows
     above the floor table."""
@@ -573,10 +696,11 @@ def stated(spec, cap=None) -> dict[str, str]:
     return {"arranged_jobs": str(cap[spec.input]), "arranged_asked": str(jobs)}
 
 
-def render(specs, reported=None) -> str:
+def render(specs, reported=None, windows=None) -> str:
     """`parallel-scan-throughput`'s table over synthetic readings, one per rep
     of every spec: each provider leg one answer, each `parse` leg reporting
-    the readers its cells state unless `reported` says otherwise."""
+    the readers its cells state unless `reported` says otherwise, and each
+    probed one the stand-in's windows unless `windows` says otherwise."""
     figure = parallel.FIGURE
     answer = {"result_rows": "1", "result_first": "814362", "result_digest": "ab"}
     said = {
@@ -586,6 +710,18 @@ def render(specs, reported=None) -> str:
     raw = {
         "readings": {s.key(figure): [1.0] * 5 for s in specs},
         "reported": said,
+        "windows": (
+            {
+                s.key(figure): [
+                    stand_ins._windows(s, int(s.command.rpartition("-")[2]), bytes([rep] * 8))
+                    for rep in range(5)
+                ]
+                for s in specs
+                if s.env == parsing.PROBE_ENV
+            }
+            if windows is None
+            else windows
+        ),
         "input_sizes": {
             "control": 3221227790, "control_xz": 591190020, "insert_run": 3221226318,
         },

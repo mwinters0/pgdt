@@ -56,6 +56,9 @@ class ReplaySession(timing.Session):
         #: renders as a figure that carries no instrument rather than as one
         #: whose reports went missing.
         self.instrument = raw.get("instrument", {})
+        #: Absent from every sitting taken before the harness kept the
+        #: probe's windows (`Session.windows`).
+        self.windows = raw.get("windows", {})
         self.telemetry = raw.get("telemetry", [])
         self.records = raw.get("runs", [])
         self._sizes = raw.get("input_sizes", {})

@@ -111,6 +111,37 @@ class Arrangement(unittest.TestCase):
         self.assertEqual(parsing.parse_arrangement("INFO scan started jobs=4\n"), {})
 
 
+class Windows(unittest.TestCase):
+    """The probe's windows, off the status output `PROBE_ENV` raises: one a
+    `scan window` line, past its timestamp and any span prefix."""
+
+    LINE = (
+        "2026-11-30T12:00:00.123456Z DEBUG mapping{held_bytes=0}: scan window "
+        'shape="run" width=4 pieces=3 bytes=147 nanos=321969 closes=true'
+    )
+
+    def test_it_reads_each_field_typed(self):
+        text = f"INFO scan started jobs=4\n{self.LINE}\n{self.LINE.replace('closes=true', 'closes=false')}\n"
+        self.assertEqual(
+            parsing.parse_windows(text),
+            [
+                {"shape": "run", "width": 4, "pieces": 3, "bytes": 147, "nanos": 321969, "closes": True},
+                {"shape": "run", "width": 4, "pieces": 3, "bytes": 147, "nanos": 321969, "closes": False},
+            ],
+        )
+
+    def test_a_run_saying_none_reads_as_none(self):
+        self.assertEqual(parsing.parse_windows("INFO scan complete\nreal\t0m1.0s\n"), [])
+
+    def test_a_line_missing_a_field_is_refused(self):
+        with self.assertRaises(ValueError):
+            parsing.parse_windows(self.LINE.replace(" nanos=321969", ""))
+
+    def test_the_environment_raises_the_probe_s_target_alone(self):
+        name, _, directives = parsing.PROBE_ENV.partition("=")
+        self.assertEqual((name, directives), ("PGDT_LOG", "pgdt::probe=debug"))
+
+
 class OomKillOracle(unittest.TestCase):
     """Telling an OOM kill from any other failure.
 
