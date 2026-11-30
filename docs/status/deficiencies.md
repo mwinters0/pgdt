@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD205 -->
+rather than being deleted. <!-- deficiency-watermark: KD206 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -674,3 +674,11 @@ than reading as a phase nobody has sliced.
   to three chunks a run. **(c) unowned**; promoted by a chunk large beside a
   ledger's room, or a phase reworking the pool's depth. Detail:
   `crates/pgdt-io/src/source/local.rs`.
+
+- **KD206** — a column of a domain the dump does not declare, an
+  `information_schema` domain's or an extension's, takes no bare number or
+  bit-string constant an `INSERT` holds, refusing its table's read, though
+  `pg_dump` writes its base type's constant there, the server reporting a
+  domain as its base type. **(b) owned by P8**: 8.22 reads
+  `information_schema`'s five, leaving an extension's.
+  Detail: `crates/pgdt-codec/src/bare_number.rs`.

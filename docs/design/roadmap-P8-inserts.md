@@ -114,7 +114,11 @@ storing `bit_out`'s digits; every other column — `bytea`, an integer, an array
 an enum, a composite — refuses it as a field, the server refusing the
 statement. A `"char"` column refuses it too, as it refuses a bare number,
 where 13 and 14 store its first digit (`KD192`), and a dump's own assignment
-cast from `bit` goes unread (`KD185`). Why: the ceiling gives no value a
+cast from `bit` goes unread (`KD185`). A column whose type's casts are the
+dump's own takes one as our shortfall, as it takes a bare number: `pg_dump`
+writes a bit string only where its result column is `bit` or `varbit`, a
+domain reported as its base type, so hand-written SQL alone meets one there.
+Why: the ceiling gives no value a
 meaning no server gives, and `X'41'` read into a `bytea` as escape-format text is `01000001`, four bytes a
 hex digit, a value no server holds and one that carries a batch's `i32`
 offsets past the bound they are cut at (`OFFSET_CUT_BYTES`). Rejected:
@@ -122,7 +126,28 @@ bounding the cut alone — a written value's decoded size counted toward it, or 
 value longer than its tuple refused — which keeps the wrong value and checks
 every value for a premise the rule makes true
 ([2026-11-30](../status/history/2026-11-30.md), "Decisions reviewed: the
-2026-11-29 repoint findings").
+2026-11-29 repoint findings"); the digits in a column whose casts are the
+dump's own, a value no server gives where its type is not string-category;
+a dump's `CREATE TYPE … CATEGORY = 'S'` read to class one, which reaches no
+extension's type, `pg_dump` dumping none
+([2026-11-30](../status/history/2026-11-30.md), "Decisions reviewed: a bit
+string where the casts are unread; `8.22` admitted").
+
+**A column of one of `information_schema`'s domains is a column of its base
+type** — `cardinal_number` an `integer`, `character_data` and `yes_or_no` a
+`varchar`, `sql_identifier` a `name`, `time_stamp` a `timestamptz(2)` — in its
+Arrow type and in what it makes of a bare number or a bit-string constant.
+`pg_dump` never dumps that schema, so no dump declares them, yet a table
+created from one of its views carries them, and `pg_dump` writes the base
+type's constant into each, the server reporting a domain as its base type.
+An extension's domain, which the dump declares neither, stays our shortfall
+(`KD206`). Why: the five are every supported server's, alike, so reading them
+gives no value a meaning no server gives, where refusing a table over them
+refuses `pg_dump`'s own output. Rejected: the spec's "undeclared one" read
+literally, which refuses that output; an extension's domains named likewise,
+whose definitions are the extension version's
+([2026-11-30](../status/history/2026-11-30.md), "Decisions reviewed: a bit
+string where the casts are unread; `8.22` admitted").
 
 **An escape string's `\v` is our shortfall**: v17 reads it as a vertical tab
 and v13 to v16 as `v` (I97), and which major restores a dump is not the dump's
@@ -650,3 +675,13 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     enum, a composite or range — refused or decoding to no more than its
     tuple ([2026-11-30](../status/history/2026-11-30.md), "Decisions
     reviewed: the 2026-11-29 repoint findings").
+22. **`information_schema`'s domains read as their base types**, admitted
+    after the spec and taken after 8.21, before 8.15.1, a refusal of
+    `pg_dump`'s own output and code alone: the five resolved wherever a
+    declared type is (`pgdt-codec`'s `declared.rs`), their collation with
+    them, so a column of one types as its base and classes a bare number and
+    a bit-string constant as its base does; an invariant filed for their
+    definitions, alike from 13 through 19, and `pg_dump`'s skipping the
+    schema; `KD206` rewritten to an extension's undeclared domain
+    ([2026-11-30](../status/history/2026-11-30.md), "Decisions reviewed: a
+    bit string where the casts are unread; `8.22` admitted").

@@ -40,7 +40,7 @@ never persisted.
 - **A bit-string constant in a column whose type's casts are unread** — a
   base type, a shell, an extension's such as `citext` — refuses its row as
   our shortfall (`Construct::Assignment`), where it was written as digits
-  before; STATUS's "Decisions worth another look" holds the call.
+  before; the P8 spec, "Which statements are read", holds the call.
 - **No written offset-bounded value outgrows its token** once a bit string
   is refused there: a bare number is refused in each of those types, and
   every string spelling's doubled bytes are undone by `COPY`'s unescape
