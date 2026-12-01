@@ -160,7 +160,7 @@ holds each row's contract.
 - [x] **8.15.6** The climb's ladder: a shape's carry every width its climbs kept, each standing on the one it beat, a width kept wider pushed and a step narrower the rung under the width entered at, popped to where kept at no loss, so every width a pass holds beats its step down past the margin; a block entered at the widest rung under its ceiling, rungs above it dropped, the ceiling its step wider (`Ladder`, D201 rewritten); held by tests over a pass whose step narrower is kept and whose next block's step down is the rung that width beat, not half it, and a ceiling falling under the ladder's top — [notes](../design/roadmap-P8.15.6-ladder-notes.md)
 - [x] **8.15.4** What a parse that states no `--jobs` reads a block at, narrowing `KD9` to a run's cost a byte: a plain source recommending a ceiling, the CPU quota, a second shape of a source's recommendation (`Recommendation`) that `ArrangementRequest::of` asks as `Jobs::Ceiling` where no count is stated, so a parse's mapping pass probes up to what the budget affords at it (D201); a compressed source keeping D2's count, and a query's replay the floor (`ArrangementRequest::planned`), at `pgdt query` and the provider, whose replay never asks the source (`KD112`); D2 rewritten — [notes](../design/roadmap-P8.15.4-ceiling-notes.md)
 - [x] **8.15.3** A parse saying what the probe chose: the ceiling on its `scan arrangement` line (`ceiling=`, at the first region a probed pass arranges, short or not), the widths settled in its closing status (`scan complete`'s `copy_width=` and `insert_width=`, `Width::settled`), and the manual's and `--jobs` help's account of an unstated `--jobs` over a plain file (the P8 spec's row 15; D64) — [notes](../design/roadmap-P8.15.3-probe-status-notes.md)
-- [ ] **8.20** An unstated `--jobs` read on every device: `parallel-scan-throughput` given a row stating no `--jobs` in every `parse` column, warm and cold on the NVMe, the SATA SSD and the HDD, each cell held to its column's best stated row one way, the NVMe's cold `INSERT` column read at every count, `KD9`'s narrowing read off it; on the maintainer's quiet machine. **Landed**: the instrument, as re-grilled — the `unstated` row (`shapes.PARALLEL_UNSTATED`) in every `parse` column, each rep's ceiling and settled widths kept (`Session.statuses`) and held to having probed, each cell held one way to its column's best stated row, the HDD's included (`parallel.held_to`), and the NVMe's cold `INSERT` column read at every `PARALLEL_JOBS` count (`PARALLEL_COLD_EVERY_COUNT`). **Remaining**: the sitting, from a commit carrying it — [notes](../design/roadmap-P8.20-unstated-jobs-notes.md)
+- [x] **8.20** An unstated `--jobs` read on every device: `parallel-scan-throughput` given a row stating no `--jobs` in every `parse` column (`shapes.PARALLEL_UNSTATED`), each rep's ceiling and settled widths kept (`Session.statuses`) and held to having probed, each cell held one way to its column's best stated row, the HDD's included (`parallel.held_to`), the NVMe's cold `INSERT` column read at every `PARALLEL_JOBS` count (`PARALLEL_COLD_EVERY_COUNT`); taken at `90197d5b` and folded into [`measurements.md`](../design/measurements.md), "What a second scan worker buys, and where the plain path stops": within the best stated row where the device bounds the read, slower where the parse does (`KD207`), `KD9` narrowed to a run's cost a byte, `(c)` — [notes](../design/roadmap-P8.20-unstated-jobs-notes.md)
 
 ## Not started
 
@@ -191,3 +191,26 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **The default's shortfall left unowned, and `8.20` ticked** (`KD207`).
+  The sitting reads a parse stating no `--jobs` slower than its column's best
+  stated row on every column the parse bounds, warm and cold on the NVMe,
+  both shapes, the account in `measurements.md`, "What a second scan worker
+  buys, and where the plain path stops": the climb's narrow rungs, a pass at
+  one costing more than the serial scanner, and the margin refusing sixteen
+  to the ceiling. Row 20's deliverable is the reading, a slower cell its
+  finding and never a refusal (2026-12-01, "how an unstated cell is held to
+  its column"), so the box is ticked and the shortfall filed `(c)`, no slice
+  owning it; `8.20` was P8's last open row. Reconsidering admits a P8 slice
+  before the wrap taking the climb's cost and the ceiling's step (`KD207`'s
+  marker names both), `KD207` then `(b)` and the unstated row re-taken.
+- **`PROBE_MARGIN` and `PROBE_SPAN` judged to stand** (`8.20`, the figure
+  row 15 names as judging them). This sitting's widest spans-of-four p90,
+  warm `COPY` at four, reads under the margin, as every column's does, and
+  every gain but the ceiling's step clears it; so the constants are left as
+  set and the margin's doc comment now says it is set *over* that p90 rather
+  than *at* it, the p90 moving between sittings by its own sampling. The cost
+  the margin carries is `KD207`'s step to the ceiling. Reconsidering re-sets
+  the margin to this sitting's p90, which keeps a step it refused in one cold
+  NVMe `COPY` rep and in one HDD run rep, a losing width there, and none on
+  solid state's runs; or ties the margin to a step's widening, `KD207`'s fix.

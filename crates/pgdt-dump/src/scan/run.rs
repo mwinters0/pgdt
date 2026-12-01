@@ -501,10 +501,11 @@ impl Entry {
 // than a `COPY` scan warm, and a mapping pass on one reader reads a run here,
 // one line after another (`measurements.md`, `parallel-scan-throughput`'s
 // one-worker row). Its pieces read on several ("D199") stay under the NVMe's
-// floor cold at the readers this machine's arrangement affords, and a plain
-// file's unstated `--jobs` probes them up to the CPU quota
-// (`docs/design/decisions.md`, "D2", "D201"), a default no device has read
-// yet. **(b) owned by P8**.
+// floor cold at every count this machine's arrangement affords, the width a
+// plain file's unstated `--jobs` settles at included
+// (`docs/design/decisions.md`, "D2", "D201"). **(c) unowned**: promoted by a
+// profile of a run's statement scan naming a cut worth taking, or a user's
+// `--inserts` dump read off a device the parse falls short of.
 #[derive(Debug)]
 pub(super) struct Run {
     pub table: String,

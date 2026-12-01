@@ -37,7 +37,8 @@ before a source recommends a ceiling"). The decision is D201.
 - **The climb starts at one on every pass**: the probe reads one reader's
   windows through the dispatch, a piece a window, not through the serial
   scanner, so a probed pass pays a window's fold at one where an unsplit one
-  pays none. Unpriced.
+  pays none. Priced by `8.20`'s sitting
+  ([notes](roadmap-P8.20-unstated-jobs-notes.md)).
 - **Parked readers give back their pool seats, not ledger room**: a width
   park is the source's (`hint_parked`), never the ledger's `Terms` credit, so
   a line held while the width is below the ceiling is admitted against the

@@ -966,7 +966,7 @@ process was given; `query` reads its rows back serially. On a dump of `COPY`
 blocks one worker is all a disk leaves room for: it parses one faster than
 any disk we have measured delivers its bytes. From a RAM disk or a page cache
 the file is already sitting in, where the disk is not the cost, a second
-worker is worth about a third, and more give some of it back. **A dump
+worker is worth about a third, and more add nothing to it. **A dump
 taken with `pg_dump --inserts` is the exception**: its `INSERT` runs cost many
 times a `COPY` block's CPU per byte, so one worker falls short of a fast disk.
 Off the SATA SSD and the NVMe drive we have measured, four workers read such a

@@ -2,9 +2,12 @@
 
 Slice 8.20 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), row 20,
 after [`8.15.3`](roadmap-P8.15.3-probe-status-notes.md), whose status lines
-it reads. The instrument has landed, amended to row 20 as re-grilled
+it reads. The instrument, amended to row 20 as re-grilled
 ([2026-12-01](../status/history/2026-12-01.md), "Decisions reviewed: how an
-unstated cell is held to its column"); the sitting remains.
+unstated cell is held to its column"), and the sitting taken from it at
+`90197d5b`, folded into [`measurements.md`](measurements.md), "What a second
+scan worker buys, and where the plain path stops", which holds every number
+below.
 
 ## What landed
 
@@ -37,26 +40,54 @@ unstated cell is held to its column"); the sitting remains.
   annotation as a warm plain column's do, should `PARSE_READER_CAP` name
   `insert_run`.
 
-## What the sitting inherits
+## What the sitting read
 
-- **The readings remain**: `cd scripts && uv run measure.py --figure
-  parallel-scan-throughput`, on a commit carrying the amended instrument, on
-  the maintainer's quiet machine as `8.17`'s were, long enough to hand off
-  per `gosub`; the NVMe's cold `INSERT` column adds four counts' cold reps
-  to `8.17`'s sitting. `KD9`'s narrowing is read off the `unstated` row, and
-  the box is ticked with it.
+- **Where the device bounds the read, the default reads within its column's
+  best stated row**: the SATA SSD's run settles at four and both HDD
+  columns at one, a run's twice at two; the `.xz` row reads its recommended
+  count. The SATA SSD's `COPY` cell is bolded at the floor, its median a hair
+  over one worker's slowest rep.
+- **Where the parse bounds it, the default reads slower than its best
+  stated row**, warm and cold on the NVMe, both shapes, `KD207`: a run's probe
+  settles at sixteen, the climb's narrow rungs and the refused step to the
+  ceiling accounting its cell; a `COPY` block's settles at one in most reps,
+  two's first span reading no faster than one's.
+- **`KD9` narrows to a run's cost a byte, `(c)`**: the NVMe's cold `INSERT`
+  column's best stated row is the ceiling, short of the floor, so no count
+  this machine affords reads a run cold as fast as the NVMe delivers it.
+- **`PROBE_MARGIN` and `PROBE_SPAN` stand**, judged by this figure as row 15
+  says: every column's widest p90 reads under the margin, which now says it
+  is set over that p90; STATUS's "Decisions worth another look" holds the
+  call, beside `KD207`'s being left unowned.
+
+## What the wrap inherits
+
+- **`8.20` was P8's last open row**: the wrap follows, unless the maintainer
+  admits a slice owning `KD207` first.
+- **The climb at one is priced**, which `8.15.2`'s notes left unpriced: a
+  pass at one reads its windows slower than the serial row warm and about
+  as fast cold, the device hiding the fold.
+- **The SATA SSD's run may gain past four**: its probe read eight and
+  sixteen gaining under the margin over four, and no stated cold row there
+  reads past four.
 - **The ceiling is the container's CPUs, cut to what the budget seats**: no
-  measurement container states `--cpus`, so a plain unstated row probes up
-  to at most this machine's 24 threads, and each cell says the ceiling its
-  run said rather than assuming it.
+  measurement container states `--cpus`, so every plain unstated row probed
+  up to this machine's 24 threads.
 - **A dump of one shape climbs once**: `control` holds `COPY` blocks and
   `insert_run` one run, so no column prices the second climb a dump mixing
-  both pays (`8.15.5`'s notes, "What `8.15.4` inherits").
+  both pays, nor a later block entered at the width carried
+  (`8.15.5`'s notes, "What `8.15.4` inherits").
+- **The sitting**: `runs/measure-20261201T062831/` (`tables.md`,
+  `raw.json`, every rep's windows and statuses) and its launch,
+  `runs/parallel-scan-throughput-p8.20-20261201-0618/`.
 
 ## Negative results
 
 - **The `.xz` unstated row runs under `PGDT_LOG` where its stated rows do
   not**, so its run can be held to saying no ceiling; the filter adds a
   `debug` callsite a window and no line at `info`.
-- **No figure is re-taken and no `--count-pair` taken**: the change is the
-  harness's.
+- **No `--count-pair` taken**: the code the slice changed is the harness's
+  and a comment's, and the one figure taken is `parallel-scan-throughput`.
+- **No `PARALLEL_COLD_JOBS` row reads the SATA SSD or the HDD past four**:
+  the regime test admits none there, so those columns' best stated rows are
+  the axis's, and the unstated cells are held to them.

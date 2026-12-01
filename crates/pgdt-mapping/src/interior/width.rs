@@ -36,7 +36,7 @@ pub(crate) const PROBE_TARGET: &str = "pgdt::probe";
 pub(crate) const PROBE_SPAN: usize = 4;
 
 /// **What a wider width's rate must pass the width kept's by to be kept**:
-/// the widest later-over-earlier p90 that table reads at spans of
+/// set over the widest later-over-earlier p90 that table reads at spans of
 /// [`PROBE_SPAN`], over every probed column and width
 /// (`docs/design/measurements.md`, "What a second scan worker buys, and where
 /// the plain path stops"; `docs/design/decisions.md`, "D201").
@@ -333,6 +333,15 @@ enum Phase {
 /// reads slow on a `COPY` block, its closing one, whose pieces read past its
 /// end, and one the file's end cut short are read and counted for nothing.
 /// A block ending mid-step leaves the width kept to be carried.
+// deficiency: KD207 — where the parse, not the device, bounds the read, a
+// ceiling's climb reads slower than the best stated count: each pass starts
+// at one, read through the dispatch at a window's fold the serial scanner
+// does not pay, and climbs a rung a span; and the step from the widest
+// doubling to the ceiling, widening less than a doubling, is held to the one
+// margin, so a gain it buys on every byte is refused (`measurements.md`,
+// "What a second scan worker buys, and where the plain path stops"). **(c)
+// unowned**: the fix a margin held to the step's widening and a first width
+// read as the serial scanner reads it; promoted by a slice taking them.
 #[derive(Debug, Clone)]
 pub(crate) struct Climb {
     ceiling: usize,

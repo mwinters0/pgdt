@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD206 -->
+rather than being deleted. <!-- deficiency-watermark: KD207 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -101,12 +101,21 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-codec/src/compare.rs`.
 
 - **KD9** — an `INSERT` run costs a mapping pass an order of magnitude more
-  a byte than a `COPY` scan warm, more than the NVMe delivers cold even at
-  the readers this machine's arrangement affords; a plain file's unstated
-  `--jobs` probes its pieces up to the CPU quota (D2, D201), on no device
-  read yet (`parallel-scan-throughput`). **(b) owned by P8**: 8.20 reads
-  the unstated `--jobs` on every device, leaving a run's cost a byte.
+  a byte than a `COPY` scan warm, and more than the NVMe delivers cold at
+  every count this machine's arrangement affords, the width a plain file's
+  unstated `--jobs` settles at included (D2, D201;
+  `parallel-scan-throughput`). **(c) unowned**; promoted by a profile of a
+  run's statement scan naming a cut worth taking, or a user's `--inserts`
+  dump read off a device the parse falls short of.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
+
+- **KD207** — a parse stating no `--jobs` over a plain file reads slower
+  than its best stated count wherever the parse, not the device, bounds the
+  read: its probe climbs from one, reads one through the dispatch at more
+  than the serial scanner costs, and refuses the step from sixteen to the
+  ceiling, which gains under the margin (D201; `parallel-scan-throughput`).
+  **(c) unowned**; promoted by a slice taking the climb's cost and the
+  ceiling's step up. Detail: `crates/pgdt-mapping/src/interior/width.rs`.
 
 - **KD10** — a column whose declared type this build models no comparison for
   answers `=`/`!=` bytewise, which is not the server's answer for the geometric
