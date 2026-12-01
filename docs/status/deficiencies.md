@@ -392,11 +392,9 @@ than reading as a phase nobody has sliced.
 - **KD112** — the provider splits a plain scan by `target_partitions` on any
   device, the core count where nothing states one, so on the HDD it reads
   slower than two or four sub-streams, which read the device's floor as one
-  does (`parallel-scan-throughput`). **(c) unowned**; promoted by a replay
-  count that narrows off what its own reads deliver, as a parse's pass does
-  (D201), or a user on a rotational device minding the cost; the replay's
-  floor of one (D2) gives up more off a cached or solid-state file.
-  Detail: `crates/datafusion-pgdump/src/table.rs`.
+  does (`parallel-scan-throughput`). **(a) deliberate tradeoff** — the count
+  is the session's as stated, which DataFusion cannot tell from its default
+  (D203). Detail: `crates/datafusion-pgdump/src/table.rs`.
 
 - **KD133** — two concatenated dumps of one database name resolve every block
   against the first's DDL, so a column the second retyped is typed as the

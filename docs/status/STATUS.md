@@ -192,20 +192,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`KD112` rewritten and kept `(c)` off `M327`'s reading, not promoted.**
-  Cold on the HDD the plain provider scan reads the device's floor at one,
-  two and four partitions, and at the session's own count, the container's
-  CPUs, slower, its range wholly above four's; the harness bolds it against
-  that row ([`../design/measurements.md`](../design/measurements.md), "What a
-  second scan worker buys, and where the plain path stops"). Why not
-  promoted: the test written before the sitting promoted it if that cell
-  read slower than one partition past its range
-  (`runs/parallel-scan-throughput-m327-20261201-2017/HANDOFF.md`), which only
-  one slow rep of one partition's keeps it from; and the one fix the code marker named, `pgdt sql` stating
-  the replay's floor of one (D2), closes the HDD's cost by giving up the
-  split's much larger gain off a cached or solid-state file, so promoting it
-  owes a fix nobody has designed, before P8's wrap or on a phase nobody has
-  grilled. Reconsidering makes `KD112` `(b)`, owned by a P8 slice ahead of
-  the wrap or a phase for a replay's count, or `(a)`, the core count kept as
-  the default whatever the device.

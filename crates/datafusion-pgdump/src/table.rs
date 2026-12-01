@@ -274,17 +274,12 @@ impl TableProvider for PgDumpTable {
         let span = self.table.span_charge(read, &query_options).map_err(refused)?;
         // deficiency: KD112 — the count asked for is the session's
         // `target_partitions`, the core count where nothing states one, on any
-        // device: the floor of one a plain source sets a replay
-        // (`docs/design/decisions.md`, "D2") is never read. Cold on the HDD,
-        // two and four sub-streams read the device's floor as one does and the
-        // core count reads slower (`docs/design/measurements.md`, "What a
-        // second scan worker buys, and where the plain path stops"). Stating
-        // the replay's floor would close it and give up the split's gain off a
-        // cached or solid-state file, which the same figure reads larger, and
-        // the device cannot be told in a container ("D10"). **(c) unowned**;
-        // promoted by a replay count that narrows off what its own reads
-        // deliver, as a parse's pass does ("D201"), or a user on a rotational
-        // device minding the cost.
+        // device. Cold on the HDD, two and four sub-streams read the device's
+        // floor as one does and the core count reads slower
+        // (`docs/design/measurements.md`, "What a second scan worker buys, and
+        // where the plain path stops"). **(a) deliberate tradeoff**: the count
+        // is taken as stated (`docs/design/decisions.md`, "D203"), and a person
+        // reading off a rotational device states a lower one.
         let draw = Arc::new(budget.draw(
             state.config().target_partitions(),
             source.default_worker_memory(),

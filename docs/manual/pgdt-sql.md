@@ -319,6 +319,15 @@ found by being left off. A dump's modes are not settings: `SET pgdump.inheritanc
 or any other [`STORED AS PGDUMP` option](#create-external-table--stored-as-pgdump-one-table),
 is refused as that statement's option, stated where a dump is attached.
 
+**Off a hard disk, set fewer partitions.** A scan splits a plain dump into one
+stream for each of DataFusion's `target_partitions`, the machine's cores
+unless set, whatever the device the dump is on. From a page cache or a
+solid-state disk that split is much of what makes a scan fast; off a hard disk
+four streams or fewer already read at the disk's speed, and the machine's full
+count reads slower. There, `SET datafusion.execution.target_partitions = 4`
+before the query, knowing it narrows DataFusion's own operators above the scan
+too.
+
 **`pgdump.dynamic_filter_rows` trades one kind of query against another.**
 Off, a scan still skips the row groups such a narrowing rules out and stops
 reading a sorted block past its bound, which is what makes a selective join on

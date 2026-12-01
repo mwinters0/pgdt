@@ -44,6 +44,17 @@ widening, the p90 bounding one width read twice whatever the step, and refusing 
 margin per width or read off the pass's own noise, the probe keeping one constant read off an instrument.
 Code: `interior/width.rs`'s `PROBE_MARGIN`. Evidence: `parallel-scan-throughput`.
 
+### D203 A provider's replay takes the session's `target_partitions` as stated, on any device
+The provider asks its budget for `target_partitions` readers, never the source's recommendation (D2), whatever set the
+count. Why: DataFusion records no unstated count, its default the cores and `0` normalised to them, so a count the
+provider chose would override one a person stated; DataFusion's own file scans split by that count on any device; a
+person fits the worker count to the device by stating it (`roadmap.md`, "Two tunables fit pgdt to hardware"). The HDD's
+loss at the core count is its price, beside the split's gain off a cached or solid-state file. Rejected: the replay's
+floor of one; the count as a ceiling a probe climbs (D201), changing what a stated count means for this provider alone;
+`pgdt sql` stating a count where none was set, no fixed one suiting every device (D10). Reopens: DataFusion recording
+whether `target_partitions` was set. Code: `datafusion-pgdump`'s `table.rs`, `scan`. Evidence:
+`parallel-scan-throughput`; `KD112`.
+
 ### D3 The memory constants, and what each one is
 `MEMORY_RESERVE` is a subtraction, not a fraction, which under-reserves the small allowances where being wrong kills the
 process. `MEMORY_MARGIN_PERCENT` is a judgement about the worst rep, enforced on the count. `MEMORY_UNPOOLED_BOUND` is
