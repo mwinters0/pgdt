@@ -659,11 +659,15 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     and taken after 15: `parallel-scan-throughput` given a row stating no
     `--jobs` in every `parse` column, warm and cold on the NVMe, the SATA SSD
     and the HDD, `INSERT` and `COPY`, each cell held to its column's best
-    stated row — within its range where that is above one, within the
-    one-worker range on the HDD — the reading `KD9`'s narrowing is read off;
-    it waits for the maintainer's quiet machine as 17's did
+    stated row, the HDD's included, one way — no slower than its range, a
+    cell faster than it saying so as no verdict against the default — the
+    reading `KD9`'s narrowing is read off; the NVMe's cold `INSERT` column
+    read at every count, the regime test admitting each off the warm column,
+    so its best stated row is a width the probe can reach. It waits for the
+    maintainer's quiet machine as 17's did
     ([2026-11-29](../status/history/2026-11-29.md), "Decisions reviewed:
-    `8.15`'s grilling").
+    `8.15`'s grilling"; [2026-12-01](../status/history/2026-12-01.md),
+    "Decisions reviewed: how an unstated cell is held to its column").
 21. **A bit-string constant assigned as the server assigns it**, admitted
     after the spec and taken after 8.15, before 8.15.1, a panic on a run the
     scanner reads and code alone: each run column given a class for a

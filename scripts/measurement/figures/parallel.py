@@ -228,7 +228,11 @@ def _unstated_specs() -> list[runspec.RunSpec]:
     """Each `parse` column's row stating no `--jobs`, every one under
     `parsing.PROBE_ENV`: a plain input's to keep what its probe read, and a
     compressed one's so the session keeps what it said it chose, which is
-    held to saying no ceiling (`unstated_problems`)."""
+    held to saying no ceiling (`unstated_problems`). The compressed one's env
+    is no confound against its stated rows, nothing probing there to emit a
+    line. *Rejected:* a status kept for every unstated row whatever its env,
+    a second rule for which legs keep one; and the `.xz` row dropped, the one
+    reading of D2's compressed count against its column."""
     return [
         runspec.RunSpec(
             "pgdt", inp, shapes.PARALLEL_UNSTATED, regime, f"{label}, unstated", env=parsing.PROBE_ENV
