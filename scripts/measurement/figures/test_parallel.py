@@ -819,6 +819,84 @@ class ProbeWindows(unittest.TestCase):
                 self.assertEqual(row[2], counted)
                 self.assertEqual(set(row[3:]), {"—"})
 
+    # -- the margin, judged ----------------------------------------------
+
+    def test_the_mirrored_span_and_margin_are_the_probe_s_own(self):
+        # The judgment is the constant's, so a margin re-read in the library
+        # and not here would judge every later sitting against a number the
+        # probe no longer keeps (`docs/design/decisions.md`, "D202").
+        src = (config.REPO / "crates/pgdt-mapping/src/interior/width.rs").read_text()
+        self.assertIn(f"pub(crate) const PROBE_SPAN: usize = {parallel.PROBE_SPAN};", src)
+        self.assertIn(f"pub(crate) const PROBE_MARGIN: f64 = {parallel.PROBE_MARGIN};", src)
+        self.assertIn(parallel.PROBE_SPAN, parallel.PROBE_SPANS)
+
+    def _spans(self, earlier, later, width=2, shape="rows"):
+        """One rep of one block: an opening window, then a span of
+        `PROBE_SPAN` windows at `earlier` nanoseconds each and one at
+        `later`, so its one step reads `earlier / later`."""
+        w = lambda n: self._window(n, shape=shape, width=width)  # noqa: E731
+        return [w(1)] + [w(earlier)] * parallel.PROBE_SPAN + [w(later)] * parallel.PROBE_SPAN
+
+    def _judge(self, windows):
+        return parallel.margin_judgment(windows, parallel._parallel_specs())
+
+    def test_each_column_s_widest_p90_over_its_widths_is_judged_as_the_table_states_it(self):
+        warm = {jobs: self._spec(jobs).key(parallel.FIGURE) for jobs in (2, 4)}
+        run = self._spec(2, "insert_run").key(parallel.FIGURE)
+        windows = {
+            # Plain warm: 1.20× at two, 1.334× at four, which the table
+            # states as 1.33 — at the margin, not over it.
+            warm[2]: [self._spans(120, 100)],
+            warm[4]: [self._spans(1334, 1000, width=4)],
+            # The run: 1.34×, over.
+            run: [self._spans(134, 100, shape="run")],
+        }
+        rows, over, unpaired = self._judge(windows)
+        by_label = {row[0]: row[1:] for row in rows}
+        self.assertEqual(by_label["Plain, `parse`"], ["1.33×", "4", "at or under"])
+        self.assertEqual(by_label["`INSERT` run, `parse`"], ["1.34×", "2", "**over**"])
+        self.assertEqual(over, ["`INSERT` run, `parse`"])
+        # Every other probed column read no pair, and says so.
+        self.assertEqual(by_label["Plain, `parse`, cold on the HDD"], ["—", "—", "no pair of spans"])
+        self.assertIn("Plain, `parse`, cold on the HDD", unpaired)
+        self.assertNotIn("Plain, `parse`", unpaired)
+        # One row a column, the window table's columns in its order.
+        columns = list(dict.fromkeys(label for label, _, _ in parallel._probed_widths(parallel._parallel_specs())))
+        self.assertEqual([row[0] for row in rows], columns)
+
+    def test_a_span_shorter_than_the_probe_s_is_not_what_is_judged(self):
+        # Windows alternating fast and slow read 2× at spans of one and two,
+        # and nothing at spans of four, whose two spans are alike.
+        key = self._spec(2).key(parallel.FIGURE)
+        rep = [self._window(1)] + [self._window(n) for n in (100, 100, 200, 200) * 2]
+        self.assertEqual(parallel.span_steps([rep], 1)[:3], [1.0, 0.5, 1.0])
+        rows, over, _ = self._judge({key: [rep]})
+        self.assertEqual(rows[0][1:], ["1.00×", "2", "at or under"])
+        self.assertEqual(over, [])
+
+    def test_the_figure_says_where_the_margin_is_owed_its_re_read(self):
+        specs = parallel._parallel_specs()
+        key = self._spec(2).key(parallel.FIGURE)
+        for later, says, refused in (
+            (100, "`PROBE_MARGIN` is owed its re-read", "stands"),
+            (130, "so `PROBE_MARGIN` stands", "owed its re-read"),
+        ):
+            session = unittest.mock.Mock(windows={key: [self._spans(134, later)]})
+            with self.subTest(later=later):
+                text = parallel.margin_table(session, specs)
+                self.assertIn(f"spans of {parallel.PROBE_SPAN}", text)
+                verdict = text.rpartition("\n\n")[2]
+                self.assertIn(says, verdict)
+                self.assertNotIn(refused, verdict)
+                self.assertIn('"Plain, `parse`, cold on the HDD", ', verdict)
+                self.assertIn("so the margin is not judged there", verdict)
+
+    def test_the_rendered_figure_judges_the_margin_after_the_window_table(self):
+        body = render(parallel._parallel_specs())
+        window, _, judged = body.partition("**The probe's margin, judged by this sitting**")
+        self.assertIn("Spans of 4, later over earlier, p10–p90 |", window)
+        self.assertIn(f"| Widest p90, spans of {parallel.PROBE_SPAN} |", judged)
+
 
 def axis_rows(body: str) -> list[str]:
     """The worker-count table's rows, header and separator first: the rows

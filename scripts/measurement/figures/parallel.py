@@ -237,6 +237,17 @@ PROBED_SHAPES: dict[str, str] = {"control": "rows", "insert_run": "run"}
 #: such spans more than once.
 PROBE_SPANS: tuple[int, ...] = (1, 2, 4)
 
+#: `pgdt_mapping`'s `interior::width::PROBE_SPAN`, mirrored: the windows the
+#: probe reads a width's rate over, so the span of `PROBE_SPANS` its margin
+#: is judged at (`margin_table`).
+PROBE_SPAN: int = 4
+
+#: `pgdt_mapping`'s `interior::width::PROBE_MARGIN`, mirrored: what a wider
+#: width's rate must pass the kept one's by, read once off this figure's window
+#: table and judged by every sitting of it since (`margin_table`;
+#: `docs/design/decisions.md`, "D202").
+PROBE_MARGIN: float = 1.33
+
 #: The regime every warm column is read in.
 WARM = "warm-parallel"
 
@@ -536,6 +547,37 @@ def _spread(values: Sequence[float], unit: str = "") -> str:
     return f"{_quantile(values, 0.1):.2f}–{_quantile(values, 0.9):.2f}{unit} ({len(values)})"
 
 
+def _steady_blocks(rep: Sequence[Mapping]) -> tuple[list[list[Mapping]], list[Mapping], int]:
+    """A rep's blocks' steady windows, each block's in order, beside each
+    block's opening window and how many closing ones were set apart
+    (`window_rows`)."""
+    steady: list[list[Mapping]] = []
+    openers: list[Mapping] = []
+    closing = 0
+    for block in _blocks(rep):
+        if block[-1]["closes"]:
+            closing += 1
+            block = block[:-1]
+        if block:
+            openers.append(block[0])
+            block = block[1:]
+        steady.append(block)
+    return steady, openers, closing
+
+
+def span_steps(reps: Sequence[Sequence[Mapping]], k: int) -> list[float]:
+    """Every rep's steady windows read `k` at a time, each span's rate set
+    against the span before it in its block, later over earlier; no span
+    pairs two blocks (`window_rows`)."""
+    steps: list[float] = []
+    for rep in reps:
+        for block in _steady_blocks(rep)[0]:
+            spans = [block[i : i + k] for i in range(0, len(block) - k + 1, k)]
+            span_rates = [r for span in spans if (r := _rate(span)) is not None]
+            steps += [b / a for a, b in zip(span_rates, span_rates[1:]) if a > 0]
+    return steps
+
+
 def window_rows(label: str, width: int, reps: Sequence[Sequence[Mapping]]) -> list[str]:
     """One row of the window table: a probed leg's windows at one width,
     every rep's pooled.
@@ -557,30 +599,17 @@ def window_rows(label: str, width: int, reps: Sequence[Sequence[Mapping]]) -> li
     opening = closing = 0
     within: list[float] = []
     openers: list[float] = []
-    steps: dict[int, list[float]] = {k: [] for k in PROBE_SPANS}
     for rep in reps:
-        rep_steady: list[list[Mapping]] = []
-        rep_openers: list[Mapping] = []
-        for block in _blocks(rep):
-            if block[-1]["closes"]:
-                closing += 1
-                block = block[:-1]
-            if block:
-                opening += 1
-                rep_openers.append(block[0])
-                block = block[1:]
-            rep_steady.append(block)
-            steady += block
+        rep_steady, rep_openers, rep_closing = _steady_blocks(rep)
+        opening += len(rep_openers)
+        closing += rep_closing
+        steady += [w for b in rep_steady for w in b]
         rates = [r for w in (w for b in rep_steady for w in b) if (r := _rate([w])) is not None]
         if rates:
             mid = formatting.median(rates)
             within += [r / mid for r in rates]
             openers += [r / mid for w in rep_openers if (r := _rate([w])) is not None]
-        for block in rep_steady:
-            for k in PROBE_SPANS:
-                spans = [block[i : i + k] for i in range(0, len(block) - k + 1, k)]
-                span_rates = [r for span in spans if (r := _rate(span)) is not None]
-                steps[k] += [b / a for a, b in zip(span_rates, span_rates[1:]) if a > 0]
+    steps = {k: span_steps(reps, k) for k in PROBE_SPANS}
     counted = f"{len(steady)} (+{opening} opening, +{closing} closing)"
     if not steady:
         return [label, str(width), counted, "—", "—", "—", "—", *("—" for _ in PROBE_SPANS)]
@@ -604,15 +633,10 @@ def window_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
     on each device: the instrument the probe's margin and window are read off
     (`roadmap-P8-inserts.md`, "Slices", row 15), a row a column and width
     above one."""
-    rows = []
-    for spec in specs:
-        if spec.env != parsing.PROBE_ENV or spec.command == shapes.PARALLEL_UNSTATED:
-            continue
-        jobs = int(spec.command.rpartition("-jobs-")[2])
-        if jobs == shapes.PARALLEL_BASELINE:
-            continue
-        label = spec.label.rpartition(", ")[0]
-        rows.append(window_rows(label, jobs, session.windows.get(spec.key(FIGURE), [])))
+    rows = [
+        window_rows(label, jobs, session.windows.get(spec.key(FIGURE), []))
+        for label, jobs, spec in _probed_widths(specs)
+    ]
     return formatting.md_table(
         [
             "Probed column",
@@ -626,6 +650,103 @@ def window_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
         ],
         rows,
     )
+
+
+def _probed_widths(specs: Sequence[runspec.RunSpec]) -> list[tuple[str, int, runspec.RunSpec]]:
+    """Each probed column's stated rows above one worker, as the column's
+    label, the width and the spec: the window table's rows, in its order."""
+    widths = []
+    for spec in specs:
+        if spec.env != parsing.PROBE_ENV or spec.command == shapes.PARALLEL_UNSTATED:
+            continue
+        jobs = int(spec.command.rpartition("-jobs-")[2])
+        if jobs != shapes.PARALLEL_BASELINE:
+            widths.append((spec.label.rpartition(", ")[0], jobs, spec))
+    return widths
+
+
+def _p90_as_read(steps: Sequence[float]) -> float:
+    """A step's p90 at the two places the window table states it, which the
+    margin was read at."""
+    return float(f"{_quantile(steps, 0.9):.2f}")
+
+
+def margin_judgment(
+    windows: Mapping[str, Sequence[Sequence[Mapping]]], specs: Sequence[runspec.RunSpec]
+) -> tuple[list[list[str]], list[str], list[str]]:
+    """**Each probed column's widest later-over-earlier p90 at spans of
+    `PROBE_SPAN`, over its widths, against `PROBE_MARGIN`**: the table's rows,
+    the columns reading over it and those reading no pair of such spans.
+
+    `PROBE_MARGIN` stands while every column reads at or under it, and is
+    owed its re-read off the first sitting reading one over
+    (`docs/design/decisions.md`, "D202"). **A p90 is judged as the window
+    table states it**, at two places, the precision the margin was read off
+    that table at, so a sitting reading the one that set it cannot read over
+    it. *Rejected:* the unrounded quantile, which a margin read at two places
+    has no third to be judged against."""
+    by_column: dict[str, list[tuple[float, int]]] = {}
+    unread: dict[str, None] = {}
+    for label, jobs, spec in _probed_widths(specs):
+        steps = span_steps(windows.get(spec.key(FIGURE), []), PROBE_SPAN)
+        unread.setdefault(label)
+        if steps:
+            by_column.setdefault(label, []).append((_p90_as_read(steps), jobs))
+    rows, over = [], []
+    for label in unread:
+        read = by_column.get(label)
+        if not read:
+            rows.append([label, "—", "—", "no pair of spans"])
+            continue
+        p90, width = max(read, key=lambda r: r[0])
+        if p90 > PROBE_MARGIN:
+            over.append(label)
+        rows.append(
+            [label, f"{p90:.2f}×", str(width), "**over**" if p90 > PROBE_MARGIN else "at or under"]
+        )
+    return rows, over, [label for label in unread if label not in by_column]
+
+
+def _quoted(labels: Sequence[str]) -> str:
+    """Columns named in prose by their captions, each quoted, a caption
+    holding commas of its own."""
+    return ", ".join(f'"{label}"' for label in labels)
+
+
+def margin_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
+    """The probe's margin as this sitting judges it (`margin_judgment`),
+    after the window table it is read off, saying where a column reads over
+    it and that the margin is then owed its re-read."""
+    rows, over, unpaired = margin_judgment(session.windows, specs)
+    lead = (
+        f"\n\n**The probe's margin, judged by this sitting**: each probed column's widest "
+        f"later-over-earlier p90 at spans of {PROBE_SPAN}, `PROBE_SPAN`, over its widths, as the "
+        f"window table states it, against `PROBE_MARGIN`, {PROBE_MARGIN:.2f}×, which stands while "
+        "every column reads at or under it and is owed its re-read off the first sitting reading "
+        'one over (`docs/design/decisions.md`, "D202").\n\n'
+    )
+    table = formatting.md_table(
+        [
+            "Probed column",
+            f"Widest p90, spans of {PROBE_SPAN}",
+            "At width",
+            f"Against {PROBE_MARGIN:.2f}×",
+        ],
+        rows,
+    )
+    if over:
+        verdict = (
+            f"**Over the margin: {_quoted(over)}. `PROBE_MARGIN` is owed its re-read off "
+            "this sitting's window table.**"
+        )
+    else:
+        verdict = "Every column judged reads at or under the margin, so `PROBE_MARGIN` stands."
+    if unpaired:
+        verdict += (
+            f" {_quoted(unpaired)} read no pair of spans of {PROBE_SPAN}, "
+            "so the margin is not judged there."
+        )
+    return lead + table + "\n\n" + verdict
 
 
 def parallel_answer_problems(reported: Mapping[str, Mapping[str, str]]) -> list[str]:
@@ -866,6 +987,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         + notes
         + _window_note()
         + window_table(session, specs)
+        + margin_table(session, specs)
         + "\n\n"
         + prose._per_rep(figure, session, specs)
     )
