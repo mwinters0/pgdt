@@ -1,15 +1,14 @@
 # Postgres Dump Tool
 
-Query Postgres dumps like parquet (with streaming Arrow batches).
+Query Postgres dumps like parquet, with streaming Arrow batches.
 
 Or, just inspect them / convert them.
 
 Available as:
-- Rust library: `pgdt-query`
+- A Rust library: `pgdt-query`
 - A CLI: `pgdt`
-- A DataFusion shell: `pgdt sql`
-    - Full SQL support (See: the [Datafusion SQL reference](https://datafusion.apache.org/user-guide/sql/index.html))
-    - Export to Parquet, CSV, etc
+- A DataFusion shell (SQL REPL): `pgdt sql`
+    - Can export to Parquet, CSV, etc
 
 
 <details>
@@ -51,7 +50,7 @@ Anyone is welcome to open human- or AI-generated PRs and Issues.
 
 ## Why
 **Traditional approach:**
-1. Load large Fedora dump into Postgres: 36 hours on HDD + 1.5Tb of disk
+1. Load a large Fedora dump into Postgres: 36 hours on HDD + 1.5Tb of disk
 2. Extract last week's data to Parquet: 5 minutes
 
 **With `pgdt`:**
@@ -60,7 +59,8 @@ Anyone is welcome to open human- or AI-generated PRs and Issues.
 
 
 ## Install
-Linux-only for now.  (Hire me so I can afford more hardware!)
+_Linux-only binaries for now (hire me!), though see Quickstart below for running on mac via
+`docker`._
 
 If you're enlightened, you can add this to your `mise.toml`:
 
@@ -74,7 +74,7 @@ Otherwise, this bash snippet will download it to `$PWD`:
 ```bash
 (
   set -o pipefail
-  PGDT_VERSION=0.4.0
+  PGDT_VERSION=0.4.1
   NAME="pgdt-v${PGDT_VERSION}-$(uname -m)-unknown-linux-gnu"
   curl -fsSL "https://github.com/mwinters0/pgdt/releases/download/v${PGDT_VERSION}/${NAME}.tar.xz" \
     | tar -xJ -O "${NAME}/pgdt" \
@@ -85,7 +85,7 @@ Otherwise, this bash snippet will download it to `$PWD`:
 
 ## Quickstart
 
-1. **Parse:** You almost always start here.  This produces a `.pgdt` file.
+1. **Parse:** You almost always start here.  This produces a `.pgdt` cache file.
     ```sh
     pgdt parse --source=mydump.xz
     ```
@@ -122,27 +122,28 @@ Otherwise, this bash snippet will download it to `$PWD`:
 
     INSERT INTO ...; -- Unsupported!
     ```
+    ```sql
+    -- For a more Postgres-friendly SQL dialect:
+    SET datafusion.sql_parser.dialect = 'PostgreSQL';
+    ```
 
 For more SQL, see:
-- [Our `pgdt sql` docs](docs/manual/pgdt-sql.md)
-- Upstream's [`datafusion-cli` docs](https://datafusion.apache.org/user-guide/cli/index.html)
 - The [Datafusion SQL reference](https://datafusion.apache.org/user-guide/sql/index.html)
+- Upstream's [`datafusion-cli` docs](https://datafusion.apache.org/user-guide/cli/index.html)
+- [Our `pgdt sql` docs](docs/manual/pgdt-sql.md)
 
 ### With Docker
 
-The same commands run from our [container image](docs/manual/installing.md#container-image),
-macOS included (Docker Desktop, Apple Silicon or Intel). Mount the directory
-holding your dump at `/data` and run as yourself, since `pgdt` writes its cache
-beside the dump:
+You can run the same commands from our [container image](docs/manual/installing.md#container-image),
+including on macOS (Apple Silicon or Intel). Mount the directory holding your dump at `/data` and
+run as yourself, since `pgdt` writes its cache beside the dump:
 
 ```sh
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" \
   ghcr.io/mwinters0/pgdt:0.4 parse --source=mydump.xz
 ```
 
-To keep the commands above unchanged, define `pgdt` as a shell function (bash
-or zsh). It adds `-t` only at a terminal, so `pgdt sql` gets its prompt and
-`pgdt info --json | jq` gets clean output:
+Since that's a mouthful, for ease of use you can instead define `pgdt` as a shell function:
 
 ```sh
 pgdt() {
@@ -152,9 +153,8 @@ pgdt() {
 }
 ```
 
-Paths are the container's: name a dump relative to the current directory, in
-or below it, and have `COPY … TO` write under `/data` (`'/data/events_parquet'`),
-since anything written elsewhere goes with the container.
+Keep in mind that paths can be confusing this way!  Best to keep everything in one directory and
+`cd` there, or write a less-quick bash script.
 
 ## Status
 ⚠️ **Functional, with extensive tests, but still early development.**  No stability guarantees for
