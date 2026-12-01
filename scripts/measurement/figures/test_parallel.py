@@ -461,12 +461,31 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
         for row in rows[2:]:
             cells = [c.strip() for c in row.strip("|").split("|")]
             jobs = int(cells[0].split()[0])
-            for cell in cells[-len(cold):]:
-                with self.subTest(jobs=jobs):
-                    if jobs in parallel.PARALLEL_COLD_JOBS:
+            for (inp, family, label, regime), cell in zip(
+                parallel.PARALLEL_COLD_LEGS, cells[-len(cold):]
+            ):
+                with self.subTest(jobs=jobs, column=label):
+                    if jobs in parallel.cold_jobs(inp, family, regime):
                         self.assertIn("MB/s", cell)
                     else:
                         self.assertEqual(cell, "—")
+
+    def test_only_the_nvme_s_insert_column_reads_every_count(self):
+        # Its warm column climbs past four, so its best stated row must be a
+        # width the probe can reach; every other cold column stops at four.
+        self.assertEqual(
+            parallel.PARALLEL_COLD_EVERY_COUNT, (("insert_run", "parse", "cold-nvme-parallel"),)
+        )
+        for inp, family, label, regime in parallel.PARALLEL_COLD_LEGS:
+            with self.subTest(column=label):
+                every = (inp, family, regime) in parallel.PARALLEL_COLD_EVERY_COUNT
+                self.assertEqual(
+                    parallel.cold_jobs(inp, family, regime),
+                    shapes.PARALLEL_JOBS if every else parallel.PARALLEL_COLD_JOBS,
+                )
+        self.assertIn('"`INSERT` run, `parse`, cold on the NVMe", read at every count', render(
+            parallel._parallel_specs()
+        ))
 
 
 class ParallelScanThroughputColdInsert(unittest.TestCase):
@@ -493,13 +512,14 @@ class ParallelScanThroughputColdInsert(unittest.TestCase):
 
     def test_each_device_reads_the_run_at_the_admitted_counts(self):
         # The regime test admits the `INSERT` run's `parse` at the provider's
-        # counts; it reads the dump alone, so no builder and no cache.
+        # counts, and on the NVMe at every count; it reads the dump alone, so
+        # no builder and no cache.
         for regime in self.DEVICES:
             specs = self._parses(regime)
+            every = (self.INPUT, "parse", regime) in parallel.PARALLEL_COLD_EVERY_COUNT
+            counts = shapes.PARALLEL_JOBS if every else parallel.PARALLEL_COLD_JOBS
             with self.subTest(regime=regime):
-                self.assertEqual(
-                    [s.command for s in specs], [f"parse-jobs-{n}" for n in parallel.PARALLEL_COLD_JOBS]
-                )
+                self.assertEqual([s.command for s in specs], [f"parse-jobs-{n}" for n in counts])
                 for spec in specs:
                     script = shapes._script(spec.command)
                     self.assertTrue(script.startswith("time /pgdt parse "))
@@ -843,12 +863,15 @@ class ParseReaders(unittest.TestCase):
             body = render(parallel._parallel_specs())
         rows = axis_rows(body)
         header = [c.strip() for c in rows[0].strip("|").split("|")]
+        # The warm plain columns, and the one cold column read past four.
         capped = {
             i
             for i, c in enumerate(header)
-            if "`parse`" in c and "`.xz`" not in c and "cold" not in c
+            if "`parse`" in c
+            and "`.xz`" not in c
+            and ("cold" not in c or c == "`INSERT` run, `parse`, cold on the NVMe")
         }
-        self.assertEqual(len(capped), 2, header)
+        self.assertEqual(len(capped), 3, header)
         for row in rows[2:]:
             cells = [c.strip() for c in row.strip("|").split("|")]
             jobs = int(cells[0].split()[0])
@@ -1003,21 +1026,30 @@ class UnstatedRow(unittest.TestCase):
 
     def test_a_cell_is_held_to_its_column_s_best_stated_row(self):
         stated = {1: [10.0, 10.5, 11.0], 2: [6.0, 6.2, 6.5], 4: [5.0, 5.1, 5.4], 8: [5.3, 5.5, 5.6]}
-        self.assertEqual(parallel.held_to(stated, [5.2, 5.3, 5.3], parallel.WARM), "within 4j's range")
-        self.assertEqual(
-            parallel.held_to(stated, [6.1, 6.2, 6.3], "cold-parallel"),
-            "**outside 4j's range**, 1.22× its median",
-        )
+        self.assertEqual(parallel.held_to(stated, [5.2, 5.3, 5.3]), "within 4j's range")
         # A tie on the median is the fewer workers'.
-        self.assertIn("2j", parallel.held_to({1: [2.0], 2: [1.0], 4: [1.0]}, [1.0], parallel.WARM))
+        self.assertIn("2j", parallel.held_to({1: [2.0], 2: [1.0], 4: [1.0]}, [1.0]))
 
-    def test_on_the_hdd_a_cell_is_held_to_the_one_worker_row(self):
-        self.assertEqual(parallel.ONE_WORKER_REGIMES, ("cold-hdd-parallel",))
+    def test_a_cell_is_held_one_way(self):
+        # Slower than the best row's range is the one verdict against the
+        # default; faster is said, unbolded, and is none.
+        stated = {1: [10.0, 10.5, 11.0], 2: [6.0, 6.2, 6.5], 4: [5.0, 5.1, 5.4], 8: [5.3, 5.5, 5.6]}
+        self.assertEqual(
+            parallel.held_to(stated, [6.1, 6.2, 6.3]), "**slower than 4j's range**, 1.22× its median"
+        )
+        self.assertEqual(
+            parallel.held_to(stated, [4.0, 4.1, 4.2]), "faster than 4j's range, 0.80× its median"
+        )
+        self.assertNotIn("**", parallel.held_to(stated, [4.0, 4.1, 4.2]))
+
+    def test_every_column_is_held_to_its_best_stated_row_the_hdd_s_included(self):
+        # The HDD's one-worker row is no reference of its own: a split
+        # beating it there is the best row.
+        self.assertFalse(hasattr(parallel, "ONE_WORKER_REGIMES"))
         stated = {1: [10.0, 10.5, 11.0], 2: [9.0, 9.2, 9.4], 4: [12.0, 12.5, 13.0]}
         self.assertEqual(
-            parallel.held_to(stated, [10.4, 10.6, 10.6], "cold-hdd-parallel"), "within 1j's range"
+            parallel.held_to(stated, [10.4, 10.6, 10.6]), "**slower than 2j's range**, 1.15× its median"
         )
-        self.assertIn("outside 2j's range", parallel.held_to(stated, [10.4, 10.6, 10.6], "cold-parallel"))
 
     def test_a_cell_outside_its_range_renders_rather_than_refusing(self):
         spec = self._spec("insert_run", "cold-hdd-parallel")
@@ -1025,7 +1057,7 @@ class UnstatedRow(unittest.TestCase):
         header = [c.strip() for c in axis_rows(body)[0].strip("|").split("|")]
         cells = dict(zip(header, unstated_row(body)))
         self.assertIn(
-            "**outside 1j's range**, 2.00× its median", cells["`INSERT` run, `parse`, cold on the HDD"]
+            "**slower than 1j's range**, 2.00× its median", cells["`INSERT` run, `parse`, cold on the HDD"]
         )
 
 

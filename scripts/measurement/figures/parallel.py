@@ -28,14 +28,35 @@ if TYPE_CHECKING:
 FIGURE = "parallel-scan-throughput"
 
 #: The counts `parallel-scan-throughput`'s cold legs are taken at, on every
-#: device: the first three of `PARALLEL_JOBS`. **The regime test admits no
-#: more** (`measurements.md`, "Scan throughput by input shape"): the warm typed
+#: device, but for `PARALLEL_COLD_EVERY_COUNT`'s: the first three of
+#: `PARALLEL_JOBS`. **The regime test admits no more on them**
+#: (`measurements.md`, "Scan throughput by input shape"): the warm typed
 #: scan's demand approaches the NVMe's floor at two partitions and passes it
-#: at four, and an `INSERT` run's `parse` passes the SATA floor by four and
-#: stops gaining there warm, so every row above four would read the device a
-#: second time. The HDD is read at the same counts, a split's seeks being what
-#: it asks about rather than a demand near its floor.
+#: at four, and an `INSERT` run's `parse` passes the SATA floor by four, so
+#: every row above four would read the device a second time. The HDD is read
+#: at the same counts, a split's seeks being what it asks about rather than a
+#: demand near its floor.
 PARALLEL_COLD_JOBS: tuple[int, ...] = (1, 2, 4)
+
+#: The cold columns read at every `PARALLEL_JOBS` count, as an input, a
+#: family and a regime: **the NVMe's `INSERT` run `parse`**, whose warm
+#: column climbs past four and whose demand the regime test admits on the
+#: NVMe past four (`measurements.md`, "Scan throughput by input shape"), so
+#: the column's best stated row, which its unstated row is held to
+#: (`held_to`), is a width the probe can reach rather than a cap the axis
+#: set (`roadmap-P8-inserts.md`, "Slices", row 20). *Rejected:* every cold
+#: column at every count, which the regime test admits nowhere else.
+PARALLEL_COLD_EVERY_COUNT: tuple[tuple[str, str, str], ...] = (
+    ("insert_run", "parse", "cold-nvme-parallel"),
+)
+
+
+def cold_jobs(inp: str, family: str, regime: str) -> tuple[int, ...]:
+    """The counts a cold column is read at: every `PARALLEL_JOBS` count for
+    one in `PARALLEL_COLD_EVERY_COUNT`, `PARALLEL_COLD_JOBS` for the rest."""
+    if (inp, family, regime) in PARALLEL_COLD_EVERY_COUNT:
+        return shapes.PARALLEL_JOBS
+    return PARALLEL_COLD_JOBS
 
 
 #: The sub-stream count a provider leg of `parallel-scan-throughput` actually
@@ -139,7 +160,7 @@ PARALLEL_INSERT_LEG: tuple[str, str, str] = ("insert_run", "parse", "`INSERT` ru
 PARALLEL_WARM_LEGS: tuple[tuple[str, str, str], ...] = (*PARALLEL_LEGS, PARALLEL_INSERT_LEG)
 
 #: `parallel-scan-throughput`'s cold columns, every rep cold off a device at
-#: `PARALLEL_COLD_JOBS`, each with the regime naming its device: **the legs
+#: `cold_jobs`'s counts, each with the regime naming its device: **the legs
 #: the regime test admits on a real device** (`measurements.md`, "Scan
 #: throughput by input shape"), and the HDD's. A compressed leg never reaches
 #: either SSD's floor and a `COPY` block's `parse` is past both at one worker;
@@ -207,12 +228,6 @@ FLOOR_INPUTS: dict[str, str] = {"control": "`COPY` block", "insert_run": "`INSER
 #: The field of `scan complete` naming the width each probed shape settled at
 #: (`parsing.parse_probe_status`).
 SETTLED_FIELDS: dict[str, str] = {"rows": "copy_width", "run": "insert_width"}
-
-#: The columns whose unstated row is held to their one-worker row's range
-#: rather than their best stated row's: **the HDD's, where a split's seeks
-#: lose to one reader** (`roadmap-P8-inserts.md`, "Slices", rows 17 and 20).
-ONE_WORKER_REGIMES: tuple[str, ...] = ("cold-hdd-parallel",)
-
 
 def _parse_columns() -> list[tuple[str, str, str]]:
     """Every `parse` column, warm and cold, as its input, caption and regime:
@@ -282,7 +297,7 @@ def _parallel_specs() -> list[runspec.RunSpec]:
     ] + [
         spec(inp, family, label, regime, jobs)
         for inp, family, label, regime in PARALLEL_COLD_LEGS
-        for jobs in PARALLEL_COLD_JOBS
+        for jobs in cold_jobs(inp, family, regime)
     ] + _unstated_specs() + _floor_specs()
 
 
@@ -395,21 +410,26 @@ def unstated_problems(
     return bad
 
 
-def held_to(stated: Mapping[int, Sequence[float]], got: Sequence[float], regime: str) -> str:
-    """An unstated cell held to its column: **its median within the range of
-    the column's best stated row**, the one of least median wall, or, on a
-    device in `ONE_WORKER_REGIMES`, of its one-worker row
-    (`roadmap-P8-inserts.md`, "Slices", row 20). Said either way, with the
-    row it was held to, so a cell outside its range reads as one rather
-    than being refused: the reading is what `KD9`'s narrowing is read off."""
-    if regime in ONE_WORKER_REGIMES:
-        ref = shapes.PARALLEL_BASELINE
-    else:
-        ref = min(stated, key=lambda jobs: (formatting.median(stated[jobs]), jobs))
+def held_to(stated: Mapping[int, Sequence[float]], got: Sequence[float]) -> str:
+    """An unstated cell held to its column's best stated row, the one of
+    least median wall, every column's alike (`roadmap-P8-inserts.md`,
+    "Slices", row 20): **one way**. Its median within that row's range of
+    reps, or faster than it — said, unbolded, no verdict against the default
+    — or slower than it, the one verdict counting against the default, said
+    with by how much. Never refusing: the reading is what `KD9`'s narrowing
+    is read off. *Rejected:* two-sided, a default beating every stated row
+    then read like a loss; a tolerance past the range, a picked constant as
+    the probe's margin was refused one; a device's own reference row, the
+    HDD's one-worker row, which keys the verdict on a device the default
+    cannot tell (`docs/design/decisions.md`, "D10")."""
+    ref = min(stated, key=lambda jobs: (formatting.median(stated[jobs]), jobs))
     values, median = stated[ref], formatting.median(got)
-    if min(values) <= median <= max(values):
-        return f"within {ref}j's range"
-    return f"**outside {ref}j's range**, {median / formatting.median(values):.2f}× its median"
+    ratio = median / formatting.median(values)
+    if median > max(values):
+        return f"**slower than {ref}j's range**, {ratio:.2f}× its median"
+    if median < min(values):
+        return f"faster than {ref}j's range, {ratio:.2f}× its median"
+    return f"within {ref}j's range"
 
 
 def _choice(inp: str, statuses: Sequence[Mapping[str, int]], said: Mapping[str, str]) -> str:
@@ -641,7 +661,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
             values = leg.get(jobs)
             if values is None:
                 # A cold leg's rows stop where the regime test does
-                # (`PARALLEL_COLD_JOBS`).
+                # (`cold_jobs`).
                 cells.append("—")
                 continue
             got, base = formatting.median(values), formatting.median(leg[shapes.PARALLEL_BASELINE])
@@ -674,7 +694,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         )
         cells.append(
             f"{formatting.fmt_median_spread(values)} · {formatting.fmt_rate(nbytes, got)} · "
-            f"{base / got:.2f}× · {choice} · {held_to(leg, values, regime)}"
+            f"{base / got:.2f}× · {choice} · {held_to(leg, values)}"
         )
     rows.append(cells)
     table = formatting.md_table(
@@ -749,9 +769,11 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "whole, statistics included, and no mapping pass, and its filter rules out no row "
         "group.\n\n"
         f"**The last {len(PARALLEL_COLD_LEGS)} columns are read cold off a device**, at "
-        f"{', '.join(map(str, PARALLEL_COLD_JOBS))} workers: the plain typed provider scan "
+        f"{', '.join(map(str, PARALLEL_COLD_JOBS))} workers but for {_every_count_columns()}, "
+        "read at every count: the plain typed provider scan "
         "and the `INSERT` `parse` off the NVMe (`cold-nvme-parallel`), the legs the regime "
-        "test admits there (\"Scan throughput by input shape\"); the `INSERT` `parse` off "
+        "test admits there (\"Scan throughput by input shape\"), and the `INSERT` `parse` "
+        "past four, where its warm column climbs; the `INSERT` `parse` off "
         "the SATA SSD (`cold-parallel`), which the test admits too; and off the HDD "
         "(`cold-hdd-parallel`), where a split's seeks could lose to one reader. A `COPY` "
         "block's `parse` is read off each device too, though past every floor at one "
@@ -810,9 +832,19 @@ def _window_note() -> str:
     )
 
 
+def _every_count_columns() -> str:
+    """The cold columns read at every count, by their captions, read off
+    `PARALLEL_COLD_EVERY_COUNT` so the note cannot name a column the axis
+    does not read."""
+    return " and ".join(
+        f'"{label}"'
+        for inp, family, label, regime in PARALLEL_COLD_LEGS
+        if (inp, family, regime) in PARALLEL_COLD_EVERY_COUNT
+    )
+
+
 def _unstated_note() -> str:
     """What the unstated row reads, and what each of its cells is held to."""
-    hdd = ", ".join(DEVICES[r] for r in ONE_WORKER_REGIMES)
     return (
         "**The `unstated` row is each `parse` column's argv with `--jobs` left out**, "
         "the allowance kept, so its count is the source's recommendation "
@@ -826,10 +858,10 @@ def _unstated_note() -> str:
         "having probed, its windows no wider than its ceiling; the `.xz` cell says the count "
         "its `scan started` line resolved, and every rep was held to saying no ceiling. "
         "Each unstated cell is then held to its column's best stated row, the one of least "
-        f"median wall — its median within that row's range of reps — but on {hdd}, where it "
-        "is held to the one-worker row's, a split's seeks losing to one reader there; a cell "
-        "outside its range says so and by how much, never refusing the figure, being the "
-        "reading the default is judged by.\n\n"
+        "median wall, every column's alike, **one way**: its median within that row's range "
+        "of reps, or faster than it, said and no verdict against the default, or **slower** "
+        "than it, the one verdict that counts against the default, said in bold with by how "
+        "much; never refusing the figure, being the reading the default is judged by.\n\n"
     )
 
 

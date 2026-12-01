@@ -588,7 +588,8 @@ declares its own container memory: stated in the table and reconciled by
 allowance every row states and no `--jobs`. It is the one throughput reading
 off an unpinned shape, licensed because what it reads — the width a probed pass
 settles at — is an arrangement no stated count expresses, and it is never read
-alone: each cell is held to its own column's stated rows in the same sitting,
+alone: each cell is held one way to its own column's best stated row in the
+same sitting, slower than that row's range the one verdict against the default,
 and each run to the ceiling and widths its own status lines said
 (`roadmap-P8-inserts.md`, "Slices", row 20). `unstated_jobs_problems` fails it
 should it state a count or drop the allowance.
@@ -1636,7 +1637,9 @@ partitions, 0.71 of the 2608 MB/s floor, and 3085 MB/s at four, past it. An
 the NVMe's floor, 979 MB/s at four, 0.38 of it, 1796 MB/s at eight, 0.69 of
 it, and 2499 MB/s at twelve, 0.96 of it. So the test admits `cold-nvme-parallel` legs of the provider's typed plain
 scan and of an `INSERT` run's `parse`, at one, two and four workers, and the
-`INSERT` run's at eight and twelve too, counts `PARALLEL_COLD_JOBS` does not take:
+`INSERT` run's at eight and twelve too, which its column reads at every count
+of `PARALLEL_JOBS` (`PARALLEL_COLD_EVERY_COUNT`), so its best stated row is a
+width the probe can reach:
 `parallel-scan-throughput`'s two cold-NVMe columns ("What a second scan worker
 buys, and where the plain path stops"), whose warm columns the provider's
 and the `INSERT` run's rates here are. The provider's leg reads the gain at two
