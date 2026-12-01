@@ -51,8 +51,8 @@
 //! at the limit inside that tuple, which it reads past handing nothing out.
 //! **Where it leaves the run is its exit** ([`RunExit`]): the run's read
 //! exactly at the limit, and the place it stands in there where it is one —
-//! for a straddling tuple, the place after its `)`
-//! (`docs/design/decisions.md`, "D195").
+//! for a straddling tuple, the place inside it at the limit, which the piece
+//! after reads past (`docs/design/decisions.md`, "D195").
 //!
 //! **What it answers is relative to its entry** ([`PieceEnd`]): its tuples
 //! counted from its first, the statement it was entered inside counted from
@@ -198,7 +198,8 @@ pub fn scan_piece(
             }
             // Unreachable: the scanner is in its `InCopy` state from the first
             // byte and leaves it only on the terminator, which breaks above,
-            // and a row is streamed by `scan_read`, never by the scanner.
+            // and a streamed row is the serial read loop's
+            // (`Scanner::streamed_row`), never `next_event`'s.
             Event::StreamedRow(_)
             | Event::CopyStart(_)
             | Event::RunStart(_)

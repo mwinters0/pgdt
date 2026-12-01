@@ -152,7 +152,8 @@ impl Constant {
         (self.negative && !whole.is_empty(), whole)
     }
 
-    /// Its value as an integer, where it is one that fits an `i128`.
+    /// Its value as an integer, where it is one of at most 38 digits, which
+    /// an `i128` always holds.
     fn as_integer(&self) -> Option<i128> {
         if !self.integer || self.integer_digits() > 38 {
             return None;

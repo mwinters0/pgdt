@@ -445,10 +445,9 @@ fn scheduled(source: &LocalFileSource, jobs: usize) -> ScanOptions {
 /// **The same property [`a_split_interior_answers_what_the_serial_scanner_answers`]
 /// asserts about the parse, asserted about the schedule**: the cut the
 /// leader actually makes — the source's own boundaries, window size and
-/// tail reads — is still invisible in the answer. At eight jobs against
-/// the local source's four pool slots this also exercises the wait, the
-/// run completing because a worker's read drops before its parse returns
-/// (`ByteRangeSource::hint_wait_policy`).
+/// tail reads — is still invisible in the answer. At eight jobs the local
+/// source's pool seats all eight readers (`docs/design/decisions.md`,
+/// "D4"), so no read here waits on a slot.
 #[tokio::test]
 async fn a_scheduled_region_answers_what_the_serial_scanner_answers() {
     let files = [

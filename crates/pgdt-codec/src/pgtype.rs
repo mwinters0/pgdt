@@ -45,7 +45,7 @@ pub enum TypeOutcome {
     /// a built-in, nor found in the database's `CREATE TYPE`/`DOMAIN` list,
     /// nor a composite whose declared field list survived parsing
     /// ([`TypeKind::Composite`] is all-or-nothing) — or a domain that bottoms
-    /// out at one of those.
+    /// out at one of those, or a walk that ran out of visits (a cycle).
     Unknown,
     /// An array whose element type is opaque by construction — `box`, a
     /// C-level base type, or a shell type, through any chain of domains.
@@ -369,8 +369,8 @@ pub(crate) fn builtin_scalar(
         "cidr" => (Utf8View, agrees(K::Network { cidr: true })),
         "macaddr" => (Utf8View, agrees(K::MacAddr { octets: 6 })),
         "macaddr8" => (Utf8View, agrees(K::MacAddr { octets: 8 })),
-        // The one built-in that maps to a container without being spelled
-        // like one. `int2vectorout` writes space-separated `int16` with no
+        // The one scalar in this table that maps to a container without
+        // being spelled like one. `int2vectorout` writes space-separated `int16` with no
         // quoting, no escaping and no possible NULL element (I47), so the
         // value space is exactly `List<Int16>`'s; the comparison is
         // `array_cmp`'s, via `anyarray` polymorphism.
@@ -486,7 +486,7 @@ fn map_builtin(
         // The literal form is this walk's to say: a `smallint[]` column and
         // an `int2vector` one are both `List<Int16>` and are written in
         // different grammars (`docs/design/decisions.md`, "D43"). Exactly one
-        // built-in is a container.
+        // built-in but the ranges and multiranges is a container.
         let plan = match (base, comparison) {
             ("int2vector", _) => NestedPlan::Int2Vector,
             (_, ComparisonPlan::Compared { kind: CompareKind::Decimal { precision, .. }, .. }) => {

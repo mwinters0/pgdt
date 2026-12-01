@@ -4,8 +4,8 @@
 //! an array's element, a domain's terminal type and its `NOT NULL`, a base
 //! type's delimiter, and the position a container holds a value at. Beneath
 //! every module reading a declared type — the type mapping, the comparison
-//! register, a strict parse's grammar and the datetime grammar — and reading
-//! none of them.
+//! register, a strict parse's grammar, the datetime grammar, and a bare
+//! number's and a bit string's class — and reading none of them.
 
 use std::sync::LazyLock;
 
@@ -41,8 +41,9 @@ impl<T> Position<T> {
     }
 }
 
-/// A `numeric(p,s)`'s typmod, in `numerictypmodin`'s ranges: a precision of 1
-/// to 1000 and, from PostgreSQL 15, a scale of -1000 to 1000 (I51).
+/// A `numeric(p,s)`'s typmod as declared, which a server's DDL holds in
+/// `numerictypmodin`'s ranges: a precision of 1 to 1000 and, from PostgreSQL
+/// 15, a scale of -1000 to 1000 (I51). Nothing here checks them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NumericTypmod {
     pub precision: u16,
@@ -138,7 +139,7 @@ impl IntervalQualifier {
 /// (`numeric(38,10)` -> `("numeric", Some("38,10"))`), where the typmod ends
 /// the string. It says whether a name is schema-qualified; a built-in's is read
 /// by [`builtin_name`]. Only `numeric` and `float` read the typmod's *value*
-/// for their Arrow type, every other mapping below being
+/// for their Arrow type, every other mapping in `pgtype` being
 /// `Microsecond`-precision or otherwise typmod-independent; a `character`'s
 /// and a `bit`'s length and an `interval`'s qualifier are read for its
 /// comparison and grammar. A `(` inside a quoted name is the name's (I29).
@@ -319,9 +320,9 @@ pub(crate) fn companion_range<'a>(reference: &str, types: &'a [TypeDef]) -> Opti
 
 /// How many more `CREATE TYPE`/`CREATE DOMAIN` definitions one path of a
 /// recursive type walk may visit —
-/// [`resolve_declared_type`](crate::pgtype::resolve_declared_type)'s and
-/// [`comparison_for`]'s, through domains, composites, ranges and array elements
-/// alike.
+/// [`resolve_declared_type`](crate::pgtype::resolve_declared_type)'s,
+/// [`comparison_for`]'s and a bare number's class's, through domains,
+/// composites, ranges and array elements alike.
 ///
 /// PostgreSQL's type graph is acyclic (I24), so a path visits each definition
 /// at most once and [`definitions`] is always enough. A path that runs out
@@ -415,8 +416,9 @@ fn strip_bound(declared: &str) -> Option<(&str, bool)> {
 
 /// Strip a trailing `ARRAY` keyword, case-insensitively — it is a keyword, so
 /// `INTEGER ARRAY` and `Integer Array` are the same declaration (I28) — and
-/// only where it stands as its own token, so the type name `myarray` is not
-/// mistaken for an array of `my`.
+/// only where whitespace sets it apart, so the type name `myarray` is not
+/// mistaken for an array of `my`. `numeric(10,2)ARRAY`, which the server's
+/// lexer splits, is not read as an array; no dump writes the keyword.
 fn strip_array_keyword(declared: &str) -> Option<&str> {
     let head = declared.trim_end();
     let split = head.len().checked_sub("ARRAY".len())?;

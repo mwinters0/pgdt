@@ -207,8 +207,10 @@ class WorkerCount(unittest.TestCase):
 
     def test_the_enumeration_covers_every_branch_of_the_builder(self):
         """`command_shapes` is a second list of what `_script` accepts, and a
-        second list drifts. This is what stops a shape added there from being
-        exempted from the reconciliation by not being enumerated here."""
+        second list drifts. This is what stops a shape added there, as a quoted
+        literal or a named prefix, from being exempted from the reconciliation
+        by not being enumerated here; a branch on a named constant it does not
+        see."""
         src = inspect.getsource(shapes._script)
         exact = set(re.findall(r'command == "([^"]+)"', src))
         for group in re.findall(r"command in \(([^)]*)\)", src):

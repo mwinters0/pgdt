@@ -141,7 +141,8 @@ impl RunColumns {
     }
 
     /// The same columns in the order `names` gives them, where `names` is as
-    /// long as the run's and names only its columns: a run resumed past its
+    /// long as the run's and names only its columns, each once as a block's
+    /// header does (a repeated name is not caught here): a run resumed past its
     /// first statement founds its columns in the order its block lists them
     /// (`docs/design/decisions.md`, "D181").
     pub(crate) fn ordered(self, names: &[String]) -> Option<Self> {

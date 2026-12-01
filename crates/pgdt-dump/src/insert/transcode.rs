@@ -21,9 +21,9 @@ use super::{Construct, Refusal, RowOut, Text, Tuple, Value};
 /// A bare number or a bit-string constant the server refuses to assign is a
 /// refused field, its index in the row pushed to `refused`, which the caller
 /// clears, its spelling written in its place. A sink keeping no row
-/// ([`RowOut::KEEPS`]) is handed no value whose every spelling is read — a
-/// standard string, a dollar-quoted one, a bit string's digits — so it is
-/// told what refuses the row, and holds no more than a tuple's tail.
+/// ([`RowOut::KEEPS`]) is handed no standard string, dollar-quoted one or bit
+/// string's digits, values whose every spelling is read, so it is told what
+/// refuses the row, and holds no more than a tuple's tail.
 pub(crate) fn transcode<O: RowOut>(
     tuple: &Tuple<'_>,
     columns: impl IntoIterator<Item = (usize, BareNumber, BitString)>,

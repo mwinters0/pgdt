@@ -121,7 +121,7 @@ def run_release_profile(session: Session) -> str:
         )
     sql = (
         f"The `pgdt sql` row runs `SELECT count({perf.COLUMNS[0][0]}), …, "
-        f"count({perf.COLUMNS[-1][0]}) FROM {perf.TABLE} WHERE id IS NOT NULL` at "
+        f"count({perf.COLUMNS[-1][0]}) FROM {shapes.DFCLI_CATALOG}.{perf.TABLE} WHERE id IS NOT NULL` at "
         f"`{shapes.DFCLI_PARTITIONS}={shapes.SWEEP_JOBS}`, stating no allowance — "
         "`parallel-scan-throughput`'s query at the apparatus's count — over a cache an "
         f"untimed `pgdt parse` stating `{shapes.GATHER_STATISTICS}` wrote beside the dump: every "

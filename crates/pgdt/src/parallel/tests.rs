@@ -338,9 +338,9 @@ fn a_cache_s_statistics_lower_the_count_and_then_the_budget() {
         "the same number stated is the same carving"
     );
 
-    // A plain source's count cannot fall, so what the room beside its
-    // budget cannot absorb comes off the budget, and the statistics
-    // allowance is then exactly what the cache holds.
+    // A source recommending no per-reader cost keeps its count, so what the
+    // room beside its budget cannot absorb comes off the budget, and the
+    // statistics allowance is then exactly what the cache holds.
     let plain = Recommends::jobs(1);
     let budget = pgdt_io::DEFAULT_MEMORY_BUDGET;
     let room = stated.found(unlimited.clone()).resolve(&plain, 0).statistics_allowance().unwrap();
@@ -406,7 +406,8 @@ fn rendered(emit: impl FnOnce()) -> String {
 /// holds statistics, whether or not they cut the count, and no span at all
 /// where it holds none. The binary's own test
 /// (`a_query_s_passes_say_what_they_were_carved_around`) reaches this through
-/// the real `await` on a plain source, whose count cannot fall; the cut count
+/// the real `await` on a plain source, whose count the statistics there do
+/// not cut; the cut count
 /// is reached here, under a runtime root's limit.
 #[test]
 fn the_mapping_span_carries_the_holding() {

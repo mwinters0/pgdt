@@ -10,8 +10,9 @@
 //! probe answers the width of the next. A test therefore hands it any
 //! duration it likes.
 //!
-//! **A count stated, or recommended as a count, is read at that count**: the
-//! probe measures and never steers. **A ceiling is probed**
+//! **A count stated, or recommended as a count, is read at it**, or at the
+//! readers the budget affords where fewer: the probe measures and never
+//! steers. **A ceiling is probed**
 //! (`pgdt_io::Jobs::Ceiling`): each window's rate is read, and the width is
 //! the one [`Climb`] keeps, from one up to the readers the budget affords at
 //! the ceiling, the readers above it parked (`docs/design/decisions.md`,

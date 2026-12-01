@@ -311,8 +311,9 @@ impl Parallelism {
     ///
     /// **A read's longest line, `line`, bounds the count alone**: it comes off
     /// the ceiling the count is solved against, so the room the ceiling leaves
-    /// the budget holds it, and never off the cap or the budget, so one
-    /// reader is still budgeted whatever the cap is, the line at that floor
+    /// the budget holds it, and never off the cap or the budget — but for
+    /// how far a `span` raises it (below) — so one reader is still budgeted
+    /// whatever the cap is, the line at that floor
     /// being the floor's to place (`docs/design/decisions.md`, "D157"). **So
     /// does the term each reader past the first holds beside it**
     /// ([`Lines`]; "D190"), the count solved with it on each reader against
@@ -369,13 +370,14 @@ impl Parallelism {
     /// budget it names is what that many workers actually spend, pool
     /// included, up to `cap` (`docs/design/decisions.md`, "D4").
     ///
-    /// **`charge_ceiling` is the margin, and it bounds the count alone**: the
+    /// **`charge_ceiling` is the margin, and it bounds the count**, and how far
+    /// a `span` raises the budget (below): the
     /// most this arrangement may be *charged* if its predicted resident —
     /// `memory.at(n)` plus [`MEMORY_UNPOOLED_BOUND`](crate::memory::MEMORY_UNPOOLED_BOUND) — is to leave
     /// [`MEMORY_MARGIN_PERCENT`](crate::memory::MEMORY_MARGIN_PERCENT) of the allowance unused
     /// ([`margin_allowance`]), whether that allowance was discovered or typed
     /// (`docs/design/decisions.md`, "D83"). The budget stays `cap`-bounded
-    /// rather than ceiling-bounded, so what a lowered count reports is still
+    /// rather than ceiling-bounded, but for that rise, so what a lowered count reports is still
     /// what it spends (`docs/design/decisions.md`, "D3"). **`reader` is what
     /// each worker past the first holds beside its charge**, held to the
     /// ceiling and never the cap, the budget never paying it ("D190").
@@ -423,8 +425,8 @@ impl Parallelism {
     /// [`DEFAULT_MEMORY_BUDGET`] at most whatever the allowance
     /// (`docs/design/decisions.md`, "D83"), so a budget already
     /// there is one no allowance raises, and one below it — an allowance
-    /// under [`MEMORY_RESERVE`] plus that constant, or holdings the margin
-    /// could not absorb —
+    /// under [`MEMORY_RESERVE`] plus that constant, budget other scans drew,
+    /// or holdings the margin could not absorb —
     /// is one a larger allowance does. A source recommending a cost is
     /// answered yes, its count unread: its budget rises with the count wherever
     /// the cap or the margin, rather than `jobs`, bounded it.

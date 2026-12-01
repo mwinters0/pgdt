@@ -19,14 +19,16 @@ use crate::declared::{
 /// through domains to their base, an assignment coercing to the base before
 /// the domain's checks.
 pub(crate) enum Assignee {
-    /// A built-in, named as [`builtin_name`] spells it.
+    /// A name no qualification places outside `pg_catalog`, named as
+    /// [`builtin_name`] spells it: a built-in, or an unqualified name no
+    /// built-in has, which the class reads `Unread`.
     Builtin(Cow<'static, str>),
     /// An array, an enum, a composite or a range, which no cast from a
     /// constant's type reaches.
     Refused,
     /// A base type or a shell, whose casts are its `CREATE CAST`s, which the
-    /// preamble does not read; an extension's type, or one this dump never
-    /// declares.
+    /// preamble does not read; an extension's type found by its schema, or
+    /// one this dump never declares.
     Unread,
 }
 
@@ -89,7 +91,8 @@ pub fn bare_number(declared: &str, types: &[TypeDef]) -> BareNumber {
         // Cast from `int4`, `int8` and `numeric` by assignment, but scaled by
         // the restoring server's `frac_digits`, which no dump states.
         "money" => BareNumber::Unread,
-        // `"char"` and `bit` by an explicit cast alone, the rest by none.
+        // `"char"`, `bit`, `boolean` and, from 18, `bytea` by an explicit
+        // cast alone, the rest by none.
         // deficiency: KD192 — on 13 and 14 `"char"` is a string-category
         // type, so the automatic I/O cast reaches it from `int8`, `numeric`
         // and `bit`, which `pg_cast` gives no row: a restore stores the
@@ -114,9 +117,11 @@ pub fn bare_number(declared: &str, types: &[TypeDef]) -> BareNumber {
     }
 }
 
-/// Every other built-in type a column is declared, as [`builtin_name`]
-/// spells it: no assignment or implicit cast reaches one from `int4`, `int8`
-/// or `numeric` (`pg_cast.dat`, 13 through 18).
+/// The other built-in types a column is declared, as [`builtin_name`]
+/// spells them: no assignment or implicit cast reaches one from `int4`,
+/// `int8` or `numeric` (`pg_cast.dat`, 13 through 18). The internal ones a
+/// column can still be declared — `pg_node_tree`, `gtsvector`, a catalog's
+/// row type and the like — are not listed, and read `Unread`.
 pub(crate) const REFUSING: [&str; 52] = [
     "aclitem",
     "bit",

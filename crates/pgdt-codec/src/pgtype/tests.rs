@@ -770,8 +770,8 @@ fn the_extension_metadata_is_the_canonical_spelling() {
 }
 
 /// A domain bottoms out at the extension its base type names, through any
-/// chain — the same recursion `resolve_declared_type` makes, so the two
-/// cannot disagree about what a domain column holds.
+/// chain — a walk of its own beside `resolve_declared_type`'s, held here to
+/// agree with it about what a domain column holds.
 #[test]
 fn a_domain_over_uuid_carries_the_name() {
     let types = [
@@ -849,9 +849,10 @@ fn a_type_walk_is_bounded_by_the_definitions_the_file_declares() {
     ));
 }
 
-/// `int2vector` is the one built-in whose Arrow type is a container and
-/// whose declaration is not spelled like one, so its three answers are
-/// pinned together: the type, the literal form, and the comparison.
+/// `int2vector` is the one built-in but the ranges and multiranges whose
+/// Arrow type is a container and whose declaration is not spelled like one,
+/// so its three answers are pinned together: the type, the literal form, and
+/// the comparison.
 #[test]
 fn int2vector_is_a_list_with_a_literal_form_and_an_order_of_its_own() {
     let TypeOutcome::Mapped(data_type, plan) = resolve_declared_type("int2vector", &[]) else {

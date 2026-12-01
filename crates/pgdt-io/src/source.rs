@@ -200,8 +200,8 @@ pub trait ByteRangeSource: Send + Sync {
     /// ([`Recommendation`]).
     ///
     /// **The default is one worker, which is the serial path**, the same
-    /// convention [`ByteRangeSource::partitions`] follows. The library reads
-    /// it only where a caller states no count
+    /// convention [`ByteRangeSource::partitions`] follows. The library uses
+    /// its answer only where a caller states no count
     /// ([`ArrangementRequest::of`](crate::ArrangementRequest::of)) — a caller
     /// that states one gets that count — for the layer above, which has a
     /// person's flags to fill in (`pgdt`'s `Discovered::resolve`).

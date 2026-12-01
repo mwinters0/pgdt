@@ -144,8 +144,8 @@ pub struct ArrangementRequest {
     /// **The rows each reader of the read holds while it reads**, carved
     /// beside `line_charge` for every reader but the one holding that line,
     /// whose term its charge holds: it comes off the margin's ceiling the
-    /// count is solved against, an uncarved estimate's cap, and what
-    /// statistics may hold, as the line does
+    /// count is solved against, an uncarved half-available estimate's cap,
+    /// and what statistics may hold, as the line does
     /// (`docs/design/decisions.md`, "D190"). Zero but for a read over an
     /// `INSERT` run's block, and for a mapping pass.
     pub reader_charge: u64,
@@ -179,8 +179,8 @@ impl ArrangementRequest {
     }
 
     /// What `source` recommends to a mapping pass, with `stated` in place of
-    /// its worker count where somebody stated one — the source is asked only
-    /// where none was (`docs/design/decisions.md`, "D64") — and a ceiling it
+    /// its worker count where somebody stated one — the source's answer is used
+    /// only where none was (`docs/design/decisions.md`, "D64") — and a ceiling it
     /// recommends asked as [`Jobs::Ceiling`], which the pass's interior split
     /// probes ("D201").
     pub fn of(source: &dyn ByteRangeSource, stated: Option<usize>) -> Self {

@@ -15,8 +15,9 @@ fn domain(name: &str, base: &str) -> TypeDef {
 
 /// **A built-in takes a bit string by its casts from `bit`**: `bit` and
 /// `varbit` by theirs and a string type by the I/O cast, every other one
-/// refusing it, `"char"` among them (`KD192`) and every number type, whose
-/// casts from `bit` are explicit (I103).
+/// refusing it, `"char"` among them (`KD192`) and every number type, none
+/// cast from `bit` by assignment: `int4` and `int8` explicitly, the rest not
+/// at all (I103).
 #[test]
 fn a_built_in_is_classed_by_its_casts_from_bit() {
     for (declared, class) in [

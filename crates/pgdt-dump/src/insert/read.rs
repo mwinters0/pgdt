@@ -210,8 +210,8 @@ impl InsertReader {
     /// excluded, the line after a `;` starting there — out of `src`, whose
     /// first byte is at position `base` and which holds every byte from
     /// [`held_from`](Self::held_from) on, handing `out` what it closes. The
-    /// statement's end where the line holds its `;`, past which nothing of
-    /// the line is read.
+    /// statement's end where the line holds its `;`, past which the grammar
+    /// reads nothing of the line, though the lexer has read it all.
     ///
     /// **The reader counts the statement's parentheses itself**, at each
     /// `(`, `)` and `;` it cuts from its code, its lexer counting none

@@ -62,8 +62,9 @@ pub(crate) enum RunScan {
 /// **A refused field fails the pass in file order**, as its statement's
 /// piece is folded, and a piece's failure is the run's only where the piece
 /// is: one entered at a guess the piece before refutes, or past the piece
-/// reading the run's end, read past it, and its failure is discarded with
-/// it, as a `COPY` piece past the terminator's is (`docs/design/decisions.md`,
+/// reading the run's end, read past it, and its read's failure is discarded
+/// with it — a failure finding its cut line is the window's, raised before
+/// its guess is tested — as a `COPY` piece past the terminator's is (`docs/design/decisions.md`,
 /// "D52").
 pub(crate) async fn scan_run(
     ctx: &ReadContext<'_>,

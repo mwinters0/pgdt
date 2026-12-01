@@ -399,7 +399,7 @@ fn hold_runs(shown: &str, text: &[u8], met: &mut Seen) -> usize {
 }
 
 /// A hand-written run whose lines start in each entry and outside the set
-/// five ways: a literal over lines, plain and escape, one whose backslash
+/// six ways: a literal over lines, plain and escape, one whose backslash
 /// escapes its newline, a literal closing a line that a quote after the
 /// newline continues, a `/* */` comment, a quoted identifier, a bit string
 /// and a dollar-quoted body each over a line; statements of several tuples
@@ -452,8 +452,8 @@ fn a_hand_written_run_read_in_pieces_reads_as_it_reads_whole() {
 
 /// **A straddling tuple is the piece's before**: cut inside a tuple, the
 /// piece before reads it whole and stops past its `)`, handing out nothing
-/// after it, and its exit is the place after it; the piece after reads past
-/// it to the next tuple.
+/// after it, and its exit is the place inside it at the limit; the piece
+/// after reads past it to the next tuple.
 #[test]
 fn a_tuple_straddling_a_limit_is_the_piece_s_before() {
     let text = "INSERT INTO t VALUES (1, 'a\nb'), (2, 'c');\n-- end\n";

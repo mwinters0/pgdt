@@ -303,7 +303,7 @@ fn excess_run() -> String {
 /// **A run cut anywhere whose pieces draw on a ledger reads as one drawing
 /// none**, at every chunk size: each piece stops at a tuple whose row's
 /// excess it draws before it writes the row, as the run's serial read does,
-/// and every such tuple is drawn for by the piece that owns it, once
+/// and every such tuple is drawn for by the piece that owns it
 /// (`docs/design/decisions.md`, "D189").
 #[test]
 fn a_run_s_pieces_drawing_on_a_ledger_read_as_ones_drawing_none() {

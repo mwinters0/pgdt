@@ -24,14 +24,14 @@ the map); a `--restart` flag.
 
 ### D64 An omitted `--jobs` asks the source; provenance is the CLI's fact
 Absence recommends (the source's `default_workers`), a stated count is never lowered at resolution, zero is refused;
-whether a count was typed or discovered rides the `Arrangement`'s `Allowance`, never `Parallelism`, which every pool
-reads. The CLI announces flags and limit before the open, the arrangement after (a fresh `.xz` walks footers first),
-the limit read once, so announced as carved; a pass says what it did as it does it. Status goes to one stderr
-subscriber, no terminal detection; its durations are no figures. An index build is announced by its source: at `info`
-where its cost is the scan's (a local walk; a gzip first pass, saying why one reader), at `warn` before one beyond it
-(a fetched `.xz` walk). A probed pass says its ceiling on `scan arrangement`, never as `jobs=`, what was asked, and
-each shape's settled width on `scan complete` (D201). Rejected: the first pass's reason in the arrangement's lines
-(codec knowledge); `pgdt` saying a pass's lines from what it hands back, the ceiling only at its end.
+whether a count was typed or found rides the `Arrangement` (`recommended_jobs`), never `Parallelism`, which every pool
+reads. The CLI announces flags and limit before the open, the arrangement after (a fresh `.xz` walks footers first), the
+limit read once, so announced as carved; a pass says what it did as it does it. Status goes to one stderr subscriber, no
+terminal detection; its durations are no figures. An index build is announced by its source: at `info` where its cost is
+the scan's (a local walk; a gzip first pass, saying why one reader), at `warn` before one beyond it (a fetched `.xz`
+walk). A probed pass says its ceiling on `scan arrangement`, never as `jobs=`, what was asked, and each shape's settled
+width on `scan complete` (D201). Rejected: the first pass's reason in the arrangement's lines (codec knowledge); `pgdt`
+saying a pass's lines from what it hands back, the ceiling only at its end.
 
 ### D66 Output of what `pg_dump` writes is byte-identical whether typing is on or off, but for a value its type cannot hold or an `escape` `bytea`
 Every value renders back to its `*_out` text, which is what `pg_dump` wrote — a hand-written spelling `*_out` never

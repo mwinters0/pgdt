@@ -40,7 +40,7 @@ pub(crate) struct ParallelArgs {
     /// (`docs/manual/dump-inspection.md`).
     ///
     /// What it reaches is `query`'s row replay, cut into at most this many
-    /// sub-streams read at once and merged back into file order; a `parse`'s
+    /// sub-streams merged back into file order; a `parse`'s
     /// structure scan, which splits the interior of every `COPY` block and
     /// `INSERT` run large enough to cut and folds the answers back into one
     /// block list; and how

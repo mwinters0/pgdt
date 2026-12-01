@@ -61,9 +61,9 @@ pub(crate) enum RegionScan {
     /// (`docs/design/decisions.md`, "D52").
     Closed(CopyEnd),
     /// The region was not cut at all, and the serial scanner still owns it:
-    /// the caller allows one worker, the source declines to be split here or
-    /// does not know its end yet, or what is left of the file is smaller than
-    /// one partition.
+    /// the caller allows one worker or the budget affords one, the source
+    /// declines to be split here or does not know its end yet, or what is left
+    /// of the file is smaller than one partition.
     Declined,
     /// The pass's cancellation fired between two windows: nothing about the
     /// region is known, and the caller banks what it had before it.

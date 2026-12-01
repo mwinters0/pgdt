@@ -105,10 +105,11 @@ pub(crate) trait RowOut {
 
 /// **A sink checking what refuses a row, keeping no row whole**: a tuple
 /// checked rather than written, its reader reading no row
-/// (`docs/design/decisions.md`, "D193"). The transcoder skips each value no
-/// spelling of which refuses a row; it keeps what is written from the last
-/// escape string's [`mark`](RowOut::mark) to the tuple's end, which it reads
-/// back, and is one tuple's.
+/// (`docs/design/decisions.md`, "D193"). The transcoder skips each standard
+/// and dollar-quoted string and writes no bit string's digits; of the rest it
+/// keeps what is written from the last escape string's
+/// [`mark`](RowOut::mark) to the tuple's end, which it reads back, and is one
+/// tuple's.
 #[derive(Debug, Default)]
 pub(crate) struct Checking {
     /// What was written since the last mark, none before the first.

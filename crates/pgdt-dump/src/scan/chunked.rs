@@ -64,8 +64,8 @@ pub enum ChunkPass {
 ///
 /// **The carry pass's line and what the passes leave over are two buffers**,
 /// so a chunk's events may borrow the line while the in-place pass writes the
-/// next chunk's carry; [`absorb`](Self::absorb) swaps them rather than
-/// copying one into the other.
+/// next chunk's carry; [`absorb`](Self::absorb) swaps the in-place pass's tail
+/// in rather than copying it, and copies back only what a carry pass held.
 ///
 /// **The line a carry pass scans is frozen and freed after its row**, never
 /// kept at its high-water mark: [`absorb`](Self::absorb) hands the completed
@@ -1036,7 +1036,8 @@ impl<'a> Passes<'a> {
                 // It holds because a line that gained a line-terminated prefix
                 // is entirely consumable, and the only one that is not — a
                 // chunk with no newline in it — took the whole chunk, leaving
-                // this span empty.
+                // this span empty; a carry pass leaving a held unit or a stop
+                // keeps the rest, the arm above.
                 debug_assert!(
                     !matches!(*self.left, Leftover::Held { .. }) || self.rest.is_empty(),
                     "an unfinished carry beside a non-empty in-place span mis-bases the scanner"

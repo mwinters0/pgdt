@@ -393,15 +393,16 @@ PARALLEL_UNSTATED = "parse-unstated-jobs"
 #: provider asks for on any device (`KD112`). **It states no count on
 #: purpose**, as `PARALLEL_UNSTATED` does, and is exempt beside it
 #: (`_UNSTATED_JOBS`); the count it ran at is read back outside the timer,
-#: from the same session's `SHOW` in the same container
-#: (`TARGET_PARTITIONS_ANSWER`), never computed by the harness.
+#: from a fresh session's `SHOW` in the same container under the same
+#: environment (`TARGET_PARTITIONS_ANSWER`), never computed by the harness.
 PARALLEL_SCAN_UNSTATED = "dfcli-query-typed-prebuilt-unstated-partitions"
 
 #: The command-shape families whose worker count is a figure's **axis** rather
 #: than the apparatus's constant, spelled as the prefixes `_script` dispatches
-#: on. Each is an existing shape's name with `-jobs-<n>` appended, so the shape
-#: a parallel row measures is nameable as "the warm throughput table's row,
-#: under N workers".
+#: on. Each but the prebuilt provider's is an existing shape's name with
+#: `-jobs-<n>` appended, so the shape a parallel row measures is nameable as
+#: "the warm throughput table's row, under N workers"; the prebuilt one names
+#: the provider's query over a cache built for it.
 #:
 #: Declared as a constant because three things read it and a fourth would
 #: otherwise have to guess: `_script` dispatches on it, `command_shapes`
@@ -471,10 +472,11 @@ PARALLEL_SCAN_PREBUILT = "dfcli-query-typed-prebuilt"
 #: this budget rather than the streaming fallback, and a speedup is a speedup
 #: over that. Each table says so.
 #:
-#: **A budget clamp and a `POOL_DEPTH` clamp are not the same kind of thing,
-#: which is why this table annotates one and sizes around the other.** Both
-#: deliver fewer workers than a row's label asks for, and the table already
-#: carries a note for the second. The difference is whose ceiling it is.
+#: **A budget clamp and a library ceiling are not the same kind of thing,
+#: which is why the table would annotate one and sizes around the other.**
+#: Both deliver fewer workers than a row's label asks for; no pool's depth
+#: clamps a row today, a plain chunk pool seating every reader it announces
+#: (`docs/design/decisions.md`, "D4"). The difference is whose ceiling it is.
 #: `POOL_DEPTH` is the shipped library's own, so a reader of the published
 #: figure meets it too and the annotated row states a real property of the
 #: thing measured. This constant is the *harness's* choice; a row clamped by it
@@ -490,8 +492,8 @@ PARALLEL_BUDGET = 2 << 30
 #: `interior::arrange`, `worker_count` over the source's advice — **where it
 #: runs fewer than the row asks for inside `PARALLEL_JOBS`**; a leg absent
 #: from this dict is never cut short there. The row states it per cell, as
-#: `figures.parallel.QUERY_SUBSTREAM_CAP`'s do, and **every run is held to
-#: it** (`figures.parallel.parse_reader_problems`): a row above the cap must
+#: `figures.parallel.QUERY_SUBSTREAM_CAP`'s do, and **each row's last rep is
+#: held to it** (`figures.parallel.parse_reader_problems`): a row above the cap must
 #: say `scan arrangement` at the cap, and every other row of a `parse` leg
 #: must say nothing.
 #:
@@ -558,7 +560,7 @@ GZPASS_MEMORY = f"{(GZPASS_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 #: (`parallel-scan-throughput`, `parallel-peak-rss`, `gzip-resident`,
 #: `gzip-first-pass`, `xz-decode-scaling`) **and
 #: `reserve`**, whose stated legs hold `RESERVE_JOBS` and whose flagless legs
-#: state nothing.
+#: state nothing, **and `long-line-resident`'s** legs at `LONG_LINE_JOBS`.
 #:
 #: **The exemption is by axis, and it is what `JOBS_AXIS` names.** A figure
 #: measuring what the second worker buys cannot state one count for every row —
@@ -574,10 +576,11 @@ GZPASS_MEMORY = f"{(GZPASS_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 #: **A worker count is apparatus, on the same argument the allocator is.** A
 #: shape that states nothing measures whatever the CLI's `--jobs` defaults to
 #: that day — and that default has moved underneath the published figures
-#: more than once and now depends on the source, one worker on a plain file and
-#: `available_parallelism()` on an `.xz` one, without a single shape changing,
-#: which is a figure whose apparatus nothing in the document can name. Nothing
-#: about this constant follows the flag. So no invocation
+#: more than once and now depends on the source, a ceiling a parse probes up
+#: to on a plain file and `available_parallelism()` on an `.xz` one, without a
+#: single shape changing, which is a figure whose apparatus nothing in the
+#: document can name. Nothing about this constant follows the flag. So no
+#: invocation
 #: here inherits it: `_script` states it, `profile_argv` states it, the koji
 #: recipe takes it as a parameter, and `--check` refuses a shape that pins no
 #: count (`measurements.md`, "The apparatus").
@@ -586,7 +589,8 @@ GZPASS_MEMORY = f"{(GZPASS_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 #: not because serial is preferred: every published shape outside the declared
 #: exemptions — the `JOBS_AXIS` families, the decode instrument's `decode-`
 #: shapes, the reserve's two stated families at `RESERVE_JOBS` and its flagless
-#: legs — states `--jobs 1`, so a re-take at this value reproduces that
+#: legs, the gzip figures' families, `LONG_LINE_JOBS`'s and the unstated rows
+#: (`_UNSTATED_JOBS`) — states `--jobs 1`, so a re-take at this value reproduces that
 #: apparatus rather than replacing it. Raising it is an apparatus change
 #: and obliges a re-sweep, exactly as changing the allocator would.
 SWEEP_JOBS = 1
@@ -747,7 +751,9 @@ DFCLI_CATALOG = "bench"
 #: `target_partitions`, which is what the provider plans a scan's partitions
 #: against, set from the environment `ConfigOptions::from_env` reads. Stated at
 #: `SWEEP_JOBS` on every run of the binary, for that constant's reason, and
-#: held there by `worker_count_problems` and `pinned_count_problems`.
+#: held there by `worker_count_problems` and `pinned_count_problems` — but
+#: where a figure's axis or a stated leg sets another (`JOBS_AXIS`,
+#: `LONG_LINE_JOBS`) and on a row stating none (`_UNSTATED_JOBS`).
 DFCLI_PARTITIONS = "DATAFUSION_EXECUTION_TARGET_PARTITIONS"
 
 #: `dynamic-filter-join` and `dynamic-filter-topk`'s shapes,
@@ -1609,17 +1615,16 @@ def _script(command: str) -> str:
             f">/tmp/result.csv && {DFCLI_ANSWER} && {TARGET_PARTITIONS_ANSWER}"
         )
     if command.startswith(JOBS_AXIS):
-        # The three shapes whose worker count is a figure's axis rather than the
-        # apparatus's constant. Each `pgdt` one is otherwise the shape it is
+        # The shapes whose worker count is a figure's axis rather than the
+        # apparatus's constant (`JOBS_AXIS`). Each `pgdt` one is otherwise the shape it is
         # named after, so a `parse` row of `parallel-scan-throughput` and the
         # corresponding row of `scan-throughput-warm` differ in `--jobs` and
         # `--memory` and nothing else.
         #
-        # **The budget is stated on every row, including the first, where it is
-        # inert**: `--jobs 1` is `Parallelism::Serial` and `Serial` carries no
-        # budget, so the baseline runs at the library's own default. Writing the
-        # flag anyway keeps the argv one shape rather than two, and the table is
-        # what says the baseline is the serial path.
+        # **The budget is stated on every row, including the first**: `--jobs 1`
+        # is `Parallelism::Serial` carrying the budget carved from it
+        # (`Arrangement::resolve`), so the baseline is the serial path at the
+        # same allowance as every other row, and the argv stays one shape.
         shape, _, jobs = command.rpartition("-jobs-")
         if not jobs.isdigit():
             raise ValueError(f"unknown command shape {command!r}")
@@ -1655,10 +1660,10 @@ def _script(command: str) -> str:
             )
         raise ValueError(f"unknown command shape {command!r}")
     if command.startswith("decode-"):
-        # The `xz_decode` example, not `pgdt`: nothing in the library decodes
-        # concurrently yet, so this figure reaches the decoder's own bulk entry
-        # point directly. `/pgdt` is the harness's fixed mount point for
-        # whichever binary a spec names, and `/dump.sql` its fixed mount point
+        # The `xz_decode` example, not `pgdt`: this figure reads the decoder
+        # alone, so it reaches the decoder's own bulk entry point directly.
+        # `/pgdt` is the harness's fixed mount point for whichever binary a
+        # spec names, and `/dump.sql` its fixed mount point
         # for the input, whatever that input actually is.
         #
         # **Nothing is redirected.** The instrument's stdout is where the

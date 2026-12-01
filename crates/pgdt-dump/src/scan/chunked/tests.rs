@@ -1330,8 +1330,8 @@ fn rendered(chunk: &mut ChunkEvents<'_>, event: Event<'_>) -> String {
     }
 }
 
-/// **A loop that draws stops at each tuple whose row passes twice it, once,
-/// and reads as one drawing nothing**, wherever a chunk boundary falls: the
+/// **A loop that draws stops at each tuple whose row passes twice it, and
+/// reads as one drawing nothing**, wherever a chunk boundary falls: the
 /// same tuples, rows, statement ends, checkpoints, longest hold and largest
 /// excess, each stop's excess the one its row is written with — sized before
 /// the write as the record measures it after — and none for a tuple within

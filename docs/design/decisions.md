@@ -12,7 +12,7 @@ are `docs/process.md`, "The decision register".
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
 - **D1** The library never spawns threads by surprise
-- **D2** A local plain file recommends a ceiling at its CPU quota; a local compressed one its cores
+- **D2** A local plain file recommends a ceiling at its CPU quota; a local compressed one that quota as a count
 - **D201** A ceiling is probed from one, a wider width kept only past the margin over the width kept
 - **D202** The probe's margin is read once off its window table, and judged by every sitting after
 - **D203** A provider's replay takes the session's `target_partitions` as stated, on any device

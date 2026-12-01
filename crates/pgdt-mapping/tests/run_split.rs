@@ -5,7 +5,8 @@
 //! that fails it, the serial pass's at every worker count, under each value
 //! mode and level. `crates/pgdt/tests/determinism.rs` holds every generated
 //! fixture's cache to the serial one byte for byte; this holds the
-//! hand-written runs, a refusal among them, and that the split is taken.
+//! hand-written runs, a refusal among them. That the split is taken it shows
+//! only by a backward read the serial pass makes too.
 
 use std::future::Future;
 use std::ops::Range;
@@ -187,8 +188,7 @@ async fn hold(paths: &[&Path]) -> usize {
 
 /// **A run read in pieces maps as it maps serially**, cut inside its
 /// multi-line values and its statements, a refusal failing the pass where the
-/// serial pass fails, and a `\v` kept apart — and its pieces are read by
-/// workers, not by the serial pass.
+/// serial pass fails, and a `\v` kept apart.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_run_mapped_in_pieces_maps_as_it_maps_serially() {
     let dir = tempfile::tempdir().unwrap();

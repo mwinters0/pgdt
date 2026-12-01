@@ -372,9 +372,12 @@ pub struct MemoryLimit {
 /// **A primitive, not a policy**: what a caller may usefully take from a
 /// limit is [`Allowance::discover`](crate::Allowance::discover) (`docs/design/decisions.md`, "D11").
 ///
-/// **`None` means no limit is being *enforced*, which is a complete and
-/// checkable statement** — unlike "are we in a container", which no reading of
-/// `/.dockerenv` or `/proc/self/cgroup` answers on every runtime.
+/// **`None` means no limit this process can read is enforced**, which is a
+/// checkable statement — unlike "are we in a container", which no reading of
+/// `/.dockerenv` or `/proc/self/cgroup` answers on every runtime. A limit
+/// set outside its cgroup namespace, or under a mount path holding a space,
+/// still binds and reads as `None`, as does an unreadable
+/// `/proc/self/cgroup`.
 ///
 /// The reading is `RT1`–`RT6` of
 /// [`docs/design/runtime-invariants.md`](../../../docs/design/runtime-invariants.md):

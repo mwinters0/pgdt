@@ -157,8 +157,9 @@ pub(crate) struct BufferPool {
     /// task.
     state: Mutex<PoolState>,
     /// Signalled whenever a charged buffer comes back, and by a raised
-    /// ceiling ([`BufferPool::set_limits`]): the two events that can let a
-    /// waiting acquisition through.
+    /// ceiling ([`BufferPool::set_limits`]). A smaller announced slot
+    /// ([`BufferPool::hint`]) raises the slot count too and signals nothing: a
+    /// waiter meets it at the next return or ceiling.
     returned: Condvar,
     /// What this pool may hold in free buffers at once, in bytes: for a chunk
     /// pool [`DEFAULT_MEMORY_BUDGET`] until a caller states one through
@@ -442,7 +443,9 @@ impl BufferPool {
     /// down to a lowered limit ([`BlockCache::give_back`](crate::source::compressed::blocks::BlockCache::give_back)).
     ///
     /// **It is a true bound only because [`BufferPool::keeps`] refuses
-    /// anything above a slot and [`BufferPool::reserve`] takes the retained
+    /// anything above a slot — the slot when the buffer came back, so a
+    /// smaller one announced since holds larger free buffers until they are
+    /// taken — and [`BufferPool::reserve`] takes the retained
     /// blocks out of the free list's share — and only for one reader**: with
     /// several decoding at once the retention list outgrows its share by up to
     /// their number ([`BlockCache::worker_memory`](crate::source::compressed::blocks::BlockCache::worker_memory)). This is what a source with

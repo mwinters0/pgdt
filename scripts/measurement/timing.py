@@ -126,8 +126,8 @@ class Session:
         #: The container memory limit in force, which `emit` sets per figure.
         #: `None` means the register's (`Config.memory`).
         self.memory: str | None = None
-        #: The key-value lines the last run's own stdout carried. Only the
-        #: decode instrument writes any; a figure that wants one wants it
+        #: The key-value lines the last run carried, on stdout and from its
+        #: stderr's status lines (`parsing.REPORTED_RE`); a figure that wants one wants it
         #: *beside* the wall clock rather than instead of it, which is why it
         #: is neither a second reading nor part of the RSS dict.
         self._last_stdout: dict[str, str] = {}
@@ -491,7 +491,7 @@ class Session:
         if spec.binary != "none":
             bins = [(self.binary_path(spec.binary), "/pgdt")]
         # The instrument beside the program where the shape runs under it,
-        # staged with it, so neither loads inside the timer.
+        # staged with it where the arm stages, so neither loads inside the timer.
         if parsing.PEAK_RSS in script.split():
             bins.append((image.ensure_peak_rss_binary(self.cfg, self.log), parsing.PEAK_RSS))
         if counted:
@@ -1002,7 +1002,7 @@ class Session:
         carries no RSS wrapper" and an empty one means "every rep of it was
         killed", which is the distinction `sweep` opens the key to preserve.
 
-        The other four channels are deliberately not copied. `reported`,
+        The other channels are deliberately not copied. `reported`,
         `instrument`, `windows` and `statuses` are read by the run function of the figure
         that *declared* them — `RunSpec.instrument` and `parsing.PROBE_ENV` are
         declarations of what the harness must find, not properties of the run —

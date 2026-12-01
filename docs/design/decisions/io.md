@@ -11,16 +11,16 @@ these entries rest on are `measurements.md`'s `scan-throughput-*`, `reserve` and
 `ScanBudget` unless built with an allowance (`ScanBudget::new`). Rejected: `default_workers` read in the library, so
 silence means concurrency.
 
-### D2 A local plain file recommends a ceiling at its CPU quota; a local compressed one its cores
+### D2 A local plain file recommends a ceiling at its CPU quota; a local compressed one that quota as a count
 A local plain file recommends a ceiling at `available_parallelism`, which a mapping pass probes from one (D201) and a
 query's replay, planned before it reads, takes at one (`ArrangementRequest::planned`): a run's pieces gain on solid
-state and lose on the HDD, where one reader is device-bound: no count suits all (D10), and a replay's
-sub-streams are held flat by `KD57` (D25). A local compressed source recommends its cores capped at its units, a gzip
-first pass at its chunks (`RT7`) and its affinity's physical cores (`RT27`); a fetched one, one: more connects to a
-third party unasked. Rejected: a plain count of one, a run read serially unasked (`KD9`); a plain count of the quota,
-which a replay reads too; a compressed ceiling, `.xz` dipping at two; a fetched first pass's cores, its tasks fetching
-no more; a first pass's logical count or one less, neither beating the physical. Reopens: `KD57` closing (D7); a
-compressed curve a probe settles. Evidence: `scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
+state and lose on the HDD, where one reader is device-bound: no count suits all (D10), and a replay's sub-streams are
+held flat by `KD57` (D25). A local compressed one recommends it as a count capped at its units, a gzip first pass at its
+chunks (`RT7`) and its affinity's physical cores (`RT27`); a fetched one, one: more connects to a third party unasked.
+Rejected: a plain count of one, a run read serially unasked (`KD9`); a plain count of the quota, a replay's too; a
+compressed ceiling, `.xz` dipping at two; a fetched first pass's cores, its tasks fetching no more; a first pass's
+logical count or one less, neither beating the physical. Reopens: `KD57` closing (D7); a compressed curve a probe
+settles. Evidence: `scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
 
 ### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
 Under `Jobs::Ceiling` the split reads each window at the width its climb keeps (`Climb`): a step wider kept past
@@ -140,12 +140,12 @@ Evidence: `a_loop_drawing_a_row_s_excess_stops_at_its_tuple_and_reads_as_one_dra
 
 ### D190 A run's reader is charged its line's rows at twice its chunk, carved by a query for each reader
 A line within its chunk writes rows up to `RUN_ROW_FACTOR` times the chunk but for a row's excess (D189), held until the
-next line. Where a read holds a run's block that term, read as a line at its query's factor, is each reader's term
+next line. Where a read holds a run's block that term, read as a line at its factor, is each reader's term
 (`reader_charge`): no run's line charge is less (`held_line`), a held line's passing it, and the arrangement carves it
 for each reader but the line's (`ArrangementRequest::reader_charge`) off the ceiling the count is solved against, an
-uncarved estimate's cap, the statistics' room. Why: the rows are a reader's, not the reserve's (D3), and the floor
-refuses a reader unable to hold them before a byte (D161). Rejected: a term on every reader, moving a `COPY` dump's
-carve for a form it never holds; the term in the budget, which a source's pools spend; carving it for the line's
+uncarved half-available estimate's cap, statistics' room. Why: the rows are a reader's, not the reserve's (D3), and the
+floor refuses a reader unable to hold them before a byte (D161). Rejected: a term on every reader, moving a `COPY`
+dump's carve for a form it never holds; the term in the budget, which a source's pools spend; carving it for the line's
 reader, whose line charge holds it; exact rows (unrecorded). Code: `reader_charge`, `Lines`. Evidence:
 `a_reader_charge_is_carved_for_every_reader_but_the_line_s`, `a_run_s_reader_is_charged_its_line_s_rows`.
 
@@ -193,10 +193,11 @@ the budget affords (`measure.py --slot-recipe`); capping plain mapping readers a
 ceiling in. Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
 
 ### D5 A wait is a permission the read loop grants
-`NeverWait` is the default and allocates past the budget. Only `interior::scan_region` grants `MayWait`, restoring it on
-exit, and each top-level loop announces `NeverWait` (`announce_read_loop`), a dropped region's included: each leader
-worker holds one read, so a blocked one waits on a sibling that finishes. A loop retaining into a batch holds the
-buffers it would wait on, and the block pool never waits whatever the loop said. Rejected: gating on `Parallelism`.
+`NeverWait` is the default and allocates past the budget. Only the interior split grants `MayWait` (`granting_wait`,
+around a `COPY` region and an `INSERT` run), restoring it on exit, and each top-level loop announces `NeverWait`
+(`announce_read_loop`), a dropped region's included: each leader worker holds one read, so a blocked one waits on a
+sibling that finishes. A loop retaining into a batch holds the buffers it would wait on, and the block pool never waits
+whatever the loop said. Rejected: gating on `Parallelism`.
 
 ### D6 `ByteRangeSource` mirrors `object_store` and is dyn-compatible
 `read_range`/`extent`/`modified` mirror `object_store`'s `get_range`/`head`, so a remote source is additive behind a

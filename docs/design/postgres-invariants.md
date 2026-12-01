@@ -6189,8 +6189,8 @@ digits where no object has it.
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.7, v19.0
 (source).
 
-**Relied on by:** `crates/pgdt-codec/src/bare_number.rs`, `walk`, which classes
-each as `BareNumber::Oid`, so `insert/number.rs`'s `assign` writes a bare
+**Relied on by:** `crates/pgdt-codec/src/bare_number.rs`, `bare_number`, which
+classes each as `BareNumber::Oid`, so `insert/number.rs`'s `assign` writes a bare
 number's OID in its column.
 
 **Re-verify.**

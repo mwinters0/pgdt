@@ -100,10 +100,11 @@ def parse_oom_kills(text: str) -> int | None:
         return None
     return max(int(m) for m in matches)
 
-#: A `key=value` line an instrument writes where the harness can read it. Two
-#: write them today: the decode example, on stdout, which has no other output;
-#: and `pgdt --features introspect`, into the file `INSTRUMENT_OUT_VAR` names,
-#: which is a channel of its own rather than a stream it shares.
+#: A `key=value` line an instrument writes where the harness can read it: the
+#: decode example, on stdout, which has no other output; a shell's read-back
+#: after the timer (`shapes.DFCLI_ANSWER`, `shapes.TARGET_PARTITIONS_ANSWER`);
+#: a status line's fields on stderr; and `pgdt --features introspect`, into the
+#: file `INSTRUMENT_OUT_VAR` names, a channel of its own.
 REPORTED_RE = re.compile(r"^([a-z_]+)=(\S+)$")
 
 #: The environment variable naming the file `crates/pgdt/src/introspect.rs` writes its

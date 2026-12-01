@@ -204,8 +204,8 @@ pub struct RunEnd {
     /// between statements.
     pub unclosed: Option<StatementEnd>,
     /// Its first statement a read cannot take as written — one the reader
-    /// refuses, or one a tuple of which has no row — by the line it begins
-    /// on, and what refused it, at the first token that did
+    /// refuses, or one a tuple of which was refused its row — by the line it
+    /// begins on, and what refused it, at the first token that did
     /// (`docs/design/decisions.md`, "D177").
     pub unread: Option<(StatementStart, Construct)>,
     /// The line its first statement holding a tuple whose row has a `\v`
@@ -531,7 +531,8 @@ pub(super) struct Run {
     /// **The tuple whose row's excess its read loop draws before it is
     /// written**, and that excess: set where its reader stopped at the
     /// tuple's `(` to size it, and cleared once the tuple is read again and
-    /// its row written (`docs/design/decisions.md`, "D189").
+    /// closes, its row written, checked or refused
+    /// (`docs/design/decisions.md`, "D189").
     drawn: Option<Excess>,
     /// The `(` of the tuple its reader stopped at on the line last read,
     /// where its next line is read from.
@@ -681,8 +682,9 @@ impl Findings {
 
 /// **The rows a run wrote for the tuples one line closed, end to end**: in
 /// the run's buffer while they fit its chunk, and from the tuple whose row
-/// could take them past it, in a mapping of their own reserved at that row's
-/// bound, [`RUN_ROW_FACTOR`] times its tuple, as a line past its chunk is
+/// could take them past it, in a mapping of their own reserved at the rows
+/// before it and that row's bound, [`RUN_ROW_FACTOR`] times its tuple, as a
+/// line past its chunk is
 /// ([`LineMapping`]) — so a held tuple's row grows keeping nothing it
 /// outgrew, and is unmapped as the next line is read. What it holds past its
 /// chunk is charged beside the line its reader holds
@@ -1455,7 +1457,7 @@ impl Run {
 
     /// The tuple whose excess its read loop draws before the tuple is read
     /// again and written, and that excess: set where its reader stopped at
-    /// it ([`read`](Self::read)), `None` once its row is written.
+    /// it ([`read`](Self::read)), `None` once the tuple closes.
     pub fn drawn(&self) -> Option<Excess> {
         self.drawn
     }
@@ -2124,8 +2126,9 @@ impl Run {
     }
 }
 
-// After every reader's keyword, `emitter_register.py` reading this file to
-// its first `#[cfg(test)]`.
+// After every reader's keyword. `emitter_register.py` reads this file only to
+// its first `#[cfg(test)]`, a field's well above, so it collects no keyword
+// past that line.
 #[cfg(test)]
 impl Run {
     /// The row bytes it keeps allocated, its buffer's capacity and what it

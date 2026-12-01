@@ -921,7 +921,7 @@ fn pgdt_log_reads_the_probe_s_windows() {
 /// cache that already settles the table maps nothing and prints no such line.
 /// The replay's `resolved the arrangement` follows the pass, carved around
 /// the settled table's statistics and naming them as its own `held_bytes=`.
-/// A plain source's count cannot fall; the span under a cut count is
+/// The statistics here cut no count; the span under a cut count is
 /// `parallel.rs`'s `the_mapping_span_carries_the_holding`.
 #[tokio::test]
 async fn a_query_s_passes_say_what_they_were_carved_around() {

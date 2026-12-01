@@ -92,19 +92,16 @@ def cold_jobs(inp: str, family: str, regime: str) -> tuple[int, ...]:
 #:           decoder (an 8 MiB dictionary, the 1 MiB input chunk and
 #:           `liblzma`'s own 34,592 B of state) = `34.03 MiB` a reader, the
 #:           span not charged, plus a `24 MiB` unit of the shared retention
-#:           list for every reader past `POOL_DEPTH`. The count is solved
+#:           list for every reader past the first. The count is solved
 #:           against `margin_allowance`, which binds here — `1,689 MiB` against
 #:           a `2,048 MiB` cap — so `floor((1689 + 24) / 58.03) = 29`, still
 #:           past the top of `PARALLEL_JOBS`, so no entry.
-#:  plain:   the source recommends nothing, so `fit` hands it
-#:           `DEFAULT_MEMORY_BUDGET` whatever is stated
-#:           (`docs/design/decisions.md`, "D83") — `64 MiB`, not the stated
-#:           `PARALLEL_BUDGET`. A reader costs the `1 MiB` chunk it holds
-#:           (`LocalFileSource::partitions`, "D8"), so `n` readers leave
-#:           `(64 - n) / n MiB` of span apiece: `31 MiB` at two and `1.67 MiB`
-#:           at twenty-four, which still clears the `1 MiB` floor and seats
-#:           every worker asked for, so no entry; the span first falls to the
-#:           floor past thirty-two.
+#:  plain:   a reader costs the `1 MiB` chunk it holds
+#:           (`LocalFileSource::default_worker_memory`,
+#:           `docs/design/decisions.md`, "D163"), solved against the stated
+#:           `PARALLEL_BUDGET`'s cap and margin as the `.xz` count is, the
+#:           span rising into what that leaves ("D84"): every worker asked for
+#:           is seated, so no entry.
 QUERY_SUBSTREAM_CAP: dict[str, int] = {}
 
 # -- what a second scan worker buys -----------------------------------------
@@ -220,8 +217,8 @@ UNSTATED_FAMILIES: dict[str, str] = {
 #: rep's windows kept (`Session.windows`): **the plain ones, the probe
 #: steering a plain source alone** (`roadmap-P8-inserts.md`, "Slices", row
 #: 15). A `.xz` leg's stated rows run without it, its windows being no
-#: constant's evidence; every column's unstated row runs under it
-#: (`_unstated_specs`).
+#: constant's evidence; every `parse` column's unstated row runs under it,
+#: the provider's under none (`_unstated_specs`).
 PROBED_INPUTS: tuple[str, ...] = ("control", "insert_run")
 
 #: The shape each probed input's windows carry (`Probe`'s `Shape`): a
@@ -355,8 +352,9 @@ def parse_reader_problems(
     **A row above its input's `shapes.PARSE_READER_CAP` must say `scan
     arrangement` at the cap**, asked its own count; **every other `parse` row must say
     nothing**, its leader having run every reader asked for. So the
-    hand-computed cap is held to what each run said, and a cell states no
-    count the run contradicted."""
+    hand-computed cap is held to what each row's last rep said, the report
+    kept once a row (`timing`'s `reported`), and a cell states no count that
+    rep contradicted."""
     bad = []
     for spec in specs:
         if spec.binary != "pgdt" or spec.command == shapes.PARALLEL_UNSTATED:
@@ -460,8 +458,9 @@ def provider_unstated_problems(
 ) -> list[str]:
     """Why a provider column's unstated row did not say the count it ran at,
     keyed by each spec's `RunSpec.key`: **every such row must say a
-    `target_partitions` of at least one**, its session's own `SHOW` after the
-    timer (`shapes.TARGET_PARTITIONS_ANSWER`), so its cell states the count
+    `target_partitions` of at least one**, a fresh session's `SHOW` in its
+    container after the timer (`shapes.TARGET_PARTITIONS_ANSWER`), its last
+    rep's standing for every rep's (`timing`'s `reported`), so its cell states the count
     the default asked for rather than the harness's guess at it."""
     bad = []
     for spec in specs:
@@ -849,11 +848,10 @@ def run_parallel_scan_throughput(session: Session) -> str:
             nbytes = session.input_size(PARALLEL_PLAINTEXT[inp], WARM)
             cell = f"{formatting.fmt_median_spread(values)} · {formatting.fmt_rate(nbytes, got)} · {base / got:.2f}×"
             # A budget clamp is not `POOL_DEPTH`'s to footnote once — see
-            # `QUERY_SUBSTREAM_CAP` and `shapes.PARSE_READER_CAP`. A leg the
-            # budget clamps inside the axis states, on every row above its cap, the
-            # count it actually ran, so a reader never has to ask whether a
-            # given cell is the label or the ceiling; a leg absent from those
-            # dicts is never clamped and carries nothing.
+            # `QUERY_SUBSTREAM_CAP` and `shapes.PARSE_READER_CAP`, both empty
+            # today. A clamped `parse` leg states, on every row above its cap,
+            # the count it actually ran, and a clamped provider leg on every
+            # row past four; a leg absent from those dicts carries nothing.
             if family == shapes.PARALLEL_SCAN and jobs > 4 and inp in QUERY_SUBSTREAM_CAP:
                 achieved = min(jobs, QUERY_SUBSTREAM_CAP[inp])
                 cell += f" · {achieved} sub-stream{'s' if achieved != 1 else ''}"
@@ -915,8 +913,9 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "`scan-throughput-warm`'s `INSERT` row at a stated count. Above one worker the leader "
         "reads the run in pieces, each guessed from the first line at or past its cut that "
         "opens a statement or a tuple and settled in file order, a refuted one read again "
-        '(`docs/design/decisions.md`, "D199"); at one it reads the run whole, as a parse '
-        'stating no `--jobs` does over a plain file (`docs/design/decisions.md`, "D2"). Its '
+        '(`docs/design/decisions.md`, "D199"); at one it reads the run whole, and a parse '
+        'stating no `--jobs` over a plain file probes its width (`docs/design/decisions.md`, '
+        '"D201"). Its '
         "warm leg is swept on its own, the tmpfs budget not holding both plaintexts at once, "
         "and no cell is read across the two sweeps.\n\n"
         "**The `parse` legs run `pgdt parse` at `--jobs` N; the provider legs run "
@@ -926,7 +925,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "sub-stream at a time past its first round "
         "([`../status/deficiencies.md`](../status/deficiencies.md), `KD57`). The query is "
         f"`SELECT count({perf.COLUMNS[0][0]}), …, count({perf.COLUMNS[-1][0]}) FROM "
-        f"{perf.TABLE} WHERE id IS NOT NULL`, a `count` of each of the table's "
+        f"{shapes.DFCLI_CATALOG}.{perf.TABLE} WHERE id IS NOT NULL`, a `count` of each of the table's "
         f"{len(perf.COLUMNS)} columns: every column decoded typed "
         "and one row out, the filter keeping every row and leaving the scan's exact NULL "
         'counts estimates, so no count is answered without the rows (`docs/design/decisions.md`, '
@@ -949,7 +948,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         + _substream_note()
         + "Each provider leg, at every count, reads a cache one untimed `pgdt parse` stating "
         f"`{shapes.GATHER_STATISTICS}` wrote beside the dump in the same container, where `--source` "
-        "looks for it — but the cold one below — so its reading carries decoding that cache "
+        "looks for it — but the cold ones below, which read a cache prebuilt for them — so its reading carries decoding that cache "
         "whole, statistics included, and no mapping pass, and its filter rules out no row "
         "group.\n\n"
         f"**The last {len(PARALLEL_COLD_LEGS)} columns are read cold off a device**, at "
@@ -973,9 +972,9 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "cache both come off the device inside the timer; a `parse` reads the dump alone. "
         "Every other column reads tmpfs.\n\n"
         f"**`PARALLEL_BUDGET` is {formatting._fmt_bytes(shapes.PARALLEL_BUDGET)} so that no `.xz` row is "
-        "budget-clamped;** no stated allowance raises a plain source past the library's default "
-        'budget (`docs/design/decisions.md`, "D83"), which is the clamp the counts above '
-        "state. A compressed reader is charged its block, the chunk buffer and the "
+        "budget-clamped;** a plain reader is charged the chunk it holds "
+        '(`docs/design/decisions.md`, "D163"), which seats every count the axis reads. '
+        "A compressed reader is charged its block, the chunk buffer and the "
         "decoder's own retention, and the readers together the block pool's retention list "
         '(`docs/design/decisions.md`, "I/O, memory and parallelism"), so a smaller '
         "budget would hold the widest `.xz` rows below the twenty-four they are labelled.\n"
@@ -1054,8 +1053,8 @@ def _unstated_note() -> str:
         "session's own, the CPUs the container was given, which the provider asks for "
         "over a plain file on any device "
         "([`../status/deficiencies.md`](../status/deficiencies.md), `KD112`); its cell "
-        "says the count that session's own `SHOW` answered after the timer, every rep held to "
-        "having said one, and is held to its column's best stated row as a `parse` cell is.\n\n"
+        "says the count a fresh session's `SHOW` answered in its container after the timer, "
+        "its last rep held to having said one, and is held to its column's best stated row as a `parse` cell is.\n\n"
     )
 
 
