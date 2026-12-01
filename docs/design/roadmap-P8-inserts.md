@@ -485,8 +485,9 @@ recognising runs and the replay reading them with a second, run-only reader.
   **pgdt-mapping** — `interior/width.rs`: the probe, a controller handed each
   window's bytes and duration by the dispatch and answering the next width,
   holding no clock; the readers above the width parked as D162's are, their
-  seats off. **pgdt** — `parallel.rs`: the ceiling and the probe on the
-  `scan arrangement` line, the widths settled in the pass's closing status.
+  seats off. **pgdt-mapping** — `interior.rs` and `forward.rs`: the ceiling on
+  the `scan arrangement` line, the widths settled on `scan complete`, the
+  pass's own lines (D64; `docs/status/history/2026-12-01.md`).
 - **The record and the scripts**: the statement bound in
   `postgres-invariants.md`; the flag sets in `generate_fixtures.py`, the
   `INSERT` forms in `emitter_register.py`.

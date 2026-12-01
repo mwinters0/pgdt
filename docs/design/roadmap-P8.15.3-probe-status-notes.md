@@ -33,11 +33,10 @@ The decisions are D64 and D201.
 
 ## Negative results
 
-- **Placed in `pgdt-mapping`, not `pgdt`'s `parallel.rs`** as the spec's
-  "Where it lives" says: both lines are the mapping pass's own, emitted where
-  it arranges and ends, and a cold query's pass reaches them through
-  `map_forward` with no `pgdt` frame between (STATUS, "Decisions worth
-  another look").
+- **Placed in `pgdt-mapping`, not `pgdt`'s `parallel.rs`**: both lines are
+  the mapping pass's own, emitted where it arranges and ends, and a cold
+  query's pass reaches them through `map_forward` with no `pgdt` frame
+  between (D64).
 - **The field names are the dump's, not the probe's**: `copy_width` and
   `insert_width`, where the `pgdt::probe` event says `shape="rows"` and
   `"run"`, the manual naming no probe target.

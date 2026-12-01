@@ -191,14 +191,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`8.15.3`'s reporting sits in `pgdt-mapping`, where the P8 spec's "Where
-  it lives" puts it in `pgdt`'s `parallel.rs`.** The call: `scan arrangement`
-  and `scan complete` were already the mapping pass's own events, emitted in
-  `interior.rs` and `forward.rs`, and a cold `query`'s pass reaches them
-  through `map_forward` with no `pgdt` frame in between, so the ceiling and
-  the settled widths are said there (`report_arrangement`, `scan_complete`).
-  Reconsidering means either amending the spec's placement to match, or
-  moving both lines out of the library: `map_file` and `Dump`'s settle
-  handing the ceiling and the widths back, and `pgdt` printing them for
-  `parse` and `query` alike, the library then emitting neither.
