@@ -3,10 +3,9 @@
 Slice 8.23 of [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), row 23,
 after [`8.20`](roadmap-P8.20-unstated-jobs-notes.md), whose sitting found
 `KD207`. **Landed: the attribution, no code.** What it found refutes the
-premise the rest of the row was written on, so the box stays open and the
-rest waits on STATUS's "Decisions worth another look"
-([2026-12-01](../status/history/2026-12-01.md), "`8.23`: the attribution,
-and the row's premise refuted").
+premise the row was written on, so the row was narrowed to this attribution
+and its fix is P47's ([2026-12-01](../status/history/2026-12-01.md),
+"Decisions reviewed: `8.23`'s remaining clauses; P47 allocated").
 
 ## The reading
 
@@ -64,17 +63,14 @@ it (`runs/p8.23-placement/*-c*.log`, `1-u*.log`).
 
 ## What the rest of the row inherits
 
-- **The row's remaining clauses wait on STATUS's "Decisions worth another
-  look"**: "width one read as the serial scanner reads it" stood on the
-  refuted term, and "what it finds is fixed" is a change to where a read's
-  bytes are scanned, which reaches the source trait.
-- **`measurements.md`'s "What holds it from two is unattributed"**, of the
-  plain warm `COPY` `parse` column, now names this reading: the stop by two is
-  the same placement, the confined runs reading past it.
-- **The re-take is still the row's**, shared with `M327`'s reading of the
-  plain provider on the HDD ([2026-12-01](../status/history/2026-12-01.md),
-  "`M327`: the HDD provider column, its readings outstanding").
-
+- **The fix and the re-take are P47's** (`roadmap.md`, "P47 — A chunk
+  scanned where it was read"): "width one read as the serial scanner reads
+  it" stood on the refuted term and went with it, and "what it finds is
+  fixed" is a change to where a read's bytes are scanned, which reaches the
+  source trait.
+- **`measurements.md`'s "What holds it from two"**, of the plain warm `COPY`
+  `parse` column, names this reading: the stop by two is the same placement,
+  the confined runs reading past it.
 ## Negative results
 
 - **`perf`'s context-switch and migration events record nothing here**:

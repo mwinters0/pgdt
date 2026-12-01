@@ -171,9 +171,8 @@ future session should pick up mid-work, and a discovery that changed the plan.
 Not a changelog, not a diary; full rules in `docs/status/history/README.md`.
 
 - **An entry is short** — pointers and settled facts, under the cap its own
-  check asserts.
-  Reasoning that must outlive the day goes beside its mechanism; evidence is a
-  figure, a test, an invariant or a `runs/` artifact, cited from here.
+  check asserts. Reasoning that must outlive the day goes beside its mechanism;
+  evidence is a figure, a test, an invariant or a `runs/` artifact, cited here.
 - **Write the end state, not the path to it**: no supposition-then-correction
   chains, no "resolved:"/"original note:" pairs, no in-progress status that has
   since resolved. One that has become actively misleading is corrected.
@@ -424,6 +423,7 @@ high-water mark, unlanded items' numbers being spent too.
 | How a mechanism works | the **code**, and its rustdoc |
 | Which concept a module holds, and why its crate holds that part | the **concept map**, `design/concepts.md` |
 | Why it is that shape, what was refused, what would reopen it | a **`D<k>`** entry |
+| The reasoning behind a mechanism's `D<k>` entries that their cap cannot hold | the **subject doc** the maintainer opened for that mechanism (`design/threading.md`), which cites each entry and restates no decision or number |
 | A measured quantity | **measurements.md**, once; everything else cites the figure |
 | What exists right now | **STATUS.md** |
 | A deficiency we know about and are not fixing now | the **`KD<k>` register** — one indexed line in `deficiencies.md`, the detail at the code marker |

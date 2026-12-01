@@ -101,8 +101,9 @@ Never edit a `runs/` orchestration script while it is running.
   **Invoke it before concluding anything from a benchmark, profile or RSS
   reading, or fitting a model.** Which instrument to reach for is
   `roadmap.md`, "Attribution is introspective; only the gate is blind".
-- `docs/design/pg-dump-compatibility.md` — which `pg_dump` variants are
-  tested, untested, unsupported.
+- `docs/design/threading.md` — which thread reads, scans or decodes a chunk, and why.
+  **Read it before changing a reader's threading or proposing affinity or a pool.**
+- `docs/design/pg-dump-compatibility.md` — which `pg_dump` variants are tested, untested, unsupported.
 - `docs/manual/` — user-facing; no design rationale.
 - `docs/process.md` — the development process. **Don't read it directly:
   invoke the `process` skill** before implementing or wrapping a phase or
@@ -113,8 +114,7 @@ Never edit a `runs/` orchestration script while it is running.
   — only what a future session must pick up and discoveries that changed the
   plan, written as settled facts; rules in `docs/status/history/README.md`.
 
-A citation names a document and a section; `citations.py` resolves every one.
-Run it after rewriting a heading.
+A citation names a document and a section; `citations.py` resolves every one: run it after rewriting a heading.
 
 ## Standing rules
 

@@ -344,7 +344,7 @@ enum Phase {
 // no `--jobs` reads it slower than `--jobs 1` on every byte, each later block
 // entered at one (`measurements.md`, "What a second scan worker buys, and
 // where the plain path stops"). Not the fold: confined to one L3, windows
-// at one read at the serial rate. **(b) owned by P8**, slice `8.23`.
+// at one read at the serial rate. **(b) owned by P47**.
 #[derive(Debug, Clone)]
 pub(crate) struct Climb {
     ceiling: usize,

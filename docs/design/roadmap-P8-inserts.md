@@ -691,18 +691,11 @@ Each makes the next one's mistakes visible; STATUS carries the checklist.
     schema; `KD206` rewritten to an extension's undeclared domain
     ([2026-11-30](../status/history/2026-11-30.md), "Decisions reviewed: a
     bit string where the casts are unread; `8.22` admitted").
-23. **A probed pass no slower than the serial one**, admitted after the spec
-    and taken after 20, before the wrap: a parse stating no `--jobs` reads a
-    warm `COPY` block slower than `--jobs 1`, the default this phase
-    replaced, on every byte, its probe reading one through the dispatch and
-    two's first span reading slower than one's (`KD207`). Width one is read
-    as the serial scanner reads it, so a pass settled at one is no slower
-    than a serial one; what slows two's first span warm is attributed by an
-    introspective reading across the width change, the first windows after
-    it read first, which the climb counts as steady, and what it finds is
-    fixed; the unstated row is re-taken, and no cell settling at one reads
-    slower than its column's serial row's range. The climb's rungs and a
-    step gaining under the margin, the ceiling's included, are the margin's
-    price, not this slice's (D202)
+23. **A probed pass no slower than the serial one: the attribution**,
+    admitted after the spec and taken after 20, before the wrap: what makes
+    a parse stating no `--jobs` read a warm `COPY` block slower than
+    `--jobs 1` (`KD207`), attributed by a profile placing each probe
+    window's scan. Its fix, and the unstated row's re-take, are P47's
     ([2026-12-01](../status/history/2026-12-01.md), "Decisions reviewed: the
-    default's shortfall and the probe's margin").
+    default's shortfall and the probe's margin", and "Decisions reviewed:
+    `8.23`'s remaining clauses; P47 allocated").

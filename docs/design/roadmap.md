@@ -17,6 +17,7 @@ reused, including a struck phase's.
 |---|---|---|
 | P1–P7, P9–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P8 — `--inserts` and `--column-inserts` rows | Current | [spec](roadmap-P8-inserts.md); `STATUS.md`'s checklist |
+| P47 — a chunk scanned where it was read | Specified | [spec](roadmap-P47-placement.md) — after P8's wrap; evidence first |
 | P18 — zstd and lz4 input | Sketched; not grilled | this file, below; [inbox](roadmap-P18-zstd-inbox.md) — carved out of the gzip work |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
 | P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below; [inbox](roadmap-P42-directory-tar-inbox.md) |
@@ -52,7 +53,7 @@ destination, so it drops to `(c) unowned` unless another phase absorbs it
 The struck phases' decisions are in
 [`decisions.md`](decisions.md), not by phase; their specs and notes went
 at a keystone review (`../process.md`, "The keystone: striking the
-centering"). **Phase numbering continues from `P46`** — nothing at or below it
+centering"). **Phase numbering continues from `P47`** — nothing at or below it
 is reused, whether it was struck, sketched, or never specified.
 
 Two standing-constraint docs cut across everything below.
@@ -752,6 +753,13 @@ statements too: under `--inserts`, `dumpTableData()` sets no `copyStmt` and
 makes `dumpTableData_insert` the entry's dumper, which writes through the
 archive like any other (`pg_dump.c`). An archive reader of an `--inserts` dump
 needs this phase's row reader, or refuses those entries.
+
+## P47 — A chunk scanned where it was read
+
+**Specified in [`roadmap-P47-placement.md`](roadmap-P47-placement.md)**: every
+reader scans a chunk on the thread that read it, read chunk by chunk first and
+fixed after, placement by the work's shape and never by affinity. It owns
+`KD207`, and runs after P8's wrap.
 
 ## P18 — zstd and lz4 input
 
