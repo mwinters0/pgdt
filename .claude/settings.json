@@ -1,12 +1,4 @@
 {
-  "statusLine": {
-    "type": "command",
-    "command": "bunx -y ccstatusline@2.2.29"
-  },
-  "subagentStatusLine": {
-    "type": "command",
-    "command": "bunx -y ccstatusline@2.2.29"
-  },
   "hooks": {
     "PreToolUse": [
       {
