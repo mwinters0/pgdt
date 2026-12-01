@@ -147,10 +147,9 @@ impl ChunkedRunPiece {
         mut drawing: Option<Drawing<'_>>,
     ) -> Result<RunChunk> {
         debug_assert!(!self.done, "a chunk read past a piece's end");
-        // The read before, whose events have run out, let go before the next
-        // is read: a worker waiting on its source for a buffer holds none,
-        // so one always finishes (`docs/design/decisions.md`, "D5").
-        self.chunked.chunk = Bytes::new();
+        // Only before its first chunk, so it holds no read yet; `read_drawn`
+        // lets each later one's read before go (`docs/design/decisions.md`,
+        // "D5").
         if let Some(held) = self.held.take() {
             let carry = &mut self.chunked.carry;
             read_back(carry, drawing.as_mut(), source, held).await?;

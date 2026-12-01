@@ -528,13 +528,6 @@ than reading as a phase nobody has sliced.
   unowned**; promoted by a phase taking up query-path memory. Detail:
   `crates/pgdt-query/src/batch/chunks.rs`.
 
-- **KD172** — a reader reading through `ChunkedScanner`'s own read loop, not a
-  run piece's, waits on a draw and parks still holding the chunk it read last,
-  a pool slot or a view pinning a decoded block, so its park gives back less
-  than D162's share and the line waiting on it is admitted short of what
-  `Terms` credited. **(c) unowned**; promoted by the next slice touching the
-  park. Detail: `crates/pgdt-dump/src/scan/chunked.rs`.
-
 - **KD174** — a `pgdt sql` scan exposing fewer partitions than
   `target_partitions` passes its `--memory`: DataFusion's round-robin
   repartition holds a drawn line's decoded copy past the ledger for each output

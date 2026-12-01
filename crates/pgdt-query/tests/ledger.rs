@@ -999,9 +999,9 @@ const PARKING_SPAN: u64 = 1 << 20;
 /// holding `value(n)`, read in `chunk`-byte reads at
 /// [`PARKING_BATCH`] rows a batch. The replay holds rows of its second batch
 /// when a line alone past a ledger with no room asks it to park; it parks at
-/// its next read without yielding, holding no read but the one before its
-/// park (`KD172`), the line is admitted once it has, and the replay resumes as
-/// the line's draw is returned, its batches those it yields without limit.
+/// its next read without yielding, holding no read, the line is admitted
+/// once it has, and the replay resumes as the line's draw is returned, its
+/// batches those it yields without limit.
 /// **Its park gives back its term less what its batch keeps**: a whole
 /// number of `long`-byte values, or nothing where `long` is zero.
 async fn parks_keeping_its_batch(
@@ -1067,11 +1067,7 @@ async fn parks_keeping_its_batch(
                 assert!(kept > 0 && kept.is_multiple_of(long), "its batch keeps its values: {kept}")
             }
         }
-        assert!(
-            reads_held() - before_the_stream <= 1,
-            "parked, it holds no read but the one before its park: {}",
-            reads_held() - before_the_stream,
-        );
+        assert_eq!(reads_held() - before_the_stream, 0, "parked, it holds no read");
         assert_eq!(draw.poll(&mut cx), Poll::Ready(Admission::Held));
     }
     line.release();

@@ -84,9 +84,8 @@ const UNNUMBERED: FileLine = FileLine::FIRST;
 ///
 /// **Its reader parks where the ledger asks it to**, as a parse's does: it
 /// stands where it reads before absorbing each read, and one asked parks
-/// there, dropping that read (its last one it still holds, `KD172`), and
-/// emits nothing for it: the batch it holds rows of is kept, its text
-/// columns' views into read chunks re-owned first
+/// there holding no read and emits nothing for it: the batch it holds rows
+/// of is kept, its text columns' views into read chunks re-owned first
 /// ([`RowBatcher::own_views`]), so its batches are cut where an unlimited
 /// ledger's are, and what the batch keeps comes off what its park gives back,
 /// a sub-stream more parked where that leaves the excess uncovered. It resumes as what passes the room falls, a draw returned or
@@ -330,11 +329,11 @@ pub(super) fn replay<'a>(
                         Skip::Rest => break,
                     }
                 }
-                // A reader asked to park parks holding no read but the one
-                // before it (`KD172`; `docs/design/decisions.md`, "D162"), and
-                // with its batch: the read chunks its views point into are
-                // given up first, and what the batch keeps of them comes off
-                // what the park gives back ("D163").
+                // A reader asked to park parks holding no read
+                // (`docs/design/decisions.md`, "D162"), and with its batch:
+                // the read chunks its views point into are given up first, and
+                // what the batch keeps of them comes off what the park gives
+                // back ("D163").
                 let kept = match active.as_mut() {
                     Some(open) if !open.batcher.is_empty() => holder
                         .stand(chunked.read_pos())

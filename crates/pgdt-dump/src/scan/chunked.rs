@@ -443,8 +443,8 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 /// draw.
 ///
 /// **A draw that waits holds no chunk it was handed**: `chunk` is dropped and
-/// read again once the draw is admitted (the read before it, which a
-/// [`ChunkedScanner`] still holds, is `KD172`'s), so a reader waiting on an earlier line never
+/// read again once the draw is admitted, and a [`ChunkedScanner`] let the
+/// read before it go first, so a reader waiting on an earlier line never
 /// keeps a pooled buffer that line's reader needs (`docs/design/decisions.md`,
 /// "D5"). **A reader told to give up drops what it holds of the line**
 /// ([`ChunkCarry::give_up`]), waits to be admitted again — holding nothing, no
@@ -1232,15 +1232,12 @@ impl ChunkedScanner {
         fold: Option<&mut dyn FieldFold>,
         drawing: Option<Drawing<'_>>,
     ) -> Result<Bytes> {
-        // deficiency: KD172 — `self.chunk`, the read before this one, is
-        // replaced only by `feed`, after the draw, but where a run piece let
-        // it go first (`ChunkedRunPiece::read_chunk`): a reader `draw_absorbing`
-        // keeps waiting holds it for the whole wait, and one it parks for the
-        // whole park — a plain source's pool slot, or a
-        // view pinning a compressed source's decoded block — so the share
-        // `Terms` credits the park is short by it (`docs/design/decisions.md`,
-        // "D162", "D163"). Its events have run out by here, so nothing borrows
-        // it. **(c) unowned**; promoted by the next slice touching the park.
+        // The read before, whose events have run out, let go before the next
+        // is read and drawn for: a reader waiting on its source for a buffer,
+        // on a draw or parked holds none of it, so one always finishes and a
+        // park gives back its whole share (`docs/design/decisions.md`, "D5",
+        // "D162").
+        self.chunk = Bytes::new();
         let mut bytes = match self.end {
             // The last read's rest, behind a unit its scanner holds or from
             // where it stopped.
