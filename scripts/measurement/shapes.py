@@ -387,6 +387,16 @@ PARALLEL_BASELINE = 1
 #: `unstated_jobs_problems` holds it to stating the allowance and no count.
 PARALLEL_UNSTATED = "parse-unstated-jobs"
 
+#: `parallel-scan-throughput`'s row stating no `target_partitions` in a
+#: provider column: `PARALLEL_SCAN_PREBUILT`'s query, the allowance kept, so
+#: the count is the session's own, the CPUs DataFusion is given, which the
+#: provider asks for on any device (`KD112`). **It states no count on
+#: purpose**, as `PARALLEL_UNSTATED` does, and is exempt beside it
+#: (`_UNSTATED_JOBS`); the count it ran at is read back outside the timer,
+#: from the same session's `SHOW` in the same container
+#: (`TARGET_PARTITIONS_ANSWER`), never computed by the harness.
+PARALLEL_SCAN_UNSTATED = "dfcli-query-typed-prebuilt-unstated-partitions"
+
 #: The command-shape families whose worker count is a figure's **axis** rather
 #: than the apparatus's constant, spelled as the prefixes `_script` dispatches
 #: on. Each is an existing shape's name with `-jobs-<n>` appended, so the shape
@@ -870,6 +880,16 @@ DFCLI_ANSWER = (
     "echo result_digest=$(sha256sum </tmp/result.csv | cut -d' ' -f1)"
 )
 
+#: The `target_partitions` a session stating none runs at, read back outside
+#: the timer as a `key=value` line `parse_reported` takes: `SQL_SHELL`'s own
+#: `SHOW`, in the container the timed run had and under its environment, so
+#: the count is DataFusion's answer rather than the harness's reading of the
+#: CPUs (`PARALLEL_SCAN_UNSTATED`).
+TARGET_PARTITIONS_ANSWER = (
+    f"echo target_partitions=$({SQL_SHELL} --format csv -q "
+    "-c 'SHOW datafusion.execution.target_partitions' | sed -n 2p | cut -d, -f2)"
+)
+
 #: `parallel-scan-throughput`'s provider legs' query: every column of the
 #: control's table counted, under a filter every row passes.
 #:
@@ -888,17 +908,18 @@ PARALLEL_SCAN_SQL = (
 )
 
 
-def parallel_scan_invocation(partitions: int, dump: str) -> tuple[list[str], list[str]]:
+def parallel_scan_invocation(partitions: int | None, dump: str) -> tuple[list[str], list[str]]:
     """The environment and the arguments one provider leg of
     `parallel-scan-throughput` states over the dump at `dump`, at
-    `partitions` as its session's `target_partitions`.
+    `partitions` as its session's `target_partitions`, or at the session's
+    own where it is `None` (`PARALLEL_SCAN_UNSTATED`).
 
     **The allowance is the `pgdt` legs' own**, stated by a `SET` ahead of the
     query in the same process, so each column of the table runs under one
     stated allowance (`PARALLEL_BUDGET`)."""
-    if partitions not in PARALLEL_JOBS:
+    if partitions is not None and partitions not in PARALLEL_JOBS:
         raise ValueError(f"{partitions} is a partition count the figure does not carry")
-    env = [f"{DFCLI_PARTITIONS}={partitions}"]
+    env = [] if partitions is None else [f"{DFCLI_PARTITIONS}={partitions}"]
     argv = [
         "--source", f"{DFCLI_CATALOG}={dump}", "--format", "csv", "-q",
         "-c", f"SET pgdump.memory = {memory_model.stated_allowance(PARALLEL_BUDGET)}",
@@ -1578,6 +1599,15 @@ def _script(command: str) -> str:
             f"{q} parse --source /dump.sql --cache /tmp/x.pgdt "
             f"--memory {memory_model.stated_allowance(PARALLEL_BUDGET)} {ns} >/dev/null"
         )
+    if command == PARALLEL_SCAN_UNSTATED:
+        # A `PARALLEL_SCAN_PREBUILT` row less its `target_partitions`: the
+        # allowance every row states, the count the session's own, and that
+        # count asked of the session after the timer.
+        env, argv = parallel_scan_invocation(None, "/dump.sql")
+        return (
+            f"time {dfcli_shell(env, SQL_SHELL, argv).lstrip()} "
+            f">/tmp/result.csv && {DFCLI_ANSWER} && {TARGET_PARTITIONS_ANSWER}"
+        )
     if command.startswith(JOBS_AXIS):
         # The three shapes whose worker count is a figure's axis rather than the
         # apparatus's constant. Each `pgdt` one is otherwise the shape it is
@@ -1715,6 +1745,7 @@ def command_shapes() -> tuple[str, ...]:
         PARALLEL_SCAN,
         *(f"{family}{n}" for family in JOBS_AXIS for n in PARALLEL_JOBS),
         PARALLEL_UNSTATED,
+        PARALLEL_SCAN_UNSTATED,
         *(f"{GZPASS_FAMILY}{n}" for n in GZPASS_JOBS),
         *(f"{GZRSS_FAMILY}{n}" for n in GZIP_RSS_JOBS),
         *(f"{LONG_RSS_FAMILY}{name}-{n}" for name, _ in LONG_LINE_PASSES for n in LONG_LINE_JOBS),
@@ -1754,11 +1785,13 @@ _NO_WORKERS = ("dd", *INFLATE_SHAPES, *GZSEEK_SHAPES, *GZSPACING_SHAPES)
 _NO_FLAGS = (RESERVE_FLAGLESS,)
 
 #: The `pgdt` shapes stating an allowance and no worker count, and right not
-#: to: `parallel-scan-throughput`'s unstated row, whose reading is the count
-#: the source recommends under a stated `--memory` (`PARALLEL_UNSTATED`).
+#: to: `parallel-scan-throughput`'s unstated rows, whose reading is the count
+#: the source recommends under a stated `--memory` (`PARALLEL_UNSTATED`), or
+#: the session's own `target_partitions` under a stated `pgdump.memory`
+#: (`PARALLEL_SCAN_UNSTATED`).
 #: Apart from `_NO_FLAGS`, which states neither flag, so each exemption is
 #: held to its own half (`unstated_jobs_problems`, `flagless_flag_problems`).
-_UNSTATED_JOBS = (PARALLEL_UNSTATED,)
+_UNSTATED_JOBS = (PARALLEL_UNSTATED, PARALLEL_SCAN_UNSTATED)
 
 
 def worker_count_problems() -> list[str]:
@@ -1893,6 +1926,9 @@ def statistics_flag_problems() -> list[str]:
 #: neither this nor a worker count.
 _BUDGET_STATED = re.compile(r"--memory \d+")
 
+#: A byte budget stated to the SQL shell's session, ahead of its query.
+_SESSION_BUDGET_STATED = re.compile(r"SET pgdump\.memory = \d+")
+
 
 def flagless_flag_problems() -> list[str]:
     """Shapes in the flagless family that state a flag after all.
@@ -1922,14 +1958,21 @@ def unstated_jobs_problems() -> list[str]:
     The other side of that exemption, as `flagless_flag_problems` is of
     `_NO_FLAGS`'s: a shape that acquired `--jobs` would publish a stated
     count under a row saying unstated, and one that dropped `--memory` would
-    read another budget than the stated rows it is held to."""
+    read another budget than the stated rows it is held to. A shape running
+    the SQL shell is held to stating no `target_partitions` on any run of it
+    and its allowance as a `SET pgdump.memory`, the provider's spelling."""
     bad = []
     for command in _UNSTATED_JOBS:
         script = _script(command)
         if stated := _WORKER_COUNT.findall(script):
             bad.append(f"{command} states {', '.join(sorted(stated))}")
-        if len(_BUDGET_STATED.findall(script)) != 1:
-            bad.append(f"{command} states no single `--memory`")
+        if partitions := _DFCLI_PARTITIONS.findall(script):
+            bad.append(f"{command} states {DFCLI_PARTITIONS}={', '.join(sorted(partitions))}")
+        if _dfcli_partitions(script) is None:
+            if len(_BUDGET_STATED.findall(script)) != 1:
+                bad.append(f"{command} states no single `--memory`")
+        elif len(_SESSION_BUDGET_STATED.findall(script)) != 1:
+            bad.append(f"{command} states no single `SET pgdump.memory`")
     return bad
 
 

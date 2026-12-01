@@ -156,7 +156,7 @@ class WorkerCount(unittest.TestCase):
         # Exempt from stating a count, so held to the other half: a count it
         # acquired would be published under a row saying unstated, and an
         # allowance it lost would read another budget than its stated rows.
-        self.assertEqual(shapes._UNSTATED_JOBS, (shapes.PARALLEL_UNSTATED,))
+        self.assertEqual(shapes._UNSTATED_JOBS, (shapes.PARALLEL_UNSTATED, shapes.PARALLEL_SCAN_UNSTATED))
         self.assertEqual(shapes.unstated_jobs_problems(), [])
         stated = shapes._script(f"parse-jobs-{shapes.PARALLEL_JOBS[-1]}")
         self.assertEqual(
@@ -164,16 +164,22 @@ class WorkerCount(unittest.TestCase):
             stated.replace(f"--jobs {shapes.PARALLEL_JOBS[-1]} ", ""),
         )
         self.assertIsNone(shapes.stated_threads(shapes.PARALLEL_UNSTATED))
+        sql = f"time {shapes.SQL_SHELL} --source x=/dump.sql -c 'SET pgdump.memory = 9' -c q"
         for script, problem in (
             ("time /pgdt parse --source /dump.sql --jobs 4 --memory 9 >/dev/null", "--jobs 4"),
             ("time /pgdt parse --source /dump.sql >/dev/null", "--memory"),
+            # The provider's row: no partitions on any run, its allowance a `SET`.
+            (f"time {shapes.DFCLI_PARTITIONS}=4 {sql.removeprefix('time ')}", f"{shapes.DFCLI_PARTITIONS}=4"),
+            (f"time {shapes.SQL_SHELL} --source x=/dump.sql -c q", "SET pgdump.memory"),
         ):
             with self.subTest(problem=problem), unittest.mock.patch.object(
                 shapes, "_script", lambda c, script=script: script
             ):
                 reported = shapes.unstated_jobs_problems()
-                self.assertEqual(len(reported), 1, reported)
-                self.assertIn(problem, reported[0])
+                self.assertEqual(len(reported), 2, reported)
+                self.assertTrue(all(problem in r for r in reported), reported)
+        with unittest.mock.patch.object(shapes, "_script", lambda c: sql):
+            self.assertEqual(shapes.unstated_jobs_problems(), [])
 
     def test_a_builder_beside_the_sql_shell_states_its_own(self):
         # The shell's count is its partitions, which does not pin the `parse`
@@ -704,7 +710,7 @@ class ParallelScanThroughputProvider(unittest.TestCase):
 
     def test_only_the_provider_legs_run_the_second_program(self):
         # A device floor's `dd` runs neither.
-        provider = (self.FAMILY, f"{shapes.PARALLEL_SCAN_PREBUILT}-jobs-")
+        provider = (self.FAMILY, f"{shapes.PARALLEL_SCAN_PREBUILT}-jobs-", shapes.PARALLEL_SCAN_UNSTATED)
         for spec in parallel._parallel_specs():
             with self.subTest(command=spec.command):
                 want = "none" if spec.command == "dd" else "dfcli" if spec.command.startswith(provider) else "pgdt"

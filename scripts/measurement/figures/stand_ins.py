@@ -61,7 +61,10 @@ def parallel_scan(spec: RunSpec, digest: bytes) -> StandIn:
     and a probed one's windows (`_windows`); and for an unstated row
     (`shapes.PARALLEL_UNSTATED`) what `unstated_problems` holds it to — a
     plain input's ceiling, settled width and windows at it, a compressed
-    one's recommended count and nothing probed."""
+    one's recommended count and nothing probed; and for a provider column's
+    unstated row (`shapes.PARALLEL_SCAN_UNSTATED`) the answer and the
+    `target_partitions` its session ran at, which `provider_unstated_problems`
+    holds it to."""
     if spec.command == shapes.PARALLEL_UNSTATED:
         if spec.input not in ("control", "insert_run"):
             return StandIn({"resolved_jobs": "12"})
@@ -79,11 +82,17 @@ def parallel_scan(spec: RunSpec, digest: bytes) -> StandIn:
         return StandIn(said, windows=_windows(spec, jobs, digest))
     if not spec.command.startswith(shapes.PARALLEL_SCAN):
         return NOTHING
+    session = (
+        {"target_partitions": str(shapes.PARALLEL_JOBS[-1])}
+        if spec.command == shapes.PARALLEL_SCAN_UNSTATED
+        else {}
+    )
     return StandIn(
         {
             "result_rows": "1",
             "result_first": "100",
             "result_digest": hashlib.sha256(shapes.PARALLEL_SCAN_SQL.encode()).hexdigest(),
+            **session,
         }
     )
 

@@ -1662,8 +1662,9 @@ and immaterial at 395 MB/s on either SSD. On the HDD the koji scan below
 answers it for `.xz` alone, on the same terms as everything else there, and
 `parallel-scan-throughput` for a `parse`'s pieces, of an `INSERT` run or a
 `COPY` block, four of which lose to one reader; no plain provider split has
-been read on it ([`../status/deficiencies.md`](../status/deficiencies.md),
-`KD112`).
+been read on it, the figure's HDD provider column, at its stated counts and
+at the session's own, awaiting its first sitting
+([`../status/deficiencies.md`](../status/deficiencies.md), `KD112`).
 
 <!-- figure: scan-throughput-cold — reproduce with `cd scripts && uv run measure.py --figure scan-throughput-cold` -->
 

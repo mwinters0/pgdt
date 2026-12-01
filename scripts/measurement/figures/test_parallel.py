@@ -412,7 +412,7 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
     def test_the_builder_is_the_warm_legs_but_for_where_it_writes(self):
         warm = shapes._script(f"{shapes.PARALLEL_SCAN}-jobs-1").partition(" && ")[0]
         prebuilt = register.FIGURES_BY_ID[self.FIGURE].prebuilt
-        self.assertEqual(prebuilt.reads, self.PREFIX)
+        self.assertEqual(prebuilt.reads, (self.PREFIX, shapes.PARALLEL_SCAN_UNSTATED))
         built = prebuilt.builder.format(cache=f"{timing.PREBUILT_MOUNT}/dump.sql.pgdt")
         self.assertEqual(
             built.replace(f"{timing.PREBUILT_MOUNT}/dump.sql.pgdt", "/dump.sql.pgdt"),
@@ -432,11 +432,12 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             session, logged = self._session(tmp)
             session.prebuild(parallel._parallel_specs())
-            builds = [m for m in logged if "--cache /out/control.sql.pgdt" in m]
+            dump = session.input_path("control", "cold-nvme-parallel")
+            builds = [
+                m for m in logged if "--cache /out/control.sql.pgdt" in m and f"{dump}:/dump.sql:ro" in m
+            ]
             self.assertEqual(len(builds), 1, logged)
             self.assertNotIn("time ", builds[0])
-            dump = session.input_path("control", "cold-nvme-parallel")
-            self.assertIn(f"{dump}:/dump.sql:ro", builds[0])
             self.assertIn(f"{dump.parent}:/out ", builds[0])
             logged.clear()
             session.time_run(self._cold()[0])
@@ -486,6 +487,107 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
         self.assertIn('"`INSERT` run, `parse`, cold on the NVMe", read at every count', render(
             parallel._parallel_specs()
         ))
+
+
+class ParallelScanThroughputColdHddProvider(unittest.TestCase):
+    """`parallel-scan-throughput`'s plain typed provider scan cold on the HDD,
+    `KD112`'s promoting reading: its stated counts and the session's own
+    `target_partitions`, beside the column's `dd` floor.
+
+    What each check is against is a reading of the default that is not one:
+    a row stating a count after all, one whose count the table states from
+    the harness's guess rather than the session's answer, or one reading a
+    cache built on another device or by nobody this sitting."""
+
+    FIGURE = parallel.FIGURE
+    REGIME = "cold-hdd-parallel"
+
+    def _specs(self):
+        return [
+            s for s in parallel._parallel_specs() if s.regime == self.REGIME and s.binary == "dfcli"
+        ]
+
+    def _unstated(self):
+        return next(s for s in self._specs() if s.command == shapes.PARALLEL_SCAN_UNSTATED)
+
+    def test_it_reads_the_stated_counts_and_the_session_s_own(self):
+        self.assertEqual(
+            [s.command for s in self._specs()],
+            [f"{shapes.PARALLEL_SCAN_PREBUILT}-jobs-{n}" for n in parallel.PARALLEL_COLD_JOBS]
+            + [shapes.PARALLEL_SCAN_UNSTATED],
+        )
+        self.assertEqual({s.input for s in self._specs()}, {"control"})
+        self.assertIsNone(self._unstated().env)
+
+    def test_only_the_hdd_s_provider_column_has_an_unstated_row(self):
+        self.assertEqual(parallel.PROVIDER_UNSTATED, (("control", self.REGIME),))
+        self.assertEqual(
+            [s.regime for s in parallel._parallel_specs() if s.command == shapes.PARALLEL_SCAN_UNSTATED],
+            [self.REGIME],
+        )
+
+    def test_the_unstated_row_is_a_stated_row_less_its_count(self):
+        # The timed query word for word but its environment, and the count
+        # asked of the same session's `SHOW` after the timer.
+        stated = shapes._script(f"{shapes.PARALLEL_SCAN_PREBUILT}-jobs-4")
+        script = shapes._script(shapes.PARALLEL_SCAN_UNSTATED)
+        self.assertEqual(
+            script,
+            f"{stated.replace(f'{shapes.DFCLI_PARTITIONS}=4 ', '')} && {shapes.TARGET_PARTITIONS_ANSWER}",
+        )
+        timed = script.partition(">/tmp/result.csv")[0]
+        self.assertNotIn(shapes.DFCLI_PARTITIONS, script)
+        self.assertNotIn("SHOW", timed)
+        self.assertNotIn("/pgdt parse", script)
+        self.assertIn(shapes.PARALLEL_SCAN_UNSTATED, shapes._UNSTATED_JOBS)
+        self.assertIsNone(shapes.stated_threads(shapes.PARALLEL_SCAN_UNSTATED))
+
+    def test_every_row_reads_a_cache_built_this_sitting_on_the_hdd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session, logged = ParallelScanThroughputColdNvme()._session(tmp)
+            dump = session.input_path("control", self.REGIME)
+            self.assertEqual(dump.parent, Path(tmp) / "hdd")
+            with self.assertRaises(RuntimeError):
+                session.time_run(self._unstated())
+            session.prebuild(parallel._parallel_specs())
+            self.assertEqual(
+                len([m for m in logged if "--cache /out/control.sql.pgdt" in m and f"{dump}:/dump.sql:ro" in m]),
+                1,
+                logged,
+            )
+            cache = dump.with_name(dump.name + ".pgdt")
+            for spec in self._specs():
+                with self.subTest(spec=spec.label):
+                    logged.clear()
+                    session.time_run(spec)
+                    self.assertTrue(any(f"{cache}:/dump.sql.pgdt:ro" in m for m in logged), logged)
+                    self.assertTrue(any("drop_caches" in m for m in logged), logged)
+
+    def test_a_row_that_did_not_say_its_count_is_refused(self):
+        spec = self._unstated()
+        key = spec.key(self.FIGURE)
+        said = dict(stand_ins.parallel_scan(spec, bytes(8)).reported)
+        self.assertEqual(parallel.provider_unstated_problems([spec], {key: said}), [])
+        for count in (None, "", "0", "?"):
+            with self.subTest(count=count):
+                reported = {k: v for k, v in said.items() if k != "target_partitions"}
+                if count is not None:
+                    reported["target_partitions"] = count
+                problems = parallel.provider_unstated_problems([spec], {key: reported})
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(spec.label, problems[0])
+        with self.assertRaises(RuntimeError) as caught:
+            answer = {"result_rows": "1", "result_first": "814362", "result_digest": "ab"}
+            render(parallel._parallel_specs(), reported={key: {**answer, "target_partitions": ""}})
+        self.assertIn("unstated rows did not read the default", str(caught.exception))
+
+    def test_its_cell_is_held_to_its_best_stated_row(self):
+        spec = self._unstated()
+        body = render(parallel._parallel_specs(), readings={spec.key(self.FIGURE): [2.0] * 5})
+        header = [c.strip() for c in axis_rows(body)[0].strip("|").split("|")]
+        cell = dict(zip(header, unstated_row(body)))["Plain, typed provider scan, cold on the HDD"]
+        self.assertIn("**slower than 1p's range**, 2.00× its median", cell)
+        self.assertIn("**The HDD's provider column has an `unstated` row too**", body)
 
 
 class ParallelScanThroughputColdInsert(unittest.TestCase):
@@ -738,14 +840,14 @@ def unstated_row(body: str) -> list[str]:
 
 def stated_specs():
     """`parallel-scan-throughput`'s specs but its unstated rows."""
-    return [s for s in parallel._parallel_specs() if s.command != shapes.PARALLEL_UNSTATED]
+    return [s for s in parallel._parallel_specs() if s.command not in parallel.UNSTATED_FAMILIES]
 
 
 def stated(spec, cap=None) -> dict[str, str]:
     """What a `parse` leg's run says of its arrangement where it ran the
     readers `cap` (`PARSE_READER_CAP` by default) states."""
     cap = shapes.PARSE_READER_CAP if cap is None else cap
-    if spec.command in ("dd", shapes.PARALLEL_UNSTATED):
+    if spec.command == "dd" or spec.command in parallel.UNSTATED_FAMILIES:
         return {}
     jobs = int(spec.command.rpartition("-")[2])
     if jobs <= cap.get(spec.input, jobs):
@@ -759,15 +861,18 @@ def render(specs, reported=None, windows=None, statuses=None, readings=None) -> 
     answer, each `parse` leg reporting the readers its cells state unless
     `reported` says otherwise, each probed one the stand-in's windows unless
     `windows` says otherwise, and each unstated row the stand-in's status
-    unless `statuses` says otherwise."""
+    and report unless `statuses` and `reported` say otherwise."""
     figure = parallel.FIGURE
     answer = {"result_rows": "1", "result_first": "814362", "result_digest": "ab"}
     said = {
         s.key(figure): answer if s.binary == "dfcli" else stated(s) for s in specs
     }
     for s in specs:
-        if s.command == shapes.PARALLEL_UNSTATED:
-            said[s.key(figure)] = dict(stand_ins.parallel_scan(s, bytes(8)).reported)
+        if s.command in parallel.UNSTATED_FAMILIES:
+            # A provider row's answer the others', beside the count it said.
+            said[s.key(figure)] = dict(stand_ins.parallel_scan(s, bytes(8)).reported) | (
+                answer if s.binary == "dfcli" else {}
+            )
     said.update(reported or {})
     stand = {
         s.key(figure): [stand_ins.parallel_scan(s, bytes([rep] * 8)) for rep in range(5)]
@@ -959,6 +1064,10 @@ class UnstatedRow(unittest.TestCase):
         self.assertEqual(len(cells), len(header))
         for name, cell in zip(header[1:], cells[1:]):
             with self.subTest(column=name):
+                if name == "Plain, typed provider scan, cold on the HDD":
+                    self.assertIn(f"· {shapes.PARALLEL_JOBS[-1]}p, the session's ·", cell)
+                    self.assertIn("within 1p's range", cell)
+                    continue
                 if "`parse`" not in name:
                     self.assertEqual(cell, "—")
                     continue

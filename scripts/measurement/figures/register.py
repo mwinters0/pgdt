@@ -688,7 +688,8 @@ FIGURES: list[declaration.Figure] = [
         id="parallel-scan-throughput",
         stand_in=stand_ins.parallel_scan,
         prebuilt=declaration.Prebuilt(
-            f"{shapes.PARALLEL_SCAN_PREBUILT}-jobs-", shapes.PREBUILT_BUILDER
+            (f"{shapes.PARALLEL_SCAN_PREBUILT}-jobs-", shapes.PARALLEL_SCAN_UNSTATED),
+            shapes.PREBUILT_BUILDER,
         ),
         section="What a second scan worker buys, and where the plain path stops",
         stage="warm-parallel+cold-nvme-parallel+cold-parallel+cold-hdd-parallel",

@@ -168,7 +168,10 @@ PARALLEL_WARM_LEGS: tuple[tuple[str, str, str], ...] = (*PARALLEL_LEGS, PARALLEL
 #: an `INSERT` run's `parse` the NVMe's and the SATA SSD's. **On the HDD a
 #: split's seeks between its pieces could lose to one reader**, which a
 #: default splitting a run would reach (`roadmap-P8-inserts.md`, "Slices",
-#: row 17). The provider's cache is built ahead of the sweep
+#: row 17), and which the provider's default reaches over a plain file: it
+#: asks for the session's `target_partitions` on any device (`KD112`), so
+#: the HDD's provider column is read at its stated counts and at that
+#: (`PROVIDER_UNSTATED`). The provider's cache is built ahead of the sweep
 #: (`PARALLEL_SCAN_PREBUILT`); a `parse` reads the dump alone.
 #:
 #: **A `COPY` block's `parse` is read cold on every device for the probe's
@@ -187,9 +190,31 @@ PARALLEL_COLD_LEGS: tuple[tuple[str, str, str, str], ...] = (
     ("insert_run", "parse", "`INSERT` run, `parse`, cold on the NVMe", "cold-nvme-parallel"),
     ("control", "parse", "Plain, `parse`, cold on the SATA SSD", "cold-parallel"),
     ("insert_run", "parse", "`INSERT` run, `parse`, cold on the SATA SSD", "cold-parallel"),
+    (
+        "control",
+        shapes.PARALLEL_SCAN_PREBUILT,
+        "Plain, typed provider scan, cold on the HDD",
+        "cold-hdd-parallel",
+    ),
     ("control", "parse", "Plain, `parse`, cold on the HDD", "cold-hdd-parallel"),
     ("insert_run", "parse", "`INSERT` run, `parse`, cold on the HDD", "cold-hdd-parallel"),
 )
+
+#: The provider columns, as an input and a regime, read at the session's own
+#: `target_partitions` beside their stated rows (`shapes.PARALLEL_SCAN_UNSTATED`):
+#: **the HDD's alone**, `KD112`'s promoting reading — whether the split a
+#: provider plans over a plain file by the session's count, unread on a
+#: rotational device, loses there to one sub-stream. *Rejected:* every
+#: provider column, the warm and the NVMe's split reading a gain at their
+#: stated counts and nothing deciding on their default.
+PROVIDER_UNSTATED: tuple[tuple[str, str], ...] = (("control", "cold-hdd-parallel"),)
+
+#: Each row stating no count, and the family of the stated rows its column
+#: reads.
+UNSTATED_FAMILIES: dict[str, str] = {
+    shapes.PARALLEL_UNSTATED: "parse",
+    shapes.PARALLEL_SCAN_UNSTATED: shapes.PARALLEL_SCAN_PREBUILT,
+}
 
 #: The inputs whose stated `parse` rows run under `parsing.PROBE_ENV`, every
 #: rep's windows kept (`Session.windows`): **the plain ones, the probe
@@ -247,12 +272,21 @@ def _unstated_specs() -> list[runspec.RunSpec]:
     is no confound against its stated rows, nothing probing there to emit a
     line. *Rejected:* a status kept for every unstated row whatever its env,
     a second rule for which legs keep one; and the `.xz` row dropped, the one
-    reading of D2's compressed count against its column."""
+    reading of D2's compressed count against its column.
+
+    Then each `PROVIDER_UNSTATED` column's row stating no
+    `target_partitions`, under no env, the provider saying nothing a probe
+    would; it is held to having said the count it ran at
+    (`provider_unstated_problems`)."""
     return [
         runspec.RunSpec(
             "pgdt", inp, shapes.PARALLEL_UNSTATED, regime, f"{label}, unstated", env=parsing.PROBE_ENV
         )
         for inp, label, regime in _parse_columns()
+    ] + [
+        runspec.RunSpec("dfcli", inp, shapes.PARALLEL_SCAN_UNSTATED, regime, f"{label}, unstated")
+        for inp, family, label, regime in PARALLEL_COLD_LEGS
+        if family == shapes.PARALLEL_SCAN_PREBUILT and (inp, regime) in PROVIDER_UNSTATED
     ]
 
 
@@ -410,7 +444,25 @@ def unstated_problems(
     return bad
 
 
-def held_to(stated: Mapping[int, Sequence[float]], got: Sequence[float]) -> str:
+def provider_unstated_problems(
+    specs: Sequence[runspec.RunSpec], reported: Mapping[str, Mapping[str, str]]
+) -> list[str]:
+    """Why a provider column's unstated row did not say the count it ran at,
+    keyed by each spec's `RunSpec.key`: **every such row must say a
+    `target_partitions` of at least one**, its session's own `SHOW` after the
+    timer (`shapes.TARGET_PARTITIONS_ANSWER`), so its cell states the count
+    the default asked for rather than the harness's guess at it."""
+    bad = []
+    for spec in specs:
+        if spec.command != shapes.PARALLEL_SCAN_UNSTATED:
+            continue
+        said = reported.get(spec.key(FIGURE), {}).get("target_partitions", "")
+        if not said.isdigit() or int(said) < 1:
+            bad.append(f"{spec.label}: said no `target_partitions` it ran at ({said!r})")
+    return bad
+
+
+def held_to(stated: Mapping[int, Sequence[float]], got: Sequence[float], unit: str = "j") -> str:
     """An unstated cell held to its column's best stated row, the one of
     least median wall, every column's alike (`roadmap-P8-inserts.md`,
     "Slices", row 20): **one way**. Its median within that row's range of
@@ -421,21 +473,27 @@ def held_to(stated: Mapping[int, Sequence[float]], got: Sequence[float]) -> str:
     then read like a loss; a tolerance past the range, a picked constant as
     the probe's margin was refused one; a device's own reference row, the
     HDD's one-worker row, which keys the verdict on a device the default
-    cannot tell (`docs/design/decisions.md`, "D10")."""
+    cannot tell (`docs/design/decisions.md`, "D10"). `unit` is the row
+    label's, `j` or a provider column's `p`."""
     ref = min(stated, key=lambda jobs: (formatting.median(stated[jobs]), jobs))
     values, median = stated[ref], formatting.median(got)
     ratio = median / formatting.median(values)
     if median > max(values):
-        return f"**slower than {ref}j's range**, {ratio:.2f}× its median"
+        return f"**slower than {ref}{unit}'s range**, {ratio:.2f}× its median"
     if median < min(values):
-        return f"faster than {ref}j's range, {ratio:.2f}× its median"
-    return f"within {ref}j's range"
+        return f"faster than {ref}{unit}'s range, {ratio:.2f}× its median"
+    return f"within {ref}{unit}'s range"
 
 
-def _choice(inp: str, statuses: Sequence[Mapping[str, int]], said: Mapping[str, str]) -> str:
-    """What an unstated row's run said it chose: a plain input's ceiling and
-    each rep's settled width, alike or in rep order, or a compressed input's
+def _choice(
+    inp: str, family: str, statuses: Sequence[Mapping[str, int]], said: Mapping[str, str]
+) -> str:
+    """What an unstated row's run said it chose: a provider column's
+    session `target_partitions`, a plain input's ceiling and each rep's
+    settled width, alike or in rep order, or a compressed input's
     recommended count off its `scan started` line."""
+    if family != "parse":
+        return f"{said.get('target_partitions', '?')}p, the session's"
     shape = PROBED_SHAPES.get(inp)
     if shape is None:
         return f"{said.get('resolved_jobs', '?')}j recommended"
@@ -592,10 +650,11 @@ def parallel_answer_problems(reported: Mapping[str, Mapping[str, str]]) -> list[
 
 def run_parallel_scan_throughput(session: Session) -> str:
     """Wall clock against the worker count, over five warm legs of two 3.00 GiB
-    plaintexts and seven cold ones, each cold one beside its device's `dd`
+    plaintexts and eight cold ones, each cold one beside its device's `dd`
     floor: `pgdt parse` at each `--jobs`, and the provider's typed scan at each
-    `target_partitions`; each `parse` column's row stating no `--jobs`, held
-    to its column's best stated row (`held_to`); and each plain `parse` leg's
+    `target_partitions`; each `parse` column's row stating no `--jobs`, and the
+    HDD provider column's stating no `target_partitions`, held to its column's
+    best stated row (`held_to`); and each plain `parse` leg's
     windows, as its probe measured them at each fixed width (`window_table`).
 
     **Every cell is read against the one-job cell of its own leg**, which is
@@ -638,16 +697,17 @@ def run_parallel_scan_throughput(session: Session) -> str:
     if problems:
         raise RuntimeError(f"{figure}'s windows are not its probe's: " + "; ".join(problems))
     problems = unstated_problems(specs, session.statuses, session.windows)
+    problems += provider_unstated_problems(specs, session.reported)
     if problems:
         raise RuntimeError(f"{figure}'s unstated rows did not read the default: " + "; ".join(problems))
 
     by_leg: dict[tuple[str, str, str], dict[int, list[float]]] = {}
-    unstated: dict[tuple[str, str], runspec.RunSpec] = {}
+    unstated: dict[tuple[str, str, str], runspec.RunSpec] = {}
     for spec in specs:
         if spec.command == "dd":
             continue
-        if spec.command == shapes.PARALLEL_UNSTATED:
-            unstated[(spec.input, spec.regime)] = spec
+        if spec.command in UNSTATED_FAMILIES:
+            unstated[(spec.input, UNSTATED_FAMILIES[spec.command], spec.regime)] = spec
             continue
         family, _, jobs = spec.command.rpartition("-jobs-")
         by_leg.setdefault((spec.input, family, spec.regime), {})[int(jobs)] = session.get(figure, spec)
@@ -682,7 +742,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         rows.append(cells)
     cells = ["unstated"]
     for inp, family, _, regime in columns:
-        spec = unstated.get((inp, regime)) if family == "parse" else None
+        spec = unstated.get((inp, family, regime))
         if spec is None:
             cells.append("—")
             continue
@@ -690,11 +750,14 @@ def run_parallel_scan_throughput(session: Session) -> str:
         got, base = formatting.median(values), formatting.median(leg[shapes.PARALLEL_BASELINE])
         nbytes = session.input_size(PARALLEL_PLAINTEXT[inp], WARM)
         choice = _choice(
-            inp, session.statuses.get(spec.key(figure), []), session.reported.get(spec.key(figure), {})
+            inp,
+            family,
+            session.statuses.get(spec.key(figure), []),
+            session.reported.get(spec.key(figure), {}),
         )
         cells.append(
             f"{formatting.fmt_median_spread(values)} · {formatting.fmt_rate(nbytes, got)} · "
-            f"{base / got:.2f}× · {choice} · {held_to(leg, values)}"
+            f"{base / got:.2f}× · {choice} · {held_to(leg, values, _unit(family))}"
         )
     rows.append(cells)
     table = formatting.md_table(
@@ -774,8 +837,10 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "and the `INSERT` `parse` off the NVMe (`cold-nvme-parallel`), the legs the regime "
         "test admits there (\"Scan throughput by input shape\"), and the `INSERT` `parse` "
         "past four, where its warm column climbs; the `INSERT` `parse` off "
-        "the SATA SSD (`cold-parallel`), which the test admits too; and off the HDD "
-        "(`cold-hdd-parallel`), where a split's seeks could lose to one reader. A `COPY` "
+        "the SATA SSD (`cold-parallel`), which the test admits too; and both off the HDD "
+        "(`cold-hdd-parallel`), where a split's seeks could lose to one reader, with the "
+        "plain typed provider scan, whose default asks for the session's `target_partitions` "
+        "on any device ([`../status/deficiencies.md`](../status/deficiencies.md), `KD112`). A `COPY` "
         "block's `parse` is read off each device too, though past every floor at one "
         "worker, for its windows rather than a gain: on a device-bound read they are the "
         "noise the probe's margin must beat (below). Each row is "
@@ -861,7 +926,14 @@ def _unstated_note() -> str:
         "median wall, every column's alike, **one way**: its median within that row's range "
         "of reps, or faster than it, said and no verdict against the default, or **slower** "
         "than it, the one verdict that counts against the default, said in bold with by how "
-        "much; never refusing the figure, being the reading the default is judged by.\n\n"
+        "much; never refusing the figure, being the reading the default is judged by. "
+        "**The HDD's provider column has an `unstated` row too**: its argv with "
+        f"`{shapes.DFCLI_PARTITIONS}` left out, the allowance kept, so its count is the "
+        "session's own, the CPUs the container was given, which the provider asks for "
+        "over a plain file on any device "
+        "([`../status/deficiencies.md`](../status/deficiencies.md), `KD112`); its cell "
+        "says the count that session's own `SHOW` answered after the timer, every rep held to "
+        "having said one, and is held to its column's best stated row as a `parse` cell is.\n\n"
     )
 
 

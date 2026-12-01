@@ -38,8 +38,9 @@ class Prebuilt:
     those legs read, and mounted read-only beside the dump in their timed
     containers (`Figure.prebuilt`)."""
 
-    #: The command-shape prefix of the legs that read it.
-    reads: str
+    #: The command-shape prefixes of the legs that read it, as
+    #: `str.startswith` takes them.
+    reads: tuple[str, ...]
     #: The builder's whole script, writing the cache to `{cache}`, which the
     #: session fills with a path in the directory it mounts writable.
     builder: str
