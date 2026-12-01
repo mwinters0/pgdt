@@ -59,6 +59,9 @@ class ReplaySession(timing.Session):
         #: Absent from every sitting taken before the harness kept the
         #: probe's windows (`Session.windows`).
         self.windows = raw.get("windows", {})
+        #: Absent from every sitting taken before the harness kept what a
+        #: probed pass said it chose (`Session.statuses`).
+        self.statuses = raw.get("statuses", {})
         self.telemetry = raw.get("telemetry", [])
         self.records = raw.get("runs", [])
         self._sizes = raw.get("input_sizes", {})

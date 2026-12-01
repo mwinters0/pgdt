@@ -25,6 +25,10 @@ class StandIn:
     #: The windows a probed leg's run would say (`parsing.parse_windows`),
     #: kept as `Session.windows` where the leg runs under `parsing.PROBE_ENV`.
     windows: Sequence[Mapping[str, object]] = ()
+    #: What a probed leg's pass would say it chose
+    #: (`parsing.parse_probe_status`), kept as `Session.statuses` beside its
+    #: windows.
+    status: Mapping[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

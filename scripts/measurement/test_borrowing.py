@@ -168,9 +168,9 @@ class BorrowGraph(unittest.TestCase):
         self.assertEqual(session.rss[source.key("allocator")], [])
 
     def test_no_republished_spec_is_an_instrument_leg(self):
-        """Why `borrow` copies two channels and not five.
+        """Why `borrow` copies two channels and not six.
 
-        `reported`, `instrument` and `windows` are read by the figure that
+        `reported`, `instrument`, `windows` and `statuses` are read by the figure that
         *declared* the leg, and `RunSpec.instrument` and `parsing.PROBE_ENV`
         are that declaration rather than properties of the run. A borrow that
         carried them would hand a borrower a report it never asked the harness

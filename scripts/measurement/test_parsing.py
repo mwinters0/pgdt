@@ -142,6 +142,41 @@ class Windows(unittest.TestCase):
         self.assertEqual((name, directives), ("PGDT_LOG", "pgdt::probe=debug"))
 
 
+class ProbeStatus(unittest.TestCase):
+    """What a probed pass says it chose: its ceiling on `scan arrangement`,
+    the widths it settled at on `scan complete` (the manual's form, "Status
+    on stderr")."""
+
+    PROBED = (
+        "2026-07-23T14:03:36.912771904Z  INFO scan arrangement ceiling=12\n"
+        "2026-07-23T14:21:09.380114627Z  INFO scan complete bytes=52613349376 "
+        "reached_eof=true copy_width=1 insert_width=4\n"
+    )
+
+    def test_it_reads_the_ceiling_and_each_settled_width(self):
+        self.assertEqual(
+            parsing.parse_probe_status(self.PROBED),
+            {"ceiling": 12, "copy_width": 1, "insert_width": 4},
+        )
+
+    def test_a_short_probed_pass_still_says_its_ceiling(self):
+        text = "INFO scan arrangement ceiling=8 asked=24 bound_by=budget would_hold_bytes=9\n"
+        self.assertEqual(parsing.parse_probe_status(text), {"ceiling": 8})
+
+    def test_a_shape_it_never_probed_says_no_width(self):
+        text = self.PROBED.replace(" copy_width=1", "")
+        self.assertEqual(parsing.parse_probe_status(text), {"ceiling": 12, "insert_width": 4})
+
+    def test_a_fixed_pass_says_none(self):
+        # A stated count's shortfall is `parse_arrangement`'s, not this.
+        text = (
+            "INFO scan arrangement jobs=8 asked=12 bound_by=budget\n"
+            "INFO scan complete bytes=9 reached_eof=true\n"
+        )
+        self.assertEqual(parsing.parse_probe_status(text), {})
+        self.assertEqual(parsing.parse_arrangement(self.PROBED), {})
+
+
 class OomKillOracle(unittest.TestCase):
     """Telling an OOM kill from any other failure.
 

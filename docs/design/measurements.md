@@ -183,14 +183,16 @@ Eighteen standing rules for reading anything below:
   `scripts/measure.py` builds inherits it:
   every figure's shape states `--jobs 1`, so does the profile recipe — where the cost
   of getting it wrong is sharper, a sampling profile's buckets being per thread
-  — and `uv run measure.py --check` fails a shape that pins no count. Three
+  — and `uv run measure.py --check` fails a shape that pins no count. Four
   kinds of shape are exempt from stating 1, and each declares itself, below: a
   figure whose *axis* is the count (`parallel-scan-throughput`, whose
   provider legs state it as `target_partitions`,
   `parallel-peak-rss`, and `xz-decode-scaling` in its instrument's `--workers`),
   the `reserve` figure's stated legs, which hold the count at
-  `measurement.shapes.RESERVE_JOBS` and vary the budget, and that figure's flagless legs,
-  whose reading is the count a run stating nothing resolves. The `dd` floor
+  `measurement.shapes.RESERVE_JOBS` and vary the budget, that figure's flagless legs,
+  whose reading is the count a run stating nothing resolves, and
+  `parallel-scan-throughput`'s `unstated` row, whose reading is the count a
+  `parse` stating no `--jobs` reads a block at. The `dd` floor
   states no count because it is not a run of `pgdt`, and neither do the
   `gzip-inflate` and `gz_read` instruments, serial by construction (`measurement.shapes._NO_WORKERS`). koji is
   the one invocation that takes the count as a parameter (`--koji-jobs`),
@@ -563,8 +565,8 @@ the `reserve` figure's stated-budget axis and its path step**
 exempted from `SWEEP_JOBS` by prefix in `pinned_count_problems` exactly as an
 axis is. They still state a count, so `worker_count_problems` holds them.
 
-**The third exemption is from stating a count at all, and it is the only
-`pgdt` family that has one: the flagless legs of the `reserve` figure**
+**The third exemption is from stating a count at all: the flagless legs of the
+`reserve` figure**
 (`measurement.shapes.RESERVE_FLAGLESS`, named in `measurement.shapes._NO_FLAGS`), black-box and
 instrument legs alike. There the count *is* the reading — a flagless run's
 arrangement is what the allocation it was given resolves to, so a shape that
@@ -579,6 +581,17 @@ already carries at a stated count; this is a resident reading of an arrangement
 no stated shape can express, licensed on the same terms as a figure that
 declares its own container memory: stated in the table and reconciled by
 `--check`.
+
+**The fourth is from stating a count alone: `parallel-scan-throughput`'s
+`unstated` row** (`measurement.shapes.PARALLEL_UNSTATED`, named in
+`measurement.shapes._UNSTATED_JOBS`), one in each `parse` column, stating the
+allowance every row states and no `--jobs`. It is the one throughput reading
+off an unpinned shape, licensed because what it reads — the width a probed pass
+settles at — is an arrangement no stated count expresses, and it is never read
+alone: each cell is held to its own column's stated rows in the same sitting,
+and each run to the ceiling and widths its own status lines said
+(`roadmap-P8-inserts.md`, "Slices", row 20). `unstated_jobs_problems` fails it
+should it state a count or drop the allowance.
 
 *Rejected:* recording, per figure, the count it was actually taken at — the
 stronger guarantee, since it survives the constant being changed between two

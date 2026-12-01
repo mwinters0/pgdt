@@ -160,7 +160,7 @@ holds each row's contract.
 - [x] **8.15.6** The climb's ladder: a shape's carry every width its climbs kept, each standing on the one it beat, a width kept wider pushed and a step narrower the rung under the width entered at, popped to where kept at no loss, so every width a pass holds beats its step down past the margin; a block entered at the widest rung under its ceiling, rungs above it dropped, the ceiling its step wider (`Ladder`, D201 rewritten); held by tests over a pass whose step narrower is kept and whose next block's step down is the rung that width beat, not half it, and a ceiling falling under the ladder's top — [notes](../design/roadmap-P8.15.6-ladder-notes.md)
 - [x] **8.15.4** What a parse that states no `--jobs` reads a block at, narrowing `KD9` to a run's cost a byte: a plain source recommending a ceiling, the CPU quota, a second shape of a source's recommendation (`Recommendation`) that `ArrangementRequest::of` asks as `Jobs::Ceiling` where no count is stated, so a parse's mapping pass probes up to what the budget affords at it (D201); a compressed source keeping D2's count, and a query's replay the floor (`ArrangementRequest::planned`), at `pgdt query` and the provider, whose replay never asks the source (`KD112`); D2 rewritten — [notes](../design/roadmap-P8.15.4-ceiling-notes.md)
 - [x] **8.15.3** A parse saying what the probe chose: the ceiling on its `scan arrangement` line (`ceiling=`, at the first region a probed pass arranges, short or not), the widths settled in its closing status (`scan complete`'s `copy_width=` and `insert_width=`, `Width::settled`), and the manual's and `--jobs` help's account of an unstated `--jobs` over a plain file (the P8 spec's row 15; D64) — [notes](../design/roadmap-P8.15.3-probe-status-notes.md)
-- [ ] **8.20** An unstated `--jobs` read on every device: `parallel-scan-throughput` given a row stating no `--jobs` in every `parse` column, warm and cold on the NVMe, the SATA SSD and the HDD, each cell held to its column's best stated row, `KD9`'s narrowing read off it; on the maintainer's quiet machine
+- [ ] **8.20** An unstated `--jobs` read on every device: `parallel-scan-throughput` given a row stating no `--jobs` in every `parse` column, warm and cold on the NVMe, the SATA SSD and the HDD, each cell held to its column's best stated row, `KD9`'s narrowing read off it; on the maintainer's quiet machine. **Landed**: the instrument — the `unstated` row (`shapes.PARALLEL_UNSTATED`) in every `parse` column, each rep's ceiling and settled widths kept (`Session.statuses`) and held to having probed, each cell held to its column's best stated row, the HDD's to its one-worker row (`parallel.held_to`). **Remaining**: the sitting — [notes](../design/roadmap-P8.20-unstated-jobs-notes.md)
 
 ## Not started
 
@@ -191,3 +191,17 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **How an unstated cell is held to its column** (`8.20`). Row 20 says
+  "within its range where that is above one, within the one-worker range on
+  the HDD"; `parallel.held_to` reads it as: the reference is the stated row of
+  least median wall, a tie going to fewer workers, but on the HDD always the
+  one-worker row, even where a stated split beats it there; "within its range"
+  is the unstated median between that row's fastest and slowest rep; and a
+  cell outside says so and by how much, the figure still rendering, being a
+  verdict rather than an apparatus failure. Also called: the `.xz` `parse`
+  column carries an unstated row ("every `parse` column"), run under
+  `PGDT_LOG` so it is held to saying no ceiling; and `measurements.md`, "The
+  apparatus", names the row a fourth exemption from stating a count.
+  Reconsidering any of these but the `.xz` row changes only the renderer, and
+  `--render` re-reads a sitting; dropping that row saves its warm reps.

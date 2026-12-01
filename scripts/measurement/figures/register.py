@@ -709,6 +709,9 @@ FIGURES: list[declaration.Figure] = [
             # Its plain `parse` legs' windows are the probe's event, read
             # through the status output's filter (`crates/pgdt/src/`).
             "crates/pgdt-mapping/src/interior/width.rs",
+            # Its unstated rows read the count a source recommends, a
+            # compressed one's by its physical cores.
+            "crates/pgdt-io/src/cores.rs",
             # Its provider legs read a data-level cache (`CACHED_QUERY`), and
             # prune by its statistics under their filter.
             *declaration.CACHE,

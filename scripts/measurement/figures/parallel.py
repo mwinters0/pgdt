@@ -170,10 +170,12 @@ PARALLEL_COLD_LEGS: tuple[tuple[str, str, str, str], ...] = (
     ("insert_run", "parse", "`INSERT` run, `parse`, cold on the HDD", "cold-hdd-parallel"),
 )
 
-#: The inputs whose `parse` legs run under `parsing.PROBE_ENV`, every rep's
-#: windows kept (`Session.windows`): **the plain ones, the probe steering a
-#: plain source alone** (`roadmap-P8-inserts.md`, "Slices", row 15). A `.xz`
-#: leg runs without it, its windows being no constant's evidence.
+#: The inputs whose stated `parse` rows run under `parsing.PROBE_ENV`, every
+#: rep's windows kept (`Session.windows`): **the plain ones, the probe
+#: steering a plain source alone** (`roadmap-P8-inserts.md`, "Slices", row
+#: 15). A `.xz` leg's stated rows run without it, its windows being no
+#: constant's evidence; every column's unstated row runs under it
+#: (`_unstated_specs`).
 PROBED_INPUTS: tuple[str, ...] = ("control", "insert_run")
 
 #: The shape each probed input's windows carry (`Probe`'s `Shape`): a
@@ -201,6 +203,38 @@ DEVICES: dict[str, str] = {
 
 #: What a cold column's input is called in its floor's label.
 FLOOR_INPUTS: dict[str, str] = {"control": "`COPY` block", "insert_run": "`INSERT` run"}
+
+#: The field of `scan complete` naming the width each probed shape settled at
+#: (`parsing.parse_probe_status`).
+SETTLED_FIELDS: dict[str, str] = {"rows": "copy_width", "run": "insert_width"}
+
+#: The columns whose unstated row is held to their one-worker row's range
+#: rather than their best stated row's: **the HDD's, where a split's seeks
+#: lose to one reader** (`roadmap-P8-inserts.md`, "Slices", rows 17 and 20).
+ONE_WORKER_REGIMES: tuple[str, ...] = ("cold-hdd-parallel",)
+
+
+def _parse_columns() -> list[tuple[str, str, str]]:
+    """Every `parse` column, warm and cold, as its input, caption and regime:
+    **the columns `shapes.PARALLEL_UNSTATED`'s row is read in**
+    (`roadmap-P8-inserts.md`, "Slices", row 20). The `.xz` column among
+    them, its source recommending D2's count rather than a ceiling."""
+    return [(inp, label, WARM) for inp, family, label in PARALLEL_WARM_LEGS if family == "parse"] + [
+        (inp, label, regime) for inp, family, label, regime in PARALLEL_COLD_LEGS if family == "parse"
+    ]
+
+
+def _unstated_specs() -> list[runspec.RunSpec]:
+    """Each `parse` column's row stating no `--jobs`, every one under
+    `parsing.PROBE_ENV`: a plain input's to keep what its probe read, and a
+    compressed one's so the session keeps what it said it chose, which is
+    held to saying no ceiling (`unstated_problems`)."""
+    return [
+        runspec.RunSpec(
+            "pgdt", inp, shapes.PARALLEL_UNSTATED, regime, f"{label}, unstated", env=parsing.PROBE_ENV
+        )
+        for inp, label, regime in _parse_columns()
+    ]
 
 
 def _floor_specs() -> list[runspec.RunSpec]:
@@ -245,7 +279,7 @@ def _parallel_specs() -> list[runspec.RunSpec]:
         spec(inp, family, label, regime, jobs)
         for inp, family, label, regime in PARALLEL_COLD_LEGS
         for jobs in PARALLEL_COLD_JOBS
-    ] + _floor_specs()
+    ] + _unstated_specs() + _floor_specs()
 
 
 def parse_reader_problems(
@@ -261,7 +295,7 @@ def parse_reader_problems(
     count the run contradicted."""
     bad = []
     for spec in specs:
-        if spec.binary != "pgdt":
+        if spec.binary != "pgdt" or spec.command == shapes.PARALLEL_UNSTATED:
             continue
         jobs = int(spec.command.rpartition("-jobs-")[2])
         want = min(jobs, shapes.PARSE_READER_CAP.get(spec.input, jobs))
@@ -289,7 +323,7 @@ def probe_problems(
     run."""
     bad = []
     for spec in specs:
-        if spec.env != parsing.PROBE_ENV:
+        if spec.env != parsing.PROBE_ENV or spec.command == shapes.PARALLEL_UNSTATED:
             continue
         jobs = int(spec.command.rpartition("-jobs-")[2])
         reps = windows.get(spec.key(FIGURE))
@@ -310,6 +344,81 @@ def probe_problems(
             if shapes_said:
                 bad.append(f"{spec.label}, rep {i}: windows of shape {sorted(shapes_said)}")
     return bad
+
+
+def unstated_problems(
+    specs: Sequence[runspec.RunSpec],
+    statuses: Mapping[str, Sequence[Mapping[str, int]]],
+    windows: Mapping[str, Sequence[Sequence[Mapping]]],
+) -> list[str]:
+    """Why a `parse` column's unstated row did not read what the default
+    reads, keyed by each spec's `RunSpec.key`.
+
+    **Every rep over a plain input must say its ceiling and the width its
+    input's shape settled at, no wider than the ceiling, and every window it
+    measured of that shape and no wider**: the pass probed, climbing from
+    one (`docs/design/decisions.md`, "D201"). **Every rep over a compressed
+    input must say neither**, its source recommending D2's count and nothing
+    probing (`docs/design/decisions.md`, "D2"). A plain rep saying no ceiling
+    read a fixed count under a row saying the default, and a cell is never
+    read off it."""
+    bad = []
+    for spec in specs:
+        if spec.command != shapes.PARALLEL_UNSTATED:
+            continue
+        key = spec.key(FIGURE)
+        reps = statuses.get(key)
+        if not reps:
+            bad.append(f"{spec.label}: no rep's status was kept")
+            continue
+        shape = PROBED_SHAPES.get(spec.input)
+        for i, status in enumerate(reps, 1):
+            if shape is None:
+                if status:
+                    bad.append(f"{spec.label}, rep {i}: a compressed source's pass said {dict(status)}")
+                continue
+            ceiling, settled = status.get("ceiling"), status.get(SETTLED_FIELDS[shape])
+            if ceiling is None:
+                bad.append(f"{spec.label}, rep {i}: said no ceiling, so it did not probe")
+                continue
+            if settled is None or not 1 <= settled <= ceiling:
+                bad.append(f"{spec.label}, rep {i}: settled at {settled} under a ceiling of {ceiling}")
+            rep_windows = windows.get(key, [])[i - 1 : i] or [[]]
+            if {w["shape"] for w in rep_windows[0]} - {shape}:
+                bad.append(f"{spec.label}, rep {i}: windows of another shape than {shape!r}")
+            if any(w["width"] > ceiling for w in rep_windows[0]):
+                bad.append(f"{spec.label}, rep {i}: a window wider than its ceiling of {ceiling}")
+    return bad
+
+
+def held_to(stated: Mapping[int, Sequence[float]], got: Sequence[float], regime: str) -> str:
+    """An unstated cell held to its column: **its median within the range of
+    the column's best stated row**, the one of least median wall, or, on a
+    device in `ONE_WORKER_REGIMES`, of its one-worker row
+    (`roadmap-P8-inserts.md`, "Slices", row 20). Said either way, with the
+    row it was held to, so a cell outside its range reads as one rather
+    than being refused: the reading is what `KD9`'s narrowing is read off."""
+    if regime in ONE_WORKER_REGIMES:
+        ref = shapes.PARALLEL_BASELINE
+    else:
+        ref = min(stated, key=lambda jobs: (formatting.median(stated[jobs]), jobs))
+    values, median = stated[ref], formatting.median(got)
+    if min(values) <= median <= max(values):
+        return f"within {ref}j's range"
+    return f"**outside {ref}j's range**, {median / formatting.median(values):.2f}× its median"
+
+
+def _choice(inp: str, statuses: Sequence[Mapping[str, int]], said: Mapping[str, str]) -> str:
+    """What an unstated row's run said it chose: a plain input's ceiling and
+    each rep's settled width, alike or in rep order, or a compressed input's
+    recommended count off its `scan started` line."""
+    shape = PROBED_SHAPES.get(inp)
+    if shape is None:
+        return f"{said.get('resolved_jobs', '?')}j recommended"
+    ceilings = sorted({s["ceiling"] for s in statuses})
+    widths = [str(s[SETTLED_FIELDS[shape]]) for s in statuses]
+    settled = widths[0] if len(set(widths)) == 1 else "/".join(widths)
+    return f"ceiling {'/'.join(map(str, ceilings))}, settled at {settled}"
 
 
 def _quantile(values: Sequence[float], p: float) -> float:
@@ -415,7 +524,7 @@ def window_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
     above one."""
     rows = []
     for spec in specs:
-        if spec.env != parsing.PROBE_ENV:
+        if spec.env != parsing.PROBE_ENV or spec.command == shapes.PARALLEL_UNSTATED:
             continue
         jobs = int(spec.command.rpartition("-jobs-")[2])
         if jobs == shapes.PARALLEL_BASELINE:
@@ -461,8 +570,9 @@ def run_parallel_scan_throughput(session: Session) -> str:
     """Wall clock against the worker count, over five warm legs of two 3.00 GiB
     plaintexts and seven cold ones, each cold one beside its device's `dd`
     floor: `pgdt parse` at each `--jobs`, and the provider's typed scan at each
-    `target_partitions`; and each plain `parse` leg's windows, as its probe
-    measured them at each fixed width (`window_table`).
+    `target_partitions`; each `parse` column's row stating no `--jobs`, held
+    to its column's best stated row (`held_to`); and each plain `parse` leg's
+    windows, as its probe measured them at each fixed width (`window_table`).
 
     **Every cell is read against the one-job cell of its own leg**, which is
     both the figure's content — what the second worker through the twenty-fourth
@@ -503,10 +613,17 @@ def run_parallel_scan_throughput(session: Session) -> str:
     problems = probe_problems(specs, session.windows)
     if problems:
         raise RuntimeError(f"{figure}'s windows are not its probe's: " + "; ".join(problems))
+    problems = unstated_problems(specs, session.statuses, session.windows)
+    if problems:
+        raise RuntimeError(f"{figure}'s unstated rows did not read the default: " + "; ".join(problems))
 
     by_leg: dict[tuple[str, str, str], dict[int, list[float]]] = {}
+    unstated: dict[tuple[str, str], runspec.RunSpec] = {}
     for spec in specs:
         if spec.command == "dd":
+            continue
+        if spec.command == shapes.PARALLEL_UNSTATED:
+            unstated[(spec.input, spec.regime)] = spec
             continue
         family, _, jobs = spec.command.rpartition("-jobs-")
         by_leg.setdefault((spec.input, family, spec.regime), {})[int(jobs)] = session.get(figure, spec)
@@ -539,6 +656,23 @@ def run_parallel_scan_throughput(session: Session) -> str:
                 cell += f" · {shapes.PARSE_READER_CAP[inp]} readers"
             cells.append(cell)
         rows.append(cells)
+    cells = ["unstated"]
+    for inp, family, _, regime in columns:
+        spec = unstated.get((inp, regime)) if family == "parse" else None
+        if spec is None:
+            cells.append("—")
+            continue
+        leg, values = by_leg[(inp, family, regime)], session.get(figure, spec)
+        got, base = formatting.median(values), formatting.median(leg[shapes.PARALLEL_BASELINE])
+        nbytes = session.input_size(PARALLEL_PLAINTEXT[inp], WARM)
+        choice = _choice(
+            inp, session.statuses.get(spec.key(figure), []), session.reported.get(spec.key(figure), {})
+        )
+        cells.append(
+            f"{formatting.fmt_median_spread(values)} · {formatting.fmt_rate(nbytes, got)} · "
+            f"{base / got:.2f}× · {choice} · {held_to(leg, values, regime)}"
+        )
+    rows.append(cells)
     table = formatting.md_table(
         ["`--jobs` · `target_partitions`", *(label for _, _, label, _ in columns)],
         rows,
@@ -603,6 +737,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "one-worker row is one block-decoding reader rather than the streaming fallback, and "
         "that serial path is what a speedup is a speedup over.\n\n"
         + _reader_note()
+        + _unstated_note()
         + _substream_note()
         + "Each provider leg, at every count, reads a cache one untimed `pgdt parse` stating "
         f"`{shapes.GATHER_STATISTICS}` wrote beside the dump in the same container, where `--source` "
@@ -668,6 +803,29 @@ def _window_note() -> str:
         "later span of one width reads above an earlier one, which a wider span's rate must "
         "clear to be read as a width's gain, p10 what it reads below, and their asymmetry "
         "is a drift along the pass; each with how many pairs it is over.\n\n"
+    )
+
+
+def _unstated_note() -> str:
+    """What the unstated row reads, and what each of its cells is held to."""
+    hdd = ", ".join(DEVICES[r] for r in ONE_WORKER_REGIMES)
+    return (
+        "**The `unstated` row is each `parse` column's argv with `--jobs` left out**, "
+        "the allowance kept, so its count is the source's recommendation "
+        '(`docs/design/decisions.md`, "D2", "D201"): over a plain file a ceiling, the CPUs '
+        "the container was given, which the mapping pass probes up to from one, keeping a "
+        "wider window's read only where its rate rises past the probe's margin, a `COPY` "
+        "block's width carried apart from a run's; over the `.xz` the count the source "
+        "recommends, nothing probing. Each plain cell says the ceiling its run said on its "
+        "`scan arrangement` line and the width its input's shape settled at on `scan "
+        "complete`, every rep's in order where they differ, and every rep was held to "
+        "having probed, its windows no wider than its ceiling; the `.xz` cell says the count "
+        "its `scan started` line resolved, and every rep was held to saying no ceiling. "
+        "Each unstated cell is then held to its column's best stated row, the one of least "
+        f"median wall — its median within that row's range of reps — but on {hdd}, where it "
+        "is held to the one-worker row's, a split's seeks losing to one reader there; a cell "
+        "outside its range says so and by how much, never refusing the figure, being the "
+        "reading the default is judged by.\n\n"
     )
 
 

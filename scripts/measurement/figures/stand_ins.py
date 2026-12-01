@@ -58,7 +58,20 @@ def parallel_scan(spec: RunSpec, digest: bytes) -> StandIn:
     prebuilt family's shares), which `parallel_answer_problems` refuses
     otherwise; and for a `parse` leg, the readers `PARSE_READER_CAP` says its
     leader ran short of the count, which `parse_reader_problems` holds it to,
-    and a probed one's windows (`_windows`)."""
+    and a probed one's windows (`_windows`); and for an unstated row
+    (`shapes.PARALLEL_UNSTATED`) what `unstated_problems` holds it to — a
+    plain input's ceiling, settled width and windows at it, a compressed
+    one's recommended count and nothing probed."""
+    if spec.command == shapes.PARALLEL_UNSTATED:
+        if spec.input not in ("control", "insert_run"):
+            return StandIn({"resolved_jobs": "12"})
+        width = 4
+        field = "insert_width" if spec.input == "insert_run" else "copy_width"
+        return StandIn(
+            {"resolved_jobs": str(shapes.PARALLEL_JOBS[-1])},
+            windows=_windows(spec, width, digest),
+            status={"ceiling": shapes.PARALLEL_JOBS[-1], field: width},
+        )
     if spec.command.startswith("parse-jobs-"):
         jobs = int(spec.command.rpartition("-")[2])
         cap = shapes.PARSE_READER_CAP.get(spec.input, jobs)

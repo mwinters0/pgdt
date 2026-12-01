@@ -147,9 +147,33 @@ class WorkerCount(unittest.TestCase):
                 c
                 for c in shapes.command_shapes()
                 if c not in shapes._NO_WORKERS
+                and c not in shapes._UNSTATED_JOBS
                 and not c.startswith(shapes.RESERVE_FLAGLESS)
             ),
         )
+
+    def test_the_unstated_row_states_its_allowance_and_no_count(self):
+        # Exempt from stating a count, so held to the other half: a count it
+        # acquired would be published under a row saying unstated, and an
+        # allowance it lost would read another budget than its stated rows.
+        self.assertEqual(shapes._UNSTATED_JOBS, (shapes.PARALLEL_UNSTATED,))
+        self.assertEqual(shapes.unstated_jobs_problems(), [])
+        stated = shapes._script(f"parse-jobs-{shapes.PARALLEL_JOBS[-1]}")
+        self.assertEqual(
+            shapes._script(shapes.PARALLEL_UNSTATED),
+            stated.replace(f"--jobs {shapes.PARALLEL_JOBS[-1]} ", ""),
+        )
+        self.assertIsNone(shapes.stated_threads(shapes.PARALLEL_UNSTATED))
+        for script, problem in (
+            ("time /pgdt parse --source /dump.sql --jobs 4 --memory 9 >/dev/null", "--jobs 4"),
+            ("time /pgdt parse --source /dump.sql >/dev/null", "--memory"),
+        ):
+            with self.subTest(problem=problem), unittest.mock.patch.object(
+                shapes, "_script", lambda c, script=script: script
+            ):
+                reported = shapes.unstated_jobs_problems()
+                self.assertEqual(len(reported), 1, reported)
+                self.assertIn(problem, reported[0])
 
     def test_a_builder_beside_the_sql_shell_states_its_own(self):
         # The shell's count is its partitions, which does not pin the `parse`

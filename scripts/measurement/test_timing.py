@@ -137,6 +137,11 @@ class TimeRunHandlesAKill(unittest.TestCase):
         session, _ = self._run(self._flagless(), window + self.TIMED, 0)
         self.assertEqual([w["bytes"] for w in session._last_windows], [9])
 
+    def test_a_run_s_probe_status_is_read_off_its_stderr(self):
+        said = "INFO scan arrangement ceiling=24\nINFO scan complete bytes=9 reached_eof=true copy_width=4\n"
+        session, _ = self._run(self._flagless(), said + self.TIMED, 0)
+        self.assertEqual(session._last_status, {"ceiling": 24, "copy_width": 4})
+
     def _kill_then(self, spec, twin_stderr, twin_returncode):
         """The shipped leg killed, then its gate twin's run as given; the
         error raised, and the binaries each run asked for."""
@@ -246,7 +251,8 @@ class SweepKeepsTheProbesWindows(unittest.TestCase):
         specs = [
             s
             for s in parallel._parallel_specs()
-            if s.regime == "warm-parallel" and s.command in ("parse-jobs-1", "parse-jobs-2")
+            if s.regime == "warm-parallel"
+            and s.command in ("parse-jobs-1", "parse-jobs-2", shapes.PARALLEL_UNSTATED)
         ]
         session._sweep_one(parallel.FIGURE, specs, 2)
         for spec in specs:
@@ -254,9 +260,15 @@ class SweepKeepsTheProbesWindows(unittest.TestCase):
             with self.subTest(spec=spec.label):
                 if spec.env != parsing.PROBE_ENV:
                     self.assertNotIn(key, session.windows)
+                    self.assertNotIn(key, session.statuses)
                 elif spec.command == "parse-jobs-1":
                     self.assertEqual(session.windows[key], [[], []])
-                else:
+                    self.assertEqual(session.statuses[key], [{}, {}])
+                elif spec.command == shapes.PARALLEL_UNSTATED and spec.input == "control":
+                    # What its pass said it chose, a dict a rep.
+                    self.assertEqual(len(session.statuses[key]), 2)
+                    self.assertTrue(all(rep["ceiling"] for rep in session.statuses[key]))
+                elif spec.command != shapes.PARALLEL_UNSTATED:
                     self.assertEqual(len(session.windows[key]), 2)
                     self.assertTrue(all(rep for rep in session.windows[key]))
         self.assertTrue(any(s.env is None for s in specs))

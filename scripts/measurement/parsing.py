@@ -188,7 +188,7 @@ def parse_resolution(text: str) -> dict[str, str]:
 #: (`pgdt_mapping`'s `interior.rs`, `report_arrangement`): the readers the
 #: leader runs and the count asked for, printed once a pass and only where
 #: the two differ. A pass probing a ceiling says `ceiling=` in `jobs=`'s
-#: place, short or not, which this does not read: every shape states `--jobs`.
+#: place, short or not, which `parse_probe_status` reads instead.
 SCAN_ARRANGEMENT_RE = re.compile(r"\bscan arrangement jobs=(\d+) asked=(\d+)\b")
 
 
@@ -204,6 +204,38 @@ def parse_arrangement(text: str) -> dict[str, str]:
     if not match:
         return {}
     return {"arranged_jobs": match.group(1), "arranged_asked": match.group(2)}
+
+#: A probed pass's ceiling, off its `scan arrangement` line, said at the first
+#: region it arranges, short or not (`pgdt_mapping`'s `interior.rs`,
+#: `report_arrangement`).
+SCAN_CEILING_RE = re.compile(r"\bscan arrangement ceiling=(\d+)\b")
+
+#: A pass's closing status (`pgdt_mapping`'s `forward.rs`, `scan_complete`),
+#: whose fields name the width each probed shape settled at.
+SCAN_COMPLETE_RE = re.compile(r"\bscan complete\b([^\n]*)")
+
+#: Each width `scan complete` may say, and the shape it is a `COPY` block's
+#: or an `INSERT` run's (`Width::settled`).
+SETTLED_WIDTH_RE = re.compile(r"\b(copy_width|insert_width)=(\d+)\b")
+
+
+def parse_probe_status(text: str) -> dict[str, int]:
+    """What a probed pass said it chose: its `ceiling`, and the width each
+    shape it probed a window of settled at, `copy_width` and `insert_width`,
+    off the last `scan complete` line.
+
+    `{}` where the run said none of them — a pass at a stated count, or one
+    whose source recommends a count rather than a ceiling (a compressed
+    one's). **A rep's widths are readings, not a fact alike across reps**,
+    the climb steering on what it measures, so the session keeps this per rep
+    (`Session.statuses`)."""
+    out: dict[str, int] = {}
+    if match := SCAN_CEILING_RE.search(text):
+        out["ceiling"] = int(match.group(1))
+    complete = SCAN_COMPLETE_RE.findall(text)
+    if complete:
+        out.update((name, int(width)) for name, width in SETTLED_WIDTH_RE.findall(complete[-1]))
+    return out
 
 #: A gzip first pass's started line (`first_pass.rs`, `announce`), and the
 #: worker count it names where its inflate runs ahead. A serial pass names

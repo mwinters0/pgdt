@@ -376,6 +376,17 @@ PARALLEL_JOBS: tuple[int, ...] = (1, 2, 4, 8, 12, 16, 24)
 #: ships, not a pool of one.
 PARALLEL_BASELINE = 1
 
+#: `parallel-scan-throughput`'s row stating no `--jobs` in a `parse` column:
+#: a `parse-jobs-<n>` row's argv with `--jobs` left out and `--memory` kept,
+#: so the count is the source's recommendation — over a plain file a ceiling
+#: its mapping pass probes up to, over a compressed one D2's count
+#: (`docs/design/decisions.md`, "D2", "D201"). **It states no count on
+#: purpose**: its reading is what the default reads a block at, which a
+#: stated count would replace. `worker_count_problems` and
+#: `pinned_count_problems` exempt it by name (`_UNSTATED_JOBS`), and
+#: `unstated_jobs_problems` holds it to stating the allowance and no count.
+PARALLEL_UNSTATED = "parse-unstated-jobs"
+
 #: The command-shape families whose worker count is a figure's **axis** rather
 #: than the apparatus's constant, spelled as the prefixes `_script` dispatches
 #: on. Each is an existing shape's name with `-jobs-<n>` appended, so the shape
@@ -1066,7 +1077,7 @@ RESERVE_FAMILY = "parse-rss-reserve-"
 #: no `--memory` — so that the arrangement under test is the one a
 #: flagless invocation resolves for itself.
 #:
-#: **This is the one family in the register that states no worker count, and it
+#: **This is the one family in the register that states neither flag, and it
 #: is declared at both ends rather than slipping past the reconciliation.**
 #: `worker_count_problems` and `pinned_count_problems` skip it by this prefix,
 #: and a test asserts that what it states is *neither* flag — the exemption is
@@ -1078,9 +1089,10 @@ RESERVE_FAMILY = "parse-rss-reserve-"
 #: default never produces.
 #:
 #: **It does not reopen the figure the register refuses** (`measurements.md`,
-#: "The apparatus"): a *throughput* table off unpinned shapes, the throughput of
-#: the default being already measured at a stated count by
-#: `parallel-scan-throughput`. This is a resident reading of an arrangement no
+#: "The apparatus"): a *throughput* table off unpinned shapes, each count's
+#: throughput being already measured at a stated count by
+#: `parallel-scan-throughput`, whose one unstated row is held to those
+#: (`PARALLEL_UNSTATED`). This is a resident reading of an arrangement no
 #: stated shape can express, and the count it runs at is recorded per leg from
 #: the run's own report rather than assumed.
 RESERVE_FLAGLESS = "parse-rss-discover-"
@@ -1243,7 +1255,9 @@ def _script(command: str) -> str:
 
     **Every `pgdt` shape states its worker count**, because a shape that
     inherits the CLI's default measures whatever that default is on the day --
-    see `SWEEP_JOBS`. `--check` refuses a shape that pins none."""
+    see `SWEEP_JOBS`. `--check` refuses a shape that pins none, but for the
+    two exemptions that read the default on purpose (`_NO_FLAGS`,
+    `_UNSTATED_JOBS`)."""
     q = "time /pgdt"
     j = f"--jobs {SWEEP_JOBS}"
     ns = NO_STATISTICS
@@ -1557,6 +1571,13 @@ def _script(command: str) -> str:
         if name == "filter":
             return f"{LONG_LINE_BUILDER}time {long_line_filter(SWEEP_JOBS, None)}"
         raise ValueError(f"unknown command shape {command!r}")
+    if command == PARALLEL_UNSTATED:
+        # A `parse-jobs-<n>` row less its `--jobs`: the allowance every row
+        # states, and the count the source recommends.
+        return (
+            f"{q} parse --source /dump.sql --cache /tmp/x.pgdt "
+            f"--memory {memory_model.stated_allowance(PARALLEL_BUDGET)} {ns} >/dev/null"
+        )
     if command.startswith(JOBS_AXIS):
         # The three shapes whose worker count is a figure's axis rather than the
         # apparatus's constant. Each `pgdt` one is otherwise the shape it is
@@ -1693,6 +1714,7 @@ def command_shapes() -> tuple[str, ...]:
         DYNFILTER_STARTUP,
         PARALLEL_SCAN,
         *(f"{family}{n}" for family in JOBS_AXIS for n in PARALLEL_JOBS),
+        PARALLEL_UNSTATED,
         *(f"{GZPASS_FAMILY}{n}" for n in GZPASS_JOBS),
         *(f"{GZRSS_FAMILY}{n}" for n in GZIP_RSS_JOBS),
         *(f"{LONG_RSS_FAMILY}{name}-{n}" for name, _ in LONG_LINE_PASSES for n in LONG_LINE_JOBS),
@@ -1723,13 +1745,20 @@ _WORKER_COUNT = re.compile(r"--(?:jobs|workers) \d+")
 #: non-`pgdt` shape has to be admitted here on purpose.
 _NO_WORKERS = ("dd", *INFLATE_SHAPES, *GZSEEK_SHAPES, *GZSPACING_SHAPES)
 
-#: The one `pgdt` family that states no worker count and is right not to: the
-#: reserve figure's flagless legs, whose reading *is* the count a flagless run
-#: resolves. Declared as its own prefix rather than appended to `_NO_WORKERS`
+#: The one `pgdt` family that states neither a worker count nor an allowance
+#: and is right not to: the reserve figure's flagless legs, whose reading *is*
+#: the count a flagless run resolves. Declared as its own prefix rather than appended to `_NO_WORKERS`
 #: above, because that tuple's rule is "no run of `pgdt`" and this is the
 #: opposite — it is exactly a run of `pgdt`, stating nothing on purpose
 #: (`RESERVE_FLAGLESS`).
 _NO_FLAGS = (RESERVE_FLAGLESS,)
+
+#: The `pgdt` shapes stating an allowance and no worker count, and right not
+#: to: `parallel-scan-throughput`'s unstated row, whose reading is the count
+#: the source recommends under a stated `--memory` (`PARALLEL_UNSTATED`).
+#: Apart from `_NO_FLAGS`, which states neither flag, so each exemption is
+#: held to its own half (`unstated_jobs_problems`, `flagless_flag_problems`).
+_UNSTATED_JOBS = (PARALLEL_UNSTATED,)
 
 
 def worker_count_problems() -> list[str]:
@@ -1743,7 +1772,8 @@ def worker_count_problems() -> list[str]:
 
     **The flagless family is exempt and declares itself** (`_NO_FLAGS`): its
     reading is the count a flagless run resolves, so a shape that pinned one
-    would measure an arrangement the shipped default never produces.
+    would measure an arrangement the shipped default never produces. So is
+    the unstated row (`_UNSTATED_JOBS`), held by `unstated_jobs_problems`.
     `flagless_flag_problems` is the other side of that exemption — it holds
     those shapes to stating *neither* flag, so the exemption cannot become a
     quiet pin.
@@ -1765,6 +1795,7 @@ def worker_count_problems() -> list[str]:
         command
         for command in command_shapes()
         if command not in _NO_WORKERS
+        and command not in _UNSTATED_JOBS
         and not command.startswith(_NO_FLAGS)
         and inherits(_script(command))
     ]
@@ -1803,7 +1834,7 @@ def stated_threads(command: str) -> int | None:
     its reading being what discovery resolves."""
     if command in _NO_WORKERS:
         return 1
-    if command.startswith(_NO_FLAGS):
+    if command.startswith(_NO_FLAGS) or command in _UNSTATED_JOBS:
         return None
     script = _script(command)
     counts = [int(n) for n in re.findall(r"--(?:jobs|workers) (\d+)", script)]
@@ -1884,6 +1915,24 @@ def flagless_flag_problems() -> list[str]:
     return bad
 
 
+def unstated_jobs_problems() -> list[str]:
+    """Shapes exempt as stating no count (`_UNSTATED_JOBS`) that state one
+    after all, or state no allowance.
+
+    The other side of that exemption, as `flagless_flag_problems` is of
+    `_NO_FLAGS`'s: a shape that acquired `--jobs` would publish a stated
+    count under a row saying unstated, and one that dropped `--memory` would
+    read another budget than the stated rows it is held to."""
+    bad = []
+    for command in _UNSTATED_JOBS:
+        script = _script(command)
+        if stated := _WORKER_COUNT.findall(script):
+            bad.append(f"{command} states {', '.join(sorted(stated))}")
+        if len(_BUDGET_STATED.findall(script)) != 1:
+            bad.append(f"{command} states no single `--memory`")
+    return bad
+
+
 def pinned_count_problems() -> list[str]:
     """Command shapes stating a worker count that is neither `SWEEP_JOBS` nor a
     declared axis.
@@ -1904,7 +1953,7 @@ def pinned_count_problems() -> list[str]:
     """
     bad = []
     for command in command_shapes():
-        if command in _NO_WORKERS or command.startswith(
+        if command in (*_NO_WORKERS, *_UNSTATED_JOBS) or command.startswith(
             ("decode-", GZPASS_FAMILY, GZRSS_FAMILY, LONG_RSS_FAMILY, RESERVE_FAMILY,
              RESERVE_STEP_FAMILY, *_NO_FLAGS, *JOBS_AXIS)
         ):

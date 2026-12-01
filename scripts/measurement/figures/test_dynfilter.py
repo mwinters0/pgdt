@@ -119,7 +119,9 @@ class DynamicFilterFigures(unittest.TestCase):
         with unittest.mock.patch.object(shapes, "_script", lambda c: script):
             self.assertEqual(sorted(shapes.worker_count_problems()), sorted(
                 c for c in shapes.command_shapes()
-                if c not in shapes._NO_WORKERS and not c.startswith(shapes.RESERVE_FLAGLESS)
+                if c not in shapes._NO_WORKERS
+        and c not in shapes._UNSTATED_JOBS
+        and not c.startswith(shapes.RESERVE_FLAGLESS)
             ))
         stated = script.replace("time ", f"time {shapes.DFCLI_PARTITIONS}=4 ")
         with unittest.mock.patch.object(shapes, "_script", lambda c: stated):

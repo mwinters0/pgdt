@@ -487,7 +487,7 @@ class ParallelScanThroughputColdInsert(unittest.TestCase):
     def _parses(self, regime):
         return [
             s
-            for s in parallel._parallel_specs()
+            for s in stated_specs()
             if s.regime == regime and s.binary == "pgdt" and s.input == self.INPUT
         ]
 
@@ -583,7 +583,9 @@ class ProbeWindows(unittest.TestCase):
 
     def test_the_plain_parse_legs_alone_are_probed(self):
         for spec in parallel._parallel_specs():
-            probed = spec.command.startswith("parse-jobs-") and spec.input in ("control", "insert_run")
+            probed = (
+                spec.command.startswith("parse-jobs-") and spec.input in ("control", "insert_run")
+            ) or spec.command == shapes.PARALLEL_UNSTATED
             with self.subTest(spec=spec.label):
                 self.assertEqual(spec.env, parsing.PROBE_ENV if probed else None)
         self.assertEqual(parallel.PROBED_INPUTS, tuple(parallel.PROBED_SHAPES))
@@ -594,7 +596,7 @@ class ProbeWindows(unittest.TestCase):
     def test_every_probed_column_has_a_row_at_each_width_above_one(self):
         body = render(parallel._parallel_specs())
         table = body.split("Spans of 4, later over earlier, p10–p90 |", 1)[1]
-        for spec in parallel._parallel_specs():
+        for spec in stated_specs():
             jobs = int(spec.command.rpartition("-")[2]) if spec.command != "dd" else 0
             row = f"| {spec.label.rpartition(', ')[0]} | {jobs} |"
             with self.subTest(spec=spec.label):
@@ -705,14 +707,25 @@ def axis_rows(body: str) -> list[str]:
             rows.append(line)
         elif rows:
             break
-    return [r for r in rows if r.startswith("| ")]
+    return [r for r in rows if r.startswith("| ") and not r.startswith("| unstated |")]
+
+
+def unstated_row(body: str) -> list[str]:
+    """The worker-count table's `unstated` row, its cells stripped."""
+    row = next(line for line in body.splitlines() if line.startswith("| unstated |"))
+    return [c.strip() for c in row.strip("|").split("|")]
+
+
+def stated_specs():
+    """`parallel-scan-throughput`'s specs but its unstated rows."""
+    return [s for s in parallel._parallel_specs() if s.command != shapes.PARALLEL_UNSTATED]
 
 
 def stated(spec, cap=None) -> dict[str, str]:
     """What a `parse` leg's run says of its arrangement where it ran the
     readers `cap` (`PARSE_READER_CAP` by default) states."""
     cap = shapes.PARSE_READER_CAP if cap is None else cap
-    if spec.command == "dd":
+    if spec.command in ("dd", shapes.PARALLEL_UNSTATED):
         return {}
     jobs = int(spec.command.rpartition("-")[2])
     if jobs <= cap.get(spec.input, jobs):
@@ -720,31 +733,39 @@ def stated(spec, cap=None) -> dict[str, str]:
     return {"arranged_jobs": str(cap[spec.input]), "arranged_asked": str(jobs)}
 
 
-def render(specs, reported=None, windows=None) -> str:
+def render(specs, reported=None, windows=None, statuses=None, readings=None) -> str:
     """`parallel-scan-throughput`'s table over synthetic readings, one per rep
-    of every spec: each provider leg one answer, each `parse` leg reporting
-    the readers its cells state unless `reported` says otherwise, and each
-    probed one the stand-in's windows unless `windows` says otherwise."""
+    of every spec unless `readings` says otherwise: each provider leg one
+    answer, each `parse` leg reporting the readers its cells state unless
+    `reported` says otherwise, each probed one the stand-in's windows unless
+    `windows` says otherwise, and each unstated row the stand-in's status
+    unless `statuses` says otherwise."""
     figure = parallel.FIGURE
     answer = {"result_rows": "1", "result_first": "814362", "result_digest": "ab"}
     said = {
         s.key(figure): answer if s.binary == "dfcli" else stated(s) for s in specs
     }
+    for s in specs:
+        if s.command == shapes.PARALLEL_UNSTATED:
+            said[s.key(figure)] = dict(stand_ins.parallel_scan(s, bytes(8)).reported)
     said.update(reported or {})
+    stand = {
+        s.key(figure): [stand_ins.parallel_scan(s, bytes([rep] * 8)) for rep in range(5)]
+        for s in specs
+        if s.env == parsing.PROBE_ENV
+    }
     raw = {
-        "readings": {s.key(figure): [1.0] * 5 for s in specs},
+        "readings": {s.key(figure): [1.0] * 5 for s in specs} | (readings or {}),
         "reported": said,
         "windows": (
-            {
-                s.key(figure): [
-                    stand_ins._windows(s, int(s.command.rpartition("-")[2]), bytes([rep] * 8))
-                    for rep in range(5)
-                ]
-                for s in specs
-                if s.env == parsing.PROBE_ENV
-            }
+            {key: [list(si.windows) for si in reps] for key, reps in stand.items()}
             if windows is None
             else windows
+        ),
+        "statuses": (
+            {key: [dict(si.status) for si in reps] for key, reps in stand.items()}
+            if statuses is None
+            else statuses
         ),
         "input_sizes": {
             "control": 3221227790, "control_xz": 591190020, "insert_run": 3221226318,
@@ -798,7 +819,7 @@ class ParseReaders(unittest.TestCase):
         self.assertEqual(parallel.PARALLEL_PLAINTEXT[inp], inp)
         warm = [
             s.command
-            for s in parallel._parallel_specs()
+            for s in stated_specs()
             if s.input == inp and s.regime == "warm-parallel"
         ]
         self.assertEqual(warm, [f"parse-jobs-{n}" for n in shapes.PARALLEL_JOBS])
@@ -841,7 +862,7 @@ class ParseReaders(unittest.TestCase):
 
     def test_a_run_that_ran_other_readers_is_refused(self):
         specs = parallel._parallel_specs()
-        insert = [s for s in specs if s.input == "insert_run" and s.regime == "warm-parallel"]
+        insert = [s for s in stated_specs() if s.input == "insert_run" and s.regime == "warm-parallel"]
         top, low = insert[-1], insert[1]
         for spec, said in (
             # Above the cap, silence: every reader asked for ran.
@@ -864,6 +885,148 @@ class ParseReaders(unittest.TestCase):
         )
         self.assertEqual(len(problems), 1)
         self.assertEqual(parallel.parse_reader_problems([xz], {}), [])
+
+
+class UnstatedRow(unittest.TestCase):
+    """Each `parse` column's row stating no `--jobs`: the default a parse
+    reads a block at, held to its column's best stated row
+    (`roadmap-P8-inserts.md`, "Slices", row 20).
+
+    What each check is against is a reading of the default that is not one:
+    a row that stated a count after all, a plain pass that never probed or
+    climbed past its ceiling, a compressed pass that probed, or a cell held
+    to a row the record does not name — the HDD's to its best rather than
+    its one-worker row."""
+
+    FIGURE = parallel.FIGURE
+
+    def _unstated(self):
+        return [s for s in parallel._parallel_specs() if s.command == shapes.PARALLEL_UNSTATED]
+
+    def _spec(self, inp, regime="warm-parallel"):
+        return next(s for s in self._unstated() if s.input == inp and s.regime == regime)
+
+    def test_every_parse_column_and_no_other_has_one(self):
+        columns = [(*leg, parallel.WARM) for leg in parallel.PARALLEL_WARM_LEGS]
+        columns += list(parallel.PARALLEL_COLD_LEGS)
+        self.assertEqual(
+            sorted((s.input, s.regime) for s in self._unstated()),
+            sorted((inp, regime) for inp, family, _, regime in columns if family == "parse"),
+        )
+        self.assertIn(("control_xz", parallel.WARM), {(s.input, s.regime) for s in self._unstated()})
+        for spec in self._unstated():
+            with self.subTest(spec=spec.label):
+                self.assertEqual(spec.binary, "pgdt")
+                self.assertEqual(spec.env, parsing.PROBE_ENV)
+                self.assertNotIn("--jobs", shapes._script(spec.command))
+
+    def test_it_is_swept_beside_its_column(self):
+        fig = register.FIGURES_BY_ID[self.FIGURE]
+        parts = dict(staging.split_specs(fig.id, parallel._parallel_specs(), fig.staging_groups))
+        for part in parts.values():
+            legs = {(s.input, s.regime) for s in part if s.command.startswith("parse-jobs-")}
+            for spec in (s for s in part if s.command == shapes.PARALLEL_UNSTATED):
+                with self.subTest(spec=spec.label):
+                    self.assertIn((spec.input, spec.regime), legs)
+
+    def test_it_renders_in_the_parse_columns_alone_saying_what_each_chose(self):
+        body = render(parallel._parallel_specs())
+        header = [c.strip() for c in axis_rows(body)[0].strip("|").split("|")]
+        cells = unstated_row(body)
+        self.assertEqual(len(cells), len(header))
+        for name, cell in zip(header[1:], cells[1:]):
+            with self.subTest(column=name):
+                if "`parse`" not in name:
+                    self.assertEqual(cell, "—")
+                    continue
+                self.assertIn("MB/s", cell)
+                self.assertIn("within 1j's range", cell)
+                if "`.xz`" in name:
+                    self.assertIn("· 12j recommended ·", cell)
+                else:
+                    self.assertIn(f"· ceiling {shapes.PARALLEL_JOBS[-1]}, settled at 4 ·", cell)
+        self.assertIn("The `unstated` row is each `parse` column's argv", body)
+
+    def test_each_rep_s_width_is_said_where_they_differ(self):
+        spec = self._spec("insert_run")
+        reps = [{"ceiling": 24, "insert_width": w} for w in (4, 2, 4, 8, 4)]
+        body = render(parallel._parallel_specs(), statuses=None)
+        self.assertNotIn("settled at 4/2", body)
+        statuses = {
+            s.key(self.FIGURE): [dict(stand_ins.parallel_scan(s, bytes(8)).status)] * 5
+            for s in parallel._parallel_specs()
+            if s.env == parsing.PROBE_ENV
+        }
+        statuses[spec.key(self.FIGURE)] = reps
+        body = render(parallel._parallel_specs(), statuses=statuses)
+        self.assertIn("ceiling 24, settled at 4/2/4/8/4", body)
+
+    def _problems(self, spec, reps, windows=None):
+        key = spec.key(self.FIGURE)
+        return parallel.unstated_problems([spec], {key: reps}, {key: windows or [[]] * len(reps)})
+
+    def test_a_probed_plain_pass_and_an_unprobed_compressed_one_pass(self):
+        for inp in ("control", "insert_run", "control_xz"):
+            spec = self._spec(inp)
+            stand = [stand_ins.parallel_scan(spec, bytes([i] * 8)) for i in range(5)]
+            with self.subTest(spec=spec.label):
+                self.assertEqual(
+                    self._problems(spec, [dict(s.status) for s in stand], [list(s.windows) for s in stand]),
+                    [],
+                )
+
+    def test_a_pass_that_did_not_read_the_default_is_refused(self):
+        plain, run, xz = self._spec("control"), self._spec("insert_run"), self._spec("control_xz")
+        window = {"shape": "rows", "width": 4, "pieces": 4, "bytes": 1, "nanos": 1, "closes": False}
+        for spec, reps, windows in (
+            # No ceiling: a fixed count under a row saying the default.
+            (plain, [{}], None),
+            # No width settled for its shape, or one past its ceiling.
+            (plain, [{"ceiling": 24, "insert_width": 4}], None),
+            (run, [{"ceiling": 8, "insert_width": 12}], None),
+            # A window wider than its ceiling, or of another shape.
+            (plain, [{"ceiling": 2, "copy_width": 2}], [[window]]),
+            (run, [{"ceiling": 24, "insert_width": 4}], [[window]]),
+            # A compressed source's pass probing.
+            (xz, [{"ceiling": 24}], None),
+        ):
+            with self.subTest(spec=spec.label, reps=reps):
+                problems = self._problems(spec, reps, windows)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(spec.label, problems[0])
+        self.assertEqual(len(parallel.unstated_problems([plain], {}, {})), 1)
+
+    def test_an_unkept_status_refuses_the_figure(self):
+        with self.assertRaises(RuntimeError) as caught:
+            render(parallel._parallel_specs(), statuses={})
+        self.assertIn("unstated rows did not read the default", str(caught.exception))
+
+    def test_a_cell_is_held_to_its_column_s_best_stated_row(self):
+        stated = {1: [10.0, 10.5, 11.0], 2: [6.0, 6.2, 6.5], 4: [5.0, 5.1, 5.4], 8: [5.3, 5.5, 5.6]}
+        self.assertEqual(parallel.held_to(stated, [5.2, 5.3, 5.3], parallel.WARM), "within 4j's range")
+        self.assertEqual(
+            parallel.held_to(stated, [6.1, 6.2, 6.3], "cold-parallel"),
+            "**outside 4j's range**, 1.22× its median",
+        )
+        # A tie on the median is the fewer workers'.
+        self.assertIn("2j", parallel.held_to({1: [2.0], 2: [1.0], 4: [1.0]}, [1.0], parallel.WARM))
+
+    def test_on_the_hdd_a_cell_is_held_to_the_one_worker_row(self):
+        self.assertEqual(parallel.ONE_WORKER_REGIMES, ("cold-hdd-parallel",))
+        stated = {1: [10.0, 10.5, 11.0], 2: [9.0, 9.2, 9.4], 4: [12.0, 12.5, 13.0]}
+        self.assertEqual(
+            parallel.held_to(stated, [10.4, 10.6, 10.6], "cold-hdd-parallel"), "within 1j's range"
+        )
+        self.assertIn("outside 2j's range", parallel.held_to(stated, [10.4, 10.6, 10.6], "cold-parallel"))
+
+    def test_a_cell_outside_its_range_renders_rather_than_refusing(self):
+        spec = self._spec("insert_run", "cold-hdd-parallel")
+        body = render(parallel._parallel_specs(), readings={spec.key(self.FIGURE): [2.0] * 5})
+        header = [c.strip() for c in axis_rows(body)[0].strip("|").split("|")]
+        cells = dict(zip(header, unstated_row(body)))
+        self.assertIn(
+            "**outside 1j's range**, 2.00× its median", cells["`INSERT` run, `parse`, cold on the HDD"]
+        )
 
 
 class SubstreamAnnotationLandsOnTheRightColumn(unittest.TestCase):
