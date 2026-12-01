@@ -101,7 +101,7 @@ Never edit a `runs/` orchestration script while it is running.
   **Invoke it before concluding anything from a benchmark, profile or RSS
   reading, or fitting a model.** Which instrument to reach for is
   `roadmap.md`, "Attribution is introspective; only the gate is blind".
-- `docs/design/threading.md` — which thread reads, scans or decodes a chunk, and why.
+- `docs/design/threading.md` — why work runs on the threads it does: the threading `D<k>`s' ADR.
   **Read it before changing a reader's threading or proposing affinity or a pool.**
 - `docs/design/pg-dump-compatibility.md` — which `pg_dump` variants are tested, untested, unsupported.
 - `docs/manual/` — user-facing; no design rationale.

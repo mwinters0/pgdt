@@ -423,7 +423,7 @@ high-water mark, unlanded items' numbers being spent too.
 | How a mechanism works | the **code**, and its rustdoc |
 | Which concept a module holds, and why its crate holds that part | the **concept map**, `design/concepts.md` |
 | Why it is that shape, what was refused, what would reopen it | a **`D<k>`** entry |
-| The reasoning behind a mechanism's `D<k>` entries that their cap cannot hold | the **subject doc** the maintainer opened for that mechanism (`design/threading.md`), which cites each entry and restates no decision or number |
+| The reasoning behind a mechanism's `D<k>` entries that their cap cannot hold | the **subject doc** the maintainer opened for that mechanism (`design/threading.md`), which cites each entry, restates no decision or number, and lists no site implementing one |
 | A measured quantity | **measurements.md**, once; everything else cites the figure |
 | What exists right now | **STATUS.md** |
 | A deficiency we know about and are not fixing now | the **`KD<k>` register** — one indexed line in `deficiencies.md`, the detail at the code marker |

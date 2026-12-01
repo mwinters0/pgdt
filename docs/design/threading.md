@@ -1,16 +1,21 @@
 # Threading
 
-Where `pgdt`'s work runs: which thread reads a chunk, which scans it, what
-decides the CPU each one is on, and what that costs on hardware whose
-last-level cache is split. **A decision is cited here, never restated**: its
-`D<k>` entry in [`decisions.md`](decisions.md) says what was chosen, why, what
-was rejected and what reopens it, and this document carries what an entry
-cannot fit — the threading model across modules, the mechanism of the
-hardware and the kernel beneath it, and the reasoning that ties a threading
-entry to them. **No number is stated here**: a figure is
+**The why behind the threading entries of the decision register's what**: a
+living architecture-decision record for where `pgdt`'s work runs — the forces
+a threading decision answers, the hardware and kernel mechanism beneath them,
+the alternatives weighed, the consequences, and what is still open. **A
+decision is cited here, never restated**: its `D<k>` entry in
+[`decisions.md`](decisions.md) says what was chosen, what was rejected and
+what reopens it. **No number is stated here**: a figure is
 [`measurements.md`](measurements.md)'s, an instrument reading a `runs/`
-artifact's, both cited. How our own code does a thing is its rustdoc's; this
-names the item.
+artifact's, both cited.
+
+**Not a register of where a decision is implemented.** The code says that,
+in its rustdoc and its `D<k>` citations, and [`concepts.md`](concepts.md)
+says which module holds what; a site named here is an example, never a
+complete list. A new site implementing a decision already here earns no edit;
+a new threading decision, or a changed reason for one, earns a section or a
+rewrite of the one it changes, written as what is.
 
 ## Who makes threads, and how many
 
@@ -47,27 +52,27 @@ names the item.
 
 ## The life of one chunk
 
-A chunk is a pooled buffer of `SCAN_CHUNK_DEFAULT_SIZE_BYTES`
-(`crates/pgdt-io/src/source.rs`) unless a caller says otherwise. On every path
-below, **the thread that writes it and the thread that scans it are chosen
-independently**.
+A chunk is a pooled buffer, read by one thread and scanned by another, and on
+every reader **the thread that writes it and the thread that scans it are
+chosen independently**. The shapes that takes:
 
-| Path | Writes the chunk | Between | Scans it |
-|---|---|---|---|
-| Serial loop: `forward.rs`'s loop over `ChunkedScanner::next_chunk_folding` | a blocking thread, `LocalFileSource::read_range`'s `read_exact_at` into a buffer from `source/pool.rs` | the runtime thread: bound check and draw (`read_drawn`) | the runtime thread |
-| Mapping pass, a `COPY` piece: `interior.rs`'s `scan_partition` | a blocking thread, as above | the runtime thread: `passes_bound`, `draw_absorbing` | a second `spawn_blocking`, `scan_read` |
-| Mapping pass, an `INSERT` run's piece: `interior/run.rs`'s `record_piece` | a blocking thread, as above | the runtime thread: `ChunkedRunPiece::read_chunk` | a second `spawn_blocking`, `record_chunk`; a piece read alone (`read_alone`) scans on the runtime thread |
-| A local compressed source: `CompressedFileSource::read_range` | one `spawn_blocking` decoding the read, or copying it out of a retained block another thread may have decoded ([`decisions.md`](decisions.md), "D15") | as its caller's path | as its caller's path |
-| Query replay: `pgdt-query`'s `stream/replay.rs` | a blocking thread, as above | the polling thread: `next_chunk_folding`'s draw | whichever thread polls the sub-stream ([`decisions.md`](decisions.md), "D52"): `pgdt query`'s runtime thread, or one of `sql`'s workers, which can change at any `await` |
-| A fetched source: `RemoteSource::read_range` | the runtime thread, as the body arrives | — | as its caller's path |
-
-So the serial loop involves two threads, and a piece three: the reader, the
-runtime thread, which reads the chunk's head while its carry holds a line
-(`ChunkCarry::passes_bound`, `holding`), and the scanner.
+- **The serial loop**: the read on a blocking thread, the draw and the scan on
+  the runtime thread.
+- **A mapping pass's piece**, a `COPY` block's or an `INSERT` run's: the read
+  on a blocking thread, the draw on the runtime thread, which also reads the
+  chunk's head while its carry holds a line, and the scan on a second blocking
+  thread. Three threads, where the serial loop has two.
+- **A compressed source** decodes on the thread its read runs on, or copies out
+  of a retained block another thread decoded ([`decisions.md`](decisions.md),
+  "D15"); the chunk then goes where its caller's path sends it.
+- **A query's replay** scans on whichever thread polls the sub-stream
+  ([`decisions.md`](decisions.md), "D52"): `pgdt query`'s runtime thread, or
+  one of `sql`'s workers, which may change at any `await`.
+- **A fetched source**'s body arrives on the runtime thread.
 
 **Within a piece the read and the scan are already strictly sequential.**
-`scan_partition` and `record_piece` each await the read, then the draw, then
-the scan's join, before the next read is issued, one read alive at a time
+A piece awaits its read, then the draw, then the scan's join, before it
+issues the next read, one read alive at a time
 ([`decisions.md`](decisions.md), "D5"); there is no readahead to overlap
 ([`decisions.md`](decisions.md), "D10"). A read run on the scanning thread
 would therefore change no I/O order and no concurrency: the pieces in flight
