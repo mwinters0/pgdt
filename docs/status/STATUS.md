@@ -161,7 +161,7 @@ holds each row's contract.
 - [x] **8.15.4** What a parse that states no `--jobs` reads a block at, narrowing `KD9` to a run's cost a byte: a plain source recommending a ceiling, the CPU quota, a second shape of a source's recommendation (`Recommendation`) that `ArrangementRequest::of` asks as `Jobs::Ceiling` where no count is stated, so a parse's mapping pass probes up to what the budget affords at it (D201); a compressed source keeping D2's count, and a query's replay the floor (`ArrangementRequest::planned`), at `pgdt query` and the provider, whose replay never asks the source (`KD112`); D2 rewritten — [notes](../design/roadmap-P8.15.4-ceiling-notes.md)
 - [x] **8.15.3** A parse saying what the probe chose: the ceiling on its `scan arrangement` line (`ceiling=`, at the first region a probed pass arranges, short or not), the widths settled in its closing status (`scan complete`'s `copy_width=` and `insert_width=`, `Width::settled`), and the manual's and `--jobs` help's account of an unstated `--jobs` over a plain file (the P8 spec's row 15; D64) — [notes](../design/roadmap-P8.15.3-probe-status-notes.md)
 - [x] **8.20** An unstated `--jobs` read on every device: `parallel-scan-throughput` given a row stating no `--jobs` in every `parse` column (`shapes.PARALLEL_UNSTATED`), each rep's ceiling and settled widths kept (`Session.statuses`) and held to having probed, each cell held one way to its column's best stated row, the HDD's included (`parallel.held_to`), the NVMe's cold `INSERT` column read at every `PARALLEL_JOBS` count (`PARALLEL_COLD_EVERY_COUNT`); taken at `90197d5b` and folded into [`measurements.md`](../design/measurements.md), "What a second scan worker buys, and where the plain path stops": within the best stated row where the device bounds the read, slower where the parse does (`KD207`), `KD9` narrowed to a run's cost a byte, `(c)` — [notes](../design/roadmap-P8.20-unstated-jobs-notes.md)
-- [ ] **8.23** A probed pass no slower than the serial one (`KD207`): width one read as the serial scanner reads it, warm `COPY`'s slow first span at two attributed by an introspective reading across the width change and what it finds fixed, the unstated row re-taken, no cell settling at one slower than its serial row's range
+- [ ] **8.23** A probed pass no slower than the serial one (`KD207`): width one read as the serial scanner reads it, warm `COPY`'s slow first span at two attributed by an introspective reading across the width change and what it finds fixed, the unstated row re-taken, no cell settling at one slower than its serial row's range. **Landed, the attribution alone**, a profile placing each probe window's scan, no code: a slow window is the scan's line search reading chunks across L3 domains, at a pass's opening at any width and after a width change, gone confined to one L3; the rest of the row stood on a premise that reading refutes and waits on "Decisions worth another look" — [notes](../design/roadmap-P8.23-placement-notes.md)
 
 ## Not started
 
@@ -192,3 +192,24 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`8.23`'s remaining clauses, whose premise its attribution refutes**
+  ([notes](../design/roadmap-P8.23-placement-notes.md)). Row 23 assumes a
+  pass at one pays a window's fold the serial scanner does not, and that the
+  width change slows two's first span (`KD207`). The placement reading
+  (`runs/p8.23-placement/summary.txt`) finds a slow window is the scan's
+  line search costing several times its cycles a byte while the pass's
+  threads span several L3 domains — at a pass's opening at every width, a
+  stated `--jobs 2` included, and after a width change — and confined to one
+  L3's CPUs (`runs/p8.23-placement/*-c*.log`) width-one windows read at the
+  serial rate, `--jobs 2` opens at its width's, and the unstated parse climbs
+  to four in under half its unconfined time. **The call**: what the row
+  becomes. Recommended: a chunk scanned in the L3 its read wrote it into —
+  a plain read and its scan in one blocking task, the worker running the
+  source's positioned read itself, the serial loop alike — then the unstated
+  row re-taken with `M327`'s reading; "width one read as the serial scanner
+  reads it" struck, the fold it would remove costing nothing measurable.
+  Unattended, nothing was built: the fix moves the source trait's read
+  (D10, D12, D52), beyond the open phase's spec. Reconsidering changes row
+  23, `KD207`'s fix, and whether the plain warm column's stop by two
+  (`measurements.md`) is the parse's or the placement's.

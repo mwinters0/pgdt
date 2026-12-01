@@ -110,11 +110,12 @@ than reading as a phase nobody has sliced.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
 
 - **KD207** — a parse stating no `--jobs` reads a plain `COPY` block warm
-  slower than `--jobs 1`, on every byte: its probe reads one through the
-  dispatch at more than the serial scanner costs, and two's first span reads
-  slower than one's, so the block settles at one (D201;
-  `parallel-scan-throughput`). **(b) owned by P8**, slice `8.23`, which reads
-  one as the serial scanner does and attributes two's first span. Detail:
+  slower than `--jobs 1`, on every byte: its climb reads one and two while
+  the pass's scans read chunks across L3 domains, so two gains nothing and
+  the block settles at one, its windows paying that placement where the
+  serial loop's threads stay together (D201; `parallel-scan-throughput`).
+  **(b) owned by P8**, slice `8.23`, whose remaining clauses wait on STATUS's
+  "Decisions worth another look". Detail:
   `crates/pgdt-mapping/src/interior/width.rs`.
 
 - **KD10** — a column whose declared type this build models no comparison for

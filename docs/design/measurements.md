@@ -3798,8 +3798,12 @@ between the two being in that difference. Its windows (below) sum to each
 rep's wall within 7 ms at every count, so the stop is not a pass's head or
 tail; their median rate falls from ~10901 MB/s at two to ~9019 at eight while
 the cells hold at ~8898–9023 MB/s, a two-worker pass's slow windows (within a
-rep, p10 0.54) taking what its median gains. What holds it from two is
-unattributed.
+rep, p10 0.54) taking what its median gains. What holds it from two is where
+its chunks are scanned: a profile placing each window's scan, an instrument
+reading and not a figure (`runs/p8.23-placement/`, taken at `ac82d522`),
+finds a slow window's line search paying several times its cycles a byte
+while the pass's threads span several L3 domains, and none of it in a pass
+confined to one L3's CPUs ([`roadmap-P8.23-placement-notes.md`](roadmap-P8.23-placement-notes.md)).
 
 **Cold on the NVMe, the run's pieces gain at every count and never reach the
 device.** It reads 11.24 s at one worker, 3.79 s at four (2.96×), 2.25 s at
