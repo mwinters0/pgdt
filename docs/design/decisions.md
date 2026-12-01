@@ -7,13 +7,14 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D201 -->
+<!-- decision-watermark: D202 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
 - **D1** The library never spawns threads by surprise
 - **D2** A local plain file recommends a ceiling at its CPU quota; a local compressed one its cores
 - **D201** A ceiling is probed from one, a wider width kept only past the margin over the width kept
+- **D202** The probe's margin is read once off its window table, and judged by every sitting after
 - **D3** The memory constants, and what each one is
 - **D83** `--memory` states what the process may hold; one carving serves stated and discovered
 - **D157** A run's held lines draw from one ledger its arrangement carves, waiting in file order

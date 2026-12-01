@@ -33,6 +33,17 @@ a kept one beat, lost once a step down is kept; a popped-to width given no step 
 lower ceiling entered unread; the ledger lending parked readers' room, taken back from lines it lent (D157).
 Code: `interior/width.rs`. Evidence: `parallel-scan-throughput`, `width/tests.rs`, `tests/climb.rs`.
 
+### D202 The probe's margin is read once off its window table, and judged by every sitting after
+`PROBE_MARGIN` is the widest later-over-earlier p90 at spans of `PROBE_SPAN`, over every probed column and width, that
+the figure's window table read in the sitting that set it. Each later sitting judges it: it stands while every column's
+p90 reads at or under it, and is re-read off the first sitting reading one over. Why: a margin deciding a split on an
+unnamed device is set against measured noise, never picked (D10), and one moving with each sitting's sampling moves the
+probe with it. The climb's rungs, paid once a pass for each shape, and a step gaining under it, the ceiling's included,
+are its price. Rejected: re-set to each sitting's p90; a bound picked over the p90; a margin scaled to a step's
+widening, the p90 bounding one width read twice whatever the step, and refusing the cold step to the ceiling still; a
+margin per width or read off the pass's own noise, the probe keeping one constant read off an instrument.
+Code: `interior/width.rs`'s `PROBE_MARGIN`. Evidence: `parallel-scan-throughput`.
+
 ### D3 The memory constants, and what each one is
 `MEMORY_RESERVE` is a subtraction, not a fraction, which under-reserves the small allowances where being wrong kills the
 process. `MEMORY_MARGIN_PERCENT` is a judgement about the worst rep, enforced on the count. `MEMORY_UNPOOLED_BOUND` is

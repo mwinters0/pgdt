@@ -109,13 +109,13 @@ than reading as a phase nobody has sliced.
   dump read off a device the parse falls short of.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
 
-- **KD207** — a parse stating no `--jobs` over a plain file reads slower
-  than its best stated count wherever the parse, not the device, bounds the
-  read: its probe climbs from one, reads one through the dispatch at more
-  than the serial scanner costs, and refuses the step from sixteen to the
-  ceiling, which gains under the margin (D201; `parallel-scan-throughput`).
-  **(c) unowned**; promoted by a slice taking the climb's cost and the
-  ceiling's step up. Detail: `crates/pgdt-mapping/src/interior/width.rs`.
+- **KD207** — a parse stating no `--jobs` reads a plain `COPY` block warm
+  slower than `--jobs 1`, on every byte: its probe reads one through the
+  dispatch at more than the serial scanner costs, and two's first span reads
+  slower than one's, so the block settles at one (D201;
+  `parallel-scan-throughput`). **(b) owned by P8**, slice `8.23`, which reads
+  one as the serial scanner does and attributes two's first span. Detail:
+  `crates/pgdt-mapping/src/interior/width.rs`.
 
 - **KD10** — a column whose declared type this build models no comparison for
   answers `=`/`!=` bytewise, which is not the server's answer for the geometric

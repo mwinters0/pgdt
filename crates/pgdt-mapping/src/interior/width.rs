@@ -36,10 +36,11 @@ pub(crate) const PROBE_TARGET: &str = "pgdt::probe";
 pub(crate) const PROBE_SPAN: usize = 4;
 
 /// **What a wider width's rate must pass the width kept's by to be kept**:
-/// set over the widest later-over-earlier p90 that table reads at spans of
-/// [`PROBE_SPAN`], over every probed column and width
-/// (`docs/design/measurements.md`, "What a second scan worker buys, and where
-/// the plain path stops"; `docs/design/decisions.md`, "D201").
+/// the widest later-over-earlier p90 at spans of [`PROBE_SPAN`], over every
+/// probed column and width, read off that table in the sitting that set it
+/// and judged by each sitting of it since (`docs/design/measurements.md`,
+/// "What a second scan worker buys, and where the plain path stops";
+/// `docs/design/decisions.md`, "D202").
 pub(crate) const PROBE_MARGIN: f64 = 1.33;
 
 /// What a window's pieces read: a `COPY` block's rows or an `INSERT` run's
@@ -332,16 +333,19 @@ enum Phase {
 /// the windows it reads are a block's steady ones: its opening window, which
 /// reads slow on a `COPY` block, its closing one, whose pieces read past its
 /// end, and one the file's end cut short are read and counted for nothing.
-/// A block ending mid-step leaves the width kept to be carried.
-// deficiency: KD207 — where the parse, not the device, bounds the read, a
-// ceiling's climb reads slower than the best stated count: each pass starts
-// at one, read through the dispatch at a window's fold the serial scanner
-// does not pay, and climbs a rung a span; and the step from the widest
-// doubling to the ceiling, widening less than a doubling, is held to the one
-// margin, so a gain it buys on every byte is refused (`measurements.md`,
-// "What a second scan worker buys, and where the plain path stops"). **(c)
-// unowned**: the fix a margin held to the step's widening and a first width
-// read as the serial scanner reads it; promoted by a slice taking them.
+/// A block ending mid-step leaves the width kept to be carried. **The
+/// climb's rungs, paid once a pass for each shape, and a step gaining under
+/// the margin, the ceiling's included, are the margin's price**
+/// (`docs/design/decisions.md`, "D202").
+// deficiency: KD207 — a pass at one reads its windows through the dispatch,
+// at a window's fold the serial scanner does not pay, and warm a `COPY`
+// block's first span at two reads slower than one's where a stated two
+// gains, so a parse stating no `--jobs` settles the block at one and reads
+// it slower than `--jobs 1` on every byte, each later block entered at one
+// (`measurements.md`, "What a second scan worker buys, and where the plain
+// path stops"). What slows two's first span is unattributed; the term the
+// code names is a width's first windows after a change, which `steady`
+// counts. **(b) owned by P8**, slice `8.23`.
 #[derive(Debug, Clone)]
 pub(crate) struct Climb {
     ceiling: usize,

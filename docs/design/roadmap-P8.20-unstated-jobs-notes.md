@@ -48,22 +48,20 @@ below.
   count. The SATA SSD's `COPY` cell is bolded at the floor, its median a hair
   over one worker's slowest rep.
 - **Where the parse bounds it, the default reads slower than its best
-  stated row**, warm and cold on the NVMe, both shapes, `KD207`: a run's probe
+  stated row**, warm and cold on the NVMe, both shapes: a run's probe
   settles at sixteen, the climb's narrow rungs and the refused step to the
-  ceiling accounting its cell; a `COPY` block's settles at one in most reps,
-  two's first span reading no faster than one's.
+  ceiling accounting its cell, the margin's price (D202); a `COPY` block's
+  settles at one in most reps, two's first span reading no faster than
+  one's, and warm reads slower than `--jobs 1` (`KD207`).
 - **`KD9` narrows to a run's cost a byte, `(c)`**: the NVMe's cold `INSERT`
   column's best stated row is the ceiling, short of the floor, so no count
   this machine affords reads a run cold as fast as the NVMe delivers it.
 - **`PROBE_MARGIN` and `PROBE_SPAN` stand**, judged by this figure as row 15
-  says: every column's widest p90 reads under the margin, which now says it
-  is set over that p90; STATUS's "Decisions worth another look" holds the
-  call, beside `KD207`'s being left unowned.
+  says: every column's widest p90 reads under the margin (D202).
 
 ## What the wrap inherits
 
-- **`8.20` was P8's last open row**: the wrap follows, unless the maintainer
-  admits a slice owning `KD207` first.
+- **`8.23` follows before the wrap**, owning `KD207`.
 - **The climb at one is priced**, which `8.15.2`'s notes left unpriced: a
   pass at one reads its windows slower than the serial row warm and about
   as fast cold, the device hiding the fold.
