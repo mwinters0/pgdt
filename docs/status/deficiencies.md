@@ -390,10 +390,13 @@ than reading as a phase nobody has sliced.
   Detail: `crates/pgdt-io/src/parallelism.rs`.
 
 - **KD112** — the provider splits a plain scan by `target_partitions` on any
-  device, never reading the floor of one a plain source sets a replay, so
-  where one reader saturates the device the split buys nothing, and on a
-  rotational one its scattered reads are unread. **(c) unowned**; promoted by `M327`'s reading
-  of the split cold on the HDD. Detail: `crates/datafusion-pgdump/src/table.rs`.
+  device, the core count where nothing states one, so on the HDD it reads
+  slower than two or four sub-streams, which read the device's floor as one
+  does (`parallel-scan-throughput`). **(c) unowned**; promoted by a replay
+  count that narrows off what its own reads deliver, as a parse's pass does
+  (D201), or a user on a rotational device minding the cost; the replay's
+  floor of one (D2) gives up more off a cached or solid-state file.
+  Detail: `crates/datafusion-pgdump/src/table.rs`.
 
 - **KD133** — two concatenated dumps of one database name resolve every block
   against the first's DDL, so a column the second retyped is typed as the

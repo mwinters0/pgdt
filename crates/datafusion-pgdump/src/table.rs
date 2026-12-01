@@ -275,15 +275,16 @@ impl TableProvider for PgDumpTable {
         // deficiency: KD112 — the count asked for is the session's
         // `target_partitions`, the core count where nothing states one, on any
         // device: the floor of one a plain source sets a replay
-        // (`docs/design/decisions.md`, "D2") is never read, so on a device one
-        // reader already saturates the split buys nothing, and on a rotational
-        // one it scatters reads the record calls fatal there
-        // (`docs/design/measurements.md`, "The SATA SSD is a parallel regime
-        // for no compressed or plain leg"), unread on a plain file. **(c) unowned**; promoted by a
-        // reading of the split cold on the HDD, the fix a choice between
-        // `pgdt sql` stating the source's recommendation for a plain dump and
-        // leaving the count to the session, rotational detection being
-        // unavailable in a container ("D10").
+        // (`docs/design/decisions.md`, "D2") is never read. Cold on the HDD,
+        // two and four sub-streams read the device's floor as one does and the
+        // core count reads slower (`docs/design/measurements.md`, "What a
+        // second scan worker buys, and where the plain path stops"). Stating
+        // the replay's floor would close it and give up the split's gain off a
+        // cached or solid-state file, which the same figure reads larger, and
+        // the device cannot be told in a container ("D10"). **(c) unowned**;
+        // promoted by a replay count that narrows off what its own reads
+        // deliver, as a parse's pass does ("D201"), or a user on a rotational
+        // device minding the cost.
         let draw = Arc::new(budget.draw(
             state.config().target_partitions(),
             source.default_worker_memory(),

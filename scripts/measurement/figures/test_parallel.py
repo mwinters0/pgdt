@@ -491,7 +491,7 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
 
 class ParallelScanThroughputColdHddProvider(unittest.TestCase):
     """`parallel-scan-throughput`'s plain typed provider scan cold on the HDD,
-    `KD112`'s promoting reading: its stated counts and the session's own
+    `KD112`'s reading: its stated counts and the session's own
     `target_partitions`, beside the column's `dd` floor.
 
     What each check is against is a reading of the default that is not one:

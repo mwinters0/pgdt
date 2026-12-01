@@ -202,9 +202,9 @@ PARALLEL_COLD_LEGS: tuple[tuple[str, str, str, str], ...] = (
 
 #: The provider columns, as an input and a regime, read at the session's own
 #: `target_partitions` beside their stated rows (`shapes.PARALLEL_SCAN_UNSTATED`):
-#: **the HDD's alone**, `KD112`'s promoting reading — whether the split a
-#: provider plans over a plain file by the session's count, unread on a
-#: rotational device, loses there to one sub-stream. *Rejected:* every
+#: **the HDD's alone**, `KD112`'s reading — whether the split a provider
+#: plans over a plain file by the session's count loses on a rotational
+#: device to one sub-stream. *Rejected:* every
 #: provider column, the warm and the NVMe's split reading a gain at their
 #: stated counts and nothing deciding on their default.
 PROVIDER_UNSTATED: tuple[tuple[str, str], ...] = (("control", "cold-hdd-parallel"),)

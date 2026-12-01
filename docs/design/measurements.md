@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 34 figures below come from that sitting.** The other 11 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`90197d5b`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 34 figures below come from that sitting.** The other 11 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -1646,7 +1646,7 @@ and the `INSERT` run's rates here are. The provider's leg reads the gain at two
 partitions the test predicts; at four it reads short of its own sitting's
 floor, which is one sequential reader's, where four `parse` readers draw the
 same file faster than that floor. **The test admits an `INSERT` run's `parse` on the SATA SSD**:
-at the figure's own serial row it is 0.53 of that floor at one worker and past
+at the figure's own serial row it is 0.51 of that floor at one worker and past
 it by four. Its rejection was argued from `scan-throughput-warm`'s serial row,
 taken before a run was read as a block. `parallel-scan-throughput` reads the
 leg, `cold-parallel`: one worker at half its floor's rate, four short of the
@@ -1657,13 +1657,13 @@ which the probe's margin must beat there (`roadmap-P8-inserts.md`, "Slices",
 row 15), each column beside its device's floor in `parallel-scan-throughput`.
 
 The device question concurrency *does* raise — whether scattering reads across N
-workers costs a device its sequential advantage — is fatal on rotational media
-and immaterial at 395 MB/s on either SSD. On the HDD the koji scan below
-answers it for `.xz` alone, on the same terms as everything else there, and
-`parallel-scan-throughput` for a `parse`'s pieces, of an `INSERT` run or a
-`COPY` block, four of which lose to one reader; no plain provider split has
-been read on it, the figure's HDD provider column, at its stated counts and
-at the session's own, awaiting its first sitting
+workers costs a device its sequential advantage — is answered on rotational
+media by how the reads are laid out, and immaterial at 395 MB/s on either SSD.
+On the HDD the koji scan below answers it for `.xz` alone, on the same terms
+as everything else there, and `parallel-scan-throughput` for a `parse`'s
+pieces, of an `INSERT` run or a `COPY` block, four of which lose to one
+reader, and for a plain provider scan's sub-streams, two or four of which
+read the device's floor as one does and the session's own count slower
 ([`../status/deficiencies.md`](../status/deficiencies.md), `KD112`).
 
 <!-- figure: scan-throughput-cold — reproduce with `cd scripts && uv run measure.py --figure scan-throughput-cold` -->
@@ -3587,27 +3587,27 @@ within about 3%.
 
 ## What a second scan worker buys, and where the plain path stops
 
-<!-- figure: parallel-scan-throughput — taken at `90197d5b` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure parallel-scan-throughput` -->
+<!-- figure: parallel-scan-throughput — taken at `1b91edf0` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure parallel-scan-throughput` -->
 
-| `--jobs` · `target_partitions` | Plain, `parse` | Plain, typed provider scan | `.xz`, `parse` | `.xz`, typed provider scan | `INSERT` run, `parse` | Plain, typed provider scan, cold on the NVMe | Plain, `parse`, cold on the NVMe | `INSERT` run, `parse`, cold on the NVMe | Plain, `parse`, cold on the SATA SSD | `INSERT` run, `parse`, cold on the SATA SSD | Plain, `parse`, cold on the HDD | `INSERT` run, `parse`, cold on the HDD |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 *(serial)* | **0.478 s** (0.473–0.493) · ~6739 MB/s · 1.00× | **3.09 s** (2.93–3.12) · ~1042 MB/s · 1.00× | **16.15 s** (15.71–16.79) · ~199 MB/s · 1.00× | **18.81 s** (18.28–19.06) · ~171 MB/s · 1.00× | **10.89 s** (10.77–11.13) · ~296 MB/s · 1.00× | **3.30 s** (3.27–3.38) · ~977 MB/s · 1.00× | **1.083 s** (1.076–1.165) · ~2974 MB/s · 1.00× | **11.24 s** (11.03–11.34) · ~287 MB/s · 1.00× | **5.72 s** (5.71–5.72) · ~563 MB/s · 1.00× | **11.40 s** (11.09–11.49) · ~283 MB/s · 1.00× | **15.05 s** (14.91–15.18) · ~214 MB/s · 1.00× | **14.78 s** (14.52–14.99) · ~218 MB/s · 1.00× |
-| 2 | **0.359 s** (0.309–0.387) · ~8973 MB/s · 1.33× | **1.754 s** (1.701–1.759) · ~1837 MB/s · 1.76× | **16.75 s** (16.72–17.00) · ~192 MB/s · 0.96× | **9.96 s** (9.93–10.06) · ~323 MB/s · 1.89× | **5.77 s** (5.73–5.87) · ~558 MB/s · 1.89× | **1.928 s** (1.920–1.935) · ~1671 MB/s · 1.71× | **1.113 s** (1.087–1.185) · ~2894 MB/s · 0.97× | **6.58 s** (6.48–6.66) · ~490 MB/s · 1.71× | **5.80 s** (5.79–5.81) · ~555 MB/s · 0.99× | **9.48 s** (9.40–9.48) · ~340 MB/s · 1.20× | **16.13 s** (15.88–16.43) · ~200 MB/s · 0.93× | **15.64 s** (15.26–16.19) · ~206 MB/s · 0.94× |
-| 4 | **0.357 s** (0.305–0.364) · ~9023 MB/s · 1.34× | **1.051 s** (1.034–1.074) · ~3065 MB/s · 2.94× | **9.15 s** (9.05–9.31) · ~352 MB/s · 1.77× | **5.64 s** (5.56–5.81) · ~571 MB/s · 3.33× | **3.29 s** (3.27–3.30) · ~981 MB/s · 3.31× | **1.238 s** (1.233–1.243) · ~2602 MB/s · 2.66× | **0.989 s** (0.965–0.999) · ~3257 MB/s · 1.10× | **3.79 s** (3.74–3.81) · ~850 MB/s · 2.96× | **5.79 s** (5.78–5.80) · ~556 MB/s · 0.99× | **6.45 s** (6.43–6.48) · ~499 MB/s · 1.77× | **18.32 s** (18.20–18.76) · ~176 MB/s · 0.82× | **18.83 s** (18.48–19.19) · ~171 MB/s · 0.78× |
-| 8 | **0.362 s** (0.360–0.382) · ~8898 MB/s · 1.32× | **0.700 s** (0.694–0.734) · ~4602 MB/s · 4.42× | **4.85 s** (4.79–4.87) · ~665 MB/s · 3.33× | **3.21 s** (3.15–3.24) · ~1002 MB/s · 5.85× | **1.805 s** (1.768–1.809) · ~1785 MB/s · 6.03× | — | — | **2.25 s** (2.22–2.28) · ~1428 MB/s · 4.98× | — | — | — | — |
-| 12 | **0.348 s** (0.342–0.359) · ~9256 MB/s · 1.37× | **0.655 s** (0.637–0.760) · ~4918 MB/s · 4.72× | **3.54 s** (3.54–3.60) · ~910 MB/s · 4.56× | **2.36 s** (2.34–2.40) · ~1367 MB/s · 7.98× | **1.307 s** (1.279–1.319) · ~2465 MB/s · 8.33× | — | — | **1.760 s** (1.756–1.775) · ~1830 MB/s · 6.38× | — | — | — | — |
-| 16 | **0.349 s** (0.341–0.351) · ~9230 MB/s · 1.37× | **0.701 s** (0.687–0.731) · ~4595 MB/s · 4.41× | **2.88 s** (2.83–3.01) · ~1118 MB/s · 5.61× | **2.13 s** (2.08–2.18) · ~1515 MB/s · 8.85× | **1.077 s** (1.071–1.091) · ~2991 MB/s · 10.11× | — | — | **1.528 s** (1.512–1.571) · ~2108 MB/s · 7.35× | — | — | — | — |
-| 24 | **0.367 s** (0.362–0.376) · ~8777 MB/s · 1.30× | **0.769 s** (0.728–0.798) · ~4189 MB/s · 4.02× | **2.50 s** (2.45–2.54) · ~1288 MB/s · 6.46× | **1.925 s** (1.904–1.976) · ~1673 MB/s · 9.77× | **0.926 s** (0.907–0.949) · ~3479 MB/s · 11.76× | — | — | **1.338 s** (1.322–1.360) · ~2407 MB/s · 8.40× | — | — | — | — |
-| unstated | **0.539 s** (0.377–0.583) · ~5976 MB/s · 0.89× · ceiling 24, settled at 1/1/1/2/4 · **slower than 12j's range**, 1.55× its median | — | **2.52 s** (2.48–2.62) · ~1280 MB/s · 6.42× · 24j recommended · within 24j's range | — | **1.431 s** (1.424–1.459) · ~2251 MB/s · 7.61× · ceiling 24, settled at 16 · **slower than 24j's range**, 1.55× its median | — | **1.156 s** (1.084–1.167) · ~2787 MB/s · 0.94× · ceiling 24, settled at 1 · **slower than 4j's range**, 1.17× its median | **1.877 s** (1.865–1.884) · ~1716 MB/s · 5.99× · ceiling 24, settled at 16 · **slower than 24j's range**, 1.40× its median | **5.72 s** (5.72–5.72) · ~563 MB/s · 1.00× · ceiling 24, settled at 1 · **slower than 1j's range**, 1.00× its median | **6.47 s** (6.46–6.48) · ~498 MB/s · 1.76× · ceiling 24, settled at 4 · within 4j's range | **15.15 s** (14.87–20.09) · ~213 MB/s · 0.99× · ceiling 24, settled at 1 · within 1j's range | **14.74 s** (14.67–15.90) · ~219 MB/s · 1.00× · ceiling 24, settled at 2/1/2/1/1 · within 1j's range |
+| `--jobs` · `target_partitions` | Plain, `parse` | Plain, typed provider scan | `.xz`, `parse` | `.xz`, typed provider scan | `INSERT` run, `parse` | Plain, typed provider scan, cold on the NVMe | Plain, `parse`, cold on the NVMe | `INSERT` run, `parse`, cold on the NVMe | Plain, `parse`, cold on the SATA SSD | `INSERT` run, `parse`, cold on the SATA SSD | Plain, typed provider scan, cold on the HDD | Plain, `parse`, cold on the HDD | `INSERT` run, `parse`, cold on the HDD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 *(serial)* | **0.477 s** (0.470–0.511) · ~6753 MB/s · 1.00× | **3.09 s** (2.93–3.17) · ~1043 MB/s · 1.00× | **16.22 s** (15.94–16.46) · ~199 MB/s · 1.00× | **18.92 s** (18.40–19.15) · ~170 MB/s · 1.00× | **11.11 s** (10.90–11.36) · ~290 MB/s · 1.00× | **3.31 s** (3.16–3.40) · ~974 MB/s · 1.00× | **1.088 s** (1.067–1.105) · ~2961 MB/s · 1.00× | **11.48 s** (11.16–11.64) · ~281 MB/s · 1.00× | **5.72 s** (5.71–5.74) · ~563 MB/s · 1.00× | **11.46 s** (11.09–11.69) · ~281 MB/s · 1.00× | **15.14 s** (15.00–20.86) · ~213 MB/s · 1.00× | **15.16 s** (14.70–15.86) · ~213 MB/s · 1.00× | **15.06 s** (14.67–17.45) · ~214 MB/s · 1.00× |
+| 2 | **0.336 s** (0.325–0.379) · ~9587 MB/s · 1.42× | **1.757 s** (1.734–1.803) · ~1833 MB/s · 1.76× | **16.98 s** (16.79–17.10) · ~190 MB/s · 0.96× | **9.99 s** (9.97–10.57) · ~322 MB/s · 1.89× | **5.86 s** (5.72–5.90) · ~550 MB/s · 1.89× | **1.927 s** (1.908–1.952) · ~1672 MB/s · 1.72× | **1.119 s** (1.096–1.144) · ~2879 MB/s · 0.97× | **6.64 s** (6.64–6.68) · ~485 MB/s · 1.73× | **5.80 s** (5.80–5.82) · ~555 MB/s · 0.99× | **9.46 s** (9.43–9.49) · ~341 MB/s · 1.21× | **14.83 s** (14.45–18.49) · ~217 MB/s · 1.02× | **16.11 s** (15.51–17.08) · ~200 MB/s · 0.94× | **15.96 s** (15.35–16.43) · ~202 MB/s · 0.94× |
+| 4 | **0.359 s** (0.323–0.366) · ~8973 MB/s · 1.33× | **1.051 s** (1.047–1.070) · ~3065 MB/s · 2.94× | **9.17 s** (9.12–9.26) · ~351 MB/s · 1.77× | **5.65 s** (5.62–5.73) · ~570 MB/s · 3.35× | **3.31 s** (3.26–3.34) · ~973 MB/s · 3.36× | **1.232 s** (1.224–1.244) · ~2615 MB/s · 2.68× | **0.994 s** (0.983–1.026) · ~3241 MB/s · 1.09× | **3.83 s** (3.79–3.90) · ~841 MB/s · 3.00× | **5.78 s** (5.78–5.79) · ~557 MB/s · 0.99× | **6.48 s** (6.43–6.50) · ~497 MB/s · 1.77× | **14.65 s** (14.54–15.50) · ~220 MB/s · 1.03× | **18.48 s** (18.14–19.18) · ~174 MB/s · 0.82× | **19.02 s** (18.58–19.08) · ~169 MB/s · 0.79× |
+| 8 | **0.372 s** (0.363–0.378) · ~8659 MB/s · 1.28× | **0.718 s** (0.688–0.730) · ~4486 MB/s · 4.30× | **4.81 s** (4.77–4.90) · ~669 MB/s · 3.37× | **3.15 s** (3.14–3.20) · ~1024 MB/s · 6.01× | **1.812 s** (1.795–1.834) · ~1778 MB/s · 6.13× | — | — | **2.27 s** (2.25–2.28) · ~1419 MB/s · 5.06× | — | — | — | — | — |
+| 12 | **0.350 s** (0.342–0.357) · ~9204 MB/s · 1.36× | **0.653 s** (0.640–0.715) · ~4933 MB/s · 4.73× | **3.52 s** (3.49–3.63) · ~914 MB/s · 4.60× | **2.32 s** (2.31–2.32) · ~1391 MB/s · 8.17× | **1.331 s** (1.312–1.338) · ~2420 MB/s · 8.34× | — | — | **1.775 s** (1.751–1.788) · ~1815 MB/s · 6.47× | — | — | — | — | — |
+| 16 | **0.349 s** (0.344–0.355) · ~9230 MB/s · 1.37× | **0.705 s** (0.694–0.717) · ~4569 MB/s · 4.38× | **2.90 s** (2.84–2.96) · ~1109 MB/s · 5.59× | **2.12 s** (2.06–2.13) · ~1521 MB/s · 8.93× | **1.088 s** (1.082–1.103) · ~2961 MB/s · 10.21× | — | — | **1.536 s** (1.525–1.563) · ~2097 MB/s · 7.47× | — | — | — | — | — |
+| 24 | **0.367 s** (0.358–0.376) · ~8777 MB/s · 1.30× | **0.742 s** (0.722–0.790) · ~4341 MB/s · 4.16× | **2.51 s** (2.47–2.54) · ~1282 MB/s · 6.46× | **1.928 s** (1.899–1.991) · ~1671 MB/s · 9.81× | **0.932 s** (0.928–0.951) · ~3456 MB/s · 11.92× | — | — | **1.348 s** (1.343–1.356) · ~2390 MB/s · 8.52× | — | — | — | — | — |
+| unstated | **0.553 s** (0.345–0.671) · ~5825 MB/s · 0.86× · ceiling 24, settled at 1/1/2/1/1 · **slower than 2j's range**, 1.65× its median | — | **2.55 s** (2.43–2.58) · ~1263 MB/s · 6.36× · 24j recommended · **slower than 24j's range**, 1.01× its median | — | **1.448 s** (1.430–1.452) · ~2225 MB/s · 7.67× · ceiling 24, settled at 16 · **slower than 24j's range**, 1.55× its median | — | **1.151 s** (1.099–1.221) · ~2799 MB/s · 0.95× · ceiling 24, settled at 1 · **slower than 4j's range**, 1.16× its median | **1.892 s** (1.884–1.910) · ~1703 MB/s · 6.07× · ceiling 24, settled at 16 · **slower than 24j's range**, 1.40× its median | **5.72 s** (5.72–5.72) · ~563 MB/s · 1.00× · ceiling 24, settled at 1 · within 1j's range | **6.49 s** (6.45–6.50) · ~496 MB/s · 1.77× · ceiling 24, settled at 4 · within 4j's range | **16.34 s** (15.97–16.87) · ~197 MB/s · 0.93× · 24p, the session's · **slower than 4p's range**, 1.12× its median | **15.07 s** (14.78–15.50) · ~214 MB/s · 1.01× · ceiling 24, settled at 1 · within 1j's range | **14.98 s** (14.57–15.51) · ~215 MB/s · 1.00× · ceiling 24, settled at 2/1/1/1/1 · within 1j's range |
 
 | Each cold column's device floor, this sitting | Wall | Rate |
 |---|---|---|
-| `dd` → `/dev/null`, `COPY` block, the NVMe | **1.029 s** (1.020–1.058) | ~3130 MB/s |
-| `dd` → `/dev/null`, `INSERT` run, the NVMe | **1.032 s** (1.023–1.044) | ~3121 MB/s |
+| `dd` → `/dev/null`, `COPY` block, the NVMe | **1.033 s** (1.022–1.040) | ~3118 MB/s |
+| `dd` → `/dev/null`, `INSERT` run, the NVMe | **1.030 s** (1.018–1.034) | ~3127 MB/s |
 | `dd` → `/dev/null`, `COPY` block, the SATA SSD | **5.71 s** (5.71–5.72) | ~564 MB/s |
-| `dd` → `/dev/null`, `INSERT` run, the SATA SSD | **5.71 s** (5.71–5.72) | ~564 MB/s |
-| `dd` → `/dev/null`, `COPY` block, the HDD | **15.28 s** (14.86–15.34) | ~211 MB/s |
-| `dd` → `/dev/null`, `INSERT` run, the HDD | **14.73 s** (14.45–15.09) | ~219 MB/s |
+| `dd` → `/dev/null`, `INSERT` run, the SATA SSD | **5.72 s** (5.71–5.72) | ~564 MB/s |
+| `dd` → `/dev/null`, `COPY` block, the HDD | **14.93 s** (14.78–15.12) | ~216 MB/s |
+| `dd` → `/dev/null`, `INSERT` run, the HDD | **14.72 s** (14.41–14.99) | ~219 MB/s |
 
 Each cell is wall clock, the plaintext rate it implies, and the speedup over that leg's own one-worker row. Both `.xz` legs decode the same 3.00 GiB of plaintext the plain legs read directly (563.8 MB on disk, 5.45×), so every rate is per the same bytes.
 
@@ -3619,13 +3619,13 @@ Every row states the allowance `2550136832` — `--memory 2550136832` on a `pars
 
 **A plain leg's count is what is asked for, not what is delivered.** A plain source's chunk pool seats every reader announced, `POOL_DEPTH` its floor, and the interior split lets a reader wait for a slot, so a reader waits only for one the budget does not afford (`docs/design/decisions.md`, "D4", "D5").
 
-**The `unstated` row is each `parse` column's argv with `--jobs` left out**, the allowance kept, so its count is the source's recommendation (`docs/design/decisions.md`, "D2", "D201"): over a plain file a ceiling, the CPUs the container was given, which the mapping pass probes up to from one, keeping a wider window's read only where its rate rises past the probe's margin, a `COPY` block's width carried apart from a run's; over the `.xz` the count the source recommends, nothing probing. Each plain cell says the ceiling its run said on its `scan arrangement` line and the width its input's shape settled at on `scan complete`, every rep's in order where they differ, and every rep was held to having probed, its windows no wider than its ceiling; the `.xz` cell says the count its `scan started` line resolved, and every rep was held to saying no ceiling. Each unstated cell is then held to its column's best stated row, the one of least median wall, every column's alike, **one way**: its median within that row's range of reps, or faster than it, said and no verdict against the default, or **slower** than it, the one verdict that counts against the default, said in bold with by how much; never refusing the figure, being the reading the default is judged by.
+**The `unstated` row is each `parse` column's argv with `--jobs` left out**, the allowance kept, so its count is the source's recommendation (`docs/design/decisions.md`, "D2", "D201"): over a plain file a ceiling, the CPUs the container was given, which the mapping pass probes up to from one, keeping a wider window's read only where its rate rises past the probe's margin, a `COPY` block's width carried apart from a run's; over the `.xz` the count the source recommends, nothing probing. Each plain cell says the ceiling its run said on its `scan arrangement` line and the width its input's shape settled at on `scan complete`, every rep's in order where they differ, and every rep was held to having probed, its windows no wider than its ceiling; the `.xz` cell says the count its `scan started` line resolved, and every rep was held to saying no ceiling. Each unstated cell is then held to its column's best stated row, the one of least median wall, every column's alike, **one way**: its median within that row's range of reps, or faster than it, said and no verdict against the default, or **slower** than it, the one verdict that counts against the default, said in bold with by how much; never refusing the figure, being the reading the default is judged by. **The HDD's provider column has an `unstated` row too**: its argv with `DATAFUSION_EXECUTION_TARGET_PARTITIONS` left out, the allowance kept, so its count is the session's own, the CPUs the container was given, which the provider asks for over a plain file on any device ([`../status/deficiencies.md`](../status/deficiencies.md), `KD112`); its cell says the count that session's own `SHOW` answered after the timer, every rep held to having said one, and is held to its column's best stated row as a `parse` cell is.
 
 **A provider leg's count can be clamped a second way, and that one the table states per cell rather than footnotes once.** `plan_partitions` solves a scan's sub-stream count against the read-buffer budget, each sub-stream costing its read plus a batch span narrowed toward the chunk size before the count is cut (`docs/design/decisions.md`, "D4", "D84") — a budget the *harness* chose, not a ceiling the library ships. **At this budget neither provider leg reaches it**, so no cell carries the annotation: what each leg is charged and what it affords is `QUERY_SUBSTREAM_CAP`'s own argument, computed once there.
 
 Each provider leg, at every count, reads a cache one untimed `pgdt parse` stating `--statistics-level data --row-group-size 1048576` wrote beside the dump in the same container, where `--source` looks for it — but the cold one below — so its reading carries decoding that cache whole, statistics included, and no mapping pass, and its filter rules out no row group.
 
-**The last 7 columns are read cold off a device**, at 1, 2, 4 workers but for "`INSERT` run, `parse`, cold on the NVMe", read at every count: the plain typed provider scan and the `INSERT` `parse` off the NVMe (`cold-nvme-parallel`), the legs the regime test admits there ("Scan throughput by input shape"), and the `INSERT` `parse` past four, where its warm column climbs; the `INSERT` `parse` off the SATA SSD (`cold-parallel`), which the test admits too; and off the HDD (`cold-hdd-parallel`), where a split's seeks could lose to one reader. A `COPY` block's `parse` is read off each device too, though past every floor at one worker, for its windows rather than a gain: on a device-bound read they are the noise the probe's margin must beat (below). Each row is read against its own column's one-worker row, and each column against its device's floor, the table below the first: `dd` over the same file on the same device in this sitting. The page cache is dropped before every rep, a floor's included. The provider's cache is written by the same untimed `parse` once a sitting, in a container of its own, and mounted read-only beside the dump, so the dump and the cache both come off the device inside the timer; a `parse` reads the dump alone. Every other column reads tmpfs.
+**The last 8 columns are read cold off a device**, at 1, 2, 4 workers but for "`INSERT` run, `parse`, cold on the NVMe", read at every count: the plain typed provider scan and the `INSERT` `parse` off the NVMe (`cold-nvme-parallel`), the legs the regime test admits there ("Scan throughput by input shape"), and the `INSERT` `parse` past four, where its warm column climbs; the `INSERT` `parse` off the SATA SSD (`cold-parallel`), which the test admits too; and both off the HDD (`cold-hdd-parallel`), where a split's seeks could lose to one reader, with the plain typed provider scan, whose default asks for the session's `target_partitions` on any device ([`../status/deficiencies.md`](../status/deficiencies.md), `KD112`). A `COPY` block's `parse` is read off each device too, though past every floor at one worker, for its windows rather than a gain: on a device-bound read they are the noise the probe's margin must beat (below). Each row is read against its own column's one-worker row, and each column against its device's floor, the table below the first: `dd` over the same file on the same device in this sitting. The page cache is dropped before every rep, a floor's included. The provider's cache is written by the same untimed `parse` once a sitting, in a container of its own, and mounted read-only beside the dump, so the dump and the cache both come off the device inside the timer; a `parse` reads the dump alone. Every other column reads tmpfs.
 
 **`PARALLEL_BUDGET` is 2.00 GiB so that no `.xz` row is budget-clamped;** no stated allowance raises a plain source past the library's default budget (`docs/design/decisions.md`, "D83"), which is the clamp the counts above state. A compressed reader is charged its block, the chunk buffer and the decoder's own retention, and the readers together the block pool's retention list (`docs/design/decisions.md`, "I/O, memory and parallelism"), so a smaller budget would hold the widest `.xz` rows below the twenty-four they are labelled.
 
@@ -3633,134 +3633,153 @@ Each provider leg, at every count, reads a cache one untimed `pgdt parse` statin
 
 | Probed column | Width | Windows | Median window | Median rate | Within a rep, p10–p90 | Opening, against its rep, p10–p90 | Spans of 1, later over earlier, p10–p90 | Spans of 2, later over earlier, p10–p90 | Spans of 4, later over earlier, p10–p90 |
 |---|---|---|---|---|---|---|---|---|---|
-| Plain, `parse` | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 1.54 ms | ~10901 MB/s | 0.54–1.11 | 0.58–0.77 (5) | 0.91–1.10× (945) | 0.92–1.09× (470) | 0.93–1.11× (230) |
-| Plain, `parse` | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 3.52 ms | ~9523 MB/s | 0.80–1.50 | 0.60–0.86 (5) | 0.82–1.23× (465) | 0.80–1.26× (230) | 0.78–1.29× (110) |
-| Plain, `parse` | 8 | 230 (+5 opening, +5 closing) | 64.0 MB in 7.44 ms | ~9019 MB/s | 0.94–1.07 | 0.76–0.85 (5) | 0.92–1.10× (225) | 0.93–1.07× (110) | 0.96–1.04× (50) |
-| Plain, `parse` | 12 | 150 (+5 opening, +5 closing) | 96.0 MB in 10.56 ms | ~9535 MB/s | 0.94–1.06 | 0.71–0.79 (5) | 0.94–1.07× (145) | 0.95–1.05× (70) | 0.95–1.06× (30) |
-| Plain, `parse` | 16 | 110 (+5 opening, +5 closing) | 128.0 MB in 13.92 ms | ~9640 MB/s | 0.95–1.06 | 0.68–0.79 (5) | 0.94–1.07× (105) | 0.96–1.07× (50) | 0.97–1.08× (20) |
-| Plain, `parse` | 24 | 70 (+5 opening, +5 closing) | 192.0 MB in 21.69 ms | ~9282 MB/s | 0.93–1.05 | 0.67–0.76 (5) | 0.94–1.10× (65) | 0.95–1.12× (30) | 0.99–1.06× (10) |
-| `INSERT` run, `parse` | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 29.74 ms | ~564 MB/s | 0.90–1.06 | 0.95–0.99 (5) | 0.95–1.06× (945) | 0.95–1.05× (470) | 0.96–1.04× (230) |
-| `INSERT` run, `parse` | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 33.70 ms | ~996 MB/s | 0.93–1.07 | 0.90–1.07 (5) | 0.92–1.09× (465) | 0.94–1.07× (230) | 0.95–1.04× (110) |
-| `INSERT` run, `parse` | 8 | 230 (+5 opening, +5 closing) | 64.0 MB in 36.62 ms | ~1832 MB/s | 0.95–1.06 | 0.98–1.02 (5) | 0.93–1.08× (225) | 0.95–1.05× (110) | 0.96–1.03× (50) |
-| `INSERT` run, `parse` | 12 | 150 (+5 opening, +5 closing) | 96.0 MB in 39.66 ms | ~2538 MB/s | 0.96–1.05 | 0.97–1.03 (5) | 0.95–1.05× (145) | 0.95–1.05× (70) | 0.97–1.05× (30) |
-| `INSERT` run, `parse` | 16 | 110 (+5 opening, +5 closing) | 128.0 MB in 43.45 ms | ~3089 MB/s | 0.97–1.03 | 0.95–1.00 (5) | 0.96–1.04× (105) | 0.98–1.02× (50) | 0.98–1.02× (20) |
-| `INSERT` run, `parse` | 24 | 70 (+5 opening, +5 closing) | 192.0 MB in 55.29 ms | ~3642 MB/s | 0.96–1.03 | 0.96–1.01 (5) | 0.96–1.04× (65) | 0.96–1.02× (30) | 0.96–1.00× (10) |
-| Plain, `parse`, cold on the NVMe | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 5.61 ms | ~2989 MB/s | 0.86–1.07 | 0.84–0.86 (5) | 0.86–1.14× (945) | 0.91–1.10× (470) | 0.92–1.08× (230) |
-| Plain, `parse`, cold on the NVMe | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 10.04 ms | ~3342 MB/s | 0.93–1.05 | 0.79–0.91 (5) | 0.93–1.09× (465) | 0.95–1.05× (230) | 0.96–1.04× (110) |
-| `INSERT` run, `parse`, cold on the NVMe | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 33.96 ms | ~494 MB/s | 0.93–1.08 | 0.92–0.97 (5) | 0.93–1.08× (945) | 0.95–1.04× (470) | 0.97–1.04× (230) |
-| `INSERT` run, `parse`, cold on the NVMe | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 38.71 ms | ~867 MB/s | 0.93–1.05 | 0.97–1.06 (5) | 0.92–1.08× (465) | 0.94–1.06× (230) | 0.96–1.04× (110) |
-| `INSERT` run, `parse`, cold on the NVMe | 8 | 230 (+5 opening, +5 closing) | 64.0 MB in 46.19 ms | ~1453 MB/s | 0.95–1.05 | 1.00–1.03 (5) | 0.94–1.06× (225) | 0.95–1.04× (110) | 0.96–1.03× (50) |
-| `INSERT` run, `parse`, cold on the NVMe | 12 | 150 (+5 opening, +5 closing) | 96.0 MB in 53.80 ms | ~1871 MB/s | 0.96–1.03 | 0.95–1.06 (5) | 0.95–1.05× (145) | 0.96–1.03× (70) | 0.97–1.02× (30) |
-| `INSERT` run, `parse`, cold on the NVMe | 16 | 110 (+5 opening, +5 closing) | 128.0 MB in 62.49 ms | ~2148 MB/s | 0.96–1.03 | 1.00–1.05 (5) | 0.96–1.05× (105) | 0.97–1.03× (50) | 0.98–1.02× (20) |
-| `INSERT` run, `parse`, cold on the NVMe | 24 | 70 (+5 opening, +5 closing) | 192.0 MB in 81.31 ms | ~2476 MB/s | 0.97–1.03 | 1.00–1.02 (5) | 0.96–1.04× (65) | 0.97–1.02× (30) | 0.95–1.02× (10) |
-| Plain, `parse`, cold on the SATA SSD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 30.09 ms | ~558 MB/s | 0.98–1.01 | 0.97–0.99 (5) | 0.98–1.02× (945) | 0.99–1.01× (470) | 0.99–1.01× (230) |
-| Plain, `parse`, cold on the SATA SSD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 59.94 ms | ~560 MB/s | 0.96–1.03 | 0.97–1.01 (5) | 0.93–1.06× (465) | 0.97–1.03× (230) | 0.98–1.02× (110) |
-| `INSERT` run, `parse`, cold on the SATA SSD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 49.04 ms | ~342 MB/s | 0.96–1.04 | 0.96–1.03 (5) | 0.96–1.04× (945) | 0.96–1.04× (470) | 0.97–1.03× (230) |
-| `INSERT` run, `parse`, cold on the SATA SSD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 66.36 ms | ~506 MB/s | 0.93–1.06 | 0.93–1.03 (5) | 0.91–1.10× (465) | 0.95–1.07× (230) | 0.95–1.06× (110) |
-| Plain, `parse`, cold on the HDD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 77.19 ms | ~217 MB/s | 0.68–1.13 | 0.72–0.95 (5) | 0.70–1.36× (945) | 0.79–1.26× (470) | 0.82–1.23× (230) |
-| Plain, `parse`, cold on the HDD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 187.12 ms | ~179 MB/s | 0.82–1.19 | 0.87–1.04 (5) | 0.79–1.26× (465) | 0.83–1.19× (230) | 0.86–1.14× (110) |
-| `INSERT` run, `parse`, cold on the HDD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 72.21 ms | ~232 MB/s | 0.65–1.07 | 0.48–0.92 (5) | 0.74–1.34× (945) | 0.74–1.30× (470) | 0.84–1.22× (230) |
-| `INSERT` run, `parse`, cold on the HDD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 194.50 ms | ~173 MB/s | 0.86–1.16 | 0.82–1.23 (5) | 0.81–1.23× (465) | 0.86–1.15× (230) | 0.90–1.09× (110) |
+| Plain, `parse` | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 1.54 ms | ~10874 MB/s | 0.62–1.10 | 0.46–0.72 (5) | 0.91–1.12× (945) | 0.91–1.09× (470) | 0.92–1.11× (230) |
+| Plain, `parse` | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 3.66 ms | ~9162 MB/s | 0.83–1.34 | 0.63–0.82 (5) | 0.82–1.22× (465) | 0.80–1.23× (230) | 0.80–1.24× (110) |
+| Plain, `parse` | 8 | 230 (+5 opening, +5 closing) | 64.0 MB in 7.55 ms | ~8893 MB/s | 0.93–1.07 | 0.79–0.85 (5) | 0.92–1.09× (225) | 0.92–1.07× (110) | 0.95–1.05× (50) |
+| Plain, `parse` | 12 | 150 (+5 opening, +5 closing) | 96.0 MB in 10.62 ms | ~9478 MB/s | 0.94–1.05 | 0.76–0.83 (5) | 0.93–1.08× (145) | 0.93–1.06× (70) | 0.96–1.05× (30) |
+| Plain, `parse` | 16 | 110 (+5 opening, +5 closing) | 128.0 MB in 13.96 ms | ~9615 MB/s | 0.93–1.05 | 0.71–0.82 (5) | 0.93–1.09× (105) | 0.95–1.07× (50) | 0.96–1.07× (20) |
+| Plain, `parse` | 24 | 70 (+5 opening, +5 closing) | 192.0 MB in 21.49 ms | ~9369 MB/s | 0.89–1.04 | 0.66–0.73 (5) | 0.95–1.08× (65) | 0.97–1.07× (30) | 0.99–1.11× (10) |
+| `INSERT` run, `parse` | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 29.98 ms | ~560 MB/s | 0.92–1.06 | 0.92–1.00 (5) | 0.95–1.06× (945) | 0.96–1.05× (470) | 0.96–1.04× (230) |
+| `INSERT` run, `parse` | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 33.80 ms | ~993 MB/s | 0.92–1.06 | 0.96–1.08 (5) | 0.93–1.08× (465) | 0.94–1.06× (230) | 0.96–1.04× (110) |
+| `INSERT` run, `parse` | 8 | 230 (+5 opening, +5 closing) | 64.0 MB in 36.94 ms | ~1817 MB/s | 0.94–1.05 | 0.96–1.07 (5) | 0.94–1.07× (225) | 0.94–1.05× (110) | 0.96–1.03× (50) |
+| `INSERT` run, `parse` | 12 | 150 (+5 opening, +5 closing) | 96.0 MB in 40.33 ms | ~2496 MB/s | 0.96–1.04 | 0.96–1.01 (5) | 0.95–1.05× (145) | 0.96–1.04× (70) | 0.97–1.02× (30) |
+| `INSERT` run, `parse` | 16 | 110 (+5 opening, +5 closing) | 128.0 MB in 43.80 ms | ~3064 MB/s | 0.96–1.02 | 0.93–1.01 (5) | 0.95–1.05× (105) | 0.96–1.03× (50) | 0.98–1.02× (20) |
+| `INSERT` run, `parse` | 24 | 70 (+5 opening, +5 closing) | 192.0 MB in 55.98 ms | ~3596 MB/s | 0.96–1.03 | 0.96–1.02 (5) | 0.95–1.05× (65) | 0.97–1.03× (30) | 0.95–1.01× (10) |
+| Plain, `parse`, cold on the NVMe | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 5.57 ms | ~3014 MB/s | 0.84–1.06 | 0.73–0.93 (5) | 0.86–1.13× (945) | 0.92–1.10× (470) | 0.91–1.11× (230) |
+| Plain, `parse`, cold on the NVMe | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 10.23 ms | ~3282 MB/s | 0.93–1.06 | 0.86–0.90 (5) | 0.91–1.09× (465) | 0.94–1.07× (230) | 0.95–1.05× (110) |
+| `INSERT` run, `parse`, cold on the NVMe | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 34.42 ms | ~487 MB/s | 0.93–1.08 | 0.93–0.97 (5) | 0.93–1.07× (945) | 0.96–1.04× (470) | 0.97–1.04× (230) |
+| `INSERT` run, `parse`, cold on the NVMe | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 39.42 ms | ~851 MB/s | 0.93–1.06 | 0.89–1.06 (5) | 0.93–1.08× (465) | 0.95–1.06× (230) | 0.96–1.04× (110) |
+| `INSERT` run, `parse`, cold on the NVMe | 8 | 230 (+5 opening, +5 closing) | 64.0 MB in 46.35 ms | ~1448 MB/s | 0.95–1.04 | 0.98–1.03 (5) | 0.94–1.05× (225) | 0.96–1.04× (110) | 0.96–1.03× (50) |
+| `INSERT` run, `parse`, cold on the NVMe | 12 | 150 (+5 opening, +5 closing) | 96.0 MB in 54.25 ms | ~1855 MB/s | 0.96–1.03 | 0.96–1.03 (5) | 0.95–1.05× (145) | 0.96–1.04× (70) | 0.97–1.02× (30) |
+| `INSERT` run, `parse`, cold on the NVMe | 16 | 110 (+5 opening, +5 closing) | 128.0 MB in 62.61 ms | ~2144 MB/s | 0.97–1.02 | 0.98–1.03 (5) | 0.97–1.03× (105) | 0.97–1.03× (50) | 0.98–1.02× (20) |
+| `INSERT` run, `parse`, cold on the NVMe | 24 | 70 (+5 opening, +5 closing) | 192.0 MB in 81.89 ms | ~2459 MB/s | 0.98–1.02 | 1.00–1.03 (5) | 0.97–1.04× (65) | 0.98–1.03× (30) | 0.97–1.01× (10) |
+| Plain, `parse`, cold on the SATA SSD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 30.10 ms | ~558 MB/s | 0.98–1.01 | 0.97–0.98 (5) | 0.98–1.02× (945) | 0.99–1.01× (470) | 0.99–1.01× (230) |
+| Plain, `parse`, cold on the SATA SSD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 59.88 ms | ~560 MB/s | 0.96–1.03 | 0.97–1.00 (5) | 0.93–1.06× (465) | 0.96–1.03× (230) | 0.98–1.01× (110) |
+| `INSERT` run, `parse`, cold on the SATA SSD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 48.55 ms | ~346 MB/s | 0.95–1.02 | 0.97–1.00 (5) | 0.97–1.03× (945) | 0.96–1.04× (470) | 0.97–1.03× (230) |
+| `INSERT` run, `parse`, cold on the SATA SSD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 66.50 ms | ~505 MB/s | 0.93–1.05 | 0.96–1.03 (5) | 0.92–1.09× (465) | 0.94–1.06× (230) | 0.96–1.04× (110) |
+| Plain, `parse`, cold on the HDD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 77.22 ms | ~217 MB/s | 0.67–1.13 | 0.72–0.96 (5) | 0.73–1.35× (945) | 0.79–1.25× (470) | 0.82–1.26× (230) |
+| Plain, `parse`, cold on the HDD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 190.30 ms | ~176 MB/s | 0.83–1.20 | 0.91–1.08 (5) | 0.79–1.28× (465) | 0.83–1.18× (230) | 0.84–1.15× (110) |
+| `INSERT` run, `parse`, cold on the HDD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 73.59 ms | ~228 MB/s | 0.66–1.11 | 0.52–0.91 (5) | 0.73–1.32× (945) | 0.74–1.32× (470) | 0.82–1.21× (230) |
+| `INSERT` run, `parse`, cold on the HDD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 194.45 ms | ~173 MB/s | 0.85–1.19 | 0.75–0.96 (5) | 0.79–1.28× (465) | 0.83–1.17× (230) | 0.91–1.13× (110) |
+
+**The probe's margin, judged by this sitting**: each probed column's widest later-over-earlier p90 at spans of 4, `PROBE_SPAN`, over its widths, as the window table states it, against `PROBE_MARGIN`, 1.33×, which stands while every column reads at or under it and is owed its re-read off the first sitting reading one over (`docs/design/decisions.md`, "D202").
+
+| Probed column | Widest p90, spans of 4 | At width | Against 1.33× |
+|---|---|---|---|
+| Plain, `parse` | 1.24× | 4 | at or under |
+| `INSERT` run, `parse` | 1.04× | 2 | at or under |
+| Plain, `parse`, cold on the NVMe | 1.11× | 2 | at or under |
+| `INSERT` run, `parse`, cold on the NVMe | 1.04× | 2 | at or under |
+| Plain, `parse`, cold on the SATA SSD | 1.01× | 2 | at or under |
+| `INSERT` run, `parse`, cold on the SATA SSD | 1.04× | 4 | at or under |
+| Plain, `parse`, cold on the HDD | 1.26× | 2 | at or under |
+| `INSERT` run, `parse`, cold on the HDD | 1.21× | 2 | at or under |
+
+Every column judged reads at or under the margin, so `PROBE_MARGIN` stands.
 
 Per-rep readings (s):
-- Plain, `parse`, 1j: 0.493, 0.474, 0.478, 0.482, 0.473
-- Plain, `parse`, 2j: 0.387, 0.359, 0.309, 0.372, 0.336
-- Plain, `parse`, 4j: 0.364, 0.361, 0.305, 0.311, 0.357
-- Plain, `parse`, 8j: 0.362, 0.382, 0.360, 0.360, 0.366
-- Plain, `parse`, 12j: 0.348, 0.359, 0.342, 0.344, 0.350
-- Plain, `parse`, 16j: 0.351, 0.341, 0.350, 0.345, 0.349
-- Plain, `parse`, 24j: 0.376, 0.367, 0.369, 0.362, 0.364
-- Plain, typed provider scan, 1p: 2.93, 3.01, 3.09, 3.12, 3.12
-- Plain, typed provider scan, 2p: 1.759, 1.754, 1.737, 1.701, 1.755
-- Plain, typed provider scan, 4p: 1.074, 1.051, 1.035, 1.034, 1.061
-- Plain, typed provider scan, 8p: 0.734, 0.700, 0.700, 0.694, 0.708
-- Plain, typed provider scan, 12p: 0.760, 0.637, 0.655, 0.641, 0.686
-- Plain, typed provider scan, 16p: 0.731, 0.689, 0.701, 0.722, 0.687
-- Plain, typed provider scan, 24p: 0.798, 0.786, 0.748, 0.728, 0.769
-- `.xz`, `parse`, 1j: 15.71, 16.15, 15.94, 16.34, 16.79
-- `.xz`, `parse`, 2j: 16.75, 16.72, 16.75, 16.74, 17.00
-- `.xz`, `parse`, 4j: 9.05, 9.15, 9.13, 9.25, 9.31
-- `.xz`, `parse`, 8j: 4.82, 4.86, 4.79, 4.87, 4.85
-- `.xz`, `parse`, 12j: 3.60, 3.54, 3.54, 3.54, 3.58
-- `.xz`, `parse`, 16j: 3.01, 2.85, 2.83, 2.88, 2.97
-- `.xz`, `parse`, 24j: 2.50, 2.52, 2.49, 2.45, 2.54
-- `.xz`, typed provider scan, 1p: 19.06, 18.81, 18.28, 18.88, 18.38
-- `.xz`, typed provider scan, 2p: 9.96, 10.06, 9.93, 10.04, 9.96
-- `.xz`, typed provider scan, 4p: 5.56, 5.81, 5.61, 5.67, 5.64
-- `.xz`, typed provider scan, 8p: 3.24, 3.15, 3.21, 3.17, 3.24
-- `.xz`, typed provider scan, 12p: 2.40, 2.35, 2.34, 2.36, 2.38
-- `.xz`, typed provider scan, 16p: 2.08, 2.18, 2.12, 2.13, 2.13
-- `.xz`, typed provider scan, 24p: 1.976, 1.925, 1.910, 1.947, 1.904
-- `INSERT` run, `parse`, 1j: 11.08, 11.13, 10.82, 10.77, 10.89
-- `INSERT` run, `parse`, 2j: 5.77, 5.73, 5.87, 5.75, 5.78
-- `INSERT` run, `parse`, 4j: 3.30, 3.27, 3.29, 3.28, 3.29
-- `INSERT` run, `parse`, 8j: 1.768, 1.787, 1.805, 1.805, 1.809
-- `INSERT` run, `parse`, 12j: 1.311, 1.279, 1.288, 1.319, 1.307
-- `INSERT` run, `parse`, 16j: 1.077, 1.071, 1.076, 1.091, 1.085
-- `INSERT` run, `parse`, 24j: 0.942, 0.949, 0.926, 0.907, 0.913
-- Plain, typed provider scan, cold on the NVMe, 1p: 3.30, 3.27, 3.29, 3.38, 3.34
-- Plain, typed provider scan, cold on the NVMe, 2p: 1.920, 1.928, 1.935, 1.934, 1.928
-- Plain, typed provider scan, cold on the NVMe, 4p: 1.238, 1.236, 1.233, 1.243, 1.242
-- Plain, `parse`, cold on the NVMe, 1j: 1.165, 1.080, 1.076, 1.083, 1.120
-- Plain, `parse`, cold on the NVMe, 2j: 1.113, 1.105, 1.129, 1.087, 1.185
-- Plain, `parse`, cold on the NVMe, 4j: 0.999, 0.985, 0.965, 0.989, 0.993
-- `INSERT` run, `parse`, cold on the NVMe, 1j: 11.03, 11.24, 11.34, 11.31, 11.14
-- `INSERT` run, `parse`, cold on the NVMe, 2j: 6.66, 6.48, 6.58, 6.52, 6.61
-- `INSERT` run, `parse`, cold on the NVMe, 4j: 3.74, 3.79, 3.81, 3.81, 3.75
-- `INSERT` run, `parse`, cold on the NVMe, 8j: 2.24, 2.22, 2.28, 2.27, 2.25
-- `INSERT` run, `parse`, cold on the NVMe, 12j: 1.775, 1.760, 1.756, 1.761, 1.760
-- `INSERT` run, `parse`, cold on the NVMe, 16j: 1.512, 1.528, 1.519, 1.571, 1.551
-- `INSERT` run, `parse`, cold on the NVMe, 24j: 1.360, 1.338, 1.347, 1.322, 1.335
-- Plain, `parse`, cold on the SATA SSD, 1j: 5.72, 5.72, 5.71, 5.72, 5.72
-- Plain, `parse`, cold on the SATA SSD, 2j: 5.81, 5.79, 5.80, 5.80, 5.80
-- Plain, `parse`, cold on the SATA SSD, 4j: 5.80, 5.78, 5.80, 5.79, 5.78
-- `INSERT` run, `parse`, cold on the SATA SSD, 1j: 11.43, 11.40, 11.49, 11.09, 11.18
-- `INSERT` run, `parse`, cold on the SATA SSD, 2j: 9.43, 9.48, 9.48, 9.40, 9.48
-- `INSERT` run, `parse`, cold on the SATA SSD, 4j: 6.47, 6.43, 6.48, 6.45, 6.45
-- Plain, `parse`, cold on the HDD, 1j: 15.05, 14.91, 15.15, 15.18, 14.97
-- Plain, `parse`, cold on the HDD, 2j: 15.88, 16.43, 16.04, 16.15, 16.13
-- Plain, `parse`, cold on the HDD, 4j: 18.32, 18.20, 18.62, 18.22, 18.76
-- `INSERT` run, `parse`, cold on the HDD, 1j: 14.99, 14.52, 14.63, 14.95, 14.78
-- `INSERT` run, `parse`, cold on the HDD, 2j: 15.26, 16.19, 15.64, 15.63, 16.04
-- `INSERT` run, `parse`, cold on the HDD, 4j: 18.83, 19.19, 18.48, 19.18, 18.76
-- Plain, `parse`, unstated: 0.570, 0.583, 0.539, 0.395, 0.377
-- `.xz`, `parse`, unstated: 2.62, 2.52, 2.50, 2.59, 2.48
-- `INSERT` run, `parse`, unstated: 1.431, 1.424, 1.425, 1.459, 1.433
-- Plain, `parse`, cold on the NVMe, unstated: 1.120, 1.084, 1.167, 1.156, 1.157
-- `INSERT` run, `parse`, cold on the NVMe, unstated: 1.876, 1.865, 1.878, 1.884, 1.877
+- Plain, `parse`, 1j: 0.477, 0.511, 0.470, 0.476, 0.478
+- Plain, `parse`, 2j: 0.345, 0.325, 0.333, 0.379, 0.336
+- Plain, `parse`, 4j: 0.352, 0.359, 0.323, 0.366, 0.360
+- Plain, `parse`, 8j: 0.372, 0.372, 0.363, 0.378, 0.368
+- Plain, `parse`, 12j: 0.345, 0.342, 0.350, 0.351, 0.357
+- Plain, `parse`, 16j: 0.345, 0.349, 0.349, 0.344, 0.355
+- Plain, `parse`, 24j: 0.376, 0.367, 0.367, 0.358, 0.361
+- Plain, typed provider scan, 1p: 3.09, 3.04, 3.11, 3.17, 2.93
+- Plain, typed provider scan, 2p: 1.747, 1.757, 1.803, 1.765, 1.734
+- Plain, typed provider scan, 4p: 1.070, 1.047, 1.049, 1.067, 1.051
+- Plain, typed provider scan, 8p: 0.718, 0.730, 0.722, 0.700, 0.688
+- Plain, typed provider scan, 12p: 0.715, 0.659, 0.640, 0.642, 0.653
+- Plain, typed provider scan, 16p: 0.698, 0.716, 0.694, 0.705, 0.717
+- Plain, typed provider scan, 24p: 0.764, 0.742, 0.738, 0.722, 0.790
+- `.xz`, `parse`, 1j: 16.02, 15.94, 16.46, 16.22, 16.27
+- `.xz`, `parse`, 2j: 16.79, 16.80, 16.99, 16.98, 17.10
+- `.xz`, `parse`, 4j: 9.20, 9.12, 9.17, 9.15, 9.26
+- `.xz`, `parse`, 8j: 4.82, 4.90, 4.81, 4.80, 4.77
+- `.xz`, `parse`, 12j: 3.49, 3.63, 3.51, 3.52, 3.53
+- `.xz`, `parse`, 16j: 2.92, 2.84, 2.96, 2.89, 2.90
+- `.xz`, `parse`, 24j: 2.47, 2.54, 2.51, 2.51, 2.54
+- `.xz`, typed provider scan, 1p: 18.40, 18.93, 18.92, 19.15, 18.86
+- `.xz`, typed provider scan, 2p: 9.97, 9.98, 10.03, 9.99, 10.57
+- `.xz`, typed provider scan, 4p: 5.73, 5.62, 5.65, 5.64, 5.65
+- `.xz`, typed provider scan, 8p: 3.15, 3.20, 3.14, 3.18, 3.15
+- `.xz`, typed provider scan, 12p: 2.31, 2.31, 2.32, 2.32, 2.32
+- `.xz`, typed provider scan, 16p: 2.12, 2.06, 2.12, 2.13, 2.12
+- `.xz`, typed provider scan, 24p: 1.991, 1.899, 1.921, 1.935, 1.928
+- `INSERT` run, `parse`, 1j: 11.36, 11.18, 11.11, 10.90, 11.03
+- `INSERT` run, `parse`, 2j: 5.90, 5.86, 5.87, 5.72, 5.78
+- `INSERT` run, `parse`, 4j: 3.31, 3.26, 3.34, 3.33, 3.30
+- `INSERT` run, `parse`, 8j: 1.811, 1.812, 1.795, 1.826, 1.834
+- `INSERT` run, `parse`, 12j: 1.331, 1.318, 1.312, 1.338, 1.334
+- `INSERT` run, `parse`, 16j: 1.088, 1.088, 1.082, 1.102, 1.103
+- `INSERT` run, `parse`, 24j: 0.951, 0.932, 0.946, 0.928, 0.931
+- Plain, typed provider scan, cold on the NVMe, 1p: 3.31, 3.40, 3.31, 3.32, 3.16
+- Plain, typed provider scan, cold on the NVMe, 2p: 1.927, 1.952, 1.908, 1.940, 1.915
+- Plain, typed provider scan, cold on the NVMe, 4p: 1.225, 1.224, 1.244, 1.239, 1.232
+- Plain, `parse`, cold on the NVMe, 1j: 1.085, 1.104, 1.105, 1.067, 1.088
+- Plain, `parse`, cold on the NVMe, 2j: 1.096, 1.119, 1.121, 1.103, 1.144
+- Plain, `parse`, cold on the NVMe, 4j: 0.994, 0.983, 0.994, 1.019, 1.026
+- `INSERT` run, `parse`, cold on the NVMe, 1j: 11.64, 11.30, 11.16, 11.49, 11.48
+- `INSERT` run, `parse`, cold on the NVMe, 2j: 6.68, 6.65, 6.64, 6.64, 6.64
+- `INSERT` run, `parse`, cold on the NVMe, 4j: 3.84, 3.79, 3.90, 3.83, 3.83
+- `INSERT` run, `parse`, cold on the NVMe, 8j: 2.25, 2.27, 2.25, 2.27, 2.28
+- `INSERT` run, `parse`, cold on the NVMe, 12j: 1.785, 1.775, 1.751, 1.764, 1.788
+- `INSERT` run, `parse`, cold on the NVMe, 16j: 1.525, 1.536, 1.531, 1.562, 1.563
+- `INSERT` run, `parse`, cold on the NVMe, 24j: 1.348, 1.348, 1.356, 1.351, 1.343
+- Plain, `parse`, cold on the SATA SSD, 1j: 5.72, 5.71, 5.72, 5.71, 5.74
+- Plain, `parse`, cold on the SATA SSD, 2j: 5.80, 5.80, 5.80, 5.80, 5.82
+- Plain, `parse`, cold on the SATA SSD, 4j: 5.79, 5.78, 5.79, 5.78, 5.78
+- `INSERT` run, `parse`, cold on the SATA SSD, 1j: 11.69, 11.46, 11.61, 11.43, 11.09
+- `INSERT` run, `parse`, cold on the SATA SSD, 2j: 9.49, 9.46, 9.47, 9.43, 9.43
+- `INSERT` run, `parse`, cold on the SATA SSD, 4j: 6.43, 6.46, 6.49, 6.48, 6.50
+- Plain, typed provider scan, cold on the HDD, 1p: 15.18, 15.00, 15.14, 20.86, 15.11
+- Plain, typed provider scan, cold on the HDD, 2p: 14.82, 15.06, 14.83, 14.45, 18.49
+- Plain, typed provider scan, cold on the HDD, 4p: 14.65, 14.79, 14.54, 15.50, 14.57
+- Plain, `parse`, cold on the HDD, 1j: 14.70, 15.86, 14.78, 15.31, 15.16
+- Plain, `parse`, cold on the HDD, 2j: 15.51, 16.77, 15.89, 17.08, 16.11
+- Plain, `parse`, cold on the HDD, 4j: 18.48, 18.14, 18.57, 19.18, 18.19
+- `INSERT` run, `parse`, cold on the HDD, 1j: 17.45, 15.21, 14.79, 14.67, 15.06
+- `INSERT` run, `parse`, cold on the HDD, 2j: 16.10, 15.35, 15.63, 16.43, 15.96
+- `INSERT` run, `parse`, cold on the HDD, 4j: 19.02, 18.58, 19.08, 18.88, 19.08
+- Plain, `parse`, unstated: 0.671, 0.553, 0.345, 0.536, 0.554
+- `.xz`, `parse`, unstated: 2.51, 2.56, 2.43, 2.55, 2.58
+- `INSERT` run, `parse`, unstated: 1.434, 1.448, 1.430, 1.452, 1.452
+- Plain, `parse`, cold on the NVMe, unstated: 1.117, 1.221, 1.099, 1.160, 1.151
+- `INSERT` run, `parse`, cold on the NVMe, unstated: 1.884, 1.892, 1.904, 1.888, 1.910
 - Plain, `parse`, cold on the SATA SSD, unstated: 5.72, 5.72, 5.72, 5.72, 5.72
-- `INSERT` run, `parse`, cold on the SATA SSD, unstated: 6.47, 6.48, 6.47, 6.48, 6.46
-- Plain, `parse`, cold on the HDD, unstated: 15.15, 20.09, 15.31, 15.14, 14.87
-- `INSERT` run, `parse`, cold on the HDD, unstated: 15.90, 15.21, 14.74, 14.67, 14.72
-- `dd` → `/dev/null`, `COPY` block, the NVMe: 1.020, 1.034, 1.029, 1.058, 1.028
-- `dd` → `/dev/null`, `INSERT` run, the NVMe: 1.044, 1.031, 1.032, 1.036, 1.023
-- `dd` → `/dev/null`, `COPY` block, the SATA SSD: 5.71, 5.71, 5.72, 5.71, 5.71
-- `dd` → `/dev/null`, `INSERT` run, the SATA SSD: 5.71, 5.71, 5.72, 5.71, 5.71
-- `dd` → `/dev/null`, `COPY` block, the HDD: 15.13, 15.28, 15.31, 15.34, 14.86
-- `dd` → `/dev/null`, `INSERT` run, the HDD: 15.09, 14.45, 14.69, 14.73, 14.82
+- `INSERT` run, `parse`, cold on the SATA SSD, unstated: 6.49, 6.46, 6.45, 6.50, 6.49
+- Plain, `parse`, cold on the HDD, unstated: 15.07, 15.50, 15.13, 14.85, 14.78
+- `INSERT` run, `parse`, cold on the HDD, unstated: 15.51, 14.82, 15.19, 14.98, 14.57
+- Plain, typed provider scan, cold on the HDD, unstated: 16.33, 16.87, 16.65, 16.34, 15.97
+- `dd` → `/dev/null`, `COPY` block, the NVMe: 1.033, 1.029, 1.040, 1.033, 1.022
+- `dd` → `/dev/null`, `INSERT` run, the NVMe: 1.034, 1.030, 1.032, 1.018, 1.030
+- `dd` → `/dev/null`, `COPY` block, the SATA SSD: 5.71, 5.71, 5.71, 5.71, 5.72
+- `dd` → `/dev/null`, `INSERT` run, the SATA SSD: 5.72, 5.71, 5.72, 5.72, 5.72
+- `dd` → `/dev/null`, `COPY` block, the HDD: 15.05, 15.12, 14.78, 14.87, 14.93
+- `dd` → `/dev/null`, `INSERT` run, the HDD: 14.98, 14.72, 14.99, 14.41, 14.57
 
-Apparatus over every run in this table: CPU stall ≤7.30%, I/O stall ≤61.64%, machine ≤47% busy, steal ≤0.00%, busiest core ≥3.32 GHz, ≤76°C.
+Apparatus over every run in this table: CPU stall ≤7.36%, I/O stall ≤85.85%, machine ≤47% busy, steal ≤0.00%, busiest core ≥1.75 GHz, ≤76°C.
 
 **An `INSERT` run read in pieces gains at every count the figure reads.**
-Warm, its `parse` reads 10.89 s at one worker, 5.77 s at two (1.89×), 3.29 s
-at four (3.31×), 1.805 s at eight (6.03×), 1.077 s at sixteen (10.11×) and
-0.926 s at twenty-four (11.76×), each cell's range wholly below the one before
+Warm, its `parse` reads 11.11 s at one worker, 5.86 s at two (1.89×), 3.31 s
+at four (3.36×), 1.812 s at eight (6.13×), 1.088 s at sixteen (10.21×) and
+0.932 s at twenty-four (11.92×), each cell's range wholly below the one before
 it. Every row ran the readers it asked for, each run's own log resolving its
 row's count: a plain reader is billed the one chunk it holds ([`decisions.md`](decisions.md), "D8"), so the default budget
 no longer stops the column at eight.
 
 - **At twenty-four workers the warm column reads faster than the NVMe's
-  floor**: 0.926 s against the 1.032 s the sitting's `dd` reads the same file
-  off the NVMe in, where sixteen read 1.077 s, short of it. A warm cell is the
+  floor**: 0.932 s against the 1.030 s the sitting's `dd` reads the same file
+  off the NVMe in, where sixteen read 1.088 s, short of it. A warm cell is the
   parse's own rate, so on this machine a run's cost a byte (`KD9`) sits under
   the NVMe's rate at twenty-four readers and well over it at four, the
   optimization baseline ([`roadmap.md`](roadmap.md), "Four workers is the
   optimization baseline; twenty-four is the guard"). Cold, no count reaches
   the floor (below).
 - **No fixed serial share accounts the column.** The share four workers'
-  3.31× implies, 6.9% of the one-worker read, predicts 5.4× at eight and
-  9.2× at twenty-four against the 6.03× and 11.76× read; each doubling of the
-  workers to sixteen gains 1.68–1.89×. What each doubling loses is
+  3.36× implies, 6.4% of the one-worker read, predicts 5.5× at eight and
+  9.7× at twenty-four against the 6.13× and 11.92× read; each doubling of the
+  workers to sixteen gains 1.67–1.90×. What each doubling loses is
   unattributed; the code names the window, every piece of which is read
   before any settles (`crates/pgdt-mapping/src/interior/run.rs`,
   `read_run`), so each waits on its slowest.
@@ -3775,8 +3794,8 @@ no longer stops the column at eight.
   `INSERT` row or either plain `COPY` `parse` row, eight readers charged at
   once at eight and above (`runs/p8.18-slots-20261128/`). The sitting at
   `fb49e29e`, before it, read 3.47–3.50 s at every count from eight, set
-  beside this one's 1.805 s at eight and never subtracted, the two sittings'
-  rows at one to four moving by at most 0.25 s.
+  beside this one's 1.812 s at eight and never subtracted, the two sittings'
+  rows at one to four moving by at most 0.03 s.
 - **The introspection build's own span does not scale as the shipped build
   does**: 6.45–6.50 s at two workers and 5.26–5.59 s at every count from four
   up, 1.2× where the figure's cells gain 1.75×. It is not a timing and moves
@@ -3789,16 +3808,16 @@ no longer stops the column at eight.
   before the scanner read a run as a block, so it prices another program.
 
 **The plain `COPY` `parse` stops by two workers, and not at the chunk pool.**
-It reads 0.359 s at two and 0.357 s at four, their ranges overlapping, where
+It reads 0.336 s at two and 0.359 s at four, their ranges overlapping, where
 the slot recipe's count at `f210427d` read no acquisition waiting and four
 charged at most. At eight readers 3.52–3.54 stood waiting on average there and
-none at `1e2b3a65`; the rows from eight read 0.348–0.367 s here against
+none at `1e2b3a65`; the rows from eight read 0.349–0.372 s here against
 0.373–0.382 s at `fb49e29e`, set beside and never subtracted, every commit
 between the two being in that difference. Its windows (below) sum to each
-rep's wall within 7 ms at every count, so the stop is not a pass's head or
-tail; their median rate falls from ~10901 MB/s at two to ~9019 at eight while
-the cells hold at ~8898–9023 MB/s, a two-worker pass's slow windows (within a
-rep, p10 0.54) taking what its median gains. What holds it from two is where
+rep's wall within 9 ms at every count, so the stop is not a pass's head or
+tail; their median rate falls from ~10874 MB/s at two to ~8893 at eight while
+the cells read ~8659–9587 MB/s, a two-worker pass's slow windows (within a
+rep, p10 0.62) taking what its median gains. What holds it from two is where
 its chunks are scanned: a profile placing each window's scan, an instrument
 reading and not a figure (`runs/p8.23-placement/`, taken at `ac82d522`),
 finds a slow window's line search paying several times its cycles a byte
@@ -3806,38 +3825,38 @@ while the pass's threads span several L3 domains, and none of it in a pass
 confined to one L3's CPUs ([`roadmap-P8.23-placement-notes.md`](roadmap-P8.23-placement-notes.md)).
 
 **Cold on the NVMe, the run's pieces gain at every count and never reach the
-device.** It reads 11.24 s at one worker, 3.79 s at four (2.96×), 2.25 s at
-eight, 1.528 s at sixteen and 1.338 s at twenty-four, 8.40×, each range wholly
-below the one before it; twenty-four's 2407 MB/s is 0.77 of the rate the
-sitting's `dd` reads the same file at (1.032 s). Each cold cell sits above its
-warm one, by 0.35 s at one worker, 0.81 s at two, 0.50 s at four and
-0.41–0.45 s at every count from eight, every one under the floor's 1.03 s, so
+device.** It reads 11.48 s at one worker, 3.83 s at four (3.00×), 2.27 s at
+eight, 1.536 s at sixteen and 1.348 s at twenty-four, 8.52×, each range wholly
+below the one before it; twenty-four's 2390 MB/s is 0.76 of the rate the
+sitting's `dd` reads the same file at (1.030 s). Each cold cell sits above its
+warm one, by 0.37 s at one worker, 0.78 s at two, 0.52 s at four and
+0.42–0.46 s at every count from eight, every one under the floor's 1.03 s, so
 the read overlaps part of the device's time; what sets that part is
 unattributed.
 
-**Cold on the NVMe, four readers draw a `COPY` block faster than one `dd`.**
-The floor reads the file in 1.029 s (1.020–1.058 s), and one worker's `parse`
-in 1.083 s, 0.95 of the floor's rate; two read 1.113 s, 0.97× one, their
-range (1.087–1.185 s) overlapping one's (1.076–1.165 s); four read 0.989 s,
-1.10×, their range (0.965–0.999 s) wholly below the floor's. So the floor is
-not what the NVMe delivers several readers: four positioned readers over the
-one file draw it faster than one sequential `dd`, and what more readers would
-draw is unread, no cold `COPY` cell being taken past four. What costs two
-workers against one is unattributed.
+**Cold on the NVMe, four readers draw a `COPY` block faster than one `dd` by
+median.** The floor reads the file in 1.033 s (1.022–1.040 s), and one
+worker's `parse` in 1.088 s, 0.95 of the floor's rate; two read 1.119 s, 0.97×
+one, their range (1.096–1.144 s) overlapping one's (1.067–1.105 s); four read
+0.994 s, 1.09×, four reps of five below the floor's range and one (1.026 s)
+inside it. So the floor is not what the NVMe delivers several readers: four
+positioned readers over the one file draw it faster than one sequential `dd`,
+and what more readers would draw is unread, no cold `COPY` cell being taken
+past four. What costs two workers against one is unattributed.
 
 **Cold on the SATA SSD, one worker reads a run at half the floor and four
-short of it.** The floor reads the file in 5.71 s, 564 MB/s. One worker reads
-11.40 s, 0.50 of that rate and 0.51 s above its warm cell; two read 9.48 s,
-1.20×, 0.60 of the rate; four 6.45 s, 1.77×, 0.89 of it, the cell's range
-(6.43–6.48 s) wholly above the floor's, where the warm cell at four, 3.29 s,
+short of it.** The floor reads the file in 5.72 s, 564 MB/s. One worker reads
+11.46 s, 0.50 of that rate and 0.35 s above its warm cell; two read 9.46 s,
+1.21×, 0.60 of the rate; four 6.48 s, 1.77×, 0.88 of it, the cell's range
+(6.43–6.50 s) wholly above the floor's, where the warm cell at four, 3.31 s,
 is past the floor.
 
 - **Two and four keep far less of the overlap one worker gets.** Between the
   two bounds the sitting holds for each cell — the slower of its warm cell
   and the floor, one hidden under the other, and their sum, neither hidden —
-  one worker's cell sits 0.09 of the way from the first to the second, two
-  workers' 0.65 and four's 0.22. Two workers ask 558 MB/s warm, the floor's
-  rate within 2%, and are delivered 340.
+  one worker's cell sits 0.06 of the way from the first to the second, two
+  workers' 0.63 and four's 0.23. Two workers ask 550 MB/s warm, the floor's
+  rate within 3%, and are delivered 341.
 - **What costs two and four that overlap is unattributed.** The floor is one
   sequential reader's, so nothing here separates a device delivering several
   scattered readers less than one sequential one from readers stalling on
@@ -3847,38 +3866,43 @@ is past the floor.
   readahead for it is one state across all of them.
 
 **Cold on the SATA SSD, a `COPY` block's `parse` reads at the floor at every
-count.** One worker reads 5.72 s, the floor's own time; two and four read
-5.80 s and 5.79 s, 0.99×, each range (5.79–5.81 s, 5.78–5.80 s) wholly above
-the floor's (5.71–5.72 s). A split there costs 0.07–0.08 s.
+count.** One worker reads 5.72 s, the floor's 5.71 s; two and four read
+5.80 s and 5.78 s, 0.99×, each range (5.80–5.82 s, 5.78–5.79 s) wholly above
+the floor's (5.71–5.72 s). A split there costs 0.06–0.08 s.
 
-**Cold on the HDD, one worker reads at the floor and every split loses.** The
-run's floor reads 14.73 s (14.45–15.09 s), and one worker 14.78 s, its range
-(14.52–14.99 s) overlapping the floor's; two read 15.64 s, 0.94×, and four
-18.83 s, 0.78×, each range (15.26–16.19 s, 18.48–19.19 s) wholly above one
-worker's. The `COPY` block's floor reads 15.28 s (14.86–15.34 s), and one
-worker 15.05 s (14.91–15.18 s), inside it; two read 16.13 s, 0.93×, and four
-18.32 s, 0.82×, each range (15.88–16.43 s, 18.20–18.76 s) wholly above one
-worker's. So by the criterion written before `8.17`'s sitting
+**Cold on the HDD, one worker reads at the floor and four lose.** The run's
+floor reads 14.72 s (14.41–14.99 s), and one worker 15.06 s, its range
+(14.67–17.45 s) overlapping the floor's; two read 15.96 s, 0.94×, and four
+19.02 s, 0.79×, four's range (18.58–19.08 s) wholly above one worker's and
+two's (15.35–16.43 s) above its other four reps (14.67–15.21 s), inside its
+range only through its 17.45 s rep. The `COPY`
+block's floor reads 14.93 s (14.78–15.12 s), and one worker 15.16 s
+(14.70–15.86 s), overlapping it; two read 16.11 s, 0.94×, and four 18.48 s,
+0.82×, four's range (18.14–19.18 s) wholly above one worker's and two's
+(15.51–17.08 s) overlapping it. So by the criterion written before `8.17`'s
+sitting
 ([`roadmap-P8.17-pieces-cold-notes.md`](roadmap-P8.17-pieces-cold-notes.md),
-"What would falsify what `8.15` expects"), a split at two or four loses on
-both shapes. What the readers pay above the floor is unattributed, the seeks
+"What would falsify what `8.15` expects"), a split at four loses on both
+shapes, and one at two reads above one worker by median, its range
+overlapping. What the readers pay above the floor is unattributed, the seeks
 between their pieces being the term the columns were taken for. A parse
 stating no `--jobs` reads each within one worker's range (below).
 
 **Through the provider, a typed scan's sub-streams scale with
-`target_partitions`**, over `.xz` to twenty-four and over plain to eight.
-Over `.xz` it reads 18.81 s at one partition, 2.13 s at sixteen, 8.85×, and
-1.925 s at twenty-four, 9.77×, its range (1.904–1.976 s) wholly below
-sixteen's. Over plain it reads 3.09 s at one, 0.700 s at eight (4.42×),
-0.655 s at twelve (4.72×), 0.701 s at sixteen and 0.769 s at twenty-four,
-twelve's range (0.637–0.760 s), which one rep's 0.760 s widens, overlapping
-each of eight's, sixteen's and twenty-four's. Each is a speedup over its own
-leg's one-worker row; `pgdt query`'s in-order merge holds that path flat
+`target_partitions`**, over `.xz` to twenty-four and over plain to twelve.
+Over `.xz` it reads 18.92 s at one partition, 2.12 s at sixteen, 8.93×, and
+1.928 s at twenty-four, 9.81×, its range (1.899–1.991 s) wholly below
+sixteen's. Over plain it reads 3.09 s at one, 0.718 s at eight (4.30×),
+0.653 s at twelve (4.73×), 0.705 s at sixteen and 0.742 s at twenty-four.
+Each is a speedup over its own leg's one-worker row; `pgdt query`'s in-order
+merge holds that path flat
 ([`../status/deficiencies.md`](../status/deficiencies.md), `KD57`).
 
-- **Whether the plain column turns back past twelve is unsettled**, its
-  medians rising to twenty-four inside one rep's reach of twelve's range; and
-  up to eight it is not the plain source's chunk slots: the slot recipe's
+- **The plain column turns back past twelve**: twenty-four's range
+  (0.722–0.790 s) lies wholly above twelve's (0.640–0.715 s), and sixteen's
+  (0.694–0.717 s) meets twelve's only at one rep's 0.715 s, twelve's other
+  four reading 0.640–0.659 s. What costs the wider counts is unattributed.
+  Up to eight it is not the plain source's chunk slots: the slot recipe's
   count over this leg at four and eight partitions
   (`runs/p8.16-slots-20261128/`, `runs/p8.18-slots-20261128/`) reads every
   acquisition uncharged and none waiting, a provider scan never being granted
@@ -3896,19 +3920,45 @@ leg's one-worker row; `pgdt query`'s in-order merge holds that path flat
   the provider column gains so little past sixteen.
 
 **Cold on the NVMe, the plain typed scan split four ways reads short of what
-four `parse` readers draw.** At four partitions it reads 1.238 s, 0.83 of the
-rate the sitting's `dd` delivers the dump's bytes at (1.029 s; the cache adds
-0.2% to them), and 2.66× its one-partition cell, where four `parse` readers
-draw the same file off the same device in 0.989 s. So the device delivers four
+four `parse` readers draw.** At four partitions it reads 1.232 s, 0.84 of the
+rate the sitting's `dd` delivers the dump's bytes at (1.033 s; the cache adds
+0.2% to them), and 2.68× its one-partition cell, where four `parse` readers
+draw the same file off the same device in 0.994 s. So the device delivers four
 positioned readers more than this scan takes at four partitions, unless it
 delivers sub-streams reading a cache beside the dump less than it delivers a
 `parse`'s pieces, which nothing here reads. Below four the device leaves room:
-3.30 s at one partition is 0.31 of the floor's rate and 1.71× gained at two.
-Each cold cell sits above its warm one, by 0.21 s at one partition, 0.17 s at
-two and 0.19 s at four, each less than the floor's 1.03 s, so one reader
+3.31 s at one partition is 0.31 of the floor's rate and 1.72× gained at two.
+Each cold cell sits above its warm one, by 0.22 s at one partition, 0.17 s at
+two and 0.18 s at four, each less than the floor's 1.03 s, so one reader
 overlaps part of its reading with its decoding, and what sets that share is not
 attributed. Through `pgdt`, no plain scan a query replays splits by default
 ([`decisions.md`](decisions.md), "D2").
+
+**Cold on the HDD, the plain typed scan reads the floor at one, two and four
+partitions, and slower at the session's own count**
+([`../status/deficiencies.md`](../status/deficiencies.md), `KD112`). The
+`COPY` block's floor reads 14.93 s (14.78–15.12 s); one partition reads
+15.14 s, 0.99 of the floor's rate, four reps reading 15.00–15.18 s and one
+20.86 s, which is unattributed; two read 14.83 s and four 14.65 s, 1.02× and
+1.03×, each median under the floor's and each range overlapping it. Stating
+no `target_partitions`, the session answered 24, the container's CPUs, and
+the cell reads 16.34 s, 0.93×: its range (15.97–16.87 s) wholly above four
+partitions' (14.54–15.50 s) and the floor's, 1.12× four's median
+and 1.08× one's, within one partition's range only through its 20.86 s rep.
+The scan's cache comes off the same device inside the timer, so each cell
+carries its reads beside the dump's.
+
+- **The sub-streams do not lose where a `parse`'s pieces do.** Four
+  partitions read the HDD's floor where four `parse` readers over the same
+  file read 0.82× one; up to four, the split buys nothing and costs nothing.
+  What separates them is unattributed; the code names the two layouts: a
+  replay's sub-streams each a contiguous cut of its block
+  (`crates/pgdt-query/src/stream/replay/partition.rs`, `plan_partitions`),
+  a pass's pieces a window's successive cuts
+  (`crates/pgdt-mapping/src/interior.rs`).
+- **What twenty-four pays over four is unattributed**, the seeks among
+  twenty-four read heads being the term the column was taken for. No count
+  between four and twenty-four is read on the HDD.
 
 **What the probe's windows read: each column's own noise lets a rate decide
 it, and no one margin decides them all.** Read against the criteria written
@@ -3919,91 +3969,94 @@ the window table.
 
 - **Every column that gains clears its own noise at every span.** The widest
   later-over-earlier p90 a column reads at any width and span sits below the
-  smallest gain a doubling buys it in this sitting: warm `COPY`, 1.29× at four
-  workers, against 1.33× from one to two, the one doubling it gains by; warm
-  `INSERT`, 1.09×, against 1.41× from twelve to twenty-four; the run cold on
+  smallest gain a doubling buys it in this sitting: warm `COPY`, 1.24× at four
+  workers, against 1.42× from one to two, the one doubling it gains by; warm
+  `INSERT`, 1.08×, against 1.43× from twelve to twenty-four; the run cold on
   the NVMe, 1.08×, against 1.32× from twelve to twenty-four; cold on the SATA
-  SSD, 1.10×, against 1.20× from one to two. On the HDD no doubling gains, and
-  both its columns read the widest cold noise, the `COPY` block's 1.36× and
-  the run's 1.34× at two workers and spans of one, narrowing with the span to
-  1.23× and 1.22× at two workers and 1.14× and 1.09× at four at spans of four.
-- **No one margin separates them.** At spans of four the widest p90 is warm
-  `COPY` at four workers, 1.29×, then the HDD's 1.23× and 1.22× at two, while
-  the SATA SSD's run gains 1.20× from one worker to two. A margin clearing the
-  HDD's noise lies above that gain; `PROBE_MARGIN`, 1.33×, lies above every
-  column's p90 here.
+  SSD, 1.09×, against 1.21× from one to two. On the HDD no doubling gains, and
+  both its columns read the widest cold noise, the `COPY` block's 1.35× and
+  the run's 1.32× at two workers and spans of one, narrowing with the span to
+  1.26× and 1.21× at two workers and 1.15× and 1.13× at four at spans of four.
+- **No one margin separates them.** At spans of four the widest p90 is the
+  HDD's `COPY` block at two workers, 1.26×, then warm `COPY` at four, 1.24×,
+  and the HDD's run at two, 1.21×, while the SATA SSD's run gains 1.21× from
+  one worker to two. A margin clearing the HDD's noise lies above that
+  gain; `PROBE_MARGIN` is judged by the table above.
 - **The upper tail is the wider**: on the HDD at two workers and spans of
-  four, 0.82–1.23× and 0.84–1.22×, and warm `COPY` at four, 0.78–1.29×, so a
+  four, 0.82–1.26× and 0.82–1.21×, and warm `COPY` at four, 0.80–1.24×, so a
   later span reads further above an earlier one than below it, and a margin
   read as a symmetric band about one would sit under the p90.
 - **The cold `COPY` columns do not read uniformly wider than the warm one**:
-  the HDD's wider at both widths, the NVMe's wider at two (0.86–1.14× at spans
-  of one, against 0.91–1.10×) and narrower at four (0.93–1.09×, against
-  0.82–1.23×), the SATA SSD's the narrowest of any column (0.98–1.02× at two).
-  The widest of every column is warm `COPY` at four workers, within a rep
-  0.80–1.50 where two and eight read 0.54–1.11 and 0.94–1.07, which is
-  unattributed.
+  the HDD's wider at both widths, the NVMe's wider at two (0.86–1.13× at spans
+  of one, against 0.91–1.12×) and narrower at four (0.91–1.09×, against
+  0.82–1.22×), the SATA SSD's the narrowest of any column (0.98–1.02× at two).
+  Warm `COPY` at four workers reads the widest upper tail of any column
+  within a rep, 0.83–1.34, where two and eight read 0.62–1.10 and 0.93–1.07,
+  which is unattributed.
 - **A window's rate ranks the widths as the cells do where the cells part**:
-  the `INSERT` column's rises with every width, ~564 MB/s at two to ~3642 at
-  twenty-four, and the HDD's run reads ~232 MB/s at two and ~173 at four.
-  Warm `COPY`'s falls from ~10901 MB/s at two through ~9523 at four to ~9019
+  the `INSERT` column's rises with every width, ~560 MB/s at two to ~3596 at
+  twenty-four, and the HDD's run reads ~228 MB/s at two and ~173 at four.
+  Warm `COPY`'s falls from ~10874 MB/s at two through ~9162 at four to ~8893
   at eight, where its cells hold within each other's ranges.
 - **At twenty-four workers a 3 GiB block holds 14 steady windows** (70 over
   five reps, a block each), three spans of four.
-- **A block's opening window reads slow warm on a `COPY` block**, 0.58–0.86 of
-  its rep's median across the widths, against 0.90–1.07 on a run, and
-  0.48–0.95 on the HDD at two workers.
+- **A block's opening window reads slow warm on a `COPY` block**, 0.46–0.85 of
+  its rep's median across the widths, against 0.92–1.08 on a run, and
+  0.52–0.96 on the HDD at two workers.
 
 **A parse stating no `--jobs` reads within its column's best stated row where
-the device bounds the read, and 1.17–1.55× it where the parse does.** Every
+the device bounds the read, and 1.16–1.65× it where the parse does.** Every
 probed run said the ceiling 24, the container's CPUs, which the budget seats;
 each rep's windows sum to its wall within 0.05 s off tmpfs and solid state
-and 0.19 s off the HDD, so the climb and the width it settles at account each
+and 0.11 s off the HDD, so the climb and the width it settles at account each
 cell
 ([`decisions.md`](decisions.md), "D201"; `KD207`).
 
 - **Where the device bounds it, the probe settles at the best stated row.** On
-  the SATA SSD a run settled at four in every rep, 6.47 s, within four's range
-  (6.43–6.48 s), and a `COPY` block at one, 5.719 s, 1 ms above one worker's
-  reps, bolded by that millisecond, the floor's 5.71 s under both. On the HDD
-  a `COPY` block settled at one in every rep, 15.15 s, and a run at one in
-  three reps and two in two, 14.74 s, each within one worker's range. Two
-  kept on the HDD is the device's noise passing the margin: its first span at
-  two read 1.37× one's in those reps, where the stated two-worker row loses
-  0.94×. One `COPY` rep read 20.09 s, its windows at one taking 18.84 s where
-  the others' took 13.98–14.94 s, which is unattributed. The `.xz` column's
-  row reads its recommended twenty-four, 2.52 s, within that row's range,
-  saying no ceiling.
+  the SATA SSD a run settled at four in every rep, 6.49 s, within four's range
+  (6.43–6.50 s), and a `COPY` block at one, 5.72 s, within one worker's range
+  (5.71–5.74 s), the floor's 5.71 s under both. On the HDD a `COPY` block
+  settled at one in every rep, 15.07 s, and a run at one in four reps and two
+  in one, 14.98 s, each within one worker's range. Two kept on the HDD is the
+  device's noise passing the margin: its first span at two read 1.49× one's
+  in that rep, where the stated two-worker row loses 0.94×. The `.xz`
+  column's row reads its recommended twenty-four, 2.55 s, saying no ceiling,
+  bolded 1.01× by a median 0.01 s past twenty-four's range (2.47–2.54 s), its
+  own reps (2.43–2.58 s) reaching past that range on both sides; the two rows
+  resolve the same count and budget, the unstated one alone under
+  `PGDT_LOG`.
 - **Where the parse bounds a run, the probe settles at sixteen and the climb
-  and that width account the cell.** Warm it reads 1.431 s, 1.55×
-  twenty-four's 0.926 s; cold on the NVMe 1.877 s, 1.40× twenty-four's
-  1.338 s, 0.55 of the floor's rate. Climbing from one, it reads the widths
-  one to eight over 511 MB of the run's 3.22 GB, 0.54 s warm and 0.63 s cold,
+  and that width account the cell.** Warm it reads 1.448 s, 1.55×
+  twenty-four's 0.932 s; cold on the NVMe 1.892 s, 1.40× twenty-four's
+  1.348 s, 0.54 of the floor's rate. Climbing from one, it reads the widths
+  one to eight over 512 MB of the run's 3.22 GB, 0.55 s warm and 0.63 s cold,
   which twenty-four's cell rate reads in 0.15 s and 0.21 s; twenty-four's step
-  reads 1.21–1.24× sixteen's rate warm and 1.13–1.16× cold, under the margin,
-  so the 1.90 GB left read at sixteen, 0.63 s warm and 0.88 s cold, against
-  0.55 s and 0.79 s at twenty-four's. Those two terms, 0.39 s and 0.08 s warm,
-  0.42 s and 0.09 s cold, put each cell within 0.04 s of twenty-four's plus
+  reads 1.18–1.23× sixteen's rate warm and 1.11–1.17× cold, under the margin,
+  so the 1.90 GB read at sixteen take 0.63 s warm and 0.89 s cold, against
+  0.55 s and 0.80 s at twenty-four's. Those two terms, 0.40 s and 0.08 s warm,
+  0.42 s and 0.10 s cold, put each cell within 0.04 s of twenty-four's plus
   them. The first is the climb's, paid once a pass for each shape, a later
   block entered at the width carried; the second is paid on every byte, the
   step from sixteen to the ceiling widening 1.5× where a doubling widens 2×,
   against the one margin.
 - **Where the parse bounds a `COPY` block, the probe settles at one in most
-  reps.** Warm, three reps settled at one, 0.539–0.583 s, and two at two and
-  four, 0.395 s and 0.377 s; the cell reads 0.539 s, 1.55× twelve's 0.348 s.
-  Cold on the NVMe every rep settled at one, 1.156 s, 1.17× four's 0.989 s.
-  Two's first span read 0.81–0.94× one's warm in the reps that settled at
-  one, where a stated two-worker row's median window reads ~10901 MB/s against
-  the serial row's 6739, and 0.91–1.24× one's cold, four's after it
-  1.18–1.31×, short of the margin, where the stated four reads 1.10× one.
+  reps.** Warm, four reps settled at one, 0.536–0.671 s, and one at two,
+  0.345 s; the cell reads 0.553 s, 1.65× two's 0.336 s. Cold on the NVMe
+  every rep settled at one, 1.151 s, 1.16× four's 0.994 s. Warm, two's first
+  span read 0.87–1.00× one's in three of the reps that settled at one, and
+  1.24× in the fourth, four's after it 1.26× one's, short of the margin
+  twice, where a stated two-worker row's median window reads ~10874 MB/s
+  against the serial row's 6753; cold, 0.90–1.02× one's, and four's after it
+  1.26× in the one rep that read it, where the stated four reads 1.09× one.
   What slows two's first span warm is unattributed. A pass at one reads its
-  windows at 0.83–0.90 of the serial row's rate warm and 0.94–1.01 of it
-  cold: the climb reads one through the dispatch, a window's fold the serial
-  scanner does not pay, which cold the device hides.
+  windows at 0.70–0.91 of the serial row's rate warm, the 0.70 in the rep
+  reading 0.671 s, and 0.90–1.00 of it cold: the climb reads one through the
+  dispatch, a window's fold the serial scanner does not pay, which cold the
+  device hides.
 - **`KD9`'s narrowing, off the NVMe's cold `INSERT` column**: its best stated
-  row is twenty-four, the ceiling, at 0.77 of the floor's rate, so at every
+  row is twenty-four, the ceiling, at 0.76 of the floor's rate, so at every
   count this machine affords a run costs more a byte to parse than the NVMe
-  delivers cold; the default reads it at 0.55. Warm, twenty-four readers
+  delivers cold; the default reads it at 0.54. Warm, twenty-four readers
   parse it past the NVMe's rate (above).
 
 ## What a parallel scan holds resident, at two block sizes
