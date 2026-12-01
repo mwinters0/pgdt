@@ -677,7 +677,7 @@ fn an_xz_parse_defaults_to_the_cores_its_blocks_cap_and_a_plain_one_to_the_cores
     assert!(plain.contains(&format!("jobs={cpus}")), "{plain}");
 }
 
-/// Lines correcting the arrangement (`pgdt_mapping`'s `interior::report_shortfall`).
+/// Lines correcting the arrangement (`pgdt_mapping`'s `interior::report_arrangement`).
 fn arrangement_lines(stderr: &str) -> Vec<&str> {
     stderr.lines().filter(|l| l.contains("scan arrangement")).collect()
 }
@@ -804,6 +804,73 @@ fn a_gathering_parse_is_not_corrected() {
         ]);
         assert!(out.status.success(), "{}", stderr_of(&out));
         assert!(arrangement_lines(&stderr_of(&out)).is_empty(), "{leg}: {}", stderr_of(&out));
+    }
+}
+
+/// **A parse that states no `--jobs` says what the probe chose**: over a
+/// plain file its count is a ceiling, so its one `scan arrangement` line says
+/// `ceiling=` where a stated count's would say `jobs=`, and its `scan
+/// complete` the width it settled at for each shape it probed —
+/// `copy_width=` over `COPY` blocks, `insert_width=` over `INSERT` runs, each
+/// at most the ceiling. A stated `--jobs` probes nothing and says neither
+/// (`docs/design/decisions.md`, "D201"). The widths are wall clock's, so
+/// only their bounds are pinned; on a one-CPU runner nothing is cut, and
+/// nothing is said.
+#[test]
+fn a_parse_stating_no_jobs_says_the_ceiling_and_the_widths_it_settled() {
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let dir = tempfile::tempdir().unwrap();
+    let parse = |leg: &str, source: PathBuf, jobs: &[&str]| {
+        let cache = dir.path().join(format!("{leg}.pgdt"));
+        let out =
+            run(&[
+                &[
+                    "parse",
+                    "--source",
+                    source.to_str().unwrap(),
+                    "--cache",
+                    cache.to_str().unwrap(),
+                ][..],
+                &["--chunk-size", "64", "--statistics-level", "metadata"][..],
+                jobs,
+            ]
+            .concat());
+        assert!(out.status.success(), "{}", stderr_of(&out));
+        stderr_of(&out)
+    };
+    let field = |line: &str, name: &str| -> Option<usize> {
+        let (_, tail) = line.split_once(&format!(" {name}="))?;
+        Some(tail.split_whitespace().next().expect(line).parse().expect(line))
+    };
+    let closing = |stderr: &str| -> String {
+        let lines = main_scan_lines(stderr);
+        let line = lines.iter().find(|l| l.contains("scan complete")).expect(stderr);
+        (*line).to_owned()
+    };
+
+    for (leg, source, width) in [
+        ("copy", plain_dump(), "copy_width"),
+        ("insert", fixture(16, "types", "inserts"), "insert_width"),
+    ] {
+        let stderr = parse(leg, source.clone(), &[]);
+        let arranged = arrangement_lines(&stderr);
+        let complete = closing(&stderr);
+        if cpus == 1 {
+            assert!(arranged.is_empty(), "{leg}: {stderr}");
+            assert_eq!(field(&complete, width), None, "{leg}: {complete}");
+            continue;
+        }
+        assert_eq!(arranged.len(), 1, "{leg}: said once for the scan: {stderr}");
+        let ceiling = field(arranged[0], "ceiling").expect(arranged[0]);
+        assert!((2..=cpus).contains(&ceiling), "{leg}: {}", arranged[0]);
+        assert_eq!(field(arranged[0], "jobs"), None, "{leg}: {}", arranged[0]);
+        let settled = field(&complete, width).expect(&complete);
+        assert!((1..=ceiling).contains(&settled), "{leg}: {complete}");
+
+        let stated = parse(&format!("{leg}-stated"), source, &["--jobs", "2"]);
+        assert!(arrangement_lines(&stated).is_empty(), "{leg}: {stated}");
+        let complete = closing(&stated);
+        assert_eq!(field(&complete, width), None, "{leg}: {complete}");
     }
 }
 

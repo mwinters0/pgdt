@@ -152,24 +152,50 @@ pub(crate) struct Window {
 #[derive(Debug)]
 pub struct Width {
     probes: bool,
-    carried: Mutex<[Ladder; 2]>,
+    /// What the pass carries for each shape: `None` until a window of one
+    /// is probed.
+    carried: Mutex<[Option<Ladder>; 2]>,
 }
 
 impl Width {
     /// A pass reading every window at the readers the budget affords at its
     /// count: a stated count, or one recommended as a count.
     pub const fn fixed() -> Self {
-        Self { probes: false, carried: Mutex::new([Ladder::new(), Ladder::new()]) }
+        Self { probes: false, carried: Mutex::new([None, None]) }
     }
 
-    /// What the pass carries for `shape`.
+    /// A pass probing every block from one, as a ceiling makes it.
+    #[cfg(test)]
+    pub(crate) const fn probed() -> Self {
+        Self { probes: true, carried: Mutex::new([None, None]) }
+    }
+
+    /// Whether the pass probes: its count a ceiling.
+    pub(crate) fn probes(&self) -> bool {
+        self.probes
+    }
+
+    /// What the pass carries for `shape`: one alone before any is probed.
     fn carried(&self, shape: Shape) -> Ladder {
-        self.carried.lock().unwrap_or_else(PoisonError::into_inner)[shape.carry()].clone()
+        let carried = self.carried.lock().unwrap_or_else(PoisonError::into_inner);
+        carried[shape.carry()].clone().unwrap_or_else(Ladder::new)
     }
 
     /// Carry `kept` for `shape`'s next block.
     fn carry(&self, shape: Shape, kept: &Ladder) {
-        self.carried.lock().unwrap_or_else(PoisonError::into_inner)[shape.carry()].clone_from(kept);
+        let mut carried = self.carried.lock().unwrap_or_else(PoisonError::into_inner);
+        match &mut carried[shape.carry()] {
+            Some(ladder) => ladder.clone_from(kept),
+            slot => *slot = Some(kept.clone()),
+        }
+    }
+
+    /// **The width the pass settled at for `shape`**, which its closing
+    /// status says: the top of the ladder it carries, `None` where it probed
+    /// no window of that shape, a fixed pass probing none.
+    pub(crate) fn settled(&self, shape: Shape) -> Option<usize> {
+        let carried = self.carried.lock().unwrap_or_else(PoisonError::into_inner);
+        carried[shape.carry()].as_ref().map(Ladder::width)
     }
 
     /// A pass under `arrangement`: probed where its count is a ceiling

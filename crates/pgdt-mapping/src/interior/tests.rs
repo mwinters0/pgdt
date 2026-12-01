@@ -764,7 +764,7 @@ async fn a_budget_affording_fewer_readers_than_asked_for_answers_a_shortfall() {
     .await
     .unwrap();
     assert_eq!(
-        got.shortfall,
+        got.report.shortfall,
         Some(Shortfall {
             asked: 4,
             delivered: 2,
@@ -774,6 +774,45 @@ async fn a_budget_affording_fewer_readers_than_asked_for_answers_a_shortfall() {
             would_hold_bytes: Some(8 * 4),
         }),
     );
+}
+
+/// **A probed pass's ceiling is what the cut seats**, said whether or not it
+/// is short of the count asked for, and the shortfall beside it where it is;
+/// a region the cut is not made for and nothing is short of says nothing, as
+/// a fixed pass's silence does (`docs/design/decisions.md`, "D201").
+#[test]
+fn a_probed_pass_reports_the_ceiling_its_cut_seats() {
+    let path = fixture(16, "types", "default");
+    let file = std::fs::read(&path).unwrap();
+    let size = file.len() as u64;
+    let block = &reference(&file)[0];
+    let source = LocalFileSource::open(&path).unwrap();
+    let (ledger, cancel) = (Ledger::unlimited(), CancellationToken::new());
+    let probed = width::Width::probed();
+    let report = |options: &ScanOptions| {
+        let ctx = ReadContext { width: &probed, ..reads(&source, options, &ledger, &cancel, size) };
+        arrange(&ctx, block.data_offset)
+    };
+
+    let (arrangement, got) = report(&scheduled(&source, 4));
+    assert_eq!(arrangement.map(|arrangement| arrangement.workers), Some(4));
+    assert_eq!(got, ArrangementReport { shortfall: None, ceiling: Some(4) });
+
+    // Four asked for, two afforded: the ceiling is the two.
+    let short = ScanOptions { parallelism: Parallelism::workers(4, 16), ..scheduled(&source, 4) };
+    let (_, got) = report(&short);
+    assert_eq!(got.ceiling, Some(2));
+    assert_eq!(got.shortfall.map(|shortfall| shortfall.delivered), Some(2));
+
+    // One asked for: nothing to probe, nothing short.
+    let (arrangement, got) = report(&scheduled(&source, 1));
+    assert!(arrangement.is_none());
+    assert_eq!(got, ArrangementReport::default());
+
+    // A fixed pass says no ceiling at the same cut.
+    let options = scheduled(&source, 4);
+    let (_, got) = arrange(&reads(&source, &options, &ledger, &cancel, size), block.data_offset);
+    assert_eq!(got, ArrangementReport::default());
 }
 
 /// **Silence is the claim that the announced count was dispatched**, so the
@@ -802,7 +841,7 @@ async fn an_arrangement_that_delivers_what_was_asked_answers_no_shortfall() {
     .await
     .unwrap();
     assert_eq!(got.scan, RegionScan::Declined, "one job is the serial path");
-    assert_eq!(got.shortfall, None, "one reader asked for is one reader delivered");
+    assert_eq!(got.report.shortfall, None, "one reader asked for is one reader delivered");
 
     // A shipped chunk's charge against a file of kilobytes: declined by
     // the floor, a fact about where the leader stands and not about the
@@ -824,7 +863,7 @@ async fn an_arrangement_that_delivers_what_was_asked_answers_no_shortfall() {
     .await
     .unwrap();
     assert_eq!(got.scan, RegionScan::Declined);
-    assert_eq!(got.shortfall, None, "a region too small to cut is not a shortfall");
+    assert_eq!(got.report.shortfall, None, "a region too small to cut is not a shortfall");
 }
 
 /// **Only the leader may say a block is unterminated**, the other half of

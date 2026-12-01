@@ -258,10 +258,10 @@ impl ColdPass<'_> {
             "table mapped at the metadata level: reading its rows again for this query's census",
         );
         announce_read_loop(self.source, self.scan.read, self.scan.parallelism);
-        let mut shortfall_reported = false;
+        let mut arrangement_reported = false;
         for at in lacking {
             let path = self.mode.path();
-            let reported = &mut shortfall_reported;
+            let reported = &mut arrangement_reported;
             let census = Reread::Censuses;
             let record = reread_rows(read, path, metadata, database, &blocks[at], census, reported);
             let Some(record) = record.await? else {

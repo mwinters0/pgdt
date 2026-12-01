@@ -19,7 +19,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::context::PassContext;
 use crate::interior::run::{RunRegion, RunScan, scan_run};
-use crate::interior::{Region, RegionOutcome, RegionScan, arrange, report_shortfall, scan_region};
+use crate::interior::width::{Shape, Width};
+use crate::interior::{
+    ArrangementReport, Region, RegionOutcome, RegionScan, arrange, report_arrangement, scan_region,
+};
 use crate::open::{OpenRun, Pass, Policy, open as open_block, open_run, run_group_size};
 
 mod save;
@@ -285,9 +288,9 @@ pub async fn map_forward(
     // `target_settled` would count: see the `CopyEnd` and `RunEnd` arms and
     // the `CopyStart` arm's closed region, its readers.
     let mut open_block_targets = false;
-    // Whether `scan started`'s `jobs=` has already been corrected for this
-    // scan — see [`report_shortfall`], its only reader and writer.
-    let mut shortfall_reported = false;
+    // Whether `scan arrangement` has been said for this scan — see
+    // [`report_arrangement`], its only reader and writer.
+    let mut arrangement_reported = false;
     // The open `COPY` block's header and what records its rows, from its
     // `CopyStart` to its `CopyEnd`.
     let mut open: Option<(BlockHeader, Recorder)> = None;
@@ -378,7 +381,10 @@ pub async fn map_forward(
                     // observed, as a declined one does the rows this loop
                     // hands on.
                     let outcome = match opened.offers_interior {
-                        false => RegionOutcome { scan: RegionScan::Declined, shortfall: None },
+                        false => RegionOutcome {
+                            scan: RegionScan::Declined,
+                            report: ArrangementReport::default(),
+                        },
                         true => {
                             // The line this loop drew for lies before the
                             // block and is scanned: kept while it waits on
@@ -394,7 +400,7 @@ pub async fn map_forward(
                             scan_region(&ctx.read, region).await?
                         }
                     };
-                    report_shortfall(&mut shortfall_reported, outcome.shortfall);
+                    report_arrangement(&mut arrangement_reported, outcome.report);
                     match outcome.scan {
                         RegionScan::Closed(end) => {
                             // The serial scanner stands at the block's
@@ -432,11 +438,7 @@ pub async fn map_forward(
                                 BlockClose::Settled => {
                                     // A query stopping at its own target,
                                     // not at EOF.
-                                    tracing::info!(
-                                        bytes = watermark,
-                                        reached_eof = false,
-                                        "scan complete",
-                                    );
+                                    scan_complete(ctx.read.width, watermark, false);
                                     return Ok(MapStop::Reached);
                                 }
                                 BlockClose::Interrupted => return Ok(MapStop::Interrupted),
@@ -486,11 +488,7 @@ pub async fn map_forward(
                     {
                         BlockClose::Continue => {}
                         BlockClose::Settled => {
-                            tracing::info!(
-                                bytes = end_offset,
-                                reached_eof = false,
-                                "scan complete",
-                            );
+                            scan_complete(ctx.read.width, end_offset, false);
                             return Ok(MapStop::Reached);
                         }
                         BlockClose::Interrupted => return Ok(MapStop::Interrupted),
@@ -535,8 +533,8 @@ pub async fn map_forward(
                     if timescaledb::records_rows(&header) || !entry.opens_statement() {
                         continue;
                     }
-                    let (arrangement, shortfall) = arrange(&ctx.read, opened.offset);
-                    report_shortfall(&mut shortfall_reported, shortfall);
+                    let (arrangement, report) = arrange(&ctx.read, opened.offset);
+                    report_arrangement(&mut arrangement_reported, report);
                     let Some(arrangement) = arrangement else { continue };
                     // The line this loop drew for lies before the run, as
                     // before a region.
@@ -576,11 +574,7 @@ pub async fn map_forward(
                             break;
                         }
                         BlockClose::Settled => {
-                            tracing::info!(
-                                bytes = end_offset,
-                                reached_eof = false,
-                                "scan complete",
-                            );
+                            scan_complete(ctx.read.width, end_offset, false);
                             return Ok(MapStop::Reached);
                         }
                         BlockClose::Interrupted => return Ok(MapStop::Interrupted),
@@ -644,11 +638,7 @@ pub async fn map_forward(
                     {
                         BlockClose::Continue => {}
                         BlockClose::Settled => {
-                            tracing::info!(
-                                bytes = end_offset,
-                                reached_eof = false,
-                                "scan complete",
-                            );
+                            scan_complete(ctx.read.width, end_offset, false);
                             return Ok(MapStop::Reached);
                         }
                         BlockClose::Interrupted => return Ok(MapStop::Interrupted),
@@ -704,8 +694,22 @@ pub async fn map_forward(
     // `Ok(MapStop::Reached)`s above: two before the scan, for a map already
     // there or a target it already settles, and four stopping a query at
     // its settled target.
-    tracing::info!(bytes = size, reached_eof = true, "scan complete");
+    scan_complete(ctx.read.width, size, true);
     Ok(MapStop::Reached)
+}
+
+/// **The pass's closing status**: where it stopped, whether that is the
+/// file's end, and, where it probes, the width it settled at for each shape
+/// whose windows it probed — a `COPY` block's as `copy_width=`, an `INSERT`
+/// run's as `insert_width=` (`docs/design/decisions.md`, "D201").
+fn scan_complete(width: &Width, bytes: u64, reached_eof: bool) {
+    tracing::info!(
+        bytes,
+        reached_eof,
+        copy_width = width.settled(Shape::Rows),
+        insert_width = width.settled(Shape::Run),
+        "scan complete",
+    );
 }
 
 /// **Restate `index.metadata` at the first block or run of its database**

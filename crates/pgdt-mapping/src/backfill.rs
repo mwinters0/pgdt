@@ -17,7 +17,7 @@ use pgdt_model::{
 
 use crate::context::{Gathering, PassContext, ReadContext};
 use crate::forward::{SaveThrottle, cancelled_read};
-use crate::interior::{Region, RegionScan, report_shortfall, scan_region};
+use crate::interior::{Region, RegionScan, report_arrangement, scan_region};
 use crate::open::{OpenBlock, Policy, Reread, open};
 use crate::statistics::account::{StatisticsAccount, Term};
 use crate::statistics::density::BlockStatisticsExt;
@@ -128,7 +128,7 @@ pub(crate) async fn backfill_statistics(
         cache_path: ctx.cache.path(),
         gathering,
         loaded,
-        shortfall_reported: false,
+        arrangement_reported: false,
     };
     // **This pass's saves check the watch and do not finish it**, though a
     // map at EOF is complete: every unit it re-reads was compared against its
@@ -297,14 +297,14 @@ pub async fn backfill_one(
         cache_path: None,
         gathering: Gathering { request, account: &account, invalid },
         loaded,
-        shortfall_reported: false,
+        arrangement_reported: false,
     };
     reader.fill(metadata, database, block, plan).await
 }
 
 /// What every re-read of one back-fill shares: what it reads under, the
 /// cache a moved block's refusal names, what it gathers under, which blocks'
-/// statistics it carries as loaded, and the flag [`report_shortfall`] keeps
+/// statistics it carries as loaded, and the flag [`report_arrangement`] keeps
 /// once per pass.
 struct Rereads<'a> {
     read: ReadContext<'a>,
@@ -313,7 +313,7 @@ struct Rereads<'a> {
     /// The blocks whose statistics the gathering's account carries as
     /// [`Term::Loaded`], until a re-read replaces them.
     loaded: HashSet<BlockId>,
-    shortfall_reported: bool,
+    arrangement_reported: bool,
 }
 
 impl Rereads<'_> {
@@ -364,7 +364,7 @@ impl Rereads<'_> {
             Some(plan) => Reread::Gathers(plan, self.gathering),
             None => Reread::Checks(self.gathering),
         };
-        let reported = &mut self.shortfall_reported;
+        let reported = &mut self.arrangement_reported;
         reread_rows(&self.read, self.cache_path, metadata, database, block, reread, reported).await
     }
 
@@ -416,7 +416,7 @@ pub async fn reread_rows(
     database: Option<&str>,
     block: &Block,
     reread: Reread<'_>,
-    shortfall_reported: &mut bool,
+    arrangement_reported: &mut bool,
 ) -> Result<Option<BlockRecord>> {
     let moved = || Error::CachedBlockChanged {
         path: cache_path.map(Path::to_path_buf),
@@ -450,7 +450,7 @@ pub async fn reread_rows(
         Err(e) if cancelled_read(&e, ctx.cancel) => return Ok(None),
         Err(e) => return Err(e),
     };
-    report_shortfall(shortfall_reported, outcome.shortfall);
+    report_arrangement(arrangement_reported, outcome.report);
     let end = match outcome.scan {
         RegionScan::Closed(end) => end,
         RegionScan::Cancelled => return Ok(None),

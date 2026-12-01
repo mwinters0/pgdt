@@ -353,7 +353,8 @@ fn a_rate_is_read_over_the_steady_windows_alone() {
 /// pass's probe answers the climb's width and stores what it kept.
 #[test]
 fn a_block_ending_mid_step_carries_the_width_kept() {
-    let width = Width { probes: true, carried: Mutex::new([doublings(2), doublings(2)]) };
+    let width =
+        Width { probes: true, carried: Mutex::new([Some(doublings(2)), Some(doublings(2))]) };
     let (_dir, source) = one_byte();
     let mut probe = width.probe(&source, 8, Shape::Rows);
     assert_eq!(probe.parked.len(), 6, "the readers above the width parked");
@@ -374,4 +375,25 @@ fn a_block_ending_mid_step_carries_the_width_kept() {
     assert_eq!(probe.width(), 8, "a fixed pass reads at its ceiling");
     assert!(probe.parked.is_empty());
     assert_eq!(probe.window(steady(8, 1.0)), 8);
+}
+
+/// **A pass settles a width for each shape it probed, and none for another**:
+/// what its closing status says. A fixed pass, which probes nothing, settles
+/// none of either however many windows it reads.
+#[test]
+fn a_pass_settles_a_width_for_each_shape_it_probed() {
+    let cpu = |width: usize| 100.0 * width as f64;
+    let width = Width { probes: true, ..Width::fixed() };
+    let (_dir, source) = one_byte();
+    assert_eq!((width.settled(Shape::Rows), width.settled(Shape::Run)), (None, None));
+    assert_eq!(block(&width, &source, Shape::Rows, 4, cpu), vec![1, 2, 4]);
+    assert_eq!(width.settled(Shape::Rows), Some(4));
+    assert_eq!(width.settled(Shape::Run), None, "no run was probed");
+    let device = |width: usize| 100.0 / width as f64;
+    assert_eq!(block(&width, &source, Shape::Run, 4, device), vec![1, 2, 1]);
+    assert_eq!(width.settled(Shape::Run), Some(1), "one, kept, is a width settled");
+
+    let fixed = Width::fixed();
+    block(&fixed, &source, Shape::Rows, 4, cpu);
+    assert_eq!((fixed.settled(Shape::Rows), fixed.settled(Shape::Run)), (None, None));
 }

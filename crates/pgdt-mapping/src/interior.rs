@@ -70,14 +70,24 @@ pub(crate) enum RegionScan {
     Cancelled,
 }
 
-/// What the leader made of one region, and what it delivered short of what
-/// the caller asked for. The second half is here because the two are known at
+/// What the leader made of one region, and what `scan arrangement` says of
+/// its arrangement. The second half is here because the two are known at
 /// the same instant and nowhere else: [`scan_region`] is the only party that
 /// sees the source's advice (`docs/design/decisions.md`, "D64").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RegionOutcome {
     /// What happened to the region.
     pub scan: RegionScan,
+    /// What the arrangement delivered short of what was asked, and a probed
+    /// pass's ceiling.
+    pub report: ArrangementReport,
+}
+
+/// **What `scan arrangement` says of an arrangement** ([`report_arrangement`]):
+/// what it delivered short of what was asked, and, where the pass probes, the
+/// ceiling its width climbs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct ArrangementReport {
     /// What the arrangement delivered, where it delivered less than
     /// [`pgdt_io::Parallelism::jobs`] asked for and the reason will still hold at
     /// the next block. `None` where the full count ran, where one reader was
@@ -85,6 +95,12 @@ pub(crate) struct RegionOutcome {
     /// the source advising it one partition where the file advises more
     /// ([`Shortfall`]).
     pub shortfall: Option<Shortfall>,
+    /// **The readers a probed pass's width may climb to**: the readers the
+    /// budget affords at its count, which no window is read wider than
+    /// (`docs/design/decisions.md`, "D201"). `None` where the pass reads
+    /// every window at its count, or where neither a cut nor a shortfall
+    /// arranged anything, as [`Shortfall`] stays silent there.
+    pub ceiling: Option<usize>,
 }
 
 /// Which rule cut the delivered reader count below the count asked for.
@@ -156,23 +172,38 @@ pub(crate) struct Shortfall {
 /// a query's mapping pass says it here too, its replay's cut falling short
 /// being a `pgdt_query::PlanNote` on a `TableStream`.
 ///
+/// **A probed pass says its ceiling in `jobs=`'s place**, at the first
+/// region it arranges, short or not: its count is the most a window is read
+/// at, not what runs, and the widths it settled at are its `scan complete`'s
+/// (`docs/design/decisions.md`, "D201").
+///
 /// What its silence means is [`Shortfall`]'s. A decline is *not* silent: the
 /// shortfall is computed before it and returned with it, so a region left
 /// serial by the budget or by the source still prints. `flag` keeps one
 /// scan-wide fact from printing once per block, which is also why
 /// [`Shortfall`] reports no reason a later block could answer differently.
-pub(crate) fn report_shortfall(flag: &mut bool, shortfall: Option<Shortfall>) {
-    let Some(shortfall) = shortfall.filter(|_| !*flag) else {
+pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
+    if *flag {
         return;
-    };
+    }
+    match report {
+        ArrangementReport { ceiling: Some(ceiling), shortfall } => tracing::info!(
+            ceiling,
+            asked = shortfall.map(|shortfall| shortfall.asked),
+            bound_by = shortfall.map(|shortfall| shortfall.bound_by.as_str()),
+            would_hold_bytes = shortfall.and_then(|shortfall| shortfall.would_hold_bytes),
+            "scan arrangement",
+        ),
+        ArrangementReport { ceiling: None, shortfall: Some(shortfall) } => tracing::info!(
+            jobs = shortfall.delivered,
+            asked = shortfall.asked,
+            bound_by = shortfall.bound_by.as_str(),
+            would_hold_bytes = shortfall.would_hold_bytes,
+            "scan arrangement",
+        ),
+        ArrangementReport { ceiling: None, shortfall: None } => return,
+    }
     *flag = true;
-    tracing::info!(
-        jobs = shortfall.delivered,
-        asked = shortfall.asked,
-        bound_by = shortfall.bound_by.as_str(),
-        would_hold_bytes = shortfall.would_hold_bytes,
-        "scan arrangement",
-    );
 }
 
 /// Scan the interior of the `COPY` block `region` opens with concurrent fused
@@ -241,9 +272,9 @@ pub(crate) async fn scan_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
 ) -> Result<RegionOutcome> {
-    let (arrangement, shortfall) = arrange(ctx, region.data_offset);
+    let (arrangement, report) = arrange(ctx, region.data_offset);
     let Some(arrangement) = arrangement else {
-        return Ok(RegionOutcome { scan: RegionScan::Declined, shortfall });
+        return Ok(RegionOutcome { scan: RegionScan::Declined, report });
     };
     let header_offset = region.header_offset;
     let scanned = granting_wait(ctx, run_region(ctx, region, &arrangement)).await;
@@ -263,7 +294,7 @@ pub(crate) async fn scan_region(
         // `Scanner` does.
         None => return Err(Error::UnterminatedCopyBlock { header_offset }),
     };
-    Ok(RegionOutcome { scan, shortfall })
+    Ok(RegionOutcome { scan, report })
 }
 
 /// **How the leader cuts what it is offered from `data_offset` on**, a
@@ -277,13 +308,25 @@ pub(crate) struct Arrangement {
 }
 
 /// **Whether the leader cuts what it is offered from `data_offset` on**,
-/// and how ([`Arrangement`]), with what the arrangement delivers short of
-/// what was asked ([`Shortfall`]) — `None` where the region is left to the
+/// and how ([`Arrangement`]), with what `scan arrangement` says of it
+/// ([`ArrangementReport`]) — `None` where the region is left to the
 /// serial scanner, its rules [`scan_region`]'s.
 pub(crate) fn arrange(
     ctx: &ReadContext<'_>,
     data_offset: u64,
-) -> (Option<Arrangement>, Option<Shortfall>) {
+) -> (Option<Arrangement>, ArrangementReport) {
+    let (arrangement, shortfall) = arranged(ctx, data_offset);
+    // The readers a window may be read at: what the cut seats, or, declined,
+    // what the shortfall delivers.
+    let ceiling = (arrangement.as_ref().map(|arrangement| arrangement.workers))
+        .or(shortfall.map(|shortfall| shortfall.delivered))
+        .filter(|_| ctx.width.probes());
+    (arrangement, ArrangementReport { shortfall, ceiling })
+}
+
+/// [`arrange`]'s cut, and what it delivers short of what was asked
+/// ([`Shortfall`]).
+fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Option<Shortfall>) {
     let (source, options) = (ctx.source, &ctx.scan);
     let Some(size) = ctx.extent.exact() else {
         let shortfall = (options.parallelism.jobs() > 1).then(|| Shortfall {

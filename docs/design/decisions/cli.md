@@ -29,8 +29,9 @@ reads. The flags and the limit are announced before the open, the arrangement af
 footers first; the limit is read once, so the limit announced is the one carved. Status goes to one stderr subscriber,
 no terminal detection; its durations are no figures. An index build is announced by its source: at `info` where its cost
 is the scan's own (a local walk; a gzip first pass, saying why the scan is one reader), at `warn` before a cost beyond
-it (a fetched `.xz` walk). Rejected: the first pass's reason in the arrangement's lines (codec knowledge in the
-arrangement).
+it (a fetched `.xz` walk). A probed pass says its ceiling on `scan arrangement`, short or not, never as `jobs=`, and
+each shape's settled width on `scan complete` (D201). Rejected: the first pass's reason in the arrangement's lines (codec
+knowledge in the arrangement).
 
 ### D66 Output of what `pg_dump` writes is byte-identical whether typing is on or off, but for a value its type cannot hold or an `escape` `bytea`
 Every value renders back to its `*_out` text, which is what `pg_dump` wrote — a hand-written spelling `*_out` never

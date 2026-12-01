@@ -185,9 +185,10 @@ def parse_resolution(text: str) -> dict[str, str]:
     return {"resolved_jobs": match.group(1), "resolved_budget": match.group(2)}
 
 #: The interior split's shortfall, off its `scan arrangement` line
-#: (`pgdt_mapping`'s `interior.rs`, `report_shortfall`): the readers the
+#: (`pgdt_mapping`'s `interior.rs`, `report_arrangement`): the readers the
 #: leader runs and the count asked for, printed once a pass and only where
-#: the two differ.
+#: the two differ. A pass probing a ceiling says `ceiling=` in `jobs=`'s
+#: place, short or not, which this does not read: every shape states `--jobs`.
 SCAN_ARRANGEMENT_RE = re.compile(r"\bscan arrangement jobs=(\d+) asked=(\d+)\b")
 
 

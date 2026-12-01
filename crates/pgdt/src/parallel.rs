@@ -28,7 +28,9 @@ pub(crate) struct ParallelArgs {
     /// to the number of readers the memory allowance can pay for, where that is
     /// fewer, whether that allowance was discovered or stated with `--memory`,
     /// or is the library's default where no available memory can be read.
-    /// A count stated here is never lowered that way.
+    /// A count stated here is never lowered that way. A `parse` that reads
+    /// wider by trying says on stderr the most it may read at and the
+    /// widths it settled at.
     ///
     /// **It states what is asked for, not what is delivered.** Some input
     /// shapes admit no parallelism whatever this says, among them a `.xz` file

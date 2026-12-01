@@ -973,7 +973,8 @@ Off the SATA SSD and the NVMe drive we have measured, four workers read such a
 dump well over one and a half times as fast as one, and from a RAM disk
 eight read it about six times as fast; off a hard disk one worker already reads
 at the disk's speed and four are slower. Left unstated, `parse` finds which
-of these it is reading from by trying. An `.xz` dump on disk takes the CPUs this process was
+of these it is reading from by trying, and says what it found (below, at `scan
+arrangement`). An `.xz` dump on disk takes the CPUs this process was
 given — the machine's cores, or fewer where a container quota says so, since
 decompression is the part of the work that more cores finish sooner, from four
 of them up: two workers read a compressed dump no faster than one — and fewer
@@ -1008,7 +1009,9 @@ count that was resolved (below, "Status on stderr"), which is where to look if
 you want to know what a flagless run chose — and where the budget or the file
 then delivers fewer readers than that, a `scan arrangement` line beneath it
 says so and says what would buy them back. The ceiling on a plain file, below,
-is one of those, and says `bound_by="budget"`.
+is one of those, and says `bound_by="budget"`. A plain file's `parse` with no
+`--jobs` says on that line how wide it may read, and on its `scan complete`
+how wide it settled.
 
 For `query` it cuts the row reading up: the parts of the file holding the rows
 you asked for are split into at most this many pieces and printed back in the
@@ -1120,8 +1123,9 @@ a single block has no seam to split at — the warning above says so when you hi
 it.
 
 An `INSERT` run — a dump taken with `pg_dump --inserts` — is split at whatever
-count is in force, as a `COPY` block's rows are, so on a plain file only once
-`--jobs` is stated above one. It is not split from its first byte: `parse`
+count is in force, as a `COPY` block's rows are: on a plain file with no
+`--jobs`, as wide as `parse` finds pays, its `COPY` blocks and its runs each
+settling at their own width. It is not split from its first byte: `parse`
 reads the run alone until one of its statements has shown the layout its rows
 are written in, then hands the rest out a few pieces at a time, each started at
 the first line past its cut that opens a statement or a row, and a piece that
@@ -1326,6 +1330,26 @@ above). On a dump of many small tables every reader you asked for does run,
 and reading past the end of each small block is what most of them spend their
 time on, so the scan is slower than `--jobs 1` with nothing printed to say so.
 See `--jobs` above.
+
+**A `parse` of a plain file with no `--jobs` prints this line at the first
+block it splits, whether or not anything was cut**, because its count is not
+what runs: it is the most the scan may widen to, and the scan starts each kind
+of data on one worker and reads wider only where that is measurably faster
+(above, `--jobs`). So the line says `ceiling=` where a stated count's says
+`jobs=` — the readers the budget affords at that count, followed by `asked=`
+and `bound_by=` as above where the budget affords fewer than asked — and the
+pass's `scan complete` says how wide it settled, `copy_width=` over the dump's
+`COPY` blocks and `insert_width=` over its `INSERT` runs, each only where the
+scan split one:
+
+```
+2026-07-23T14:03:36.912771904Z  INFO scan arrangement ceiling=12
+2026-07-23T14:21:09.380114627Z  INFO scan complete bytes=52613349376 reached_eof=true copy_width=1 insert_width=4
+```
+
+Each width is the one the scan had kept for that kind of data by its end,
+carried from block to block, which a next block of it would start at; a step
+wider or narrower tried on the way there and not kept is not reported.
 
 A query's mapping pass may print `scan complete` at the offset it stopped
 rather than the file's end, once its target table is settled (`reached_eof=false`). Running `parse` against a file

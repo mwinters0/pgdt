@@ -66,7 +66,7 @@ async fn gathered_at(
             invalid: PostgresInvalidValues::Default,
         },
         loaded: HashSet::new(),
-        shortfall_reported: false,
+        arrangement_reported: false,
     };
     let reread = reader.reread(metadata, database, block, Some(plan)).await.unwrap();
     let record = reread.expect("nothing fires the token");

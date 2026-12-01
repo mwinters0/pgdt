@@ -159,7 +159,7 @@ holds each row's contract.
 - [x] **8.15.5** The climb's step down and its carry: a block's step narrower the width its kept one was set against, half it after a step past the margin and a quarter after a pass-through, kept at no loss, so no width a pass holds is lost to one noisy read; the pass carrying that pair for a `COPY` block apart from a run's (`Kept`, D201); held by tests over a curve whose two steps each gain under the margin, a pass of many blocks keeping the width a pass-through reached, and a dump mixing the shapes entering each block at its own shape's — [notes](../design/roadmap-P8.15.5-step-down-notes.md)
 - [x] **8.15.6** The climb's ladder: a shape's carry every width its climbs kept, each standing on the one it beat, a width kept wider pushed and a step narrower the rung under the width entered at, popped to where kept at no loss, so every width a pass holds beats its step down past the margin; a block entered at the widest rung under its ceiling, rungs above it dropped, the ceiling its step wider (`Ladder`, D201 rewritten); held by tests over a pass whose step narrower is kept and whose next block's step down is the rung that width beat, not half it, and a ceiling falling under the ladder's top — [notes](../design/roadmap-P8.15.6-ladder-notes.md)
 - [x] **8.15.4** What a parse that states no `--jobs` reads a block at, narrowing `KD9` to a run's cost a byte: a plain source recommending a ceiling, the CPU quota, a second shape of a source's recommendation (`Recommendation`) that `ArrangementRequest::of` asks as `Jobs::Ceiling` where no count is stated, so a parse's mapping pass probes up to what the budget affords at it (D201); a compressed source keeping D2's count, and a query's replay the floor (`ArrangementRequest::planned`), at `pgdt query` and the provider, whose replay never asks the source (`KD112`); D2 rewritten — [notes](../design/roadmap-P8.15.4-ceiling-notes.md)
-- [ ] **8.15.3** A parse saying what the probe chose: the ceiling on its `scan arrangement` line, the widths settled in its closing status, and the manual's and `--jobs` help's account of an unstated `--jobs` over a plain file (the P8 spec's row 15)
+- [x] **8.15.3** A parse saying what the probe chose: the ceiling on its `scan arrangement` line (`ceiling=`, at the first region a probed pass arranges, short or not), the widths settled in its closing status (`scan complete`'s `copy_width=` and `insert_width=`, `Width::settled`), and the manual's and `--jobs` help's account of an unstated `--jobs` over a plain file (the P8 spec's row 15; D64) — [notes](../design/roadmap-P8.15.3-probe-status-notes.md)
 - [ ] **8.20** An unstated `--jobs` read on every device: `parallel-scan-throughput` given a row stating no `--jobs` in every `parse` column, warm and cold on the NVMe, the SATA SSD and the HDD, each cell held to its column's best stated row, `KD9`'s narrowing read off it; on the maintainer's quiet machine
 
 ## Not started
@@ -192,3 +192,13 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
+- **`8.15.3`'s reporting sits in `pgdt-mapping`, where the P8 spec's "Where
+  it lives" puts it in `pgdt`'s `parallel.rs`.** The call: `scan arrangement`
+  and `scan complete` were already the mapping pass's own events, emitted in
+  `interior.rs` and `forward.rs`, and a cold `query`'s pass reaches them
+  through `map_forward` with no `pgdt` frame in between, so the ceiling and
+  the settled widths are said there (`report_arrangement`, `scan_complete`).
+  Reconsidering means either amending the spec's placement to match, or
+  moving both lines out of the library: `map_file` and `Dump`'s settle
+  handing the ceiling and the widths back, and `pgdt` printing them for
+  `parse` and `query` alike, the library then emitting neither.
