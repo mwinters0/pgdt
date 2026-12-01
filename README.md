@@ -128,6 +128,34 @@ For more SQL, see:
 - Upstream's [`datafusion-cli` docs](https://datafusion.apache.org/user-guide/cli/index.html)
 - The [Datafusion SQL reference](https://datafusion.apache.org/user-guide/sql/index.html)
 
+### With Docker
+
+The same commands run from our [container image](docs/manual/installing.md#container-image),
+macOS included (Docker Desktop, Apple Silicon or Intel). Mount the directory
+holding your dump at `/data` and run as yourself, since `pgdt` writes its cache
+beside the dump:
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" \
+  ghcr.io/mwinters0/pgdt:0.4 parse --source=mydump.xz
+```
+
+To keep the commands above unchanged, define `pgdt` as a shell function (bash
+or zsh). It adds `-t` only at a terminal, so `pgdt sql` gets its prompt and
+`pgdt info --json | jq` gets clean output:
+
+```sh
+pgdt() {
+  local tty=; [ -t 0 ] && [ -t 1 ] && tty=-t
+  docker run --rm -i $tty --user "$(id -u):$(id -g)" -v "$PWD:/data" \
+    ghcr.io/mwinters0/pgdt:0.4 "$@"
+}
+```
+
+Paths are the container's: name a dump relative to the current directory, in
+or below it, and have `COPY … TO` write under `/data` (`'/data/events_parquet'`),
+since anything written elsewhere goes with the container.
+
 ## Status
 ⚠️ **Functional, with extensive tests, but still early development.**  No stability guarantees for
 our API, CLI, or data until we reach v1.0.
