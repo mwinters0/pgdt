@@ -112,7 +112,7 @@ Otherwise, this bash snippet will download it to `$PWD`:
         date_part('month', event_ts) AS month
       FROM mydump.public.events
     )
-    TO '/tmp/events_parquet'
+    TO 'events_parquet'
     STORED AS PARQUET
     PARTITIONED BY (year, month)
     OPTIONS (
