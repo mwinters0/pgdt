@@ -489,6 +489,8 @@ class DatedEntryTests(unittest.TestCase):
             ("docs/status/history/2026-08-24.md", "2026-08-24"): True,
             ("docs/status/history/README.md", "2026-08-25"): True,
             ("docs/design/architecture.md", "2026-08-25"): True,
+            # Frozen: never edited, so never repaired.
+            ("docs/design/historical/initial.md", "2026-08-25"): False,
             # Not a dated entry, so not exempt -- the shape is the rule.
             ("docs/status/history/notes.md", "2026-08-25"): True,
         }

@@ -36,8 +36,8 @@ can state `Exact` (a seekable file's frame index, a frame that states its size).
 
 ## The seekable-xz crate is xz-only on purpose, and generalizing it was rejected
 
-**Fact.** The external crate the `.xz` source reads through
-(`$XZ_SEEK_SOURCE_DIR/docs/design/historical/initial.md`) puts
+**Fact.** The requirements of `pgdt-xz-seek`, the crate the `.xz` source reads
+through ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)), put
 gzip and zstd explicitly out of scope. The reason is the entry above: the exact
 uncompressed size from the container's own footer is load-bearing in that
 crate's interface (its R3), and a crate that treats three codecs as one shape
@@ -113,7 +113,7 @@ would report it: its inner fault line is exactly this constant.
 ## A source's own file index is unbilled and grows with the input, and that was decided rather than overlooked
 
 **Fact.** The local compressed source holds an `.xz` file's seek table — one 80 B entry a stream, one 32 B a
-block — shared with the `xz_seek::Reader` that built it, and no charge bills it:
+block — shared with the `pgdt_xz_seek::Reader` that built it, and no charge bills it:
 3.33 MiB held on koji's 31,150-stream download against 4.11 KiB on the
 3 GiB fixtures `MEMORY_UNPOOLED_BOUND` was read off. It is the only unbilled
 term in the account that grows with the *input* rather than with the reader

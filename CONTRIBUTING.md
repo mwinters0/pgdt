@@ -140,7 +140,6 @@ TIMESCALEDB_SOURCE_DIR = "/path/to/timescaledb"
 |---|---|---|
 | `POSTGRES_13_SOURCE_DIR` … `POSTGRES_19_SOURCE_DIR` | a Postgres source tree of that major, at the minor `scripts/generate_fixtures.py`'s `ROUTINE_VERSIONS` pins there (19, which it does not pin yet: the newest release) | `emitter_register.py --extract`; the `Re-verify` commands in `docs/design/postgres-invariants.md` and `postgres-major-differences.md` |
 | `TIMESCALEDB_SOURCE_DIR` | a TimescaleDB clone holding every release tag | the sources `docs/design/timescaledb-invariants.md` cites |
-| `XZ_SEEK_SOURCE_DIR` | the `xz-seek` git checkout `vendor/xz-seek/` is synced from | `vendor_xz_seek.py` |
 
 None is needed to build, test or run `mise run check`. A script that needs one
 stops and names it; one that can do part of its work without it — `emitter_register.py
@@ -151,7 +150,7 @@ A checkout read at a version gets one variable a version rather than a root
 with a layout assumed under it. A new variable is added to
 `scripts/source_dirs.py`'s `REGISTER` and to this table together, which
 `scripts/test_source_dirs.py` holds, along with every `*_SOURCE_DIR` a
-checked-in file names.
+checked-in file names but a dated history entry or a phase doc.
 
 ### Measurement locations
 

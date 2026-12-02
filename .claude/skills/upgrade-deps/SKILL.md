@@ -5,10 +5,8 @@ description: Upgrade a dependency — DataFusion, arrow, chrono, any crate pin, 
 
 **Invoke the `process` skill first**: an upgrade is out-of-band work under its
 admission rule unless it changes a decision, and what it strikes is struck by
-the rules there. `vendor/xz-seek` is not upgraded here —
-`scripts/vendor_xz_seek.py` governs it, reading `$XZ_SEEK_SOURCE_DIR`. **Invoke the
-`upstream-issue` skill too**: it holds the register's rules, which step 5
-applies.
+the rules there. **Invoke the `upstream-issue` skill too**: it holds the
+register's rules, which step 5 applies.
 
 ## Upgrading
 

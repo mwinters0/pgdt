@@ -1597,3 +1597,17 @@ which is what makes the difference worth minding at the moment one is found.
   table with one column opted in against every column, read as a gate for that
   choice, never subtracted to price the census. It is also a user's lever on the
   statistics volume P23 bounds.
+
+- **The `xz-seek` CLI addressing a tar member by name.** `xz-seek FILE START
+  [STOP]` with a member path, the range relative to the member's bytes, and a
+  member index persisted beside the seek table in the sidecar. Three things
+  are settled ahead of it: `-t` and `-l` are `xz`'s `--test` and `--list`, so
+  under the flags-follow-`xz` rule ([`decisions.md`](decisions.md), "D259")
+  the member path takes another letter or none; the positional arity is fixed
+  at three, so the path arrives as an option with a value and never competes
+  with `STOP`, and a mode taking no range refuses one rather than ignoring it;
+  and the sidecar is the CLI's flat envelope (same file, "D262"), so a member
+  index is one more top-level key and a version bump, an old reader erroring
+  on it and a present but unusable index never silently re-walked. A member
+  index is per member, so its JSON cost is its own arithmetic, not the seek
+  table's. Its oracle is `tar -x`, not `xz -dc`.

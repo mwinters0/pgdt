@@ -4,15 +4,17 @@ Part of the decision register, [`../decisions.md`](../decisions.md), whose rules
 register"; an entry is cited by its `D<k>` against that index. Reading a dump through a compression layer, and
 remembering what a scan found: recognition, the `.xz` and gzip sources and their seek structures, the first pass that
 gives a gzip file one, and the cache file — its identity checks, what it persists and when it is refused. `pgdt-io`'s
-`source/compressed`, `pgdt-gzip-seek`, the vendored `xz-seek` and `pgdt-dump`'s `cache`.
+`source/compressed` and its use of `pgdt-xz-seek`, `pgdt-gzip-seek`, and `pgdt-dump`'s `cache`.
 
-### D14 Recognition sniffs content; `xz-seek` is a vendored read-only copy
+### D14 Recognition sniffs content; the `.xz` layer is a leaf crate of ours, changed where it falls short
 Recognition compares a file's first bytes with each format's magic, never its name, outside the source trait, told them
 by `Origin`'s one probe (`CompressedFileSource::open`, opened alone, reads its own), which also answers D20's stored
-size, so nothing settled before a source exists assumes a local file. Rejected: extension dispatch. `xz-seek` is a
-vendored read-only copy (`scripts/vendor_xz_seek.py`): a defect or a missing seam is fixed upstream and re-synced, never
-patched or bridged here, as its sans-IO walk and block handle were for a fetched source. Rejected: a path dependency,
-failing `cargo check` without the sibling checkout.
+size, so nothing settled before a source exists assumes a local file. Rejected: extension dispatch. `pgdt-xz-seek` is a
+member beneath `pgdt-io`, kept extractable (`roadmap.md`, "A leaf crate stays extractable"): a defect or a missing seam
+is fixed in it, never bridged in `pgdt-io`, as its sans-IO walk and block handle were for a fetched source. Rejected: a
+vendored copy of a repository of its own, a shape this architecture conforms to rather than one it owns, and outside
+what the seams tooling reads; a path dependency on a sibling checkout, failing `cargo check` without it. Code:
+`crates/pgdt-xz-seek/`; its own decisions are "The `.xz` addressing layer".
 
 ### D15 A read decodes whole blocks and retains them; reading one in pieces is the fallback
 A read decodes whole units and retains them, LRU, where the caller's budget affords one reader and the retention list
@@ -171,13 +173,13 @@ Reopens: `gzip-first-pass` reading a default count no faster than before it. Cod
 `a_runtime_shuts_down_at_once_with_a_pass_left_unretired`, `gzip-first-pass`.
 
 ### D127 `pgdt-gzip-seek` is a leaf crate of this workspace: a gzip index of our own over a bought inflater
-A container's positioned read names no `pg_dump`, so it is a crate below `pgdt-io`, as `xz-seek` is, its size contract
-its own: open until a pass ends, where xz's footer states it. It is built here beside the codec trait it serves until
-the maintainer splits it into a repo of its own, vendored as `xz-seek` is (D14); its first pass is held to zlib-ng's
-serial inflate. Rejected: `rapidgzip`, which holds every window resident in each reader, checks no unit, reads a
-truncated file as whole, cuts its index by a chunk its thread count moves, runs a pool of its own (D1, D12) and fails a
-release link; `rusty-rapidgzip`, a whole-file decoder with no index; a module of `pgdt-io`; a repo of its own from the
-start. Code: `crates/pgdt-gzip-seek/`. Evidence: `inflate-throughput`, `gzseek-backend`.
+A container's positioned read names no `pg_dump`, so it is a crate below `pgdt-io`, as `pgdt-xz-seek` is, its size
+contract its own: open until a pass ends, where xz's footer states it. It is a leaf of this workspace beside the codec
+trait it serves, kept extractable as `pgdt-xz-seek` is (D14); its first pass is held to zlib-ng's serial inflate.
+Rejected: `rapidgzip`, which holds every window resident in each reader, checks no unit, reads a truncated file as
+whole, cuts its index by a chunk its thread count moves, runs a pool of its own (D1, D12) and fails a release link;
+`rusty-rapidgzip`, a whole-file decoder with no index; a module of `pgdt-io`; a repo of its own from the start. Code:
+`crates/pgdt-gzip-seek/`. Evidence: `inflate-throughput`, `gzseek-backend`.
 
 ### D128 A gzip index is one checkpoint list, the first full pass's by-product, each unit checked by its own CRC-32
 A checkpoint is a plaintext offset, a bit and a window, empty at a member start, so a single member, concatenated

@@ -43,7 +43,7 @@ are `docs/process.md`, "The decision register".
 
 ## The compressed source and the cache
 [`decisions/compressed.md`](decisions/compressed.md)
-- **D14** Recognition sniffs content; `xz-seek` is a vendored read-only copy
+- **D14** Recognition sniffs content; the `.xz` layer is a leaf crate of ours, changed where it falls short
 - **D15** A read decodes whole blocks and retains them; reading one in pieces is the fallback
 - **D18** The seek table is persisted and identity is three-state
 - **D19** A budget decline is a `PlanNote`; a non-seekable file is warned, not refused

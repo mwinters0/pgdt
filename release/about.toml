@@ -6,9 +6,8 @@
 # are made at a `Cargo.lock` change (`upgrade-deps`) and at `/release`'s
 # rehearsal, a dependency moving being every way they break.
 #
-# `private = { ignore = true }` is left off: it keys on `publish = false`,
-# which `vendor/xz-seek` declares too, so `release.py` drops the workspace
-# members itself.
+# `private = { ignore = true }` is left off: `release.py` drops the workspace
+# members itself (`workspace_crates`), from the metadata naming what is ours.
 #
 # **The allow-list.** A licence below is accepted for every crate; one accepted
 # for a single crate is in that crate's table, so a second crate under it stops

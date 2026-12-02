@@ -93,7 +93,7 @@ The `.xz` addressing layer moves into the workspace
 - [x] **48.1** The decisions harvested: `D1`–`D71` and the roadmap's "Standing decisions" read blind against `vendor/xz-seek/src/`, mapped to `D212` onward, folded or struck; notes only ([notes](../design/roadmap-P48.1-decisions-harvest-notes.md))
 - [x] **48.2** The rest of the record harvested: `xzI1`–`xzI26` read blind and kept as `XZ<n>`, the eight live `KD<k>`s and four found by the reads mapped above the watermark, `F1`, `F2`, `F4` named and `F0`, `F3`, `F5` retired, `P5` split; notes only ([notes](../design/roadmap-P48.2-record-harvest-notes.md))
 - [x] **48.3** The move: four flat crates, the registers' entries and every retagged comment and marker in one change; `vendor/` gone; the unsafe-free build linted and its suite run by the round's `tested` check ([notes](../design/roadmap-P48.3-the-move-notes.md))
-- [ ] **48.4** The external framing retired from the prose, `initial.md` imported frozen, the READMEs
+- [x] **48.4** The external framing retired from the prose, `initial.md` imported frozen, the READMEs ([notes](../design/roadmap-P48.4-external-framing-notes.md))
 - [ ] **48.5** The figures ported into `measure.py`
 - [ ] **48.7** `pgdt-xz-seek`'s modules one-way: a seams round designs its tree and cuts the thirteen-module cycle out of `OWED`; runs before 48.6
 - [ ] **48.6** The figures taken
@@ -130,3 +130,15 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **Two checks no longer read a record of what was** (48.4). `test_source_dirs`
+  held every `*_SOURCE_DIR` in any checked-in file to the register, and the P48
+  spec, which may not be edited to match, names the `xz-seek` checkout's
+  variable as one it retires; it now skips dated history entries and every
+  `roadmap-P<k>-…` doc. `citations.py` read the imported
+  `historical/xz-seek-initial.md`, whose first lines cite a section of its own
+  tree's `process.md` that ours lacks; it now skips `docs/design/historical/` as it skips
+  a closed dated entry, frozen meaning never repaired. The alternative to each
+  was editing the record: the spec, or a frozen document on import.
+  Reconsidering means choosing one of those, or narrowing the exemption — the
+  first skips inboxes too, which a command could someday cite a variable from.

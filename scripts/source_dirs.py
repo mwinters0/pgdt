@@ -12,7 +12,8 @@ assumed either.
 This module is the register: `REGISTER` is every variable, and
 `CONTRIBUTING.md`, "Source checkouts", lists the same ones for a reader.
 `test_source_dirs` holds the two together, and holds every `*_SOURCE_DIR` a
-checked-in file names to the register.
+checked-in file names to the register, but a dated entry's and a phase doc's,
+which record a retired variable as it stood.
 
 A script resolves one through `require`, which stops it with the variable and
 the remedy named, or `available`, for a source the script can do without: it
@@ -76,16 +77,9 @@ TIMESCALEDB = SourceDir(
     "timescaledb-invariants.md's Re-verify",
 )
 
-XZ_SEEK = SourceDir(
-    "XZ_SEEK_SOURCE_DIR",
-    "the xz-seek git checkout vendor/xz-seek/ is synced from",
-    "vendor_xz_seek.py",
-)
-
 REGISTER: tuple[SourceDir, ...] = (
     *(postgres(m) for m in POSTGRES_MAJORS),
     TIMESCALEDB,
-    XZ_SEEK,
 )
 
 

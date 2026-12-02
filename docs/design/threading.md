@@ -208,9 +208,9 @@ threads.** It is the hypothesis the open checks below test.
   offer ([`decisions.md`](decisions.md), "D6"), so it reaches the trait: the
   local and compressed sources already read synchronously inside their own
   `spawn_blocking`, and a fetched source keeps the async path; a decode on
-  the caller's thread may reach `xz-seek`, changed in its own repository and
-  never under `vendor/`. The draw stays between the read and the scan
-  (above).
+  the caller's thread may reach `pgdt-xz-seek`, changed in the crate rather
+  than bridged ([`decisions.md`](decisions.md), "D14"). The draw stays
+  between the read and the scan (above).
 - **(b) Affinity from topology discovery.** `sched_setaffinity` over the CPUs
   `/sys/devices/system/cpu/cpu*/cache/index3/shared_cpu_list` groups, or
   `hwlocality`'s view of them. An experiment's arm only: placement is

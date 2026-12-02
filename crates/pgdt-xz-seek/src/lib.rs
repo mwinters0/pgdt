@@ -67,9 +67,9 @@
 //! **Pre-1.0, and differentially checked.** Every structured `(offset, len)`
 //! over the fixture corpus and an exhaustive sweep over the smallest fixture run
 //! in two orders against `xz -dc`, the damaged fixtures are asserted against the
-//! error taxonomy, and a detached pass has confirmed the whole of it over a
-//! 40 GB real file. The design record is `docs/design/decisions.md`, "The
-//! `.xz` addressing layer".
+//! error taxonomy, and the harness's detached corpus pass runs the same
+//! differential over a real multi-gigabyte file. The design record is
+//! `docs/design/decisions.md`, "The `.xz` addressing layer".
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 

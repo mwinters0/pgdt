@@ -132,6 +132,12 @@ UNCHECKED_DOCS = ("CLAUDE.local.md",)
 #: the reading side alone and never on `documents()`.
 HISTORY_DIR = "docs/status/history/"
 
+#: Frozen documents: an `initial.md` is never edited once it is moved here
+#: (`docs/process.md`, "Slice numbering"), and one imported with a crate cites
+#: the tree it was written in, so a pointer in one is never repaired either.
+#: Read on the target side alone, as a dated entry is.
+FROZEN_DIR = "docs/design/historical/"
+
 #: `YYYY-MM-DD.md`, the shape of a dated entry. `README.md` beside them states
 #: the rules rather than a day's facts, so it is read like any other document.
 DATED_ENTRY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
@@ -610,7 +616,8 @@ def sources(repo: Path = REPO) -> list[Path]:
 def reads_citations(rel: str, today: str) -> bool:
     """Whether a file's own citations are resolved.
 
-    Every file's, except a dated entry whose day has closed. The two failures
+    Every file's, except a frozen document's (`FROZEN_DIR`) and a dated entry
+    whose day has closed. The two failures
     are not the same age: a mistyped path or a section named by a title its
     target has never carried is wrong the *moment* it is written, while a
     pointer only goes stale when something else deletes or renames its target,
@@ -619,6 +626,8 @@ def reads_citations(rel: str, today: str) -> bool:
     its date, which is what keeps the red count from growing with every
     keystone. A permanently red check stops being read.
     """
+    if rel.startswith(FROZEN_DIR):
+        return False
     if not rel.startswith(HISTORY_DIR):
         return True
     name = rel[len(HISTORY_DIR) :]

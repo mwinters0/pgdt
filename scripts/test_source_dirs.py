@@ -4,7 +4,7 @@
 
 The resolution against a synthetic environment, and the register against what
 names it: `CONTRIBUTING.md`'s list, every `*_SOURCE_DIR` a checked-in file
-writes, and the majors the fixtures are taken at.
+writes but the centering, and the majors the fixtures are taken at.
 """
 
 from __future__ import annotations
@@ -22,6 +22,9 @@ import source_dirs as sd
 REPO = Path(__file__).resolve().parent.parent
 NAME_RE = re.compile(r"\b[A-Z][A-Z0-9_]*_SOURCE_DIR\b")
 REGISTERED = {s.var for s in sd.REGISTER}
+#: What records a retired variable as it stood: a dated entry, and a phase's
+#: spec, notes and inbox, which are struck at a keystone, never repointed.
+CENTERING = ("docs/status/history/", "docs/design/roadmap-P")
 
 
 def contributing_section() -> str:
@@ -40,14 +43,14 @@ class Resolving(unittest.TestCase):
             self.assertEqual(sd.available(sd.TIMESCALEDB, "t", "x", env), Path(tmp))
 
     def test_unset_and_empty_are_unset(self):
-        for env in ({}, {sd.XZ_SEEK.var: ""}):
+        for env in ({}, {sd.TIMESCALEDB.var: ""}):
             with self.subTest(env=env):
-                self.assertIn("is unset", sd.problem(sd.XZ_SEEK, env))
+                self.assertIn("is unset", sd.problem(sd.TIMESCALEDB, env))
 
     def test_a_path_to_no_directory_is_named(self):
         with TemporaryDirectory() as tmp:
             missing = str(Path(tmp) / "gone")
-            self.assertIn("not a directory", sd.problem(sd.XZ_SEEK, {sd.XZ_SEEK.var: missing}))
+            self.assertIn("not a directory", sd.problem(sd.TIMESCALEDB, {sd.TIMESCALEDB.var: missing}))
 
     def test_require_stops_with_the_variable_and_the_list(self):
         with self.assertRaises(SystemExit) as stopped:
@@ -69,9 +72,9 @@ class Resolving(unittest.TestCase):
 
     def test_the_report_fails_only_on_a_variable_naming_no_directory(self):
         with TemporaryDirectory() as tmp:
-            _, bad = sd.report({sd.XZ_SEEK.var: tmp})
+            _, bad = sd.report({sd.TIMESCALEDB.var: tmp})
             self.assertFalse(bad)
-            lines, bad = sd.report({sd.XZ_SEEK.var: str(Path(tmp) / "gone")})
+            lines, bad = sd.report({sd.TIMESCALEDB.var: str(Path(tmp) / "gone")})
         self.assertTrue(bad)
         self.assertEqual(len(lines), len(sd.REGISTER))
 
@@ -96,6 +99,8 @@ class TheRegister(unittest.TestCase):
         ).stdout.decode().split("\0")
         unknown = {}
         for name in filter(None, files):
+            if name.startswith(CENTERING):
+                continue
             path = REPO / name
             if path.is_symlink() or not path.is_file():
                 continue

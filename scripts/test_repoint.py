@@ -31,7 +31,7 @@ FILES = {
     "docs/process.md": "# P\n",
     ".claude/skills/x/SKILL.md": "---\nname: x\n---\n",
     "crates/pgdt-core/src/lib.rs": "//! lib\nfn f() {}\n",
-    "vendor/xz-seek/src/lib.rs": "//! vendored\nfn v() {}\n",
+    "elsewhere/src/lib.rs": "//! elsewhere\nfn v() {}\n",
 }
 
 
@@ -226,11 +226,11 @@ class Meter(unittest.TestCase):
             g = repoint.growth_since(repo, repoint.read_stamp(repo))
         self.assertEqual((g.docs, g.comments), (0, 0))
 
-    def test_a_re_vendor_is_not_this_project_s_record(self):
+    def test_rust_outside_the_workspace_is_not_this_project_s_record(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = make_repo(tmp)
-            write(repo, "vendor/xz-seek/src/lib.rs", "//! a\n// b\n// c\nfn v() {}\n")
-            write(repo, "vendor/xz-seek/src/new.rs", "//! new\n")  # untracked
+            write(repo, "elsewhere/src/lib.rs", "//! a\n// b\n// c\nfn v() {}\n")
+            write(repo, "elsewhere/src/new.rs", "//! new\n")  # untracked
             g = repoint.growth_since(repo, repoint.read_stamp(repo))
         self.assertEqual(g.comments, 0)
 
@@ -269,9 +269,8 @@ class ThisRepo(unittest.TestCase):
         self.assertTrue(repoint.is_live_doc(".claude/skills/go/SKILL.md"))
         self.assertFalse(repoint.is_live_doc("docs/status/history/2026-09-14.md"))
         self.assertFalse(repoint.is_live_doc("docs/design/roadmap-P10-row-group-statistics-inbox.md"))
-        self.assertFalse(repoint.is_live_doc("vendor/xz-seek/README.md"))
         self.assertTrue(repoint.is_source("crates/pgdt/tests/sql.rs"))
-        self.assertFalse(repoint.is_source("vendor/xz-seek/src/lib.rs"))
+        self.assertFalse(repoint.is_source("elsewhere/src/lib.rs"))
 
     def test_every_workspace_crate_is_counted(self):
         """A crate the meter does not read grows the record unmetered."""

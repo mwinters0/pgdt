@@ -82,9 +82,9 @@ blocking task; under `sql` a replay's parse may change thread at any `await`;
 the gzip frontier already keeps its read on one blocking thread (D126), the
 precedent. **The gate's current sittings** are `runs/measure-20261201T062831/`,
 the unstated row's, and `runs/measure-20261201T202707/`, `cold-hdd-parallel`'s
-and the first stating the margin's judgement. **`xz-seek`'s shape is ours** though it is vendored from its own
-repository (`XZ_SEEK_SOURCE_DIR`): a fix needing a decode on the caller's
-thread or into the caller's buffer changes it there, never `vendor/` in place.
+and the first stating the margin's judgement. **`pgdt-xz-seek`'s shape is ours**, a crate of this workspace
+([`decisions.md`](decisions.md), "D14"): a fix needing a decode on the caller's
+thread or into the caller's buffer changes it there, never bridges it in `pgdt-io`.
 
 ## The gate
 

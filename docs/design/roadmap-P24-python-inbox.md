@@ -70,7 +70,7 @@ graph and D106.
 
 ## An embedder tells one compressed failure from another only by naming its codec's crate
 
-**Fact.** `pgdt_core::Error::Codec` carries `xz_seek`'s error boxed for an
+**Fact.** `pgdt_core::Error::Codec` carries `pgdt_xz_seek`'s error boxed for an
 `.xz` failure and `pgdt_gzip_seek`'s for a gzip one, naming the codec, and
 `Error::codec_cause::<E>()` downcasts it, so a caller distinguishing
 `InvalidTable` from `BlockCheckFailed`, or `UnitCheck` from `IndexMismatch`,
@@ -78,7 +78,7 @@ depends on that crate and names its type. The seek table is opaque (`pgdt_io::Se
 unweighed, and no embedder in the workspace reads it.
 
 **Why P24 cares.** A Python exception hierarchy either maps those causes to
-classes of its own, which needs the binding to name `xz_seek`'s error, or
+classes of its own, which needs the binding to name `pgdt_xz_seek`'s error, or
 reports every codec's failures as one class; the library offering the
 distinction in its own terms is the alternative, and a spec change.
 

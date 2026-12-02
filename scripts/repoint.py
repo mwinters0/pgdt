@@ -253,7 +253,7 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def is_live_doc(path: str) -> bool:
-    if not path.endswith(".md") or path.startswith("vendor/"):
+    if not path.endswith(".md"):
         return False
     if "/history/" in path or re.match(r"docs/design/roadmap-P\d+-", path):
         return False
@@ -290,8 +290,8 @@ def growth_since(repo: Path, stamp: str) -> Growth:
             docs += int(added) - int(deleted)
     comments = 0
     # `is_source` per file, as the untracked pass below does: a `.rs` outside
-    # `CODE_ROOTS` is not this project's record, and a re-vendor of the frozen
-    # copy would otherwise spend the budget on comments no repoint may rake.
+    # `CODE_ROOTS` is not this project's record, and would otherwise spend the
+    # budget on comments no repoint reads.
     roots = (*CODE_ROOTS, *members_at(repo, stamp))
     old, counting = "", False
     for line in _git(repo, "diff", "-U0", stamp, "--", "*.rs").splitlines():

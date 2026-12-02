@@ -11,8 +11,8 @@ pub(crate) const XZ_MAGIC: [u8; 6] = [0xFD, b'7', b'z', b'X', b'Z', 0x00];
 /// Where an `.xz` file's streams and blocks sit, as a walk of its stream
 /// footers found them: [`CompressionIndex::Xz`](crate::CompressionIndex::Xz)'s layout.
 ///
-/// **Opaque**: `pgdt_xz_seek`, whose table this wraps, is a vendored, unpublished
-/// crate (`docs/design/decisions.md`, "D14"), so its type is not part of
+/// **Opaque**: `pgdt_xz_seek`, whose table this wraps, is a leaf crate kept
+/// extractable (`docs/design/decisions.md`, "D14"), so its type is not part of
 /// this crate's API. What an embedder reads is the file's shape, through the
 /// methods below; what it persists is the value whole, under the `serde`
 /// feature, which serializes exactly as `pgdt_xz_seek`'s own table does.

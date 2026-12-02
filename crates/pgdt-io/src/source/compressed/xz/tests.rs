@@ -9,8 +9,8 @@ use super::*;
 /// [`XzCodec::over`] takes the layout's own `Arc` through
 /// `pgdt_xz_seek::Layout::index_shared`, so the codec's table and the layout's
 /// are one allocation, and the walking constructor goes through `over`. The
-/// **per-entry cost** is a property of a vendored struct, so a re-sync
-/// that grew either entry fails here rather than silently moving a
+/// **per-entry cost** is a property of another crate's struct, so a change
+/// there that grew either entry fails here rather than silently moving a
 /// published number.
 #[test]
 fn the_seek_table_is_held_once_at_a_stated_cost_per_entry() {
