@@ -130,15 +130,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **Two checks no longer read a record of what was** (48.4). `test_source_dirs`
-  held every `*_SOURCE_DIR` in any checked-in file to the register, and the P48
-  spec, which may not be edited to match, names the `xz-seek` checkout's
-  variable as one it retires; it now skips dated history entries and every
-  `roadmap-P<k>-…` doc. `citations.py` read the imported
-  `historical/xz-seek-initial.md`, whose first lines cite a section of its own
-  tree's `process.md` that ours lacks; it now skips `docs/design/historical/` as it skips
-  a closed dated entry, frozen meaning never repaired. The alternative to each
-  was editing the record: the spec, or a frozen document on import.
-  Reconsidering means choosing one of those, or narrowing the exemption — the
-  first skips inboxes too, which a command could someday cite a variable from.

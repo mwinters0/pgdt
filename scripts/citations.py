@@ -135,7 +135,9 @@ HISTORY_DIR = "docs/status/history/"
 #: Frozen documents: an `initial.md` is never edited once it is moved here
 #: (`docs/process.md`, "Slice numbering"), and one imported with a crate cites
 #: the tree it was written in, so a pointer in one is never repaired either.
-#: Read on the target side alone, as a dated entry is.
+#: The directory rather than the imported file: a frozen document's red reading
+#: could never be cleared, whichever tree wrote it. Read on the target side
+#: alone, as a dated entry is.
 FROZEN_DIR = "docs/design/historical/"
 
 #: `YYYY-MM-DD.md`, the shape of a dated entry. `README.md` beside them states

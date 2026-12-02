@@ -6,7 +6,8 @@ found, the figures `F0`–`F5` and the rest of its `measurements.md`, its roadma
 STATUS, ledger and history. Each invariant and deficiency was read blind against the code — the library
 (`vendor/xz-seek/src/`, byte-identical to the archive's), its `tests/`, `harness/`, `fixtures-gen/` and
 `xz-seek-cli/` — by a reader given only the code and the entry, and each external claim re-checked against the
-sources and binaries it cites. The archive (`$XZ_SEEK_SOURCE_DIR`) holds every original text.
+sources and binaries it cites. The archive, at `28bfc22`, holds every original text, its path in `CLAUDE.local.md`,
+"The `xz-seek` archive".
 
 **Handles are written as 48.1 wrote them**: the archive's `xzI<n>`, `xzKD<k>`, `xzF<k>`, `xzD<k>`, and this repo's
 `XZ<n>`, `KD<k>`, `D<k>` and figure ids as they land in 48.3 and 48.5.

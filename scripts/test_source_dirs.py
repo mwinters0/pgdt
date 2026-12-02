@@ -4,7 +4,7 @@
 
 The resolution against a synthetic environment, and the register against what
 names it: `CONTRIBUTING.md`'s list, every `*_SOURCE_DIR` a checked-in file
-writes but the centering, and the majors the fixtures are taken at.
+writes but a record of what was, and the majors the fixtures are taken at.
 """
 
 from __future__ import annotations
@@ -22,9 +22,14 @@ import source_dirs as sd
 REPO = Path(__file__).resolve().parent.parent
 NAME_RE = re.compile(r"\b[A-Z][A-Z0-9_]*_SOURCE_DIR\b")
 REGISTERED = {s.var for s in sd.REGISTER}
-#: What records a retired variable as it stood: a dated entry, and a phase's
-#: spec, notes and inbox, which are struck at a keystone, never repointed.
-CENTERING = ("docs/status/history/", "docs/design/roadmap-P")
+#: What may name a variable nothing registers: a dated entry, which carries its
+#: day's truth, and a phase's spec, which records intent and may say a variable
+#: retires, being never edited to match the code. A slice's or phase's notes and
+#: an inbox are read again and followed, so a pointer in one is checked.
+RECORDS_WHAT_WAS = re.compile(
+    r"docs/status/history/\d{4}-\d{2}-\d{2}\.md"
+    r"|docs/design/roadmap-P\d+-(?!.*-(?:inbox|notes)\.md$)[^/]+\.md"
+)
 
 
 def contributing_section() -> str:
@@ -99,7 +104,7 @@ class TheRegister(unittest.TestCase):
         ).stdout.decode().split("\0")
         unknown = {}
         for name in filter(None, files):
-            if name.startswith(CENTERING):
+            if RECORDS_WHAT_WAS.fullmatch(name):
                 continue
             path = REPO / name
             if path.is_symlink() or not path.is_file():
@@ -111,6 +116,20 @@ class TheRegister(unittest.TestCase):
             for var in set(NAME_RE.findall(text)) - REGISTERED:
                 unknown.setdefault(var, name)
         self.assertEqual(unknown, {}, "add each to source_dirs.REGISTER and CONTRIBUTING.md")
+
+    def test_only_a_dated_entry_and_a_spec_record_what_was(self):
+        cases = {
+            "docs/status/history/2026-12-02.md": True,
+            "docs/status/history/README.md": False,
+            "docs/design/roadmap-P48-xz-seek-adoption.md": True,
+            "docs/design/roadmap-P48.1-decisions-harvest-notes.md": False,
+            "docs/design/roadmap-P48-xz-seek-adoption-notes.md": False,
+            "docs/design/roadmap-P42-directory-tar-inbox.md": False,
+            "docs/design/roadmap.md": False,
+        }
+        for name, exempt in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(bool(RECORDS_WHAT_WAS.fullmatch(name)), exempt)
 
 
 if __name__ == "__main__":

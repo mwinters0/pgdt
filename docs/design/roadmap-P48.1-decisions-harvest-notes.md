@@ -2,8 +2,8 @@
 
 Slice 48.1 of [`roadmap-P48-xz-seek-adoption.md`](roadmap-P48-xz-seek-adoption.md). No code. `xz-seek`'s `D1`–`D71`
 and the seventeen "Standing decisions" of its `roadmap.md`, at `28bfc22`, each read blind against its code by a reader
-given only the code and the entry, then kept, folded or struck here. The archive (`$XZ_SEEK_SOURCE_DIR`) holds every
-original text.
+given only the code and the entry, then kept, folded or struck here. The archive holds every original text, its path
+in `CLAUDE.local.md`, "The `xz-seek` archive".
 
 **The archive's handles are written `xzD<k>`, `xzI<n>`, `xzKD<k>` and `xzF<k>` here**, so no check reads one as ours.
 In the entries below an invariant is already `XZ<n>`, its number kept (the spec, "Decisions"); `xzKD<k>` and `xzF<k>`
