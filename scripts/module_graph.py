@@ -122,7 +122,7 @@ OWED: dict[frozenset[str], str] = {
         }
     ): (
         "the `.xz` layer's modules as its own repo left them, which checked no module edge:"
-        " P48's seams round, before its wrap, designs them one-way"
+        " P48's slice 48.7 designs them one-way"
     ),
 }
 

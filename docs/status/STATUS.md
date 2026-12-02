@@ -92,9 +92,10 @@ The `.xz` addressing layer moves into the workspace
 
 - [x] **48.1** The decisions harvested: `D1`–`D71` and the roadmap's "Standing decisions" read blind against `vendor/xz-seek/src/`, mapped to `D212` onward, folded or struck; notes only ([notes](../design/roadmap-P48.1-decisions-harvest-notes.md))
 - [x] **48.2** The rest of the record harvested: `xzI1`–`xzI26` read blind and kept as `XZ<n>`, the eight live `KD<k>`s and four found by the reads mapped above the watermark, `F1`, `F2`, `F4` named and `F0`, `F3`, `F5` retired, `P5` split; notes only ([notes](../design/roadmap-P48.2-record-harvest-notes.md))
-- [x] **48.3** The move: four flat crates, the registers' entries and every retagged comment and marker in one change; `vendor/` gone ([notes](../design/roadmap-P48.3-the-move-notes.md))
+- [ ] **48.3** The move: four flat crates, the registers' entries and every retagged comment and marker in one change; `vendor/` gone ([notes](../design/roadmap-P48.3-the-move-notes.md)). Not delivered: the unsafe-free build is linted and its suite runs in no gate ([2026-12-02](history/2026-12-02.md), "Decisions reviewed: the unsafe-free build's suite")
 - [ ] **48.4** The external framing retired from the prose, `initial.md` imported frozen, the READMEs
 - [ ] **48.5** The figures ported into `measure.py`
+- [ ] **48.7** `pgdt-xz-seek`'s modules one-way: a seams round designs its tree and cuts the thirteen-module cycle out of `OWED`; runs before 48.6
 - [ ] **48.6** The figures taken
 
 ## Not started
@@ -129,26 +130,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`pgdt-xz-seek`'s unsafe-free build is linted, not tested (48.3).** The
-  spec's 48.3 row says the pure build (`--no-default-features --features
-  xz4rust`) joins `check.py`'s feature builds "tested and linted, as
-  `pgdt-gzip-seek`'s engines are"; those engines are linted only
-  (`FEATURE_BUILDS` builds clippy, never nextest), so the call was to follow
-  the precedent: a feature set linted at both builds, its graph held by
-  `unsafe_free.py`. The ordinary suite compiles both backends and the safe
-  checks (D266, D267), so what goes unrun is only what a build lacking a
-  backend does: `tests/taxonomy.rs`'s `BackendUnavailable` arm, whose producer
-  exists only there, runs in no gate. Reconsidering means a second nextest run
-  of `-p pgdt-xz-seek` under that configuration in `check.py` (and, if wanted,
-  the release suite), a new kind of check beside `FEATURE_BUILDS`.
-
-- **`pgdt-xz-seek`'s thirteen-module cycle is owed to P48's seams round
-  (48.3).** The archive's library never checked module edges, and
-  `module_graph.py` refuses the cycle its modules form (`backend` through
-  `walk`). The call was to record it in `OWED`, removed by a seams round
-  before P48's wrap, rather than redesign a tested decode path inside the
-  move or accept it. Reconsidering moves the debt: to P47, whose fix may
-  change this crate's decode path (the P48 spec), so one design serves
-  both — or to `ACCEPTED`, if the layer is held to its own
-  repo's shape until an extraction.

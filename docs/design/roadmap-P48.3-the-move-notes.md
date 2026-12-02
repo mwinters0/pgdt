@@ -20,10 +20,10 @@ hold what 48.1 and 48.2 harvested: `decisions/xz.md` (D212–D279), `xz-invarian
   library's dev-dependency.
 - **The pure build is a linted feature set** (`FEATURE_BUILDS`, `pgdt-xz-seek` under `--no-default-features
   --features xz4rust`, as `pgdt-gzip-seek`'s engines are), and its graph is held by `scripts/unsafe_free.py`, which
-  `check.py` runs through its test. It is not run as a test suite of its own: the ordinary suite compiles both backends
-  and the safe checks (D266, D267), so what goes unrun is a build lacking a backend: `tests/taxonomy.rs`'s
-  `BackendUnavailable` arm. The spec's row says "tested and linted, as `pgdt-gzip-seek`'s engines are", which are
-  linted only; the call is under STATUS's "Decisions worth another look".
+  `check.py` runs through its test. **Its suite runs in no gate, which the spec's "tested and linted" owes**, so 48.3
+  is not delivered (history, 2026-12-02, "Decisions reviewed: the unsafe-free build's suite"): unrun are
+  `tests/taxonomy.rs`'s `BackendUnavailable` arm, `backend::DEFAULT` and `check::imp` as that build routes them, and
+  `the_word_names_the_module_that_computes_the_checks`' safe arm. `taxonomy.rs`'s module doc already names the run.
 - **`pgdt_xz_seek_decoder_reuse` is declared in `[workspace.lints.rust]`**, a member inheriting the workspace's lints
   being unable to declare a `check-cfg` of its own; every member therefore accepts that one spelling. An extraction
   re-declares it in the package's manifest.
@@ -45,7 +45,6 @@ hold what 48.1 and 48.2 harvested: `decisions/xz.md` (D212–D279), `xz-invarian
   staging still reads `XZ_SEEK_BENCH_DIR` and cites `CLAUDE.local.md` (`pgdt_xz_seek_fixtures::bench::staging_dir`,
   `main.rs`); the measurement register's `depends` paths name `crates/pgdt-xz-seek/src/` in place of
   `vendor/xz-seek/src/`.
-- **The library's modules form one cycle of thirteen**, which `module_graph.py` refuses: it is in `OWED`, for a seams
-  round before P48's wrap (STATUS's "Decisions worth another look").
+- **The library's modules form one cycle of thirteen**, which `module_graph.py` refuses: it is in `OWED`, for 48.7.
 - **The move's comments raise the `repoint` meters**, the live record and the decision register both past their
   budgets: a repoint round, which also trims the rustdoc that re-argues an entry (48.1, "What 48.3 inherits").

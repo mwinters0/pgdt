@@ -218,3 +218,11 @@ Review-sized, the judgement before the mechanics.
    built in a target dir of its own.
 6. **48.6 — The figures taken**, in the container on an idle machine, so the
    rows the harvested entries cite resolve to readings.
+7. **48.7 — `pgdt-xz-seek`'s modules one-way**, admitted after 48.3 found its
+   thirteen-module cycle (`module_graph.py`'s `OWED`): a seams round designs
+   the crate's module tree, its moves checked by `--design`, and cuts toward
+   it, leaving no `OWED` entry. Run before 48.6, whose figures read the crate's
+   source. Rejected: owing it to P47, whose fix is unspecified and which the
+   phase order puts after a layer already ours; keeping the archive's shape
+   in `ACCEPTED` ([2026-12-02](../status/history/2026-12-02.md), "Decisions
+   reviewed: the `.xz` layer's module cycle").
