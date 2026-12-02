@@ -240,7 +240,9 @@ impl<'a> RunPieceEvents<'a> {
 /// unit they are, once `drawing`, where its loop draws, has drawn for them as
 /// the first absorb will — the unit past its chunk with its row, beside its
 /// line's rows ([`absorbing_charge`]) — a chunk at a time, as a unit given up
-/// is read back ([`ChunkCarry::restore`]).
+/// is read back ([`ChunkCarry::restore`]). **They are within the bound**: the
+/// piece before held them as its carry's unit, or in one chunk
+/// (`docs/design/decisions.md`, "D164").
 async fn read_back(
     carry: &mut ChunkCarry,
     drawing: Option<&mut Drawing<'_>>,

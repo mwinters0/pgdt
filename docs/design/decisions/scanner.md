@@ -55,7 +55,7 @@ Rejected: a setting (a cap below the bound refuses a valid line for memory, whic
 chunk's passes end (exact only to a chunk, after the row is handed out); a cut tested before every row, or installed
 under every cap (code each row runs, for a cut no default batch reaches).
 Code: `ChunkCarry::passes_bound`, `ReadOptions::line_bound`, `with_line_bound`, `OFFSET_CUT_BYTES`. Evidence: both
-crates' `line_bound.rs`.
+crates' `line_bound.rs`; a run piece's exact entry, `chunked/piece/tests.rs`.
 
 ### D172 The scanner ends a statement at psql's `;`, and where the map's fallbacks close one left without it
 Each `Line` says whether it holds a statement's end: the first `;` outside every region at no parenthesis's depth (I96),

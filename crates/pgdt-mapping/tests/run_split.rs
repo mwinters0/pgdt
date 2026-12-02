@@ -6,30 +6,26 @@
 //! mode and level. `crates/pgdt/tests/determinism.rs` holds every generated
 //! fixture's cache to the serial one byte for byte; this holds the
 //! hand-written runs, a refusal among them. That the split is taken it shows
-//! only by a backward read the serial pass makes too.
+//! by the run windows the interior split dispatched, each a `debug` event
+//! under `pgdt::probe` (`interior/width.rs`, `Probe::window`): a serial map
+//! dispatches none, and some map at more than one worker one of two pieces
+//! or more.
 
-use std::future::Future;
-use std::ops::Range;
 use std::path::Path;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
-use bytes::Bytes;
-use pgdt_core::Result;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_fixtures::HAND_WRITTEN_INSERTS;
-use pgdt_io::{
-    ByteRangeSource, CompressionIndex, Extent, LocalFileSource, Parallelism, Partitioning,
-    WaitPolicy,
-};
+use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
 };
 use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
+use tracing::field::{Field, Visit};
+use tracing_subscriber::layer::{Context, SubscriberExt};
 
 /// `jobs` workers stated under no allowance, as `checkpoints.rs` writes it.
 fn arranged(jobs: usize) -> pgdt_io::Arrangement {
@@ -40,70 +36,61 @@ fn arranged(jobs: usize) -> pgdt_io::Arrangement {
     pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::NoneFound, request)
 }
 
-/// A local file, each read's offset recorded in the order it was asked for.
-struct Recording {
-    inner: LocalFileSource,
-    reads: Mutex<Vec<u64>>,
+/// One window's event: its shape and the pieces it was cut into.
+#[derive(Default)]
+struct Window {
+    shape: String,
+    pieces: u64,
 }
 
-impl ByteRangeSource for Recording {
-    fn read_range(
-        &self,
-        offset: u64,
-        len: usize,
-    ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
-        self.reads.lock().unwrap().push(offset);
-        self.inner.read_range(offset, len)
+impl Visit for Window {
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        if field.name() == "pieces" {
+            self.pieces = value;
+        }
     }
-    fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
-        self.inner.extent()
+    fn record_str(&mut self, field: &Field, value: &str) {
+        if field.name() == "shape" {
+            self.shape = value.to_owned();
+        }
     }
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
-    }
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        self.inner.stored_size()
-    }
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
-    fn compression_index(&self) -> Option<CompressionIndex> {
-        self.inner.compression_index()
-    }
-    fn partitions(&self, range: Range<u64>) -> Partitioning {
-        self.inner.partitions(range)
-    }
-    fn default_workers(&self) -> pgdt_io::Recommendation {
-        self.inner.default_workers()
-    }
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.inner.hint_parallelism(parallelism);
-    }
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.inner.hint_wait_policy(policy);
-    }
-    fn hint_cancellation(&self, cancel: CancellationToken) {
-        self.inner.hint_cancellation(cancel);
+    fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
+}
+
+/// **The run windows of two pieces or more the probe saw**: its `debug`
+/// events whose shape is `run`, counted.
+#[derive(Clone, Default)]
+struct RunWindows(Arc<Mutex<usize>>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for RunWindows {
+    fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+        let meta = event.metadata();
+        if meta.target() == "pgdt::probe" && *meta.level() == tracing::Level::DEBUG {
+            let mut window = Window::default();
+            event.record(&mut window);
+            if window.shape == "run" && window.pieces >= 2 {
+                *self.0.lock().unwrap() += 1;
+            }
+        }
     }
 }
 
 /// The file at `path` mapped at `jobs` workers, reading `chunk` bytes a read,
 /// under `statistics` and `invalid`: its map, or the refusal that failed it,
-/// as text, and whether a read went back behind one before it — which a
-/// serial pass does too, attaching its spans' text after the scan
-/// (`attach_text`) and back-filling a run that keeps nothing, so it alone
-/// does not show a run was read in pieces.
+/// as text, and how many run windows of two pieces or more it dispatched.
+/// The probe reports each window on the task `map_file` runs on, the
+/// leader's, its pieces' reads alone leaving it, so a subscriber set for
+/// this thread sees every one.
 async fn mapped(
     path: &Path,
     jobs: usize,
     chunk: usize,
     (statistics, invalid): (&StatisticsRequest, PostgresInvalidValues),
-) -> (String, bool) {
-    let recording = Arc::new(Recording {
-        inner: LocalFileSource::open(path).unwrap(),
-        reads: Mutex::default(),
-    });
-    let source: Arc<dyn ByteRangeSource> = recording.clone();
+) -> (String, usize) {
+    let windows = RunWindows::default();
+    let subscriber = tracing_subscriber::registry().with(windows.clone());
+    let _default = tracing::subscriber::set_default(subscriber);
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
     let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(chunk);
     let cancel = CancellationToken::new();
@@ -112,8 +99,8 @@ async fn mapped(
         Ok(run) => format!("{:?}", run.index),
         Err(error) => format!("Err({error})"),
     };
-    let reads = recording.reads.lock().unwrap();
-    (shown, reads.windows(2).any(|pair| pair[1] < pair[0]))
+    let split = *windows.0.lock().unwrap();
+    (shown, split)
 }
 
 /// A dump of two runs of `public.t`'s, written as `--rows-per-insert=5` and
@@ -164,21 +151,23 @@ fn passes() -> Vec<(StatisticsRequest, PostgresInvalidValues)> {
 }
 
 /// **Each dump at `paths` maps at every worker count as it maps serially**,
-/// read 8 and 64 bytes at a time under each of [`passes`]: how many of those
-/// maps cut a run.
+/// read 8 and 64 bytes at a time under each of [`passes`], the serial map
+/// dispatching no run window: how many of the other maps dispatched one of
+/// two pieces or more.
 async fn hold(paths: &[&Path]) -> usize {
     let mut cut = 0;
     for path in paths {
         for (statistics, invalid) in passes() {
             for chunk in [8, 64] {
                 let pass = (&statistics, invalid);
-                let (serial, _) = mapped(path, 1, chunk, pass).await;
+                let at =
+                    |jobs| format!("{}: {jobs} jobs, {chunk} a read, {invalid:?}", path.display());
+                let (serial, windows) = mapped(path, 1, chunk, pass).await;
+                assert_eq!(windows, 0, "{}", at(1));
                 for jobs in [2, 3, 8] {
-                    let (split, reread) = mapped(path, jobs, chunk, pass).await;
-                    let at =
-                        format!("{}: {jobs} jobs, {chunk} a read, {invalid:?}", path.display());
-                    assert_eq!(split, serial, "{at}");
-                    cut += usize::from(reread);
+                    let (split, windows) = mapped(path, jobs, chunk, pass).await;
+                    assert_eq!(split, serial, "{}", at(jobs));
+                    cut += usize::from(windows > 0);
                 }
             }
         }

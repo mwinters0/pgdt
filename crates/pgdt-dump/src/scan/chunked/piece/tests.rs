@@ -1,7 +1,8 @@
 //! A run's pieces read a chunk at a time from a source, each held to the
 //! piece read out of one buffer — its tuples, rows, statement ends and
 //! answers, and a guessed piece's cut line — and, folded, to the run's
-//! serial read; and what such a piece draws on its run's ledger.
+//! serial read; what such a piece draws on its run's ledger; and the line
+//! bound its exact entry is held to.
 
 use std::future::Future;
 use std::task::{Context, Poll, Waker};
@@ -9,10 +10,14 @@ use std::task::{Context, Poll, Waker};
 use super::*;
 use crate::scan::chunked::tests::InMemory;
 use crate::scan::piece::tests::{
-    Buffer, CUT_READS, Pieces, RUN, Raw, Read, Serial, Settled, byte_cuts, cut_pieces,
+    Buffer, CUT_READS, Out, Pieces, RUN, Raw, Read, Serial, Settled, byte_cuts, cut_pieces,
     insert_dumps, row_text, serial_runs,
 };
-use crate::scan::{Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RunPiece, held_charge};
+use crate::scan::{
+    Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RunEnd, RunFold, RunPiece, held_charge,
+    with_line_bound,
+};
+use pgdt_core::{Error, LineOf};
 use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Holder, Ledger};
 
 /// `future`, which an in-memory source and a ledger with room answer at
@@ -335,6 +340,190 @@ fn a_run_s_pieces_drawing_on_a_ledger_read_as_ones_drawing_none() {
             owned.sort_unstable();
             owned.dedup();
             assert_eq!(owned, owed, "chunk {chunk} every {stride}");
+        }
+    }
+}
+
+/// The line bound a run's pieces are held to below, and the bytes each of
+/// their reads asks for.
+const BOUND: usize = 64;
+
+/// [`BOUND`]-byte reads, their lines held to [`BOUND`].
+fn bounded() -> ReadOptions {
+    with_line_bound(options(BOUND), BOUND)
+}
+
+/// **`text` read serially a chunk at a time under `read`**: `Ok`, or the
+/// refusal that fails it.
+fn serial_read(text: &[u8], read: ReadOptions) -> Result<()> {
+    let mut chunked = ChunkedScanner::new(Scanner::new(), text.len() as u64, read);
+    loop {
+        let mut chunk = chunked.next_chunk_of(text)?;
+        while chunk.next_event()?.is_some() {}
+        if chunked.at_end() {
+            return Ok(());
+        }
+    }
+}
+
+/// What a chain of exact pieces read of a run.
+struct Chain {
+    /// What they handed out and the run's end, or the first refusal.
+    read: Result<(Vec<Out>, RunEnd)>,
+    /// The most one line held on the ledger, after any chunk.
+    drawn: u64,
+    /// Each exit: where it was, and the first byte its exact entry holds.
+    exits: Vec<(u64, Option<u64>)>,
+}
+
+/// **`serial`'s run in `text` read in pieces a chunk at a time under
+/// `read`**, each entered exactly where the one before left it and read to
+/// the first cut line at or past the next of `cuts` its entry has not
+/// passed, drawing on an unlimited ledger, so every piece's failure is the
+/// run's.
+fn exact_chain(text: &[u8], serial: &Serial, cuts: &[u64], read: ReadOptions) -> Chain {
+    let source = InMemory::of(text);
+    let extent = Extent::Exact(text.len() as u64);
+    let ledger = Ledger::unlimited();
+    let mut holder = ledger.holder();
+    let (mut fold, mut outs) = (RunFold::default(), Vec::new());
+    let (mut drawn, mut exits) = (0, Vec::new());
+    let (mut entry, mut at, mut line) =
+        (serial.entry.clone(), serial.start.offset, serial.start.line);
+    let mut limits = cuts.iter().copied().chain([u64::MAX]);
+    loop {
+        let limit = limits.find(|&limit| limit > at).expect("the last limit is past every exit");
+        fold.enter(line);
+        let mut piece = ChunkedRunPiece::cut(&entry, (at, line), limit, extent, read);
+        while !piece.done() {
+            let chunk = ready(piece.read_chunk(&source, Some(Drawing::held(&mut holder))));
+            drawn = drawn.max(holder.held());
+            let chunk = match chunk {
+                Ok(chunk) => chunk,
+                Err(error) => return Chain { read: Err(error), drawn, exits },
+            };
+            let mut events = piece.events(chunk);
+            loop {
+                let out = match events.next_event() {
+                    Ok(Some(Event::RunTuple(tuple))) => {
+                        Out::Tuple(fold.tuple(tuple), row_text(events.run_row()))
+                    }
+                    Ok(Some(Event::RunStatementEnd(end))) => Out::End(fold.statement_end(end)),
+                    Ok(Some(other)) => panic!("a piece's {other:?}"),
+                    Ok(None) => break,
+                    Err(error) => return Chain { read: Err(error), drawn, exits },
+                };
+                outs.push(out);
+            }
+        }
+        let end = piece.end().expect("a piece read to its end");
+        if let Some(run_end) = &end.end {
+            let unclosed = run_end.unclosed.map(|unclosed| fold.statement_end(unclosed));
+            fold.piece(&end);
+            return Chain { read: Ok((outs, fold.end(run_end, unclosed))), drawn, exits };
+        }
+        fold.piece(&end);
+        let exit = end.exit.expect("an exit where the run goes on");
+        exits.push((exit.at(), exit.exact().held_from()));
+        (entry, at, line) = (exit.exact().clone(), exit.at(), exit.line());
+    }
+}
+
+/// **`text`'s last run read in exact pieces cut every byte and at wider
+/// strides answers what its serial read does under [`bounded`]**: its
+/// tuples and end where that read takes it, and that read's refusal where
+/// it refuses, no line drawn for past the bound — the exits each chain
+/// took.
+fn hold_bounded(text: &str) -> Vec<(u64, Option<u64>)> {
+    let read = Read { spacing: RUN_CHECKPOINT_SPACING, writes: true };
+    let serial = serial_runs(text.as_bytes(), read).pop().expect("a run");
+    let expected = serial_read(text.as_bytes(), bounded()).map(|()| (&serial.outs, &serial.end));
+    let most = held_charge(BOUND as u64, true, |bytes| bytes);
+    let mut exits = Vec::new();
+    for stride in [1, 3, 7, 16, 40] {
+        let chain = exact_chain(text.as_bytes(), &serial, &byte_cuts(&serial, stride), bounded());
+        let read = chain.read.as_ref().map(|(outs, end)| (outs, end));
+        let at = format!("every {stride} bytes: {text:?}");
+        assert_eq!(format!("{read:?}"), format!("{expected:?}"), "{at}");
+        assert!((1..=most).contains(&chain.drawn), "{at}: drawn {} of {most}", chain.drawn);
+        exits.extend(chain.exits);
+    }
+    exits
+}
+
+/// **A statement's head is held to the bound at a run piece's exact entry
+/// as by the run's serial read** (`docs/design/decisions.md`, "D164"):
+/// after a statement that kept its layout, as the interior split reads a
+/// run in pieces only once one has, a head of blank lines whose statement
+/// is the bound long reads, and one a byte longer is refused at its start,
+/// wherever the run is cut, no line drawn for past the bound.
+#[test]
+fn a_statement_s_head_past_the_bound_is_refused_at_a_piece_s_entry() {
+    let text = |blank: usize| {
+        let head = "INSERT INTO public.t".to_owned() + &"\n".repeat(blank);
+        format!(
+            "SET x = 1;\nINSERT INTO public.t VALUES (1, 'a');\n{head}VALUES (2, 'b');\n\
+             INSERT INTO public.t VALUES (3, 'c');\n-- end\n"
+        )
+    };
+    // The statement from its `INSERT` to the LF ending its `;`.
+    let long = |blank: usize| "INSERT INTO public.t".len() + blank + "VALUES (2, 'b');\n".len();
+    let fits = BOUND - long(0);
+    let start = text(fits).find("INSERT INTO public.t\n").unwrap() as u64;
+    for (blank, refused) in [(fits, false), (fits + 1, true)] {
+        assert_eq!(long(blank) > BOUND, refused);
+        let text = text(blank);
+        match serial_read(text.as_bytes(), bounded()) {
+            Ok(()) if !refused => {}
+            Err(Error::LineTooLong { offset, table: Some(LineOf::Insert(table)), bound })
+                if refused && (offset, table.as_str(), bound) == (start, "public.t", BOUND) => {}
+            other => panic!("{blank} blank lines: {other:?}"),
+        }
+        hold_bounded(&text);
+    }
+}
+
+/// **A run piece exiting inside a statement's head holds it to the bound
+/// as the run's serial read does** (`docs/design/decisions.md`, "D164"):
+/// a quoted column name holding a newline before `\t(` makes a cut line
+/// inside the head, where a piece cut just inside the statement exits
+/// holding the head from its `INSERT`. A head the bound long reads, and one
+/// a byte longer is refused at that `INSERT` — by the piece exiting where
+/// that line ends the head, which it reads to its LF before it exits, and
+/// by the piece entering where the head goes on past it — no line drawn
+/// for past the bound.
+#[test]
+fn a_piece_exiting_inside_a_statement_s_head_holds_it_to_the_bound() {
+    for rest in ["", "\nz"] {
+        let text = |name: usize| {
+            let name = "y".repeat(name);
+            format!(
+                "SET x = 1;\nINSERT INTO public.t VALUES\n\t(1, 'a');\n\
+                 INSERT INTO public.t (\"x\n\t({name}{rest}\") VALUES\n\t(2);\n-- end\n"
+            )
+        };
+        // The head from its `INSERT` to the LF ending its `VALUES`, the line
+        // its tuple's `(` opens being a unit of its own.
+        let long = |name: usize| {
+            "INSERT INTO public.t (\"x\n\t(".len() + name + rest.len() + "\") VALUES\n".len()
+        };
+        let fits = BOUND - long(0);
+        for (name, refused) in [(fits, false), (fits + 1, true)] {
+            assert_eq!(long(name) > BOUND, refused);
+            let text = text(name);
+            let start = text.find("INSERT INTO public.t (").unwrap() as u64;
+            let inside = text.find("\t(y").unwrap() as u64;
+            let at = format!("a name of {name} then {rest:?}");
+            match serial_read(text.as_bytes(), bounded()) {
+                Ok(()) if !refused => {}
+                Err(Error::LineTooLong { offset, table: Some(LineOf::Insert(table)), bound })
+                    if refused && (offset, table.as_str(), bound) == (start, "public.t", BOUND) => {
+                }
+                other => panic!("{at}: {other:?}"),
+            }
+            let exits = hold_bounded(&text);
+            let exited = exits.contains(&(inside, Some(start)));
+            assert_eq!(exited, !refused || !rest.is_empty(), "{at}: {exits:?}");
         }
     }
 }
