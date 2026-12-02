@@ -29,8 +29,8 @@ use pgdt_query::RowEvaluation;
 /// ([`ready_session`](crate::ready_session)) nor registered into by this crate
 /// — a provider registered by hand in it — plans under the defaults below.
 ///
-/// **Each but `pgdump.dynamic_filter_rows` is a byte count**, `pgdump.memory`
-/// taking a binary unit after it as `pgdt --memory` does, through the one
+/// **Each but `pgdump.dynamic_filter_rows` is a byte count**, taking a binary
+/// unit after it as `pgdt --memory` and `--chunk-size` do, through the one
 /// parser (`pgdt_core::parse_bytes`). A read chunk of zero is refused, as
 /// `pgdt`'s flag refuses one: a read that asks for nothing forever.
 ///
@@ -132,20 +132,13 @@ pub(crate) fn listed(keys: &[&str]) -> String {
     }
 }
 
-/// A whole number of bytes `key` may be set to, zero included.
-fn whole(key: &str, value: &str) -> Result<u64> {
-    match value.trim().parse::<u64>() {
-        Ok(n) => Ok(n),
-        Err(_) => plan_err!("pgdump.{key} is a whole number of bytes, not `{value}`"),
-    }
-}
-
-/// A byte count `key` may be set to: a whole number, never zero, with `zero`
-/// saying why not.
+/// A byte count `key` may be set to, with an optional binary unit
+/// (`pgdt_core::parse_bytes`), never zero, with `zero` saying why not.
 fn bytes(key: &str, value: &str, zero: &str) -> Result<u64> {
-    match whole(key, value)? {
-        0 => plan_err!("pgdump.{key} cannot be 0: {zero}"),
-        n => Ok(n),
+    match pgdt_core::parse_bytes(value, &format!("pgdump.{key}")) {
+        Ok(0) => plan_err!("pgdump.{key} cannot be 0: {zero}"),
+        Ok(n) => Ok(n),
+        Err(why) => plan_err!("{why}"),
     }
 }
 
@@ -240,7 +233,8 @@ impl ExtensionOptions for PgDumpSettings {
             entry(
                 "chunk_size",
                 Some(self.chunk_size.to_string()),
-                "Bytes a pgdump scan asks of the dump per read.",
+                "Bytes a pgdump scan asks of the dump per read, with an optional binary unit \
+                 (64k, 4m).",
             ),
             entry(
                 "dynamic_filter_rows",
@@ -261,7 +255,8 @@ mod tests {
     /// **`SET` reaches each setting by its key, and a zero chunk, a
     /// non-number, a boolean spelled otherwise than DataFusion's or
     /// an unknown key is refused**, leaving what was set before; a zero
-    /// allowance un-states the one set, and one takes a binary unit.
+    /// allowance un-states the one set, and each byte count takes a binary
+    /// unit.
     #[test]
     fn each_setting_takes_a_byte_count() {
         let mut options = ConfigOptions::new();
@@ -306,6 +301,11 @@ mod tests {
         options.set("pgdump.memory", "1.5G").unwrap();
         let memory = options.extensions.get::<PgDumpSettings>().unwrap().memory;
         assert_eq!(memory, Some(3 << 29));
+        options.set("pgdump.chunk_size", "64k").unwrap();
+        let chunk = options.extensions.get::<PgDumpSettings>().unwrap().chunk_size;
+        assert_eq!(chunk, 64 << 10);
+        assert!(options.set("pgdump.chunk_size", "0m").is_err(), "a zero chunk in a unit");
+        options.set("pgdump.chunk_size", "65536").unwrap();
         options.set("pgdump.memory", "0").unwrap();
         let unstated = PgDumpSettings { memory: None, ..stated };
         assert_eq!(options.extensions.get::<PgDumpSettings>(), Some(&unstated));

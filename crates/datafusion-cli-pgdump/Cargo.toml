@@ -47,7 +47,6 @@ pgdt-core = { path = "../pgdt-core" }
 pgdt-dump = { path = "../pgdt-dump" }
 pgdt-model = { path = "../pgdt-model" }
 pgdt-query = { path = "../pgdt-query" }
-regex = "1.12"
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync"] }
 
 [dev-dependencies]

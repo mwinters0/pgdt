@@ -85,9 +85,9 @@ Options:
                                         as a vertical tab, as 17 does, where 13 to 16 read `v`;
                                         below, a table holding one is refused, naming its line
                                         [default: 13]
-      --chunk-size <BYTES>              Bytes requested per read from the dump — the same knob
-                                        `parse` carries, and with the same measured answer behind
-                                        its default
+      --chunk-size <BYTES>              Bytes requested per read from the dump, or with a binary
+                                        unit (`64k`, `4m`) — the same knob `parse` carries, and with
+                                        the same measured answer behind its default
       --statistics <USE>                Whether to use the statistics `parse` recorded: `all`, the
                                         default, skips each stretch of the table's data whose
                                         statistics prove no row in it satisfies the filter, and says

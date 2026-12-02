@@ -59,3 +59,20 @@ fn the_bare_strict_identity_flag_binds_both_terms() {
     let flattened = Flattened::try_parse_from(["pgdt", "--source", "d.sql"]).unwrap();
     assert_eq!(flattened.identity.resolve(), StrictIdentity::ADVISORY);
 }
+
+/// **`--chunk-size` reads a byte amount as `--memory` does**: a bare number is
+/// bytes and a binary unit follows it, and zero, a negative or a fraction of a
+/// byte is refused.
+#[test]
+fn a_chunk_size_takes_a_binary_unit_and_never_zero() {
+    assert_eq!(parse_chunk_size("1"), Ok(1));
+    assert_eq!(parse_chunk_size("65536"), Ok(65536));
+    assert_eq!(parse_chunk_size("64k"), Ok(64 << 10));
+    assert_eq!(parse_chunk_size("4MiB"), Ok(4 << 20));
+    assert_eq!(parse_chunk_size("0.5m"), Ok(512 << 10));
+    assert!(parse_chunk_size("0").unwrap_err().contains("read nothing"));
+    assert!(parse_chunk_size("0k").unwrap_err().contains("read nothing"));
+    for refused in ["-1", "1.5", "4x", ""] {
+        assert!(parse_chunk_size(refused).is_err(), "{refused}");
+    }
+}

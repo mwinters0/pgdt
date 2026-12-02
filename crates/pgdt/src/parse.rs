@@ -49,7 +49,8 @@ pub(crate) struct ParseArgs {
     preamble_only: bool,
     // Kept out of the help below: `docs/design/measurements.md`, "What the
     // read chunk size is worth".
-    /// Bytes requested per read from the dump. The default, 1 MiB, is
+    /// Bytes requested per read from the dump, or with a binary unit
+    /// (`64k`, `4m`). The default, 1 MiB, is
     /// the fastest of the six sizes measured on the one device class
     /// where a chunk size shows anything at all, and makes no measurable
     /// difference on the other two — so this is a tuning escape hatch for a

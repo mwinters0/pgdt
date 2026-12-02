@@ -523,8 +523,9 @@ started, and the new file is picked up by the next one.
 
 ### `--chunk-size`: you almost certainly do not need it
 
-`parse` and `query` read the dump in 1 MiB pieces. `--chunk-size <bytes>`
-changes that, and the reason to mention it at all is to say that the default
+`parse` and `query` read the dump in 1 MiB pieces. `--chunk-size <bytes>`,
+which takes a binary unit as [`--memory`](#--jobs-and---memory-the-workers-and-the-allowance)
+does (`4m`), changes that, and the reason to mention it at all is to say that the default
 was chosen by measurement rather than by taste: over six sizes from 64 KiB to
 16 MiB, on a SATA SSD, an NVMe drive and a RAM disk, 1 MiB was the fastest on
 the NVMe — the only real device of the three whose speed a chunk size can

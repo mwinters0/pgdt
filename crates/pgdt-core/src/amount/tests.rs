@@ -34,6 +34,44 @@ fn an_amount_parses_in_binary_units() {
     assert!(refused.contains("more bytes than this platform counts"), "{refused}");
 }
 
+/// **Every string upstream `datafusion-cli`'s `--memory-limit` and
+/// `--disk-limit` took reads here at the value it read**, so `pgdt sql`
+/// reading them through this parser breaks no input: digits, then one of its
+/// suffixes in any case, each a power of 1024, bare digits being bytes.
+#[test]
+fn every_amount_upstreams_size_parser_took_reads_alike() {
+    let upstream = [
+        ("", 0),
+        ("b", 0),
+        ("k", 1),
+        ("kb", 1),
+        ("m", 2),
+        ("mb", 2),
+        ("g", 3),
+        ("gb", 3),
+        ("t", 4),
+        ("tb", 4),
+    ];
+    for number in [0u64, 1, 10, 1023, 4096] {
+        for (suffix, power) in upstream {
+            for suffix in [suffix.to_string(), suffix.to_uppercase(), capitalized(suffix)] {
+                let text = format!("{number}{suffix}");
+                assert_eq!(
+                    parse_bytes(&text, "--memory-limit"),
+                    Ok(number << (10 * power)),
+                    "{text}"
+                );
+            }
+        }
+    }
+}
+
+/// `suffix` with its first letter alone uppercase, `Kb` for `kb`.
+fn capitalized(suffix: &str) -> String {
+    let mut chars = suffix.chars();
+    chars.next().map(|c| c.to_ascii_uppercase().to_string() + chars.as_str()).unwrap_or_default()
+}
+
 /// **What a refusal prints of an amount reads back as at least that
 /// amount**: the least that suffices, printed rounded up, parses to no less
 /// than it, under every unit.

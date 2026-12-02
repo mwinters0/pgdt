@@ -312,9 +312,9 @@ SET pgdump.memory = '4g';
 | `pgdump.chunk_size` | [`--chunk-size`](dump-inspection.md#--chunk-size-you-almost-certainly-do-not-need-it): bytes a scan asks of the dump per read. |
 | `pgdump.dynamic_filter_rows` | None, `pgdt query` having no join or sort above it: `true` or `false`, whether a scan drops each row a join's other side, an `ORDER BY … LIMIT`'s rows so far or an ungrouped `MIN`/`MAX` has ruled out before decoding it. Off by default. |
 
-The first two are byte counts: `pgdump.chunk_size` a whole number of bytes,
-and `pgdump.memory` a number with an optional binary unit as `pgdt --memory`
-takes one (`'512m'`, `'1.5g'`). DataFusion's own
+The first two are byte counts, a number with an optional binary unit as `pgdt
+--memory` takes one (`'512m'`, `'1.5g'`), as are this shell's `--memory-limit`
+and `--disk-limit`. DataFusion's own
 `datafusion.runtime.memory_limit`, which a planning warning names beside it,
 takes DataFusion's grammar instead: a number and an uppercase `K`, `M` or `G`
 (`'4G'`, `'1.5G'`), so `'4g'` is refused. **A setting binds the queries

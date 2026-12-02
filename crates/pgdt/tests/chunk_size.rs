@@ -38,7 +38,7 @@ fn widgets(extra: &[&str]) -> Output {
 fn a_query_reads_the_same_rows_at_any_chunk_size() {
     let reference = widgets(&[]);
     assert!(reference.status.success(), "{}", stderr_of(&reference));
-    for size in ["1", "3", "64", "1048576", "16777216"] {
+    for size in ["1", "3", "64", "1048576", "16777216", "64k", "4m"] {
         let out = widgets(&["--chunk-size", size]);
         assert!(out.status.success(), "chunk {size}: {}", stderr_of(&out));
         assert_eq!(stdout_of(&out), stdout_of(&reference), "chunk {size} changed the rows");

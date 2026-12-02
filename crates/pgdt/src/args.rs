@@ -136,16 +136,17 @@ fn parse_strict_identity(text: &str) -> std::result::Result<StrictIdentity, Stri
     text.parse()
 }
 
-/// A `--chunk-size` value: a byte count, and never zero.
+/// A `--chunk-size` value: a byte count, with an optional binary unit through
+/// the parser `--memory` takes (`pgdt_core::parse_bytes`), and never zero.
 ///
 /// Zero is refused here rather than at the read loop, whose
 /// `min(chunk_size, remaining)` would ask for nothing forever — a scan that
 /// never advances and never errors.
 pub(crate) fn parse_chunk_size(text: &str) -> std::result::Result<usize, String> {
-    match text.parse::<usize>() {
-        Ok(0) => Err("a chunk size of 0 would read nothing".to_string()),
-        Ok(n) => Ok(n),
-        Err(e) => Err(e.to_string()),
+    match pgdt_core::parse_bytes(text, "--chunk-size")? {
+        0 => Err("a chunk size of 0 would read nothing".to_string()),
+        n => usize::try_from(n)
+            .map_err(|_| format!("--chunk-size of `{text}` is more than this platform addresses")),
     }
 }
 

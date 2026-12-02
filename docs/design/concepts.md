@@ -78,7 +78,7 @@ partition advice a source gives and the cut
   its lines and statistics past the room park (D163); the partition advice and the cut read a worker's
   cost, and nothing in sizing reads them.
 - **pgdt-core** — `amount.rs`: a byte amount as a user writes and reads one,
-  the one parser `--memory` and `SET pgdump.memory` share and the units a
+  the one parser every byte amount typed to `pgdt` shares and the units a
   refusal prints, in the crate below both front ends and the provider (D211).
 - **datafusion-pgdump** — `budget.rs`: the one allowance every scan a session
   runs draws from, and what the session holds against it, the retention its

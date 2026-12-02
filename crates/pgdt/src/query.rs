@@ -195,8 +195,9 @@ pub(crate) struct QueryArgs {
     /// refused, naming its line.
     #[arg(long, value_name = "MAJOR", default_value_t)]
     restoring_major_floor: MajorFloor,
-    /// Bytes requested per read from the dump — the same knob `parse`
-    /// carries, and with the same measured answer behind its default.
+    /// Bytes requested per read from the dump, or with a binary unit
+    /// (`64k`, `4m`) — the same knob `parse` carries, and with the same
+    /// measured answer behind its default.
     #[arg(long, value_name = "BYTES", value_parser = parse_chunk_size)]
     chunk_size: Option<usize>,
     /// Whether to use the statistics `parse` recorded: `all`, the default,

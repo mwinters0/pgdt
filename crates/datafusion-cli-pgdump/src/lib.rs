@@ -39,12 +39,12 @@ pub use pgdump::DATAFUSION_VERSION;
 #[cfg(feature = "introspect")]
 pub use pgdump::{INTROSPECT_OUT_VAR, introspection_section};
 
-use std::collections::HashMap;
 use std::env;
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::{Arc, LazyLock};
+// pgdump: `HashMap` and `LazyLock` went with upstream's size parser.
+use std::sync::Arc;
 
 use datafusion::error::{DataFusionError, Result};
 use datafusion::execution::context::SessionConfig;
@@ -465,69 +465,24 @@ fn parse_command(command: &str) -> Result<String, String> {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-enum ByteUnit {
-    Byte,
-    KiB,
-    MiB,
-    GiB,
-    TiB,
-}
-
-impl ByteUnit {
-    fn multiplier(&self) -> u64 {
-        match self {
-            ByteUnit::Byte => 1,
-            ByteUnit::KiB => 1 << 10,
-            ByteUnit::MiB => 1 << 20,
-            ByteUnit::GiB => 1 << 30,
-            ByteUnit::TiB => 1 << 40,
-        }
-    }
-}
-
-fn parse_size_string(size: &str, label: &str) -> Result<usize, String> {
-    static BYTE_SUFFIXES: LazyLock<HashMap<&'static str, ByteUnit>> = LazyLock::new(|| {
-        let mut m = HashMap::new();
-        m.insert("b", ByteUnit::Byte);
-        m.insert("k", ByteUnit::KiB);
-        m.insert("kb", ByteUnit::KiB);
-        m.insert("m", ByteUnit::MiB);
-        m.insert("mb", ByteUnit::MiB);
-        m.insert("g", ByteUnit::GiB);
-        m.insert("gb", ByteUnit::GiB);
-        m.insert("t", ByteUnit::TiB);
-        m.insert("tb", ByteUnit::TiB);
-        m
-    });
-
-    static SUFFIX_REGEX: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"^(-?[0-9]+)([a-z]+)?$").unwrap());
-
-    let lower = size.to_lowercase();
-    if let Some(caps) = SUFFIX_REGEX.captures(&lower) {
-        let num_str = caps.get(1).unwrap().as_str();
-        let num = num_str
-            .parse::<usize>()
-            .map_err(|_| format!("Invalid numeric value in {label} '{size}'"))?;
-
-        let suffix = caps.get(2).map(|m| m.as_str()).unwrap_or("b");
-        let unit = BYTE_SUFFIXES.get(suffix).ok_or_else(|| format!("Invalid {label} '{size}'"))?;
-        let total_bytes = usize::try_from(unit.multiplier())
-            .ok()
-            .and_then(|multiplier| num.checked_mul(multiplier))
-            .ok_or_else(|| format!("{label} '{size}' is too large"))?;
-
-        Ok(total_bytes)
-    } else {
-        Err(format!("Invalid {label} '{size}'"))
-    }
-}
+// pgdump: upstream's `ByteUnit` and `parse_size_string` give way to `pgdt`'s
+// pgdump: byte amounts (`pgdt_core::parse_bytes`), which read each string they
+// pgdump: did at the same value, so every byte amount typed to `pgdt` reads in
+// pgdump: one grammar, these lines re-applied at each DataFusion major.
 
 pub fn extract_memory_pool_size(size: &str) -> Result<usize, String> {
-    parse_size_string(size, "memory pool size")
+    // pgdump: `pgdt`'s byte amounts.
+    usize_bytes(size, "--memory-limit")
 }
 
 pub fn extract_disk_limit(size: &str) -> Result<usize, String> {
-    parse_size_string(size, "disk limit")
+    // pgdump: `pgdt`'s byte amounts.
+    usize_bytes(size, "--disk-limit")
+}
+
+// pgdump: a byte amount as `pgdt` reads one, in the `usize` each flag holds.
+fn usize_bytes(size: &str, label: &str) -> Result<usize, String> {
+    let bytes = pgdt_core::parse_bytes(size, label)?;
+    usize::try_from(bytes)
+        .map_err(|_| format!("{label} of `{size}` is more than this platform addresses"))
 }

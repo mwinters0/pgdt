@@ -1,11 +1,16 @@
-//! **A byte amount as a user writes it and reads it**: the one parser
-//! `pgdt --memory` and `SET pgdump.memory` take an allowance through, and the
-//! binary units a refusal states one in.
+//! **A byte amount as a user writes it and reads it**: the one parser every
+//! byte amount typed to `pgdt` reads through — `pgdt --memory` and
+//! `--chunk-size`, `SET pgdump.memory` and `pgdump.chunk_size`, and `pgdt
+//! sql`'s `--memory-limit` and `--disk-limit` — and the binary units a refusal
+//! states one in. `SET datafusion.runtime.memory_limit` alone keeps
+//! DataFusion's own grammar: taking over that `SET` would own upstream's
+//! runtime settings for a letter's case.
 //!
 //! **Every unit is binary, whatever it is spelled**: `m`, `mb` and `mib` are
-//! each 2^20 bytes, as `datafusion-cli`'s `--memory-limit` reads `m` and
-//! `mb`, and a refusal prints `MiB` for the same number, so what one states is
-//! what the other reads back. **A fraction is taken under a unit**, `1.5g`,
+//! each 2^20 bytes, as upstream `datafusion-cli`'s `--memory-limit` read `m`
+//! and `mb` — every string it took reads here at the same value — and a
+//! refusal prints `MiB` for the same number, so what one states is what the
+//! other reads back. **A fraction is taken under a unit**, `1.5g`,
 //! because a refusal's guidance is printed to two significant figures and has
 //! to be typed back as printed; its bytes are rounded down, which a guidance
 //! rounded up still covers.
