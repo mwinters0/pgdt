@@ -671,11 +671,11 @@ DATA_LEVEL_QUERY = "--cache /tmp/x.pgdt --statistics none"
 #: these it would difference the census back out, which `D35` retired for
 #: the profile. The id stays
 #: `statistics-gathering`, `data` being a value of `--statistics-level`.
-#: **Both legs are the family's own**, the `metadata` leg included, though
-#: its argv is `parse-rss`'s: a leg borrowed from `peak-rss` would stand this
-#: figure in a sharing edge that confines it to a stamped sweep. Over `control`
-#: it is that figure's run, both in the register's container, and is taken here
-#: again rather than borrowed.
+#: **The `metadata` leg's argv is `parse-rss`'s.** Over `control` it is
+#: `peak-rss`'s run, both in the register's container, so it is borrowed as
+#: that shape (`register.STATISTICS_CONTROL_SHARE`), standing the figure in
+#: that figure's closure; over every other input it is this family's own, an
+#: input `peak-rss` does not read.
 STATISTICS_FAMILY = "parse-statistics-"
 
 #: The two legs, in the table's column order, each with the flags it states.

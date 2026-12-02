@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Mapping
 from typing import TYPE_CHECKING
 
+from measurement import borrowing
 from measurement import formatting
 from measurement import runspec
 from measurement import shapes
@@ -15,38 +16,45 @@ if TYPE_CHECKING:
     from measurement.timing import Session
 
 
-def _statistics_specs() -> list[runspec.RunSpec]:
-    return [
-        runspec.RunSpec(
-            "pgdt", name, f"{shapes.STATISTICS_FAMILY}{leg}-rss", "warm", f"{label}, {leg} level"
-        )
-        for name, label in register._STATISTICS_ROWS
-        for leg, _ in shapes.STATISTICS_LEGS
-    ]
+def _statistics_specs() -> dict[tuple[str, str], runspec.RunSpec]:
+    """Each row's two legs, keyed by input and level: the family's shape, but
+    the `control` metadata leg, which is the `parse-rss` run the figure
+    borrows (`register.STATISTICS_CONTROL_SHARE`)."""
+    (shared,) = register.STATISTICS_CONTROL_SHARE.republished
+    specs = {}
+    for name, label in register._STATISTICS_ROWS:
+        for leg, _ in shapes.STATISTICS_LEGS:
+            command = f"{shapes.STATISTICS_FAMILY}{leg}-rss"
+            if (name, leg) == (shared.input, "metadata"):
+                command = shared.command
+            specs[name, leg] = runspec.RunSpec("pgdt", name, command, "warm", f"{label}, {leg} level")
+    return specs
 
 
 def run_statistics_gathering(session: Session) -> str:
     """Whole-file `parse` at the data level against the metadata level, warm,
     in the register's container, with resident recorded beside each
-    and not refined."""
+    and not refined; the `control` metadata leg from `peak-rss` where this
+    sitting took it."""
     figure = "statistics-gathering"
     specs = _statistics_specs()
     floors = [
         runspec.RunSpec("none", name, "dd", "warm", f"dd floor {name}") for name, _ in register._STATISTICS_ROWS
     ]
+    legs = [leg for leg, _ in shapes.STATISTICS_LEGS]
+    # Borrowed before the sweep and dropped from it, as `rss-attribution`'s
+    # reference row is: a spec the sitting already holds would spend a reading
+    # to overwrite one.
+    note = borrowing.share_readings(session, figure)
     # One input at a time, its floor while it is staged: the figure is split
     # one sweep per input, and no row reads one input against another.
     for (name, _), floor in zip(register._STATISTICS_ROWS, floors):
-        session.sweep(figure, [spec for spec in specs if spec.input == name], session.cfg.reps(5))
+        own = [specs[name, leg] for leg in legs if not session.has(figure, specs[name, leg])]
+        session.sweep(figure, own, session.cfg.reps(5))
         session.sweep(figure, [floor], session.cfg.reps(3))
-    legs = [leg for leg, _ in shapes.STATISTICS_LEGS]
     rows, per_rep = [], []
     for (name, label), floor in zip(register._STATISTICS_ROWS, floors):
-        by_leg = {
-            spec.command.removeprefix(shapes.STATISTICS_FAMILY).split("-")[0]: spec
-            for spec in specs
-            if spec.input == name
-        }
+        by_leg = {leg: specs[name, leg] for leg in legs}
         walls = {leg: session.get(figure, by_leg[leg]) for leg in legs}
         rss = {leg: session.get_rss(figure, by_leg[leg]) for leg in legs}
         rows.append(
@@ -86,7 +94,9 @@ def run_statistics_gathering(session: Session) -> str:
         "the limit left. The Δ is the census, the "
         "unrepresentable count and the statistics together; which costs what is read off "
         "a profile of the data level, not off this table. Resident is recorded, not "
-        "attributed.\n\nPer-rep readings (s; peak RSS):\n"
+        "attributed.\n"
+        + (note if note else "")
+        + "\nPer-rep readings (s; peak RSS):\n"
         + "\n".join(per_rep)
         + "\n"
     )

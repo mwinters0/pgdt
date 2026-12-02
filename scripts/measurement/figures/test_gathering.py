@@ -9,6 +9,7 @@ from measurement import borrowing
 from measurement import config
 from measurement import parsing
 from measurement import shapes
+from measurement import timing
 from measurement.figures import gathering
 from measurement.figures import register
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
@@ -34,17 +35,56 @@ class StatisticsFigures(unittest.TestCase):
         "3000 row(s)\n"
     )
 
-    def test_both_are_taken_and_borrow_nothing(self):
-        # Standing in no sharing edge is what lets each publish from its own
-        # commit, outside a sweep; taken, each is in `FIGURES`, where the
-        # doc-side checks apply.
+    def test_both_are_taken(self):
+        # Taken, each is in `FIGURES`, where the doc-side checks apply.
         for fid in ("statistics-gathering", "statistics-pruning"):
             with self.subTest(figure=fid):
                 fig = register.SELECTABLE_BY_ID[fid]
                 self.assertIn(fig, register.FIGURES)
                 self.assertNotIn(fig, register.UNTAKEN)
-                self.assertEqual(fig.shares, ())
-                self.assertEqual(borrowing.entangled_with(fid), [])
+
+    def test_pruning_borrows_nothing(self):
+        # Standing in no sharing edge is what lets it publish from its own
+        # commit, outside a sweep.
+        self.assertEqual(register.SELECTABLE_BY_ID["statistics-pruning"].shares, ())
+        self.assertEqual(borrowing.entangled_with("statistics-pruning"), [])
+
+    def test_gathering_borrows_its_control_metadata_leg_and_nothing_else(self):
+        # One number per measurement: that leg is `peak-rss`'s `control` run,
+        # so the figure stands in that figure's closure.
+        fig = register.SELECTABLE_BY_ID["statistics-gathering"]
+        self.assertEqual(fig.shares, (register.STATISTICS_CONTROL_SHARE,))
+        (shared,) = register.STATISTICS_CONTROL_SHARE.republished
+        self.assertEqual(register.STATISTICS_CONTROL_SHARE.source, "peak-rss")
+        self.assertEqual((shared.input, shared.command), ("control", "parse-rss"))
+        self.assertEqual(borrowing.sharing_closure("statistics-gathering"), ["peak-rss", "rss-attribution"])
+        specs = gathering._statistics_specs()
+        own = [spec for key, spec in specs.items() if key != ("control", "metadata")]
+        self.assertEqual(specs["control", "metadata"].key(fig.id), shared.key(fig.id))
+        self.assertTrue(all(spec.command.startswith(shapes.STATISTICS_FAMILY) for spec in own))
+
+    def test_a_borrowed_leg_is_not_swept_and_its_readings_render(self):
+        """The control metadata leg crosses with its resident set and drops out
+        of its sweep, the table naming where it came from."""
+        (shared,) = register.STATISTICS_CONTROL_SHARE.republished
+        source = shared.key("peak-rss")
+        session = unittest.mock.MagicMock()
+        session.readings = {source: [0.4, 0.41, 0.42]}
+        session.rss = {source: [23000.0, 23100.0, 23200.0]}
+        session.has = lambda figure, spec: spec.key(figure) in session.readings
+        session.borrow = lambda figure, s: timing.Session.borrow(session, figure, s)
+        session.get = lambda figure, spec: session.readings.get(spec.key(figure), [1.0, 1.1])
+        session.get_rss = lambda figure, spec: session.rss.get(spec.key(figure), [24000.0, 24100.0])
+        session.cfg.reps = lambda n: n
+        session.cfg.memory = "512m"
+        text = gathering.run_statistics_gathering(session)
+        swept = [spec for call in session.sweep.call_args_list for spec in call.args[1]]
+        self.assertNotIn(shared.key("statistics-gathering"), [spec.key("statistics-gathering") for spec in swept])
+        legs = [spec for spec in swept if spec.command != "dd"]
+        self.assertEqual(len(legs), len(gathering._statistics_specs()) - 1)
+        self.assertIn("Shared, not measured again", text)
+        self.assertIn("from `peak-rss`", text)
+        self.assertIn("0.410 s", text)
 
     def test_the_gathering_figure_is_the_scan_throughput_inputs_and_the_arrays_file(self):
         # The throughput inputs, whole: two of them hold no `COPY` row, and that
@@ -81,8 +121,8 @@ class StatisticsFigures(unittest.TestCase):
         self.assertEqual(a.replace(metadata_flags, data_flags), b)
 
     def test_the_metadata_leg_is_the_register_parse_in_the_figures_container(self):
-        # Its own leg rather than `peak-rss`'s borrowed, for the container; the
-        # argv is the same, so the two cannot drift apart unseen.
+        # Over `control` it is `peak-rss`'s run, borrowed; over every other
+        # input the family's own, whose argv cannot drift from it unseen.
         metadata = shapes._script(f"{shapes.STATISTICS_FAMILY}metadata-rss")
         self.assertEqual(metadata, shapes._script("parse-rss"))
 

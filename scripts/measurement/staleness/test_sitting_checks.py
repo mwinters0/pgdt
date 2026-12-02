@@ -108,7 +108,9 @@ class Sittings(unittest.TestCase):
         the premise here is what makes the next such move fail with a sentence
         that says which premise went."""
         self.assertEqual(borrowing.entangled_with("map-only"), [])
-        self.assertEqual(borrowing.entangled_with("peak-rss"), ["rss-attribution"])
+        self.assertEqual(
+            borrowing.entangled_with("peak-rss"), ["rss-attribution", "statistics-gathering"]
+        )
 
     def test_a_derivation_entangles_in_both_directions(self):
         # Not a closure edge, and still an edge: `cross-file-floor`'s first row

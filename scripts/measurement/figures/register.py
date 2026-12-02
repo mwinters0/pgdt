@@ -239,6 +239,24 @@ _STATISTICS_ROWS: tuple[tuple[str, str], ...] = (
     ("insert_run", "`INSERT` run"),
 )
 
+#: `statistics-gathering`'s `control` metadata leg: `peak-rss`'s `control`
+#: run, its wall clock and resident set both republished. **One number per
+#: measurement**: the binary, argv, input and container are that run's, so a leg
+#: of its own would put a second number for it in the doc. The cost is that the
+#: figure stands in `peak-rss`'s closure, publishing only from a stamped sweep,
+#: and that the row's Δ reads that figure's interleave against this one's data
+#: leg, where every other row reads one interleaved pair.
+#:
+#: *Rejected:* the borrow reversed, `peak-rss` reading `control` from here —
+#: the cross-sweep difference then lands on `peak-rss`'s per-byte slope, and
+#: both figures are confined all the same.
+STATISTICS_CONTROL_SHARE = runspec.Shared(
+    "peak-rss",
+    "the `COPY` block row's metadata level, its wall clock and resident set, "
+    "its Δ read across that figure's interleave and this one's",
+    (runspec.RunSpec("pgdt", "control", "parse-rss", "warm", ""),),
+)
+
 
 def long_line_groups(kind: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """`kind`'s sweeps, as the lengths' tokens: every length but the bound,
@@ -878,8 +896,10 @@ FIGURES: list[declaration.Figure] = [
         ),
         memory=shapes.PARALLEL_MEMORY,
     ),
-    # The data level's two figures, each standing in no sharing edge, so each
-    # publishes outside a sweep from its own commit. The first runs in the
+    # The data level's two figures. The first stands in `peak-rss`'s closure,
+    # its control metadata leg being that figure's run
+    # (`STATISTICS_CONTROL_SHARE`); the second in no edge, so it publishes
+    # outside a sweep from its own commit. The first runs in the
     # register's container, which holds what statistics gather: their
     # arithmetic's worst case — every one of a 3.00 GiB input's 3,072 groups
     # holding a full dictionary of 256-byte entries and two capped bounds on
@@ -907,6 +927,7 @@ FIGURES: list[declaration.Figure] = [
         ),
         warm_inputs=tuple(name for name, _ in _STATISTICS_ROWS),
         warm_groups=tuple((name,) for name, _ in _STATISTICS_ROWS),
+        shares=(STATISTICS_CONTROL_SHARE,),
     ),
     # Everything the timed query reads through — the replay, the cache it
     # loads, the pruning plan, the filter, the typed decode and batch build of
