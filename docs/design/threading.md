@@ -114,8 +114,8 @@ apparatus" names its L3 groups and rejects pinning a leg to one as apparatus.
 
 The reading and its classifier are `runs/p8.23-placement/` (`summary.txt` its
 numbers, `placement.py` the join); the account is
-[`roadmap-P8.23-placement-notes.md`](roadmap-P8.23-placement-notes.md), "What
-it found".
+[`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md), "What
+`8.23` found".
 
 - **A slow probe window is the line search's first pass over its chunks**,
   paying several times its settled cycles a byte while every other frame
@@ -125,8 +125,8 @@ it found".
   reads alike confined or not.
 - **A window's fold is not the cost of a pass at one**: confined, windows at
   one, fold and all, read at the serial rate
-  ([`roadmap-P8.23-placement-notes.md`](roadmap-P8.23-placement-notes.md),
-  "What it refutes"). `KD207` states the placement
+  ([`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md),
+  "What `8.23` refutes"). `KD207` states the placement
   ([`../status/deficiencies.md`](../status/deficiencies.md), `KD207`), and
   the plain warm column's stop by two is attributed to it
   ([`measurements.md`](measurements.md), "What a second scan worker buys, and

@@ -16,8 +16,8 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P7, P9–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P8 — `--inserts` and `--column-inserts` rows | Current | [spec](roadmap-P8-inserts.md); `STATUS.md`'s checklist |
-| P47 — a chunk scanned where it was read | Specified | [spec](roadmap-P47-placement.md) — after P8's wrap; evidence first |
+| P8 — `--inserts` and `--column-inserts` rows | **Complete** | [spec](roadmap-P8-inserts.md); [notes](roadmap-P8-inserts-notes.md) |
+| P47 — a chunk scanned where it was read | Specified | [spec](roadmap-P47-placement.md) — evidence first |
 | P18 — zstd and lz4 input | Sketched; not grilled | this file, below; [inbox](roadmap-P18-zstd-inbox.md) — carved out of the gzip work |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
 | P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below; [inbox](roadmap-P42-directory-tar-inbox.md) |
@@ -740,8 +740,9 @@ item; see below.
 
 ## P8 — `--inserts` and `--column-inserts` rows
 
-**Specified in [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md)**: an
-`INSERT` run read as a `COPY` block is, at every level — recognised by the
+**Complete.** Specified in [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
+and what it leaves the next phase is its [notes](roadmap-P8-inserts-notes.md):
+an `INSERT` run read as a `COPY` block is, at every level — recognised by the
 scanner as a block, each tuple transcoded to `COPY` text, its mapping pass held
 to the device-bound target. Its scope, decisions and slices are there.
 
@@ -759,7 +760,7 @@ needs this phase's row reader, or refuses those entries.
 **Specified in [`roadmap-P47-placement.md`](roadmap-P47-placement.md)**: every
 reader scans a chunk on the thread that read it, read chunk by chunk first and
 fixed after, placement by the work's shape and never by affinity. It owns
-`KD207`, and runs after P8's wrap.
+`KD207`, and is next.
 
 ## P18 — zstd and lz4 input
 

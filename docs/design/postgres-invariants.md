@@ -760,7 +760,7 @@ guessing — safe because `pg_dump` never emits one, so such a line is either
 not `pg_dump` output or inside a dollar-quoted body, where it must be ignored
 anyway. CSV-format `COPY` blocks are a non-shape, not a compatibility gap:
 see `pg-dump-compatibility.md` and P8 in `roadmap.md`. `--inserts`
-*is* a real output shape and a real gap, scheduled in P8.
+*is* a real output shape, read as `INSERT` runs (P8).
 
 **Verified against:** v13.23, v16.15 and v18.6 source (`dumpTableData()`,
 `dumpTableData_copy()`, `pg_backup_tar.c`'s `copyStmt` check) — the `COPY`

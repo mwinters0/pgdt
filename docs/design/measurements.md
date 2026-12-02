@@ -3823,7 +3823,7 @@ its chunks are scanned: a profile placing each window's scan, an instrument
 reading and not a figure (`runs/p8.23-placement/`, taken at `ac82d522`),
 finds a slow window's line search paying several times its cycles a byte
 while the pass's threads span several L3 domains, and none of it in a pass
-confined to one L3's CPUs ([`roadmap-P8.23-placement-notes.md`](roadmap-P8.23-placement-notes.md)).
+confined to one L3's CPUs ([`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md)).
 
 **Cold on the NVMe, the run's pieces gain at every count and never reach the
 device.** It reads 11.48 s at one worker, 3.83 s at four (3.00×), 2.27 s at
@@ -3882,7 +3882,7 @@ block's floor reads 14.93 s (14.78–15.12 s), and one worker 15.16 s
 0.82×, four's range (18.14–19.18 s) wholly above one worker's and two's
 (15.51–17.08 s) overlapping it. So by the criterion written before `8.17`'s
 sitting
-([`roadmap-P8.17-pieces-cold-notes.md`](roadmap-P8.17-pieces-cold-notes.md),
+([`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md),
 "What would falsify what `8.15` expects"), a split at four loses on both
 shapes, and one at two reads above one worker by median, its range
 overlapping. What the readers pay above the floor is unattributed, the seeks
@@ -3964,7 +3964,7 @@ carries its reads beside the dump's.
 **What the probe's windows read: each column's own noise lets a rate decide
 it, and no one margin decides them all.** Read against the criteria written
 before `8.15.1`'s sitting
-([`roadmap-P8.15.1-probe-readings-notes.md`](roadmap-P8.15.1-probe-readings-notes.md),
+([`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md),
 "What would falsify what `8.15.2` expects"); every reading below is a cell of
 the window table.
 

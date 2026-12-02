@@ -3,7 +3,7 @@
 **Every reader scans a chunk on the thread that read it.** `8.23` found a
 parallel pass's slow probe windows are the scan's line search reading a chunk
 another cache domain's core wrote, not the work the scan does
-([`roadmap-P8.23-placement-notes.md`](roadmap-P8.23-placement-notes.md)), and
+([`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md)), and
 every reader hands a chunk from the thread that read it to another to scan
 ([`threading.md`](threading.md), "The life of one chunk"). This phase reads
 that handoff chunk by chunk, then removes it. It owns `KD207`.

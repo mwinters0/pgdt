@@ -163,7 +163,7 @@ our API, CLI, or data until we reach v1.0.
 - Input
     - `pg_dump` formats
         - [x] plain, including `pg_dumpall` / multi-database dumps
-        - [ ] plain with `--inserts` / `--column-inserts` (rows as `INSERT` statements)
+        - [x] plain with `--inserts` / `--column-inserts` (rows as `INSERT` statements)
         - [ ] directory
         - [ ] tar
         - [ ] custom

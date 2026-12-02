@@ -115,3 +115,21 @@ reverts raises the same question under a floor.
 
 **Origin.** The maintainer's review of `8.8`'s entry, 2026-11-24. Contingent
 on `8.8` landing the census as specified.
+
+## One place states a construct's floor, and the scanner writes its row
+
+**Fact.** `MajorFloor::reading` (`crates/pgdt-query/src/options.rs`) is the one
+place a construct's floor is stated: a table's refusal (`MajorFloor::reads`),
+the replay, `pgdt info`'s line and its JSON `floor` all ask it. A construct
+aligned under a floor needs its arm there, and the scanner must already write
+that construct's row as the floor reads it, as it writes a `\v` tuple's as v17
+reads it (D182, D186). The floor is not in a resume token's fingerprint: a token
+taken under one floor and resumed under another reads the same rows or is
+refused at the plan.
+
+**Why P46 cares.** Each instance it aligns is one more arm and one more row the
+scanner writes as the floor reads it; a range in place of a floor changes what
+`reading` answers and whether the fingerprint must carry it.
+
+**Origin.** `8.8.1`'s notes, carried at P8's wrap, 2026-12-01. Contingent on
+`MajorFloor` staying the floor's one statement.
