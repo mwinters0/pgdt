@@ -91,7 +91,7 @@ The `.xz` addressing layer moves into the workspace
 ([`../design/roadmap-P48-xz-seek-adoption.md`](../design/roadmap-P48-xz-seek-adoption.md)).
 
 - [x] **48.1** The decisions harvested: `D1`–`D71` and the roadmap's "Standing decisions" read blind against `vendor/xz-seek/src/`, mapped to `D212` onward, folded or struck; notes only ([notes](../design/roadmap-P48.1-decisions-harvest-notes.md))
-- [ ] **48.2** The rest of the record harvested: `I<n>` to `XZ<n>`, the live `KD<k>`s re-allocated above the watermark, `F0`–`F5` named or retired, `P5` split; notes only
+- [x] **48.2** The rest of the record harvested: `xzI1`–`xzI26` read blind and kept as `XZ<n>`, the eight live `KD<k>`s and four found by the reads mapped above the watermark, `F1`, `F2`, `F4` named and `F0`, `F3`, `F5` retired, `P5` split; notes only ([notes](../design/roadmap-P48.2-record-harvest-notes.md))
 - [ ] **48.3** The move: four flat crates, the registers' entries and every retagged comment and marker in one change; `vendor/` gone
 - [ ] **48.4** The external framing retired from the prose, `initial.md` imported frozen, the READMEs
 - [ ] **48.5** The figures ported into `measure.py`
