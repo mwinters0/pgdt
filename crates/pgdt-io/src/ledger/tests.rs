@@ -48,10 +48,15 @@ fn limited(capacity: u64) -> Ledger {
     )
 }
 
+/// `bytes` as a draw's charge, which is never zero.
+fn nonzero(bytes: u64) -> NonZeroU64 {
+    NonZeroU64::new(bytes).expect("a draw's charge is never zero")
+}
+
 /// `holder`'s draw of `charge` for the line at `start`, met without waiting.
 fn drawn_now(holder: &mut Holder, start: u64, charge: u64) -> Admission {
     let woken = Woken::new();
-    match woken.poll(pin!(holder.draw(start, charge))) {
+    match woken.poll(pin!(holder.draw(start, nonzero(charge)))) {
         Poll::Ready(admission) => admission,
         Poll::Pending => panic!("the draw for the line at {start} waited"),
     }
@@ -99,7 +104,7 @@ fn a_draw_past_what_is_left_waits_until_a_line_returns_its_draw() {
     assert_eq!(drawn_now(&mut a, 0, 70), Admission::Held);
 
     let woken = Woken::new();
-    let mut draw = pin!(b.draw(100, 50));
+    let mut draw = pin!(b.draw(100, nonzero(50)));
     assert_eq!(woken.poll(draw.as_mut()), Poll::Pending);
     assert_eq!(ledger.drawn(), 70);
     a.release();
@@ -118,8 +123,8 @@ fn the_earliest_waiting_line_is_admitted_first() {
     assert_eq!(drawn_now(&mut first, 0, 90), Admission::Held);
 
     let (late_woken, early_woken) = (Woken::new(), Woken::new());
-    let mut late_draw = pin!(late.draw(300, 20));
-    let mut early_draw = pin!(early.draw(100, 20));
+    let mut late_draw = pin!(late.draw(300, nonzero(20)));
+    let mut early_draw = pin!(early.draw(100, nonzero(20)));
     assert_eq!(late_woken.poll(late_draw.as_mut()), Poll::Pending);
     assert_eq!(early_woken.poll(early_draw.as_mut()), Poll::Pending);
 
@@ -141,7 +146,7 @@ fn a_line_before_every_waiter_is_admitted_where_it_fits() {
     let (mut first, mut late, mut early) = (ledger.holder(), ledger.holder(), ledger.holder());
     assert_eq!(drawn_now(&mut first, 0, 80), Admission::Held);
     let woken = Woken::new();
-    let mut late_draw = pin!(late.draw(300, 30));
+    let mut late_draw = pin!(late.draw(300, nonzero(30)));
     assert_eq!(woken.poll(late_draw.as_mut()), Poll::Pending);
     assert_eq!(drawn_now(&mut early, 100, 15), Admission::Held);
     assert_eq!(ledger.drawn(), 95);
@@ -164,7 +169,7 @@ fn later_holders_give_up_latest_first_until_the_earliest_fits() {
     // 100 drawn, 50 wanted: the two latest lines' 60 covers it.
     let mut waiter = ledger.holder();
     let woken = Woken::new();
-    let mut draw = pin!(waiter.draw(100, 50));
+    let mut draw = pin!(waiter.draw(100, nonzero(50)));
     assert_eq!(woken.poll(draw.as_mut()), Poll::Pending);
 
     assert_eq!(drawn_now(h0, 0, 10), Admission::Held, "an earlier line is never asked");
@@ -181,7 +186,7 @@ fn later_holders_give_up_latest_first_until_the_earliest_fits() {
 
     // Re-read from its start, the line that gave up waits behind it.
     let again = Woken::new();
-    assert_eq!(again.poll(pin!(h400.draw(400, 30))), Poll::Pending);
+    assert_eq!(again.poll(pin!(h400.draw(400, nonzero(30)))), Poll::Pending);
 }
 
 /// **A later holder waiting when it is asked is woken to give up**, and a
@@ -194,12 +199,12 @@ fn a_waiting_later_holder_is_woken_to_give_up() {
     assert_eq!(drawn_now(&mut late, 300, 40), Admission::Held);
 
     let late_woken = Woken::new();
-    let mut late_draw = pin!(late.draw(300, 60));
+    let mut late_draw = pin!(late.draw(300, nonzero(60)));
     assert_eq!(late_woken.poll(late_draw.as_mut()), Poll::Pending);
     assert_eq!(ledger.drawn(), 90, "a waiter keeps what it holds");
 
     let early_woken = Woken::new();
-    let mut early_draw = pin!(early.draw(100, 40));
+    let mut early_draw = pin!(early.draw(100, nonzero(40)));
     assert_eq!(early_woken.poll(early_draw.as_mut()), Poll::Pending);
     assert_eq!(late_woken.times(), 1);
     assert_eq!(late_woken.poll(late_draw), Poll::Ready(Admission::GiveUp));
@@ -217,10 +222,10 @@ fn a_dropped_waiter_stops_waiting_and_keeps_what_it_held() {
     assert_eq!(drawn_now(&mut early, 100, 20), Admission::Held);
 
     let late_woken = Woken::new();
-    let mut late_draw = pin!(late.draw(200, 10));
+    let mut late_draw = pin!(late.draw(200, nonzero(10)));
     {
         let early_woken = Woken::new();
-        let mut early_draw = pin!(early.draw(100, 50));
+        let mut early_draw = pin!(early.draw(100, nonzero(50)));
         assert_eq!(early_woken.poll(early_draw.as_mut()), Poll::Pending);
         assert_eq!(late_woken.poll(late_draw.as_mut()), Poll::Pending, "behind a waiter");
     }
@@ -243,7 +248,7 @@ fn the_earliest_line_is_admitted_past_the_capacity_alone() {
     let mut later = ledger.holder();
     assert_eq!(drawn_now(&mut later, 100, 5), Admission::Held);
     let woken = Woken::new();
-    let mut draw = pin!(alone.draw(0, 50));
+    let mut draw = pin!(alone.draw(0, nonzero(50)));
     assert_eq!(woken.poll(draw.as_mut()), Poll::Pending);
     assert_eq!(drawn_now(&mut later, 100, 5), Admission::GiveUp);
     assert_eq!(woken.poll(draw), Poll::Ready(Admission::Held));
@@ -267,7 +272,7 @@ fn a_charge_past_the_floor_is_refused_and_returns_what_it_held() {
     let (mut first, mut later) = (ledger.holder(), ledger.holder());
     assert_eq!(drawn_now(&mut first, 0, 30), Admission::Held);
     let woken = Woken::new();
-    let mut waiting = pin!(later.draw(100, 20));
+    let mut waiting = pin!(later.draw(100, nonzero(20)));
     assert_eq!(woken.poll(waiting.as_mut()), Poll::Pending);
     let mut past = ledger.holder();
     assert_eq!(drawn_now(&mut past, 200, 50), Admission::Refused(floor), "a later line too");
@@ -289,7 +294,7 @@ fn statistics_draw_first_and_lines_from_what_they_leave() {
     assert_eq!(drawn_now(&mut a, 0, 30), Admission::Held);
 
     let woken = Woken::new();
-    let mut draw = pin!(b.draw(100, 20));
+    let mut draw = pin!(b.draw(100, nonzero(20)));
     assert_eq!(woken.poll(draw.as_mut()), Poll::Pending);
     ledger.draw_statistics(120);
     assert_eq!((ledger.statistics(), ledger.drawn()), (120, 150), "never declined");
@@ -337,7 +342,7 @@ fn the_earliest_line_never_waits_on_statistics() {
     assert_eq!(drawn_now(&mut first, 0, 50), Admission::Held);
 
     let woken = Woken::new();
-    let mut draw = pin!(second.draw(100, 10));
+    let mut draw = pin!(second.draw(100, nonzero(10)));
     assert_eq!(woken.poll(draw.as_mut()), Poll::Pending, "a second line waits on the first");
     first.release();
     assert_eq!(woken.times(), 1);
@@ -358,7 +363,7 @@ async fn concurrent_readers_all_finish() {
                 let start = (line * 8 + reader) * 1000;
                 let mut charge = 10;
                 while charge <= 60 {
-                    match holder.draw(start, charge).await {
+                    match holder.draw(start, nonzero(charge)).await {
                         Admission::Held => charge += 10,
                         Admission::GiveUp => charge = 10,
                         Admission::Refused(floor) => panic!("refused under {floor:?}"),
@@ -434,7 +439,7 @@ fn a_line_alone_past_the_room_parks_the_latest_reader_until_it_fits() {
 
     let (woken, parked_woken) = (Woken::new(), Woken::new());
     {
-        let mut draw = pin!(line.draw(100, 60));
+        let mut draw = pin!(line.draw(100, nonzero(60)));
         assert_eq!(woken.poll(draw.as_mut()), Poll::Pending, "waits on the park");
         assert_eq!((before.stand(60), early.stand(210), late.stand(310)), (false, false, true));
         let mut parked = pin!(late.park(&source, 0));
@@ -469,7 +474,7 @@ fn a_line_alone_is_admitted_once_none_is_left_reading_to_ask() {
     let (mut line, mut leaves, mut parks) = (ledger.holder(), ledger.holder(), ledger.holder());
     assert!(!leaves.stand(200) && !parks.stand(300));
     {
-        let mut draw = pin!(line.draw(100, 500));
+        let mut draw = pin!(line.draw(100, nonzero(500)));
         assert_eq!(woken.poll(draw.as_mut()), Poll::Pending);
         assert!(leaves.stand(210) && parks.stand(310), "each asked, the line passing them both");
         let mut parked = pin!(parks.park(&source, 0));
@@ -491,10 +496,10 @@ fn a_line_alone_is_admitted_once_none_is_left_reading_to_ask() {
     assert_eq!(drawn_now(&mut ahead, 0, 5), Admission::Held);
     assert!(!reads.stand(400));
     let waiting = Woken::new();
-    let mut wait = pin!(waits.draw(300, 20));
+    let mut wait = pin!(waits.draw(300, nonzero(20)));
     assert_eq!(waiting.poll(wait.as_mut()), Poll::Pending);
     ahead.release();
-    let mut draw = pin!(line.draw(100, 60));
+    let mut draw = pin!(line.draw(100, nonzero(60)));
     assert_eq!(woken.poll(draw.as_mut()), Poll::Pending);
     assert!(reads.stand(410), "the reader reading is asked; the one waiting is not");
     let mut parked = pin!(reads.park(&source, 0));
@@ -514,7 +519,7 @@ fn a_reader_standing_aside_is_asked_nothing() {
     assert!(!aside.stand(200));
     let woken = Woken::new();
     {
-        let mut draw = pin!(line.draw(100, 60));
+        let mut draw = pin!(line.draw(100, nonzero(60)));
         assert_eq!(woken.poll(draw.as_mut()), Poll::Pending, "waits on the park");
         assert!(aside.stand(210), "asked");
         aside.stand_aside();
@@ -619,7 +624,7 @@ fn a_parked_reader_is_credited_its_term_less_what_it_keeps() {
     let (woken, mid_woken, late_woken) = (Woken::new(), Woken::new(), Woken::new());
     let (mut late_parked, mut mid_parked);
     {
-        let mut draw = pin!(line.draw(100, 100));
+        let mut draw = pin!(line.draw(100, nonzero(100)));
         assert_eq!(woken.poll(draw.as_mut()), Poll::Pending, "waits on the park");
         assert_eq!((mid.stand(210), late.stand(310)), (false, true), "one park is scheduled");
         late_parked = Box::pin(late.park(&source, 30));
@@ -687,7 +692,7 @@ async fn concurrent_parking_readers_all_finish() {
                     if holder.stand(start + charge) {
                         holder.park(source.as_ref(), 0).await;
                     }
-                    match holder.draw(start, charge).await {
+                    match holder.draw(start, nonzero(charge)).await {
                         Admission::Held => charge += 30,
                         Admission::GiveUp => charge = 10,
                         Admission::Refused(floor) => panic!("refused under {floor:?}"),

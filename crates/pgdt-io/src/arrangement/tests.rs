@@ -1,3 +1,4 @@
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use pgdt_core::Holding;
@@ -650,7 +651,9 @@ fn a_clone_shares_its_ledger() {
     let arrangement = Arrangement::resolve(&allowance, lowered_request(None));
     let clone = arrangement.clone();
     let mut holder = clone.ledger().holder();
-    let admitted = futures::FutureExt::now_or_never(holder.draw(0, 1 << 20));
+    let admitted = futures::FutureExt::now_or_never(
+        holder.draw(0, NonZeroU64::new(1 << 20).expect("a nonzero charge")),
+    );
     assert_eq!(admitted, Some(crate::Admission::Held));
     assert_eq!(arrangement.ledger().drawn(), 1 << 20);
 }

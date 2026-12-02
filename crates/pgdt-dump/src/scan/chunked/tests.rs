@@ -862,7 +862,7 @@ fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
     assert!(ledger.floor().unwrap().holds > file.len() as u64);
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let mut cx = Context::from_waker(Waker::noop());
-    let drawn = std::pin::pin!(earlier.draw(0, 1)).as_mut().poll(&mut cx);
+    let drawn = std::pin::pin!(earlier.draw(0, NonZeroU64::MIN)).as_mut().poll(&mut cx);
     assert_eq!(drawn, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
@@ -872,7 +872,7 @@ fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
         // handing its holder back once admitted.
         let mut asking = (waited && !gave_up && reader.held() > 0).then(|| {
             let mut asker = ledger.holder();
-            let mut draw = Box::pin(async move { (asker.draw(0, 1).await, asker) });
+            let mut draw = Box::pin(async move { (asker.draw(0, NonZeroU64::MIN).await, asker) });
             assert!(draw.as_mut().poll(&mut cx).is_pending(), "the reader holds the room");
             draw
         });
@@ -1412,7 +1412,7 @@ fn a_row_s_excess_is_drawn_at_its_tuple_and_a_draw_that_waits_reads_it_again() {
     assert_eq!(ledger.capacity(), Some(1 + rows));
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let mut cx = Context::from_waker(Waker::noop());
-    let held = std::pin::pin!(earlier.draw(0, 1)).as_mut().poll(&mut cx);
+    let held = std::pin::pin!(earlier.draw(0, NonZeroU64::MIN)).as_mut().poll(&mut cx);
     assert_eq!(held, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
@@ -1676,7 +1676,7 @@ fn a_reader_waiting_on_a_draw_holds_no_read() {
     let ledger = no_room(&source);
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let mut cx = Context::from_waker(Waker::noop());
-    let drawn = std::pin::pin!(earlier.draw(0, 1)).as_mut().poll(&mut cx);
+    let drawn = std::pin::pin!(earlier.draw(0, NonZeroU64::MIN)).as_mut().poll(&mut cx);
     assert_eq!(drawn, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
@@ -1737,7 +1737,7 @@ fn a_parked_reader_holds_no_read() {
         if chunked.read_pos() >= 4 * chunk_size as u64
             && let Some(mut line) = line.take()
         {
-            let mut waits = Box::pin(async move { (line.draw(0, 1).await, line) });
+            let mut waits = Box::pin(async move { (line.draw(0, NonZeroU64::MIN).await, line) });
             assert!(waits.as_mut().poll(&mut cx).is_pending(), "the line waits on the park");
             draw = Some(waits);
         }

@@ -54,6 +54,7 @@
 
 use std::collections::BTreeMap;
 use std::future::poll_fn;
+use std::num::NonZeroU64;
 use std::ops::Bound;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
@@ -342,9 +343,15 @@ impl Holder {
     /// what it held returned
     /// (`docs/design/decisions.md`, "D161").
     ///
+    /// **A charge is never zero**, so no draw admitted leaves a line holding
+    /// nothing, which [`Ledger::draw_statistics`] would read as the earliest
+    /// and ask the real one to give its draw up: a reader holding nothing
+    /// past its chunk releases its draw ([`Holder::release`]). Rejected: such
+    /// lines kept, and skipped wherever the earliest line is read.
+    ///
     /// Dropped while it waits, the line keeps what it held and waits for
     /// nothing.
-    pub async fn draw(&mut self, start: u64, charge: u64) -> Admission {
+    pub async fn draw(&mut self, start: u64, charge: NonZeroU64) -> Admission {
         if self.line.is_some_and(|line| line != start) {
             self.release();
         }
@@ -359,7 +366,7 @@ impl Holder {
             }
         };
         match admission {
-            Admission::Held => self.held = self.held.max(charge),
+            Admission::Held => self.held = self.held.max(charge.get()),
             Admission::GiveUp => (self.line, self.held) = (None, 0),
             Admission::Refused(_) => self.release(),
         }
@@ -368,7 +375,7 @@ impl Holder {
         #[cfg(feature = "introspect")]
         match admission {
             Admission::Held if before == 0 => {
-                self.told(pgdt_core::instrument::LineMoment::Admitted, start, charge);
+                self.told(pgdt_core::instrument::LineMoment::Admitted, start, charge.get());
             }
             Admission::GiveUp if before > 0 => {
                 self.told(pgdt_core::instrument::LineMoment::Returned, start, before);
@@ -422,8 +429,8 @@ impl Holder {
 
     /// The start of the line it draws for and what that holds, where it
     /// holds anything: what a reader returning its draw early draws again.
-    pub fn drawn(&self) -> Option<(u64, u64)> {
-        self.line.filter(|_| self.held > 0).map(|start| (start, self.held))
+    pub fn drawn(&self) -> Option<(u64, NonZeroU64)> {
+        Some((self.line?, NonZeroU64::new(self.held)?))
     }
 
     /// **Say that its reader reads from `at`**, before it reads there, and
@@ -551,7 +558,7 @@ struct Wait<'a> {
 }
 
 impl Wait<'_> {
-    fn poll(&mut self, charge: u64, cx: &mut Context<'_>) -> Poll<Admission> {
+    fn poll(&mut self, charge: NonZeroU64, cx: &mut Context<'_>) -> Poll<Admission> {
         let mut woken = Vec::new();
         let poll = self.shared.lock().poll_draw(
             &self.shared.limits,
@@ -599,10 +606,11 @@ impl State {
         &mut self,
         limits: &Limits,
         key: Key,
-        charge: u64,
+        charge: NonZeroU64,
         waker: &Waker,
         woken: &mut Vec<Waker>,
     ) -> Poll<Admission> {
+        let charge = charge.get();
         let line = self.lines.entry(key).or_default();
         if line.give_up {
             let held = line.held;

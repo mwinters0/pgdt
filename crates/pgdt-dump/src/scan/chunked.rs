@@ -7,6 +7,7 @@
 mod line;
 mod piece;
 
+use std::num::NonZeroU64;
 use std::ops::ControlFlow;
 use std::task::Poll;
 
@@ -549,14 +550,14 @@ fn absorbing_charge(
     };
     let rows = rows.map_or(0, &charged);
     let charge = line.max(rows).saturating_add(excess.map_or(0, |excess| charged(excess.bytes)));
-    (charge > 0).then_some(Drawn { charge, rows: rows > line })
+    NonZeroU64::new(charge).map(|charge| Drawn { charge, rows: rows > line })
 }
 
 /// **A charge [`absorbing_charge`] answers**, and whether a run's rows set
 /// it rather than a line: what its refusal says it could not hold.
 #[derive(Debug, Clone, Copy)]
 struct Drawn {
-    charge: u64,
+    charge: NonZeroU64,
     rows: bool,
 }
 
@@ -577,7 +578,7 @@ impl Drawn {
 /// What a holder draws for: the line or run at `start`, and what it holds.
 struct Charge {
     start: u64,
-    charge: u64,
+    charge: NonZeroU64,
     holding: Holding,
 }
 
@@ -604,7 +605,9 @@ async fn admitted(holder: &mut Holder, charge: &Charge, chunk: &mut Bytes) -> Re
         }
     };
     match admission {
-        Admission::Refused(floor) => Err(holder.refusal(floor, start, charge, holding.clone())),
+        Admission::Refused(floor) => {
+            Err(holder.refusal(floor, start, charge.get(), holding.clone()))
+        }
         admission => Ok(admission),
     }
 }

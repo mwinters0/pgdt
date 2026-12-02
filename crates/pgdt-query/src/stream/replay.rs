@@ -11,6 +11,7 @@ pub(super) mod plan;
 pub(super) mod segment;
 
 use std::collections::VecDeque;
+use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
 use arrow::array::RecordBatch;
@@ -358,8 +359,7 @@ pub(super) fn replay<'a>(
                     .held()
                     .map(|(start, _)| start)
                     .or_else(|| chunk.scanner().run_drawn().map(|excess| excess.offset))
-                    .map(|start| (start, holder.held()))
-                    .filter(|&(_, charge)| charge > 0);
+                    .and_then(|start| Some((start, NonZeroU64::new(holder.held())?)));
                 if drawn.is_some()
                     && let Some(open) = active.as_mut()
                 {
@@ -976,14 +976,14 @@ fn draining(active: Option<&Active>) -> bool {
 /// whose row the batch held (`docs/design/decisions.md`, "D159"), or a run's
 /// rows ("D191") — waiting where an earlier line holds the room, and refused
 /// past the ledger's floor.
-async fn hold_again(holder: &mut Holder, (start, charge): (u64, u64)) -> Result<()> {
+async fn hold_again(holder: &mut Holder, (start, charge): (u64, NonZeroU64)) -> Result<()> {
     loop {
         match holder.draw(start, charge).await {
             Admission::Held => return Ok(()),
             Admission::GiveUp => {}
             // A charge it held already, which its floor admitted.
             Admission::Refused(floor) => {
-                return Err(holder.refusal(floor, start, charge, Holding::Line));
+                return Err(holder.refusal(floor, start, charge.get(), Holding::Line));
             }
         }
     }

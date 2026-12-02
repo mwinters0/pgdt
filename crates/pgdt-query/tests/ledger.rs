@@ -17,6 +17,7 @@
 //! test through one gives nothing back.
 
 use std::future::Future;
+use std::num::NonZeroU64;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -41,6 +42,11 @@ use tokio_util::sync::CancellationToken;
 
 mod common;
 use common::{VERSIONS, arranged, selector, types_fixture};
+
+/// `bytes` as a draw's charge, which is never zero.
+fn nonzero(bytes: u64) -> NonZeroU64 {
+    NonZeroU64::new(bytes).expect("a draw's charge is never zero")
+}
 
 /// `batches` as the one batch they concatenate to: where a run cuts its
 /// batches is no part of its answer.
@@ -184,7 +190,7 @@ async fn a_held_line_draws_its_bytes_and_its_query_s_decode() {
             let arrangement = lending(1, 1 + charge - short_by);
             let ledger = arrangement.ledger();
             let mut earlier = ledger.holder();
-            assert_eq!(earlier.draw(0, 1).await, Admission::Held);
+            assert_eq!(earlier.draw(0, nonzero(1)).await, Admission::Held);
             let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
             let mut stream = plan.stream(0, 8192);
             let mut batches = Vec::new();
@@ -289,7 +295,7 @@ async fn a_read_over_mapped_blocks_carves_its_longest_line() {
         let ledger = arrangement.ledger();
         let rest = ledger.capacity().unwrap() - ledger.drawn() - charge;
         let mut earlier = ledger.holder();
-        assert_eq!(earlier.draw(0, rest).await, Admission::Held);
+        assert_eq!(earlier.draw(0, nonzero(rest)).await, Admission::Held);
         let plan = table.plan(reads(CHUNK), every, &arrangement).unwrap();
         let mut stream = plan.stream(0, 8192);
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
@@ -610,7 +616,7 @@ async fn a_replay_draws_its_line_s_rows_again_past_each_batch_in_a_run() {
     let arrangement = lending(1, 1 + rows);
     let ledger = arrangement.ledger();
     let mut earlier = ledger.holder();
-    assert_eq!(earlier.draw(0, 1).await, Admission::Held);
+    assert_eq!(earlier.draw(0, nonzero(1)).await, Admission::Held);
     let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
     let mut stream = plan.stream(0, 1);
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
@@ -622,7 +628,7 @@ async fn a_replay_draws_its_line_s_rows_again_past_each_batch_in_a_run() {
                 batches.push(batch.unwrap());
                 // The earlier line takes the room the replay returned.
                 if batches.len() == 1 {
-                    assert_eq!(earlier.draw(0, 1 + rows).await, Admission::Held);
+                    assert_eq!(earlier.draw(0, nonzero(1 + rows)).await, Admission::Held);
                 }
             }
             std::task::Poll::Ready(None) => break,
@@ -667,7 +673,7 @@ async fn a_row_s_excess_is_drawn_before_it_is_written() {
         let arrangement = lending(1, 1 + charge - short_by);
         let ledger = arrangement.ledger();
         let mut earlier = ledger.holder();
-        assert_eq!(earlier.draw(0, 1).await, Admission::Held);
+        assert_eq!(earlier.draw(0, nonzero(1)).await, Admission::Held);
         let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
         let mut stream = plan.stream(0, 8192);
         let (mut batches, mut waited) = (Vec::new(), false);
@@ -1074,7 +1080,7 @@ async fn parks_keeping_its_batch(
 
     let mut line = ledger.holder();
     {
-        let mut draw = std::pin::pin!(line.draw(0, 1));
+        let mut draw = std::pin::pin!(line.draw(0, nonzero(1)));
         assert!(draw.as_mut().poll(&mut cx).is_pending(), "the line waits on the park");
         source.open.store(true, Ordering::SeqCst);
         assert!(stream.poll_next_unpin(&mut cx).is_pending(), "it parks, yielding nothing");
