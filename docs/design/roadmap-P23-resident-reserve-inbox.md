@@ -234,3 +234,28 @@ whether each partition's copy is live at the peak; a `--count-pair` over each
 slower pass; both delays with `target_partitions` at the carved count.
 
 **Origin.** The `long-line-resident` re-takes and the delay grid, 2026-11-18.
+
+---
+
+## A real dump's coverage under 8 GB
+
+**Fact.** At `112a7d4a`, `pgdt parse` of Datanommer's `.xz` under `-m 8g`
+resolves a statistics allowance it fills before the file ends: the latest 35
+TimescaleDB chunks, 13 older ones written after them, and `users_messages`
+decline (`runs/m335-datanommer-parse-20261202/parse.log`), and a back-fill of
+them under `-m 15g` declines nothing, holding about a third as much again
+(`runs/m335-datanommer-reparse-20261202/parse.log`). A one-day query on the
+hypertable then reads those 48 chunks whole, minutes where full statistics take
+seconds, and the newest chunks are the ones a user asks of first
+(`runs/m335-datanommer-query-20261202/`).
+
+**Why P23 cares.** It is `KD33` on the reference dump, in the container a user
+reported running: a granularity derived from the dump's length is held to
+covering this file under 8 GB, and the decline's order — the file's tail,
+which here is the newest data — is what a remedy that still declines somewhere
+has to choose against.
+
+**Origin.** `M335`, 2026-12-02
+([`../status/history/2026-12-02.md`](../status/history/2026-12-02.md), "M335:
+the parent's excess is its pruned descendants' header reads"). *Contingent on*
+statistics' sizing at `112a7d4a` and the dump's block layout.
