@@ -314,7 +314,10 @@ SET pgdump.memory = '4g';
 
 The first two are byte counts: `pgdump.chunk_size` a whole number of bytes,
 and `pgdump.memory` a number with an optional binary unit as `pgdt --memory`
-takes one (`'512m'`, `'1.5g'`). **A setting binds the queries
+takes one (`'512m'`, `'1.5g'`). DataFusion's own
+`datafusion.runtime.memory_limit`, which a planning warning names beside it,
+takes DataFusion's grammar instead: a number and an uppercase `K`, `M` or `G`
+(`'4G'`, `'1.5G'`), so `'4g'` is refused. **A setting binds the queries
 planned after it**: a query already running keeps the memory it was given. `SET
 pgdump.memory = 0` returns to the limit found, as `SET
 datafusion.execution.target_partitions = 0` returns to the machine's cores;

@@ -117,13 +117,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`pgdt sql`'s `--memory-limit` keeps upstream's parser (`M320`).** The call:
-  `pgdt --memory` and `SET pgdump.memory` share `pgdt_core::parse_bytes`, as
-  the ledger row admits them, and the copied `main.rs`'s `parse_size_string`
-  behind `--memory-limit` and `--disk-limit` is left as upstream wrote it.
-  Why: the row names the two allowances, and routing the copy through ours is
-  a marked change re-applied at every DataFusion major for a flag that already
-  reads `m` and `g` as binary. What reconsidering changes: one parser for all
-  three, `--memory-limit` then taking `1.5g` and `512MiB`, which upstream's
-  grammar refuses.
