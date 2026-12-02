@@ -269,9 +269,9 @@ pub(super) fn plan_partitions(
 /// Cut `matches` — each whole, or the runs of row groups `kept` holds of it —
 /// into the pieces each block's `advice` permits, and group them into at most
 /// `workers` sub-streams ([`distribute`]), byte-balanced over what they read.
-/// An `INSERT` run is cut at its checkpoints ([`on_checkpoints`]), and one
+/// An `INSERT` run is cut at its checkpoints ([`on_checkpoints`]); a block
 /// whose statistics keep none of its groups is not read
-/// (`docs/design/decisions.md`, "D185").
+/// ([`crate::prune::BlockPruning::kept`]).
 pub(in crate::stream) fn cut_blocks(
     matches: &[Block],
     kept: &BTreeMap<BlockId, Vec<Range<u64>>>,
@@ -300,9 +300,6 @@ pub(in crate::stream) fn cut_blocks(
             }
             continue;
         };
-        if block.syntax.is_insert() && runs.iter().all(Range::is_empty) {
-            continue;
-        }
         let remaining: u64 = runs.iter().map(|run| run.end - run.start).sum();
         for run in runs {
             let share = (want as u64 * (run.end - run.start)).div_ceil(remaining.max(1));

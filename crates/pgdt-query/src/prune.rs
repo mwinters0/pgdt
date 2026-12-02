@@ -46,9 +46,13 @@ pub(crate) struct BlockPruning {
     /// starts on the header's own LF, and the last group ends at the block's
     /// end, taking its terminator with it.
     ///
-    /// **Never empty**: a block every group of which is skipped keeps the
-    /// empty run on its header's LF, which reads the header line and no row,
-    /// so its schema and comparison notes resolve as an unpruned replay's do.
+    /// **Empty where every group is skipped**, and such a block is replayed
+    /// by no segment, its header unread: the schema and comparison notes a
+    /// read reports are its plan's, a header unlike the plan's is resolved
+    /// again rather than refused, and a source changed under the read is
+    /// caught at its end (`docs/design/decisions.md`, "D21"). Entering it
+    /// would decode, on a compressed source, the whole unit holding its
+    /// header for no row.
     pub(crate) kept: Vec<Range<u64>>,
     /// Groups the statistics list.
     pub(crate) groups: u64,
@@ -162,7 +166,6 @@ pub(crate) fn prune_block(
         );
         push_run(&mut pruning.kept, run);
     }
-    pruning.kept = or_header_run(pruning.kept, block.address.data_offset);
     Some(pruning)
 }
 
@@ -184,16 +187,6 @@ fn push_run(runs: &mut Vec<Range<u64>>, run: Range<u64>) {
         Some(last) if last.end == run.start => last.end = run.end,
         _ => runs.push(run),
     }
-}
-
-/// `runs`, or the empty run on the header's LF where there are none, which
-/// reads the header line and no row ([`BlockPruning::kept`]).
-fn or_header_run(mut runs: Vec<Range<u64>>, data_offset: u64) -> Vec<Range<u64>> {
-    if runs.is_empty() {
-        let header_lf = data_offset - 1;
-        runs.push(header_lf..header_lf);
-    }
-    runs
 }
 
 /// Per header column, the kinds its stored sets of bounds are ordered by
@@ -430,7 +423,7 @@ impl DynamicPruning {
                 ruled_out += 1;
             }
         }
-        (or_header_run(runs, self.extent.start), ruled_out)
+        (runs, ruled_out)
     }
 
     /// Whether the state last read could keep a row of `group`.

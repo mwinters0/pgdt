@@ -104,8 +104,10 @@ impl<'a> TableStream<'a> {
     /// planned ([`EarlyStop`]), in file order — **found while rows are read,
     /// so reported after the fact** where [`Self::plan_notes`] is settled
     /// before. Complete once the stream is drained; from its first poll every
-    /// block with a stop planned has an entry, one not yet read holding `None`
-    /// as one whose stop saved nothing does, and before it nothing. A block with no stop
+    /// block it replays a piece of with a stop planned has an entry, one not
+    /// yet read holding `None` as one whose stop saved nothing does, and
+    /// before it nothing. A block pruned whole, by the plan or by a dynamic
+    /// filter's cut, is no stream's, and has none. A block with no stop
     /// planned has no entry: the filter requires no bound its sort order
     /// closes, or statistics were not used — unless a [`DynamicFilter`](crate::stream::replay::dynamic::DynamicFilter)'s
     /// bound stopped it, which adds the block's entry when it leaves a byte

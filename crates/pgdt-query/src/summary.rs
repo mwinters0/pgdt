@@ -392,8 +392,7 @@ impl<'a> Accumulator<'a> {
 ///   the lower bound of the later block's first. A sorted block's extremes
 ///   are in those groups, and a clipped lower bound or a successor for an
 ///   upper one still bounds. A block that holds no row is not between the
-///   two; one the plan pruned whole is, its header's empty run keeping it in
-///   the partition.
+///   two, nor is one a cut prunes whole, which no partition replays.
 ///
 /// A float qualifies like any other column: its bounds and row order are
 /// kept with its zeros told apart as Arrow sorts them

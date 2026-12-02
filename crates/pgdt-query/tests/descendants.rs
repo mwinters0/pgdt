@@ -5,7 +5,8 @@
 //! and `SELECT … FROM ONLY <table>` read it — over a complete map and by a
 //! cold query's pass — or refused where a `--load-via-partition-root` dump
 //! writes its rows through its root (`KD158`), a partitioned table read alone
-//! reading none (I93) — an `INSERT` run's rows among them.
+//! reading none (I93) — an `INSERT` run's rows among them; and a read whose
+//! filter prunes a descendant whole reading none of its bytes.
 
 mod common;
 
@@ -13,17 +14,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
+use futures::StreamExt;
 use pgdt_codec::SchemaMode;
 use pgdt_core::Error;
 use pgdt_dump::ReadOptions;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{DiagnosticKind, TableName};
-use pgdt_query::{Dump, Expr, Inheritance, Predicate, PredicateOp, QueryOptions, TableSelector};
+use pgdt_model::{DiagnosticKind, Sortedness, TableName};
+use pgdt_query::{
+    Dump, DynamicFilter, Expr, Inheritance, Predicate, PredicateOp, QueryOptions, RowEvaluation,
+    TableSelector,
+};
 
 use common::{
-    Answer, Cold, INSERT_FLAG_SETS, Reading, VERSIONS, answers, inheritance_fixture, mapped,
-    partitions_fixture, read, sweep_request,
+    Answer, Cold, INSERT_FLAG_SETS, Reading, VERSIONS, answers, arranged, arranged_as,
+    inheritance_fixture, mapped, partitions_fixture, read, rows_of, sweep_request,
 };
 
 const FLAG_SETS: [&str; 2] = ["default", "load-via-partition-root"];
@@ -456,4 +461,189 @@ async fn a_partition_written_through_its_root_in_another_order_is_warned_of() {
             }
         }
     }
+}
+
+/// `public.parent`, holding no row of its own, over an `INHERITS` child
+/// `public.c<i>` per `days[i]`, five rows each — `id` `100·i` on, ascending
+/// through the file, and `day` the child's own, one value a block.
+fn descendants_dump(dir: &Path, days: &[i32]) -> std::path::PathBuf {
+    let mut text =
+        "CREATE TABLE public.parent (\n    id integer,\n    day integer\n);\n\n".to_string();
+    for i in 0..days.len() {
+        text += &format!("CREATE TABLE public.c{i:02} (\n)\nINHERITS (public.parent);\n\n");
+    }
+    for (i, day) in days.iter().enumerate() {
+        text += &format!("COPY public.c{i:02} (id, day) FROM stdin;\n");
+        for k in 0..5 {
+            text += &format!("{}\t{day}\n", 100 * i + k);
+        }
+        text += "\\.\n\n";
+    }
+    let path = dir.join("descendants.sql");
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+/// A local file recording every range it serves.
+struct Counting {
+    inner: LocalFileSource,
+    reads: std::sync::Mutex<Vec<std::ops::Range<u64>>>,
+}
+
+impl Counting {
+    fn open(path: &Path) -> Arc<Self> {
+        let inner = LocalFileSource::open(path).unwrap();
+        Arc::new(Self { inner, reads: std::sync::Mutex::new(Vec::new()) })
+    }
+
+    /// The ranges served since the last call.
+    fn taken(&self) -> Vec<std::ops::Range<u64>> {
+        std::mem::take(&mut *self.reads.lock().unwrap())
+    }
+}
+
+impl ByteRangeSource for Counting {
+    fn read_range(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = pgdt_core::Result<bytes::Bytes>> + Send + '_>,
+    > {
+        self.reads.lock().unwrap().push(offset..offset + len as u64);
+        self.inner.read_range(offset, len)
+    }
+
+    /// The file's own advice, without which a split query is one sub-stream.
+    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
+        self.inner.partitions(range)
+    }
+
+    fn extent(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>,
+    > {
+        self.inner.extent()
+    }
+
+    fn modified(
+        &self,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
+                + Send
+                + '_,
+        >,
+    > {
+        self.inner.modified()
+    }
+}
+
+/// A dynamic filter whose state never moves.
+struct Fixed(Arc<Expr>);
+
+impl DynamicFilter for Fixed {
+    fn generation(&self) -> u64 {
+        0
+    }
+
+    fn current(&self) -> (u64, Arc<Expr>) {
+        (0, Arc::clone(&self.0))
+    }
+}
+
+/// `day = <day>`.
+fn day_is(day: i32) -> Expr {
+    Expr::Term(Predicate { column: "day".into(), op: PredicateOp::Eq(day.to_string()) })
+}
+
+/// Every row of `streams`, drained, each as its fields' text, sorted.
+async fn drained(streams: Vec<pgdt_query::TableStream<'static>>) -> Vec<Vec<Option<String>>> {
+    let mut rows = Vec::new();
+    for mut stream in streams {
+        while let Some(batch) = stream.next().await {
+            rows.extend(rows_of(&batch.unwrap()));
+        }
+    }
+    rows.sort();
+    rows
+}
+
+/// **A parent's read reads no byte of a descendant its statistics prune
+/// whole**, header included, split and serially, and when a dynamic filter's
+/// state prunes it at the first poll — answering the rows a read consulting
+/// no statistics answers, which reads every descendant.
+#[tokio::test]
+async fn a_descendant_pruned_whole_is_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let days: Vec<i32> = (0..24).collect();
+    let source = Counting::open(&descendants_dump(dir.path(), &days));
+    let dump = mapped(Arc::clone(&source) as _, &StatisticsRequest::DATA).await;
+    let table = dump.table(&common::selector("public.parent")).unwrap().unwrap();
+    let blocks: Vec<_> = dump.index().blocks().map(|b| b.address).collect();
+    assert_eq!(blocks.len(), days.len());
+    let kept = blocks[7];
+    let others: Vec<std::ops::Range<u64>> = blocks
+        .iter()
+        .filter(|address| address.id() != kept.id())
+        .map(|address| address.header_offset..address.end_offset)
+        .collect();
+    let touched = |reads: &[std::ops::Range<u64>]| {
+        others
+            .iter()
+            .filter(|block| {
+                reads.iter().any(|read| read.start < block.end && block.start < read.end)
+            })
+            .count()
+    };
+    source.taken();
+
+    let read = ReadOptions::default();
+    let split = arranged_as(Parallelism::workers(3, 1 << 30));
+    let options = |filter: Expr, use_statistics| QueryOptions {
+        filter,
+        use_statistics,
+        ..QueryOptions::default()
+    };
+    let unpruned = table.plan(read, options(day_is(7), false), &split).unwrap();
+    let expected = drained(vec![unpruned.in_file_order(8192)]).await;
+    assert_eq!(expected.len(), 5);
+    assert_eq!(touched(&source.taken()), others.len(), "unpruned, every descendant is read");
+
+    let pruned = table.plan(read, options(day_is(7), true), &split).unwrap();
+    let streams = (0..pruned.len()).map(|i| pruned.stream(i, 8192)).collect();
+    assert_eq!(drained(streams).await, expected, "split");
+    assert_eq!(touched(&source.taken()), 0, "split");
+    let serial = table.plan(read, options(day_is(7), true), &arranged(1)).unwrap();
+    assert_eq!(drained(vec![serial.in_file_order(8192)]).await, expected, "serial");
+    assert_eq!(touched(&source.taken()), 0, "serial");
+
+    let unfiltered = Arc::new(table.plan(read, options(Expr::default(), true), &split).unwrap());
+    let dynamic = unfiltered.under(Arc::new(Fixed(Arc::new(day_is(7)))), RowEvaluation::Off);
+    let streams = (0..unfiltered.len()).map(|i| dynamic.stream(i, 8192)).collect();
+    assert_eq!(drained(streams).await, expected, "dynamic");
+    assert_eq!(touched(&source.taken()), 0, "dynamic");
+}
+
+/// **An order is declared across a descendant pruned whole between two in
+/// order**: `day` is 0, 50 and 2 in file order, so read whole the second
+/// block breaks the order, and under `day < 10`, which prunes it whole, the
+/// one partition reads the first and the third alone, ascending.
+#[tokio::test]
+async fn an_order_is_declared_across_a_descendant_pruned_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = descendants_dump(dir.path(), &[0, 50, 2]);
+    let dump = mapped(source(&path), &StatisticsRequest::DATA).await;
+    let table = dump.table(&common::selector("public.parent")).unwrap().unwrap();
+    let below = Expr::Term(Predicate { column: "day".into(), op: PredicateOp::Lt("10".into()) });
+    let order = |use_statistics| {
+        let options =
+            QueryOptions { filter: below.clone(), use_statistics, ..QueryOptions::default() };
+        let plan = table.plan(ReadOptions::default(), options, &arranged(1)).unwrap();
+        assert_eq!(plan.len(), 1);
+        plan.orders()[1]
+    };
+    assert_eq!(order(false), Sortedness::Unsorted);
+    assert_eq!(order(true), Sortedness::Ascending);
 }

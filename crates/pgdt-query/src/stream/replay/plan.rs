@@ -162,14 +162,13 @@ impl ReplayPlan {
     /// The segments that replay `block` whole, or the runs of groups its
     /// statistics keep: the run holding group 0 starts at the block's header,
     /// as a whole block does, and every other starts inside its data — none
-    /// for an `INSERT` run they keep no group of ([`prune_blocks`]).
+    /// for a block they keep no group of ([`prune_blocks`]).
     pub(in crate::stream) fn segments(&self, block: &Block) -> Vec<Segment> {
         let Some(kept) = self.kept.get(&block.address.id()) else {
             let whole = block.address.header_offset..block.address.end_offset;
             return vec![Segment::over(block, whole)];
         };
-        let read = |run: &&Range<u64>| !(block.syntax.is_insert() && run.is_empty());
-        kept.iter().filter(read).map(|run| Segment::over(block, run.clone())).collect()
+        kept.iter().map(|run| Segment::over(block, run.clone())).collect()
     }
 }
 
@@ -325,7 +324,7 @@ fn held_blocks<'m>(
         prune_blocks(matches, blocks, query_options, metadata, database);
     let holds = |block: &&Block| {
         let at = &block.address.id();
-        let reached = kept.get(at).is_none_or(|runs| !runs.iter().all(Range::is_empty));
+        let reached = kept.get(at).is_none_or(|runs| !runs.is_empty());
         let reads = blocks.get(at).is_none_or(PlannedBlock::reads_fields) || stops.contains_key(at);
         reached && (reads || block.syntax.is_insert())
     };
@@ -408,8 +407,8 @@ struct Pruned {
 ///
 /// **A block whose statistics keep every group is left out of `kept`**, so
 /// it is replayed exactly as an unpruned query replays it, bar its stop. One
-/// they keep none of keeps the empty run on its header's LF, which an
-/// `INSERT` run's replay reads not at all ([`ReplayPlan::segments`]).
+/// they keep none of keeps no run, and is read not at all
+/// ([`ReplayPlan::segments`]).
 fn prune_blocks(
     matches: &[Block],
     blocks: &BTreeMap<BlockId, PlannedBlock>,
