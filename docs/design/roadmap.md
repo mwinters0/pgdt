@@ -16,6 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
+| P48 — the `.xz` addressing layer is ours | Current | [spec](roadmap-P48-xz-seek-adoption.md) — harvest first; ahead of P47, whose fix may change this crate |
 | P47 — a chunk scanned where it was read | Specified | [spec](roadmap-P47-placement.md) — evidence first |
 | P18 — zstd and lz4 input | Sketched; not grilled | this file, below; [inbox](roadmap-P18-zstd-inbox.md) — carved out of the gzip work |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
@@ -52,7 +53,7 @@ destination, so it drops to `(c) unowned` unless another phase absorbs it
 The struck phases' decisions are in
 [`decisions.md`](decisions.md), not by phase; their specs and notes went
 at a keystone review (`../process.md`, "The keystone: striking the
-centering"). **Phase numbering continues from `P47`** — nothing at or below it
+centering"). **Phase numbering continues from `P48`** — nothing at or below it
 is reused, whether it was struck, sketched, or never specified.
 
 Two standing-constraint docs cut across everything below.
@@ -685,6 +686,15 @@ silent skip. A genuinely machine-local resource, which `mise` cannot pin, is
 the exception and gates the other way: unset by default, absent in every other
 checkout, per `CLAUDE.local.md`'s rule for the koji replica.
 
+### A leaf crate stays extractable
+
+**Once the architecture is settled the maintainer may spin the leaf crates —
+`pgdt-xz-seek`, `pgdt-gzip-seek`, and any codec layer like them — off as
+general-purpose crates**, so what serves one as a general-purpose crate is
+kept: an interface naming no `pg_dump`, its configurations, its own oracle. The
+mechanism is free, and it need not sit in the development hot path. The
+dependency direction is `layering.py`'s (D127).
+
 ### Arrow follows DataFusion
 
 **The workspace's `arrow` pin is the one the targeted DataFusion release
@@ -736,6 +746,14 @@ and "I/O, memory and parallelism").
   `CREATE TABLE`.
 Note that CSV-format `COPY` blocks are **not** on this list. They are a Future
 item; see below.
+
+## P48 — The `.xz` addressing layer is ours
+
+**Specified in [`roadmap-P48-xz-seek-adoption.md`](roadmap-P48-xz-seek-adoption.md)**,
+and current. `xz-seek` moves into the workspace as
+`crates/pgdt-xz-seek`, its vendored copy and its separate record retired, so
+every later phase meets the layer as this architecture's to shape. Ahead of
+P47, whose fix may change it.
 
 ## P47 — A chunk scanned where it was read
 

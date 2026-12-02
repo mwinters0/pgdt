@@ -144,34 +144,27 @@ table is held twice, and the walk runs before the budget does").
 
 ---
 
-## `xz-seek`'s publication waits for all three codecs to sit well together
+## Whether one addressing layer serves three codecs is this phase's question
 
-**Fact.** The `.xz` addressing layer is still a frozen vendored read-only copy
-under `vendor/xz-seek/` rather than a published crate
-([`decisions.md`](decisions.md), "D14"). **The maintainer's condition is
-explicit: publish once gzip and zstd are supported and all three codecs play
-nicely in the same codebase.** A "two real consumers vetting the interface"
-gate was recorded here too, and that crate carries no such condition in its own
-record; the row-group statistics phase did turn out to make no call into it.
-
-Remote input turned out to need a real change rather than none: a remote source
-does not compose for free, because that crate's positional trait is synchronous
-and ours is async, and the seam was fixed upstream rather than bridged here
+**Fact.** The `.xz` addressing layer becomes a crate of this workspace,
+`pgdt-xz-seek`, beside `pgdt-gzip-seek`
+([`roadmap-P48-xz-seek-adoption.md`](roadmap-P48-xz-seek-adoption.md)), so
+vendoring is no longer a choice to make. Publication is no longer tied to this
+phase's codec landing either: the maintainer may spin the leaf crates off as
+general-purpose ones once the architecture is settled
+([`roadmap.md`](roadmap.md), "A leaf crate stays extractable"). Remote input
+needed a real change to that layer — its positional trait is synchronous and
+ours async — and it was made in the layer rather than bridged
 ([`decisions.md`](decisions.md), "D14").
 
-**Why this phase cares.** This phase is the last of the three. When its codec
-lands, the condition is satisfiable for the first time, so the publication call —
-publish a version and drop the vendored copy, or keep vendoring — is this phase's
-to make, together with whether the crate's name, still provisional, survives.
-What it has to weigh is whether one addressing layer serves three codecs or
-whether each wants its own, which is a question only a tree holding all three can
-answer.
+**Why this phase cares.** This phase lands the third codec, so it is the first
+tree holding all three, and the only one that can answer whether one addressing
+layer serves them or each wants its own — and so whether a zstd layer is a third
+leaf crate, kept extractable like the other two.
 
-**Origin.** The remote-input grilling, 2026-09-17, which drained the entry that carried
-the gate; the vendoring decision itself is
-[`decisions.md`](decisions.md), "D14". **Contingent on**
-the root `Cargo.toml`'s `[workspace.dependencies]` still naming a path dependency on
-`vendor/xz-seek`.
+**Origin.** The remote-input grilling, 2026-09-17; P48's grilling, 2026-12-02,
+which settled the vendoring and the publication condition. **Contingent on** P48
+landing the crate in the workspace.
 
 ---
 

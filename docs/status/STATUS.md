@@ -85,13 +85,25 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P48 progress
+
+The `.xz` addressing layer moves into the workspace
+([`../design/roadmap-P48-xz-seek-adoption.md`](../design/roadmap-P48-xz-seek-adoption.md)).
+
+- [ ] **48.1** The decisions harvested: `D1`–`D71` read blind against `vendor/xz-seek/src/`, mapped to `D212` onward, folded or struck; notes only
+- [ ] **48.2** The rest of the record harvested: `I<n>` to `XZ<n>`, the live `KD<k>`s re-allocated above the watermark, `F0`–`F5` named or retired, `P5` split; notes only
+- [ ] **48.3** The move: four flat crates, the registers' entries and every retagged comment and marker in one change; `vendor/` gone
+- [ ] **48.4** The external framing retired from the prose, `initial.md` imported frozen, the READMEs
+- [ ] **48.5** The figures ported into `measure.py`
+- [ ] **48.6** The figures taken
+
 ## Not started
 
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
-- **No phase is open.** P47 is specified and next, its first slices
-  evidence ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md)).
+- **P47 is specified and next after P48**, its first slices evidence
+  ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md)).
   A dump is readable over HTTP, plain, `.xz` and gzip, with nothing about the
   network's speed priced
   (`KD35`, `KD36`). What statistics may hold resident is bounded and their
