@@ -2136,9 +2136,6 @@ impl Run {
     }
 }
 
-// After every reader's keyword. `emitter_register.py` reads this file only to
-// its first `#[cfg(test)]`, a field's well above, so it collects no keyword
-// past that line.
 #[cfg(test)]
 impl Run {
     /// The row bytes it keeps allocated, its buffer's capacity and what it

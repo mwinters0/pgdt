@@ -1563,8 +1563,6 @@ impl Scanner {
     }
 }
 
-// After every reader's keyword, `emitter_register.py` reading this file to
-// its first `#[cfg(test)]`.
 #[cfg(test)]
 impl Scanner {
     /// The row bytes the open run keeps allocated, its buffer's capacity and

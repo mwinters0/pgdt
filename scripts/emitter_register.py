@@ -794,15 +794,14 @@ READERS: tuple[str, ...] = (
 
 def reader_source(reader: str, repo: Path = REPO) -> str:
     """One reader's text: its file, then each `.rs` file under the directory
-    beside it but a `tests.rs`, in path order, each cut at its test module as
-    [`reader_keywords`] cuts one file. A module cut into children stays one
+    beside it but a `tests.rs`, in path order, whole: [`reader_keywords`]
+    drops what `#[cfg(test)]` marks. A module cut into children stays one
     reader, so a `Clause` read in a child still lies within a `Read` its
     parent dispatches on."""
     path = repo / reader
     tree = path.with_suffix("")
     children = sorted(p for p in tree.rglob("*.rs") if p.name != "tests.rs") if tree.is_dir() else []
-    texts = (p.read_text() for p in [path, *children])
-    return "\n".join(text.split("#[cfg(test)]", 1)[0] for text in texts)
+    return "\n".join(p.read_text() for p in [path, *children])
 
 #: Calls a reader matches a keyword with: a constant they take is a keyword
 #: whatever its case (`eat_keyword(b"copy")`).
@@ -915,13 +914,96 @@ def rust_tokens(src: str) -> list[Token]:
     return tokens
 
 
+#: The keyword naming an item whose end is the `}` closing its first
+#: top-level `{` -- or a `;` before one (`mod tests;`) -- rather than its
+#: first top-level `;` or `,` (a `use`, a field, a `let`, an argument).
+_BRACED_ITEMS = frozenset({"fn", "mod", "impl", "struct", "enum", "union", "trait", "macro_rules"})
+
+#: What may stand before an item's keyword: `pub(crate) const unsafe fn`.
+_ITEM_MODIFIERS = frozenset({"pub", "const", "async", "unsafe", "extern", "default"})
+
+_CFG_TEST = ("#", "[", "cfg", "(", "test", ")", "]")
+
+
+def _attribute_end(tokens: Sequence[Token], i: int) -> int:
+    """Past the attribute `#[...]` at `i`, or `i` where none starts there."""
+    if tokens[i].text != "#" or i + 1 >= len(tokens) or tokens[i + 1].text != "[":
+        return i
+    depth = 0
+    for j in range(i + 1, len(tokens)):
+        if tokens[j].kind == "punct" and tokens[j].text in "([{":
+            depth += 1
+        elif tokens[j].kind == "punct" and tokens[j].text in ")]}":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+    return len(tokens)
+
+
+def _past_modifiers(tokens: Sequence[Token], i: int) -> int:
+    """Past the [`_ITEM_MODIFIERS`] at `i`, a `pub`'s `(crate)` and an
+    `extern`'s ABI string with them."""
+    while i < len(tokens) and tokens[i].kind == "ident" and tokens[i].text in _ITEM_MODIFIERS:
+        i += 1
+        if i < len(tokens) and tokens[i - 1].text == "pub" and tokens[i].text == "(":
+            i = _item_end(tokens, i + 1) + 1
+        elif i < len(tokens) and tokens[i - 1].text == "extern" and tokens[i].kind == "str":
+            i += 1
+    return i
+
+
+def _item_end(tokens: Sequence[Token], i: int) -> int:
+    """Past the item, field, statement or expression starting at `i`, its
+    own attributes included: a braced item ([`_BRACED_ITEMS`], or a block)
+    at the `}` closing its body, anything else at its first top-level `;`
+    or `,`, and either before a closer it did not open (a struct's last
+    field). `<>` nests nothing, so a generic's comma ends a field early and
+    the rest is read: a test item is read in part, never a production one
+    dropped."""
+    while (after := _attribute_end(tokens, i)) > i:
+        i = after
+    head = _past_modifiers(tokens, i)
+    braced = head < len(tokens) and (
+        tokens[head].text == "{" or (tokens[head].kind == "ident" and tokens[head].text in _BRACED_ITEMS)
+    )
+    depth = 0
+    for j in range(i, len(tokens)):
+        tok = tokens[j]
+        if tok.kind != "punct":
+            continue
+        if tok.text in "([{":
+            depth += 1
+        elif tok.text in ")]}":
+            if depth == 0:
+                return j
+            depth -= 1
+            if depth == 0 and tok.text == "}" and braced:
+                return j + 1
+        elif depth == 0 and (tok.text == ";" or (tok.text == "," and not braced)):
+            return j + 1
+    return len(tokens)
+
+
+def without_test_items(tokens: Sequence[Token]) -> list[Token]:
+    """`tokens` without each item `#[cfg(test)]` marks, wherever it sits:
+    the attribute to its item's end ([`_item_end`]), a test module, a
+    helper, an `impl`, a field, a statement."""
+    out: list[Token] = []
+    i = 0
+    while i < len(tokens):
+        if tokens[i].kind == "punct" and tuple(t.text for t in tokens[i : i + len(_CFG_TEST)]) == _CFG_TEST:
+            i = _item_end(tokens, i)
+            continue
+        out.append(tokens[i])
+        i += 1
+    return out
+
+
 def reader_keywords(src: str) -> list[str]:
     """The keywords one reader recognises, in first-seen order: each
-    constant of its non-test code that a [`KEYWORD_CALLS`] call takes or
-    whose shape is a keyword's. The test module is the file's last item, so
-    everything from its `#[cfg(test)]` on is not read."""
-    cut = src.find("#[cfg(test)]")
-    tokens = rust_tokens(src if cut < 0 else src[:cut])
+    constant of its non-test code ([`without_test_items`]) that a
+    [`KEYWORD_CALLS`] call takes or whose shape is a keyword's."""
+    tokens = without_test_items(rust_tokens(src))
     found: dict[str, None] = {}
     opens: list[int] = []
     for i, tok in enumerate(tokens):

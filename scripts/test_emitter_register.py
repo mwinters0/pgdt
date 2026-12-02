@@ -166,6 +166,34 @@ class ReaderKeywords(unittest.TestCase):
         src = 'fn f() {} // strip_kw(s, "GONE")\n/* "ALSO GONE" */\n#[cfg(test)]\nmod tests { strip_kw(s, "TESTED"); }\n'
         self.assertEqual(er.reader_keywords(src), [])
 
+    def test_each_test_item_is_dropped_wherever_it_sits(self):
+        src = (
+            "struct S {\n    a: u8,\n    #[cfg(test)]\n    settled: usize,\n    b: u8,\n    #[cfg(test)]\n    last: u8\n}\n"
+            "impl S {\n"
+            '    #[cfg(test)]\n    pub(crate) fn helper(&self) -> [u8; 2] { strip_kw(s, "HELPER"); [0; 2] }\n'
+            '    fn f(&mut self) {\n        #[cfg(test)]\n        { strip_kw(s, "BLOCK"); }\n'
+            '        #[cfg(test)]\n        let x = T { k: strip_kw(s, "LET") };\n'
+            '        g(#[cfg(test)] strip_kw(s, "ARG"), strip_kw(s, "ALTER TABLE"));\n    }\n}\n'
+            '#[cfg(test)]\nmod tests;\n#[cfg(test)]\n#[allow(dead_code)]\nimpl S { fn t() { strip_kw(s, "IMPL"); } }\n'
+            'fn after() { strip_kw(s, "ONLY"); }\n'
+            '#[cfg(test)]\nmod inline { fn t() { strip_kw(s, "INLINE"); } }\n'
+            'fn last() { strip_kw(s, "OF"); }\n'
+        )
+        self.assertEqual(er.reader_keywords(src), ["ALTER TABLE", "ONLY", "OF"])
+
+    def test_a_keyword_past_a_test_only_field_is_read(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "r.rs").write_text(
+                "struct Run {\n    #[cfg(test)]\n    settled: usize,\n}\n"
+                'fn f() { strip_kw(s, "INSERT INTO"); }\n'
+            )
+            self.assertEqual(er.reader_keywords(er.reader_source("r.rs", root)), ["INSERT INTO"])
+            reads = (er.Read("r.rs", "INSERT INTO", ("dumpTableData_insert",)),)
+            sources = {"r.rs": er.reader_source("r.rs", root)}
+            self.assertEqual(er.reads_problems(reads, sources), [])
+            self.assertTrue(er.reads_problems((), sources))
+
     def test_a_lifetime_is_no_literal(self):
         src = "fn f<'a>(s: &'a str) -> Option<&'a str> { strip_kw(s, \"GRANT \") }"
         self.assertEqual(er.reader_keywords(src), ["GRANT "])
