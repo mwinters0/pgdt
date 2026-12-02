@@ -1420,7 +1420,22 @@ def run_reserve(session: Session) -> str:
     )
 
     base = rss(register._RESERVE_BASELINE)
-    base_reserve = formatting.median(base) - (memory_model.LIBRARY_DEFAULT_BUDGET / 1024)
+    # **The budget subtracted is the one the run reported, held to the
+    # library's default** rather than assumed to be it: the row says it reads
+    # the shipped serial default, and a carve that resolves another budget —
+    # a container the margin and the allocator's bill leave less in — would
+    # otherwise publish a reserve against a budget the run never had.
+    _, base_budget = resolved(register._RESERVE_BASELINE)
+    if base_budget != memory_model.LIBRARY_DEFAULT_BUDGET:
+        raise RuntimeError(
+            f"{register._RESERVE_BASELINE.label}: the serial baseline resolved a budget of "
+            f"{formatting._fmt_budget_bytes(base_budget)}, not the library's "
+            f"{formatting._fmt_budget_bytes(memory_model.LIBRARY_DEFAULT_BUDGET)} default "
+            f"(`DEFAULT_MEMORY_BUDGET`), so it is not the shipped serial arrangement this row "
+            f"reads; the {shapes.PARALLEL_MEMORY} container no longer leaves a plain serial "
+            "scan its default (`Parallelism::fit`)"
+        )
+    base_reserve = formatting.median(base) - (base_budget / 1024)
     # **The account above models one heap**: glibc's, holding the counter's
     # live bytes and `liblzma`'s dictionaries alike, which is what an
     # instrument counting in front of glibc reported. One counting in front of
@@ -1626,7 +1641,7 @@ def run_reserve(session: Session) -> str:
         + ".\n\n"
         f"**The shipped serial arrangement is read beside it and not on either axis**: "
         f"`control` at `--jobs 1` with no budget stated runs at the library's "
-        f"{_fmt_budget(memory_model.LIBRARY_DEFAULT_BUDGET)} default and holds "
+        f"{_fmt_budget(base_budget)} default and holds "
         f"{formatting.fmt_mib_median_spread(base)}, a reserve of **{formatting.fmt_rss_delta(base_reserve)}**, "
         f"in the {shapes.PARALLEL_MEMORY} container the stated axis runs in. It is `peak-rss`'s "
         "`control` command, not that figure's run: `peak-rss` reads it in the register's "

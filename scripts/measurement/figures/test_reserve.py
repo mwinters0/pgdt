@@ -474,6 +474,12 @@ class CensoredCells(unittest.TestCase):
             }
             if spec.instrument:
                 instrument[key] = [self._report(i)] * total_reps
+        # The serial baseline resolves the library's default, as a plain serial
+        # scan does in this container; the renderer refuses any other budget.
+        reported[register._RESERVE_BASELINE.key(self.FIGURE)] = {
+            "resolved_jobs": "1",
+            "resolved_budget": str(memory_model.LIBRARY_DEFAULT_BUDGET),
+        }
         # The killed reps' own records, exactly as `time_run`'s kill branch
         # writes them: the constraint line is rendered off `runs`, so a fixture
         # with an empty one would exercise only the nothing-was-reported branch.
@@ -1001,6 +1007,43 @@ class CensoredCells(unittest.TestCase):
                 body = reserve.run_reserve(session)
         self.assertNotIn("OOM-killed", body)
         self.assertEqual(session.figure_kills(self.FIGURE), {})
+
+    def test_the_serial_baseline_subtracts_the_budget_it_reported(self):
+        # The default, read back rather than assumed: the reserve printed is the
+        # baseline's median less the budget its own `scan started` line names.
+        body, session = self._render()
+        base = session.get_rss(self.FIGURE, register._RESERVE_BASELINE)
+        reserve_kib = formatting.median(base) - memory_model.LIBRARY_DEFAULT_BUDGET / 1024
+        self.assertIn(f"a reserve of **{formatting.fmt_rss_delta(reserve_kib)}**", body)
+
+    def test_a_baseline_resolving_another_budget_refuses_the_figure(self):
+        # D165's carve left a plain serial scan no budget at all in a small
+        # container, and a renderer subtracting the default regardless printed
+        # a reserve against a budget the run never had.
+        for budget in (0, memory_model.LIBRARY_DEFAULT_BUDGET * 2):
+            with self.subTest(budget=budget), tempfile.TemporaryDirectory() as tmp:
+                raw = self._raw()
+                raw["reported"][register._RESERVE_BASELINE.key(self.FIGURE)] = {
+                    "resolved_jobs": "1",
+                    "resolved_budget": str(budget),
+                }
+                session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
+                session.figure_id = self.FIGURE
+                with unittest.mock.patch.object(
+                    leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
+                ), self.assertRaisesRegex(RuntimeError, "DEFAULT_MEMORY_BUDGET"):
+                    reserve.run_reserve(session)
+
+    def test_a_baseline_reporting_no_budget_refuses_the_figure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = self._raw()
+            raw["reported"][register._RESERVE_BASELINE.key(self.FIGURE)] = {}
+            session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
+            session.figure_id = self.FIGURE
+            with unittest.mock.patch.object(
+                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
+            ), self.assertRaisesRegex(RuntimeError, "no resolved arrangement"):
+                reserve.run_reserve(session)
 
 
 class ChargeModelSection(unittest.TestCase):

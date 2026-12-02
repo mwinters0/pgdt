@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from measurement import config
 from measurement import gzip_charge
 from measurement import inputs
+from measurement import memory_model
 from measurement import parsing
 from measurement import shapes
 from measurement.figures.declaration import StandIn
@@ -231,7 +232,13 @@ def gzip_spacing(spec: RunSpec, digest: bytes) -> StandIn:
 def reserve(spec: RunSpec, digest: bytes) -> StandIn:
     """The flagless legs' resolution, whose limit is their axis: the count
     the flagless table fits over exists only in what a real run reports.
-    Monotone in the limit, so the fit is well conditioned."""
+    Monotone in the limit, so the fit is well conditioned. The serial
+    baseline reports the library's default budget, the mirror the table holds
+    it to."""
+    if spec.command == "parse-rss" and spec.memory is None:
+        return StandIn(
+            {"resolved_jobs": "1", "resolved_budget": str(memory_model.LIBRARY_DEFAULT_BUDGET)}
+        )
     tokens = [token for token, _ in shapes.RESERVE_LIMITS]
     if spec.memory not in tokens:
         return NOTHING

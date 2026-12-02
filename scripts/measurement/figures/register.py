@@ -178,7 +178,8 @@ ALLOCATOR_SHARES: tuple[runspec.Shared, ...] = tuple(
 #: this figure's container, `peak-rss`'s in the register's, and a borrow
 #: crosses only between figures in one container. A plain source's serial
 #: budget is the library's default in either (`Parallelism::fit`), so the
-#: reserve this row subtracts is the same quantity.
+#: reserve this row subtracts is the same quantity; `run_reserve` reads the
+#: budget back off the run and refuses the figure where it is not.
 #:
 #: *Rejected:* this spec alone in the register's container, borrowed — an edge
 #: manufactured to drop a number the container already makes a second
