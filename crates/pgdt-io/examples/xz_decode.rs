@@ -40,7 +40,7 @@
 //!
 //! # The two things it refuses
 //!
-//! **A clamped worker count.** [`xz_seek::RangePlan`] answers how many workers
+//! **A clamped worker count.** [`pgdt_xz_seek::RangePlan`] answers how many workers
 //! a range actually admits, which is the count asked for clamped by the byte
 //! budget and by how many blocks there are to decode. A run whose plan admits
 //! fewer workers than were asked for is not a reading of that worker count, and
@@ -64,7 +64,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use xz_seek::{Bulk, Reader};
+use pgdt_xz_seek::{Bulk, Reader};
 
 /// What one `read` call is asked for. Large enough that the per-call overhead
 /// is nothing against a 24 MiB block, small enough that the buffer itself is

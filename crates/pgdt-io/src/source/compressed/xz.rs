@@ -1,8 +1,8 @@
-//! The `.xz` adapter: the codec over `xz_seek`'s layout, its seek table as
+//! The `.xz` adapter: the codec over `pgdt_xz_seek`'s layout, its seek table as
 //! this crate hands it out, the walk over a fetched file that builds one, and
-//! the bridge from a [`Positioned`] read to `xz_seek`'s own source — with its
+//! the bridge from a [`Positioned`] read to `pgdt_xz_seek`'s own source — with its
 //! table, the only production modules of the compressed layer naming
-//! `xz_seek`.
+//! `pgdt_xz_seek`.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -19,44 +19,44 @@ pub(crate) use self::table::XZ_MAGIC;
 /// The codec's name, which the codec error carries.
 const XZ: &str = "xz";
 
-/// An `xz_seek` failure as this crate's codec error, naming its codec.
-fn xz_error(cause: xz_seek::Error) -> Error {
+/// An `pgdt_xz_seek` failure as this crate's codec error, naming its codec.
+fn xz_error(cause: pgdt_xz_seek::Error) -> Error {
     Error::codec(XZ, cause)
 }
 
-/// Whether `error` is `xz_seek` refusing a table handed in as not describing
+/// Whether `error` is `pgdt_xz_seek` refusing a table handed in as not describing
 /// the file ([`super::index_refused`]).
 pub(super) fn refuses_table(error: &Error) -> bool {
-    matches!(error.codec_cause(), Some(xz_seek::Error::InvalidTable { .. }))
+    matches!(error.codec_cause(), Some(pgdt_xz_seek::Error::InvalidTable { .. }))
 }
 
 /// An `.xz` file's blocks as the compressed arms read them, each block a unit.
 ///
 /// **The table, the memory limit, the verification state and the backend as
-/// one sourceless `xz_seek::Layout`** — everything a decode needs that is not
-/// bytes, and the only thing that hands out an `xz_seek::BlockTask`, which is
+/// one sourceless `pgdt_xz_seek::Layout`** — everything a decode needs that is not
+/// bytes, and the only thing that hands out an `pgdt_xz_seek::BlockTask`, which is
 /// `Copy` and owns its block, so naming one takes no lock
 /// (`docs/design/decisions.md`, "D14").
 pub(super) struct XzCodec {
-    layout: xz_seek::Layout,
+    layout: pgdt_xz_seek::Layout,
     /// The layout's own table, aliased rather than copied, so every table
     /// read takes no lock and costs no second copy:
-    /// `xz_seek::Layout::index_shared` hands out the `Arc` the layout holds.
-    table: Arc<xz_seek::SeekTable>,
+    /// `pgdt_xz_seek::Layout::index_shared` hands out the `Arc` the layout holds.
+    table: Arc<pgdt_xz_seek::SeekTable>,
 }
 
 impl XzCodec {
     /// The codec over a table, checked against the compressed file's own
     /// length and for internal consistency, **reading no bytes**; a table that
-    /// does not describe the file is `xz_seek::Error::InvalidTable`
+    /// does not describe the file is `pgdt_xz_seek::Error::InvalidTable`
     /// ([`refuses_table`]).
     ///
     /// **`Builder::new()` rather than a configured one**, and every
     /// constructor comes through here, so a walked file and a cached one, a
     /// local one and a fetched one, decode identically — `Verify::Full`
-    /// included, which is `xz_seek`'s own default.
+    /// included, which is `pgdt_xz_seek`'s own default.
     pub(super) fn over(table: SeekTable, stored_size: u64) -> Result<Self> {
-        let layout = xz_seek::Builder::new().layout(table.0, stored_size).map_err(xz_error)?;
+        let layout = pgdt_xz_seek::Builder::new().layout(table.0, stored_size).map_err(xz_error)?;
         let table = layout.index_shared();
         Ok(Self { layout, table })
     }
@@ -68,7 +68,7 @@ impl XzCodec {
     pub(super) fn walk(file: &DumpFile, stored_size: u64) -> Result<Self> {
         let path = file.path();
         tracing::info!(path = %path.display(), "seek table build started");
-        let table = xz_seek::SeekTable::from_source(&Bridge(file)).map_err(xz_error)?;
+        let table = pgdt_xz_seek::SeekTable::from_source(&Bridge(file)).map_err(xz_error)?;
         tracing::info!(
             path = %path.display(),
             streams = table.stream_count(),
@@ -78,7 +78,7 @@ impl XzCodec {
         Self::over(SeekTable(table), stored_size)
     }
 
-    fn task(&self, unit: usize) -> Result<xz_seek::BlockTask> {
+    fn task(&self, unit: usize) -> Result<pgdt_xz_seek::BlockTask> {
         self.layout.block_task(unit).ok_or_else(short_read)
     }
 }
@@ -109,7 +109,7 @@ impl Codec for XzCodec {
     }
 
     fn plaintext(&self, unit: usize) -> Option<Range<u64>> {
-        self.table.blocks.get(unit).map(xz_seek::BlockEntry::uncompressed_range)
+        self.table.blocks.get(unit).map(pgdt_xz_seek::BlockEntry::uncompressed_range)
     }
 
     /// `total_size()` rather than `unpadded_size`, which is what
@@ -124,16 +124,16 @@ impl Codec for XzCodec {
     }
 
     fn widest_compressed(&self) -> u64 {
-        self.table.blocks.iter().map(xz_seek::BlockEntry::total_size).max().unwrap_or(0)
+        self.table.blocks.iter().map(pgdt_xz_seek::BlockEntry::total_size).max().unwrap_or(0)
     }
 
-    /// `xz_seek::Layout::decode_footprint`: the decoder and the compressed
+    /// `pgdt_xz_seek::Layout::decode_footprint`: the decoder and the compressed
     /// input chunk it builds over a source that lends nothing.
     fn pulling_footprint(&self) -> u64 {
         self.layout.decode_footprint()
     }
 
-    /// `xz_seek::Layout::decoder_bytes`: the decoder alone, a lending source
+    /// `pgdt_xz_seek::Layout::decoder_bytes`: the decoder alone, a lending source
     /// being read through `slice_at`.
     fn lending_footprint(&self) -> u64 {
         self.layout.decoder_bytes()
@@ -149,11 +149,11 @@ impl Codec for XzCodec {
     }
 }
 
-/// A [`Positioned`] read as `xz_seek`'s own source, every call forwarded —
+/// A [`Positioned`] read as `pgdt_xz_seek`'s own source, every call forwarded —
 /// the loan included, or a fetched window's decode would copy what it holds.
 struct Bridge<'a>(&'a dyn Positioned);
 
-impl xz_seek::CompressedSource for Bridge<'_> {
+impl pgdt_xz_seek::CompressedSource for Bridge<'_> {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
         self.0.read_at(offset, buf)
     }
@@ -173,12 +173,12 @@ impl xz_seek::CompressedSource for Bridge<'_> {
 /// On the stack, so a read that holds no whole block allocates nothing beyond
 /// the buffer it is filling — which is the budget that arm exists to respect —
 /// and large enough that skipping a 24 MiB block is thousands of decoder calls
-/// rather than millions. It is `xz_seek`'s own drain chunk, which sizes the
+/// rather than millions. It is `pgdt_xz_seek`'s own drain chunk, which sizes the
 /// same skip on the other side of `complete`.
 const PIECEWISE_SKIP_CHUNK: usize = 4096;
 
-/// One `xz_seek::BlockRead`, the handle the live piecewise decode holds.
-struct XzRead(xz_seek::BlockRead);
+/// One `pgdt_xz_seek::BlockRead`, the handle the live piecewise decode holds.
+struct XzRead(pgdt_xz_seek::BlockRead);
 
 impl UnitRead for XzRead {
     fn position(&self) -> u64 {
@@ -198,26 +198,26 @@ impl UnitRead for XzRead {
         self.0.read(&Bridge(source), out).map_err(xz_error)
     }
 
-    /// `xz_seek::Verify::Full`'s seek-away escape, a call we make. A
+    /// `pgdt_xz_seek::Verify::Full`'s seek-away escape, a call we make. A
     /// `--check=none` stream has nothing to compare, so draining it would
     /// decode a block's remainder to verify nothing — the one case that escape
     /// also skips.
     fn complete(self: Box<Self>, source: &dyn Positioned) -> Result<()> {
-        if self.0.task().check() == xz_seek::Check::None {
+        if self.0.task().check() == pgdt_xz_seek::Check::None {
             return Ok(());
         }
         self.0.complete(&Bridge(source)).map_err(xz_error)
     }
 }
 
-/// Build an `.xz` file's seek table by driving `xz_seek`'s footer walk over an
+/// Build an `.xz` file's seek table by driving `pgdt_xz_seek`'s footer walk over an
 /// **asynchronous** source, and say how many fetches it took.
 ///
-/// `xz_seek::Walk` is the footer parse with the reads taken out: it hands out
+/// `pgdt_xz_seek::Walk` is the footer parse with the reads taken out: it hands out
 /// a range and takes the bytes back, holding no borrow and no lifetime, so the
 /// fetch is ours and may `await`. That is the whole reason a dump reached over
 /// the network can be `.xz` at all —
-/// `xz_seek::Reader` pulls through a *synchronous* positional trait, and
+/// `pgdt_xz_seek::Reader` pulls through a *synchronous* positional trait, and
 /// nothing can `await` inside it
 /// (`docs/design/decisions.md`, "D14").
 ///
@@ -256,7 +256,7 @@ pub(crate) async fn walk_seek_table(
     stored_size: u64,
     leading: &[u8],
 ) -> Result<(SeekTable, usize)> {
-    let (mut walk, mut request) = xz_seek::Walk::begin(stored_size);
+    let (mut walk, mut request) = pgdt_xz_seek::Walk::begin(stored_size);
     let mut fetches = 0usize;
     loop {
         let asked = usize::try_from(request.len()).map_err(|_| short_read())?;
@@ -268,8 +268,8 @@ pub(crate) async fn walk_seek_table(
             walk.supply(request, &bytes).map_err(xz_error)?
         };
         match step {
-            xz_seek::Step::Need(next) => request = next,
-            xz_seek::Step::Done(table) => return Ok((SeekTable(table), fetches)),
+            pgdt_xz_seek::Step::Need(next) => request = next,
+            pgdt_xz_seek::Step::Done(table) => return Ok((SeekTable(table), fetches)),
         }
     }
 }

@@ -163,8 +163,11 @@ async fn a_handed_back_table_is_used_rather_than_re_walked() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let mut table = seek_table_of(&CompressedFileSource::open(compressed.path()).unwrap());
     let real = table.0.streams[0].check;
-    let wrong =
-        if real == xz_seek::Check::Crc32 { xz_seek::Check::Crc64 } else { xz_seek::Check::Crc32 };
+    let wrong = if real == pgdt_xz_seek::Check::Crc32 {
+        pgdt_xz_seek::Check::Crc64
+    } else {
+        pgdt_xz_seek::Check::Crc32
+    };
     for stream in &mut table.0.streams {
         stream.check = wrong;
     }

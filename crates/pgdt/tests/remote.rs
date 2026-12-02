@@ -843,7 +843,7 @@ async fn a_remote_xz_source_reads_the_plain_bytes_the_file_holds() {
 async fn a_remote_xz_read_with_no_room_for_a_block_answers_the_same_bytes() {
     // The piecewise arm over a real transport: the budget holds no decoded
     // block, so each one is fetched, skipped into and completed through
-    // `xz_seek::BlockRead` (D15).
+    // `pgdt_xz_seek::BlockRead` (D15).
     let oracle = serving_xz_dump();
     let source = source_of(&xz_url(&oracle)).await;
     source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });

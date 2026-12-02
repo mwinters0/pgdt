@@ -803,6 +803,19 @@ class Affected(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not a workspace library or feature set: app"):
             check.alone_builds(self.packages, ["app"])
 
+    def test_a_member_naming_a_dependency_s_feature_is_built_with_it_wherever_selected(self):
+        named = {"base": ("dep/default",)}
+        with unittest.mock.patch.object(check, "NAMED_FEATURES", named):
+            self.assertEqual(
+                check.alone_builds(self.packages)[0],
+                ("base", ("cargo", "clippy", "-p", "base", "--features", "dep/default")),
+            )
+            argv = argv_of(self.plan("base/src/lib.rs"))
+        self.assertEqual(argv["clippy"][-2:], ["--features", "dep/default"])
+        self.assertEqual(argv["nextest"][-2:], ["--features", "dep/default"])
+        self.assertEqual(argv["doctest"][-2:], ["--features", "dep/default"])
+        self.assertNotIn("--features", argv["fmt"])
+
     def test_every_alone_build_runs_though_one_fails_and_the_count_closes_it(self):
         two = [replace(p, name=n) for p in self.packages if p.name == "base" for n in ("one", "two")]
         builds = ((sys.executable, "-c", "import sys; sys.exit(sys.argv[-1] == 'one')"),)
@@ -1043,6 +1056,9 @@ def build_of(argv: Sequence[str], members: Collection[str]) -> tuple[Roots, bool
         pkg, _, feat = f.rpartition("/")
         if not pkg:
             (pkg,) = selected
+        if pkg not in per and len(selected) == 1:
+            per[selected[0]].add(f)  # a feature of the one selected package's dependency
+            continue
         if pkg not in per:
             raise ValueError(f"a feature of a package the build does not select: {f}")
         per[pkg].add(feat)
@@ -1134,7 +1150,7 @@ def features_on(
         if default:
             feature(name, "default")
         for f in asked:
-            feature(name, f)
+            apply(name, f)  # `dep/f` as `--features` reads it: a dependency's feature
     done: set[tuple[str, str, str]] = set()
     while pending := {w for w in weak - done if w[:2] in active_deps}:
         for name, a, f in pending:
@@ -1212,8 +1228,13 @@ class FeatureResolution(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "--release"):
             build_of(("cargo", "clippy", "--release"), members)
+        # One package selected, cargo reads another's feature as its dependency's.
+        self.assertEqual(
+            build_of(("cargo", "clippy", "-p", "io", "--features", "core/trace"), members),
+            ([("io", frozenset({"core/trace"}), True)], False),
+        )
         with self.assertRaisesRegex(ValueError, "does not select: core/trace"):
-            build_of(("cargo", "clippy", "-p", "io", "--features", "core/trace"), members)
+            build_of(("cargo", "clippy", "-p", "io", "-p", "app", "--features", "core/trace"), members)
 
 
 class RealWorkspace(unittest.TestCase):
@@ -1273,7 +1294,9 @@ class RealWorkspace(unittest.TestCase):
         prefixes = self.prefixes[libs["pgdt-fixtures"].binary_id]
         self.assertIn("fixtures", prefixes)
         self.assertIn("crates/pgdt-fixtures/edge_cases.sql", prefixes)
-        self.assertEqual([p.name for p in self.packages if p.support], ["pgdt-fixtures"])
+        self.assertEqual(
+            [p.name for p in self.packages if p.support], ["pgdt-xz-seek-harness", "pgdt-fixtures"]
+        )
         for name in ("pgdt-core", "pgdt-dump", "pgdt-mapping"):
             prefixes = self.prefixes[libs[name].binary_id]
             self.assertNotIn(f"crates/{name}", prefixes)

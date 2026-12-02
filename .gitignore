@@ -6,9 +6,8 @@
 __pycache__/
 /runs
 *.pgdt
-# vendor/xz-seek is excluded from the workspace, so `cargo check` inside it
-# writes its own build state instead of the root's.
-/vendor/xz-seek/target
-/vendor/xz-seek/Cargo.lock
+# The `.xz` differential corpus, generated at test time inside its own package
+# (`pgdt_xz_seek_fixtures::corpus_dir`), never committed.
+/crates/pgdt-xz-seek-fixtures/generated/
 
 /dist

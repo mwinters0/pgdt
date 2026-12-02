@@ -48,7 +48,7 @@ pgdt-mapping = { path = "../pgdt-mapping", features = ["test-support"] }
 mimalloc = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
-xz-seek = { workspace = true }
+pgdt-xz-seek = { workspace = true }
 
 [[bench]]
 name = "whole_file"

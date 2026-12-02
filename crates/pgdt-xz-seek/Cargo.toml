@@ -1,0 +1,77 @@
+[package]
+name = "pgdt-xz-seek"
+version.workspace = true
+edition.workspace = true
+# Licensed as the general-purpose crate it may become, by an override of the
+# workspace's `Apache-2.0` (the root manifest names the exception).
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+description = "Random access into .xz files: read at any uncompressed byte offset without decoding from zero."
+keywords = ["xz", "lzma", "seek", "random-access", "compression"]
+categories = ["compression"]
+# An allowlist, so a package extracted from this workspace carries its sources
+# and licences and nothing a consumer would not vendor.
+include = ["/src/**/*.rs", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+
+# Every dependency below but `crc` is optional, because two of this crate's
+# three claims are about a crate being *absent*: the unsafe-free build is
+# `-p pgdt-xz-seek --no-default-features --features xz4rust`, and what makes it
+# unsafe-free is that `liblzma`, `crc32fast`, `crc64fast` and `sha2` are not in
+# its graph (`docs/design/decisions.md`, "D268").
+[features]
+default     = ["liblzma", "fast-checks"]
+liblzma     = ["dep:liblzma"]
+xz4rust     = ["dep:xz4rust"]
+fast-checks = ["dep:crc32fast", "dep:crc64fast", "dep:sha2"]
+serde       = ["dep:serde"]
+
+[dependencies]
+# Not optional, and not behind a feature: there is no `safe-checks`, so the safe
+# path is selected by `cfg` inside `src/check.rs` rather than by resolution, and
+# the `cfg` that compiles it includes `test` — which no Cargo feature can
+# express (`docs/design/decisions.md`, "D267"). It costs the default build a
+# compile and nothing in the binary: the tables are `const fn`-built inside
+# generic items, so a build that never names `check::safe` monomorphizes none
+# of them.
+crc = "3.4"
+crc32fast = { version = "1.5", optional = true }
+crc64fast = { version = "1.1", optional = true }
+liblzma = { version = "0.4.8", optional = true }
+serde = { workspace = true, features = ["derive"], optional = true }
+sha2 = { version = "0.10", optional = true }
+# One configuration, for both builds: `sha256` is off because it is the one
+# edge that would put `unsafe` back in the pure build, and the synthesized
+# stream declares `check=None` so the backend never computes a check anyway;
+# `crc64` is off for the same deadness. `no_unsafe` is free
+# (`docs/design/decisions.md`, "D230"; XZ14).
+xz4rust = { version = "0.2", default-features = false, features = [
+    "alloc",
+    "std",
+    "bcj",
+    "delta",
+    "no_unsafe",
+], optional = true }
+
+[dev-dependencies]
+pgdt-xz-seek-fixtures = { path = "../pgdt-xz-seek-fixtures" }
+pgdt-xz-seek-harness = { path = "../pgdt-xz-seek-harness" }
+serde_json = { workspace = true }
+# The three reference implementations, unconditionally, beside their optional
+# normal-dependency entries above. Dev-dependencies are outside the unsafe-free
+# claim's scope, so they cost the deliverable nothing and are present in *every*
+# configuration's test run — which is what lets `check::safe` be diffed against
+# the crates it replaces rather than against `check::fast`
+# (`docs/design/decisions.md`, "D267").
+crc32fast = "1.5"
+crc64fast = "1.1"
+sha2 = "0.10"
+# A dev-dependency on itself, for its feature list alone. Cargo unifies
+# dev-dependency features into *test* targets only, so a test build compiles
+# the library with `serde` on and both backends — putting the feature's round
+# trip and the sweep's backend axis inside the standing gate — while a plain
+# build leaves them off. `default-features = false` is what makes
+# `--no-default-features` mean it (`docs/design/decisions.md`, "D266").
+pgdt-xz-seek = { path = ".", default-features = false, features = ["serde", "xz4rust"] }
+
+[lints]
+workspace = true

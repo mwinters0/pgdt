@@ -62,7 +62,7 @@ is fixed by gating that code on the feature reaching it.
 **So is every other build the project makes or names to an embedder**
 (`FEATURE_BUILDS`), each a named feature set linted at both of a library's
 builds: the instrument over the workspace, `pgdt`'s allocator legs, `pgdt-gzip-seek`'s
-engine legs, `datafusion-pgdump` with `http`. A feature no linted build turns
+engine legs, `pgdt-xz-seek`'s unsafe-free build, `datafusion-pgdump` with `http`. A feature no linted build turns
 on compiles nowhere a warning would surface, so `test_check` asserts off
 `cargo metadata` that every feature a member declares is turned on by one --
 the workspace's, a library's alone or a set -- or is exempted in
@@ -887,7 +887,22 @@ def doctest_packages(repo: Path, packages: Sequence[Package]) -> set[str]:
 
 def doctest_check(pkgs: Collection[str]) -> Check:
     argv = ("cargo", "test", "--doc", "--no-fail-fast", *(a for n in sorted(pkgs) for a in ("-p", n)))
-    return Check("doctest", argv, ".", summarize_doctest, image=True)
+    return Check("doctest", (*argv, *named_features(pkgs)), ".", summarize_doctest, image=True)
+
+
+#: A member that builds only when a dependency's feature is named for it, and
+#: that feature: every cargo run selecting it by `-p` names it, as an embedder
+#: must. The `.xz` harness resolves no backend of its own
+#: (`docs/design/decisions.md`, "D266").
+NAMED_FEATURES: dict[str, tuple[str, ...]] = {
+    "pgdt-xz-seek-harness": ("pgdt-xz-seek/default",),
+}
+
+
+def named_features(pkgs: Collection[str]) -> tuple[str, ...]:
+    """The `--features` a run selecting `pkgs` names (`NAMED_FEATURES`), or none."""
+    named = sorted({f for n in pkgs for f in NAMED_FEATURES.get(n, ())})
+    return ("--features", ",".join(named)) if named else ()
 
 
 #: How `run_alone` builds one library, `-p <name>` appended: its library and
@@ -938,6 +953,7 @@ FEATURE_BUILDS: tuple[FeatureBuild, ...] = (
     FeatureBuild("pgdt", ("gzip-1mib-chunks",)),
     FeatureBuild("pgdt-gzip-seek", ("zlib-ng",), default_features=False),
     FeatureBuild("pgdt-gzip-seek", ("zlib",), default_features=False),
+    FeatureBuild("pgdt-xz-seek", ("xz4rust",), default_features=False),
     FeatureBuild("datafusion-pgdump", ("http",)),
 )
 
@@ -966,7 +982,7 @@ def alone_builds(
         raise ValueError(f"not a workspace library or feature set: {', '.join(unknown)}")
     chosen = set(names) if names else {*libraries, *sets}
     return [
-        *((n, (*b, "-p", n)) for n in libraries if n in chosen for b in ALONE_BUILDS),
+        *((n, (*b, "-p", n, *named_features([n]))) for n in libraries if n in chosen for b in ALONE_BUILDS),
         *((n, (*b, *s.args)) for n, s in sets.items() if n in chosen for b in ALONE_BUILDS),
     ]
 
@@ -1102,7 +1118,8 @@ def plan_changes(
     if p_args:
         fmt = ("cargo", "fmt", "--check", *p_args)
         checks.append(Check("fmt", fmt, ".", summarize_fmt, image=True))
-        clippy = ("cargo", "clippy", "--all-targets", *p_args)
+        named = named_features({*whole_pkgs, *lint_only})
+        clippy = ("cargo", "clippy", "--all-targets", *p_args, *named)
         checks.append(Check("clippy", clippy, ".", summarize_clippy, image=True))
         linted_pkgs = {*whole_pkgs, *lint_only}
         libraries = [n for n in linted_pkgs if by_name[n].has_lib]
@@ -1113,6 +1130,7 @@ def plan_changes(
         run_pkgs = sorted(set(whole_pkgs) | {pkg for pkg, _ in binaries})
         argv = ["cargo", "nextest", "run", "--no-fail-fast"]
         argv += [a for n in run_pkgs for a in ("-p", n)]
+        argv += named_features(run_pkgs)
         if binaries:
             terms = [f"package(={n})" for n in whole_pkgs] + [f"binary_id(={b})" for _, b in binaries]
             argv += ["-E", " | ".join(terms)]

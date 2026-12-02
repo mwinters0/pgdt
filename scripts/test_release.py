@@ -738,7 +738,7 @@ class ThisRepo(unittest.TestCase):
         binaries = {re.split(r"[:/]", tool)[-1] for tool in tools}
         self.assertEqual(set(linked.group(1).split()), binaries | {"uvx"})
 
-    def test_every_member_is_apache_and_unpublishable_and_the_root_carries_the_text(self):
+    def test_every_member_is_apache_but_the_seek_leaves_and_unpublishable(self):
         root = tomllib.loads((release.REPO / "Cargo.toml").read_text())
         self.assertEqual(root["workspace"]["package"]["license"], "Apache-2.0")
         self.assertIs(root["workspace"]["package"]["publish"], False)
@@ -748,9 +748,22 @@ class ThisRepo(unittest.TestCase):
             for path in sorted(release.REPO.glob(m))
         ]
         names = {Path(member).name for member in members}
+        # The extractable leaves, licensed as the general-purpose crates they
+        # may become, each by its own manifest (the root manifest's comment).
+        licensed_apart = {
+            "pgdt-gzip-seek",
+            "pgdt-xz-seek",
+            "pgdt-xz-seek-cli",
+            "pgdt-xz-seek-fixtures",
+            "pgdt-xz-seek-harness",
+        }
+        self.assertLessEqual(licensed_apart, names)
         for member in members:
             manifest = tomllib.loads((release.REPO / member / "Cargo.toml").read_text())
-            self.assertEqual(manifest["package"]["license"], {"workspace": True}, member)
+            licence = (
+                "MIT OR Apache-2.0" if Path(member).name in licensed_apart else {"workspace": True}
+            )
+            self.assertEqual(manifest["package"]["license"], licence, member)
             self.assertEqual(manifest["package"]["publish"], {"workspace": True}, member)
             for table in ("dependencies", "dev-dependencies", "build-dependencies"):
                 for dep, spec in manifest.get(table, {}).items():

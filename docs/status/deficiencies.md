@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD207 -->
+rather than being deleted. <!-- deficiency-watermark: KD219 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -684,3 +684,83 @@ than reading as a phase nobody has sliced.
   there, the server reporting a domain as its base type. **(c) unowned**;
   promoted by an extension's domain a user's column holds.
   Detail: `crates/pgdt-codec/src/bare_number.rs`.
+
+- **KD208** — the seek table costs 32 bytes a block and 80 a stream, so a
+  large file cut into small blocks holds hundreds of megabytes resident: 383
+  MB for 730 GiB in 64 KiB blocks, and the JSON sidecar wider still. **(a)
+  deliberate tradeoff** — the table is a plain value with public fields so a
+  caller persists it (D220); a cap refuses a valid file and a compact
+  encoding gives up the fields. Promoted by a real input in that shape.
+  Detail: `crates/pgdt-xz-seek/src/table.rs`.
+
+- **KD209** — a block declaring the format's largest dictionary code decodes
+  under `liblzma` and is `UnusableChain` under `xz4rust`, whose ceiling is 3
+  GiB against 4 GiB − 1, reachable only under a memory limit of at least 4
+  GiB − 1. **(a) deliberate tradeoff** — agreeing means refusing that code
+  under `liblzma` too, a valid file refused. Promoted by a real file
+  declaring such a dictionary. Detail: `crates/pgdt-xz-seek/src/backend.rs`.
+
+- **KD210** — `xz4rust` does not check a BCJ filter's start-offset
+  alignment, so a handcrafted block naming a misaligned offset decodes under
+  it where `liblzma` and `xz` refuse the chain. **(a) deliberate tradeoff**
+  — the check in the arm is a second, weaker copy of a rule this design
+  leaves to the backend, and `xz` writes no such file; an `xz4rust` release
+  adding it strikes the entry. Promoted by a producer writing such chains.
+  Detail: `crates/pgdt-xz-seek/src/backend.rs`.
+
+- **KD211** — an index entry claiming more uncompressed bytes than its block
+  holds is `IndexInconsistent` under `liblzma` and `BlockDataError` under
+  `xz4rust`; both refuse the block, only the name differs. **(c) unowned**;
+  promoted by a caller branching on the two variants. Detail:
+  `crates/pgdt-xz-seek/src/decode.rs`.
+
+- **KD212** — an `encode` bug in the block flags or header padding of the
+  header the `xz4rust` arm synthesizes is reported as `UnusableChain`,
+  blaming the file, since `xz4rust` raises one variant for framing and chain
+  alike. **(c) unowned**; promoted by a real `encode` defect reaching a
+  caller this way. Detail: `crates/pgdt-xz-seek/src/backend.rs`.
+
+- **KD213** — a range read whose delivery head is block-aligned, into a
+  buffer that could take the whole block, pays a copy per delivered byte
+  through the slot anyway. **(c) unowned**; promoted by a caller reading
+  whole blocks through `read_range`. Detail:
+  `crates/pgdt-xz-seek/src/range.rs`.
+
+- **KD214** — the published footprint and a range plan's understate a stream
+  whose later block declares a larger dictionary than its first, so a caller
+  dividing a budget by it admits too many workers, the memory limit the
+  backstop. **(a) deliberate tradeoff** — the exact answer reads a header a
+  block, giving up a plan that reads no byte. Promoted by a caller's input
+  of that shape (XZ23). Detail: `crates/pgdt-xz-seek/src/layout.rs`.
+
+- **KD215** — a source already holding the compressed bytes is copied
+  anyway: a range read's fetch builds a window out of a range it could
+  borrow. **(a) deliberate tradeoff** — one fetch policy at every worker
+  count (D254), and a plan whose window term would hang on a `lends()`
+  meaning resident. Promoted by such a caller for whom the windows are
+  memory that matters. Detail: `crates/pgdt-xz-seek/src/task.rs`.
+
+- **KD216** — the `xz-seek` binary accepts flags that do nothing in the
+  combination given (`--robot` without `--dry-run`, `-f` beside `-o`, `-o`
+  or `--verify` under `--dry-run`, and `--verify`, `--ignore-check`, `-M`,
+  `-T` or `--budget` under `--index`), where D259 refuses one. **(c)
+  unowned**; promoted by a caller who relied on one of them. Detail:
+  `crates/pgdt-xz-seek-cli/src/cli.rs`.
+
+- **KD217** — a command line `clap` refuses exits 2, the status D260
+  reserves for the unsupported-check warning, where the binary's own
+  refusals exit 1, so a caller following `xz` reads a mistyped flag as
+  delivered bytes. **(c) unowned**; promoted by a script branching on the
+  status. Detail: `crates/pgdt-xz-seek-cli/src/cli.rs`.
+
+- **KD218** — the walk's release-build refusal of a range past the file's
+  end, which stands where a debug build asserts, is pinned by a test only a
+  release test build compiles, and no standing command builds one. **(c)
+  unowned**; promoted by a change to that refusal or a second release-only
+  arm. Detail: `crates/pgdt-xz-seek/src/walk.rs`.
+
+- **KD219** — the walk holds each stream's index records beside the table it
+  assembles, both grown by doubling from empty, so a file of many small
+  blocks peaks at several times the table KD208 prices. **(c) unowned**;
+  promoted by a walk of such a file under a memory limit. Detail:
+  `crates/pgdt-xz-seek/src/walk.rs`.

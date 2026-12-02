@@ -45,7 +45,7 @@ const GZIP: &str = "gzip";
 
 /// How many compressed bytes a decode over a source that lends nothing pulls
 /// at a time, capped by its unit's compressed extent and charged as capped by
-/// the widest unit: `xz_seek`'s own input chunk, so a
+/// the widest unit: `pgdt_xz_seek`'s own input chunk, so a
 /// gzip reader is charged the input term an `.xz` one is, under the resident
 /// bounds read off `.xz` (`docs/design/decisions.md`, "D113").
 const INPUT_CHUNK: u64 = 1 << 20;

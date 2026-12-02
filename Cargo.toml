@@ -1,20 +1,16 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-# vendor/xz-seek is a frozen, read-only copy of an unpublished crate
-# (docs/design/decisions.md, "The compressed source") -- excluded from the
-# workspace, so it stays out of the shared lockfile and member list, but named
-# as a path dependency below: by `pgdt-io`, whose `SeekTable` keeps it out of
-# every API, and by `pgdt-query`'s tests.
-# `scripts/vendor_xz_seek.py` re-syncs it.
-exclude = ["vendor/xz-seek"]
 
 # The one place the version lives, and what `/release` moves
 # (`.claude/skills/release/SKILL.md`); every member takes it, and a path
 # dependency between members states no requirement, so a bump is this line.
 # Every member is `Apache-2.0`, the licence DataFusion and Arrow carry and
 # `datafusion-cli-pgdump`'s copy of `datafusion-cli`'s `main.rs` inherits, its
-# text at the root's `LICENSE`; `vendor/xz-seek` keeps its own. Every member is
+# text at the root's `LICENSE`. The exception is a leaf meant to be extractable,
+# `pgdt-gzip-seek`, and `pgdt-xz-seek` with its three sibling packages, each
+# licensed `MIT OR Apache-2.0` by its own manifest, as the general-purpose crate
+# it may become. Every member is
 # unpublishable: a release is `pgdt`'s archives, never a crate
 # (`docs/design/decisions.md`, "D104").
 [workspace.package]
@@ -56,6 +52,7 @@ memchr = "2.8.3"
 mimalloc = { version = "0.1.50", default-features = false }
 noodles-bgzf = "0.52.0"
 serde = "1.0.229"
+serde_json = "1.0.145"
 signal-hook = { version = "0.4.4", default-features = false }
 tempfile = "3.27.0"
 thiserror = "2.0.20"
@@ -66,12 +63,10 @@ tokio = "1.53.1"
 # and `is_cancelled` locks an uncontended mutex, polled once a chunk.
 tokio-util = { version = "0.7.19", default-features = false }
 tracing = "0.1"
-# A frozen, read-only vendored copy — `vendor/xz-seek` is excluded from this
-# workspace, not published (`docs/design/decisions.md`, "The compressed
-# source"). The default features (`liblzma`, `fast-checks`) are the manifest's
-# own, and are kept over `xz4rust` so that the integration being vetted is the
-# one that ships.
-xz-seek = { path = "vendor/xz-seek" }
+# The `.xz` addressing layer, a leaf beneath io. Its default features
+# (`liblzma`, `fast-checks`) are kept over `xz4rust`, so the integration a
+# member is tested with is the one that ships.
+pgdt-xz-seek = { path = "crates/pgdt-xz-seek" }
 
 # Every target of every member, a test, bench, example and build script
 # included, denies `unsafe`, each site allowing it where it stands; a shipped
@@ -80,6 +75,12 @@ xz-seek = { path = "vendor/xz-seek" }
 # `lints.workspace = true`, which `scripts/layering.py` asserts.
 [workspace.lints.rust]
 unsafe_code = "deny"
+# The one `cfg` a member reads that Cargo does not set: `--cfg
+# pgdt_xz_seek_decoder_reuse` compiles `pgdt-xz-seek`'s decoder-reuse arm, a
+# measured leg and deliberately not a feature (`docs/design/decisions.md`,
+# "D232"). Declared so `unexpected_cfgs` stays on for every other spelling; a
+# member inheriting the workspace's lints cannot declare it in its own.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(pgdt_xz_seek_decoder_reuse)'] }
 
 # The test build optimizes, the workspace at 1 and its dependencies at 2: the
 # fixture sweeps are CPU-bound in our own code, so optimizing dependencies alone

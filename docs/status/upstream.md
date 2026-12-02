@@ -11,8 +11,8 @@ which keeps the mechanism's detail; this file keeps the upstream side.
 
 Each site to revisit carries an `upstream: UF<k>` comment, and
 `cd scripts && uv run upstream.py` resolves every entry to its markers and
-back. **`UF1`–`UF6` are allocated, and none is reused.**
-<!-- upstream-watermark: UF6 -->
+back. **`UF1`–`UF8` are allocated, and none is reused.**
+<!-- upstream-watermark: UF8 -->
 
 ## UF1 — DataFusion's ungrouped-aggregate dynamic filter loses a column's bounds
 
@@ -243,3 +243,47 @@ back. **`UF1`–`UF6` are allocated, and none is reused.**
   `alloc.rs`'s `purge`, calling `mi_option_set_default`, `mi_option_set` and
   `mi_option_get` through it, and drop `purge.c`, `build.rs`'s `purge_shim` and
   `pgdt`'s `cc` build-dependency.
+
+## UF7 — `xz4rust` refuses the format's largest dictionary code
+
+- **The issue.** `xz4rust` 0.2.3 refuses an LZMA2 dictionary property code
+  above 39 (`src/decoder.rs`, `props > 39`, `UnsupportedLzmaProperties`) and
+  clamps a dictionary to its own `DICT_SIZE_MAX`, 3 GiB, where `liblzma`
+  admits code 40, `u32::MAX` bytes. So a block declaring it decodes under the
+  `liblzma` backend and is `UnusableChain` under `xz4rust`, though only under
+  a memory limit of at least 4 GiB − 1: `KD209`.
+- **Upstream.** No issue, PR or discussion found: the repository's tracker
+  (`codeberg.org/AlexanderSchuetz97/xz4rust`) holds no issue in any state,
+  read through Codeberg's API on 2026-12-02; 0.2.3 is the newest release on
+  crates.io, read the same day.
+- **Fixed when.** The pinned `xz4rust` accepts property code 40 and sizes its
+  dictionary past 3 GiB.
+- **Workaround.** None: the `xz4rust` arm refuses the block, naming the chain
+  (`Xz4rust::new`, `crates/pgdt-xz-seek/src/backend.rs`). Rejected: refusing
+  that code under `liblzma` too, so the backends agree, which refuses a valid
+  file (`KD209`'s tradeoff).
+- **Watch.** No test asserts it; `upgrade-deps` reads `xz4rust`'s
+  `DICT_SIZE_MAX` and the property check at each bump.
+- **When it lands.** Strike `KD209` and its marker at `Xz4rust::new`, and the
+  marker of this entry beside it.
+
+## UF8 — `xz4rust` does not check a BCJ filter's start-offset alignment
+
+- **The issue.** `xz4rust` 0.2.3 reads a BCJ filter's start offset without
+  holding it to the filter's alignment, where `liblzma` and `xz` refuse a
+  misaligned one as an unsupported chain. So a handcrafted block naming a
+  misaligned offset decodes under the `xz4rust` backend: `KD210`.
+- **Upstream.** No issue, PR or discussion found: the repository's tracker
+  (`codeberg.org/AlexanderSchuetz97/xz4rust`) holds no issue in any state,
+  read through Codeberg's API on 2026-12-02; 0.2.3 is the newest release on
+  crates.io, read the same day.
+- **Fixed when.** The pinned `xz4rust` refuses a misaligned BCJ start offset.
+- **Workaround.** None: the design leaves the chain's rules to the backend, so
+  the `xz4rust` arm decodes such a block. Rejected: the check in this crate's
+  arm, a second and weaker copy of a rule this design leaves to the backend
+  (`../design/decisions.md`, "D228").
+- **Watch.** `a_misaligned_bcj_start_offset_is_refused_only_by_liblzma`
+  (`crates/pgdt-xz-seek/src/backend.rs`), which fails on the release adding the
+  check.
+- **When it lands.** Invert or delete that test, and strike `KD210` and its
+  marker on it.

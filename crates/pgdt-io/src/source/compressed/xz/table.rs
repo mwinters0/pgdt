@@ -11,14 +11,14 @@ pub(crate) const XZ_MAGIC: [u8; 6] = [0xFD, b'7', b'z', b'X', b'Z', 0x00];
 /// Where an `.xz` file's streams and blocks sit, as a walk of its stream
 /// footers found them: [`CompressionIndex::Xz`](crate::CompressionIndex::Xz)'s layout.
 ///
-/// **Opaque**: `xz_seek`, whose table this wraps, is a vendored, unpublished
+/// **Opaque**: `pgdt_xz_seek`, whose table this wraps, is a vendored, unpublished
 /// crate (`docs/design/decisions.md`, "D14"), so its type is not part of
 /// this crate's API. What an embedder reads is the file's shape, through the
 /// methods below; what it persists is the value whole, under the `serde`
-/// feature, which serializes exactly as `xz_seek`'s own table does.
+/// feature, which serializes exactly as `pgdt_xz_seek`'s own table does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(transparent))]
-pub struct SeekTable(pub(crate) xz_seek::SeekTable);
+pub struct SeekTable(pub(crate) pgdt_xz_seek::SeekTable);
 
 impl SeekTable {
     /// Whether seeking buys anything: more than one block. A one-block file
@@ -58,6 +58,6 @@ impl SeekTable {
     /// Each block's plaintext range, in file order: adjacent, and together
     /// the whole of [`SeekTable::uncompressed_size`].
     pub fn block_ranges(&self) -> impl ExactSizeIterator<Item = Range<u64>> + '_ {
-        self.0.blocks.iter().map(xz_seek::BlockEntry::uncompressed_range)
+        self.0.blocks.iter().map(pgdt_xz_seek::BlockEntry::uncompressed_range)
     }
 }

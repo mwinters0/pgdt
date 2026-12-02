@@ -2,11 +2,11 @@
 name = "pgdt-gzip-seek"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 # Random access into gzip files: the addressing layer `pgdt-io`'s gzip adapter
-# reads a `.gz` source through, as `xz-seek` is the `.xz` one's. A leaf — it
+# reads a `.gz` source through, as `pgdt-xz-seek` is the `.xz` one's. A leaf — it
 # depends on no workspace crate and names nothing of `pg_dump` — so that the
 # split into its own repo is a move rather than a rewrite
 # (`docs/design/decisions.md`, "D127").

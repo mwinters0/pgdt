@@ -18,7 +18,7 @@ use crate::source::local::{OPEN_DUMP, READ_DUMP, dump_failure};
 /// the file ended there and nothing else, and [`Positioned::slice_at`] lends a
 /// range only where it holds every byte of it, declining being always
 /// correct. A codec's adapter turns this into what its crate reads through —
-/// `xz_seek`'s source trait, or the bytes a `pgdt_gzip_seek` decode is fed — so the
+/// `pgdt_xz_seek`'s source trait, or the bytes a `pgdt_gzip_seek` decode is fed — so the
 /// arms name no codec's crate.
 pub(crate) trait Positioned: Send + Sync {
     /// Fill `buf` with the bytes at `offset`, answering how many were written.
@@ -36,11 +36,11 @@ pub(crate) trait Positioned: Send + Sync {
 ///
 /// **A read failing names the path inside its `io::Error`**, an
 /// [`Error::File`] as the payload ([`Error::into_io`]), so [`Positioned`]
-/// stays `io::Result` and no decode path changes: through `xz_seek`'s error,
+/// stays `io::Result` and no decode path changes: through `pgdt_xz_seek`'s error,
 /// which wraps the read's, the payload's message names the file, and where no
 /// codec wrapped it — gzip's, the adapter reading and feeding the bytes —
 /// `From<io::Error>` hands back the [`Error::File`] itself.
-/// *Rejected:* a path-carrying error type in the trait — `xz_seek`'s source
+/// *Rejected:* a path-carrying error type in the trait — `pgdt_xz_seek`'s source
 /// trait answers `io::Result`, so its reads would carry ours as a payload all
 /// the same.
 pub(crate) struct DumpFile {

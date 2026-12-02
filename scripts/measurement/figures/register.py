@@ -621,7 +621,7 @@ FIGURES: list[declaration.Figure] = [
         # generators behind the two files — including the perf generator, which
         # the control leg's bytes are a compression of.
         depends=(
-            "vendor/xz-seek/src/",
+            "crates/pgdt-xz-seek/src/",
             "crates/pgdt-io/examples/xz_decode.rs",
             "scripts/generate_xz_input.py",
             *declaration.GEN_PERF,
@@ -720,7 +720,7 @@ FIGURES: list[declaration.Figure] = [
             *declaration.DECODE,
             *declaration.QUERY_CLI,
             *declaration.INTERIOR,
-            "vendor/xz-seek/src/",
+            "crates/pgdt-xz-seek/src/",
             "scripts/generate_xz_input.py",
             *declaration.GEN_PERF,
             # Its `INSERT` legs read a run, in pieces above one worker.
@@ -765,7 +765,7 @@ FIGURES: list[declaration.Figure] = [
             *declaration.READ,
             *declaration.QUERY_CLI,
             *declaration.INTERIOR,
-            "vendor/xz-seek/src/",
+            "crates/pgdt-xz-seek/src/",
             "scripts/generate_xz_input.py",
             *declaration.GEN_PERF,
             # The gate's twins are the `system` build, which these features
@@ -873,7 +873,7 @@ FIGURES: list[declaration.Figure] = [
             *declaration.CACHE,
             *declaration.QUERY_CLI,
             *declaration.INTERIOR,
-            "vendor/xz-seek/src/",
+            "crates/pgdt-xz-seek/src/",
             "scripts/generate_xz_input.py",
             *declaration.GEN_PERF,
             # The gate's twins are the `system` build, which these features

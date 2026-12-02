@@ -75,10 +75,10 @@ class XzDecodeScaling(unittest.TestCase):
         # figure and none of them is declared. What can is the decoder, the
         # binary that drives it, and the generators behind the two files.
         fig = register.SELECTABLE_BY_ID["xz-decode-scaling"]
-        self.assertIn("vendor/xz-seek/src/", fig.depends)
+        self.assertIn("crates/pgdt-xz-seek/src/", fig.depends)
         self.assertIn("crates/pgdt-io/examples/xz_decode.rs", fig.depends)
         self.assertIn("scripts/generate_xz_input.py", fig.depends)
-        for path in fig.depends:
+        for path in set(fig.depends) - {"crates/pgdt-xz-seek/src/"}:
             self.assertFalse(path.startswith("crates/") and "/src/" in path, path)
 
     def test_a_compressed_input_has_its_own_nominal_size(self):

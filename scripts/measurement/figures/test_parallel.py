@@ -106,7 +106,7 @@ class ParallelFigures(unittest.TestCase):
         # `worker_count` solves the stated bytes against. A budget below that
         # at the widest row clamps the top rows silently, which 1 GiB would.
         block = 24 * config.MIB
-        # `xz_seek::Reader::decode_footprint` on this shape: an 8 MiB LZMA2
+        # `pgdt_xz_seek::Reader::decode_footprint` on this shape: an 8 MiB LZMA2
         # dictionary, the 1 MiB input chunk, and `liblzma`'s 34,592 B of state.
         decoder = 8 * config.MIB + throughput.CHUNK_DEFAULT + 34_592
         jobs = shapes.PARALLEL_JOBS[-1]
@@ -253,7 +253,7 @@ class ParallelFigures(unittest.TestCase):
             with self.subTest(figure=fid):
                 depends = register.SELECTABLE_BY_ID[fid].depends
                 self.assertIn("crates/pgdt-mapping/src/interior.rs", depends)
-                self.assertIn("vendor/xz-seek/src/", depends)
+                self.assertIn("crates/pgdt-xz-seek/src/", depends)
                 self.assertIn("crates/pgdt-io/src/source/compressed/xz.rs", depends)
 
     def test_a_stage_selection_does_not_reach_them(self):

@@ -55,12 +55,21 @@ the compressed file pulled or fetched, the remote object
   where a checkpoint inside it goes, a chunk decoded by the engine from
   its window, a unit decoded from
   its checkpoint, the BGZF walk, the decode under them, gzip's framing, and
-  the inflater over the zlib API, whichever engine a feature names — a leaf beneath io naming no `pg_dump`, as `xz-seek` is the
-  `.xz` one's outside the workspace, so the source over it is io's and the
+  the inflater over the zlib API, whichever engine a feature names — a leaf beneath io naming no `pg_dump`, as
+  `pgdt-xz-seek` is the `.xz` one's, so the source over it is io's and the
   container's addressing its own (D68).
-- **scripts** — `vendor_xz_seek.py`: `xz-seek`'s frozen copy in the repo's vendor tree,
-  re-synced from its own checkout and never patched in place (D14); a script,
-  the copy being no crate's to write.
+- **pgdt-xz-seek** — `lib.rs`, `source.rs`, `window.rs`, `walk.rs`, `table.rs`,
+  `layout.rs`, `block.rs`, `backend.rs`, `decode.rs`, `check/`, `reader.rs`,
+  `task.rs`, `plan.rs`, `pool.rs`, `range.rs`, `error.rs`: an `.xz` file's
+  positioned read — the byte source it pulls from and the window lending one
+  fetched range, the footer walk a caller drives and the seek table it builds,
+  the sourceless layout answering what reads no byte, the block header, the
+  payload seam and its two backends chosen at run time, the block decode and
+  the check algorithms, safe and fast, the seeking reader, the block tasks, a
+  range read's plan, its pool and its ordered delivery, and the error
+  taxonomy — a leaf beneath io naming no `pg_dump` and depending on no member,
+  licensed apart so it extracts as it stands
+  ([`decisions/xz.md`](decisions/xz.md)).
 
 ## Memory and parallelism
 
@@ -138,6 +147,9 @@ the gate is blind").
   named deflate backend, the harness's `inflate-throughput`
   instrument; a member of its own because its zlib-ng leg builds under CMake
   (D111).
+- **pgdt-xz-seek-harness** — `bin/bench.rs`: an `.xz` read timed through
+  `pgdt-xz-seek` at a named backend and check implementation, the instrument
+  of the `.xz` layer's own figures, naming the build it ran (D271).
 
 ## The `COPY` format
 
@@ -574,6 +586,12 @@ the server's answers beside a dump, and the hand-written dumps
   across each one's flag matrix, and the oracles' answers taken in the same
   database ("Agreement with PostgreSQL"); a script, since it drives servers,
   which no crate does.
+- **pgdt-xz-seek-fixtures** — `lib.rs`, `main.rs`, `bench.rs`, `crc32.rs`,
+  `rng.rs`: the `.xz` layer's corpus, generated at test time by the system
+  `xz` from synthesized bytes into a directory inside its own package, and its
+  bench corpus beside it; a member of its own with no dependency, so no
+  `cargo update` moves a fixture and the package extracts with the layer
+  (D276).
 
 ## Agreement with PostgreSQL
 
@@ -590,6 +608,33 @@ producer, and the reconciliations joining every answer to the arm it is about
   its source and joined against the fixtures; scripts, since their producers
   are servers and upstream checkouts no crate reads.
 
+## Agreement with `xz`
+
+What XZ Utils' `xz` answers of a file — its table and its bytes — and the
+differentials holding `pgdt-xz-seek` to it, the counterpart of "Agreement with
+PostgreSQL" ([`decisions/xz.md`](decisions/xz.md), "D270"–"D279").
+
+- **pgdt-xz-seek-harness** — `lib.rs`, `oracle.rs`, `sweep.rs`, `drivers.rs`,
+  `walklog.rs`, `bin/sweep.rs`, `bin/corpus.rs`, `bin/drivers.rs`,
+  `bin/walklog.rs`: the table oracle over `xz --list -vv --robot`, the byte
+  sweep against `xz -dc`, the walk's fetch policies and the request sequence
+  derived from a finished table, and the binaries running them, the corpus
+  pass over real files among them; a member of its own, since the library's
+  tests and binaries both reach it and it shells out to `xz`, which no `pgdt`
+  crate depends on (D265).
+
+## The `xz-seek` CLI
+
+The `xz-seek` binary: a positioned range read over an `.xz` file on the
+command line, its flags following `xz`'s, its sidecar seek table and its exit
+statuses ([`decisions/xz.md`](decisions/xz.md), "D259"–"D264").
+
+- **pgdt-xz-seek-cli** — `main.rs`, `cli.rs`, `size.rs`, `plan.rs`,
+  `report.rs`, `sidecar.rs`: the command line and its size grammar, the
+  budget and worker plan, what is reported and the status it exits with, and
+  the sidecar's envelope; a member of its own, unpublished and outside the
+  release, which no crate depends on.
+
 ## The record held to the code
 
 Each register against the code markers carrying its detail, every citation
@@ -598,6 +643,7 @@ resolved, and the record's caps and growth
 
 - **scripts** — `citations.py`, `deficiencies.py`, `upstream.py`,
   `seam_register.py`, `pg_refuses.py`, `timescaledb_invariants.py`,
+  `xz_invariants.py`,
   `major_differences.py`, `repoint.py`, `source_dirs.py`: a reconciler a
   register, and the caps, and the register of the upstream checkouts the
   record and the scripts name by variable; read from outside, every crate's
@@ -610,10 +656,12 @@ crate graph ([`../process.md`](../process.md), "Seams";
 [`decisions.md`](decisions.md), "D27", "D68", "D106").
 
 - **scripts** — `file_limits.py`, `concepts.py`, `module_graph.py`,
-  `script_references.py`, `layering.py`: the limits, stated once; this map
-  held to the tree; every module edge one way, off rust-analyzer and, for the
-  scripts, off Python's `ast`; each crate's dependencies, what an
-  embedder may name, and each root's stance on `unsafe`.
+  `script_references.py`, `layering.py`, `unsafe_free.py`: the limits, stated
+  once; this map held to the tree; every module edge one way, off
+  rust-analyzer and, for the scripts, off Python's `ast`; each crate's
+  dependencies, what an embedder may name, and each root's stance on
+  `unsafe`; and the graph of `pgdt-xz-seek`'s unsafe-free build, every crate
+  in it forbidding or denying `unsafe` (D268).
 
 ## The round's check
 

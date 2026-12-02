@@ -30,14 +30,14 @@ LIBRARY_DEFAULT_BUDGET = 64 << 20
 #: the two meanings has moved and the figure that reads it is wrong.
 LIBRARY_CHUNK_BYTES = 1 << 20
 
-#: `xz_seek::Reader::decode_footprint()` on an 8 MiB-dictionary file: the
+#: `pgdt_xz_seek::Reader::decode_footprint()` on an 8 MiB-dictionary file: the
 #: dictionary, the 1 MiB input chunk and `liblzma`'s own 34,592 B of state.
 #: Every `.xz` input here is written at preset 6, so every one of them has that
 #: dictionary (`INPUTS["control_xz"]`).
 #:
 #: **The chunk term is a constant across every registered input, not a
 #: coincidence of one of them.** `SeekTable::input_chunk()` is the largest
-#: block's *compressed* extent **capped at `xz_seek`'s 1 MiB `INPUT_CHUNK`**, and
+#: block's *compressed* extent **capped at `pgdt_xz_seek`'s 1 MiB `INPUT_CHUNK`**, and
 #: both compressed inputs here compress a block to far more than that — 4.6 MB
 #: at 24 MiB blocks, 24.5 MB at 128 MiB — so both saturate the cap. A file whose
 #: every block compresses below 1 MiB would charge less and this constant would

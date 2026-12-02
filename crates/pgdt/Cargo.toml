@@ -94,7 +94,7 @@ pgdt-mapping = { path = "../pgdt-mapping" }
 pgdt-model = { path = "../pgdt-model" }
 pgdt-query = { path = "../pgdt-query" }
 serde = { workspace = true, features = ["derive"] }
-serde_json = "1.0.145"
+serde_json = { workspace = true }
 # No default features: `flag` and `low_level` are what `parse`'s handlers are
 # built from -- the signal's number stored, the default action run on a
 # second signal or one during the listing, and the re-raise that ends an

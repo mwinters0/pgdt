@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D211 -->
+<!-- decision-watermark: D279 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -68,6 +68,77 @@ are `docs/process.md`, "The decision register".
 - **D87** A remote cache is named from the URL, and the origin it records is advisory
 - **D90** The DataFusion provider reads only a complete cache, never maps
 - **D22** `Held` is its own type and `CACHE_FORMAT_VERSION` is bumped freely
+
+## The `.xz` addressing layer
+[`decisions/xz.md`](decisions/xz.md)
+- **D212** `CompressedSource` is `&self`, fill-or-EOF, `io::Error`, and asks for no auto trait
+- **D213** A source may lend its bytes, and declining is always correct
+- **D214** The window is in the file's coordinates, refuses what it lacks, and validates nothing
+- **D215** The window's backing is generic, and its impl adds no capability to it
+- **D216** The walk's floor is one round trip a boundary, met by one refill policy, and no stride beats it
+- **D217** The walk's failures are three, and the lines between them
+- **D218** The crate fetches nothing: a sourceless `Layout` and a footer walk the caller drives
+- **D219** The file's end is the walk's, and its panics name only a fault outside the file
+- **D220** The seek table is a plain value with public fields, its serde form an installed base
+- **D221** Every table field is an `xz --list -vv --robot` column, or one derivation from them
+- **D222** The filter chain is not in the table
+- **D223** `first_block_dict_size` is a fact about one header, and `Option` spells the one absence
+- **D224** `validate` asks "could a walk have produced this", and re-injection reads nothing else
+- **D225** The reader's table is shared, not cloned: one `Arc<SeekTable>` aliased both ways
+- **D226** Shape and cost are queries on the table; the reader forwards only `Layout`'s
+- **D227** The backend is `liblzma` by default, and `xz4rust` is the unsafe-free build's
+- **D228** The seam holds no container knowledge, and buildability is declared there
+- **D229** Both backends compile and are chosen at run time; the choice resolves before the walk
+- **D230** The `xz4rust` arm synthesizes a one-block stream, and that fixes its features
+- **D231** `PayloadDecoder::new` stays fallible, and the `xz4rust` arm earns it by parsing eagerly
+- **D232** Decoder reuse is a `--cfg`, and exists only to be measured against
+- **D233** The seam takes either slice empty, and the `xz4rust` arm pays for it
+- **D234** A fault is classed by phase, and in the trailer by position
+- **D235** `BlockDecode` holds no source, and a loan sits beside the owned buffer
+- **D236** The memory limit is checked from our own parse, in dictionary bytes, before any backend object
+- **D237** The reader owns its decode state, behind `&mut self`
+- **D238** `read_at` fills the buffer or the stream ended, and so does a range read
+- **D239** `Layout` is a value the reader holds, and the reader keeps every forwarding method
+- **D240** What one decode holds is one number, its terms reachable apart, and `memlimit` is neither
+- **D241** Verification streams with the block, `Verify::Full` by default, and a seek away completes the check
+- **D242** Continuing or restarting is arithmetic, pinnable without bytes
+- **D243** `Builder::new()` is the only configured entry point
+- **D244** One `#[non_exhaustive]` `Error`, one coordinate space, and `compressed_offset()` an `Option`
+- **D245** `BlockDataError` means the block did not decode, not that the coder derailed
+- **D246** A panic names no offset in a file and is reachable by no correct caller
+- **D247** The pieces are a second product, and a task carries its block's *resolved* check
+- **D248** A block handle is rooted on its task, completed by an explicit call, and forward-only
+- **D249** Advancing a handle past its own block is a refusal placed in the uncompressed space
+- **D250** `decode_into` fills the caller's slice or refuses it
+- **D251** A range is clamped, never refused, and its handle borrows nothing
+- **D252** A range read has two bounds, neither defaulted, whichever binds first — and a clamp, never a refusal
+- **D253** Every size in a plan is the range's own, dictionary included
+- **D254** One fetch policy at every worker count, and two spare windows above one
+- **D255** The pool is `std` alone: one ascending fetcher, one shared queue
+- **D256** Exactly N slots: a worker takes its slot before it takes work
+- **D257** `Drop` is the only cancellation, and a pool that will not spawn is a serial read
+- **D258** The slot and the copy are the price of ordered, verified delivery
+- **D259** The command line follows `xz` first: flags, arity, and the size grammar
+- **D260** Three exit codes, and `-q` and `-Q` independent
+- **D261** The binary reads through `read_range`, and finds the unsupported check itself
+- **D262** The sidecar is a flat JSON envelope the binary owns, and a bad one is never silently re-walked
+- **D263** A fixed default budget, and a ceiling reported beside the footprint
+- **D264** The binary publishes no figure; its evidence crosses a process boundary
+- **D265** The harness is its own member, and the dev-dependency cycle it makes is kept
+- **D266** No edge names a backend but the library's dev-dependency on itself
+- **D267** Two check implementations, chosen by `cfg`, and no `safe-checks` feature
+- **D268** The unsafe-free build is reached by absence, not by features, and its SHA-256 is written here
+- **D269** Every check is this crate's, and every structural CRC32 routes through the same swap
+- **D270** `xz` is the oracle, and it answers at two levels
+- **D271** What the sweep is, and every harness binary names the build it ran
+- **D272** The gate's cost is the constructed corpus's, and four cuts are refused
+- **D273** `bulk-blocks.xz` is out of the byte differentials, and in the block-level ones
+- **D274** The walk is gated on a call count, never on a clock
+- **D275** A decode has two width axes, and the block-level check varies the input one
+- **D276** The corpus is generated, not committed, from synthesized input, and answers to two things only
+- **D277** Chosen ranges for the bulk read, and claims about the pool's own state
+- **D278** The footprint's oracle is the kernel, and the bound is two-sided
+- **D279** The request sequence is gated by five fetch policies and a derivation, not by the machine against itself
 
 ## The scanner
 [`decisions/scanner.md`](decisions/scanner.md)

@@ -458,7 +458,7 @@ PARALLEL_SCAN_PREBUILT = "dfcli-query-typed-prebuilt"
 #: **2 GiB, because it must admit the widest row's partitions on the coarsest
 #: input.** A block-decoding `CompressedFileSource` charges each reader its block unit, the
 #: chunk buffer and the decoder's own retention
-#: (`xz_seek::Reader::decode_footprint`, 9,471,776 B on this shape's 8 MiB
+#: (`pgdt_xz_seek::Reader::decode_footprint`, 9,471,776 B on this shape's 8 MiB
 #: dictionary), and the readers together the block pool's retention list,
 #: `(POOL_DEPTH.max(workers) − 1)` units (`WorkerMemory`) — so 24 workers over
 #: 24 MiB blocks want `24 x 34.03 + 23 x 24 MiB` = 1.34 GiB, and 24 over 128 MiB

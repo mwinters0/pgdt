@@ -18,8 +18,8 @@ introspect = ["pgdt-core/introspect"]
 # drive it.
 http = ["dep:object_store", "dep:url", "tokio/net", "tokio/time"]
 # `SeekTable`'s persisted form, which `pgdt-dump`'s cache writes and reads:
-# `xz_seek`'s own table's, unchanged.
-serde = ["dep:serde", "xz-seek/serde"]
+# `pgdt_xz_seek`'s own table's, unchanged.
+serde = ["dep:serde", "pgdt-xz-seek/serde"]
 # A gzip first pass cutting its file into 1 MiB chunks, the input chunk, in
 # place of the shipped 4 MiB, rapidgzip's length: the `gzip-first-pass`
 # figure's chunk-length leg, built by `scripts/measure.py` through `pgdt`'s
@@ -69,7 +69,7 @@ tracing = { workspace = true }
 url = { version = "2.5.8", optional = true }
 # The `.xz` codec's crate, named by `source/compressed/xz.rs` alone, which
 # builds a seek table by walking the file's stream footers at open time.
-xz-seek = { workspace = true }
+pgdt-xz-seek = { workspace = true }
 
 [dev-dependencies]
 # The cache's own encoding, which a gzip index's persisted parts are read back

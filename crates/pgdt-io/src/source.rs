@@ -74,7 +74,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// server refuses, an `Error::Remote`.
     ///
     /// **A driver that is told what to fetch relies on that.**
-    /// `xz_seek::Walk` derives each request from the bytes of the one before
+    /// `pgdt_xz_seek::Walk` derives each request from the bytes of the one before
     /// it and reads a short supply as the file being shorter than the size it
     /// was constructed with, so a source answering a prefix would make a
     /// truncated file and a truncated *read* the same event (the footer walk

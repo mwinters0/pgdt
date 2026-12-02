@@ -1,0 +1,16 @@
+[package]
+name = "pgdt-xz-seek-fixtures"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+description = "Builds pgdt-xz-seek's differential fixture corpus, deterministically, from synthesized bytes."
+
+[dependencies]
+
+[[bin]]
+name = "pgdt-xz-seek-fixtures"
+path = "src/main.rs"
+
+[lints]
+workspace = true

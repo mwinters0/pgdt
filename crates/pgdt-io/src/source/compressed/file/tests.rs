@@ -47,7 +47,7 @@ async fn xz_source_seek_table_reports_every_block() {
     assert!(table.is_seekable(), "block_count = {}", table.block_count());
     assert_eq!(table.uncompressed_size(), payload.len() as u64);
 
-    // What an embedder reads of it without naming `xz_seek`: blocks that
+    // What an embedder reads of it without naming `pgdt_xz_seek`: blocks that
     // tile the plaintext in order, and the length of the file it describes.
     let ranges: Vec<_> = table.block_ranges().collect();
     assert_eq!(ranges.len(), table.block_count());

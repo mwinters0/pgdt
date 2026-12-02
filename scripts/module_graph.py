@@ -103,7 +103,28 @@ ACCEPTED: dict[frozenset[str], str] = {
 
 #: Cycles the tree has and a design or a slice removes, each naming which;
 #: a phase's closing seams round leaves none.
-OWED: dict[frozenset[str], str] = {}
+OWED: dict[frozenset[str], str] = {
+    frozenset(
+        {
+            "pgdt-xz-seek::backend",
+            "pgdt-xz-seek::block",
+            "pgdt-xz-seek::check",
+            "pgdt-xz-seek::decode",
+            "pgdt-xz-seek::error",
+            "pgdt-xz-seek::layout",
+            "pgdt-xz-seek::plan",
+            "pgdt-xz-seek::pool",
+            "pgdt-xz-seek::range",
+            "pgdt-xz-seek::reader",
+            "pgdt-xz-seek::table",
+            "pgdt-xz-seek::task",
+            "pgdt-xz-seek::walk",
+        }
+    ): (
+        "the `.xz` layer's modules as its own repo left them, which checked no module edge:"
+        " P48's seams round, before its wrap, designs them one-way"
+    ),
+}
 
 #: How many references are shown for each edge of a cycle.
 WITNESSES = 3

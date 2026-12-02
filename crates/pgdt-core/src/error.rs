@@ -34,7 +34,7 @@ pub enum Error {
     /// `open the dump at`. Raised at every open, `stat` and plain read of a
     /// local source, every read a decode makes of a local compressed one or
     /// of a cache's gzip windows — carried in an `io::Error`
-    /// ([`Error::into_io`]) through `xz_seek` for an `.xz` read, a gzip read
+    /// ([`Error::into_io`]) through `pgdt_xz_seek` for an `.xz` read, a gzip read
     /// being ours throughout — every open, read and write of a cache
     /// and of the file a save writes beside it, and where a gzip first pass
     /// cannot make, write or read back the file it holds its windows in,
@@ -158,7 +158,7 @@ pub enum Error {
     #[error("{url}: {message}")]
     Remote { url: String, message: String },
     /// From a codec's crate: an index build, a seek, or a unit decode failed
-    /// against a compressed source — for `.xz`, `xz_seek`
+    /// against a compressed source — for `.xz`, `pgdt_xz_seek`
     /// (`docs/design/decisions.md`, "The compressed source and the cache").
     /// The codec's own error carries the position; this variant names the
     /// codec and wraps and displays the cause ([`Error::codec`]).
@@ -810,7 +810,7 @@ impl Error {
 
     /// The cause an [`Error::Codec`] carries, as the type it is — what a
     /// caller telling one codec failure from another matches on, an
-    /// `xz_seek::Error` for `.xz`.
+    /// `pgdt_xz_seek::Error` for `.xz`.
     pub fn codec_cause<E: std::error::Error + 'static>(&self) -> Option<&E> {
         match self {
             Error::Codec { cause, .. } => cause.downcast_ref(),

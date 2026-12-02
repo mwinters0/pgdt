@@ -56,7 +56,7 @@
 //! `glibc_scope`, with the note after the counter's lines. The counter and mimalloc see
 //! what passes through Rust's `GlobalAlloc`; glibc sees what reaches C
 //! `malloc` — `liblzma`, the active `.xz` backend, whose share of a reader's
-//! decoder working set (`xz_seek::Layout::decoder_bytes`) is there and
+//! decoder working set (`pgdt_xz_seek::Layout::decoder_bytes`) is there and
 //! nowhere else, `aws-lc`, and libc itself. mimalloc is linked without
 //! `override`, so C keeps the platform allocator: neither family is the whole
 //! process, and only their sum is the heap.
@@ -427,7 +427,7 @@ mod enabled {
 
     /// What the three scopes mean, in the report itself rather than only in
     /// the document that explains it. What it names is
-    /// `xz_seek::Layout::decoder_bytes`, not `decode_footprint`: xz-seek's
+    /// `pgdt_xz_seek::Layout::decoder_bytes`, not `decode_footprint`: pgdt-xz-seek's
     /// input chunk is a Rust allocation, so it passes through `GlobalAlloc`
     /// and is counted in `live_*`, not in the C `malloc` scope.
     const SCOPE_NOTE: &str = concat!(
@@ -437,7 +437,7 @@ mod enabled {
         "# `mallinfo_*` and `malloc_*` are glibc's\n",
         "# view of what reached C `malloc` and nothing else: `liblzma` is the\n",
         "# active `.xz` backend and allocates its dictionary and state\n",
-        "# (`xz_seek::Layout::decoder_bytes`) a reader there, which the counter\n",
+        "# (`pgdt_xz_seek::Layout::decoder_bytes`) a reader there, which the counter\n",
         "# cannot see. The process has two heaps; neither family is all of it.\n",
     );
 

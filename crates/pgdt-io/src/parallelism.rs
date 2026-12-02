@@ -148,7 +148,7 @@ impl WorkerMemory {
 /// `docs/design/decisions.md`, "D1".
 ///
 /// **Two numbers, and whichever binds first wins**, mirroring
-/// `xz_seek::Bulk::new(workers, budget_bytes)`. Neither is defaulted inside
+/// `pgdt_xz_seek::Bulk::new(workers, budget_bytes)`. Neither is defaulted inside
 /// [`Parallelism::Workers`].
 ///
 /// **The bytes here are a resolved pool budget, not the allowance a person
@@ -225,7 +225,7 @@ impl Parallelism {
     /// [`Parallelism::Serial`]'s own field.
     ///
     /// Zero reads as one rather than as an error, exactly as
-    /// `xz_seek::Bulk::new` reads it: it is a shape a caller's own arithmetic
+    /// `pgdt_xz_seek::Bulk::new` reads it: it is a shape a caller's own arithmetic
     /// produces.
     pub fn workers(jobs: usize, memory_bytes: u64) -> Self {
         match NonZeroUsize::new(jobs) {

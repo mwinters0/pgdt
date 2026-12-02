@@ -1355,7 +1355,7 @@ async fn an_open_judges_a_moved_modification_time_as_a_load_does() {
 /// **A query succeeds only once the block it stopped inside has passed its
 /// check.** A warm query over a single-block `.xz` under a budget too small
 /// for the block reads its table's rows out of the block's middle, so no read
-/// reaches the block's end, where `xz_seek` compares the check; the run's end
+/// reaches the block's end, where `pgdt_xz_seek` compares the check; the run's end
 /// compares it instead (`SourceWatch::finish`). The map comes from the intact
 /// file, and only the stored check is then changed, so every row is right and
 /// the stream still ends in the check's failure.
@@ -1377,10 +1377,10 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
     .await
     .unwrap();
 
-    // Where the block's check sits is `xz_seek`'s to say, `pgdt_io::SeekTable`
+    // Where the block's check sits is `pgdt_xz_seek`'s to say, `pgdt_io::SeekTable`
     // giving only plaintext ranges.
     let file = std::fs::File::open(compressed.path()).unwrap();
-    let walked = xz_seek::SeekTable::from_source(&file).unwrap();
+    let walked = pgdt_xz_seek::SeekTable::from_source(&file).unwrap();
     let block = &walked.blocks[0];
     let at = usize::try_from(block.compressed_offset + block.total_size() - 1).unwrap();
     let mut bytes = std::fs::read(compressed.path()).unwrap();
@@ -1396,7 +1396,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
     let (last, rows) = items.split_last().expect("the stream yields");
     assert!(rows.iter().all(Result::is_ok) && !rows.is_empty(), "{items:?}");
     assert!(
-        matches!(&last, Err(error) if matches!(error.codec_cause(), Some(xz_seek::Error::BlockCheckFailed { .. }))),
+        matches!(&last, Err(error) if matches!(error.codec_cause(), Some(pgdt_xz_seek::Error::BlockCheckFailed { .. }))),
         "the run must end on the block's check: {last:?}"
     );
 }

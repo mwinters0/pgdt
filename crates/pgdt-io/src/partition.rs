@@ -227,7 +227,7 @@ impl Partitioning {
     /// **The decoder's own retention is a declared number rather than a
     /// guess**, the same whatever range is read and so charged once at
     /// construction: its codec's pulling footprint for a local file —
-    /// `xz_seek::Layout::decode_footprint()` for an `.xz` one — and the
+    /// `pgdt_xz_seek::Layout::decode_footprint()` for an `.xz` one — and the
     /// decoder's bytes and the widest compressed window for a fetched one. An
     /// `.xz` table records only the first block's dictionary per stream, so it is an
     /// estimate and not a ceiling; what cannot understate is the layout's

@@ -1,0 +1,42 @@
+[package]
+name = "pgdt-xz-seek-cli"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+description = "xz-seek: a positioned range read over an .xz file, on the command line."
+
+# The package name differs from the binary it produces, as `pgdt-xz-seek`'s
+# own name differs from the tool's.
+[[bin]]
+name = "xz-seek"
+path = "src/main.rs"
+
+# No `default-features = false` here, unlike the harness's edge onto the
+# library: this binary ships whichever backend the build carries, so `cargo
+# build -p pgdt-xz-seek-cli` works with the library's own default (`liblzma`).
+# `scripts/unsafe_free.py` resolves the graph of `-p pgdt-xz-seek` alone, so
+# this member's own dependencies — `clap` included — are outside the
+# unsafe-free claim (`docs/design/decisions.md`, "D266").
+[dependencies]
+pgdt-xz-seek = { path = "../pgdt-xz-seek" }
+clap = { workspace = true, features = ["derive"] }
+# The sidecar envelope: this member's own JSON mirror of `SeekTable`'s public
+# fields, not the library's `serde` feature, which stays off
+# (`docs/design/decisions.md`, "D262").
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+# The byte oracle, for `tests/read.rs`'s process-boundary differential: the
+# fixtures crate builds the corpus this binary is read against, and the harness
+# supplies the literal `xz -dc | dd` pipeline
+# (`pgdt_xz_seek_harness::sweep::pipeline_bytes`) and the fixture list the byte
+# sweep already excludes `reserved-check.xz` and `bulk-blocks.xz` from
+# (`pgdt_xz_seek_harness::sweep::swept_fixtures`). Dev-dependencies only:
+# neither reaches the shipped binary or `scripts/unsafe_free.py`'s graph.
+[dev-dependencies]
+pgdt-xz-seek-fixtures = { path = "../pgdt-xz-seek-fixtures" }
+pgdt-xz-seek-harness = { path = "../pgdt-xz-seek-harness" }
+
+[lints]
+workspace = true

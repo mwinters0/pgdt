@@ -62,7 +62,7 @@ fn corrupt_check(path: &Path, index: usize) {
 
 /// Whether `result` is a block failing its own check.
 fn check_failed<T: std::fmt::Debug>(result: Result<T>) -> bool {
-    matches!(&result, Err(error) if matches!(error.codec_cause(), Some(xz_seek::Error::BlockCheckFailed { .. })))
+    matches!(&result, Err(error) if matches!(error.codec_cause(), Some(pgdt_xz_seek::Error::BlockCheckFailed { .. })))
 }
 
 /// **A block a read stopped inside owes its check until the run ends.**
@@ -93,7 +93,7 @@ async fn a_block_a_read_stopped_inside_is_compared_when_reads_complete() {
         assert!(check_failed(source.complete_reads().await));
 
         // Read to its end, the block compares on the read itself, which is
-        // `xz_seek`'s own rule and leaves nothing owing.
+        // `pgdt_xz_seek`'s own rule and leaves nothing owing.
         assert!(check_failed(source.read_range(4096, 4096).await));
         source.complete_reads().await.unwrap();
         // An intact block completes as cleanly.
@@ -302,7 +302,7 @@ async fn a_read_past_the_end_is_refused_on_both_arms() {
     }
 }
 
-/// A table that does not describe this object is refused by `xz_seek`'s
+/// A table that does not describe this object is refused by `pgdt_xz_seek`'s
 /// validation without a byte being read, which is what `open_remote`
 /// reports as `Recognized::Mismatch` rather than paying a walk.
 #[tokio::test]
@@ -318,7 +318,7 @@ async fn a_table_from_another_file_is_an_invalid_table_rather_than_a_read() {
     let err =
         FetchedCompressedSource::with_index(transport, stored_size, CompressionIndex::Xz(table))
             .unwrap_err();
-    assert!(matches!(err.codec_cause(), Some(xz_seek::Error::InvalidTable { .. })), "{err:?}");
+    assert!(matches!(err.codec_cause(), Some(pgdt_xz_seek::Error::InvalidTable { .. })), "{err:?}");
 }
 
 /// The single-block shape reads correctly too — there is no seek structure

@@ -7,15 +7,15 @@ use super::*;
 ///
 /// Two properties, neither checked anywhere else. The **share**:
 /// [`XzCodec::over`] takes the layout's own `Arc` through
-/// `xz_seek::Layout::index_shared`, so the codec's table and the layout's
+/// `pgdt_xz_seek::Layout::index_shared`, so the codec's table and the layout's
 /// are one allocation, and the walking constructor goes through `over`. The
 /// **per-entry cost** is a property of a vendored struct, so a re-sync
 /// that grew either entry fails here rather than silently moving a
 /// published number.
 #[test]
 fn the_seek_table_is_held_once_at_a_stated_cost_per_entry() {
-    assert_eq!(std::mem::size_of::<xz_seek::StreamEntry>(), 80);
-    assert_eq!(std::mem::size_of::<xz_seek::BlockEntry>(), 32);
+    assert_eq!(std::mem::size_of::<pgdt_xz_seek::StreamEntry>(), 80);
+    assert_eq!(std::mem::size_of::<pgdt_xz_seek::BlockEntry>(), 32);
 
     let compressed = xz_compress(&xz_test_payload(), &["--block-size=4096"]);
     let file = DumpFile::open(compressed.path()).unwrap();
@@ -73,7 +73,7 @@ fn the_codecs_units_are_the_files_blocks() {
     assert_eq!(&out[..], &payload[4096..8192]);
 }
 
-/// **A read of the dump failing through `xz_seek` names the dump**, in the
+/// **A read of the dump failing through `pgdt_xz_seek` names the dump**, in the
 /// message its error displays: the payload the read carried, the path and
 /// what was being done to it — whether the footer walk or a unit's decode
 /// failed.
@@ -89,7 +89,7 @@ fn a_failing_read_of_the_dump_names_it_through_the_codec() {
     let decoded = codec.decode(1, &unreadable, &mut [0u8; 4096]).expect_err("refused");
     let walked = XzCodec::walk(&unreadable, stored_size).err().expect("refused");
     for (what, error) in [("a decode", decoded), ("the walk", walked)] {
-        assert!(error.codec_cause::<xz_seek::Error>().is_some(), "{what}: {error:?}");
+        assert!(error.codec_cause::<pgdt_xz_seek::Error>().is_some(), "{what}: {error:?}");
         let message = error.to_string();
         assert!(message.starts_with("xz error: ") && message.contains(&named), "{what}: {message}");
     }
@@ -110,5 +110,8 @@ fn a_table_for_another_file_is_refused_as_not_describing_it() {
     let error = XzCodec::over(table, stored_size + 1).err().expect("a longer file is refused");
     assert!(refuses_table(&error), "{error}");
     assert!(error.to_string().starts_with("xz error: "), "{error}");
-    assert!(!refuses_table(&Error::codec(XZ, xz_seek::Error::Truncated { compressed_offset: 0 })));
+    assert!(!refuses_table(&Error::codec(
+        XZ,
+        pgdt_xz_seek::Error::Truncated { compressed_offset: 0 }
+    )));
 }

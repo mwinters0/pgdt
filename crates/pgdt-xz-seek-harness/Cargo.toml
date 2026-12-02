@@ -1,0 +1,18 @@
+[package]
+name = "pgdt-xz-seek-harness"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+description = "The differential harness pgdt-xz-seek is checked against: the `xz --list -vv --robot` table oracle, and the byte-level sweep."
+
+[dependencies]
+pgdt-xz-seek-fixtures = { path = "../pgdt-xz-seek-fixtures" }
+# No default features, and no backend named: the backend is the *build's*
+# choice, not the harness's (`docs/design/decisions.md`, "D266"). Building this
+# package alone therefore resolves no backend and the library refuses to
+# compile, which is why its command lines pass `--features pgdt-xz-seek/default`.
+pgdt-xz-seek = { path = "../pgdt-xz-seek", default-features = false }
+
+[lints]
+workspace = true

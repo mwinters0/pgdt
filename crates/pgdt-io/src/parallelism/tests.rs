@@ -19,7 +19,7 @@ fn discover_in(root: &Path, jobs: usize, memory: Option<WorkerMemory>) -> Parall
 
 /// One worker **is** the serial path, so it is spelled that way rather
 /// than as a `Workers` of one nobody can tell from it; zero is a caller's
-/// own arithmetic and reads as one, exactly as `xz_seek::Bulk::new` reads
+/// own arithmetic and reads as one, exactly as `pgdt_xz_seek::Bulk::new` reads
 /// it.
 ///
 /// **The collapse takes the worker count down and not the budget**: a

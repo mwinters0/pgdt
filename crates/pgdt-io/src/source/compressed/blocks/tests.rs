@@ -171,7 +171,7 @@ fn a_block_too_large_to_hold_refuses_the_block_path() {
     // *taken* is the budget's answer, asked again on every read. The
     // decoder's charge is stated here rather than read off a reader — a
     // stated unit has none — and stands for what
-    // `xz_seek::Layout::decode_footprint` answers on an 8 MiB-dictionary
+    // `pgdt_xz_seek::Layout::decode_footprint` answers on an 8 MiB-dictionary
     // file.
     const DECODE: u64 = 9_471_776;
     let affordable = |unit: u64, budget: u64| {

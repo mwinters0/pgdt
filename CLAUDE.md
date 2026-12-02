@@ -27,7 +27,7 @@ cd scripts && uv run citations.py     # every `<doc>.md`, "section" citation res
 cd scripts && uv run deficiencies.py  # KD index vs the code marker carrying each detail, vs phase index
 cd scripts && uv run upstream.py      # the upstream register vs the `upstream: UF<k>` marker at each site
 cd scripts && uv run seam_register.py # the `S<k>` register vs the `seam: S<k>` marker at each site
-cd scripts && uv run pg_refuses.py && uv run timescaledb_invariants.py  # each `pg-refuses: I<n>`, `timescaledb: TS<n>` marker vs its entry's "Relied on by"
+cd scripts && uv run pg_refuses.py && uv run timescaledb_invariants.py && uv run xz_invariants.py  # each `pg-refuses: I<n>`, `timescaledb: TS<n>`, `xz: XZ<n>` marker vs its entry's "Relied on by"
 cd scripts && uv run major_differences.py  # the `VD<n>` register, and no `VD<n>` cited outside it
 cd scripts && uv run repoint.py       # the record's caps, and its growth since the last blind read; red means /repoint
 cd scripts && uv run file_limits.py   # every .rs and every .py under scripts/ against the size limits (`docs/process.md`, "Seams"); red means /seams
@@ -84,9 +84,9 @@ Never edit a `runs/` orchestration script while it is running.
   around a dependency's defect, and `upgrade-deps` before any dependency
   upgrade**; the first holds the register's rules.
 - `docs/design/postgres-invariants.md` (`I<n>`), `runtime-invariants.md`
-  (`RT<n>`), `release-invariants.md` (`RL<n>`), `timescaledb-invariants.md`
-  (`TS<n>`) — what decisions rely on in `pg_dump`'s output, the environment,
-  where a release is published, and TimescaleDB. **Add an entry when a decision
+  (`RT<n>`), `release-invariants.md` (`RL<n>`), `timescaledb-invariants.md` (`TS<n>`),
+  `xz-invariants.md` (`XZ<n>`) — what decisions rely on in `pg_dump`'s output, the
+  environment, where a release is published, TimescaleDB, and `.xz` and its decoders. **Add an entry when a decision
   starts depending on one; walk each at the triggers its header names.** A
   difference between majors nothing depends on yet is a `VD<n>` in `postgres-major-differences.md`:
   **file one when you find it, and read the file before adding an invariant about a major.**

@@ -287,7 +287,7 @@ class InstrumentReport(unittest.TestCase):
         self.assertLess(memory_model.XZ_DICT_BYTES, memory_model.XZ_DECODE_FOOTPRINT)
         self.assertEqual(memory_model.XZ_DICT_BYTES, 8 << 20)
         # What is left of the footprint once the dictionary comes out is
-        # `xz_seek`'s 1 MiB input chunk plus `liblzma`'s own 34,592 B of state.
+        # `pgdt_xz_seek`'s 1 MiB input chunk plus `liblzma`'s own 34,592 B of state.
         self.assertEqual(
             memory_model.XZ_DECODE_FOOTPRINT - memory_model.XZ_DICT_BYTES,
             memory_model.LIBRARY_CHUNK_BYTES + 34_592,
