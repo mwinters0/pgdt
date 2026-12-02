@@ -1,8 +1,8 @@
 --
 -- Hand-edited `pg_dump --inserts` output of PostgreSQL 18.6, not a generated
 -- fixture: each table's values are rewritten in the forms between the floor
--- and the ceiling of docs/design/roadmap-P8-inserts.md, "Which statements are
--- read" -- dollar quotes, `E''` and `U&''` strings, `X''` bits, a leading
+-- and the ceiling of docs/design/decisions.md, "D204" -- dollar quotes,
+-- `E''` and `U&''` strings, `X''` bits, a leading
 -- `+`, `_` separators, comments inside and after a statement. Restored by
 -- that server, it reads as ceiling.copy.sql, its own `COPY` dump of the
 -- restore.

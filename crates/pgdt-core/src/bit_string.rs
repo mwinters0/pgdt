@@ -5,7 +5,7 @@
 /// **How a column takes a bit-string constant**: the `bit` `make_const`
 /// makes of an `X''` or a `B''` string through `bit_in`, put through the
 /// column's assignment cast from `bit`, as a restore puts it (I103;
-/// `docs/design/roadmap-P8-inserts.md`, "Which statements are read").
+/// `docs/design/decisions.md`, "D206").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BitString {
     /// `bit` and `bit varying`, by their casts, and `text`, `character

@@ -2,7 +2,7 @@
 //! bare number an `INSERT` assigns it, read off `pg_cast`'s assignment and
 //! implicit casts from `int4`, `int8` and `numeric`, which no supported major
 //! differs in, and the automatic I/O cast to a string type
-//! (`docs/design/roadmap-P8-inserts.md`, "Which statements are read"). What a
+//! (`docs/design/decisions.md`, "D205"). What a
 //! declared type is to any assignment ([`assignee`]) is shared with a
 //! bit-string constant's class ([`crate::bit_string`]).
 

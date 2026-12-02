@@ -1,4 +1,4 @@
-//! **The probe** (the P8 spec, "A run is held to the device-bound target"):
+//! **The probe** (`docs/design/decisions.md`, "D201"):
 //! what the interior split measures of each window of pieces it dispatches
 //! that carries its block forward — not one that fails, nor a `COPY` window
 //! the file's end leaves nothing to carry — a `COPY` block's rows and an

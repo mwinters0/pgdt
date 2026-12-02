@@ -123,3 +123,22 @@ by the raiser, or the variants leaving core.
 
 **Origin.** A review of `CachedBlockChanged` as a display site, 2026-11-20.
 *Contingent on* `crates/pgdt-core/src/error.rs`.
+
+---
+
+## An archive's `--inserts` entry is `INSERT` statements, read by the plain reader's syntax
+
+**Fact.** Under `--inserts`, `dumpTableData()` sets no `copyStmt` and makes
+`dumpTableData_insert` the entry's dumper, which writes through the archive
+like any other (`pg_dump.c`), so a custom, directory or tar entry of such a
+dump holds `INSERT` statements, not `COPY` text. The plain reader reads them
+over a caller-owned slice, as `copy.rs` reads a `COPY` block's
+(`crates/pgdt-dump/src/insert.rs`), and transcodes each tuple to one `COPY`-text
+row (D209), the form an archive's `COPY` entry already holds.
+
+**Why P41 cares.** Its shared model either reads such entries with that syntax
+or refuses them; the reader needs only the entry's bytes and its table's DDL
+(D208), so reuse is open to it.
+
+**Origin.** The `INSERT` reader's specification, carried at its keystone,
+2026-12-02. *Contingent on* `crates/pgdt-dump/src/insert.rs` reading a slice.

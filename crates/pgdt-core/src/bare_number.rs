@@ -5,7 +5,7 @@
 /// **How a column takes a bare number**: the constant `scan.l` and
 /// `make_const` make of it — an `int4`, an `int8` or a `numeric` — put
 /// through the column's assignment cast, as a restore puts it
-/// (`docs/design/roadmap-P8-inserts.md`, "Which statements are read").
+/// (`docs/design/decisions.md`, "D205").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BareNumber {
     /// `smallint`, `integer`, `bigint`: an integer as its value, a `numeric`

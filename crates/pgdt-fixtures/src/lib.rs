@@ -139,6 +139,8 @@ pub const INSERT_FLAG_SETS: [&str; 4] =
     ["inserts", "column-inserts", "rows-per-insert", "on-conflict-do-nothing"];
 
 /// Whether `path` is a generated fixture one of [`INSERT_FLAG_SETS`] wrote.
+/// Not whether it holds a run: `emitters/dumpall-data-only` and
+/// `objects/omit` write `INSERT` runs at every major, which only the map says.
 pub fn holds_inserts(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == "sql")
         && path.file_stem().is_some_and(|s| INSERT_FLAG_SETS.iter().any(|set| s == *set))

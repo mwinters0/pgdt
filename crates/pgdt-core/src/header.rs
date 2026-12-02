@@ -2,6 +2,12 @@
 //! of, and its columns. Persisted in the cache by `pgdt-model`, so an edit here
 //! is one asking whether the cache format bumps (`docs/design/decisions.md`,
 //! "D68").
+//!
+//! **A name carries `Copy` only where what it holds was `COPY` in the dump**:
+//! [`BlockHeader`] holds a run's too, so it is not `CopyHeader`, while
+//! [`parse_copy_header`](crate::parse_copy_header), reading the `COPY` line, is.
+//! Not every block's header in `copy.rs`, the `COPY` line's grammar, which no
+//! run's header is parsed by.
 
 use serde::{Deserialize, Serialize};
 

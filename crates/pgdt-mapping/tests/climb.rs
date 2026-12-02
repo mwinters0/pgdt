@@ -13,7 +13,9 @@
 //! parked (`pgdt_io::ParkedReader`), so the readers announced less those
 //! parked is the width each window reads at, which the delay is a function
 //! of. The delays dwarf a read's own work, so each rate stands within the
-//! margin's distance of what the test states.
+//! margin's distance of what the test states. It reads wall clock all the
+//! same: a host adding a millisecond to each read moves a step toward the
+//! margin.
 
 use std::future::Future;
 use std::ops::Range;

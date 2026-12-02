@@ -44,7 +44,7 @@ PARALLEL_COLD_JOBS: tuple[int, ...] = (1, 2, 4)
 #: NVMe past four (`measurements.md`, "Scan throughput by input shape"), so
 #: the column's best stated row, which its unstated row is held to
 #: (`held_to`), is a width the probe can reach rather than a cap the axis
-#: set (`roadmap-P8-inserts.md`, "Slices", row 20). *Rejected:* every cold
+#: set (`measurements.md`, "The apparatus"). *Rejected:* every cold
 #: column at every count, which the regime test admits nowhere else.
 PARALLEL_COLD_EVERY_COUNT: tuple[tuple[str, str, str], ...] = (
     ("insert_run", "parse", "cold-nvme-parallel"),
@@ -164,8 +164,7 @@ PARALLEL_WARM_LEGS: tuple[tuple[str, str, str], ...] = (*PARALLEL_LEGS, PARALLEL
 #: the plain typed provider scan approaches the NVMe's floor from below, and
 #: an `INSERT` run's `parse` the NVMe's and the SATA SSD's. **On the HDD a
 #: split's seeks between its pieces could lose to one reader**, which a
-#: default splitting a run would reach (`roadmap-P8-inserts.md`, "Slices",
-#: row 17), and which the provider's default reaches over a plain file: it
+#: default splitting a run would reach (`decisions.md`, "D201"), and which the provider's default reaches over a plain file: it
 #: asks for the session's `target_partitions` on any device (`KD112`), so
 #: the HDD's provider column is read at its stated counts and at that
 #: (`PROVIDER_UNSTATED`). The provider's cache is built ahead of the sweep
@@ -175,7 +174,7 @@ PARALLEL_WARM_LEGS: tuple[tuple[str, str, str], ...] = (*PARALLEL_LEGS, PARALLEL
 #: windows, not for a gain**: it is past every device's floor at one worker,
 #: so what its column reads is what a width's windows vary by on a
 #: device-bound read, the noise the probe's margin must beat there
-#: (`roadmap-P8-inserts.md`, "Slices", row 15).
+#: (`decisions.md`, "D202").
 PARALLEL_COLD_LEGS: tuple[tuple[str, str, str, str], ...] = (
     (
         "control",
@@ -215,8 +214,7 @@ UNSTATED_FAMILIES: dict[str, str] = {
 
 #: The inputs whose stated `parse` rows run under `parsing.PROBE_ENV`, every
 #: rep's windows kept (`Session.windows`): **the plain ones, the probe
-#: steering a plain source alone** (`roadmap-P8-inserts.md`, "Slices", row
-#: 15). A `.xz` leg's stated rows run without it, its windows being no
+#: steering a plain source alone** (`decisions.md`, "D2"). A `.xz` leg's stated rows run without it, its windows being no
 #: constant's evidence; every `parse` column's unstated row runs under it,
 #: the provider's under none (`_unstated_specs`).
 PROBED_INPUTS: tuple[str, ...] = ("control", "insert_run")
@@ -265,7 +263,7 @@ SETTLED_FIELDS: dict[str, str] = {"rows": "copy_width", "run": "insert_width"}
 def _parse_columns() -> list[tuple[str, str, str]]:
     """Every `parse` column, warm and cold, as its input, caption and regime:
     **the columns `shapes.PARALLEL_UNSTATED`'s row is read in**
-    (`roadmap-P8-inserts.md`, "Slices", row 20). The `.xz` column among
+    (`measurements.md`, "The apparatus"). The `.xz` column among
     them, its source recommending D2's count rather than a ceiling."""
     return [(inp, label, WARM) for inp, family, label in PARALLEL_WARM_LEGS if family == "parse"] + [
         (inp, label, regime) for inp, family, label, regime in PARALLEL_COLD_LEGS if family == "parse"
@@ -474,8 +472,8 @@ def provider_unstated_problems(
 
 def held_to(stated: Mapping[int, Sequence[float]], got: Sequence[float], unit: str = "j") -> str:
     """An unstated cell held to its column's best stated row, the one of
-    least median wall, every column's alike (`roadmap-P8-inserts.md`,
-    "Slices", row 20): **one way**. Its median within that row's range of
+    least median wall, every column's alike (`measurements.md`, "The
+    apparatus"): **one way**. Its median within that row's range of
     reps, or faster than it — said, unbolded, no verdict against the default
     — or slower than it, the one verdict counting against the default, said
     with by how much. Never refusing: the reading is what `KD9`'s narrowing
@@ -630,7 +628,7 @@ def window_rows(label: str, width: int, reps: Sequence[Sequence[Mapping]]) -> li
 def window_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
     """**What each probed leg's windows read at a fixed width**, warm and cold
     on each device: the instrument the probe's margin and window are read off
-    (`roadmap-P8-inserts.md`, "Slices", row 15), a row a column and width
+    (`decisions.md`, "D202"), a row a column and width
     above one."""
     rows = [
         window_rows(label, jobs, session.windows.get(spec.key(FIGURE), []))

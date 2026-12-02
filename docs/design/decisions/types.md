@@ -92,3 +92,34 @@ one rule written per reader; `Unescaped` stepping a machine, a held field paying
 `unescape_owned` reading a held field byte by byte, cheaper only on stretches as short as the control's stress column
 holds, real escaped text's being longer. Code: `Unescape`, `escape_at`. Evidence: `copy.rs`'s tests, `--count-pair`,
 `runs/dwal-33.27-stretches-20261113/`.
+
+### D205 A bare number is the constant the server makes of it, assigned as its column's cast assigns it
+`scan.l` and `make_const` type it `int4`, `int8` or `numeric`, a `-` negating it in place, and its column's `BareNumber`
+class, off `pg_cast`'s casts from the three and the I/O cast to a string type, says what is stored: in a string or
+`column<N>` the constant's output (`007` as `7`), in an integer a `numeric` rounded half away from zero, in a float an
+integer `-0` as `0`, in an object identifier type the OID it spells (I98); a column no cast reaches refuses it as a
+field. `money`, whose casts scale by the restoring server's `frac_digits`, and a type whose casts are the dump's own,
+take it as our shortfall. Why: the input contract is SQL as a server reads it. Rejected: the spelling handed to `*_in`
+(`1` in a `bool` read where every server refuses it); the source database's value, which a restore does not hold; a
+bare number refused in a string column; `money`'s integers as their digits; `reg*` as our shortfall, its cast every
+server's. Code: `bare_number.rs`, `insert/number.rs`. Evidence: `run_reads.rs`.
+
+### D206 A bit-string constant is the `bit` the server makes of it, assigned as its column's cast assigns it
+`X''` and `B''` are one `bit` constant, `bit_in` refusing a digit but `0` or `1`, which a `bit` or `varbit` column
+takes and a string-category one stores as `bit_out`'s digits (I103); any other column refuses it as a field, `"char"`
+included (`KD192`), a dump's own cast from `bit` unread (`KD185`), and one whose casts are the dump's own takes it as
+our shortfall. Why: `X'41'` read as escape-format `bytea` text is a value no server holds, four bytes a hex digit,
+carrying a batch's offsets past `OFFSET_CUT_BYTES`. Rejected: bounding the cut alone, a decoded size counted toward it
+or a value past its tuple refused, which keeps the wrong value and checks every value for a premise the rule makes
+true; the digits where the casts are the dump's own; a dump's `CREATE TYPE … CATEGORY = 'S'` read to class one, which
+reaches no extension's type. Code: `bit_string.rs`. Evidence: I103,
+`no_written_value_grows_an_offset_past_its_tuple`.
+
+### D207 `information_schema`'s five domains are their base types; an extension's undeclared domain is our shortfall
+`cardinal_number`, `character_data`, `yes_or_no`, `sql_identifier` and `time_stamp` resolve wherever a declared type
+does, as their base types with their collation, in Arrow type and in a bare number's and a bit string's class. Why: no
+dump declares them, `pg_dump` skipping the schema, yet a table made from one of its views carries them and `pg_dump`
+writes the base type's constants into it; they are every supported server's, alike (I104), so reading them gives no
+value a meaning no server gives. Rejected: an undeclared type read literally, refusing `pg_dump`'s own output; an
+extension's domains named likewise, whose definitions are its version's (`KD206`). Code: `declared.rs`. Evidence: I104,
+`an_information_schema_domain_reads_as_its_base_type`.

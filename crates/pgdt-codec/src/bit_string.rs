@@ -2,7 +2,7 @@
 //! `X''` or a `B''` string an `INSERT` assigns it, read off `pg_cast`'s
 //! assignment and implicit casts from `bit`, which no supported major differs
 //! in, and the automatic I/O cast to a string type (I103;
-//! `docs/design/roadmap-P8-inserts.md`, "Which statements are read").
+//! `docs/design/decisions.md`, "D206").
 
 use pgdt_core::internal::BitString;
 use pgdt_model::TypeDef;

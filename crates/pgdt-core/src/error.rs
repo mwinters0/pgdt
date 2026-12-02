@@ -467,8 +467,8 @@ pub enum Error {
     NullRefused { table: String, column: String, line: Option<u64>, line_offset: u64 },
     /// [`Self::FieldRefused`] and [`Self::NullRefused`] in an `INSERT` run,
     /// raised as the statement holding it closes, as a restore under
-    /// `ON_ERROR_STOP` fails that statement (`docs/design/roadmap-P8-inserts.md`,
-    /// "A refused field in a run"). Named as a restore's psql names it:
+    /// `ON_ERROR_STOP` fails that statement (`docs/design/decisions.md`,
+    /// "D183"). Named as a restore's psql names it:
     /// `line` is its number for the line holding the statement's `;`, the
     /// last it read of it (`psql:<file>:<line>`, I102); `tuple` the tuple's
     /// place in its statement, from 1; and `field_offset` the field's byte

@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D203 -->
+<!-- decision-watermark: D210 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -85,6 +85,9 @@ are `docs/process.md`, "The decision register".
 - **D195** A tuple straddling a piece's limit is the piece's own, and its exit is the read at the limit and the place it stands in
 - **D196** A run's piece is cut at a cut line, guessed from it, and numbers its lines from the line it is handed
 - **D198** A run's piece read from a source reads under its entry's state and draws as the serial read, what it holds first
+- **D204** A run reads what `pg_dump` writes and SQL constants, never an expression; a statement past them refuses its table
+- **D208** A run has the columns a `COPY` of its table lists; a plain run through its root reads in the root's order
+- **D209** A tuple is transcoded to one `COPY`-text row, the one row form inside
 - **D25** Parallelize what is CPU-bound
 - **D26** Cancellation is `map_file`'s argument, polled per chunk, closed block or leader window by the mapping passes alone
 - **D27** UTF-8 is validated once per chunk; `unsafe` is denied everywhere and allowed at the site that needs it
@@ -128,6 +131,9 @@ are `docs/process.md`, "The decision register".
 - **D145** A whitespace run whose end decides it is fed on into the part and rewound, never held
 - **D146** A grammar asking of a byte it has not read reads on as each answer; a number never reads ahead
 - **D156** `Unescape` hands a field's text on a stretch at a time, an escape read whole where its run holds it
+- **D205** A bare number is the constant the server makes of it, assigned as its column's cast assigns it
+- **D206** A bit-string constant is the `bit` the server makes of it, assigned as its column's cast assigns it
+- **D207** `information_schema`'s five domains are their base types; an extension's undeclared domain is our shortfall
 
 ## Batches, streams and the leader
 [`decisions/batches.md`](decisions/batches.md)
@@ -216,6 +222,7 @@ are `docs/process.md`, "The decision register".
 - **D108** A hot-path change is priced by `--count-pair`, and a rise it resolves is placed by callgrind, then reworked or accepted
 - **D155** A run of landed commits is counted as an account by a flag of its own, never priced
 - **D130** A table read with its descendants is checked against the server's answers over a restore of its dump
+- **D210** An `INSERT` dump reads identically to its `COPY` dump, but where a restore answers otherwise
 
 ## Releases (`release/`, `scripts/release.py`, `scripts/release_ci.py`, `scripts/debian_window.py`)
 [`decisions/releases.md`](decisions/releases.md)

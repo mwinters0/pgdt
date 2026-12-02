@@ -1096,7 +1096,7 @@ class ParseReaders(unittest.TestCase):
 class UnstatedRow(unittest.TestCase):
     """Each `parse` column's row stating no `--jobs`: the default a parse
     reads a block at, held to its column's best stated row
-    (`roadmap-P8-inserts.md`, "Slices", row 20).
+    (`measurements.md`, "The apparatus").
 
     What each check is against is a reading of the default that is not one:
     a row that stated a count after all, a plain pass that never probed or

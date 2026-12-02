@@ -39,8 +39,7 @@ pub struct FieldRefusal {
 
 /// **Where an `INSERT` run's refused field is**, beside the row a block's
 /// refusal is placed by: what a restore failing at it names, the line of its
-/// statement's `;` (`docs/design/roadmap-P8-inserts.md`, "A refused field in
-/// a run"), and where in that statement it is
+/// statement's `;`, and where in that statement it is
 /// (`docs/design/decisions.md`, "D183"). Offsets are relative to the block's
 /// first data byte, as the record's are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

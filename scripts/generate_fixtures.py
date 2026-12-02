@@ -179,7 +179,10 @@ FlagSet = list[str] | Dumpall | Setting
 # a `COPY` dump of which is the reference its runs read against: one row a
 # statement, its columns named, two rows a statement (and a last statement
 # short of two), and the conflict suffix
-# (docs/design/roadmap-P8-inserts.md, "What verifies it").
+# (docs/design/decisions.md, "D210"). No set they write holds a `\v`, a row
+# past twice its tuple, an unread or `\v` statement past its run's first line,
+# a value its column refuses, a cut line inside a literal, or an
+# `information_schema` domain column: each is a hand-written run in its test.
 INSERT_FLAG_SETS: dict[str, list[str]] = {
     "inserts": ["--inserts"],
     "column-inserts": ["--column-inserts"],
@@ -341,7 +344,8 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     # owns several blocks (I2). `default` already produces it -- pg_dump
     # forces load-via-partition-root for hash-on-enum partitioning with no
     # flag -- and the explicit flag extends it to the LIST-partitioned
-    # table too, so both sets are needed to cover both routes.
+    # table too, so both sets are needed to cover both routes. Under
+    # `--inserts` only the forced route is reached: no set passes both flags.
     "partitions": {
         "default": [],
         "load-via-partition-root": ["--load-via-partition-root"],

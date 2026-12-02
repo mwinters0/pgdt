@@ -1574,8 +1574,8 @@ async fn a_filtered_side_s_bound_moves_a_join_s_build_side() {
 /// The statistics `table`'s whole scan states, with each float bound's `-0`
 /// read as `0` and a float column's distinct count left out, or `None` where
 /// the provider refuses the table: a restore of a run stores the integer
-/// constant `pg_dump` wrote for a float's `-0` (`docs/design/roadmap-P8-inserts.md`,
-/// "Which statements are read"), so its text differs from the `COPY` block's
+/// constant `pg_dump` wrote for a float's `-0` (`docs/design/decisions.md`,
+/// "D205"), so its text differs from the `COPY` block's
 /// there and nowhere else.
 async fn stated(
     dump: &Arc<PgDump>,
@@ -1606,7 +1606,7 @@ async fn stated(
 }
 
 /// **A run's table states its `COPY` block's statistics through the
-/// provider** (`docs/design/roadmap-P8-inserts.md`, "What verifies it"):
+/// provider** (`docs/design/decisions.md`, "D210"):
 /// every table of every generated `INSERT` set, at every routine major, its
 /// columns' types — the census among what decides them — its rows, and each
 /// column's NULLs, extremes, distinct count, sum and bytes as the same table

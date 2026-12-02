@@ -759,8 +759,8 @@ carrying a trailing `WITH (...)` and treats it as ordinary SQL rather than
 guessing — safe because `pg_dump` never emits one, so such a line is either
 not `pg_dump` output or inside a dollar-quoted body, where it must be ignored
 anyway. CSV-format `COPY` blocks are a non-shape, not a compatibility gap:
-see `pg-dump-compatibility.md` and P8 in `roadmap.md`. `--inserts`
-*is* a real output shape, read as `INSERT` runs (P8).
+see `pg-dump-compatibility.md`. `--inserts` *is* a real output shape,
+read as `INSERT` runs (`decisions.md`, "D33").
 
 **Verified against:** v13.23, v16.15 and v18.6 source (`dumpTableData()`,
 `dumpTableData_copy()`, `pg_backup_tar.c`'s `copyStmt` check) — the `COPY`
@@ -770,7 +770,7 @@ contains a `COPY` line with an options clause.
 **Relied on by:** `crates/pgdt-core/src/copy.rs`'s `parse_copy_header` (its doc
 comment states the deliberate non-match for `WITH (...)`);
 `pg-dump-compatibility.md` ("`COPY` header variants" and "CSV-format `COPY`
-blocks"); `roadmap.md` (P8).
+blocks").
 **Re-verify:** `grep -n 'FROM stdin' src/bin/pg_dump/pg_dump.c` — confirm the
 statement is still built from a fixed format string with no options clause;
 `grep -rni csv src/bin/pg_dump/` — confirm it still matches nothing.
@@ -6105,9 +6105,8 @@ tighter bound. A field's input function may refuse less (I71's scope limit).
 
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 (source).
 
-**Relied on by:** [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "The row
-unit, and the positions the map records": a statement, and so a tuple, past
-the bound is refused as a line past I71's is; [`decisions.md`](decisions.md),
+**Relied on by:** [`decisions.md`](decisions.md), "D173" — a statement, and
+so a tuple, past the bound is refused as a line past I71's is; [`decisions.md`](decisions.md),
 "D172" — `crates/pgdt-dump/src/insert/statement.rs`, `StatementScan`, whose
 `;` is psql's, which the scanner ends a statement by and
 `InsertReader::line` applies to the tokens it cuts, and whose statement in flight begins at its first token, as psql's buffer
@@ -6477,8 +6476,7 @@ its version's and stays unread (`KD206`).
 **Relied on by:** `crates/pgdt-codec/src/declared.rs`, `INFORMATION_SCHEMA`,
 which `find_type` falls back to where the dump declares no type of the name,
 so a column of one types, compares and classes a bare number and a bit-string
-constant as its base (`docs/design/roadmap-P8-inserts.md`, "Which statements
-are read").
+constant as its base (`docs/design/decisions.md`, "D207").
 
 **Re-verify.**
 

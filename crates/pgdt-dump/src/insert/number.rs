@@ -1,7 +1,6 @@
 //! A bare number assigned to its column: the constant the server's lexer and
 //! `make_const` make of it, put through the cast its column's [`BareNumber`]
-//! class names (`docs/design/roadmap-P8-inserts.md`, "Which statements are
-//! read").
+//! class names (`docs/design/decisions.md`, "D205").
 //!
 //! `scan.l` reads an integer as an `int4` where it fits and `make_const` as an
 //! `int8` where that does, narrowed back to `int4` where it fits once
@@ -217,7 +216,8 @@ pub(crate) fn assign(token: &[u8], class: BareNumber, out: &mut impl RowOut) -> 
         BareNumber::Numeric | BareNumber::Float => push_spelled(out, token, constant.zero()),
         // An `int4` is binary-coerced, a negative one wrapping, and an `int8`
         // cast by `i8tooid`, which refuses one outside an OID's range; no cast
-        // takes a `numeric`.
+        // takes a `numeric`. Written as its value, never as spelled: the
+        // constant's leading zero is decimal, `oidin`'s octal from 16 (I66).
         BareNumber::Oid => match constant.as_integer() {
             Some(v) if (i128::from(i32::MIN)..=i128::from(u32::MAX)).contains(&v) => {
                 let oid = if v < 0 { v + (1 << 32) } else { v };

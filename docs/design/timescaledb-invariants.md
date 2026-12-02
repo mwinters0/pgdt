@@ -185,8 +185,7 @@ restore 14).
 **Relied on by:** [`decisions.md`](decisions.md), "D134" — compressed rows
 refused wherever reached; a chunk's compressed relation joined by `resolve`
 (`pgdt-model`'s `timescaledb/recipe.rs`); a hypercore chunk's run held to its
-own count beside its block ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
-"What verifies it"),
+own count beside its block ([`decisions.md`](decisions.md), "D210"),
 `every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_generated_column`
 (`pgdt-dump`'s `insert/tests/fixtures.rs`), and its record left uncompared,
 `every_fixture_run_records_its_rows_as_its_copy_block_does`
@@ -290,8 +289,7 @@ read, with a finding, `root_rows` (`pgdt-model`'s `timescaledb/findings.rs`),
 and said by a read alone from 2.28, `Verdict::of` (`pgdt-query`'s
 `dump/hypertables.rs`); the answers' *held* reading of each root, `answer_lines`
 (`scripts/generate_fixtures.py`); a root's run from 2.28 held to its own count
-beside its block ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "What
-verifies it"),
+beside its block ([`decisions.md`](decisions.md), "D210"),
 `every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_generated_column`
 (`pgdt-dump`'s `insert/tests/fixtures.rs`), and its record left uncompared,
 `every_fixture_run_records_its_rows_as_its_copy_block_does`

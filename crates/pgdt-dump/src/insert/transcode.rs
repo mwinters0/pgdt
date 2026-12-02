@@ -304,7 +304,8 @@ pub(super) const BIT_HEX_DIGITS_MAX: usize = (i32::MAX as usize - 8 + 1) / 4;
 /// **Whether `bit_in` reads a bit string's content**, as `make_const` hands
 /// it: a `B''` string's every character `0` or `1`, an `X''` string's a hex
 /// digit and no more than [`BIT_HEX_DIGITS_MAX`] of them (I73). The server
-/// refuses any other, and its statement.
+/// refuses any other, and its statement. Not a [`Construct::Literal`]: the
+/// server's lexer takes any content between the quotes, so it is a refused field.
 // pg-refuses: I73 — a digit `bit_in` does not read, or a hex spelling past its length.
 pub(super) fn bit_in<'a>(kind: Text, pieces: impl Iterator<Item = &'a [u8]>) -> bool {
     let mut digits = 0usize;

@@ -152,7 +152,7 @@ async fn every_fixture_run_records_its_rows_as_its_copy_block_does() {
     }
     assert!(compared > 2000, "{compared} runs compared");
     // `partitions`' `shuffle`, whose plain sets write a value its root's
-    // column refuses (`roadmap-P8-inserts.md`, "What verifies it").
+    // column refuses (`docs/design/decisions.md`, "D210").
     assert!(gone_past > 0, "{gone_past} runs going past a refused field");
 }
 

@@ -1,6 +1,5 @@
 //! **An `INSERT` run reads as the `COPY` block of the same table does**
-//! (`docs/design/decisions.md`, "D185"; `docs/design/roadmap-P8-inserts.md`,
-//! "What verifies it"): every table of every generated `INSERT` set, at
+//! (`docs/design/decisions.md`, "D185", "D210"): every table of every generated `INSERT` set, at
 //! every routine major, read alone in both schema modes, answers the rows its
 //! `COPY` reference's read answers, or refuses as it does — but where its
 //! server answers otherwise.
@@ -79,8 +78,8 @@ async fn read(table: &Table, schema_mode: SchemaMode) -> pgdt_core::Result<Recor
 }
 
 /// `batch` with each float's `-0` read as `0`, as a restore of a run stores
-/// the integer constant `pg_dump` wrote for it (`docs/design/roadmap-P8-inserts.md`,
-/// "Which statements are read") — and a strings read's `-0` as `0`.
+/// the integer constant `pg_dump` wrote for it (`docs/design/decisions.md`,
+/// "D205") — and a strings read's `-0` as `0`.
 fn zero_signed(batch: RecordBatch) -> RecordBatch {
     let columns: Vec<ArrayRef> = batch
         .columns()
@@ -339,7 +338,7 @@ async fn a_refused_bare_number_fails_a_read_of_its_field() {
 }
 
 /// **A column of an `information_schema` domain reads as its base type**
-/// (I104; `docs/design/roadmap-P8-inserts.md`, "Which statements are read"):
+/// (I104; `docs/design/decisions.md`, "D207"):
 /// a table made from `information_schema.columns`, as `pg_dump --inserts`
 /// writes it — the schema never dumped, `cardinal_number`'s integer bare —
 /// types each column as its base and reads its run as the `COPY` block of

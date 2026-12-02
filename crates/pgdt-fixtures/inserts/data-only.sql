@@ -3,8 +3,8 @@
 -- DDL and no column list, so a run's columns are `column1` ... `columnN`,
 -- but for a position its first tuple holds `DEFAULT` in, a column the run
 -- does not state: `generated`'s stored generated column, its run's columns
--- `column1` and `column3` (docs/design/roadmap-P8-inserts.md, "Which
--- columns a run has"). data-only.copy.sql is the same tables' `COPY` dump.
+-- `column1` and `column3` (docs/design/decisions.md, "D208").
+-- data-only.copy.sql is the same tables' `COPY` dump.
 --
 
 --

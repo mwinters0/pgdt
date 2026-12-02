@@ -591,9 +591,11 @@ off an unpinned shape, licensed because what it reads — the width a probed pas
 settles at — is an arrangement no stated count expresses, and it is never read
 alone: each cell is held one way to its own column's best stated row in the
 same sitting, slower than that row's range the one verdict against the default,
-and each run to the ceiling and widths its own status lines said
-(`roadmap-P8-inserts.md`, "Slices", row 20). `unstated_jobs_problems` fails it
-should it state a count or drop the allowance.
+and each run to the ceiling and widths its own status lines said. No
+measurement container states `--cpus`, so a plain unstated row probes up to
+every CPU the machine has, the ceiling being the container's CPUs, cut to what
+the budget seats. `unstated_jobs_problems` fails it should it state a count or
+drop the allowance.
 
 *Rejected:* recording, per figure, the count it was actually taken at — the
 stronger guarantee, since it survives the constant being changed between two
@@ -1654,8 +1656,8 @@ leg, `cold-parallel`: one worker at half its floor's rate, four short of the
 floor. **A `COPY` block's `parse` is read cold on each device all the same, for
 the probe's windows rather than a gain**: past every floor at one worker, what
 its windows at a fixed width read is the noise a device-bound read carries,
-which the probe's margin must beat there (`roadmap-P8-inserts.md`, "Slices",
-row 15), each column beside its device's floor in `parallel-scan-throughput`.
+which the probe's margin must beat there ([`decisions.md`](decisions.md),
+"D202"), each column beside its device's floor in `parallel-scan-throughput`.
 
 The device question concurrency *does* raise — whether scattering reads across N
 workers costs a device its sequential advantage — is answered on rotational
@@ -3823,7 +3825,8 @@ its chunks are scanned: a profile placing each window's scan, an instrument
 reading and not a figure (`runs/p8.23-placement/`, taken at `ac82d522`),
 finds a slow window's line search paying several times its cycles a byte
 while the pass's threads span several L3 domains, and none of it in a pass
-confined to one L3's CPUs ([`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md)).
+confined to one L3's CPUs ([`threading.md`](threading.md), "What the
+placement profile read").
 
 **Cold on the NVMe, the run's pieces gain at every count and never reach the
 device.** It reads 11.48 s at one worker, 3.83 s at four (3.00×), 2.27 s at
@@ -3880,10 +3883,9 @@ range only through its 17.45 s rep. The `COPY`
 block's floor reads 14.93 s (14.78–15.12 s), and one worker 15.16 s
 (14.70–15.86 s), overlapping it; two read 16.11 s, 0.94×, and four 18.48 s,
 0.82×, four's range (18.14–19.18 s) wholly above one worker's and two's
-(15.51–17.08 s) overlapping it. So by the criterion written before `8.17`'s
-sitting
-([`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md),
-"What would falsify what `8.15` expects"), a split at four loses on both
+(15.51–17.08 s) overlapping it. So by the criterion written before the
+sitting, that a split loses on the HDD where its cell's range sits wholly
+above one worker's, a split at four loses on both
 shapes, and one at two reads above one worker by median, its range
 overlapping. What the readers pay above the floor is unattributed, the seeks
 between their pieces being the term the columns were taken for. A parse
@@ -3962,11 +3964,12 @@ carries its reads beside the dump's.
   between four and twenty-four is read on the HDD.
 
 **What the probe's windows read: each column's own noise lets a rate decide
-it, and no one margin decides them all.** Read against the criteria written
-before `8.15.1`'s sitting
-([`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md),
-"What would falsify what `8.15.2` expects"); every reading below is a cell of
-the window table.
+it, and no one margin decides them all.** Read against criteria written
+before the sitting: a rate cannot decide a column whose later-over-earlier
+p90 at a fixed width is, at every span read, not below the smallest gain a
+doubling buys it in the same sitting; and a drift along a pass reads as a
+widening's gain where a span's p10 and p90 sit unevenly about one. Every
+reading below is a cell of the window table.
 
 - **Every column that gains clears its own noise at every span.** The widest
   later-over-earlier p90 a column reads at any width and span sits below the
@@ -4000,7 +4003,12 @@ the window table.
   Warm `COPY`'s falls from ~10874 MB/s at two through ~9162 at four to ~8893
   at eight, where its cells hold within each other's ranges.
 - **At twenty-four workers a 3 GiB block holds 14 steady windows** (70 over
-  five reps, a block each), three spans of four.
+  five reps, a block each), three spans of four. No span longer than four is
+  rendered (`PROBE_SPANS`), so whether a longer one narrows the HDD's noise
+  is unread.
+- **A dump of one shape climbs once**: `control` holds `COPY` blocks and
+  `insert_run` one run, so no column prices the second climb a dump mixing
+  the two pays, nor a later block entered at the width carried.
 - **A block's opening window reads slow warm on a `COPY` block**, 0.46–0.85 of
   its rep's median across the widths, against 0.92–1.08 on a run, and
   0.52–0.96 on the HDD at two workers.
@@ -4016,7 +4024,10 @@ cell
 - **Where the device bounds it, the probe settles at the best stated row.** On
   the SATA SSD a run settled at four in every rep, 6.49 s, within four's range
   (6.43–6.50 s), and a `COPY` block at one, 5.72 s, within one worker's range
-  (5.71–5.74 s), the floor's 5.71 s under both. On the HDD a `COPY` block
+  (5.71–5.74 s), the floor's 5.71 s under both. The run's probe read eight
+  and sixteen gaining under the margin over four there, and no stated cold
+  row reads past four (`PARALLEL_COLD_JOBS`), so whether the SATA SSD's run
+  gains past four is unread. On the HDD a `COPY` block
   settled at one in every rep, 15.07 s, and a run at one in four reps and two
   in one, 14.98 s, each within one worker's range. Two kept on the HDD is the
   device's noise passing the margin: its first span at two read 1.49× one's
@@ -5025,7 +5036,7 @@ against 31.7–33.5 s; the one-partition query 48.0–50.2 s at 512 MiB against
 partitions 61.8–65.2 s at 512 MiB against 65.0–66.1 s. A text parse or query
 moved by under 4%. What slows a run's one-reader read is unattributed: the row's
 mapping, faulted afresh each unit where the `Vec` was kept, is the candidate,
-and `8.6`'s profile of the `Written` that ships would attribute it. The
+and a profile of the `Written` that ships would attribute it. The
 apparatus's I/O stall, gated in no warm regime, reached 24.39%, against
 46.06% at `dff6dace`.
 

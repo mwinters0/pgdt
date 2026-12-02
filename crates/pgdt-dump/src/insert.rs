@@ -1,8 +1,7 @@
 //! The `INSERT` syntax: an `INSERT` statement's table, columns and tuples
 //! read off a caller-owned slice, and each tuple transcoded to one `COPY`-text
 //! row, so everything that reads a `COPY` block's rows reads a run's
-//! unchanged (`docs/design/roadmap-P8-inserts.md`, "How a tuple reaches the
-//! pipeline").
+//! unchanged (`docs/design/decisions.md`, "D209").
 //!
 //! [`InsertReader`] reads one statement at a time, line by line as every
 //! reader of SQL here does, its regions — literals, quoted identifiers,

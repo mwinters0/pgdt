@@ -75,7 +75,8 @@ impl ChunkedRunPiece {
             open: false,
         };
         // Its scanner has read them, so they are a unit it holds and has
-        // scanned past, as a carry pass leaves one (`Leftover::Unit`).
+        // scanned past, as a carry pass leaves one (`Leftover::Unit`); with
+        // an empty carry, the loop never ends.
         if !held.is_empty() {
             chunked.carry.left = Leftover::Unit { from: 0, scanned: (at - held.start) as usize };
         }

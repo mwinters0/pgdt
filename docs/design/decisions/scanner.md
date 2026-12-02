@@ -166,6 +166,37 @@ bytes read at entry (held undrawn). Code: `scan/chunked/piece.rs`, `Closing::sto
 `an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back`,
 `a_run_s_pieces_drawing_on_a_ledger_read_as_ones_drawing_none`.
 
+### D204 A run reads what `pg_dump` writes and SQL constants, never an expression; a statement past them refuses its table
+`InsertReader` reads every form `pg_dump` writes at a supported major — a bare number, `B''`, `true`, `false`, `NULL`,
+`DEFAULT` in a generated column's place, any other value a string, a raw newline in one — and, between that floor and a
+`VALUES` list of SQL constants, what is free: `$$…$$`, `E''`, `U&''`, `X''`, a leading `+`, `_` separators. A cast,
+an operator or call, `INSERT … SELECT`, `ON CONFLICT DO UPDATE`, `RETURNING` or `WITH` is a `Refusal` naming its
+construct, the run's unread statement (D177), a read of its table refusing at its line and every other table reading.
+An escape string's `\v` is our shortfall under no floor (D186), the majors reading it apart (I97). Why: D55's rule
+applied to a statement; a full SQL parser is a non-goal, and our shortfall is no fault of the dump's. Rejected: failing
+the parse there; `\v` read as v17 does, the ceiling's rule for a widening, which this is not. Code: `insert.rs`,
+`insert/read.rs`. Evidence: `inserts/refused.sql`, `inserts/ceiling.sql`.
+
+### D208 A run has the columns a `COPY` of its table lists; a plain run through its root reads in the root's order
+`--column-inserts` names them; a plain run's are the declared columns in order, a generated one's `DEFAULT` left out
+(I99) and a `DEFAULT` elsewhere refusing the table; with no DDL they are `column1`…`columnN`, a position the first
+tuple holds `DEFAULT` in left out, the rest keeping their numbers. A plain run `pg_dump` wrote through a partition's
+root reads in the root's order, as a restore stores it, a value the root's column refuses a refused field (D178 warns).
+Why: a table reads alike however it was dumped; the input contract is SQL as a server reads it, and a comment changes
+no statement's meaning. Rejected: refusing a no-DDL table; renumbering past an omitted position (`column<N>` no longer
+the server's name); settling over the whole run (the same refusals, held to the last statement); the partition's
+order, `pg_dump`'s intent, a comment selecting it; refusing such a table, or an opt-in. Code: `insert/columns.rs`.
+Evidence: I99, I101, `tests/descendants.rs`.
+
+### D209 A tuple is transcoded to one `COPY`-text row, the one row form inside
+A tuple is written as `COPY TO` writes its row (D175), each field's file offset carried, so everything from `RowSplit`
+down — the decoders, the predicates, the census, the gatherer, the strict check, `\N` — reads a run unchanged, as it
+will an archive entry's payload. It costs a copy a row beside the lex, and a run's strings lose D46's views. Rejected: a
+second escape dialect at each leaf and at `RawRow`/`RowSplit`, a second `push_field` site (D28) taught to every leaf; a
+per-field hybrid keeping views by mixing buffers within a row. Reopens: a profile showing the transcode, not the lex,
+dominating a run's read. Code: `insert.rs` (`transcode`). Evidence:
+`every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_generated_column`.
+
 ### D25 Parallelize what is CPU-bound
 One core's rate against the device's offer decides each kind of work (decode, extraction, discovery) per source; D2
 holds the answers, D7 who asks, D52 the worker. Readings that disagree reopen it. Evidence: `xz-decode-scaling`,

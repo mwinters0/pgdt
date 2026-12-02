@@ -148,8 +148,7 @@ unescaped, escaped ([`decisions.md`](decisions.md), "The scanner").
 An `INSERT` statement's table, columns and tuples, each value a constant, a
 run's columns settled over its table's DDL and each statement's header, and
 each tuple transcoded to one `COPY`-text row in them, so what reads a `COPY`
-block's rows reads a run's ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
-"How a tuple reaches the pipeline").
+block's rows reads a run's ([`decisions.md`](decisions.md), "D209").
 
 - **pgdt-dump** — `insert/`: SQL read over the lexer, which sits here, over a
   caller-owned slice as pgdt-core's `COPY` text is, for the scanner and every

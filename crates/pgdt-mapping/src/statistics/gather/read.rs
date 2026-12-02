@@ -250,7 +250,8 @@ impl Reader {
     }
 
     /// Whether it has stopped reading fields: at a field PostgreSQL refuses
-    /// in a `COPY` block, which fails its pass. A run's reads on.
+    /// in a `COPY` block, which fails its pass. A run's reads on: a later
+    /// tuple of the statement may hold a `\v`, which keeps the refusal apart.
     pub(super) fn stopped(&self) -> bool {
         self.refused.is_some() && !self.statements
     }
@@ -397,7 +398,9 @@ impl Reader {
     /// (`roadmap.md`, "A literal is guaranteed in `*_out`'s form and never
     /// read past `*_in`'s") — but for a run's tuple, whose statement's end
     /// raises it or, the statement being our shortfall, forgets it, the
-    /// gathering then reading the rows after it ("D182").
+    /// gathering then reading the rows after it ("D182"). Not freed for a
+    /// run, even one keeping nothing: where nothing checks every field, the
+    /// gathering is what checks the rows after it.
     pub(super) fn refuse(&mut self, refusal: FieldRefusal, gather: &mut impl Gather) {
         self.refused = Some(refusal);
         if !self.statements {

@@ -1,7 +1,7 @@
 //! Which columns a run has: the names it lists, as a `COPY` of its table
 //! lists them, and where each of a statement's positions goes in its row,
 //! settled over the table's DDL and each statement's header
-//! (`docs/design/roadmap-P8-inserts.md`, "Which columns a run has").
+//! (`docs/design/decisions.md`, "D208").
 //!
 //! A statement's positions are the columns it names, or with none named the
 //! table's declared columns in order — the first as many as its tuples hold,

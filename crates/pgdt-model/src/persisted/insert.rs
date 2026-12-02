@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 /// **A statement of an `INSERT` run a read cannot take as written**, past
 /// what it takes or refused by the server too, and a parse goes on past it
-/// (`docs/design/roadmap-P8-inserts.md`, "Which statements are read").
+/// (`docs/design/decisions.md`, "D204").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnreadStatement {
     /// The line it begins on.
@@ -64,8 +64,7 @@ pub struct RunCheckpoint {
 /// **What makes an `INSERT` statement's rows other than a reader takes them**
 /// — a token past the literal rule's ceiling, a value whose meaning is the
 /// restoring server's, or one the server refuses
-/// (`docs/design/roadmap-P8-inserts.md`, "Which statements are read"),
-/// named in a refusal's words by [`Construct::describe`].
+/// (`docs/design/decisions.md`, "D204"), named in a refusal's words by [`Construct::describe`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Construct {
     /// `WITH … INSERT`.

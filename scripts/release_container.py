@@ -29,7 +29,8 @@ the build reads it as `SOURCE_DATE_EPOCH`, and the exporter rewrites every
 layer's timestamps to it (`rewrite-timestamp`), without which a directory
 `COPY` touches carries the build's own clock. So two builds of one commit's
 archives under one BuildKit make one index digest. `build` and `push` each
-print theirs; whether `nerdctl`'s and `docker buildx`'s agree is not asserted.
+print theirs; whether `nerdctl`'s and `docker buildx`'s agree is not asserted,
+and is read by comparing the rehearsal log's `build` line with a tag's `push`.
 
 Usage (`build`, `push` and `smoke` read `dist/`'s archives, as `release_ci.py` leaves or fetches
 them; `push`, `tag`, and `smoke` given `CONTAINER_DIGEST`, reach the

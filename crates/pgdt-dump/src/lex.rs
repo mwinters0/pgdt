@@ -159,8 +159,7 @@ const STOP: [bool; 256] = {
 
 /// **A state a line's start inside an `INSERT` run can be in**, which a piece
 /// of the run cut there is entered in (`crate::scan::RunEntry`;
-/// `docs/design/roadmap-P8-inserts.md`, "A run is held to the device-bound
-/// target"): between tokens, inside a plain literal, or inside an escape
+/// `docs/design/decisions.md`, "D196"): between tokens, inside a plain literal, or inside an escape
 /// literal. A backslash ending a line inside an escape literal escapes its
 /// newline and ends the line (`Lexer::line_observed`), so a line's start is
 /// never mid-escape and needs no state of its own. A line starting anywhere

@@ -267,7 +267,7 @@ fn catalog_name(name: &str) -> Option<&'static str> {
 /// **`information_schema`'s five domains, as every supported server defines
 /// them** (I104): `pg_dump` never dumps the schema, yet a table created from
 /// one of its views carries them, and its rows are written as their base
-/// types' (`docs/design/roadmap-P8-inserts.md`, "Which statements are read").
+/// types' (`docs/design/decisions.md`, "D207").
 /// Each is as the preamble would read its `CREATE DOMAIN`, its `COLLATE "C"`
 /// spelled as `pg_dump` writes the built-in's.
 static INFORMATION_SCHEMA: LazyLock<[TypeDef; 5]> = LazyLock::new(|| {

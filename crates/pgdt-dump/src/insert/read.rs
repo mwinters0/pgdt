@@ -9,8 +9,7 @@
 //! [`InsertReader::held_from`] before it, so a caller reading a file a buffer
 //! at a time keeps no more of a statement than its head or the tuple it
 //! stands in
-//! (`docs/design/roadmap-P8-inserts.md`, "The row unit, and the positions the
-//! map records").
+//! (`docs/design/decisions.md`, "D173").
 
 use std::ops::Range;
 
@@ -84,7 +83,8 @@ pub(crate) struct Statement {
 
 /// Reads `INSERT` statements under one `standard_conforming_strings`
 /// setting (I50), a line at a time, its buffers reused from one statement to
-/// the next.
+/// the next. Not a statement at a time: under `--rows-per-insert` one holds
+/// as many tuples as asked, so a tuple is the unit a caller holds.
 #[derive(Debug, Clone)]
 pub(crate) struct InsertReader {
     standard_strings: bool,
@@ -480,7 +480,8 @@ struct Parse {
     /// Where its out stopped the line last read.
     stop: Option<Stop>,
     /// Parentheses open in the statement's code, psql's count (I96): a `)`
-    /// with none open closes nothing.
+    /// with none open closes nothing. Not the grammar's state: a refused
+    /// statement, its grammar given up, still ends at psql's `;`.
     depth: u32,
 }
 
@@ -764,7 +765,8 @@ impl<'s, T: Tuples> Read<'s, '_, T> {
         }
         // `_` between two digits only, and no identifier running on: `1_`,
         // `0x1F` and `1abc` are refused (`integer_junk`), the non-decimal
-        // integers PG16 reads among them.
+        // integers PG16 reads among them: reading one means converting it to
+        // decimal for its field, a conversion nothing here makes.
         let token = &src[k..e];
         let separated = token.iter().enumerate().all(|(j, &b)| {
             b != b'_'

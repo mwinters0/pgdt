@@ -109,7 +109,9 @@ pub struct RunTuple {
 /// **The end of an `INSERT` run's statement**, handed out after its last
 /// tuple and before the next statement's first: where a restore under
 /// `ON_ERROR_STOP` fails the statement, so where a pass raises a field of it
-/// PostgreSQL refuses (`docs/design/decisions.md`, "D183").
+/// PostgreSQL refuses (`docs/design/decisions.md`, "D183"). Not a mark on
+/// the last tuple: a `;` on a line of its own ends a statement whose last
+/// tuple was handed out before it was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatementEnd {
     /// The line its `;` is on, as psql numbers it (I102) — or, where the
@@ -132,9 +134,8 @@ pub struct StatementEnd {
 /// the run's columns as one `COPY`-text row, so a reader of a block's rows
 /// reads it as it reads a `COPY` row's line, and where each field came from
 /// in the file, which no position in the row says
-/// (`docs/design/roadmap-P8-inserts.md`, "How a tuple reaches the
-/// pipeline"). **Only a written tuple has one**: where its reader said it
-/// reads no row
+/// (`docs/design/decisions.md`, "D209"). **Only a written tuple has one**:
+/// where its reader said it reads no row
 /// ([`ChunkEvents::write_run_rows`](crate::ChunkEvents::write_run_rows)),
 /// a tuple checked and not refused has none, a `\v` in it said by its
 /// statement's end ([`StatementEnd::vertical_tab`]).
@@ -375,7 +376,9 @@ type Named = (Option<String>, String);
 
 /// Whether `line` opens with `prefix`, a run's `INSERT INTO <table>` bytes,
 /// byte for byte: the byte after it ends the identifier, or `INSERT INTO t`
-/// would match a line targeting `t2`.
+/// would match a line targeting `t2`. An empty one, a run's resumed at a
+/// `DEFAULT VALUES` checkpoint, restates nothing, or every line opening with
+/// a space would.
 fn restates(prefix: &[u8], line: &[u8]) -> bool {
     !prefix.is_empty()
         && line.starts_with(prefix)

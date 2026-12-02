@@ -28,8 +28,7 @@
 //! **An `INSERT` run's piece** is the run's lines from a line's start inside
 //! it to a limit, read by a scanner entered there, answering what the run's
 //! serial read answers over its bytes, relative to where it was entered
-//! (`docs/design/roadmap-P8-inserts.md`, "A run is held to the device-bound
-//! target").
+//! (`docs/design/decisions.md`, "D194").
 //!
 //! **A piece is entered** ([`RunEntry`]) in one of three places a line's
 //! start can be in — between statements, between a statement's tuples, or

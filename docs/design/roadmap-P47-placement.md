@@ -1,9 +1,9 @@
 # P47 — A chunk scanned where it was read
 
-**Every reader scans a chunk on the thread that read it.** `8.23` found a
+**Every reader scans a chunk on the thread that read it.** A profile found a
 parallel pass's slow probe windows are the scan's line search reading a chunk
 another cache domain's core wrote, not the work the scan does
-([`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md)), and
+([`threading.md`](threading.md), "What the placement profile read"), and
 every reader hands a chunk from the thread that read it to another to scan
 ([`threading.md`](threading.md), "The life of one chunk"). This phase reads
 that handoff chunk by chunk, then removes it. It owns `KD207`.
@@ -22,9 +22,6 @@ replay, reaching `ByteRangeSource` (D6) where the fix must. Not a patch to the
 mapping pass alone: the interface the fix changes is every reader's, and the
 probe's slow windows are where the cost shows, not the only place it is paid.
 
-**After P8's wrap.** P8 wraps once `M327`'s reading is taken, in a sitting of
-its own; a release between the two carries `KD207`. Not run beside P8, the two
-touching the mapping pass both (`../process.md`, "Two phases in flight").
 
 ## Placement is structural
 
@@ -52,7 +49,7 @@ through it.
 
 **The readings** (`47.2`), each a `runs/` artifact its notes cite:
 
-1. the unconfined baseline, per chunk, where `8.23` read only per window;
+1. the unconfined baseline, per chunk, where the profile read only per window;
 2. an equal-CPU control: six CPUs across two L3s without SMT against six in
    one L3 with it, separating the domain count from the CPU count;
 3. the kernel's cache-aware scheduling off and on (`llc_balancing`), saying
@@ -83,7 +80,9 @@ read to read it again (D157, D163), so a fused task keeps it between them; the
 serial loop scans on the runtime thread, a fused one moving both into one
 blocking task; under `sql` a replay's parse may change thread at any `await`;
 the gzip frontier already keeps its read on one blocking thread (D126), the
-precedent. **`xz-seek`'s shape is ours** though it is vendored from its own
+precedent. **The gate's current sittings** are `runs/measure-20261201T062831/`,
+the unstated row's, and `runs/measure-20261201T202707/`, `cold-hdd-parallel`'s
+and the first stating the margin's judgement. **`xz-seek`'s shape is ours** though it is vendored from its own
 repository (`XZ_SEEK_SOURCE_DIR`): a fix needing a decode on the caller's
 thread or into the caller's buffer changes it there, never `vendor/` in place.
 

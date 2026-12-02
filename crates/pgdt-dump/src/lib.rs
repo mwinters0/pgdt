@@ -44,6 +44,9 @@ pub mod internal {
     /// ([`scan_read`]) does over each span it holds.
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::scan::scan_piece;
+    // `GivenUp` and `Passes` reach a crate above only as values it never
+    // names, and `LineMapping` this crate's `line_growth` example alone: none
+    // is here for another crate's code (`docs/design/decisions.md`, "D106").
     pub use crate::scan::{
         At, BegunStatement, BlockEndings, ChunkCarry, ChunkedRunPiece, Drawing, EnteredStatement,
         FieldFold, GivenUp, LineMapping, Met, Passes, PieceEnd, PieceEntry, PieceScan,

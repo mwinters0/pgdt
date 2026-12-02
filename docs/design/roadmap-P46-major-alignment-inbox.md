@@ -7,7 +7,7 @@ into the spec or discard it as stale, and delete this file. See
 
 ---
 
-## The rule P8's floor states, which every instance below is to be read against
+## The rule the floor states, which every instance below is to be read against
 
 **Fact.** Over a set of majors — every supported one, or those from a declared
 floor — a spelling is refused where every major in the set refuses it, read
@@ -15,18 +15,16 @@ where those that read it give it one meaning, and our shortfall where they
 disagree. The first two clauses are today's handling of a narrowing and of a
 widening ([`roadmap.md`](roadmap.md), "A literal is guaranteed in `*_out`'s
 form and never read past `*_in`'s"); the third is decided case by case today.
-P8's slice `8.8.1` builds the floor as an option on every surface D103's value
-modes have, fixed where a dump is opened, and applies it to an escape string's
-`\v` alone (I97) ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "Which
-statements are read"). The restoring server's settings (`DateStyle`, its zones,
+The floor is an option on every surface D103's value modes have, fixed where a
+dump is opened, and applies to an escape string's `\v` alone (I97)
+([`decisions.md`](decisions.md), "D186"). The restoring server's settings (`DateStyle`, its zones,
 `IntervalStyle`) are read at their most permissive already, the same rule over
 another set.
 
 **Why P46 cares.** It is the shape every instance aligns around, and P46
 decides whether that holds for each one below.
 
-**Origin.** The maintainer's review of 8.2's `\v` entry, 2026-11-22. Contingent
-on `8.8.1` landing the floor as specified.
+**Origin.** The maintainer's review of the `\v` refusal, 2026-11-22.
 
 ---
 
@@ -36,7 +34,7 @@ on `8.8.1` landing the floor as specified.
 
 - **An `oid` with a leading zero** is read in decimal, as v13–v15 read it,
   where v16 on read octal (I66, `KD84`), on a dump of any major.
-- **An escape string's `\v`** is refused as our shortfall (P8's spec, I97).
+- **An escape string's `\v`** is refused as our shortfall (D204, I97).
 - **An `xid`, `xid8` or `cid` field that is not a number in range** is refused
   by v16 on and read by v13–v15 as `strtoul`'s value, `abc` as `0` (I79); pgdt
   keeps these types as their text, so it reads `abc`, a value no major gives.
@@ -82,14 +80,14 @@ refuses, and the manual's table row for each.
 
 **Fact.** A floor selects the majors from it, so a reader restoring on v15,
 for whom `010` is `10`, cannot say so. A range of majors (`13..15`, `17..`)
-says both, a floor being its open-ended case. P8 builds a floor, its only use
-being `\v`'s v17 reading.
+says both, a floor being its open-ended case. The floor built has one use,
+`\v`'s v17 reading.
 
 **Why P46 cares.** `KD84`'s v13–v15 reading is reachable under a range and not
 under a floor; whether the option widens to one is P46's first question. Its
 spelling, `--restoring-major-floor MAJOR` on D186's four surfaces, names what is
-built and moves with any widening: the maintainer's review of `8.8.1`'s, which
-left a range's syntax to P46.
+built and moves with any widening: the maintainer's review of it left a
+range's syntax to P46.
 
 **Origin.** The same review, 2026-11-22; the spelling, 2026-11-24.
 
@@ -98,8 +96,7 @@ left a range's syntax to P46.
 ## A run's kept census and statistics assume every set that reads it reads it alike
 
 **Fact.** Under a floor, a `\v` run's census and statistics are kept as v17
-reads it ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md), "Which statements
-are read"), which no read can contradict because every floor that reads a run
+reads it ([`decisions.md`](decisions.md), "D182"), which no read can contradict because every floor that reads a run
 reads all of it alike: a floor reads a spelling only where every major from it
 agrees, and those from a higher floor are a subset. That holds for floors, and
 for each further instance only while no later major reverts a meaning. **A
@@ -113,8 +110,7 @@ reads differently: one reading, refused under the others; one record per
 reading; or none, re-read for each. Aligning any instance a later major
 reverts raises the same question under a floor.
 
-**Origin.** The maintainer's review of `8.8`'s entry, 2026-11-24. Contingent
-on `8.8` landing the census as specified.
+**Origin.** The maintainer's review of a `\v` run's census, 2026-11-24.
 
 ## One place states a construct's floor, and the scanner writes its row
 
@@ -131,5 +127,5 @@ refused at the plan.
 scanner writes as the floor reads it; a range in place of a floor changes what
 `reading` answers and whether the fingerprint must carry it.
 
-**Origin.** `8.8.1`'s notes, carried at P8's wrap, 2026-12-01. Contingent on
-`MajorFloor` staying the floor's one statement.
+**Origin.** The floor's landing, 2026-12-01. Contingent on `MajorFloor`
+staying the floor's one statement.

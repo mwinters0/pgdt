@@ -65,3 +65,14 @@ committed as `<flag-set>.answers.tsv`. Why: short is measured against the server
 partition's rows are re-routed and an absent chunk holds none, and its root rows its reads leave out; rows in full
 check a projection, not a count. Rejected: the source database's answers; counts alone; the server sorting (2.13
 cannot). Reopens: a shape whose rows outgrow review. Code: `write_answers`. Evidence: TS8, TS10.
+
+### D210 An `INSERT` dump reads identically to its `COPY` dump, but where a restore answers otherwise
+Every generated schema is dumped at every routine major under `--inserts`, `--column-inserts`, `--rows-per-insert` and
+`--on-conflict-do-nothing` (`INSERT_FLAG_SETS`), and each table, a zero-row one included, reads as its `COPY` dump's
+does — batches, statistics, census, counts — but a plain run written through its root in another order and a table
+TimescaleDB answers `SELECT … FROM ONLY` for otherwise than `COPY … TO` (TS5, TS8), held to their restores' answers
+(D130), and a float's `-0` (D205). A reordered partition's refusal and its fitting case are held both; hand-written
+fixtures hold each form past the floor and each refusal. Rejected: the `INSERT` sets generated under a setting making
+the two agree, which no user's `pg_dump` runs with; holding the refusal alone, the fitting case untested. Code:
+`generate_fixtures.py`. Evidence: `every_fixture_run_reads_its_copy_block_s_rows`,
+`every_fixture_run_records_its_rows_as_its_copy_block_does`.

@@ -366,7 +366,7 @@ fn written_bits(sql: &str, bits: BitString) -> (String, Vec<usize>) {
 }
 
 /// **A bit-string constant is assigned as the server assigns it**
-/// (`docs/design/roadmap-P8-inserts.md`, "Which statements are read"): a
+/// (`docs/design/decisions.md`, "D206"): a
 /// column taking one holds `bit_out`'s digits of what `bit_in` reads, and a
 /// digit `bit_in` refuses is a refused field (I73), as is every constant in a
 /// column no cast from `bit` reaches, its spelling written in its place; a

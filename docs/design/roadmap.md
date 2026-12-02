@@ -15,8 +15,7 @@ reused, including a struck phase's.
 
 | Phase | State | Where it is |
 |---|---|---|
-| P1–P7, P9–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P8 — `--inserts` and `--column-inserts` rows | **Complete** | [spec](roadmap-P8-inserts.md); [notes](roadmap-P8-inserts-notes.md) |
+| P1–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P47 — a chunk scanned where it was read | Specified | [spec](roadmap-P47-placement.md) — evidence first |
 | P18 — zstd and lz4 input | Sketched; not grilled | this file, below; [inbox](roadmap-P18-zstd-inbox.md) — carved out of the gzip work |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
@@ -33,7 +32,7 @@ reused, including a struck phase's.
 | P45 — one resolved PostgreSQL type | Sketched; not grilled | this file, below — before P39, which reads a type with no Arrow |
 | P39 — PostgreSQL as a front end | Sketched; not grilled | this file, below; [inbox](roadmap-P39-postgres-extension-inbox.md) |
 | P40 — every reader streams | Sketched; not grilled | this file, below; [inbox](roadmap-P40-every-reader-streams-inbox.md) — the maintainer sets its order |
-| P46 — one reading of what majors read differently | Sketched; not grilled | this file, below; [inbox](roadmap-P46-major-alignment-inbox.md) — after P8, whose `8.8.1` builds the floor it aligns around; the maintainer sets its order |
+| P46 — one reading of what majors read differently | Sketched; not grilled | this file, below; [inbox](roadmap-P46-major-alignment-inbox.md) — the floor it aligns around is built (D186); the maintainer sets its order |
 
 **A row's state is one of `Sketched`, `Specified`, `Current`, `Complete` or
 `Struck`**, and the prose after it is a caption. Two of them are set in the same
@@ -738,23 +737,6 @@ and "I/O, memory and parallelism").
 Note that CSV-format `COPY` blocks are **not** on this list. They are a Future
 item; see below.
 
-## P8 — `--inserts` and `--column-inserts` rows
-
-**Complete.** Specified in [`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
-and what it leaves the next phase is its [notes](roadmap-P8-inserts-notes.md):
-an `INSERT` run read as a `COPY` block is, at every level — recognised by the
-scanner as a block, each tuple transcoded to `COPY` text, its mapping pass held
-to the device-bound target. Its scope, decisions and slices are there.
-
-**Not CSV-format `COPY` blocks** — see "Permanent non-goals" above. This phase
-is `--inserts`, and nothing else that once sat beside it.
-
-**Ahead of the archive phases** because an archive entry holds `INSERT`
-statements too: under `--inserts`, `dumpTableData()` sets no `copyStmt` and
-makes `dumpTableData_insert` the entry's dumper, which writes through the
-archive like any other (`pg_dump.c`). An archive reader of an `--inserts` dump
-needs this phase's row reader, or refuses those entries.
-
 ## P47 — A chunk scanned where it was read
 
 **Specified in [`roadmap-P47-placement.md`](roadmap-P47-placement.md)**: every
@@ -795,8 +777,7 @@ Run first, it lets P41 design per-entry decompression against every codec
 rather than refuse such entries or take this phase's decoders in; and P42's
 `.zst` and `.lz4` directory entries, being whole files, read through them as
 they stand. So this phase's grilling settles its codecs knowing an archive
-entry will drive them as well as a file. Nothing orders it against P8, the two
-sharing no mechanism. After gzip for no reason beyond gzip being the older and
+entry will drive them as well as a file. After gzip for no reason beyond gzip being the older and
 more likely input.
 
 ## P41 — Archive formats: the shared model, and `--format=custom`
@@ -1257,9 +1238,8 @@ facts are in [its inbox](roadmap-P40-every-reader-streams-inbox.md).
 ## P46 — One reading of what majors read differently
 
 **Every spelling two supported majors read differently is read by one rule,
-over a set of majors a reader may narrow.** P8 states the rule and builds the
-set's floor for an escape string's `\v` alone ([`roadmap-P8-inserts.md`](roadmap-P8-inserts.md),
-"Which statements are read"); every other instance was decided on its own, and a
+over a set of majors a reader may narrow.** The set's floor is built for an
+escape string's `\v` alone ([`decisions.md`](decisions.md), "D186"); every other instance was decided on its own, and a
 change of meaning three ways. This phase aligns each — the field inputs, the
 strict check, the manual's "Where PostgreSQL majors differ" — and settles
 whether a floor is the option's whole shape. Sketched to corner-avoidance depth.
@@ -1459,7 +1439,8 @@ which is what makes the difference worth minding at the moment one is found.
   PostgreSQL; field decoding validates UTF-8 and fails loudly on anything else
   (the compatibility matrix,
   [`pg-dump-compatibility.md`](pg-dump-compatibility.md)). Reading one means transcoding every field, or teaching
-  every decoder an encoding, so it is its own work rather than P8's.
+  every decoder an encoding, so it is its own work rather than the `INSERT`
+  reader's.
 
 - **Views read as DataFusion views.** A dump's `CREATE VIEW` registered so
   the view is queried under its name: a PostgreSQL SQL body read by

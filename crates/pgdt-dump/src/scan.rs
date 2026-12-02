@@ -457,6 +457,8 @@ enum Endings {
 impl Endings {
     /// Hold row `rows` of the open block, at `line_offset`, ending as
     /// `ending`, to its block's first row's ending.
+    // An inline hint no count pair has priced, which D108 refuses: priced by
+    // `--count-pair` or removed (`docs/design/decisions.md`, "D108").
     #[inline(always)]
     fn hold(&mut self, ending: RowEnding, rows: u64, line_offset: u64) -> Result<()> {
         match self {
@@ -1108,7 +1110,9 @@ impl Scanner {
     /// else the line's start, to the line's end — the carry's measure, which
     /// the bound and the draw take too (`docs/design/decisions.md`, "D173"),
     /// so a run's longest is a tuple's `(` to the LF of the line ending it,
-    /// and a line longer than any hold where one is ("D140").
+    /// and a line longer than any hold where one is ("D140"). Not a tuple's
+    /// `(` to its LF alone: the line opening it begins earlier — the header
+    /// under `--inserts`, the `\t` under `--rows-per-insert` — and is read whole.
     fn measure_hold(&mut self, offset: u64) {
         let from = self.held.unwrap_or(offset);
         self.measure(from, self.position() - from);
@@ -1259,6 +1263,10 @@ impl Scanner {
     /// `eof` must be true only when `buf` runs to the true end of the file.
     /// Returns `None` when more data is needed (or, at EOF, when the file is
     /// exhausted).
+    ///
+    /// **Its frame is every line's**: a run's piece checks here grow it for a
+    /// `COPY` row's line too, which only moving a run's line out of it wins
+    /// back (`docs/design/decisions.md`, "D108").
     pub fn next_event<'b>(&mut self, buf: &'b [u8], eof: bool) -> Result<Option<Event<'b>>> {
         loop {
             if self.pos >= buf.len() {

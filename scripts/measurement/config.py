@@ -43,7 +43,9 @@ REGISTER_BIN = release.Build().binary(release.STATE / "target")
 #: once the allocator's retention was billed beside the arrangement
 #: (`docs/design/decisions.md`, "D165"), and an `INSERT` run's reader term has
 #: a floor to draw from ("D191"). One allowance with what statistics gather in,
-#: so no figure departs from it to gather them.
+#: so no figure departs from it to gather them. *Rejected:* 512 MB kept as a
+#: small deployment, a carve no reasonable deployment runs; `--memory` stated
+#: on every invocation, the apparatus rule moved into each command.
 REGISTER_MEMORY = "2g"
 
 

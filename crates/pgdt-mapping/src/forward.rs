@@ -527,8 +527,9 @@ pub async fn map_forward(
                     // **The offer, as at `CopyStart`**: the run whole, from
                     // its first line, every one but a TimescaleDB catalog
                     // table's, whose rows this pass records (D133, D199),
-                    // and a run of no statement, which has nothing to cut
-                    // (D174).
+                    // and a run of no statement, which has nothing to cut:
+                    // offered, one its DDL declares nowhere closes as a
+                    // block of no columns, not as no block (D174).
                     let entry = chunk.scanner().run_entry().expect("a run's start opens it");
                     if timescaledb::records_rows(&header) || !entry.opens_statement() {
                         continue;

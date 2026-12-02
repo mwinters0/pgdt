@@ -110,23 +110,26 @@ apparatus" names its L3 groups and rejects pinning a leg to one as apparatus.
   sit in the caches of whichever thread last scanned it, and the next read's
   writes take them back. Secondary beside the chunk itself.
 
-## What 8.23 read
+## What the placement profile read
 
-The reading and its classifier are `runs/p8.23-placement/` (`summary.txt` its
-numbers, `placement.py` the join); the account is
-[`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md), "What
-`8.23` found".
+`pgdt parse` over the warm `control` input as `parallel-scan-throughput`'s
+plain `parse` leg runs it, at `--jobs 1`, `2`, `4` and stating none, each in
+`perf record -k mono --sample-cpu` of user cycles at `ac82d522`, and the same
+runs inside `taskset` on the CPUs sharing one L3: `runs/p8.23-placement/`,
+`summary.txt` its numbers and `placement.py` joining each sample to its probe
+window. A profile is read for proportions; none of it is a figure.
 
 - **A slow probe window is the line search's first pass over its chunks**,
   paying several times its settled cycles a byte while every other frame
   stays put, in windows whose user samples span several L3 domains: at a
-  pass's opening at every width, and after a width change.
+  pass's opening at every width, and after a width change. The stretch runs
+  to dozens of windows, past a span, so skipping a width's first windows does
+  not hide it; and a stated `--jobs 2`, which never changes width, opens slow
+  too.
 - **Confined to one L3 domain's CPUs, none of it appears**, and `--jobs 1`
   reads alike confined or not.
 - **A window's fold is not the cost of a pass at one**: confined, windows at
-  one, fold and all, read at the serial rate
-  ([`roadmap-P8-inserts-notes.md`](roadmap-P8-inserts-notes.md),
-  "What `8.23` refutes"). `KD207` states the placement
+  one, fold and all, read at the serial rate. `KD207` states the placement
   ([`../status/deficiencies.md`](../status/deficiencies.md), `KD207`), and
   the plain warm column's stop by two is attributed to it
   ([`measurements.md`](measurements.md), "What a second scan worker buys, and
@@ -175,8 +178,8 @@ threads.** It is the hypothesis the open checks below test.
   process a preferred L3 domain from its threads' decayed occupancy, epoch
   by epoch and with hysteresis, and migrates its threads toward it in load
   balancing, standing aside where the process's footprint or thread count
-  exceeds what the domain is judged to hold. The kernel the 8.23 reading ran
-  on has it built and enabled. *Unverified*: whether `pgdt` passes its
+  exceeds what the domain is judged to hold. The kernel the placement profile
+  ran on has it built and enabled. *Unverified*: whether `pgdt` passes its
   footprint and thread-count checks, and whether it acted during the
   reading.
 - **Put together, the hypothesis**: the pool's rotation hands one chunk's read

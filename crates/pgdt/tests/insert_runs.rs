@@ -2,7 +2,7 @@
 //! `COPY` block is, saying how its rows are written, each statement a query
 //! does not take as written named by its line in the listing and in
 //! `--json`, and a run's longest hold and checkpoints under `--detail`
-//! (`docs/design/roadmap-P8-inserts.md`, "A run is a block").
+//! (`docs/design/decisions.md`, "D168").
 
 use std::path::Path;
 

@@ -1,7 +1,7 @@
 --
 -- Hand-edited `pg_dump --inserts` output of PostgreSQL 18.6, not a generated
 -- fixture: every table but `readable` opens with a statement past the
--- ceiling of docs/design/roadmap-P8-inserts.md, "Which statements are read"
+-- ceiling of docs/design/decisions.md, "D204"
 -- -- a cast, an operator, a function call, an array constructor,
 -- `INSERT ... SELECT`, `ON CONFLICT DO UPDATE` (its key moved ahead of the
 -- data so the restore holds it), `RETURNING`, a `WITH` -- and goes on with
