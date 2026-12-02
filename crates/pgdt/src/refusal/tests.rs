@@ -157,6 +157,9 @@ fn each_refusal_names_the_flag_its_remedy_is() {
                 holds: 64 << 20,
                 beside: 0,
                 allowance: 512 << 20,
+                holding: pgdt_core::Holding::Line,
+                from: pgdt_core::AllowanceFrom::Stated,
+                least: Some(2 << 30),
             },
             &["`--memory`"],
         ),
@@ -199,6 +202,34 @@ fn each_refusal_names_the_flag_its_remedy_is() {
         for flag in flags {
             assert!(said.contains(flag), "{flag}: {said}");
         }
+    }
+}
+
+/// **A memory refusal spells `--memory` only where the allowance was
+/// stated**: a discovered one is raised where it was found, the memory limit
+/// or the machine's available memory, which its sentence names
+/// (`docs/design/decisions.md`, "D211").
+#[test]
+fn a_memory_refusal_spells_the_flag_only_for_a_stated_allowance() {
+    use pgdt_core::AllowanceFrom;
+    let refused = |from| pgdt_core::Error::LineOutgrowsMemory {
+        offset: 576,
+        needs: 2 << 20,
+        holds: 0,
+        beside: 320 << 20,
+        allowance: 512 << 20,
+        holding: pgdt_core::Holding::Rows { table: Some("public.t".into()) },
+        from,
+        least: Some(1_300_000_000),
+    };
+    let said = spelled(&refused(AllowanceFrom::Stated));
+    assert!(said.ends_with("stated as its allowance (`--memory`)"), "{said}");
+    for (from, source) in [
+        (AllowanceFrom::Limit, "as the memory limit it runs under"),
+        (AllowanceFrom::HalfAvailable, "on the machine, half of it taken as its allowance"),
+    ] {
+        let said = spelled(&refused(from));
+        assert!(said.ends_with(source), "{said}");
     }
 }
 

@@ -181,9 +181,26 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
                 holds: 64 << 20,
                 beside: 0,
                 allowance: 512 << 20,
+                holding: pgdt_core::Holding::Line,
+                from: pgdt_core::AllowanceFrom::Stated,
+                least: Some(2 << 30),
             }),
             Some("`SET pgdump.memory`"),
             Some("`SET pgdump.memory`"),
+        ),
+        (
+            lib(pgdt_core::Error::LineOutgrowsMemory {
+                offset: 4096,
+                needs: 1 << 30,
+                holds: 64 << 20,
+                beside: 0,
+                allowance: 512 << 20,
+                holding: pgdt_core::Holding::Line,
+                from: pgdt_core::AllowanceFrom::Limit,
+                least: Some(2 << 30),
+            }),
+            None,
+            None,
         ),
         (
             lib(pgdt_core::Error::AmbiguousTable {

@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use pgdt_core::Holding;
+
 use crate::internal::MEMORY_RESERVE;
 use crate::source::pool::POOL_DEPTH;
 use crate::test_support::*;
@@ -539,6 +541,106 @@ fn the_floor_takes_off_what_stays_beside_the_line() {
     };
     let estimate = Arrangement::resolve(&half, request).ledger().floor().unwrap();
     assert_eq!(estimate, Floor { holds: GIB - 4 * READER, beside: 3 * READER, allowance: GIB });
+}
+
+/// The requests the refusal's tests carve: a plain reader alone, and under
+/// what the allocator retains and a cache's statistics, a mapped read's line
+/// and its readers' rows, a recommending-nothing source, another drawing
+/// beside it, and a stated count.
+fn refused_requests() -> [ArrangementRequest; 7] {
+    let reader = Some(WorkerMemory::per_worker(READER));
+    let held =
+        ArrangementRequest { retained: 320 << 20, statistics: 7 << 20, ..lowered_request(reader) };
+    [
+        lowered_request(reader),
+        held,
+        ArrangementRequest { line_charge: 96 << 20, reader_charge: 2 << 20, ..held },
+        lowered_request(None),
+        ArrangementRequest { drawn: 100 << 20, ..lowered_request(None) },
+        ArrangementRequest { jobs: Jobs::Stated(8), lines: 64 << 20, ..held },
+        ArrangementRequest { jobs: Jobs::Stated(8), ..lowered_request(reader) },
+    ]
+}
+
+/// **A floor rises with its allowance past its ramp**, every kind of it and
+/// every request a refusal carves again, so the least allowance admitting a
+/// charge there is a boundary a refusal halves its way back to; across the
+/// ramp it falls, never under the ramp's end (`least_admitting`,
+/// `docs/design/decisions.md`, "D211").
+#[test]
+fn a_floor_rises_with_its_allowance() {
+    let kinds = [Allowance::Stated(0), Allowance::HalfAvailable(0)];
+    for request in refused_requests() {
+        for estimate in [false, true] {
+            let request = ArrangementRequest { carve_estimate: estimate, ..request };
+            for kind in &kinds {
+                let uncarved = matches!(kind, Allowance::HalfAvailable(_)) && !estimate;
+                let end = ramp_end(uncarved, request);
+                let holds = |bytes: u64| {
+                    let floor = Arrangement::resolve(&kind.of(bytes), request).ledger().floor();
+                    floor.map_or(0, |floor| floor.holds)
+                };
+                // Finely across the reserve and the margin's crossing, then coarsely.
+                let fine = (0..2048u64).map(|step| step << 18);
+                let coarse = (0..512u64).map(|step| (512 << 20) + (step << 24));
+                let at_end = holds(end);
+                let mut points: Vec<u64> = fine.chain(coarse).chain([end]).collect();
+                points.sort_unstable();
+                let mut last = 0;
+                for bytes in points {
+                    let at = holds(bytes);
+                    let what = format!("{kind:?} {request:?}: {bytes} holds {at}");
+                    match bytes < end {
+                        true => assert!(at >= last || at >= at_end, "{what} under the ramp's end"),
+                        false => assert!(at >= last || bytes == end, "{what} under {last}"),
+                    }
+                    last = at;
+                }
+            }
+        }
+    }
+}
+
+/// **A refusal names where its allowance came from and the least of that
+/// kind whose floor holds its charge**, the run's other holdings fixed: one
+/// byte less is refused, and a charge no `u64` allowance holds names none
+/// (`docs/design/decisions.md`, "D211").
+#[test]
+fn a_refusal_names_the_least_allowance_that_reads_it() {
+    let limit = MemoryLimit { bytes: 512 << 20, read_from: PathBuf::from("memory.max") };
+    for (allowance, from) in [
+        (Allowance::Stated(512 << 20), AllowanceFrom::Stated),
+        (Allowance::Setting(512 << 20), AllowanceFrom::Setting),
+        (Allowance::Limit(limit), AllowanceFrom::Limit),
+        (Allowance::HalfAvailable(512 << 20), AllowanceFrom::HalfAvailable),
+    ] {
+        for request in refused_requests() {
+            let ledger = Arrangement::resolve(&allowance, request).ledger().clone();
+            let floor = ledger.floor().unwrap();
+            let needs = floor.holds + (5 << 20);
+            let refused = ledger.refusal(floor, 4096, needs, Holding::Line);
+            let pgdt_core::Error::LineOutgrowsMemory { from: named, least, .. } = refused else {
+                panic!("{refused:?}");
+            };
+            assert_eq!(named, from);
+            let least = least.expect("an allowance admits it");
+            let holds = |bytes| {
+                let resolved = Arrangement::resolve(&allowance.of(bytes), request);
+                resolved.ledger().floor().unwrap().holds
+            };
+            assert!(holds(least) >= needs, "{allowance:?} {request:?}: {least} admits");
+            assert!(holds(least - 1) < needs, "{allowance:?} {request:?}: {least} is the least");
+            for above in (1..64u64).map(|step| least + (step << 21)) {
+                assert!(holds(above) >= needs, "{allowance:?} {request:?}: {above} admits");
+            }
+            assert!(ledger.check(4096, needs - 5 * (1 << 20), || Holding::Line).is_ok());
+            assert!(ledger.check(4096, needs, || Holding::Line).is_err());
+        }
+        let ledger = Arrangement::resolve(&allowance, refused_requests()[0]).ledger().clone();
+        let floor = ledger.floor().unwrap();
+        let refused = ledger.refusal(floor, 0, u64::MAX, Holding::Line);
+        assert!(matches!(refused, pgdt_core::Error::LineOutgrowsMemory { least: None, .. }));
+    }
 }
 
 /// **Every clone of an arrangement shares its ledger**: one run's.

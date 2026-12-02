@@ -371,6 +371,13 @@ pub(super) fn run_target(
     Some((RunStart { schema, table, offset, line: number, strings }, prefix))
 }
 
+/// The qualified name of the table a line opening `INSERT INTO <table>`
+/// names, `None` for any other line, or one cut before its name ends.
+pub(super) fn opened_table(line: &[u8]) -> Option<String> {
+    let ((schema, table), _) = target(line)?;
+    Some(qualified(schema.as_deref(), &table))
+}
+
 /// A table's schema, where a statement names one, and its name.
 type Named = (Option<String>, String);
 

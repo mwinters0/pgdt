@@ -54,8 +54,9 @@ pub(crate) struct ParallelArgs {
     jobs: Option<usize>,
     // Kept out of the help below: `docs/design/decisions.md`, "I/O, memory
     // and parallelism" and "D84".
-    /// How much memory pgdt may hold resident in total, in bytes — the number
-    /// you would give the container. Left unstated, pgdt reads the
+    /// How much memory pgdt may hold resident in total, in bytes or with a
+    /// binary unit (`512m`, `4g`, `1.5g`) — the number you would give the
+    /// container. Left unstated, pgdt reads the
     /// memory limit it is running under — the smallest cgroup limit that binds
     /// — and uses that; where no limit is set it stays inside half the memory
     /// the machine reports available, or the library's default where that
@@ -580,18 +581,18 @@ fn parse_jobs(text: &str) -> std::result::Result<usize, String> {
     }
 }
 
-/// A `--memory` value: a byte count, and never zero. Zero is not an allowance
-/// a process can run inside at all.
+/// A `--memory` value: a byte count, with an optional binary unit through the
+/// parser `SET pgdump.memory` takes (`pgdt_core::parse_bytes`), and never
+/// zero. Zero is not an allowance a process can run inside at all.
 ///
 /// **Anything at or below `MEMORY_RESERVE` is accepted and carves to a budget
 /// of zero**, which the floors inside the mechanism turn into one reader on the
 /// streaming path — a refusal there would be this crate deciding how small an
 /// allocation may be (`docs/design/decisions.md`, "D83").
 fn parse_memory(text: &str) -> std::result::Result<u64, String> {
-    match text.parse::<u64>() {
-        Ok(0) => Err("a memory allowance of 0 leaves no room to run in".into()),
-        Ok(n) => Ok(n),
-        Err(e) => Err(e.to_string()),
+    match pgdt_core::parse_bytes(text, "--memory")? {
+        0 => Err("a memory allowance of 0 leaves no room to run in".into()),
+        n => Ok(n),
     }
 }
 

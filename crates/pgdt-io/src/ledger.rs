@@ -58,6 +58,8 @@ use std::ops::Bound;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 
+use pgdt_core::{AllowanceFrom, Error, Holding, Result};
+
 mod park;
 
 use self::park::Readers;
@@ -87,13 +89,35 @@ struct Limits {
     floor: Floor,
     /// What parking its readers gives back.
     terms: Terms,
+    /// What its refusals say of the allowance.
+    refusing: Refusing,
+}
+
+/// **What a ledger's refusal says of the allowance it was carved from**:
+/// where it came from, and the least allowance of that kind whose floor holds
+/// a charge — the carve run again with the run's other holdings fixed,
+/// handed in by [`Arrangement::resolve`](crate::Arrangement::resolve), which
+/// owns it (`docs/design/decisions.md`, "D211").
+#[derive(Clone, Default)]
+pub(crate) struct Refusing {
+    pub(crate) from: Option<AllowanceFrom>,
+    pub(crate) least: Option<Arc<dyn Fn(u64) -> Option<u64> + Send + Sync>>,
+}
+
+impl std::fmt::Debug for Refusing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Refusing")
+            .field("from", &self.from)
+            .field("least", &self.least.is_some())
+            .finish()
+    }
 }
 
 /// **The most one line may hold**: what the allowance leaves one reader,
 /// whatever the worker count — the earliest line admitted alone up to it, its
 /// later holders parked, and any line past it refused at once — once what stays beside the line is
 /// off it, and the allowance that was carved from, both of which a refusal
-/// names (`docs/design/decisions.md`, "D161").
+/// names ([`Ledger::refusal`], `docs/design/decisions.md`, "D161").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Floor {
     /// The bytes one line may hold at most.
@@ -104,29 +128,6 @@ pub struct Floor {
     pub beside: u64,
     /// The resident allowance the floor was carved from, in bytes.
     pub allowance: u64,
-}
-
-impl Floor {
-    /// The refusal of a line drawing `needs` bytes held from `offset`, which
-    /// passes this floor.
-    pub fn refusal(&self, offset: u64, needs: u64) -> pgdt_core::Error {
-        pgdt_core::Error::LineOutgrowsMemory {
-            offset,
-            needs,
-            holds: self.holds,
-            beside: self.beside,
-            allowance: self.allowance,
-        }
-    }
-
-    /// The refusal of a line drawing `needs` bytes held from `offset`, where
-    /// they pass this floor.
-    pub fn check(&self, offset: u64, needs: u64) -> pgdt_core::Result<()> {
-        match needs > self.holds {
-            true => Err(self.refusal(offset, needs)),
-            false => Ok(()),
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -170,7 +171,7 @@ pub enum Admission {
     /// drops the line and re-reads it from its start, drawing anew.
     GiveUp,
     /// The charge passes the ledger's [`Floor`], so no wait would admit it:
-    /// its reader fails with [`Floor::refusal`], and what the line held is
+    /// its reader fails with [`Ledger::refusal`], and what the line held is
     /// returned.
     Refused(Floor),
 }
@@ -183,11 +184,36 @@ impl Ledger {
 
     /// A ledger of `capacity` bytes, refusing a line past `floor`, its
     /// readers' parking giving back `terms`, which only
-    /// [`Arrangement::resolve`](crate::Arrangement::resolve) carves.
-    pub(crate) fn limited(capacity: u64, floor: Floor, terms: Terms) -> Self {
+    /// [`Arrangement::resolve`](crate::Arrangement::resolve) carves, its
+    /// refusals saying of the allowance what `refusing` does.
+    pub(crate) fn limited(capacity: u64, floor: Floor, terms: Terms, refusing: Refusing) -> Self {
         let state = Mutex::new(State::default());
-        let limits = Limits { capacity, floor, terms };
+        let limits = Limits { capacity, floor, terms, refusing };
         Self { shared: Some(Arc::new(Shared { limits, state })) }
+    }
+
+    /// **The refusal of a line or run drawing `needs` bytes from `offset`**,
+    /// what it holds being `holding`, past `floor` — its own, which a draw
+    /// refused hands back ([`Admission::Refused`]): the allowance named by
+    /// where it came from, and the least of that kind whose floor holds
+    /// `needs` (`docs/design/decisions.md`, "D161", "D211").
+    pub fn refusal(&self, floor: Floor, offset: u64, needs: u64, holding: Holding) -> Error {
+        let refusing = self.shared.as_ref().map(|shared| &shared.limits.refusing);
+        let from = refusing.and_then(|refusing| refusing.from).unwrap_or(AllowanceFrom::Stated);
+        let least = refusing.and_then(|refusing| refusing.least.as_ref()?(needs));
+        let Floor { holds, beside, allowance } = floor;
+        Error::LineOutgrowsMemory { offset, needs, holds, beside, allowance, holding, from, least }
+    }
+
+    /// [`Self::refusal`] where `needs` passes its floor: what a read over
+    /// mapped blocks holds its dearest line against before it reads a byte.
+    pub fn check(&self, offset: u64, needs: u64, holding: impl FnOnce() -> Holding) -> Result<()> {
+        match self.floor() {
+            Some(floor) if needs > floor.holds => {
+                Err(self.refusal(floor, offset, needs, holding()))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The bytes it may lend, or `None` without limit.
@@ -297,6 +323,11 @@ pub struct Holder {
 }
 
 impl Holder {
+    /// Its ledger's [`Ledger::refusal`] of a draw refused past `floor`.
+    pub fn refusal(&self, floor: Floor, offset: u64, needs: u64, holding: Holding) -> Error {
+        self.ledger.refusal(floor, offset, needs, holding)
+    }
+
     /// **Hold `charge` bytes in all for the line starting at `start`**,
     /// waiting until it is admitted ([`Ledger`]'s order) — the line's whole
     /// charge, never its growth, so a draw no larger than what it holds is

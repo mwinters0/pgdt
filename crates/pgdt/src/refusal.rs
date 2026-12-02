@@ -2,6 +2,7 @@
 //! about which file was read, and closed by `pgdt`'s spelling of the remedy
 //! the library names in its own terms (`docs/design/decisions.md`, "D107").
 
+use pgdt_core::AllowanceFrom;
 use pgdt_io::Origin;
 
 /// Whether a refusal is about **which file was read** — the classification
@@ -135,7 +136,12 @@ pub(crate) fn spelling(err: &pgdt_core::Error) -> Option<String> {
             "`--unrepresentable null`; `--unrepresentable text`".to_string()
         }
         Lib::TestNeedsDeclaredType { .. } => "`--schema-mode typed`".to_string(),
-        Lib::LineOutgrowsMemory { .. } => "`--memory`".to_string(),
+        // Where the allowance was stated; a discovered one is raised where it
+        // was found, which the sentence names (`docs/design/decisions.md`,
+        // "D211").
+        Lib::LineOutgrowsMemory {
+            from: AllowanceFrom::Stated | AllowanceFrom::Setting, ..
+        } => "`--memory`".to_string(),
         Lib::PartitionThroughRoot { inheritance_only: true, .. } => {
             "`--inheritance descendants`".to_string()
         }
@@ -151,6 +157,10 @@ pub(crate) fn spelling(err: &pgdt_core::Error) -> Option<String> {
         // remedy that is the user's own act, or one the sentence states
         // beside the request it refuses.
         Lib::CachedBlockChanged { path: None, .. }
+        | Lib::LineOutgrowsMemory {
+            from: AllowanceFrom::Limit | AllowanceFrom::HalfAvailable,
+            ..
+        }
         | Lib::Io(_)
         | Lib::File { .. }
         | Lib::Join(_)

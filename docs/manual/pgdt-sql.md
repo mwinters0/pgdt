@@ -284,7 +284,10 @@ the allowance instead ([below](#scan-settings)). A query whose longest line
 one reader could not hold under that allowance — once the attached dumps'
 statistics, the budgets and longest lines of the queries still running and
 the allocator's 320 MiB are set aside, though not the `--memory-limit` — is refused before it reads, naming
-where the line starts, the bytes it needs and what was set aside.
+where the line starts, or the `INSERT` statements whose rows each reader holds,
+what it needs and what was set aside, and ending in the least allowance that
+reads it: `SET pgdump.memory` where one was stated, and otherwise the memory
+limit, or the memory available, that it would take.
 
 **A query reading long lines through fewer readers than `target_partitions`
 can hold more than that allowance**: DataFusion's repartitioning above the scan
@@ -300,7 +303,7 @@ like DataFusion's own — in the REPL, by `-c`, or in an `--rc` file — and
 listed by `SHOW ALL`:
 
 ```sql
-SET pgdump.memory = 4294967296;
+SET pgdump.memory = '4g';
 ```
 
 | Setting | As `pgdt`'s |
@@ -309,7 +312,9 @@ SET pgdump.memory = 4294967296;
 | `pgdump.chunk_size` | [`--chunk-size`](dump-inspection.md#--chunk-size-you-almost-certainly-do-not-need-it): bytes a scan asks of the dump per read. |
 | `pgdump.dynamic_filter_rows` | None, `pgdt query` having no join or sort above it: `true` or `false`, whether a scan drops each row a join's other side, an `ORDER BY … LIMIT`'s rows so far or an ungrouped `MIN`/`MAX` has ruled out before decoding it. Off by default. |
 
-The first two are whole numbers of bytes. **A setting binds the queries
+The first two are byte counts: `pgdump.chunk_size` a whole number of bytes,
+and `pgdump.memory` a number with an optional binary unit as `pgdt --memory`
+takes one (`'512m'`, `'1.5g'`). **A setting binds the queries
 planned after it**: a query already running keeps the memory it was given. `SET
 pgdump.memory = 0` returns to the limit found, as `SET
 datafusion.execution.target_partitions = 0` returns to the machine's cores;

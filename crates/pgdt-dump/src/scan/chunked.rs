@@ -15,14 +15,14 @@ use bytes::Bytes;
 use self::line::CarriedLine;
 pub use self::line::LineMapping;
 pub use self::piece::{ChunkedRunPiece, RunChunk, RunPieceEvents};
-use super::run::INSERT_INTO;
+use super::run::{INSERT_INTO, opened_table};
 use super::{
     EndingScan, Event, Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RowEnding, RunLine, RunRow,
     Scanner, Unwritten,
 };
 use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
-use pgdt_core::{Error, LINE_BOUND, Result};
+use pgdt_core::{Error, Holding, LINE_BOUND, Result};
 use pgdt_io::{
     Admission, ByteRangeSource, Extent, Holder, Parallelism, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
     WaitPolicy, internal::memory_budget_display,
@@ -497,23 +497,24 @@ pub async fn draw_absorbing(
         (held, carry.holding_from(read_pos, chunk, eof, fold))
     };
     let rows = carry.writes_rows().then(|| line_rows(carry.line.outgrows()));
-    let Some(charge) = absorbing_charge(held, rows, excess, charged) else {
+    let Some(drawn) = absorbing_charge(held, rows, excess, charged) else {
         holder.release();
         return Ok(());
     };
     debug_assert!(excess.is_none_or(|excess| excess.offset == start), "a row's excess at its `(`");
+    let charge = drawn.at(start, carry);
     let len = chunk.len();
-    if admitted(holder, start, charge, chunk).await? == Admission::GiveUp {
+    if admitted(holder, &charge, chunk).await? == Admission::GiveUp {
         // Holding nothing past its chunk, it has nothing to give up.
         if held == 0 {
-            while admitted(holder, start, charge, chunk).await? == Admission::GiveUp {}
+            while admitted(holder, &charge, chunk).await? == Admission::GiveUp {}
             if chunk.len() < len {
                 *chunk = source.read_range(read_pos, len).await?;
             }
             return Ok(());
         }
         let given = carry.give_up();
-        while admitted(holder, start, charge, chunk).await? == Admission::GiveUp {}
+        while admitted(holder, &charge, chunk).await? == Admission::GiveUp {}
         let range = given.range(read_pos);
         let step = carry.line.outgrows().max(1) as u64;
         let mut at = range.start;
@@ -541,15 +542,43 @@ fn absorbing_charge(
     rows: Option<u64>,
     excess: Option<Excess>,
     charged: impl Fn(u64) -> u64,
-) -> Option<u64> {
+) -> Option<Drawn> {
     let line = match held {
         0 => 0,
         held => held_charge(held, rows.is_some(), &charged),
     };
-    let charge = line
-        .max(rows.map_or(0, &charged))
-        .saturating_add(excess.map_or(0, |excess| charged(excess.bytes)));
-    (charge > 0).then_some(charge)
+    let rows = rows.map_or(0, &charged);
+    let charge = line.max(rows).saturating_add(excess.map_or(0, |excess| charged(excess.bytes)));
+    (charge > 0).then_some(Drawn { charge, rows: rows > line })
+}
+
+/// **A charge [`absorbing_charge`] answers**, and whether a run's rows set
+/// it rather than a line: what its refusal says it could not hold.
+#[derive(Debug, Clone, Copy)]
+struct Drawn {
+    charge: u64,
+    rows: bool,
+}
+
+impl Drawn {
+    /// This charge, drawn for what `carry` holds from `start`: a run's
+    /// statements named by the table its opening line names, where the
+    /// carry holds that line, and by the scanner's run otherwise
+    /// ([`Error::in_run_of`]).
+    fn at(self, start: u64, carry: &ChunkCarry) -> Charge {
+        let holding = match self.rows {
+            false => Holding::Line,
+            true => Holding::Rows { table: carry.opened_table() },
+        };
+        Charge { start, charge: self.charge, holding }
+    }
+}
+
+/// What a holder draws for: the line or run at `start`, and what it holds.
+struct Charge {
+    start: u64,
+    charge: u64,
+    holding: Holding,
 }
 
 /// **The rows a line within a `chunk` writes of an `INSERT` run**, at most
@@ -560,24 +589,22 @@ pub fn line_rows(chunk: usize) -> u64 {
     (chunk as u64).saturating_mul(RUN_ROW_FACTOR)
 }
 
-/// `holder`'s draw of `charge` for the line at `start`, `chunk` dropped
-/// where it waits, or its refusal where it passes the ledger's floor.
-async fn admitted(
-    holder: &mut Holder,
-    start: u64,
-    charge: u64,
-    chunk: &mut Bytes,
-) -> Result<Admission> {
-    let mut draw = std::pin::pin!(holder.draw(start, charge));
-    let admission = match futures::poll!(draw.as_mut()) {
-        Poll::Ready(admission) => admission,
-        Poll::Pending => {
-            *chunk = Bytes::new();
-            draw.await
+/// `holder`'s draw of `charge`, `chunk` dropped where it waits, or its
+/// refusal where it passes the ledger's floor.
+async fn admitted(holder: &mut Holder, charge: &Charge, chunk: &mut Bytes) -> Result<Admission> {
+    let Charge { start, charge, ref holding } = *charge;
+    let admission = {
+        let mut draw = std::pin::pin!(holder.draw(start, charge));
+        match futures::poll!(draw.as_mut()) {
+            Poll::Ready(admission) => admission,
+            Poll::Pending => {
+                *chunk = Bytes::new();
+                draw.await
+            }
         }
     };
     match admission {
-        Admission::Refused(floor) => Err(floor.refusal(start, charge)),
+        Admission::Refused(floor) => Err(holder.refusal(floor, start, charge, holding.clone())),
         admission => Ok(admission),
     }
 }
@@ -629,6 +656,17 @@ impl ChunkCarry {
             RunLine::No => false,
             RunLine::Run => true,
             RunLine::Opens => self.carried_line().starts_with(INSERT_INTO),
+        }
+    }
+
+    /// **The table the run opening line it carries names**, where it carries
+    /// one whole enough to read the name off: what a refusal of the rows
+    /// that line's statement writes names, its scanner standing outside the
+    /// run it opens.
+    fn opened_table(&self) -> Option<String> {
+        match self.run_line {
+            RunLine::Opens => opened_table(self.carried_line()),
+            RunLine::No | RunLine::Run => None,
         }
     }
 
@@ -1261,7 +1299,9 @@ impl ChunkedScanner {
             // As `feed` reads the end, but before `read_pos` moves past it.
             let eof = self.end.is_some_and(|end| self.read_pos + bytes.len() as u64 >= end);
             let (carry, at, excess) = (&mut self.carry, self.read_pos, self.scanner.run_drawn());
-            draw_absorbing(carry, drawing, source, at, &mut bytes, eof, fold, excess).await?;
+            draw_absorbing(carry, drawing, source, at, &mut bytes, eof, fold, excess)
+                .await
+                .map_err(|e| e.in_run_of(|| self.scanner.run_table()))?;
         }
         Ok(bytes)
     }

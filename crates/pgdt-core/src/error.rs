@@ -2,6 +2,10 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error as ThisError;
 
+mod memory;
+
+pub use self::memory::{AllowanceFrom, Holding};
+
 /// A dependency's error, carried opaquely: the library's failures are its own
 /// vocabulary, so no variant names a dependency's type, and a caller wanting
 /// the cause downcasts it (`docs/design/decisions.md`, "D74").
@@ -70,22 +74,47 @@ pub enum Error {
     /// [`Error::in_copy_of`]). An invalid dump, never a matter of memory.
     #[error("{}", too_long(*offset, table.as_ref(), *bound))]
     LineTooLong { offset: u64, table: Option<LineOf>, bound: usize },
-    /// **A line one reader could not hold**: its charge passes what the
-    /// allowance leaves one reader, whatever the worker count, so no wait
-    /// and no other line giving its room up would admit it
+    /// **A line, or a run's rows, one reader could not hold**: its charge
+    /// passes what the allowance leaves one reader, whatever the worker
+    /// count, so no wait and no other line giving its room up would admit it
     /// (`pgdt_io::Floor`, `docs/design/decisions.md`, "D161"). Raised by a
-    /// reader's draw on its run's ledger, `offset` where what it holds of
-    /// the line begins — the line, or the field of a streamed row it holds
-    /// whole — and by a read over mapped blocks before it reads a byte,
-    /// `offset` the start of the longest line its blocks hold. `beside` is
-    /// what came off `holds` as staying beside the line: the statistics the
-    /// run keeps, other live scans' line charges and what the allocator
-    /// retains.
+    /// reader's draw on its run's ledger, `offset` where what it holds
+    /// begins — the line, the field of a streamed row it holds whole, or the
+    /// `INSERT` statement whose rows it draws for ([`Holding`]) — and by a
+    /// read over mapped blocks before it reads a byte, `offset` where its
+    /// dearest line or run is. `beside` is what came off `holds` as staying
+    /// beside the line: the statistics the run keeps, other live scans' line
+    /// charges and what the allocator retains.
+    ///
+    /// **It ends in the least allowance that reads it**, `least`, carved as
+    /// this one was with the run's other holdings fixed, `None` where none
+    /// does; worded by where the allowance came from, `from`, which a front
+    /// end reads to spell a remedy only where the allowance was stated
+    /// (`docs/design/decisions.md`, "D211").
     #[error(
-        "the line at offset {offset} needs {needs} byte(s) held, and one reader is left {holds} of an allowance of {allowance} resident byte(s){} — read it under a larger allowance",
-        held_beside(*.beside)
+        "{}",
+        memory::Outgrows {
+            offset: *offset,
+            needs: *needs,
+            holds: *holds,
+            beside: *beside,
+            allowance: *allowance,
+            holding,
+            from: *from,
+            least: *least,
+        }
+        .sentence()
     )]
-    LineOutgrowsMemory { offset: u64, needs: u64, holds: u64, beside: u64, allowance: u64 },
+    LineOutgrowsMemory {
+        offset: u64,
+        needs: u64,
+        holds: u64,
+        beside: u64,
+        allowance: u64,
+        holding: Holding,
+        from: AllowanceFrom,
+        least: Option<u64>,
+    },
     #[error("scan cancelled at byte {scanned_through}")]
     ScanCancelled { scanned_through: u64 },
     #[error("value is not valid UTF-8 (valid up to byte {valid_up_to})")]
@@ -665,17 +694,6 @@ fn too_long(offset: u64, of: Option<&LineOf>, bound: usize) -> String {
     )
 }
 
-/// [`Error::LineOutgrowsMemory`]'s clause naming what came off one reader's
-/// share as staying beside the line, where anything did.
-fn held_beside(beside: u64) -> String {
-    match beside {
-        0 => String::new(),
-        n => format!(
-            ", once the {n} byte(s) of statistics, other scans' lines and the allocator's retention held beside it come off"
-        ),
-    }
-}
-
 /// [`Error::CachedBlockChanged`]'s sentence: the cache named where there is
 /// one, with the remedy on it, and the map alone where there is not.
 fn cached_block_changed(path: Option<&Path>, header_offset: u64) -> String {
@@ -710,6 +728,37 @@ impl Error {
         match self {
             Error::LineTooLong { offset, table: None, bound } => {
                 Error::LineTooLong { offset, table: Some(LineOf::Copy(table())), bound }
+            }
+            other => other,
+        }
+    }
+
+    /// This error, a [`Error::LineOutgrowsMemory`] refusing the rows of a
+    /// run its reader knew no table of, naming `table`, the table of the run
+    /// it reads, where that is known; any other error as it is.
+    pub fn in_run_of(self, table: impl FnOnce() -> Option<String>) -> Self {
+        match self {
+            Error::LineOutgrowsMemory {
+                holding: Holding::Rows { table: None },
+                offset,
+                needs,
+                holds,
+                beside,
+                allowance,
+                from,
+                least,
+            } => {
+                let holding = Holding::Rows { table: table() };
+                Error::LineOutgrowsMemory {
+                    offset,
+                    needs,
+                    holds,
+                    beside,
+                    allowance,
+                    holding,
+                    from,
+                    least,
+                }
             }
             other => other,
         }

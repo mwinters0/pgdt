@@ -818,7 +818,9 @@ much memory the process may hold.
 
 **`--memory <bytes>` is how much memory pgdt may hold resident — the number you
 would give the container. Left unstated, pgdt reads the memory limit it is
-actually running under.** A number you type replaces what was discovered and is
+actually running under.** It takes a binary unit after the number — `512m`,
+`4g` and `1.5g` are 512 MiB, 4 GiB and 1.5 GiB, as are `512MiB` and `4GB` —
+and a bare number is bytes. A number you type replaces what was discovered and is
 carved up in exactly the same way, so the two are one setting reached two ways:
 
 - **384 MiB comes off the top** for everything a buffer budget does not cover:
@@ -855,6 +857,16 @@ about 243 MiB at most: 640 MiB is left after the reserve, and the margin and
 the allocator's 320 MiB leave less than that. A stated allowance is not a
 promise of extra room: it is the same carve, which is what makes it a number
 an operator can size a container from.
+
+**A run refused for memory says what would read it.** A line, or the rows an
+`INSERT` run's statements write, that one reader cannot hold under the
+allowance stops the run — a `query` before it reads a byte, a `parse` where it
+reaches them — naming where they start, the statements by their table: a dump
+written with `pg_dump --inserts` needs more memory than its `COPY` form, every
+reader of a run holding the rows a line writes. The message ends in the least
+allowance that reads it, rounded up, every other holding as it was: the
+`--memory` to state where you stated one, and otherwise the memory limit, or the
+memory available on the machine, that it would take.
 
 The one place the read-buffer budget bites is compressed input — an `.xz`
 file, or a gzip file once its index is built, whose units are its blocks here;

@@ -3,8 +3,11 @@
 //! pass runs under — the one rule `pgdt` and the DataFusion provider both call.
 
 use std::path::Path;
+use std::sync::Arc;
 
-use crate::ledger::{Floor, Ledger, Terms};
+use pgdt_core::AllowanceFrom;
+
+use crate::ledger::{Floor, Ledger, Refusing, Terms};
 use crate::memory::{
     DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, MemoryLimit, available_memory_in,
     discover_memory_limit_in, margin_allowance, margin_room,
@@ -57,6 +60,30 @@ impl Allowance {
             Self::Stated(bytes) | Self::Setting(bytes) | Self::HalfAvailable(bytes) => Some(*bytes),
             Self::Limit(limit) => Some(limit.bytes),
             Self::NoneFound => None,
+        }
+    }
+
+    /// Where it came from, as a refusal names it, or `None` where nothing
+    /// was found.
+    pub fn provenance(&self) -> Option<AllowanceFrom> {
+        match self {
+            Self::Stated(_) => Some(AllowanceFrom::Stated),
+            Self::Setting(_) => Some(AllowanceFrom::Setting),
+            Self::Limit(_) => Some(AllowanceFrom::Limit),
+            Self::HalfAvailable(_) => Some(AllowanceFrom::HalfAvailable),
+            Self::NoneFound => None,
+        }
+    }
+
+    /// The same kind of allowance, of `bytes`: what a refusal carves again to
+    /// find the least that admits a charge.
+    fn of(&self, bytes: u64) -> Self {
+        match self {
+            Self::Stated(_) => Self::Stated(bytes),
+            Self::Setting(_) => Self::Setting(bytes),
+            Self::Limit(limit) => Self::Limit(MemoryLimit { bytes, ..limit.clone() }),
+            Self::HalfAvailable(_) => Self::HalfAvailable(bytes),
+            Self::NoneFound => Self::NoneFound,
         }
     }
 }
@@ -375,7 +402,11 @@ impl Arrangement {
                 // less what its batch keeps (`Holder::park`, "D163").
                 let batch = worker_memory.map_or(0, |memory| span.derived(memory, parallelism));
                 let terms = Terms::of(parallelism, worker_memory, batch);
-                let ledger = Ledger::limited(room, floor, terms);
+                let refusing = Refusing {
+                    from: allowance.provenance(),
+                    least: Some(least_admitting(allowance.clone(), request)),
+                };
+                let ledger = Ledger::limited(room, floor, terms, refusing);
                 ledger.draw_statistics(held);
                 ledger
             }
@@ -472,6 +503,66 @@ fn one_reader_leaves(
     };
     let (_, one) = Parallelism::fit(1, memory, cap.saturating_sub(drawn), None, 0, span);
     cap.max(margin_allowance(allowance)).saturating_sub(drawn).saturating_sub(one)
+}
+
+/// **The least allowance of `allowance`'s kind from which every larger one's
+/// floor holds a charge**, `request` carved again at each candidate with
+/// nothing else moved, or `None` where no allowance a `u64` counts does: what
+/// a refusal ends in (`docs/design/decisions.md`, "D211").
+///
+/// **The floor rises with the allowance but across one ramp**
+/// (`a_floor_rises_with_its_allowance`): from where the cap opens until it
+/// holds one reader's whole budget, that budget grows byte for byte with the
+/// cap while the margin's ceiling the floor is read off grows slower, so the
+/// floor falls. A charge the ramp's end admits is admitted from the least
+/// allowance below it that does, the floor never falling under the end's
+/// across the ramp; one it does not, only past it. Either side is a rising
+/// floor, halved back to from a doubling.
+fn least_admitting(
+    allowance: Allowance,
+    request: ArrangementRequest,
+) -> Arc<dyn Fn(u64) -> Option<u64> + Send + Sync> {
+    let uncarved = matches!(allowance, Allowance::HalfAvailable(_)) && !request.carve_estimate;
+    let ramp_end = ramp_end(uncarved, request);
+    Arc::new(move |needs| {
+        let admits = |bytes: u64| {
+            let floor = Arrangement::resolve(&allowance.of(bytes), request).ledger().floor();
+            floor.is_some_and(|floor| floor.holds >= needs)
+        };
+        let mut refused = allowance.bytes()?;
+        if refused < ramp_end && !admits(ramp_end) {
+            refused = ramp_end;
+        }
+        if admits(refused) {
+            return Some(refused);
+        }
+        let mut admitted = match refused < ramp_end {
+            true => ramp_end,
+            false => refused.max(1),
+        };
+        while !admits(admitted) {
+            refused = admitted;
+            admitted = admitted.checked_mul(2)?;
+        }
+        while admitted - refused > 1 {
+            let mid = refused + (admitted - refused) / 2;
+            match admits(mid) {
+                true => admitted = mid,
+                false => refused = mid,
+            }
+        }
+        Some(admitted)
+    })
+}
+
+/// **Where the floor's ramp ends**: the allowance whose cap, less what others
+/// drew, holds the budget one reader of `request`'s source is carved at any
+/// cap ([`least_admitting`], [`one_reader_leaves`]).
+fn ramp_end(uncarved: bool, request: ArrangementRequest) -> u64 {
+    let ArrangementRequest { worker_memory, drawn, span, .. } = request;
+    let (_, one) = Parallelism::fit(1, worker_memory, u64::MAX / 4, None, 0, span);
+    let opens = if uncarved { 0 } else { MEMORY_RESERVE };
+    opens.saturating_add(drawn).saturating_add(one)
 }
 
 /// The arrangement under an estimate rather than an allowance: `cap` bounds

@@ -169,13 +169,22 @@ async fn a_parse_holding_a_field_past_its_floor_is_refused_for_memory() {
     let (data, cancel) = (&StatisticsRequest::DATA, CancellationToken::new());
     let arrangement = floored(floor);
     let refused = map_file(opened, read, &arrangement, default, data, &cancel).await.unwrap_err();
-    let pgdt_core::Error::LineOutgrowsMemory { offset, needs, holds, beside, allowance } = refused
+    let pgdt_core::Error::LineOutgrowsMemory {
+        offset,
+        needs,
+        holds,
+        beside,
+        allowance,
+        holding,
+        ..
+    } = refused
     else {
         panic!("not refused for memory: {refused}");
     };
     assert_eq!(offset, before.len() as u64, "where the field starts");
     assert!(needs > floor && needs <= long.len() as u64 + 1, "{needs}");
     assert_eq!((holds, beside, allowance), (floor, 0, 1 << 30));
+    assert_eq!(holding, pgdt_core::Holding::Line, "a `COPY` row's field");
 
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
     let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
@@ -190,6 +199,44 @@ async fn a_parse_holding_a_field_past_its_floor_is_refused_for_memory() {
     let under = floored(1);
     let run = map_file(opened, read, &under, default, metadata, &cancel).await.unwrap();
     assert_eq!(run.index.blocks().map(|block| block.record.row_count).sum::<u64>(), 3);
+}
+
+/// **A parse reading an `INSERT` run's rows one reader cannot hold is
+/// refused for memory at the run's opening line** (`docs/design/decisions.md`,
+/// "D161", "D191"), naming the statements' table and the least allowance
+/// whose floor holds them, where its scanner stood outside the run: at a
+/// floor of the rows' term it reads every row.
+#[tokio::test]
+async fn a_parse_reading_a_run_past_its_floor_is_refused_naming_its_statements() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("run.sql");
+    let ddl = "CREATE TABLE public.t (\n    a integer\n);\n\n";
+    std::fs::write(&dump, format!("{ddl}INSERT INTO public.t VALUES (1);\n\n")).unwrap();
+    let (chunk, default) = (64, PostgresInvalidValues::Default);
+    let term = pgdt_dump::internal::line_rows(chunk);
+    let metadata = &StatisticsRequest::METADATA;
+    let read = ReadOptions::default().with_chunk_size(chunk);
+    let cancel = CancellationToken::new();
+    let parse = |arrangement: Arrangement| {
+        let (dump, cancel) = (dump.clone(), cancel.clone());
+        async move {
+            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+            map_file(opened, read, &arrangement, default, metadata, &cancel).await
+        }
+    };
+    let run = parse(floored(term)).await.unwrap();
+    assert_eq!(run.index.blocks().map(|block| block.record.row_count).sum::<u64>(), 1);
+
+    let refused = parse(floored(term - 1)).await.unwrap_err();
+    let message = refused.to_string();
+    let pgdt_core::Error::LineOutgrowsMemory { offset, needs, holding, least, .. } = refused else {
+        panic!("not refused for memory: {refused}");
+    };
+    assert_eq!((offset, needs), (ddl.len() as u64, term), "at the run's opening line");
+    assert_eq!(holding, pgdt_core::Holding::Rows { table: Some("public.t".into()) });
+    assert!(least.is_some_and(|least| least > 1 << 30), "{least:?}");
+    assert!(message.contains("`INSERT INTO public.t` statements from offset"), "{message}");
 }
 
 /// A plain file stating that each of its workers holds [`PARKED_TERM`]

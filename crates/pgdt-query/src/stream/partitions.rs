@@ -21,7 +21,7 @@ use super::merge;
 use super::note::PlanNote;
 use super::replay::dynamic::{Cut, DynamicBlock, DynamicFilter, DynamicRead, RowEvaluation};
 use super::replay::partition::cut_blocks;
-use super::replay::plan::{PlannedReplay, ReplayPlan, held_line, plan_replay};
+use super::replay::plan::{HeldLine, PlannedReplay, ReplayPlan, held_line, plan_replay};
 use super::replay::replay;
 use super::replay::segment::Segment;
 use super::resume::{ResumeToken, query_fingerprint};
@@ -148,14 +148,14 @@ impl TablePartitions {
             query_options,
             arrangement.parallelism(),
         )?;
-        if let Some(floor) = arrangement.ledger().floor() {
+        if arrangement.ledger().floor().is_some() {
             let database = plan.database.as_deref();
             let chunk = plan.read.chunk();
             let metadata = plan.metadata.as_deref();
             let held =
                 held_line(&plan.blocks, blocks, &plan.query_options, metadata, database, chunk);
-            if let Some((offset, charge)) = held {
-                floor.check(offset, charge)?;
+            if let Some(HeldLine { offset, charge, holding }) = held {
+                arrangement.ledger().check(offset, charge, || holding)?;
             }
         }
         let resolved = plan.schema.clone();

@@ -1,0 +1,68 @@
+use super::*;
+
+const MIB: u64 = 1 << 20;
+const GIB: u64 = 1 << 30;
+
+/// **Every unit is binary whatever it is spelled, a fraction is taken under
+/// one and rounded down, and anything else is refused naming what was
+/// stated**: a bare number is bytes, and zero is handed back for its caller
+/// to read.
+#[test]
+fn an_amount_parses_in_binary_units() {
+    for (text, bytes) in [
+        ("536870912", 512 * MIB),
+        ("0", 0),
+        ("512m", 512 * MIB),
+        ("512MB", 512 * MIB),
+        ("512 MiB", 512 * MIB),
+        (" 2g ", 2 * GIB),
+        ("2GiB", 2 * GIB),
+        ("1.5g", GIB + GIB / 2),
+        ("1.3G", 1_395_864_371),
+        ("64k", 64 << 10),
+        ("1t", 1 << 40),
+        ("10b", 10),
+    ] {
+        assert_eq!(parse_bytes(text, "--memory"), Ok(bytes), "{text}");
+    }
+    for text in ["", "g", "-1", "1.5", "1.5b", "1.g", ".5g", "1.2.3g", "4x", "1e9", "0x10"] {
+        let refused = parse_bytes(text, "--memory").unwrap_err();
+        assert!(refused.starts_with("--memory is a"), "{text}: {refused}");
+        assert!(refused.ends_with(&format!("`{text}`")), "{text}: {refused}");
+    }
+    let refused = parse_bytes("16777216t", "--memory").unwrap_err();
+    assert!(refused.contains("more bytes than this platform counts"), "{refused}");
+}
+
+/// **What a refusal prints of an amount reads back as at least that
+/// amount**: the least that suffices, printed rounded up, parses to no less
+/// than it, under every unit.
+#[test]
+fn an_amount_printed_at_least_parses_back_to_at_least_it() {
+    for bytes in
+        [1, 1023, 1024, 1025, 999 * MIB + 1, 1023 * MIB + 1, GIB + 1, 5 * GIB / 3, u64::MAX / 3]
+    {
+        let printed = at_least(bytes);
+        let back = parse_bytes(&printed, "printed").unwrap();
+        assert!(back >= bytes, "{bytes} printed as {printed} reads back as {back}");
+    }
+}
+
+/// **The largest unit keeping an amount at least 1, an explanation's to
+/// three figures rounded to nearest and the least that suffices to two
+/// rounded up**, a whole value printed without a fraction.
+#[test]
+fn an_amount_prints_in_its_largest_unit() {
+    for (bytes, nearest_is, at_least_is) in [
+        (576, "576 B", "576 B"),
+        (2 * MIB, "2 MiB", "2 MiB"),
+        (512 * MIB, "512 MiB", "520 MiB"),
+        (GIB + GIB / 4, "1.25 GiB", "1.3 GiB"),
+        (GIB + GIB / 2, "1.5 GiB", "1.5 GiB"),
+        (2 * MIB + 1, "2 MiB", "2.1 MiB"),
+        (1023 * MIB + MIB / 2, "1020 MiB", "1100 MiB"),
+        (10 * MIB - 1, "10 MiB", "10 MiB"),
+    ] {
+        assert_eq!((nearest(bytes).as_str(), at_least(bytes).as_str()), (nearest_is, at_least_is));
+    }
+}

@@ -4,6 +4,7 @@
 //! parse (`docs/design/decisions.md`, "D107").
 
 use datafusion_pgdump::{MappingPass, Refusal, Spelling};
+use pgdt_core::AllowanceFrom;
 use pgdt_model::TableName;
 
 /// Which of the shell's two grammars a dump was registered in, and so which
@@ -94,8 +95,14 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
         Lib::TestNeedsDeclaredType { .. } => {
             ("`--source` without `:strings`", "`'pgdump.schema_mode' 'typed'`".to_string())
         }
-        // A session's setting, whichever grammar registered the dump.
-        Lib::LineOutgrowsMemory { .. } => return Some("`SET pgdump.memory`".to_string()),
+        // A session's setting, whichever grammar registered the dump, where
+        // the allowance was stated: a discovered one is raised where it was
+        // found, which the sentence names (`docs/design/decisions.md`, "D211").
+        Lib::LineOutgrowsMemory {
+            from: AllowanceFrom::Stated | AllowanceFrom::Setting, ..
+        } => {
+            return Some("`SET pgdump.memory`".to_string());
+        }
         Lib::PartitionThroughRoot { inheritance_only: true, .. } => {
             ("`:inheritance=descendants`", "`'pgdump.inheritance' 'descendants'`".to_string())
         }
@@ -122,6 +129,10 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
         Lib::CacheUnusable { .. }
         | Lib::CachedBlockChanged { path: None, .. }
         | Lib::CacheDisabled { .. }
+        | Lib::LineOutgrowsMemory {
+            from: AllowanceFrom::Limit | AllowanceFrom::HalfAvailable,
+            ..
+        }
         | Lib::Io(_)
         | Lib::File { .. }
         | Lib::Join(_)

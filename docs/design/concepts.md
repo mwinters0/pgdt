@@ -77,6 +77,9 @@ partition advice a source gives and the cut
   and carving the ledger a run's held lines draw from (D157) and the readers
   its lines and statistics past the room park (D163); the partition advice and the cut read a worker's
   cost, and nothing in sizing reads them.
+- **pgdt-core** — `amount.rs`: a byte amount as a user writes and reads one,
+  the one parser `--memory` and `SET pgdump.memory` share and the units a
+  refusal prints, in the crate below both front ends and the provider (D211).
 - **datafusion-pgdump** — `budget.rs`: the one allowance every scan a session
   runs draws from, and what the session holds against it, the retention its
   binary states for its allocator among it (D165).
@@ -100,8 +103,9 @@ and polls it, and hands it to a source whose wait is a request.
 The library's vocabulary of failure, and how a front end says it
 ([`decisions.md`](decisions.md), "D74", "D107").
 
-- **pgdt-core** — `error.rs`: every crate fails in it, and a dependency's
-  error is a cause it carries opaquely.
+- **pgdt-core** — `error/`: every crate fails in it, and a dependency's
+  error is a cause it carries opaquely; an insufficient-memory refusal's
+  vocabulary and sentence beside it, read by every layer that refuses one.
 - **datafusion-pgdump** — `error.rs`: the provider's refusals, carrying
   what a front end needs to spell their remedies, and the `Spelling` a front
   end hands at construction, which every refusal of what it built carries

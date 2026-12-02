@@ -3,7 +3,7 @@
 //! with `SET` and read when a scan is planned.
 //!
 //! ```sql
-//! SET pgdump.memory = 4294967296;
+//! SET pgdump.memory = '4g';
 //! SET pgdump.chunk_size = 4194304;
 //! SET pgdump.memory = 0;  -- the budget's own allowance again
 //! SET pgdump.dynamic_filter_rows = true;
@@ -29,9 +29,10 @@ use pgdt_query::RowEvaluation;
 /// ([`ready_session`](crate::ready_session)) nor registered into by this crate
 /// — a provider registered by hand in it — plans under the defaults below.
 ///
-/// **Each but `pgdump.dynamic_filter_rows` is a byte count.** A read chunk of
-/// zero is refused, as `pgdt`'s flag refuses one: a read that asks for
-/// nothing forever.
+/// **Each but `pgdump.dynamic_filter_rows` is a byte count**, `pgdump.memory`
+/// taking a binary unit after it as `pgdt --memory` does, through the one
+/// parser (`pgdt_core::parse_bytes`). A read chunk of zero is refused, as
+/// `pgdt`'s flag refuses one: a read that asks for nothing forever.
 ///
 /// **`pgdump.memory = 0` un-states the allowance**, returning the session to
 /// its budget's own — the discovered one, where the provider installed the
@@ -188,7 +189,11 @@ impl ExtensionOptions for PgDumpSettings {
         let field = key.strip_prefix("pgdump.").unwrap_or(key);
         match field {
             "memory" => {
-                self.memory = Some(whole(field, value)?).filter(|&n| n > 0);
+                let bytes = match pgdt_core::parse_bytes(value, "pgdump.memory") {
+                    Ok(bytes) => bytes,
+                    Err(why) => return plan_err!("{why}"),
+                };
+                self.memory = Some(bytes).filter(|&n| n > 0);
             }
             "chunk_size" => {
                 self.chunk_size = usize_bytes(field, value, "a read of 0 bytes reads nothing")?;
@@ -227,8 +232,8 @@ impl ExtensionOptions for PgDumpSettings {
             entry(
                 "memory",
                 self.memory.map(|n| n.to_string()),
-                "Bytes every pgdump scan of the session may hold resident between them; \
-                 unset or 0, the allowance the session's pgdump budget was built with — \
+                "Bytes every pgdump scan of the session may hold resident between them, \
+                 with an optional binary unit (512m, 4g); unset or 0, the allowance the session's pgdump budget was built with — \
                  unless its embedder stated one, the memory limit found, else half of what \
                  is available, else the library's default, shared between the scans.",
             ),
@@ -256,7 +261,7 @@ mod tests {
     /// **`SET` reaches each setting by its key, and a zero chunk, a
     /// non-number, a boolean spelled otherwise than DataFusion's or
     /// an unknown key is refused**, leaving what was set before; a zero
-    /// allowance un-states the one set.
+    /// allowance un-states the one set, and one takes a binary unit.
     #[test]
     fn each_setting_takes_a_byte_count() {
         let mut options = ConfigOptions::new();
@@ -274,7 +279,7 @@ mod tests {
         for (key, value) in [
             ("pgdump.chunk_size", "0"),
             ("pgdump.max_line_bytes", "1073741822"),
-            ("pgdump.memory", "4G"),
+            ("pgdump.memory", "4x"),
             ("pgdump.chunk_size", "-1"),
             ("pgdump.dynamic_filter_rows", "1"),
             ("pgdump.jobs", "4"),
@@ -298,6 +303,9 @@ mod tests {
             ]
         );
 
+        options.set("pgdump.memory", "1.5G").unwrap();
+        let memory = options.extensions.get::<PgDumpSettings>().unwrap().memory;
+        assert_eq!(memory, Some(3 << 29));
         options.set("pgdump.memory", "0").unwrap();
         let unstated = PgDumpSettings { memory: None, ..stated };
         assert_eq!(options.extensions.get::<PgDumpSettings>(), Some(&unstated));

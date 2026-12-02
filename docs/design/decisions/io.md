@@ -104,6 +104,17 @@ pass the allowance; all a parse's statistics may hold; their yielding to a line,
 cap alone, refusing a line the ledger lends; refusing only the earliest. Code: `one_reader_leaves`. Evidence:
 `arrangement/tests.rs`, `tests/ledger.rs`.
 
+### D211 A memory refusal ends in the least allowance its own carve admits it at, and names where it came from
+`Ledger::refusal` names a run's rows apart from a line (`Holding`, D190's term) and ends in the least allowance of its
+kind whose floor holds the charge (`least_admitting`), the request carved again with nothing else moved, in binary units
+(`pgdt_core::amount`), that one rounded up. Where it came from (`AllowanceFrom`) says what to raise; a front end spells
+its flag or setting only where it was stated. Why: a number a user can act on is the carve's own, which no front end can
+rebuild; a discovered allowance is the limit or the machine's, which a flag past it does not move. Rejected: the
+floor's shortfall added to the allowance (the reserve, the margin and a reader's budget move with it); a search
+assuming the floor monotone, which it is not across the ramp where one reader's budget grows with the cap
+(`ramp_end`); decimal units beside a flag reading `m` as binary. Code: `least_admitting`, `parse_bytes`. Evidence:
+`a_refusal_names_the_least_allowance_that_reads_it`, `a_floor_rises_with_its_allowance`.
+
 ### D187 A held tuple's row is mapped past its chunk and charged at twice the unit, read as its reader's line
 A run's rows leave their buffer for a mapping (D139) where a line's rows and a tuple's could pass the chunk, reserved at
 those and `RUN_ROW_FACTOR` times the tuple. A line a run holds past its chunk, or one opening `INSERT INTO`, is charged

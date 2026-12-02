@@ -212,12 +212,12 @@ Options:
           all** — see that flag's own doc.
 
       --memory <BYTES>
-          How much memory pgdt may hold resident in total, in bytes — the number you would give the
-          container. Left unstated, pgdt reads the memory limit it is running under — the smallest
-          cgroup limit that binds — and uses that; where no limit is set it stays inside half the
-          memory the machine reports available, or the library's default where that cannot be read.
-          A number typed here replaces whatever was discovered and is carved up exactly as a
-          discovered limit is.
+          How much memory pgdt may hold resident in total, in bytes or with a binary unit (`512m`,
+          `4g`, `1.5g`) — the number you would give the container. Left unstated, pgdt reads the
+          memory limit it is running under — the smallest cgroup limit that binds — and uses that;
+          where no limit is set it stays inside half the memory the machine reports available, or
+          the library's default where that cannot be read. A number typed here replaces whatever was
+          discovered and is carved up exactly as a discovered limit is.
           
           **What it is carved into.** A 384 MiB reserve comes off the top for everything pgdt holds
           that no buffer accounts for — the runtime's threads, the allocator's per-thread arenas,

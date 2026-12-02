@@ -20,7 +20,7 @@ use futures::Stream;
 use pgdt_codec::SchemaMode;
 use pgdt_core::BlockHeader;
 use pgdt_core::internal::{RawRow, RowSplit, validated_prefix};
-use pgdt_core::{Error, Result};
+use pgdt_core::{Error, Holding, Result};
 use pgdt_dump::internal::{Drawing, announce_read_loop};
 use pgdt_dump::{ChunkedScanner, Event, Row, RunRow, RunTuple, Scanner};
 use pgdt_io::{Admission, ByteRangeSource, Holder, Ledger};
@@ -981,7 +981,10 @@ async fn hold_again(holder: &mut Holder, (start, charge): (u64, u64)) -> Result<
         match holder.draw(start, charge).await {
             Admission::Held => return Ok(()),
             Admission::GiveUp => {}
-            Admission::Refused(floor) => return Err(floor.refusal(start, charge)),
+            // A charge it held already, which its floor admitted.
+            Admission::Refused(floor) => {
+                return Err(holder.refusal(floor, start, charge, Holding::Line));
+            }
         }
     }
 }

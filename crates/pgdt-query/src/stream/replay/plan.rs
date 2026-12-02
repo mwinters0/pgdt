@@ -15,7 +15,7 @@ use pgdt_codec::{
     internal::{UnrepresentableRead, unrepresentable_reads, unrepresentable_tests},
 };
 use pgdt_core::BlockHeader;
-use pgdt_core::{Error, Result};
+use pgdt_core::{Error, Holding, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::internal::{held_charge, line_rows as rows_of};
 use pgdt_io::{ByteRangeSource, Parallelism, Partitioning};
@@ -220,7 +220,17 @@ pub(in crate::stream) fn line_charge(
     chunk: usize,
 ) -> u64 {
     held_line(blocks, matches, query_options, metadata, database, chunk)
-        .map_or(0, |(_, charge)| charge)
+        .map_or(0, |held| held.charge)
+}
+
+/// **[`held_line`]'s answer**: where its line or run's rows are, their
+/// charge, and which of the two it is, a run's rows named by their block's
+/// table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::stream) struct HeldLine {
+    pub(in crate::stream) offset: u64,
+    pub(in crate::stream) charge: u64,
+    pub(in crate::stream) holding: Holding,
 }
 
 /// **[`line_charge`]'s line**: where it starts — its block's longest line's,
@@ -237,7 +247,7 @@ pub(in crate::stream) fn held_line(
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     chunk: usize,
-) -> Option<(u64, u64)> {
+) -> Option<HeldLine> {
     // Each block's longest past its chunk, charged with the rows a run's
     // writes beside it, and a run's largest row excess read as its line
     // beside that (D188); the first of the dearest, as a block's own record
@@ -260,11 +270,15 @@ pub(in crate::stream) fn held_line(
         // held line's charge passing them (D190), keyed where it draws: at
         // the held line, or the excess's tuple, or else the run's data.
         let rows = if block.syntax.is_insert() { rows } else { 0 };
-        let (at, held) = line.or(excess.map(|(at, _)| (at, 0))).unwrap_or((data, 0));
+        let (offset, held) = line.or(excess.map(|(at, _)| (at, 0))).unwrap_or((data, 0));
         let charge = held.max(rows).saturating_add(excess.map_or(0, |(_, excess)| excess));
-        (charge > 0).then_some((at, charge))
+        let holding = match rows > held {
+            true => Holding::Rows { table: Some(block.header.qualified_name()) },
+            false => Holding::Line,
+        };
+        (charge > 0).then_some(HeldLine { offset, charge, holding })
     });
-    charges.reduce(|first, line| if line.1 > first.1 { line } else { first })
+    charges.reduce(|first, line| if line.charge > first.charge { line } else { first })
 }
 
 /// **The rows each reader of a read of `matches` holds while it reads**:

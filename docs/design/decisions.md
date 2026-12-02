@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D210 -->
+<!-- decision-watermark: D211 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -21,6 +21,7 @@ are `docs/process.md`, "The decision register".
 - **D157** A run's held lines draw from one ledger its arrangement carves, waiting in file order
 - **D160** A read over mapped blocks carves its longest line at its query's factor, then plans under that arrangement
 - **D161** A line one reader cannot hold is refused at the floor, whatever the count, a mapped read before its first byte
+- **D211** A memory refusal ends in the least allowance its own carve admits it at, and names where it came from
 - **D187** A held tuple's row is mapped past its chunk and charged at twice the unit, read as its reader's line
 - **D188** A run's largest row excess is recorded, and a query carves it beside its block's longest line
 - **D189** A row past twice its tuple is sized at its `)`, its reader stopped at its `(` to draw the excess first

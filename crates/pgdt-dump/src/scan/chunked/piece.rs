@@ -152,8 +152,10 @@ impl ChunkedRunPiece {
         // lets each later one's read before go (`docs/design/decisions.md`,
         // "D5").
         if let Some(held) = self.held.take() {
-            let carry = &mut self.chunked.carry;
-            read_back(carry, drawing.as_mut(), source, held).await?;
+            let (carry, scanner) = (&mut self.chunked.carry, &self.chunked.scanner);
+            read_back(carry, drawing.as_mut(), source, held)
+                .await
+                .map_err(|e| e.in_run_of(|| scanner.run_table()))?;
         }
         Ok(RunChunk(self.chunked.read_drawn(source, None, drawing).await?))
     }
@@ -250,10 +252,10 @@ async fn read_back(
         let bytes = held.end - held.start;
         let past = if bytes > outgrows as u64 { bytes } else { 0 };
         let rows = carry.writes_rows().then(|| line_rows(outgrows));
-        if let Some(charge) = absorbing_charge(past, rows, None, *charge) {
+        if let Some(drawn) = absorbing_charge(past, rows, None, *charge) {
             // Holding nothing, it has nothing to give up.
-            let mut none = Bytes::new();
-            while admitted(holder, held.start, charge, &mut none).await? == Admission::GiveUp {}
+            let (mut none, charge) = (Bytes::new(), drawn.at(held.start, carry));
+            while admitted(holder, &charge, &mut none).await? == Admission::GiveUp {}
         }
     }
     let mut at = held.start;

@@ -948,6 +948,15 @@ impl Scanner {
         }
     }
 
+    /// The qualified name of the table whose `INSERT` run the scanner
+    /// reads, `None` outside one.
+    pub(crate) fn run_table(&self) -> Option<String> {
+        match &self.state {
+            State::InRun(run) => Some(run.table.clone()),
+            _ => None,
+        }
+    }
+
     /// What the line or unit the scanner stands in is part of, where it
     /// knows: a block it entered at its header, or the `INSERT` run it is
     /// reading ([`Error::LineTooLong`]).

@@ -192,7 +192,7 @@ async fn the_settings_are_listed_and_checked() {
     for bad in [
         "SET pgdump.chunk_size = 0",
         "SET pgdump.max_line_bytes = 1073741822",
-        "SET pgdump.memory = '4G'",
+        "SET pgdump.memory = '4x'",
         "SET pgdump.jobs = 4",
     ] {
         assert!(run(&ctx, bad).await.is_err(), "{bad}");

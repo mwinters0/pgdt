@@ -328,7 +328,15 @@ async fn a_read_whose_longest_line_passes_the_floor_is_refused_before_it_reads()
 
     let under = pgdt_fixtures::floored(charge - 1);
     let refused = table.plan(reads(CHUNK), every.clone(), &under).map(|_| ()).unwrap_err();
-    let pgdt_core::Error::LineOutgrowsMemory { offset, needs, holds, beside, allowance } = refused
+    let pgdt_core::Error::LineOutgrowsMemory {
+        offset,
+        needs,
+        holds,
+        beside,
+        allowance,
+        holding,
+        ..
+    } = refused
     else {
         panic!("not refused for memory: {refused}");
     };
@@ -336,6 +344,7 @@ async fn a_read_whose_longest_line_passes_the_floor_is_refused_before_it_reads()
                   COPY public.t (a, b) FROM stdin;\n1\tshort\n";
     assert_eq!(offset, before.len() as u64, "the long line's start");
     assert_eq!((needs, holds, beside, allowance), (charge, charge - 1, 0, 1 << 30));
+    assert_eq!(holding, pgdt_core::Holding::Line, "a `COPY` row's line");
 
     // What the run keeps beside the line comes off the floor, and the
     // refusal names it: the same floor, reached with statistics held.
@@ -347,7 +356,7 @@ async fn a_read_whose_longest_line_passes_the_floor_is_refused_before_it_reads()
         panic!("not refused for memory: {refused}");
     };
     assert_eq!((holds, beside), (charge - 1, statistics));
-    assert!(message.contains(&format!("the {statistics} byte(s) of statistics")), "{message}");
+    assert!(message.contains("once the 4 MiB kept for statistics"), "{message}");
 
     // A streamed row draws nothing, not even as its carry starts streaming
     // it (`ChunkCarry::charge_absorbing`), so a floor below one chunk reads it.
@@ -569,10 +578,20 @@ async fn a_run_s_reader_is_charged_its_line_s_rows() {
     assert_eq!(joined(&batches).num_rows(), 2, "at the floor, admitted alone");
     let under = pgdt_fixtures::floored(charge - 1);
     let refused = table.plan(reads(CHUNK), every, &under).map(|_| ()).unwrap_err();
-    let pgdt_core::Error::LineOutgrowsMemory { offset, needs, .. } = refused else {
+    let message = refused.to_string();
+    let pgdt_core::Error::LineOutgrowsMemory { offset, needs, holding, from, least, .. } = refused
+    else {
         panic!("not refused for memory: {refused}");
     };
     assert_eq!((offset, needs), (ddl.len() as u64, charge), "the run's first byte");
+    // Its rows, named by their statements' table, and the least allowance
+    // reading them, which is more than the one refused.
+    assert_eq!(holding, pgdt_core::Holding::Rows { table: Some("public.t".into()) });
+    assert_eq!(from, pgdt_core::AllowanceFrom::Stated);
+    assert!(least.is_some_and(|least| least > 1 << 30), "{least:?}");
+    for words in ["`INSERT INTO public.t` statements", "`--inserts`", "stated as its allowance"] {
+        assert!(message.contains(words), "{message}");
+    }
 }
 
 /// **A replay reading a run draws its line's rows again past each batch it
