@@ -4,11 +4,13 @@ build. An instrument reading is no figure, so printed."""
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import release
 
 from measurement import config
+from measurement import git
 from measurement import inputs
 from measurement import memory_model
 from measurement import parsing
@@ -40,6 +42,13 @@ SLOT_LEGS: tuple[tuple[str, str, tuple[int, ...]], ...] = (
 SLOT_REPS = 3
 
 
+def sitting_dir(cfg: config.Config, commit: str) -> Path:
+    """Where one sitting's reports and their stderr go: a directory of its own
+    under `Config.out_dir`, named for the commit its build reads, so two
+    sittings' counts never mingle and each says what it counted."""
+    return cfg.out_dir / f"slots-{commit[:8]}"
+
+
 def slot_argv(family: str, jobs: int, source: Path | str, cache: Path | str) -> list[str]:
     """The `pgdt parse` arguments one `parse` leg of `parallel-scan-throughput`
     runs at `jobs`, over `source` and writing `cache`: `_script`'s
@@ -56,8 +65,9 @@ def slot_argv(family: str, jobs: int, source: Path | str, cache: Path | str) -> 
     ]
 
 
-def slot_recipe(cfg: config.Config) -> str:
-    """The whole sequence, with every path filled in.
+def slot_recipe(cfg: config.Config, commit: str) -> str:
+    """The whole sequence, with every path filled in, its reports written
+    into `sitting_dir` for `commit`, the commit the build reads.
 
     **What it answers** is whether a plain source's readers wait in
     `BufferPool::obtain` for a chunk slot, the pool seating every reader
@@ -87,7 +97,7 @@ def slot_recipe(cfg: config.Config) -> str:
     counts are attribution, never a figure (`measurements.md`, "What an
     instrument can see, and what only a sitting can")."""
     warm = cfg.warm_dir
-    out = cfg.out_dir
+    out = sitting_dir(cfg, commit)
     target = image.image_target_dir(cfg, SLOT_TARGET)
     binary = SLOT_BUILD.binary(target)
     c = profile.contained_prefix(cfg, shapes.PARALLEL_MEMORY)
@@ -159,11 +169,15 @@ def cmd_slots() -> int:
     cfg = config.Config()
     if config.refused(cfg.location_problems(), "--slot-recipe"):
         return 2
+    commit = git.resolve_commit("HEAD")
+    if commit is None:
+        print("--slot-recipe refused: HEAD names no commit to name the sitting for.", file=sys.stderr)
+        return 2
     print(
         "# A slot count is not a figure: no medians, no apparatus gate, no marker\n"
-        "# in measurements.md. Each report is a runs/ artifact, read for what\n"
-        "# keeps a plain source's readers waiting (D4). Minutes, so not a\n"
-        "# detached job.\n"
+        "# in measurements.md. Each report is a runs/ artifact, in the sitting's\n"
+        "# own directory, read for what keeps a plain source's readers waiting\n"
+        "# (D4). Minutes, so not a detached job.\n"
     )
-    print(slot_recipe(cfg))
+    print(slot_recipe(cfg, commit))
     return 0

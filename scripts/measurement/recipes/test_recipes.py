@@ -30,7 +30,7 @@ class ReadingsContained(unittest.TestCase):
             "profile": profile.profile_recipe(cfg),
             "heaptrack": heaptrack.heaptrack_recipe(cfg),
             "callgrind": callgrind.callgrind_recipe(cfg),
-            "slots": slots.slot_recipe(cfg),
+            "slots": slots.slot_recipe(cfg, "0" * 40),
             **{f"koji wrap={w}": koji.koji_recipe(cfg, "pgdt-koji", w, 8) for w in (False, True)},
         }
         for name, recipe in recipes.items():

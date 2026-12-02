@@ -14,12 +14,16 @@ from measurement.recipes import slots
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
+#: The commit a recipe is printed for; any forty hex digits.
+COMMIT = "f210427da01e22c643d0c606afc23012ad15a25d"
+
+
 class SlotRecipe(unittest.TestCase):
     """A count is read against `parallel-scan-throughput`'s rows, so every
     mistake below returns a count of something the figure never ran."""
 
     def _recipe(self, cfg: config.Config | None = None) -> str:
-        return slots.slot_recipe(cfg or config.Config())
+        return slots.slot_recipe(cfg or config.Config(), COMMIT)
 
     def _binary(self, cfg: config.Config):
         return slots.SLOT_BUILD.binary(image.image_target_dir(cfg, slots.SLOT_TARGET))
@@ -65,10 +69,26 @@ class SlotRecipe(unittest.TestCase):
         for name, family, counts in slots.SLOT_LEGS:
             for jobs in counts:
                 for rep in range(1, slots.SLOT_REPS + 1):
-                    stem = cfg.out_dir / f"introspect-slots-{family}-{name}-{jobs}-{rep}"
+                    stem = slots.sitting_dir(cfg, COMMIT) / f"introspect-slots-{family}-{name}-{jobs}-{rep}"
                     with self.subTest(stem=stem.name):
                         (line,) = [ln for ln in runs if f"={stem}.txt " in ln]
                         self.assertTrue(line.endswith(f">/dev/null 2>{stem}.log"), line)
+
+    def test_a_sitting_writes_into_its_own_directory_named_for_its_commit(self):
+        # Flat in `runs/`, two sittings' reports mingle and neither says what
+        # it counted; every path under the output root is the sitting's.
+        cfg = config.Config()
+        recipe = self._recipe(cfg)
+        sitting = slots.sitting_dir(cfg, COMMIT)
+        self.assertEqual(sitting, cfg.out_dir / f"slots-{COMMIT[:8]}")
+        self.assertIn(f"mkdir -p {cfg.warm_dir} {sitting}", recipe)
+        root = f"{cfg.out_dir}/"
+        paths = [w.split(">", 1)[-1].split("=", 1)[-1] for w in recipe.split() if root in w]
+        self.assertTrue(paths)
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertTrue(path == str(sitting) or path.startswith(f"{sitting}/"), path)
+        self.assertNotEqual(sitting, slots.sitting_dir(cfg, "1e2b3a65" + COMMIT[8:]))
 
     def test_the_legs_are_the_row_s(self):
         # The `INSERT` shape along the figure's whole axis; the plain `COPY`
