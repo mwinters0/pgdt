@@ -447,7 +447,8 @@ fn scheduled(source: &LocalFileSource, jobs: usize) -> ScanOptions {
 /// leader actually makes — the source's own boundaries, window size and
 /// tail reads — is still invisible in the answer. At eight jobs the local
 /// source's pool seats all eight readers (`docs/design/decisions.md`,
-/// "D4"), so no read here waits on a slot.
+/// "D4"), so no read here waits on a slot; one that does is
+/// [`a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same`].
 #[tokio::test]
 async fn a_scheduled_region_answers_what_the_serial_scanner_answers() {
     let files = [
@@ -488,6 +489,173 @@ async fn a_scheduled_region_answers_what_the_serial_scanner_answers() {
         }
     }
     assert!(blocks_checked > 0, "fixture discovery found no COPY blocks");
+}
+
+/// The readers [`ShortPool`] announces to the plain file it wraps, fewer
+/// than [`a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same`]
+/// schedules: its pool's slots, `POOL_DEPTH` being no more.
+const SEATED: usize = 4;
+
+/// What [`ShortPool`] saw of its readers.
+#[derive(Debug, Default)]
+struct Seating {
+    /// Buffers handed back and not yet dropped, every one charged a slot.
+    held: usize,
+    /// The most held at once.
+    held_peak: usize,
+    /// Reads that began with every slot held, so found none free.
+    found_full: usize,
+}
+
+/// A plain file whose pool is announced [`SEATED`] readers however many
+/// the leader plans, so a leader reading more makes its readers wait on a
+/// slot under the `MayWait` it grants (`docs/design/decisions.md`, "D5").
+/// A budget cannot do this, a plain file's workers and slots both being
+/// the budget over a chunk. Each buffer is held briefly before it is handed
+/// back, so the readers pile up behind the slots rather than finishing
+/// between each other's reads.
+struct ShortPool {
+    inner: LocalFileSource,
+    seating: Arc<std::sync::Mutex<Seating>>,
+}
+
+/// One buffer [`ShortPool`] handed back, counted held until its last view
+/// drops, which is when the pool beneath gets its slot back.
+struct Held {
+    bytes: bytes::Bytes,
+    seating: Arc<std::sync::Mutex<Seating>>,
+}
+
+impl AsRef<[u8]> for Held {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.seating.lock().unwrap().held -= 1;
+    }
+}
+
+impl pgdt_io::ByteRangeSource for ShortPool {
+    fn read_range(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = pgdt_core::Result<bytes::Bytes>> + Send + '_>,
+    > {
+        Box::pin(async move {
+            {
+                let mut seating = self.seating.lock().unwrap();
+                seating.found_full += usize::from(seating.held >= SEATED);
+            }
+            let bytes = self.inner.read_range(offset, len).await?;
+            {
+                let mut seating = self.seating.lock().unwrap();
+                seating.held += 1;
+                seating.held_peak = seating.held_peak.max(seating.held);
+            }
+            let held = Held { bytes, seating: Arc::clone(&self.seating) };
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            Ok(bytes::Bytes::from_owner(held))
+        })
+    }
+    fn extent(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>,
+    > {
+        self.inner.extent()
+    }
+    fn modified(
+        &self,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
+                + Send
+                + '_,
+        >,
+    > {
+        self.inner.modified()
+    }
+    fn hint_read_size(&self, len: usize) {
+        self.inner.hint_read_size(len);
+    }
+    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
+        self.inner.partitions(range)
+    }
+    fn hint_parallelism(&self, parallelism: Parallelism) {
+        let memory = parallelism.memory_bytes().unwrap_or(pgdt_io::DEFAULT_MEMORY_BUDGET);
+        self.inner.hint_parallelism(Parallelism::workers(SEATED, memory));
+    }
+    fn hint_wait_policy(&self, policy: pgdt_io::WaitPolicy) {
+        self.inner.hint_wait_policy(policy);
+    }
+    fn hint_parked(&self, parked: bool) {
+        self.inner.hint_parked(parked);
+    }
+}
+
+/// **A scheduled region whose readers wait on a slot answers what the
+/// serial scanner answers**: eight readers over a pool seating
+/// [`SEATED`], some read beginning with every slot held, and no more
+/// buffers out at once than the pool has slots, which the wait
+/// `granting_wait` permits is what keeps — withheld, all eight are out. A
+/// reader holding two reads would hang here rather than fail
+/// (`docs/design/decisions.md`, "D5"). A read finding every slot held may
+/// still find one freed by its `obtain`; only an `introspect` build counts
+/// the wait itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same() {
+    let files = [
+        edge_cases(),
+        fixture(16, "edge_cases", "default"),
+        fixture(16, "types", "default"),
+        fixture(13, "edge_cases", "default"),
+    ];
+    let mut blocks_checked = 0usize;
+    let mut found_full = 0usize;
+    for path in files {
+        let file = std::fs::read(&path).unwrap();
+        let size = file.len() as u64;
+        let seating = Arc::new(std::sync::Mutex::new(Seating::default()));
+        let inner = LocalFileSource::open(&path).unwrap();
+        let source = ShortPool { inner, seating: Arc::clone(&seating) };
+        for block in reference(&file) {
+            let options = scheduled(&source.inner, 8);
+            let (got, census) = region_recorded(
+                &source,
+                &options,
+                &CancellationToken::new(),
+                block.header_offset,
+                block.data_offset,
+                block.columns,
+                size,
+            )
+            .await
+            .unwrap();
+            let context = format!("{} block at {}", path.display(), block.data_offset);
+            assert_eq!(
+                (got.scan, census),
+                (RegionScan::Closed(block.interior.end.clone()), block.interior.census.clone()),
+                "{context}"
+            );
+            blocks_checked += 1;
+        }
+        let seating = seating.lock().unwrap();
+        assert_eq!(seating.held, 0, "{}: every buffer came back", path.display());
+        assert!(
+            seating.held_peak <= SEATED,
+            "{}: {} buffers out at once over {SEATED} slots",
+            path.display(),
+            seating.held_peak
+        );
+        found_full += seating.found_full;
+    }
+    assert!(blocks_checked > 0, "fixture discovery found no COPY blocks");
+    assert!(found_full > 0, "no read found every slot held, so none waited");
 }
 
 /// Answers exactly what it wraps, recording every read's length.

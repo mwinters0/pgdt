@@ -37,7 +37,8 @@ pgdt-fixtures = { path = "../pgdt-fixtures", features = ["mapping"] }
 pgdt-codec = { path = "../pgdt-codec", features = ["test-support"] }
 pgdt-dump = { path = "../pgdt-dump", features = ["test-support"] }
 tempfile = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+# `time` for the hold that makes a scheduled region's readers wait on a short pool.
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 # A subscriber the probe's tests read each window's event through.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 

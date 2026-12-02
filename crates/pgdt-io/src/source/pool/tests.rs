@@ -157,9 +157,9 @@ fn the_stated_budget_and_depth_each_bound_the_slot_count() {
 ///
 /// Two threads, because a wait has no behaviour except its interaction
 /// with another holder. The one loop that grants this permission is the
-/// leader's fused worker; `pgdt_mapping::interior`'s scheduler tests never
-/// wait under it, a local source's pool seating every reader they plan
-/// (`docs/design/decisions.md`, "D4").
+/// leader's fused worker; its readers waiting on a short pool is
+/// `pgdt_mapping::interior`'s
+/// `a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same`.
 #[test]
 fn a_permitted_wait_takes_a_slot_rather_than_allocating() {
     let unit = 1 << 20;
