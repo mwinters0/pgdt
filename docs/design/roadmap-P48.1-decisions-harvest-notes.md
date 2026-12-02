@@ -88,7 +88,7 @@ its content went, if anywhere.
 | xzD63 | D278 | |
 | xzD66 | D279 | "Each owing the oracle's table" is wrong: `tests/drivers.rs` compares each with `SeekTable::from_source`, so the rejection is of that comparison *alone* |
 | standing "Pre-1.0: no compatibility obligations" | struck | Folded into this repo's own Pre-1.0 standing rule (`CLAUDE.md`), which already binds every member; its seek-table clause is D220's |
-| standing "The name is `xz-seek`" | struck | A name chosen for findability binds no unpublished `pgdt-` member; an extraction re-decides it. The crate doc's "no `Seek` impl" sentence is mechanism and stays; the README's extraction section (48.4) names the archive's reasoning |
+| standing "The name is `xz-seek`" | struck | A name chosen for findability binds no unpublished `pgdt-` member; an extraction re-decides it, and the README's extraction section (48.4) cites no archive. The crate doc's "no `Seek` impl" sentence is mechanism and stays |
 
 Nothing of ours absorbs a kept entry. D255's pool and D12's refusal of a thread pool of our own do not conflict: D12
 binds `pgdt-io`, whose `.xz` arm decodes `BlockTask`s on its own workers, and the pool serves the general-purpose crate,
@@ -143,7 +143,8 @@ Part of the decision register, [`../decisions.md`](../decisions.md), whose rules
 register"; an entry is cited by its `D<k>` against that index. Reading an `.xz` file by position: its byte source, the
 footer walk and the seek table it builds, the block-payload seam and its two backends, the reader, the block tasks and
 the pool, the check algorithms, the `xz-seek` binary, and the differential harness against `xz`. `pgdt-xz-seek` and its
-three sibling packages; `pgdt-io`'s use of it is "The compressed source and the cache"'s.
+three sibling packages; `pgdt-io`'s use of it is "The compressed source and the cache"'s. Its entries bind these
+packages alone, a rule binding the whole project being `../roadmap.md`'s "Standing rules".
 ```
 
 ## The entries

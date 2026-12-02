@@ -90,7 +90,7 @@ commits the same way, as the account their pairs must sum to.
 The `.xz` addressing layer moves into the workspace
 ([`../design/roadmap-P48-xz-seek-adoption.md`](../design/roadmap-P48-xz-seek-adoption.md)).
 
-- [x] **48.1** The decisions harvested: `D1`–`D71` read blind against `vendor/xz-seek/src/`, mapped to `D212` onward, folded or struck; notes only ([notes](../design/roadmap-P48.1-decisions-harvest-notes.md))
+- [x] **48.1** The decisions harvested: `D1`–`D71` and the roadmap's "Standing decisions" read blind against `vendor/xz-seek/src/`, mapped to `D212` onward, folded or struck; notes only ([notes](../design/roadmap-P48.1-decisions-harvest-notes.md))
 - [ ] **48.2** The rest of the record harvested: `I<n>` to `XZ<n>`, the live `KD<k>`s re-allocated above the watermark, `F0`–`F5` named or retired, `P5` split; notes only
 - [ ] **48.3** The move: four flat crates, the registers' entries and every retagged comment and marker in one change; `vendor/` gone
 - [ ] **48.4** The external framing retired from the prose, `initial.md` imported frozen, the READMEs
@@ -129,12 +129,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **48.1 harvested `xz-seek`'s seventeen roadmap "Standing decisions" beside its `D1`–`D71`**, which the 48.1 row
-  names alone and no row names the others. The call: the spec's "Its record is harvested" covers them, its roadmap
-  goes with the rest of its record, and eight of its source comments cite them by section, which 48.3's retag needs a
-  target for. So ten fold into kept entries, five become entries of their own (D220, D227, D236, D237, D246), and two
-  are struck, "Pre-1.0" into this repo's own rule and the findability argument for the name `xz-seek`
-  ([notes](../design/roadmap-P48.1-decisions-harvest-notes.md), "The mapping"). Reconsidering moves any of them to
-  [`../design/roadmap.md`](../design/roadmap.md)'s standing rules or the crate's README instead, which 48.3 and 48.4
-  would land in place of the entry text the notes give.

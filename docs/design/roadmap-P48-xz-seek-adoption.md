@@ -118,8 +118,10 @@ sliced").
     harvest to the mechanics of the move in one review.
 - **The READMEs carry what leaves with the crate**:
   - The library's `README.md` becomes `crates/pgdt-xz-seek/README.md`, with a
-    section stating what an extraction moves (the four directories, the
-    licence).
+    section stating what an extraction moves: the four directories, the
+    licence, and the two documents their comments and markers cite,
+    `docs/design/decisions/xz.md` and `docs/design/xz-invariants.md`. It cites
+    no archive, the name being an extraction's to decide.
   - The CLI's manual, `docs/manual/xz-seek.md`, becomes
     `crates/pgdt-xz-seek-cli/README.md`, `docs/manual/` being `pgdt`'s users'.
   - The manifests drop `repository` and `rust-version`, no member here carrying
@@ -188,8 +190,8 @@ sliced").
 
 Review-sized, the judgement before the mechanics.
 
-1. **48.1 — The decisions harvested.** `D1`–`D71` read blind against
-   `vendor/xz-seek/src/`; the notes carry the mapping — kept as `D212` onward,
+1. **48.1 — The decisions harvested.** `D1`–`D71` and its roadmap's
+   "Standing decisions" read blind against `vendor/xz-seek/src/`; the notes carry the mapping — kept as `D212` onward,
    folded into an entry of ours, or struck, each with its reason — and every
    kept entry's text ready to land. No code.
 2. **48.2 — The rest of the record harvested.** `I1`–`I26` to `XZ<n>`, kept or
