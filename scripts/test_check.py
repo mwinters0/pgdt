@@ -287,6 +287,46 @@ class Summaries(unittest.TestCase):
         cut = check.summarize_alone(ALONE_CLEAN.rsplit("alone: 1", 1)[0], 1)
         self.assertEqual((cut.status, cut.headline), ("FAILED", "check.py --alone printed no result"))
 
+    def test_each_tested_set_carries_its_summary_line(self):
+        text = (
+            "tested: base/y: cargo nextest run --no-fail-fast -p base --features y\n"
+            + NEXTEST_PASS
+            + "tested: 1 feature sets\n"
+        )
+        o = check.summarize_tested(text, 0)
+        self.assertEqual(o.status, "ok")
+        self.assertEqual(
+            o.headline,
+            "1 feature sets: base/y: Summary [ 115.658s] 3 tests run: 3 passed (1 slow), 0 skipped",
+        )
+
+    def test_a_failing_tested_set_names_its_tests_under_the_set(self):
+        text = (
+            "tested: a/x: cargo nextest run --no-fail-fast -p a --no-default-features --features x\n"
+            + NEXTEST_FAIL
+            + "tested: b/y: cargo nextest run --no-fail-fast -p b --features y\n"
+            + NEXTEST_PASS
+            + "tested: 2 feature sets; 1 failed: a/x exited 100\n"
+        )
+        o = check.summarize_tested(text, 1)
+        self.assertEqual(o.status, "FAILED")
+        self.assertTrue(o.headline.startswith("2 feature sets: a/x: Summary [ 112.311s]"), o.headline)
+        self.assertEqual(
+            o.details, ("a/x: FAIL [  21.248s] (2/3) datafusion-pgdump::statistics never_change",)
+        )
+
+    def test_a_tested_set_that_never_ran_or_a_run_that_never_ended_fails(self):
+        text = (
+            "tested: a/x: cargo nextest run --no-fail-fast -p a --features x\n"
+            + NEXTEST_BUILD_ERROR
+            + "tested: 1 feature sets\n"
+        )
+        o = check.summarize_tested(text, 0)
+        self.assertEqual((o.status, o.headline), ("FAILED", "1 feature sets: a/x: no Summary line"))
+        self.assertIn("a/x: error[E0425]: cannot find value `x` in this scope", o.details)
+        cut = check.summarize_tested(text.rsplit("tested: 1", 1)[0], 1)
+        self.assertEqual((cut.status, cut.headline), ("FAILED", "check.py --tested printed no result"))
+
     def test_fmt_lists_each_file_once(self):
         o = check.summarize_fmt(FMT_DIFF, 1)
         self.assertEqual(o.status, "FAILED")
@@ -530,14 +570,16 @@ class RunAndVerify(unittest.TestCase):
             check.verify(repo, edits, before)
             self.assertIn("did not pass; running the checks", before.getvalue())
 
-    def test_the_real_checks_are_the_rounds_ten_commands(self):
+    def test_the_real_checks_are_the_rounds_eleven_commands(self):
         self.assertEqual(
             [c.name for c in check.CHECKS],
             [
-                "fmt", "clippy", "alone", "nextest", "doctest", "rustdoc", "graph",
+                "fmt", "clippy", "alone", "nextest", "tested", "doctest", "rustdoc", "graph",
                 "unittest", "repoint", "seams",
             ],
         )  # fmt: skip
+        tested = next(c for c in check.CHECKS if c.name == "tested")
+        self.assertEqual(tested.argv, check.tested_check(()).argv)
         rustdoc = next(c for c in check.CHECKS if c.name == "rustdoc")
         self.assertEqual(
             rustdoc.argv,
@@ -908,6 +950,54 @@ class Affected(unittest.TestCase):
             self.assertEqual(argv_of(plan)["alone"][3:], ["--alone", "base", "base/y"])
             plan = self.plan("docs/d.md")
             self.assertNotIn("alone", argv_of(plan))
+
+    def test_a_tested_set_runs_its_suite_and_the_rest_are_only_linted(self):
+        sets = (
+            check.FeatureBuild("app", ("x",), default_features=False, tested=True),
+            check.FeatureBuild("base", ("y",)),
+            check.FeatureBuild("base", ("z",), workspace=True, tested=True),
+        )
+        with unittest.mock.patch.object(check, "FEATURE_BUILDS", sets):
+            self.assertEqual(
+                check.tested_builds(self.packages),
+                [
+                    ("app/x", (*check.TESTED_RUN, "-p", "app", "--no-default-features", "--features", "x")),
+                    ("base/z", (*check.TESTED_RUN, "--workspace", "--features", "base/z")),
+                ],
+            )
+            self.assertEqual([n for n, _ in check.tested_builds(self.packages, ["base/z"])], ["base/z"])
+            with self.assertRaisesRegex(ValueError, "not a tested feature set: base/y"):
+                check.tested_builds(self.packages, ["base/y"])
+            out = io.StringIO()
+            fails_x = (sys.executable, "-c", "import sys; sys.exit(sys.argv[-1] == 'x')")
+            with unittest.mock.patch.object(check, "TESTED_RUN", fails_x), \
+                    unittest.mock.patch.object(check.sys, "stdout", out):
+                code = check.run_tested(self.repo, (), lambda _: self.packages)
+            self.assertEqual(code, 1)
+            lines = out.getvalue().splitlines()
+            self.assertEqual([line.split(": ")[1] for line in lines[:2]], ["app/x", "base/z"])
+            self.assertEqual(lines[-1], "tested: 2 feature sets; 1 failed: app/x exited 1")
+            self.assertEqual(check.summarize_tested(out.getvalue(), code).status, "FAILED")
+
+    def test_a_tested_set_runs_where_the_change_runs_its_package_s_tests(self):
+        sets = (
+            check.FeatureBuild("base", ("x",), default_features=False, tested=True),
+            check.FeatureBuild("base", ("y",), default_features=False),
+        )
+        with unittest.mock.patch.object(check, "FEATURE_BUILDS", sets):
+            argv = argv_of(self.plan("base/src/lib.rs"))
+            self.assertEqual(argv["tested"], ["uv", "run", "check.py", "--tested", "base/x"])
+            self.assertEqual(argv["alone"][3:], ["--alone", "base", "base/x", "base/y"])
+            # A path one of its targets reads runs the set's suite whole.
+            self.assertIn("tested", argv_of(self.plan("base/tests/data/x.sql")))
+            # A comment runs no test, under a set or not; nor does a change
+            # whose tests are another package's.
+            plan = check.plan_changes(
+                self.repo, ["base/src/lib.rs"], lambda _: self.packages, {"base/src/lib.rs"}
+            )
+            self.assertNotIn("tested", argv_of(plan))
+            self.assertNotIn("tested", argv_of(self.plan("app/src/main.rs")))
+            self.assertNotIn("tested", argv_of(self.plan("docs/d.md")))
 
     def test_a_comment_only_change_still_runs_a_target_reading_it(self):
         changed = ["base/tests/data/x.sql", "app/src/main.rs"]
@@ -1356,6 +1446,13 @@ class RealWorkspace(unittest.TestCase):
             declared - without,
         )
         self.assertLessEqual({"pgdt-io/http", "pgdt-io/test-support", "pgdt-gzip-seek/zlib-rs"}, without)
+
+    def test_the_configuration_offered_to_an_embedder_is_the_one_tested_set(self):
+        # The unsafe-free build (`docs/design/decisions.md`, "D268"); the
+        # allocator, engine and profile legs and the instrument are timed.
+        self.assertEqual(
+            [n for n, _ in check.tested_builds(self.packages)], ["pgdt-xz-seek/xz4rust"]
+        )
 
     def test_the_commit_editing_only_doc_comments_runs_no_test(self):
         # 5c835d4b filed two deficiencies by marker comments in two library

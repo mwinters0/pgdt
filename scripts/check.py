@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The per-round checks, each run once, logged whole, summarized short.
 
-A round of work ends on the same ten commands every time -- `cargo fmt
+A round of work ends on the same eleven commands every time -- `cargo fmt
 --check`, `cargo clippy`, each library linted alone, the suite under `cargo
-nextest`, the doctests, `cargo doc`, `module_graph.py`, the scripts' own
+nextest`, the suite under each feature set offered to an embedder, the doctests, `cargo doc`, `module_graph.py`, the scripts' own
 `unittest`, `repoint.py` and `file_limits.py` -- and a session reading their raw
 output pipes it through `grep` and `head` to find the lines that matter, then
 re-runs the suite when the pipe cut what it needed. This runs each command
@@ -71,6 +71,15 @@ the workspace's, a library's alone or a set -- or is exempted in
 (`pgdt-gzip-seek`'s inflater, `pgdt`'s allocator) until told them in its own syntax
 and then lints combinations nobody builds.
 
+**A set offered to an embedder runs its suite too** (`FeatureBuild.tested`,
+the `tested` check, `run_tested`): a configuration the crate offers routes
+code no other build reaches, so its tests are run under it, not only
+linted -- today `pgdt-xz-seek`'s unsafe-free build. The allocator, engine and
+profile legs and the instrument stay lint-only: they exist to be timed, and
+their code is the default build's. The check is not named `nextest`, which
+`release.py suite` selects by name: a released binary never builds such a
+set.
+
 **The cargo checks run in the release image** (`release.py run`), as the
 invoking user under its memory limit and on every CPU but one physical core's
 (`release.py`, `RESERVE_CORES`): fmt, clippy, the libraries alone, the
@@ -111,8 +120,10 @@ first of the other three rules it meets gives it:
   library among them alone too and each feature set of theirs -- every set
   of a workspace-wide build being every package's -- and doc-tested where
   they have a library, as
-  is a library whose own tests read a changed path; and the module graph runs,
-  whole, since its index is.
+  is a library whose own tests read a changed path; each tested set
+  (`FeatureBuild.tested`) of a package run whole, or one of whose targets
+  reads the path, runs its suite whole; and the module graph runs, whole,
+  since its index is.
 - **A comment, inside a workspace member** -- a `.rs` file in both trees
   whose `code_of` is unchanged, a doc comment's fenced doctest counting as
   code -- formats and lints that package by itself, alone if a library and
@@ -141,6 +152,7 @@ Usage:
     mise run check [--affected] [--verify]
     cd scripts && uv run check.py [--affected] [--verify]
     cd scripts && uv run check.py --alone [LIBRARY|SET ...]   # the alone check by itself; cargo on the host
+    cd scripts && uv run check.py --tested [SET ...]          # the tested check by itself; cargo on the host
     cd scripts && uv run python -m unittest test_check
 """
 
@@ -318,6 +330,35 @@ def summarize_nextest(text: str, exit_code: int) -> Outcome:
     return Outcome(_failed_or_ok(exit_code), lines[at].strip(), after)
 
 
+#: The line `run_tested` opens each set's suite with, and the one it ends on.
+TESTED_BUILD_RE = re.compile(r"^tested: ([\w/,-]+): cargo ")
+TESTED_DONE_RE = re.compile(r"^tested: (\d+) feature sets?(?:; |$)")
+
+
+def summarize_tested(text: str, exit_code: int) -> Outcome:
+    """nextest's reading of each suite `run_tested` ran: each set's Summary
+    line, and beneath a failing one what nextest listed, naming the set."""
+    lines = text.splitlines()
+    done_at = next((i for i in reversed(range(len(lines))) if TESTED_DONE_RE.match(lines[i])), None)
+    if done_at is None:
+        return Outcome("FAILED", "check.py --tested printed no result", _tail(text))
+    starts = [(i, m.group(1)) for i, line in enumerate(lines) if (m := TESTED_BUILD_RE.match(line))]
+    ends = [i for i, _ in starts[1:]] + [done_at]
+    heads: list[str] = []
+    details: list[str] = []
+    summarized = True
+    for (at, name), end in zip(starts, ends):
+        o = summarize_nextest("\n".join(lines[at + 1 : end]), 0)
+        summarized &= o.status == "ok"
+        heads.append(f"{name}: {o.headline if o.status == 'ok' else 'no Summary line'}")
+        details.extend(f"{name}: {d}" for d in o.details)
+    count = TESTED_DONE_RE.match(lines[done_at]).group(1)
+    headline = f"{count} feature sets: " + ("; ".join(heads) or "none")
+    if exit_code == 0 and summarized:
+        return Outcome("ok", headline)
+    return Outcome("FAILED", headline, tuple(details) or _tail(text))
+
+
 DOC_TARGET_RE = re.compile(r"^\s*Doc-tests ")
 DOC_RESULT_RE = re.compile(r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed")
 DOC_FAILED_RE = re.compile(r"^test (.+) \.\.\. FAILED$")
@@ -437,7 +478,7 @@ RUSTDOC = (
     "env", "RUSTDOCFLAGS=-D warnings", "cargo", "doc", "--workspace", "--no-deps",
 )  # fmt: skip
 
-#: The round's ten commands. `every_check` is what a run without
+#: The round's eleven commands. `every_check` is what a run without
 #: `--affected` runs: these, the doctests narrowed to the libraries holding one.
 CHECKS: tuple[Check, ...] = (
     Check("fmt", ("cargo", "fmt", "--check"), ".", summarize_fmt, image=True),
@@ -456,6 +497,7 @@ CHECKS: tuple[Check, ...] = (
         summarize_nextest,
         image=True,
     ),
+    Check("tested", ("uv", "run", "check.py", "--tested"), "scripts", summarize_tested, image=True),
     Check(
         "doctest",
         ("cargo", "test", "--workspace", "--doc", "--no-fail-fast"),
@@ -919,12 +961,14 @@ class FeatureBuild:
     """A build the project makes or names to an embedder that no library's own
     build is: `package` under `features`, alone, or over the whole workspace
     where `workspace` -- as the instrument is built, every member's
-    `introspect` turned on through `pgdt`'s."""
+    `introspect` turned on through `pgdt`'s. Every one is linted; one
+    `tested` -- a configuration offered to an embedder -- runs its suite too."""
 
     package: str
     features: tuple[str, ...]
     default_features: bool = True
     workspace: bool = False
+    tested: bool = False
 
     @property
     def name(self) -> str:
@@ -953,7 +997,7 @@ FEATURE_BUILDS: tuple[FeatureBuild, ...] = (
     FeatureBuild("pgdt", ("gzip-1mib-chunks",)),
     FeatureBuild("pgdt-gzip-seek", ("zlib-ng",), default_features=False),
     FeatureBuild("pgdt-gzip-seek", ("zlib",), default_features=False),
-    FeatureBuild("pgdt-xz-seek", ("xz4rust",), default_features=False),
+    FeatureBuild("pgdt-xz-seek", ("xz4rust",), default_features=False, tested=True),
     FeatureBuild("datafusion-pgdump", ("http",)),
 )
 
@@ -1020,6 +1064,48 @@ def run_alone(
 def alone_check(names: Collection[str]) -> Check:
     argv = ("uv", "run", "check.py", "--alone", *sorted(names))
     return Check("alone", argv, "scripts", summarize_alone, image=True)
+
+
+#: How `run_tested` runs one set's suite, the set's arguments appended.
+TESTED_RUN = ("cargo", "nextest", "run", "--no-fail-fast")
+
+
+def tested_builds(
+    packages: Sequence[Package], names: Collection[str] = ()
+) -> list[tuple[str, tuple[str, ...]]]:
+    """Each suite `run_tested` runs, with the set it runs under: of `names`,
+    or of every tested set (`FeatureBuild.tested`). A name that is no tested
+    set of this workspace is refused."""
+    sets = {s.name: s for s in feature_sets(packages) if s.tested}
+    if unknown := sorted(set(names) - set(sets)):
+        raise ValueError(f"not a tested feature set: {', '.join(unknown)}")
+    return [(n, (*TESTED_RUN, *s.args)) for n, s in sets.items() if not names or n in names]
+
+
+def run_tested(
+    repo: Path, names: Collection[str] = (), load: Callable[[Path], list[Package]] = workspace
+) -> int:
+    """Run the suite under each tested set, one cargo run each, every one
+    though one fails. The output is the cargo runs', each opened by a line
+    naming its set, then a count: `summarize_tested` reads it."""
+    builds = tested_builds(load(repo), names)
+    failed: list[str] = []
+    for name, argv in builds:
+        print(f"tested: {name}: {shlex.join(argv)}", flush=True)
+        code = subprocess.run(
+            argv, cwd=repo, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT
+        ).returncode
+        sys.stdout.flush()
+        if code != 0:
+            failed.append(f"{name} exited {code}")
+    tail = f"; {len(failed)} failed: {', '.join(failed)}" if failed else ""
+    print(f"tested: {len(builds)} feature sets{tail}", flush=True)
+    return 1 if failed else 0
+
+
+def tested_check(names: Collection[str]) -> Check:
+    argv = ("uv", "run", "check.py", "--tested", *sorted(names))
+    return Check("tested", argv, "scripts", summarize_tested, image=True)
 
 
 def every_check(repo: Path, load: Callable[[Path], list[Package]] = workspace) -> tuple[Check, ...]:
@@ -1135,6 +1221,9 @@ def plan_changes(
             terms = [f"package(={n})" for n in whole_pkgs] + [f"binary_id(={b})" for _, b in binaries]
             argv += ["-E", " | ".join(terms)]
         checks.append(Check("nextest", tuple(argv), ".", summarize_nextest, image=True))
+        run_sets = [s.name for s in feature_sets(packages) if s.tested and s.reached(run_pkgs)]
+        if run_sets:
+            checks.append(tested_check(run_sets))
     if doc_pkgs:
         checks.append(doctest_check(doc_pkgs))
     if documented:
@@ -1343,10 +1432,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="NAME",
         help="lint each library or feature set named, or every one, alone: the alone check",
     )
+    parser.add_argument(
+        "--tested",
+        nargs="*",
+        metavar="SET",
+        help="run the suite under each tested feature set named, or every one: the tested check",
+    )
     args = parser.parse_args(argv)
-    if args.alone is not None:
+    if args.alone is not None and args.tested is not None:
+        parser.error("--alone and --tested are two checks")
+    if args.alone is not None or args.tested is not None:
         if args.affected or args.verify:
-            parser.error("--alone is one check, run by the others")
+            parser.error("--alone and --tested are each one check, run by the others")
+        if args.tested is not None:
+            return run_tested(REPO, args.tested)
         return run_alone(REPO, args.alone)
     every = every_check(REPO)
     if not args.affected:

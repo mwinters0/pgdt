@@ -92,7 +92,7 @@ nothing off the shelf does and a script in `scripts/` will not.
 
 **This script holds the graph half of the claim only.** The other half is that
 no call site names a crate outside that graph, and it is held by the
-configuration's own build, which `check.py` lints as a feature set
+configuration's own build, which `check.py` lints and tests as a feature set
 (`FEATURE_BUILDS`), since such a name is a compile error this script never
 sees. `check.py` runs this script on every round, through its own test.
 

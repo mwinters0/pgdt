@@ -18,12 +18,14 @@ hold what 48.1 and 48.2 harvested: `decisions/xz.md` (D212–D279), `xz-invarian
   nextest and doctests (`NAMED_FEATURES`). Rejected: a default feature in the harness turning the library's on, which
   is the passthrough D266 rejects and would put `liblzma` back into the pure build's `--all-targets` lint through the
   library's dev-dependency.
-- **The pure build is a linted feature set** (`FEATURE_BUILDS`, `pgdt-xz-seek` under `--no-default-features
-  --features xz4rust`, as `pgdt-gzip-seek`'s engines are), and its graph is held by `scripts/unsafe_free.py`, which
-  `check.py` runs through its test. **Its suite runs in no gate, which the spec's "tested and linted" owes**, so 48.3
-  is not delivered (history, 2026-12-02, "Decisions reviewed: the unsafe-free build's suite"): unrun are
-  `tests/taxonomy.rs`'s `BackendUnavailable` arm, `backend::DEFAULT` and `check::imp` as that build routes them, and
-  `the_word_names_the_module_that_computes_the_checks`' safe arm. `taxonomy.rs`'s module doc already names the run.
+- **The pure build is a linted and tested feature set** (`FEATURE_BUILDS`, `pgdt-xz-seek` under
+  `--no-default-features --features xz4rust`, `tested`), and its graph is held by `scripts/unsafe_free.py`, which
+  `check.py` runs through its test. Its whole suite is the round's `tested` check (`check.py --tested`, in the image),
+  which reaches `tests/taxonomy.rs`'s `BackendUnavailable` arm, `backend::DEFAULT` and `check::imp` as that build routes
+  them, and `the_word_names_the_module_that_computes_the_checks`' safe arm; it passes, 208 tests
+  (`runs/p48.3-unsafe-free-suite/nextest.log`). Only a set offered to an embedder is `tested`: the allocator, engine
+  and profile legs and the instrument stay lint-only, and `release.py suite`, which selects `nextest` by name, never
+  runs it (history, 2026-12-02, "Decisions reviewed: the unsafe-free build's suite").
 - **`pgdt_xz_seek_decoder_reuse` is declared in `[workspace.lints.rust]`**, a member inheriting the workspace's lints
   being unable to declare a `check-cfg` of its own; every member therefore accepts that one spelling. An extraction
   re-declares it in the package's manifest.
