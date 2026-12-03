@@ -149,9 +149,9 @@ CARGO_TREE = (
 )
 
 #: Crates exempted from the claim, each with the reason and the `KD<k>` that
-#: owns it. **Empty is the shipped state.** Keyed by `name version`, so a
-#: version bump re-fails rather than inheriting an exception granted to code
-#: nobody has looked at.
+#: owns it. **Empty is the shipped state.** Keyed by `Crate.id`, so a version
+#: bump or a change of source re-fails rather than inheriting an exception
+#: granted to code nobody has looked at.
 ALLOWLIST: dict[str, str] = {}
 
 #: `cargo tree`'s drawing, stripped before the package is parsed.
@@ -188,7 +188,14 @@ class Crate:
 
     @property
     def id(self) -> str:
-        return f"{self.name} {self.version}"
+        """`name version`, then the source in parentheses where there is one,
+        as `{p}` prints it: the key the graph, the allowlist and the report
+        hold a crate by. Two packages may share a name and version, a path or
+        git one beside the published one, and each is its own source to read.
+        """
+        if self.source is None:
+            return f"{self.name} {self.version}"
+        return f"{self.name} {self.version} ({self.source})"
 
 
 @dataclass(frozen=True)
@@ -219,10 +226,11 @@ class Root:
 def parse_tree(text: str) -> tuple[list[Crate], list[str]]:
     """The graph `cargo tree` printed, deduplicated, with what failed to parse.
 
-    A repeated subtree is printed once in full and thereafter as one line
-    marked `(*)`, its features included; those lines are skipped, so a crate is
-    read once, from its full entry. A
-    `SECTION` line is skipped too, the crates beneath it read like any other.
+    A crate is one `Crate.id`, its source included. A repeated subtree is
+    printed once in full and thereafter as one line marked `(*)`, its features
+    included; those lines are skipped, so a crate is read once, from its full
+    entry. A `SECTION` line is skipped too, the crates beneath it read like any
+    other.
     """
     crates: dict[str, Crate] = {}
     problems: list[str] = []
@@ -303,10 +311,10 @@ def resolve_source(crate: Crate, roots: Sequence[Path]) -> tuple[Path | None, st
             directory = Path(crate.source)
             if directory.is_dir():
                 return directory, None
-            return None, f"{crate.id} names {crate.source}, which is not a directory"
+            return None, f"{crate.id}: its source is not a directory"
         return None, (
-            f"{crate.id} comes from {crate.source}, which is neither the registry "
-            "nor a path — this check reads only those two"
+            f"{crate.id}: its source is neither the registry nor a path — this "
+            "check reads only those two"
         )
     for root in roots:
         directory = root / f"{crate.name}-{crate.version}"
@@ -620,12 +628,12 @@ def audit(
     repo: Path,
     allowlist: dict[str, str] | None = None,
 ) -> tuple[list[Result], list[str]]:
-    """Every crate in the graph, one per name and version (`Crate.id`, which
-    leaves the source out), and the allowlist entries nothing resolved."""
+    """Every crate in the graph, one per name, version and source
+    (`Crate.id`), and the allowlist entries nothing resolved."""
     allowlist = ALLOWLIST if allowlist is None else allowlist
     results: list[Result] = []
     unused = dict(allowlist)
-    for crate in sorted(crates, key=lambda c: c.name):
+    for crate in sorted(crates, key=lambda c: (c.name, c.version, c.source or "")):
         result = Result(crate)
         result.allowed = unused.pop(crate.id, allowlist.get(crate.id))
         directory, why = resolve_source(crate, roots)
@@ -653,7 +661,9 @@ def audit(
 
 
 def report(results: Sequence[Result], problems: Sequence[str], out=sys.stdout) -> None:
-    width = max((len(r.crate.id) for r in results), default=0) + 2
+    """One row per crate, headed `name version`, its source on a line of its
+    own where it has one, so a path's length does not set the column."""
+    width = max((len(f"{r.crate.name} {r.crate.version}") for r in results), default=0) + 2
     print(
         f"{len(results)} crates in the graph of "
         "`--no-default-features --features xz4rust`, other than the standard "
@@ -669,7 +679,10 @@ def report(results: Sequence[Result], problems: Sequence[str], out=sys.stdout) -
             where = f"allowlisted — {result.allowed}"
         else:
             where = "no crate-wide declaration"
-        print(f"  {result.crate.id:<{width}}{where}", file=out)
+        label = f"{result.crate.name} {result.crate.version}"
+        print(f"  {label:<{width}}{where}", file=out)
+        if result.crate.source is not None:
+            print(f"  {'':<{width}}source: {result.crate.source}", file=out)
         features = ", ".join(sorted(result.crate.features))
         if features:
             print(f"  {'':<{width}}features: {features}", file=out)

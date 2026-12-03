@@ -18,6 +18,8 @@ ones where a weaker implementation would print a clean line:
 * a build-dependency, drawn under a `[build-dependencies]` header, which is
   audited rather than skipped;
 * a crate with nothing unpacked to read, which must be a failure and not a skip;
+* a path package sharing a published one's name and version, which is read as
+  its own crate rather than folded into the other;
 * an allowlist entry with no subject left in the graph.
 
 Each but the inline `mod`'s, which `inner_attributes` answers alone, builds a
@@ -115,6 +117,18 @@ class ParseTreeTest(unittest.TestCase):
         )
         self.assertEqual(problems, [])
         self.assertEqual({c.name for c in crates}, {"a", "b", "cc", "shlex"})
+
+    def test_one_name_and_version_from_two_sources_is_two_crates(self) -> None:
+        """A `[patch]`ed or vendored copy beside the published one: each is a
+        source of its own, so neither is skipped as the other's repeat."""
+        crates, problems = unsafe_free.parse_tree(
+            "a v1.0.0 \n├── b v1.0.0 std\n└── c v1.0.0 \n    └── b v1.0.0 (/vendor/b) \n"
+        )
+        self.assertEqual(problems, [])
+        self.assertEqual(
+            sorted(c.id for c in crates if c.name == "b"),
+            ["b 1.0.0", "b 1.0.0 (/vendor/b)"],
+        )
 
     def test_a_section_it_was_not_asked_for_is_a_problem(self) -> None:
         _, problems = unsafe_free.parse_tree("a v1.0.0 \n[dev-dependencies]\n└── t v1.0.0 \n")
@@ -296,6 +310,22 @@ class GraphTest(unittest.TestCase):
         code, text = self.fx.check(f"here v0.1.0 ({self.fx.repo}) \n")
         self.assertEqual(code, 0, text)
         self.assertIn("src/lib.rs", text)
+
+    def test_a_path_copy_of_a_published_crate_is_read_on_its_own(self) -> None:
+        """The published `twin` declares; the path one beside it, same name
+        and version, does not, and is the one named."""
+        self.fx.crate("a", "1.0.0", "#![forbid(unsafe_code)]\n")
+        self.fx.crate("twin", "1.0.0", "#![forbid(unsafe_code)]\n")
+        local = self.fx.root / "local-twin"
+        write(local / "Cargo.toml", '[package]\nname = "twin"\n')
+        write(local / "src" / "lib.rs", "pub fn f() {}\n")
+        code, text = self.fx.check(
+            f"a v1.0.0 \n├── twin v1.0.0 \n└── twin v1.0.0 ({local}) \n"
+        )
+        self.assertEqual(code, 1, text)
+        self.assertIn(f"twin 1.0.0 ({local}): lib root", text)
+        self.assertNotIn("twin 1.0.0: lib root", text)
+        self.assertIn(f"source: {local}", text)
 
     def test_an_empty_graph_is_a_failure_not_a_clean_run(self) -> None:
         code, text = self.fx.check("\n")

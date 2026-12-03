@@ -74,7 +74,7 @@ table as a work queue.
 
 | Item | Date | What changed | Blocks | Why |
 |---|---|---|---|---|
-| M346 |  | `unsafe_free.py` keys a crate by name, version and source (`Crate.id`, `parse_tree`), so two packages sharing a name and version from different sources are each read | | [2026-12-03](history/2026-12-03.md), "Repoint findings admitted" |
+| M346 | 2026-12-03 | `unsafe_free.py` keys a crate by name, version and source (`Crate.id`, `parse_tree`), so two packages sharing a name and version from different sources are each read | | [2026-12-03](history/2026-12-03.md), "M346: `unsafe_free.py` keys a crate by its source too" |
 | M347 |  | `emit.py` restores the CPU governor however a sitting ends, an exception past the per-figure `try` included | | [2026-12-03](history/2026-12-03.md), "Repoint findings admitted" |
 | M348 |  | `preflight.memory_preflight` holds each leg's own `RunSpec.memory` to `contained.MAX_FRACTION`, beside the register's and each figure's container | | [2026-12-03](history/2026-12-03.md), "Repoint findings admitted" |
 | M349 |  | `measure.py --render` builds and runs no binary: the runners in `allocator.py`, `release_profile.py`, `blocks.py`'s `rss-attribution`, `xz_decode.py` and `micro.py`'s resumable reader read what they print off the sitting or are refused, as `ReplaySession` refuses staging, and `replay.py`'s docstring says so | | [2026-12-03](history/2026-12-03.md), "Repoint findings admitted" |
