@@ -151,8 +151,8 @@ class WarmBound(unittest.TestCase):
                             )
 
     def test_the_figures_the_bound_splits(self):
-        # One sweep per input where no reading subtracts one input from
-        # another; `nested-end-to-end` measures control beside each nested
+        # One sweep per input, or per plaintext and its compression, where no
+        # cell is read across them; `nested-end-to-end` measures control beside each nested
         # file, because every reading across its files is against control.
         self.assertEqual(
             {f.id: f.warm_groups for f in register.EVERY_FIGURE if f.warm_groups},

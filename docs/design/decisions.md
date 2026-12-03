@@ -130,7 +130,7 @@ are `docs/process.md`, "The decision register".
 - **D268** The unsafe-free build is reached by absence, not by features, and its SHA-256 is written here
 - **D269** Every check is this crate's, and every structural CRC32 routes through the same swap
 - **D270** `xz` is the oracle, and it answers at two levels
-- **D271** What the sweep is, and every harness binary names the build it ran
+- **D271** What the sweep is, and every harness binary names the features it ran under
 - **D272** The gate's cost is the constructed corpus's, and four cuts are refused
 - **D273** `bulk-blocks.xz` is out of the byte differentials, and in the block-level ones
 - **D274** The walk is gated on a call count, never on a clock

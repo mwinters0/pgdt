@@ -92,7 +92,7 @@ shrink the declared dictionary to fit. `-9`'s is the largest any preset declares
 
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D236" — the default memory limit admits every preset, `-9` included; `default`
-(Builder's, the default limit's one reader); `build_into`, whose `large-dict.xz` is a 100 KB file declaring 64 MiB;
+(Builder's, the library default's one reader; `xz-seek`'s `-M` default restates it); `build_into`, whose `large-dict.xz` is a 100 KB file declaring 64 MiB;
 `a_dictionary_over_the_limit_is_refused_before_anything_is_built`.
 **Re-verify:** `head -c 100000 /dev/urandom | xz -9 -T1 -c | od -An -tx1 -j 12 -N 5` (`02 00 21 01 1c`).
 
@@ -471,8 +471,9 @@ how the offending text is printed. Observed: `--block-size=1TiB` is refused, nam
 **Scope limit.** Says nothing of an option's own bounds or of non-size options.
 
 **Verified against:** the header's versions.
-**Relied on by:** `decisions/xz.md`, "D259" — the binary's grammar is a strict superset, adding t and p base-2; an
-upstream kB of 1000 or a T of 10¹² breaks that silently and towards wrong bytes; `parse_magnitude`.
+**Relied on by:** `decisions/xz.md`, "D259" — the shared grammar is a strict superset, adding t and p base-2, though
+`-T` refuses max and a leading `+`, which xz's own takes; an upstream kB of 1000 or a T of 10¹² breaks that silently
+and towards wrong bytes; `parse_magnitude`.
 **Re-verify:** `sed -n '/^str_to_uint64/,/^error:/p' $X/src/xz/util.c; echo hi | xz -T1 --block-size=1TiB -c 2>&1 |
 head -2`.
 

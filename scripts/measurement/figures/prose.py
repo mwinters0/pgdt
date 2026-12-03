@@ -17,8 +17,8 @@ if TYPE_CHECKING:
 
 
 def _cached_query_note(subject: str) -> str:
-    """What a query figure's notes say of the cache `subject` reads, generated
-    from the shape so the sentence cannot outlive it (`DATA_LEVEL_QUERIES`)."""
+    """What a query figure's notes say of the cache `subject` reads: the parse's
+    flag read from the shape (`shapes.GATHER_STATISTICS`), the rest fixed text."""
     return (
         f"{subject} reads a cache one untimed `pgdt parse` stating `{shapes.GATHER_STATISTICS}` "
         "wrote in the same container, and states `--statistics none`, so no row group is "

@@ -251,7 +251,7 @@ fn the_index_span_fixture_is_well_formed_up_to_the_sizes_it_crafts() {
 }
 
 /// `stream-padding.xz` is the fixture the exhaustive sweep will run over, so
-/// its being the smallest non-empty one is a property and not a coincidence.
+/// its being the smallest intact non-empty one is a property and not a coincidence.
 ///
 /// `empty-stream.xz` is smaller and is skipped below: a zero-byte plaintext
 /// makes the property hold vacuously.

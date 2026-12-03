@@ -42,9 +42,8 @@ def run_projection_widths(session: Session) -> str:
         runspec.RunSpec("pgdt", "arrays", f"query-project-{width}", "warm", f"{width}-column")
         for width, _, _ in _PROJECTION_ROWS
     ]
-    # Six, like the two differencing figures this replaces: the reading that
-    # matters is a paired difference between adjacent rows, and pairing is
-    # per rep.
+    # Six: the reading that matters is a paired difference between adjacent
+    # rows, and pairing is per rep.
     session.sweep(figure, specs, session.cfg.reps(6))
     profile = session.profile(figure, "arrays")
     rows, per_rep, previous = [], [], None
@@ -87,7 +86,7 @@ def run_projection_widths(session: Session) -> str:
 
 #: The rows of `predicate-terms`, in the order the table carries them. The
 #: first four are one depth at four term counts, so their differences are what
-#: one more term costs; the fifth is the fourth's terms moved to the front of
+#: each added term costs, two at the last step; the fifth is the fourth's terms moved to the front of
 #: the row, so its difference is the walk those five terms pay; the sixth
 #: closes the shallow ladder, so the reader has a slope at both depths.
 _PREDICATE_ROWS: tuple[tuple[str, str, str], ...] = (

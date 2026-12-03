@@ -227,7 +227,8 @@ impl UnitRead for XzRead {
 /// passing them spends no round trip on them. Passing an empty slice is
 /// correct and costs one.
 ///
-/// **The count it returns is the file's, not this driver's.** The walk asks for
+/// **The count it returns is the file's, less what `leading` answers, and not
+/// this driver's choosing.** The walk asks for
 /// a footer, an index, a header and at least one padding probe per stream, in a
 /// strictly backward chain where each request's position comes out of the bytes
 /// of the one before it — so neither coalescing nor concurrency buys anything

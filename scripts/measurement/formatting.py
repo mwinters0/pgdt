@@ -62,10 +62,10 @@ def fmt_us_per_row(seconds: float, rows: int) -> str:
 def fmt_mib(kib: float) -> str:
     """A resident-set reading, in MiB.
 
-    Mebibytes rather than decimal megabytes because the only thing this figure
-    is read against is a bound stated in them -- `4 x max(8 MiB, announced)`
-    from the buffer pool -- and a claim compared against a bound must not
-    change units on the way."""
+    Mebibytes rather than decimal megabytes because the bounds a resident set
+    is read against are stated in them -- the buffer pool's
+    `4 x max(8 MiB, announced)`, the reserve, an allowance -- and a claim
+    compared against a bound must not change units on the way."""
     return f"{kib / 1024:.2f} MiB"
 
 
@@ -77,9 +77,9 @@ def fmt_mib_median_spread(values: Sequence[float]) -> str:
 def fmt_rss_delta(kib: float) -> str:
     """A *difference* between two resident-set readings.
 
-    Two scales, because this figure's two axes are three orders of magnitude
-    apart: the per-byte difference is tens of kibibytes, which MiB would round
-    to `0.00`, and the per-block one is tens of mebibytes, which KiB would
+    Two scales, because the differences it prints span three orders of
+    magnitude: a per-byte one is tens of kibibytes, which MiB would round to
+    `0.00`, and a per-block one tens of mebibytes, which KiB would
     print as a five-digit number nobody can read against the table above it."""
     if abs(kib) >= 1024:
         return f"{kib / 1024:+.2f} MiB"

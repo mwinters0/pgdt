@@ -3,7 +3,7 @@
 
 `cargo build -p pgdt-xz-seek --no-default-features --features xz4rust` is a shipped
 claim, and this is the sentence it ships -- stated here because this script is
-what verifies it, and nothing else states it:
+what verifies it:
 
 > **No crate in this configuration's resolved dependency graph, other than the
 > standard library, permits `unsafe`: each declares `forbid(unsafe_code)` or
@@ -58,24 +58,23 @@ declaration. Guessing in either direction is worse than refusing: reading an
 unknown as true invents the guarantee, and this check exists because that
 guarantee is the product.
 
-**It fails closed on a source it cannot read.** `cargo tree` reads the
-lockfile, but an unpacked source under the registry is a side effect of a
-*build*, so on a clean checkout, or after a `cargo clean` and a registry GC, a
-crate can be in the graph with nothing to inspect. That crate's problem names
+**It fails closed on a source it cannot read.** `cargo tree` downloads and
+unpacks every registry package it prints into the `CARGO_HOME` it runs under,
+the host's, so a crate is in the graph with nothing to inspect only where the
+homes searched are not that one (`--cargo-home`). That crate's problem names
 it and tells the reader to build the configuration first, the check reads every
 other crate, and the run fails at the end. It does not skip: a check whose
 value is failing closed must never read "I could not look" as "it passed",
 which is exactly how a SIMD path added in a patch release would slip by. The
-precondition is that the configuration has been built under one of the
-`CARGO_HOME`s this reads, looked in in order (`default_cargo_homes`): the
+`CARGO_HOME`s it reads are looked in in order (`default_cargo_homes`): the
 release image's first, which `check.py`'s feature builds fill, then the
-host's -- `$CARGO_HOME`, else `~/.cargo`. Cargo.lock's checksums make the two
-unpacks of one version the same bytes, so the order decides only where a crate
-is found. The error names the commands that fill either (`resolve_source`).
-The script only reads them.
+host's -- `$CARGO_HOME`, else `~/.cargo` -- which its own `cargo tree` fills.
+Cargo.lock's checksums make the two unpacks of one version the same bytes, so
+the order decides only where a crate is found. The error names the commands
+that fill either (`resolve_source`). The script writes nothing itself.
 
-*Rejected: running `cargo fetch` first.* It makes the check mutate the
-environment to answer a question, and it still does not unpack.
+*Rejected: running `cargo fetch` first*, which unpacks nothing the `cargo
+tree` it runs does not.
 
 **A change to `cargo tree`'s output is loud rather than silent**, which is why
 the format is depended on without a register entry. A `{p}` that no longer
@@ -220,9 +219,9 @@ class Root:
 def parse_tree(text: str) -> tuple[list[Crate], list[str]]:
     """The graph `cargo tree` printed, deduplicated, with what failed to parse.
 
-    A repeated subtree is printed once in full and thereafter as `(*)`, which
-    carries no feature list; those lines are skipped rather than merged, so a
-    crate's features are always the ones printed beside its full entry. A
+    A repeated subtree is printed once in full and thereafter as one line
+    marked `(*)`, its features included; those lines are skipped, so a crate is
+    read once, from its full entry. A
     `SECTION` line is skipped too, the crates beneath it read like any other.
     """
     crates: dict[str, Crate] = {}
@@ -296,8 +295,8 @@ def resolve_source(crate: Crate, roots: Sequence[Path]) -> tuple[Path | None, st
     """The package directory, or why it could not be found.
 
     A path package is its own directory and is always readable; a registry
-    package is only unpacked once something has built it, which is the
-    fail-closed case this returns a reason for.
+    package is unpacked only under a `CARGO_HOME` something downloaded it into,
+    which is the fail-closed case this returns a reason for.
     """
     if crate.source is not None:
         if crate.source.startswith("/"):
@@ -494,8 +493,8 @@ def eval_cfg(pred: str, features: frozenset[str]) -> bool | None:
     soon as one term is, an `any` is True as soon as one term is, and anything
     this does not understand stays unknown all the way out -- where the caller
     declines to count it. Collapsing unknown to True would invent the
-    guarantee; collapsing it to False would report a crate as permitting
-    `unsafe` on the strength of a predicate nobody evaluated.
+    guarantee, and so would collapsing it to False, through a `not`; only the
+    caller, at the top, reads unknown as no declaration.
     """
     pred = pred.strip()
     m = FEATURE_RE.match(pred)
@@ -538,11 +537,12 @@ def declares_no_unsafe(attr: str, features: frozenset[str]) -> bool:
 
 
 def gated_declaration(attr: str) -> bool:
-    """Whether an attribute *would* declare under some other feature set.
+    """Whether an attribute declares behind a `cfg_attr`, whatever its predicate.
 
     Only used to tell a reader why a crate failed: "it has the attribute, and
-    your configuration does not resolve the feature that turns it on" is a
-    different fix from "it has no such attribute at all".
+    its predicate is not true under this configuration" is a different fix
+    from "it has no such attribute at all". The predicate may name a feature
+    or something no feature turns on, a `target_arch` or a `--cfg`.
     """
     name, args = split_call(attr)
     if args is None:
@@ -620,7 +620,8 @@ def audit(
     repo: Path,
     allowlist: dict[str, str] | None = None,
 ) -> tuple[list[Result], list[str]]:
-    """Every crate in the graph, and the allowlist entries nothing resolved."""
+    """Every crate in the graph, one per name and version (`Crate.id`, which
+    leaves the source out), and the allowlist entries nothing resolved."""
     allowlist = ALLOWLIST if allowlist is None else allowlist
     results: list[Result] = []
     unused = dict(allowlist)

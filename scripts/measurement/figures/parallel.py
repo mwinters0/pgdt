@@ -1108,10 +1108,9 @@ def _substream_note() -> str:
         for inp, count in sorted(QUERY_SUBSTREAM_CAP.items())
     )
     return (
-        head + f"The rows at or above that count on such a leg state the count they actually "
-        f"planned: {clamped}. Below that count a cell's sub-stream figure equals its "
-        "row label; at or above it, every further worker asked for buys nothing more "
-        "to plan.\n\n"
+        head + f"Each row past four workers on such a leg states the count it actually "
+        f"planned: {clamped}. At or above that count, every further worker asked for "
+        "buys nothing more to plan.\n\n"
     )
 
 # -- what a parallel scan holds resident ------------------------------------

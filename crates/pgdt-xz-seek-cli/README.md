@@ -231,10 +231,10 @@ one:
 
 ```sh
 $ xz-seek dump.xz 0 1048576 --dry-run
-16 worker(s) (of 24 requested), 3151096 bytes (3.0 MiB), fits within the 1400.0 MiB budget — the dictionary that figure charges cannot exceed 1073741824 bytes (1024.0 MiB): -M (64.0 MiB) × 16 worker(s)
+16 worker(s) (of 24 requested), 68814952 bytes (65.6 MiB), fits within the 1400.0 MiB budget — the dictionary that figure charges cannot exceed 1073741824 bytes (1024.0 MiB): -M (64.0 MiB) × 16 worker(s)
 
 $ xz-seek dump.xz 0 1048576 --dry-run --budget 1
-1 worker(s) (of 24 requested), 193468 bytes (0.2 MiB), which exceeds the 0.0 MiB budget you set — the dictionary that figure charges cannot exceed 67108864 bytes (64.0 MiB): -M (64.0 MiB) × 1 worker(s)
+1 worker(s) (of 24 requested), 4300212 bytes (4.1 MiB), which exceeds the 0.0 MiB budget you set — the dictionary that figure charges cannot exceed 67108864 bytes (64.0 MiB): -M (64.0 MiB) × 1 worker(s)
 ```
 
 The worker count shown is what the budget and the range's own block count
@@ -249,7 +249,7 @@ without `--dry-run`:
 
 ```sh
 $ xz-seek dump.xz 0 1048576 --dry-run --robot
-workers=16	requested_workers=24	blocks=16	budget=1468006400	footprint=3151096	fits=true	dictionary_ceiling=1073741824
+workers=16	requested_workers=24	blocks=16	budget=1468006400	footprint=68814952	fits=true	dictionary_ceiling=1073741824
 ```
 
 **`-M`/`--memlimit <LIMIT>`** is a different bound from `--budget`: the

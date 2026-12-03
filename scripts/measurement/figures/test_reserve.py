@@ -1149,7 +1149,7 @@ class ChargeModelSection(unittest.TestCase):
         body = self._seeded_body()
         self.assertIn("The model holds at every cell above", body)
         rows = self._model_rows(body)
-        # Eight flagless legs, and every one of them took the block path at the
+        # Every seeded flagless leg and one row besides, each leg taking the block path at the
         # budget its own reported arrangement carries.
         self.assertEqual(len(rows), len(self.SEEDED) + 1)
         pooled = next(r for r in rows if "128 MiB blocks, `-m 512m`" in r)

@@ -20,8 +20,9 @@ ones where a weaker implementation would print a clean line:
 * a crate with nothing unpacked to read, which must be a failure and not a skip;
 * an allowlist entry with no subject left in the graph.
 
-Each builds a small `CARGO_HOME` in a temp directory and feeds `check` a
-`cargo tree` transcript, so none of them runs Cargo; `StructuralTest` runs
+Each but the inline `mod`'s, which `inner_attributes` answers alone, builds a
+small `CARGO_HOME` in a temp directory and feeds `check` a `cargo tree`
+transcript, so none of them runs Cargo; `StructuralTest` runs
 `cargo tree` over the real configuration.
 """
 
@@ -89,10 +90,10 @@ class ParseTreeTest(unittest.TestCase):
         self.assertIn("no_unsafe", by_name["xz4rust"].features)
 
     def test_a_repeated_subtree_does_not_erase_the_features(self) -> None:
-        """`(*)` lines carry no feature list, so merging one would blank the
-        crate's resolved features and make a gated declaration look ungated."""
+        """A `(*)` line repeats a printed entry and is skipped, so a crate's
+        features are read once, from its full entry."""
         crates, problems = unsafe_free.parse_tree(
-            "a v1.0.0 one,two\n└── b v1.0.0 \na v1.0.0 (*)\n"
+            "a v1.0.0 one,two\n└── b v1.0.0 \na v1.0.0 one,two (*)\n"
         )
         self.assertEqual(problems, [])
         self.assertEqual(len(crates), 2)
@@ -353,11 +354,9 @@ class CargoHomesTest(unittest.TestCase):
 class StructuralTest(unittest.TestCase):
     """The real check over the real tree, which is how `check.py` runs it.
 
-    It needs the configuration to have been built at least once under a
-    `CARGO_HOME` it reads -- the release image's, which `check.py`'s feature
-    builds fill, or the host's -- since that is what unpacks the registry
-    sources; that is the check's own precondition, so a failure here is a real
-    one.
+    Its own `cargo tree` unpacks every registry source it prints into the
+    host's `CARGO_HOME`, which the check reads after the release image's, so a
+    failure here is a real one.
     """
 
     def test_the_repository_carries_the_claim(self) -> None:

@@ -7,8 +7,8 @@
 //! every listable fixture's `first_block_dict_size` is compared field for field
 //! against `xz --list -vv --robot` in `tests/oracle.rs`, and every block size
 //! with it. The third is XZ24, taken by counting allocations rather than by
-//! decoding, and it is the term nothing here has yet exercised against a decode
-//! that really runs.
+//! decoding, and it is the term no other test exercises against a decode that
+//! really runs.
 //!
 //! So this file asks two things the arithmetic cannot answer for itself.
 //!
@@ -22,8 +22,8 @@
 //! below decays into a number nobody can act on.
 //!
 //! **What does the file it understates look like?** `mixed-dict-blocks.xz` is
-//! the shape `KD214` is about, and the backstop under it is unconditional. Both
-//! are asserted here rather than described.
+//! the shape `KD214` is about, and the backstop under it is asserted at one
+//! limit between its two dictionaries, rather than described.
 
 mod common;
 
@@ -46,12 +46,11 @@ const GROUP: usize = 64;
 /// How many consecutive group deltas are taken, of which the **smallest** is the
 /// answer.
 ///
-/// RSS can only ever over-report what a decoder touched — a partly-used page, a
-/// huge-page granule, an allocation something else made between the samples —
-/// and never under-report it, because a page a decoder wrote is resident by
-/// definition. So the minimum of several identical deltas is the estimate
-/// closest to the truth, and one contaminated sample is excluded rather than
-/// averaged in.
+/// RSS over-reports what a decoder touched — a partly-used page, a huge-page
+/// granule, an allocation something else made between the samples — and
+/// under-reports it only where the allocator reuses a page already resident
+/// (the two-sided bound's doc, below). So the smallest of several identical
+/// deltas excludes one contaminated sample rather than averaging it in.
 const DELTAS: usize = 3;
 
 /// Everything in this file runs one at a time.
@@ -212,8 +211,8 @@ fn the_published_footprint_bounds_a_live_decode_and_is_not_fiction() {
 /// **What makes it a deficiency rather than a hazard** is the last assertion: at
 /// a `memlimit` between the two dictionaries the first block decodes and the
 /// second is refused *before any backend object is built*, naming what it
-/// needed and what it was allowed. So the reader never allocates past the limit
-/// the caller set, whatever the footprint said.
+/// needed and what it was allowed. So no block declaring a dictionary past the
+/// limit the caller set is decoded, whatever the footprint said.
 #[test]
 fn the_bound_understates_a_stream_that_raises_its_dictionary_mid_stream() {
     // xz: XZ23 — a stream's later block may declare a larger dictionary than its first
@@ -323,12 +322,13 @@ fn a_persisted_table_answers_the_same_footprint_over_a_source_that_reads_nothing
     }
 }
 
-/// `decoder_bytes()` is the footprint without the chunk, over every fixture.
+/// `decoder_bytes()` is the footprint without the chunk, over every swept fixture.
 ///
 /// The identity is what the split is *for*: a caller whose source lends charges
 /// `decoder_bytes()` and one whose source does not charges `decode_footprint()`,
 /// so the two must differ by exactly the term a lending source drops and by
-/// nothing else. Asserting it over every intact fixture and every compiled
+/// nothing else. Asserting it over every swept fixture (`intact`, the sweep's
+/// exclusions out) and every compiled
 /// backend is what would catch a fourth term being added to one side only —
 /// which is the failure the accessor exists to make this crate's problem
 /// instead of a caller's.

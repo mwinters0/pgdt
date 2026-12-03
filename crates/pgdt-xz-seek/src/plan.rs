@@ -188,7 +188,8 @@ impl RangePlan {
 
     /// How many workers this range admits under the budget it was planned with.
     ///
-    /// **Never zero, and never more than the range has blocks for.** It is
+    /// **Never zero, and never more than the range has blocks for**, an empty
+    /// range's one worker aside. It is
     /// [`Bulk::workers`] clamped three ways: by the budget, by the block count —
     /// a two-block range cannot occupy eight workers however much memory there
     /// is — and by the floor of one, which is what a budget too small for a
@@ -200,8 +201,10 @@ impl RangePlan {
     /// The worker count that was asked for, whether or not it was admitted.
     ///
     /// `plan.workers() < plan.requested_workers()` is the whole of "you were
-    /// clamped"; comparing [`RangePlan::workers`] with [`RangePlan::blocks`]
-    /// says whether it was the work that bound rather than the budget, and
+    /// clamped below what you asked", a request of zero being raised to one;
+    /// over a range holding a block, comparing [`RangePlan::workers`] with
+    /// [`RangePlan::blocks`] says whether it was the work that bound rather than
+    /// the budget, and
     /// [`RangePlan::fits`] is false only where the budget bound below one
     /// worker.
     pub fn requested_workers(self) -> usize {
@@ -372,8 +375,9 @@ pub(crate) fn max_dict_over(table: &SeekTable, blocks: Range<usize>, memlimit: u
 /// ```
 ///
 /// **The dictionary term is a very good estimate and not a ceiling.** It is
-/// exact for every file whose producer did not vary a filter chain
-/// mid-stream and understates for the rest, which is `KD214`; the ceiling
+/// exact for every file whose producer did not raise a stream's dictionary
+/// past its first block's, and whose every stream's first header parsed
+/// (below); a later block declaring more is understated, which is `KD214`; the ceiling
 /// that is sound is `memlimit`, which the decode compares against **each
 /// block's own** declared dictionary before a backend object is built, so an
 /// understatement is a clean
@@ -382,9 +386,10 @@ pub(crate) fn max_dict_over(table: &SeekTable, blocks: Range<usize>, memlimit: u
 ///
 /// **A stream whose dictionary is unknown is charged `memlimit`**, because
 /// the two errors are not symmetric: under-charging spends memory the caller
-/// did not allow, over-charging admits fewer workers. `None` arises in
-/// exactly one way — a first block header that did not parse — and the rest
-/// of that stream can still declare anything up to the limit.
+/// did not allow, over-charging admits fewer workers. `None` arises from a
+/// first block header that did not parse, or a table read back without the
+/// field, and the rest of that stream can still declare anything up to the
+/// limit.
 ///
 /// **The two file terms are maximised independently**, which over-charges a
 /// file whose largest block is not in its largest-dictionary stream. That is

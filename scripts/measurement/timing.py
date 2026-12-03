@@ -171,7 +171,8 @@ class Session:
         #: reading: it is in neither `readings` nor `rss`, because the peak it
         #: reports is a bound the process never got past rather than the peak
         #: the arrangement holds — see `KILL_TOLERANT`. The key is present with
-        #: a count where a kill happened and absent everywhere else, so a
+        #: a count where a kill of the recorded arm happened and absent
+        #: everywhere else (another arm's kill is in `records` alone), so a
         #: renderer asks one question rather than comparing rep counts.
         self.killed: dict[str, int] = {}
         #: The caches `prebuild` wrote this sitting, by the input path each
@@ -433,10 +434,11 @@ class Session:
         )
 
     def build_before_sweep(self, specs: Sequence[RunSpec]) -> None:
-        """Build every binary `specs` run that this process builds, before the
-        first reading rather than lazily at the rep that first wants one: a
+        """Build every leg binary `specs` run that this process builds, before
+        the first reading rather than lazily at the rep that first wants one: a
         `cargo` build across this machine's cores moves the very number the
-        next rep takes (`run_allocator`)."""
+        next rep takes (`run_allocator`). The instruments a shape runs under are
+        ensured at the leg (`time_run`)."""
         for which in dict.fromkeys(s.binary for s in specs):
             if which not in ("none", *gating.SHIPPED_BINARIES):
                 self.binary_path(which)
@@ -565,9 +567,9 @@ class Session:
         if spec.command in shapes.CACHE_OUT_SHAPES:
             mounts.append(f"{self.cfg.warm_dir}:{shapes.CACHE_OUT_MOUNT}")
         # The instrument writes to a file rather than to a stream, so the leg
-        # needs somewhere to put it and a variable saying where. Neither
-        # touches the argv: the command shape a figure records is the shape
-        # that ran (`RunSpec.instrument`).
+        # needs somewhere to put it and a variable saying where. Both go on
+        # the container's argv, never the command shape: the shape a figure
+        # records is the shape that ran (`RunSpec.instrument`).
         report_path = None
         env_argv: list[str] = []
         if spec.instrument:
@@ -894,10 +896,10 @@ class Session:
                     self.instructions.setdefault(spec.key(figure), []).append(
                         self._last_instructions
                     )
-                # The instrument's own report is a property of the *input and
-                # the flags*, identical across reps, so the last one stands for
-                # all of them rather than accumulating a list of one repeated
-                # answer.
+                # What the leg printed about itself (`reported`) is a property
+                # of the *input and the flags*, identical across reps, so the
+                # last one stands for all of them rather than accumulating a
+                # list of one repeated answer.
                 if self._last_stdout:
                     self.reported[spec.key(figure)] = self._last_stdout
                 # The introspection build's numbers are the other shape: a

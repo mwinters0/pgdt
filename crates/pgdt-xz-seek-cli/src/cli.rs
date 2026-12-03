@@ -1,5 +1,5 @@
-//! The argument grammar: the positional arity, the suffix parser, every
-//! flag, `--verify`/`--ignore-check`, `-o`/`--output`, the sidecar path
+//! The argument grammar: the positional arity, each argument's reading of
+//! `size.rs`'s suffix grammar, every flag, `--verify`/`--ignore-check`, `-o`/`--output`, the sidecar path
 //! (`Cli::sidecar_path`, resolved here so `Cli::validate` can refuse
 //! `--index --seektable none`), and the plan surface — `--budget`
 //! (`Cli::resolved_budget`) and `--dry-run`, with `--index --dry-run` refused
@@ -247,8 +247,8 @@ impl Cli {
     ///
     /// Deficiency register: `deficiency: KD216` — beyond `--index`'s own
     /// refusals, a combination that does nothing is accepted: `--robot`
-    /// without `--dry-run`, `-f` beside `-o`, `-o` or `--verify` under
-    /// `--dry-run`, and `--verify`, `--ignore-check`, `-M`, `-T` or `--budget`
+    /// without `--dry-run`, `-f` beside `-o`; `-o`, `-f`, `-Q`, `--verify` or
+    /// `--ignore-check` under `--dry-run`; and those, `-M`, `-T` or `--budget`
     /// under `--index` are read by no branch of `run`, so a misremembered
     /// grammar is a silent no-op where `--index START` is refused
     /// (`docs/design/decisions.md`, "D259"). **(c) unowned** — the fix is an

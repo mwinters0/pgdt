@@ -3,9 +3,9 @@
 //! already keeps for the failure surface. `docs/design/decisions.md`, "D263".
 //!
 //! Three assertions stand in for a figure, and live here and in `cli.rs`:
-//! that the CLI passes the caller's two numbers through to
-//! [`pgdt_xz_seek::Bulk::new`] unmodified (`resolve_workers` below,
-//! `Cli::resolved_budget`), that the default budget clamps an automatic
+//! that `resolve_workers` below and `Cli::resolved_budget`, which `main`
+//! hands [`pgdt_xz_seek::Bulk::new`], pass the caller's two numbers through
+//! unmodified, that the default budget clamps an automatic
 //! thread count on a 128 MiB-block file
 //! (`the_default_budget_clamps_a_many_core_request_on_a_128mib_block_file`),
 //! and that a budget too small for one worker clamps and reports rather than
@@ -13,7 +13,8 @@
 //! `pgdt-xz-seek-cli/tests/plan.rs`'s.
 
 /// `0` (the default) is every core this build can see; any other value
-/// passes through to [`pgdt_xz_seek::Bulk::new`] exactly as typed.
+/// passes through to [`pgdt_xz_seek::Bulk::new`] exactly as typed, saturating
+/// where `usize` is narrower than the `u64` typed.
 ///
 /// The library takes a concrete count because the right one is a property of
 /// the device it cannot see ([`pgdt_xz_seek::Bulk`]'s own docs); this is where that

@@ -12,8 +12,8 @@
 //! The features name the backends: the harness resolves none of its own
 //! (`docs/design/decisions.md`, "D266"), so a build without them does not compile.
 //!
-//! Progress goes to stderr as each fixture finishes, with the wall time it took,
-//! so a run that is minutes long says where it is. The report itself goes to
+//! Progress goes to stderr as each fixture finishes, with the wall time since
+//! the last (the first's including the corpus build), so a run that is minutes long says where it is. The report itself goes to
 //! stdout, once, at the end.
 //!
 //! The backends the run will cover, and the check implementation, are named on

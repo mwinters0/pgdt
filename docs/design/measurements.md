@@ -477,8 +477,8 @@ sitting's own `raw.json`, which means the document holding a resolvable link
 back to run artifacts that `runs/` does not keep — a much larger mechanism than
 the markers it would police. So this boundary is discipline, recorded here.
 
-**One line, in three regimes: 3.00 GiB inputs read at `--jobs 1` by a `glibc`
-binary staged on tmpfs, in a 2 GB container of the pinned image, timed by
+**One line, in every regime: 3.00 GiB inputs, unless a figure names its own,
+read at `--jobs 1` by a `glibc` binary staged on tmpfs, in a 2 GB container of the pinned image, timed by
 that container's own `bash`.** The container is the shipped build's carve
 (`measurement.config.REGISTER_MEMORY`): a flagless run in it resolves the
 library's default read budget and room for statistics, where 512 MB resolved
@@ -543,7 +543,7 @@ does this; the trap is recorded because a hand-run one still can.
 **The worker count is in that line because it is stated rather than inherited**
 — `measurement.shapes.SWEEP_JOBS`, carried by every shape `_script` builds outside the
 exemptions below, by the profile recipe's argv, and by the two untimed
-invocations that publish numbers all the same: the host `parse` the per-row
+invocations that publish numbers all the same: the contained `parse` the per-row
 divisors come from and the `strace`d save count the quadratic table quotes.
 `--check` reconciles the shapes, and a test holds the number in that sentence
 against the harness's, so raising one without the other fails.
@@ -553,7 +553,9 @@ and it is declared rather than inferred.** Such a figure's rows are the counts,
 so it cannot state one for all of them; its command shapes are named in
 `measurement.shapes.JOBS_AXIS` and take theirs from `measurement.shapes.PARALLEL_JOBS`, and the decode
 instrument's take their `--workers` from `measurement.shapes.DECODE_WORKERS` and the gzip
-first pass's their `--jobs` from `measurement.shapes.GZPASS_JOBS`, each family exempted by
+first pass's their `--jobs` from `measurement.shapes.GZPASS_JOBS`, the resident-set ladders
+theirs from `measurement.shapes.GZIP_RSS_JOBS` and `measurement.shapes.LONG_LINE_JOBS` and the
+reserve's from `measurement.shapes.RESERVE_JOBS`, each family exempted by
 its own prefix; each such figure's own table states what it varied. That is an exemption from the *constant*, never from stating a count:
 `worker_count_problems` still refuses a shape that pins nothing, and
 `pinned_count_problems` refuses one that pins some third number without
@@ -633,16 +635,18 @@ the apparatus failing — `parallel-peak-rss` once measured 3067 MiB inside a
 3072 MiB container — and a kill outside the tolerant families ends the figure
 and says in those words that the kernel did it.
 
-**Every reading taken against a memory limit is read on the `system` build
-too, in the same sitting** (`measurement.gating.GATE_LEG`): `reserve`'s flagless legs and
-`parallel-peak-rss`'s legs each sweep a twin differing by the allocator alone,
-beside it in the interleave, and each figure prints the pair and a verdict per
-leg; a kill anywhere else runs its leg once on that build before the error is
+**A gate's resident sets are read on the `system` build too, in the same
+sitting** (`measurement.gating.GATE_LEG`): `reserve`'s flagless legs and
+`parallel-peak-rss`'s and `gzip-resident`'s legs each sweep a twin differing by
+the allocator alone, beside it in the interleave, and each figure prints the
+pair and a verdict per leg; a kill of a shipped binary's leg anywhere else,
+outside the tolerant families, runs it once on that build before the error is
 raised, and the error says what the twin did. A failure on both legs is not the
 allocator's and is filed; one on the shipped build alone is the allocator's,
 attributed on the instrument build before a remedy is chosen, and reopens
 [`decisions.md`](decisions.md), "D13" only where its Reopens line says. The
-twin is the `allocator` figure's `system` leg, built before the first reading,
+twin is the `allocator` figure's `system` leg, built before its figure's sweep,
+or at the kill for a kill's twin,
 and a reading is never judged against an earlier sitting's platform-allocator
 figure, which differs by every commit since
 (`.claude/skills/evidence/SKILL.md`, rule 7). **A gate leg fails on a kill
@@ -972,7 +976,8 @@ machine did *during that rep*. Frequency and CPU temperature have no such
 counter under `amd-pstate-epp`, so those alone are sampled at 5 Hz and
 labelled with how many samples landed inside the window. Each table's
 `Apparatus over every run in this table:` line reports the **worst** run, not
-the average. `raw.json` keeps the per-reading detail.
+the average. `raw.json` keeps the per-reading detail, a killed rep's without its
+telemetry.
 
 **Counters, because a warm reading is half a second.** PSI's `avg10` and any
 affordable sampling rate both describe a window many times longer than the
@@ -1113,7 +1118,8 @@ written for.
 leg to L3 groups is an experiment's arm.** `measure.py --stage-binaries` is on
 and `--pin-cpus` off (`measurement.machine_state.Arm`'s defaults), any other value marks a
 sitting unpublishable, and `alternate` takes every leg under both arrangements
-in turn: the recorded arm goes first and is what the tables render, and every
+in turn, which goes first alternating rep by rep: the recorded arm is what the
+tables render, and every
 arm's readings go to `raw.json`'s `arms`, read by `--arms` within a sitting
 and by `--drift` across two. The criterion each was read against, fixed before
 any sitting, is

@@ -370,7 +370,8 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     if glibc is not None:
         session.glibcs[cfg.image] = glibc
     # The apparatus, in the order it has to be established: pin the governor
-    # (a machine-wide change, restored on the way out), then start sampling.
+    # (a machine-wide change, restored on the normal way out; an exception past
+    # the per-figure `try` leaves it pinned), then start sampling.
     # `--dry-run` touches neither: it runs nothing worth witnessing and must
     # not need root.
     governor = None
@@ -628,7 +629,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     # that is the point: "the sitting finished" is no longer the same claim as
     # "the figure may be published", so the exit code has to carry the second.
     # A detached `--figure reserve --alone` whose gate is "no leg was killed"
-    # is then answerable without reading the log.
+    # then passes on exit 0 without reading the log; 1 is a kill or a failure.
     return 1 if (failures or censored) else 0
 
 

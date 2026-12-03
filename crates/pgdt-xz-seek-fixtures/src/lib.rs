@@ -10,8 +10,9 @@
 //!
 //! * **The inputs are synthesized, never read from the system.**
 //! * **The bytes are a function of this crate's source and of the system
-//!   `xz`.** The stamp file records both, so a corpus built by a different `xz`
-//!   is rebuilt rather than trusted.
+//!   `xz`.** The stamp file records both — the source's fingerprint and the
+//!   first line of `xz --version` — so a corpus built by a different `xz` is
+//!   rebuilt rather than trusted.
 
 #![forbid(unsafe_code)]
 
@@ -99,7 +100,7 @@ pub const FIXTURES: &[Fixture] = &[
     },
     Fixture {
         name: "stream-padding.xz",
-        exercises: "the padding xz permits between streams; the smallest \
+        exercises: "the padding xz permits between streams; the smallest intact \
                     non-empty fixture, so the exhaustive sweep runs here",
         intact: true,
     },
@@ -132,7 +133,7 @@ pub const FIXTURES: &[Fixture] = &[
     },
     Fixture {
         name: "truncated-block.xz",
-        exercises: "R7's truncation, cut inside a block payload",
+        exercises: "R7's truncation, cut two fifths of the way to the index",
         intact: false,
     },
     Fixture {
@@ -313,8 +314,7 @@ pub fn build_into(dir: &Path) -> io::Result<()> {
     // **The dictionary equalling the block size is now load-bearing for a
     // second reason.** `tests/footprint.rs` measures a live decode's resident
     // set, and RSS counts only the pages a decoder touched, so it needs a
-    // fixture whose whole dictionary one block fills — which is this one and no
-    // other. Raising the dictionary here leaves every differential green and
+    // fixture whose whole dictionary one block fills, and reads this one. Raising the dictionary here leaves every differential green and
     // makes that measurement meaningless; see `docs/design/decisions.md`,
     // "D273" and "D278".
     let bulk_blocks = xz(
@@ -348,7 +348,7 @@ pub fn build_into(dir: &Path) -> io::Result<()> {
     )?);
     write_atomic(dir, "many-streams-uneven.xz", &uneven)?;
 
-    // The smallest non-empty fixture, and deliberately so: two streams of 512
+    // The smallest intact non-empty fixture, and deliberately so: two streams of 512
     // uncompressed bytes in two blocks each, which is 1024 bytes and therefore
     // an exhaustive `(offset, len)` sweep of half a million pairs.
     //
@@ -399,7 +399,8 @@ pub fn build_into(dir: &Path) -> io::Result<()> {
 
     // 14..17 — damage, at offsets derived from the file's own structure rather
     // than hardcoded, so a recipe change above cannot silently move a cut off
-    // the feature it was aimed at.
+    // the feature it was aimed at; the block cut is a fraction of the way to
+    // the index, which the payloads all but fill.
     let index_at = index_start(&many_blocks);
     write_atomic(dir, "truncated-block.xz", &many_blocks[..index_at * 2 / 5])?;
     write_atomic(

@@ -104,8 +104,8 @@ def gzpass_level(a: Sequence[float], b: Sequence[float]) -> bool:
 #: What each outcome of one file's counts says, read against the shipped
 #: default, the physical count (`docs/design/decisions.md`, "D2"): only
 #: `reopens` moves it, an upper count beating the physical count on a file
-#: either lifts (D2's `Reopens`); the cap holds on every other, and the three
-#: below it still name the cost an upper count adds, by the falsifiers the
+#: either lifts (D2's `Reopens`); the cap holds where the physical count lifts
+#: a file and none reopens (`gzpass_verdict`), and the three below it still name the cost an upper count adds, by the falsifiers the
 #: figure's first sitting fixed (D2's `Rejected`). **Every order of the
 #: four counts falls in one.**
 GZPASS_OUTCOMES: dict[str, str] = {
@@ -118,7 +118,7 @@ GZPASS_OUTCOMES: dict[str, str] = {
     "level": "the physical count is level with the logical count and no upper count beats it: "
     "the cap holds, and the file names no cost",
     "no lift": "the physical count does not beat the serial pass, nor the serial pass any "
-    "count, and no upper count beats the physical count: the default lifts nothing here, so "
+    "count, and no upper count beats both the physical count and the serial pass: the default lifts nothing here, so "
     "the file says nothing of it, whatever an upper count lifts",
     "regresses": "the physical count does not beat the serial pass and the serial pass beats "
     "a count: a defect in speculation that finds nothing, owed a `KD<k>` by the round "
@@ -433,7 +433,7 @@ def run_gzip_first_pass(session: Session) -> str:
         "beaten, or is level, in how many pairs it was faster, and the median paired "
         "difference in seconds and as a share of the faster leg's median, negative where the "
         "first is faster. A file's outcome is read off its serial, physical, logical-less-one "
-        "and logical counts (`measure.gzpass_outcome`):\n\n"
+        "and logical counts (`gzpass_outcome`):\n\n"
         + pair_table
         + "\n\n"
         + gzpass_verdict(outcomes)

@@ -48,9 +48,9 @@ LONG_LINE_FACTOR_LENGTH = inputs.LONG_LINE_LENGTHS[0][0]
 def _long_factor_specs() -> list[runspec.RunSpec]:
     """Each kind's instrument leg: its planned pass (`LONG_LINE_PLANNED`) on
     the introspection build over its `LONG_LINE_FACTOR_LENGTH` input, its
-    report naming the factor the plan settled. **Swept in its kind's ladder
-    sweep, ahead of every timed leg**, whose allowance it sizes: a sweep of
-    their own would stage each input twice with no subtraction pairing it."""
+    report naming the factor the plan settled. **Swept at one rep in a sweep
+    of their own, ahead of every timed leg**, whose allowance it sizes, each in
+    its kind's staging group; the timed sweep stages that input again."""
     labels = dict(shapes.LONG_LINE_PASSES)
     return [
         runspec.RunSpec(
@@ -395,7 +395,7 @@ def run_long_line_resident(session: Session) -> str:
         "kind is two sweeps: the lengths read at each count, and the bound "
         f"beside the {hi} MiB input again, its row marked so.\n\n"
         f"**Each planned factor**, read off its plan by the introspection build over the "
-        f"{LONG_LINE_FACTOR_LENGTH} MiB input, in its kind's first sweep ahead of every "
+        f"{LONG_LINE_FACTOR_LENGTH} MiB input, in a sweep of their own ahead of every "
         f"timed leg: {planned}.\n\n"
         f"Inputs: {sizes}.\n\n"
         f"**Each pass's secant**: the resident a line byte added between the {lo} MiB and "

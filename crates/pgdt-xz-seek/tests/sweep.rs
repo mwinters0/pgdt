@@ -11,8 +11,8 @@
 //! [`pgdt_xz_seek_harness::sweep`]'s own documentation. What is asserted *here* is the
 //! verdict plus the shape of the run — that it covered the corpus, that every
 //! backend this build compiled was swept, that the smallest fixture really was
-//! swept exhaustively, and that the literal `xz -dc | dd` pipeline really was
-//! spawned — because a report that silently swept nothing would also be clean.
+//! swept exhaustively, and that pairs were checked against the literal
+//! `xz -dc | dd` pipeline — because a report that silently swept nothing would also be clean.
 //!
 //! **The backend assertion is "every compiled backend", not "two".** Which
 //! backends a build carries is the *build's* choice — the unsafe-free
@@ -78,8 +78,8 @@ fn the_differential_sweep_agrees_with_xz_over_the_whole_corpus() {
     }
 }
 
-/// The exhaustive set is every pair that can answer differently, and nothing
-/// else — which is a claim about arithmetic and is cheaper to check here than
+/// The exhaustive set is every pair inside the file that can answer
+/// differently, once, and nine past its end — which is a claim about arithmetic and is cheaper to check here than
 /// to re-derive from the sweep's runtime.
 #[test]
 fn the_exhaustive_set_is_every_pair_that_can_answer_differently() {

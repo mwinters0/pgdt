@@ -281,8 +281,9 @@ mod tests {
     /// A wrong round constant or a mistyped initial word fails here
     /// immediately, which is exactly why this is not the interesting test: what
     /// survives a one-shot vector and fails on real input is the incremental
-    /// buffering, and the three tests after this one are the ones that find
-    /// that.
+    /// buffering, which `random_chunking_changes_no_digest` finds, and the
+    /// padding at a block's edge, which
+    /// `the_padding_boundary_spills_into_a_second_block` does.
     ///
     /// The CRC lines are the catalogue's own `check` values, which is what
     /// holds `crc` to the two algorithms the format names rather than to two

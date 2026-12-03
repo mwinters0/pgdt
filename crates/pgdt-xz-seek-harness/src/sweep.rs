@@ -29,8 +29,8 @@
 //!   literally somewhere rather than only over a structured sample.
 //! * **Every pair runs under every compiled backend**, each compared to `xz`'s
 //!   bytes and never to the other backend's (`docs/design/decisions.md`,
-//!   "D270"). The backends the run covered, and the check implementation every
-//!   block check was computed by, are named in [`Report`]'s last line
+//!   "D270"). The backends the run was to cover, and the check implementation
+//!   every block check was computed by, are named in [`Report`]'s last line
 //!   (`docs/design/decisions.md`, "D271").
 
 use std::fmt;
@@ -42,7 +42,7 @@ use pgdt_xz_seek::{Backend, Builder, SeekTable};
 
 /// The fixture the exhaustive sweep runs over.
 ///
-/// `pgdt-xz-seek-fixtures`'s own tests hold it to being the smallest non-empty fixture in
+/// `pgdt-xz-seek-fixtures`'s own tests hold it to being the smallest intact non-empty fixture in
 /// the corpus, which is what keeps the exhaustive sweep affordable.
 pub const EXHAUSTIVE_FIXTURE: &str = "stream-padding.xz";
 
@@ -146,7 +146,7 @@ pub fn structured_pairs(table: &SeekTable) -> Vec<(u64, usize)> {
 }
 
 /// Every `(offset, len)` a file of `size` uncompressed bytes has, with the
-/// redundant ones left out.
+/// redundant ones inside it left out.
 ///
 /// **Exhaustive here means every pair that can answer differently.** `read_at`
 /// returns `min(len, size - offset)` bytes, so two lengths that both run past the
@@ -222,11 +222,13 @@ pub struct FixtureReport {
     pub check: String,
     /// The filter chain of the first block, in `xz`'s own decoder syntax.
     pub filters: String,
-    /// Distinct `(offset, len)` pairs swept. Each is run in both orders, under
-    /// every backend in [`FixtureReport::backends`].
+    /// `(offset, len)` pairs swept, a structured row's repeats counted again
+    /// (an exhaustive row's are deduplicated). Each is run in both orders,
+    /// under every backend in [`FixtureReport::backends`].
     pub pairs: usize,
-    /// Pairs that also went through the literal `xz -dc | dd` pipeline. The
-    /// pipeline is `xz`'s own and takes no backend.
+    /// Pairs also checked against the literal `xz -dc | dd` pipeline, a
+    /// zero-length one answered empty without spawning it. The pipeline is
+    /// `xz`'s own and takes no backend.
     pub pipeline_pairs: usize,
     /// The backends this fixture's pairs ran under, in the order they ran.
     ///
@@ -253,7 +255,7 @@ impl FixtureReport {
 pub struct Report {
     /// One row per fixture, in corpus order.
     pub fixtures: Vec<FixtureReport>,
-    /// The backends the run covered, which is every backend this build
+    /// The backends the run was to cover, which is every backend this build
     /// compiled — [`crate::compiled_backends`].
     ///
     /// Held at the run's level rather than derived from the rows, so a run whose
@@ -278,7 +280,7 @@ impl Report {
         self.fixtures.iter().filter(|f| !f.is_clean())
     }
 
-    /// Distinct pairs swept across the corpus.
+    /// Pairs swept across the corpus, as each row counts them.
     pub fn pairs(&self) -> usize {
         self.fixtures.iter().map(|f| f.pairs).sum()
     }

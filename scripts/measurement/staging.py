@@ -149,7 +149,8 @@ STAGED_BIN_DIR = "bin"
 
 class Stager:
     """Generates inputs onto the SSD once, then copies them into tmpfs as each
-    figure needs them, evicting whatever no remaining figure wants.
+    figure needs them, evicting when room is needed what no remaining figure
+    wants, else what is wanted latest.
 
     Copying beats regenerating: a 3 GiB copy is seconds where the generator is
     minutes, and a `--seed`ed generator is byte-for-byte reproducible so the
@@ -338,8 +339,8 @@ class Stager:
 
     def step_of(self, figure: str, group: int) -> int:
         """The step a figure's group is staged at, or 0 for a figure this
-        stager was not planned with -- whose inputs nothing else then wants,
-        so every staged input is a candidate for eviction."""
+        stager was not planned with -- where an input a planned figure wants
+        at step 0 is no candidate for eviction, every other staged one is."""
         steps = self.steps.get(figure)
         return steps[group] if steps else 0
 
@@ -506,8 +507,9 @@ class Stager:
         """Row and column counts for an input, off `pgdt info --json`.
 
         Not a figure: it runs untimed, once per input, and only the tables
-        that quote a per-row cost need it — in a container under the sweep's
-        limit, as every run of a built binary is (`contained.py`). A figure
+        that quote a per-row cost need it — in a container under the register's
+        limit (`cfg.memory`, not the figure's container), as every run of a
+        built binary is contained (`contained.py`). A figure
         asks through `Session.profile`, which keeps the pair in the sitting."""
         if name in self._profiles:
             return self._profiles[name]

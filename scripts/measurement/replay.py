@@ -94,19 +94,22 @@ class ReplaySession(timing.Session):
     a renderer can `stat` and not open. A renderer asks a session's input for
     its size and never for its contents -- the size is what a rate is per -- so
     a stand-in of the right length reproduces the byte counts exactly while
-    needing no cache, no tmpfs and no disk, and a renderer reading it is refused
-    by the kernel rather than handed a run of zeros. **What a sweep reads off an
+    needing no cache, no tmpfs and no disk, and a renderer opening it is refused
+    by the kernel rather than handed a run of zeros (`grep` over it finds no
+    header, so `first_copy_offset` is served from the sitting). **What a sweep reads off an
     input's contents is the sitting's**: `count_saves`'s pair, the first `COPY`
     header's offset and each per-row figure's `rows` and `columns` are kept in
     `reported` (`Session.save_count`, `Session.first_copy_offset`,
     `Session.profile`) and served from it here, a sitting that recorded none
     being refused as an input it never sized is. **The `Stager` refuses every
-    call** (`_NoStager`), so nothing a render asks reaches the input cache,
-    tmpfs or a build.
+    call** (`_NoStager`), so nothing a render asks reaches the input cache or
+    tmpfs.
 
-    **One step a render cannot replay**: `run_nested_decode_micro` runs `cargo
-    bench` in today's release image, so a re-render's fold-in takes its section
-    from the sitting's own `tables-as-taken.md`, or from a re-take.
+    **What a render still runs**: `run_nested_decode_micro` runs `cargo bench`
+    in today's release image, so a re-render's fold-in takes its section from
+    the sitting's own `tables-as-taken.md`, or from a re-take; and the runners
+    in `allocator.py`, `release_profile.py`, `blocks.py`'s `rss-attribution`,
+    `xz_decode.py` and `micro.py`'s resumable reader build or run a binary.
     """
 
     def __init__(self, cfg: Config, raw: dict, sizes_dir: Path, log: Callable[[str], None]) -> None:

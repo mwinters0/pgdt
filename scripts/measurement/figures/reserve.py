@@ -595,7 +595,7 @@ def run_reserve(session: Session) -> str:
     matters here more than it would elsewhere, because a leg is censored exactly
     when its resident ran closest to its ceiling: dropping every such leg leaves
     a line through the legs that had room, which is
-    [`.claude/skills/evidence/SKILL.md`](../.claude/skills/evidence/SKILL.md)
+    [`.claude/skills/evidence/SKILL.md`](../../../.claude/skills/evidence/SKILL.md)
     rule 2's window trap with the sign flipped. Both branches say it — the
     no-fit one too, since "no fit" is a claim about a window as much as a fit
     is.
@@ -932,13 +932,14 @@ def run_reserve(session: Session) -> str:
     # This is the half no subtraction between whole runs produces. Every column
     # below is a number the process reported about itself, and the two families
     # do not cover the same memory: `live_*` is what passed through Rust's
-    # `GlobalAlloc`, `mallinfo_*`/`malloc_*` are glibc's view of the whole
-    # process, C included. The renderer keeps them apart and adds the one term
+    # `GlobalAlloc`, `mallinfo_*`/`malloc_*` are glibc's view of its own
+    # heap, which is the whole process's on a one-heap build and C's alone
+    # where mimalloc fronts Rust's. The renderer keeps them apart and adds the one term
     # that sits between them — `liblzma`'s per-reader dictionary — by hand.
     def reported_median(spec: runspec.RunSpec, key: str) -> float | None:
         """One instrument field's median over this leg's surviving reps, or
-        `None` where the leg reported none — which is the kill, since the report
-        is written at exit."""
+        `None` where no surviving rep reported the key — the kill, since the
+        report is written at exit, or a report from before the key existed."""
         values = [float(r[key]) for r in session.instrument_reports(figure, spec) if key in r]
         return formatting.median(values) if values else None
 
@@ -1360,9 +1361,9 @@ def run_reserve(session: Session) -> str:
     for label, spec in mechanism:
         readings = rss(spec)
         killed = session.kills(figure, spec)
-        # A delta against a censored reference, or from a censored leg, is a
-        # difference of two things at least one of which is a bound. Said,
-        # never printed as a number.
+        # A delta against a reference, or from a leg, with no surviving reading
+        # is said, never printed as a number; one partly killed still prints
+        # its survivors' delta.
         if not readings or not ref_readings:
             against = "— · a censored leg is a bound, not a number"
         else:

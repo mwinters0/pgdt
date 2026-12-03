@@ -48,7 +48,7 @@ class Formatting(unittest.TestCase):
         )
 
     def test_rate_is_decimal_megabytes(self):
-        # 3.00 GiB in 6.68 s is the doc's ~481 MB/s row.
+        # 3.00 GiB in 6.68 s is ~482 decimal MB/s.
         self.assertEqual(formatting.fmt_rate(3 * config.GIB, 6.68), "~482 MB/s")
 
     def test_delta_carries_absolute_and_percent(self):
@@ -68,9 +68,9 @@ class Formatting(unittest.TestCase):
         self.assertEqual(formatting._fmt_bytes(3 * config.GIB), "3.00 GiB")
 
     def test_resident_sets_render_in_mebibytes(self):
-        # The only bound this figure is read against — four buffers of at most
-        # 8 MiB — is stated in MiB, and a claim compared against a bound must
-        # not change units on the way.
+        # The bounds a resident set is read against — four buffers of at most
+        # 8 MiB among them — are stated in MiB, and a claim compared against a
+        # bound must not change units on the way.
         self.assertEqual(formatting.fmt_mib(6144), "6.00 MiB")
         self.assertEqual(
             formatting.fmt_mib_median_spread([6100, 6000, 6300]), "**5.96 MiB** (5.86–6.15)"

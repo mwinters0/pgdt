@@ -227,8 +227,9 @@ a caller holding a reader hoisting it by hand; a trait the reader implements, un
 the forwarding methods. Code: `layout.rs`. Evidence: `tests/layout.rs`.
 
 ### D240 What one decode holds is one number, its terms reachable apart, and `memlimit` is neither
-`decode_footprint()` maximises dictionary, input chunk and backend state file-wide, so a pool-sizing caller asks once,
-and is never zero, safe as a divisor. A lending source allocates no input chunk, so `decoder_bytes()` is published and
+`decode_footprint()` maximises dictionary (each stream's first block's, KD214), input chunk and backend state
+file-wide, so a pool-sizing caller asks once, and is never zero, safe as a divisor. A lending source allocates no input
+chunk, so `decoder_bytes()` is published and
 the sum *defined* as it plus `input_chunk_bytes()`. `memlimit` is a refusal threshold about the *file* (D236), not a
 footprint, and has no getter. `Layout::verify()` and `Layout::backend()` publish the build-resolved configuration beside
 `check_implementation`, so a caller asserts what the defaults gave it. Rejected: a public
@@ -403,7 +404,7 @@ rather than adding one, named apart so summing both fails loudly. Code: `plan.rs
 ### D264 The binary publishes no figure; its evidence crosses a process boundary
 A binary's startup and argument parsing are dominated by any real input's decode, so a figure of its overhead prices
 nothing a decision rests on. What is observable only across the process boundary is asserted in its `tests/`, every pure
-decision in `src/`. Rejected: a CLI-overhead figure. Code: `xz-seek-cli/tests/`.
+decision in `src/`. Rejected: a CLI-overhead figure. Code: `pgdt-xz-seek-cli`'s `tests/`.
 
 ### D265 The harness is its own member, and the dev-dependency cycle it makes is kept
 A `[[bin]]` of the library cannot see a dev-dependency, promoting the edge to a normal one is a cargo cycle, and the
@@ -424,7 +425,7 @@ of the workspace. Code: the four manifests.
 
 ### D267 Two check implementations, chosen by `cfg`, and no `safe-checks` feature
 The safe side has no optional dependency to switch on and is compiled under `any(not(feature = "fast-checks"), test)` —
-absent from a release build, in every `cargo test` — which no feature expresses. Its tests diff it against the reference
+absent from a `fast-checks` build but its tests — which no feature expresses. Its tests diff it against the reference
 crates as unconditional dev-dependencies, never against `check::fast`, a diff that would not compile in the pure
 configuration. Rejected: `safe-checks` as an additive feature — the losing side a path no standing command exercises,
 and unification slowing every consumer. Code: `check.rs`, `check/safe.rs`.
@@ -450,7 +451,7 @@ table. A change to reading behaviour is done once the sweep has run over it. Rej
 by both agreeing with `xz`, and green while both are wrong. `xz` cannot referee the taxonomy (XZ9): there the expected
 variant comes from the recipe that damaged the file. Code: `harness/src/oracle.rs`. Evidence: XZ6.
 
-### D271 What the sweep is, and every harness binary names the build it ran
+### D271 What the sweep is, and every harness binary names the features it ran under
 Structured pairs plus one exhaustively swept fixture; every pair twice (one long-lived reader shuffled, one built for
 the pair) and under every compiled backend; the oracle decoded once per fixture but pinned to the literal pipeline on a
 few pairs. A harness binary whose behaviour depends on the build's features states them in its own output, the sweep its
@@ -501,8 +502,9 @@ cost, `pgdt-io` decoding outside the pool. Evidence: `tests/range.rs`, `range.rs
 
 ### D278 The footprint's oracle is the kernel, and the bound is two-sided
 `measured <= published <= 2 x measured` over RSS differenced across groups of held decodes, the smallest delta taken:
-RSS only over-reports, so the minimum is closest and a contaminated sample is excluded, not averaged. A bound checked
-only from below decays into a number nobody can act on; only from above it stops being one. Rejected: a counting global
+RSS over-reports a partly used page or a sibling's allocation, and under-reports only a page reused while resident, so
+the minimum excludes a contaminated sample rather than averaging it in. A bound checked only from below decays into a
+number nobody can act on; only from above it stops being one. Rejected: a counting global
 allocator, the crate's first `unsafe` beside a shipped unsafe-free claim. Evidence: `tests/footprint.rs`.
 
 ### D279 The request sequence is gated by five fetch policies and a derivation, not by the machine against itself

@@ -742,8 +742,8 @@ than reading as a phase nobody has sliced.
   memory that matters. Detail: `crates/pgdt-xz-seek/src/task.rs`.
 
 - **KD216** — the `xz-seek` binary accepts flags that do nothing in the
-  combination given (`--robot` without `--dry-run`, `-f` beside `-o`, `-o`
-  or `--verify` under `--dry-run`, and `--verify`, `--ignore-check`, `-M`,
+  combination given (`--robot` without `--dry-run`, `-f` beside `-o`; `-o`,
+  `-f`, `-Q`, `--verify` or `--ignore-check` under `--dry-run`; and those, `-M`,
   `-T` or `--budget` under `--index`), where D259 refuses one. **(c)
   unowned**; promoted by a caller who relied on one of them. Detail:
   `crates/pgdt-xz-seek-cli/src/cli.rs`.

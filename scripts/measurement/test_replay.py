@@ -70,8 +70,8 @@ class Render(unittest.TestCase):
             path = session.input_path("control", "warm")
             with self.assertRaises(PermissionError):
                 path.open("rb")
-            # So a renderer reading an input's contents fails here rather than
-            # reading zeros: the first `COPY` header's search is one.
+            # So a renderer opening an input fails here rather than reading
+            # zeros; the first `COPY` header's offset is served from the sitting.
             with self.assertRaises(PermissionError):
                 path.read_bytes()
 
@@ -111,9 +111,10 @@ class Render(unittest.TestCase):
             self.assertEqual(rc, 2)
 
     def test_a_sitting_records_what_a_render_needs(self):
-        # The fields `render` reads must be the fields `emit` writes. Both
-        # lists live in the source, so a field added to one and not the other
-        # is caught here rather than at the next fold-in.
+        # The fields `render` reads must be ones `emit` writes: this holds the
+        # list below to `emit`'s source, so a field `emit` stops writing is
+        # caught here rather than at the next fold-in; one a reader starts
+        # reading is not.
         source = inspect.getsource(emit.emit)
         for field in (
             "allocator",

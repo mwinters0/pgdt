@@ -17,16 +17,17 @@
 //! "D264": what only a process boundary shows is asserted here, not in
 //! `src/`).
 //!
-//! The `max`, `-M` and `--index` cases are no differential, `xz` having no
-//! range and no `--index`: they are wiring, asserting that the binary does
-//! what `src/cli.rs`'s unit tests pin `parse_start`, `parse_memlimit` and
-//! `Cli::validate` to do.
+//! The `max`, `-T`, `-M`, `--index` and `--verify` cases are no differential,
+//! `xz` having no range, no `--index` and no `--verify`: they are wiring,
+//! asserting across the process what `src/cli.rs` parses (`parse_start`,
+//! `parse_plain_size`, `parse_memlimit`, `Cli::validate`, clap's conflict),
+//! `-M 1`'s refusal being the library's, of a dictionary over the limit.
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-/// A real, intact fixture: every acceptance here is a real read of this
-/// file. Any small intact fixture works — these tests never look past
+/// A real, intact fixture: every acceptance here but `--index`'s walks this
+/// file, and reads it where START falls inside. Any small intact fixture works — these tests never look past
 /// accept-vs-reject, and the byte-level property is `tests/read.rs`'s.
 fn file() -> PathBuf {
     pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds").join("one-block.xz")
@@ -39,9 +40,9 @@ fn xz_seek_bin() -> PathBuf {
 /// Whether `xz-seek FILE <args>` accepts the command line.
 ///
 /// Defaults to `--seektable none` unless `args` already names `--seektable`
-/// itself: every case here but `--index`'s own grammar is a real read of the
-/// shared `file()` fixture — a syntactically valid command line actually
-/// opens and reads the file — and this is a grammar check, not a sidecar
+/// itself: every case here but `--index`'s own grammar opens the shared
+/// `file()` fixture — a syntactically valid command line actually walks it,
+/// and reads it where START falls inside — and this is a grammar check, not a sidecar
 /// one: it must not leave a sidecar in the corpus for a later test to read
 /// back against a fixture a regeneration has since changed.
 fn xz_seek_accepts(args: &[&str]) -> bool {
