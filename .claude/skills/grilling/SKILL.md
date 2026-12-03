@@ -33,4 +33,8 @@ If an answer invalidates something already written, amend it in the same turn an
 
 Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, upstream source), dispatch a sub-agent to find it — don't ask the user for anything you could look up yourself. **Don't block on it**: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report — ask the rest of the frontier now. The _decisions_ are the user's; put each to them and wait.
 
-The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
+The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed.
+
+**Once the frontier is empty, commit what the session recorded without asking.** Run the repo's consistency checks, then commit the docs you wrote and nothing else. The user's answers were the go-ahead, so a session never ends on "everything is done, should I commit?". If a skill invoked this one and has its own commit rule (`/dwal`'s step 6, `/repoint`'s review of its findings, "do not commit" under `/gm`), that rule governs instead. If the session ends with the frontier not empty, commit nothing, and say which decisions are open.
+
+Committing the record is not acting on it. Do not implement the plan until the user confirms you have reached a shared understanding.
