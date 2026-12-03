@@ -12,7 +12,12 @@ never assumed:
 
 * a **module** is a production file of a workspace member: its module tree
   from `lib.rs` or `main.rs`, as `layering.module_tree` reads it, named
-  `<package>::<path>`. An inline `mod {}` counts as part of its file;
+  `<package>::<path>`. An inline `mod {}` counts as part of its file. A
+  child is a module of its own, so it may read a module that reads its
+  parent: a directory groups one concept's files, and the layering is
+  between files, never between subtrees, a rule over subtrees forbidding
+  an arm family whose arms read below their dispatcher. Whether a child
+  belongs under its parent is the concept map's question, not this graph's;
 * an **edge** A -> B is a reference in A's production code to an item B
   defines, as rust-analyzer resolves it, method calls, trait impls and
   `Self` included. A `use` declaration is not one: a re-export is how a
