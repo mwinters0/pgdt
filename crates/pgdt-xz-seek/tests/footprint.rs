@@ -56,13 +56,13 @@ const DELTAS: usize = 3;
 
 /// Everything in this file runs one at a time.
 ///
-/// `libtest` runs a binary's tests on parallel threads, and RSS is a
-/// **process-wide** figure: a sibling test allocating between the two samples
-/// lands in the difference and is indistinguishable from a decoder that grew.
-/// Cargo already runs one test binary at a time, so serialising this file is the
-/// whole of what the measurement needs. The other tests here take the lock too,
-/// `decoder_bytes_is_the_footprint_less_the_chunk` excepted — a lock only the
-/// measurement holds would serialise nothing.
+/// `libtest` (`cargo test`) runs a binary's tests on parallel threads, and RSS
+/// is a **process-wide** figure: a sibling test allocating or freeing between
+/// the two samples lands in the difference and is indistinguishable from a
+/// decoder that grew. Cargo already runs one test binary at a time, so
+/// serialising this file is the whole of what the measurement needs, and every
+/// test here takes the lock — one only the measurement held would serialise
+/// nothing. The lock is libtest's: nextest runs each test in its own process.
 static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The guard, with a poisoned lock treated as held rather than as a failure:
@@ -334,6 +334,7 @@ fn a_persisted_table_answers_the_same_footprint_over_a_source_that_reads_nothing
 /// instead of a caller's.
 #[test]
 fn decoder_bytes_is_the_footprint_less_the_chunk() {
+    let _alone = alone();
     for name in intact() {
         let path = fixture(name);
         for backend in compiled_backends() {
