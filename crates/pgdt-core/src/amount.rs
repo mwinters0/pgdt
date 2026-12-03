@@ -13,8 +13,8 @@
 //! other reads back. **A fraction is taken under a unit of a KiB or more**,
 //! `1.5g`, because a refusal's guidance is printed to two significant figures
 //! and has to be typed back as printed — up to 15 EiB, past which it prints as
-//! `16 EiB`, more than a `u64` counts; its bytes are rounded down, which a
-//! guidance rounded up still covers.
+//! `16 EiB`, more than a `u64` counts, a guidance no dump's line or rows can
+//! reach; its bytes are rounded down, which a guidance rounded up still covers.
 
 use std::fmt::Write as _;
 
@@ -80,7 +80,7 @@ pub fn parse_bytes(text: &str, label: &str) -> Result<u64, String> {
     // A fraction's bytes, rounded down, read off its first twenty digits:
     // those cut are worth under a byte even of an EiB, so from a GiB up an
     // amount at or just past a whole byte can read one byte under it, never
-    // over.
+    // over, and only past twenty typed decimals.
     let fraction = &fraction[..fraction.len().min(20)];
     let scale = 10u128.pow(fraction.len() as u32);
     let part = match fraction {

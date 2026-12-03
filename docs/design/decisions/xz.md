@@ -164,15 +164,15 @@ across a caller's chunk. Rejected: an infallible `new` with `UnsupportedFilter` 
 first `decode` — the seam's contract moving to suit one crate, the shape the second backend exists to detect.
 
 ### D232 Decoder reuse is a `--cfg`, and exists only to be measured against
-The shipped seam builds a decoder per block; `pgdt_xz_seek_decoder_reuse` parks one per thread as a *spare* — two arms
-can be alive on one thread — so `xzseek-decoder-reuse` has an arm to price the per-block dictionary allocation against.
-A Cargo feature unifies across a dependency graph and could reach production through an unrelated edge; `--cfg` comes
-from `RUSTFLAGS` alone, and `check-cfg` keeps `unexpected_cfgs` sharp for every other spelling. Rejected: a checked-in
-patch, which rots against the file it patches and never ran the differential gate; reuse shipped, or a spare decoder per
-pool worker, which `xzseek-decoder-reuse` does not carry. Reopens: a re-take of `xzseek-decoder-reuse` pricing the
-allocation; its `instructions:u` sees the zeroing only where glibc's dynamic mmap threshold serves the dictionary from an
-arena, the kernel zeroing it otherwise, so it bounds the user-space half and is never the whole price. Evidence:
-`xzseek-decoder-reuse`, `runs/dwal-48.5-window-20261203/readings.txt`.
+The shipped seam builds a decoder per block; `pgdt_xz_seek_decoder_reuse` parks one per thread as a *spare* (two arms
+may be alive on one thread), an arm for `xzseek-decoder-reuse` to price the per-block dictionary against. A Cargo
+feature unifies across a graph, reaching production by an unrelated edge; `--cfg` comes from `RUSTFLAGS` alone,
+`check-cfg` keeping `unexpected_cfgs` sharp for other spellings. Rejected: a checked-in patch, which rots and never ran
+the differential gate; reuse shipped, or a spare per pool worker, which the figure does not carry; the re-take taken
+with no decision waiting on it. Reopens: a re-take pricing it whole. `instructions:u` sees the zeroing only where
+glibc's mmap threshold puts the dictionary in an arena, else the kernel zeroes it; the price grows as blocks shrink
+against the dictionary, so the re-take counts `page-faults` on small blocks. Only `xz4rust` pays it, liblzma's
+dictionary being unzeroed. Evidence: `xzseek-decoder-reuse`, `runs/dwal-48.5-window-20261203/readings.txt`.
 
 ### D233 The seam takes either slice empty, and the `xz4rust` arm pays for it
 `decode.rs` offers an empty output slice on a block's last iteration and an empty input slice once the payload is spent;
