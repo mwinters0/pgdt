@@ -146,7 +146,7 @@ table is held twice, and the walk runs before the budget does").
 
 ## Whether one addressing layer serves three codecs is this phase's question
 
-**Fact.** The `.xz` addressing layer becomes a crate of this workspace,
+**Fact.** The `.xz` addressing layer is a crate of this workspace,
 `pgdt-xz-seek`, beside `pgdt-gzip-seek`
 ([`roadmap-P48-xz-seek-adoption.md`](roadmap-P48-xz-seek-adoption.md)), so
 vendoring is no longer a choice to make. Publication is no longer tied to this
@@ -163,8 +163,7 @@ layer serves them or each wants its own — and so whether a zstd layer is a thi
 leaf crate, kept extractable like the other two.
 
 **Origin.** The remote-input grilling, 2026-09-17; P48's grilling, 2026-12-02,
-which settled the vendoring and the publication condition. **Contingent on** P48
-landing the crate in the workspace.
+which settled the vendoring and the publication condition, P48 landing the crate.
 
 ---
 

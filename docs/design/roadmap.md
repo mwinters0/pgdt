@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P48 — the `.xz` addressing layer is ours | Current | [spec](roadmap-P48-xz-seek-adoption.md) — harvest first; ahead of P47, whose fix may change this crate |
+| P48 — the `.xz` addressing layer is ours | Complete | [spec](roadmap-P48-xz-seek-adoption.md), [notes](roadmap-P48-xz-seek-adoption-notes.md) |
 | P47 — a chunk scanned where it was read | Specified | [spec](roadmap-P47-placement.md) — evidence first |
 | P18 — zstd and lz4 input | Sketched; not grilled | this file, below; [inbox](roadmap-P18-zstd-inbox.md) — carved out of the gzip work |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
@@ -750,10 +750,11 @@ item; see below.
 ## P48 — The `.xz` addressing layer is ours
 
 **Specified in [`roadmap-P48-xz-seek-adoption.md`](roadmap-P48-xz-seek-adoption.md)**,
-and current. `xz-seek` moves into the workspace as
-`crates/pgdt-xz-seek`, its vendored copy and its separate record retired, so
-every later phase meets the layer as this architecture's to shape. Ahead of
-P47, whose fix may change it.
+and complete, its notes
+[`roadmap-P48-xz-seek-adoption-notes.md`](roadmap-P48-xz-seek-adoption-notes.md).
+`xz-seek` is the workspace's `crates/pgdt-xz-seek` and its three siblings, its
+vendored copy and its separate record retired, so every later phase meets the
+layer as this architecture's to shape.
 
 ## P47 — A chunk scanned where it was read
 

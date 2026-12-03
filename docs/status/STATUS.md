@@ -85,25 +85,12 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
-## P48 progress
-
-The `.xz` addressing layer moves into the workspace
-([`../design/roadmap-P48-xz-seek-adoption.md`](../design/roadmap-P48-xz-seek-adoption.md)).
-
-- [x] **48.1** The decisions harvested: `D1`–`D71` and the roadmap's "Standing decisions" read blind against `vendor/xz-seek/src/`, mapped to `D212` onward, folded or struck; notes only ([notes](../design/roadmap-P48.1-decisions-harvest-notes.md))
-- [x] **48.2** The rest of the record harvested: `xzI1`–`xzI26` read blind and kept as `XZ<n>`, the eight live `KD<k>`s and four found by the reads mapped above the watermark, `F1`, `F2`, `F4` named and `F0`, `F3`, `F5` retired, `P5` split; notes only ([notes](../design/roadmap-P48.2-record-harvest-notes.md))
-- [x] **48.3** The move: four flat crates, the registers' entries and every retagged comment and marker in one change; `vendor/` gone; the unsafe-free build linted and its suite run by the round's `tested` check ([notes](../design/roadmap-P48.3-the-move-notes.md))
-- [x] **48.4** The external framing retired from the prose, `initial.md` imported frozen, the READMEs ([notes](../design/roadmap-P48.4-external-framing-notes.md))
-- [x] **48.5** The figures ported into `measure.py`: `xzseek-backend`, `xzseek-checks` and `xzseek-decoder-reuse` declared untaken, `bench` their instrument, each leg its own image build ([notes](../design/roadmap-P48.5-figures-ported-notes.md))
-- [x] **48.7** `pgdt-xz-seek`'s modules one-way: the tree designed and cut, `OWED` empty; runs before 48.6 ([notes](../design/roadmap-P48.7-xz-seek-modules-one-way-notes.md))
-- [x] **48.6** The figures taken: `xzseek-backend`, `xzseek-checks` and `xzseek-decoder-reuse`, each a sitting of its own at `4cc22f22`; D227, D269 and D232 borne out ([notes](../design/roadmap-P48.6-figures-taken-notes.md))
-
 ## Not started
 
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
-- **P47 is specified and next after P48**, its first slices evidence
+- **P47 is specified and next**, its first slices evidence
   ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md)).
   A dump is readable over HTTP, plain, `.xz` and gzip, with nothing about the
   network's speed priced
