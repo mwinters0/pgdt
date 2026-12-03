@@ -7,6 +7,7 @@ import dataclasses
 import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Callable, Sequence
 from typing import TYPE_CHECKING
@@ -127,6 +128,20 @@ def file_size(cfg: Config, path: Path, name: str) -> int:
     if cfg.dry_run:
         return nominal_size(cfg, name)
     raise FileNotFoundError(path)
+
+
+def first_copy_offset(path: Path) -> int:
+    """The byte offset of the first `COPY … FROM stdin;` line in `path`, or 0
+    where it holds none or does not exist (a dry run's input). A byte search
+    under the C locale, the dump being bytes rather than text."""
+    if not path.exists():
+        return 0
+    header = subprocess.run(
+        ["grep", "-m1", "-b", "-a", "-E", "^COPY .* FROM stdin;", str(path)],
+        text=True, stdout=subprocess.PIPE, env={**os.environ, "LC_ALL": "C"},
+    ).stdout
+    return int(header.split(":", 1)[0]) if ":" in header else 0
+
 
 #: The subdirectory of the tmpfs staging area staged binaries go in.
 STAGED_BIN_DIR = "bin"

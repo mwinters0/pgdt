@@ -289,6 +289,29 @@ class Session:
             self.reported[key] = {"purge_delay": str(got)}
         return int(self.reported[key]["purge_delay"])
 
+    def save_count(self, figure: str, name: str) -> tuple[int, int]:
+        """How many times one untimed `parse` of input `name` saved its cache,
+        and the final cache's size (`leg_binaries.count_saves`), kept in
+        `reported` under a key no spec takes, so `raw.json` carries the pair a
+        table publishes and a render serves it rather than tracing a stand-in."""
+        key = f"{figure}/saves/{name}"
+        if key not in self.reported:
+            saves, size = leg_binaries.count_saves(
+                self.cfg, self.binary_path("pgdt"), self.input_path(name, "warm"), self.log
+            )
+            self.reported[key] = {"saves": str(saves), "cache_size": str(size)}
+        got = self.reported[key]
+        return int(got["saves"]), int(got["cache_size"])
+
+    def first_copy_offset(self, figure: str, name: str) -> int:
+        """Where input `name`'s first `COPY` header sits (`staging.first_copy_offset`),
+        kept in `reported` as `save_count`'s pair is, for the same reason."""
+        key = f"{figure}/first-copy/{name}"
+        if key not in self.reported:
+            offset = staging.first_copy_offset(self.input_path(name, "warm"))
+            self.reported[key] = {"first_copy": str(offset)}
+        return int(self.reported[key]["first_copy"])
+
     # -- one timed run ----------------------------------------------------
 
     def binary_path(self, which: str) -> Path:

@@ -131,6 +131,84 @@ class Render(unittest.TestCase):
             self.assertIn("0 figure(s)", out.getvalue())
 
 
+class ContentFacts(unittest.TestCase):
+    """What a sweep reads off an input's contents — `count_saves`'s pair and
+    the first `COPY` header's offset — goes into `raw.json`, and a render
+    serves it rather than reading a sparse stand-in."""
+
+    def _session(self, cfg: config.Config) -> timing.Session:
+        return timing.Session(cfg, staging.Stager(cfg, lambda _m: None), lambda _m: None)
+
+    def test_a_sweep_keeps_the_save_count_in_reported_and_traces_once(self):
+        cfg = config.Config()
+        session = self._session(cfg)
+        calls: list[Path] = []
+
+        def traced(_cfg, _binary, dump, _log):
+            calls.append(dump)
+            return (7, 4096)
+
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(
+            timing.leg_binaries, "count_saves", traced
+        ), unittest.mock.patch.object(
+            timing.Session, "input_path", lambda _s, name, _r: Path(tmp) / name
+        ):
+            self.assertEqual(session.save_count("per-block-quadratic", "blocks1000"), (7, 4096))
+            self.assertEqual(session.save_count("per-block-quadratic", "blocks1000"), (7, 4096))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(
+            session.reported["per-block-quadratic/saves/blocks1000"],
+            {"saves": "7", "cache_size": "4096"},
+        )
+
+    def test_a_sweep_keeps_the_first_copy_offset_in_reported(self):
+        cfg = config.Config()
+        session = self._session(cfg)
+        with tempfile.TemporaryDirectory() as tmp:
+            dump = Path(tmp) / "dump.sql"
+            preamble = b"SET client_encoding = 'UTF8';\nCREATE TABLE t (a int);\n"
+            dump.write_bytes(preamble + b"COPY public.t (a) FROM stdin;\n1\n\\.\n")
+            with unittest.mock.patch.object(timing.Session, "input_path", lambda _s, _n, _r: dump):
+                got = session.first_copy_offset("preamble-prepass", "blocks4000")
+        self.assertEqual(got, len(preamble))
+        self.assertEqual(
+            session.reported["preamble-prepass/first-copy/blocks4000"], {"first_copy": str(len(preamble))}
+        )
+
+    def test_a_file_with_no_copy_header_has_offset_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dump = Path(tmp) / "dump.sql"
+            dump.write_bytes(b"CREATE TABLE t (a int);\n")
+            self.assertEqual(staging.first_copy_offset(dump), 0)
+            self.assertEqual(staging.first_copy_offset(Path(tmp) / "absent"), 0)
+
+    def test_a_render_serves_the_sitting_s_facts(self):
+        raw = {
+            "readings": {},
+            "input_sizes": {},
+            "runs": [],
+            "reported": {
+                "per-block-quadratic/saves/blocks1000": {"saves": "3", "cache_size": "123"},
+                "preamble-prepass/first-copy/blocks4000": {"first_copy": "980996"},
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(
+            timing.leg_binaries, "count_saves", lambda *_a: self.fail("a render traced a parse")
+        ):
+            session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
+            self.assertEqual(session.save_count("per-block-quadratic", "blocks1000"), (3, 123))
+            self.assertEqual(session.first_copy_offset("preamble-prepass", "blocks4000"), 980996)
+
+    def test_a_sitting_that_recorded_neither_is_refused(self):
+        raw = {"readings": {}, "input_sizes": {"blocks4000": 4096}, "runs": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
+            with self.assertRaisesRegex(KeyError, "save count"):
+                session.save_count("per-block-quadratic", "blocks4000")
+            with self.assertRaisesRegex(KeyError, "first `COPY` header"):
+                session.first_copy_offset("preamble-prepass", "blocks4000")
+
+
 def _run(figure: str, memory: str, spec_memory: str | None = None) -> dict:
     """One run's record as `raw.json` holds it: the spec's own limit, and the
     argv the container was started with."""

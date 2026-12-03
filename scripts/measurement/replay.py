@@ -78,19 +78,24 @@ class ReplaySession(timing.Session):
     So: the readings are the sitting's, and everything derived from them is
     recomputed by the same renderer that would run during a sweep.
 
-    **A staged input is replaced by a sparse file of the recorded size.** Every
-    renderer but three asks an input for its size and never for its contents --
+    **A staged input is replaced by a sparse file of the recorded size.** A
+    renderer asks a session's input for its size and never for its contents --
     the size is what a rate is per -- so a stand-in of the right length
     reproduces the byte counts exactly while needing no cache, no tmpfs and no
-    disk. `test_replay.py` is what holds renderers to that.
+    disk. `test_replay.py` is what holds renderers to that. **What a sweep reads
+    off an input's contents is the sitting's**: `count_saves`'s pair and the
+    first `COPY` header's offset are kept in `reported` (`Session.save_count`,
+    `Session.first_copy_offset`) and served from it here, a sitting that
+    recorded neither being refused as an input it never sized is.
 
-    **The three are steps nothing here refuses**, and their cells are no
-    reading of the sitting: `run_per_block_quadratic`'s `count_saves` and
-    `run_preamble_prepass`'s header search read the sparse stand-ins, and
-    `run_nested_decode_micro` runs `cargo bench` in today's release image. A
-    re-render's fold-in takes those three sections from the sitting's own
-    `tables-as-taken.md`, or from a re-take. `count_saves`'s pair is not
-    recorded in the sitting to spare its figure that: the re-take is seconds.
+    **One step a render cannot replay**: `run_nested_decode_micro` runs `cargo
+    bench` in today's release image, so a re-render's fold-in takes its section
+    from the sitting's own `tables-as-taken.md`, or from a re-take. **Two do
+    real work outside the session's inputs**: `Stager.profile`'s row counts
+    (`nested.py`, `query.py`, `dynfilter.py`, `gathering.py`'s pruning) are read
+    off the real input, the sitting's where the generator's stamp has not moved
+    since and regenerated first where it has, and `reserve`'s renderer builds
+    the instrument, which no cell reads.
     """
 
     def __init__(self, cfg: Config, raw: dict, sizes_dir: Path, log: Callable[[str], None]) -> None:
@@ -134,6 +139,27 @@ class ReplaySession(timing.Session):
         asked nothing: asking the binary now would name today's."""
         key = f"{figure}/purge-delay/{leg_binaries.purge_delay_caption(delay)}"
         return int(self.reported[key]["purge_delay"]) if key in self.reported else None
+
+    def save_count(self, figure: str, name: str) -> tuple[int, int]:
+        """The sitting's pair (`Session.save_count`): tracing a stand-in now
+        would count a parse of a sparse file."""
+        got = self._recorded(f"{figure}/saves/{name}", f"{figure}'s save count for {name!r}")
+        return int(got["saves"]), int(got["cache_size"])
+
+    def first_copy_offset(self, figure: str, name: str) -> int:
+        """The sitting's offset (`Session.first_copy_offset`): a stand-in holds
+        no header to find."""
+        key = f"{figure}/first-copy/{name}"
+        return int(self._recorded(key, f"{figure}'s first `COPY` header in {name!r}")["first_copy"])
+
+    def _recorded(self, key: str, what: str) -> dict[str, str]:
+        if key not in self.reported:
+            raise KeyError(
+                f"this sitting recorded no {what}, so its table cannot be re-rendered: "
+                "sittings taken before the harness kept it carry none; re-take the figure "
+                "to render it."
+            )
+        return self.reported[key]
 
     def take(self, spec: RunSpec, rep: int) -> float:
         raise AssertionError(f"--render must measure nothing, but {spec.label} was run")

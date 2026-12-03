@@ -40,9 +40,7 @@ def run_per_block_quadratic(session: Session) -> str:
     for name, label in register._QUADRATIC_ROWS:
         dump = session.input_path(name, "warm")
         readings = session.get(figure, runspec.RunSpec("pgdt", name, "parse-cache-out", "warm", ""))
-        saves, cache_size = leg_binaries.count_saves(
-            session.cfg, session.binary_path("pgdt"), dump, session.log
-        )
+        saves, cache_size = session.save_count(figure, name)
         save_counts.append(saves)
         rows.append(
             [

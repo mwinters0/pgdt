@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
 from typing import TYPE_CHECKING
 
 from measurement import borrowing
@@ -49,15 +47,8 @@ def run_preamble_prepass(session: Session) -> str:
         session.sweep(figure, [full_spec], session.cfg.reps(2))
     full = session.get(figure, full_spec)
     pv = session.get(figure, preamble)
-    dump = session.input_path("blocks4000", "warm")
-    first_copy = 0
-    if dump.exists():
-        header = subprocess.run(
-            ["grep", "-m1", "-b", "-a", "-E", "^COPY .* FROM stdin;", str(dump)],
-            text=True, stdout=subprocess.PIPE, env={**os.environ, "LC_ALL": "C"},
-        ).stdout
-        first_copy = int(header.split(":", 1)[0]) if ":" in header else 0
-    total = staging.file_size(session.cfg, dump, "blocks4000")
+    first_copy = session.first_copy_offset(figure, "blocks4000")
+    total = staging.file_size(session.cfg, session.input_path("blocks4000", "warm"), "blocks4000")
     table = formatting.md_table(
         ["", "Wall"],
         [
