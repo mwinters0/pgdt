@@ -492,8 +492,8 @@ Code: the fixtures crate. Rejected: fixtures built from system files; committed 
 The pair axis is refused here — the sweep's pairs times a worker pool is another order of cost — so a fixed set of
 ranges covers what a range read can be wrong about, each asserted to cover the blocks it was chosen for. A pool owes
 what no byte property sees, N workers delivering N-1's throughput being invisible to every one: threads started, slots
-overlapped, the whole fetch log, a drop that joins. Rejected: a localizing fixture. Evidence: `tests/range.rs`,
-`range.rs`'s own for threads and slots.
+overlapped, the whole fetch log, a drop that joins. Rejected: a localizing fixture; a figure of the pool's coordination
+cost, `pgdt-io` decoding outside the pool. Evidence: `tests/range.rs`, `range.rs`'s own for threads and slots.
 
 ### D278 The footprint's oracle is the kernel, and the bound is two-sided
 `measured <= published <= 2 x measured` over RSS differenced across groups of held decodes, the smallest delta taken:

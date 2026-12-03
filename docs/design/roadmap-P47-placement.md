@@ -85,6 +85,8 @@ the unstated row's, and `runs/measure-20261201T202707/`, `cold-hdd-parallel`'s
 and the first stating the margin's judgement. **`pgdt-xz-seek`'s shape is ours**, a crate of this workspace
 ([`decisions.md`](decisions.md), "D14"): a fix needing a decode on the caller's
 thread or into the caller's buffer changes it there, never bridges it in `pgdt-io`.
+`pgdt-io` decodes its `BlockTask`s on its own workers ([`decisions.md`](decisions.md),
+"D247"), never through `read_range`'s pool, so `KD221` is not on that path.
 
 ## The gate
 

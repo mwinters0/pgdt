@@ -61,7 +61,8 @@ pub fn generator_fingerprint() -> u64 {
 pub struct Fixture {
     /// File name inside [`corpus_dir`].
     pub name: &'static str,
-    /// What this fixture is in the corpus to exercise.
+    /// What this fixture is in the corpus to exercise. An `R<n>` names a
+    /// requirement of `docs/design/historical/xz-seek-initial.md`, as a string.
     pub exercises: &'static str,
     /// `xz -t` accepts the file. Damaged fixtures do not; the reserved-check
     /// fixture does, with a warning and exit status 2.
@@ -267,6 +268,8 @@ fn is_current(dir: &Path, stamp: &str) -> bool {
     FIXTURES.iter().all(|f| dir.join(f.name).exists())
 }
 
+/// The stamp's `fixtures-gen` tag is the package's name before it moved here,
+/// kept: renaming it would rebuild every corpus for nothing.
 fn current_stamp() -> io::Result<String> {
     let out = Command::new("xz").arg("--version").output()?;
     if !out.status.success() {

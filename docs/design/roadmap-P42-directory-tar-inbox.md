@@ -44,4 +44,4 @@ through `.xz`. Whether P42 reads one, and if so where its member index lives —
 the cache, beside the seek table — is this phase's to decide knowing the walk
 is a decode, not a read.
 
-**Origin.** `xz-seek`'s sketched `P5`, harvested at 48.2, 2026-12-02.
+**Origin.** `xz-seek`'s sketched `P5`, harvested 2026-12-02.

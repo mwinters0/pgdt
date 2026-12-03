@@ -21,7 +21,9 @@
 //! declare, the compressed input chunk, and the backend's own state. None of it
 //! is public: `Layout` and [`RangePlan`] supply the backend they will decode
 //! with. `docs/design/decisions.md`, "D223" and
-//! "D240"; the dictionary term's limit is `KD214`.
+//! "D240"; the dictionary term's limit is `KD214`. Not `decode`'s, which owns
+//! `INPUT_CHUNK` but prices nothing, nor `layout`'s, which `RangePlan` would
+//! then read upward.
 
 use core::ops::Range;
 

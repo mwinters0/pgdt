@@ -121,9 +121,9 @@ class TheRegister(unittest.TestCase):
         cases = {
             "docs/status/history/2026-12-02.md": True,
             "docs/status/history/README.md": False,
-            "docs/design/roadmap-P48-xz-seek-adoption.md": True,
-            "docs/design/roadmap-P48.1-decisions-harvest-notes.md": False,
-            "docs/design/roadmap-P48-xz-seek-adoption-notes.md": False,
+            "docs/design/roadmap-P47-placement.md": True,
+            "docs/design/roadmap-P47.1-placement-instrument-notes.md": False,
+            "docs/design/roadmap-P47-placement-notes.md": False,
             "docs/design/roadmap-P42-directory-tar-inbox.md": False,
             "docs/design/roadmap.md": False,
         }
