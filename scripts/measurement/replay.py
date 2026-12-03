@@ -41,7 +41,8 @@ class ReplaySession(timing.Session):
     `run_preamble_prepass`'s header search read the sparse stand-ins, and
     `run_nested_decode_micro` runs `cargo bench` in today's release image. A
     re-render's fold-in takes those three sections from the sitting's own
-    `tables-as-taken.md`, or from a re-take.
+    `tables-as-taken.md`, or from a re-take. `count_saves`'s pair is not
+    recorded in the sitting to spare its figure that: the re-take is seconds.
     """
 
     def __init__(self, cfg: Config, raw: dict, sizes_dir: Path, log: Callable[[str], None]) -> None:
