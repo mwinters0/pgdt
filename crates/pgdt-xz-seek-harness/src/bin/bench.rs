@@ -17,10 +17,10 @@
 //!
 //! # The counting window is the shape, not the process
 //!
-//! A `perf stat` wrapped around the whole process counts the fixture open, the
-//! footer walk, the allocation of a 256 MiB sink and the teardown along with the
-//! decode. Those are two to three times the work in some shapes and none of it
-//! is the claim.
+//! A `perf stat` wrapped around the whole process counts its start, the fixture
+//! open, the footer walk and the teardown along with the shape. None of it is
+//! the claim, and none of it grows with the read: beside a whole-file read it
+//! vanishes, while a `read-at` near a block's start can be no larger than it.
 //!
 //! So `perf` is started with `--delay=-1`, which leaves its counters disabled,
 //! and this process turns them on and off around the region that *is* the claim:
@@ -32,18 +32,29 @@
 //!
 //! Both come from the environment rather than from the command line, so the
 //! argv is about the shape and nothing else, and so that a shape can be run by
-//! hand — with no fifos in the environment — and behave identically but
-//! ungated. **The last line on stderr says which of those two happened**
-//! (`gated: yes` or `gated: no`), because a figure taken from an ungated run is
-//! a figure about process startup and there is otherwise nothing in the output
-//! that would say so.
+//! hand with no fifos in the environment, ungated. **The last line on stderr
+//! says which of those two happened** (`gated: yes` or `gated: no`), because a
+//! short shape's ungated count is mostly process startup and there is otherwise
+//! nothing in the output that would say so.
+//!
+//! **A gated run is not the ungated run less its edges.** Holding the fifos
+//! moves the heap's state, and glibc's dynamic mmap threshold
+//! (`docs/design/measurements.md`, "What an instrument can see, and what only a
+//! sitting can") turns that into a different count *inside* the window: under
+//! `liblzma`, by more than the window removes, a difference that pinning the
+//! threshold takes away (`runs/dwal-48.5-window-20261203/readings.txt`). So
+//! compare a gated count with a gated count, never with a whole-process one.
 //!
 //! **The register's figures do not use the window**: `measure.py` counts the whole process
 //! under `count-instructions`, the instrument every counted figure there shares, which opens its
 //! counter at the `exec`. For `read-all` what that adds is the process's start and exit, the
 //! open and the walk of an index a few blocks long, the same work in both arms of every pair
 //! the figures take but for the walk's own CRC32s, which go through the build's check
-//! implementation as a block's check does (`docs/design/decisions.md`, "D269"). The window
+//! implementation as a block's check does (`docs/design/decisions.md`, "D269"). Read by hand
+//! against the window on the hub, it is a share of the read well below every claim the
+//! figures make, and it cancels in each difference they take (the readings above). Rejected:
+//! teaching `count-instructions` this protocol, which would change the instrument
+//! `release-profile` reads in order to remove less than the protocol perturbs. The window
 //! stays for a hand run under `perf` and for the shapes whose read is short.
 //!
 //! `perf`'s side of this protocol is the measuring harness's to verify, not an

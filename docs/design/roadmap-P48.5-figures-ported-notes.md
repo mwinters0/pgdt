@@ -26,7 +26,7 @@ renderers are `measurement/figures/xzseek.py`; `--list` shows them, `--check` li
   arms are read; `ratio-3` and the block-size arms are built beside them and read by no figure, kept for a hand run
   of `read-at`.
 - **The counts are the whole process's**, `count-instructions` as every counted figure here, so `bench`'s `perf`
-  window is unused by the register (its module doc; STATUS, "Decisions worth another look").
+  window is unused by the register (`bench.rs`'s module doc, which also holds why).
 - **Each figure takes its own legs.** `xzseek-checks`' CRC64 `check::safe` leg and `xzseek-decoder-reuse`'s per-block
   leg are one arm, which the archive measured once; they are two readings here, no `Shared` declared, so each figure
   stays re-takeable alone.

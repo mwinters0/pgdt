@@ -130,17 +130,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **48.5: the `xzseek-*` figures count the whole `bench` process, not the
-  window it offers `perf`.** `measure.py` runs every leg under
-  `count-instructions`, the register's one counter, which counts from the
-  `exec`; `bench`'s fifo protocol (`XZ_SEEK_PERF_CTL_FIFO`,
-  `XZ_SEEK_PERF_ACK_FIFO`) goes unused. What that adds to a `read-all` count is
-  the process's start and exit, the open and the index walk: one term common to
-  both arms of a pair, but for the walk's CRC32s under the checks figure's two
-  builds, so it cancels in a difference and dilutes a ratio by its share,
-  which nothing has measured (`crates/pgdt-xz-seek-harness/src/bin/bench.rs`'s
-  module doc). Reconsidering means teaching `count-instructions` the protocol —
-  open disabled, enable and disable on command, acknowledge — a change to the
-  instrument `release-profile` reads, and what any later figure over a short
-  shape such as `read-at` would need.

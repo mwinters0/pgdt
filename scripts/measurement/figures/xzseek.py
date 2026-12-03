@@ -293,7 +293,10 @@ def run_xzseek_decoder_reuse(session: Session) -> str:
     construction a reuse skips, a small share of the read, which
     `instructions:u` resolves and a wall clock may not. So the table states
     reuse less per-block in counts, its share of the per-block read, and
-    whether the two legs' readings meet.
+    whether the two legs' readings meet. **It is the zeroing's user-space half
+    alone**: `bench` allocates through glibc, whose dynamic mmap threshold
+    decides whether a dictionary is zeroed in user space or by the kernel, out
+    of `instructions:u`'s sight (D232), and the notes say so.
 
     **Warm alone, five reps.** Each leg is held to its build — the reuse leg
     to `decoder: reused` — and to a whole read of the hub
@@ -318,6 +321,10 @@ def run_xzseek_decoder_reuse(session: Session) -> str:
         "\n\nEach wall-clock cell is the median, its spread and the rate it implies per "
         "plaintext byte; the last row's is reuse over per-block, and its count the difference "
         "of the two medians. Resolved is where no reading of one leg meets the other's. "
+        "The difference is the user-space half of the per-block allocation, never its whole "
+        "price: glibc's dynamic mmap threshold decides whether a dictionary is zeroed in user "
+        "space or by the kernel, which `instructions:u` does not see "
+        "([`decisions.md`](decisions.md), \"D232\"). "
         f"{_INSTRUMENT_NOTE} The builds: "
         + "; ".join(f"`{leg}`, {image.XZSEEK_BUILDS[leg].describes}" for leg in REUSE_LEGS)
         + f", under `RUSTFLAGS={image.XZSEEK_BUILDS[REUSE_LEGS[1]].rustflags}`.\n"

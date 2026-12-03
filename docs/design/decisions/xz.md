@@ -169,7 +169,9 @@ A Cargo feature unifies across a dependency graph and could reach production thr
 from `RUSTFLAGS` alone, and `check-cfg` keeps `unexpected_cfgs` sharp for every other spelling. Rejected: a checked-in
 patch, which rots against the file it patches and never ran the differential gate; reuse shipped, or a spare decoder per
 pool worker, which `xzseek-decoder-reuse` does not carry. Reopens: a re-take of `xzseek-decoder-reuse` pricing the
-allocation. Evidence: `xzseek-decoder-reuse`.
+allocation; its `instructions:u` sees the zeroing only where glibc's dynamic mmap threshold serves the dictionary from an
+arena, the kernel zeroing it otherwise, so it bounds the user-space half and is never the whole price. Evidence:
+`xzseek-decoder-reuse`, `runs/dwal-48.5-window-20261203/readings.txt`.
 
 ### D233 The seam takes either slice empty, and the `xz4rust` arm pays for it
 `decode.rs` offers an empty output slice on a block's last iteration and an empty input slice once the payload is spent;
