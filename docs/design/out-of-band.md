@@ -48,7 +48,7 @@ until a keystone, which strikes it along with the phase docs and leaves a
 watermark saying which numbers are spent (`../process.md`, "The out-of-band
 ledger is struck too").
 
-**M1–M337 are spent**, and nothing at or below `M337` is reused; those the
+**M1–M345 are spent**, and nothing at or below `M345` is reused; those the
 table below carries are outstanding, and the rest are struck. That is a
 high-water mark rather than a claim that every one of them landed: some were
 absorbed into a neighbour, folded into a phase slice or withdrawn, and their
@@ -74,14 +74,6 @@ table as a work queue.
 
 | Item | Date | What changed | Blocks | Why |
 |---|---|---|---|---|
-| M338 | 2026-12-03 | `xz-seek`'s three pure refusals unit-tested in `cli.rs` (`--index` with a range, `--index --seektable none`, `max` as `START`); `grammar.rs`'s module doc names its `max` and `--index` cases as wiring, not a differential | | [2026-12-03](../status/history/2026-12-03.md), "M338: `xz-seek`'s pure refusals unit-tested" |
-| M339 | 2026-12-03 | The sweep names its check implementation beside its backends, on stderr before the first fixture and in the report's last line; D271's list says so | | [2026-12-03](../status/history/2026-12-03.md), "M339: the sweep names its check implementation" |
-| M340 | 2026-12-03 | `unsafe_free.py` audits the crates under a `[build-dependencies]` header and looks for registry sources under the release image's `CARGO_HOME` before the host's; its docstrings and `StructuralTest`'s say so | | [2026-12-03](../status/history/2026-12-03.md), "M340: `unsafe_free.py` reads build-dependencies and the image's sources" |
-| M341 | 2026-12-03 | `measure.py --render` restores the sitting's `memory` and `reps_override` from its `raw.json`, and each figure's container from its runs' `-m`, every renderer naming one printing it; then `_fmt_bytes` prints `MiB` and `KiB` for the mebibytes and kibibytes it computes, every figure it feeds but `per-block-quadratic` re-rendered with `measure.py --render`, the gzseek pair from copies sized by their own `delivered=`; `_fmt_budget`'s docstring drops its defence of `MB` | | [2026-12-03](../status/history/2026-12-03.md), "M341: figures label binary amounts binary" |
-| M342 | 2026-12-03 | `xz-seek -M 0` resets the limit to its default and `-M max` lifts it, as `xz.1` says of `--memlimit`; the README, D259 and XZ27 say so | | [2026-12-03](../status/history/2026-12-03.md), "M342: `xz-seek -M` takes `xz`'s special values" |
-| M343 | 2026-12-03 | `pgdt-xz-seek`'s `tests/footprint.rs`: `decoder_bytes_is_the_footprint_less_the_chunk` takes `alone()`, and `ALONE`'s doc drops the exception and says the lock serves libtest's threads, nextest isolating each test in a process | | [2026-12-03](../status/history/2026-12-03.md), "M343: the footprint identity test takes the lock" |
-| M344 | 2026-12-03 | A sitting's `raw.json` records `count_saves`'s saves and final cache size and `preamble-prepass`'s first `COPY` header offset; `ReplaySession` serves them, and `replay.py`'s docstring leaves only `cargo bench` a step a render cannot replay | | [2026-12-03](../status/history/2026-12-03.md), "Decisions reviewed: `M341` as admitted" |
-| M345 | 2026-12-03 | A sitting's `raw.json` records each figure's input profile (`Session.profile`, `rows` and `columns`), `ReplaySession` serving it and refusing a sitting without one; `Stager.profile` drops `bytes` and `row_bytes`; `reserve` drops its own instrument build; a render's stand-in inputs can be sized and not opened and its `Stager` refuses every call, `replay.py`'s docstring naming `cargo bench` its one live step | | [2026-12-03](../status/history/2026-12-03.md), "M345: a sitting records each per-row figure's profile" |
 | M346 |  | `unsafe_free.py` keys a crate by name, version and source (`Crate.id`, `parse_tree`), so two packages sharing a name and version from different sources are each read | | [2026-12-03](../status/history/2026-12-03.md), "Repoint findings admitted" |
 | M347 |  | `emit.py` restores the CPU governor however a sitting ends, an exception past the per-figure `try` included | | [2026-12-03](../status/history/2026-12-03.md), "Repoint findings admitted" |
 | M348 |  | `preflight.memory_preflight` holds each leg's own `RunSpec.memory` to `contained.MAX_FRACTION`, beside the register's and each figure's container | | [2026-12-03](../status/history/2026-12-03.md), "Repoint findings admitted" |
