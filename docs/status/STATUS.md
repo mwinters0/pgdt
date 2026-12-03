@@ -117,16 +117,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A sitting records no `Stager.profile`, so a render's per-row cells are
-  today's input's** (`M344`, unattended). `M344` recorded the two facts its row
-  named and left the profile's row counts (`nested.py`, `query.py`,
-  `dynfilter.py`, `gathering.py`'s pruning) read live under `--render`, which
-  `replay.py`'s docstring now says: they are the sitting's while the input's
-  generator stamp has not moved, and once it has, a render divides the sitting's
-  readings by a regenerated input's rows, after regenerating it. Kept to the
-  admitted scope because the review that admitted `M344` named two facts and
-  this gap only surfaced in `M341`'s landing. Reconsidering means a row
-  recording each profile in `raw.json` (`reported`, as `M344` keyed its two) and
-  `ReplaySession` serving it, so a render reads no input at all, `cargo bench`
-  and `reserve`'s instrument build its only live steps.
