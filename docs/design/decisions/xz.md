@@ -366,10 +366,13 @@ than either; an iterator of owned chunks, an allocation below the caller's pool;
 reorder buffer into the caller, who has `BlockTask` (D247) for that. Code: `range.rs`.
 
 ### D259 The command line follows `xz` first: flags, arity, and the size grammar
-Flags mean what `xz` means; wording does not. `-M` diverges: it bounds the dictionary a *block* declares. `-t` and `-l`
-are spent, so the tool's own flags are long but `-o`, which `xz` lacks. A flag that would do nothing is refused (KD216).
-The suffix grammar strictly supersets `xz`'s, which stops at `G` (XZ20); `1kB` is 1024 as there. Rejected: `--backend`,
-backends the sweep holds identical and `--version` naming the build; `-c`; subcommands. Code: `cli.rs`, `size.rs`.
+Flags mean what `xz` means; wording does not. `-M` diverges: it bounds the dictionary a *block* declares. It takes
+`xz`'s special values (XZ27): `0` resets it to its own default, `max` lifts it. `-t` and `-l` are spent, so the
+tool's own flags are long but `-o`, which `xz` lacks. A flag that would do nothing is refused (KD216). The suffix grammar
+strictly supersets `xz`'s, which stops at `G` (XZ20); `1kB` is 1024 as there. Rejected: `--backend`, backends the sweep
+holds identical and `--version` naming the build; `-c`; subcommands; `-M 0` lifting the limit, as `xz`'s does only for
+its default being none, which would turn D236's guard off by a value meaning the default; `-M 0` refused. Code:
+`cli.rs`, `size.rs`.
 
 ### D260 Three exit codes, and `-q` and `-Q` independent
 `xz`'s `0`/`1`/`2` with its monotonicity (XZ21): every library error is `1`, `2` the unsupported check alone

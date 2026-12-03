@@ -56,8 +56,8 @@ fn mib(bytes: u64) -> f64 {
 /// top of the footprint, which already carries a dictionary estimate.
 ///
 /// The admitted count, not the requested count — a worker never holding a slot never
-/// holds a dictionary either. Saturates rather than overflowing on an
-/// unrealistic `-M`.
+/// holds a dictionary either. Saturates rather than overflowing, so `-M max`
+/// is `u64::MAX` here, as `--budget 0` is `--robot`'s `budget`.
 fn dictionary_bytes(plan: &pgdt_xz_seek::RangePlan, memlimit: u64) -> u64 {
     memlimit.saturating_mul(plan.workers() as u64)
 }
@@ -78,16 +78,25 @@ fn render_human(plan: &pgdt_xz_seek::RangePlan, memlimit: u64) -> String {
         format!("which exceeds the {:.1} MiB budget you set", mib(plan.budget()))
     };
     let dictionary = dictionary_bytes(plan, memlimit);
+    // `-M max` refuses no block, so nothing bounds the dictionary the footprint
+    // charges, and the product below would only print where it saturated.
+    let ceiling = if memlimit == u64::MAX {
+        "-M max sets no ceiling on the dictionary that figure charges".to_string()
+    } else {
+        format!(
+            "the dictionary that figure charges cannot exceed {} bytes ({:.1} MiB): -M ({:.1} \
+             MiB) × {} worker(s)",
+            dictionary,
+            mib(dictionary),
+            mib(memlimit),
+            plan.workers(),
+        )
+    };
     format!(
-        "{} worker(s){clamped}, {} bytes ({:.1} MiB), {verdict} — the dictionary that figure \
-         charges cannot exceed {} bytes ({:.1} MiB): -M ({:.1} MiB) × {} worker(s)",
+        "{} worker(s){clamped}, {} bytes ({:.1} MiB), {verdict} — {ceiling}",
         plan.workers(),
         plan.footprint(),
         mib(plan.footprint()),
-        dictionary,
-        mib(dictionary),
-        mib(memlimit),
-        plan.workers(),
     )
 }
 
@@ -279,6 +288,17 @@ mod tests {
             "expected {expect_bytes} (= -M x {} workers) in {text:?}",
             p.workers()
         );
+    }
+
+    /// `-M max` bounds nothing, so the sentence says so rather than printing
+    /// a product that saturated.
+    #[test]
+    fn human_rendering_under_no_memlimit_names_no_ceiling() {
+        let p = plan(4, default_budget_bytes());
+        let text = render_human(&p, u64::MAX);
+        assert!(text.contains("-M max sets no ceiling"), "{text:?}");
+        assert!(!text.contains("cannot exceed"), "{text:?}");
+        assert!(!text.contains(&u64::MAX.to_string()), "{text:?}");
     }
 
     #[test]

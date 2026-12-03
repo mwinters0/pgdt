@@ -47,7 +47,7 @@ reads can also be written as `xz` would, in `G` or in plain digits.
 
 `max` is also accepted for `stop`, meaning the same thing as `0` — end of
 file. It is not accepted for `start`; there is no "last byte" reading for a
-range's beginning.
+range's beginning. `-M` takes it too, as `xz`'s `--memlimit` does (below).
 
 ## The sidecar: walk the footers once
 
@@ -256,7 +256,10 @@ workers=16	requested_workers=24	blocks=16	budget=1468006400	footprint=3151096	fi
 largest LZMA2 dictionary any one block is allowed to declare, in bytes,
 defaulting to `64MiB` — what `xz -9` produces. A block declaring a larger
 dictionary is refused before any backend object is built, which is the
-error shown above under "Warnings, errors, and exit status".
+error shown above under "Warnings, errors, and exit status". As with `xz`'s
+`--memlimit`, `-M 0` resets the limit to its default and `-M max` lifts it;
+`xz`'s `0` lifts it too only because its own default is no limit, where this
+one's is 64 MiB.
 
 ## `-V`/`--version`
 

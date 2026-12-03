@@ -30,7 +30,7 @@ specification for the format. `$GEN` in a re-verify is the corpus directory, `cr
 
 Sources: XZ Utils as `liblzma-sys` vendors it, `~/.cargo/registry/src/*/liblzma-sys-<version>/xz/`, the `liblzma`
 binding and `xz4rust` beside it, present wherever the crate has been built; the format specification is that tree's
-`doc/xz-file-format.txt`. **Identifiers are `XZ<n>`**, allocated on discovery and never reused; **`XZ1`–`XZ26` are
+`doc/xz-file-format.txt`. **Identifiers are `XZ<n>`**, allocated on discovery and never reused; **`XZ1`–`XZ27` are
 allocated**, a struck entry's number spent with it.
 
 ---
@@ -658,3 +658,23 @@ indicator; `first_block_header_extent`; `requests` (`walklog.rs`) and `predict` 
 predict the walk's requests with the same bound; `the_read_count_is_one_a_stream_at_two_orders_more_streams`.
 **Re-verify:** `sed -n '/^3.1.1. Block Header Size/,/^3.1.2/p' $X/doc/xz-file-format.txt; rg -n
 'LZMA_BLOCK_HEADER_SIZE_MAX|lzma_block_header_size_decode' $X/src/liblzma/api/lzma/block.h`.
+
+---
+
+## XZ27 — `xz`'s `--memlimit` reads `0` as its default and `max` as no limit
+
+**Claim.** A memory limit of `0` resets it to the default, and `max` is `UINT64_MAX`, no limit. `xz`'s
+decompression default is no limit, so its `0` and `max` decode alike: `hardware_memlimit_get` returns `UINT64_MAX`
+for `0`, and the man page calls the two "currently equivalent".
+
+**Proof.** `src/xz/xz.1`, the last item of `--memlimit-compress`'s list, which `--memlimit` cites; `src/xz/hardware.c`,
+`hardware_memlimit_get`'s "0 is a special value that indicates the default"; `src/xz/args.c`, `parse_memlimit`,
+which reads the value through `str_to_uint64` up to `UINT64_MAX` (XZ20).
+
+**Scope limit.** Says nothing of a percentage limit, nor of the multithreaded soft limit (XZ22).
+
+**Verified against:** the header's versions.
+**Relied on by:** `decisions/xz.md`, "D259" — `-M` takes the two words as XZ Utils means them, over its own default;
+`parse_memlimit`.
+**Re-verify:** `sed -n '/can be reset back to its default/,/(no memory usage limit)/p' $X/src/xz/xz.1; sed -n
+'/^hardware_memlimit_get/,/^}/p' $X/src/xz/hardware.c`.

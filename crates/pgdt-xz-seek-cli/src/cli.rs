@@ -63,14 +63,28 @@ fn parse_stop(s: &str) -> Result<u64, String> {
     }
 }
 
-/// `-M`/`--memlimit`, `-T`/`--threads` and `--budget`: the shared grammar with
-/// `max` refused. Nothing gives `max` a meaning here — a
-/// caller who wants no budget writes `--budget 0`, which is unbounded
-/// ([`Cli::resolved_budget`]), not `max`.
+/// `-T`/`--threads` and `--budget`: the shared grammar with `max` refused.
+/// Nothing gives `max` a meaning here — a caller who wants no budget writes
+/// `--budget 0`, which is unbounded ([`Cli::resolved_budget`]), not `max`.
 fn parse_plain_size(s: &str) -> Result<u64, String> {
     match parse_magnitude(s)? {
         Magnitude::Value(n) => Ok(n),
         Magnitude::Max => Err(format!("{s}: 'max' is not accepted here")),
+    }
+}
+
+/// `-M`'s default. `Cli`'s `default_value` and `parse_memlimit`'s `0` both
+/// parse this one string, so the two cannot drift apart.
+pub(crate) const DEFAULT_MEMLIMIT: &str = "64MiB";
+
+/// `-M`/`--memlimit`'s parser: the shared grammar, `0` resetting the limit to
+/// its default and `max` lifting it (`docs/design/decisions.md`, "D259").
+// xz: XZ27 — `xz`'s `--memlimit` reads `0` as its default and `max` as no limit
+fn parse_memlimit(s: &str) -> Result<u64, String> {
+    match parse_magnitude(s)? {
+        Magnitude::Value(0) => parse_plain_size(DEFAULT_MEMLIMIT),
+        Magnitude::Value(n) => Ok(n),
+        Magnitude::Max => Ok(u64::MAX),
     }
 }
 
@@ -119,13 +133,14 @@ pub struct Cli {
     )]
     pub threads: u64,
 
-    /// The largest LZMA2 dictionary a block may declare, in bytes.
+    /// The largest LZMA2 dictionary a block may declare, in bytes. `0` is the
+    /// default, 64 MiB; `max` is no limit.
     #[arg(
         short = 'M',
         long = "memlimit",
         value_name = "LIMIT",
-        value_parser = parse_plain_size,
-        default_value = "64MiB"
+        value_parser = parse_memlimit,
+        default_value = DEFAULT_MEMLIMIT
     )]
     pub memlimit: u64,
 
@@ -388,6 +403,18 @@ mod tests {
         let refusal =
             parse_whole(&["f.xz", "--index", "--seektable", "none"]).validate().unwrap_err();
         assert!(refusal.contains("--seektable none"), "{refusal}");
+    }
+
+    /// `-M 0` is the default and `-M max` no limit, as `xz`'s `--memlimit`
+    /// reads them; any other value passes through.
+    #[test]
+    fn memlimit_zero_is_the_default_and_max_lifts_it() {
+        let default = parse(&[]).memlimit;
+        assert_eq!(default, 64 << 20);
+        assert_eq!(parse(&["-M", "0"]).memlimit, default);
+        assert_eq!(parse(&["-M", "max"]).memlimit, u64::MAX);
+        assert_eq!(parse(&["-M", "1"]).memlimit, 1);
+        assert_eq!(parse(&["-M", "128MiB"]).memlimit, 128 << 20);
     }
 
     /// `max` is no `START`, while `STOP` reads it as end of file.

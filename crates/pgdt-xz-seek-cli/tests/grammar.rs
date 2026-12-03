@@ -17,9 +17,10 @@
 //! "D264": what only a process boundary shows is asserted here, not in
 //! `src/`).
 //!
-//! The `max` and `--index` cases are no differential, `xz` having neither:
-//! they are wiring, asserting that the binary refuses what `src/cli.rs`'s
-//! unit tests pin `parse_start` and `Cli::validate` to refuse.
+//! The `max`, `-M` and `--index` cases are no differential, `xz` having no
+//! range and no `--index`: they are wiring, asserting that the binary does
+//! what `src/cli.rs`'s unit tests pin `parse_start`, `parse_memlimit` and
+//! `Cli::validate` to do.
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -150,12 +151,17 @@ fn ignore_check_and_verify_conflict() {
 }
 
 #[test]
-fn threads_and_memlimit_take_the_same_grammar() {
+fn threads_refuse_max_and_memlimit_takes_xz_s_special_values() {
     assert!(xz_seek_accepts(&["0", "-T", "4"]));
     assert!(xz_seek_accepts(&["0", "-T", "0"]));
     assert!(!xz_seek_accepts(&["0", "-T", "max"]));
     assert!(xz_seek_accepts(&["0", "-M", "128MiB"]));
     assert!(!xz_seek_accepts(&["0", "-M", "not-a-size"]));
+    // A limit under the fixture's dictionary refuses its block; `0` is the
+    // default, which admits it, and `max` admits every block.
+    assert!(!xz_seek_accepts(&["0", "-M", "1"]));
+    assert!(xz_seek_accepts(&["0", "-M", "0"]));
+    assert!(xz_seek_accepts(&["0", "-M", "max"]));
 }
 
 #[test]
