@@ -88,6 +88,26 @@ class Reported(unittest.TestCase):
         self.assertEqual(parsing.parse_reported(""), {})
 
 
+class BenchReport(unittest.TestCase):
+    STDERR = (
+        "shape: read-all\nfile: /dump.sql\nbackend: xz4rust\nchecks: safe\ndecoder: per-block\n"
+        "uncompressed: 268435456\nbytes: 268435456\ncalls: 256\nsink: 12\ngated: no\n"
+    )
+
+    def test_it_reads_what_the_build_ran_and_what_it_delivered(self):
+        got = parsing.parse_bench_report(self.STDERR)
+        self.assertEqual(got["backend"], "xz4rust")
+        self.assertEqual(got["checks"], "safe")
+        self.assertEqual(got["decoder"], "per-block")
+        self.assertEqual(got["bytes"], got["uncompressed"])
+        self.assertEqual(got["gated"], "no")
+
+    def test_only_its_own_keys_are_read(self):
+        got = parsing.parse_bench_report(self.STDERR + "warning: something\ninstructions_u=5\n")
+        self.assertEqual(set(got), {"shape", "backend", "checks", "decoder", "uncompressed", "bytes", "gated"})
+        self.assertEqual(parsing.parse_bench_report("bench: no such file\n"), {})
+
+
 class Arrangement(unittest.TestCase):
     """The interior split's `scan arrangement` line, which prints only where
     the leader ran fewer readers than asked."""

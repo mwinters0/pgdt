@@ -61,6 +61,7 @@ class StandIns(unittest.TestCase):
             "gzip_resident",
             "long_line",
             "gzip_spacing",
+            "xzseek",
             "reserve",
         ):
             with self.subTest(name=name):

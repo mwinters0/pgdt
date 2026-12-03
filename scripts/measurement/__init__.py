@@ -54,7 +54,11 @@ apparatus member the same way, built in the same image, over a `.gz`
 compression of the control staged beside it, and `gzseek-backend` times
 `pgdt-gzip-seek`'s `gz_read` example, one build an engine in a target dir of its own,
 each asked its engine before it is timed, and `gzseek-spacing` the shipped
-engine's build at each candidate spacing. The dynamic-filter figures time **`pgdt sql`**, DataFusion's CLI,
+engine's build at each candidate spacing. The `xzseek-*` figures time
+`pgdt-xz-seek-harness`'s `bench` the same way, one build a leg in a target dir
+of its own, the decoder-reuse leg's `RUSTFLAGS` included, each held to what it
+says it built before it is timed, over fixtures of the crate's own bench
+corpus, and count every leg's `instructions:u`. The dynamic-filter figures time **`pgdt sql`**, DataFusion's CLI,
 with `pgdt parse` building the cache it reads first: it states its worker
 count as its session's `target_partitions` — held by a test and said in its
 tables.

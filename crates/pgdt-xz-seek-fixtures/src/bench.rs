@@ -6,9 +6,8 @@
 //!
 //! * **It is built by its own subcommand, into a directory the caller names.**
 //!   Nothing in `cargo test` reaches it, so the standing gate's cost is
-//!   untouched. The staging directory is a tmpfs path, which is machine-local
-//!   and therefore named on the command line or in `XZ_SEEK_BENCH_DIR` rather
-//!   than compiled in.
+//!   untouched. The staging directory is machine-local, and therefore named
+//!   on the command line or in `XZ_SEEK_BENCH_DIR` rather than compiled in.
 //! * **Every fixture declares the compression ratio it is meant to have, and
 //!   the builder refuses a file that missed it.** Decode work per uncompressed
 //!   byte is a direct function of how compressible the content is, so a figure
@@ -341,8 +340,8 @@ pub struct BenchReport {
 /// The staging directory, from `dir` if given and from `XZ_SEEK_BENCH_DIR`
 /// otherwise.
 ///
-/// **No default is compiled in.** The staging area is a tmpfs path, which is a
-/// fact about one machine. A default here would be that fact hardcoded into a crate that is
+/// **No default is compiled in.** The staging area is a fact about one
+/// machine. A default here would be that fact hardcoded into a crate that is
 /// otherwise machine-independent, and it would silently stage a corpus onto
 /// whatever a different machine happened to have at that path.
 pub fn staging_dir(dir: Option<&str>) -> io::Result<PathBuf> {
@@ -352,8 +351,7 @@ pub fn staging_dir(dir: Option<&str>) -> io::Result<PathBuf> {
     match std::env::var("XZ_SEEK_BENCH_DIR") {
         Ok(d) if !d.is_empty() => Ok(PathBuf::from(d)),
         _ => Err(io::Error::other(
-            "no staging directory: pass one as an argument or set XZ_SEEK_BENCH_DIR \
-             (CLAUDE.local.md names this machine's tmpfs path)",
+            "no staging directory: pass one as an argument or set XZ_SEEK_BENCH_DIR",
         )),
     }
 }

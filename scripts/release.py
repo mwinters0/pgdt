@@ -669,8 +669,8 @@ class Build:
     `Build(target)` is a release's own: `pgdt` at its default features, under
     `release`. Every other value is a variant the register times beside it,
     which shares the image, the compiler, `--locked` and the explicit
-    `--target` with it, so it differs from that build by its package,
-    example, features and profile alone."""
+    `--target` with it, so it differs from that build by its package, binary
+    or example, features, profile and `RUSTFLAGS` alone."""
 
     target: str = NATIVE_TARGET
     package: str = "pgdt"
@@ -686,12 +686,18 @@ class Build:
     #: profile recipe's frame pointers, which no Cargo profile key states
     #: (`scripts/measurement/recipes/profile.py`, `profile_recipe`).
     rustflags: str = ""
+    #: One binary of `package` where it has several, in place of them all:
+    #: `pgdt-xz-seek-harness`'s `bench` (`scripts/measurement/builds/image.py`,
+    #: `ensure_xzseek_binary`).
+    bin: str | None = None
 
     def cargo_argv(self) -> list[str]:
         profile = ["--release"] if self.profile == "release" else ["--profile", self.profile]
         argv = ["cargo", "build", *profile, "--locked", "-p", self.package, "--target", self.target]
         if self.example is not None:
             argv += ["--example", self.example]
+        if self.bin is not None:
+            argv += ["--bin", self.bin]
         if not self.default_features:
             argv.append("--no-default-features")
         if self.features:
@@ -701,13 +707,17 @@ class Build:
     def binary(self, target_dir: Path) -> Path:
         """Where the build writes its binary under `target_dir`."""
         out = target_dir / self.target / self.profile
-        return out / "examples" / self.example if self.example is not None else out / self.package
+        if self.example is not None:
+            return out / "examples" / self.example
+        return out / (self.bin if self.bin is not None else self.package)
 
     def options(self) -> list[str]:
         """The `build` step's flags naming this build but for its target."""
         opts = [f"--package={self.package}"]
         if self.example is not None:
             opts.append(f"--example={self.example}")
+        if self.bin is not None:
+            opts.append(f"--bin={self.bin}")
         if not self.default_features:
             opts.append("--no-default-features")
         if self.features:
@@ -1258,6 +1268,7 @@ def build_parser() -> argparse.ArgumentParser:
     )  # fmt: skip
     b.add_argument("--package", default="pgdt", help="the package (default: pgdt)")
     b.add_argument("--example", help="an example of the package, in place of its binary")
+    b.add_argument("--bin", help="one binary of the package, where it has several")
     b.add_argument("--features", default="", help="comma-separated features, as cargo takes them")
     b.add_argument("--no-default-features", action="store_true")
     b.add_argument(
@@ -1331,7 +1342,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             builds = [
                 Build(
                     t, args.package, args.example, features, not args.no_default_features,
-                    args.profile, args.rustflags,
+                    args.profile, args.rustflags, args.bin,
                 )
                 for t in (args.target or TARGETS)
             ]

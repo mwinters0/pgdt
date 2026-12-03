@@ -148,8 +148,9 @@ the gate is blind").
   instrument; a member of its own because its zlib-ng leg builds under CMake
   (D111).
 - **pgdt-xz-seek-harness** — `bin/bench.rs`: an `.xz` read timed through
-  `pgdt-xz-seek` at a named backend and check implementation, the instrument
-  of the `.xz` layer's own figures, naming the build it ran (D271).
+  `pgdt-xz-seek` at a named backend, check implementation and decoder
+  lifetime, the instrument of the `xzseek-*` figures, naming the build it ran
+  (D271).
 
 ## The `COPY` format
 
@@ -716,8 +717,10 @@ it, and compared across two revisions when a generator changes
   `generate_insert_run_bench.py`, `generate_large_object_bench.py`,
   `generate_long_lines.py`, `generate_pruning_bench.py`,
   `generate_repeated_rows.py`, `generate_xz_input.py`,
-  `generate_gzip_input.py`: the generators top-level scripts, a hand run and
-  a crate's tests running them as the harness does.
+  `generate_gzip_input.py`, `generate_xzseek_bench.py`: the generators
+  top-level scripts, a hand run and a crate's tests running them as the
+  harness does, the last copying a fixture out of `pgdt-xz-seek`'s bench
+  corpus, whose recipe is the fixtures crate's.
 
 ## The memory model
 

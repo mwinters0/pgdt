@@ -153,6 +153,25 @@ def parse_reported(text: str) -> dict[str, str]:
             out[match.group(1)] = match.group(2)
     return out
 
+
+#: The lines `pgdt-xz-seek-harness`'s `bench` closes its stderr with, each
+#: `<key>: <value>`, which a figure holds a leg to: what the build ran — its
+#: backend, check implementation and decoder lifetime (D271) — and how much it
+#: delivered of how much the file holds, and whether `perf`'s window scoped it.
+BENCH_REPORT_RE = re.compile(
+    r"^(shape|backend|checks|decoder|uncompressed|bytes|gated): (\S+)$", re.MULTILINE
+)
+
+
+def parse_bench_report(text: str) -> dict[str, str]:
+    """The `bench` binary's report (`BENCH_REPORT_RE`), out of its stderr.
+
+    Its own grammar rather than `parse_reported`'s, the binary being the
+    general-purpose crate's and its report written for a reader. Only these
+    keys are read, so nothing else a run writes there is mistaken for one, and
+    the session reads it off an `xzseek:` leg's stderr alone."""
+    return dict(BENCH_REPORT_RE.findall(text))
+
 #: The worker count and byte budget a scan says it is running under, off its own
 #: `scan started` line.
 #:

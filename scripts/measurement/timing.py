@@ -292,6 +292,8 @@ class Session:
             return image.ensure_gzip_inflate_binary(self.cfg, self.log)
         if which.startswith("gzseek:"):
             return image.ensure_gzseek_binary(self.cfg, which.removeprefix("gzseek:"), self.log)
+        if which.startswith("xzseek:"):
+            return image.ensure_xzseek_binary(self.cfg, which.removeprefix("xzseek:"), self.log)
         if which.startswith("alloc:"):
             return leg_binaries.ensure_allocator_binary(self.cfg, which.removeprefix("alloc:"), self.log)
         if which.startswith("profile:"):
@@ -715,6 +717,7 @@ class Session:
             **parsing.parse_arrangement(proc.stderr),
             **parsing.parse_first_pass(proc.stderr),
             **parsing.parse_query_notes(proc.stderr),
+            **(parsing.parse_bench_report(proc.stderr) if spec.binary.startswith("xzseek:") else {}),
         }
         if report_path is not None:
             self._last_instrument = self._read_instrument(spec, report_path)

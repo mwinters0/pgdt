@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import platform
 import shutil
+import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 from typing import TYPE_CHECKING
@@ -308,4 +310,142 @@ def ensure_gzseek_binary(cfg: Config, engine: str, log: Callable[[str], None]) -
         raise RuntimeError(f"{problem}: the build did not take the feature")
     _GZSEEK_BUILT.add(engine)
     log(f"  {out.name}: {reported}")
+    return out
+
+
+@dataclass(frozen=True)
+class XzseekBuild:
+    """One build of `pgdt-xz-seek-harness`'s `bench` an `xzseek-*` figure
+    times, and what it must say it is (`xzseek_build_problem`).
+
+    The harness's edge onto the library names no backend (D266), so every
+    feature here is the library's, through `pgdt-xz-seek/<feature>`, and a
+    check implementation is chosen by `fast-checks` being present or absent
+    (D267). Decoder reuse is the one `cfg`, set by `RUSTFLAGS` (D232)."""
+
+    features: tuple[str, ...]
+    #: The backends the build compiles, each spelled as `--backend` takes it.
+    backends: tuple[str, ...]
+    #: `check_implementation()`'s word for the build.
+    checks: str
+    #: The `decoder:` line's word for the build.
+    decoder: str
+    #: What a table says the build is: no reader recovers it from a feature list.
+    describes: str
+    rustflags: str = ""
+
+
+#: Every `bench` build a figure times, by leg. Each pair a figure reads
+#: differs in one of them by one thing: `both` runs either backend from one
+#: binary; `pure-fast` is `pure`, the unsafe-free build, with `fast-checks`
+#: back on; `pure-reuse` is `pure` under the decoder-reuse `cfg`.
+XZSEEK_BUILDS: dict[str, XzseekBuild] = {
+    "both": XzseekBuild(
+        ("pgdt-xz-seek/default", "pgdt-xz-seek/xz4rust"),
+        ("liblzma", "xz4rust"),
+        "fast",
+        "per-block",
+        "both backends, `check::fast`",
+    ),
+    "pure": XzseekBuild(
+        ("pgdt-xz-seek/xz4rust",),
+        ("xz4rust",),
+        "safe",
+        "per-block",
+        "the unsafe-free build: `xz4rust`, `check::safe`",
+    ),
+    "pure-fast": XzseekBuild(
+        ("pgdt-xz-seek/xz4rust", "pgdt-xz-seek/fast-checks"),
+        ("xz4rust",),
+        "fast",
+        "per-block",
+        "`xz4rust`, `check::fast`",
+    ),
+    "pure-reuse": XzseekBuild(
+        ("pgdt-xz-seek/xz4rust",),
+        ("xz4rust",),
+        "safe",
+        "reused",
+        "the unsafe-free build, one decoder reused across blocks",
+        rustflags="--cfg pgdt_xz_seek_decoder_reuse",
+    ),
+}
+
+#: The `bench` legs this process has built, per process for
+#: `_XZ_DECODE_BUILT`'s reason.
+_XZSEEK_BUILT: set[str] = set()
+
+
+def xzseek_build_problem(leg: str, reported: dict[str, str]) -> str | None:
+    """Why a `bench` run reporting `reported` (`parsing.parse_bench_report`)
+    is not the `leg` build, or `None` where it is: its check implementation,
+    its decoder lifetime, and a backend the build compiles. A leg that lost a
+    feature or its `cfg` builds and runs, and would time one build twice under
+    two names."""
+    build = XZSEEK_BUILDS[leg]
+    for key, want in (("checks", build.checks), ("decoder", build.decoder)):
+        if reported.get(key) != want:
+            return f"the {leg} leg reports `{key}: {reported.get(key)}`, where the build is `{want}`"
+    if reported.get("backend") not in build.backends:
+        return f"the {leg} leg decoded through `{reported.get('backend')}`, which it does not build"
+    return None
+
+
+def _xzseek_report(binary: Path, probe: Path, backend: str) -> dict[str, str]:
+    """`binary`'s report of one `read-all` over `probe`, read off its stderr."""
+    proc = subprocess.run(
+        [str(binary), "read-all", "--file", str(probe), "--backend", backend],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return parsing.parse_bench_report(proc.stderr)
+
+
+def _xzseek_probe(cfg: Config) -> Path:
+    """A few bytes through the host's `xz`, which a leg is interrogated over
+    before it is timed: a file, since `bench` reports only after a read."""
+    probe = cfg.out_dir / "xzseek-probe.xz"
+    packed = subprocess.run(
+        ["xz", "-c", "--check=crc64"], input=b"pgdt-xz-seek probe\n", capture_output=True, check=True
+    ).stdout
+    probe.write_bytes(packed)
+    return probe
+
+
+def ensure_xzseek_binary(cfg: Config, leg: str, log: Callable[[str], None]) -> Path:
+    """One leg of `pgdt-xz-seek-harness`'s `bench` (`XZSEEK_BUILDS`), built
+    and then interrogated, as a `gzseek` leg is (`ensure_gzseek_binary`):
+    **its own target dir**, so no leg's features or `RUSTFLAGS` are another's
+    build, the decoder-reuse leg above all; and a read under each backend it
+    builds held to the leg (`xzseek_build_problem`). Another package's binary,
+    built in the release image for every reason `ensure_xz_decode_binary`
+    gives."""
+    if leg not in XZSEEK_BUILDS:
+        raise ValueError(f"unknown pgdt-xz-seek bench leg {leg!r}")
+    out = cfg.out_dir / f"pgdt-xzseek-{leg}"
+    if leg in _XZSEEK_BUILT:
+        return out
+    target = image_target_dir(cfg, f"xzseek-{leg}")
+    if cfg.dry_run:
+        log(f"  [dry-run] would build the pgdt-xz-seek bench {leg} leg into {target}")
+        _XZSEEK_BUILT.add(leg)
+        return out
+    log(f"  building the pgdt-xz-seek bench {leg} leg into {target}")
+    cfg.out_dir.mkdir(parents=True, exist_ok=True)
+    spec = XZSEEK_BUILDS[leg]
+    build = release.Build(
+        package="pgdt-xz-seek-harness", bin="bench", features=spec.features, rustflags=spec.rustflags
+    )
+    built = build_in_image(cfg, build, target_dir=target)
+    shutil.copyfile(built, out)
+    out.chmod(0o755)
+    probe = _xzseek_probe(cfg)
+    for backend in spec.backends:
+        problem = xzseek_build_problem(leg, _xzseek_report(out, probe, backend))
+        if problem is not None:
+            out.unlink()
+            raise RuntimeError(f"{problem}: the build did not take its features")
+    _XZSEEK_BUILT.add(leg)
+    log(f"  {out.name}: {spec.describes}")
     return out

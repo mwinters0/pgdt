@@ -1207,7 +1207,49 @@ FIGURES_BY_ID = {f.id: f for f in FIGURES}
 #: two ways over byte-identical rows — `projection-widths` makes the same
 #: isolation a subtraction between two adjacent rows of one table over one
 #: file.
-UNTAKEN: list[declaration.Figure] = []
+UNTAKEN: list[declaration.Figure] = [
+    # `pgdt-xz-seek`'s backend ratio, one build carrying both, over the hub.
+    declaration.Figure(
+        id="xzseek-backend",
+        stand_in=stand_ins.xzseek,
+        section="Which backend `pgdt-xz-seek` decodes through",
+        stage="warm",
+        depends=declaration.XZSEEK,
+        warm_inputs=("xzseek_hub",),
+        counts_instructions=True,
+    ),
+    # `check::safe` against `check::fast` under `xz4rust`, a file a check and
+    # the `none` control, each check's per-byte cost its count less the
+    # control's, so the four files are one sweep.
+    declaration.Figure(
+        id="xzseek-checks",
+        stand_in=stand_ins.xzseek,
+        section="What `pgdt-xz-seek`'s unsafe-free checks cost",
+        stage="warm",
+        depends=declaration.XZSEEK,
+        warm_inputs=tuple(name for name, _ in inputs.XZSEEK_INPUTS),
+        subtracts=tuple(
+            runspec.Subtraction(
+                "xzseek-checks",
+                (inputs.XZSEEK_INPUTS[0][0], name),
+                "each check's per-byte cost, its count less the `none` control's",
+            )
+            for name, _ in inputs.XZSEEK_INPUTS[1:]
+        ),
+        counts_instructions=True,
+    ),
+    # The shipped per-block `xz4rust` decoder against one reused across
+    # blocks, two builds differing in one `cfg`, over the hub.
+    declaration.Figure(
+        id="xzseek-decoder-reuse",
+        stand_in=stand_ins.xzseek,
+        section="What a decoder reused across `.xz` blocks saves",
+        stage="warm",
+        depends=declaration.XZSEEK,
+        warm_inputs=("xzseek_hub",),
+        counts_instructions=True,
+    ),
+]
 
 #: A figure that no sweep produces, because it is computed *across* two of
 #: them. It still gets a section, a marker and both declared edges — it is one

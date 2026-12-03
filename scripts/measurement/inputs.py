@@ -42,6 +42,12 @@ class InputSpec:
     #: dry run that guessed 3.00 GiB for it would size the tmpfs budget against
     #: a file five times larger than the one it stages.
     nominal_bytes: int | None = None
+    #: Repo-relative files and directories the bytes depend on beyond the
+    #: generator script, hashed into the stamp (`input_stamp`): where the
+    #: script runs another program's recipe — the bench corpus's builder, a
+    #: crate — the recipe is what moves the bytes, and a stamp over the script
+    #: alone would keep pre-change bytes for as long as the file sat there.
+    sources: tuple[str, ...] = ()
 
     def argv(self, cfg: Config, out: Path) -> list[str]:
         args = list(self.args)
@@ -276,6 +282,42 @@ INPUTS["repeated_gz"] = InputSpec(
     nominal_bytes=144 * config.MIB,
 )
 
+#: The `xzseek-*` figures' inputs: fixtures of `pgdt-xz-seek`'s bench corpus,
+#: each copied out of the crate's own builder's corpus
+#: (`generate_xzseek_bench.py`), whose recipe and fixture table are the
+#: crate's source, so that source is in the stamp. `xzseek_hub` is the hub
+#: every arm of the corpus differs from in one parameter: 256 MiB of text in
+#: 24 MiB blocks, an 8 MiB dictionary, CRC64, about 19.5x; the check legs are
+#: the hub's content and geometry under another check. **Not scaled**: every
+#: fixture is 256 MiB of plaintext whatever the register's size, so a ratio
+#: between two arms is never one between two workloads. Nominals a little over
+#: the hub's compressed size, which the check never moves by more than its
+#: per-block field.
+XZSEEK_SOURCES: tuple[str, ...] = (
+    "crates/pgdt-xz-seek-fixtures/src/",
+    "crates/pgdt-xz-seek-fixtures/Cargo.toml",
+)
+
+#: Each `xzseek-*` input and the bench fixture it is, in the checks table's
+#: row order, the `none` control first.
+XZSEEK_INPUTS: tuple[tuple[str, str], ...] = (
+    ("xzseek_check_none", "check-none.xz"),
+    ("xzseek_check_crc32", "check-crc32.xz"),
+    ("xzseek_hub", "ratio-19.xz"),
+    ("xzseek_check_sha256", "check-sha256.xz"),
+)
+
+for _name, _fixture in XZSEEK_INPUTS:
+    INPUTS[_name] = InputSpec(
+        _name,
+        "generate_xzseek_bench.py",
+        ("--fixture", _fixture),
+        scales=False,
+        suffix=".xz",
+        nominal_bytes=16 * config.MIB,
+        sources=XZSEEK_SOURCES,
+    )
+
 #: The koji download, and where in it the koji leg's streams are taken from.
 #: **Not the head of the file**: koji's first 3 GiB of plaintext compresses
 #: 56.19x against the whole file's 19.41x, and a decode rate is per plaintext
@@ -438,9 +480,24 @@ def input_stamp(spec: InputSpec, cfg: Config) -> str:
     h = hashlib.sha256()
     h.update((config.SCRIPTS / spec.generator).read_bytes())
     h.update(repr(spec.argv(cfg, Path("OUT"))).encode())
+    for source in spec.sources:
+        for path in _source_files(config.REPO / source):
+            h.update(str(path.relative_to(config.REPO)).encode())
+            h.update(path.read_bytes())
     if spec.derives_from:
         h.update(input_stamp(INPUTS[spec.derives_from], cfg).encode())
     return h.hexdigest()
+
+
+def _source_files(path: Path) -> list[Path]:
+    """`path`, or every file under it in a fixed order; a missing one is an
+    error rather than an empty contribution, which would stamp the bytes of a
+    recipe nothing read."""
+    if path.is_file():
+        return [path]
+    if not path.is_dir():
+        raise FileNotFoundError(f"an input's declared source {path} does not exist")
+    return sorted(p for p in path.rglob("*") if p.is_file())
 
 
 # -- what a held line holds resident ----------------------------------------

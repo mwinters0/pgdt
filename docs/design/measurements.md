@@ -134,8 +134,9 @@ Eighteen standing rules for reading anything below:
   **The register times what a release ships, under the glibc it links.**
   Every binary a figure runs in the image — the shipped `pgdt`, each
   `allocator` leg, each `release-profile` leg, the instrument, the
-  `xz_decode` example, the `gzip-inflate` member and each engine leg of
-  `pgdt-gzip-seek`'s `gz_read` example — is built in
+  `xz_decode` example, the `gzip-inflate` member, each engine leg of
+  `pgdt-gzip-seek`'s `gz_read` example and each build of
+  `pgdt-xz-seek-harness`'s `bench` — is built in
   the release image (`measurement.builds.image.build_in_image`), so a figure's two builds
   differ by what it names and never by a compiler or a glibc; and the image
   they run in is that image's base by its digest (`measurement.config.register_image`),
@@ -194,7 +195,7 @@ Eighteen standing rules for reading anything below:
   `parallel-scan-throughput`'s `unstated` row, whose reading is the count a
   `parse` stating no `--jobs` reads a block at. The `dd` floor
   states no count because it is not a run of `pgdt`, and neither do the
-  `gzip-inflate` and `gz_read` instruments, serial by construction (`measurement.shapes._NO_WORKERS`). koji is
+  `gzip-inflate`, `gz_read` and `bench` instruments, serial by construction (`measurement.shapes._NO_WORKERS`). koji is
   the one invocation that takes the count as a parameter (`--koji-jobs`),
   because what it checks is a leg at some count against a serial one rather
   than a table. **1 is what the published sitting measured**, every shape here
@@ -325,7 +326,7 @@ Eighteen standing rules for reading anything below:
   move memory behaviour rather than instruction count, which the allocator,
   zero-copy views and chunk sizing all are. Inside a figure's container,
   where the host's `perf` does not run, `count-instructions` counts the same
-  event in the timed run itself (`release-profile`). `--count-pair <rev>`
+  event in the timed run itself (`release-profile`, the `xzseek-*` figures). `--count-pair <rev>`
   counts it on the shipped build at the tree's parent and at the tree, or
   `<parent>..<change>` at a committed change and its parent, which prices one
   change and publishes nothing; `--count-span <base>..<tip>` counts a run of

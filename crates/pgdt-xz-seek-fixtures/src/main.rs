@@ -8,8 +8,8 @@
 //!
 //! The first is what `cargo test` builds for itself; running it is only ever a
 //! convenience. The second is not built by any test — see
-//! [`pgdt_xz_seek_fixtures::bench`] — and its staging directory is a tmpfs path this
-//! crate deliberately does not know: pass it, or set `XZ_SEEK_BENCH_DIR`.
+//! [`pgdt_xz_seek_fixtures::bench`] — and its staging directory is a machine-local path
+//! this crate deliberately does not know: pass it, or set `XZ_SEEK_BENCH_DIR`.
 
 #![forbid(unsafe_code)]
 

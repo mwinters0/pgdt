@@ -15,6 +15,7 @@ from measurement import inputs
 from measurement import memory_model
 from measurement import parsing
 from measurement import shapes
+from measurement.builds import image
 from measurement.figures.declaration import StandIn
 
 if TYPE_CHECKING:
@@ -225,6 +226,27 @@ def gzip_spacing(spec: RunSpec, digest: bytes) -> StandIn:
             "units": str(units),
             "windows": str((units - 1) * 32 * 1024),
             **({"started": str(units)} if stage == "starts" else {}),
+        }
+    )
+
+
+def xzseek(spec: RunSpec, digest: bytes) -> StandIn:
+    """`bench`'s report: the build the leg names, saying what
+    `image.XZSEEK_BUILDS` holds it to, and a whole read of a bench fixture,
+    which every `xzseek-*` table holds a leg to."""
+    if not spec.command.startswith(shapes.XZSEEK_FAMILY):
+        return NOTHING
+    build = image.XZSEEK_BUILDS[spec.binary.removeprefix("xzseek:")]
+    plaintext = str(256 * config.MIB)
+    return StandIn(
+        {
+            "shape": "read-all",
+            "backend": spec.command.removeprefix(shapes.XZSEEK_FAMILY),
+            "checks": build.checks,
+            "decoder": build.decoder,
+            "uncompressed": plaintext,
+            "bytes": plaintext,
+            "gated": "no",
         }
     )
 

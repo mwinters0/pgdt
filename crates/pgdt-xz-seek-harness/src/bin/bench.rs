@@ -7,10 +7,12 @@
 //! three, because a measured shape must be Rust driving this crate's own API
 //! through the real seam and none of that bookkeeping needs to be.
 //!
+//! `scripts/measure.py` builds it in the release image, one build a leg, and runs it in a
+//! container (`--figure xzseek-backend`, `xzseek-checks`, `xzseek-decoder-reuse`). A hand run:
+//!
 //! ```sh
 //! cargo build --release -p pgdt-xz-seek-harness --bin bench --features pgdt-xz-seek/default
-//! python3 scripts/contained.py -e XZ_SEEK_BENCH_DIR=/dev/shm/xz-seek-bench -- \
-//!     target/release/bench read-all --fixture ratio-19.xz
+//! python3 scripts/contained.py -- target/release/bench read-all --file <file.xz>
 //! ```
 //!
 //! # The counting window is the shape, not the process
@@ -35,6 +37,14 @@
 //! (`gated: yes` or `gated: no`), because a figure taken from an ungated run is
 //! a figure about process startup and there is otherwise nothing in the output
 //! that would say so.
+//!
+//! **The register's figures do not use the window**: `measure.py` counts the whole process
+//! under `count-instructions`, the instrument every counted figure there shares, which opens its
+//! counter at the `exec`. For `read-all` what that adds is the process's start and exit, the
+//! open and the walk of an index a few blocks long, the same work in both arms of every pair
+//! the figures take but for the walk's own CRC32s, which go through the build's check
+//! implementation as a block's check does (`docs/design/decisions.md`, "D269"). The window
+//! stays for a hand run under `perf` and for the shapes whose read is short.
 //!
 //! `perf`'s side of this protocol is the measuring harness's to verify, not an
 //! entry in `docs/design/xz-invariants.md`: that register is walked when a new
@@ -303,11 +313,12 @@ fn run(cfg: &Config) -> Result<(), String> {
     let mut err = std::io::stderr().lock();
     let _ = writeln!(
         err,
-        "shape: {}\nfile: {}\nbackend: {}\nchecks: {}\nuncompressed: {uncompressed}\nbytes: {}\ncalls: {}\nsink: {}\ngated: {}",
+        "shape: {}\nfile: {}\nbackend: {}\nchecks: {}\ndecoder: {}\nuncompressed: {uncompressed}\nbytes: {}\ncalls: {}\nsink: {}\ngated: {}",
         cfg.shape.name(),
         cfg.file.display(),
         cfg.backend,
         check_implementation(),
+        decoder_lifetime(),
         sink.bytes,
         sink.calls,
         sink.acc,
@@ -327,6 +338,17 @@ fn run(cfg: &Config) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// How long this build's `xz4rust` decoder lives: one a block, as shipped, or one parked and
+/// reset across blocks under `--cfg pgdt_xz_seek_decoder_reuse` (`docs/design/decisions.md`,
+/// "D232").
+///
+/// Read off this binary's own `cfg`, which is the library's: the flag comes from `RUSTFLAGS`
+/// alone, and those reach every crate a build compiles for its target. So a reuse leg built
+/// without it says so on the line the register holds it to (D271).
+fn decoder_lifetime() -> &'static str {
+    if cfg!(pgdt_xz_seek_decoder_reuse) { "reused" } else { "per-block" }
 }
 
 /// What the decoded bytes were spent on, so the optimizer cannot decide the

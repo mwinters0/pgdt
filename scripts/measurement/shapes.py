@@ -189,6 +189,20 @@ GZSPACING_SHAPES: tuple[str, ...] = tuple(
     f"{GZSPACING_FAMILY}{stage}-{mib}" for mib in GZSPACING_MIB for stage in GZSPACING_STAGES
 )
 
+#: The `xzseek-*` figures' command family: `pgdt-xz-seek-harness`'s `bench`,
+#: its `read-all` shape — every byte of one `.xz` file through `read_at`, one
+#: thread — at a backend the shape names, `--backend` spelled as the binary
+#: spells it. Which check implementation and decoder lifetime a leg runs is
+#: its build's (`measurement.builds.image.XZSEEK_BUILDS`), never its argv.
+XZSEEK_FAMILY = "xzseek-read-all-"
+
+#: The backends a `read-all` names, `pgdt-xz-seek`'s default first
+#: (`docs/design/decisions.md`, "D227").
+XZSEEK_BACKENDS: tuple[str, ...] = ("liblzma", "xz4rust")
+
+#: Every `bench` shape, `XZSEEK_FAMILY` and a backend.
+XZSEEK_SHAPES: tuple[str, ...] = tuple(f"{XZSEEK_FAMILY}{b}" for b in XZSEEK_BACKENDS)
+
 #: The `gzip-first-pass` figure's command family: `pgdt parse` of a single
 #: gzip member, its first pass, at a worker count its own axis carries
 #: (`GZPASS_JOBS`) under `GZPASS_BUDGET`. **Not a `JOBS_AXIS` family**, whose
@@ -1701,6 +1715,15 @@ def _script(command: str) -> str:
         if stage not in GZSPACING_STAGES or not mib.isdigit() or int(mib) not in GZSPACING_MIB:
             raise ValueError(f"{command!r} names a stage or spacing the figure does not carry")
         return f"time /pgdt --source /dump.sql --spacing {int(mib) * config.MIB} --shape {stage}"
+    if command.startswith(XZSEEK_FAMILY):
+        # `pgdt-xz-seek-harness`'s `bench`, one build a leg, mounted where
+        # every figure's binary is. **Nothing is redirected**: its report is
+        # on stderr, which is where the harness reads what it ran
+        # (`parsing.parse_bench_report`).
+        backend = command.removeprefix(XZSEEK_FAMILY)
+        if backend not in XZSEEK_BACKENDS:
+            raise ValueError(f"{command!r} names a backend the figures do not carry")
+        return f"time /pgdt read-all --file /dump.sql --backend {backend}"
     if command == "dd":
         return "time dd if=/dump.sql of=/dev/null bs=4M"
     raise ValueError(f"unknown command shape {command!r}")
@@ -1766,6 +1789,7 @@ def command_shapes() -> tuple[str, ...]:
         *INFLATE_SHAPES,
         *GZSEEK_SHAPES,
         *GZSPACING_SHAPES,
+        *XZSEEK_SHAPES,
         "dd",
     )
 
@@ -1775,11 +1799,11 @@ def command_shapes() -> tuple[str, ...]:
 _WORKER_COUNT = re.compile(r"--(?:jobs|workers) \d+")
 
 #: The shapes that state no worker count and are right not to, being no run
-#: of `pgdt`: `dd`, the device floor, and the inflate and `pgdt-gzip-seek`
-#: instruments', each of which has one thread by construction and no default a
-#: count could be inherited from. Named rather than inferred, so another
-#: non-`pgdt` shape has to be admitted here on purpose.
-_NO_WORKERS = ("dd", *INFLATE_SHAPES, *GZSEEK_SHAPES, *GZSPACING_SHAPES)
+#: of `pgdt`: `dd`, the device floor, and the inflate, `pgdt-gzip-seek` and
+#: `pgdt-xz-seek` instruments', each of which has one thread by construction
+#: and no default a count could be inherited from. Named rather than inferred,
+#: so another non-`pgdt` shape has to be admitted here on purpose.
+_NO_WORKERS = ("dd", *INFLATE_SHAPES, *GZSEEK_SHAPES, *GZSPACING_SHAPES, *XZSEEK_SHAPES)
 
 #: The one `pgdt` family that states neither a worker count nor an allowance
 #: and is right not to: the reserve figure's flagless legs, whose reading *is*

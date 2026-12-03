@@ -253,7 +253,13 @@ class WorkerCount(unittest.TestCase):
         # Admitted on purpose, one name per backend or engine, beside `dd`.
         self.assertEqual(
             shapes._NO_WORKERS,
-            ("dd", *shapes.INFLATE_SHAPES, *shapes.GZSEEK_SHAPES, *shapes.GZSPACING_SHAPES),
+            (
+                "dd",
+                *shapes.INFLATE_SHAPES,
+                *shapes.GZSEEK_SHAPES,
+                *shapes.GZSPACING_SHAPES,
+                *shapes.XZSEEK_SHAPES,
+            ),
         )
 
     def test_the_decode_instrument_pins_its_own_spelling(self):

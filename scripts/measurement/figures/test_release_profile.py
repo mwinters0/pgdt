@@ -46,11 +46,13 @@ class InstructionCounter(unittest.TestCase):
         leg_binaries._PROFILE_BUILT.clear()
         leg_binaries._PROFILE_ANNOUNCED.clear()
 
-    def test_the_counted_figure_is_release_profile_and_declares_the_counter(self):
-        counting = {fig.id for fig in register.FIGURES if fig.counts_instructions}
-        self.assertEqual(counting, {self.FIGURE})
+    def test_every_counted_figure_declares_the_counter_and_nothing_else_does(self):
+        # Over every selectable figure, so an untaken one is held to it before
+        # it is taken: the `xzseek-*` figures count beside this one.
+        counting = {fig.id for fig in register.SELECTABLE if fig.counts_instructions}
+        self.assertIn(self.FIGURE, counting)
         declaring = {
-            fig.id for fig in register.FIGURES if set(declaration.COUNTER_INSTRUMENT) <= set(fig.depends)
+            fig.id for fig in register.SELECTABLE if set(declaration.COUNTER_INSTRUMENT) <= set(fig.depends)
         }
         self.assertEqual(declaring, counting)
         self.assertTrue((config.REPO / declaration.COUNTER_INSTRUMENT[0]).is_dir())

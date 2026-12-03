@@ -398,6 +398,22 @@ RSS_INSTRUMENT = ("crates/peak-rss/src/",)
 #: (`COUNT_INSTRUCTIONS`), declared by it for `RSS_INSTRUMENT`'s reason.
 COUNTER_INSTRUMENT = ("crates/count-instructions/src/",)
 
+#: What an `xzseek-*` figure runs and reads, beside the counter: the library,
+#: the harness whose `bench` drives it, the bench corpus's builder and the
+#: script copying a fixture out, and the lock file, which pins `liblzma`,
+#: `xz4rust` and the check crates each build links.
+XZSEEK = (
+    "crates/pgdt-xz-seek/src/",
+    "crates/pgdt-xz-seek/Cargo.toml",
+    "crates/pgdt-xz-seek-harness/src/",
+    "crates/pgdt-xz-seek-harness/Cargo.toml",
+    "crates/pgdt-xz-seek-fixtures/src/",
+    "crates/pgdt-xz-seek-fixtures/Cargo.toml",
+    "scripts/generate_xzseek_bench.py",
+    "Cargo.lock",
+    *COUNTER_INSTRUMENT,
+)
+
 GEN_PERF = ("scripts/generate_perf_data.py",)
 
 GEN_BLOCKS = ("scripts/generate_block_count_bench.py",)

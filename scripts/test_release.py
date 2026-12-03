@@ -863,6 +863,18 @@ class ThisRepo(unittest.TestCase):
         )
         self.assertEqual(release.Build().binary(Path("/t")), Path(f"/t/{release.NATIVE_TARGET}/release/pgdt"))
 
+    def test_one_binary_of_a_package_with_several_is_built_and_found_by_its_name(self):
+        bench = release.Build(package="pgdt-xz-seek-harness", bin="bench", rustflags="--cfg x")
+        argv = bench.cargo_argv()
+        self.assertEqual(argv[argv.index("--bin") + 1], "bench")
+        self.assertEqual(
+            bench.binary(Path("/t")), Path(f"/t/{release.NATIVE_TARGET}/release/bench")
+        )
+        # The step's own flags carry it into the image, where `main` rebuilds the
+        # `Build` from them.
+        self.assertIn("--bin=bench", bench.options())
+        self.assertNotIn("--bin", release.Build().cargo_argv())
+
     def test_a_profile_leg_is_the_release_build_under_another_profile(self):
         # Cargo refuses `--release` beside `--profile`, so the one replaces the
         # other and nothing else moves; the binary lands in the profile's own

@@ -28,6 +28,7 @@ from measurement.figures import release_profile
 from measurement.figures import reserve
 from measurement.figures import throughput
 from measurement.figures import xz_decode
+from measurement.figures import xzseek
 
 if TYPE_CHECKING:
     from measurement.timing import Session
@@ -72,4 +73,7 @@ RUNS: dict[str, Callable[[Session], str]] = {
     "long-line-resident": long_line.run_long_line_resident,
     "purge-delay": purge_delay.run_purge_delay,
     "purge-delay-resident": purge_delay.run_purge_delay_resident,
+    "xzseek-backend": xzseek.run_xzseek_backend,
+    "xzseek-checks": xzseek.run_xzseek_checks,
+    "xzseek-decoder-reuse": xzseek.run_xzseek_decoder_reuse,
 }

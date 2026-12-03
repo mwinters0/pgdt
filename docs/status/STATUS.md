@@ -94,7 +94,7 @@ The `.xz` addressing layer moves into the workspace
 - [x] **48.2** The rest of the record harvested: `xzI1`–`xzI26` read blind and kept as `XZ<n>`, the eight live `KD<k>`s and four found by the reads mapped above the watermark, `F1`, `F2`, `F4` named and `F0`, `F3`, `F5` retired, `P5` split; notes only ([notes](../design/roadmap-P48.2-record-harvest-notes.md))
 - [x] **48.3** The move: four flat crates, the registers' entries and every retagged comment and marker in one change; `vendor/` gone; the unsafe-free build linted and its suite run by the round's `tested` check ([notes](../design/roadmap-P48.3-the-move-notes.md))
 - [x] **48.4** The external framing retired from the prose, `initial.md` imported frozen, the READMEs ([notes](../design/roadmap-P48.4-external-framing-notes.md))
-- [ ] **48.5** The figures ported into `measure.py`
+- [x] **48.5** The figures ported into `measure.py`: `xzseek-backend`, `xzseek-checks` and `xzseek-decoder-reuse` declared untaken, `bench` their instrument, each leg its own image build ([notes](../design/roadmap-P48.5-figures-ported-notes.md))
 - [ ] **48.7** `pgdt-xz-seek`'s modules one-way: a seams round designs its tree and cuts the thirteen-module cycle out of `OWED`; runs before 48.6
 - [ ] **48.6** The figures taken
 
@@ -130,3 +130,17 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **48.5: the `xzseek-*` figures count the whole `bench` process, not the
+  window it offers `perf`.** `measure.py` runs every leg under
+  `count-instructions`, the register's one counter, which counts from the
+  `exec`; `bench`'s fifo protocol (`XZ_SEEK_PERF_CTL_FIFO`,
+  `XZ_SEEK_PERF_ACK_FIFO`) goes unused. What that adds to a `read-all` count is
+  the process's start and exit, the open and the index walk: one term common to
+  both arms of a pair, but for the walk's CRC32s under the checks figure's two
+  builds, so it cancels in a difference and dilutes a ratio by its share,
+  which nothing has measured (`crates/pgdt-xz-seek-harness/src/bin/bench.rs`'s
+  module doc). Reconsidering means teaching `count-instructions` the protocol —
+  open disabled, enable and disable on command, acknowledge — a change to the
+  instrument `release-profile` reads, and what any later figure over a short
+  shape such as `read-at` would need.
