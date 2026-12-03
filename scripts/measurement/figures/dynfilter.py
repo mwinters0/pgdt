@@ -113,7 +113,7 @@ def _run_dynfilter(session: Session, figure: str, kind: str) -> str:
         ],
         rows,
     )
-    profile = session.stager.profile("dynfilter")
+    profile = session.profile(figure, "dynfilter")
     return (
         table
         + f"\n\nOne file — the control's rows with `u_key` and `bucket` appended, and three "

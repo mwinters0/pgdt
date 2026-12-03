@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 from pathlib import Path
 from typing import Callable, Sequence
 from typing import TYPE_CHECKING
@@ -65,6 +66,17 @@ def figure_container(records: Sequence[dict], figure: str) -> str | None:
     return seen[0] if seen else None
 
 
+class _NoStager:
+    """A render's `Stager`: every attribute refused. A past sitting's inputs
+    are its recorded sizes and facts, and asking the stager anything --
+    staging, generating, profiling -- would answer from today's."""
+
+    def __getattr__(self, name: str) -> object:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        raise AssertionError(f"--render must read no input, but the stager was asked for {name!r}")
+
+
 class ReplaySession(timing.Session):
     """A `Session` that measures nothing and serves a past sitting's readings.
 
@@ -78,28 +90,27 @@ class ReplaySession(timing.Session):
     So: the readings are the sitting's, and everything derived from them is
     recomputed by the same renderer that would run during a sweep.
 
-    **A staged input is replaced by a sparse file of the recorded size.** A
-    renderer asks a session's input for its size and never for its contents --
-    the size is what a rate is per -- so a stand-in of the right length
-    reproduces the byte counts exactly while needing no cache, no tmpfs and no
-    disk. `test_replay.py` is what holds renderers to that. **What a sweep reads
-    off an input's contents is the sitting's**: `count_saves`'s pair and the
-    first `COPY` header's offset are kept in `reported` (`Session.save_count`,
-    `Session.first_copy_offset`) and served from it here, a sitting that
-    recorded neither being refused as an input it never sized is.
+    **A staged input is replaced by a sparse file of the recorded size**, one
+    a renderer can `stat` and not open. A renderer asks a session's input for
+    its size and never for its contents -- the size is what a rate is per -- so
+    a stand-in of the right length reproduces the byte counts exactly while
+    needing no cache, no tmpfs and no disk, and a renderer reading it is refused
+    by the kernel rather than handed a run of zeros. **What a sweep reads off an
+    input's contents is the sitting's**: `count_saves`'s pair, the first `COPY`
+    header's offset and each per-row figure's `rows` and `columns` are kept in
+    `reported` (`Session.save_count`, `Session.first_copy_offset`,
+    `Session.profile`) and served from it here, a sitting that recorded none
+    being refused as an input it never sized is. **The `Stager` refuses every
+    call** (`_NoStager`), so nothing a render asks reaches the input cache,
+    tmpfs or a build.
 
     **One step a render cannot replay**: `run_nested_decode_micro` runs `cargo
     bench` in today's release image, so a re-render's fold-in takes its section
-    from the sitting's own `tables-as-taken.md`, or from a re-take. **Two do
-    real work outside the session's inputs**: `Stager.profile`'s row counts
-    (`nested.py`, `query.py`, `dynfilter.py`, `gathering.py`'s pruning) are read
-    off the real input, the sitting's where the generator's stamp has not moved
-    since and regenerated first where it has, and `reserve`'s renderer builds
-    the instrument, which no cell reads.
+    from the sitting's own `tables-as-taken.md`, or from a re-take.
     """
 
     def __init__(self, cfg: Config, raw: dict, sizes_dir: Path, log: Callable[[str], None]) -> None:
-        super().__init__(cfg, staging.Stager(cfg, log), log)
+        super().__init__(cfg, _NoStager(), log)
         self.readings = raw["readings"]
         self.rss = raw.get("rss", {})
         #: Absent from every sitting taken before a figure counted.
@@ -152,6 +163,12 @@ class ReplaySession(timing.Session):
         key = f"{figure}/first-copy/{name}"
         return int(self._recorded(key, f"{figure}'s first `COPY` header in {name!r}")["first_copy"])
 
+    def profile(self, figure: str, name: str) -> dict[str, int]:
+        """The sitting's rows and columns (`Session.profile`): profiling now
+        would read today's input, which need not be the sitting's."""
+        got = self._recorded(f"{figure}/profile/{name}", f"{figure}'s row count for {name!r}")
+        return {"rows": int(got["rows"]), "columns": int(got["columns"])}
+
     def _recorded(self, key: str, what: str) -> dict[str, str]:
         if key not in self.reported:
             raise KeyError(
@@ -182,8 +199,13 @@ class ReplaySession(timing.Session):
         path = self._sizes_dir / inputs.input_file(name)
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("wb") as fh:  # sparse: costs no blocks
-                fh.truncate(self._sizes[name])
+            # Mode 000: the descriptor creating it writes, and no later open
+            # does. Sparse, so it costs no blocks.
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0)
+            try:
+                os.ftruncate(fd, self._sizes[name])
+            finally:
+                os.close(fd)
         return path
 
     def input_size(self, name: str, regime: str) -> int:

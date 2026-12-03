@@ -11,7 +11,6 @@ from measurement import gating
 from measurement import memory_model
 from measurement import runspec
 from measurement import shapes
-from measurement.builds import leg_binaries
 from measurement.figures import gate_table
 from measurement.figures import prose
 from measurement.figures import register
@@ -616,14 +615,6 @@ def run_reserve(session: Session) -> str:
     instrument = _reserve_instrument_specs()
     diagnostic = _reserve_diagnostic_specs()
     steps = _reserve_step_specs()
-    # Before the first reading, as `rss-attribution` and the `allocator` figure
-    # build theirs: a leg discovered missing at rep two has already spent the
-    # session's first rep under a different machine state. The instrument build
-    # is the one whose absence is silent — a default binary writes no report and
-    # the leg fails at the rep, not at the build — so it is made and
-    # interrogated here.
-    if instrument or diagnostic:
-        leg_binaries.ensure_instrument_binary(session.cfg, session.log)
     specs = [
         # Each flagless leg beside its gate twin, so the pair is read under
         # one machine state.
@@ -636,6 +627,9 @@ def run_reserve(session: Session) -> str:
         register._RESERVE_BASELINE,
     ]
     to_sweep = [s for s in specs if not session.has(figure, s)]
+    # The instrument's build among them, interrogated before the first reading
+    # (`ensure_instrument_binary`): a default binary writes no report, and the
+    # leg would fail at its rep rather than at the build.
     session.build_before_sweep(to_sweep)
     session.sweep(figure, to_sweep, session.cfg.reps(3))
     # A sweep takes every leg, so this keeps them all; a re-render of a

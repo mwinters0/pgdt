@@ -312,6 +312,18 @@ class Session:
             self.reported[key] = {"first_copy": str(offset)}
         return int(self.reported[key]["first_copy"])
 
+    def profile(self, figure: str, name: str) -> dict[str, int]:
+        """Input `name`'s `rows` and `columns` (`Stager.profile`), the divisor
+        under `figure`'s per-row cells, kept in `reported` as `save_count`'s
+        pair is: a render divides the sitting's readings by the sitting's rows,
+        never by today's profile of an input regenerated since."""
+        key = f"{figure}/profile/{name}"
+        if key not in self.reported:
+            got = self.stager.profile(name)
+            self.reported[key] = {"rows": str(got["rows"]), "columns": str(got["columns"])}
+        got = self.reported[key]
+        return {"rows": int(got["rows"]), "columns": int(got["columns"])}
+
     # -- one timed run ----------------------------------------------------
 
     def binary_path(self, which: str) -> Path:

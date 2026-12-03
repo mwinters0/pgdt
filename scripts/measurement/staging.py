@@ -507,7 +507,8 @@ class Stager:
 
         Not a figure: it runs untimed, once per input, and only the tables
         that quote a per-row cost need it — in a container under the sweep's
-        limit, as every run of a built binary is (`contained.py`)."""
+        limit, as every run of a built binary is (`contained.py`). A figure
+        asks through `Session.profile`, which keeps the pair in the sitting."""
         if name in self._profiles:
             return self._profiles[name]
         cache = self.cfg.cache_dir / f"{name}.profile.json"
@@ -523,13 +524,7 @@ class Stager:
             # Plausible shape, so a dry run exercises every division the emit
             # path performs rather than stopping at the first one.
             nominal = nominal_size(self.cfg, name)
-            return {
-                "stamp": stamp,
-                "rows": nominal // 4000,
-                "columns": 16,
-                "bytes": nominal,
-                "row_bytes": 4000,
-            }
+            return {"stamp": stamp, "rows": nominal // 4000, "columns": 16}
         self.log(f"  profiling {name} (untimed)")
         path = self.warm_path(name) if name in self._staged else self.cold_path(name)
         tmp = self.cfg.cache_dir / f"{name}.profile.pgdt"
@@ -558,22 +553,14 @@ class Stager:
         )
         tmp.unlink(missing_ok=True)
         index = json.loads(out)
-        rows, columns, data_bytes = 0, 0, 0
+        rows, columns = 0, 0
         for span in index["spans"]:
             copy = span.get("body", {}).get("Data", {}).get("Rows")
             if not copy:
                 continue
             rows += copy["record"]["row_count"]
             columns = max(columns, len(copy["header"]["columns"]))
-            address = copy["address"]
-            data_bytes += address["terminator_offset"] - address["data_offset"]
-        got = {
-            "stamp": stamp,
-            "rows": rows,
-            "columns": columns,
-            "bytes": path.stat().st_size,
-            "row_bytes": round(data_bytes / rows) if rows else 0,
-        }
+        got = {"stamp": stamp, "rows": rows, "columns": columns}
         cache.write_text(json.dumps(got, indent=1) + "\n")
         self._profiles[name] = got
         return got

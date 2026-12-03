@@ -519,10 +519,7 @@ class CensoredCells(unittest.TestCase):
                 config.Config(), self._raw(**kwargs), Path(tmp), lambda _m: None
             )
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                return reserve.run_reserve(session), session
+            return reserve.run_reserve(session), session
 
     def test_a_wholly_killed_leg_prints_no_number(self):
         body, _ = self._render()
@@ -574,10 +571,7 @@ class CensoredCells(unittest.TestCase):
             raw["runs"] = []
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                body = reserve.run_reserve(session)
+            body = reserve.run_reserve(session)
         self.assertIn("reported no bound before it died", body)
         self.assertIn("did not fit 1,024 MiB", body)
 
@@ -639,10 +633,7 @@ class CensoredCells(unittest.TestCase):
                 report["resolved_jobs"] = "4"
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                body = reserve.run_reserve(session)
+            body = reserve.run_reserve(session)
         no_line = [ln for ln in body.splitlines() if ln.startswith("- **") and "no line" in ln]
         self.assertEqual(len(no_line), len(shapes.RESERVE_FLAGLESS_INPUTS))
         for line in no_line:
@@ -660,10 +651,7 @@ class CensoredCells(unittest.TestCase):
                 report["resolved_jobs"] = str(counts[sum(map(ord, key)) % len(counts)])
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                return reserve.run_reserve(session)
+            return reserve.run_reserve(session)
 
     def test_a_two_point_family_publishes_a_secant_and_no_intercept(self):
         # The guard is three distinct reader counts, because a two-term model
@@ -940,10 +928,7 @@ class CensoredCells(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                body = reserve.run_reserve(session)
+            body = reserve.run_reserve(session)
         self.assertNotIn("What the shipped build holds above its charge at", body)
         self.assertIn("**What a flagless scan resolves", body)
 
@@ -957,10 +942,7 @@ class CensoredCells(unittest.TestCase):
             raw["killed"][key] = 3
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                body = reserve.run_reserve(session)
+            body = reserve.run_reserve(session)
         row = next(ln for ln in body.splitlines() if ln.startswith(f"| {spec.label} |"))
         cells = row.split(f"| {spec.label} |")[1]
         self.assertIn("**OOM-killed**, 3 rep(s)", cells)
@@ -979,10 +961,7 @@ class CensoredCells(unittest.TestCase):
             raw["killed"][key] = 3
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                body = reserve.run_reserve(session)
+            body = reserve.run_reserve(session)
         row = next(
             ln for ln in body.splitlines() if ln.startswith(f"| {spec.label} |")
         )
@@ -1001,10 +980,7 @@ class CensoredCells(unittest.TestCase):
                 config.Config(), raw, Path(tmp), lambda _m: None
             )
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                body = reserve.run_reserve(session)
+            body = reserve.run_reserve(session)
         self.assertNotIn("OOM-killed", body)
         self.assertEqual(session.figure_kills(self.FIGURE), {})
 
@@ -1029,9 +1005,7 @@ class CensoredCells(unittest.TestCase):
                 }
                 session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
                 session.figure_id = self.FIGURE
-                with unittest.mock.patch.object(
-                    leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-                ), self.assertRaisesRegex(RuntimeError, "DEFAULT_MEMORY_BUDGET"):
+                with self.assertRaisesRegex(RuntimeError, "DEFAULT_MEMORY_BUDGET"):
                     reserve.run_reserve(session)
 
     def test_a_baseline_reporting_no_budget_refuses_the_figure(self):
@@ -1040,9 +1014,7 @@ class CensoredCells(unittest.TestCase):
             raw["reported"][register._RESERVE_BASELINE.key(self.FIGURE)] = {}
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ), self.assertRaisesRegex(RuntimeError, "no resolved arrangement"):
+            with self.assertRaisesRegex(RuntimeError, "no resolved arrangement"):
                 reserve.run_reserve(session)
 
 
@@ -1125,10 +1097,7 @@ class ChargeModelSection(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                return reserve.run_reserve(session)
+            return reserve.run_reserve(session)
 
     def _unnamed_at(self, cell):
         """What the model leaves unnamed at one seeded cell, in bytes."""
@@ -1308,10 +1277,7 @@ class ChargeModelSection(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                body = reserve.run_reserve(session)
+            body = reserve.run_reserve(session)
         rows = self._model_rows(body)
         self.assertEqual(len(rows), len(self.SEEDED))
         self.assertFalse([r for r in rows if "128 MiB blocks, `-m 512m`" in r])
@@ -1329,10 +1295,7 @@ class ChargeModelSection(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                body = reserve.run_reserve(session)
+            body = reserve.run_reserve(session)
         self.assertIn("The model was evaluated at no cell", body)
         self.assertNotIn("The model holds at every cell", body)
         self.assertEqual(len(self._model_rows(body)), 1)
@@ -1389,10 +1352,7 @@ class ChargeModelSection(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            with unittest.mock.patch.object(
-                leg_binaries, "ensure_instrument_binary", lambda *_a, **_k: Path("/pgdt")
-            ):
-                body = reserve.run_reserve(session)
+            body = reserve.run_reserve(session)
         row = next(r for r in self._flagless_rows(body) if r.startswith(f"| `-m {target[1]}`"))
         cells = row.split("|")[2:-1]
         # `RESERVE_FLAGLESS_INPUTS` order is the column order, and the declined

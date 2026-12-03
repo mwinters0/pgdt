@@ -45,7 +45,7 @@ def run_nested_end_to_end(session: Session) -> str:
                 session.get(figure, staging.in_sweep(figure, runspec.RunSpec("pgdt", name, cmd, "warm", ""), gi))
                 for cmd in ("query-strings", "query-typed")
             )
-            profile = session.stager.profile(name)
+            profile = session.profile(figure, name)
             diff = formatting.median(tv) - formatting.median(sv)
             rows.append(
                 [
@@ -112,7 +112,7 @@ def _per_row_diffs(session: Session, figure: str, a: str, b: str) -> list[float]
     strings, typed = (_across(figure, a, b, cmd) for cmd in ("query-strings", "query-typed"))
     out = []
     for s_spec, t_spec in zip(strings, typed):
-        profile = session.stager.profile(s_spec.input)
+        profile = session.profile(figure, s_spec.input)
         s, t = session.get(figure, s_spec), session.get(figure, t_spec)
         out.append([(tv - sv) / profile["rows"] * 1e6 for sv, tv in zip(s, t)])
     reps = min(len(out[0]), len(out[1]))

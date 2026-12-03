@@ -7,6 +7,7 @@ import dataclasses
 import inspect
 import io
 import json
+import os
 import tempfile
 import unittest
 import unittest.mock
@@ -18,7 +19,11 @@ from measurement import replay
 from measurement import runspec
 from measurement import staging
 from measurement import timing
+from measurement.figures import dynfilter
+from measurement.figures import gathering
+from measurement.figures import nested
 from measurement.figures import prose
+from measurement.figures import query
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
@@ -54,6 +59,30 @@ class Render(unittest.TestCase):
             self.assertEqual(
                 staging.file_size(config.Config(), path, "control"), 4096
             )
+            # Asked twice, it is the same stand-in, not a second creation.
+            self.assertEqual(session.input_path("control", "warm"), path)
+
+    @unittest.skipIf(os.geteuid() == 0, "root opens a file whatever its mode")
+    def test_a_stand_in_can_be_sized_and_not_opened(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = {"readings": {}, "input_sizes": {"control": 4096}, "runs": []}
+            session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
+            path = session.input_path("control", "warm")
+            with self.assertRaises(PermissionError):
+                path.open("rb")
+            # So a renderer reading an input's contents fails here rather than
+            # reading zeros: the first `COPY` header's search is one.
+            with self.assertRaises(PermissionError):
+                path.read_bytes()
+
+    def test_a_render_s_stager_refuses_every_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session = replay.ReplaySession(
+                config.Config(), {"readings": {}, "runs": []}, Path(tmp), lambda _m: None
+            )
+            for name in ("profile", "warm_path", "cold_path", "ensure_generated", "cfg"):
+                with self.subTest(name=name), self.assertRaisesRegex(AssertionError, name):
+                    getattr(session.stager, name)
 
     def test_an_input_the_sitting_never_sized_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -132,9 +161,9 @@ class Render(unittest.TestCase):
 
 
 class ContentFacts(unittest.TestCase):
-    """What a sweep reads off an input's contents — `count_saves`'s pair and
-    the first `COPY` header's offset — goes into `raw.json`, and a render
-    serves it rather than reading a sparse stand-in."""
+    """What a sweep reads off an input's contents — `count_saves`'s pair, the
+    first `COPY` header's offset and a per-row figure's rows and columns — goes
+    into `raw.json`, and a render serves it rather than reading a stand-in."""
 
     def _session(self, cfg: config.Config) -> timing.Session:
         return timing.Session(cfg, staging.Stager(cfg, lambda _m: None), lambda _m: None)
@@ -198,6 +227,43 @@ class ContentFacts(unittest.TestCase):
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             self.assertEqual(session.save_count("per-block-quadratic", "blocks1000"), (3, 123))
             self.assertEqual(session.first_copy_offset("preamble-prepass", "blocks4000"), 980996)
+
+    def test_a_sweep_keeps_the_profile_in_reported_and_profiles_once(self):
+        cfg = config.Config()
+        session = self._session(cfg)
+        calls: list[str] = []
+
+        def profiled(_stager, name):
+            calls.append(name)
+            return {"stamp": "s", "rows": 1000, "columns": 16}
+
+        with unittest.mock.patch.object(staging.Stager, "profile", profiled):
+            self.assertEqual(session.profile("predicate-terms", "control"), {"rows": 1000, "columns": 16})
+            self.assertEqual(session.profile("predicate-terms", "control"), {"rows": 1000, "columns": 16})
+        self.assertEqual(calls, ["control"])
+        self.assertEqual(
+            session.reported["predicate-terms/profile/control"], {"rows": "1000", "columns": "16"}
+        )
+
+    def test_a_render_serves_the_sitting_s_profile(self):
+        raw = {
+            "readings": {},
+            "input_sizes": {},
+            "runs": [],
+            "reported": {"predicate-terms/profile/control": {"rows": "999", "columns": "12"}},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
+            self.assertEqual(session.profile("predicate-terms", "control"), {"rows": 999, "columns": 12})
+            with self.assertRaisesRegex(KeyError, "row count for 'control'"):
+                session.profile("projection-widths", "control")
+
+    def test_every_per_row_renderer_asks_the_session_not_the_stager(self):
+        for module in (query, nested, dynfilter, gathering):
+            with self.subTest(module=module.__name__):
+                src = inspect.getsource(module)
+                self.assertIn("session.profile(figure, ", src)
+                self.assertNotIn("stager.profile", src)
 
     def test_a_sitting_that_recorded_neither_is_refused(self):
         raw = {"readings": {}, "input_sizes": {"blocks4000": 4096}, "runs": []}

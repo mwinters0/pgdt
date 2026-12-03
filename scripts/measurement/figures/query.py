@@ -46,7 +46,7 @@ def run_projection_widths(session: Session) -> str:
     # matters is a paired difference between adjacent rows, and pairing is
     # per rep.
     session.sweep(figure, specs, session.cfg.reps(6))
-    profile = session.stager.profile("arrays")
+    profile = session.profile(figure, "arrays")
     rows, per_rep, previous = [], [], None
     for width, label, buys in _PROJECTION_ROWS:
         spec = runspec.RunSpec("pgdt", "arrays", f"query-project-{width}", "warm", "")
@@ -116,7 +116,7 @@ def run_predicate_terms(session: Session) -> str:
     # Six, as `projection-widths` takes: the reading that matters is a paired
     # difference between two rows, and pairing is per rep.
     session.sweep(figure, specs, session.cfg.reps(6))
-    profile = session.stager.profile("control")
+    profile = session.profile(figure, "control")
     rows, per_rep, previous = [], [], None
     for shape, label, buys in _PREDICATE_ROWS:
         spec = runspec.RunSpec("pgdt", "control", f"query-where-{shape}", "warm", "")

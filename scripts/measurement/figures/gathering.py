@@ -207,7 +207,7 @@ def run_statistics_pruning(session: Session) -> str:
         ],
         rows,
     )
-    profile = session.stager.profile("pruning")
+    profile = session.profile(figure, "pruning")
     return (
         table
         + f"\n\nOne file — the control's rows with `v_category` appended, {profile['rows']:,} rows "

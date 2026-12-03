@@ -381,13 +381,23 @@ class SplitSweep(unittest.TestCase):
         for command, value in (("query-strings", 1.0), ("query-typed", 2.0)):
             spec = runspec.RunSpec("pgdt", "control", command, "warm", "")
             readings[spec.key("cross-file-floor")] = [value] * 5
+        # One row count for every file, as the sitting recorded it, so each
+        # difference below is the readings' alone.
+        rows = 1_000_000
+        reported = {
+            f"{figure}/profile/{name}": {"rows": str(rows), "columns": "16"}
+            for figure, names in (
+                ("nested-end-to-end", ("control", "composite", "arrays")),
+                ("cross-file-floor", ("control", "control43")),
+            )
+            for name in names
+        }
         with tempfile.TemporaryDirectory() as tmp:
-            cfg = config.Config(dry_run=True, cache_dir=Path(tmp))
+            cfg = config.Config(cache_dir=Path(tmp))
             session = replay.ReplaySession(
-                cfg, {"readings": readings, "runs": []}, Path(tmp), lambda _m: None
+                cfg, {"readings": readings, "reported": reported, "runs": []}, Path(tmp), lambda _m: None
             )
             table = nested.run_nested_end_to_end(session)
-            rows = cfg.size_gib * config.GIB // 4000
             self.assertIn("| control — 16 scalar columns, in `--composite`'s sweep |", table)
             self.assertIn(
                 "| control — 16 scalar columns, in `--arrays --composite`'s sweep |", table
