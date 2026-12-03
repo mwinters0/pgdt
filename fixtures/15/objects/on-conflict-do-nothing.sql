@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict j9IwdemO1VjMQ2lsq00EBhi5Oz2v0p37LDjPlt7gWbpg0SVbUpJsxq49YFCCRZs
+\restrict lMBlHTRtjQZQUYwjwui1AXm0g8dn2ByGW3J7DrW00lxbFGP5GWATaXDndz4XcIj
 
--- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -530,29 +530,29 @@ ALTER TABLE ONLY objects.widget_orders ALTER COLUMN quantity SET DEFAULT 0;
 
 
 --
--- Name: 16510; Type: BLOB; Schema: -; Owner: postgres
+-- Name: 17254; Type: BLOB; Schema: -; Owner: postgres
 --
 
-SELECT pg_catalog.lo_create('16510');
+SELECT pg_catalog.lo_create('17254');
 
 
-ALTER LARGE OBJECT 16510 OWNER TO postgres;
-
---
--- Name: LARGE OBJECT 16510; Type: COMMENT; Schema: -; Owner: postgres
---
-
-COMMENT ON LARGE OBJECT 16510 IS 'first large object';
-
+ALTER LARGE OBJECT 17254 OWNER TO postgres;
 
 --
--- Name: 16511; Type: BLOB; Schema: -; Owner: postgres
+-- Name: LARGE OBJECT 17254; Type: COMMENT; Schema: -; Owner: postgres
 --
 
-SELECT pg_catalog.lo_create('16511');
+COMMENT ON LARGE OBJECT 17254 IS 'first large object';
 
 
-ALTER LARGE OBJECT 16511 OWNER TO postgres;
+--
+-- Name: 17255; Type: BLOB; Schema: -; Owner: postgres
+--
+
+SELECT pg_catalog.lo_create('17255');
+
+
+ALTER LARGE OBJECT 17255 OWNER TO postgres;
 
 --
 -- Data for Name: events_2024; Type: TABLE DATA; Schema: objects; Owner: postgres
@@ -601,8 +601,8 @@ INSERT INTO objects."price$$list" VALUES (2, 'costs $x$ here') ON CONFLICT DO NO
 -- Data for Name: widgets; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
 
-INSERT INTO objects.widgets VALUES (1, 'alpha', '2026-11-22 19:53:19.365155+00') ON CONFLICT DO NOTHING;
-INSERT INTO objects.widgets VALUES (2, 'beta', '2026-11-22 19:53:19.365155+00') ON CONFLICT DO NOTHING;
+INSERT INTO objects.widgets VALUES (1, 'alpha', '2026-12-03 22:58:24.075204+00') ON CONFLICT DO NOTHING;
+INSERT INTO objects.widgets VALUES (2, 'beta', '2026-12-03 22:58:24.075204+00') ON CONFLICT DO NOTHING;
 
 
 --
@@ -631,11 +631,11 @@ SELECT pg_catalog.setval('objects.standalone_seq', 100, true);
 
 BEGIN;
 
-SELECT pg_catalog.lo_open('16510', 131072);
+SELECT pg_catalog.lo_open('17254', 131072);
 SELECT pg_catalog.lowrite(0, '\x48656c6c6f2c204c4f21');
 SELECT pg_catalog.lo_close(0);
 
-SELECT pg_catalog.lo_open('16511', 131072);
+SELECT pg_catalog.lo_open('17255', 131072);
 SELECT pg_catalog.lowrite(0, '\x00010203040506070809');
 SELECT pg_catalog.lo_close(0);
 
@@ -831,10 +831,10 @@ GRANT SELECT ON TABLE objects.widgets TO PUBLIC;
 
 
 --
--- Name: LARGE OBJECT 16510; Type: ACL; Schema: -; Owner: postgres
+-- Name: LARGE OBJECT 17254; Type: ACL; Schema: -; Owner: postgres
 --
 
-GRANT SELECT ON LARGE OBJECT 16510 TO fixture_reader;
+GRANT SELECT ON LARGE OBJECT 17254 TO fixture_reader;
 
 
 --
@@ -867,5 +867,5 @@ REFRESH MATERIALIZED VIEW objects.widget_totals;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict j9IwdemO1VjMQ2lsq00EBhi5Oz2v0p37LDjPlt7gWbpg0SVbUpJsxq49YFCCRZs
+\unrestrict lMBlHTRtjQZQUYwjwui1AXm0g8dn2ByGW3J7DrW00lxbFGP5GWATaXDndz4XcIj
 

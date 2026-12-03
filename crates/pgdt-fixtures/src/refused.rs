@@ -34,17 +34,18 @@ pub const REFUSED_FIELDS: &[RefusedField] = &[
         column: "v_double",
     },
     // A plain run writes `shuffle_z`'s values, `note` first, through its
-    // root, whose first column is `id` (I101): `int4in` refuses `three`.
-    // Only 13's load hashes a row to `shuffle_z`, its enum's OIDs its own.
+    // root, whose first column is `id` (I101): `int4in` refuses the note.
+    // Which rows the load hashes to `shuffle_z` follows the enum's OIDs, which
+    // move on regeneration (D69); at the current pins every major's does.
     shuffle("partitions/inserts"),
     shuffle("partitions/rows-per-insert"),
     shuffle("partitions/on-conflict-do-nothing"),
 ];
 
-/// `public.shuffle.id` in 13's copy of `fixture`, a plain `INSERT` set of
-/// `partitions`.
+/// `public.shuffle.id` in every major's copy of `fixture`, a plain `INSERT`
+/// set of `partitions`.
 const fn shuffle(fixture: &'static str) -> RefusedField {
-    RefusedField { fixture, versions: &[13], table: "public.shuffle", column: "id" }
+    RefusedField { fixture, versions: &crate::VERSIONS, table: "public.shuffle", column: "id" }
 }
 
 /// The refused field `path` holds, where it is a copy of a fixture holding

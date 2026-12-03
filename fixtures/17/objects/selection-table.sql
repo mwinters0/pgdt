@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict bjJLvBPnxCSOFMer0FzZ0x9L23jkRYbph1JdE5SYUAwZ8mBTjdssbnXp44CpDFn
+\restrict 1sGL2rJnxkAXNE57TQ9fYvqubMTrvEmZD4x9iBQcZf0vawh6DMh9P3ePPMwtcoo
 
--- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -108,8 +108,8 @@ COPY objects.orders (id, widget_id, quantity) FROM stdin;
 --
 
 COPY objects.widgets (id, label, created_at) FROM stdin;
-1	alpha	2026-11-22 19:55:31.345773+00
-2	beta	2026-11-22 19:55:31.345773+00
+1	alpha	2026-12-03 23:04:16.60682+00
+2	beta	2026-12-03 23:04:16.60682+00
 \.
 
 
@@ -179,5 +179,5 @@ GRANT SELECT ON TABLE objects.widgets TO PUBLIC;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict bjJLvBPnxCSOFMer0FzZ0x9L23jkRYbph1JdE5SYUAwZ8mBTjdssbnXp44CpDFn
+\unrestrict 1sGL2rJnxkAXNE57TQ9fYvqubMTrvEmZD4x9iBQcZf0vawh6DMh9P3ePPMwtcoo
 

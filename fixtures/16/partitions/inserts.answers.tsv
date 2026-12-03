@@ -1,3 +1,5 @@
+-	-	restore-error	ERROR:  invalid input syntax for type integer: "two" at character 36
+-	-	restore-error	ERROR:  invalid input syntax for type integer: "three" at character 36
 public.derived	descendants	rows	2
 public.derived	descendants	row	1	x
 public.derived	descendants	row	1	x
@@ -28,20 +30,20 @@ public.feel	descendants	row	1	sad
 public.feel	descendants	row	2	ok
 public.feel	descendants	row	3	happy
 public.feel	only	rows	0
-public.feel_a	descendants	rows	1
+public.feel_a	descendants	rows	3
+public.feel_a	descendants	row	1	sad
 public.feel_a	descendants	row	2	ok
-public.feel_a	only	rows	1
+public.feel_a	descendants	row	3	happy
+public.feel_a	only	rows	3
+public.feel_a	only	row	1	sad
 public.feel_a	only	row	2	ok
+public.feel_a	only	row	3	happy
 public.feel_m	descendants	rows	1
 public.feel_m	descendants	row	unrelated
 public.feel_m	only	rows	1
 public.feel_m	only	row	unrelated
-public.feel_z	descendants	rows	2
-public.feel_z	descendants	row	1	sad
-public.feel_z	descendants	row	3	happy
-public.feel_z	only	rows	2
-public.feel_z	only	row	1	sad
-public.feel_z	only	row	3	happy
+public.feel_z	descendants	rows	0
+public.feel_z	only	rows	0
 public.hollow	descendants	rows	3
 public.hollow	descendants	row	
 public.hollow	descendants	row	
@@ -50,42 +52,36 @@ public.hollow	only	rows	3
 public.hollow	only	row	
 public.hollow	only	row	
 public.hollow	only	row	
-public.shuffle	descendants	rows	3
+public.shuffle	descendants	rows	1
 public.shuffle	descendants	row	1	sad	one
-public.shuffle	descendants	row	2	ok	two
-public.shuffle	descendants	row	3	happy	three
 public.shuffle	only	rows	0
 public.shuffle_a	descendants	rows	1
-public.shuffle_a	descendants	row	2	ok	two
+public.shuffle_a	descendants	row	1	sad	one
 public.shuffle_a	only	rows	1
-public.shuffle_a	only	row	2	ok	two
-public.shuffle_z	descendants	rows	2
-public.shuffle_z	descendants	row	one	sad	1
-public.shuffle_z	descendants	row	three	happy	3
-public.shuffle_z	only	rows	2
-public.shuffle_z	only	row	one	sad	1
-public.shuffle_z	only	row	three	happy	3
+public.shuffle_a	only	row	1	sad	one
+public.shuffle_z	descendants	rows	0
+public.shuffle_z	only	rows	0
 public.spread	descendants	rows	1
 public.spread	descendants	row	1	sad
 public.spread	only	rows	0
-public.spread_a	descendants	rows	0
-public.spread_a	only	rows	0
-public.spread_z	descendants	rows	1
-public.spread_z	descendants	row	1	sad
-public.spread_z	only	rows	1
-public.spread_z	only	row	1	sad
+public.spread_a	descendants	rows	1
+public.spread_a	descendants	row	1	sad
+public.spread_a	only	rows	1
+public.spread_a	only	row	1	sad
+public.spread_z	descendants	rows	0
+public.spread_z	only	rows	0
 public.swap	descendants	rows	3
 public.swap	descendants	row	1	sad	b1	a1
 public.swap	descendants	row	2	ok	b2	a2
 public.swap	descendants	row	3	happy	b3	a3
 public.swap	only	rows	0
-public.swap_a	descendants	rows	1
+public.swap_a	descendants	rows	3
+public.swap_a	descendants	row	1	sad	a1	b1
 public.swap_a	descendants	row	2	ok	a2	b2
-public.swap_a	only	rows	1
+public.swap_a	descendants	row	3	happy	a3	b3
+public.swap_a	only	rows	3
+public.swap_a	only	row	1	sad	a1	b1
 public.swap_a	only	row	2	ok	a2	b2
-public.swap_z	descendants	rows	2
-public.swap_z	descendants	row	1	sad	a1	b1
-public.swap_z	descendants	row	3	happy	a3	b3
-public.swap_z	only	rows	2
-public.swap_z	only	row	1	sad	a1	b1
-public.swap_z	only	row	3	happy	a3	b3
+public.swap_a	only	row	3	happy	a3	b3
+public.swap_z	descendants	rows	0
+public.swap_z	only	rows	0

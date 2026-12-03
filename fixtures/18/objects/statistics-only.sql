@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict UYLFfZW6BQ7QS2Fs8ngLJCxFYU9KgADcFEqKB4vHg0gb8eNud9WetMTzfyHYnk5
+\restrict Psj4YObPsFbUrAG75Mdri9P4jDukcGZZAerBRphgHTQqB0debP2jb6PFxrTDbpo
 
--- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
--- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
+-- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
+-- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -24,7 +24,7 @@ SET row_security = off;
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'events',
 	'relpages', '0'::integer,
@@ -39,7 +39,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'events_2024',
 	'relpages', '0'::integer,
@@ -54,7 +54,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'imported',
 	'relpages', '0'::integer,
@@ -69,7 +69,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'orders',
 	'relpages', '0'::integer,
@@ -84,7 +84,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'price$$list',
 	'relpages', '0'::integer,
@@ -99,7 +99,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'secrets',
 	'relpages', '0'::integer,
@@ -114,7 +114,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'tablespaced_table',
 	'relpages', '0'::integer,
@@ -129,7 +129,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'widget_audit',
 	'relpages', '0'::integer,
@@ -144,7 +144,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'widget_totals',
 	'relpages', '0'::integer,
@@ -159,7 +159,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'widgets',
 	'relpages', '1'::integer,
@@ -174,7 +174,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'widgets_deleted_log',
 	'relpages', '0'::integer,
@@ -189,7 +189,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'events_2024_event_date_idx',
 	'relpages', '1'::integer,
@@ -204,7 +204,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'events_event_date_idx',
 	'relpages', '0'::integer,
@@ -219,7 +219,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'orders_pkey',
 	'relpages', '1'::integer,
@@ -234,7 +234,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'price$$list_pkey',
 	'relpages', '1'::integer,
@@ -249,7 +249,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'widgets_label_idx',
 	'relpages', '2'::integer,
@@ -264,7 +264,7 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 --
 
 SELECT * FROM pg_catalog.pg_restore_relation_stats(
-	'version', '180006'::integer,
+	'version', '180007'::integer,
 	'schemaname', 'objects',
 	'relname', 'widgets_pkey',
 	'relpages', '1'::integer,
@@ -278,5 +278,5 @@ SELECT * FROM pg_catalog.pg_restore_relation_stats(
 -- PostgreSQL database dump complete
 --
 
-\unrestrict UYLFfZW6BQ7QS2Fs8ngLJCxFYU9KgADcFEqKB4vHg0gb8eNud9WetMTzfyHYnk5
+\unrestrict Psj4YObPsFbUrAG75Mdri9P4jDukcGZZAerBRphgHTQqB0debP2jb6PFxrTDbpo
 

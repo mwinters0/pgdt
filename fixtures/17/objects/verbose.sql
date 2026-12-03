@@ -2,12 +2,12 @@
 -- PostgreSQL database dump
 --
 
-\restrict 6JwMFcYDetMHHtr6oTtz3px5vO5svo0a8yuYTwKChKPXetP2Jxd7LkGEOe0wivJ
+\restrict GZkE0wpr5U7q4MOxqiaVD7eQDs66Ykku1OGU0YeCdGjNRcBK2iFt5Y9uc962Tiz
 
--- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
--- Started on 2026-11-22 19:55:31 UTC
+-- Started on 2026-12-03 23:04:16 UTC
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -22,7 +22,7 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 --
--- TOC entry 8 (class 2615 OID 16387)
+-- TOC entry 8 (class 2615 OID 17148)
 -- Name: objects; Type: SCHEMA; Schema: -; Owner: postgres
 --
 
@@ -32,7 +32,7 @@ CREATE SCHEMA objects;
 ALTER SCHEMA objects OWNER TO postgres;
 
 --
--- TOC entry 2175 (class 3456 OID 16496)
+-- TOC entry 2175 (class 3456 OID 17256)
 -- Name: c_collation; Type: COLLATION; Schema: objects; Owner: postgres
 --
 
@@ -42,7 +42,7 @@ CREATE COLLATION objects.c_collation (provider = libc, locale = 'C');
 ALTER COLLATION objects.c_collation OWNER TO postgres;
 
 --
--- TOC entry 3 (class 3079 OID 16467)
+-- TOC entry 3 (class 3079 OID 17228)
 -- Name: file_fdw; Type: EXTENSION; Schema: -; Owner: -
 --
 
@@ -59,7 +59,7 @@ COMMENT ON EXTENSION file_fdw IS 'foreign-data wrapper for flat file access';
 
 
 --
--- TOC entry 2 (class 3079 OID 16458)
+-- TOC entry 2 (class 3079 OID 17219)
 -- Name: postgres_fdw; Type: EXTENSION; Schema: -; Owner: -
 --
 
@@ -76,7 +76,7 @@ COMMENT ON EXTENSION postgres_fdw IS 'foreign-data wrapper for remote PostgreSQL
 
 
 --
--- TOC entry 906 (class 1247 OID 16484)
+-- TOC entry 906 (class 1247 OID 17244)
 -- Name: color_cmyk; Type: TYPE; Schema: objects; Owner: postgres
 --
 
@@ -91,7 +91,7 @@ CREATE TYPE objects.color_cmyk AS ENUM (
 ALTER TYPE objects.color_cmyk OWNER TO postgres;
 
 --
--- TOC entry 903 (class 1247 OID 16476)
+-- TOC entry 903 (class 1247 OID 17237)
 -- Name: color_rgb; Type: TYPE; Schema: objects; Owner: postgres
 --
 
@@ -105,7 +105,7 @@ CREATE TYPE objects.color_rgb AS ENUM (
 ALTER TYPE objects.color_rgb OWNER TO postgres;
 
 --
--- TOC entry 242 (class 1255 OID 16493)
+-- TOC entry 242 (class 1255 OID 17253)
 -- Name: rgb_to_cmyk(objects.color_rgb); Type: FUNCTION; Schema: objects; Owner: postgres
 --
 
@@ -123,7 +123,7 @@ $_$;
 ALTER FUNCTION objects.rgb_to_cmyk(objects.color_rgb) OWNER TO postgres;
 
 --
--- TOC entry 3349 (class 2605 OID 16494)
+-- TOC entry 3349 (class 2605 OID 17254)
 -- Name: CAST (objects.color_rgb AS objects.color_cmyk); Type: CAST; Schema: -; Owner: -
 --
 
@@ -131,7 +131,7 @@ CREATE CAST (objects.color_rgb AS objects.color_cmyk) WITH FUNCTION objects.rgb_
 
 
 --
--- TOC entry 234 (class 1255 OID 16428)
+-- TOC entry 234 (class 1255 OID 17189)
 -- Name: log_widget_change(); Type: FUNCTION; Schema: objects; Owner: postgres
 --
 
@@ -148,7 +148,7 @@ $$;
 ALTER FUNCTION objects.log_widget_change() OWNER TO postgres;
 
 --
--- TOC entry 244 (class 1255 OID 16513)
+-- TOC entry 244 (class 1255 OID 17273)
 -- Name: no_public_execute(); Type: FUNCTION; Schema: objects; Owner: postgres
 --
 
@@ -160,7 +160,7 @@ CREATE FUNCTION objects.no_public_execute() RETURNS integer
 ALTER FUNCTION objects.no_public_execute() OWNER TO postgres;
 
 --
--- TOC entry 243 (class 1255 OID 16500)
+-- TOC entry 243 (class 1255 OID 17260)
 -- Name: noop_event_trigger(); Type: FUNCTION; Schema: objects; Owner: postgres
 --
 
@@ -175,7 +175,7 @@ $$;
 ALTER FUNCTION objects.noop_event_trigger() OWNER TO postgres;
 
 --
--- TOC entry 916 (class 1255 OID 16495)
+-- TOC entry 916 (class 1255 OID 17255)
 -- Name: my_sum(integer); Type: AGGREGATE; Schema: objects; Owner: postgres
 --
 
@@ -189,7 +189,7 @@ CREATE AGGREGATE objects.my_sum(integer) (
 ALTER AGGREGATE objects.my_sum(integer) OWNER TO postgres;
 
 --
--- TOC entry 3125 (class 2607 OID 16499)
+-- TOC entry 3125 (class 2607 OID 17259)
 -- Name: latin1_to_utf8; Type: CONVERSION; Schema: objects; Owner: postgres
 --
 
@@ -199,7 +199,7 @@ CREATE CONVERSION objects.latin1_to_utf8 FOR 'LATIN1' TO 'UTF8' FROM iso8859_1_t
 ALTER CONVERSION objects.latin1_to_utf8 OWNER TO postgres;
 
 --
--- TOC entry 2081 (class 3600 OID 16497)
+-- TOC entry 2081 (class 3600 OID 17257)
 -- Name: simple_dict; Type: TEXT SEARCH DICTIONARY; Schema: objects; Owner: postgres
 --
 
@@ -210,7 +210,7 @@ CREATE TEXT SEARCH DICTIONARY objects.simple_dict (
 ALTER TEXT SEARCH DICTIONARY objects.simple_dict OWNER TO postgres;
 
 --
--- TOC entry 2111 (class 3602 OID 16498)
+-- TOC entry 2111 (class 3602 OID 17258)
 -- Name: simple_config; Type: TEXT SEARCH CONFIGURATION; Schema: objects; Owner: postgres
 --
 
@@ -278,7 +278,7 @@ ALTER TEXT SEARCH CONFIGURATION objects.simple_config
 ALTER TEXT SEARCH CONFIGURATION objects.simple_config OWNER TO postgres;
 
 --
--- TOC entry 2115 (class 1417 OID 16471)
+-- TOC entry 2115 (class 1417 OID 17232)
 -- Name: objects_files; Type: SERVER; Schema: -; Owner: postgres
 --
 
@@ -288,7 +288,7 @@ CREATE SERVER objects_files FOREIGN DATA WRAPPER file_fdw;
 ALTER SERVER objects_files OWNER TO postgres;
 
 --
--- TOC entry 2114 (class 1417 OID 16465)
+-- TOC entry 2114 (class 1417 OID 17226)
 -- Name: objects_remote; Type: SERVER; Schema: -; Owner: postgres
 --
 
@@ -314,7 +314,7 @@ CREATE USER MAPPING FOR postgres SERVER objects_remote OPTIONS (
 SET default_tablespace = '';
 
 --
--- TOC entry 229 (class 1259 OID 16448)
+-- TOC entry 229 (class 1259 OID 17209)
 -- Name: events; Type: TABLE; Schema: objects; Owner: postgres
 --
 
@@ -331,7 +331,7 @@ ALTER TABLE objects.events OWNER TO postgres;
 SET default_table_access_method = heap;
 
 --
--- TOC entry 230 (class 1259 OID 16451)
+-- TOC entry 230 (class 1259 OID 17212)
 -- Name: events_2024; Type: TABLE; Schema: objects; Owner: postgres
 --
 
@@ -345,7 +345,7 @@ CREATE TABLE objects.events_2024 (
 ALTER TABLE objects.events_2024 OWNER TO postgres;
 
 --
--- TOC entry 231 (class 1259 OID 16472)
+-- TOC entry 231 (class 1259 OID 17233)
 -- Name: imported; Type: FOREIGN TABLE; Schema: objects; Owner: postgres
 --
 
@@ -363,7 +363,7 @@ OPTIONS (
 ALTER FOREIGN TABLE objects.imported OWNER TO postgres;
 
 --
--- TOC entry 222 (class 1259 OID 16398)
+-- TOC entry 222 (class 1259 OID 17159)
 -- Name: orders; Type: TABLE; Schema: objects; Owner: postgres
 --
 
@@ -377,7 +377,7 @@ CREATE TABLE objects.orders (
 ALTER TABLE objects.orders OWNER TO postgres;
 
 --
--- TOC entry 221 (class 1259 OID 16397)
+-- TOC entry 221 (class 1259 OID 17158)
 -- Name: orders_id_seq; Type: SEQUENCE; Schema: objects; Owner: postgres
 --
 
@@ -402,7 +402,7 @@ ALTER SEQUENCE objects.orders_id_seq OWNED BY objects.orders.id;
 
 
 --
--- TOC entry 233 (class 1259 OID 16505)
+-- TOC entry 233 (class 1259 OID 17265)
 -- Name: price$$list; Type: TABLE; Schema: objects; Owner: postgres
 --
 
@@ -424,7 +424,7 @@ COMMENT ON TABLE objects."price$$list" IS 'priced in $$';
 
 
 --
--- TOC entry 228 (class 1259 OID 16435)
+-- TOC entry 228 (class 1259 OID 17196)
 -- Name: secrets; Type: TABLE; Schema: objects; Owner: postgres
 --
 
@@ -437,7 +437,7 @@ CREATE TABLE objects.secrets (
 ALTER TABLE objects.secrets OWNER TO postgres;
 
 --
--- TOC entry 223 (class 1259 OID 16410)
+-- TOC entry 223 (class 1259 OID 17171)
 -- Name: standalone_seq; Type: SEQUENCE; Schema: objects; Owner: postgres
 --
 
@@ -454,7 +454,7 @@ ALTER SEQUENCE objects.standalone_seq OWNER TO postgres;
 SET default_tablespace = fixture_ts;
 
 --
--- TOC entry 232 (class 1259 OID 16502)
+-- TOC entry 232 (class 1259 OID 17262)
 -- Name: tablespaced_table; Type: TABLE; Schema: objects; Owner: postgres; Tablespace: fixture_ts
 --
 
@@ -468,7 +468,7 @@ ALTER TABLE objects.tablespaced_table OWNER TO postgres;
 SET default_tablespace = '';
 
 --
--- TOC entry 226 (class 1259 OID 16424)
+-- TOC entry 226 (class 1259 OID 17185)
 -- Name: widget_audit; Type: TABLE; Schema: objects; Owner: postgres
 --
 
@@ -481,7 +481,7 @@ CREATE TABLE objects.widget_audit (
 ALTER TABLE objects.widget_audit OWNER TO postgres;
 
 --
--- TOC entry 220 (class 1259 OID 16388)
+-- TOC entry 220 (class 1259 OID 17149)
 -- Name: widgets; Type: TABLE; Schema: objects; Owner: postgres
 --
 
@@ -513,7 +513,7 @@ COMMENT ON COLUMN objects.widgets.label IS 'human-readable widget name';
 
 
 --
--- TOC entry 224 (class 1259 OID 16412)
+-- TOC entry 224 (class 1259 OID 17173)
 -- Name: widget_orders; Type: VIEW; Schema: objects; Owner: postgres
 --
 
@@ -528,7 +528,7 @@ CREATE VIEW objects.widget_orders AS
 ALTER VIEW objects.widget_orders OWNER TO postgres;
 
 --
--- TOC entry 225 (class 1259 OID 16416)
+-- TOC entry 225 (class 1259 OID 17177)
 -- Name: widget_totals; Type: MATERIALIZED VIEW; Schema: objects; Owner: postgres
 --
 
@@ -543,7 +543,7 @@ CREATE MATERIALIZED VIEW objects.widget_totals AS
 ALTER MATERIALIZED VIEW objects.widget_totals OWNER TO postgres;
 
 --
--- TOC entry 227 (class 1259 OID 16430)
+-- TOC entry 227 (class 1259 OID 17191)
 -- Name: widgets_deleted_log; Type: TABLE; Schema: objects; Owner: postgres
 --
 
@@ -564,7 +564,7 @@ ALTER TABLE ONLY objects.events ATTACH PARTITION objects.events_2024 FOR VALUES 
 
 
 --
--- TOC entry 3354 (class 2604 OID 16401)
+-- TOC entry 3354 (class 2604 OID 17162)
 -- Name: orders id; Type: DEFAULT; Schema: objects; Owner: postgres
 --
 
@@ -572,7 +572,7 @@ ALTER TABLE ONLY objects.orders ALTER COLUMN id SET DEFAULT nextval('objects.ord
 
 
 --
--- TOC entry 3356 (class 2604 OID 16423)
+-- TOC entry 3356 (class 2604 OID 17184)
 -- Name: widget_orders quantity; Type: DEFAULT; Schema: objects; Owner: postgres
 --
 
@@ -580,7 +580,7 @@ ALTER TABLE ONLY objects.widget_orders ALTER COLUMN quantity SET DEFAULT 0;
 
 
 --
--- TOC entry 3536 (class 0 OID 16451)
+-- TOC entry 3536 (class 0 OID 17212)
 -- Dependencies: 230
 -- Data for Name: events_2024; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
@@ -592,7 +592,7 @@ COPY objects.events_2024 (id, event_date, payload) FROM stdin;
 
 
 --
--- TOC entry 3530 (class 0 OID 16398)
+-- TOC entry 3530 (class 0 OID 17159)
 -- Dependencies: 222
 -- Data for Name: orders; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
@@ -605,7 +605,7 @@ COPY objects.orders (id, widget_id, quantity) FROM stdin;
 
 
 --
--- TOC entry 3538 (class 0 OID 16505)
+-- TOC entry 3538 (class 0 OID 17265)
 -- Dependencies: 233
 -- Data for Name: price$$list; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
@@ -617,7 +617,7 @@ COPY objects."price$$list" (id, note) FROM stdin;
 
 
 --
--- TOC entry 3535 (class 0 OID 16435)
+-- TOC entry 3535 (class 0 OID 17196)
 -- Dependencies: 228
 -- Data for Name: secrets; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
@@ -627,7 +627,7 @@ COPY objects.secrets (owner_role, payload) FROM stdin;
 
 
 --
--- TOC entry 3537 (class 0 OID 16502)
+-- TOC entry 3537 (class 0 OID 17262)
 -- Dependencies: 232
 -- Data for Name: tablespaced_table; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
@@ -637,7 +637,7 @@ COPY objects.tablespaced_table (id) FROM stdin;
 
 
 --
--- TOC entry 3533 (class 0 OID 16424)
+-- TOC entry 3533 (class 0 OID 17185)
 -- Dependencies: 226
 -- Data for Name: widget_audit; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
@@ -647,19 +647,19 @@ COPY objects.widget_audit (widget_id, changed_at) FROM stdin;
 
 
 --
--- TOC entry 3528 (class 0 OID 16388)
+-- TOC entry 3528 (class 0 OID 17149)
 -- Dependencies: 220
 -- Data for Name: widgets; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
 
 COPY objects.widgets (id, label, created_at) FROM stdin;
-1	alpha	2026-11-22 19:55:31.345773+00
-2	beta	2026-11-22 19:55:31.345773+00
+1	alpha	2026-12-03 23:04:16.60682+00
+2	beta	2026-12-03 23:04:16.60682+00
 \.
 
 
 --
--- TOC entry 3534 (class 0 OID 16430)
+-- TOC entry 3534 (class 0 OID 17191)
 -- Dependencies: 227
 -- Data for Name: widgets_deleted_log; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
@@ -687,41 +687,41 @@ SELECT pg_catalog.setval('objects.standalone_seq', 100, true);
 
 
 --
--- TOC entry 3539 (class 2613 OID 16514)
--- Name: 16514; Type: BLOB METADATA; Schema: -; Owner: postgres
+-- TOC entry 3539 (class 2613 OID 17274)
+-- Name: 17274; Type: BLOB METADATA; Schema: -; Owner: postgres
 --
 
-SELECT pg_catalog.lo_create('16514');
+SELECT pg_catalog.lo_create('17274');
 
-ALTER LARGE OBJECT 16514 OWNER TO postgres;
+ALTER LARGE OBJECT 17274 OWNER TO postgres;
 
 --
 -- TOC entry 3564 (class 0 OID 0)
 -- Dependencies: 3539
--- Name: LARGE OBJECT 16514; Type: COMMENT; Schema: -; Owner: postgres
+-- Name: LARGE OBJECT 17274; Type: COMMENT; Schema: -; Owner: postgres
 --
 
-COMMENT ON LARGE OBJECT 16514 IS 'first large object';
+COMMENT ON LARGE OBJECT 17274 IS 'first large object';
 
 
 --
--- TOC entry 3541 (class 2613 OID 16515)
--- Name: 16515; Type: BLOB METADATA; Schema: -; Owner: postgres
+-- TOC entry 3541 (class 2613 OID 17275)
+-- Name: 17275; Type: BLOB METADATA; Schema: -; Owner: postgres
 --
 
-SELECT pg_catalog.lo_create('16515');
+SELECT pg_catalog.lo_create('17275');
 
-ALTER LARGE OBJECT 16515 OWNER TO postgres;
+ALTER LARGE OBJECT 17275 OWNER TO postgres;
 
 --
 -- TOC entry 3540 (class 0 OID 0)
 -- Dependencies: 3539 3543
--- Data for Name: 16514; Type: BLOBS; Schema: -; Owner: postgres
+-- Data for Name: 17274; Type: BLOBS; Schema: -; Owner: postgres
 --
 
 BEGIN;
 
-SELECT pg_catalog.lo_open('16514', 131072);
+SELECT pg_catalog.lo_open('17274', 131072);
 SELECT pg_catalog.lowrite(0, '\x48656c6c6f2c204c4f21');
 SELECT pg_catalog.lo_close(0);
 
@@ -730,19 +730,19 @@ COMMIT;
 --
 -- TOC entry 3542 (class 0 OID 0)
 -- Dependencies: 3541 3543
--- Data for Name: 16515; Type: BLOBS; Schema: -; Owner: postgres
+-- Data for Name: 17275; Type: BLOBS; Schema: -; Owner: postgres
 --
 
 BEGIN;
 
-SELECT pg_catalog.lo_open('16515', 131072);
+SELECT pg_catalog.lo_open('17275', 131072);
 SELECT pg_catalog.lowrite(0, '\x00010203040506070809');
 SELECT pg_catalog.lo_close(0);
 
 COMMIT;
 
 --
--- TOC entry 3364 (class 2606 OID 16404)
+-- TOC entry 3364 (class 2606 OID 17165)
 -- Name: orders orders_pkey; Type: CONSTRAINT; Schema: objects; Owner: postgres
 --
 
@@ -751,7 +751,7 @@ ALTER TABLE ONLY objects.orders
 
 
 --
--- TOC entry 3368 (class 2606 OID 16512)
+-- TOC entry 3368 (class 2606 OID 17272)
 -- Name: price$$list price$$list_pkey; Type: CONSTRAINT; Schema: objects; Owner: postgres
 --
 
@@ -760,7 +760,7 @@ ALTER TABLE ONLY objects."price$$list"
 
 
 --
--- TOC entry 3362 (class 2606 OID 16396)
+-- TOC entry 3362 (class 2606 OID 17157)
 -- Name: widgets widgets_pkey; Type: CONSTRAINT; Schema: objects; Owner: postgres
 --
 
@@ -769,7 +769,7 @@ ALTER TABLE ONLY objects.widgets
 
 
 --
--- TOC entry 3365 (class 1259 OID 16456)
+-- TOC entry 3365 (class 1259 OID 17217)
 -- Name: events_event_date_idx; Type: INDEX; Schema: objects; Owner: postgres
 --
 
@@ -777,7 +777,7 @@ CREATE INDEX events_event_date_idx ON ONLY objects.events USING btree (event_dat
 
 
 --
--- TOC entry 3366 (class 1259 OID 16457)
+-- TOC entry 3366 (class 1259 OID 17218)
 -- Name: events_2024_event_date_idx; Type: INDEX; Schema: objects; Owner: postgres
 --
 
@@ -785,7 +785,7 @@ CREATE INDEX events_2024_event_date_idx ON objects.events_2024 USING btree (even
 
 
 --
--- TOC entry 3360 (class 1259 OID 16411)
+-- TOC entry 3360 (class 1259 OID 17172)
 -- Name: widgets_label_idx; Type: INDEX; Schema: objects; Owner: postgres
 --
 
@@ -801,7 +801,7 @@ ALTER INDEX objects.events_event_date_idx ATTACH PARTITION objects.events_2024_e
 
 
 --
--- TOC entry 3370 (class 3381 OID 16447)
+-- TOC entry 3370 (class 3381 OID 17208)
 -- Name: orders_stats; Type: STATISTICS; Schema: objects; Owner: postgres
 --
 
@@ -811,7 +811,7 @@ CREATE STATISTICS objects.orders_stats (dependencies) ON widget_id, quantity FRO
 ALTER STATISTICS objects.orders_stats OWNER TO postgres;
 
 --
--- TOC entry 3520 (class 2618 OID 16434)
+-- TOC entry 3520 (class 2618 OID 17195)
 -- Name: widgets widgets_log_delete; Type: RULE; Schema: objects; Owner: postgres
 --
 
@@ -821,7 +821,7 @@ CREATE RULE widgets_log_delete AS
 
 
 --
--- TOC entry 3372 (class 2620 OID 16429)
+-- TOC entry 3372 (class 2620 OID 17190)
 -- Name: widgets widgets_audit_trigger; Type: TRIGGER; Schema: objects; Owner: postgres
 --
 
@@ -829,7 +829,7 @@ CREATE TRIGGER widgets_audit_trigger AFTER INSERT OR UPDATE ON objects.widgets F
 
 
 --
--- TOC entry 3371 (class 2606 OID 16405)
+-- TOC entry 3371 (class 2606 OID 17166)
 -- Name: orders orders_widget_id_fkey; Type: FK CONSTRAINT; Schema: objects; Owner: postgres
 --
 
@@ -838,7 +838,7 @@ ALTER TABLE ONLY objects.orders
 
 
 --
--- TOC entry 3521 (class 0 OID 16435)
+-- TOC entry 3521 (class 0 OID 17196)
 -- Dependencies: 228
 -- Name: secrets; Type: ROW SECURITY; Schema: objects; Owner: postgres
 --
@@ -846,7 +846,7 @@ ALTER TABLE ONLY objects.orders
 ALTER TABLE objects.secrets ENABLE ROW LEVEL SECURITY;
 
 --
--- TOC entry 3522 (class 3256 OID 16440)
+-- TOC entry 3522 (class 3256 OID 17201)
 -- Name: secrets secrets_owner_only; Type: POLICY; Schema: objects; Owner: postgres
 --
 
@@ -854,7 +854,7 @@ CREATE POLICY secrets_owner_only ON objects.secrets USING ((owner_role = CURRENT
 
 
 --
--- TOC entry 3524 (class 6104 OID 16444)
+-- TOC entry 3524 (class 6104 OID 17205)
 -- Name: objects_pub_schema; Type: PUBLICATION; Schema: -; Owner: postgres
 --
 
@@ -864,7 +864,7 @@ CREATE PUBLICATION objects_pub_schema WITH (publish = 'insert, update, delete, t
 ALTER PUBLICATION objects_pub_schema OWNER TO postgres;
 
 --
--- TOC entry 3523 (class 6104 OID 16442)
+-- TOC entry 3523 (class 6104 OID 17203)
 -- Name: objects_pub_table; Type: PUBLICATION; Schema: -; Owner: postgres
 --
 
@@ -874,7 +874,7 @@ CREATE PUBLICATION objects_pub_table WITH (publish = 'insert, update, delete, tr
 ALTER PUBLICATION objects_pub_table OWNER TO postgres;
 
 --
--- TOC entry 3525 (class 6106 OID 16443)
+-- TOC entry 3525 (class 6106 OID 17204)
 -- Name: objects_pub_table widgets; Type: PUBLICATION TABLE; Schema: objects; Owner: postgres
 --
 
@@ -882,7 +882,7 @@ ALTER PUBLICATION objects_pub_table ADD TABLE ONLY objects.widgets;
 
 
 --
--- TOC entry 3526 (class 6237 OID 16445)
+-- TOC entry 3526 (class 6237 OID 17206)
 -- Name: objects_pub_schema objects; Type: PUBLICATION TABLES IN SCHEMA; Schema: objects; Owner: postgres
 --
 
@@ -890,7 +890,7 @@ ALTER PUBLICATION objects_pub_schema ADD TABLES IN SCHEMA objects;
 
 
 --
--- TOC entry 3527 (class 6100 OID 16446)
+-- TOC entry 3527 (class 6100 OID 17207)
 -- Name: objects_sub; Type: SUBSCRIPTION; Schema: -; Owner: postgres
 --
 
@@ -966,14 +966,14 @@ GRANT SELECT ON TABLE objects.widgets TO PUBLIC;
 --
 -- TOC entry 3565 (class 0 OID 0)
 -- Dependencies: 3539
--- Name: LARGE OBJECT 16514; Type: ACL; Schema: -; Owner: postgres
+-- Name: LARGE OBJECT 17274; Type: ACL; Schema: -; Owner: postgres
 --
 
-GRANT SELECT ON LARGE OBJECT 16514 TO fixture_reader;
+GRANT SELECT ON LARGE OBJECT 17274 TO fixture_reader;
 
 
 --
--- TOC entry 2116 (class 826 OID 16441)
+-- TOC entry 2116 (class 826 OID 17202)
 -- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: objects; Owner: postgres
 --
 
@@ -981,7 +981,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA objects GRANT SELECT ON TAB
 
 
 --
--- TOC entry 3350 (class 3466 OID 16501)
+-- TOC entry 3350 (class 3466 OID 17261)
 -- Name: objects_ddl_log; Type: EVENT TRIGGER; Schema: -; Owner: postgres
 --
 
@@ -994,7 +994,7 @@ ALTER EVENT TRIGGER objects_ddl_log DISABLE;
 ALTER EVENT TRIGGER objects_ddl_log OWNER TO postgres;
 
 --
--- TOC entry 3532 (class 0 OID 16416)
+-- TOC entry 3532 (class 0 OID 17177)
 -- Dependencies: 225 3544
 -- Name: widget_totals; Type: MATERIALIZED VIEW DATA; Schema: objects; Owner: postgres
 --
@@ -1002,11 +1002,11 @@ ALTER EVENT TRIGGER objects_ddl_log OWNER TO postgres;
 REFRESH MATERIALIZED VIEW objects.widget_totals;
 
 
--- Completed on 2026-11-22 19:55:31 UTC
+-- Completed on 2026-12-03 23:04:17 UTC
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 6JwMFcYDetMHHtr6oTtz3px5vO5svo0a8yuYTwKChKPXetP2Jxd7LkGEOe0wivJ
+\unrestrict GZkE0wpr5U7q4MOxqiaVD7eQDs66Ykku1OGU0YeCdGjNRcBK2iFt5Y9uc962Tiz
 

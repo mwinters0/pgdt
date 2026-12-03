@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict rgWRuOWsHvEtexYapte7ZuLkErOZUAE125J3MK2J23vLRoG89zgemHaesrl9z2p
+\restrict 9MUrhGfIyFXJet0S31lGqsQbdwdcpNGN9hPkoYV7hVg7QLtERcCFeoaxgZbTPQf
 
--- Dumped from database version 16.15 (Debian 16.15-1.pgdg13+2)
--- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg13+2)
+-- Dumped from database version 16.16 (Debian 16.16-1.pgdg13+1)
+-- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -380,8 +380,6 @@ INSERT INTO public.evt_z VALUES (3, 'z');
 -- load via partition root public.feel
 
 INSERT INTO public.feel VALUES (1, 'sad');
-INSERT INTO public.feel VALUES (2, 'ok');
-INSERT INTO public.feel VALUES (3, 'happy');
 
 
 --
@@ -397,6 +395,8 @@ INSERT INTO public.feel_m VALUES ('unrelated');
 
 -- load via partition root public.feel
 
+INSERT INTO public.feel VALUES (2, 'ok');
+INSERT INTO public.feel VALUES (3, 'happy');
 
 
 --
@@ -415,8 +415,6 @@ INSERT INTO public.hollow DEFAULT VALUES;
 -- load via partition root public.shuffle
 
 INSERT INTO public.shuffle VALUES (1, 'sad', 'one');
-INSERT INTO public.shuffle VALUES (2, 'ok', 'two');
-INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 
 --
@@ -425,6 +423,8 @@ INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 -- load via partition root public.shuffle
 
+INSERT INTO public.shuffle VALUES ('two', 'ok', 2);
+INSERT INTO public.shuffle VALUES ('three', 'happy', 3);
 
 
 --
@@ -451,8 +451,6 @@ INSERT INTO public.spread VALUES (1, 'sad');
 -- load via partition root public.swap
 
 INSERT INTO public.swap VALUES (1, 'sad', 'b1', 'a1');
-INSERT INTO public.swap VALUES (2, 'ok', 'b2', 'a2');
-INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3');
 
 
 --
@@ -461,11 +459,13 @@ INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3');
 
 -- load via partition root public.swap
 
+INSERT INTO public.swap VALUES (2, 'ok', 'b2', 'a2');
+INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3');
 
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict rgWRuOWsHvEtexYapte7ZuLkErOZUAE125J3MK2J23vLRoG89zgemHaesrl9z2p
+\unrestrict 9MUrhGfIyFXJet0S31lGqsQbdwdcpNGN9hPkoYV7hVg7QLtERcCFeoaxgZbTPQf
 

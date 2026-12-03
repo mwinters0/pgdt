@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict lPln6lGIUiuHwQaanRIU7gytO8I6vnXNCvx750H6JVyzaZE449kqyRYHjqFLw3g
+\restrict l5KshxjBRxZ4DwGGemd4GQ8iwIU0j4S1NMXAG8C6Nv6WqCg0hvLL2Q8U8pOZipm
 
 -- Dumped from database version 18.6 (Ubuntu 18.6-1.pgdg22.04+2)
--- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
+-- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -470,25 +470,25 @@ INSERT INTO _timescaledb_catalog.hypertable VALUES
 --
 
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(4, '_timescaledb_internal._hyper_1_4_chunk', 1, 0, false, '2026-11-22 19:56:41.707019+00'),
-	(8, '_timescaledb_internal._hyper_1_8_chunk', 1, 0, false, '2026-11-22 19:56:41.710256+00');
+	(4, '_timescaledb_internal._hyper_1_4_chunk', 1, 0, false, '2026-12-03 23:07:40.170125+00'),
+	(8, '_timescaledb_internal._hyper_1_8_chunk', 1, 0, false, '2026-12-03 23:07:40.175172+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(9, '_timescaledb_internal._hyper_2_9_chunk', 2, 0, false, '2026-11-22 19:56:41.738735+00'),
-	(10, '_timescaledb_internal._hyper_2_10_chunk', 2, 0, false, '2026-11-22 19:56:41.739594+00');
+	(9, '_timescaledb_internal._hyper_2_9_chunk', 2, 0, false, '2026-12-03 23:07:40.212158+00'),
+	(10, '_timescaledb_internal._hyper_2_10_chunk', 2, 0, false, '2026-12-03 23:07:40.213925+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(11, '_timescaledb_internal._hyper_3_11_chunk', 3, 0, false, '2026-11-22 19:56:41.777869+00'),
-	(12, '_timescaledb_internal._hyper_3_12_chunk', 3, 0, false, '2026-11-22 19:56:41.778483+00');
+	(11, '_timescaledb_internal._hyper_3_11_chunk', 3, 0, false, '2026-12-03 23:07:40.276471+00'),
+	(12, '_timescaledb_internal._hyper_3_12_chunk', 3, 0, false, '2026-12-03 23:07:40.277731+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(2, '_timescaledb_internal._hyper_1_2_chunk', 1, 1, false, '2026-11-22 19:56:41.705423+00'),
-	(6, '_timescaledb_internal._hyper_1_6_chunk', 1, 1, false, '2026-11-22 19:56:41.70861+00');
+	(2, '_timescaledb_internal._hyper_1_2_chunk', 1, 1, false, '2026-12-03 23:07:40.167622+00'),
+	(6, '_timescaledb_internal._hyper_1_6_chunk', 1, 1, false, '2026-12-03 23:07:40.172546+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(3, '_timescaledb_internal._hyper_1_3_chunk', 1, 9, false, '2026-11-22 19:56:41.706223+00'),
-	(7, '_timescaledb_internal._hyper_1_7_chunk', 1, 9, false, '2026-11-22 19:56:41.709379+00');
+	(3, '_timescaledb_internal._hyper_1_3_chunk', 1, 9, false, '2026-12-03 23:07:40.168921+00'),
+	(7, '_timescaledb_internal._hyper_1_7_chunk', 1, 9, false, '2026-12-03 23:07:40.173781+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(13, '_timescaledb_internal._hyper_4_13_chunk', 4, 0, false, '2026-11-22 19:56:41.80987+00'),
-	(14, '_timescaledb_internal._hyper_4_14_chunk', 4, 0, false, '2026-11-22 19:56:41.81047+00');
+	(13, '_timescaledb_internal._hyper_4_13_chunk', 4, 0, false, '2026-12-03 23:07:40.320559+00'),
+	(14, '_timescaledb_internal._hyper_4_14_chunk', 4, 0, false, '2026-12-03 23:07:40.321467+00');
 INSERT INTO _timescaledb_catalog.chunk VALUES
-	(15, '_timescaledb_internal._hyper_4_15_chunk', 4, 0, false, '2026-11-22 19:56:41.810943+00');
+	(15, '_timescaledb_internal._hyper_4_15_chunk', 4, 0, false, '2026-12-03 23:07:40.321979+00');
 
 
 --
@@ -660,10 +660,10 @@ INSERT INTO _timescaledb_catalog.dimension_slice VALUES
 --
 
 INSERT INTO _timescaledb_catalog.metadata VALUES
-	('install_timestamp', '2026-11-22 19:56:39.309972+00', true),
+	('install_timestamp', '2026-12-03 23:07:37.256231+00', true),
 	('timescaledb_version', '2.31.0', false);
 INSERT INTO _timescaledb_catalog.metadata VALUES
-	('exported_uuid', '1f3b3d78-cba7-4742-86d8-d3ff7793a999', true);
+	('exported_uuid', 'e29be7ff-c048-4a15-877e-c4405742d305', true);
 
 
 --
@@ -1313,5 +1313,5 @@ CREATE INDEX metrics_time_idx ON public.metrics USING btree ("time" DESC);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict lPln6lGIUiuHwQaanRIU7gytO8I6vnXNCvx750H6JVyzaZE449kqyRYHjqFLw3g
+\unrestrict l5KshxjBRxZ4DwGGemd4GQ8iwIU0j4S1NMXAG8C6Nv6WqCg0hvLL2Q8U8pOZipm
 

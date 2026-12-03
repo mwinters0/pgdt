@@ -2,7 +2,7 @@
 -- PostgreSQL database cluster dump
 --
 
-\restrict pe9rfI0JqrBu96ZMEUzhHjQ1xjwfRJrNLL3j0AOyNwAKarndUjxpCOk7qBbdeNp
+\restrict nScIxBzha8mfLyn0wCH2Ke13yFmhk0mQ0Okhl2pyihbzNA9X27DzahEZi1PVkfE
 
 SET default_transaction_read_only = off;
 
@@ -27,7 +27,7 @@ ALTER ROLE postgres WITH SUPERUSER INHERIT CREATEROLE CREATEDB LOGIN REPLICATION
 
 
 
-\unrestrict pe9rfI0JqrBu96ZMEUzhHjQ1xjwfRJrNLL3j0AOyNwAKarndUjxpCOk7qBbdeNp
+\unrestrict nScIxBzha8mfLyn0wCH2Ke13yFmhk0mQ0Okhl2pyihbzNA9X27DzahEZi1PVkfE
 
 --
 -- Databases
@@ -43,10 +43,10 @@ ALTER ROLE postgres WITH SUPERUSER INHERIT CREATEROLE CREATEDB LOGIN REPLICATION
 -- PostgreSQL database dump
 --
 
-\restrict lbOYDI6VXS91hMpi79pbHcrowUuT4uFyWkA6hWrWkCIfOeoI7C7TdAEVABuO2Ak
+\restrict tntAmP3uQxxqU07SO1ChKPnhDhngFElkbu0IQS6zhc12N6hlNnSSzJf3XVy1ACO
 
--- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -64,7 +64,7 @@ SET row_security = off;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict lbOYDI6VXS91hMpi79pbHcrowUuT4uFyWkA6hWrWkCIfOeoI7C7TdAEVABuO2Ak
+\unrestrict tntAmP3uQxxqU07SO1ChKPnhDhngFElkbu0IQS6zhc12N6hlNnSSzJf3XVy1ACO
 
 --
 -- Database "pgdt_fixture" dump
@@ -74,10 +74,10 @@ SET row_security = off;
 -- PostgreSQL database dump
 --
 
-\restrict Pl9TJO6em8wqzFVi5lofpNR6OQqvP9BEzhgjpT4bQe4ipAnmoPG3ATAQ24hhpyH
+\restrict tNX7gaP0pb1LhWTZ8n5OzLyTaobyc2X9ygOARaPI3wylKENxY2i2RKB1jnYi59G
 
--- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -100,9 +100,9 @@ CREATE DATABASE pgdt_fixture WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE_
 
 ALTER DATABASE pgdt_fixture OWNER TO postgres;
 
-\unrestrict Pl9TJO6em8wqzFVi5lofpNR6OQqvP9BEzhgjpT4bQe4ipAnmoPG3ATAQ24hhpyH
+\unrestrict tNX7gaP0pb1LhWTZ8n5OzLyTaobyc2X9ygOARaPI3wylKENxY2i2RKB1jnYi59G
 \connect pgdt_fixture
-\restrict Pl9TJO6em8wqzFVi5lofpNR6OQqvP9BEzhgjpT4bQe4ipAnmoPG3ATAQ24hhpyH
+\restrict tNX7gaP0pb1LhWTZ8n5OzLyTaobyc2X9ygOARaPI3wylKENxY2i2RKB1jnYi59G
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -247,9 +247,9 @@ ALTER TABLE public.widgets OWNER TO postgres;
 --
 
 COPY logs.events (event_id, widget_id, message, logged_at) FROM stdin;
-100	1	created	2026-10-02 03:00:37.107109+00
-101	2	\N	2026-10-02 03:00:37.107109+00
-102	3	updated\twith a tab char	2026-10-02 03:00:37.107109+00
+100	1	created	2026-12-03 23:03:48.323102+00
+101	2	\N	2026-12-03 23:03:48.323102+00
+102	3	updated\twith a tab char	2026-12-03 23:03:48.323102+00
 \.
 
 
@@ -494,7 +494,7 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Pl9TJO6em8wqzFVi5lofpNR6OQqvP9BEzhgjpT4bQe4ipAnmoPG3ATAQ24hhpyH
+\unrestrict tNX7gaP0pb1LhWTZ8n5OzLyTaobyc2X9ygOARaPI3wylKENxY2i2RKB1jnYi59G
 
 --
 -- Database "pgdt_tenant" dump
@@ -504,10 +504,10 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump
 --
 
-\restrict bs1LxxIwrJ5eqYDo1vViZO7eGN9giS6P1EKh1USof6kpJcOGWnYB4dhlaT36zT3
+\restrict EPN3xcBDB6nuxOK5chCQmcww9X6eGZDncHaMVt1OO9nAvkMKZHOHd2UzylCUFRC
 
--- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -530,9 +530,9 @@ CREATE DATABASE pgdt_tenant WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE_P
 
 ALTER DATABASE pgdt_tenant OWNER TO postgres;
 
-\unrestrict bs1LxxIwrJ5eqYDo1vViZO7eGN9giS6P1EKh1USof6kpJcOGWnYB4dhlaT36zT3
+\unrestrict EPN3xcBDB6nuxOK5chCQmcww9X6eGZDncHaMVt1OO9nAvkMKZHOHd2UzylCUFRC
 \connect pgdt_tenant
-\restrict bs1LxxIwrJ5eqYDo1vViZO7eGN9giS6P1EKh1USof6kpJcOGWnYB4dhlaT36zT3
+\restrict EPN3xcBDB6nuxOK5chCQmcww9X6eGZDncHaMVt1OO9nAvkMKZHOHd2UzylCUFRC
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -698,7 +698,7 @@ ALTER TABLE ONLY tenant.ledger
 -- PostgreSQL database dump complete
 --
 
-\unrestrict bs1LxxIwrJ5eqYDo1vViZO7eGN9giS6P1EKh1USof6kpJcOGWnYB4dhlaT36zT3
+\unrestrict EPN3xcBDB6nuxOK5chCQmcww9X6eGZDncHaMVt1OO9nAvkMKZHOHd2UzylCUFRC
 
 --
 -- Database "postgres" dump
@@ -710,10 +710,10 @@ ALTER TABLE ONLY tenant.ledger
 -- PostgreSQL database dump
 --
 
-\restrict o78NFyh9DOWGy2eurizNnHdoVmxUnEPYEu4w5GETBiyIKoERRaj9bBIbn3ZCkbm
+\restrict h2MQ8r8O3nONo7LVPLU6qVDLweudMO7WfEYANXwYvBJyGX3kM30yMVH6UriDg5L
 
--- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -731,7 +731,7 @@ SET row_security = off;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict o78NFyh9DOWGy2eurizNnHdoVmxUnEPYEu4w5GETBiyIKoERRaj9bBIbn3ZCkbm
+\unrestrict h2MQ8r8O3nONo7LVPLU6qVDLweudMO7WfEYANXwYvBJyGX3kM30yMVH6UriDg5L
 
 --
 -- PostgreSQL database cluster dump complete

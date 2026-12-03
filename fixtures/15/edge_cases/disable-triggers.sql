@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict FjOYBlAFy3xgQmTm9PmffDDzJLq2mRotRNqUl69oETswRt8bVjeUeQHPYDBJ03T
+\restrict BVQje1D5ShMvSVSNDPgAfgag8RmBpugIydBwcDjbKOFQHUnwILpZdZL8V8e27XA
 
--- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -44,9 +44,9 @@ ALTER TABLE public.widgets ENABLE TRIGGER ALL;
 ALTER TABLE logs.events DISABLE TRIGGER ALL;
 
 COPY logs.events (event_id, widget_id, message, logged_at) FROM stdin;
-100	1	created	2026-10-02 03:00:14.531359+00
-101	2	\N	2026-10-02 03:00:14.531359+00
-102	3	updated\twith a tab char	2026-10-02 03:00:14.531359+00
+100	1	created	2026-12-03 22:57:57.107037+00
+101	2	\N	2026-12-03 22:57:57.107037+00
+102	3	updated\twith a tab char	2026-12-03 22:57:57.107037+00
 \.
 
 
@@ -240,5 +240,5 @@ ALTER TABLE public.generated_column ENABLE TRIGGER ALL;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict FjOYBlAFy3xgQmTm9PmffDDzJLq2mRotRNqUl69oETswRt8bVjeUeQHPYDBJ03T
+\unrestrict BVQje1D5ShMvSVSNDPgAfgag8RmBpugIydBwcDjbKOFQHUnwILpZdZL8V8e27XA
 

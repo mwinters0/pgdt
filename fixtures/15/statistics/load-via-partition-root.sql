@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict 61dNY7XXW7pdWXQVpAAzE0MYLGd6aFxbQlTGOz4DpHin329DJlclZrQOV7HPOaj
+\restrict Tr6sDyZNjo8e5VQMH72mryCCy150uBB1dX2OJu3TPhyaLIgF5GBFqzXPdafLQz7
 
--- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -2880,5 +2880,5 @@ COPY public.zeros (id, min_pos_first, min_neg_first, max_neg_first, max_pos_firs
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 61dNY7XXW7pdWXQVpAAzE0MYLGd6aFxbQlTGOz4DpHin329DJlclZrQOV7HPOaj
+\unrestrict Tr6sDyZNjo8e5VQMH72mryCCy150uBB1dX2OJu3TPhyaLIgF5GBFqzXPdafLQz7
 

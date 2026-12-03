@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict 7QozTIpU8C8B1bY2hksJ4QFor8PCooLjZ4caAbsNQVYRQfDrcfODAEuLqVaQ71K
+\restrict xpLALYl2GhsTRhiXzrVt6aP4DX9kObifP0wIUbcV8PEOTbAKbkQNgBYtSu5u8y0
 
--- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -36,9 +36,9 @@ COPY public.widgets (id, name, description, is_active, created_at) FROM stdin;
 --
 
 COPY logs.events (event_id, widget_id, message, logged_at) FROM stdin;
-100	1	created	2026-10-02 03:00:14.531359+00
-101	2	\N	2026-10-02 03:00:14.531359+00
-102	3	updated\twith a tab char	2026-10-02 03:00:14.531359+00
+100	1	created	2026-12-03 22:57:57.107037+00
+101	2	\N	2026-12-03 22:57:57.107037+00
+102	3	updated\twith a tab char	2026-12-03 22:57:57.107037+00
 \.
 
 
@@ -214,5 +214,5 @@ COPY public.generated_column (id, a, b) FROM stdin;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 7QozTIpU8C8B1bY2hksJ4QFor8PCooLjZ4caAbsNQVYRQfDrcfODAEuLqVaQ71K
+\unrestrict xpLALYl2GhsTRhiXzrVt6aP4DX9kObifP0wIUbcV8PEOTbAKbkQNgBYtSu5u8y0
 

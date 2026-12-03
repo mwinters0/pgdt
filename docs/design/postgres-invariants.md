@@ -266,11 +266,11 @@ block of a partitioned table lists the same names in its own order.
 
 **Verified against:** v18.6 (source); the `dropped_column`/`generated_column`
 tables in `scripts/fixture_schema_edge_cases.sql` reproduce both shapes in
-real `pg_dump` output on 13.23/16.15/18.6 — the dummy column only appears
+real `pg_dump` output on 13.23/16.16/18.7 — the dummy column only appears
 under `--binary-upgrade`, matching the gate above. The absent list and the
 per-leaf list: `scripts/fixture_schema_partitions.sql`'s `hollow` (no
 columns), `derived` (only generated ones) and `shuffle` (a leaf attached in
-another order) on 13.23, 14.24, 15.19, 16.15, 17.11 and 18.6, under both
+another order) on 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7, under both
 flag sets.
 **Relied on by:** `resolve.rs`'s `resolve_columns`, which takes a block's
 columns in its `COPY` header's order and looks each up in the DDL by name;
@@ -302,7 +302,7 @@ reads the `AS ENUM ()` body silently yields an empty enum.
 
 **Verified against:** v18.6 (source); `scripts/fixture_schema_types.sql`'s
 `public.mood` enum reproduces this exactly in real `pg_dump --binary-upgrade`
-output on 13.23/16.15/18.6 (`fixtures/<version>/types/binary-upgrade.sql`) —
+output on 13.23/16.16/18.7 (`fixtures/<version>/types/binary-upgrade.sql`) —
 empty `AS ENUM ()` body, one `binary_upgrade_set_next_pg_enum_oid` +
 `ALTER TYPE ... ADD VALUE` pair per label, all still ahead of the first
 `COPY` block. The same dump carries this OID-preservation noise before
@@ -326,7 +326,7 @@ directly preceded by newline-backslash. A match is therefore always the real
 terminator.
 
 **Verified against:** koji (19.58B rows, no false terminator); the
-`public.escapes` round-trip on `pg_dump` 13.23 / 16.15 / 18.6.
+`public.escapes` round-trip on `pg_dump` 13.23 / 16.16 / 18.7.
 **Relied on by:** `decisions.md`, "D51" — a sub-stream that
 starts inside a `COPY` block resyncs to a *line start* and never hands the
 scanner a mid-row byte, because this claim is about a line start and a row's
@@ -897,7 +897,7 @@ comments at all, which is why `decisions.md` treats them
 as an enrichment layer over a statement-driven pass rather than as the primary
 structure.
 
-**Verified against:** v18.6 source; koji (`pg_dump 16.14`); fixtures at 18.6.
+**Verified against:** v18.6 source; koji (`pg_dump 16.14`); fixtures at 18.7.
 
 **Relied on by:** `decisions.md` ("D30"; "D31").
 
@@ -945,7 +945,7 @@ under it.
 large-object region keep their line-anchored guarantees; this invariant exists
 precisely because those two do not extend to the third bulk region.
 
-**Verified against:** fixtures at 13.23 through 18.6.
+**Verified against:** fixtures at 13.23 through 18.7.
 **Relied on by:** `decisions.md` ("D33"), which is why `INSERT` runs get a string-aware scan
 rather than the prefix check the other two regions allow.
 **Re-verify:** `grep -A1 "VALUES (10, '$" fixtures/*/edge_cases/inserts.sql`
@@ -1003,8 +1003,8 @@ runs into the statement it heads, but not `TOC_PREFIX_DATA`, whose comment its
 `COPY` block or `INSERT` run absorbs instead, so a statement intervening under
 I31 does not take the entry.
 
-**Verified against:** v18.6 source; fixtures at 13.23 through 18.6 for the
-`Schema:`/`Owner:` placeholder shapes and the `Tablespace:` suffix; v18.6
+**Verified against:** v18.6 source; fixtures at 13.23 through 18.7 for the
+`Schema:`/`Owner:` placeholder shapes and the `Tablespace:` suffix; v18.7
 fixture for `TOC_PREFIX_STATS` (PG18+ only, per `--statistics`'s own
 availability).
 **Relied on by:** `pgdt_dump`'s `map::toc::parse_toc_header_line`, which splits the
@@ -1495,7 +1495,7 @@ composite *containing* an array — but there the outer literal is a record, not
 an array, so it reaches a different code path. This entry is about the
 array-of-array-typed-element case specifically.
 
-**Verified against:** PostgreSQL 13.23, 14.24, 15.19, 16.15, 17.11 and 18.6,
+**Verified against:** PostgreSQL 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7,
 with real `pg_dump` output — `fixtures/*/types/default.sql`'s
 `public.t_nested_array.v_nested_array`, byte-identical on all six. The
 `array_out` half is I25, verified v13.23–v18.6 from source.
@@ -1543,7 +1543,7 @@ and the `-- For binary upgrade` comments around them.
 **Scope limit.** About the enum body only. Everything about where the labels
 go under `--binary-upgrade` is I6.
 
-**Verified against:** PostgreSQL 13.23, 14.24, 15.19, 16.15, 17.11 and 18.6,
+**Verified against:** PostgreSQL 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7,
 with real `pg_dump` output — `scripts/fixture_schema_types.sql`'s
 `public.empty_enum` in `fixtures/*/types/default.sql` *and*
 `fixtures/*/types/binary-upgrade.sql`, beside `public.mood` in the same files,
@@ -2131,7 +2131,7 @@ that differs between adjacent majors, each additive or exempt, and each
 answering to a row of the manual's table, every row asked
 (`oracle_differences.py`'s `MANUAL_ROWS`).
 
-**Verified against.** 13.23, 14.24, 15.19, 16.15, 17.11, 18.6 — the versions
+**Verified against.** 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 — the versions
 `meta.tsv` records per major.
 
 **Relied on by.** [`decisions.md`](decisions.md), "D71", and every comparison there that implements one semantics for all
@@ -2181,7 +2181,7 @@ packager's to choose, nor about the two lines agreeing with each other — a
 dump taken by a client of a different build than the server writes two
 different strings.
 
-**Verified against.** 13.23, 14.24, 15.19, 16.15, 17.11, 18.6 (Debian PGDG),
+**Verified against.** 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 (Debian PGDG),
 and `pg_dump` 16.14 (the 2026-07-23 koji sample, no extra version).
 
 **Relied on by.** pgdt-dump's `map::toc::version_header_field`, which keeps the rest
@@ -2300,7 +2300,7 @@ constraint behind them at the end of the fragment. `v_text_def` shows one
 displacer and `v_gen_nn` the whole v13-v17 stack — `GENERATED ALWAYS AS (expr)
 STORED`, then `NOT NULL`, then the clause, with a nested call and a quoted
 literal inside the expression. Both lines are byte-identical across 13.23
-through 18.6.
+through 18.7.
 
 **Scope limit.** There is a **fourth** `COLLATE %s` emission,
 `createDummyViewAsClause`'s `NULL::<type> COLLATE <coll> AS <name>`, written
@@ -3901,13 +3901,14 @@ open `CHECK`, `UNIQUE`, `PRIMARY KEY`, `EXCLUDE access_method_clause '('`,
 `FOREIGN KEY` and, at 18, `NOT NULL_P ColId`. `src/include/parser/kwlist.h`
 gives each word's category. `fmtIdEnc` in `src/fe_utils/string_utils.c` quotes
 any keyword whose category is not `UNRESERVED_KEYWORD`. `dumpTableSchema` at
-18 writes `NOT NULL %s` and `CONSTRAINT %s NOT NULL %s` as list elements for
-an inherited column carrying a local not-null constraint.
+18 writes `NOT NULL %s`, after `CONSTRAINT %s ` for a named one, as list
+elements for an inherited column carrying a local not-null constraint; from
+18.7 the name goes through `fmtId`, and 18.0 to 18.6 write it bare.
 
 **Scope limit.** The `CREATE TABLE` list only; a composite's attribute list
 holds no constraint.
 
-**Verified against:** v13.23 and v18.6 (categories and `ColId` identical);
+**Verified against:** v13.23, v18.6 and v18.7 (categories and `ColId` identical);
 `fixtures/18/emitters/default.sql`'s `emitters.child` holds `NOT NULL label`.
 
 **Relied on by:** `ddl/table.rs`'s `parse_table_element`.
@@ -5029,7 +5030,7 @@ NULL included, through `InputFunctionCallSafe`;
 (string == NULL), …)`; `src/backend/executor/execMain.c`, `ExecConstraints`'
 `attnotnull && slot_attisnull`. `src/bin/pg_dump/pg_dump.c`,
 `dumpTableSchema`'s `print_notnull` and, 13–17, its `ALTER COLUMN %s SET NOT
-NULL`, 18 its `NOT NULL %s` and `CONSTRAINT %s NOT NULL %s`, and
+NULL`, 18 its `NOT NULL %s` after `CONSTRAINT %s ` for a named one, and
 `determineNotNullFlags`' invalid constraints; `dumpDomain`'s `typnotnull`.
 `src/backend/commands/tablecmds.c`, `MergeAttributes`' `def->is_not_null |=
 attribute->attnotnull` (13–17); `src/backend/parser/parse_utilcmd.c`,

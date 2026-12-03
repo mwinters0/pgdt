@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict EJYl8ISsNLuvF4T0aANqc0tXj4OeyPVDh6SINT5eGUKJRLzaFhGlkVSFgA5iV5b
+\restrict BvleusujO9qGvJuwvFeyKDnSS3VRJrwixgOYjLbcMZLxvAkz6ik287kWvzXfAhb
 
--- Dumped from database version 14.24 (Debian 14.24-1.pgdg13+2)
--- Dumped by pg_dump version 14.24 (Debian 14.24-1.pgdg13+2)
+-- Dumped from database version 14.25 (Debian 14.25-1.pgdg13+1)
+-- Dumped by pg_dump version 14.25 (Debian 14.25-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -388,9 +388,6 @@ COPY public.evt_z (id, region) FROM stdin;
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
-1	sad
-2	ok
-3	happy
 \.
 
 
@@ -410,6 +407,9 @@ unrelated
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
+1	sad
+2	ok
+3	happy
 \.
 
 
@@ -431,9 +431,6 @@ COPY public.hollow  FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (id, m, note) FROM stdin;
-1	sad	one
-2	ok	two
-3	happy	three
 \.
 
 
@@ -444,6 +441,9 @@ COPY public.shuffle (id, m, note) FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (note, m, id) FROM stdin;
+one	sad	1
+two	ok	2
+three	happy	3
 \.
 
 
@@ -454,7 +454,6 @@ COPY public.shuffle (note, m, id) FROM stdin;
 -- load via partition root public.spread
 
 COPY public.spread (id, m) FROM stdin;
-1	sad
 \.
 
 
@@ -465,11 +464,22 @@ COPY public.spread (id, m) FROM stdin;
 -- load via partition root public.spread
 
 COPY public.spread (id, m) FROM stdin;
+1	sad
 \.
 
 
 --
 -- Data for Name: swap_a; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.swap
+
+COPY public.swap (id, m, b, a) FROM stdin;
+\.
+
+
+--
+-- Data for Name: swap_z; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
 -- load via partition root public.swap
@@ -482,18 +492,8 @@ COPY public.swap (id, m, b, a) FROM stdin;
 
 
 --
--- Data for Name: swap_z; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
--- load via partition root public.swap
-
-COPY public.swap (id, m, b, a) FROM stdin;
-\.
-
-
---
 -- PostgreSQL database dump complete
 --
 
-\unrestrict EJYl8ISsNLuvF4T0aANqc0tXj4OeyPVDh6SINT5eGUKJRLzaFhGlkVSFgA5iV5b
+\unrestrict BvleusujO9qGvJuwvFeyKDnSS3VRJrwixgOYjLbcMZLxvAkz6ik287kWvzXfAhb
 

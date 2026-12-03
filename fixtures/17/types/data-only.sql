@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict Jf3pxtAMP8ZaUkkFb1pDn1yHjydIbGI5jD9xaeooINEh4ab5FcmAtcdNvzW32Sw
+\restrict SKNI7oJ7kswWZg6Tjewiorn2UzcRK0PRVl6GJWXSs6NWKamQjSU3mg4sDTIRAwz
 
--- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -430,5 +430,5 @@ COPY public.t_uuid (id, v_uuid) FROM stdin;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Jf3pxtAMP8ZaUkkFb1pDn1yHjydIbGI5jD9xaeooINEh4ab5FcmAtcdNvzW32Sw
+\unrestrict SKNI7oJ7kswWZg6Tjewiorn2UzcRK0PRVl6GJWXSs6NWKamQjSU3mg4sDTIRAwz
 

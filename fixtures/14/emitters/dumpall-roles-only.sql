@@ -2,7 +2,7 @@
 -- PostgreSQL database cluster dump
 --
 
-\restrict fLk3KMzBZgNcK7QIRs9xfGneZwyHli69nCNVLcphPxBUoCGNhmKOptQqHLoxNha
+\restrict t3GqRMyDpwcBEddVvChFS3iz4rKQKmP3blp0lXxq8q39m5S2qWSWNbiTcjvY6go
 
 SET default_transaction_read_only = off;
 
@@ -30,7 +30,7 @@ ALTER ROLE postgres WITH SUPERUSER INHERIT CREATEROLE CREATEDB LOGIN REPLICATION
 GRANT emitters_grantor TO emitters_member WITH ADMIN OPTION GRANTED BY postgres;
 
 
-\unrestrict fLk3KMzBZgNcK7QIRs9xfGneZwyHli69nCNVLcphPxBUoCGNhmKOptQqHLoxNha
+\unrestrict t3GqRMyDpwcBEddVvChFS3iz4rKQKmP3blp0lXxq8q39m5S2qWSWNbiTcjvY6go
 
 --
 -- PostgreSQL database cluster dump complete

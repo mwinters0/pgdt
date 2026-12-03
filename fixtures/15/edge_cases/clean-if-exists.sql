@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict Tf5G0Sasy6HqbGHxdfibziVvsXTr6zeLWalL9WPPGVzk5aIKglgZDdARxmgOW3U
+\restrict kiQgUWcdBG3gZteJclxJLNkhv2psMnarNvdh4Y2C9L4ysq472ve9ODWeaalyy8Z
 
--- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -165,9 +165,9 @@ ALTER TABLE public.widgets OWNER TO postgres;
 --
 
 COPY logs.events (event_id, widget_id, message, logged_at) FROM stdin;
-100	1	created	2026-10-02 03:00:14.531359+00
-101	2	\N	2026-10-02 03:00:14.531359+00
-102	3	updated\twith a tab char	2026-10-02 03:00:14.531359+00
+100	1	created	2026-12-03 22:57:57.107037+00
+101	2	\N	2026-12-03 22:57:57.107037+00
+102	3	updated\twith a tab char	2026-12-03 22:57:57.107037+00
 \.
 
 
@@ -412,5 +412,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Tf5G0Sasy6HqbGHxdfibziVvsXTr6zeLWalL9WPPGVzk5aIKglgZDdARxmgOW3U
+\unrestrict kiQgUWcdBG3gZteJclxJLNkhv2psMnarNvdh4Y2C9L4ysq472ve9ODWeaalyy8Z
 

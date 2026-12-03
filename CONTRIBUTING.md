@@ -132,7 +132,7 @@ and a script reads the variable and refuses to guess. Set the ones you need in
 
 ```toml
 [env]
-POSTGRES_18_SOURCE_DIR = "/path/to/postgres/release-v18.6"
+POSTGRES_18_SOURCE_DIR = "/path/to/postgres/release-v18.7"
 TIMESCALEDB_SOURCE_DIR = "/path/to/timescaledb"
 ```
 

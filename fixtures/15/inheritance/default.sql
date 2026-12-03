@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict 3FFXdyZmTJn9WqeOlhcj63hZokcDBedfFJShQjWkMT9ZPA2tZhsBB6U58Pnl0tU
+\restrict iKz7iZ71hpNmCtztLJ2J8uF1HuQkw2o6Xf53cZaT2L7sTjCclUNjNUdB61TgG7g
 
--- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -323,5 +323,5 @@ COPY public.reading_2021 (year, region, value) FROM stdin;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 3FFXdyZmTJn9WqeOlhcj63hZokcDBedfFJShQjWkMT9ZPA2tZhsBB6U58Pnl0tU
+\unrestrict iKz7iZ71hpNmCtztLJ2J8uF1HuQkw2o6Xf53cZaT2L7sTjCclUNjNUdB61TgG7g
 

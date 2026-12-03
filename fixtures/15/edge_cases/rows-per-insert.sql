@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict r80QI6oUJmJPTgMySkNIChnvVuKfOpySfbjpgsCmSVjcey4iCTRhhBoSS2Mz5Tp
+\restrict h0TImmGeXY4YdT7sZaTjJtXniWWCZpG34XVGxHK0UK7knt4eKQ2396v0LuPP2qu
 
--- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -149,10 +149,10 @@ ALTER TABLE public.widgets OWNER TO postgres;
 --
 
 INSERT INTO logs.events VALUES
-	(100, 1, 'created', '2026-10-02 03:00:14.531359+00'),
-	(101, 2, NULL, '2026-10-02 03:00:14.531359+00');
+	(100, 1, 'created', '2026-12-03 22:57:57.107037+00'),
+	(101, 2, NULL, '2026-12-03 22:57:57.107037+00');
 INSERT INTO logs.events VALUES
-	(102, 3, 'updated	with a tab char', '2026-10-02 03:00:14.531359+00');
+	(102, 3, 'updated	with a tab char', '2026-12-03 22:57:57.107037+00');
 
 
 --
@@ -459,5 +459,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict r80QI6oUJmJPTgMySkNIChnvVuKfOpySfbjpgsCmSVjcey4iCTRhhBoSS2Mz5Tp
+\unrestrict h0TImmGeXY4YdT7sZaTjJtXniWWCZpG34XVGxHK0UK7knt4eKQ2396v0LuPP2qu
 

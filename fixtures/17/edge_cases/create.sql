@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict Ea2IYhjZXO0s9NDP3fUWP8RNUGFp6Y82q9ic86UgIps8mrY6pT0gSGSTLRiZx5w
+\restrict rozta1A7SsYM8oz37CFG2Av9In1hGIP485ErTAi7Fg72hj8NdADZpKBzQez8CRS
 
--- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -28,9 +28,9 @@ CREATE DATABASE pgdt_fixture WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE_
 
 ALTER DATABASE pgdt_fixture OWNER TO postgres;
 
-\unrestrict Ea2IYhjZXO0s9NDP3fUWP8RNUGFp6Y82q9ic86UgIps8mrY6pT0gSGSTLRiZx5w
+\unrestrict rozta1A7SsYM8oz37CFG2Av9In1hGIP485ErTAi7Fg72hj8NdADZpKBzQez8CRS
 \connect pgdt_fixture
-\restrict Ea2IYhjZXO0s9NDP3fUWP8RNUGFp6Y82q9ic86UgIps8mrY6pT0gSGSTLRiZx5w
+\restrict rozta1A7SsYM8oz37CFG2Av9In1hGIP485ErTAi7Fg72hj8NdADZpKBzQez8CRS
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -175,9 +175,9 @@ ALTER TABLE public.widgets OWNER TO postgres;
 --
 
 COPY logs.events (event_id, widget_id, message, logged_at) FROM stdin;
-100	1	created	2026-10-02 03:00:37.107109+00
-101	2	\N	2026-10-02 03:00:37.107109+00
-102	3	updated\twith a tab char	2026-10-02 03:00:37.107109+00
+100	1	created	2026-12-03 23:03:48.323102+00
+101	2	\N	2026-12-03 23:03:48.323102+00
+102	3	updated\twith a tab char	2026-12-03 23:03:48.323102+00
 \.
 
 
@@ -422,5 +422,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Ea2IYhjZXO0s9NDP3fUWP8RNUGFp6Y82q9ic86UgIps8mrY6pT0gSGSTLRiZx5w
+\unrestrict rozta1A7SsYM8oz37CFG2Av9In1hGIP485ErTAi7Fg72hj8NdADZpKBzQez8CRS
 

@@ -8,8 +8,9 @@
 //! span, mis-seamed a boundary, or lost a census would still print a plausible
 //! listing.
 //!
-//! **Every scan here is at the data level** (`StatisticsRequest::DATA`), so
-//! it censuses as the eager producer does, and its statistics are dropped
+//! **Every scan here is at the data level** (`StatisticsRequest::DATA`, a
+//! fixture's refused column at the metadata level as every sweep maps it:
+//! `common::sweep_request`), so it censuses as the eager producer does, and its statistics are dropped
 //! before the two are compared, the eager producer gathering none
 //! ([`assert_matches_eager`]). A gathering scan's statistics are compared
 //! against a serial one's instead, by `tests/statistics.rs` and
@@ -112,7 +113,7 @@ async fn a_cold_map_file_matches_build_index() {
                 ReadOptions::default(),
                 &arranged(1),
                 PostgresInvalidValues::Default,
-                &StatisticsRequest::DATA,
+                &common::sweep_request(&fixture),
                 &CancellationToken::new(),
             )
             .await

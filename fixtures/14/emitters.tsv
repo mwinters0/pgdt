@@ -1,4 +1,4 @@
-# The emitter register of PostgreSQL 14.24, written by `scripts/emitter_register.py --extract`; never edited by hand.
+# The emitter register of PostgreSQL 14.25, written by `scripts/emitter_register.py --extract`; never edited by hand.
 kind	file	function	entry	detail
 literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	DROP VIEW 	DROP VIEW %s;\n
 literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	CREATE VIEW 	CREATE VIEW %s

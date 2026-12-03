@@ -1,4 +1,4 @@
-# The emitter register of PostgreSQL 18.6, written by `scripts/emitter_register.py --extract`; never edited by hand.
+# The emitter register of PostgreSQL 18.7, written by `scripts/emitter_register.py --extract`; never edited by hand.
 kind	file	function	entry	detail
 literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	DROP VIEW 	DROP VIEW %s;\n
 literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	CREATE VIEW 	CREATE VIEW %s
@@ -17,8 +17,8 @@ literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	 NOT NULL	 NOT NULL
 literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	 CONSTRAINT 	 CONSTRAINT %s NOT NULL
 literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	 NO INHERIT	 NO INHERIT
 literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	 COLLATE 	 COLLATE %s
+literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	CONSTRAINT 	CONSTRAINT %s 
 literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	NOT NULL 	NOT NULL %s
-literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	CONSTRAINT 	CONSTRAINT %s NOT NULL %s
 literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	 (\n    	 (\n    
 literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	,\n    	,\n    
 literal	src/bin/pg_dump/pg_dump.c	dumpTableSchema	 (\n)	 (\n)

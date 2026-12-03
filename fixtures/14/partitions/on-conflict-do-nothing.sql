@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict CN29yy5hiro6xbGqs0f0y9qdeFg8zdVD3l1gu2LcGB1ENqsgMKhWJxH6YH0Rwg1
+\restrict vfHeMiedzUFKQVIe9Q7IWYfKabMgO7feWIqwdHJrbcUabW2yZL5MLgoanx1BeSn
 
--- Dumped from database version 14.24 (Debian 14.24-1.pgdg13+2)
--- Dumped by pg_dump version 14.24 (Debian 14.24-1.pgdg13+2)
+-- Dumped from database version 14.25 (Debian 14.25-1.pgdg13+1)
+-- Dumped by pg_dump version 14.25 (Debian 14.25-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -379,9 +379,6 @@ INSERT INTO public.evt_z VALUES (3, 'z') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel VALUES (1, 'sad') ON CONFLICT DO NOTHING;
-INSERT INTO public.feel VALUES (2, 'ok') ON CONFLICT DO NOTHING;
-INSERT INTO public.feel VALUES (3, 'happy') ON CONFLICT DO NOTHING;
 
 
 --
@@ -397,6 +394,9 @@ INSERT INTO public.feel_m VALUES ('unrelated') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.feel
 
+INSERT INTO public.feel VALUES (1, 'sad') ON CONFLICT DO NOTHING;
+INSERT INTO public.feel VALUES (2, 'ok') ON CONFLICT DO NOTHING;
+INSERT INTO public.feel VALUES (3, 'happy') ON CONFLICT DO NOTHING;
 
 
 --
@@ -414,9 +414,6 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle VALUES (1, 'sad', 'one') ON CONFLICT DO NOTHING;
-INSERT INTO public.shuffle VALUES (2, 'ok', 'two') ON CONFLICT DO NOTHING;
-INSERT INTO public.shuffle VALUES (3, 'happy', 'three') ON CONFLICT DO NOTHING;
 
 
 --
@@ -425,6 +422,9 @@ INSERT INTO public.shuffle VALUES (3, 'happy', 'three') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.shuffle
 
+INSERT INTO public.shuffle VALUES ('one', 'sad', 1) ON CONFLICT DO NOTHING;
+INSERT INTO public.shuffle VALUES ('two', 'ok', 2) ON CONFLICT DO NOTHING;
+INSERT INTO public.shuffle VALUES ('three', 'happy', 3) ON CONFLICT DO NOTHING;
 
 
 --
@@ -433,7 +433,6 @@ INSERT INTO public.shuffle VALUES (3, 'happy', 'three') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.spread
 
-INSERT INTO public.spread VALUES (1, 'sad') ON CONFLICT DO NOTHING;
 
 
 --
@@ -442,10 +441,19 @@ INSERT INTO public.spread VALUES (1, 'sad') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.spread
 
+INSERT INTO public.spread VALUES (1, 'sad') ON CONFLICT DO NOTHING;
 
 
 --
 -- Data for Name: swap_a; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.swap
+
+
+
+--
+-- Data for Name: swap_z; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
 -- load via partition root public.swap
@@ -456,16 +464,8 @@ INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3') ON CONFLICT DO NOTHING;
 
 
 --
--- Data for Name: swap_z; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
--- load via partition root public.swap
-
-
-
---
 -- PostgreSQL database dump complete
 --
 
-\unrestrict CN29yy5hiro6xbGqs0f0y9qdeFg8zdVD3l1gu2LcGB1ENqsgMKhWJxH6YH0Rwg1
+\unrestrict vfHeMiedzUFKQVIe9Q7IWYfKabMgO7feWIqwdHJrbcUabW2yZL5MLgoanx1BeSn
 

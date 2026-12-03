@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict ngXMOGNUpcP1IIEsLfWA88naAmS5CfF6bA6h1WcgeP8aWz1bgg8m052xknFMHe4
+\restrict 0LPrxIgPEIDjuYqHRdfRz2dWvWgCRAaVzG5wvSmLjtHWco1eG4M8ykMQuRoGyIf
 
--- Dumped from database version 16.15 (Debian 16.15-1.pgdg13+2)
--- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg13+2)
+-- Dumped from database version 16.16 (Debian 16.16-1.pgdg13+1)
+-- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -148,9 +148,9 @@ ALTER TABLE public.widgets OWNER TO postgres;
 -- Data for Name: events; Type: TABLE DATA; Schema: logs; Owner: postgres
 --
 
-INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (100, 1, 'created', '2026-10-02 03:00:25.945631+00');
-INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (101, 2, NULL, '2026-10-02 03:00:25.945631+00');
-INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (102, 3, 'updated	with a tab char', '2026-10-02 03:00:25.945631+00');
+INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (100, 1, 'created', '2026-12-03 22:59:56.594127+00');
+INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (101, 2, NULL, '2026-12-03 22:59:56.594127+00');
+INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (102, 3, 'updated	with a tab char', '2026-12-03 22:59:56.594127+00');
 
 
 --
@@ -386,5 +386,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict ngXMOGNUpcP1IIEsLfWA88naAmS5CfF6bA6h1WcgeP8aWz1bgg8m052xknFMHe4
+\unrestrict 0LPrxIgPEIDjuYqHRdfRz2dWvWgCRAaVzG5wvSmLjtHWco1eG4M8ykMQuRoGyIf
 

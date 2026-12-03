@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict XrsowtPRcANKwBQH1BnPIXcRf0VMHvZa2zEF9as57Gvd5btaoyCUmRMbMOqXOt7
+\restrict ZbyJrzLwBXoqDtMAZpZJWYRss2qH2F2g3inPiCznsKXYYhKOvkvcywrb9UqAd5n
 
--- Dumped from database version 14.24 (Debian 14.24-1.pgdg13+2)
--- Dumped by pg_dump version 14.24 (Debian 14.24-1.pgdg13+2)
+-- Dumped from database version 14.25 (Debian 14.25-1.pgdg13+1)
+-- Dumped by pg_dump version 14.25 (Debian 14.25-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -379,9 +379,6 @@ INSERT INTO public.evt_z (id, region) VALUES (3, 'z');
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel (id, m) VALUES (1, 'sad');
-INSERT INTO public.feel (id, m) VALUES (2, 'ok');
-INSERT INTO public.feel (id, m) VALUES (3, 'happy');
 
 
 --
@@ -397,6 +394,9 @@ INSERT INTO public.feel_m (note) VALUES ('unrelated');
 
 -- load via partition root public.feel
 
+INSERT INTO public.feel (id, m) VALUES (1, 'sad');
+INSERT INTO public.feel (id, m) VALUES (2, 'ok');
+INSERT INTO public.feel (id, m) VALUES (3, 'happy');
 
 
 --
@@ -414,9 +414,6 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle (id, m, note) VALUES (1, 'sad', 'one');
-INSERT INTO public.shuffle (id, m, note) VALUES (2, 'ok', 'two');
-INSERT INTO public.shuffle (id, m, note) VALUES (3, 'happy', 'three');
 
 
 --
@@ -425,6 +422,9 @@ INSERT INTO public.shuffle (id, m, note) VALUES (3, 'happy', 'three');
 
 -- load via partition root public.shuffle
 
+INSERT INTO public.shuffle (note, m, id) VALUES ('one', 'sad', 1);
+INSERT INTO public.shuffle (note, m, id) VALUES ('two', 'ok', 2);
+INSERT INTO public.shuffle (note, m, id) VALUES ('three', 'happy', 3);
 
 
 --
@@ -433,7 +433,6 @@ INSERT INTO public.shuffle (id, m, note) VALUES (3, 'happy', 'three');
 
 -- load via partition root public.spread
 
-INSERT INTO public.spread (id, m) VALUES (1, 'sad');
 
 
 --
@@ -442,10 +441,19 @@ INSERT INTO public.spread (id, m) VALUES (1, 'sad');
 
 -- load via partition root public.spread
 
+INSERT INTO public.spread (id, m) VALUES (1, 'sad');
 
 
 --
 -- Data for Name: swap_a; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.swap
+
+
+
+--
+-- Data for Name: swap_z; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
 -- load via partition root public.swap
@@ -456,16 +464,8 @@ INSERT INTO public.swap (id, m, b, a) VALUES (3, 'happy', 'b3', 'a3');
 
 
 --
--- Data for Name: swap_z; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
--- load via partition root public.swap
-
-
-
---
 -- PostgreSQL database dump complete
 --
 
-\unrestrict XrsowtPRcANKwBQH1BnPIXcRf0VMHvZa2zEF9as57Gvd5btaoyCUmRMbMOqXOt7
+\unrestrict ZbyJrzLwBXoqDtMAZpZJWYRss2qH2F2g3inPiCznsKXYYhKOvkvcywrb9UqAd5n
 

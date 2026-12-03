@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict aOBcssgrGmQOC39aMhLFCgx5dVjTPk97OdqOXOqqeBUrbdbifjF8XpT2S5fWRYL
+\restrict ziSaai0GyUBZVNUuawBk1bsl69gwbDUEi4zgaRoRagu6nlb4emZjUceVaf5Ss7T
 
--- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
--- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
+-- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
+-- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -525,8 +525,8 @@ INSERT INTO objects."price$$list" (id, note) VALUES (2, 'costs $x$ here');
 -- Data for Name: widgets; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
 
-INSERT INTO objects.widgets (id, label, created_at) VALUES (1, 'alpha', '2026-11-22 19:56:11.378444+00');
-INSERT INTO objects.widgets (id, label, created_at) VALUES (2, 'beta', '2026-11-22 19:56:11.378444+00');
+INSERT INTO objects.widgets (id, label, created_at) VALUES (1, 'alpha', '2026-12-03 23:06:44.939926+00');
+INSERT INTO objects.widgets (id, label, created_at) VALUES (2, 'beta', '2026-12-03 23:06:44.939926+00');
 
 
 --
@@ -666,5 +666,5 @@ REFRESH MATERIALIZED VIEW objects.widget_totals;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict aOBcssgrGmQOC39aMhLFCgx5dVjTPk97OdqOXOqqeBUrbdbifjF8XpT2S5fWRYL
+\unrestrict ziSaai0GyUBZVNUuawBk1bsl69gwbDUEi4zgaRoRagu6nlb4emZjUceVaf5Ss7T
 

@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict c2Olxj11hAkAKHKAKGf40BuP7vzIx5Ufwg0vWBKl2XiG9WgDKSA6zMZjJxtC3mV
+\restrict 7fnstO7KUzouC0e6RmtPJqY9eWBMKOjvHibBiDAnltnxutr5VjDykozg5j5rgXw
 
--- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -393,8 +393,6 @@ COPY public.evt (id, region) FROM stdin;
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
-1	sad
-2	ok
 3	happy
 \.
 
@@ -415,6 +413,8 @@ unrelated
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
+1	sad
+2	ok
 \.
 
 
@@ -436,8 +436,6 @@ COPY public.hollow  FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (id, m, note) FROM stdin;
-1	sad	one
-2	ok	two
 3	happy	three
 \.
 
@@ -449,6 +447,8 @@ COPY public.shuffle (id, m, note) FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (note, m, id) FROM stdin;
+one	sad	1
+two	ok	2
 \.
 
 
@@ -459,7 +459,6 @@ COPY public.shuffle (note, m, id) FROM stdin;
 -- load via partition root public.spread
 
 COPY public.spread (id, m) FROM stdin;
-1	sad
 \.
 
 
@@ -470,6 +469,7 @@ COPY public.spread (id, m) FROM stdin;
 -- load via partition root public.spread
 
 COPY public.spread (id, m) FROM stdin;
+1	sad
 \.
 
 
@@ -480,8 +480,6 @@ COPY public.spread (id, m) FROM stdin;
 -- load via partition root public.swap
 
 COPY public.swap (id, m, b, a) FROM stdin;
-1	sad	b1	a1
-2	ok	b2	a2
 3	happy	b3	a3
 \.
 
@@ -493,6 +491,8 @@ COPY public.swap (id, m, b, a) FROM stdin;
 -- load via partition root public.swap
 
 COPY public.swap (id, m, b, a) FROM stdin;
+1	sad	b1	a1
+2	ok	b2	a2
 \.
 
 
@@ -500,5 +500,5 @@ COPY public.swap (id, m, b, a) FROM stdin;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict c2Olxj11hAkAKHKAKGf40BuP7vzIx5Ufwg0vWBKl2XiG9WgDKSA6zMZjJxtC3mV
+\unrestrict 7fnstO7KUzouC0e6RmtPJqY9eWBMKOjvHibBiDAnltnxutr5VjDykozg5j5rgXw
 

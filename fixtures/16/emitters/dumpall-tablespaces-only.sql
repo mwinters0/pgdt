@@ -2,7 +2,7 @@
 -- PostgreSQL database cluster dump
 --
 
-\restrict Wcg5uTXkx54HTBXyDXFSJgWxC4EPxYgqGvTreeYysvguBqgt6q5Igzl20uXCVoL
+\restrict uiYfJgXOrXXBldTb0guj7hRQpy6ngMDxbNKy67vpxDkThTvQ2oDsf17HtfhbMNp
 
 SET default_transaction_read_only = off;
 
@@ -18,7 +18,7 @@ ALTER TABLESPACE emitters_ts SET (seq_page_cost=1.5);
 COMMENT ON TABLESPACE emitters_ts IS 'the emitters fixture''s tablespace';
 
 
-\unrestrict Wcg5uTXkx54HTBXyDXFSJgWxC4EPxYgqGvTreeYysvguBqgt6q5Igzl20uXCVoL
+\unrestrict uiYfJgXOrXXBldTb0guj7hRQpy6ngMDxbNKy67vpxDkThTvQ2oDsf17HtfhbMNp
 
 --
 -- PostgreSQL database cluster dump complete

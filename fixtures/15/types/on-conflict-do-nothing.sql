@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict KnNco0SHuVK2WA9ZMPsRNLqhsQQ8NgfHI4ZyAQx6RWxmf8zAb5e5sfKsTrPZCU7
+\restrict WWSU7BSaILzoZcORirrR7BqEl9HcJmTaq9YzdUHwAcjRHlDxd5qAz0zBgntPFW3
 
--- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -1350,5 +1350,5 @@ ALTER TABLE ONLY public.t_uuid
 -- PostgreSQL database dump complete
 --
 
-\unrestrict KnNco0SHuVK2WA9ZMPsRNLqhsQQ8NgfHI4ZyAQx6RWxmf8zAb5e5sfKsTrPZCU7
+\unrestrict WWSU7BSaILzoZcORirrR7BqEl9HcJmTaq9YzdUHwAcjRHlDxd5qAz0zBgntPFW3
 

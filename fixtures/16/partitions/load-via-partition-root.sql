@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict QUi9ZZ0gTJl82HvKRQ1elr6TVpVvxIE8zijgfwlGSn1gcke39F24a6Mx6Opx6Vw
+\restrict pd2lQjo990LgLL4FBuY09o5AajlxeDMQaLW80MkX42Ag7F9Yr5dMeaNvB2quaTJ
 
--- Dumped from database version 16.15 (Debian 16.15-1.pgdg13+2)
--- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg13+2)
+-- Dumped from database version 16.16 (Debian 16.16-1.pgdg13+1)
+-- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -393,8 +393,6 @@ COPY public.evt (id, region) FROM stdin;
 
 COPY public.feel (id, m) FROM stdin;
 1	sad
-2	ok
-3	happy
 \.
 
 
@@ -414,6 +412,8 @@ unrelated
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
+2	ok
+3	happy
 \.
 
 
@@ -436,8 +436,6 @@ COPY public.hollow  FROM stdin;
 
 COPY public.shuffle (id, m, note) FROM stdin;
 1	sad	one
-2	ok	two
-3	happy	three
 \.
 
 
@@ -448,6 +446,8 @@ COPY public.shuffle (id, m, note) FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (note, m, id) FROM stdin;
+two	ok	2
+three	happy	3
 \.
 
 
@@ -480,8 +480,6 @@ COPY public.spread (id, m) FROM stdin;
 
 COPY public.swap (id, m, b, a) FROM stdin;
 1	sad	b1	a1
-2	ok	b2	a2
-3	happy	b3	a3
 \.
 
 
@@ -492,6 +490,8 @@ COPY public.swap (id, m, b, a) FROM stdin;
 -- load via partition root public.swap
 
 COPY public.swap (id, m, b, a) FROM stdin;
+2	ok	b2	a2
+3	happy	b3	a3
 \.
 
 
@@ -499,5 +499,5 @@ COPY public.swap (id, m, b, a) FROM stdin;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict QUi9ZZ0gTJl82HvKRQ1elr6TVpVvxIE8zijgfwlGSn1gcke39F24a6Mx6Opx6Vw
+\unrestrict pd2lQjo990LgLL4FBuY09o5AajlxeDMQaLW80MkX42Ag7F9Yr5dMeaNvB2quaTJ
 

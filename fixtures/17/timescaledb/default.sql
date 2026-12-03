@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict IfReTfFfjOjZY9Msfl0S4VCZfxXYfP9F6WgyoernZUNaCVmTWQ8PLLqWnQYilQG
+\restrict Vu8b2Fd3qHYs8THV4ppi8BaJ8QgLVAQrGZh3yTo2yCdXmZuNwVFaXDIFrCOTmdy
 
 -- Dumped from database version 17.10 (Ubuntu 17.10-1.pgdg22.04+1)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -483,23 +483,23 @@ COPY _timescaledb_catalog.bgw_job (id, application_name, schedule_interval, max_
 --
 
 COPY _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, status, osm_chunk, creation_time) FROM stdin;
-4	1	_timescaledb_internal	_hyper_1_4_chunk	\N	0	f	2026-11-22 19:56:00.445959+00
-8	1	_timescaledb_internal	_hyper_1_8_chunk	\N	0	f	2026-11-22 19:56:00.448826+00
-9	2	_timescaledb_internal	_hyper_2_9_chunk	\N	0	f	2026-11-22 19:56:00.473677+00
-10	2	_timescaledb_internal	_hyper_2_10_chunk	\N	0	f	2026-11-22 19:56:00.474408+00
-11	3	_timescaledb_internal	_hyper_3_11_chunk	\N	0	f	2026-11-22 19:56:00.510301+00
-12	3	_timescaledb_internal	_hyper_3_12_chunk	\N	0	f	2026-11-22 19:56:00.51085+00
-13	4	_timescaledb_internal	compress_hyper_4_13_chunk	\N	0	f	2026-11-22 19:56:00.521708+00
-2	1	_timescaledb_internal	_hyper_1_2_chunk	13	1	f	2026-11-22 19:56:00.444441+00
-14	4	_timescaledb_internal	compress_hyper_4_14_chunk	\N	0	f	2026-11-22 19:56:00.523188+00
-15	4	_timescaledb_internal	compress_hyper_4_15_chunk	\N	0	f	2026-11-22 19:56:00.524495+00
-6	1	_timescaledb_internal	_hyper_1_6_chunk	15	1	f	2026-11-22 19:56:00.447443+00
-16	4	_timescaledb_internal	compress_hyper_4_16_chunk	\N	0	f	2026-11-22 19:56:00.525817+00
-3	1	_timescaledb_internal	_hyper_1_3_chunk	14	9	f	2026-11-22 19:56:00.445195+00
-7	1	_timescaledb_internal	_hyper_1_7_chunk	16	9	f	2026-11-22 19:56:00.448138+00
-17	5	_timescaledb_internal	_hyper_5_17_chunk	\N	0	f	2026-11-22 19:56:00.539441+00
-18	5	_timescaledb_internal	_hyper_5_18_chunk	\N	0	f	2026-11-22 19:56:00.539986+00
-19	5	_timescaledb_internal	_hyper_5_19_chunk	\N	0	f	2026-11-22 19:56:00.540441+00
+4	1	_timescaledb_internal	_hyper_1_4_chunk	\N	0	f	2026-12-03 23:05:44.217611+00
+8	1	_timescaledb_internal	_hyper_1_8_chunk	\N	0	f	2026-12-03 23:05:44.241265+00
+9	2	_timescaledb_internal	_hyper_2_9_chunk	\N	0	f	2026-12-03 23:05:44.293644+00
+10	2	_timescaledb_internal	_hyper_2_10_chunk	\N	0	f	2026-12-03 23:05:44.300387+00
+11	3	_timescaledb_internal	_hyper_3_11_chunk	\N	0	f	2026-12-03 23:05:44.359657+00
+12	3	_timescaledb_internal	_hyper_3_12_chunk	\N	0	f	2026-12-03 23:05:44.365788+00
+13	4	_timescaledb_internal	compress_hyper_4_13_chunk	\N	0	f	2026-12-03 23:05:44.403015+00
+2	1	_timescaledb_internal	_hyper_1_2_chunk	13	1	f	2026-12-03 23:05:44.209236+00
+14	4	_timescaledb_internal	compress_hyper_4_14_chunk	\N	0	f	2026-12-03 23:05:44.405914+00
+15	4	_timescaledb_internal	compress_hyper_4_15_chunk	\N	0	f	2026-12-03 23:05:44.40818+00
+6	1	_timescaledb_internal	_hyper_1_6_chunk	15	1	f	2026-12-03 23:05:44.227128+00
+16	4	_timescaledb_internal	compress_hyper_4_16_chunk	\N	0	f	2026-12-03 23:05:44.410476+00
+3	1	_timescaledb_internal	_hyper_1_3_chunk	14	9	f	2026-12-03 23:05:44.216013+00
+7	1	_timescaledb_internal	_hyper_1_7_chunk	16	9	f	2026-12-03 23:05:44.238805+00
+17	5	_timescaledb_internal	_hyper_5_17_chunk	\N	0	f	2026-12-03 23:05:44.437044+00
+18	5	_timescaledb_internal	_hyper_5_18_chunk	\N	0	f	2026-12-03 23:05:44.438331+00
+19	5	_timescaledb_internal	_hyper_5_19_chunk	\N	0	f	2026-12-03 23:05:44.439111+00
 \.
 
 
@@ -660,9 +660,9 @@ COPY _timescaledb_catalog.dimension_slice (id, chunk_id, dimension_id, range_sta
 --
 
 COPY _timescaledb_catalog.metadata (key, value, include_in_telemetry) FROM stdin;
-install_timestamp	2026-11-22 19:55:58.576845+00	t
+install_timestamp	2026-12-03 23:05:40.809925+00	t
 timescaledb_version	2.28.3	f
-exported_uuid	865f3f3f-8b08-4fd1-b820-d4e9f5d560ac	t
+exported_uuid	4bffaa09-8b6a-4d75-8772-99b950020856	t
 \.
 
 
@@ -1280,5 +1280,5 @@ CREATE INDEX metrics_time_idx ON public.metrics USING btree ("time" DESC);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict IfReTfFfjOjZY9Msfl0S4VCZfxXYfP9F6WgyoernZUNaCVmTWQ8PLLqWnQYilQG
+\unrestrict Vu8b2Fd3qHYs8THV4ppi8BaJ8QgLVAQrGZh3yTo2yCdXmZuNwVFaXDIFrCOTmdy
 

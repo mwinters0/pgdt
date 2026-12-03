@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict sz307VTNmPu49LYSu3AmDXLKsA9TjWuqfjCoQWvMmPc20ONYxVuarPn57Uyarog
+\restrict wTzw1debVXeLC1VhYgpaX0d63BrW9NdmLkXMCt12fqjDqRUrtFCIPIa6KFqAuIL
 
--- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -106,5 +106,5 @@ GRANT SELECT ON TABLE objects.events_2024 TO fixture_reader;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict sz307VTNmPu49LYSu3AmDXLKsA9TjWuqfjCoQWvMmPc20ONYxVuarPn57Uyarog
+\unrestrict wTzw1debVXeLC1VhYgpaX0d63BrW9NdmLkXMCt12fqjDqRUrtFCIPIa6KFqAuIL
 

@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict cbpKzykc5DEFjwfT6zQDfXa1PM33uKf59Nfu7QEcS6PvBgqhRvPeXAgL2bQ25LK
+\restrict UZ9aDB2j3wyW4WZTLZef9fCXsLGwkI3h5tIEWIW0E9if7O6axftVrwkqzKlIjBv
 
--- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
--- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
+-- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
+-- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -2857,5 +2857,5 @@ INSERT INTO public.zeros VALUES (3, 1, 1, 0, -0, 1, 0);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict cbpKzykc5DEFjwfT6zQDfXa1PM33uKf59Nfu7QEcS6PvBgqhRvPeXAgL2bQ25LK
+\unrestrict UZ9aDB2j3wyW4WZTLZef9fCXsLGwkI3h5tIEWIW0E9if7O6axftVrwkqzKlIjBv
 

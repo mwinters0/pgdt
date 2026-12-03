@@ -91,7 +91,7 @@ dump of a hypertable is two plain tables with rows of their own and no
 children, and is not recognisable as TimescaleDB's from its rows; through 2.22
 its root still carries the `ts_insert_blocker` trigger (TS8).
 
-**Verified against:** the pins; PostgreSQL 13.23 and 18.6's `pg_dump`.
+**Verified against:** the pins; PostgreSQL 13.23 and 18.7's `pg_dump`.
 **Relied on by:** [`decisions.md`](decisions.md), "D133" — detection per
 database, and the catalog read by column name: `records_rows` and `Catalog::of`
 (`pgdt-model`'s `timescaledb/recorded.rs` and `timescaledb/catalog.rs`).

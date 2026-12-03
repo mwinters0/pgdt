@@ -109,11 +109,11 @@ HOST_PORT = 55432
 # differences.
 ROUTINE_VERSIONS = {
     "13": "postgres:13.23-trixie",
-    "14": "postgres:14.24-trixie",
-    "15": "postgres:15.19-trixie",
-    "16": "postgres:16.15-trixie",
-    "17": "postgres:17.11-trixie",
-    "18": "postgres:18.6-trixie",
+    "14": "postgres:14.25-trixie",
+    "15": "postgres:15.20-trixie",
+    "16": "postgres:16.16-trixie",
+    "17": "postgres:17.12-trixie",
+    "18": "postgres:18.7-trixie",
 }
 
 DB_NAME = "pgdt_fixture"

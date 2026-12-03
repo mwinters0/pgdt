@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict eMOrS6bop2IFnbJY42TGL6MSPoOumvowdRtvdsBJsecf1IhZUtrVKopqi1XAcTB
+\restrict L6jNTQ0GotDhnbRxFrQhTmjC1inKrJw01ScrcvQCumDPQyGuYgG9UfwCT4rHQec
 
--- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -204,5 +204,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict eMOrS6bop2IFnbJY42TGL6MSPoOumvowdRtvdsBJsecf1IhZUtrVKopqi1XAcTB
+\unrestrict L6jNTQ0GotDhnbRxFrQhTmjC1inKrJw01ScrcvQCumDPQyGuYgG9UfwCT4rHQec
 

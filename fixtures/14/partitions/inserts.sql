@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict BVY6nZob8qApS7pub4lWgc7NMq7mnz3o9tHuOqjTL3AhM5kACRxEjLLWYMBlXbP
+\restrict asJcVTrYqYc3nqNOJpHRDRDv1CJ6QUbQbbbfAJKYgTzqJhxcrtUXTI3fZyerZPB
 
--- Dumped from database version 14.24 (Debian 14.24-1.pgdg13+2)
--- Dumped by pg_dump version 14.24 (Debian 14.24-1.pgdg13+2)
+-- Dumped from database version 14.25 (Debian 14.25-1.pgdg13+1)
+-- Dumped by pg_dump version 14.25 (Debian 14.25-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -379,9 +379,6 @@ INSERT INTO public.evt_z VALUES (3, 'z');
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel VALUES (1, 'sad');
-INSERT INTO public.feel VALUES (2, 'ok');
-INSERT INTO public.feel VALUES (3, 'happy');
 
 
 --
@@ -397,6 +394,9 @@ INSERT INTO public.feel_m VALUES ('unrelated');
 
 -- load via partition root public.feel
 
+INSERT INTO public.feel VALUES (1, 'sad');
+INSERT INTO public.feel VALUES (2, 'ok');
+INSERT INTO public.feel VALUES (3, 'happy');
 
 
 --
@@ -414,9 +414,6 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle VALUES (1, 'sad', 'one');
-INSERT INTO public.shuffle VALUES (2, 'ok', 'two');
-INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 
 --
@@ -425,6 +422,9 @@ INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 -- load via partition root public.shuffle
 
+INSERT INTO public.shuffle VALUES ('one', 'sad', 1);
+INSERT INTO public.shuffle VALUES ('two', 'ok', 2);
+INSERT INTO public.shuffle VALUES ('three', 'happy', 3);
 
 
 --
@@ -433,7 +433,6 @@ INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 -- load via partition root public.spread
 
-INSERT INTO public.spread VALUES (1, 'sad');
 
 
 --
@@ -442,10 +441,19 @@ INSERT INTO public.spread VALUES (1, 'sad');
 
 -- load via partition root public.spread
 
+INSERT INTO public.spread VALUES (1, 'sad');
 
 
 --
 -- Data for Name: swap_a; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+-- load via partition root public.swap
+
+
+
+--
+-- Data for Name: swap_z; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
 -- load via partition root public.swap
@@ -456,16 +464,8 @@ INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3');
 
 
 --
--- Data for Name: swap_z; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
--- load via partition root public.swap
-
-
-
---
 -- PostgreSQL database dump complete
 --
 
-\unrestrict BVY6nZob8qApS7pub4lWgc7NMq7mnz3o9tHuOqjTL3AhM5kACRxEjLLWYMBlXbP
+\unrestrict asJcVTrYqYc3nqNOJpHRDRDv1CJ6QUbQbbbfAJKYgTzqJhxcrtUXTI3fZyerZPB
 

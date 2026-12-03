@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict zhHU7EzLbLNMLfELcawEIuLexdO5bM5EGUacWKJFOgr0wVa9hDERJfaTKd4FKRZ
+\restrict hlOKy8An5yYpgz1Pp7kSwoFKRZlQMT2zNJxEftypuH21of0u9WF48V7aqe5Lyzd
 
--- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -537,8 +537,8 @@ COPY objects.widget_audit (widget_id, changed_at) FROM stdin;
 --
 
 COPY objects.widgets (id, label, created_at) FROM stdin;
-1	alpha	2026-11-22 19:53:19.365155+00
-2	beta	2026-11-22 19:53:19.365155+00
+1	alpha	2026-12-03 22:58:24.075204+00
+2	beta	2026-12-03 22:58:24.075204+00
 \.
 
 
@@ -730,5 +730,5 @@ REFRESH MATERIALIZED VIEW objects.widget_totals;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict zhHU7EzLbLNMLfELcawEIuLexdO5bM5EGUacWKJFOgr0wVa9hDERJfaTKd4FKRZ
+\unrestrict hlOKy8An5yYpgz1Pp7kSwoFKRZlQMT2zNJxEftypuH21of0u9WF48V7aqe5Lyzd
 

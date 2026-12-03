@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict ObTAqfBbavs0emJCYhdtsnXjK0GaPOfaVeVr3IeBCUUGJzRhyCaGimXQrlLTMSA
+\restrict Z2G5M0bSsI4J74zeWxr8YmhDeofFf8c8AApytbvqbX50QRT9G33zrXWGSpCk1vi
 
--- Dumped from database version 16.15 (Debian 16.15-1.pgdg13+2)
--- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg13+2)
+-- Dumped from database version 16.16 (Debian 16.16-1.pgdg13+1)
+-- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -301,5 +301,5 @@ INSERT INTO public.reading_2021 VALUES (2021, 'north', 4);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict ObTAqfBbavs0emJCYhdtsnXjK0GaPOfaVeVr3IeBCUUGJzRhyCaGimXQrlLTMSA
+\unrestrict Z2G5M0bSsI4J74zeWxr8YmhDeofFf8c8AApytbvqbX50QRT9G33zrXWGSpCk1vi
 

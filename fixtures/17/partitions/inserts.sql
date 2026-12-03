@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict aBvj3fJoeclCH0821NKTlaegA32O1xD7PU0ycQoa7pbnPRAlNUmK8eRR3MrVxzO
+\restrict 388zqadUXw9pEMG8OV66crj4U9c4uVoiVmCFzUe3xDbJd3I0XTb7eKuaCH604uy
 
--- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
--- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -380,8 +380,6 @@ INSERT INTO public.evt_z VALUES (3, 'z');
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel VALUES (1, 'sad');
-INSERT INTO public.feel VALUES (2, 'ok');
 INSERT INTO public.feel VALUES (3, 'happy');
 
 
@@ -398,6 +396,8 @@ INSERT INTO public.feel_m VALUES ('unrelated');
 
 -- load via partition root public.feel
 
+INSERT INTO public.feel VALUES (1, 'sad');
+INSERT INTO public.feel VALUES (2, 'ok');
 
 
 --
@@ -415,8 +415,6 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle VALUES (1, 'sad', 'one');
-INSERT INTO public.shuffle VALUES (2, 'ok', 'two');
 INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 
@@ -426,6 +424,8 @@ INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 -- load via partition root public.shuffle
 
+INSERT INTO public.shuffle VALUES ('one', 'sad', 1);
+INSERT INTO public.shuffle VALUES ('two', 'ok', 2);
 
 
 --
@@ -434,7 +434,6 @@ INSERT INTO public.shuffle VALUES (3, 'happy', 'three');
 
 -- load via partition root public.spread
 
-INSERT INTO public.spread VALUES (1, 'sad');
 
 
 --
@@ -443,6 +442,7 @@ INSERT INTO public.spread VALUES (1, 'sad');
 
 -- load via partition root public.spread
 
+INSERT INTO public.spread VALUES (1, 'sad');
 
 
 --
@@ -451,8 +451,6 @@ INSERT INTO public.spread VALUES (1, 'sad');
 
 -- load via partition root public.swap
 
-INSERT INTO public.swap VALUES (1, 'sad', 'b1', 'a1');
-INSERT INTO public.swap VALUES (2, 'ok', 'b2', 'a2');
 INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3');
 
 
@@ -462,11 +460,13 @@ INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3');
 
 -- load via partition root public.swap
 
+INSERT INTO public.swap VALUES (1, 'sad', 'b1', 'a1');
+INSERT INTO public.swap VALUES (2, 'ok', 'b2', 'a2');
 
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict aBvj3fJoeclCH0821NKTlaegA32O1xD7PU0ycQoa7pbnPRAlNUmK8eRR3MrVxzO
+\unrestrict 388zqadUXw9pEMG8OV66crj4U9c4uVoiVmCFzUe3xDbJd3I0XTb7eKuaCH604uy
 

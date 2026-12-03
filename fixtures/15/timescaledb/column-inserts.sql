@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict LKDZO9bonqjYjTrLfuoyeaMwmcu8n5dbhnpdBbtkd7cqCFuVaQlBuCoIdPjf4Wg
+\restrict yQf1LyrVHyT1n9qFNjvpQ2lkpPNKcHsc5s7xHFOIixO9GKOX1PpKgV0sC8Bfuhd
 
 -- Dumped from database version 15.14 (Ubuntu 15.14-1.pgdg22.04+1)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -519,25 +519,25 @@ INSERT INTO _timescaledb_catalog.hypertable (id, schema_name, table_name, associ
 -- Data for Name: chunk; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: postgres
 --
 
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (4, 1, '_timescaledb_internal', '_hyper_1_4_chunk', NULL, false, 0, false, '2026-11-22 19:53:48.887881+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (8, 1, '_timescaledb_internal', '_hyper_1_8_chunk', NULL, false, 0, false, '2026-11-22 19:53:48.912523+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (9, 2, '_timescaledb_internal', '_hyper_2_9_chunk', NULL, false, 0, false, '2026-11-22 19:53:48.944827+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (10, 2, '_timescaledb_internal', '_hyper_2_10_chunk', NULL, false, 0, false, '2026-11-22 19:53:48.950956+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (11, 3, '_timescaledb_internal', '_hyper_3_11_chunk', NULL, false, 0, false, '2026-11-22 19:53:48.963983+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (12, 3, '_timescaledb_internal', '_hyper_3_12_chunk', NULL, false, 0, false, '2026-11-22 19:53:48.967195+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (13, 4, '_timescaledb_internal', 'compress_hyper_4_13_chunk', NULL, false, 0, false, '2026-11-22 19:53:48.980891+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (2, 1, '_timescaledb_internal', '_hyper_1_2_chunk', 13, false, 1, false, '2026-11-22 19:53:48.875654+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (14, 4, '_timescaledb_internal', 'compress_hyper_4_14_chunk', NULL, false, 0, false, '2026-11-22 19:53:48.992741+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (15, 4, '_timescaledb_internal', 'compress_hyper_4_15_chunk', NULL, false, 0, false, '2026-11-22 19:53:49.00467+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (6, 1, '_timescaledb_internal', '_hyper_1_6_chunk', 15, false, 1, false, '2026-11-22 19:53:48.90031+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (16, 4, '_timescaledb_internal', 'compress_hyper_4_16_chunk', NULL, false, 0, false, '2026-11-22 19:53:49.016554+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (3, 1, '_timescaledb_internal', '_hyper_1_3_chunk', 14, false, 9, false, '2026-11-22 19:53:48.881647+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (7, 1, '_timescaledb_internal', '_hyper_1_7_chunk', 16, false, 9, false, '2026-11-22 19:53:48.906345+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (17, 5, '_timescaledb_internal', '_hyper_5_17_chunk', NULL, false, 0, false, '2026-11-22 19:53:49.043832+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (18, 5, '_timescaledb_internal', '_hyper_5_18_chunk', NULL, false, 0, false, '2026-11-22 19:53:49.050055+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (19, 5, '_timescaledb_internal', '_hyper_5_19_chunk', NULL, false, 0, false, '2026-11-22 19:53:49.056179+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (21, 7, '_timescaledb_internal', 'compress_hyper_7_21_chunk', NULL, false, 0, false, '2026-11-22 19:53:49.147639+00');
-INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (20, 6, '_timescaledb_internal', '_hyper_6_20_chunk', 21, false, 1, false, '2026-11-22 19:53:49.138003+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (4, 1, '_timescaledb_internal', '_hyper_1_4_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.653033+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (8, 1, '_timescaledb_internal', '_hyper_1_8_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.677382+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (9, 2, '_timescaledb_internal', '_hyper_2_9_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.709531+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (10, 2, '_timescaledb_internal', '_hyper_2_10_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.715659+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (11, 3, '_timescaledb_internal', '_hyper_3_11_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.728683+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (12, 3, '_timescaledb_internal', '_hyper_3_12_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.731887+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (13, 4, '_timescaledb_internal', 'compress_hyper_4_13_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.745468+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (2, 1, '_timescaledb_internal', '_hyper_1_2_chunk', 13, false, 1, false, '2026-12-03 22:59:17.640566+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (14, 4, '_timescaledb_internal', 'compress_hyper_4_14_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.757554+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (15, 4, '_timescaledb_internal', 'compress_hyper_4_15_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.769594+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (6, 1, '_timescaledb_internal', '_hyper_1_6_chunk', 15, false, 1, false, '2026-12-03 22:59:17.665266+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (16, 4, '_timescaledb_internal', 'compress_hyper_4_16_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.781552+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (3, 1, '_timescaledb_internal', '_hyper_1_3_chunk', 14, false, 9, false, '2026-12-03 22:59:17.646774+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (7, 1, '_timescaledb_internal', '_hyper_1_7_chunk', 16, false, 9, false, '2026-12-03 22:59:17.671327+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (17, 5, '_timescaledb_internal', '_hyper_5_17_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.808876+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (18, 5, '_timescaledb_internal', '_hyper_5_18_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.812165+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (19, 5, '_timescaledb_internal', '_hyper_5_19_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.815249+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (21, 7, '_timescaledb_internal', 'compress_hyper_7_21_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.905655+00');
+INSERT INTO _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) VALUES (20, 6, '_timescaledb_internal', '_hyper_6_20_chunk', 21, false, 1, false, '2026-12-03 22:59:17.896031+00');
 
 
 --
@@ -721,9 +721,8 @@ INSERT INTO _timescaledb_catalog.continuous_aggs_watermark (mat_hypertable_id, w
 -- Data for Name: metadata; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: postgres
 --
 
-INSERT INTO _timescaledb_catalog.metadata (key, value, include_in_telemetry) VALUES ('install_timestamp', '2026-11-22 19:53:46.571899+00', true);
+INSERT INTO _timescaledb_catalog.metadata (key, value, include_in_telemetry) VALUES ('install_timestamp', '2026-12-03 22:59:15.902264+00', true);
 INSERT INTO _timescaledb_catalog.metadata (key, value, include_in_telemetry) VALUES ('timescaledb_version', '2.21.4', false);
-INSERT INTO _timescaledb_catalog.metadata (key, value, include_in_telemetry) VALUES ('exported_uuid', 'dc57a7c6-ed38-4b78-b2f5-66a4c718fcff', true);
 
 
 --
@@ -1478,5 +1477,5 @@ CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON public.metrics FOR EACH ROW EX
 -- PostgreSQL database dump complete
 --
 
-\unrestrict LKDZO9bonqjYjTrLfuoyeaMwmcu8n5dbhnpdBbtkd7cqCFuVaQlBuCoIdPjf4Wg
+\unrestrict yQf1LyrVHyT1n9qFNjvpQ2lkpPNKcHsc5s7xHFOIixO9GKOX1PpKgV0sC8Bfuhd
 

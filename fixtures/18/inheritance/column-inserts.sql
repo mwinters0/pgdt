@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict J3fBNhjpW1hlbNVbUGgKvlQtER9B27b4xe9KlFiG0r6nMj05DeJYtodDF12hDUS
+\restrict 0INZj74SAc12nCgBe6NvATdafgV4gE9biViS0hjMFfLANqRDYgHLRxCbDlfUBym
 
--- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
--- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
+-- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
+-- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -302,5 +302,5 @@ INSERT INTO public.reading_2021 (year, region, value) VALUES (2021, 'north', 4);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict J3fBNhjpW1hlbNVbUGgKvlQtER9B27b4xe9KlFiG0r6nMj05DeJYtodDF12hDUS
+\unrestrict 0INZj74SAc12nCgBe6NvATdafgV4gE9biViS0hjMFfLANqRDYgHLRxCbDlfUBym
 

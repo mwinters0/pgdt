@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict eReuUK470mYPweZOcDeTxA3WrynJp4ZWpAdP0mb41k1ALMoMFc9nQZTB8VwpjmW
+\restrict xEXEmg5eIh63G2ObwShG1KqBe9xPHiiDlRJ9kQL5CrJqDrnCsCBoYo1vmCA7idf
 
--- Dumped from database version 15.19 (Debian 15.19-1.pgdg13+2)
--- Dumped by pg_dump version 15.19 (Debian 15.19-1.pgdg13+2)
+-- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -388,9 +388,7 @@ COPY public.evt_z (id, region) FROM stdin;
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
-1	sad
 2	ok
-3	happy
 \.
 
 
@@ -410,6 +408,8 @@ unrelated
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
+1	sad
+3	happy
 \.
 
 
@@ -431,9 +431,7 @@ COPY public.hollow  FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (id, m, note) FROM stdin;
-1	sad	one
 2	ok	two
-3	happy	three
 \.
 
 
@@ -444,6 +442,8 @@ COPY public.shuffle (id, m, note) FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (note, m, id) FROM stdin;
+one	sad	1
+three	happy	3
 \.
 
 
@@ -454,7 +454,6 @@ COPY public.shuffle (note, m, id) FROM stdin;
 -- load via partition root public.spread
 
 COPY public.spread (id, m) FROM stdin;
-1	sad
 \.
 
 
@@ -465,6 +464,7 @@ COPY public.spread (id, m) FROM stdin;
 -- load via partition root public.spread
 
 COPY public.spread (id, m) FROM stdin;
+1	sad
 \.
 
 
@@ -475,9 +475,7 @@ COPY public.spread (id, m) FROM stdin;
 -- load via partition root public.swap
 
 COPY public.swap (id, m, b, a) FROM stdin;
-1	sad	b1	a1
 2	ok	b2	a2
-3	happy	b3	a3
 \.
 
 
@@ -488,6 +486,8 @@ COPY public.swap (id, m, b, a) FROM stdin;
 -- load via partition root public.swap
 
 COPY public.swap (id, m, b, a) FROM stdin;
+1	sad	b1	a1
+3	happy	b3	a3
 \.
 
 
@@ -495,5 +495,5 @@ COPY public.swap (id, m, b, a) FROM stdin;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict eReuUK470mYPweZOcDeTxA3WrynJp4ZWpAdP0mb41k1ALMoMFc9nQZTB8VwpjmW
+\unrestrict xEXEmg5eIh63G2ObwShG1KqBe9xPHiiDlRJ9kQL5CrJqDrnCsCBoYo1vmCA7idf
 
