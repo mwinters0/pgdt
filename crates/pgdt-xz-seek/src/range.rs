@@ -33,9 +33,8 @@
 //!
 //! * **A short return means the range ended, and means nothing else.** It never
 //!   means a block boundary, a slot boundary or a short read from the source —
-//!   the same fill-or-EOF rule [`Reader::read_at`](crate::Reader::read_at) ships,
-//!   and for the same reason: a caller's loop that treats a short read as
-//!   survivable would otherwise spin.
+//!   the same fill-or-EOF rule [`Reader::read_at`](crate::Reader::read_at) ships
+//!   (`docs/design/decisions.md`, "D238").
 //! * **Every delivered byte was verified first.** A block is decoded whole and
 //!   its check compared before any of its bytes leave the slot, so *"the bytes
 //!   you have may fail their check two calls from now"* — true of the seeking
@@ -107,10 +106,12 @@ pub struct RangeRead<S: CompressedSource> {
     /// What the slot is sized to: the largest block *this range covers*, not the
     /// largest in the file.
     slot_len: usize,
-    /// The compressed window the one-worker path fetches each block into,
-    /// reused across blocks. Empty until the first block is actually fetched,
-    /// and never allocated at all above one worker, where the fetch stage
-    /// allocates its own.
+    /// The compressed window the one-worker path fetches each block into, one
+    /// at a time: a fetch hands it back truncated to that block's extent, so it
+    /// is re-allocated at `window_len` after any block shorter than the range's
+    /// largest. Empty until the first block is actually fetched, and never
+    /// allocated at all above one worker, where the fetch stage allocates its
+    /// own.
     window: Vec<u8>,
     /// What the window is sized to: the plan's `compressed_window_bytes()`,
     /// which is the largest block this range covers, measured whole.
@@ -130,15 +131,8 @@ pub struct RangeRead<S: CompressedSource> {
     /// calling thread fetches and decodes at the delivery head — and also what
     /// a machine that would not start a thread falls back to.
     pool: Option<Pool>,
-    /// Set once a call returned an error, which ends the range.
-    ///
-    /// Retrying is not what this replaces: a damaged block stays damaged, and
-    /// above one worker the fetch stage has already stopped at the fault. What
-    /// the flag buys is the *answer* — without it the pooled path's second call
-    /// waits on threads that have exited and reports `Pool::lost`, an `Io`
-    /// error blaming the caller's source for a damaged file. The bar that
-    /// the contract may not move with the worker count is why the serial path
-    /// adopts it too. See `docs/design/decisions.md`, "D238".
+    /// Set once a call returned an error, which ends the range, on both paths.
+    /// See `docs/design/decisions.md`, "D238".
     ///
     /// [`RangeRead::failed`] is this field, published: a spent handle and a
     /// delivered one both read zero, so nothing else distinguishes them.
@@ -268,7 +262,8 @@ impl<S: CompressedSource> RangeRead<S> {
     /// arrives *here*, before any of that block's bytes are returned, because a
     /// block is decoded whole and checked before it is delivered.
     ///
-    /// The error names the damaged block by its uncompressed range, so a caller
+    /// A damaged block's error names it by its uncompressed range, and any
+    /// other error the compressed offset it was found at; either way a caller
     /// resuming knows exactly which bytes it has: everything an earlier call
     /// returned. Bytes this call wrote into `buf` before the fault are not
     /// reported and must not be used — a short count would be indistinguishable
@@ -327,9 +322,10 @@ impl<S: CompressedSource> RangeRead<S> {
     /// does**, through the same [`BlockTask::fetch_window`], so the read has one
     /// fetch policy at every worker count and two scheduling policies. What
     /// differs is the buffer: the fetcher allocates one per block because
-    /// `workers + 2` circulate, and here there is exactly one, reused, sized off
-    /// the plan's `compressed_window_bytes()` the way the slot is sized off its
-    /// `decoded_slot_bytes()`.
+    /// `workers + 2` circulate, and here there is exactly one at a time, sized
+    /// off the plan's `compressed_window_bytes()` the way the slot is sized off
+    /// its `decoded_slot_bytes()` and re-allocated whenever the last fetch left
+    /// it shorter than that.
     fn decode_here(&mut self) -> Result<bool> {
         // A block that ends at or before the delivery head has nothing to give.
         // Only a zero-length block can be one — `SeekTable::validate` admits
@@ -382,11 +378,8 @@ impl<S: CompressedSource> RangeRead<S> {
 
     /// The pooled path: take the next block **in order** from the workers.
     ///
-    /// **The spent slot goes back to the free list before the wait, not after.**
-    /// The head has no further use for its contents once it is about to replace
-    /// them, and with exactly N slots a head that held one across the wait would
-    /// leave the pool N − 1 to circulate for most of the read — N workers
-    /// delivering N − 1 workers' throughput.
+    /// **The spent slot goes back to the free list before the wait, not after**
+    /// (`docs/design/decisions.md`, "D256").
     ///
     /// **The order is load-bearing and its soundness is not local.** For the
     /// length of the wait `self.slot` is empty while `self.held` still names the
@@ -471,9 +464,10 @@ mod tests {
 
     /// The plan parameters these tests read under.
     ///
-    /// Neither number binds — four workers over 256 blocks with no byte budget —
-    /// so what is asserted here is the delivery and never the clamp. The
-    /// arithmetic that clamps is `src/plan.rs`, which needs no fixture.
+    /// No byte budget, so the budget never binds, and four workers — fewer than
+    /// `many-blocks.xz`'s sixteen blocks — so the only clamp is a range's own
+    /// block count. The budget arithmetic is `src/plan.rs`, which needs no
+    /// fixture.
     fn bulk() -> crate::Bulk {
         crate::Bulk::new(4, u64::MAX)
     }
@@ -569,13 +563,10 @@ mod tests {
 
     /// The delivery head leaves every slot to the pool while it waits.
     ///
-    /// **This is what a worker count buys, asserted as state rather than as a
-    /// rate.** The pool circulates exactly N slots, so a head that held its
-    /// spent one across the wait would leave N − 1 for the workers and N workers
-    /// would deliver N − 1 workers' throughput — which every byte property the
-    /// pool passes is green under, and always would be. `slots_while_waiting`
-    /// is the minimum over every wait of what the head left behind, so the
-    /// answer is N or it is not, with no scheduling in it.
+    /// **Asserted as state rather than as a rate**
+    /// (`docs/design/decisions.md`, "D256"). `slots_while_waiting` is the
+    /// minimum over every wait of what the head left behind, so the answer is N
+    /// or it is not, with no scheduling in it.
     ///
     /// The fixture is the 256-block one: the stash is bounded by the slot count,
     /// so over that many blocks the head goes to the decoders hundreds of times

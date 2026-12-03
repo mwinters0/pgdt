@@ -24,18 +24,18 @@
 //! the oracle should referee, added here, is silently outside it. The two tests
 //! that hold the line are this crate's
 //! `each_axis_varies_one_parameter_against_the_hub` and the walk invariant's
-//! refusal to put a many-stream file in the differential corpus —
-//! `docs/design/decisions.md`, "D274".
+//! refusal to put a file of `tests/walk.rs`'s stream counts in the differential
+//! corpus — `docs/design/decisions.md`, "D274".
 //!
 //! The shape the differential corpus cannot supply is why this module exists at
-//! all: [`crate::synth`] makes roughly a third of its bytes incompressible and
+//! all: [`crate::synth`] makes roughly a quarter of its bytes incompressible and
 //! so is bounded at about 3:1, where the corpus that motivated this crate sits
 //! near 19x. Both ends are here, differing in nothing but `mix`'s noise
 //! fraction.
 //!
-//! # Two axes, and what each one holds still
+//! # Three axes, and what each one holds still
 //!
-//! `BENCH_FIXTURES` is not a list of interesting files; it is two experiments
+//! `BENCH_FIXTURES` is not a list of interesting files; it is three experiments
 //! sharing a hub. `ratio-19.xz` is that hub — 24 MiB blocks, an 8 MiB
 //! dictionary, CRC64, 19.5x — and **every other file differs from it in exactly
 //! one declared parameter**.
@@ -113,7 +113,8 @@ pub fn bench_fingerprint() -> u64 {
 /// designed away.
 const POOL_BYTES: usize = 1 << 21;
 
-/// One paragraph's length, in bytes. The pool holds [`POOL_BYTES`] of them.
+/// One paragraph's length, in bytes. The pool holds [`POOL_BYTES`] of text in
+/// pieces this long.
 const PARAGRAPH: usize = 2048;
 
 /// The alternation period: each cycle emits `noise_permille` parts noise and
@@ -127,7 +128,7 @@ const CYCLE: usize = 8192;
 /// from a fixed pool, which is what gives the file long-range redundancy an
 /// 8 MiB dictionary can find. The two components are additive in compressed
 /// size, so the ratio is a smooth, monotone function of the knob: over 24 MiB
-/// blocks it runs from 55x at zero, through 19.5x at 33, to 3.0x at 310.
+/// blocks, [`BENCH_FIXTURES`] declares 19.5x at 33 and 3.0x at 310.
 ///
 /// **The ratio is not a function of `noise_permille` alone.** A block starts
 /// with an empty dictionary, so the same content reaches 6.4x in 1 MiB blocks
@@ -198,8 +199,7 @@ fn paragraph_pool(seed: u64) -> Vec<Vec<u8>> {
 /// One size for all of them, so that a ratio between two arms is never also a
 /// ratio between two workloads. The corpus is sized in the hundreds of MiB
 /// against a 16 GiB `/dev/shm`, and only the compressed files are staged — the
-/// uncompressed bytes exist inside `xz` and inside the bench, never on disk, so
-/// the whole staged corpus is about 190 MB.
+/// uncompressed bytes exist inside `xz` and inside the bench, never on disk.
 pub const BENCH_UNCOMPRESSED: usize = 256 << 20;
 
 /// The dictionary every bench fixture declares.
@@ -253,7 +253,7 @@ pub struct BenchFixture {
 /// becoming a figure about a shape nobody declared.
 pub const RATIO_TOLERANCE: f64 = 0.10;
 
-/// The bench corpus: eight files on two axes through one hub. The module docs
+/// The bench corpus: eight files on three axes through one hub. The module docs
 /// say what each axis holds still and why.
 pub const BENCH_FIXTURES: &[BenchFixture] = &[
     BenchFixture {
@@ -515,7 +515,7 @@ mod tests {
         assert_eq!(names.len(), before);
     }
 
-    /// Every arm varies exactly one parameter against the hub, which is the
+    /// Every arm varies at most one parameter against the hub, which is the
     /// property the module docs claim and the table can silently lose to an
     /// edit. It is also what the block-size axis buys by letting its ratio
     /// move: content identity is checkable here, and equal decode cost per byte

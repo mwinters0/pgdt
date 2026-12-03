@@ -60,8 +60,9 @@ const DELTAS: usize = 3;
 /// **process-wide** figure: a sibling test allocating between the two samples
 /// lands in the difference and is indistinguishable from a decoder that grew.
 /// Cargo already runs one test binary at a time, so serialising this file is the
-/// whole of what the measurement needs. The other tests here take the lock too —
-/// a lock only the measurement holds would serialise nothing.
+/// whole of what the measurement needs. The other tests here take the lock too,
+/// `decoder_bytes_is_the_footprint_less_the_chunk` excepted — a lock only the
+/// measurement holds would serialise nothing.
 static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The guard, with a poisoned lock treated as held rather than as a failure:

@@ -1,16 +1,16 @@
 //! The block-payload seam: a filter chain and a payload in, uncompressed bytes
 //! out.
 //!
-//! **It carries no container knowledge**, which is the whole of what makes it a
-//! seam — see `docs/design/decisions.md`, "D228". It
-//! knows nothing of block headers, checks, block padding, the index or a file
-//! offset, so nothing it returns can name one: [`SeamError`] says *what* went
-//! wrong and [`crate::decode`] says *where*.
+//! **Its interface carries no container knowledge**, which is the whole of what
+//! makes it a seam — see `docs/design/decisions.md`, "D228". [`PayloadDecoder`]'s
+//! signatures and [`SeamError`] name no block header, check, block padding,
+//! index or file offset, so nothing it returns can name one: [`SeamError`] says
+//! *what* went wrong and [`crate::decode`] says *where*. Behind that interface
+//! the `xz4rust` arm writes container bytes of its own, described below.
 //!
 //! What it *is* told is how big the block is — [`PayloadDecoder::new`] takes the
-//! payload's length and the block's uncompressed length — because that is the
-//! least a backend that decodes *streams* needs in order to find a *block's*
-//! end. See `docs/design/decisions.md`, "D228".
+//! payload's length and the block's uncompressed length; see
+//! `docs/design/decisions.md`, "D228".
 //!
 //! `liblzma` fits it natively and ignores both sizes.
 //! `Stream::new_raw_decoder` over a chain built from
@@ -30,13 +30,10 @@
 //!
 //! # Buildability is declared here, and nowhere else
 //!
-//! "This crate cannot build that filter" is a statement about a **backend**, so
-//! it is made at the seam. The block header parse walks a chain without needing
-//! to recognise a single id — each filter's property length is an explicit
-//! variable-length integer — and recognises one only to derive LZMA2's
-//! dictionary size and to validate a property field's length, both of which are
-//! the format's business rather than a backend's. See
-//! `docs/design/decisions.md`, "D228".
+//! Which filter ids a backend builds is declared here
+//! (`docs/design/decisions.md`, "D228"); the block header parse recognises an
+//! id only to derive LZMA2's dictionary size and to validate a property field's
+//! length.
 //!
 //! Both arms answer the same set, and the `xz4rust` arm checks it **before** it
 //! emits a header rather than letting the decoder discover an unknown id while
@@ -127,8 +124,10 @@ impl PayloadDecoder {
     /// `filters` is in header order, which is filter-*input* order: the last
     /// element is the one that produced the compressed bytes. Each filter's
     /// properties go in **verbatim**, exactly as the header carried them —
-    /// nothing here interprets them, which is why both arms can be handed the
-    /// same [`Filter`] list.
+    /// neither arm decodes them into options of its own, which is why both can
+    /// be handed the same [`Filter`] list. The one byte read here is LZMA2's,
+    /// which the `xz4rust` arm sizes its dictionary from through
+    /// [`crate::block::lzma2_dict_size`].
     ///
     /// `payload_size` is the Compressed Data field's length and
     /// `uncompressed_size` the block's output length, both from the index. The
@@ -166,7 +165,8 @@ impl PayloadDecoder {
     /// Neither slice has to be sized to anything: the payload is offered in
     /// whatever chunks the caller has read, and `output` may legitimately be
     /// empty when the caller is checking whether the block ends without wanting
-    /// bytes. An empty `input` means the payload is spent.
+    /// bytes. An empty `input` is what the caller offers once the payload is
+    /// spent; offered while payload bytes remain, it makes no progress.
     pub(crate) fn decode(
         &mut self,
         input: &[u8],
@@ -266,11 +266,8 @@ impl Liblzma {
 
 /// The stream flags of the synthesized stream: reserved zero, `check=None`.
 ///
-/// `check=None` is what makes the construction cheap and keeps verification
-/// honest — there is no check field to fabricate, and integrity stays in
-/// [`crate::check`] under both backends rather than being computed twice under
-/// one of them. It is also what makes `xz4rust`'s own check code dead, which is
-/// why the crate is configured with `crc64` and `sha256` off.
+/// `check=None`, so integrity stays in [`crate::check`] under both backends and
+/// `xz4rust`'s own check code is dead — `docs/design/decisions.md`, "D230".
 #[cfg(feature = "xz4rust")]
 const STREAM_FLAGS: [u8; 2] = [0x00, 0x00];
 
@@ -278,14 +275,11 @@ const STREAM_FLAGS: [u8; 2] = [0x00, 0x00];
 //
 // **Compiled only under `--cfg pgdt_xz_seek_decoder_reuse`, which no Cargo feature
 // can turn on.** It exists so that the figure (`docs/design/measurements.md`,
-// `xzseek-decoder-reuse`) has a second arm to measure the shipped one against;
-// the seam builds a decoder per block and that is not in question here. See
+// `xzseek-decoder-reuse`) has a second arm to measure the shipped one against —
 // `docs/design/decisions.md`, "D232".
 //
-// A *spare* rather than a shared decoder, because two `Xz4rust` arms can be
-// alive on one thread — a long-lived reader and a second one over the same
-// source — so each has to own its decoder exclusively while it runs. The slot
-// holds whichever finished last.
+// A *spare* rather than a shared decoder: each `Xz4rust` arm owns its decoder
+// exclusively while it runs, and the slot holds whichever finished last.
 #[cfg(all(feature = "xz4rust", pgdt_xz_seek_decoder_reuse))]
 thread_local! {
     /// The slot itself. See the comment above it.
@@ -298,10 +292,10 @@ thread_local! {
 ///
 /// `XzDecoder::reset` keeps the dictionary buffer and `alloc_dict` returns
 /// early when the buffer in hand is big enough (`xz-invariants.md`, XZ19), so a
-/// reused decoder asks the allocator for nothing. What that skips is a `calloc`
-/// of the dictionary — an 8 MiB memset on the koji shapes, and not a page fault,
-/// because nothing is unmapped between blocks. It is the whole of what
-/// (`docs/design/measurements.md`, `xzseek-decoder-reuse`) prices.
+/// reused decoder asks the allocator for nothing. Without reuse the dictionary
+/// — 8 MiB on the koji shapes — is freed and re-allocated each block; what that
+/// costs is the allocator's, and it is what (`docs/design/measurements.md`,
+/// `xzseek-decoder-reuse`) prices.
 #[cfg(all(feature = "xz4rust", pgdt_xz_seek_decoder_reuse))]
 // xz: XZ14 — constructing an `xz4rust` decoder takes 32–40 KB of stack under
 // `no_unsafe`
@@ -403,12 +397,9 @@ impl Xz4rust {
     /// header through it.
     ///
     /// **Parsing eagerly is what keeps `new` fallible**, which is the seam's
-    /// contract: `xz4rust` learns a chain only by parsing a header, so an arm
-    /// that deferred would have to move [`SeamError::UnsupportedFilter`] and
-    /// [`SeamError::UnusableChain`] to the first `decode` call — changing the
-    /// seam to suit one crate. It also satisfies `NeedsLargerInputBuffer` by
-    /// construction: the structural bytes are offered contiguously and are never
-    /// split across a caller's chunk.
+    /// contract — `docs/design/decisions.md`, "D231". It also satisfies
+    /// `NeedsLargerInputBuffer` by construction: the structural bytes are
+    /// offered contiguously and are never split across a caller's chunk.
     // xz: XZ14 — constructing an `xz4rust` decoder takes 32–40 KB of stack under
     // `no_unsafe`
     fn new(
@@ -492,8 +483,9 @@ impl Xz4rust {
 
     /// Push the stream header and block header, which produce no output.
     ///
-    /// A failure here is the chain's — those are the only bytes in the prefix
-    /// the file supplied — so it goes through the ordinary mapping rather than
+    /// The chain is the only thing in the prefix the file supplied, so a
+    /// failure goes through [`seam_error`] in [`Phase::Chain`]: a variant that
+    /// can be the file's is the chain's, and one that can only be ours is still
     /// the bug class.
     fn push_prefix(&mut self, prefix: &[u8]) -> Result<(), SeamError> {
         let mut at = 0;
@@ -569,14 +561,12 @@ impl Xz4rust {
     /// `complete` is therefore recomputed as the drain goes, since the bytes
     /// this call is releasing are what finish the block.
     ///
-    /// **The discriminator is positional and it is total**, which is why short
-    /// of it the variant is not consulted at all. A payload that never
-    /// terminates leaves the decoder still counting the trailer's bytes as
-    /// block body, so it answers `MoreDataInBlockBodyThanHeaderIndicated` — a
-    /// variant [`fault`] calls ours, because in the payload phase only a broken
-    /// clamp reaches it. Routing this branch through [`seam_error`] would let
-    /// that classification override the position and fire the assertion on a
-    /// corrupt file, which is the failure the discriminator exists to prevent.
+    /// **The discriminator is positional and it is total**, so short of it the
+    /// variant is not consulted at all — `docs/design/decisions.md`, "D234". A
+    /// payload that never terminates leaves the decoder still counting the
+    /// trailer's bytes as block body, so it answers
+    /// `MoreDataInBlockBodyThanHeaderIndicated` — a variant [`fault`] calls
+    /// ours, because in the payload phase only a broken clamp reaches it.
     ///
     /// The no-progress branch is where the two states the position alone cannot
     /// separate are told apart: a block still owing bytes with the output spent
@@ -715,12 +705,12 @@ fn trailer(unpadded_size: u64, uncompressed_size: u64) -> Vec<u8> {
 /// Where in the synthesized stream a failure arrived.
 ///
 /// **The variant alone does not say whose bytes are at fault, and this is what
-/// resolves it.** One `xz4rust` decoder parses both the block header this crate
-/// wrote and the payload the file supplied, and the variants that *read* as
-/// chain faults are raised from the payload: the whole `LzmaProperties*` family
-/// comes from inside an LZMA2 chunk header, while the block header's own
-/// properties check raises `UnsupportedLzmaProperties`. So the arm records which
-/// bytes it is offering rather than trying to read that off the error.
+/// resolves it** — `docs/design/decisions.md`, "D234". One `xz4rust` decoder
+/// parses both the block header this crate wrote and the payload the file
+/// supplied, and the variants that *read* as chain faults are raised from the
+/// payload: the whole `LzmaProperties*` family comes from inside an LZMA2 chunk
+/// header, while the block header's own properties check raises
+/// `UnsupportedLzmaProperties`.
 #[cfg(feature = "xz4rust")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -750,8 +740,8 @@ enum Fault {
     /// refuses them is refusing us; so is a decoder-state or check-type
     /// complaint, since the synthesized stream declares `check=None` and is
     /// never reset mid-block; and so is a complaint that the block body
-    /// overruns the sizes that header declared, which only a broken clamp in
-    /// [`crate::decode`] can produce.
+    /// overruns the sizes that header declared, which in the payload phase only
+    /// a broken clamp in [`crate::decode`] can produce.
     Ours,
 }
 
@@ -804,13 +794,15 @@ fn fault(e: &xz4rust::XzError) -> Fault {
         | X::LzmaDictionaryResetExcepted
         | X::LessDataInBlockBodyThanHeaderIndicated => Fault::Theirs,
 
-        // **`MoreDataInBlockBodyThanHeaderIndicated` is ours, not the file's**,
-        // and it is the one member of this list no input can reach.
-        // `xz4rust` raises it when the decoder consumes more compressed bytes,
-        // or produces more uncompressed ones, than the synthesized header
-        // declared — and [`crate::decode`] clamps both before the seam is
-        // offered anything, so a file cannot provoke it. If it arrives, one of
-        // those clamps has broken. Its reachable sibling above stays theirs.
+        // **`MoreDataInBlockBodyThanHeaderIndicated` is ours, not the file's,
+        // in the payload phase.** `xz4rust` raises it when the decoder consumes
+        // more compressed bytes, or produces more uncompressed ones, than the
+        // synthesized header declared — and [`crate::decode`] clamps both
+        // before the seam is offered anything, so there a file cannot provoke
+        // it, and if it arrives one of those clamps has broken. A payload that
+        // never terminates does raise it during the trailer push, which is why
+        // `push_trailer` short of its discriminator never consults this map.
+        // Its sibling above stays theirs.
         X::MoreDataInBlockBodyThanHeaderIndicated
         | X::NeedsReset
         | X::NeedsLargerInputBuffer
@@ -848,14 +840,14 @@ fn fault(e: &xz4rust::XzError) -> Fault {
 /// an encoder this crate owns will actually be found, and a plain
 /// [`SeamError::Data`] in a release build: a released binary handed a hostile
 /// file must not abort on a decoder's error variant, and one wrong error name is
-/// the smaller failure. It is not a taxonomy variant of its own either — that
-/// would spend an entry on a case that is a bug by construction.
+/// the smaller failure. It is not a taxonomy variant of its own either —
+/// `docs/design/decisions.md`, "D245".
 #[cfg(feature = "xz4rust")]
 #[allow(clippy::assertions_on_constants)]
 fn our_bug(e: &xz4rust::XzError) -> SeamError {
     debug_assert!(
         false,
-        "xz4rust refused bytes xz-seek wrote, or returned a variant \
+        "xz4rust refused bytes pgdt-xz-seek wrote, or returned a variant \
          src/backend/seam.rs does not map: {e}"
     );
     SeamError::Data
@@ -1131,16 +1123,19 @@ mod tests {
         assert_eq!((r.input_consumed(), r.output_produced()), (0, 0));
     }
 
-    /// **`MoreDataInBlockBodyThanHeaderIndicated` is unreachable from a file**,
-    /// which is what puts it in [`Fault::Ours`].
+    /// **`MoreDataInBlockBodyThanHeaderIndicated` is unreachable from a file
+    /// in the payload phase**, which is what puts it in [`Fault::Ours`].
     ///
     /// The variant fires on `block.compressed > header.compressed ||
     /// block.uncompressed > header.uncompressed`, and the synthesized header's
     /// two sizes are the index's. [`crate::decode`] clamps the seam against both
     /// before it is offered anything — `room` caps the output at
     /// `uncompressed_size - out_written`, and `fill`'s `input.truncate` means no
-    /// byte past `payload_size` is ever passed in — so no file provokes it, and a
-    /// decoder that raises it has caught one of those clamps breaking.
+    /// byte past `payload_size` is ever passed in — so no file provokes it there,
+    /// and a decoder that raises it there has caught one of those clamps
+    /// breaking. A starved payload does raise it once the trailer is pushed,
+    /// where [`Xz4rust::push_trailer`]'s positional discriminator keeps it from
+    /// [`fault`].
     ///
     /// This drives a real block's payload against a header that undercuts each
     /// size in turn, which is what a broken clamp looks like from the decoder's

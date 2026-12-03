@@ -2,9 +2,8 @@
 //! public fields, and the three cases for a sidecar that is already there.
 //! `docs/design/decisions.md`, "D262".
 //!
-//! This crate does **not** declare `pgdt-xz-seek`'s `features = ["serde"]`:
-//! that serde form is `pgdt`'s cache's, and this envelope's shape is the
-//! tool's own — so this module mirrors [`SeekTable`],
+//! This crate does **not** declare `pgdt-xz-seek`'s `features = ["serde"]`
+//! (D262), so this module mirrors [`SeekTable`],
 //! [`StreamEntry`],
 //! [`BlockEntry`] and [`Check`] field for
 //! field in its own `Dto` types, which is what

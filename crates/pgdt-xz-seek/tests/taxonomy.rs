@@ -400,10 +400,11 @@ fn a_source_failure_is_never_reported_as_corruption() {
 /// thirteen — would simply be false in one of the two builds.
 ///
 /// **The set is asserted once per compiled backend**, and whole each time.
-/// Twelve of the thirteen producers run through a `Reader`, so a set gathered
-/// under one backend says nothing about the other's — and the failure the axis is here to
-/// catch is precisely a variant that has a producer under one arm and none under
-/// the other, which a union over both arms would hide.
+/// Ten of the thirteen producers run through a `Reader` built with that
+/// backend, so a set gathered under one backend says nothing about the other's
+/// — and the failure the axis is here to catch is precisely a variant that has
+/// a producer under one arm and none under the other, which a union over both
+/// arms would hide.
 #[test]
 fn every_variant_of_the_taxonomy_this_build_can_reach_has_a_producer() {
     for backend in compiled_backends() {

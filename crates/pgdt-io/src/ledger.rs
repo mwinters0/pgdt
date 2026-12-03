@@ -26,7 +26,9 @@
 //! a draw whose charge passes the ledger's [`Floor`] — what the allowance
 //! leaves one reader, whatever the worker count — fails at once, wherever
 //! the line lies in the file, since one reader could not hold it whatever
-//! waited or gave its room up (`docs/design/decisions.md`, "D161").
+//! waited or gave its room up (`docs/design/decisions.md`, "D161"); a holder
+//! asked to give its draw up is told [`Admission::GiveUp`] first, and refused
+//! as it draws anew.
 //!
 //! **Lines and statistics past the room park the latest readers**
 //! ([`Holder::park`]): the readers later in the file than the earliest line
@@ -340,8 +342,8 @@ impl Holder {
     /// "D157") — once the readers later in the file it asks to park have,
     /// or have left (`docs/design/decisions.md`, "D163"). **A charge past
     /// the ledger's [`Floor`] is refused** at once, wherever its line lies,
-    /// what it held returned
-    /// (`docs/design/decisions.md`, "D161").
+    /// what it held returned, unless its holder was asked to give its draw
+    /// up, which it is told first (`docs/design/decisions.md`, "D161").
     ///
     /// **A charge is never zero**, so no draw admitted leaves a line holding
     /// nothing, which [`Ledger::draw_statistics`] would read as the earliest

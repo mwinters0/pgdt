@@ -74,14 +74,15 @@ reserve and margin, tying cut tests to them; a `resolve` input stating a budget.
 Code: `arrangement.rs`. Evidence: `reserve`.
 
 ### D157 A run's held lines draw from one ledger its arrangement carves, waiting in file order
-`Arrangement::resolve` carves one `Ledger` under a found allowance: the margin's ceiling less the budget and what others
-drew, a read's longest line off the ceiling; else no limit. Statistics draw first, opened at `held`. A line waits behind
-earlier waiters; the earliest unadmitted, or statistics past the room, ask later holders to give up, latest first. Why:
-the leftmost line progresses, a suspended holder keeps its buffer, statistics never hang on a line. Alone, the earliest
-passes the room, never asked, up to the floor (D161), once later readers park (D163). Rejected: dropping a waiter's
-buffer; giving up on every wait; a bound per worker; the cap, lending the margin; a fixed split; first come; `held` off
-the room, a back-fill billed twice; an uncarved estimate's room unmargined, past halving; waking only the next waiter,
-the admission test keeping file order, not the wake. Code: `ledger.rs`. Evidence: `ledger/tests.rs`.
+`Arrangement::resolve` carves one `Ledger` under a found allowance: the margin's ceiling less the budget, what others
+drew and what the allocator keeps (D165), a read's longest line off the ceiling; else no limit. Statistics draw first,
+opened at `held`. A line waits behind earlier waiters; the earliest unadmitted, or statistics past the room, ask later
+holders to give up, latest first. Why: the leftmost line progresses, a suspended holder keeps its buffer, statistics
+never hang on a line. Alone, the earliest passes the room, never asked, up to the floor (D161), once later readers park
+(D163). Rejected: dropping a waiter's buffer; giving up on every wait; a bound per worker; the cap, lending the margin;
+a fixed split; first come; `held` off the room, a back-fill billed twice; an uncarved estimate's room unmargined, past
+halving; waking only the next waiter, the admission test keeping file order, not the wake. Code: `ledger.rs`. Evidence:
+`ledger/tests.rs`.
 
 ### D160 A read over mapped blocks carves its longest line at its query's factor, then plans under that arrangement
 `Table::line_charge` answers the longest line of the blocks the read holds rows of, at its query's factor, zero where a
@@ -96,13 +97,13 @@ path. Code: `line_charge`, `ScanBudget::draw`. Evidence: `tests/ledger.rs`, `bud
 
 ### D161 A line one reader cannot hold is refused at the floor, whatever the count, a mapped read before its first byte
 `Arrangement::resolve` gives a limited ledger a `Floor`: the cap, or the margin's ceiling where higher, less what others
-drew and one reader's budget, never under the room, less the statistics and other scans' line charges carved beside it,
-an estimate's too. A draw past it is refused wherever its line lies (`LineOutgrowsMemory`, naming those), and
-`TablePartitions::new` holds the longest line against it. Why: parked down to one reader, that is all a line can have,
-at any `--jobs`; a holding ignored is an OOM kill. Rejected: the room at the resolved count; a pool's grant, which may
-pass the allowance; all a parse's statistics may hold; their yielding to a line, or their draw, by timing; the
-cap alone, refusing a line the ledger lends; refusing only the earliest. Code: `one_reader_leaves`. Evidence:
-`arrangement/tests.rs`, `tests/ledger.rs`.
+drew, one reader's budget and what the allocator keeps, never under the room, less the statistics and other scans' line
+charges carved beside it, an estimate's too. A draw past it is refused wherever its line lies (`LineOutgrowsMemory`,
+naming those), and `TablePartitions::new` holds the longest line against it. Why: parked down to one reader, that is all
+a line can have, at any `--jobs`; a holding ignored is an OOM kill. Rejected: the room at the resolved count; a pool's
+grant, which may pass the allowance; all a parse's statistics may hold; their yielding to a line, or their draw, by
+timing; the cap alone, refusing a line the ledger lends; refusing only the earliest. Code: `one_reader_leaves`.
+Evidence: `arrangement/tests.rs`, `tests/ledger.rs`.
 
 ### D211 A memory refusal ends in the least allowance its own carve admits it at, and names where it came from
 `Ledger::refusal` names a run's rows apart from a line (`Holding`, D190's term) and ends in the least allowance of its

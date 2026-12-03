@@ -267,7 +267,7 @@ fn the_builder_s_memory_limit_refuses_a_dictionary_over_it() {
             .memlimit((64 << 20) - 1)
             .backend(backend)
             .open(File::open(&path).unwrap())
-            .expect("the walk reads no block header, so it is unaffected");
+            .expect("the walk compares no dictionary against the limit, so it is unaffected");
         let e = tight.read_at(0, &mut buf).unwrap_err();
         assert!(
             matches!(

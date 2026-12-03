@@ -17,7 +17,8 @@ pub(crate) const STREAM_SIZE_MIN: u64 = STREAM_HEADER_SIZE + INDEX_SIZE_MIN + ST
 
 /// `LZMA_VLI_BYTES_MAX`: seven bits a byte over 63 bits.
 const VLI_BYTES_MAX: usize = 9;
-/// The format's stated floor — a block is at least a header and a byte.
+/// The floor the format states for an index record's Unpadded Size, which is
+/// liblzma's `UNPADDED_SIZE_MIN` too: `xz-invariants.md`, XZ15.
 pub(crate) const UNPADDED_SIZE_MIN: u64 = 5;
 
 /// A little-endian 32-bit field: every structural CRC32, and the footer's

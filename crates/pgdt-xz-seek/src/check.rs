@@ -5,11 +5,7 @@
 //!
 //! `liblzma`'s raw decoder verifies nothing — it consumes a payload and knows
 //! nothing of what follows it (`xz-invariants.md`, XZ5) — so the check is ours
-//! either way. Computing it here is also what keeps `#![forbid(unsafe_code)]`
-//! true under both backends: `lzma_crc32`/`lzma_crc64` exist only as
-//! `unsafe extern` in `liblzma-sys`, SHA-256 is not bound at any level, and
-//! none of the three exists at all in an `xz4rust`-only build. See
-//! `docs/design/decisions.md`, "D269".
+//! under both backends: `docs/design/decisions.md`, "D269".
 //!
 //! # Two implementations, selected by `cfg` rather than by resolution
 //!
@@ -20,17 +16,14 @@
 //! three methods, so the selection is the single `use … as imp` below and
 //! nothing downstream of it carries a `cfg`.
 //!
-//! There is deliberately no `safe-checks` feature: the safe side has no
-//! optional dependency to switch on, and gating it on a feature would put it
-//! outside `cargo test --workspace`. Its `cfg` includes `test` instead, which
-//! is what keeps it inside the standing gate — see
+//! There is no `safe-checks` feature: the safe side's `cfg` includes `test`
+//! instead, which keeps it inside every `cargo test` — see
 //! `docs/design/decisions.md`, "D267".
 //!
-//! **[`crc32`] routes through the same swap**, because the claim being made is
-//! that `crc32fast` is *absent* from the unsafe-free build's graph, and the
-//! four structural CRC32s — the stream header's, each block header's, the
-//! index's and the footer's — are as much a use of that crate as the block
-//! check is. `walk.rs`, `block.rs` and `backend/seam.rs` all call it.
+//! **[`crc32`] routes through the same swap** (`docs/design/decisions.md`,
+//! "D269"): the four structural CRC32s — the stream header's, each block
+//! header's, the index's and the footer's — go through it, and `walk.rs`,
+//! `block.rs` and `backend/seam.rs` all call it.
 //!
 //! # How the value is stored
 //!
@@ -192,8 +185,8 @@ pub fn implementation() -> &'static str {
 /// The largest check this crate computes: SHA-256's thirty-two bytes.
 ///
 /// The format reserves ids whose check field is up to sixty-four bytes, but
-/// those are never computed — a stream carrying one is refused before any
-/// block in it is decoded.
+/// those are never computed — a stream carrying one is refused under
+/// [`Verify::Full`] and decoded unverified under the two weaker states.
 const DIGEST_MAX: usize = 32;
 
 /// A computed check value, in the byte order the file stores it in.

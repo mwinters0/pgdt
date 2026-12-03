@@ -23,11 +23,10 @@
 //! The size is a constructor argument, so the machine is the one layer that
 //! holds it: it never hands out a range past it, and a supply that stops short
 //! of the range it answers is the file being smaller than that number, which is
-//! [`Error::Truncated`] at the offset the bytes ran out. A driver therefore
-//! carries no bound of its own — [`Backfill`] holds no size at all — and the
-//! panic is left to the two faults that name no offset in a file: a supply
-//! beginning past the start of what was asked for, and a supply of a request
-//! this walk is not waiting for.
+//! [`Error::Truncated`] at the offset the bytes ran out. [`Backfill`] holds no
+//! size at all, and the panic is left to the two faults that name no offset in
+//! a file: a supply beginning past the start of what was asked for, and a
+//! supply of a request this walk is not waiting for.
 //! `docs/design/decisions.md`, "D219".
 //!
 //! # One read per stream, because of where a header sits
@@ -44,10 +43,10 @@
 //! free: the read that fetches stream N's 12-byte header also carries the 4 KiB
 //! below it, which is exactly stream N-1's tail. The walk is therefore one read
 //! per stream plus one for the file's own tail, against the naive two per
-//! stream — 31,151 reads rather than 62,301 on the real multistream corpus
-//! file, beside the magic read at offset 0 that precedes all of them.
+//! stream, beside the magic read at offset 0 that precedes all of them.
 //! An index larger than the window falls back to a read sized to the index,
-//! which is the same policy with a bigger `len`.
+//! which is the same policy with a bigger `len`, and costs that stream one
+//! read more.
 //!
 //! # The first block's header rides on the stream header's read
 //!
@@ -82,21 +81,15 @@
 //!   itself: a footer or index or header CRC32 that does not match, reserved
 //!   stream-flag bits, a header that is not where the index says the stream
 //!   starts, header flags that differ from the footer's copy. The format calls
-//!   these separate errors; the taxonomy deliberately does not, because a
-//!   caller acts on all of them identically — the file is damaged in its index
-//!   region — and the offset each carries says which one it was.
+//!   these separate errors; the taxonomy does not, and the offset each carries
+//!   says which one it was.
 //!
 //! `Error::NotXz` is decided *only* by the magic. Once past it, a walk failure
 //! is one of the other two, so a damaged file is never reported as "not xz".
 //!
 //! *Rejected: drawing the `Truncated`/`IndexInconsistent` line at the footer's
-//! CRC32 rather than at its magic* — `docs/design/decisions.md`, "D217". What
-//! settles it is that `liblzma` partitions the same failure the same way: the
-//! magic asks whether the structure is here, the CRC32 whether what is here is
-//! damaged, and a second backend goes behind this taxonomy. See
-//! `xz-invariants.md`, XZ11 — which also records that this line can never be
-//! settled differentially, since `xz --list` prints one string for every
-//! damaged fixture in the corpus.
+//! CRC32 rather than at its magic* — `docs/design/decisions.md`, "D217";
+//! `xz-invariants.md`, XZ11.
 //!
 //! # Only the tail of a file can be cut
 //!
@@ -525,16 +518,12 @@ impl Walk {
     /// Hand `request` out, unless it runs past the file.
     ///
     /// Every range the machine emits passes here, so the bound against the size
-    /// is written once. It sits here rather than in each driver because the size
-    /// is the machine's field: a driver checking it would be re-deriving, four
-    /// times over, a limit the layer holding the number can state.
+    /// is written once.
     ///
     /// **No file reaches it.** Every range descends from a boundary the parse
     /// has already placed inside the file, and the one that reaches *forward* is
-    /// bounded by [`first_block_header_extent`], so this is the machine keeping
-    /// a promise to its drivers rather than a path damage can take. Firing it is
-    /// therefore this crate's own arithmetic, which is why the assertion names
-    /// that and the release build still refuses the range:
+    /// bounded by [`first_block_header_extent`], so firing it is this crate's
+    /// own arithmetic, and the release build still refuses the range:
     /// `docs/design/decisions.md`, "D219".
     fn need(&mut self, request: Request) -> Result<Step> {
         debug_assert!(
@@ -654,7 +643,9 @@ struct Walked {
 
 /// Build a [`SeekTable`] by walking `source`'s stream footers backward.
 ///
-/// One read per stream and one for the file's tail; nothing is decoded.
+/// The magic read at offset 0, then one read per stream and one for the
+/// file's tail — fewer where streams share a window, and one more for each
+/// index larger than the window; nothing is decoded.
 /// The first block's header is *parsed* — it rides on the stream header's
 /// own read, which is what [`StreamEntry::first_block_dict_size`] is read
 /// out of — so no read is spent on one. This is what `Reader::new` does before
@@ -699,21 +690,13 @@ fn first_block_header_extent(records: &[(u64, u64)]) -> u64 {
 /// The dictionary the first block declares, from bytes the header request
 /// carried.
 ///
-/// **A header that does not parse is `None` rather than a failed walk.** The
-/// walk places blocks out of the *index*, and a damaged block header is not a
-/// fault in the index region: refusing the file here would make a stream's first
-/// damaged header cost a caller every other block in the file, where today it
-/// costs that block alone — `crate::decode` re-reads and re-parses the same
-/// header, so the fault is raised, with its offset, at the read that meets it.
-///
-/// **What it may not do is spell that absence as zero.** Zero is what a chain
-/// naming no LZMA2 filter declares, and a stream with no blocks has no header to
-/// read and a dictionary known to be zero all the same; both are `Some(0)`. The
-/// field is the per-stream proxy for every block of the stream, so a stream
-/// whose first header is damaged and whose second block declares a large
-/// dictionary is one the reader really does allocate for — `corrupt-block-header.xz`
-/// is that file — and charging it zero would understate it with nothing in the
-/// table able to say so.
+/// **A header that does not parse is `None` rather than a failed walk, and
+/// never zero**, which is what a chain naming no LZMA2 filter declares:
+/// `docs/design/decisions.md`, "D223". `crate::decode` re-reads and re-parses
+/// the same header, so the fault is raised, with its offset, at the read that
+/// meets it. A stream with no blocks has no header to read and a dictionary
+/// known to be zero, `Some(0)`. `corrupt-block-header.xz` is a file whose first
+/// header is damaged and whose second block declares a large dictionary.
 // xz: XZ12 — the dictionary is the header's LZMA2 property, the one `xz`
 // prints in its `filters` column
 // xz: XZ23 — the first block's dictionary is every block's in the stream,
@@ -754,9 +737,8 @@ fn stream_flags(flags: [u8; 2], at: u64) -> Result<Check> {
 
 /// The stream index: an indicator, a record count, the records, padding, CRC32.
 ///
-/// Parsed whole, out of the bytes the index request asked for. A cursor
-/// stepping forward through a window that refills backward was the alternative,
-/// and it would refill on nearly every record.
+/// Parsed whole, out of the bytes the index request asked for:
+/// `docs/design/decisions.md`, "D216".
 // xz: XZ15 — an unpadded size has a floor, which a record below is refused
 // against
 fn index(idx: &[u8], start: u64) -> Result<Vec<(u64, u64)>> {
@@ -800,8 +782,8 @@ fn assemble(size: u64, walked: Vec<Walked>) -> Result<SeekTable> {
     // peaks during the walk at several times the table KD208 prices, past a
     // cgroup the table alone fits. **(c) unowned**: the fix reserves each from
     // the index's record count, which the walk has read before it builds
-    // either, and drops a stream's records once its blocks are placed. Promoted
-    // by a walk of such a file under a memory limit.
+    // either, and stops holding every stream's records until `assemble` starts.
+    // Promoted by a walk of such a file under a memory limit.
     let mut blocks = Vec::new();
     let mut uncompressed_offset = 0u64;
 
@@ -1168,8 +1150,9 @@ mod tests {
             assert_eq!(b.unpadded_size, 100);
         }
 
-        // The magic, two tail reads and two sized index reads: still no more
-        // than one read a stream beyond the ones the window cannot avoid.
+        // Six: the magic, the file's tail, and per stream an index read sized
+        // to it and a header read — one read a stream beyond the window's, for
+        // the index the window cannot hold.
         assert!(src.reads.get() <= 1 + 2 * (t.stream_count() + 1));
 
         // The blocks here are filler, so no first block header parses. That is

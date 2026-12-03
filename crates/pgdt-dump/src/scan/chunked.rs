@@ -1760,8 +1760,9 @@ pub struct ScanOptions {
     /// from the byte half and — for a compressed source — decides from it
     /// whether a whole block can be decoded at all. The `jobs` half is that
     /// source's retention depth, one decoded block per concurrent reader, and
-    /// the ceiling on the workers `pgdt_mapping`'s `scan_region` runs over an
-    /// open `COPY` block's interior, which is what a `parse` splits by.
+    /// the ceiling on the workers `pgdt_mapping`'s `scan_region` and
+    /// `scan_run` run over an open `COPY` block's interior and an `INSERT`
+    /// run, which are what a `parse` splits by.
     pub parallelism: Parallelism,
 }
 

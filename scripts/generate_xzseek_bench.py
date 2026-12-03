@@ -12,7 +12,8 @@ and copies out the one file asked for.
 
 **Built once into a directory beside the output, and kept** (`CORPUS_DIR`):
 the builder stamps it by its own source and the `xz` that wrote it and rebuilds
-nothing current, so every fixture after a sitting's first costs a copy. What
+nothing current, so every fixture after a sitting's first costs a `cargo run`
+of the builder finding its corpus current, then a copy. What
 regenerates the copy is `measurement.inputs.input_stamp`, which folds the
 crate's sources in (`InputSpec.sources`).
 

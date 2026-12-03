@@ -17,16 +17,15 @@
 //! bad" is the sentence a downstream reports.
 //!
 //! **A variant about the *build* or the caller's own call rather than about the
-//! file reports no position**, and [`Error::compressed_offset`] returns `None`
-//! for it. There are three — [`Error::BackendUnavailable`], the build does not
+//! file reports no compressed offset**, and [`Error::compressed_offset`]
+//! returns `None` for it. There are three — [`Error::BackendUnavailable`], the build does not
 //! carry the decoder the caller named; [`Error::BufferTooSmall`], the buffer
 //! offered to a whole-block decode is shorter than the block; and
 //! [`Error::OffsetPastBlockEnd`], a handle asked to advance beyond the block it
 //! holds — and the rule is
 //! stated rather than the count because the match below is what enforces it: it
 //! is exhaustive with named arms, so a further variant fails to compile until
-//! somebody decides which side it falls on. A fabricated `compressed_offset: 0`
-//! would ask nobody that. The rejected alternatives are
+//! somebody decides which side it falls on. The rejected alternatives are
 //! `docs/design/decisions.md`, "D244".
 //!
 //! # When a fault is "unsupported" rather than "damaged"
@@ -103,10 +102,11 @@ pub enum Error {
 
     /// The file claims to be `.xz` and ends before its structure does.
     ///
-    /// A truncation removes a suffix, so this is raised only where the parse is
-    /// working at the file's own end. The same damage found below a boundary the
-    /// walk already derived is [`Error::IndexInconsistent`] — see `src/walk.rs`,
-    /// "Only the tail of a file can be cut".
+    /// Raised where the bytes ran out — a source read or a walk supply ending
+    /// short of what was asked — and, for a stream with no end where one must
+    /// be, only at the tail-most stream. The same missing end found below a
+    /// boundary the walk already derived is [`Error::IndexInconsistent`] — see
+    /// `src/walk.rs`, "Only the tail of a file can be cut".
     Truncated {
         /// Where the parse ran off the end.
         compressed_offset: u64,
@@ -118,8 +118,8 @@ pub enum Error {
     /// describes, and this variant covers it: a block header that is not
     /// where the index says one is, or a decoded block whose unpadded or
     /// uncompressed size is not the one the index recorded. It covers the rest
-    /// of the container's self-contradictions too, because a caller acts on all
-    /// of them identically and the offset says which it was: a footer, index or
+    /// of the container's self-contradictions too, the offset saying which it
+    /// was (`docs/design/decisions.md`, "D217"): a footer, index or
     /// stream-header CRC32 that fails, reserved stream-flag bits, a non-minimal
     /// variable-length integer, an unpadded size below the format's floor,
     /// index padding that is not null, a derived offset outside the file, a
@@ -213,16 +213,12 @@ pub enum Error {
         check_id: u8,
     },
 
-    /// A block payload did not decode to a complete block.
+    /// A block payload did not decode to a complete block: the block's declared
+    /// uncompressed size did not arrive, under either backend
+    /// (`docs/design/decisions.md`, "D245").
     ///
-    /// It means exactly that, and deliberately not "the range coder derailed":
-    /// each backend partitions the failure its own way, and what both must
-    /// satisfy is that the block's declared uncompressed size did not arrive.
-    ///
-    /// `uncompressed_range` is the **whole block's**, which overstates the
-    /// damage on purpose — everything after it is unrecoverable and everything
-    /// before it is unverifiable, because the check spans the block and can no
-    /// longer be completed.
+    /// `uncompressed_range` is the **whole block's**: everything after the
+    /// damage is unrecoverable and everything before it unverifiable.
     ///
     /// A filter chain this crate maps wrongly derails a good file and lands
     /// here too, so one of our own bugs can arrive wearing the file's name. That
@@ -243,10 +239,8 @@ pub enum Error {
     /// is smaller than the block it was asked to hold.
     ///
     /// That path fills the caller's buffer with a whole block's output or
-    /// nothing at all — a partial fill would be indistinguishable from a block
-    /// that decoded short, on the one path whose contract is that a returned
-    /// buffer holds a verified block. The seek table already knows the exact
-    /// length, and [`BlockTask::uncompressed_len`](crate::BlockTask::uncompressed_len)
+    /// nothing at all (`docs/design/decisions.md`, "D250"). The seek table
+    /// already knows the exact length, and [`BlockTask::uncompressed_len`](crate::BlockTask::uncompressed_len)
     /// hands it over, so this is a caller who did not ask.
     ///
     /// It is about the call rather than about the file — the file is fine, and
@@ -263,14 +257,12 @@ pub enum Error {
 
     /// The caller named a decoder backend this build does not carry.
     ///
-    /// [`Backend`]'s variants exist whatever features are on, so a caller's
-    /// `match` compiles in every configuration and a request for an absent one
-    /// is a question asked at run time. This is the run-time answer, raised by
+    /// [`Backend`]'s variants exist whatever features are on, and this is the
+    /// run-time answer for an absent one, raised by
     /// [`Builder::open`](crate::Builder::open),
     /// [`Builder::layout`](crate::Builder::layout) and
     /// [`Builder::open_with_table`](crate::Builder::open_with_table) **before
-    /// any byte is read**, so a caller who asked for the wrong build learns
-    /// before paying for a footer walk.
+    /// any byte is read** (`docs/design/decisions.md`, "D229").
     ///
     /// It is not the file's fault and names no place in it, so
     /// [`Error::compressed_offset`] is `None` — the rule for every variant
@@ -290,14 +282,9 @@ pub enum Error {
     /// A handle is one block's, and the next block's bytes are the next
     /// [`BlockTask`](crate::BlockTask)'s, so there is nothing to advance to. It
     /// is a variant rather than a panic because the bound it crossed is an
-    /// **index claim**: the block's end comes from the table, so a target past
-    /// it may be the right answer and the *table* wrong, and a value that
-    /// reached us from a table a caller persisted is data, however wrong, which
-    /// earns a refusal (`docs/design/decisions.md`, "D246"). Advancing
-    /// *backward* crosses the other kind of bound —
-    /// [`BlockRead::position`](crate::BlockRead::position) is this
-    /// decode's own count of what it has produced — so no state of the file
-    /// makes such a target right, and it still panics.
+    /// **index claim**, the block's end coming from the table; advancing
+    /// *backward* past [`BlockRead::position`](crate::BlockRead::position)
+    /// still panics (`docs/design/decisions.md`, "D249").
     ///
     /// It names no compressed offset: the arithmetic that produced the target
     /// never touched the compressed space, and

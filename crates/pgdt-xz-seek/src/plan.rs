@@ -3,11 +3,7 @@
 //! `Layout` publishes.
 //!
 //! A bulk read is bounded by two numbers the caller supplies — a worker count
-//! and a byte budget, [`Bulk`] — and **whichever binds first wins**. The worker
-//! count is the caller's because the right one is a property of their device and
-//! their build, which this crate cannot see; the byte budget is there because a
-//! worker count cannot be promised to a memory cgroup, where the same count is
-//! 192 MiB on a file of 24 MiB blocks and 1 GiB on a file of 128 MiB ones.
+//! and a byte budget, [`Bulk`] — and **whichever binds first wins**.
 //!
 //! [`RangePlan`] is the answer, and it is readable **before the read starts**:
 //! how many workers the two numbers admit over *this* range, and exactly how
@@ -18,17 +14,13 @@
 //! `docs/design/decisions.md`, "D252" and "D253".
 //!
 //! **A budget too small even for one worker clamps to one and reports.** It
-//! never refuses: a caller told *"1 worker, 142.4 MiB, which exceeds the budget
-//! you set"* can fall back to its own streaming decoder, which holds a
-//! dictionary and a chunk and never materializes a block at all, where a caller
-//! handed an error has a number it must recover from the block sizes itself.
+//! never refuses.
 //!
 //! **The whole-file footprint is priced here too**: what one positioned decode
 //! holds beyond the caller's buffer — the dictionary the file's streams
-//! declare, the compressed input chunk, and the backend's own state. Two of the
-//! three terms are facts about the file and the third is a fact about whoever
-//! decodes it, so none of it is public: `Layout` and [`RangePlan`] supply the
-//! backend they will decode with. `docs/design/decisions.md`, "D223" and
+//! declare, the compressed input chunk, and the backend's own state. None of it
+//! is public: `Layout` and [`RangePlan`] supply the backend they will decode
+//! with. `docs/design/decisions.md`, "D223" and
 //! "D240"; the dictionary term's limit is `KD214`.
 
 use core::ops::Range;
@@ -39,14 +31,7 @@ use crate::table::{BlockEntry, SeekTable};
 
 /// The two numbers a bulk read is bounded by: a worker count and a byte budget.
 ///
-/// **Neither is defaulted.** The worker count is required because the right
-/// value is a property of the device and the build — the same file saturates at
-/// about 8 workers in the default build and about 17 in the unsafe-free one, and
-/// on tmpfs or NVMe there is no such cap at all — so a value derived from the
-/// machine would be this crate making the caller's device-awareness decision
-/// from underneath it. The budget is required because bytes are the unit a
-/// memory cgroup is denominated in, and it is the only one of the two that can
-/// be promised to one.
+/// **Neither is defaulted** (`docs/design/decisions.md`, "D252").
 ///
 /// A caller with no memory bound passes [`u64::MAX`], which is a budget that
 /// binds on nothing; a caller with no opinion on the worker count has one to
@@ -69,9 +54,7 @@ impl Bulk {
     /// `workers` decoders at most, inside `budget_bytes` of memory.
     ///
     /// A worker count of zero is read as one — the floor every plan clamps to —
-    /// rather than being an error, for the same reason a range past the end of
-    /// the file clamps: it is a shape a caller's own arithmetic produces, and an
-    /// error would only make them do that arithmetic twice.
+    /// rather than being an error (`docs/design/decisions.md`, "D252").
     pub const fn new(workers: usize, budget_bytes: u64) -> Bulk {
         Bulk { workers, budget: budget_bytes }
     }
@@ -296,14 +279,12 @@ impl RangePlan {
     /// How many compressed windows are held at once.
     ///
     /// [`RangePlan::workers`] plus two above one worker, and exactly one at one
-    /// worker, where nothing is fetching ahead. The two spares are what let a
-    /// fetch overlap a decode: without them there would be nowhere to put block
-    /// *k+1* while every worker is busy, so each worker's next block would begin
-    /// with a cold source read.
+    /// worker, where nothing is fetching ahead. The two spares are the fetch
+    /// stage's (`docs/design/decisions.md`, "D254").
     ///
     /// **One at one worker is what the read holds**, not a charge standing in
-    /// for one: the calling thread fetches each block into a window of its own
-    /// and reuses it, which is the same fetch the pool's stage makes.
+    /// for one: the calling thread holds one window at a time, fetched as the
+    /// pool's stage fetches.
     pub fn compressed_windows(self) -> usize {
         if self.workers > 1 { self.workers + 2 } else { 1 }
     }
@@ -346,16 +327,13 @@ fn admitted_workers(unit: u64, window: u64, budget: u64) -> usize {
 /// parse.
 ///
 /// The **range** form of [`decode_footprint`]'s dictionary term,
-/// and the one [`RangePlan`] charges: every other size a
-/// plan is built from is the range's own and not the file's, so a three-block
-/// range inside a 64 KiB-dictionary stream is not priced against the 64 MiB
-/// stream beside it.
+/// and the one [`RangePlan`] charges (`docs/design/decisions.md`, "D253").
 ///
 /// Two binary searches and a scan of the streams between them. Streams are
 /// ordered by compressed offset like the blocks inside them, so the endpoints
-/// are found the way `Reader::check_of` finds one block's; the scan between
-/// them is bounded by the block count the caller already iterates, since a
-/// stream holding one of `blocks` holds at least one.
+/// are found the way `Layout::check_of` finds one block's; the scan takes every
+/// stream from the first block's to the last block's, a stream holding no
+/// block included.
 ///
 /// Zero for an empty range, which holds no decoder at all — the file-wide
 /// query's *"never zero"* floor is the backend term, and that is added by
@@ -381,11 +359,9 @@ pub(crate) fn max_dict_over(table: &SeekTable, blocks: Range<usize>, memlimit: u
 /// under `backend` and `memlimit`.
 ///
 /// The derivation behind [`Reader::decode_footprint`](crate::Reader::decode_footprint),
-/// and **private on purpose**: two of its three terms are facts about the
-/// file and the third is a fact about whoever decodes it, so a public
-/// `SeekTable` method taking a backend would let a caller charge for one
-/// backend while running the other. The reader supplies its own, and there
-/// is no second statement of it to keep in step.
+/// and **private on purpose** (`docs/design/decisions.md`, "D240"). The
+/// reader supplies its own backend, and there is no second statement of it to
+/// keep in step.
 ///
 /// ```text
 /// dictionary = max over streams of first_block_dict_size, or memlimit where unknown
@@ -414,8 +390,9 @@ pub(crate) fn max_dict_over(table: &SeekTable, blocks: Range<usize>, memlimit: u
 /// for.
 ///
 /// The chunk term uses the padded `total_size()` because [`BlockEntry`]
-/// carries no header size, so it is conservative by one block header —
-/// `RangePlan` computes its own the same way and for the same reason.
+/// carries no header size, so it is conservative by one block header.
+/// `RangePlan`'s window uses `total_size()` too, but there it is exact: a
+/// fetch reads the header with the payload.
 ///
 /// **Never zero**, even for a file with no blocks: the backend term is
 /// unconditional, so a caller dividing a budget by this cannot divide by
@@ -601,11 +578,10 @@ mod tests {
 
     /// A worker costs its three buffers and no input chunk.
     ///
-    /// Every fixture in the corpus is this shape — 64 KiB blocks compressing to
-    /// a few kilobytes — and the plan charged a fourth term here until the range
-    /// read fetched whole blocks at every worker count. A megabyte of imaginary
-    /// input buffer per worker is what this asserts is gone: at these sizes the
-    /// chunk would have been the block's own 4,000 bytes, so the arithmetic is
+    /// The plan charged a fourth term here until the range read fetched whole
+    /// blocks at every worker count. A megabyte of imaginary input buffer per
+    /// worker is what this asserts is gone: at these sizes the chunk would have
+    /// been the block's own 4,000 bytes, so the arithmetic is
     /// checked at the shape where the missing term is small rather than at the
     /// one where it is a whole megabyte.
     #[test]
@@ -633,8 +609,8 @@ mod tests {
     /// uncompressed and `window` bytes of whole compressed extent.
     ///
     /// The real shapes this has to price — 24 MiB blocks behind 1.29 MB windows
-    /// under an 8 MiB dictionary — are six times the whole generated corpus, so
-    /// they are pinned here rather than against a fixture, exactly as
+    /// under an 8 MiB dictionary — are beyond anything the generated corpus
+    /// holds, so they are pinned here rather than against a fixture, exactly as
     /// `RangePlan`'s two counts are.
     fn dict_table(streams: &[(Option<u64>, u64, u64)]) -> SeekTable {
         let mut blocks = Vec::new();

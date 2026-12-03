@@ -273,8 +273,9 @@ fn the_straddle_misses_once_a_stream_and_only_where_a_boundary_opens() {
 
 /// A stride that exists is guessed and confirmed by the stream's own magic.
 ///
-/// `pgdt_xz_seek_harness::walklog::speculate` models footer magic as exact for want of bytes;
-/// this driver holds the bytes it fetched and checks them. At a constant stride
+/// `pgdt_xz_seek_harness::walklog::speculate`, having no bytes, counts a guess
+/// confirmed where the table has a stream starting at it; this driver holds the
+/// bytes it fetched and checks them. At a constant stride
 /// every prediction lands on a real boundary with no slack at all, so the
 /// header kind misses only the two streams it takes before a stride exists —
 /// which is what says a speculating policy can serve this sequence through

@@ -4,9 +4,9 @@
 //! of them — is parsed through.
 //!
 //! See `docs/design/xz-invariants.md`, XZ20, for the upstream grammar and
-//! its proof, and `docs/design/decisions.md`, "D259", for why this tool
-//! widens it: `xz`'s grammar stops at `g`/`G`, so an offset in the last third
-//! of the koji dump cannot be written with any suffix `xz` accepts at all.
+//! its proof, and `docs/design/decisions.md`, "D259", for this tool's
+//! widening of it: `xz`'s suffixes stop at `g`/`G`, and `t`/`T` and `p`/`P`
+//! are shorthand for magnitudes digits or `G` already reach.
 
 /// What a size string parsed to.
 ///

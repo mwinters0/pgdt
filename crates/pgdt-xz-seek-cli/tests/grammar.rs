@@ -68,14 +68,16 @@ fn xz_block_size_accepts(value: &str) -> bool {
 }
 
 /// Strings in the grammar `xz` and this tool share: plain digits, the
-/// base-2 `k`/`m`/`g` suffixes with their `i`/`iB`/`B` tails, and the forms
-/// that are invalid in both.
+/// base-2 `k`/`m`/`g` suffixes with their `i`/`iB`/`B` tails, a leading
+/// blank, and the forms that are invalid in both.
 const SHARED_GRAMMAR: &[&str] = &[
     "0", "5", "1k", "1K", "1Ki", "1KiB", "1kB", "1KB", "1m", "1M", "1Mi", "1MiB", "1MB", "1g",
     "1G", "1Gi", "1GiB", "1GB", "1ki",
+    // Accepted by both: a leading blank, which each skips.
+    " 5",
     // Invalid in both: wrong case in the tail, a stray letter, punctuation,
-    // a sign, blanks in the wrong place.
-    "", "1kb", "1KIB", "1Kib", "+5", "-5", "5.0", "0x5", "5 ", "max9", "9max", " 5",
+    // a sign, a trailing blank.
+    "", "1kb", "1KIB", "1Kib", "+5", "-5", "5.0", "0x5", "5 ", "max9", "9max",
 ];
 
 /// This tool's own extension over `xz`'s grammar: `t`/`T` (2^40) and `p`/`P`

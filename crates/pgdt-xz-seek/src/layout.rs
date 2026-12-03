@@ -70,8 +70,7 @@ impl Layout {
     /// [`Builder::open_with_table`](crate::Builder::open_with_table) next time.
     ///
     /// The shape and cost queries live on [`SeekTable`] and nothing forwards
-    /// them: `layout.index().uncompressed_size()` is one keystroke more than a
-    /// forwarding method and one fewer thing to keep in step. That is also why
+    /// them (`docs/design/decisions.md`, "D226"). That is also why
     /// [`SeekTable::seek_cost`] is unambiguous — the table has no live position
     /// to confuse a cold-start cost with.
     pub fn index(&self) -> &SeekTable {
@@ -134,7 +133,7 @@ impl Layout {
     /// [`Reader::read_at`](crate::Reader::read_at) would decode it.
     ///
     /// **`None` past the last block.** The one other way it is `None` is a table
-    /// that places a block outside every stream, so that no check can be
+    /// that places a block before its first stream, so that no check can be
     /// resolved for it; [`SeekTable::validate`](crate::SeekTable) refuses such a
     /// table and a walk cannot produce one, so a layout that exists has no such
     /// block.
@@ -182,11 +181,10 @@ impl Layout {
     /// `memlimit` for across the whole file. A caller sizing a pool for a read
     /// it is about to make asks there and not here.
     ///
-    /// **It is a footprint, not a dictionary, and `memlimit` is neither.**
-    /// [`Builder::memlimit`](crate::Builder::memlimit) is a refusal threshold
-    /// about the *file* — *this file declares a dictionary larger than you
-    /// allowed* — and stays in dictionary bytes; this is a charge for *our own*
-    /// decode. The dictionary term is separately readable as
+    /// **It is a footprint, not a dictionary, and
+    /// [`Builder::memlimit`](crate::Builder::memlimit) is neither**:
+    /// `docs/design/decisions.md`, "D240". The dictionary term is separately
+    /// readable as
     /// [`StreamEntry::first_block_dict_size`](crate::StreamEntry::first_block_dict_size),
     /// which is a public field of the table.
     ///
@@ -372,7 +370,7 @@ impl Layout {
         let i = self.table.streams.partition_point(|s| s.compressed_offset <= at).checked_sub(1);
         match i {
             Some(i) => Ok(self.table.streams[i].check),
-            // A walked table cannot put a block outside every stream.
+            // A walked table cannot put a block before its first stream.
             None => Err(Error::IndexInconsistent { compressed_offset: at }),
         }
     }

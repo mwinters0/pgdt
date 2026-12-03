@@ -2,8 +2,10 @@
 //! written against it.
 //!
 //! The walk asks `src/walk.rs`'s `Backfill` for ranges and `Backfill` turns
-//! those into source reads, coalescing four of them into one 4 KiB read per
-//! stream. A caller driving the walk over a transport of its own answers the
+//! those into source reads, each ending where its request ends and at least
+//! 4 KiB plus the request's lookahead long, so one read ordinarily serves a
+//! stream's header and the previous stream's padding probes, footer and index.
+//! A caller driving the walk over a transport of its own answers the
 //! *logical* ranges, not the coalesced ones, so that sequence — not the read
 //! log — is what a remote fetch policy is written against, and it is what this
 //! module reconstructs.
@@ -37,7 +39,8 @@
 //! whether it would need the walk to announce what it will want next. It sees
 //! only what such a source sees — a stream of ranges, and the bytes it fetched —
 //! and it guesses a stream stride, prefetches the window it predicts the next
-//! stream header will need, and verifies the guess by footer magic.
+//! stream header will need, and counts a guess verified where the table has a
+//! stream beginning at the predicted offset.
 //!
 //! Nothing here decodes a byte, so no part of it depends on which backend the
 //! build resolved.
@@ -515,10 +518,10 @@ mod tests {
     /// "D274" already builds in memory rather than committing to the corpus.
     ///
     /// At a constant stride the guess is exact, so every prediction lands on a
-    /// stream boundary and footer magic confirms it with no slack at all. The
-    /// misses are the requests before a stride exists.
+    /// stream boundary the table records, with no slack at all. The misses are
+    /// the requests before a stride exists.
     #[test]
-    fn a_constant_stride_is_guessed_exactly_and_confirmed_by_footer_magic() {
+    fn a_constant_stride_is_guessed_exactly_and_lands_on_every_stream_start() {
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
         let one = std::fs::read(dir.join("trailing-padding.xz")).expect("the fixture reads");
         let copies = 64;

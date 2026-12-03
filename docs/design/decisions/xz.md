@@ -95,8 +95,8 @@ CRC32 is what evidences that a `compressed_offset` points at a block header at a
 Code: `block.rs`.
 
 ### D223 `first_block_dict_size` is a fact about one header, and `Option` spells the one absence
-Per stream and per *first* block, the header the walk's read of each stream reaches, and the dictionary is the only
-footprint term the file dictates. It states what the walk read, so it cannot be wrong; a bound on it understates only
+Per stream and per *first* block, the header the walk's read of each stream reaches, and the dictionary is the one
+footprint term a header declares. It states what the walk read, so it cannot be wrong; a bound on it understates only
 where a producer varied a chain mid-stream (XZ23, KD214), under a `memlimit` backstop charged against each block's own
 dictionary. A first header that will not parse leaves the walk succeeding — the index is undamaged, and refusing the
 file costs every other block — and records `None`, never 0, which a chain can declare. Rejected: a `MAX` sentinel in a
@@ -198,9 +198,10 @@ which would give up a surviving allocation and disjoint borrows. Rejected: an `R
 ### D236 The memory limit is checked from our own parse, in dictionary bytes, before any backend object
 LZMA2's dictionary size is one property byte of the header this crate parses, so the limit is a comparison against a
 number in hand: no allocation attempted, alike under both backends, no `unsafe`. Dictionary bytes are the honest unit,
-the dictionary being the only footprint term a block dictates; the rest are this crate's (D240). The default admits
-every preset `xz` writes, `-9` included, rather than the format's ceiling, so a refusal means hostile input, never a
-real file. Rejected: `lzma_raw_decoder_memusage`, FFI-only and backend-bound. Code: `decode.rs`, `block.rs`.
+the dictionary being the only footprint term a block declares; the rest are this crate's, or capped by it (D240). The
+default admits every preset `xz` writes, `-9` included, rather than the format's ceiling, so a refusal means hostile
+input, never a real file. Rejected: `lzma_raw_decoder_memusage`, FFI-only and backend-bound. Code: `decode.rs`,
+`block.rs`.
 
 ### D237 The reader owns its decode state, behind `&mut self`
 `read_at(&mut self, offset, buf)`, with no interior mutability, no runtime and no hidden lock: a reader keeping no
@@ -213,9 +214,10 @@ the type. Code: `reader.rs`.
 A return shorter than `buf` means the uncompressed stream, or the range, ended, and nothing else — never a partial
 decode, a block boundary or a short source read — stronger than `std`'s, so no caller writes the retry loop and none
 that forgets is silently wrong. A range read's error ends the range: bytes written before a fault go unreported, and the
-handle is spent, `failed()` telling it from a delivered one, so a pool's lost worker never reads as the caller's I/O
-failure. Rejected: poisoning the range, discarding bytes verified; `Error: Clone` so the fault re-raises, an `Arc` in a
-public field changing what a spent handle reports rather than what it can do. Code: `reader.rs`, `range.rs`.
+handle is spent, `failed()` telling it from a delivered one, so a second call never meets a pool already stopped at the
+fault and reports the damaged file as the caller's source failing. Rejected: poisoning the range, discarding bytes
+verified; `Error: Clone` so the fault re-raises, an `Arc` in a public field changing what a spent handle reports rather
+than what it can do. Code: `reader.rs`, `range.rs`.
 
 ### D239 `Layout` is a value the reader holds, and the reader keeps every forwarding method
 The seven queries reading no byte are a sourceless handle's; `Reader<S>` holds one and forwards, so the synchronous path
@@ -272,12 +274,12 @@ and before it unverifiable. An index overstating a block's size under `xz4rust` 
 stream has none and `Verify::Off` computes none; a variant splitting our own chain bug from a corrupt file.
 
 ### D246 A panic names no offset in a file and is reachable by no correct caller
-Both halves bind. Bytes supplied past the walk's request, or a block handle moved backward (D249), are a caller
-contradicting itself and panic; bytes ending early are the file's length and earn `Truncated`; `BufferTooSmall` names no
-offset either, but a correct caller meets it as a runtime fact, so it is a variant. A value reaching the crate from a
-file, or from a table a caller persisted, is data however wrong, and earns a refusal. The criterion is recorded rather
-than the cases because the cases get misapplied: "driver misuse panics" reads as a rule about a call's shape. Code:
-`walk.rs`, `task.rs`.
+Both halves bind. Bytes supplied beginning past the walk's request's start, or a block handle moved backward (D249), are
+a caller contradicting itself and panic; bytes ending early are the file's length and earn `Truncated`; `BufferTooSmall`
+names no offset either, but a correct caller meets it as a runtime fact, so it is a variant. A value reaching the crate
+from a file, or from a table a caller persisted, is data however wrong, and earns a refusal. The criterion is recorded
+rather than the cases because the cases get misapplied: "driver misuse panics" reads as a rule about a call's shape.
+Code: `walk.rs`, `task.rs`.
 
 ### D247 The pieces are a second product, and a task carries its block's *resolved* check
 `BlockTask` is `Copy`, `Send` and `'static` and carries no bytes: a consumer that decodes *and* parses one block on one
@@ -352,9 +354,9 @@ is not. Rejected: charging N + 1 for the head's slot; a window free list. Code: 
 
 ### D257 `Drop` is the only cancellation, and a pool that will not spawn is a serial read
 Workers poll the flag inside the decode loop and the fetcher between blocks, so a join waits at most a decoder call or
-one block's fetch, and nothing here may panic — a handle is dropped on a blocking thread inside an async runtime. A
-machine that will not start a thread falls back to the one-worker path: less memory than the plan reported, and no
-failure a caller could act on. Rejected: a `cancel()`, when a repeated fill already stops. Code: `pool.rs`.
+one block's fetch (KD221), and nothing here may panic — a handle is dropped on a blocking thread inside an async
+runtime. A machine that will not start a thread falls back to the one-worker path: less memory than the plan reported,
+and no failure a caller could act on. Rejected: a `cancel()`, when a repeated fill already stops. Code: `pool.rs`.
 
 ### D258 The slot and the copy are the price of ordered, verified delivery
 A block's check is compared as its last byte decodes, so bytes cannot both be handed over as produced and be verified
@@ -365,9 +367,9 @@ reorder buffer into the caller, who has `BlockTask` (D247) for that. Code: `rang
 
 ### D259 The command line follows `xz` first: flags, arity, and the size grammar
 Flags mean what `xz` means; wording does not. `-M` diverges: it bounds the dictionary a *block* declares. `-t` and `-l`
-are spent, so the tool takes no short forms of its own. A flag that would do nothing is refused (KD216). The suffix
-grammar strictly supersets `xz`'s, which stops at `G` (XZ20); `1kB` is 1024 as there. Rejected: `--backend`, backends
-the sweep holds identical and `--version` naming the build; `-c`; subcommands. Code: `cli.rs`, `size.rs`.
+are spent, so the tool's own flags are long but `-o`, which `xz` lacks. A flag that would do nothing is refused (KD216).
+The suffix grammar strictly supersets `xz`'s, which stops at `G` (XZ20); `1kB` is 1024 as there. Rejected: `--backend`,
+backends the sweep holds identical and `--version` naming the build; `-c`; subcommands. Code: `cli.rs`, `size.rs`.
 
 ### D260 Three exit codes, and `-q` and `-Q` independent
 `xz`'s `0`/`1`/`2` with its monotonicity (XZ21): every library error is `1`, `2` the unsupported check alone
@@ -458,7 +460,7 @@ The constructed corpus gates a change and nothing sets a wall-clock target, so s
 deliberately. Rejected: the exhaustive sweep behind `#[ignore]`, leaving neither the gate nor "not done until swept"
 enforceable; the exhaustive set in one order, which is the state property itself. Rejected on judgement, so revisitable:
 deleting `tests/reader.rs`'s structured sweep; shrinking the exhaustive fixture, a corpus change since the fixtures
-crate pins it as the smallest non-empty file.
+crate pins it as the smallest non-empty intact file.
 
 ### D273 `bulk-blocks.xz` is out of the byte differentials, and in the block-level ones
 Its many blocks would add pairs that each restart a block to ask `many-blocks.xz`'s question, at the cost of most of a
@@ -470,7 +472,7 @@ differential at the one that is expensive, and a differential names one list or 
 `reads <= streams + 1` plus a byte bound, over the listable fixtures and over concatenated streams at two magnitudes, so
 slope and intercept are both pinned; a count is this crate's own decision and identical on every machine. Rejected: any
 hardware counter or clock in `cargo test`, which decays to red on the next machine or to a band widened until it is
-green; a many-stream fixture in the corpus — no oracle is needed, so it is built in memory. Evidence: `tests/walk.rs`.
+green; a fixture of those stream counts in the corpus — no oracle is needed, so it is built in memory. Evidence: `tests/walk.rs`.
 
 ### D275 A decode has two width axes, and the block-level check varies the input one
 Every block is decoded alone at the default `INPUT_CHUNK` and at `SMALL_CHUNK`: no fixture payload approaches
@@ -490,7 +492,8 @@ Code: the fixtures crate. Rejected: fixtures built from system files; committed 
 The pair axis is refused here — the sweep's pairs times a worker pool is another order of cost — so a fixed set of
 ranges covers what a range read can be wrong about, each asserted to cover the blocks it was chosen for. A pool owes
 what no byte property sees, N workers delivering N-1's throughput being invisible to every one: threads started, slots
-overlapped, the whole fetch log, a drop that joins. Rejected: a localizing fixture. Evidence: `tests/range.rs`.
+overlapped, the whole fetch log, a drop that joins. Rejected: a localizing fixture. Evidence: `tests/range.rs`,
+`range.rs`'s own for threads and slots.
 
 ### D278 The footprint's oracle is the kernel, and the bound is two-sided
 `measured <= published <= 2 x measured` over RSS differenced across groups of held decodes, the smallest delta taken:

@@ -14,20 +14,15 @@
 //!
 //! # Why the diff is against the reference crates, not against `check::fast`
 //!
-//! Under the unsafe-free configuration `crc32fast`, `crc64fast` and `sha2` are
-//! absent from the normal graph — that absence *is* the deliverable — so
-//! `check::fast` does not exist there, and a diff written against it would
-//! compile only in the configuration that never runs this code. The three
-//! crates are unconditional `dev-dependencies` instead, which are outside the
-//! claim's scope and present in every configuration's test run.
+//! `check::fast` does not exist under the unsafe-free configuration, so the
+//! three crates it wraps are unconditional `dev-dependencies` instead, present
+//! in every configuration's test run — `docs/design/decisions.md`, "D267".
 //!
 //! # Why SHA-256 is written here
 //!
-//! No published crate has the property. `sha2` pulls `cpufeatures`
-//! unconditionally on x86 and aarch64 whatever `force-soft` says,
-//! `hmac-sha256` carries an `unsafe read_volatile`, and `rs_sha256` is one
-//! maintainer at an 0.1 version. The algorithm is fully specified in FIPS
-//! 180-4 and fits in a hundred and twenty lines.
+//! No published crate has the property — `docs/design/decisions.md`, "D268".
+//! The algorithm is fully specified in FIPS 180-4 and fits in a hundred and
+//! twenty lines.
 
 use crc::{Crc, Table};
 
@@ -343,8 +338,8 @@ mod tests {
     /// carry mishandled between calls, or length padding misplaced at a block
     /// boundary, survives every test that hashes a whole input at once.
     ///
-    /// The generator is `pgdt-xz-seek-harness`'s xorshift, seeded per fixture, so a failure
-    /// reproduces on every machine.
+    /// The generator is `pgdt-xz-seek-harness`'s xorshift, re-seeded with the same
+    /// constant for each fixture, so a failure reproduces on every machine.
     #[test]
     fn random_chunking_changes_no_digest() {
         for (name, plaintext) in &corpus() {

@@ -27,11 +27,14 @@ for a crate-wide declaration.
 
 Three scope calls belong to the claim above rather than to its mechanism, and
 they are the reason the sentence reads as it does: the standard library is the
-floor, excluded by name, since `core`, `alloc` and `std` are full of `unsafe`
-and always in the tree; `dev-dependencies` are out of scope, which is what
-`-e normal,build` says, because the harness shells out to `xz` and a test-only
-crate is in nobody's binary; `build-dependencies` are in, because a build
-script's `unsafe` runs on the machine doing the build.
+floor, since `core`, `alloc` and `std` are full of `unsafe`, and it is absent
+from the check only because `cargo tree` never prints the sysroot crates;
+`dev-dependencies` are out of scope, which is what `-e normal,build` says,
+because the harness shells out to `xz` and a test-only crate is in nobody's
+binary; `build-dependencies` are asked for, because a build script's `unsafe`
+runs on the machine doing the build, but none is audited: `cargo tree` heads
+them with a bare `[build-dependencies]` line that does not parse, so one fails
+the check, closed. The configuration has none.
 
 **A package's build script is a second crate root, and it is checked too.** It
 is compiled from its own root, so the lib's crate-wide attribute does not reach
@@ -57,12 +60,15 @@ guarantee is the product.
 **It fails closed on a source it cannot read.** `cargo tree` reads the
 lockfile, but an unpacked source under the registry is a side effect of a
 *build*, so on a clean checkout, or after a `cargo clean` and a registry GC, a
-crate can be in the graph with nothing to inspect. The check then stops and
-names the crate, telling the reader to build the configuration first. It does
-not skip: a check whose value is failing closed must never read "I could not
-look" as "it passed", which is exactly how a SIMD path added in a patch release
-would slip by. The precondition is that the configuration builds, and
-`CLAUDE.md` carries the command that does it.
+crate can be in the graph with nothing to inspect. That crate's problem names
+it and tells the reader to build the configuration first, the check reads every
+other crate, and the run fails at the end. It does not skip: a check whose
+value is failing closed must never read "I could not look" as "it passed",
+which is exactly how a SIMD path added in a patch release would slip by. The
+precondition is that the configuration has been built under the `CARGO_HOME`
+this reads -- `$CARGO_HOME`, else `~/.cargo`, never the release image's, whose
+build keeps its own -- and the error names the command that does it
+(`resolve_source`).
 
 *Rejected: running `cargo fetch` first.* It makes the check mutate the
 environment to answer a question, and it still does not unpack.
@@ -663,9 +669,9 @@ def report(results: Sequence[Result], problems: Sequence[str], out=sys.stdout) -
             print(f"  {p}", file=out)
     else:
         print(
-            "Nothing in this graph permits `unsafe`: every crate declares "
-            "`forbid(unsafe_code)` or `deny(unsafe_code)` crate-wide under the "
-            "features it resolves, and the allowlist is empty.",
+            "Nothing in this graph permits `unsafe` but what the allowlist "
+            "exempts: every other crate declares `forbid(unsafe_code)` or "
+            "`deny(unsafe_code)` crate-wide under the features it resolves.",
             file=out,
         )
 

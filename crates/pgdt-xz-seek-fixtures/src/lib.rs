@@ -1,6 +1,6 @@
 //! Builds `pgdt-xz-seek`'s differential fixture corpus.
 //!
-//! [`ensure_corpus`] is the whole interface: it is idempotent, safe to call
+//! [`ensure_corpus`] is the entry point: it is idempotent, safe to call
 //! from several processes at once, and is called both by this crate's binary
 //! and by the test harness on first use, so `cargo test` needs no separate
 //! step.
@@ -8,9 +8,7 @@
 //! Two properties are load-bearing, and both come from
 //! `docs/design/decisions.md`, "D276":
 //!
-//! * **The inputs are synthesized, never read from the system.** A fixture
-//!   built out of whatever `/usr/lib` holds differs per machine, and a
-//!   differential failure over one is unreproducible.
+//! * **The inputs are synthesized, never read from the system.**
 //! * **The bytes are a function of this crate's source and of the system
 //!   `xz`.** The stamp file records both, so a corpus built by a different `xz`
 //!   is rebuilt rather than trusted.
@@ -21,8 +19,9 @@
 ///
 /// Public because a test that damages a fixture *in memory* — patching a filter
 /// id into a block header, say — has to repair the header's own CRC32 or it is
-/// testing the CRC32 rather than what it patched. The generator's own use is the
-/// stream flags it rewrites for `reserved-check.xz`.
+/// testing the CRC32 rather than what it patched. The generator's own uses are
+/// the stream flags it rewrites for `reserved-check.xz`, and the index and
+/// footer it rebuilds for `index-span-overflow.xz`.
 pub mod crc32;
 mod rng;
 
@@ -40,13 +39,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use rng::{noise, synth};
 
-/// The generator's own source, hashed into the stamp.
-///
-/// A hand-maintained version number would be the obvious thing here and it is
-/// the wrong thing: editing a recipe and forgetting to bump it leaves a stale
-/// corpus on disk that every later test then trusts, and the failure is silent
-/// and arbitrarily old. Hashing the source removes the discipline from the
-/// loop — any edit at all rebuilds, which costs about a second.
+/// The generator's own source, hashed into the stamp, so any edit at all
+/// rebuilds (`docs/design/decisions.md`, "D276").
 const SOURCES: &[&str] =
     &[include_str!("lib.rs"), include_str!("rng.rs"), include_str!("crc32.rs")];
 
@@ -293,7 +287,7 @@ fn current_stamp() -> io::Result<String> {
 /// the corpus, which is what checks that the recipes are deterministic — the
 /// one property the whole differential harness rests on.
 pub fn build_into(dir: &Path) -> io::Result<()> {
-    // 1..5 — the shapes.
+    // 1..6 — the shapes.
     let one_block = xz(dir, &["-3", "-T1"], &synth(1, 512 * 1024))?;
     write_atomic(dir, "one-block.xz", &one_block)?;
 
@@ -367,7 +361,7 @@ pub fn build_into(dir: &Path) -> io::Result<()> {
     padded.extend_from_slice(&xz(dir, smallest, &synth(10, 512))?);
     write_atomic(dir, "stream-padding.xz", &padded)?;
 
-    // 6..9 — every check type over one plaintext, so the four differ in
+    // 7..10 — every check type over one plaintext, so the four differ in
     // nothing but the check.
     let check_input = synth(11, 128 * 1024);
     for (name, arg) in [
@@ -380,7 +374,7 @@ pub fn build_into(dir: &Path) -> io::Result<()> {
         write_atomic(dir, name, &bytes)?;
     }
 
-    // 10..11 — filter chains beyond bare LZMA2.
+    // 11..12 — filter chains beyond bare LZMA2.
     let x86 = xz(
         dir,
         &["-T1", "--x86", "--lzma2=preset=3", "--block-size=65536"],
@@ -394,13 +388,13 @@ pub fn build_into(dir: &Path) -> io::Result<()> {
     )?;
     write_atomic(dir, "filter-delta.xz", &delta)?;
 
-    // 12 — `-9` declares a 64 MiB dictionary whatever the input size, so the
+    // 13 — `-9` declares a 64 MiB dictionary whatever the input size, so the
     // memory limit's fixture costs 100 KB rather than 64 MiB.
     // xz: XZ3 — `-9` declares 64 MiB over any input, and no preset declares more.
     let large_dict = xz(dir, &["-9", "-T1"], &synth(14, 100_000))?;
     write_atomic(dir, "large-dict.xz", &large_dict)?;
 
-    // 13..16 — damage, at offsets derived from the file's own structure rather
+    // 14..17 — damage, at offsets derived from the file's own structure rather
     // than hardcoded, so a recipe change above cannot silently move a cut off
     // the feature it was aimed at.
     let index_at = index_start(&many_blocks);
@@ -416,7 +410,7 @@ pub fn build_into(dir: &Path) -> io::Result<()> {
     not_xz[..6].copy_from_slice(b"NOTXZ\n");
     write_atomic(dir, "not-xz.bin", &not_xz)?;
 
-    // 17..18 — two flipped bits inside one base file's block payloads. The pair
+    // 18..19 — two flipped bits inside one base file's block payloads. The pair
     // differs in nothing but the flip point, and the flip point is what decides
     // which error the file lands on.
     //
@@ -456,7 +450,7 @@ pub fn build_into(dir: &Path) -> io::Result<()> {
     corrupt_footer[n - 8] ^= 0x01;
     write_atomic(dir, "corrupt-footer.xz", &corrupt_footer)?;
 
-    // 19..23 — the five branches nothing above reaches.
+    // 22..26 — the five branches nothing above reaches.
     //
     // The threaded encoder declares both sizes in each block header and the
     // single-threaded one does not (XZ4), so `-T4` is what makes this the `cu`
@@ -490,9 +484,10 @@ pub fn build_into(dir: &Path) -> io::Result<()> {
 
     // 27..28 — the two files whose filter chain is not the same everywhere.
     //
-    // Every other fixture declares one chain across every block it has, so the
-    // dictionary a block header carries has never varied *within* a file in
-    // either direction. Both of these vary it, on the two axes the format
+    // Every other fixture but `corrupt-block-header.xz`, which is the second of
+    // these with one bit flipped, declares one chain across every block it has,
+    // so the dictionary a block header carries has never varied *within* a file
+    // in either direction. Both of these vary it, on the two axes the format
     // allows, and each is one `xz` invocation away from an ordinary file.
     //
     // Across streams: `cat` of a 64 KiB-dictionary stream and a 1 MiB one,

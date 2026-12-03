@@ -144,7 +144,7 @@ fn reserved_check_decodes_with_a_warning() {
 }
 
 /// The two mixed-dictionary fixtures vary their chain where they claim to, and
-/// nothing else in the corpus varies one at all.
+/// no other intact fixture varies one at all.
 ///
 /// Both halves are the property, and the second is why the pair was worth
 /// building: before them no fixture changed its filter chain anywhere, so a
@@ -210,8 +210,8 @@ fn only_the_mixed_dictionary_fixtures_vary_their_chain() {
 /// well-formed, or the file lands on a checksum instead and the overflow it was
 /// built for ships untested. So the index's own CRC32 is recomputed here, and
 /// the two sizes are checked to pad to the largest multiple of four there is:
-/// twelve bytes short of the address space's end, which is the room a stream
-/// header needs and four bytes more than there is.
+/// four bytes short of the address space's end, where a stream header needs
+/// twelve and the records leave three.
 #[test]
 fn the_index_span_fixture_is_well_formed_up_to_the_sizes_it_crafts() {
     let bytes = std::fs::read(corpus().join("index-span-overflow.xz")).expect("the fixture reads");

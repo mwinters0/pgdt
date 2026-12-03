@@ -29,15 +29,12 @@ pub fn resolve_workers(threads: u64) -> usize {
 }
 
 /// Render a [`pgdt_xz_seek::RangePlan`] for `--dry-run`: prose by default, one
-/// `key=value` line under `--robot`. Both report the same numbers;
-/// only the shape differs.
+/// `key=value` line under `--robot`. The robot line adds the block count and
+/// always carries the requested worker count; the prose adds `-M` itself.
 ///
-/// The `--robot` key for that number is **`dictionary_ceiling`**, and it was
-/// `dictionary` until the plan absorbed the dictionary into `footprint`. The
-/// arithmetic did not move; what it *means* did — from a total the budget
-/// excludes to a ceiling on a term the budget already counts — so a script
-/// still summing `footprint` and `dictionary` would double-count in silence.
-/// Renaming the key makes that lookup fail loudly instead.
+/// The `--robot` key for the dictionary ceiling is **`dictionary_ceiling`**,
+/// named apart from `footprint` so a script summing the two fails loudly
+/// (`docs/design/decisions.md`, "D263").
 ///
 /// `memlimit` is `-M`, the CLI's own flag and not the plan's, and it is the one
 /// number here that is computed rather than read off the plan. It is a
@@ -285,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn robot_rendering_carries_the_same_numbers_as_human() {
+    fn robot_rendering_carries_the_plan_s_numbers() {
         let p = plan(2, default_budget_bytes());
         let robot = render_robot(&p, MEMLIMIT);
         assert!(robot.contains(&format!("workers={}", p.workers())));

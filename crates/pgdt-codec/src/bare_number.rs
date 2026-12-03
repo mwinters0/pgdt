@@ -19,9 +19,10 @@ use crate::declared::{
 /// through domains to their base, an assignment coercing to the base before
 /// the domain's checks.
 pub(crate) enum Assignee {
-    /// A name no qualification places outside `pg_catalog`, named as
-    /// [`builtin_name`] spells it: a built-in, or an unqualified name no
-    /// built-in has, which the class reads `Unread`.
+    /// A name with no `.`, so no qualification, named as [`builtin_name`]
+    /// spells it: a built-in, or a name no built-in has, which the class
+    /// reads `Unread`. A qualified one, `pg_catalog`'s included, is a
+    /// definition's or `Unread`.
     Builtin(Cow<'static, str>),
     /// An array, an enum, a composite or a range, which no cast from a
     /// constant's type reaches.

@@ -35,11 +35,12 @@
 //! order — **the padding is between the payload and the check**, not after it,
 //! so the check's last byte is at `compressed_offset + total_size - 1` and the
 //! padding is `total_size - unpadded_size` null bytes. So the region this
-//! module reads after the header is `total_size - header_size`, and the chunk
-//! that carries the payload's last bytes carries the at most sixty-seven bytes
-//! behind them with it — three of padding and a check of at most 64. Over the
-//! ranged-HTTP source [`CompressedSource`] exists to serve that is one request
-//! rather than two, and it is free.
+//! module reads after the header is `total_size - header_size`, and the at
+//! most sixty-seven bytes behind the payload — three of padding and a check of
+//! at most 64 — arrive in the chunk that carries the payload's last bytes
+//! unless that chunk ends among them, when the next fill reads the rest. Over
+//! the ranged-HTTP source [`CompressedSource`] exists to serve that is usually
+//! one request rather than two, and it is free.
 //!
 //! The padding is checked for null as it goes by, since the bytes are in hand
 //! anyway; non-null padding is [`Error::IndexInconsistent`], the same verdict
@@ -83,13 +84,15 @@
 //!   stopped at under `liblzma` and to the failing call's first byte under
 //!   `xz4rust`, whose decoder discards a failed call's progress.
 //!
-//! Three more only pass through: [`Error::Io`] and [`Error::Truncated`] from a
-//! source that fails or runs out, and [`Error::UnsupportedFilter`] from the
-//! seam's chain build.
+//! Three more name a cause outside the decode: [`Error::Io`] and
+//! [`Error::Truncated`] from a source that fails or runs out, raised by the
+//! header read and by this module's own tail reads, and
+//! [`Error::UnsupportedFilter`] from the seam's chain build.
 //!
 //! And one this module both forwards and raises for itself:
-//! [`Error::IndexInconsistent`] — for non-null block padding, for a block
-//! outrunning the size the index recorded, and, the load-bearing case, for a block
+//! [`Error::IndexInconsistent`] — for a chain the backend will not assemble,
+//! for non-null block padding, for a block outrunning the size the index
+//! recorded, and, the load-bearing case, for a block
 //! that decodes cleanly to a size the index does not agree with. That is the
 //! format's own obligation on a random-access decoder — a fully decoded block's
 //! unpadded and uncompressed sizes must match the index, and a partial decode
@@ -124,9 +127,8 @@ use crate::table::BlockEntry;
 
 /// The default memory limit, in dictionary bytes.
 ///
-/// 64 MiB is `-9`'s dictionary, so the default admits every preset the `xz` CLI
-/// produces rather than the format's ceiling — a refusal means hostile input
-/// and never a real file.
+/// 64 MiB, `-9`'s dictionary: the default admits every preset the `xz` CLI
+/// produces — `docs/design/decisions.md`, "D236".
 pub(crate) const DEFAULT_MEMLIMIT: u64 = 64 << 20;
 
 /// The compressed input chunk, in bytes.
@@ -162,9 +164,7 @@ struct Loan {
 /// bytes: they go straight into whatever buffer [`BlockDecode::read`] was given.
 ///
 /// **It does not hold the source either**, which is why every method that
-/// touches bytes takes one. [`crate::Reader`] owns its source and owns the live
-/// decode over it, and a struct holding both would be self-referential; passing
-/// the source in per call is what keeps the reader an ordinary value. A
+/// touches bytes takes one — `docs/design/decisions.md`, "D235". A
 /// `BlockDecode` is only ever driven over the source it was started against,
 /// which is what makes that safe — and what lets borrowed input be kept as a
 /// [`Loan`] and re-derived per call rather than held as a slice.
@@ -336,7 +336,7 @@ impl BlockDecode {
             // seam is never offered a byte past the payload, nor room past what
             // the index says the block holds, so the backend cannot be carried
             // past either declaration by anything a file contains. The sweep's
-            // 532,228 pairs run through here, which is what makes this the pin.
+            // pairs run through here, which is what makes this the pin.
             debug_assert!(
                 self.in_used + (self.input_len() - self.input_pos) as u64 <= self.payload_size,
                 "the seam was offered a byte past the payload"
@@ -441,7 +441,8 @@ impl BlockDecode {
         let lent = match usize::try_from(remaining).ok().and_then(|len| source.slice_at(at, len)) {
             // The half of `slice_at`'s contract a consumer can hold an
             // implementor to for free; the dev profile keeps debug assertions
-            // on, so it fires over every fixture decode. With them off a
+            // on, so it is checked on every fixture decode through a lending
+            // source. With them off a
             // mis-sized loan is refused rather than trusted, which costs a copy
             // and cannot mis-address a decode.
             Some(s) => {
@@ -550,8 +551,8 @@ impl BlockDecode {
     /// not already carry.
     ///
     /// In the common case this reads nothing: the chunk that fetched the
-    /// payload's last bytes fetched the sixty-seven bytes that can follow them
-    /// too. It has work only where the payload ended on a chunk boundary.
+    /// payload's last bytes fetched the padding and check behind them too. It
+    /// has work wherever those run past that chunk's end.
     fn finish_tail<S: CompressedSource>(&mut self, source: &S) -> Result<()> {
         debug_assert_eq!(self.input_pos, self.input_len(), "the payload is spent");
         let tail = self.block.total_size() - self.header_size;
@@ -641,7 +642,8 @@ mod tests {
     /// every LZMA2 framing length, so a source read boundary lands inside the
     /// decoder's buffering rather than beside it. That is the hazard the
     /// standing sweep cannot reach — no fixture payload comes near
-    /// [`INPUT_CHUNK`], so the multi-chunk path is only ever entered from here.
+    /// [`INPUT_CHUNK`], so the multi-chunk path is only ever entered at a chunk
+    /// this module's tests choose.
     const SMALL_CHUNK: usize = 61;
 
     /// Decode a whole block into a `Vec`: start to finish, one block at a time.
@@ -738,9 +740,9 @@ mod tests {
     /// `reserved-check.xz` is intact and excluded, and it is the only
     /// exclusion: its stream declares a check id nothing implements, so full
     /// verification refuses it, and the test below is what asserts that
-    /// instead. `bulk-blocks.xz` is in, at +1.50 s, and it is the one fixture
-    /// whose blocks are numerous enough for the chunk axis below to be run 512
-    /// times over one recipe.
+    /// instead. `bulk-blocks.xz` is in (`docs/design/decisions.md`, "D273"), and
+    /// it is the one fixture whose blocks are numerous enough for the chunk axis
+    /// below to be run 512 times over one recipe.
     #[test]
     fn every_block_in_the_corpus_decodes_to_the_bytes_xz_produces() {
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");

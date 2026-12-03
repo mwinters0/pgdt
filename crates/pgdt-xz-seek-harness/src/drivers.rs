@@ -8,17 +8,12 @@
 //! form is a substitution axis: **the substitution changes no outcome.** Five
 //! policies, one table, byte for byte.
 //!
-//! # Why the obvious gate is vacuous and this is what replaces it
+//! # What the gate is
 //!
-//! There is one parser, so "drive the machine and compare against
-//! [`pgdt_xz_seek::walk()`]" compares the machine with itself: it passes on a
-//! machine whose request sequence is nonsense, as long as both drivers ask for
-//! the same nonsense. What makes the sequence itself the thing under test is
-//! two things together — the drivers here, which agree only if every one of
-//! them is answering a sequence that describes the file, and
-//! [`walklog::requests`], which derives the sequence the walk *must* ask for
-//! from the finished table's geometry and never from the machine.
-//! [`attribute`] is where the two meet — `docs/design/decisions.md`, "D279".
+//! The five drivers here must build one table, and [`walklog::requests`]
+//! derives the sequence the walk *must* ask for from the finished table's
+//! geometry and never from the machine. [`attribute`] is where the two meet —
+//! `docs/design/decisions.md`, "D279".
 //!
 //! # What a driver may not do
 //!
@@ -76,7 +71,8 @@ pub struct Cost {
 }
 
 impl Cost {
-    /// Fetches a request forced, as against ones a guess did.
+    /// Fetches not made on a guess: those a request forced, plus any made before
+    /// the walk began, as [`WholeFile`]'s one read.
     pub fn reactive(&self) -> usize {
         self.fetches - self.speculative
     }
@@ -112,8 +108,9 @@ pub struct Served {
     pub missed: bool,
 }
 
-/// Every request a drive emitted, in order, the one a failing walk ended on
-/// included.
+/// Every request a drive's policy answered, in order, the one whose supply
+/// failed the walk included; a request the policy itself failed to fetch is not
+/// recorded.
 #[derive(Clone, Debug, Default)]
 pub struct Trace {
     /// The requests, in the order the machine handed them out.
@@ -175,9 +172,8 @@ pub fn drive<F: Fetch>(size: u64, f: &mut F, trace: &mut Trace) -> Result<SeekTa
 /// The machine does not say what a request is for, so the kinds come from
 /// [`walklog::requests`], which derives the sequence the walk must ask for out
 /// of the finished table's geometry. Attribution therefore **fails** where the
-/// machine's sequence is not that derivation, element for element, which is the
-/// comparison that is not vacuous: one side is the machine and the other is
-/// arithmetic over the table `xz --list` is the oracle for.
+/// machine's sequence is not that derivation, element for element —
+/// `docs/design/decisions.md`, "D279".
 pub fn attribute(table: &SeekTable, trace: &Trace) -> std::result::Result<Breakdown, String> {
     let derived = walklog::requests(table);
     if derived.len() != trace.served.len() {
@@ -262,8 +258,10 @@ impl Breakdown {
         self.rows().iter().map(|(_, r)| r.requests).sum()
     }
 
-    /// Misses of every kind, which is a driver's **reactive** fetch count. It
-    /// equals [`Cost::fetches`] only for a policy that never speculates.
+    /// Misses of every kind: the fetches requests forced, which is
+    /// [`Cost::reactive`] less any fetch made before the walk ([`WholeFile`]'s).
+    /// It equals [`Cost::fetches`] only for a policy that neither speculates nor
+    /// fetches up front.
     pub fn misses(&self) -> usize {
         self.rows().iter().map(|(_, r)| r.misses).sum()
     }
@@ -322,11 +320,12 @@ impl<S: CompressedSource> Fetch for Minimal<'_, S> {
 /// the file's start where `pad` would reach below it.
 ///
 /// The point is the arithmetic on the machine's side — a driver that never
-/// hands over a range it was asked for exactly, so every supply has a tail the
-/// machine must ignore and, for every request that does not begin inside the
-/// first `pad` bytes of the file, a nonzero offset into the bytes. Growing past the
-/// file's end is answered short by the source and is still a superset, since the
-/// machine asks for nothing past the size it was given.
+/// hands over a range it was asked for exactly, so every supply not ending at
+/// the file's end has a tail the machine must ignore and, for every request that
+/// does not begin inside the first `pad` bytes of the file, a nonzero offset
+/// into the bytes. Growing past the file's end is answered short by the source
+/// and is still a superset, since the machine asks for nothing past the size it
+/// was given.
 pub struct Superset<'s, S> {
     source: &'s S,
     pad: u64,
@@ -515,8 +514,8 @@ impl<'s, S: CompressedSource> Speculating<'s, S> {
 
     /// Guess where the next stream headers are, and fetch what they would need.
     ///
-    /// `request` is the header-shaped one just answered, so it is the newest
-    /// anchor; a stride exists once two of them have been seen.
+    /// `start` is where the header-shaped request just answered begins, so it is
+    /// the newest anchor; a stride exists once two of them have been seen.
     fn predict(&mut self, start: u64) -> Result<()> {
         // xz: XZ26 — a block header is at most 1024 bytes, so a guess fetches that far past it
         if let Some(a) = self.anchor {

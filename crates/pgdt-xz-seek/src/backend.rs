@@ -78,11 +78,10 @@ impl Backend {
     /// They are struct layouts, so they move with a compiler, a target, a
     /// feature or a release.
     ///
-    /// Not public. It is a term of [`crate::Reader::decode_footprint`] and of
+    /// Not public (`docs/design/decisions.md`, "D240"). It is a term of
+    /// [`crate::Reader::decode_footprint`] and of
     /// [`crate::RangePlan::decoder_bytes`], and both callers take the backend
-    /// from the reader that will do the decoding; a caller holding this alone
-    /// could pair it with a backend it is not running, which is the mistake the
-    /// query's whole shape exists to prevent.
+    /// from the reader that will do the decoding.
     // xz: XZ24 — one decoder's non-dictionary allocation is a per-backend
     // constant, written here
     pub(crate) fn decoder_state_bytes(self) -> u64 {
@@ -101,9 +100,9 @@ impl core::fmt::Display for Backend {
 
 /// The backend used when nothing names one.
 ///
-/// `liblzma` wherever it is compiled, so the default build behaves exactly as
-/// it did before the second arm existed; `xz4rust` otherwise, so the
-/// unsafe-free build needs no selector call.
+/// `liblzma` wherever it is compiled, and `xz4rust` otherwise, so the
+/// unsafe-free build needs no selector call — `docs/design/decisions.md`,
+/// "D227".
 #[cfg(feature = "liblzma")]
 pub(crate) const DEFAULT: Backend = Backend::Liblzma;
 #[cfg(not(feature = "liblzma"))]

@@ -35,10 +35,12 @@ impl Verbosity {
     /// (`message_verbosity_increase`/`_decrease` in `xz/src/xz/message.c`).
     /// `clap`'s `ArgAction::Count` hands back totals rather than the
     /// interleaving, so this applies the net difference once and clamps only
-    /// at the end. The two agree everywhere except a quiet count large
-    /// enough to clamp at `Silent` before a later `-v` would have lifted it
-    /// back off the floor — a combination this tool documents nowhere, since
-    /// `-q` and `-v` are never both reached for in the same invocation.
+    /// at the end. The two agree everywhere except where flags clamp at either
+    /// end — `Silent`, or `xz`'s `V_DEBUG` — before later opposite flags step
+    /// back off it: `-vvv -qq` is `xz`'s `Warning` and `Verbose` here, and
+    /// `-qqq -v` its `ErrorOnly` and `Silent` here. Combinations this tool
+    /// documents nowhere, since `-q` and `-v` are never both reached for in the
+    /// same invocation.
     pub fn from_counts(quiet: u8, verbose: u8) -> Verbosity {
         let net = 2i16 + i16::from(verbose) - i16::from(quiet);
         match net.clamp(0, 3) {
@@ -61,7 +63,8 @@ impl Verbosity {
         self >= Verbosity::Warning
     }
 
-    /// Whether a message earns its one extra line of detail.
+    /// Whether a message earns its one extra detail: the file's name, appended
+    /// to the same line.
     pub fn is_verbose(self) -> bool {
         self >= Verbosity::Verbose
     }
@@ -79,7 +82,8 @@ pub fn refuses_terminal(stdout_is_terminal: bool, output_to_file: bool, force: b
 /// message; `None` means every stream the range touches has a check this
 /// build implements (or the range is empty).
 ///
-/// Consulted only after a read has already succeeded. Under `Verify::Full`
+/// Computed before the read, its result used only once the read has
+/// succeeded. Under `Verify::Full`
 /// the library raises `Error::UnsupportedCheck` before a byte of such a
 /// block decodes (`crates/pgdt-xz-seek/src/decode.rs`), so a caller who reaches this function
 /// with a successful read has already proven that either this returns

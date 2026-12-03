@@ -19,7 +19,8 @@ ones where a weaker implementation would print a clean line:
 * an allowlist entry with no subject left in the graph.
 
 Each builds a small `CARGO_HOME` in a temp directory and feeds `check` a
-`cargo tree` transcript, so nothing here runs Cargo.
+`cargo tree` transcript, so none of them runs Cargo; `StructuralTest` runs
+`cargo tree` over the real configuration.
 """
 
 from __future__ import annotations
@@ -291,9 +292,10 @@ class GraphTest(unittest.TestCase):
 class StructuralTest(unittest.TestCase):
     """The real check over the real tree, which is how `check.py` runs it.
 
-    It needs the configuration to have been built at least once, since that is
-    what unpacks the registry sources — which is the check's own precondition,
-    so a failure here is a real one.
+    It needs the configuration to have been built at least once under the
+    `CARGO_HOME` it reads, the host's rather than the release image's own,
+    since that is what unpacks the registry sources — which is the check's own
+    precondition, so a failure here is a real one.
     """
 
     def test_the_repository_carries_the_claim(self) -> None:

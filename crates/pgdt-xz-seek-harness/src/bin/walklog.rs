@@ -25,9 +25,9 @@
 //! already builds in memory rather than committing to the corpus: no oracle is
 //! needed, because what is under test is a request sequence and not a table.
 //!
-//! One of the two has a constant stride and the other alternates between two
-//! stream sizes, which is the difference between a guess that can be exact and
-//! one that can only be bracketed.
+//! One of the two has a constant stride and the other rotates through three
+//! fixtures' stream sizes, which is the difference between a guess that can be
+//! exact and one that can only be bracketed.
 //!
 //! # What the two tables say
 //!
@@ -35,12 +35,15 @@
 //! many bytes they come to, and what the straddling driver read on its behalf.
 //! The second is the prototype cache, one row per `(depth, slack)` pair: what
 //! share of the requests a range already fetched answered, what share of its
-//! guesses footer magic confirmed, and what it paid in fetches and bytes.
+//! guesses landed on a stream start the table records, and what it paid in
+//! fetches and bytes.
 //!
 //! A guess that misses is not a failure the walk sees — the cache falls back to
 //! a reactive fetch and the walk cannot tell — so the two columns answer
 //! different questions. `hit` is whether the sequence can be served
-//! speculatively at all; `verified` is whether the cache knew it had served it.
+//! speculatively at all; `verified` is whether its guesses were right, read off
+//! the table rather than out of bytes, so it bounds what a cache checking bytes
+//! would confirm.
 
 #![forbid(unsafe_code)]
 
@@ -59,9 +62,9 @@ use pgdt_xz_seek_harness::walklog::{self, Kind, Policy, Recording, Request};
 /// guess room to be wrong, and the two trade against each other in bytes.
 ///
 /// **Depth zero is the baseline and is why the table is readable**: it guesses
-/// nothing and fetches only what a request forces, so it is the straddling
-/// driver's own policy, and every row below it is speculation measured against
-/// doing none.
+/// nothing and fetches only what a request forces, in the straddling driver's
+/// fetch shape though it holds four windows to the driver's one, and every row
+/// below it is speculation measured against doing none.
 const DEPTHS: &[usize] = &[0, 1, 2, 4, 8];
 const SLACKS: &[u64] = &[0, 4 << 10, 64 << 10, 256 << 10];
 

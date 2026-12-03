@@ -4,7 +4,7 @@
 //! `--index --seektable none`), and the plan surface — `--budget`
 //! (`Cli::resolved_budget`) and `--dry-run`, with `--index --dry-run` refused
 //! for the same reason as `--index START`: there is no range to plan. The
-//! sidecar's own I/O and the plan's rendering are `main.rs`'s and
+//! sidecar's own I/O and the plan's rendering are `src/sidecar.rs`'s and
 //! `src/plan.rs`'s. `docs/design/decisions.md`, "D259".
 
 use std::path::PathBuf;
@@ -16,9 +16,9 @@ use crate::size::{Magnitude, parse_magnitude};
 /// `--verify`'s three states, spelled the way a user types them.
 ///
 /// `pgdt_xz_seek::Verify` is what the library takes; this is the CLI-facing copy
-/// `clap`'s `ValueEnum` derive needs. [`Cli::verify`] is what folds
-/// `--ignore-check` and this value back into one `pgdt_xz_seek::Verify` and hands
-/// it to the library.
+/// `clap`'s `ValueEnum` derive needs. [`Cli::verify`] holds it, and
+/// `Cli::resolved_verify` folds `--ignore-check` and this value back into one
+/// `pgdt_xz_seek::Verify` for the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum VerifyArg {
     /// Every block the read touches is fully verified before the reader
@@ -44,7 +44,7 @@ impl From<VerifyArg> for pgdt_xz_seek::Verify {
 /// `START`'s parser: the shared grammar with `max` refused.
 ///
 /// `max` is kept, meaning the same as `0` for `stop`, and an error for
-/// `start`."
+/// `start`.
 fn parse_start(s: &str) -> Result<u64, String> {
     match parse_magnitude(s)? {
         Magnitude::Value(n) => Ok(n),
@@ -65,8 +65,8 @@ fn parse_stop(s: &str) -> Result<u64, String> {
 
 /// `-M`/`--memlimit`, `-T`/`--threads` and `--budget`: the shared grammar with
 /// `max` refused. Nothing gives `max` a meaning here — a
-/// caller who wants no budget writes `--budget 0`, the "0 for
-/// defaults" idiom, not `max`.
+/// caller who wants no budget writes `--budget 0`, which is unbounded
+/// ([`Cli::resolved_budget`]), not `max`.
 fn parse_plain_size(s: &str) -> Result<u64, String> {
     match parse_magnitude(s)? {
         Magnitude::Value(n) => Ok(n),
@@ -77,9 +77,7 @@ fn parse_plain_size(s: &str) -> Result<u64, String> {
 /// The default budget. The number is `xz`'s `mem_ceiling` for multithreaded
 /// decompression (`src/xz/hardware.c`) — **not** its `-T0` default, which is
 /// `total_ram / 4` on any 64-bit build; see `docs/design/xz-invariants.md`,
-/// XZ22, and `docs/design/decisions.md`, "D263". A fixed number is what a
-/// CLI default needs, and this is one `xz` picked for this purpose rather
-/// than one we invented.
+/// XZ22, and `docs/design/decisions.md`, "D263".
 ///
 /// `Cli`'s `--budget` default and `crate::plan`'s own test pinning the clamp
 /// it produces both parse this one string, so the two cannot drift apart.
@@ -171,8 +169,8 @@ pub struct Cli {
     pub dry_run: bool,
 
     /// The memory a bulk read may hold at once, across every worker. `0`
-    /// means unbounded, `-M`'s own "0 for defaults" idiom; the default is a
-    /// fixed 1400 MiB, so it behaves the same on every machine.
+    /// means unbounded; the default is a fixed 1400 MiB, so it behaves the
+    /// same on every machine.
     #[arg(
         long = "budget",
         value_name = "BYTES",
@@ -287,10 +285,8 @@ impl Cli {
         if self.ignore_check { pgdt_xz_seek::Verify::Off } else { self.verify.into() }
     }
 
-    /// The fold: `--budget 0` means unbounded, the same "0 for defaults"
-    /// idiom `-M`'s help text already uses. Every other value passes through
-    /// to [`pgdt_xz_seek::Bulk::new`] exactly as typed,
-    /// that the CLI passes the caller's two numbers through unmodified.
+    /// The fold: `--budget 0` means unbounded. Every other value passes through
+    /// to [`pgdt_xz_seek::Bulk::new`] exactly as typed.
     pub fn resolved_budget(&self) -> u64 {
         if self.budget == 0 { u64::MAX } else { self.budget }
     }

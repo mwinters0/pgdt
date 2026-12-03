@@ -25,12 +25,10 @@ use crate::source::CompressedSource;
 
 /// A [`CompressedSource`] over compressed bytes already fetched.
 ///
-/// Generic over the backing so that no shape has to copy to use it: a pooled
-/// `Vec<u8>`, an `Arc<[u8]>` shared by the several block decodes one coalesced
-/// fetch covers, or a `bytes::Bytes` straight out of an object store all satisfy
-/// `AsRef<[u8]>`, and the bound is `std`-only so the unsafe-free graph is
-/// untouched. [`Clone`] follows from `B: Clone`, so the shared shapes cost a
-/// refcount and a slice and everyone else pays nothing.
+/// Generic over the backing so that no shape has to copy to use it:
+/// `docs/design/decisions.md`, "D215". [`Clone`] follows from `B: Clone`, so
+/// the shared shapes cost a refcount and a slice and everyone else pays
+/// nothing.
 ///
 /// ```
 /// use pgdt_xz_seek::{CompressedSource, Window};
@@ -61,13 +59,12 @@ impl<B: AsRef<[u8]>> Window<B> {
     /// at `base`, in a file of `file_size` bytes.
     ///
     /// `file_size` is the **whole file's** size and not the window's: every
-    /// offset in a [`SeekTable`](crate::SeekTable) is file-absolute, so a window
-    /// that renumbered its coordinate space would invite arithmetic bugs in
-    /// exactly the layer that has to get arithmetic right.
+    /// offset in a [`SeekTable`](crate::SeekTable) is file-absolute
+    /// (`docs/design/decisions.md`, "D214").
     ///
     /// Nothing is checked here. A window claiming bytes past `file_size` is a
-    /// caller's contradiction, and the only thing it can produce is a read
-    /// answered out of bytes the file does not have.
+    /// caller's contradiction, and the bytes past `file_size` are never served:
+    /// a read clips to the file's end and a loan past it is declined.
     pub fn new(base: u64, file_size: u64, bytes: B) -> Self {
         Window { base, file_size, bytes }
     }
@@ -133,7 +130,8 @@ impl<B: AsRef<[u8]>> CompressedSource for Window<B> {
     /// the window cannot answer and says so.
     ///
     /// So a window ending at the file's end short-returns where the file itself
-    /// would, and a window ending anywhere else never short-returns at all.
+    /// would, and a window ending anywhere else short-returns only for a read at
+    /// or past the file's end, with `Ok(0)`.
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
         let asked_end = offset.saturating_add(buf.len() as u64);
         let end = asked_end.min(self.file_size);
@@ -408,8 +406,8 @@ mod tests {
     /// `range()` saturates, so this behaves the same under `cargo test` — where
     /// `[profile.dev]` leaves overflow checks on — and under `--release`, where
     /// a plain `+` would wrap instead. Every entry point that reads the extent
-    /// is exercised: `range` itself, `read_at`'s refusal, the `outside` error's
-    /// text, and `Debug`.
+    /// but `slice_at`, which the test above covers, is exercised here: `range`
+    /// itself, `read_at`'s refusal, the `outside` error's text, and `Debug`.
     #[test]
     fn a_window_whose_end_overflows_is_still_refused_rather_than_panicking() {
         let w = Window::new(u64::MAX - 4, u64::MAX, vec![0u8; 10]);

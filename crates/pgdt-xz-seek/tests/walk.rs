@@ -318,7 +318,7 @@ impl Counting {
         Counting { bytes, reads: Cell::new(0), bytes_read: Cell::new(0) }
     }
 
-    /// The reads the walk itself made, less the magic read that precedes it.
+    /// The reads the walk made, less its first: the magic read at offset 0.
     fn walk_reads(&self) -> usize {
         self.reads.get() - 1
     }
@@ -363,17 +363,17 @@ fn concatenated(copies: usize) -> Vec<u8> {
 
 /// The straddling window's whole point: one read a stream, not two.
 ///
-/// The naive walk reads a stream's tail and then seeks back to its header, which
-/// is 62,300 reads on the real multistream corpus file. Positioning the window
-/// to end where the header ends carries the previous stream's index and footer
-/// with it, so the count is the tail read plus one per stream — and fewer when a
-/// stream is short enough to fall inside a neighbour's window.
+/// The naive walk reads a stream's tail and then seeks back to its header, two
+/// reads a stream. Positioning the window to end where the header ends carries
+/// the previous stream's index and footer with it, so the count is the tail
+/// read plus one per stream — and fewer when a stream is short enough to fall
+/// inside a neighbour's window.
 #[test]
 fn the_walk_makes_at_most_one_read_a_stream_plus_one_for_the_tail() {
     for name in LISTABLE {
         let src = Counting::over(std::fs::read(fixture(name)).expect("the fixture reads"));
         let t = pgdt_xz_seek::walk(&src).unwrap_or_else(|e| panic!("{name}: {e}"));
-        // The magic read is the one every reader makes before the walk starts.
+        // `walk_reads` leaves out the magic read, the walk's own first request.
         let reads = src.walk_reads();
         assert!(
             reads <= t.stream_count() + 1,

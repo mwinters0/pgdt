@@ -104,15 +104,15 @@ Reopens: an identity that must outlive its process. Code: `pgdt_model::BlockId`.
 tests and `tests/pruning.rs`, which key on it.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
-`Block` holds what it holds rows of (`header`, `partition_root`), where it is (`BlockAddress`, its id the header's) and
-what a pass found (`BlockRecord`), each offset in it from the block's data, so a record means the same at any address.
-The record is behind an `Arc`: a map, a table's read or a plan copies a reference, and the three that change one, the
-back-fill, a query's census over a metadata-level table and the cache dropping statistics it loaded, copy it on write
-(`Arc::make_mut`). A replay's segment holds header and address alone; a dynamic filter takes the record of the block it
-enters from its plan, by id. An `INSERT` run is one too. Rejected: one struct holding all three, which an address that
-is not a file offset, or a run's rows, would each have to carve; a record unshared, every clone copying its census; a
-segment holding the block, every cut copying it. Code: `pgdt_model::Block`. Evidence: `pgdt-query`'s
-`a_replay_holds_no_block_s_statistics`.
+`Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is
+(`BlockAddress`, its id the header's) and what a pass found (`BlockRecord`), each offset in it from the block's data, so
+a record means the same at any address. The record is behind an `Arc`: a map, a table's read or a plan copies a
+reference, and the three that change one, the back-fill, a query's census over a metadata-level table and the cache
+dropping statistics it loaded, copy it on write (`Arc::make_mut`). A replay's segment holds syntax, header and address,
+never the record; a dynamic filter takes the record of the block it enters from its plan, by id. An `INSERT` run is one
+too. Rejected: one struct holding all three, which an address that is not a file offset, or a run's rows, would each
+have to carve; a record unshared, every clone copying its census; a segment holding the block, every cut copying it.
+Code: `pgdt_model::Block`. Evidence: `pgdt-query`'s `a_replay_holds_no_block_s_statistics`.
 
 ### D169 One recorder takes a block's rows, a held row split once, and a piece observes rows alone
 `Recorder` holds what a pass records of a block — census and unrepresentable count (D96), observer, rows as text — and

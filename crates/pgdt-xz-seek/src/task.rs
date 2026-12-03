@@ -7,19 +7,16 @@
 //! handed a task and the compressed bytes for it — a [`Window`](crate::Window),
 //! usually — and gets the block's entire plaintext back, verified.
 //!
-//! It exists because the parallel unit a caller wants is often not this crate's:
-//! one worker that decodes *and parses* one block on one thread never moves the
-//! decoded bytes at all, where an ordered bulk read has to copy them out of a
-//! slot. See `docs/design/decisions.md`, "D247".
+//! It exists because the parallel unit a caller wants is often not this crate's.
+//! See `docs/design/decisions.md`, "D247".
 //!
 //! Three properties are the whole of the contract:
 //!
-//! * **The buffer is the caller's.** Nothing here allocates the output, because
-//!   an allocation made in this crate is one the caller's own pool cannot reach.
+//! * **The buffer is the caller's.** Nothing here allocates the output
+//!   (`docs/design/decisions.md`, "D250").
 //! * **It fills or it refuses.** A buffer shorter than the block is
 //!   [`Error::BufferTooSmall`] naming the length that would do, never a partial
-//!   fill: a short fill on this path could not be told from a block that decoded
-//!   short.
+//!   fill.
 //! * **The check is compared before it returns.** A whole-block decode completes
 //!   the block, so *"the bytes you have may fail their check two calls from
 //!   now"* — true of the seeking path, and stated there — is not true here.
@@ -58,10 +55,7 @@ use crate::table::BlockEntry;
 /// decodes exactly as a positioned read through that reader would.
 ///
 /// **It carries the block's *resolved* check**, which is the reason the internal
-/// decode stays private. A block's check type is written on its enclosing stream
-/// and not on the block, so a public API taking the two separately would invite
-/// a caller to pair a block with the wrong stream's check — a *silent* wrong
-/// verification, which is the failure a consumer can least absorb.
+/// decode stays private (`docs/design/decisions.md`, "D247").
 ///
 /// `Copy`, and `Send` because every field is: a task crosses a channel or a
 /// thread boundary with nothing carried along, and the compressed bytes travel
@@ -401,8 +395,7 @@ const DRAIN_CHUNK: usize = 4096;
 ///
 /// A block's check covers the whole block, so it can only be compared once the
 /// whole block has been decoded. [`BlockRead::complete`] is that call, and it
-/// consumes the handle so that skipping it reads as a value dropped rather than
-/// as a method not called. **Dropping the handle part-way through compares
+/// consumes the handle. **Dropping the handle part-way through compares
 /// nothing** — the same sentence [`Verify`](crate::Verify) already carries for
 /// [`Reader::read_at`](crate::Reader::read_at); what moves is who holds the
 /// lever. `docs/design/decisions.md`, "D248".
@@ -411,13 +404,10 @@ const DRAIN_CHUNK: usize = 4096;
 ///
 /// A handle only goes forward inside its own block. A caller that needs an
 /// offset behind the handle's position begins a second handle from the same
-/// [`BlockTask`], which is [`Copy`]: whether that is cheaper than what it has is
-/// a judgement the caller's own scheduler can make and this crate cannot see.
-/// Asking a handle to go *backward* is a panic rather than an error variant — it
-/// names no offset in a file, and [`BlockRead::position`] answers for free
-/// before the call. Asking it to go past its own block is
-/// [`Error::OffsetPastBlockEnd`], the target being an offset in the file that a
-/// persisted table can produce.
+/// [`BlockTask`], which is [`Copy`]. Asking a handle to go *backward* is a
+/// panic rather than an error variant, and asking it to go past its own block
+/// is [`Error::OffsetPastBlockEnd`] (`docs/design/decisions.md`, "D248" and
+/// "D249").
 pub struct BlockRead {
     task: BlockTask,
     decode: BlockDecode,
@@ -490,19 +480,15 @@ impl BlockRead {
     ///
     /// # Panics
     ///
-    /// If `offset` is behind [`BlockRead::position`]: the caller contradicting
-    /// itself one line after being told for free where the handle is, a fault
-    /// with no offset in a *file* to name, which is what the taxonomy's variants
-    /// are for (`docs/design/decisions.md`, "D248"). A caller that wants a byte
-    /// behind the position begins a second handle from the same [`BlockTask`].
+    /// If `offset` is behind [`BlockRead::position`]
+    /// (`docs/design/decisions.md`, "D248"). A caller that wants a byte behind
+    /// the position begins a second handle from the same [`BlockTask`].
     ///
     /// # Errors
     ///
-    /// [`Error::OffsetPastBlockEnd`] if `offset` is past the end of the block:
-    /// that target is a file-absolute uncompressed offset and can descend from a
-    /// table the caller persisted, so it is data and earns a refusal rather than
-    /// a panic (`docs/design/decisions.md`, "D249"). It is raised before anything
-    /// is decoded, so the handle is left where it was and may be used on.
+    /// [`Error::OffsetPastBlockEnd`] if `offset` is past the end of the block
+    /// (`docs/design/decisions.md`, "D249"). It is raised before anything is
+    /// decoded, so the handle is left where it was and may be used on.
     ///
     /// Otherwise the errors [`BlockRead::read`] raises, since that is what
     /// skipping is; the check is compared where a skip reaches the block's last
@@ -718,8 +704,7 @@ mod tests {
     ///
     /// `total_size()` against `unpadded_size` is the one arithmetic mistake a
     /// caller cannot see: a window three bytes short cuts off the check, and the
-    /// blocks where the two differ are the ones with block padding — 78 of the
-    /// corpus's 91 real headers.
+    /// blocks where the two differ are the ones with block padding.
     #[test]
     fn the_ranges_are_the_table_s_own_and_the_fetch_extent_is_padded() {
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");

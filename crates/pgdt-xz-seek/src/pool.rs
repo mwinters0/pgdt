@@ -7,7 +7,7 @@
 //! change with the worker count, and the only thing a caller sees of it is that
 //! the bytes arrive sooner.
 //!
-//! See `docs/design/decisions.md`, "D255" and "D256".
+//! See `docs/design/decisions.md`, "D255", "D256" and "D257".
 //!
 //! ```text
 //!        fetch stage                 work queue            decoders
@@ -27,27 +27,21 @@
 //!
 //! * **One fetcher, ascending.** Every source read the pool makes is for one
 //!   block's own compressed extent, and the reads go in ascending file order.
-//!   That order is a promise a caller's own prefetching source can be built
-//!   against; a fetcher free to reorder would degrade such a source to a cache
-//!   that misses.
 //! * **One block is one unit of work**, drawn from a shared queue rather than
-//!   cut per worker up front, because block cost is not uniform and a fixed cut
-//!   leaves workers idle at the tail.
+//!   cut per worker up front.
 //! * **Exactly N decoded slots, reused.** They are handed out by a free list
 //!   pre-filled with N buffers, so a worker whose slot is not yet drained cannot
-//!   start another block. That is what makes the plan's footprint a number a
-//!   caller can promise to a cgroup — and **a worker takes its slot before it
-//!   takes work**, which is what keeps exactly-N from deadlocking against the
-//!   reorder buffer. [`decode`] carries the argument.
+//!   start another block — and **a worker takes its slot before it takes
+//!   work**, which is what keeps exactly-N from deadlocking against the reorder
+//!   buffer. [`decode`] carries the invariant.
 //! * **The delivery head holds none of them while it waits.** It hands its
 //!   spent slot back before asking for the next block, so all N circulate for
-//!   the length of every wait and N workers overlap N decodes rather than
-//!   N − 1. `Pool::slots_while_waiting` is that property as ordinary state,
-//!   which is what puts it inside `cargo test` rather than behind a wall clock.
-//! * **Drop cancels, and the join is bounded by a decoder call or one block's
-//!   fetch.** Workers poll the cancel flag inside the decode loop, not between
-//!   blocks, so dropping a handle mid-block does not wait out a 128 MiB decode;
-//!   the fetcher polls it between blocks.
+//!   the length of every wait. `Pool::slots_while_waiting` is that property as
+//!   ordinary state.
+//! * **Drop cancels, and once a decoder has started the join is bounded by a
+//!   decoder call or one block's fetch.** Workers poll the cancel flag inside
+//!   the decode loop, not between blocks, so dropping a handle mid-block does
+//!   not wait out a 128 MiB decode; the fetcher polls it between blocks.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -69,23 +63,20 @@ type Decoded = (usize, Result<Vec<u8>>);
 /// How deep the work queue is, beyond what the workers and the fetcher hold.
 ///
 /// The plan charges **N + 2** compressed windows and this is where the two
-/// come from: one sits in this queue while the fetcher fills the next, so the
-/// stage always has somewhere to put block *k+1* while every worker is busy.
-/// Coupling the windows to the slots instead would start every worker's next
-/// block with a cold source read.
+/// come from: one sits in this queue while the fetcher fills the next.
 ///
 /// So this constant and `RangePlan`'s window term are one decision written
 /// twice, and they move together: a deeper queue that the plan does not charge
-/// for makes the footprint understate, which is the one direction a number
-/// promised to a cgroup may not be wrong in.
+/// for makes the footprint understate. `docs/design/decisions.md`, "D254".
 const QUEUE_DEPTH: usize = 1;
 
 /// The threads under one bulk range read, and the channels between them.
 pub(crate) struct Pool {
     /// Decoded blocks and faults, in whatever order they finished.
     ///
-    /// `Option` so that [`Pool::drop`] can hang it up before joining: a worker
-    /// blocked on a send wakes as soon as the receiver is gone.
+    /// `Option` so that [`Pool::drop`] can hang it up before joining. The
+    /// channel is unbounded, so no send blocks; once the receiver is gone a
+    /// worker's next send fails and the worker exits.
     results: Option<Receiver<Decoded>>,
     /// Where a drained slot goes back to. Dropping it releases every worker
     /// waiting for one.
@@ -111,11 +102,10 @@ pub(crate) struct Pool {
     /// The fewest slots the pool had to work with at a moment the delivery head
     /// went to the decoders for a block. `usize::MAX` until it has gone once.
     ///
-    /// **This is the whole difference between N workers overlapping N decodes
-    /// and N − 1**, and it is ordinary state rather than a rate: a head that
-    /// held its spent slot across the wait would leave the pool N − 1 to
-    /// circulate for the length of every wait, which is most of the read. Read
-    /// by `src/range.rs`'s own tests, which are the only thing that can see it.
+    /// N where the head hands its spent slot back before waiting, and N − 1
+    /// where it holds it across the wait (`docs/design/decisions.md`, "D256").
+    /// Read by `src/range.rs`'s own tests, which are the only thing that can
+    /// see it.
     slots_while_waiting: usize,
     /// How many decoders were actually started, which is also how many slots
     /// the free list circulates.
@@ -128,8 +118,7 @@ impl Pool {
     /// `None` where the pool could not be built — a thread that would not
     /// start — in which case the caller runs the one-worker path, which needs
     /// no threads and delivers the same bytes. **A pool that cannot be built is
-    /// a slower read and never an error**: there is no failure here a caller
-    /// could act on that the serial path does not simply absorb.
+    /// a slower read and never an error** (`docs/design/decisions.md`, "D257").
     ///
     /// `slot_len` is the plan's `decoded_slot_bytes()`, and the free list is
     /// pre-filled with empty buffers that each worker grows once — so a range
@@ -182,8 +171,8 @@ impl Pool {
                 Err(_) => break,
             }
         }
-        // The last sender in this scope: without dropping it, a worker's
-        // `recv` on the results channel could never see the pool hang up.
+        // The last sender in this scope: without dropping it, the head's
+        // `recv` in `Pool::take` could never see every worker gone.
         drop(results_tx);
 
         let started = threads.len() - 1;
@@ -199,6 +188,17 @@ impl Pool {
         };
         if started == 0 {
             // The fetcher alone delivers nothing. Dropping the pool joins it.
+            //
+            // deficiency: KD221 — that join can hang, and so can `take`: the
+            // pool drops here while this function's `work_rx` still holds the
+            // queue open, so a fetcher already blocked sending a second block
+            // into the full queue never sees the cancel; and one panicked
+            // decoder leaves the head waiting in `take` on survivors parked
+            // in `recv(free)` for a slot the dead one took with it, its
+            // results sender never dropping. **(c) unowned**: the fix drops
+            // the queue's receiver before the pool, and has a decoder's panic
+            // hang up the free list. Promoted by a thread-spawn failure or a
+            // decoder panic met in use.
             return None;
         }
         for _ in 0..started {
@@ -221,8 +221,8 @@ impl Pool {
     /// `workers()` where the head releases its spent slot before waiting, and
     /// one less where it does not — the difference between N overlapping
     /// decodes and N − 1, asserted rather than left to a wall clock. `None`
-    /// before the head has waited at all, which is a range short enough that
-    /// every block was already stashed.
+    /// before the head has waited at all, which is before the first
+    /// [`Pool::take`]: nothing is stashed until the head has waited once.
     #[cfg(test)]
     pub(crate) fn slots_while_waiting(&self) -> Option<usize> {
         (self.slots_while_waiting != usize::MAX).then_some(self.slots_while_waiting)
@@ -255,13 +255,14 @@ impl Pool {
                 Ok((got, done)) => {
                     self.ahead.insert(got, done);
                 }
-                // Every decoder is gone and the block never came. Nothing in a
-                // correct pool reaches this: the fetcher issues work
-                // ascending, so every sequence at or below a fault has been
-                // dispatched and every dispatched block sends a result. It is
-                // a panicked worker, and it is reported as the caller's source
-                // failing rather than as the file being damaged, because the
-                // file is not what went wrong.
+                // Every sender is gone — the fetcher and every decoder have
+                // exited — and the block never came. Nothing in a correct pool
+                // reaches this: the fetcher issues work ascending, so every
+                // sequence at or below a fault has been dispatched and every
+                // dispatched block sends a result. Only panicked workers, with
+                // no thread left holding a sender, reach it, and it is
+                // reported as the caller's source failing rather than as the
+                // file being damaged, because the file is not what went wrong.
                 Err(_) => return Err(self.lost(task)),
             }
         }
@@ -308,11 +309,9 @@ impl Pool {
 
 /// Cancellation is `Drop`, and `Drop` is the only cancellation.
 ///
-/// **It must not panic**, because a caller drops the handle from a blocking
-/// thread inside an async runtime, where a panic is a lost cache rather than a
-/// clean exit. So a worker that panicked is joined and its panic discarded: it
-/// is a bug in this crate, and unwinding into the dropper turns one bug into
-/// two.
+/// **It must not panic** (`docs/design/decisions.md`, "D257"). So a worker
+/// that panicked is joined and its panic discarded: it is a bug in this crate,
+/// and unwinding into the dropper turns one bug into two.
 ///
 /// The order matters. Setting the flag alone wakes nobody — a thread parked in
 /// `recv` is not polling anything — so both channel ends the handle owns are
@@ -333,9 +332,8 @@ impl Drop for Pool {
 
 /// The fetch stage: one block's compressed extent at a time, ascending.
 ///
-/// It is the only thing in the pool that touches the caller's source, which is
-/// what makes the ascending promise checkable and what holds a remote source to
-/// one round trip per block rather than to one per worker.
+/// It is the only thing in the pool that touches the caller's source
+/// (`docs/design/decisions.md`, "D255").
 fn fetch<S: CompressedSource>(
     source: &S,
     tasks: &[BlockTask],
@@ -364,8 +362,9 @@ fn fetch<S: CompressedSource>(
         }
         // A fresh `Vec` per block: the fetcher allocates one window per block
         // and drops it once its decoder is done with it, because `workers + 2`
-        // of them circulate. The one-worker path hands the same call one buffer
-        // over and over, which is where the reuse is.
+        // of them circulate. The one-worker path hands the same call its
+        // previous buffer back, which is re-allocated after any block shorter
+        // than the range's largest.
         //
         // A short fetch is the file ending early, and it is left to the decode
         // to say so: the window short-returns exactly where the file does, and
@@ -387,15 +386,9 @@ fn fetch<S: CompressedSource>(
 /// One decoder: take a slot, take work, fill the slot, hand it on.
 ///
 /// **The slot is taken first, and the order is what keeps the pool from
-/// deadlocking.** The delivery head holds one slot while it drains it and
-/// stashes every result that arrived early, so the slots the head is holding
-/// are exactly the ones it cannot release until the block it is waiting for
-/// arrives. Taking work first admits the state where a worker has dequeued that
-/// very block and every remaining slot is already in the head's stash: the
-/// worker waits for a slot the head will not release, and the head waits for
-/// the block that worker holds. Taking the slot first makes *"dequeued"* imply
-/// *"holds a slot"*, and the queue is FIFO over an ascending sequence, so the
-/// block at the head is either already being decoded by a worker that can
+/// deadlocking** (`docs/design/decisions.md`, "D256"). It makes *"dequeued"*
+/// imply *"holds a slot"*, and the queue is FIFO over an ascending sequence, so
+/// the block at the head is either already being decoded by a worker that can
 /// finish or is still in a queue that an idle worker — slot in hand — will draw
 /// from.
 ///

@@ -32,10 +32,11 @@
 //!
 //! Both come from the environment rather than from the command line, so the
 //! argv is about the shape and nothing else, and so that a shape can be run by
-//! hand with no fifos in the environment, ungated. **The last line on stderr
-//! says which of those two happened** (`gated: yes` or `gated: no`), because a
-//! short shape's ungated count is mostly process startup and there is otherwise
-//! nothing in the output that would say so.
+//! hand with no fifos in the environment, ungated. **A line on stderr says
+//! which of those two happened** (`gated: yes` or `gated: no`, the last line
+//! but on `read-range`, whose plan lines follow it), because a short shape's
+//! ungated count is mostly process startup and there is otherwise nothing in the
+//! output that would say so.
 //!
 //! **A gated run is not the ungated run less its edges.** Holding the fifos
 //! moves the heap's state, and glibc's dynamic mmap threshold
@@ -99,12 +100,12 @@
 //! # What keeps the sink from being the figure
 //!
 //! Whatever consumes the decoded bytes is inside the window, so it has to cost
-//! nothing next to the decode. Both shapes hand the filled buffer to
-//! [`std::hint::black_box`] and add one byte of it to an accumulator, which is
-//! `O(1)` per call rather than per byte. A fold over the bytes — a checksum, a
-//! sum — would be a second measurement of the decoded volume added to the first,
-//! and on `read-all` it would be large enough to move the backend ratio
-//! (`docs/design/measurements.md`, `xzseek-backend`).
+//! nothing next to the decode. Every shape hands the filled buffer, through
+//! `Sink::take`, to [`std::hint::black_box`] and adds one byte of it to an
+//! accumulator, which is `O(1)` per call rather than per byte. A fold over the
+//! bytes — a checksum, a sum — would be a second measurement of the decoded
+//! volume added to the first, and on `read-all` it would be large enough to move
+//! the backend ratio (`docs/design/measurements.md`, `xzseek-backend`).
 
 #![forbid(unsafe_code)]
 
@@ -123,10 +124,10 @@ const READ_BUF: usize = 1 << 20;
 /// The byte budget a `read-range` run is planned under when none is named.
 ///
 /// One gibibyte, which admits far more workers than any arm asks for on any
-/// fixture in the bench corpus — the hub's 24 MiB blocks price a worker at about
-/// 26.6 MiB. The budget is *not* what a `read-range` arm varies: it is there so
-/// the worker count binds, because a budget that bound would clamp the arm to
-/// one worker and hand a one-against-two comparison two identical reads.
+/// fixture in the bench corpus. The budget is *not* what a `read-range` arm
+/// varies: it is there so the worker count binds, because a budget that bound
+/// would clamp the arm to one worker and hand a one-against-two comparison two
+/// identical reads.
 const RANGE_BUDGET: u64 = 1 << 30;
 
 fn main() -> std::process::ExitCode {
@@ -540,9 +541,8 @@ impl Gate {
     ///
     /// The read of `ack` is the point. `perf` arms the counters when it
     /// processes the command, not when the write lands, so a shape that started
-    /// on the write would have its first milliseconds uncounted — and on
-    /// `read-at`, whose whole window is tens of milliseconds, that is a
-    /// double-digit error.
+    /// on the write would have its first milliseconds uncounted — on a short
+    /// shape such as `read-at`, a large share of its window.
     fn command(&mut self, cmd: &str) -> Result<(), String> {
         let Some((w, r)) = self.ctl.as_mut() else {
             return Ok(());

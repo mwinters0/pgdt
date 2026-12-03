@@ -122,8 +122,8 @@ impl BlockEntry {
 /// The map from uncompressed offsets to compressed ones.
 ///
 /// Handed out by `Reader::index` and taken back by a constructor that does no
-/// walk. Every field is public and documented on purpose: the first downstream
-/// persists this inside its own cache envelope, so what it needs is the fields.
+/// walk. Every field is public and documented: `docs/design/decisions.md`,
+/// "D220".
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SeekTable {
@@ -177,9 +177,8 @@ impl SeekTable {
     /// `offset` from a cold start.
     ///
     /// Exact, not a bound: it is `offset` minus the start of the block covering
-    /// it. On a one-stream-one-block file it is `offset` itself, which is what
-    /// makes "correct, but necessarily by decoding from zero" a number a caller
-    /// can warn its user on rather than a flag it must interpret.
+    /// it, so on a one-stream-one-block file it is `offset` itself
+    /// (`docs/design/decisions.md`, "D226").
     ///
     /// Zero at or past the end of the file: there is nothing there to decode.
     pub fn seek_cost(&self, offset: u64) -> u64 {
@@ -195,8 +194,7 @@ impl SeekTable {
     /// This is what [`Builder::open_with_table`](crate::Builder::open_with_table)
     /// runs in place of the walk. It reads no bytes: `source_size` is the one
     /// thing it takes from the source, which is the cheap cross-check
-    /// `docs/design/decisions.md`, "D220", owes a table taken back — re-walking
-    /// is the cost the table exists to avoid.
+    /// `docs/design/decisions.md`, "D220", owes a table taken back.
     ///
     /// # What it enforces
     ///
@@ -213,10 +211,7 @@ impl SeekTable {
     /// plaintext is one contiguous run from zero: each block's
     /// `uncompressed_offset` must be exactly where its predecessor ended, which
     /// is what "monotonic, no gaps or overlaps" means once it is stated as an
-    /// equality rather than as an inequality. A gap would show up as a
-    /// [`Reader::read_at`](crate::Reader::read_at) that returns short in the
-    /// middle of a file, which is the one thing fill-or-EOF promises never
-    /// happens.
+    /// equality rather than as an inequality.
     ///
     /// **`first_block` is checked only where it means something.** A stream
     /// with no blocks is legitimate — `xz -c /dev/null` writes one — and the
@@ -344,10 +339,8 @@ impl SeekTable {
     ///
     /// The answer is a contiguous `Range<usize>` into
     /// [`SeekTable::blocks`], and it is the *work* a bulk read over `range`
-    /// implies: a caller sizes a worker pool with it, and a caller who has not
-    /// set anything up yet uses it as the diagnostic — *"this range admits three
-    /// workers"* — that `xz -T0` or `--block-size` is the remedy for. It needs
-    /// no source and no configuration, so a persisted table answers it.
+    /// implies. It needs no source and no configuration, so a persisted table
+    /// answers it (`docs/design/decisions.md`, "D226").
     ///
     /// Three edges are pinned, so that a caller who did defensive arithmetic and
     /// one who did not get the same answer:
@@ -373,8 +366,8 @@ impl SeekTable {
     ///
     /// The clamp is against the last block's end rather than
     /// [`SeekTable::uncompressed_size`], which is a sum over every stream and so
-    /// costs 31,150 additions on the corpus file this crate was built for. The
-    /// two are equal: a stream with no blocks carries no plaintext.
+    /// costs one addition a stream. The two are equal: a stream with no blocks
+    /// carries no plaintext.
     pub fn blocks_in(&self, range: Range<u64>) -> Range<usize> {
         let Some(last) = self.blocks.last() else {
             return 0..0;
@@ -407,8 +400,8 @@ impl SeekTable {
 mod tests {
     use super::*;
 
-    /// Hand-built rather than walked: these are the queries, not the walk, and
-    /// the walk does not exist yet. The differential evidence for the *table*
+    /// Hand-built rather than walked: these are the queries, not the walk. The
+    /// differential evidence for the *table*
     /// is `tests/oracle.rs`, against `xz --list -vv --robot`.
     fn table(block_sizes: &[u64]) -> SeekTable {
         let mut blocks = Vec::new();
@@ -492,12 +485,9 @@ mod tests {
         assert_eq!(t.block_containing(600), None);
     }
 
-    /// The range form charges the streams the range touches and no others.
-    ///
-    /// This is what makes a plan's dictionary term the range's own, on the same
-    /// reading as its slot and its window: a read confined to a 64 KiB-dictionary
-    /// stream is not priced against the 8 MiB stream beside it, and one that
-    /// crosses into it is.
+    /// `blocks_in` gives the blocks a range touches: on each block's own
+    /// boundaries, from mid-block, and one offset at a time in agreement with
+    /// `block_containing`.
     #[test]
     fn blocks_in_covers_every_block_a_range_touches() {
         let t = table(&[100, 300, 200]);

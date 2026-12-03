@@ -7,9 +7,9 @@
 //! over the corpus, the report it produces, and the `sweep` binary that prints
 //! it.
 //!
-//! **This crate is test support and is not published.** It lives outside
-//! `pgdt-xz-seek` because the sweep binary and the detached real-corpus pass are both
-//! unreachable from a dev-dependency.
+//! **This crate is test support and is not published.** It is a workspace
+//! member of its own, outside `pgdt-xz-seek` (`docs/design/decisions.md`,
+//! "D265").
 //!
 //! # Anything a `src/` unit test calls must return plain data
 //!

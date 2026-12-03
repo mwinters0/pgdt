@@ -10,10 +10,11 @@
 //! each 2^20 bytes, as upstream `datafusion-cli`'s `--memory-limit` read `m`
 //! and `mb` — every string it took reads here at the same value — and a
 //! refusal prints `MiB` for the same number, so what one states is what the
-//! other reads back. **A fraction is taken under a unit**, `1.5g`,
-//! because a refusal's guidance is printed to two significant figures and has
-//! to be typed back as printed; its bytes are rounded down, which a guidance
-//! rounded up still covers.
+//! other reads back. **A fraction is taken under a unit of a KiB or more**,
+//! `1.5g`, because a refusal's guidance is printed to two significant figures
+//! and has to be typed back as printed — up to 15 EiB, past which it prints as
+//! `16 EiB`, more than a `u64` counts; its bytes are rounded down, which a
+//! guidance rounded up still covers.
 
 use std::fmt::Write as _;
 
@@ -44,7 +45,7 @@ const SUFFIXES: [(&str, u32); 19] = [
 ];
 
 /// **`text` as a byte count**: a whole number, or a number with a fraction
-/// under a unit, then an optional binary unit — `536870912`, `512m`, `1.5G`,
+/// under a unit of a KiB or more, then an optional binary unit — `536870912`, `512m`, `1.5G`,
 /// `2 GiB` — `label` naming what is being stated where it is refused. Zero is
 /// returned as zero, each caller saying what it means.
 pub fn parse_bytes(text: &str, label: &str) -> Result<u64, String> {
@@ -76,8 +77,10 @@ pub fn parse_bytes(text: &str, label: &str) -> Result<u64, String> {
     let too_large = || format!("{label} of `{text}` is more bytes than this platform counts");
     let unit = 1u128 << (10 * power);
     let whole: u128 = whole.parse().map_err(|_| too_large())?;
-    // A fraction's bytes, rounded down, read off the digits that can move
-    // them: twenty place an EiB's fraction past its last byte.
+    // A fraction's bytes, rounded down, read off its first twenty digits:
+    // those cut are worth under a byte even of an EiB, so from a GiB up an
+    // amount at or just past a whole byte can read one byte under it, never
+    // over.
     let fraction = &fraction[..fraction.len().min(20)];
     let scale = 10u128.pow(fraction.len() as u32);
     let part = match fraction {

@@ -14,23 +14,16 @@
 //!   in the block covering `target` and has not passed it;
 //! * **restart** — `target - block_start`, always available.
 //!
-//! It takes the smaller. There is no heuristic and no tuning knob, and the
-//! behaviour `docs/design/decisions.md`, "D242", describes falls out of the
-//! comparison rather than being written down as three cases: forward within a
-//! block always continues, because a live position is never below its own
-//! block's start; a forward jump into a later block restarts at that block
-//! rather than decoding the blocks between, because a position in an earlier
-//! block is below the target block's start; and a backward move within a block
-//! restarts, because continuing cannot go backward at all.
+//! It takes the smaller, and the behaviour `docs/design/decisions.md`, "D242",
+//! describes falls out of the comparison rather than being written down as
+//! three cases.
 //!
 //! # Leaving a block, and what verification costs
 //!
 //! [`Verify::Full`] is the default and it completes a partly-decoded block
 //! before the decoder leaves it, so that a random-access caller who never reads
 //! a block to its end still gets the check it asked for. That is the seek-away
-//! escape (`docs/design/decisions.md`, "D241"), and it is on by default
-//! rather than being one of the opt-in modes: without it "verified by default"
-//! would be true of the code and false of the run.
+//! escape (`docs/design/decisions.md`, "D241").
 //!
 //! It costs this — reading 1 MiB from block A and then 1 MiB from block B
 //! decodes all of A plus half of B, against half and half — and
@@ -72,7 +65,7 @@ use crate::task::BlockTask;
 /// `resize`, and the difference is not stylistic.** `vec![0u8; n]` reaches
 /// `alloc_zeroed` and gets zero pages from the allocator; `Vec::resize` on an
 /// empty vector writes the zeros itself, which an unoptimized build does one
-/// byte at a time — 1.1 ms against 2 µs here. A caller that builds a reader per
+/// byte at a time. A caller that builds a reader per
 /// positioned read pays that once per read, which is a shape the exhaustive
 /// sweep has half a million of.
 const DISCARD_CHUNK: usize = 256 << 10;
@@ -84,18 +77,9 @@ const DISCARD_CHUNK: usize = 256 << 10;
 /// shortcut through it.
 ///
 /// **[`Builder::new`] is the only configured entry point, and there is no
-/// `Reader::builder()`.** A `Builder` is not generic and does not decide what
-/// source it will open — [`Builder::open`] does, from its argument — so nothing
-/// in a `Reader::builder()` sitting in `impl<S: CompressedSource> Reader<S>`
-/// constrains `S`. It is `E0283` bare, and the turbofish rustc suggests to fix
-/// that is *discarded*: `Reader::<File>::builder().open(&bytes[..])` compiles
-/// and yields a `Reader<&[u8]>`. A method whose one required argument means
-/// nothing is worse than a missing one.
-///
-/// Making `Builder` generic (`Builder<S>` over a `PhantomData`) would let
-/// `Reader::builder()` infer `S` through the chain, and is rejected for what it
-/// costs: a `Builder` is source-agnostic and [`Copy`], so one configured value
-/// opens a `File` and then a `&[u8]` today, and a `Builder<File>` could not.
+/// `Reader::builder()`** (`docs/design/decisions.md`, "D243"). A `Builder` is
+/// source-agnostic and [`Copy`], so one configured value opens a `File` and
+/// then a `&[u8]`.
 #[derive(Debug, Clone, Copy)]
 pub struct Builder {
     memlimit: u64,
@@ -119,17 +103,14 @@ impl Builder {
     }
 
     /// The largest LZMA2 dictionary a block may declare, in **bytes of
-    /// dictionary**.
+    /// dictionary** (`docs/design/decisions.md`, "D236").
     ///
-    /// That is the honest unit: the dictionary is the only part of the
-    /// decoder's footprint the file dictates, and the rest is this crate's own
-    /// and fixed. The limit is compared against the block header's own property
-    /// byte before any decoder object is constructed, so a hostile file never
-    /// gets an allocation attempted on its behalf.
+    /// The limit is compared against the block header's own property byte
+    /// before any decoder object is constructed, so a hostile file never gets
+    /// an allocation attempted on its behalf.
     ///
-    /// The default is 64 MiB, which is `-9`'s dictionary — so the default
-    /// admits every preset the `xz` CLI produces, and a refusal means hostile
-    /// input rather than a real file.
+    /// The default is 64 MiB, which is `-9`'s dictionary, so the default admits
+    /// every preset the `xz` CLI produces.
     pub fn memlimit(mut self, dictionary_bytes: u64) -> Builder {
         self.memlimit = dictionary_bytes;
         self
@@ -162,10 +143,7 @@ impl Builder {
     ///
     /// All three of [`Builder::open`], [`Builder::layout`] and
     /// [`Builder::open_with_table`] call this **first**, before the walk or the
-    /// table's
-    /// validation, so a caller who named the wrong backend is not charged the
-    /// two to three minutes of footer seeks the koji file's walk costs before
-    /// being told.
+    /// table's validation (`docs/design/decisions.md`, "D229").
     fn compiled_backend(self) -> Result<Backend> {
         if self.backend.is_available() {
             Ok(self.backend)
@@ -176,8 +154,10 @@ impl Builder {
 
     /// Walk `source`'s stream footers and open a reader over it.
     ///
-    /// The walk is one read per stream plus one for the file's tail, and it
-    /// decodes nothing.
+    /// The walk reads the magic at offset 0, then one read per stream plus one
+    /// for the file's tail — fewer where one read spans streams, and more where
+    /// an index outgrows the refill window (`src/walk.rs` has the account) —
+    /// and it decodes nothing.
     ///
     /// # Errors
     ///
@@ -222,9 +202,8 @@ impl Builder {
     /// holds, **without walking**.
     ///
     /// This is the other half of [`Reader::index`]: a caller persists the table
-    /// in its own envelope and hands it back here, and the two to three minutes of
-    /// footer seeks the walk costs on the 40 GB koji file is paid once in that
-    /// file's life rather than once per process.
+    /// in its own envelope and hands it back here, and the footer walk is paid
+    /// once in that file's life rather than once per process.
     ///
     /// # What it checks, and what it does not
     ///
@@ -242,9 +221,8 @@ impl Builder {
     /// [`Error::NotXz`](crate::Error::NotXz) here — nothing reads its magic.
     /// The failure a caller actually has, a stale or corrupted persisted table,
     /// is [`Error::InvalidTable`], which is deliberately not
-    /// [`Error::IndexInconsistent`](crate::Error::IndexInconsistent): a
-    /// downstream told its *file* is inconsistent re-fetches the file, where
-    /// what it has is its own bad cache.
+    /// [`Error::IndexInconsistent`](crate::Error::IndexInconsistent)
+    /// (`docs/design/decisions.md`, "D244").
     ///
     /// [`Error::BackendUnavailable`] comes first of all, before the table is
     /// looked at — see [`Builder::open`].
@@ -313,10 +291,9 @@ struct Live {
 /// **There is no [`std::io::Seek`] implementation**, deliberately — see
 /// [`Reader::read_at`], which is the whole interface.
 ///
-/// `&mut self`, because the reader owns a live decoder and a caller's forward
-/// walk must not re-decode the covering block on every call. The mutability is
-/// visible rather than hidden behind a lock; a caller wanting several
-/// independent positions builds several readers over one source, which is what
+/// `&mut self`, because the reader owns a live decoder
+/// (`docs/design/decisions.md`, "D237"); a caller wanting several independent
+/// positions builds several readers over one source, which is what
 /// [`CompressedSource`]'s `&self` is for.
 ///
 /// [`Reader::new`] opens with the defaults; [`Builder`] is where the knobs are.
@@ -352,9 +329,7 @@ impl<S: CompressedSource> Reader<S> {
     /// [`Builder::layout`]. Not the only route to a [`Layout`] from a walked
     /// file — [`SeekTable::compressed_file_size`] is public, so that number and
     /// the table rebuild one — but the only route that cannot silently disagree
-    /// with this reader's own configuration: a rebuild re-states the memory
-    /// limit, the verification state and the backend from memory, and the first
-    /// of those is readable nowhere. `docs/design/decisions.md`, "D239".
+    /// with this reader's own configuration. `docs/design/decisions.md`, "D239".
     ///
     /// [`Layout`] is [`Clone`] and the clone shares this reader's table, so a
     /// caller that wants the shape and cost queries answerable beside a locked
@@ -451,11 +426,9 @@ impl<S: CompressedSource> Reader<S> {
     /// on this path. A caller who set [`Verify::Off`] or [`Verify::Streaming`]
     /// gets what those mean, here as everywhere.
     ///
-    /// **The range is clamped, never refused.** A range past the end of the
-    /// stream delivers what exists and then ends; an empty or inverted range
-    /// delivers nothing. Both are shapes a caller's own span arithmetic
-    /// produces, and making them errors would only make every caller do the
-    /// arithmetic twice.
+    /// **The range is clamped, never refused** (`docs/design/decisions.md`,
+    /// "D251"). A range past the end of the stream delivers what exists and
+    /// then ends; an empty or inverted range delivers nothing.
     ///
     /// **`&self`, so a reader stays usable while a range is open** — for
     /// positioned reads, and for other ranges. The handle takes its own clone of
@@ -464,12 +437,11 @@ impl<S: CompressedSource> Reader<S> {
     ///
     /// # Every delivered byte is copied once, whatever buffer you pass
     ///
-    /// The handle decodes each block into a slot of its own and copies out of it,
-    /// because verifying a block before delivering it means the block must land
-    /// somewhere in full first and your buffer is usually smaller than a block.
-    /// **Passing a block-sized buffer does not avoid the copy** — this path never
-    /// compares the two, so a caller reading whole blocks pays a slot and a copy
-    /// it does not need. That is `KD213`.
+    /// The handle decodes each block into a slot of its own and copies out of it
+    /// (`docs/design/decisions.md`, "D258"). **Passing a block-sized buffer
+    /// does not avoid the copy** — this path never compares the two, so a
+    /// caller reading whole blocks pays a slot and a copy it does not need.
+    /// That is `KD213`.
     ///
     /// If that copy matters to you, [`Reader::block_task`] and
     /// [`BlockTask::decode_into`](crate::BlockTask::decode_into) decode one block
@@ -483,22 +455,19 @@ impl<S: CompressedSource> Reader<S> {
     /// Above one worker the handle owns a fetch stage and
     /// [`RangePlan::workers`](crate::RangePlan::workers) decoders, started when
     /// this call returns and joined when the handle is dropped — there is no
-    /// `cancel`, because a repeated fill already hands control back every
-    /// buffer-full and dropping from there is what a caller's own interrupt flag
-    /// does. At one worker there are no threads at all: the calling thread
-    /// fetches and decodes at the delivery head. **Neither is visible in what
+    /// `cancel` (`docs/design/decisions.md`, "D257"). At one worker there are
+    /// no threads at all: the calling thread fetches and decodes at the
+    /// delivery head. **Neither is visible in what
     /// [`RangeRead::read`](crate::RangeRead::read) returns**, which is the same
     /// bytes in the same order at every count.
     ///
     /// # The bound is the pool's, not this path's
     ///
     /// `S: Clone + Send + 'static` is what a worker pool needs of a source it
-    /// shares: a handle outlives the call that made it, so the threads under it
-    /// cannot be scoped and the source cannot be lent to them by reference. It
-    /// is asked for here — where nothing yet starts a thread — so that the
-    /// signature a caller writes against does not change when one does.
-    /// `Arc<File>` is the shape it names; `&File` is not `'static` and
-    /// [`File`](std::fs::File) is not [`Clone`].
+    /// shares (`docs/design/decisions.md`, "D251"). It is asked at every worker
+    /// count, one included, so the signature a caller writes against does not
+    /// change with the count. `Arc<File>` is the shape it names; `&File` is not
+    /// `'static` and [`File`](std::fs::File) is not [`Clone`].
     ///
     /// # Errors
     ///
@@ -534,8 +503,7 @@ impl<S: CompressedSource> Reader<S> {
     /// or past the end of the file returns zero rather than an error.
     ///
     /// This is stronger than [`std::os::unix::fs::FileExt::read_at`], and
-    /// deliberately: without it every caller asking for a range would write the
-    /// same retry loop, and the ones that forgot would be silently wrong.
+    /// deliberately (`docs/design/decisions.md`, "D238").
     ///
     /// # Errors
     ///

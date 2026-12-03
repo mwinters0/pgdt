@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD219 -->
+rather than being deleted. <!-- deficiency-watermark: KD222 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -765,3 +765,22 @@ than reading as a phase nobody has sliced.
   blocks peaks at several times the table KD208 prices. **(c) unowned**;
   promoted by a walk of such a file under a memory limit. Detail:
   `crates/pgdt-xz-seek/src/walk.rs`.
+
+- **KD220** — a serial replay's batch span is the ceiling whatever its
+  budget: one reader is always afforded, so a single reader at the ceiling
+  passing its budget is never narrowed, against what the span's derivation
+  states. **(c) unowned**; promoted by a `--jobs 1` replay under a
+  `--memory` its span overruns. Detail: `crates/pgdt-io/src/parallelism.rs`.
+
+- **KD221** — a range read's pool can hang where it should end: one whose
+  decoders all failed to start joins a fetcher blocked on the full work
+  queue, and one panicked decoder leaves the delivery head waiting on
+  survivors parked for a slot it took with it. **(c) unowned**; promoted by
+  a thread-spawn failure or a decoder panic met in use. Detail:
+  `crates/pgdt-xz-seek/src/pool.rs`.
+
+- **KD222** — the `xz-seek` binary checks a sidecar only for consistency
+  when it opens, so one that tiles but misdescribes the file's blocks
+  surfaces at the read as the file's damage, the sidecar unnamed. **(c)
+  unowned**; promoted by a sidecar that outlived its file's rewrite.
+  Detail: `crates/pgdt-xz-seek-cli/src/main.rs`.

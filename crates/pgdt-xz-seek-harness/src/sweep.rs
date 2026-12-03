@@ -14,25 +14,23 @@
 //!
 //! * **The oracle is decoded once.** [`crate::oracle::plaintext_for`] holds a
 //!   fixture's whole plaintext in memory and every pair is a comparison against a
-//!   slice of it. Spawning the literal pipeline per pair costs ~22 ms and
-//!   re-decodes the file each time.
+//!   slice of it. Spawning the literal pipeline per pair re-decodes the file each
+//!   time.
 //! * **The literal pipeline is still run, on a handful of pairs per fixture.**
 //!   [`pipeline_bytes`] is the exact command the property is stated in, and
 //!   [`run`] checks it against the in-memory plaintext — so the shortcut above is
 //!   pinned to the sentence rather than trusted.
 //! * **Every pair set runs twice**: once against one long-lived reader in
 //!   shuffled order, once against a fresh reader per pair. The first exercises
-//!   the continuation arithmetic and the restart; the second cannot. A
-//!   divergence between them is a state bug and nothing else, which is the
-//!   failure mode a `&mut self` reader buys.
+//!   the continuation arithmetic and the restart; the second cannot. A pair the
+//!   long-lived reader alone gets wrong is a state bug, which is the failure mode
+//!   a `&mut self` reader buys.
 //! * **The smallest fixture is swept exhaustively**, so the property holds
 //!   literally somewhere rather than only over a structured sample.
 //! * **Every pair runs under every compiled backend**, each compared to `xz`'s
-//!   bytes and never to the other backend's. `xz` is the oracle, and agreement
-//!   between two backends is implied by both agreeing with it — comparing them
-//!   directly would add a way to be green while both are wrong. The backends the
-//!   run covered are named in [`Report`]'s last line, so quoting it stays
-//!   unambiguous about what was measured.
+//!   bytes and never to the other backend's (`docs/design/decisions.md`,
+//!   "D270"). The backends the run covered are named in [`Report`]'s last line
+//!   (`docs/design/decisions.md`, "D271").
 
 use std::fmt;
 use std::fs::File;
@@ -57,9 +55,7 @@ const PIPELINE_PAIRS: usize = 8;
 /// design, which is a verification-state property rather than a byte property;
 /// `tests/reader.rs` asserts it directly instead.
 ///
-/// `bulk-blocks.xz` is excluded on cost, and it was excluded before the fixture
-/// existed: its 256 blocks would add pairs that each restart a 64 KiB block to
-/// ask `many-blocks.xz`'s question. The differentials that iterate
+/// `bulk-blocks.xz` is excluded on cost. The differentials that iterate
 /// `pgdt_xz_seek_fixtures::FIXTURES` — the block-level, piece and walk ones — do
 /// run over it; those reading this list, as `tests/common`'s `intact` does,
 /// inherit the exclusion — `docs/design/decisions.md`, "D273".
@@ -74,13 +70,14 @@ pub fn swept_fixtures() -> impl Iterator<Item = &'static str> {
         .map(|f| f.name)
 }
 
-/// The generator's PRNG, so the random pairs and the shuffle are the same on
-/// every machine and a failure is reproducible — the property the whole corpus
-/// rests on.
+/// The sweep's own seeded xorshift64, so the random pairs and the shuffle are
+/// the same on every machine and a failure is reproducible — the property the
+/// whole corpus rests on.
 pub struct Rng(pub u64);
 
 impl Rng {
-    /// The next value in the stream. Never zero, since the state never is.
+    /// The next value in the stream. Never zero from a non-zero seed, which every
+    /// seed here is; `Rng(0)` yields zero forever.
     ///
     /// Named `next` and deliberately not an `Iterator`: the point is a stable
     /// xorshift whose output is identical on every machine, and an iterator
@@ -136,7 +133,7 @@ pub fn structured_pairs(table: &SeekTable) -> Vec<(u64, usize)> {
         }
     }
 
-    // A seeded random set, lengths log-distributed over the file.
+    // A seeded random set, lengths log-distributed from 1 byte to 512 KiB.
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     for _ in 0..200 {
         let offset = if size == 0 { 0 } else { rng.next() % (size + 1) };
@@ -433,9 +430,9 @@ fn shape_and_sweep(
 /// each other.
 ///
 /// The shuffled long-lived reader is where continuation and restart happen; the
-/// fresh reader per pair starts from nothing every time. Comparing the two to
-/// each other as well as to `xz` is what makes a state bug fail here even on a
-/// pair where both happen to agree with the oracle over a short range.
+/// fresh reader per pair starts from nothing every time. The long-lived reader is
+/// held to `xz`'s bytes and each fresh one to the long-lived one's, so both
+/// answer to the oracle, and a state bug fails the first comparison.
 ///
 /// **Both readers are the same backend, and every message names it.** The two
 /// orders are a claim about one decoder's state, so crossing the backends here
@@ -483,7 +480,7 @@ fn two_orders(
         if m != n || fresh_buf[..m] != buf[..n] {
             return Err(format!(
                 "under {backend} at {offset}+{len}: a fresh reader returned {m} bytes \
-                 and the long-lived one {n}, so the reader carried state across the seek"
+                 and the long-lived one, which matched `xz`, {n}, so a fresh reader's cold read is wrong"
             ));
         }
     }
@@ -499,9 +496,8 @@ fn literal_pipeline(
     let mut run = 0usize;
     let stride = pairs.len().div_ceil(PIPELINE_PAIRS).max(1);
     for &(offset, len) in pairs.iter().step_by(stride).take(PIPELINE_PAIRS) {
-        // `dd bs=1 count=` over a megabyte-scale range is minutes of syscalls,
-        // and the pairs that matter here are the boundary ones. A long read is
-        // clamped to a length the pipeline can answer in reasonable time.
+        // The pairs that matter here are the boundary ones, so a long read is
+        // clamped to 64 KiB, one of the pipeline's `dd` blocks.
         let len = len.min(64 * 1024);
         let got = pipeline_bytes(path, offset, len)
             .map_err(|e| format!("the pipeline at {offset}+{len}: {e}"))?;

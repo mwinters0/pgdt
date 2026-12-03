@@ -47,10 +47,11 @@ const SIZE: u64 = pgdt_xz_seek_fixtures::BULK_BLOCKS_UNCOMPRESSED as u64;
 
 /// The plan parameters every range here is read under.
 ///
-/// Deliberately non-binding — more workers than any of these ranges has blocks,
-/// and no byte budget at all — because this file asks the byte property and the
-/// clamp is arithmetic that needs no fixture (`src/plan.rs`). What it does pin
-/// is that the parameters reach the read without changing a byte of it.
+/// Deliberately generous — a worker count only the whole-file range has more
+/// blocks than, and no byte budget at all — because this file asks the byte
+/// property and the clamp is arithmetic that needs no fixture (`src/plan.rs`).
+/// What it does pin is that the parameters reach the read without changing a
+/// byte of it.
 const BULK: Bulk = Bulk::new(64, u64::MAX);
 
 /// The buffer sizes the range is delivered in.
@@ -140,10 +141,10 @@ fn range_read(reader: &Reader<Arc<File>>, range: &Range<u64>, fill: usize) -> Ve
 /// and against a reader built for that range alone.
 ///
 /// **The two readers are the sweep's two orders, at range granularity.** The
-/// long-lived one is driven through the whole set in the order above — which is
-/// not ascending, so it restarts — while the fresh one starts from nothing; a
-/// range where both agree with `xz` and disagree with each other is a state bug
-/// and nothing else.
+/// long-lived one is driven through the whole set in the order above while the
+/// fresh one starts from nothing. `read_range` takes `&self` and keeps no
+/// range-read state on the reader, so a range where both agree with `xz` and
+/// disagree with each other is a state bug and nothing else.
 ///
 /// It takes the backend axis where `tests/reader.rs`'s byte subset does not,
 /// and the reason is this fixture rather than this property: `bulk-blocks.xz`
@@ -180,7 +181,7 @@ fn a_range_read_returns_the_bytes_xz_produces_over_that_range() {
                     fresh == got,
                     "{backend} over {range:?} at fill {fill}: a fresh reader returned \
                      {} bytes and the long-lived one {}, so the reader carried state \
-                     across the range",
+                     from an earlier range",
                     fresh.len(),
                     got.len()
                 );
@@ -503,11 +504,10 @@ fn a_damaged_block_fails_at_its_own_position_and_leaves_the_rest_alone() {
 /// The worker counts the byte property is also read at.
 ///
 /// **One is the path with no pool in it** and the rest are the pool, from the
-/// smallest count that builds one to more workers than most of these ranges have
-/// blocks. One worker means no pool, so both ends are the same entry point at
-/// one declared parameter,
-/// so a disagreement between two of these is a disagreement about nothing but
-/// the count.
+/// smallest count that builds one to as many workers as the shorter of the two
+/// ranges it is read over has blocks. One worker means no pool, so both ends
+/// are the same entry point at one declared parameter, so a disagreement
+/// between two of these is a disagreement about nothing but the count.
 const COUNTS: &[usize] = &[1, 2, 3, 8, 64];
 
 /// A source that records every read made through it.

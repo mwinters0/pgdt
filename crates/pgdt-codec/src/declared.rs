@@ -321,16 +321,17 @@ pub(crate) fn companion_range<'a>(reference: &str, types: &'a [TypeDef]) -> Opti
 /// How many more `CREATE TYPE`/`CREATE DOMAIN` definitions one path of a
 /// recursive type walk may visit —
 /// [`resolve_declared_type`](crate::pgtype::resolve_declared_type)'s,
-/// [`comparison_for`]'s and a bare number's class's, through domains,
-/// composites, ranges and array elements alike.
+/// [`comparison_for`]'s, a bare number's class's and a domain `CHECK`'s,
+/// through domains, composites, ranges and array elements alike.
 ///
 /// PostgreSQL's type graph is acyclic (I24), so a path visits each definition
 /// at most once and [`definitions`] is always enough. A path that runs out
 /// has visited one twice: a cycle a hand-edited file made, or one the
 /// name-keyed list holds where the server's did not, a rename the preamble
-/// does not follow being enough. That walk answers `Unknown` — and a
-/// comparison `Refused` — rather than recursing until the stack is gone
-/// (I24).
+/// does not follow being enough. That walk stops there — a type answering
+/// `Unknown`, a comparison `Refused`, a bare number's class `Unread`, a
+/// `CHECK`'s finding no more domains — rather than recursing until the stack
+/// is gone (I24).
 ///
 /// [`comparison_for`]: crate::compare::comparison_for
 #[derive(Debug, Clone, Copy)]

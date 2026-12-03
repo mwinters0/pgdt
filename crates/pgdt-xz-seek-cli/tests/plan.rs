@@ -141,8 +141,7 @@ fn a_tiny_budget_still_delivers_the_right_bytes() {
     assert_eq!(out.stdout, want);
 }
 
-/// `0` means unbounded, `-M`'s own idiom, and changes nothing about the
-/// bytes delivered.
+/// `0` means unbounded, and changes nothing about the bytes delivered.
 #[test]
 fn budget_zero_is_unbounded_and_the_bytes_still_agree() {
     let path = fixture("many-blocks.xz");

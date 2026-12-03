@@ -1,10 +1,10 @@
 //! CRC-32/ISO-HDLC, bitwise.
 //!
 //! The generator repairs the two CRC32s a stream header and footer carry when
-//! it patches a stream's check id. That is twelve bytes of input per fixture
-//! build, so a table is not worth the code, and keeping `pgdt-xz-seek-fixtures`
-//! dependency-free is worth something: the corpus bytes are then a function of
-//! this crate's source and the system `xz`, and of nothing in the lock file.
+//! it patches a stream's check id, and computes an index's and a footer's when
+//! it crafts one. That is a few dozen bytes of input per fixture build, so a
+//! table is not worth the code, and the crate stays dependency-free
+//! (`docs/design/decisions.md`, "D276").
 
 pub fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;

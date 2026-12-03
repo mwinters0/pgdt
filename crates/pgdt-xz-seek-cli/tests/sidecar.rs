@@ -3,9 +3,8 @@
 //! sidecar that is already there — all a process-boundary check, since the
 //! exit code and stderr are only observable across one.
 //!
-//! The envelope's own shape and its round trip through
-//! `Builder::open_with_table` are unit-tested in `src/sidecar.rs`, in-process
-//! against every intact fixture; this file is the CLI's wiring around it.
+//! The envelope's own shape and its round trip through JSON are unit-tested
+//! in `src/sidecar.rs`, in-process against every intact fixture; this file is the CLI's wiring around it.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -74,8 +73,8 @@ fn a_missing_sidecar_is_walked_and_then_written() {
     assert_eq!(second.stdout, first.stdout);
 }
 
-/// The default: `--seektable` omitted means `<FILE>.seektable`, both for
-/// what `--index` writes and for what a plain read reads back.
+/// The default: `--seektable` omitted means `<FILE>.seektable`, which a plain
+/// read writes.
 #[test]
 fn the_default_sidecar_path_is_file_dot_seektable() {
     let dir = scratch_dir("default-path");

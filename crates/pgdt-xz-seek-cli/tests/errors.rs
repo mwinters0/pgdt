@@ -21,9 +21,10 @@ fn fixture(name: &str) -> PathBuf {
 
 /// `--seektable none` unless `args` already names `--seektable`: this file's
 /// question is failure reporting, not the sidecar's persistence, and a run that
-/// opens successfully (`reserved-check.xz` under anything but `--verify
-/// full`) must not leave a sidecar in the shared corpus for a later test to
-/// read back against a fixture a regeneration has since changed.
+/// opens successfully (`reserved-check.xz` under any `--verify`, `full`
+/// refusing it only at the first read, after the sidecar is written) must not
+/// leave a sidecar in the shared corpus for a later test to read back against
+/// a fixture a regeneration has since changed.
 fn run(args: &[&str]) -> Output {
     let mut full: Vec<&str> = args.to_vec();
     if !args.contains(&"--seektable") {
@@ -135,8 +136,8 @@ fn quiet_twice_silences_an_error_report_but_not_its_exit_status() {
     assert!(stderr(&out).is_empty());
 }
 
-/// `-v`: an error report gains one extra line of detail — the input path —
-/// beyond the terse default.
+/// `-v`: an error report gains one extra detail — the input path, appended to
+/// the same line — beyond the terse default.
 #[test]
 fn verbose_adds_the_file_to_an_error_report() {
     let path = fixture("not-xz.bin");

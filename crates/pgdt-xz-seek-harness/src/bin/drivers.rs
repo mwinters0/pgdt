@@ -8,24 +8,21 @@
 //! ```
 //!
 //! With no file named it runs over the generated fixture corpus plus two
-//! many-stream files built in memory, which is what `tests/drivers.rs` gates;
-//! this binary is the report over the same axis, and the place a file too big
-//! for a `#[test]` is named.
+//! many-stream files built in memory, the shapes `tests/drivers.rs` gates at
+//! its own copy counts; this binary is the report over the same axis, and the
+//! place a file too big for a `#[test]` is named.
 //!
 //! Nothing here decodes a byte, so the run says nothing about which backend the
 //! build resolved.
 //!
 //! # A named file gets three policies, not five
 //!
-//! The axis is five policies, and two of them are refused on a real corpus file
-//! rather than being slow: **whole-file** would read the whole 40 GB, and
-//! **minimal** and **superset** pay a source read per logical request — four a
-//! stream, 124,601 of them on the multistream file, every one a seek on a
-//! spindle. Neither tells the axis anything the fixture corpus has not already
-//! answered: what the real file is for is the *scale* of the request sequence
-//! and whether a speculating policy can serve it, so a named file gets the
-//! shipped driver as the reference table, the straddling policy for the residual
-//! miss by kind, and the speculating one.
+//! **Whole-file**, **minimal** and **superset** are refused on a real corpus
+//! file (`docs/design/decisions.md`, "D279"). None tells the axis anything
+//! the fixture corpus has not already answered: what the real file is for is the
+//! *scale* of the request sequence and whether a speculating policy can serve
+//! it, so a named file gets the shipped driver as the reference table, the
+//! straddling policy for the residual miss by kind, and the speculating one.
 //!
 //! # What the two tables say
 //!
@@ -284,6 +281,6 @@ fn concatenate(dir: &Path, parts: &[&str], copies: usize) -> Result<Vec<u8>, Str
     Ok(out)
 }
 
-/// Kept honest: the binary's shapes are the module's, and `walklog`'s window is
-/// the one the straddling policy is written to.
+/// Checks that the straddling policy's window is `walklog`'s, which
+/// `drivers::WINDOW`'s own definition already makes it.
 const _: () = assert!(drivers::WINDOW == walklog::WINDOW);

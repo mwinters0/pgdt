@@ -3,8 +3,9 @@
 //! The crate opens nothing. A caller hands it something that can answer "give
 //! me `len` bytes at `offset`" and "how big are you", and that is the whole
 //! contract — see `docs/design/decisions.md`, "D212". A local file, a memory
-//! map, a ranged HTTP endpoint and an object store all satisfy it; only the
-//! first two are implemented here.
+//! map, a ranged HTTP endpoint and an object store all satisfy it; a local file
+//! is implemented here, and a memory map is served through the `&[u8]` impl or
+//! the caller's own.
 //!
 //! `&T` and `Arc<T>` are sources whenever `T` is, which is what lets N readers
 //! share one — see [`CompressedSource`].
@@ -19,9 +20,9 @@ use std::io;
 /// A byte source the reader addresses positionally.
 ///
 /// `&self`, against the reader's `&mut self`, so that N readers can share one
-/// source. The trait deliberately carries no `Send`, `Sync` or `Clone` bound:
-/// the parallel entry point will ask for what it needs at its own signature
-/// rather than taxing every implementor today.
+/// source. The trait carries no `Send`, `Sync` or `Clone` bound: each entry
+/// point asks for what it needs at its own signature, as `Reader::read_range`
+/// does (`docs/design/decisions.md`, "D212").
 ///
 /// **Sharing one source is what the blanket impls below are for.** A [`Reader`]
 /// takes its source by value, so `&self` on its own does not let two readers
@@ -113,11 +114,9 @@ impl<S: CompressedSource> CompressedSource for Declining<S> {
 /// of file, so this loops until the buffer is full or a read returns zero. That
 /// loop is what makes the trait's fill-or-EOF contract true of a `File`.
 ///
-/// **Unix only.** Windows has the same capability under a different name
-/// (`std::os::windows::fs::FileExt::seek_read`) and the impl is eight lines, but
-/// nothing here can compile or run it, and shipping a block that has never been
-/// built is worse than an absence a compiler names. The crate still builds
-/// elsewhere; only this impl is missing.
+/// **Unix only**: a Windows impl is left absent for the compiler to name
+/// (`docs/design/decisions.md`, "D212"). The crate still builds elsewhere; only
+/// this impl is missing.
 #[cfg(unix)]
 impl CompressedSource for std::fs::File {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
@@ -151,8 +150,7 @@ impl CompressedSource for std::fs::File {
 /// `[u8]` is not itself a source.
 ///
 /// **`slice_at` forwards like the other two**, or a caller's `&MyMmapSource`
-/// would lose the loan without saying so — the provided default is silent where
-/// a missing required method is a compile error.
+/// would lose the loan without saying so: `docs/design/decisions.md`, "D213".
 impl<T: CompressedSource + ?Sized> CompressedSource for &T {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
         (**self).read_at(offset, buf)

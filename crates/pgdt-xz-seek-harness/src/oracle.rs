@@ -3,13 +3,12 @@
 //!
 //! The differential harness has two levels. `xz -dc | dd skip= count=` settles
 //! the *bytes* a `read_at` returns; this settles the *table* those reads are
-//! addressed through, block for block, before any byte is decoded — which is
-//! what separates "the table is wrong" from "the decode is wrong" instead of
-//! leaving one failure to mean either.
+//! addressed through, block for block, before any byte is decoded —
+//! `docs/design/decisions.md`, "D270".
 //!
 //! Every field of the table is a column of this listing or one derivation from
 //! one, so the walk's comparison against it is a field-for-field `assert_eq!` on
-//! the whole value rather than a spot check.
+//! the whole value (`docs/design/decisions.md`, "D221").
 //!
 //! Four columns of the block line describe the block *header* and therefore have
 //! no home in a seek table: header size, block flags, payload size and the filter
@@ -40,11 +39,10 @@
 //!
 //! # What the parse enforces
 //!
-//! It is deliberately strict: this is the thing the walk is measured
-//! against, so a listing that does not tile the file exactly is an error rather
-//! than a table. Blocks must tile their stream from its header to its index,
-//! streams must tile the file with their padding, and the block-in-file
-//! numbering must match the flat block list's own order.
+//! A listing that does not tile the file exactly is an error rather than a
+//! table (`docs/design/decisions.md`, "D270"). Blocks must tile their stream
+//! from its header to its index, streams must tile the file with their padding,
+//! and the block-in-file numbering must match the flat block list's own order.
 
 use std::fmt;
 use std::path::Path;
@@ -410,11 +408,8 @@ fn dict_from_filters(filters: &str, line: &str) -> Result<u64, OracleError> {
         .ok_or_else(|| OracleError(format!("{value:?} overflows a dictionary size: {line:?}")))
 }
 
-/// Every consistency property the listing claims, checked rather than assumed.
-///
-/// A table that fails one of these is not a weaker oracle, it is a
-/// misunderstanding of the format — and the whole value of comparing the footer
-/// walk against this rests on that not being silently true.
+/// Every consistency property the listing claims, checked rather than assumed
+/// (`docs/design/decisions.md`, "D270").
 fn tiles(t: &SeekTable) -> Result<(), OracleError> {
     // xz: XZ10 — the streams and their padding tile the listing's `file` line
     let mut expected_compressed = 0u64;

@@ -49,7 +49,8 @@ MARKER_RE = re.compile(r"\bxz: (XZ\d+)\b")
 HEADING_RE = re.compile(r"^## (XZ\d+) — ")
 #: A code span naming a site: an identifier, or a path ending in one.
 SITE_SPAN_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*::)*([A-Za-z_][A-Za-z0-9_]*)$")
-#: Files scanned for markers. The checker and its tests quote the marker.
+#: Files not scanned for markers. Dead: neither holds a string `MARKER_RE`
+#: matches, and `SUFFIXES` already excludes them as `.py` files.
 SKIP = ("scripts/xz_invariants.py", "scripts/test_xz_invariants.py")
 SUFFIXES = (".rs",)
 

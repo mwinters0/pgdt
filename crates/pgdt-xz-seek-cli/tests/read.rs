@@ -10,7 +10,7 @@
 //! **Scope.** This is not a second byte sweep: `tests/sweep.rs` already runs
 //! the exhaustive `(offset, len)` property over `read_at`, gated. What is
 //! under test here is the CLI's own wiring — that `START`/`STOP` become the
-//! right `read_range` call, that `-T`/`-M`/`--verify`/`--ignore-check` reach
+//! right `read_range` call, that `-T`/`--verify`/`--ignore-check` reach
 //! the reader without changing the bytes, and that both `stdout` and `-o`
 //! deliver them — so a handful of ranges per fixture is enough, and the
 //! fixtures are [`pgdt_xz_seek_harness::sweep::swept_fixtures`]'s list: every intact one

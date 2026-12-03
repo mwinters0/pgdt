@@ -95,6 +95,14 @@ fn run(args: &Cli) -> Result<Option<u8>, Box<dyn std::error::Error>> {
     // not, and touch neither for `--seektable none`.
     let reader = match &sidecar {
         Some(path) if path.exists() => {
+            // deficiency: KD222 — `open_with_table` holds the table to the
+            // file's size and to its own consistency, nothing more, so a
+            // sidecar that tiles but misdescribes the blocks opens, and the
+            // read then fails as the file's damage (`IndexInconsistent`,
+            // `BlockDataError`) outside `classify`, the sidecar unnamed.
+            // **(c) unowned**: the fix names the sidecar beside a read-time
+            // structural error whenever the table came from one. Promoted by
+            // a sidecar that outlived its file's rewrite.
             let table = sidecar::read(path)?;
             builder()
                 .open_with_table(Arc::clone(&file), table)

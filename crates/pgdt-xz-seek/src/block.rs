@@ -1,5 +1,5 @@
-//! The block header: the twelve to twenty-four bytes that stand between a
-//! block's compressed offset and its payload.
+//! The block header: the bytes, at most 1024, that stand between a block's
+//! compressed offset and its payload.
 //!
 //! Nothing here decodes anything. The parse turns a header into the two things
 //! the decode needs — where the payload starts and what filter chain it was
@@ -20,22 +20,23 @@
 //!
 //! # Why the chain is parsed here and not kept in the table
 //!
-//! The seek table holds no filter chain, on purpose — `docs/design/decisions.md`,
-//! "D222". The header is read at seek time regardless, because it is the first
-//! bytes of the same range that carries the payload, so storing the chain would
-//! save no I/O and make the persisted table variable-length. What the read buys
-//! instead is a **detector**: the header's own CRC32 establishes that a block's
-//! `compressed_offset` really points at a block header, which is the primary
-//! evidence behind [`Error::IndexInconsistent`].
+//! The seek table holds no filter chain (`docs/design/decisions.md`, "D222"),
+//! so the header is read at seek time. The read is also a **detector**: the
+//! header's own CRC32 establishes that a block's `compressed_offset` really
+//! points at a block header, which is the primary evidence behind
+//! [`Error::IndexInconsistent`].
 //!
 //! # What a failure is called
 //!
-//! One variant comes out of this module: [`Error::IndexInconsistent`], for a
+//! One variant comes out of the parse: [`Error::IndexInconsistent`], for a
 //! size byte of zero, a CRC32 that does not match, reserved flag bits, a
 //! non-minimal variable-length integer, a field that runs past the header,
 //! header padding that is not null, a property field whose length is not the
 //! one its filter defines, an LZMA2 dictionary code the format does not assign,
-//! and a declared size that contradicts the index.
+//! a declared size that contradicts the index, and a block the index leaves no
+//! room for a payload in. [`read_header`] adds the source's own two:
+//! [`Error::Io`] for a read that fails and [`Error::Truncated`] for one that
+//! comes back short.
 //!
 //! That list follows `src/walk.rs`, "What a failure is called", and for its
 //! reason: a caller acts on all of them identically — this file's structure
@@ -56,14 +57,14 @@
 //! It recognises an id for exactly two things — deriving LZMA2's dictionary
 //! size, which the memory limit needs before any backend object exists, and
 //! validating a property field's *length*, which is a format rule and earns
-//! this crate's own offset rather than an opaque decoder failure. Both stay.
-//! What is not here is a list of buildable ids: the chain walk is already
-//! id-agnostic, since every filter's property length is an explicit
-//! variable-length integer, and "this crate cannot build it" is a statement
-//! about a **backend**. It is made at the seam, in `src/backend/seam.rs`, which is
-//! also where the chain-shape rules live — the chain must end in LZMA2 and
-//! every filter before it must preserve size, both left to `lzma_raw_decoder`
-//! rather than copied here as a second and weaker statement of them.
+//! this crate's own offset rather than an opaque decoder failure. The chain walk
+//! is otherwise id-agnostic, since every filter's property length is an
+//! explicit variable-length integer. Which ids can be built is declared at the
+//! seam, in `src/backend/seam.rs` (`docs/design/decisions.md`, "D228"), and the
+//! chain-shape rules — the chain must end in LZMA2 and every filter before it
+//! must preserve size — are left to the backend (`lzma_raw_decoder`, or
+//! `xz4rust`'s own header parse) rather than copied here as a second and weaker
+//! statement of them.
 //!
 //! # The header is emitted here, not spliced from the source
 //!
@@ -73,14 +74,17 @@
 //! needed, because [`Filter::props`] holds each filter's property bytes exactly
 //! as the header carried them.
 //!
-//! **It lives beside the parse rather than at the seam** — the seam names no
-//! header, which is what makes it a seam (`src/backend/seam.rs`'s module doc, first
-//! paragraph) — and it emits fresh bytes rather than keeping the ones
-//! [`read_header`] already read. Splicing would put "a block header" into the
-//! seam's vocabulary and make the header's own read into something
+//! **It lives beside the parse rather than at the seam** — the seam's interface
+//! names no header, which is what makes it a seam (`src/backend/seam.rs`'s
+//! module doc, first paragraph) — and it emits fresh bytes rather than keeping
+//! the ones [`read_header`] already read. Splicing would put "a block header"
+//! into the seam's vocabulary and make the header's own read into something
 //! [`crate::decode`] has to keep alive across it. Emitting also gets the
-//! backend's own header validation for free: it re-parses the chain out of a
-//! CRC32 it checked, so an error here fails loudly rather than being trusted.
+//! backend's own header validation: it re-parses the chain out of a CRC32 it
+//! checked, and most framing errors it finds are classed as this crate's bug
+//! and fail loudly. One that `xz4rust` raises as
+//! `UnsupportedBlockHeaderOption` is classed as the chain's instead, and
+//! blamed on the file (`KD212`).
 //!
 //! `encode` is exact rather than merely acceptable, and
 //! `every_real_header_in_the_corpus_re_emits_byte_for_byte` is what says so:
@@ -670,18 +674,20 @@ mod tests {
     /// exactly the fault that passes every fixture and surfaces on some other
     /// file.
     ///
-    /// **Every header `xz` wrote into the corpus** — the eighteen fixtures
-    /// `xz --list` reads plus `corrupt-payload-check.xz` and
-    /// `corrupt-payload-derail.xz`, whose flipped bits are in a payload and
-    /// whose headers are therefore `xz`'s own.
+    /// **Every header `xz` wrote into the corpus** — the twenty intact fixtures
+    /// plus `corrupt-payload-check.xz` and `corrupt-payload-derail.xz`, whose
+    /// flipped bits are in a payload and whose headers are therefore `xz`'s
+    /// own.
     ///
     /// **The coverage claim is stated over the 97 headers the other twenty-one
     /// files carry**, and the floors below are those. `bulk-blocks.xz`'s 256
     /// are one shape 256 times, so they are volume rather than coverage — but
     /// the shape is not `many-blocks.xz`'s: its `--lzma2=dict=64KiB` is a
-    /// properties byte no other fixture carries, the corpus reaching 4 KiB,
-    /// 4 MiB and 64 MiB elsewhere and 64 KiB only here. That is why the file is
-    /// re-emitted rather than skipped, and why the floors do not move.
+    /// properties byte that elsewhere only the first stream of
+    /// `mixed-dict-streams.xz` and the first block of `mixed-dict-blocks.xz`
+    /// carry, the corpus reaching 4 KiB, 1 MiB, 4 MiB and 64 MiB besides. Its
+    /// headers are re-emitted and counted with the rest, but the floors are not
+    /// raised by them.
     #[test]
     fn every_real_header_in_the_corpus_re_emits_byte_for_byte() {
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
@@ -753,10 +759,10 @@ mod tests {
             }
         }
 
-        // The twenty-two fixtures whose indexes are intact, and their blocks
-        // summed over the twenty-one that are not `bulk-blocks.xz` — whose 256
-        // are re-emitted here and deliberately not counted into the floors, per
-        // this test's docs.
+        // The twenty-two fixtures whose indexes are intact. The floors are their
+        // blocks summed over the twenty-one that are not `bulk-blocks.xz`; its
+        // 256 are counted too, so the floors hold with room to spare, per this
+        // test's docs.
         assert_eq!(files, 22);
         assert!(headers >= 97, "{headers} headers re-emitted");
         assert!(declaring >= 4, "{declaring} headers declare a size");
@@ -855,10 +861,11 @@ mod tests {
     /// two-block base written with `many-blocks.xz`'s own `xz` arguments, well
     /// past the headers, so their headers are that fixture's headers.
     ///
-    /// `bulk-blocks.xz` is in it, and it is the fixture with most to say here:
-    /// its 256 headers carry a 64 KiB LZMA2 dictionary no other fixture does,
-    /// so this is where the oracle reads that properties byte back — at ~0 s,
-    /// because `xz --list -vv --robot` is one pass over an index.
+    /// `bulk-blocks.xz` is in it: its 256 headers carry a 64 KiB LZMA2
+    /// dictionary, which elsewhere only the first stream of
+    /// `mixed-dict-streams.xz` and the first block of `mixed-dict-blocks.xz`
+    /// declare, and `xz --list -vv --robot` reads them back in one pass over an
+    /// index.
     #[test]
     // xz: XZ12 — the robot block line's `filters` column is `xz`'s decoder syntax,
     // read back field by field here
@@ -944,8 +951,8 @@ mod tests {
         assert_eq!(chained.dict_size, 4 << 20);
         assert_eq!(first("filter-delta.xz").filters[0].id, FILTER_DELTA);
 
-        // The dictionary the memory limit is stated in, at both ends of the
-        // range the corpus covers.
+        // The dictionary the memory limit is stated in, at two of the sizes the
+        // corpus declares.
         assert_eq!(first("large-dict.xz").dict_size, 64 << 20);
         assert_eq!(first("header-declared-sizes.xz").dict_size, 1 << 20);
     }

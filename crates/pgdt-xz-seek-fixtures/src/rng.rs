@@ -1,8 +1,7 @@
 //! A hand-rolled PCG32 and the byte synthesizer built on it.
 //!
-//! Hand-rolled because `rand` does not guarantee a stable output stream across
-//! versions, and a fixture that changes under `cargo update` is a fixture the
-//! differential harness cannot reproduce a failure from.
+//! Hand-rolled, so no `cargo update` moves a fixture
+//! (`docs/design/decisions.md`, "D276").
 
 /// PCG-XSH-RR 64/32, the reference variant, transcribed from the algorithm
 /// rather than from any crate.
@@ -45,8 +44,7 @@ impl Pcg32 {
 }
 
 /// The vocabulary the text runs are assembled from. Fixed here rather than read
-/// from the system: a fixture built out of whatever `/usr/share` holds differs
-/// per machine, and a differential failure over one is unreproducible.
+/// from the system (`docs/design/decisions.md`, "D276").
 pub(crate) const WORDS: &[&str] = &[
     "block",
     "stream",
@@ -99,7 +97,7 @@ pub fn synth(seed: u64, len: usize) -> Vec<u8> {
     let mut rng = Pcg32::new(seed);
     let mut out = Vec::with_capacity(len);
     while out.len() < len {
-        // Roughly a third of the bytes are incompressible.
+        // Roughly a quarter of the bytes are incompressible.
         let random_run = 32 + rng.below(480) as usize;
         for _ in 0..random_run {
             if out.len() >= len {

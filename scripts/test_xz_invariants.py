@@ -2,9 +2,10 @@
 """Unit tests for xz_invariants.py, run with
 `uv run python -m unittest test_xz_invariants`.
 
-As for `test_timescaledb_invariants`: each test breaks exactly one thing and
-asserts the failure names it, and `ThisRepo` holds the tree's markers to the
-invariants and asserts the population is not empty.
+As for `test_timescaledb_invariants`: each failing case breaks exactly one
+thing and asserts the failure names it, beside cases asserting what parses and
+what passes, and `ThisRepo` holds the tree's markers to the invariants and
+asserts the population is not empty.
 """
 
 from __future__ import annotations

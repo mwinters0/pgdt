@@ -480,6 +480,12 @@ impl BatchSpan {
     pub fn derived(self, charge: WorkerMemory, parallelism: Parallelism) -> u64 {
         let Some(budget) = parallelism.memory_bytes() else { return self.ceiling };
         let jobs = parallelism.jobs();
+        // deficiency: KD220 — `affords` never answers zero, so at one reader
+        // this test always passes and a serial replay keeps the ceiling
+        // however far one reader at it passes the budget, where the doc above
+        // narrows it. **(c) unowned**: the fix asks whether `charge.at(1)`
+        // plus the ceiling fits rather than how many readers do. Promoted by
+        // a `--jobs 1` replay under a `--memory` its span overruns.
         if charge.plus_per_worker(self.ceiling).affords(budget, jobs) >= jobs {
             return self.ceiling;
         }

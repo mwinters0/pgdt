@@ -15,7 +15,7 @@ range is half-open — `stop` is one past the last byte you get — and omitting
 xz-seek dump.xz 65536 > rest-of-file
 ```
 
-`start` is always required: `xz -dc` already exists for reading the whole
+`start` is required for a read: `xz -dc` already exists for reading the whole
 file, and making `start` optional here would turn a typo'd command into a
 730 GB decode.
 
@@ -41,11 +41,9 @@ thing.
 — a tool sitting beside `xz` that quietly meant something different by the
 same input would be worse than one that agrees with it.
 
-`t`/`T` and `p`/`P` go further than `xz` accepts on its own command line:
-`xz`'s suffixes stop at `g`/`G`, so an offset past 4 GiB has no suffix to
-write it with there. On a 730 GiB file that gap is not academic — an offset
-in the last third of it cannot be written with any `xz`-accepted suffix at
-all, and `xz-seek` closes it.
+`t`/`T` and `p`/`P` go further than `xz` accepts on its own command line,
+whose suffixes stop at `g`/`G`. They are shorthand: every offset `xz-seek`
+reads can also be written as `xz` would, in `G` or in plain digits.
 
 `max` is also accepted for `stop`, meaning the same thing as `0` — end of
 file. It is not accepted for `start`; there is no "last byte" reading for a
@@ -89,8 +87,8 @@ xz-seek dump.xz --seektable none 65536 131072 > excerpt   # always re-walks
 **A sidecar that will not read back is an error, never a silent re-walk.**
 If the file at the sidecar path is truncated, garbage, or was written by a
 version of `xz-seek` that no longer agrees with it, or if it parses fine but
-describes a different file (wrong size, wrong blocks), `xz-seek` refuses and
-tells you which file is at fault:
+cannot describe this file (a different size, or blocks that do not add up to
+it), `xz-seek` refuses and tells you which file is at fault:
 
 ```sh
 $ xz-seek dump.xz 0 100 > out
@@ -100,8 +98,9 @@ $ xz-seek dump.xz 0 100 --seektable other.seektable > out
 xz-seek: the supplied seek table is invalid, at offset 420288; the sidecar at other.seektable does not match this file — delete it and it will be re-walked
 ```
 
-Both name the remedy: delete the sidecar (or point `--seektable` somewhere
-else) and the next run builds a fresh one. Neither case falls back to
+The remedy is the same for both, and the second names it: delete the
+sidecar (or point `--seektable` somewhere else) and the next run builds a
+fresh one. Neither case falls back to
 walking on your behalf — a tool that quietly re-walked and overwrote a bad
 sidecar would make its own writer's bugs invisible.
 
@@ -163,10 +162,10 @@ error by status alone reads a mistyped flag as a warning.
 problem, where in the compressed file it happened:
 
 ```sh
-$ xz-seek missing.xz 0 100
+$ xz-seek missing.xz 0 100 > out
 xz-seek: No such file or directory (os error 2)
 
-$ xz-seek dump.xz 0 100 -M 1MiB
+$ xz-seek dump.xz 0 100 -M 1MiB > out
 xz-seek: memory limit exceeded: block at offset 12 declares a 4194304-byte dictionary, limit is 1048576 bytes
 ```
 
@@ -193,7 +192,7 @@ status: once, it silences warnings; twice, it silences the error report too
 name to whatever prints:
 
 ```sh
-$ xz-seek missing.xz 0 100 -v
+$ xz-seek missing.xz 0 100 -v > out
 xz-seek: No such file or directory (os error 2) [missing.xz]
 ```
 
@@ -225,9 +224,10 @@ charges "cannot exceed" that figure, and `--robot` carries it as its own
 presets declare an 8 MiB dictionary, so at the default `-M 64MiB` that ceiling
 is eight times what a real file will actually use.
 
-**`--dry-run`** answers "what would this cost" without reading a single
-byte of the file — no decode, no allocation, just the plan a real read
-would follow:
+**`--dry-run`** answers "what would this cost" without decoding a byte —
+no decode, no allocation, just the plan a real read would follow. It reads
+the seek table it plans from: the sidecar, or a walk of the file that writes
+one:
 
 ```sh
 $ xz-seek dump.xz 0 1048576 --dry-run
@@ -242,8 +242,9 @@ actually admit, which is why it can be lower than what `--threads` asked
 for — the "(of N requested)" clause says by how much. The dictionary ceiling
 follows the same admitted count, not the requested one.
 
-**`--robot`** renders the same numbers as one `key=value` line per field,
-for a script to parse instead of a sentence to read. It has no effect
+**`--robot`** renders the plan as one line of tab-separated `key=value`
+fields, the block count among them, for a script to parse instead of a
+sentence to read. It has no effect
 without `--dry-run`:
 
 ```sh

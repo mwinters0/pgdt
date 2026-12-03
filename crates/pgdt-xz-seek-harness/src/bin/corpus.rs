@@ -1,11 +1,11 @@
 //! The real-corpus pass: the measurement against the koji files.
 //!
-//! `cargo test` runs over generated fixtures of at most 4 MiB. This is the other
-//! half — one detached run against a multi-hundred-gigabyte file, what a change
-//! is confirmed against rather than what gates it (`docs/design/decisions.md`,
-//! "D276"), launched and watched per `CLAUDE.md`'s "Long-running processes". It
-//! is **not** wired into any `#[test]`: it needs a corpus this repo does not ship
-//! and cannot build, and a single pass is hours.
+//! `cargo test` runs over generated fixtures of at most 16 MiB uncompressed.
+//! This is the other half — one detached run against a multi-hundred-gigabyte
+//! file, what a change is confirmed against rather than what gates it
+//! (`docs/design/decisions.md`, "D276"), launched and watched per `CLAUDE.md`'s
+//! "Long-running processes". It is **not** wired into any `#[test]`: it needs a
+//! corpus this repo does not ship and cannot build, and a single pass is hours.
 //!
 //! ```sh
 //! cargo build --release -p pgdt-xz-seek-harness --bin corpus --features pgdt-xz-seek/default
@@ -26,9 +26,8 @@
 //! one is a fact about the *run*, not about this code — the same binary built
 //! with both compiled decodes under either. So `--backend` names it and the log
 //! says it three times: in the header, in the closing coverage block beside the
-//! `oracle` row, and on the verdict line, which is what gets quoted on its own.
-//! A figure quoted without its backend is not comparable to one taken under the
-//! other arm.
+//! `oracle` row, and on the verdict line, which is what gets quoted on its own
+//! (`docs/design/decisions.md`, "D271").
 //!
 //! It is a single row rather than a column on every stage, because it is a
 //! single value for the whole run: repeating it eight times would say nothing
@@ -47,9 +46,9 @@
 //! # The oracle at 730 GiB
 //!
 //! The property is stated as `xz -dc | dd skip=offset count=len`, and at this
-//! scale that command costs a whole decode per pair — half an hour for an offset
-//! near the end. So the pairs are answered from a cheaper source, and that source
-//! is **pinned to the reference decoder rather than trusted**:
+//! scale that command costs a decode from the file's start per pair. So the
+//! pairs are answered from a cheaper source, and that source is **pinned to the
+//! reference decoder rather than trusted**:
 //!
 //! * **The plain file.** A `pread` on the plain koji dump answers any
 //!   `(offset, len)` in one seek. What makes it a sound stand-in is `cmp`, at
@@ -104,10 +103,11 @@
 //!
 //! # Reading the log
 //!
-//! One `== stage` line opens each stage and one `ok stage` or `FAILED stage`
-//! line closes it, so `grep -c '^ok stage'` is a progress counter that only goes
-//! up. Every line is flushed as it is written. Exit 0 means every stage passed,
-//! 1 means a mismatch, 2 means the run could not be set up.
+//! One `== stage` line opens each stage, and one `ok stage` line closes it, or
+//! two `FAILED stage` lines, its time and then its reason, so
+//! `grep -c '^ok stage'` is a progress counter that only goes up. Every line is
+//! flushed as it is written. Exit 0 means every stage passed, 1 means a
+//! mismatch, 2 means the run could not be set up.
 //!
 //! A `== coverage ==` block closes the run: one line per stage saying what that
 //! stage compared, one `oracle` line saying whether this run pinned the plain
@@ -133,7 +133,8 @@ const READ_BUF: usize = 1 << 20;
 /// How deep into the *compressed* file the throughput and seek stages start.
 ///
 /// The koji file's head compresses far better, and decodes slower, than a
-/// representative region, so a figure taken at offset 0 measures the wrong thing.
+/// representative region, so a sequential figure taken at offset 0 measures the
+/// wrong thing.
 const DEFAULT_PROBE_FROM: u64 = 20 << 30;
 
 fn main() -> std::process::ExitCode {
@@ -522,9 +523,10 @@ fn open(path: &Path) -> Result<File, String> {
 /// The walk's design commits to one access per stream and to no throughput
 /// figure; this is the measurement that records what that costs on a real file.
 /// Its floor is one read a stream (`docs/design/decisions.md`, "D216"), so on a
-/// spindle the drive's rotation rather than the code decides it. Nothing a
-/// build changes is in this stage, so it is also every pass's drive-state
-/// control.
+/// spindle the drive's rotation rather than the code decides it. Of what a
+/// build changes only the check implementation computing the walk's CRC32s is in
+/// this stage (`docs/design/decisions.md`, "D269"), so it is also every pass's
+/// drive-state control.
 fn walk(cfg: &Config) -> Result<SeekTable, String> {
     let file = open(&cfg.xz)?;
     let start = Instant::now();
@@ -762,11 +764,11 @@ fn sub_ranges(offset: u64, size: u64) -> Vec<(u64, usize)> {
 
 /// The property's literal command, at offsets shallow enough to afford it.
 ///
-/// `xz -dc | dd` re-decodes from zero, so an offset near the end of a 730 GiB
-/// file is half an hour. These run in the first gigabyte, where the cost is
-/// seconds, and they are what ties the plain original to `xz -dc`'s output at
-/// the one end the stream slices do not reach — the file's head, which is also
-/// the region [`DEFAULT_PROBE_FROM`] skips for compressing unlike the rest.
+/// `xz -dc | dd` re-decodes from zero, so its cost grows with the offset. These
+/// run in the first gigabyte and just past it, where it is affordable, and they
+/// are what ties the plain original to `xz -dc`'s output at the file's head on a
+/// single-stream file, where the stream slices do not run. The head is also the
+/// region [`DEFAULT_PROBE_FROM`] skips for compressing unlike the rest.
 fn pipeline(cfg: &Config, table: &SeekTable) -> Result<Coverage, String> {
     let Some(plain) = &cfg.plain else {
         say("pipeline skipped: no --plain to compare against");
@@ -840,10 +842,10 @@ fn pipeline(cfg: &Config, table: &SeekTable) -> Result<Coverage, String> {
 /// Positioned reads in two orders, against the plain original.
 ///
 /// The fixture sweep's shape, adapted in the one place this scale forces: its
-/// fresh-reader arm calls `Reader::new` per pair, which here would be a walk per
-/// pair. The fresh reader is built with `open_with_table` instead — it still
-/// starts from no decode state, which is the whole point of the second order,
-/// and it does not re-pay the walk.
+/// fresh-reader arm opens a reader per pair through `Builder::open`, which here
+/// would be a walk per pair. The fresh reader is built with `open_with_table`
+/// instead — it still starts from no decode state, which is the whole point of
+/// the second order, and it does not re-pay the walk.
 ///
 /// Lengths stop at 1 MiB. The fixture sweep crosses lengths with the largest
 /// block, and here that is 128 MiB — a length that says nothing a 1 MiB read
@@ -896,7 +898,7 @@ fn pairs(cfg: &Config, table: &SeekTable) -> Result<Coverage, String> {
         if m != got || fresh[..m] != buf[..got] {
             return Err(format!(
                 "at {off}+{len}: a fresh reader returned {m} bytes and the long-lived one \
-                 {got}, so the reader carried state across the seek"
+                 {got}, which matched the original, so a fresh reader's cold read is wrong"
             ));
         }
         // Only the long-lived reader is held against the oracle; the fresh one
@@ -974,9 +976,10 @@ fn structured(table: &SeekTable, budget: usize) -> Vec<(u64, usize)> {
 
 /// Sequential `read_at` MB/s, and cold-start seek latency.
 ///
-/// Both start at a stream — or, on a single-stream file, a block — boundary
-/// near `--probe-from`, never at offset 0: the file's head compresses 54x and
-/// decodes unlike the rest of it.
+/// The sequential read starts at the first stream — or, on a single-stream
+/// file, block — boundary at or past `--probe-from`, offset 0 only where there is
+/// none: the file's head compresses far better and decodes unlike the rest of
+/// it. The cold seeks are uniform over the whole file.
 ///
 /// **Nothing here is compared against anything.** A comparison would put a
 /// second read of the plain original on the same spindle and the figure would be

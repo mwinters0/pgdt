@@ -171,7 +171,8 @@ id of its class.
 **Verified against:** the header's versions.
 **Relied on by:** `Check::size`, so a stream carrying an unsupported check is recorded rather than refused;
 `patch_check_id`, which patches within a size class so every offset stays as xz wrote it;
-`check_value_length` and `oracle::parse`, which derive the unpadded size from the id.
+`oracle::parse`, which derives the unpadded size from the id, and `check_value_length`, which holds the printed value
+to the id's size.
 **Re-verify:** `xz -t $GEN/reserved-check.xz; echo $?` (2); `sed -n '69,79p' $X/src/liblzma/check/check.c`.
 
 ---
@@ -229,7 +230,8 @@ cargo test -q -p pgdt-xz-seek --lib decode::tests::each_corrupt_payload_fixture`
 compressed size is the file's size on disk, stream padding included; a `stream` line's runs from its header through its
 footer, excluding the padding after it, so a successor starts at offset + size + padding.
 
-**Proof.** Observed over the corpus, and enforced on every listing the oracle parses.
+**Proof.** Observed over the corpus. The oracle enforces the stream lines' order and their preceding every block line
+on every listing it parses; the `file` line's place, and `summary` and `totals`, it does not read.
 
 **Scope limit.** XZ1's `--robot` stability; says nothing of `--list` without `-vv`, which prints no `block` lines.
 
@@ -399,7 +401,8 @@ the corpus has already consumed its payload, so the block's last call is `decode
 measured over the corpus, not proven.
 
 **Scope limit.** A block whose LZMA2 framing left bytes after its last output byte would reach the empty-output path
-mid-payload, which the decode loop calls a data error; the format allows one and no `xz` writes one.
+mid-payload, which the decode loop calls the index understating the block; the format allows one and no `xz`
+writes one.
 
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D233"; `Xz4rust::decode`, passing an empty output through unchanged; `push_trailer`;

@@ -4,7 +4,7 @@ const MIB: u64 = 1 << 20;
 const GIB: u64 = 1 << 30;
 
 /// **Every unit is binary whatever it is spelled, a fraction is taken under
-/// one and rounded down, and anything else is refused naming what was
+/// one of a KiB or more and rounded down, and anything else is refused naming what was
 /// stated**: a bare number is bytes, and zero is handed back for its caller
 /// to read.
 #[test]
@@ -72,9 +72,10 @@ fn capitalized(suffix: &str) -> String {
     chars.next().map(|c| c.to_ascii_uppercase().to_string() + chars.as_str()).unwrap_or_default()
 }
 
-/// **What a refusal prints of an amount reads back as at least that
-/// amount**: the least that suffices, printed rounded up, parses to no less
-/// than it, under every unit.
+/// **What a refusal prints of an amount up to 15 EiB reads back as at least
+/// that amount**: the least that suffices, printed rounded up, parses to no
+/// less than it, under every unit; past 15 EiB it prints as `16 EiB`, which
+/// no `u64` holds.
 #[test]
 fn an_amount_printed_at_least_parses_back_to_at_least_it() {
     for bytes in
