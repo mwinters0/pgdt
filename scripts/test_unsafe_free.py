@@ -15,6 +15,8 @@ ones where a weaker implementation would print a clean line:
   crate-wide;
 * a build script, which is a second crate root the library's attribute does not
   reach;
+* a build-dependency, drawn under a `[build-dependencies]` header, which is
+  audited rather than skipped;
 * a crate with nothing unpacked to read, which must be a failure and not a skip;
 * an allowlist entry with no subject left in the graph.
 
@@ -62,7 +64,7 @@ class Fixture:
         out = io.StringIO()
         code = unsafe_free.check(
             repo=self.repo,
-            cargo_home=self.cargo_home,
+            cargo_homes=(self.cargo_home,),
             tree_text=tree,
             allowlist=allowlist or {},
             out=out,
@@ -101,6 +103,22 @@ class ParseTreeTest(unittest.TestCase):
     def test_a_proc_macro_annotation_is_not_read_as_a_source(self) -> None:
         crates, _ = unsafe_free.parse_tree("m v1.0.0 (proc-macro) \n")
         self.assertIsNone(crates[0].source)
+
+    def test_a_build_dependency_is_read_under_its_section_line(self) -> None:
+        crates, problems = unsafe_free.parse_tree(
+            "a v1.0.0 \n"
+            "├── b v1.0.0 \n"
+            "[build-dependencies]\n"
+            "└── cc v1.4.4 parallel\n"
+            "    └── shlex v1.3.0 \n"
+        )
+        self.assertEqual(problems, [])
+        self.assertEqual({c.name for c in crates}, {"a", "b", "cc", "shlex"})
+
+    def test_a_section_it_was_not_asked_for_is_a_problem(self) -> None:
+        _, problems = unsafe_free.parse_tree("a v1.0.0 \n[dev-dependencies]\n└── t v1.0.0 \n")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("[dev-dependencies]", problems[0])
 
     def test_a_line_it_cannot_parse_is_a_problem(self) -> None:
         _, problems = unsafe_free.parse_tree("this is not a package\n")
@@ -230,6 +248,16 @@ class GraphTest(unittest.TestCase):
         self.assertIn("no unpacked source", text)
         self.assertIn("build the configuration first", text)
 
+    def test_a_build_dependency_without_a_declaration_fails(self) -> None:
+        self.fx.crate("clean", "1.0.0", "#![forbid(unsafe_code)]\n")
+        self.fx.crate("cc", "1.4.4", "pub fn compile() {}\n")
+        code, text = self.fx.check(
+            "clean v1.0.0 \n[build-dependencies]\n└── cc v1.4.4 parallel\n"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("cc 1.4.4", text)
+        self.assertIn("permits `unsafe`", text)
+
     def test_a_build_script_is_a_second_crate_root(self) -> None:
         directory = self.fx.crate("built", "1.0.0", "#![forbid(unsafe_code)]\n")
         write(directory / "build.rs", "fn main() {}\n")
@@ -289,13 +317,47 @@ class GraphTest(unittest.TestCase):
         self.assertIn("an exception with no subject", text)
 
 
+class CargoHomesTest(unittest.TestCase):
+    """The image's `CARGO_HOME` is read first and the host's after it."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.image = Fixture(Path(self._tmp.name) / "image")
+        self.host = Fixture(Path(self._tmp.name) / "host")
+        self.roots = [
+            root
+            for home in (self.image.cargo_home, self.host.cargo_home)
+            for root in unsafe_free.registry_roots(home)
+        ]
+
+    def test_a_crate_in_both_is_read_from_the_image(self) -> None:
+        image = self.image.crate("both", "1.0.0", "#![forbid(unsafe_code)]\n")
+        self.host.crate("both", "1.0.0", "#![forbid(unsafe_code)]\n")
+        crate = unsafe_free.Crate("both", "1.0.0", None)
+        self.assertEqual(unsafe_free.resolve_source(crate, self.roots), (image, None))
+
+    def test_a_crate_only_the_host_unpacked_is_found_there(self) -> None:
+        host = self.host.crate("hostonly", "1.0.0", "#![forbid(unsafe_code)]\n")
+        crate = unsafe_free.Crate("hostonly", "1.0.0", None)
+        self.assertEqual(unsafe_free.resolve_source(crate, self.roots), (host, None))
+
+    def test_the_default_puts_the_release_state_first(self) -> None:
+        import release
+
+        homes = unsafe_free.default_cargo_homes()
+        self.assertEqual(homes[0], release.state_dirs()["cargo-home"])
+        self.assertEqual(len(homes), 2)
+
+
 class StructuralTest(unittest.TestCase):
     """The real check over the real tree, which is how `check.py` runs it.
 
-    It needs the configuration to have been built at least once under the
-    `CARGO_HOME` it reads, the host's rather than the release image's own,
-    since that is what unpacks the registry sources — which is the check's own
-    precondition, so a failure here is a real one.
+    It needs the configuration to have been built at least once under a
+    `CARGO_HOME` it reads -- the release image's, which `check.py`'s feature
+    builds fill, or the host's -- since that is what unpacks the registry
+    sources; that is the check's own precondition, so a failure here is a real
+    one.
     """
 
     def test_the_repository_carries_the_claim(self) -> None:

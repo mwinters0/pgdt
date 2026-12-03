@@ -31,10 +31,11 @@ floor, since `core`, `alloc` and `std` are full of `unsafe`, and it is absent
 from the check only because `cargo tree` never prints the sysroot crates;
 `dev-dependencies` are out of scope, which is what `-e normal,build` says,
 because the harness shells out to `xz` and a test-only crate is in nobody's
-binary; `build-dependencies` are asked for, because a build script's `unsafe`
-runs on the machine doing the build, but none is audited: `cargo tree` heads
-them with a bare `[build-dependencies]` line that does not parse, so one fails
-the check, closed. The configuration has none.
+binary; `build-dependencies` are in scope and audited like any other crate,
+because a build script's `unsafe` runs on the machine doing the build. `cargo
+tree` heads them with a bare `[build-dependencies]` line, read as a section
+line (`SECTION`); any other header it might print does not parse and fails the
+check, closed. The configuration has none today.
 
 **A package's build script is a second crate root, and it is checked too.** It
 is compiled from its own root, so the lib's crate-wide attribute does not reach
@@ -65,10 +66,13 @@ it and tells the reader to build the configuration first, the check reads every
 other crate, and the run fails at the end. It does not skip: a check whose
 value is failing closed must never read "I could not look" as "it passed",
 which is exactly how a SIMD path added in a patch release would slip by. The
-precondition is that the configuration has been built under the `CARGO_HOME`
-this reads -- `$CARGO_HOME`, else `~/.cargo`, never the release image's, whose
-build keeps its own -- and the error names the command that does it
-(`resolve_source`).
+precondition is that the configuration has been built under one of the
+`CARGO_HOME`s this reads, looked in in order (`default_cargo_homes`): the
+release image's first, which `check.py`'s feature builds fill, then the
+host's -- `$CARGO_HOME`, else `~/.cargo`. Cargo.lock's checksums make the two
+unpacks of one version the same bytes, so the order decides only where a crate
+is found. The error names the commands that fill either (`resolve_source`).
+The script only reads them.
 
 *Rejected: running `cargo fetch` first.* It makes the check mutate the
 environment to answer a question, and it still does not unpack.
@@ -161,6 +165,10 @@ TREE_PREFIX_RE = re.compile(r"^[\s│├└─|+\\`-]*")
 PACKAGE_RE = re.compile(r"^(?P<name>\S+)\s+v(?P<version>\S+)(?P<rest>.*)$")
 PAREN_RE = re.compile(r"\(([^)]*)\)")
 
+#: The one section header `-e normal,build` makes `cargo tree` print, under
+#: which a package's build-dependencies are drawn like any other edge.
+SECTION = "[build-dependencies]"
+
 #: The two lint levels that make the claim. `warn` does not: it is a request,
 #: not a refusal.
 DENYING = ("forbid", "deny")
@@ -214,13 +222,14 @@ def parse_tree(text: str) -> tuple[list[Crate], list[str]]:
 
     A repeated subtree is printed once in full and thereafter as `(*)`, which
     carries no feature list; those lines are skipped rather than merged, so a
-    crate's features are always the ones printed beside its full entry.
+    crate's features are always the ones printed beside its full entry. A
+    `SECTION` line is skipped too, the crates beneath it read like any other.
     """
     crates: dict[str, Crate] = {}
     problems: list[str] = []
     for raw in text.splitlines():
         line = TREE_PREFIX_RE.sub("", raw).strip()
-        if not line:
+        if not line or line == SECTION:
             continue
         m = PACKAGE_RE.match(line)
         if not m:
@@ -306,8 +315,9 @@ def resolve_source(crate: Crate, roots: Sequence[Path]) -> tuple[Path | None, st
             return directory, None
     return None, (
         f"{crate.id} has no unpacked source under the registry — build the "
-        "configuration first: "
-        "`cargo build -p pgdt-xz-seek --no-default-features --features xz4rust`"
+        "configuration first, in the release image (`mise run check`) or on the "
+        "host (`cargo build -p pgdt-xz-seek --no-default-features --features "
+        "xz4rust`)"
     )
 
 
@@ -678,7 +688,7 @@ def report(results: Sequence[Result], problems: Sequence[str], out=sys.stdout) -
 
 def check(
     repo: Path = REPO,
-    cargo_home: Path | None = None,
+    cargo_homes: Sequence[Path] | None = None,
     tree_text: str | None = None,
     allowlist: dict[str, str] | None = None,
     out=sys.stdout,
@@ -697,8 +707,8 @@ def check(
             file=out,
         )
         return 1
-    home = cargo_home or _cargo_home()
-    roots = registry_roots(home)
+    homes = cargo_homes if cargo_homes is not None else default_cargo_homes()
+    roots = [root for home in homes for root in registry_roots(home)]
     results, stale = audit(crates, roots, repo, allowlist)
     for result in results:
         if result.allowed is None:
@@ -708,10 +718,15 @@ def check(
     return 1 if problems else 0
 
 
-def _cargo_home() -> Path:
+def default_cargo_homes() -> tuple[Path, Path]:
+    """The `CARGO_HOME`s searched, in order: the release image's, then the
+    host's."""
     import os
 
-    return Path(os.environ.get("CARGO_HOME") or (Path.home() / ".cargo"))
+    import release
+
+    host = Path(os.environ.get("CARGO_HOME") or (Path.home() / ".cargo"))
+    return release.state_dirs()["cargo-home"], host
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -722,7 +737,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--repo", type=Path, default=REPO, help="repository root (tests use this)"
     )
     parser.add_argument(
-        "--cargo-home", type=Path, default=None, help="CARGO_HOME (tests use this)"
+        "--cargo-home",
+        type=Path,
+        action="append",
+        default=None,
+        help="a CARGO_HOME to search, repeated in order; default the release "
+        "image's, then the host's",
     )
     args = parser.parse_args(argv)
     return check(args.repo, args.cargo_home)
