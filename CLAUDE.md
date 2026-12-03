@@ -73,7 +73,7 @@ Never edit a `runs/` orchestration script while it is running.
   `…-inbox.md` (read and drained when the phase is grilled). The open
   phase is the index's `Current` row; the index's order says which is next,
   and a phase is grilled and specified before code is written.
-- `docs/design/out-of-band.md` — work belonging to no phase. **Read it whole
+- `docs/status/out-of-band.md` — work belonging to no phase. **Read it whole
   before allocating an `M<k>`** and before picking up unscheduled work.
 - `docs/status/deficiencies.md` — the `KD<k>` register. **Read it before
   grilling or specifying a phase, admitting an `M<k>`, or proposing a change

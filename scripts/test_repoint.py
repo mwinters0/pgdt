@@ -269,6 +269,10 @@ class ThisRepo(unittest.TestCase):
         self.assertTrue(repoint.is_live_doc(".claude/skills/go/SKILL.md"))
         self.assertFalse(repoint.is_live_doc("docs/status/history/2026-09-14.md"))
         self.assertFalse(repoint.is_live_doc("docs/design/roadmap-P10-row-group-statistics-inbox.md"))
+        self.assertFalse(repoint.is_live_doc("docs/status/roadmap-P10-row-group-statistics-notes.md"))
+        self.assertFalse(repoint.is_live_doc("docs/status/roadmap-P10.1-row-group-statistics-notes.md"))
+        self.assertFalse(repoint.is_live_doc("docs/status/roadmap-P10.1.2-row-group-statistics-notes.md"))
+        self.assertTrue(repoint.is_live_doc("docs/status/out-of-band.md"))
         self.assertTrue(repoint.is_source("crates/pgdt/tests/sql.rs"))
         self.assertFalse(repoint.is_source("elsewhere/src/lib.rs"))
 

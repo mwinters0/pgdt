@@ -19,9 +19,9 @@ discarding it as stale, then deleting the file.
 
 Every one of these is in the *same* change as the code, never a follow-up.
 
-1. **A notes doc**, `roadmap-P<N>.<M>-<slug>-notes.md`, even for a slice landing
-   no code: what the next slice inherits and the negative results — not a
-   restatement of the spec, not a changelog.
+1. **A notes doc**, `docs/status/roadmap-P<N>.<M>-<slug>-notes.md`, even for
+   a slice landing no code: what the next slice inherits and the negative
+   results — not a restatement of the spec, not a changelog.
 2. **A `D<k>` entry** in `decisions.md` for each decision the code cannot
    explain, **cited from the code comment in one line** that never re-argues it
    or quotes a measured number. An entry is capped in characters, and the register's growth is metered

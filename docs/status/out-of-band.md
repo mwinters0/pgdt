@@ -1,7 +1,7 @@
 # Out-of-band work
 
 The ledger of work that belongs to no phase. It sits beside
-[`roadmap.md`](roadmap.md)'s phase index rather than inside it because it grows
+[`roadmap.md`](../design/roadmap.md)'s phase index rather than inside it because it grows
 monotonically between keystones: a register read only as far as somebody's
 window reaches is one that reissues a number already spoken for, and the rows
 here are a work queue as well as a record. The rule it implements is
@@ -53,14 +53,14 @@ table below carries are outstanding, and the rest are struck. That is a
 high-water mark rather than a claim that every one of them landed: some were
 absorbed into a neighbour, folded into a phase slice or withdrawn, and their
 numbers are spent all the same. What each struck item decided is filed by kind —
-[`decisions.md`](decisions.md) for a mechanism, or the code's own comment where
+[`decisions.md`](../design/decisions.md) for a mechanism, or the code's own comment where
 the call is local to one item,
-[`measurements.md`](measurements.md) for an apparatus change,
-[`postgres-invariants.md`](postgres-invariants.md) and
-[`runtime-invariants.md`](runtime-invariants.md) for an external fact,
-[`../status/deficiencies.md`](../status/deficiencies.md) for a limit left open,
+[`measurements.md`](../design/measurements.md) for an apparatus change,
+[`postgres-invariants.md`](../design/postgres-invariants.md) and
+[`runtime-invariants.md`](../design/runtime-invariants.md) for an external fact,
+[`../status/deficiencies.md`](deficiencies.md) for a limit left open,
 [`../manual/`](../manual/) for a flag,
-[`decisions.md`](decisions.md), [`../process.md`](../process.md) and
+[`decisions.md`](../design/decisions.md), [`../process.md`](../process.md) and
 [`.claude/skills/`](../../.claude/skills/) for a rule — and why it was done is
 in the dated history entry it was filed under.
 
@@ -74,9 +74,9 @@ table as a work queue.
 
 | Item | Date | What changed | Blocks | Why |
 |---|---|---|---|---|
-| M346 |  | `unsafe_free.py` keys a crate by name, version and source (`Crate.id`, `parse_tree`), so two packages sharing a name and version from different sources are each read | | [2026-12-03](../status/history/2026-12-03.md), "Repoint findings admitted" |
-| M347 |  | `emit.py` restores the CPU governor however a sitting ends, an exception past the per-figure `try` included | | [2026-12-03](../status/history/2026-12-03.md), "Repoint findings admitted" |
-| M348 |  | `preflight.memory_preflight` holds each leg's own `RunSpec.memory` to `contained.MAX_FRACTION`, beside the register's and each figure's container | | [2026-12-03](../status/history/2026-12-03.md), "Repoint findings admitted" |
-| M349 |  | `measure.py --render` builds and runs no binary: the runners in `allocator.py`, `release_profile.py`, `blocks.py`'s `rss-attribution`, `xz_decode.py` and `micro.py`'s resumable reader read what they print off the sitting or are refused, as `ReplaySession` refuses staging, and `replay.py`'s docstring says so | | [2026-12-03](../status/history/2026-12-03.md), "Repoint findings admitted" |
-| M350 |  | `reserve.py`'s mechanism table says, never prints, a delta from or against a leg any rep of which was killed, as the fit excludes such a leg | | [2026-12-03](../status/history/2026-12-03.md), "Repoint findings admitted" |
-| M351 |  | `release.py build` finds the binary it checks by what Cargo built, not by the package's name (`Build.binary`), so `--package pgdt-xz-seek-cli` checks `xz-seek` rather than failing on a path no build writes, `--bin` left to a package with several | | [2026-12-03](../status/history/2026-12-03.md), "M351: `release.py build` names a binary after its package" |
+| M346 |  | `unsafe_free.py` keys a crate by name, version and source (`Crate.id`, `parse_tree`), so two packages sharing a name and version from different sources are each read | | [2026-12-03](history/2026-12-03.md), "Repoint findings admitted" |
+| M347 |  | `emit.py` restores the CPU governor however a sitting ends, an exception past the per-figure `try` included | | [2026-12-03](history/2026-12-03.md), "Repoint findings admitted" |
+| M348 |  | `preflight.memory_preflight` holds each leg's own `RunSpec.memory` to `contained.MAX_FRACTION`, beside the register's and each figure's container | | [2026-12-03](history/2026-12-03.md), "Repoint findings admitted" |
+| M349 |  | `measure.py --render` builds and runs no binary: the runners in `allocator.py`, `release_profile.py`, `blocks.py`'s `rss-attribution`, `xz_decode.py` and `micro.py`'s resumable reader read what they print off the sitting or are refused, as `ReplaySession` refuses staging, and `replay.py`'s docstring says so | | [2026-12-03](history/2026-12-03.md), "Repoint findings admitted" |
+| M350 |  | `reserve.py`'s mechanism table says, never prints, a delta from or against a leg any rep of which was killed, as the fit excludes such a leg | | [2026-12-03](history/2026-12-03.md), "Repoint findings admitted" |
+| M351 |  | `release.py build` finds the binary it checks by what Cargo built, not by the package's name (`Build.binary`), so `--package pgdt-xz-seek-cli` checks `xz-seek` rather than failing on a path no build writes, `--bin` left to a package with several | | [2026-12-03](history/2026-12-03.md), "M351: `release.py build` names a binary after its package" |

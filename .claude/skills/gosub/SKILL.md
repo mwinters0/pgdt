@@ -20,7 +20,7 @@ is a stop condition, not a repair job.
 status --short`) — a dirty tree means the previous round did not finish, so stop;
 the current text of STATUS's **"Decisions worth another look"**, stopping if it
 already holds its five, since a round must be able to end in an entry; the unticked
-slice boxes in order; and the rows in `docs/design/out-of-band.md` whose Date is
+slice boxes in order; and the rows in `docs/status/out-of-band.md` whose Date is
 empty, noting which name the open phase in `Blocks`. A blocking row is what the
 round picks up ahead of the next slice; with no phase open, the lowest row whose
 Date is empty is what it picks up (`go`, "Pick the work").

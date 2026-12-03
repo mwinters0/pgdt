@@ -73,10 +73,11 @@ HISTORY_CAP_FROM = "2026-09-13"
 #: Orientation is what the read-triggers pull into context, so these are the
 #: caps that decide what a session costs before it has done anything.
 #: `docs/process.md`'s raised from 525, and the skills' from 200, on 2026-10-12
-#: by the maintainer, for the seam register.
+#: by the maintainer, for the seam register; it to 551 on 2026-12-03, for the
+#: notes' path.
 ORIENTATION_CAPS = {
     "CLAUDE.md": 150,
-    "docs/process.md": 550,
+    "docs/process.md": 551,
 }
 SKILL_LINES = 225
 #: Net lines the live record may grow between repoints before this goes red.
@@ -255,7 +256,7 @@ def _git(repo: Path, *args: str) -> str:
 def is_live_doc(path: str) -> bool:
     if not path.endswith(".md"):
         return False
-    if "/history/" in path or re.match(r"docs/design/roadmap-P\d+-", path):
+    if "/history/" in path or re.match(r"docs/(?:design|status)/roadmap-P\d+[.-]", path):
         return False
     return (
         path.startswith("docs/")

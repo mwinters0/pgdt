@@ -50,16 +50,17 @@ review to accept both at one confidence. Split at spec time; the seam that
 recurs is a row committing to a mechanism *and* to the evidence it needs, and
 the evidence half lands first.
 
-**4. Land a slice, write its notes** — `roadmap-P<N>.<M>-<slug>-notes.md`, as it
-lands, even for a slice that lands no code, stating outcome: what the next phase
-inherits and the negative results, never a restatement of the spec. Tick the box
-in the same change and point it at the notes. **The last slice's box is ticked
+**4. Land a slice, write its notes** —
+`docs/status/roadmap-P<N>.<M>-<slug>-notes.md`, as it lands, even for a slice
+that lands no code, stating outcome: what the next phase inherits and the
+negative results, never a restatement of the spec. Tick the box in the same
+change and point it at the notes. **The last slice's box is ticked
 like any other**; the wrap is a separate change. **A slice that adds, moves or
 removes a module updates the concept map in the same change.**
 
 **5. Wrap the phase.** Consolidate the slice notes into one
-`roadmap-P<N>-<slug>-notes.md`, delete the per-slice files, and delete the
-checklist while setting the index row to `Complete` — one edit. **A wrap
+`docs/status/roadmap-P<N>-<slug>-notes.md`, delete the per-slice files, and
+delete the checklist while setting the index row to `Complete` — one edit. **A wrap
 opens with a repoint** over the phase's mechanisms (below), **and ticks the
 README's status list** for what the phase delivered, which no check catches. **After a
 keystone the wrap is an audit, not a transcription**: mechanism decisions belong

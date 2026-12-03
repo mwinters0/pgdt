@@ -77,7 +77,7 @@ CHECKLIST = """## P11 progress
 Prose above the boxes, which the parser must skip.
 
 - [x] **11.1** A slice that landed. Notes:
-      [`../design/roadmap-P11.1-x-notes.md`](../design/roadmap-P11.1-x-notes.md)
+      [`roadmap-P11.1-x-notes.md`](roadmap-P11.1-x-notes.md)
 - [ ] **11.5** The first row. Closes `KD3`'s first row.
 - [ ] **11.6** The last row, and **strikes `KD3`**.
 

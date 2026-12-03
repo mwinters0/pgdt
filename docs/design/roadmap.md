@@ -52,7 +52,8 @@ destination, so it drops to `(c) unowned` unless another phase absorbs it
 The struck phases' decisions are in
 [`decisions.md`](decisions.md), not by phase; their specs and notes went
 at a keystone review (`../process.md`, "The keystone: striking the
-centering"). **Phase numbering continues from `P48`** — nothing at or below it
+centering"). In git, a notes doc and the out-of-band ledger are under
+`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P48`** — nothing at or below it
 is reused, whether it was struck, sketched, or never specified.
 
 Two standing-constraint docs cut across everything below.
@@ -1258,7 +1259,7 @@ The instances are in [its inbox](roadmap-P46-major-alignment-inbox.md).
 
 Not every change is a phase. Work that belongs to none — a CLI ergonomics
 change, a defect fix that changes no decision — takes an `M<k>` and a row in
-the standing ledger, **[`out-of-band.md`](out-of-band.md)**, which holds the
+the standing ledger, **[`out-of-band.md`](../status/out-of-band.md)**, which holds the
 admission rule, the allocation rules, the watermark saying which numbers are
 spent, and the rows still outstanding. `M<k>` numbers work like `P<k>`:
 allocated on discovery, never reused, and struck at each keystone.

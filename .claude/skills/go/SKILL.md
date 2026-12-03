@@ -15,7 +15,7 @@ approach, or unblock you.
    `docs/status/deficiencies.md`.
 3. Read the current phase spec and the notes docs of its landed slices, if a
    phase is open.
-4. Read `docs/design/out-of-band.md` **whole**, for rows whose Date is empty;
+4. Read `docs/status/out-of-band.md` **whole**, for rows whose Date is empty;
    they are in allocation order, so a partial read is how one goes unpicked-up.
 5. **If the slice takes, reads or reasons from a measurement, invoke the
    `evidence` skill before designing it** — including one whose deliverable is a
