@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 34 figures below come from that sitting.** The other 11 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 37 figures below come from that sitting.** The other 14 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -3588,6 +3588,149 @@ entries, and what sets the shipped one is what a unit's size shares with xz
 
 **The reference rows agree with `gzseek-backend`'s**, taken at `39744f33`, to
 within about 3%.
+
+## Which backend `pgdt-xz-seek` decodes through
+
+<!-- figure: xzseek-backend — taken at `4cc22f22` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure xzseek-backend` -->
+
+| Backend | Wall clock | `instructions:u` |
+|---|---|---|
+| `liblzma` | **0.382 s** (0.376–0.393) · ~703 MB/s | **3.413 G** (3.413–3.413) |
+| `xz4rust` | **1.140 s** (1.129–1.149) · ~235 MB/s | **8.271 G** (8.271–8.271) |
+| `xz4rust` over `liblzma` | **2.984×**, resolved | **2.423×**, resolved |
+
+Each wall-clock cell is the median, its spread and the rate it implies per plaintext byte; a ratio is resolved where no reading of one leg meets the other's. The instrument is `crates/pgdt-xz-seek-harness/src/bin/bench.rs`'s `read-all`: every byte of the file through `read_at` in 1 MiB steps, one thread, each block's check verified. Each count is the whole process's, every thread's, from its `exec` to its exit, taken by `count-instructions` in the run its wall clock is: user space only, never scaled. What the count holds beyond the read — the process's start and exit, the open and the walk of the file's index — is the same work in both arms of a pair but for the walk's own CRC32s, which go through the build's check implementation as a block's check does (`docs/design/decisions.md`, "D269"). One binary, both backends, `check::fast`, the backend named by `--backend`.
+
+- `xzseek_hub`, the bench corpus's hub: 13.1 MB compressed, 256.0 MB of plaintext, 24 MiB blocks, an 8 MiB dictionary, CRC64
+
+Per-rep readings (s):
+- `liblzma`: 0.393, 0.376, 0.381, 0.382, 0.382
+- `xz4rust`: 1.145, 1.140, 1.149, 1.133, 1.129
+
+Per-rep `instructions:u` (G):
+- `liblzma`: 3.4132, 3.4132, 3.4132, 3.4132, 3.4132
+- `xz4rust`: 8.2709, 8.2709, 8.2709, 8.2709, 8.2709
+
+Apparatus over every run in this table: CPU stall ≤0.28%, I/O stall ≤20.30%, machine ≤7% busy, steal ≤0.00%, busiest core ≥4.07 GHz, ≤55°C.
+
+**`liblzma` decodes the hub about three times as fast as `xz4rust`, resolved
+in both columns.** Every rep of `xz4rust` lies above every rep of `liblzma`,
+in wall clock and in `instructions:u`, so the default backend is `liblzma`
+([`decisions.md`](decisions.md), "D227"), and this ratio is what the
+unsafe-free build pays for its pure-Rust decode.
+
+**The two columns differ, and the difference is the backends' rate of
+retiring instructions**: `xz4rust` executes about 2.4 times `liblzma`'s
+instructions and takes about 3 times its time, so it retires them at about
+four fifths of `liblzma`'s rate. Nothing here says why; a profile of each leg
+would.
+
+**The apparatus line's I/O stall, above a warm figure's usual, is the
+machine's and not the read's.** It is pressure over a window holding the
+container's start, and no rep's wall clock follows it: the fastest `liblzma`
+rep carries the highest. The same holds in the two figures below.
+
+## What `pgdt-xz-seek`'s unsafe-free checks cost
+
+<!-- figure: xzseek-checks — taken at `4cc22f22` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure xzseek-checks` -->
+
+| Check | `check::fast` | `check::safe` | `safe` over `fast` | Per plaintext byte, `fast` | Per plaintext byte, `safe` |
+|---|---|---|---|---|---|
+| none | **8.170 G** (8.170–8.170) | **8.170 G** (8.170–8.170) | **1.000×**, resolved | — | — |
+| CRC32 | **8.292 G** (8.292–8.292) | **9.210 G** (9.210–9.210) | **1.111×**, resolved | 0.453 | 3.875 |
+| CRC64 | **8.271 G** (8.271–8.271) | **9.613 G** (9.613–9.613) | **1.162×**, resolved | 0.375 | 5.375 |
+| SHA-256 | **8.858 G** (8.858–8.858) | **25.782 G** (25.782–25.782) | **2.911×**, resolved | 2.563 | 65.610 |
+
+Each count is the median and spread of the leg's `instructions:u`; a ratio is resolved where no reading of one leg meets the other's. A per-byte cell is that check's count less the `none` control's under the same build, over the 256.0 MB of plaintext every file holds: the instructions the check costs a byte. The instrument is `crates/pgdt-xz-seek-harness/src/bin/bench.rs`'s `read-all`: every byte of the file through `read_at` in 1 MiB steps, one thread, each block's check verified. Each count is the whole process's, every thread's, from its `exec` to its exit, taken by `count-instructions` in the run its wall clock is: user space only, never scaled. What the count holds beyond the read — the process's start and exit, the open and the walk of the file's index — is the same work in both arms of a pair but for the walk's own CRC32s, which go through the build's check implementation as a block's check does (`docs/design/decisions.md`, "D269"). The builds: `pure-fast`, `xz4rust`, `check::fast`; `pure`, the unsafe-free build: `xz4rust`, `check::safe`.
+
+- `xzseek_check_none`: the hub's content and geometry, its check none, 13.1 MB compressed
+- `xzseek_check_crc32`: the hub's content and geometry, its check CRC32, 13.1 MB compressed
+- `xzseek_hub`: the hub's content and geometry, its check CRC64, 13.1 MB compressed
+- `xzseek_check_sha256`: the hub's content and geometry, its check SHA-256, 13.1 MB compressed
+
+Per-rep readings (s):
+- none, `check::fast`: 1.094, 1.115, 1.114, 1.131, 1.109
+- none, `check::safe`: 1.128, 1.117, 1.120, 1.116, 1.110
+- CRC32, `check::fast`: 1.158, 1.128, 1.145, 1.151, 1.138
+- CRC32, `check::safe`: 1.207, 1.197, 1.212, 1.164, 1.198
+- CRC64, `check::fast`: 1.132, 1.122, 1.122, 1.133, 1.145
+- CRC64, `check::safe`: 1.198, 1.207, 1.191, 1.186, 1.218
+- SHA-256, `check::fast`: 1.252, 1.240, 1.225, 1.237, 1.241
+- SHA-256, `check::safe`: 2.09, 2.08, 2.05, 2.07, 2.10
+
+Per-rep `instructions:u` (G):
+- none, `check::fast`: 8.1702, 8.1702, 8.1702, 8.1702, 8.1702
+- none, `check::safe`: 8.1702, 8.1702, 8.1702, 8.1702, 8.1702
+- CRC32, `check::fast`: 8.2918, 8.2918, 8.2918, 8.2918, 8.2918
+- CRC32, `check::safe`: 9.2104, 9.2104, 9.2104, 9.2104, 9.2104
+- CRC64, `check::fast`: 8.2709, 8.2709, 8.2709, 8.2709, 8.2709
+- CRC64, `check::safe`: 9.6130, 9.6130, 9.6130, 9.6130, 9.6130
+- SHA-256, `check::fast`: 8.8581, 8.8581, 8.8581, 8.8581, 8.8581
+- SHA-256, `check::safe`: 25.7821, 25.7821, 25.7821, 25.7821, 25.7821
+
+Apparatus over every run in this table: CPU stall ≤0.39%, I/O stall ≤21.67%, machine ≤9% busy, steal ≤0.00%, busiest core ≥4.07 GHz, ≤62°C.
+
+**`check::fast` is the cheaper at every check, resolved, and the control says
+the two builds differ in the check alone.** `none` reads 1.000×, its two legs
+a few thousand instructions apart in 8.17 G, which is where the builds' work
+on that file differs: the structural CRC32s go through each build's own
+implementation ([`decisions.md`](decisions.md), "D269"). So every other row's
+ratio is its check's. `check::safe` costs 1.11× the instructions at CRC32,
+1.16× at CRC64, the check `xz` writes by default and the hub's, and 2.91× at
+SHA-256; in wall clock the per-rep readings put the CRCs about 5–6% apart and
+SHA-256 about 1.7×. So the default build checks through the fast crates
+(D269), and the unsafe-free build pays these rows.
+
+**Per plaintext byte, the safe CRCs cost about four and five instructions,
+the fast ones under half of one, and SHA-256 about 66 against 2.6**: `sha2`
+reaches this CPU's SHA extensions at run time, where `check::safe` computes
+SHA-256 in portable code (`crates/pgdt-xz-seek/src/check/safe.rs`). That the
+fast CRC32 costs more a byte than the fast CRC64 is unattributed; no decision
+rests on the order between them.
+
+**The counter reproduces across builds and sittings.** The CRC64
+`check::fast` leg and `xzseek-backend`'s `xz4rust` leg, two builds alike in
+backend and check, agree to a few hundred instructions; the CRC64
+`check::safe` leg and `xzseek-decoder-reuse`'s per-block leg, one build over
+one file in two sittings, to under a hundred. Both pairs share the whole
+apparatus, so this says the count is stable, not that it is right.
+
+## What a decoder reused across `.xz` blocks saves
+
+<!-- figure: xzseek-decoder-reuse — taken at `4cc22f22` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure xzseek-decoder-reuse` -->
+
+| Decoder | Wall clock | `instructions:u` |
+|---|---|---|
+| A decoder a block | **1.189 s** (1.154–1.315) · ~226 MB/s | **9.613 G** (9.613–9.613) |
+| One decoder, reset across blocks | **1.187 s** (1.171–1.269) · ~226 MB/s | **9.609 G** (9.609–9.609) |
+| One decoder, reset across blocks, less a decoder a block | **0.998×**, unresolved | **-4.168 M**, -0.0434% of the per-block read, resolved |
+
+Each wall-clock cell is the median, its spread and the rate it implies per plaintext byte; the last row's is reuse over per-block, and its count the difference of the two medians. Resolved is where no reading of one leg meets the other's. The difference is the user-space half of the per-block allocation, never its whole price: glibc's dynamic mmap threshold decides whether a dictionary is zeroed in user space or by the kernel, which `instructions:u` does not see ([`decisions.md`](decisions.md), "D232"). The instrument is `crates/pgdt-xz-seek-harness/src/bin/bench.rs`'s `read-all`: every byte of the file through `read_at` in 1 MiB steps, one thread, each block's check verified. Each count is the whole process's, every thread's, from its `exec` to its exit, taken by `count-instructions` in the run its wall clock is: user space only, never scaled. What the count holds beyond the read — the process's start and exit, the open and the walk of the file's index — is the same work in both arms of a pair but for the walk's own CRC32s, which go through the build's check implementation as a block's check does (`docs/design/decisions.md`, "D269"). The builds: `pure`, the unsafe-free build: `xz4rust`, `check::safe`; `pure-reuse`, the unsafe-free build, one decoder reused across blocks, under `RUSTFLAGS=--cfg pgdt_xz_seek_decoder_reuse`.
+
+Per-rep readings (s):
+- A decoder a block: 1.189, 1.209, 1.154, 1.164, 1.315
+- One decoder, reset across blocks: 1.187, 1.195, 1.269, 1.171, 1.173
+
+Per-rep `instructions:u` (G):
+- A decoder a block: 9.6130, 9.6130, 9.6130, 9.6130, 9.6130
+- One decoder, reset across blocks: 9.6088, 9.6088, 9.6088, 9.6088, 9.6088
+
+Apparatus over every run in this table: CPU stall ≤0.43%, I/O stall ≤16.33%, machine ≤11% busy, steal ≤0.00%, busiest core ≥4.09 GHz, ≤68°C.
+
+**Reusing a decoder across blocks saves about 0.04% of the read's
+instructions, and no wall clock sees it.** The difference is resolved in the
+count and unresolved in the wall clock, whose two legs' readings overlap. So
+the seam builds a decoder per block, and reuse stays a `--cfg` that exists to
+be measured against ([`decisions.md`](decisions.md), "D232").
+
+**Per construction skipped, the difference is about 0.42 M instructions.**
+The hub holds 11 blocks, and the reuse leg builds a decoder for the first
+alone, so the legs differ in ten constructions. Over the 8 MiB dictionary each
+allocates, that is about 20 bytes an instruction, a vector store loop's rate
+rather than a byte loop's, consistent with D232's account that what reuse
+skips in user space is the dictionary's zeroing. Nothing here confirms that
+account; a profile of both legs would name the term. It is the user-space
+half alone, as the notes above say.
 
 ## What a second scan worker buys, and where the plain path stops
 

@@ -96,7 +96,7 @@ The `.xz` addressing layer moves into the workspace
 - [x] **48.4** The external framing retired from the prose, `initial.md` imported frozen, the READMEs ([notes](../design/roadmap-P48.4-external-framing-notes.md))
 - [x] **48.5** The figures ported into `measure.py`: `xzseek-backend`, `xzseek-checks` and `xzseek-decoder-reuse` declared untaken, `bench` their instrument, each leg its own image build ([notes](../design/roadmap-P48.5-figures-ported-notes.md))
 - [x] **48.7** `pgdt-xz-seek`'s modules one-way: the tree designed and cut, `OWED` empty; runs before 48.6 ([notes](../design/roadmap-P48.7-xz-seek-modules-one-way-notes.md))
-- [ ] **48.6** The figures taken
+- [x] **48.6** The figures taken: `xzseek-backend`, `xzseek-checks` and `xzseek-decoder-reuse`, each a sitting of its own at `4cc22f22`; D227, D269 and D232 borne out ([notes](../design/roadmap-P48.6-figures-taken-notes.md))
 
 ## Not started
 

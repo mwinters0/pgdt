@@ -27,13 +27,16 @@ BENCH = config.REPO / "crates/pgdt-xz-seek-harness/src/bin/bench.rs"
 
 
 class Declarations(unittest.TestCase):
-    """The three figures, untaken until a commit carries their apparatus."""
+    """The three figures, each taken in a sitting of its own."""
 
-    def test_each_waits_untaken_and_borrows_nothing(self):
+    def test_each_is_taken_and_borrows_nothing(self):
+        # Sharing nothing is what lets each be published outside the sweep,
+        # its marker naming its own commit (`measurements.md`, "A figure may
+        # be published outside the sweep").
         for fid in FIGURES:
             with self.subTest(figure=fid):
                 fig = register.SELECTABLE_BY_ID[fid]
-                self.assertIn(fig, register.UNTAKEN)
+                self.assertIn(fig, register.FIGURES)
                 self.assertEqual(fig.shares, ())
                 self.assertEqual(borrowing.entangled_with(fid), [])
                 self.assertEqual(fig.stage, "warm")
