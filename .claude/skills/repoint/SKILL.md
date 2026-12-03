@@ -1,6 +1,6 @@
 ---
 name: repoint
-description: Repoint the record — read the standing docs and source comments blind against the code, correct or strike what the code no longer bears out, trim to the caps, move the stamp. Use when the user invokes /repoint, when `scripts/repoint.py` is red, at a phase wrap, or when /gosolo needs the record re-read without the maintainer.
+description: Repoint the record — read the standing docs and source comments blind against the code, correct or strike what the code no longer bears out, trim to the caps, move the stamp. Use when the user invokes /repoint, when `scripts/repoint.py` is red, at a phase wrap, when /gosolo needs the record re-read without the maintainer, or when grilling or reviewing a repoint's findings for the maintainer.
 ---
 
 The rule is `docs/process.md`, "Repointing"; **invoke the `process` skill
@@ -109,3 +109,18 @@ was true.
   *Repoint findings for the maintainer*, each with both lines quoted.
 - The commit and the stamp move as above, counting listed findings in the
   body. Report the counts, the commit and the entry's path.
+
+## Reviewing the findings with the maintainer
+
+A later session grills the *Repoint findings for the maintainer* the way
+`/dwal` grills an entry under "Decisions worth another look", by its steps 2–5:
+facts first, the `grilling` skill, each finding closed beside its mechanism or
+admitted as an `M<k>` as it is settled, and the heading becoming *Decisions
+reviewed: …* once none is left.
+
+**When the last finding is settled, run the consistency checks and commit
+without asking.** The maintainer's answers were the go-ahead, so a session never
+ends on "everything is done, should I commit?". Use one commit, subject
+`Decisions reviewed: <the repoint's findings>`, with a body listing each finding
+and what settled it. A session that ends with a finding still open commits
+nothing, and says which findings are open and what each waits on.
