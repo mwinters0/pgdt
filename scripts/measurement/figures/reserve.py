@@ -13,6 +13,7 @@ from measurement import runspec
 from measurement import shapes
 from measurement.builds import leg_binaries
 from measurement.figures import gate_table
+from measurement.figures import prose
 from measurement.figures import register
 
 if TYPE_CHECKING:
@@ -146,12 +147,9 @@ def reserve_axis_problems() -> list[str]:
 
 
 def _fmt_budget(n: int) -> str:
-    """A stated budget, in MiB.
-
-    Not `_fmt_bytes`, which labels a mebibyte-scale value `MB`: that reads
-    correctly for a file whose size nobody chose and wrongly for a number
-    someone typed on a command line as `--memory 67108864`. Every
-    registered budget is a whole mebibyte, which a test holds."""
+    """A stated budget, in whole MiB: a number someone typed on a command
+    line is printed as typed, never rounded. Every registered budget is a
+    whole mebibyte, which a test holds."""
     if n % config.MIB:
         raise ValueError(f"budget {n} is not a whole number of MiB")
     return f"{n >> 20} MiB"
@@ -1432,7 +1430,7 @@ def run_reserve(session: Session) -> str:
             f"{formatting._fmt_budget_bytes(base_budget)}, not the library's "
             f"{formatting._fmt_budget_bytes(memory_model.LIBRARY_DEFAULT_BUDGET)} default "
             f"(`DEFAULT_MEMORY_BUDGET`), so it is not the shipped serial arrangement this row "
-            f"reads; the {shapes.PARALLEL_MEMORY} container no longer leaves a plain serial "
+            f"reads; the {session.container()} container no longer leaves a plain serial "
             "scan its default (`Parallelism::fit`)"
         )
     base_reserve = formatting.median(base) - (base_budget / 1024)
@@ -1626,8 +1624,8 @@ def run_reserve(session: Session) -> str:
         f"is peak resident set, then that reading **minus the read-buffer budget the run's "
         f"`--memory` states** — what the reserve has to cover. Where the margin lowers a typed "
         f"count's budget below the one stated, the cell understates what the run holds above "
-        f"the budget it resolved, which the run reports. Every row states `--jobs {shapes.RESERVE_JOBS}` in a {shapes.PARALLEL_MEMORY} container, "
-        f"`parallel-peak-rss`'s, an apparatus departure from the register's {session.cfg.memory}; "
+        f"the budget it resolved, which the run reports. Every row states `--jobs {shapes.RESERVE_JOBS}` in "
+        f"{prose.container(session)}; "
         f"the flagless legs above each carry their own allocation instead.\n\n"
         + table
         + f"\n\n**The worst cell of each arena leg**, which is what a `--jobs {shapes.RESERVE_JOBS}` scan "
@@ -1643,7 +1641,7 @@ def run_reserve(session: Session) -> str:
         f"`control` at `--jobs 1` with no budget stated runs at the library's "
         f"{_fmt_budget(base_budget)} default and holds "
         f"{formatting.fmt_mib_median_spread(base)}, a reserve of **{formatting.fmt_rss_delta(base_reserve)}**, "
-        f"in the {shapes.PARALLEL_MEMORY} container the stated axis runs in. It is `peak-rss`'s "
+        f"in the {session.container()} container the stated axis runs in. It is `peak-rss`'s "
         "`control` command, not that figure's run: `peak-rss` reads it in the register's "
         "container, and a plain serial scan resolves the library's default budget in either.\n"
         + "\nPer-rep readings (peak RSS):\n"

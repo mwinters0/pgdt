@@ -1627,7 +1627,7 @@ say so.
 **The SATA SSD is a parallel regime for no compressed or plain leg.** *Rejected: `cold-parallel` legs of
 the `COPY` and `.xz` columns of the two `parallel-*` figures, and on the NVMe
 two legs of the first.* Applying the test leg by leg answers both devices without a
-sitting. A **compressed** leg reads `control_xz`'s 563.8 MB while it decodes,
+sitting. A **compressed** leg reads `control_xz`'s 563.8 MiB while it decodes,
 so its demand is that size over the decode wall in "What a second decode worker
 buys" — 36.3 MB/s at one worker rising to **395 MB/s at twenty-four**, against a
 560 MB/s SATA floor and a 2608 MB/s NVMe one. It never reaches either device, so
@@ -1751,7 +1751,7 @@ measuring twice.
 Every run completes inside the register's container, which is the memory claim *this*
 table can make. **It carries no max-RSS figure**: `/usr/bin/time -f %M` around
 `nerdctl run` reports the *nerdctl client's* peak, not pgdt's — it read the same
-~40–45 MB for a 2 MB input as for a 3.00 GiB one. pgdt's own resident set is a
+~40–45 MB for a 2 MiB input as for a 3.00 GiB one. pgdt's own resident set is a
 figure of its own, "What a scan holds resident, per byte and per block" below,
 which reads it from inside the container and finds it flat in bytes and not
 flat in block count.
@@ -1903,12 +1903,12 @@ thousands of them.
 
 | Input | Bytes | `COPY` blocks | Peak RSS |
 |---|---|---|---|
-| `one_block` | 2.0 MB | 1 | **22.80 MiB** (22.64–22.91) |
+| `one_block` | 2.0 MiB | 1 | **22.80 MiB** (22.64–22.91) |
 | `control` | 3.00 GiB | 1 | **23.30 MiB** (23.13–23.31) |
-| `blocks500` | 242 KB | 500 | **39.18 MiB** (39.14–39.19) |
-| `blocks4000` | 1.9 MB | 4,000 | **61.32 MiB** (60.71–61.71) |
+| `blocks500` | 242 KiB | 500 | **39.18 MiB** (39.14–39.19) |
+| `blocks4000` | 1.9 MiB | 4,000 | **61.32 MiB** (60.71–61.71) |
 
-Every subtraction is against `one_block`, the 1-block 2.0 MB pivot. **Per byte:** 1535× the bytes costs **+508 KiB**. **Per block**, at byte counts within an order of magnitude of the pivot's: 500 blocks cost +16.38 MiB (+34,410 bytes a block), and 4,000 blocks cost +38.51 MiB (+10,098 bytes a block).
+Every subtraction is against `one_block`, the 1-block 2.0 MiB pivot. **Per byte:** 1535× the bytes costs **+508 KiB**. **Per block**, at byte counts within an order of magnitude of the pivot's: 500 blocks cost +16.38 MiB (+34,410 bytes a block), and 4,000 blocks cost +38.51 MiB (+10,098 bytes a block).
 
 Per-rep readings:
 - `one_block`: 22.64 MiB, 22.91 MiB, 22.80 MiB
@@ -3325,10 +3325,10 @@ per-reading table `measure.py --drift` computes from their `raw.json` is
 | 16 | **1.632 s** (1.624–1.647) · ~1974 MB/s · 9.51× | **0.971 s** (0.968–1.012) · ~3318 MB/s · 7.87× |
 | 24 | **1.427 s** (1.423–1.509) · ~2257 MB/s · 10.88× | **0.972 s** (0.955–0.990) · ~3315 MB/s · 7.86× |
 
-Each cell is wall clock, the plaintext rate it implies, and the speedup over that leg's own one-worker row. The instrument is `crates/pgdt-io/examples/xz_decode.rs` in a 2g container — **not** the register's 512 MB, which cannot hold 24 decoded 24 MiB blocks — and it refuses a run whose plan admits fewer workers than were asked for.
+Each cell is wall clock, the plaintext rate it implies, and the speedup over that leg's own one-worker row. The instrument is `crates/pgdt-io/examples/xz_decode.rs` in a 2g container, an apparatus departure from the register's 512m; the container holds 24 decoded 24 MiB blocks, and the instrument refuses a run whose plan admits fewer workers than were asked for.
 
-- Generated control: 563.8 MB compressed, 3.00 GiB of plaintext, 5.45×
-- koji, 128 streams: 195.7 MB compressed, 3.00 GiB of plaintext, 15.70× (`scripts/generate_xz_input.py` refuses a slice outside 14–18×)
+- Generated control: 563.8 MiB compressed, 3.00 GiB of plaintext, 5.45×
+- koji, 128 streams: 195.7 MiB compressed, 3.00 GiB of plaintext, 15.70× (`scripts/generate_xz_input.py` refuses a slice outside 14–18×)
 
 Per-rep readings (s):
 - Generated control, 1w: 15.26, 15.52, 15.54, 15.46, 15.55
@@ -3382,7 +3382,7 @@ So a worker count read off a linear extrapolation of a one-worker rate is a
 
 Each cell is wall clock and the rate it implies — per plaintext byte for the `parse` and inflate rows, per byte of its own file for a floor — and an inflate row's time as a multiple of the same regime's `parse`: above 1, a `.gz` first pass is slower than the plain file's. What holds a first pass to its inflate is an inflate row slower than the pass's own floor, the `.gz` file's `dd` row or the warm `parse`, whichever is slower. The instrument is `crates/gzip-inflate/src/main.rs`, one thread, checking the member's CRC-32 and `ISIZE` as a first pass must.
 
-- `control_gz`: 754.7 MB compressed, 3.00 GiB of plaintext, 4.07× (`scripts/generate_gzip_input.py`: one member, `pg_dump`'s header, level 6)
+- `control_gz`: 754.7 MiB compressed, 3.00 GiB of plaintext, 4.07× (`scripts/generate_gzip_input.py`: one member, `pg_dump`'s header, level 6)
 
 Per-rep readings (s):
 - `dd` → `/dev/null`, plain (warm): 0.328, 0.324, 0.330, 0.323, 0.323
@@ -3460,7 +3460,7 @@ D112's.
 
 Each cell is wall clock and the rate it implies, per plaintext byte, and a first pass's time as a multiple of `zlib-ng`'s serial inflate of the same member, the floor it is held to. The instrument is `crates/pgdt-gzip-seek/examples/gz_read.rs`, one build an engine (`crates/pgdt-gzip-seek/Cargo.toml`'s features), one thread, every member's CRC-32 and `ISIZE` compared, and every unit's CRC-32 where a row decodes every unit; the serial inflate rows are `crates/gzip-inflate/src/main.rs`'s.
 
-- `control_gz`: 754.7 MB compressed, 3.00 GiB of plaintext, checkpoints every 32 MiB of plaintext, 96 units
+- `control_gz`: 754.7 MiB compressed, 3.00 GiB of plaintext, checkpoints every 32 MiB of plaintext, 96 units
 
 Per-rep readings (s):
 - Serial inflate, `zlib-ng`: 2.93, 2.88, 2.88, 2.75, 2.79
@@ -3504,18 +3504,18 @@ another commit, to within 5%.
 
 | Spacing | Units | Window section | First pass | A unit begun (less the first pass, a unit) | Every unit resumed (less the first pass) |
 |---|---|---|---|---|---|
-| 1 MiB | 3072 | 96.0 MB · 12.72% of the `.gz` | **2.80 s** (2.78–2.87) · 1.00× `zlib-ng`'s serial inflate | +9.1 µs | **2.70 s** · ~1193 MB/s |
-| 2 MiB | 1536 | 48.0 MB · 6.36% of the `.gz` | **2.84 s** (2.80–2.86) · 1.01× `zlib-ng`'s serial inflate | -5.9 µs | **2.68 s** · ~1202 MB/s |
-| 4 MiB | 768 | 24.0 MB · 3.18% of the `.gz` | **2.85 s** (2.76–2.86) · 1.02× `zlib-ng`'s serial inflate | +10.4 µs | **2.68 s** · ~1202 MB/s |
-| 8 MiB | 384 | 12.0 MB · 1.59% of the `.gz` | **2.86 s** (2.81–2.86) · 1.02× `zlib-ng`'s serial inflate | -122.4 µs | **2.71 s** · ~1190 MB/s |
-| 16 MiB | 192 | 6.0 MB · 0.79% of the `.gz` | **2.85 s** (2.73–2.86) · 1.02× `zlib-ng`'s serial inflate | +36.5 µs | **2.64 s** · ~1222 MB/s |
-| 32 MiB | 96 | 3.0 MB · 0.39% of the `.gz` | **2.82 s** (2.73–2.85) · 1.01× `zlib-ng`'s serial inflate | -125.0 µs | **2.78 s** · ~1161 MB/s |
-| 64 MiB | 48 | 1.5 MB · 0.19% of the `.gz` | **2.82 s** (2.71–2.86) · 1.01× `zlib-ng`'s serial inflate | +645.8 µs | **2.74 s** · ~1176 MB/s |
-| 128 MiB | 24 | 736 KB · 0.10% of the `.gz` | **2.75 s** (2.73–2.82) · 0.98× `zlib-ng`'s serial inflate | +2791.7 µs | **2.87 s** · ~1122 MB/s |
+| 1 MiB | 3072 | 96.0 MiB · 12.72% of the `.gz` | **2.80 s** (2.78–2.87) · 1.00× `zlib-ng`'s serial inflate | +9.1 µs | **2.70 s** · ~1193 MB/s |
+| 2 MiB | 1536 | 48.0 MiB · 6.36% of the `.gz` | **2.84 s** (2.80–2.86) · 1.01× `zlib-ng`'s serial inflate | -5.9 µs | **2.68 s** · ~1202 MB/s |
+| 4 MiB | 768 | 24.0 MiB · 3.18% of the `.gz` | **2.85 s** (2.76–2.86) · 1.02× `zlib-ng`'s serial inflate | +10.4 µs | **2.68 s** · ~1202 MB/s |
+| 8 MiB | 384 | 12.0 MiB · 1.59% of the `.gz` | **2.86 s** (2.81–2.86) · 1.02× `zlib-ng`'s serial inflate | -122.4 µs | **2.71 s** · ~1190 MB/s |
+| 16 MiB | 192 | 6.0 MiB · 0.79% of the `.gz` | **2.85 s** (2.73–2.86) · 1.02× `zlib-ng`'s serial inflate | +36.5 µs | **2.64 s** · ~1222 MB/s |
+| 32 MiB | 96 | 3.0 MiB · 0.39% of the `.gz` | **2.82 s** (2.73–2.85) · 1.01× `zlib-ng`'s serial inflate | -125.0 µs | **2.78 s** · ~1161 MB/s |
+| 64 MiB | 48 | 1.5 MiB · 0.19% of the `.gz` | **2.82 s** (2.71–2.86) · 1.01× `zlib-ng`'s serial inflate | +645.8 µs | **2.74 s** · ~1176 MB/s |
+| 128 MiB | 24 | 736 KiB · 0.10% of the `.gz` | **2.75 s** (2.73–2.82) · 0.98× `zlib-ng`'s serial inflate | +2791.7 µs | **2.87 s** · ~1122 MB/s |
 
 The first pass is wall clock, and its time as a multiple of `zlib-ng`'s serial inflate of the same member, the floor it is held to. A unit begun is the median of the first pass with every unit begun and brought to its first plaintext byte, less the first pass's, over the unit count: a fresh inflate state, the window set, the bits primed, a positioned read and the first block's header — which a whole unit decode reads anyway, so it bounds a resume's fixed cost from above. Every unit resumed is the median of the first pass with every unit decoded whole, less the first pass's, and the rate it implies per plaintext byte. The window section is every checkpoint's window as the instrument counts it, and its share of the compressed file. The instrument is `crates/pgdt-gzip-seek/examples/gz_read.rs`, the `zlib-rs` build (`crates/pgdt-gzip-seek/Cargo.toml`'s default), one thread, every member's CRC-32 and `ISIZE` compared, and every unit's CRC-32 where a row decodes every unit; the serial inflate rows are `crates/gzip-inflate/src/main.rs`'s.
 
-- `control_gz`: 754.7 MB compressed, 3.00 GiB of plaintext
+- `control_gz`: 754.7 MiB compressed, 3.00 GiB of plaintext
 - Serial inflate, `zlib-ng`: **2.80 s** (2.77–2.86) · ~1152 MB/s
 - Serial inflate, `zlib-rs`: **2.66 s** (2.60–2.70) · ~1211 MB/s
 
@@ -3601,7 +3601,7 @@ within about 3%.
 
 Each wall-clock cell is the median, its spread and the rate it implies per plaintext byte; a ratio is resolved where no reading of one leg meets the other's. The instrument is `crates/pgdt-xz-seek-harness/src/bin/bench.rs`'s `read-all`: every byte of the file through `read_at` in 1 MiB steps, one thread, each block's check verified. Each count is the whole process's, every thread's, from its `exec` to its exit, taken by `count-instructions` in the run its wall clock is: user space only, never scaled. What the count holds beyond the read — the process's start and exit, the open and the walk of the file's index — is the same work in both arms of a pair but for the walk's own CRC32s, which go through the build's check implementation as a block's check does (`docs/design/decisions.md`, "D269"). One binary, both backends, `check::fast`, the backend named by `--backend`.
 
-- `xzseek_hub`, the bench corpus's hub: 13.1 MB compressed, 256.0 MB of plaintext, 24 MiB blocks, an 8 MiB dictionary, CRC64
+- `xzseek_hub`, the bench corpus's hub: 13.1 MiB compressed, 256.0 MiB of plaintext, 24 MiB blocks, an 8 MiB dictionary, CRC64
 
 Per-rep readings (s):
 - `liblzma`: 0.393, 0.376, 0.381, 0.382, 0.382
@@ -3641,12 +3641,12 @@ rep carries the highest. The same holds in the two figures below.
 | CRC64 | **8.271 G** (8.271–8.271) | **9.613 G** (9.613–9.613) | **1.162×**, resolved | 0.375 | 5.375 |
 | SHA-256 | **8.858 G** (8.858–8.858) | **25.782 G** (25.782–25.782) | **2.911×**, resolved | 2.563 | 65.610 |
 
-Each count is the median and spread of the leg's `instructions:u`; a ratio is resolved where no reading of one leg meets the other's. A per-byte cell is that check's count less the `none` control's under the same build, over the 256.0 MB of plaintext every file holds: the instructions the check costs a byte. The instrument is `crates/pgdt-xz-seek-harness/src/bin/bench.rs`'s `read-all`: every byte of the file through `read_at` in 1 MiB steps, one thread, each block's check verified. Each count is the whole process's, every thread's, from its `exec` to its exit, taken by `count-instructions` in the run its wall clock is: user space only, never scaled. What the count holds beyond the read — the process's start and exit, the open and the walk of the file's index — is the same work in both arms of a pair but for the walk's own CRC32s, which go through the build's check implementation as a block's check does (`docs/design/decisions.md`, "D269"). The builds: `pure-fast`, `xz4rust`, `check::fast`; `pure`, the unsafe-free build: `xz4rust`, `check::safe`.
+Each count is the median and spread of the leg's `instructions:u`; a ratio is resolved where no reading of one leg meets the other's. A per-byte cell is that check's count less the `none` control's under the same build, over the 256.0 MiB of plaintext every file holds: the instructions the check costs a byte. The instrument is `crates/pgdt-xz-seek-harness/src/bin/bench.rs`'s `read-all`: every byte of the file through `read_at` in 1 MiB steps, one thread, each block's check verified. Each count is the whole process's, every thread's, from its `exec` to its exit, taken by `count-instructions` in the run its wall clock is: user space only, never scaled. What the count holds beyond the read — the process's start and exit, the open and the walk of the file's index — is the same work in both arms of a pair but for the walk's own CRC32s, which go through the build's check implementation as a block's check does (`docs/design/decisions.md`, "D269"). The builds: `pure-fast`, `xz4rust`, `check::fast`; `pure`, the unsafe-free build: `xz4rust`, `check::safe`.
 
-- `xzseek_check_none`: the hub's content and geometry, its check none, 13.1 MB compressed
-- `xzseek_check_crc32`: the hub's content and geometry, its check CRC32, 13.1 MB compressed
-- `xzseek_hub`: the hub's content and geometry, its check CRC64, 13.1 MB compressed
-- `xzseek_check_sha256`: the hub's content and geometry, its check SHA-256, 13.1 MB compressed
+- `xzseek_check_none`: the hub's content and geometry, its check none, 13.1 MiB compressed
+- `xzseek_check_crc32`: the hub's content and geometry, its check CRC32, 13.1 MiB compressed
+- `xzseek_hub`: the hub's content and geometry, its check CRC64, 13.1 MiB compressed
+- `xzseek_check_sha256`: the hub's content and geometry, its check SHA-256, 13.1 MiB compressed
 
 Per-rep readings (s):
 - none, `check::fast`: 1.094, 1.115, 1.114, 1.131, 1.109
@@ -3756,13 +3756,13 @@ half alone, as the notes above say.
 | `dd` → `/dev/null`, `COPY` block, the HDD | **14.93 s** (14.78–15.12) | ~216 MB/s |
 | `dd` → `/dev/null`, `INSERT` run, the HDD | **14.72 s** (14.41–14.99) | ~219 MB/s |
 
-Each cell is wall clock, the plaintext rate it implies, and the speedup over that leg's own one-worker row. Both `.xz` legs decode the same 3.00 GiB of plaintext the plain legs read directly (563.8 MB on disk, 5.45×), so every rate is per the same bytes.
+Each cell is wall clock, the plaintext rate it implies, and the speedup over that leg's own one-worker row. Both `.xz` legs decode the same 3.00 GiB of plaintext the plain legs read directly (563.8 MiB on disk, 5.45×), so every rate is per the same bytes.
 
 **The `INSERT` legs are `pgdt parse` over another plaintext**, 3.00 GiB holding one table as a run of `INSERT` statements — `scan-throughput-warm`'s `INSERT` row at a stated count. Above one worker the leader reads the run in pieces, each guessed from the first line at or past its cut that opens a statement or a tuple and settled in file order, a refuted one read again (`docs/design/decisions.md`, "D199"); at one it reads the run whole, and a parse stating no `--jobs` over a plain file probes its width (`docs/design/decisions.md`, "D201"). Its warm leg is swept on its own, the tmpfs budget not holding both plaintexts at once, and no cell is read across the two sweeps.
 
 **The `parse` legs run `pgdt parse` at `--jobs` N; the provider legs run `pgdt sql -c` at `DATAFUSION_EXECUTION_TARGET_PARTITIONS=N`**, the session's `target_partitions`, which the provider plans a scan's sub-streams against and DataFusion polls together. `pgdt query` is not timed: its in-order merge reads one sub-stream at a time past its first round ([`../status/deficiencies.md`](../status/deficiencies.md), `KD57`). The query is `SELECT count(id), …, count(v_escaped) FROM bench.public.perf WHERE id IS NOT NULL`, a `count` of each of the table's 16 columns: every column decoded typed and one row out, the filter keeping every row and leaving the scan's exact NULL counts estimates, so no count is answered without the rows (`docs/design/decisions.md`, "D89"). Every provider cell answered alike, byte for byte, at every count over both files. A provider cell is read against its own leg and never against a `parse` cell: each carries the program's startup and the dump's registration, which `dynamic-filter-join`'s startup leg reads.
 
-Every row states the allowance `2550136832` — `--memory 2550136832` on a `parse` leg, `SET pgdump.memory = 2550136832` run ahead of the query in the same process on a provider leg — which leaves read buffers 2.00 GiB under the reserve, and the margin's ceiling below that from two workers up, in a 4g container — **not** the register's 2g, which the stated budget alone fills. The one-worker row states the same allowance: `--jobs 1` is `Parallelism::Serial` carrying it, as is a provider scan planned at one partition, so an `.xz` leg's one-worker row is one block-decoding reader rather than the streaming fallback, and that serial path is what a speedup is a speedup over.
+Every row states the allowance `2550136832` — `--memory 2550136832` on a `parse` leg, `SET pgdump.memory = 2550136832` run ahead of the query in the same process on a provider leg — which leaves read buffers 2.00 GiB under the reserve, and the margin's ceiling below that from two workers up, in a 4g container, an apparatus departure from the register's 2g, which the stated budget alone fills. The one-worker row states the same allowance: `--jobs 1` is `Parallelism::Serial` carrying it, as is a provider scan planned at one partition, so an `.xz` leg's one-worker row is one block-decoding reader rather than the streaming fallback, and that serial path is what a speedup is a speedup over.
 
 **A plain leg's count is what is asked for, not what is delivered.** A plain source's chunk pool seats every reader announced, `POOL_DEPTH` its floor, and the interior split lets a reader wait for a slot, so a reader waits only for one the budget does not afford (`docs/design/decisions.md`, "D4", "D5").
 
@@ -3780,34 +3780,34 @@ Each provider leg, at every count, reads a cache one untimed `pgdt parse` statin
 
 | Probed column | Width | Windows | Median window | Median rate | Within a rep, p10–p90 | Opening, against its rep, p10–p90 | Spans of 1, later over earlier, p10–p90 | Spans of 2, later over earlier, p10–p90 | Spans of 4, later over earlier, p10–p90 |
 |---|---|---|---|---|---|---|---|---|---|
-| Plain, `parse` | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 1.54 ms | ~10874 MB/s | 0.62–1.10 | 0.46–0.72 (5) | 0.91–1.12× (945) | 0.91–1.09× (470) | 0.92–1.11× (230) |
-| Plain, `parse` | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 3.66 ms | ~9162 MB/s | 0.83–1.34 | 0.63–0.82 (5) | 0.82–1.22× (465) | 0.80–1.23× (230) | 0.80–1.24× (110) |
-| Plain, `parse` | 8 | 230 (+5 opening, +5 closing) | 64.0 MB in 7.55 ms | ~8893 MB/s | 0.93–1.07 | 0.79–0.85 (5) | 0.92–1.09× (225) | 0.92–1.07× (110) | 0.95–1.05× (50) |
-| Plain, `parse` | 12 | 150 (+5 opening, +5 closing) | 96.0 MB in 10.62 ms | ~9478 MB/s | 0.94–1.05 | 0.76–0.83 (5) | 0.93–1.08× (145) | 0.93–1.06× (70) | 0.96–1.05× (30) |
-| Plain, `parse` | 16 | 110 (+5 opening, +5 closing) | 128.0 MB in 13.96 ms | ~9615 MB/s | 0.93–1.05 | 0.71–0.82 (5) | 0.93–1.09× (105) | 0.95–1.07× (50) | 0.96–1.07× (20) |
-| Plain, `parse` | 24 | 70 (+5 opening, +5 closing) | 192.0 MB in 21.49 ms | ~9369 MB/s | 0.89–1.04 | 0.66–0.73 (5) | 0.95–1.08× (65) | 0.97–1.07× (30) | 0.99–1.11× (10) |
-| `INSERT` run, `parse` | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 29.98 ms | ~560 MB/s | 0.92–1.06 | 0.92–1.00 (5) | 0.95–1.06× (945) | 0.96–1.05× (470) | 0.96–1.04× (230) |
-| `INSERT` run, `parse` | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 33.80 ms | ~993 MB/s | 0.92–1.06 | 0.96–1.08 (5) | 0.93–1.08× (465) | 0.94–1.06× (230) | 0.96–1.04× (110) |
-| `INSERT` run, `parse` | 8 | 230 (+5 opening, +5 closing) | 64.0 MB in 36.94 ms | ~1817 MB/s | 0.94–1.05 | 0.96–1.07 (5) | 0.94–1.07× (225) | 0.94–1.05× (110) | 0.96–1.03× (50) |
-| `INSERT` run, `parse` | 12 | 150 (+5 opening, +5 closing) | 96.0 MB in 40.33 ms | ~2496 MB/s | 0.96–1.04 | 0.96–1.01 (5) | 0.95–1.05× (145) | 0.96–1.04× (70) | 0.97–1.02× (30) |
-| `INSERT` run, `parse` | 16 | 110 (+5 opening, +5 closing) | 128.0 MB in 43.80 ms | ~3064 MB/s | 0.96–1.02 | 0.93–1.01 (5) | 0.95–1.05× (105) | 0.96–1.03× (50) | 0.98–1.02× (20) |
-| `INSERT` run, `parse` | 24 | 70 (+5 opening, +5 closing) | 192.0 MB in 55.98 ms | ~3596 MB/s | 0.96–1.03 | 0.96–1.02 (5) | 0.95–1.05× (65) | 0.97–1.03× (30) | 0.95–1.01× (10) |
-| Plain, `parse`, cold on the NVMe | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 5.57 ms | ~3014 MB/s | 0.84–1.06 | 0.73–0.93 (5) | 0.86–1.13× (945) | 0.92–1.10× (470) | 0.91–1.11× (230) |
-| Plain, `parse`, cold on the NVMe | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 10.23 ms | ~3282 MB/s | 0.93–1.06 | 0.86–0.90 (5) | 0.91–1.09× (465) | 0.94–1.07× (230) | 0.95–1.05× (110) |
-| `INSERT` run, `parse`, cold on the NVMe | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 34.42 ms | ~487 MB/s | 0.93–1.08 | 0.93–0.97 (5) | 0.93–1.07× (945) | 0.96–1.04× (470) | 0.97–1.04× (230) |
-| `INSERT` run, `parse`, cold on the NVMe | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 39.42 ms | ~851 MB/s | 0.93–1.06 | 0.89–1.06 (5) | 0.93–1.08× (465) | 0.95–1.06× (230) | 0.96–1.04× (110) |
-| `INSERT` run, `parse`, cold on the NVMe | 8 | 230 (+5 opening, +5 closing) | 64.0 MB in 46.35 ms | ~1448 MB/s | 0.95–1.04 | 0.98–1.03 (5) | 0.94–1.05× (225) | 0.96–1.04× (110) | 0.96–1.03× (50) |
-| `INSERT` run, `parse`, cold on the NVMe | 12 | 150 (+5 opening, +5 closing) | 96.0 MB in 54.25 ms | ~1855 MB/s | 0.96–1.03 | 0.96–1.03 (5) | 0.95–1.05× (145) | 0.96–1.04× (70) | 0.97–1.02× (30) |
-| `INSERT` run, `parse`, cold on the NVMe | 16 | 110 (+5 opening, +5 closing) | 128.0 MB in 62.61 ms | ~2144 MB/s | 0.97–1.02 | 0.98–1.03 (5) | 0.97–1.03× (105) | 0.97–1.03× (50) | 0.98–1.02× (20) |
-| `INSERT` run, `parse`, cold on the NVMe | 24 | 70 (+5 opening, +5 closing) | 192.0 MB in 81.89 ms | ~2459 MB/s | 0.98–1.02 | 1.00–1.03 (5) | 0.97–1.04× (65) | 0.98–1.03× (30) | 0.97–1.01× (10) |
-| Plain, `parse`, cold on the SATA SSD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 30.10 ms | ~558 MB/s | 0.98–1.01 | 0.97–0.98 (5) | 0.98–1.02× (945) | 0.99–1.01× (470) | 0.99–1.01× (230) |
-| Plain, `parse`, cold on the SATA SSD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 59.88 ms | ~560 MB/s | 0.96–1.03 | 0.97–1.00 (5) | 0.93–1.06× (465) | 0.96–1.03× (230) | 0.98–1.01× (110) |
-| `INSERT` run, `parse`, cold on the SATA SSD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 48.55 ms | ~346 MB/s | 0.95–1.02 | 0.97–1.00 (5) | 0.97–1.03× (945) | 0.96–1.04× (470) | 0.97–1.03× (230) |
-| `INSERT` run, `parse`, cold on the SATA SSD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 66.50 ms | ~505 MB/s | 0.93–1.05 | 0.96–1.03 (5) | 0.92–1.09× (465) | 0.94–1.06× (230) | 0.96–1.04× (110) |
-| Plain, `parse`, cold on the HDD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 77.22 ms | ~217 MB/s | 0.67–1.13 | 0.72–0.96 (5) | 0.73–1.35× (945) | 0.79–1.25× (470) | 0.82–1.26× (230) |
-| Plain, `parse`, cold on the HDD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 190.30 ms | ~176 MB/s | 0.83–1.20 | 0.91–1.08 (5) | 0.79–1.28× (465) | 0.83–1.18× (230) | 0.84–1.15× (110) |
-| `INSERT` run, `parse`, cold on the HDD | 2 | 950 (+5 opening, +5 closing) | 16.0 MB in 73.59 ms | ~228 MB/s | 0.66–1.11 | 0.52–0.91 (5) | 0.73–1.32× (945) | 0.74–1.32× (470) | 0.82–1.21× (230) |
-| `INSERT` run, `parse`, cold on the HDD | 4 | 470 (+5 opening, +5 closing) | 32.0 MB in 194.45 ms | ~173 MB/s | 0.85–1.19 | 0.75–0.96 (5) | 0.79–1.28× (465) | 0.83–1.17× (230) | 0.91–1.13× (110) |
+| Plain, `parse` | 2 | 950 (+5 opening, +5 closing) | 16.0 MiB in 1.54 ms | ~10874 MB/s | 0.62–1.10 | 0.46–0.72 (5) | 0.91–1.12× (945) | 0.91–1.09× (470) | 0.92–1.11× (230) |
+| Plain, `parse` | 4 | 470 (+5 opening, +5 closing) | 32.0 MiB in 3.66 ms | ~9162 MB/s | 0.83–1.34 | 0.63–0.82 (5) | 0.82–1.22× (465) | 0.80–1.23× (230) | 0.80–1.24× (110) |
+| Plain, `parse` | 8 | 230 (+5 opening, +5 closing) | 64.0 MiB in 7.55 ms | ~8893 MB/s | 0.93–1.07 | 0.79–0.85 (5) | 0.92–1.09× (225) | 0.92–1.07× (110) | 0.95–1.05× (50) |
+| Plain, `parse` | 12 | 150 (+5 opening, +5 closing) | 96.0 MiB in 10.62 ms | ~9478 MB/s | 0.94–1.05 | 0.76–0.83 (5) | 0.93–1.08× (145) | 0.93–1.06× (70) | 0.96–1.05× (30) |
+| Plain, `parse` | 16 | 110 (+5 opening, +5 closing) | 128.0 MiB in 13.96 ms | ~9615 MB/s | 0.93–1.05 | 0.71–0.82 (5) | 0.93–1.09× (105) | 0.95–1.07× (50) | 0.96–1.07× (20) |
+| Plain, `parse` | 24 | 70 (+5 opening, +5 closing) | 192.0 MiB in 21.49 ms | ~9369 MB/s | 0.89–1.04 | 0.66–0.73 (5) | 0.95–1.08× (65) | 0.97–1.07× (30) | 0.99–1.11× (10) |
+| `INSERT` run, `parse` | 2 | 950 (+5 opening, +5 closing) | 16.0 MiB in 29.98 ms | ~560 MB/s | 0.92–1.06 | 0.92–1.00 (5) | 0.95–1.06× (945) | 0.96–1.05× (470) | 0.96–1.04× (230) |
+| `INSERT` run, `parse` | 4 | 470 (+5 opening, +5 closing) | 32.0 MiB in 33.80 ms | ~993 MB/s | 0.92–1.06 | 0.96–1.08 (5) | 0.93–1.08× (465) | 0.94–1.06× (230) | 0.96–1.04× (110) |
+| `INSERT` run, `parse` | 8 | 230 (+5 opening, +5 closing) | 64.0 MiB in 36.94 ms | ~1817 MB/s | 0.94–1.05 | 0.96–1.07 (5) | 0.94–1.07× (225) | 0.94–1.05× (110) | 0.96–1.03× (50) |
+| `INSERT` run, `parse` | 12 | 150 (+5 opening, +5 closing) | 96.0 MiB in 40.33 ms | ~2496 MB/s | 0.96–1.04 | 0.96–1.01 (5) | 0.95–1.05× (145) | 0.96–1.04× (70) | 0.97–1.02× (30) |
+| `INSERT` run, `parse` | 16 | 110 (+5 opening, +5 closing) | 128.0 MiB in 43.80 ms | ~3064 MB/s | 0.96–1.02 | 0.93–1.01 (5) | 0.95–1.05× (105) | 0.96–1.03× (50) | 0.98–1.02× (20) |
+| `INSERT` run, `parse` | 24 | 70 (+5 opening, +5 closing) | 192.0 MiB in 55.98 ms | ~3596 MB/s | 0.96–1.03 | 0.96–1.02 (5) | 0.95–1.05× (65) | 0.97–1.03× (30) | 0.95–1.01× (10) |
+| Plain, `parse`, cold on the NVMe | 2 | 950 (+5 opening, +5 closing) | 16.0 MiB in 5.57 ms | ~3014 MB/s | 0.84–1.06 | 0.73–0.93 (5) | 0.86–1.13× (945) | 0.92–1.10× (470) | 0.91–1.11× (230) |
+| Plain, `parse`, cold on the NVMe | 4 | 470 (+5 opening, +5 closing) | 32.0 MiB in 10.23 ms | ~3282 MB/s | 0.93–1.06 | 0.86–0.90 (5) | 0.91–1.09× (465) | 0.94–1.07× (230) | 0.95–1.05× (110) |
+| `INSERT` run, `parse`, cold on the NVMe | 2 | 950 (+5 opening, +5 closing) | 16.0 MiB in 34.42 ms | ~487 MB/s | 0.93–1.08 | 0.93–0.97 (5) | 0.93–1.07× (945) | 0.96–1.04× (470) | 0.97–1.04× (230) |
+| `INSERT` run, `parse`, cold on the NVMe | 4 | 470 (+5 opening, +5 closing) | 32.0 MiB in 39.42 ms | ~851 MB/s | 0.93–1.06 | 0.89–1.06 (5) | 0.93–1.08× (465) | 0.95–1.06× (230) | 0.96–1.04× (110) |
+| `INSERT` run, `parse`, cold on the NVMe | 8 | 230 (+5 opening, +5 closing) | 64.0 MiB in 46.35 ms | ~1448 MB/s | 0.95–1.04 | 0.98–1.03 (5) | 0.94–1.05× (225) | 0.96–1.04× (110) | 0.96–1.03× (50) |
+| `INSERT` run, `parse`, cold on the NVMe | 12 | 150 (+5 opening, +5 closing) | 96.0 MiB in 54.25 ms | ~1855 MB/s | 0.96–1.03 | 0.96–1.03 (5) | 0.95–1.05× (145) | 0.96–1.04× (70) | 0.97–1.02× (30) |
+| `INSERT` run, `parse`, cold on the NVMe | 16 | 110 (+5 opening, +5 closing) | 128.0 MiB in 62.61 ms | ~2144 MB/s | 0.97–1.02 | 0.98–1.03 (5) | 0.97–1.03× (105) | 0.97–1.03× (50) | 0.98–1.02× (20) |
+| `INSERT` run, `parse`, cold on the NVMe | 24 | 70 (+5 opening, +5 closing) | 192.0 MiB in 81.89 ms | ~2459 MB/s | 0.98–1.02 | 1.00–1.03 (5) | 0.97–1.04× (65) | 0.98–1.03× (30) | 0.97–1.01× (10) |
+| Plain, `parse`, cold on the SATA SSD | 2 | 950 (+5 opening, +5 closing) | 16.0 MiB in 30.10 ms | ~558 MB/s | 0.98–1.01 | 0.97–0.98 (5) | 0.98–1.02× (945) | 0.99–1.01× (470) | 0.99–1.01× (230) |
+| Plain, `parse`, cold on the SATA SSD | 4 | 470 (+5 opening, +5 closing) | 32.0 MiB in 59.88 ms | ~560 MB/s | 0.96–1.03 | 0.97–1.00 (5) | 0.93–1.06× (465) | 0.96–1.03× (230) | 0.98–1.01× (110) |
+| `INSERT` run, `parse`, cold on the SATA SSD | 2 | 950 (+5 opening, +5 closing) | 16.0 MiB in 48.55 ms | ~346 MB/s | 0.95–1.02 | 0.97–1.00 (5) | 0.97–1.03× (945) | 0.96–1.04× (470) | 0.97–1.03× (230) |
+| `INSERT` run, `parse`, cold on the SATA SSD | 4 | 470 (+5 opening, +5 closing) | 32.0 MiB in 66.50 ms | ~505 MB/s | 0.93–1.05 | 0.96–1.03 (5) | 0.92–1.09× (465) | 0.94–1.06× (230) | 0.96–1.04× (110) |
+| Plain, `parse`, cold on the HDD | 2 | 950 (+5 opening, +5 closing) | 16.0 MiB in 77.22 ms | ~217 MB/s | 0.67–1.13 | 0.72–0.96 (5) | 0.73–1.35× (945) | 0.79–1.25× (470) | 0.82–1.26× (230) |
+| Plain, `parse`, cold on the HDD | 4 | 470 (+5 opening, +5 closing) | 32.0 MiB in 190.30 ms | ~176 MB/s | 0.83–1.20 | 0.91–1.08 (5) | 0.79–1.28× (465) | 0.83–1.18× (230) | 0.84–1.15× (110) |
+| `INSERT` run, `parse`, cold on the HDD | 2 | 950 (+5 opening, +5 closing) | 16.0 MiB in 73.59 ms | ~228 MB/s | 0.66–1.11 | 0.52–0.91 (5) | 0.73–1.32× (945) | 0.74–1.32× (470) | 0.82–1.21× (230) |
+| `INSERT` run, `parse`, cold on the HDD | 4 | 470 (+5 opening, +5 closing) | 32.0 MiB in 194.45 ms | ~173 MB/s | 0.85–1.19 | 0.75–0.96 (5) | 0.79–1.28× (465) | 0.83–1.17× (230) | 0.91–1.13× (110) |
 
 **The probe's margin, judged by this sitting**: each probed column's widest later-over-earlier p90 at spans of 4, `PROBE_SPAN`, over its widths, as the window table states it, against `PROBE_MARGIN`, 1.33×, which stands while every column reads at or under it and is owed its re-read off the first sitting reading one over (`docs/design/decisions.md`, "D202").
 
@@ -4229,10 +4229,10 @@ cell
 | 16 | **997.70 MiB** (996.99–1131.77) · +868.89 MiB | **2398.17 MiB** (2392.28–2426.86) · +1853.10 MiB |
 | 24 | **1445.79 MiB** (1445.19–1472.44) · +1316.99 MiB | **2400.65 MiB** (2381.93–2402.52) · +1855.58 MiB |
 
-Each cell is peak resident set, and the change from that leg's own one-job row. Every row states `--memory 2550136832`, the allowance that leaves read buffers 2.00 GiB under the reserve, and the margin's ceiling below that from two workers up, in a 4g container — an apparatus departure from the register's 512 MB, which is smaller than the budget under test. The one-job row states the same allowance — `--jobs 1` is `Parallelism::Serial` carrying it — so every row on both legs block-decodes, the one-job row with one reader.
+Each cell is peak resident set, and the change from that leg's own one-job row. Every row states `--memory 2550136832`, the allowance that leaves read buffers 2.00 GiB under the reserve, and the margin's ceiling below that from two workers up, in a 4g container, an apparatus departure from the register's 512m, which the budget under test alone fills. The one-job row states the same allowance — `--jobs 1` is `Parallelism::Serial` carrying it — so every row on both legs block-decodes, the one-job row with one reader.
 
-- 24 MiB blocks: `control_xz`, 563.8 MB compressed
-- 128 MiB blocks: `control_xz128`, 560.5 MB compressed
+- 24 MiB blocks: `control_xz`, 563.8 MiB compressed
+- 128 MiB blocks: `control_xz128`, 560.5 MiB compressed
 
 Per-rep readings (peak RSS):
 - 24 MiB blocks, 1j: 128.25 MiB, 128.98 MiB, 128.80 MiB
@@ -4596,11 +4596,11 @@ because an operator who sets `--memory` by hand needs it.
 | 4 | **234.46 MiB** (214.41–240.35) · +178.07 MiB | **251.22 MiB** (249.92–257.79) · +194.25 MiB | **241.58 MiB** (240.06–244.12) · +141.57 MiB |
 | 24 | **1180.26 MiB** (1177.34–1195.86) · +1123.88 MiB | **1163.66 MiB** (1155.75–1181.96) · +1106.69 MiB | **1349.39 MiB** (1327.61–1365.46) · +1249.38 MiB |
 
-Each cell is peak resident set, and the change from that leg's own one-job row. Every row states `--memory 4697620480`, as `gzip-first-pass`'s do, in a 6g container, and every count is one the allowance affords, which each run's own `scan started` line confirms. **A single member's `parse` is its first pass**: no cache precedes it, so it inflates the file while it builds the index, its scan one reader and its inflate run ahead on the workers the count affords at a task's charge. **The BGZF file's is a block path**: walked at open, it is read in whole units by every reader, as an `.xz` file is. The first and the BGZF leg are `control` at `pg_dump`'s level 6, through one zlib; **the limit leg** is `control`'s rows repeated in runs, deflated the same way, so it packs past the ratio at which a chunk inflates to the speculation limit and fills the plaintext terms of a task's charge (`generate_repeated_rows.py`).
+Each cell is peak resident set, and the change from that leg's own one-job row. Every row states `--memory 4697620480`, as `gzip-first-pass`'s do, in a 6g container, an apparatus departure from the register's 512m, which the stated allowance alone outgrows; every count is one the allowance affords, which each run's own `scan started` line confirms. **A single member's `parse` is its first pass**: no cache precedes it, so it inflates the file while it builds the index, its scan one reader and its inflate run ahead on the workers the count affords at a task's charge. **The BGZF file's is a block path**: walked at open, it is read in whole units by every reader, as an `.xz` file is. The first and the BGZF leg are `control` at `pg_dump`'s level 6, through one zlib; **the limit leg** is `control`'s rows repeated in runs, deflated the same way, so it packs past the ratio at which a chunk inflates to the speculation limit and fills the plaintext terms of a task's charge (`generate_repeated_rows.py`).
 
-- single member, first pass: `control_gz`, 754.7 MB compressed
-- single member at the limit, first pass: `repeated_gz`, 127.8 MB compressed, 24.03 : 1 against the 3.00 GiB it was generated from
-- BGZF, block path: `control_bgzf`, 803.8 MB compressed
+- single member, first pass: `control_gz`, 754.7 MiB compressed
+- single member at the limit, first pass: `repeated_gz`, 127.8 MiB compressed, 24.03 : 1 against the 3.00 GiB it was generated from
+- BGZF, block path: `control_bgzf`, 803.8 MiB compressed
 
 **The charge against what was held**, cell by cell, read against `reserve`'s three lines: the unnamed remainder must be **non-negative** — a negative one is an over-bill — and is read against **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), above which the **bound** is wrong for gzip, and **`MEMORY_RESERVE`** (384.0 MiB), above which the **rule** is. The `Criterion` column names the band. **A first-pass cell is billed per worker with no pool**: each worker the larger of the pass's two decodes and skip scratch (2.2 MiB) and a task's charge (108.8 MiB, six speculation limits of it), and its `Workers` column says how many the pass ran — the frontier and the tasks ahead. **A BGZF cell is billed as an `.xz` one is**, a reader its 24.0 MiB unit, the scan's chunk and gzip's pulling footprint (26.1 MiB in all), and the readers together the pool's retention list. Each bill is the one the run's own `scan started` line states:
 
@@ -4738,11 +4738,11 @@ here attributes the flat curve.
 | `24` *(logical)* | **1.015 s** (0.962–1.106) · ~3174 MB/s · 3.00× serial | **1.021 s** (0.962–1.032) · ~3155 MB/s · 2.89× serial | **0.996 s** (0.953–1.030) · ~3234 MB/s · 2.89× serial | **9.21 s** (9.01–9.62) · ~350 MB/s · 1.00× serial |
 | `12`, 1 MiB chunks | **1.023 s** (0.987–1.090) · ~3149 MB/s · 2.97× serial | **0.987 s** (0.953–1.066) · ~3264 MB/s · 2.99× serial | **1.024 s** (0.988–1.136) · ~3146 MB/s · 2.81× serial | **9.12 s** (8.83–9.30) · ~353 MB/s · 1.01× serial |
 
-Each cell is wall clock, the rate it implies per byte of `control`'s plaintext, and a count's rate as a multiple of the same file's serial pass. Every leg is `pgdt parse` stating `--jobs` and `--memory 4697620480` in a 6g container, the allowance affording every row its count at a task's charge, which each run's `scan started` line confirms; a gzip leg's is its first pass, no cache preceding it, and its started line names the workers it ran. `--jobs` counts the frontier and not the scan's thread. Each writer's file is its own sweep, with the plain `parse` of `control` read in it, the floor a first pass falls toward. The 1 MiB row is a build of its own, the shipped build but for the chunk (`pgdt --version` names it), so its layout differs too.
+Each cell is wall clock, the rate it implies per byte of `control`'s plaintext, and a count's rate as a multiple of the same file's serial pass. Every leg is `pgdt parse` stating `--jobs` and `--memory 4697620480`, the allowance affording every row its count at a task's charge, which each run's `scan started` line confirms, in a 6g container, an apparatus departure from the register's 512m, which the stated allowance alone outgrows; a gzip leg's is its first pass, no cache preceding it, and its started line names the workers it ran. `--jobs` counts the frontier and not the scan's thread. Each writer's file is its own sweep, with the plain `parse` of `control` read in it, the floor a first pass falls toward. The 1 MiB row is a build of its own, the shipped build but for the chunk (`pgdt --version` names it), so its layout differs too.
 
-- zlib 1.3.1, level 6: `control_gz`, 754.7 MB compressed, 4.07 : 1 — `pg_dump -Z` over stock zlib
-- zlib-ng-compat 2.3.3-3.fc44, level 6: `control_gz_ng`, 748.0 MB compressed, 4.11 : 1 — `pg_dump -Z` on Fedora 44, whose zlib is zlib-ng's compatibility build
-- GNU gzip 1.15, level 6: `control_gz_gnu`, 754.1 MB compressed, 4.07 : 1 — `pg_dump | gzip`
+- zlib 1.3.1, level 6: `control_gz`, 754.7 MiB compressed, 4.07 : 1 — `pg_dump -Z` over stock zlib
+- zlib-ng-compat 2.3.3-3.fc44, level 6: `control_gz_ng`, 748.0 MiB compressed, 4.11 : 1 — `pg_dump -Z` on Fedora 44, whose zlib is zlib-ng's compatibility build
+- GNU gzip 1.15, level 6: `control_gz_gnu`, 754.1 MiB compressed, 4.07 : 1 — `pg_dump | gzip`
 - zlib-ng 2.2.5, level 1: `control_gz_quick`, 1.22 GiB compressed, 2.46 : 1 — a writer ending no block before its last, whose first pass the frontier carries alone
 
 **Paired by rep.** Every leg of a sweep runs in each rep, the order reversed in the second half, so a count is read against another rep by rep. The first column is the `12`-job pass's median over the floor's in its sweep, how far the pass is from the scan it falls toward. Each other cell says whether its first leg beats the second — faster in at least 6 of 7 pairs, by a median paired difference over 3% of its own median — is beaten, or is level, in how many pairs it was faster, and the median paired difference in seconds and as a share of the faster leg's median, negative where the first is faster. A file's outcome is read off its serial, physical, logical-less-one and logical counts (`measure.gzpass_outcome`):
@@ -4890,11 +4890,11 @@ download adds to a task's charge are unmeasured.
 | jsonb, 512 MiB, beside the bound | — | — | — | — | — | — | **952.80 MiB** (950.36–953.03) |
 | jsonb, the bound, 1,073,741,822 B | — | — | — | — | — | — | **1874.76 MiB** (1874.70–1876.49) |
 
-Each cell is peak resident set; a length at the bound is read at one worker or partition alone, and a term's kind at one alone. Every input is one table of 8 short rows, a cluster of 4 consecutive rows each a line of the length its row names, terminator included, and 8 short rows (`generate_long_lines.py`): `text` decodes to itself, `escaped` to seven bytes in eight, `bytea` to half; `insert` is the rows as `INSERT` statements, one a row, each long row's unit — its tuple's `(` to the LF ending it, which the scanner holds whole and charges as a line — the length its row names, its `text` literal of 64-byte lines its value; `int8array` is a `bigint[]` of single digits, `textarray` a `text[]` of one-letter elements and `jsonb` an object of empty keys, each the densest text its term is held for. Every timed leg states `--memory 15502147560`, `parallel-peak-rss`'s allowance and the widest leg's lines held at once at their charge — a parse's its line or unit, a query's or filter's its line or unit and its kind's planned factor — every line and unit read to I71's bound, `1073741822`, which no leg states, in a 15g container — an apparatus departure from the register's 512 MB, which one held line outgrows. A parse states `--statistics-level data --row-group-size 1048576`, and the strict one `--postgres-invalid-values strict` beside it. The query is `pgdt sql`'s `SELECT count(v) FROM bench.public.long_lines WHERE id IS NOT NULL` at the column's count of partitions, and the ordering filter `pgdt query`'s `--filter 'v>{}'` projecting `id`, each over a cache an untimed `parse` wrote in the same container, its answer held to the input's rows. Each kind is two sweeps: the lengths read at each count, and the bound beside the 512 MiB input again, its row marked so.
+Each cell is peak resident set; a length at the bound is read at one worker or partition alone, and a term's kind at one alone. Every input is one table of 8 short rows, a cluster of 4 consecutive rows each a line of the length its row names, terminator included, and 8 short rows (`generate_long_lines.py`): `text` decodes to itself, `escaped` to seven bytes in eight, `bytea` to half; `insert` is the rows as `INSERT` statements, one a row, each long row's unit — its tuple's `(` to the LF ending it, which the scanner holds whole and charges as a line — the length its row names, its `text` literal of 64-byte lines its value; `int8array` is a `bigint[]` of single digits, `textarray` a `text[]` of one-letter elements and `jsonb` an object of empty keys, each the densest text its term is held for. Every timed leg states `--memory 15502147560`, `parallel-peak-rss`'s allowance and the widest leg's lines held at once at their charge — a parse's its line or unit, a query's or filter's its line or unit and its kind's planned factor — every line and unit read to I71's bound, `1073741822`, which no leg states, in a 15g container, an apparatus departure from the register's 512m, which one held line outgrows. A parse states `--statistics-level data --row-group-size 1048576`, and the strict one `--postgres-invalid-values strict` beside it. The query is `pgdt sql`'s `SELECT count(v) FROM bench.public.long_lines WHERE id IS NOT NULL` at the column's count of partitions, and the ordering filter `pgdt query`'s `--filter 'v>{}'` projecting `id`, each over a cache an untimed `parse` wrote in the same container, its answer held to the input's rows. Each kind is two sweeps: the lengths read at each count, and the bound beside the 512 MiB input again, its row marked so.
 
 **Each planned factor**, read off its plan by the introspection build over the 32 MiB input, in its kind's first sweep ahead of every timed leg: `text` 1, `escaped` 1, `bytea` 1, `insert` 1, `int8array` 65/16, `textarray` 177/16, `jsonb` 4/5.
 
-Inputs: `long_text_32` 128.0 MB, `long_text_128` 512.0 MB, `long_text_288` 1.13 GiB, `long_text_512` 2.00 GiB, `long_text_bound` 4.00 GiB, `long_escaped_32` 128.0 MB, `long_escaped_128` 512.0 MB, `long_escaped_288` 1.13 GiB, `long_escaped_512` 2.00 GiB, `long_escaped_bound` 4.00 GiB, `long_bytea_32` 128.0 MB, `long_bytea_128` 512.0 MB, `long_bytea_288` 1.13 GiB, `long_bytea_512` 2.00 GiB, `long_bytea_bound` 4.00 GiB, `long_insert_32` 128.0 MB, `long_insert_128` 512.0 MB, `long_insert_288` 1.13 GiB, `long_insert_512` 2.00 GiB, `long_insert_bound` 4.00 GiB, `long_int8array_32` 128.0 MB, `long_int8array_128` 512.0 MB, `long_int8array_288` 1.13 GiB, `long_int8array_512` 2.00 GiB, `long_int8array_bound` 4.00 GiB, `long_textarray_32` 128.0 MB, `long_textarray_128` 512.0 MB, `long_textarray_288` 1.13 GiB, `long_textarray_512` 2.00 GiB, `long_textarray_bound` 4.00 GiB, `long_jsonb_32` 128.0 MB, `long_jsonb_128` 512.0 MB, `long_jsonb_288` 1.13 GiB, `long_jsonb_512` 2.00 GiB, `long_jsonb_bound` 4.00 GiB.
+Inputs: `long_text_32` 128.0 MiB, `long_text_128` 512.0 MiB, `long_text_288` 1.13 GiB, `long_text_512` 2.00 GiB, `long_text_bound` 4.00 GiB, `long_escaped_32` 128.0 MiB, `long_escaped_128` 512.0 MiB, `long_escaped_288` 1.13 GiB, `long_escaped_512` 2.00 GiB, `long_escaped_bound` 4.00 GiB, `long_bytea_32` 128.0 MiB, `long_bytea_128` 512.0 MiB, `long_bytea_288` 1.13 GiB, `long_bytea_512` 2.00 GiB, `long_bytea_bound` 4.00 GiB, `long_insert_32` 128.0 MiB, `long_insert_128` 512.0 MiB, `long_insert_288` 1.13 GiB, `long_insert_512` 2.00 GiB, `long_insert_bound` 4.00 GiB, `long_int8array_32` 128.0 MiB, `long_int8array_128` 512.0 MiB, `long_int8array_288` 1.13 GiB, `long_int8array_512` 2.00 GiB, `long_int8array_bound` 4.00 GiB, `long_textarray_32` 128.0 MiB, `long_textarray_128` 512.0 MiB, `long_textarray_288` 1.13 GiB, `long_textarray_512` 2.00 GiB, `long_textarray_bound` 4.00 GiB, `long_jsonb_32` 128.0 MiB, `long_jsonb_128` 512.0 MiB, `long_jsonb_288` 1.13 GiB, `long_jsonb_512` 2.00 GiB, `long_jsonb_bound` 4.00 GiB.
 
 **Each pass's secant**: the resident a line byte added between the 128 MiB and 512 MiB rows, beside a query's or filter's one plus its planned factor, then what it misses each other length's median by, measured less predicted — the bound's from the 512 MiB row of its own sweep. At four workers or partitions it sums every line held at once.
 

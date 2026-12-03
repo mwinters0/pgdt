@@ -10,6 +10,7 @@ from measurement import borrowing
 from measurement import formatting
 from measurement import runspec
 from measurement import shapes
+from measurement.figures import prose
 from measurement.figures import register
 
 if TYPE_CHECKING:
@@ -89,7 +90,7 @@ def run_statistics_gathering(session: Session) -> str:
         + f"\n\nEvery run is `pgdt parse` over the whole file at `--jobs {shapes.SWEEP_JOBS}`, "
         f"its level stated as `{shapes.NO_STATISTICS}` or `{shapes.GATHER_STATISTICS}` — the default's "
         "base size, gathered exactly where a flagless `parse` coarsens wide rows — "
-        f"in the register's {session.cfg.memory} container: statistics are billed against the "
+        f"in {prose.container(session)}: statistics are billed against the "
         'limit\'s margin (`docs/design/decisions.md`, "D85"), and the resident column says what '
         "the limit left. The Δ is the census, the "
         "unrepresentable count and the statistics together; which costs what is read off "

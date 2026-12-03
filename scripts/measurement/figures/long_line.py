@@ -14,6 +14,7 @@ from measurement import inputs
 from measurement import runspec
 from measurement import shapes
 from measurement import staging
+from measurement.figures import prose
 from measurement.figures import register
 
 if TYPE_CHECKING:
@@ -384,8 +385,8 @@ def run_long_line_resident(session: Session) -> str:
         f"states `--memory {allowance}`, `parallel-peak-rss`'s allowance and the widest leg's "
         "lines held at once at their charge — a parse's its line or unit, a query's or filter's "
         "its line or unit and its kind's planned factor — every line and unit read to I71's bound, "
-        f"`{inputs.LONG_LINE_BOUND}`, which no leg states, in a {shapes.LONG_LINE_MEMORY} container — "
-        f"an apparatus departure from the register's {session.cfg.memory}, which one held line outgrows. A "
+        f"`{inputs.LONG_LINE_BOUND}`, which no leg states, in "
+        f"{prose.container(session, 'which one held line outgrows')}. A "
         f"parse states `{shapes.GATHER_STATISTICS}`, and the strict one "
         "`--postgres-invalid-values strict` beside it. The query is `pgdt sql`'s "
         f"`{shapes.LONG_LINE_SQL}` at the column's count of partitions, and the ordering filter "

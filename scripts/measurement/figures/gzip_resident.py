@@ -14,6 +14,7 @@ from measurement import runspec
 from measurement import shapes
 from measurement import staging
 from measurement.figures import gate_table
+from measurement.figures import prose
 
 if TYPE_CHECKING:
     from measurement.timing import Session
@@ -249,7 +250,8 @@ def run_gzip_resident(session: Session) -> str:
         table
         + "\n\nEach cell is peak resident set, and the change from that leg's own one-job row. "
         f"Every row states `--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)}`, as "
-        f"`gzip-first-pass`'s do, in a {shapes.GZPASS_MEMORY} container, and every count is one "
+        f"`gzip-first-pass`'s do, in {prose.container(session, 'which the stated allowance alone outgrows')}; "
+        "every count is one "
         "the allowance affords, which each run's own `scan started` line confirms. **A "
         "single member's `parse` is its first pass**: no cache precedes it, so it inflates "
         "the file while it builds the index, its scan one reader and its inflate run ahead "

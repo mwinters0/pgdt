@@ -209,7 +209,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return stale.cmd_stale(args.since)
     if args.render:
         # A default `Config`: a render reads no input and runs no container, so
-        # nothing the sitting's own paths or sizes would have decided applies.
+        # nothing the sitting's own paths or sizes would have decided applies;
+        # what its renderers print of its apparatus `render` restores.
         return emit.render(config.Config(), Path(args.render))
     if args.verify_additive:
         return verify_additive.cmd_verify_additive(args.since)

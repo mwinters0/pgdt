@@ -166,7 +166,7 @@ def run_purge_delay(session: Session) -> str:
         f"{asked}.\n\n"
         + prose._cached_query_note("Each `query` row")
         + "\nThe `pgdt sql` rows run `parallel-scan-throughput`'s query, the serial one at "
-        f"`{shapes.DFCLI_PARTITIONS}={shapes.SWEEP_JOBS}` stating no allowance in the register's container, "
+        f"`{shapes.DFCLI_PARTITIONS}={shapes.SWEEP_JOBS}` stating no allowance in {prose.container(session)}, "
         f"as `release-profile`'s does, and the four- and twenty-four-partition ones stating "
         f"that figure's allowance in its {shapes.PARALLEL_MEMORY} container, as the `parse` rows at "
         "four and twenty-four workers do. Every leg answered alike, byte for byte.\n\n"
@@ -287,10 +287,9 @@ def run_purge_delay_resident(session: Session) -> str:
     notes = (
         "\n\nEach cell is a peak resident set, and each stating leg's its median less the "
         "shipped leg's. The legs are `long-line-resident`'s but its anchors beside the bound, "
-        f"over its inputs, in a {shapes.LONG_LINE_MEMORY} container — its apparatus departure from the "
-        f"register's {session.cfg.memory}, which one held line outgrows — each the shipped binary differing by "
-        "its environment alone, and each was asked which purge delay it runs under before it "
-        f"was read: {asked}. Every leg states "
+        f"over its inputs, in {prose.container(session, 'which one held line outgrows')}. Each is the "
+        "shipped binary differing by its environment alone, and each was asked which purge delay it runs "
+        f"under before it was read: {asked}. Every leg states "
         f"`--memory {allowance}`, sized as `long-line-resident` sizes it from the factors its "
         "instrument legs read in this sitting.\n\n"
         "Each leg against that allowance, over every rep of every row:\n"

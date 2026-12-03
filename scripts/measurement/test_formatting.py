@@ -61,9 +61,9 @@ class Formatting(unittest.TestCase):
         self.assertEqual(formatting.fmt_readings([0.51, 0.53]), "0.510, 0.530")
 
     def test_bytes_render_at_the_doc_s_three_scales(self):
-        self.assertEqual(formatting._fmt_bytes(248 * 1024), "248 KB")
-        self.assertEqual(formatting._fmt_bytes(2 * config.MIB), "2.0 MB")
-        # `peak-rss` puts a 2 MB input beside a 3.00 GiB one, and "3072.0 MB"
+        self.assertEqual(formatting._fmt_bytes(248 * 1024), "248 KiB")
+        self.assertEqual(formatting._fmt_bytes(2 * config.MIB), "2.0 MiB")
+        # `peak-rss` puts a 2 MiB input beside a 3.00 GiB one, and "3072.0 MiB"
         # is not the size anybody asked for.
         self.assertEqual(formatting._fmt_bytes(3 * config.GIB), "3.00 GiB")
 

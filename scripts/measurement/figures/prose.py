@@ -1,4 +1,4 @@
-"""Paragraphs several figures' tables print: the per-rep readings, the cached query's note."""
+"""Paragraphs several figures' tables print: the per-rep readings, the cached query's note, the container."""
 
 from __future__ import annotations
 
@@ -24,6 +24,23 @@ def _cached_query_note(subject: str) -> str:
         "wrote in the same container, and states `--statistics none`, so no row group is "
         "skipped: its reading carries decoding that cache whole, statistics included, and "
         "no mapping pass.\n"
+    )
+
+
+def container(session: Session, why: str = "") -> str:
+    """The figure's container in words: `a 2g container, the register's`, or
+    `a 4g container, an apparatus departure from the register's 2g, <why>`.
+
+    Read off the session (`Session.container`) and compared with the
+    register's (`Config.memory`) rather than printed from a `shapes`
+    constant, so a re-render names the container the sitting's runs were
+    given and says whether it departed by the sitting's own register. `why`
+    is said only of a departure."""
+    memory = session.container()
+    if memory == session.cfg.memory:
+        return f"a {memory} container, the register's"
+    return f"a {memory} container, an apparatus departure from the register's {session.cfg.memory}" + (
+        f", {why}" if why else ""
     )
 
 

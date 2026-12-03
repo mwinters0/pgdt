@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Callable, Sequence
 from typing import TYPE_CHECKING
@@ -15,6 +16,53 @@ from measurement.builds import leg_binaries
 if TYPE_CHECKING:
     from measurement.config import Config
     from measurement.runspec import RunSpec
+
+
+def sitting_config(cfg: Config, raw: dict, warn: Callable[[str], None]) -> Config:
+    """`cfg` carrying the sitting's apparatus where a renderer prints it: its
+    container (`memory`) and its `reps_override`, from `raw.json`'s `config`.
+
+    **Not its paths**, which a render never reads. A sitting recording no
+    `config` renders under `cfg` as given, and `warn` says so: today's
+    register is then what its tables name."""
+    recorded = raw.get("config")
+    if recorded is None:
+        warn(
+            "this sitting recorded no `config`, so it renders under today's register "
+            f"(container {cfg.memory}, reps as each figure declares)"
+        )
+        return cfg
+    reps = recorded.get("reps_override", "None")
+    return dataclasses.replace(
+        cfg,
+        memory=recorded.get("memory", cfg.memory),
+        reps_override=None if reps == "None" else int(reps),
+    )
+
+
+def figure_container(records: Sequence[dict], figure: str) -> str | None:
+    """The container `figure`'s runs stating no limit of their own were given,
+    read off each run's recorded argv (`-m`), or `None` where none ran in one.
+
+    A sweep sets `Session.memory` from the figure's declaration; a render sets
+    it from what ran, so a declaration that moved since names the container
+    the readings were taken in rather than today's. **More than one is
+    refused**: choosing which runs a table describes is not a render's to do."""
+    seen: list[str] = []
+    for record in records:
+        if record.get("figure") != figure or (record.get("spec") or {}).get("memory"):
+            continue
+        argv = record.get("argv") or []
+        if "-m" in argv:
+            memory = argv[argv.index("-m") + 1]
+            if memory not in seen:
+                seen.append(memory)
+    if len(seen) > 1:
+        raise ValueError(
+            f"{figure}'s runs were given more than one container ({', '.join(seen)}), "
+            "so no one container describes its table"
+        )
+    return seen[0] if seen else None
 
 
 class ReplaySession(timing.Session):

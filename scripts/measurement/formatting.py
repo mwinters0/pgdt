@@ -98,13 +98,15 @@ def md_table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
 
 
 def _fmt_bytes(n: int) -> str:
-    # Three scales, because `peak-rss` puts a 2 MB input and a 3.00 GiB one in
-    # adjacent rows and "3072.0 MB" is not the size anybody asked for.
+    # Three scales, because `peak-rss` puts a 2 MiB input and a 3.00 GiB one in
+    # adjacent rows and "3072.0 MiB" is not the size anybody asked for. Binary
+    # units, labelled so: every amount `pgdt` reads or prints is binary, and a
+    # decimal rate beside one is told apart by its `/s`.
     if n >= config.GIB:
         return f"{n / config.GIB:.2f} GiB"
     if n >= config.MIB:
-        return f"{n / config.MIB:.1f} MB"
-    return f"{n / 1024:.0f} KB"
+        return f"{n / config.MIB:.1f} MiB"
+    return f"{n / 1024:.0f} KiB"
 
 
 def fmt_instructions(values: Sequence[int]) -> str:

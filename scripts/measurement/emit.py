@@ -174,7 +174,8 @@ def render(cfg: Config, run_dir: Path) -> int:
     The header is the sitting's own, verbatim: it describes when and at what
     commit the readings were taken, which re-rendering does not change. Only
     the per-figure sections are rebuilt, because those are what a renderer
-    change moves.
+    change moves. They are rebuilt under the sitting's apparatus
+    (`replay.sitting_config`, `replay.figure_container`), not `cfg`'s.
     """
     raw_path = run_dir / "raw.json"
     if not raw_path.exists():
@@ -208,6 +209,15 @@ def render(cfg: Config, run_dir: Path) -> int:
     # An older sitting recorded the *selection* here, so re-deriving it is what
     # keeps a re-render from restoring a stamp the run was not entitled to.
     whole_sweep = stamps_the_document(whole_sweep, sorted(failed))
+    # The sitting's apparatus, where a renderer prints it: its register's
+    # container and rep override, then each figure's container as its runs
+    # were given it, before anything is written.
+    cfg = replay.sitting_config(cfg, raw, lambda msg: print(msg, file=sys.stderr))
+    try:
+        containers = {fig.id: replay.figure_container(raw.get("runs", []), fig.id) for fig in figures}
+    except ValueError as exc:
+        print(f"{raw_path}: {exc}", file=sys.stderr)
+        return 2
 
     with tempfile.TemporaryDirectory(prefix="pgdt-render-") as tmp:
         session = replay.ReplaySession(cfg, raw, Path(tmp), lambda msg: None)
@@ -215,6 +225,7 @@ def render(cfg: Config, run_dir: Path) -> int:
         sections_seen: set[str] = set()
         for fig in figures:
             session.figure_id = fig.id
+            session.memory = containers[fig.id]
             body = runners.RUNS[fig.id](session)
             apparatus = machine_state.apparatus_note([r for r in session.records if r.get("figure") == fig.id])
             quoting = consumers.consumers(fig)

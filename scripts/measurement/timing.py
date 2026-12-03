@@ -123,8 +123,10 @@ class Session:
         #: hand, or the group of a split figure being swept.
         self.step = 0
         self.figure_id = ""
-        #: The container memory limit in force, which `emit` sets per figure.
-        #: `None` means the register's (`Config.memory`).
+        #: The container memory limit in force, which `emit` sets per figure:
+        #: a sweep from the figure's declaration (`Figure.memory`), a render
+        #: from the sitting's runs (`replay.figure_container`). `None` means
+        #: the register's (`Config.memory`).
         self.memory: str | None = None
         #: The key-value lines the last run carried, on stdout and from its
         #: stderr's status lines (`parsing.REPORTED_RE`); a figure that wants one wants it
@@ -216,6 +218,12 @@ class Session:
         self._harness_at: frozenset[int] | None = None
         #: Each binary's tmpfs copy, made once a process (`stage_binary`).
         self._staged_bins: dict[Path, Path] = {}
+
+    def container(self) -> str:
+        """The container the figure in hand runs a leg stating no limit of its
+        own in: what a renderer names, so a re-render names the sitting's
+        rather than today's declaration."""
+        return self.memory or self.cfg.memory
 
     # -- placement ------------------------------------------------------------
 
@@ -418,7 +426,7 @@ class Session:
             if dump in self._prebuilt:
                 continue
             cache = dump.with_name(dump.name + ".pgdt")
-            memory = self.memory or self.cfg.memory
+            memory = self.container()
             argv = [
                 *self.cfg.container_argv(), "run", "--rm",
                 "-m", memory, "--memory-swap", memory,
@@ -538,7 +546,7 @@ class Session:
             ]
         # The spec's own limit first: a flagless leg's container limit is the
         # axis it is read across, so it overrides the figure's one container.
-        memory = spec.memory or self.memory or self.cfg.memory
+        memory = spec.memory or self.container()
         argv = [
             *self.cfg.container_argv(),
             "run",

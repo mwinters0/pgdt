@@ -111,10 +111,10 @@ def run_xz_decode_scaling(session: Session) -> str:
         )
     notes = (
         "\n\nEach cell is wall clock, the plaintext rate it implies, and the speedup over that "
-        f"leg's own one-worker row. The instrument is `crates/pgdt-io/examples/xz_decode.rs` in a "
-        f"{session.cfg.memory} container, the register's, which holds "
-        f"{shapes.DECODE_WORKERS[-1]} decoded 24 MiB blocks — and it refuses a run whose plan admits "
-        "fewer workers than were asked for.\n\n"
+        f"leg's own one-worker row. The instrument is `crates/pgdt-io/examples/xz_decode.rs` in "
+        f"{prose.container(session)}; the container holds "
+        f"{shapes.DECODE_WORKERS[-1]} decoded 24 MiB blocks, and the instrument refuses a run whose plan "
+        "admits fewer workers than were asked for.\n\n"
         + "\n".join(sizes)
         + "\n"
     )
