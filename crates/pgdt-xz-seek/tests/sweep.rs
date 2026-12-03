@@ -19,7 +19,8 @@
 //! configuration carries one — so a count here would be false in one of the two
 //! builds. What surfaces a build that quietly lost a backend is the report
 //! naming the backends it covered, which is `docs/design/decisions.md`, "D271",
-//! and is deliberately self-evidence rather than a check.
+//! and is deliberately self-evidence rather than a check. The check
+//! implementation it names is asserted to be this build's, as the backends are.
 
 use pgdt_xz_seek_harness::sweep;
 
@@ -40,6 +41,11 @@ fn the_differential_sweep_agrees_with_xz_over_the_whole_corpus() {
         "the run covered backends this build did not compile, or missed one"
     );
     assert!(!backends.is_empty(), "a build with no backend cannot compile");
+    assert_eq!(
+        report.checks,
+        pgdt_xz_seek::check_implementation(),
+        "the run names a check implementation this build did not compile"
+    );
     for f in &report.fixtures {
         assert_eq!(
             f.backends, backends,

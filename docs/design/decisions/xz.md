@@ -451,9 +451,10 @@ variant comes from the recipe that damaged the file. Code: `harness/src/oracle.r
 Structured pairs plus one exhaustively swept fixture; every pair twice (one long-lived reader shuffled, one built for
 the pair) and under every compiled backend; the oracle decoded once per fixture but pinned to the literal pipeline on a
 few pairs. A harness binary whose behaviour depends on the build's features states them in its own output, the sweep its
-backends and `corpus` and `bench` theirs: their configuration comes from a command line written in a document, so the
-line that gets quoted shows a mis-featured run. Rejected: asserting a backend count, the pure build carrying one;
-keeping the command lines and the docs in agreement by discipline. Code: `harness/src/sweep.rs`, `harness/src/bin/`.
+backends and check implementation, `corpus` and `bench` theirs: their configuration comes from a command line written in
+a document, so the line that gets quoted shows a mis-featured run. Rejected: asserting a backend count, the pure build
+carrying one; keeping the command lines and the docs in agreement by discipline; the sweep naming its backends alone, a
+check correct under one implementation saying nothing of the other's. Code: `harness/src/sweep.rs`, `harness/src/bin/`.
 
 ### D272 The gate's cost is the constructed corpus's, and four cuts are refused
 The constructed corpus gates a change and nothing sets a wall-clock target, so shaving it moves a line placed

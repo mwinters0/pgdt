@@ -170,9 +170,8 @@ pub enum Verify {
 /// is named on the command line, so a log of the command records it; the check
 /// implementation is resolved at build time by a feature's *absence*, so a
 /// measurement taken under it has nothing to recover the configuration from
-/// unless the program prints this. `pgdt-xz-seek-harness`'s `corpus` binary
-/// does, in its header, in its coverage block beside the backend, and on its
-/// verdict line.
+/// unless the program prints this. Every `pgdt-xz-seek-harness` binary whose
+/// reading it moves does (`docs/design/decisions.md`, "D271").
 ///
 /// A function returning a word rather than an enum beside [`crate::Backend`]:
 /// a caller chooses a backend at runtime through [`crate::Builder::backend`]

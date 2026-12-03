@@ -16,10 +16,10 @@
 //! so a run that is minutes long says where it is. The report itself goes to
 //! stdout, once, at the end.
 //!
-//! The backends the run will cover are named on stderr **before** the first
-//! fixture, because that is what a mis-featured command line gets wrong and a
-//! run is minutes long — the report's own last line says the same thing, and
-//! says it too late to abort.
+//! The backends the run will cover, and the check implementation, are named on
+//! stderr **before** the first fixture, because that is what a mis-featured
+//! command line gets wrong and a run is minutes long — the report's own last
+//! line says the same thing, and says it too late to abort.
 
 #![forbid(unsafe_code)]
 
@@ -35,6 +35,7 @@ fn main() -> std::process::ExitCode {
             .collect::<Vec<_>>()
             .join(", ")
     );
+    eprintln!("checks: {}", pgdt_xz_seek::check_implementation());
     let mut last = start;
     let report = match pgdt_xz_seek_harness::sweep::run_watching(&mut |row| {
         let now = Instant::now();

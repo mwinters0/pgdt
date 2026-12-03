@@ -29,7 +29,8 @@
 //!   literally somewhere rather than only over a structured sample.
 //! * **Every pair runs under every compiled backend**, each compared to `xz`'s
 //!   bytes and never to the other backend's (`docs/design/decisions.md`,
-//!   "D270"). The backends the run covered are named in [`Report`]'s last line
+//!   "D270"). The backends the run covered, and the check implementation every
+//!   block check was computed by, are named in [`Report`]'s last line
 //!   (`docs/design/decisions.md`, "D271").
 
 use std::fmt;
@@ -258,6 +259,12 @@ pub struct Report {
     /// Held at the run's level rather than derived from the rows, so a run whose
     /// every row failed early still says what it was going to measure.
     pub backends: Vec<Backend>,
+    /// The check implementation every block check was computed by,
+    /// [`pgdt_xz_seek::check_implementation`]: `fast` or `safe`.
+    ///
+    /// A build chooses it by a feature's absence, so no command line records
+    /// it, and a correct check under one says nothing of the other.
+    pub checks: &'static str,
 }
 
 impl Report {
@@ -304,10 +311,11 @@ impl fmt::Display for Report {
         }
         writeln!(
             f,
-            "\n{} fixtures, {} pairs, each run in two orders under {} — {}",
+            "\n{} fixtures, {} pairs, each run in two orders under {} with the {} checks — {}",
             self.fixtures.len(),
             self.pairs(),
             join(&self.backends),
+            self.checks,
             if self.is_clean() {
                 "clean".to_string()
             } else {
@@ -357,7 +365,7 @@ pub fn run_watching(observer: &mut dyn FnMut(&FixtureReport)) -> std::io::Result
         observer(&row);
         fixtures.push(row);
     }
-    Ok(Report { fixtures, backends })
+    Ok(Report { fixtures, backends, checks: pgdt_xz_seek::check_implementation() })
 }
 
 fn sweep_one(path: &Path, name: &str, backends: &[Backend]) -> FixtureReport {
