@@ -698,7 +698,8 @@ than reading as a phase nobody has sliced.
   GiB against 4 GiB − 1, reachable only under a memory limit of at least 4
   GiB − 1. **(a) deliberate tradeoff** — agreeing means refusing that code
   under `liblzma` too, a valid file refused. Promoted by a real file
-  declaring such a dictionary. Detail: `crates/pgdt-xz-seek/src/backend.rs`.
+  declaring such a dictionary. Detail:
+  `crates/pgdt-xz-seek/src/backend/seam.rs`.
 
 - **KD210** — `xz4rust` does not check a BCJ filter's start-offset
   alignment, so a handcrafted block naming a misaligned offset decodes under
@@ -706,7 +707,7 @@ than reading as a phase nobody has sliced.
   — the check in the arm is a second, weaker copy of a rule this design
   leaves to the backend, and `xz` writes no such file; an `xz4rust` release
   adding it strikes the entry. Promoted by a producer writing such chains.
-  Detail: `crates/pgdt-xz-seek/src/backend.rs`.
+  Detail: `crates/pgdt-xz-seek/src/backend/seam.rs`.
 
 - **KD211** — an index entry claiming more uncompressed bytes than its block
   holds is `IndexInconsistent` under `liblzma` and `BlockDataError` under
@@ -718,7 +719,7 @@ than reading as a phase nobody has sliced.
   header the `xz4rust` arm synthesizes is reported as `UnusableChain`,
   blaming the file, since `xz4rust` raises one variant for framing and chain
   alike. **(c) unowned**; promoted by a real `encode` defect reaching a
-  caller this way. Detail: `crates/pgdt-xz-seek/src/backend.rs`.
+  caller this way. Detail: `crates/pgdt-xz-seek/src/backend/seam.rs`.
 
 - **KD213** — a range read whose delivery head is block-aligned, into a
   buffer that could take the whole block, pays a copy per delivered byte
@@ -757,10 +758,10 @@ than reading as a phase nobody has sliced.
   end, which stands where a debug build asserts, is pinned by a test only a
   release test build compiles, and no standing command builds one. **(c)
   unowned**; promoted by a change to that refusal or a second release-only
-  arm. Detail: `crates/pgdt-xz-seek/src/walk.rs`.
+  arm. Detail: `crates/pgdt-xz-seek/src/table/walk.rs`.
 
 - **KD219** — the walk holds each stream's index records beside the table it
   assembles, both grown by doubling from empty, so a file of many small
   blocks peaks at several times the table KD208 prices. **(c) unowned**;
   promoted by a walk of such a file under a memory limit. Detail:
-  `crates/pgdt-xz-seek/src/walk.rs`.
+  `crates/pgdt-xz-seek/src/table/walk.rs`.

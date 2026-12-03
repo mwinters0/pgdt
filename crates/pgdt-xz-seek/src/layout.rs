@@ -16,10 +16,10 @@
 use std::sync::Arc;
 
 use crate::backend::Backend;
+use crate::check::{Check, Verify};
 use crate::error::{Error, Result};
 use crate::plan::{Bulk, RangePlan};
-use crate::reader::Verify;
-use crate::table::{Check, SeekTable};
+use crate::table::SeekTable;
 use crate::task::BlockTask;
 
 /// An `.xz` file's shape and decode configuration, with no source attached.

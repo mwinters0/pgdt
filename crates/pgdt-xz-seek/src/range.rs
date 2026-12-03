@@ -461,7 +461,7 @@ mod tests {
     /// threads underneath, and both are inferred from the fields — so nothing in
     /// the type's own text would notice a field arriving that broke either. The
     /// assertion is what notices, in the shape `src/window.rs` and
-    /// `src/backend.rs` already set.
+    /// `src/backend/seam.rs` already set.
     #[test]
     fn a_range_read_is_send_and_owns_nothing_borrowed() {
         fn assert_send_static<T: Send + 'static>() {}

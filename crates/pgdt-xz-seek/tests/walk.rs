@@ -342,7 +342,7 @@ impl CompressedSource for Counting {
 /// past it — together, what bounds a single read.
 ///
 /// The walk fetches each stream's first block header in the same read as the
-/// stream header (`src/walk.rs`, "The first block's header rides on the stream
+/// stream header (`src/table/walk.rs`, "The first block's header rides on the stream
 /// header's read"), so a read is the window plus at most one block header.
 const WINDOW: u64 = 4096;
 const BLOCK_HEADER_MAX: u64 = 1024;

@@ -316,7 +316,7 @@ fn a_plans_decoder_is_the_dictionary_of_the_streams_its_range_touches() {
 ///
 /// The test above is the `Some` path. The `None` path is worth about 3× in worker
 /// count and is pinned elsewhere only by the hand-built `dict_table` unit test in
-/// `src/table.rs`, never against a table the walk produced — so what this buys is
+/// `src/table/footprint.rs`, never against a table the walk produced — so what this buys is
 /// the half that crosses the walk, the `Option` and `max_dict_over`.
 /// `corrupt-block-header.xz` is the corpus's only file with a `None`, and its
 /// base is `mixed-dict-blocks.xz`, whose *second* block really does declare

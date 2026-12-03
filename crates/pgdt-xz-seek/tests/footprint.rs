@@ -13,7 +13,7 @@
 //! So this file asks two things the arithmetic cannot answer for itself.
 //!
 //! **Is the published number what a live decode actually costs?** The unit tests
-//! in `src/table.rs` pin the arithmetic over hand-built tables, including the
+//! in `src/table/footprint.rs` pin the arithmetic over hand-built tables, including the
 //! two real shapes no fixture can carry; what they cannot say is whether the
 //! constant on the end still describes the library that is linked. The
 //! assertion is two-sided on purpose — `measured <= published` fails when the

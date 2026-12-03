@@ -105,7 +105,7 @@ pub enum Error {
     ///
     /// A truncation removes a suffix, so this is raised only where the parse is
     /// working at the file's own end. The same damage found below a boundary the
-    /// walk already derived is [`Error::IndexInconsistent`] — see `src/walk.rs`,
+    /// walk already derived is [`Error::IndexInconsistent`] — see `src/table/walk.rs`,
     /// "Only the tail of a file can be cut".
     Truncated {
         /// Where the parse ran off the end.
@@ -131,7 +131,7 @@ pub enum Error {
     /// stream-footer magic at the tail is a file that was cut, the same absence
     /// at a derived inner boundary is a file that contradicts itself, and a
     /// present footer that fails its own CRC32 is damage wherever it is found.
-    /// See `src/walk.rs`, "What a failure is called" and "Only the tail of a
+    /// See `src/table/walk.rs`, "What a failure is called" and "Only the tail of a
     /// file can be cut".
     ///
     /// Its mirror for a caller's *persisted* table is [`Error::InvalidTable`],

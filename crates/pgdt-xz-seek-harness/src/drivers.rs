@@ -39,7 +39,7 @@ use pgdt_xz_seek::{CompressedSource, Request, Result, SeekTable, Step, Walk};
 
 use crate::walklog::{self, Kind};
 
-/// The straddling window, which is `src/walk.rs`'s `Backfill`'s and this
+/// The straddling window, which is `src/table/walk.rs`'s `Backfill`'s and this
 /// module's.
 pub const WINDOW: u64 = walklog::WINDOW;
 
@@ -391,7 +391,7 @@ impl Fetch for WholeFile {
 
 /// The straddling window: a cached window **ending where the request ends**.
 ///
-/// This is the policy `src/walk.rs`'s `Backfill` implements, written from
+/// This is the policy `src/table/walk.rs`'s `Backfill` implements, written from
 /// outside the crate — which means without `Request`'s crate-private lookahead
 /// hint, so the window reaches that many bytes less far back than the
 /// synchronous driver's does. The read count is the same one, and that is the

@@ -37,7 +37,7 @@
 //! one its filter defines, an LZMA2 dictionary code the format does not assign,
 //! and a declared size that contradicts the index.
 //!
-//! That list follows `src/walk.rs`, "What a failure is called", and for its
+//! That list follows `src/table/walk.rs`, "What a failure is called", and for its
 //! reason: a caller acts on all of them identically — this file's structure
 //! disagrees with itself — and each carries the offset that says which it was.
 //!
@@ -60,7 +60,7 @@
 //! What is not here is a list of buildable ids: the chain walk is already
 //! id-agnostic, since every filter's property length is an explicit
 //! variable-length integer, and "this crate cannot build it" is a statement
-//! about a **backend**. It is made at the seam, in `src/backend.rs`, which is
+//! about a **backend**. It is made at the seam, in `src/backend/seam.rs`, which is
 //! also where the chain-shape rules live — the chain must end in LZMA2 and
 //! every filter before it must preserve size, both left to `lzma_raw_decoder`
 //! rather than copied here as a second and weaker statement of them.
@@ -74,7 +74,7 @@
 //! as the header carried them.
 //!
 //! **It lives beside the parse rather than at the seam** — the seam names no
-//! header, which is what makes it a seam (`src/backend.rs`'s module doc, first
+//! header, which is what makes it a seam (`src/backend/seam.rs`'s module doc, first
 //! paragraph) — and it emits fresh bytes rather than keeping the ones
 //! [`read_header`] already read. Splicing would put "a block header" into the
 //! seam's vocabulary and make the header's own read into something
@@ -89,10 +89,13 @@
 //! — a wrong header that still happens to decode is exactly the fault that
 //! survives the differential sweep and surfaces on some other file.
 
+use crate::check::Check;
 use crate::error::{Error, Result};
+#[cfg(any(feature = "xz4rust", test))]
+use crate::format::push_vli;
+use crate::format::{inconsistent, le32, vli};
 use crate::source::CompressedSource;
-use crate::table::{BlockEntry, Check};
-use crate::walk::{inconsistent, le32, vli};
+use crate::table::BlockEntry;
 
 /// `(0xff + 1) * 4` — the largest header the size byte can describe, and the
 /// format's own ceiling: `docs/design/xz-invariants.md`, XZ26.
@@ -329,19 +332,6 @@ pub(crate) fn encode(
     out
 }
 
-/// Append `value` as a variable-length integer, in the minimal number of bytes.
-///
-/// Minimality is not an optimisation: [`crate::walk::vli`] refuses a
-/// non-minimal encoding, and so does `xz`.
-#[cfg(any(feature = "xz4rust", test))]
-pub(crate) fn push_vli(out: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        out.push(value as u8 | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
-}
-
 /// The dictionary size an LZMA2 property byte declares, in bytes.
 ///
 /// `(2 | (code & 1)) << (code / 2 + 11)`, which is `lzma2_decoder.c`'s
@@ -400,7 +390,7 @@ fn properties(id: u64, props: &[u8], at: u64) -> Result<u64> {
         // has no property length the format fixes, so there is nothing here to
         // say about it — whether it can be *built* is the backend's to answer,
         // at the seam, since a second backend's buildable set may differ. See
-        // `src/backend.rs`, "Buildability is declared here".
+        // `src/backend/seam.rs`, "Buildability is declared here".
         _ => Ok(0),
     }
 }
@@ -576,7 +566,7 @@ mod tests {
     /// An id outside the three the parse recognises is parsed, not judged: it
     /// declares no dictionary and the chain walk carries its properties
     /// verbatim. Whether it can be *built* is asserted at the seam, in
-    /// `src/backend.rs`.
+    /// `src/backend/seam.rs`.
     #[test]
     fn an_unrecognised_filter_id_is_carried_rather_than_refused() {
         for id in [0x4000_0000_0000_0001u64, 0x02, 0x0c, 0x20, 0x22] {
@@ -660,7 +650,7 @@ mod tests {
         assert_eq!(h.filters, chain);
         assert_eq!(h.dict_size, u32::MAX as u64);
 
-        // Minimal, in the sense `crate::walk::vli` enforces: the same value one
+        // Minimal, in the sense `crate::format::vli` enforces: the same value one
         // byte wider is a header the parse refuses.
         let mut wide = Vec::new();
         push_vli(&mut wide, 0);

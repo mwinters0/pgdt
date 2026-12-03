@@ -1,7 +1,7 @@
 //! The footer walk's **logical** request sequence, and a speculating cache
 //! written against it.
 //!
-//! The walk asks `src/walk.rs`'s `Backfill` for ranges and `Backfill` turns
+//! The walk asks `src/table/walk.rs`'s `Backfill` for ranges and `Backfill` turns
 //! those into source reads, coalescing four of them into one 4 KiB read per
 //! stream. A caller driving the walk over a transport of its own answers the
 //! *logical* ranges, not the coalesced ones, so that sequence — not the read

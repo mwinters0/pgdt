@@ -259,9 +259,9 @@ back. **`UF1`–`UF8` are allocated, and none is reused.**
 - **Fixed when.** The pinned `xz4rust` accepts property code 40 and sizes its
   dictionary past 3 GiB.
 - **Workaround.** None: the `xz4rust` arm refuses the block, naming the chain
-  (`Xz4rust::new`, `crates/pgdt-xz-seek/src/backend.rs`). Rejected: refusing
-  that code under `liblzma` too, so the backends agree, which refuses a valid
-  file (`KD209`'s tradeoff).
+  (`Xz4rust::new`, `crates/pgdt-xz-seek/src/backend/seam.rs`). Rejected:
+  refusing that code under `liblzma` too, so the backends agree, which
+  refuses a valid file (`KD209`'s tradeoff).
 - **Watch.** No test asserts it; `upgrade-deps` reads `xz4rust`'s
   `DICT_SIZE_MAX` and the property check at each bump.
 - **When it lands.** Strike `KD209` and its marker at `Xz4rust::new`, and the
@@ -283,7 +283,7 @@ back. **`UF1`–`UF8` are allocated, and none is reused.**
   arm, a second and weaker copy of a rule this design leaves to the backend
   (`../design/decisions.md`, "D228").
 - **Watch.** `a_misaligned_bcj_start_offset_is_refused_only_by_liblzma`
-  (`crates/pgdt-xz-seek/src/backend.rs`), which fails on the release adding the
-  check.
+  (`crates/pgdt-xz-seek/src/backend/seam.rs`), which fails on the release
+  adding the check.
 - **When it lands.** Invert or delete that test, and strike `KD210` and its
   marker on it.

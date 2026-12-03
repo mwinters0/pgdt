@@ -1,5 +1,7 @@
-//! The block's integrity check, and the container's own CRC32s, computed in
-//! this crate rather than by the backend.
+//! The integrity check: which one a stream declares ([`Check`]), how much of
+//! it a reader verifies ([`Verify`]), and the algorithms — the block's check
+//! and the container's own CRC32s — computed in this crate rather than by the
+//! backend.
 //!
 //! `liblzma`'s raw decoder verifies nothing — it consumes a payload and knows
 //! nothing of what follows it (`xz-invariants.md`, XZ5) — so the check is ours
@@ -28,7 +30,7 @@
 //! that `crc32fast` is *absent* from the unsafe-free build's graph, and the
 //! four structural CRC32s — the stream header's, each block header's, the
 //! index's and the footer's — are as much a use of that crate as the block
-//! check is. `walk.rs`, `block.rs` and `backend.rs` all call it.
+//! check is. `table/walk.rs`, `block.rs` and `backend/seam.rs` all call it.
 //!
 //! # How the value is stored
 //!
@@ -41,8 +43,6 @@
 //! the algorithm's natural `u32`/`u64` and that decision is made once, in
 //! [`Hasher::finish`].
 
-use crate::table::Check;
-
 #[cfg(feature = "fast-checks")]
 mod fast;
 #[cfg(any(not(feature = "fast-checks"), test))]
@@ -52,6 +52,118 @@ mod safe;
 use fast as imp;
 #[cfg(not(feature = "fast-checks"))]
 use safe as imp;
+
+/// A stream's integrity check.
+///
+/// This crate's own enum rather than the backend's, because it has to mean the
+/// same thing under a backend that does not link `liblzma`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum Check {
+    /// `--check=none`. There is nothing to verify, and nothing to complete when
+    /// the reader seeks away from a partly-decoded block.
+    None,
+    /// CRC32, check id `0x01`.
+    Crc32,
+    /// CRC64 (CRC-64/XZ), check id `0x04`.
+    Crc64,
+    /// SHA-256, check id `0x0a`.
+    Sha256,
+    /// A check id the format reserves and nothing implements.
+    ///
+    /// The walk records it rather than refusing the file, so the shape stays
+    /// inspectable; decoding a block in such a stream raises
+    /// [`Error::UnsupportedCheck`](crate::Error::UnsupportedCheck) under full
+    /// verification only.
+    Unsupported(u8),
+}
+
+impl Check {
+    /// The check id as it appears in a stream's flags.
+    ///
+    /// Only the low nibble of the flags' second byte is the check id, so for a
+    /// `Check` the walk produced this is always `0..=0x0f`. [`Check::from_id`]
+    /// is where that masking happens; the variant itself is public and carries
+    /// whatever it was built with.
+    pub fn id(self) -> u8 {
+        match self {
+            Check::None => 0x00,
+            Check::Crc32 => 0x01,
+            Check::Crc64 => 0x04,
+            Check::Sha256 => 0x0a,
+            Check::Unsupported(id) => id,
+        }
+    }
+
+    /// A check id read from a stream's flags.
+    ///
+    /// Ids above `0x0f` do not exist in the format — a stream declaring one is
+    /// rejected by the flags parse, not represented here — so this masks to the
+    /// low nibble rather than failing.
+    pub fn from_id(id: u8) -> Check {
+        match id & 0x0f {
+            0x00 => Check::None,
+            0x01 => Check::Crc32,
+            0x04 => Check::Crc64,
+            0x0a => Check::Sha256,
+            other => Check::Unsupported(other),
+        }
+    }
+
+    /// How many bytes this check occupies at the end of a block.
+    ///
+    /// The format sizes checks from the id in groups of three — `0x01..=0x03`
+    /// are four bytes, `0x04..=0x06` eight, and so on to `0x0d..=0x0f` at
+    /// sixty-four — which is what makes an unsupported check's *size* known even
+    /// though its algorithm is not, and therefore what keeps every offset in a
+    /// stream carrying one exactly where `xz` wrote it. See `xz-invariants.md`,
+    /// XZ7.
+    ///
+    /// Only the low nibble is the id, as in [`Check::from_id`], so this answers
+    /// for a [`Check::Unsupported`] a caller built out of a whole byte rather
+    /// than shifting past the width of the answer.
+    // xz: XZ7 — a check field's size follows from its id, so an unsupported
+    // check is recorded rather than refused
+    pub fn size(self) -> u64 {
+        let id = self.id() & 0x0f;
+        if id == 0 { 0 } else { 4 << ((id - 1) / 3) }
+    }
+
+    /// Whether this crate can compute the check and compare it.
+    pub fn is_supported(self) -> bool {
+        !matches!(self, Check::Unsupported(_))
+    }
+}
+
+/// How much verification a reader does.
+///
+/// [`Verify::Full`] is the default. The two weaker states exist so that the
+/// default can stay strict instead of being softened: `Streaming` is the
+/// seek-away escape's off switch, and `Off` is verification defeated, which
+/// only an explicit call does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Verify {
+    /// Checks are computed, and a partly-decoded block is decoded to its end
+    /// before the reader seeks away from it, so that every block the reader
+    /// read from and moved on from has been verified. Dropping the reader
+    /// mid-block is not a seek and runs no escape: there is no `Drop` impl, and
+    /// declining by dropping is the same lever [`crate::BlockRead`] gives.
+    ///
+    /// A stream declaring a check id nothing implements is refused here, with
+    /// [`Error::UnsupportedCheck`](crate::Error::UnsupportedCheck), before any of
+    /// its blocks is decoded.
+    #[default]
+    Full,
+    /// Checks are computed and compared for a block the reader decodes to its
+    /// end, and dropped for one it abandons part-way.
+    ///
+    /// A stream declaring an unimplemented check id decodes unverified, which
+    /// is what `xz` does.
+    Streaming,
+    /// No checks are computed.
+    Off,
+}
 
 /// The name of the check implementation this build compiled: `"fast"` or
 /// `"safe"`.
@@ -171,6 +283,21 @@ impl Hasher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_ids_and_sizes_follow_the_format_s_groups_of_three() {
+        assert_eq!(Check::None.size(), 0);
+        assert_eq!(Check::Crc32.size(), 4);
+        assert_eq!(Check::Crc64.size(), 8);
+        assert_eq!(Check::Sha256.size(), 32);
+        for id in 0..=0x0fu8 {
+            let expected = if id == 0 { 0 } else { 4 << ((id - 1) / 3) };
+            assert_eq!(Check::from_id(id).size(), expected, "check id {id:#x}");
+            assert_eq!(Check::from_id(id).id(), id, "check id {id:#x}");
+        }
+        assert!(!Check::from_id(0x05).is_supported());
+        assert!(Check::Crc64.is_supported());
+    }
 
     /// The word [`implementation`] prints names the module that actually
     /// computes a check — which matters most in the build where both are

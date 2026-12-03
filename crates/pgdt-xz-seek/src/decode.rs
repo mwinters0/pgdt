@@ -116,12 +116,11 @@
 
 use crate::backend::{Backend, PayloadDecoder, SeamError};
 use crate::block;
-use crate::check::Hasher;
+use crate::check::{Check, Hasher, Verify};
 use crate::error::{Error, Result};
-use crate::reader::Verify;
+use crate::format::inconsistent;
 use crate::source::CompressedSource;
-use crate::table::{BlockEntry, Check};
-use crate::walk::inconsistent;
+use crate::table::BlockEntry;
 
 /// The default memory limit, in dictionary bytes.
 ///
@@ -333,7 +332,7 @@ impl BlockDecode {
             // The two clamps, stated where they are spent rather than where
             // they are computed. Together they are why the `xz4rust` arm calls
             // "more data in the block body than the header indicated" this
-            // crate's bug and not the file's — see `backend.rs`'s `fault`: the
+            // crate's bug and not the file's — see `backend/seam.rs`'s `fault`: the
             // seam is never offered a byte past the payload, nor room past what
             // the index says the block holds, so the backend cannot be carried
             // past either declaration by anything a file contains. The sweep's

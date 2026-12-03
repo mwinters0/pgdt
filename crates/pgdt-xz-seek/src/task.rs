@@ -43,11 +43,11 @@
 use core::ops::Range;
 
 use crate::backend::Backend;
+use crate::check::{Check, Verify};
 use crate::decode::BlockDecode;
 use crate::error::{Error, Result};
-use crate::reader::Verify;
 use crate::source::CompressedSource;
-use crate::table::{BlockEntry, Check};
+use crate::table::BlockEntry;
 
 /// One block of one file, and everything needed to decode it.
 ///
@@ -386,7 +386,7 @@ const DRAIN_CHUNK: usize = 4096;
 /// [`BlockTask::decode_into`] takes one, so the caller may serve one call out of
 /// a [`Window`](crate::Window) and the next out of the file. It is not `Sync`;
 /// anything shared between threads goes behind the caller's own lock. A backend
-/// whose decoder is not `Send` cannot serve this path, which `src/backend.rs`
+/// whose decoder is not `Send` cannot serve this path, which `src/backend/seam.rs`
 /// asserts of every compiled backend rather than leaving to be discovered.
 ///
 /// # What it holds

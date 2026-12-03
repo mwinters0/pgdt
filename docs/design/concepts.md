@@ -58,16 +58,18 @@ the compressed file pulled or fetched, the remote object
   the inflater over the zlib API, whichever engine a feature names — a leaf beneath io naming no `pg_dump`, as
   `pgdt-xz-seek` is the `.xz` one's, so the source over it is io's and the
   container's addressing its own (D68).
-- **pgdt-xz-seek** — `lib.rs`, `source.rs`, `window.rs`, `walk.rs`, `table.rs`,
-  `layout.rs`, `block.rs`, `backend.rs`, `decode.rs`, `check/`, `reader.rs`,
-  `task.rs`, `plan.rs`, `pool.rs`, `range.rs`, `error.rs`: an `.xz` file's
-  positioned read — the byte source it pulls from and the window lending one
-  fetched range, the footer walk a caller drives and the seek table it builds,
+- **pgdt-xz-seek** — `lib.rs`, `source.rs`, `window.rs`, `format.rs`,
+  `table/`, `layout.rs`, `block.rs`, `backend/`, `decode.rs`, `check/`,
+  `reader.rs`, `task.rs`, `plan.rs`, `pool.rs`, `range.rs`, `error.rs`: an
+  `.xz` file's positioned read — the byte source it pulls from and the window
+  lending one fetched range, the format's shared fields, the seek table with
+  the footer walk a caller drives to build it and the footprint priced from it,
   the sourceless layout answering what reads no byte, the block header, the
-  payload seam and its two backends chosen at run time, the block decode and
-  the check algorithms, safe and fast, the seeking reader, the block tasks, a
-  range read's plan, its pool and its ordered delivery, and the error
-  taxonomy — a leaf beneath io naming no `pg_dump` and depending on no member,
+  backend chosen at run time and the payload seam over the two, the block
+  decode, the integrity check — its id, what a reader verifies and the
+  algorithms, safe and fast — the seeking reader, the block tasks, a range
+  read's plan, its pool and its ordered delivery, and the error taxonomy — a
+  leaf beneath io naming no `pg_dump` and depending on no member,
   licensed apart so it extracts as it stands
   ([`decisions/xz.md`](decisions/xz.md)).
 

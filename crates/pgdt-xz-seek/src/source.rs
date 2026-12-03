@@ -85,7 +85,7 @@ pub trait CompressedSource {
 /// divergence surfaces as the wrong disagreement.
 ///
 /// `#[cfg(test)] pub(crate)` and in this crate rather than in
-/// `pgdt-xz-seek-harness`, as `src/walk.rs`'s `Counting` and `src/task.rs`'s
+/// `pgdt-xz-seek-harness`, as `src/table/walk.rs`'s `Counting` and `src/task.rs`'s
 /// `Empty` are — see `docs/design/decisions.md`, "D265".
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

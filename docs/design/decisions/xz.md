@@ -44,7 +44,7 @@ and the first block header's lookahead grows that read forward. Rejected: the lo
 reach, a second read on any stream with a large index; a cursor forward through the index; a stride affordance or an
 announced lookahead — a parallel `xz` holds the *uncompressed* size constant, met divided by a content-varying ratio;
 sampling one file-wide dictionary size. No throughput target: the walk runs once a file. Reopens: stream padding to a
-compressed boundary. Code: `walk.rs`. Evidence: `harness/src/bin/drivers.rs`'s command, `tests/walk.rs`.
+compressed boundary. Code: `table/walk.rs`. Evidence: `harness/src/bin/drivers.rs`'s command, `tests/walk.rs`.
 
 ### D217 The walk's failures are three, and the lines between them
 `NotXz` is the magic at offset 0 and nothing else, keeping a random file apart from a clipped one. `Truncated` is the
@@ -61,8 +61,8 @@ for the synchronous path, so every gate on the walk covers the machine. `supply`
 no request kind is public and "nothing pending" is no state. No executor, no allocator choice, no `unsafe`. Rejected: an
 async API, an executor in the unsafe-free graph and a runtime a library fixes; a sans-IO `read_at`, which a caller
 holding block handles (D248) already spells out; `next_request()`; a public request kind, which no speculating cache
-needs (D216); `supply(request, at, bytes)`, an `at` every exact-fetch caller fills in. Code: `walk.rs`, `layout.rs`.
-Evidence: `tests/drivers.rs`.
+needs (D216); `supply(request, at, bytes)`, an `at` every exact-fetch caller fills in. Code: `table/walk.rs`,
+`layout.rs`. Evidence: `tests/drivers.rs`.
 
 ### D219 The file's end is the walk's, and its panics name only a fault outside the file
 The size is `Walk::begin`'s argument, so the machine alone holds it: no range it emits passes the size, and a supply
@@ -137,7 +137,7 @@ It is told a chain, a payload and the block's two sizes — the least a backend 
 *block's* end — and names no offset, header or index. "This crate cannot build that filter" is a statement about a
 backend, so the id table lives at the seam. Rejected: an id list in the header parse, one backend's capability on the
 wrong side of the seam; concluding a block ended from the loop's counters, which makes `complete`'s cross-check a
-tautology; concluding exhaustion from an empty input slice, a contract built on a coincidence. Code: `backend.rs`.
+tautology; concluding exhaustion from an empty input slice, a contract built on a coincidence. Code: `backend/seam.rs`.
 
 ### D229 Both backends compile and are chosen at run time; the choice resolves before the walk
 `Backend`'s variants exist in every build, and every constructor resolves the choice first, so a caller naming one this
@@ -276,7 +276,7 @@ contradicting itself and panic; bytes ending early are the file's length and ear
 offset either, but a correct caller meets it as a runtime fact, so it is a variant. A value reaching the crate from a
 file, or from a table a caller persisted, is data however wrong, and earns a refusal. The criterion is recorded rather
 than the cases because the cases get misapplied: "driver misuse panics" reads as a rule about a call's shape. Code:
-`walk.rs`, `task.rs`.
+`table/walk.rs`, `task.rs`.
 
 ### D247 The pieces are a second product, and a task carries its block's *resolved* check
 `BlockTask` is `Copy`, `Send` and `'static` and carries no bytes: a consumer that decodes *and* parses one block on one
@@ -327,7 +327,7 @@ Slot, window and decoder are measured over the blocks and streams the range touc
 also holds far larger blocks is not priced against them, and a stream whose first block header did not parse is charged
 `memlimit` — file-wide, that would inflate every range in the file permanently. Rejected: the file-wide maximum
 `decode_footprint()` uses (D240), conservative about memory the read never touches, every xz block resetting the
-dictionary. It is not a sound ceiling (KD214); `memlimit` is. Code: `plan.rs`, `table.rs`.
+dictionary. It is not a sound ceiling (KD214); `memlimit` is. Code: `plan.rs`, `table/footprint.rs`.
 
 ### D254 One fetch policy at every worker count, and two spare windows above one
 `BlockTask::fetch_window` serves the pool's fetch stage and the one-worker path alike; only the buffer differs.
@@ -432,10 +432,10 @@ escape is a deficiency, never a fork. Code: `check/safe.rs`, `scripts/unsafe_fre
 
 ### D269 Every check is this crate's, and every structural CRC32 routes through the same swap
 `liblzma`'s raw decoder verifies nothing (XZ5), so the block check is ours under either backend. The claim is that the
-fast crates are *absent* from the pure build, which a call in `walk.rs` denies as fully as one in `check.rs`, so the
-walk's and the header's CRC32s go through `check.rs` too. Rejected: `lzma_crc32`/`lzma_crc64` over FFI — `unsafe extern`
-only, SHA-256 unbound, none of them in an `xz4rust` build; the structural CRC32s on `crc32fast`; `crc` for the default
-build (`xzseek-checks`). Code: `check.rs`. Evidence: `xzseek-checks`.
+fast crates are *absent* from the pure build, which a call in `table/walk.rs` denies as fully as one in `check.rs`, so
+the walk's and the header's CRC32s go through `check.rs` too. Rejected: `lzma_crc32`/`lzma_crc64` over FFI — `unsafe
+extern` only, SHA-256 unbound, none of them in an `xz4rust` build; the structural CRC32s on `crc32fast`; `crc` for the
+default build (`xzseek-checks`). Code: `check.rs`. Evidence: `xzseek-checks`.
 
 ### D270 `xz` is the oracle, and it answers at two levels
 `xz --list -vv --robot` for the table a read is addressed through, and `xz -dc` for the bytes it returns, so a failure

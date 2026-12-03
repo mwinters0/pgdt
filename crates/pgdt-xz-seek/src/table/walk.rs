@@ -119,27 +119,20 @@
 
 use std::ops::Range;
 
+use crate::check::Check;
 use crate::error::{Error, Result};
+use crate::format::{
+    INDEX_SIZE_MIN, STREAM_FOOTER_SIZE, STREAM_HEADER_SIZE, STREAM_SIZE_MIN, UNPADDED_SIZE_MIN,
+    inconsistent, le32, vli,
+};
 use crate::source::CompressedSource;
-use crate::table::{BlockEntry, Check, SeekTable, StreamEntry};
+use crate::table::{BlockEntry, SeekTable, StreamEntry};
 
 /// The straddling window, in bytes. Not configurable: see the module docs.
 const WINDOW: u64 = 4096;
 
-pub(crate) const STREAM_HEADER_SIZE: u64 = 12;
-pub(crate) const STREAM_FOOTER_SIZE: u64 = 12;
-/// Indicator, a one-byte record count, two bytes of padding and a CRC32.
-pub(crate) const INDEX_SIZE_MIN: u64 = 8;
-/// The smallest possible stream: a header, an empty index and a footer.
-pub(crate) const STREAM_SIZE_MIN: u64 = STREAM_HEADER_SIZE + INDEX_SIZE_MIN + STREAM_FOOTER_SIZE;
-
 const HEADER_MAGIC: [u8; 6] = [0xfd, b'7', b'z', b'X', b'Z', 0x00];
 const FOOTER_MAGIC: [u8; 2] = *b"YZ";
-
-/// `LZMA_VLI_BYTES_MAX`: seven bits a byte over 63 bits.
-const VLI_BYTES_MAX: usize = 9;
-/// The format's stated floor — a block is at least a header and a byte.
-pub(crate) const UNPADDED_SIZE_MIN: u64 = 5;
 
 /// One range of the compressed file the walk needs before it can go on.
 ///
@@ -575,17 +568,6 @@ fn round4(v: u64) -> u64 {
     (v + 3) & !3
 }
 
-/// Shared with [`crate::block`]: the block header carries a CRC32 too.
-pub(crate) fn le32(b: &[u8]) -> u32 {
-    u32::from_le_bytes([b[0], b[1], b[2], b[3]])
-}
-
-/// Shared with [`crate::block`], which reaches the same verdict for the same
-/// reason: the structure is present and disagrees with itself.
-pub(crate) fn inconsistent<T>(compressed_offset: u64) -> Result<T> {
-    Err(Error::IndexInconsistent { compressed_offset })
-}
-
 /// A structure that is missing where a stream must end: a cut at the tail-most
 /// stream, and a self-contradiction anywhere else. See the module docs, "Only
 /// the tail of a file can be cut".
@@ -668,6 +650,26 @@ struct Walked {
     first_block_dict_size: Option<u64>,
     /// `(unpadded_size, uncompressed_size)` per block, in stream order.
     records: Vec<(u64, u64)>,
+}
+
+impl SeekTable {
+    /// Build the table by walking `source`'s stream footers backward.
+    ///
+    /// One read per stream and one for the file's tail; nothing is decoded.
+    /// The first block's header is *parsed* — it rides on the stream header's
+    /// own read, which is what [`StreamEntry::first_block_dict_size`] is read
+    /// out of — so no read is spent on one. This is what `Reader::new` will do before it has
+    /// a reader to hand back, and it is public so that a caller who wants only
+    /// the table — to persist it, or to report a file's shape — need not build
+    /// one.
+    ///
+    /// It is the *synchronous driver* over [`Walk`](crate::Walk), which is the
+    /// walk itself: a caller whose transport cannot answer a `&self` read —
+    /// because its reads are futures — drives that machine instead and gets the
+    /// same table.
+    pub fn from_source<S: crate::CompressedSource>(source: &S) -> crate::Result<SeekTable> {
+        walk(source)
+    }
 }
 
 /// Build a [`SeekTable`] by walking `source`'s stream footers backward.
@@ -795,32 +797,6 @@ fn index(idx: &[u8], start: u64) -> Result<Vec<(u64, u64)>> {
         return inconsistent(start + p as u64);
     }
     Ok(records)
-}
-
-/// One variable-length integer: seven bits a byte, little end first.
-///
-/// A terminating `0x00` anywhere but the first byte is a non-minimal encoding,
-/// which the format forbids — `vli_decoder.c` returns `LZMA_DATA_ERROR` for it,
-/// and accepting it here would make two byte strings mean one index.
-///
-/// Shared with [`crate::block`]: a block header's declared sizes, filter ids and
-/// property lengths are the same encoding.
-pub(crate) fn vli(buf: &[u8], p: &mut usize, at: u64) -> Result<u64> {
-    let mut value = 0u64;
-    for i in 0..VLI_BYTES_MAX {
-        let Some(byte) = buf.get(*p).copied() else {
-            return inconsistent(at + *p as u64);
-        };
-        *p += 1;
-        value |= ((byte & 0x7f) as u64) << (i * 7);
-        if byte & 0x80 == 0 {
-            if byte == 0x00 && i > 0 {
-                return inconsistent(at + *p as u64);
-            }
-            return Ok(value);
-        }
-    }
-    inconsistent(at + *p as u64)
 }
 
 /// Put the backward walk's streams in file order and place every block.
@@ -1109,36 +1085,6 @@ mod tests {
             walk(&src),
             Err(Error::Truncated { compressed_offset }) if compressed_offset == real
         ));
-    }
-
-    /// The two derivations the walk makes from bytes it has read, checked
-    /// against values written out by hand. The differential evidence for the
-    /// walk as a whole is `tests/walk.rs`, against the `--robot` oracle.
-    #[test]
-    fn a_variable_length_integer_is_seven_bits_a_byte_and_must_be_minimal() {
-        let mut p = 0;
-        assert_eq!(vli(&[0x00], &mut p, 0).unwrap(), 0);
-        assert_eq!(p, 1);
-
-        let mut p = 0;
-        assert_eq!(vli(&[0x7f], &mut p, 0).unwrap(), 127);
-
-        let mut p = 0;
-        assert_eq!(vli(&[0x80, 0x01], &mut p, 0).unwrap(), 128);
-        assert_eq!(p, 2);
-
-        let mut p = 0;
-        assert_eq!(vli(&[0xff, 0xff, 0xff, 0xff, 0x07], &mut p, 0).unwrap(), (1u64 << 31) - 1);
-
-        // Non-minimal: a continuation byte followed by a terminating zero.
-        let mut p = 0;
-        assert!(vli(&[0x80, 0x00], &mut p, 0).is_err());
-        // Ten bytes is one too many.
-        let mut p = 0;
-        assert!(vli(&[0x80; 10], &mut p, 0).is_err());
-        // Ran out of buffer.
-        let mut p = 0;
-        assert!(vli(&[0x80], &mut p, 0).is_err());
     }
 
     #[test]

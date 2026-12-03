@@ -95,7 +95,7 @@ The `.xz` addressing layer moves into the workspace
 - [x] **48.3** The move: four flat crates, the registers' entries and every retagged comment and marker in one change; `vendor/` gone; the unsafe-free build linted and its suite run by the round's `tested` check ([notes](../design/roadmap-P48.3-the-move-notes.md))
 - [x] **48.4** The external framing retired from the prose, `initial.md` imported frozen, the READMEs ([notes](../design/roadmap-P48.4-external-framing-notes.md))
 - [x] **48.5** The figures ported into `measure.py`: `xzseek-backend`, `xzseek-checks` and `xzseek-decoder-reuse` declared untaken, `bench` their instrument, each leg its own image build ([notes](../design/roadmap-P48.5-figures-ported-notes.md))
-- [ ] **48.7** `pgdt-xz-seek`'s modules one-way: a seams round designs its tree and cuts the thirteen-module cycle out of `OWED`; runs before 48.6
+- [x] **48.7** `pgdt-xz-seek`'s modules one-way: the tree designed and cut, `OWED` empty; runs before 48.6 ([notes](../design/roadmap-P48.7-xz-seek-modules-one-way-notes.md))
 - [ ] **48.6** The figures taken
 
 ## Not started
@@ -130,3 +130,13 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`pgdt-xz-seek`'s module tree, as 48.7 drew it unattended.** It replaces fifteen flat modules, as the archive
+  left them, with five seams, each a call: the `Backend` choice apart from the payload seam (`backend.rs`,
+  `backend/seam.rs`); a new `format.rs` for the sizes, `le32`, `vli`, `push_vli` and `inconsistent` the walk, the
+  header and the table share; `Check` (from `table.rs`) and `Verify` (from `reader.rs`) beside the algorithms in
+  `check.rs`; and the table made a tree, `table/walk.rs` holding the walk with `SeekTable::from_source` and
+  `table/footprint.rs` the four footprint methods. Each puts one concept in one module and has a child read only its
+  parent ([notes](../design/roadmap-P48.7-xz-seek-modules-one-way-notes.md)). Reconsidering draws another tree — the
+  walk top-level with `from_source` outside `SeekTable`'s tree, or the footprint in `layout.rs`, the placements the
+  notes weigh — and is cheapest before 48.6, whose figures all depend on the crate's source.

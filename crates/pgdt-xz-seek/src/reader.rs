@@ -51,13 +51,14 @@
 use std::sync::Arc;
 
 use crate::backend::{self, Backend};
+use crate::check::{Check, Verify};
 use crate::decode::{BlockDecode, DEFAULT_MEMLIMIT};
 use crate::error::{Error, Result};
 use crate::layout::Layout;
 use crate::plan::{Bulk, RangePlan};
 use crate::range::RangeRead;
 use crate::source::CompressedSource;
-use crate::table::{Check, SeekTable};
+use crate::table::SeekTable;
 use crate::task::BlockTask;
 
 /// The discard buffer, in bytes.
@@ -75,34 +76,6 @@ use crate::task::BlockTask;
 /// positioned read pays that once per read, which is a shape the exhaustive
 /// sweep has half a million of.
 const DISCARD_CHUNK: usize = 256 << 10;
-
-/// How much verification a reader does.
-///
-/// [`Verify::Full`] is the default. The two weaker states exist so that the
-/// default can stay strict instead of being softened: `Streaming` is the
-/// seek-away escape's off switch, and `Off` is verification defeated, which
-/// only an explicit call does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Verify {
-    /// Checks are computed, and a partly-decoded block is decoded to its end
-    /// before the reader seeks away from it, so that every block the reader
-    /// read from and moved on from has been verified. Dropping the reader
-    /// mid-block is not a seek and runs no escape: there is no `Drop` impl, and
-    /// declining by dropping is the same lever [`crate::BlockRead`] gives.
-    ///
-    /// A stream declaring a check id nothing implements is refused here, with
-    /// [`Error::UnsupportedCheck`], before any of its blocks is decoded.
-    #[default]
-    Full,
-    /// Checks are computed and compared for a block the reader decodes to its
-    /// end, and dropped for one it abandons part-way.
-    ///
-    /// A stream declaring an unimplemented check id decodes unverified, which
-    /// is what `xz` does.
-    Streaming,
-    /// No checks are computed.
-    Off,
-}
 
 /// How to open a [`Reader`].
 ///
