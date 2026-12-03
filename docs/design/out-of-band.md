@@ -74,7 +74,7 @@ table as a work queue.
 
 | Item | Date | What changed | Blocks | Why |
 |---|---|---|---|---|
-| M338 | | `xz-seek`'s three pure refusals unit-tested in `cli.rs` (`--index` with a range, `--index --seektable none`, `max` as `START`); `grammar.rs`'s module doc names its `max` and `--index` cases as wiring, not a differential | | [2026-12-03](../status/history/2026-12-03.md), "Decisions reviewed: the P48 wrap's repoint findings" |
+| M338 | 2026-12-03 | `xz-seek`'s three pure refusals unit-tested in `cli.rs` (`--index` with a range, `--index --seektable none`, `max` as `START`); `grammar.rs`'s module doc names its `max` and `--index` cases as wiring, not a differential | | [2026-12-03](../status/history/2026-12-03.md), "M338: `xz-seek`'s pure refusals unit-tested" |
 | M339 | | The sweep names its check implementation beside its backends, on stderr before the first fixture and in the report's last line; D271's list says so | | [2026-12-03](../status/history/2026-12-03.md), "Decisions reviewed: the P48 wrap's repoint findings" |
 | M340 | | `unsafe_free.py` audits the crates under a `[build-dependencies]` header and looks for registry sources under the release image's `CARGO_HOME` before the host's; its docstrings and `StructuralTest`'s say so | | [2026-12-03](../status/history/2026-12-03.md), "Decisions reviewed: the P48 wrap's repoint findings" |
 | M341 | | `_fmt_bytes` prints `MiB` and `KiB` for the mebibytes and kibibytes it computes; every figure it feeds re-rendered with `measure.py --render`; `_fmt_budget`'s docstring drops its defence of `MB` | | [2026-12-03](../status/history/2026-12-03.md), "Decisions reviewed: the P48 wrap's repoint findings" |

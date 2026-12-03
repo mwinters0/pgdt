@@ -361,4 +361,40 @@ mod tests {
         let cli = Cli { start: None, ..cli };
         assert!(cli.validate().is_err());
     }
+
+    /// A command line `clap` accepts, before `validate` has looked at it.
+    fn parse_whole(args: &[&str]) -> Cli {
+        use clap::Parser;
+        Cli::parse_from(std::iter::once("xz-seek").chain(args.iter().copied()))
+    }
+
+    /// `--index` refuses a range, `START` alone or with `STOP`, rather than
+    /// ignoring it.
+    #[test]
+    fn index_with_a_range_is_refused() {
+        assert_eq!(parse_whole(&["f.xz", "--index"]).validate(), Ok(()));
+        for range in [&["0"][..], &["0", "100"]] {
+            let mut args = vec!["f.xz", "--index"];
+            args.extend_from_slice(range);
+            let refusal = parse_whole(&args).validate().unwrap_err();
+            assert!(refusal.contains("no range"), "{range:?}: {refusal}");
+        }
+    }
+
+    /// `--index --seektable none` leaves `--index` nothing to write.
+    #[test]
+    fn index_with_seektable_none_is_refused() {
+        assert_eq!(parse_whole(&["f.xz", "--index", "--seektable", "t.json"]).validate(), Ok(()));
+        let refusal =
+            parse_whole(&["f.xz", "--index", "--seektable", "none"]).validate().unwrap_err();
+        assert!(refusal.contains("--seektable none"), "{refusal}");
+    }
+
+    /// `max` is no `START`, while `STOP` reads it as end of file.
+    #[test]
+    fn max_is_refused_as_start() {
+        assert!(parse_start("max").is_err());
+        assert_eq!(parse_start("0"), Ok(0));
+        assert_eq!(parse_stop("max"), Ok(0));
+    }
 }

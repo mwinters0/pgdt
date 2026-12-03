@@ -16,6 +16,10 @@
 //! an exit value or the wording of an error (`docs/design/decisions.md`,
 //! "D264": what only a process boundary shows is asserted here, not in
 //! `src/`).
+//!
+//! The `max` and `--index` cases are no differential, `xz` having neither:
+//! they are wiring, asserting that the binary refuses what `src/cli.rs`'s
+//! unit tests pin `parse_start` and `Cli::validate` to refuse.
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
