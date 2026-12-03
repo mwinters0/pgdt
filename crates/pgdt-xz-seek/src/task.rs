@@ -578,7 +578,6 @@ mod tests {
     use super::*;
     use crate::backend::COMPILED;
     use crate::decode::DEFAULT_MEMLIMIT;
-    use crate::table::SeekTable;
 
     /// A task carries itself to a worker thread, and does so owning nothing.
     ///
@@ -612,7 +611,7 @@ mod tests {
     fn handle_on(name: &str, backend: Backend) -> (Vec<u8>, BlockTask) {
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
         let bytes = std::fs::read(dir.join(name)).expect("the fixture reads");
-        let table = SeekTable::from_source(&bytes.as_slice()).expect("the fixture walks");
+        let table = crate::walk(&bytes.as_slice()).expect("the fixture walks");
         let task = BlockTask::new(
             table.blocks[0],
             table.streams[0].check,
@@ -726,7 +725,7 @@ mod tests {
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
         let path = dir.join("many-blocks.xz");
         let source = std::fs::File::open(&path).expect("the fixture opens");
-        let table = SeekTable::from_source(&source).expect("the fixture walks");
+        let table = crate::walk(&source).expect("the fixture walks");
 
         let mut padded = 0usize;
         for (i, block) in table.blocks.iter().enumerate() {
@@ -780,7 +779,7 @@ mod tests {
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
         let path = dir.join("one-block.xz");
         let bytes = std::fs::read(&path).expect("the fixture reads");
-        let table = SeekTable::from_source(&bytes.as_slice()).expect("the fixture walks");
+        let table = crate::walk(&bytes.as_slice()).expect("the fixture walks");
         let block = table.blocks[0];
         let task = BlockTask::new(block, Check::Crc64, Verify::Full, DEFAULT_MEMLIMIT, COMPILED[0]);
 

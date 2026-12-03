@@ -1380,7 +1380,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
     // Where the block's check sits is `pgdt_xz_seek`'s to say, `pgdt_io::SeekTable`
     // giving only plaintext ranges.
     let file = std::fs::File::open(compressed.path()).unwrap();
-    let walked = pgdt_xz_seek::SeekTable::from_source(&file).unwrap();
+    let walked = pgdt_xz_seek::walk(&file).unwrap();
     let block = &walked.blocks[0];
     let at = usize::try_from(block.compressed_offset + block.total_size() - 1).unwrap();
     let mut bytes = std::fs::read(compressed.path()).unwrap();

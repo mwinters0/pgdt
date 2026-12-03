@@ -35,7 +35,7 @@ use std::fs::File;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
-use pgdt_xz_seek::{Backend, Builder, Bulk, CompressedSource, Error, Reader, SeekTable};
+use pgdt_xz_seek::{Backend, Builder, Bulk, CompressedSource, Error, Reader};
 
 use common::{expected, fixture};
 
@@ -234,7 +234,7 @@ fn the_literal_pipeline_agrees_with_the_oracle_over_those_ranges() {
 #[test]
 fn every_range_covers_the_blocks_it_was_chosen_to_cover() {
     let path = fixture("bulk-blocks.xz");
-    let table = SeekTable::from_source(&File::open(&path).expect("the fixture opens"))
+    let table = pgdt_xz_seek::walk(&File::open(&path).expect("the fixture opens"))
         .expect("the fixture walks");
     assert_eq!(table.block_count(), pgdt_xz_seek_fixtures::BULK_BLOCKS_COUNT);
     assert_eq!(table.max_block_uncompressed(), BLOCK);
@@ -316,7 +316,7 @@ fn a_plans_decoder_is_the_dictionary_of_the_streams_its_range_touches() {
 ///
 /// The test above is the `Some` path. The `None` path is worth about 3× in worker
 /// count and is pinned elsewhere only by the hand-built `dict_table` unit test in
-/// `src/table/footprint.rs`, never against a table the walk produced — so what this buys is
+/// `src/plan.rs`, never against a table the walk produced — so what this buys is
 /// the half that crosses the walk, the `Option` and `max_dict_over`.
 /// `corrupt-block-header.xz` is the corpus's only file with a `None`, and its
 /// base is `mixed-dict-blocks.xz`, whose *second* block really does declare

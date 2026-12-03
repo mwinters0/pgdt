@@ -716,7 +716,7 @@ mod tests {
 
     fn walked(path: &Path) -> (File, SeekTable) {
         let source = File::open(path).expect("the fixture opens");
-        let table = SeekTable::from_source(&source).expect("the fixture walks");
+        let table = crate::walk(&source).expect("the fixture walks");
         (source, table)
     }
 
@@ -1267,7 +1267,7 @@ mod tests {
         for name in ["check-crc32.xz", "check-crc64.xz", "check-sha256.xz"] {
             let good = std::fs::read(dir.join(name)).expect("the fixture reads");
             let whole: &[u8] = &good;
-            let table = SeekTable::from_source(&whole).expect("the fixture walks");
+            let table = crate::walk(&whole).expect("the fixture walks");
             let block = table.blocks[1];
             let check = table.streams[0].check;
             assert!(check.size() > 0);
@@ -1363,7 +1363,7 @@ mod tests {
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
         let bytes = std::fs::read(dir.join("many-blocks.xz")).expect("the fixture reads");
         let whole: &[u8] = &bytes;
-        let table = SeekTable::from_source(&whole).expect("the fixture walks");
+        let table = crate::walk(&whole).expect("the fixture walks");
         let block = table.blocks[2];
         let check = table.streams[0].check;
 

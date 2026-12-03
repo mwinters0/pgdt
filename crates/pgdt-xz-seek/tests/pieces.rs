@@ -250,7 +250,7 @@ fn a_task_out_of_a_persisted_table_decodes_from_the_window_alone() {
     let path = fixture("mixed-checks.xz");
     let bytes = std::fs::read(&path).expect("the fixture reads");
     let plaintext = pgdt_xz_seek_harness::oracle::plaintext_for(&path).expect("the oracle decodes");
-    let table = pgdt_xz_seek::SeekTable::from_source(&bytes.as_slice()).expect("the fixture walks");
+    let table = pgdt_xz_seek::walk(&bytes.as_slice()).expect("the fixture walks");
 
     for backend in compiled_backends() {
         // The reader's own source is an empty slice of the right length: it

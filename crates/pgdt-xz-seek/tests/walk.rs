@@ -57,7 +57,7 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn walked(name: &str) -> Result<SeekTable, Error> {
-    SeekTable::from_source(&File::open(fixture(name)).expect("the fixture opens"))
+    pgdt_xz_seek::walk(&File::open(fixture(name)).expect("the fixture opens"))
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn a_slice_source_and_a_file_source_walk_identically() {
         let bytes = std::fs::read(fixture(name)).expect("the fixture reads");
         let slice: &[u8] = &bytes;
         assert_eq!(
-            SeekTable::from_source(&slice).unwrap_or_else(|e| panic!("{name}: {e}")),
+            pgdt_xz_seek::walk(&slice).unwrap_or_else(|e| panic!("{name}: {e}")),
             walked(name).unwrap_or_else(|e| panic!("{name}: {e}")),
             "{name}"
         );
@@ -116,7 +116,7 @@ fn a_window_over_the_whole_file_walks_identically() {
         let bytes = std::fs::read(fixture(name)).expect("the fixture reads");
         let window = Window::new(0, bytes.len() as u64, bytes);
         assert_eq!(
-            SeekTable::from_source(&window).unwrap_or_else(|e| panic!("{name}: {e}")),
+            pgdt_xz_seek::walk(&window).unwrap_or_else(|e| panic!("{name}: {e}")),
             walked(name).unwrap_or_else(|e| panic!("{name}: {e}")),
             "{name}"
         );
@@ -136,7 +136,7 @@ fn a_walk_over_a_window_that_is_missing_the_bytes_is_an_io_error() {
     let bytes = std::fs::read(fixture("many-streams.xz")).expect("the fixture reads");
     let size = bytes.len() as u64;
     let tail = Window::new(size - 4096, size, bytes[bytes.len() - 4096..].to_vec());
-    match SeekTable::from_source(&tail) {
+    match pgdt_xz_seek::walk(&tail) {
         Err(Error::Io { compressed_offset, source }) => {
             assert_eq!(compressed_offset, 0, "the walk reads the magic first");
             assert!(source.to_string().contains("outside the window"), "{source}");
@@ -209,17 +209,17 @@ fn each_damaged_fixture_lands_on_the_variant_its_recipe_aimed_at() {
 #[test]
 fn not_xz_is_decided_before_anything_else_is_read() {
     let empty: &[u8] = b"";
-    assert!(matches!(SeekTable::from_source(&empty), Err(Error::NotXz { compressed_offset: 0 })));
+    assert!(matches!(pgdt_xz_seek::walk(&empty), Err(Error::NotXz { compressed_offset: 0 })));
 
     // Magic and nothing after it: the file claims to be xz, so its failure is a
     // truncation and never `NotXz`.
     let stub: &[u8] = &[0xfd, b'7', b'z', b'X', b'Z', 0x00];
-    assert!(matches!(SeekTable::from_source(&stub), Err(Error::Truncated { .. })));
+    assert!(matches!(pgdt_xz_seek::walk(&stub), Err(Error::Truncated { .. })));
 
     // Twelve bytes of good magic is a size a multiple of four, so this one gets
     // past the size check and dies at the missing footer instead.
     let short: &[u8] = &[0xfd, b'7', b'z', b'X', b'Z', 0x00, 0, 0, 0, 0, 0, 0];
-    assert!(matches!(SeekTable::from_source(&short), Err(Error::Truncated { .. })));
+    assert!(matches!(pgdt_xz_seek::walk(&short), Err(Error::Truncated { .. })));
 }
 
 /// The dictionary is **per stream**, and it is the *first* block's.
@@ -342,7 +342,7 @@ impl CompressedSource for Counting {
 /// past it — together, what bounds a single read.
 ///
 /// The walk fetches each stream's first block header in the same read as the
-/// stream header (`src/table/walk.rs`, "The first block's header rides on the stream
+/// stream header (`src/walk.rs`, "The first block's header rides on the stream
 /// header's read"), so a read is the window plus at most one block header.
 const WINDOW: u64 = 4096;
 const BLOCK_HEADER_MAX: u64 = 1024;
@@ -372,7 +372,7 @@ fn concatenated(copies: usize) -> Vec<u8> {
 fn the_walk_makes_at_most_one_read_a_stream_plus_one_for_the_tail() {
     for name in LISTABLE {
         let src = Counting::over(std::fs::read(fixture(name)).expect("the fixture reads"));
-        let t = SeekTable::from_source(&src).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let t = pgdt_xz_seek::walk(&src).unwrap_or_else(|e| panic!("{name}: {e}"));
         // The magic read is the one every reader makes before the walk starts.
         let reads = src.walk_reads();
         assert!(
@@ -385,7 +385,7 @@ fn the_walk_makes_at_most_one_read_a_stream_plus_one_for_the_tail() {
     // On a file whose streams are far larger than the window, the bound is tight
     // and the naive walk would have made twice as many.
     let src = Counting::over(std::fs::read(fixture("many-streams.xz")).expect("the fixture reads"));
-    let t = SeekTable::from_source(&src).unwrap();
+    let t = pgdt_xz_seek::walk(&src).unwrap();
     assert_eq!(t.stream_count(), 3);
     assert_eq!(src.walk_reads(), 4);
 }
@@ -404,7 +404,7 @@ fn the_read_count_is_one_a_stream_at_two_orders_more_streams() {
         let bytes = concatenated(copies);
         let file_size = bytes.len() as u64;
         let src = Counting::over(bytes);
-        let t = SeekTable::from_source(&src).expect("concatenated streams walk");
+        let t = pgdt_xz_seek::walk(&src).expect("concatenated streams walk");
 
         assert_eq!(t.stream_count(), copies);
         assert_eq!(t.block_count(), 4 * copies);

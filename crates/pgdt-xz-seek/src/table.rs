@@ -6,18 +6,13 @@
 //! `docs/design/decisions.md`, "D220". Its cost is 32 bytes a block, which is
 //! `KD208`.
 //!
-//! Beneath it, each in a module of its own over the same value: `walk`, the
-//! backward footer walk that builds a table out of a file's own indexes, and
-//! `footprint`, what a decode of the file holds, priced from the table.
+//! It has two producers, neither of them here: the backward footer walk
+//! (`walk`), which builds one out of a file's own indexes, and a caller's own
+//! persisted copy. What a decode of the file holds, priced off it, is `plan`'s.
 
 use core::ops::Range;
 
 use crate::check::Check;
-
-mod footprint;
-mod walk;
-
-pub use walk::{Request, Step, Walk};
 
 /// One `.xz` stream in the file.
 ///

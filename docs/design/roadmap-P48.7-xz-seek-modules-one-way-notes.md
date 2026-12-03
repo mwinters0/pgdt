@@ -18,17 +18,17 @@ Five upward references made the cycle, each one concept sitting below or beside 
   `inconsistent`.
 - **`check` read `table`** for the `Check` id, and `decode`, `task` and `layout` read `reader` for `Verify`. Both
   moved to `check.rs`, which is now the integrity check whole: its id, what a reader verifies, the algorithms.
-- **`table` read `walk`** (`SeekTable::from_source`) **and `decode`** (`INPUT_CHUNK`, for the footprint). The table
-  became a tree: `table/walk.rs` is the walk with `from_source` beside it, `table/footprint.rs` the four footprint
-  methods (`max_dict_over`, `decode_footprint`, `decoder_bytes`, `input_chunk`) and their tests; each child reads the
-  parent, never the reverse.
+- **`table` read `walk`** (`SeekTable::from_source`) **and `decode`** (`INPUT_CHUNK`, for the footprint). Neither is
+  the table's (M337): the walk stays a top-level module beside it, the table having two producers, and its
+  synchronous driver is the public `walk` in place of `from_source`; the four footprint terms (`max_dict_over`,
+  `decode_footprint`, `decoder_bytes`, `input_chunk`) are `plan.rs`'s functions over `&SeekTable`, with their tests,
+  `Layout` and `RangePlan` their only callers. `table` is flat, below everything that walks or decodes.
 
 ```moves
 pgdt-xz-seek::backend -> pgdt-xz-seek::backend::seam
 pgdt-xz-seek::backend::Backend -> pgdt-xz-seek::backend
 pgdt-xz-seek::backend::DEFAULT -> pgdt-xz-seek::backend
 pgdt-xz-seek::backend::COMPILED -> pgdt-xz-seek::backend
-pgdt-xz-seek::walk -> pgdt-xz-seek::table::walk
 pgdt-xz-seek::walk::STREAM_HEADER_SIZE -> pgdt-xz-seek::format
 pgdt-xz-seek::walk::STREAM_FOOTER_SIZE -> pgdt-xz-seek::format
 pgdt-xz-seek::walk::INDEX_SIZE_MIN -> pgdt-xz-seek::format
@@ -40,17 +40,18 @@ pgdt-xz-seek::walk::vli -> pgdt-xz-seek::format
 pgdt-xz-seek::walk::inconsistent -> pgdt-xz-seek::format
 pgdt-xz-seek::block::push_vli -> pgdt-xz-seek::format
 pgdt-xz-seek::table::Check -> pgdt-xz-seek::check
-pgdt-xz-seek::table::SeekTable::from_source -> pgdt-xz-seek::table::walk
-pgdt-xz-seek::table::SeekTable::max_dict_over -> pgdt-xz-seek::table::footprint
-pgdt-xz-seek::table::SeekTable::decode_footprint -> pgdt-xz-seek::table::footprint
-pgdt-xz-seek::table::SeekTable::decoder_bytes -> pgdt-xz-seek::table::footprint
-pgdt-xz-seek::table::SeekTable::input_chunk -> pgdt-xz-seek::table::footprint
+pgdt-xz-seek::table::SeekTable::from_source -> pgdt-xz-seek::walk
+pgdt-xz-seek::table::SeekTable::max_dict_over -> pgdt-xz-seek::plan
+pgdt-xz-seek::table::SeekTable::decode_footprint -> pgdt-xz-seek::plan
+pgdt-xz-seek::table::SeekTable::decoder_bytes -> pgdt-xz-seek::plan
+pgdt-xz-seek::table::SeekTable::input_chunk -> pgdt-xz-seek::plan
 pgdt-xz-seek::reader::Verify -> pgdt-xz-seek::check
 ```
 
 `module_graph.py --design` projected these onto the tree before the cut and reported no cycle in the crate; the index
-rebuilt after it agrees (one cycle in the workspace, `pgdt-io`'s accepted one). The public paths are unchanged: `lib.rs`
-re-exports `Check` and `Verify` from `check`, and `Request`, `Step` and `Walk` from `table`.
+rebuilt after it agrees (one cycle in the workspace, `pgdt-io`'s accepted one). The public paths are unchanged but one: `lib.rs`
+re-exports `Check` and `Verify` from `check`, and `Request`, `Step`, `Walk` and `walk` from `walk`, the last in place
+of `SeekTable::from_source`.
 
 ## What 48.6 inherits
 
@@ -63,12 +64,12 @@ re-exports `Check` and `Verify` from `check`, and `Request`, `Step` and `Walk` f
 
 - **No crate question.** The tree splits by concept inside one leaf; nothing points at a second crate, the whole
   crate still changing together and depending on no member.
-- **The parent's doc links into its children stay code spans** (`walk`, `footprint`, `seam`): a link from a parent to
-  a child that reads it runs against the edges, which `--docs` would list.
-- **`table/footprint.rs` and `table/walk.rs` sit under `table` though both read modules above it** (`decode`,
-  `block`): a child's edges are its own node's, so the parent stays low. Placing them top-level would split
-  `SeekTable`'s impls across sibling files, which the `seams` skill allows only by role inside the type's own tree.
-- **The footprint is not `Layout`'s**, though `Layout` is its one caller and its doc names "what a decode holds":
-  `RangePlan` reads `max_dict_over` too, and `layout` reads `plan`, so the range form would stay behind in `table` or
-  move to `plan`, the one derivation in two files.
+- **The parent's doc links into its children stay code spans** (`seam`): a link from a parent to a child that reads
+  it runs against the edges, which `--docs` would list.
+- **The walk is not the table's child**, though it builds one: the table is a plain value with two producers (D220),
+  and `pgdt-io` drives `Walk` without it. Keeping `from_source` beside a top-level walk would split `SeekTable`'s
+  impls across siblings, which the `seams` skill allows only by role inside the type's own tree, so it went.
+- **The footprint is neither `Layout`'s nor `decode`'s**, though `Layout` is a caller and `decode` owns `INPUT_CHUNK`:
+  `RangePlan` reads `max_dict_over` too, and `layout` reads `plan`, so under `layout` the range form would be read
+  upward; `decode` decodes and does not price.
 - **`INPUT_CHUNK` stays `decode`'s**: it is the decode's read size, which the footprint charges, not a table fact.

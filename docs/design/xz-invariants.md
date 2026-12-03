@@ -536,7 +536,7 @@ concatenation may differ with no flag at all; the decoder reads every block's ow
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D223" and "D240" — the footprint's dictionary term is each stream's first
 block's, exact only where this holds, KD214 the case where it does not; `first_block_dict_size`;
-`SeekTable::max_dict_over`; `render_human`, which keeps `-M` in its sentence because the published footprint can
+`plan::max_dict_over`; `render_human`, which keeps `-M` in its sentence because the published footprint can
 understate and the limit cannot; `build_into`, whose `mixed-dict-streams.xz` and `mixed-dict-blocks.xz` (64 KiB, then
 1 MiB) are the format's two axes; `the_bound_understates_a_stream_that_raises_its_dictionary_mid_stream`.
 **Re-verify:** the `sed`s of the cited lines under `$X/src`, then `head -c 6M /dev/urandom | base64 > i23.txt; xz -T1
@@ -568,7 +568,7 @@ this crate's own buffers, not a stream decoder, not resident memory.
 
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D240" — the third term of `decode_footprint()`, a property of the backend and
-not of the file; `decoder_state_bytes`, where the two figures are written; `SeekTable::decoder_bytes`;
+not of the file; `decoder_state_bytes`, where the two figures are written; `plan::decoder_bytes`;
 `the_published_footprint_bounds_a_live_decode_and_is_not_fiction`, holding `measured <= published <= 2 × measured`.
 **Re-verify:** diff `lz/`, `lzma/` and `simple/` between the system and vendored tags first, the C half
 linking the system `liblzma`; then the two programs below, expecting

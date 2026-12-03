@@ -157,7 +157,7 @@ impl Run {
 
 /// Drive every affordable policy over `source` and write the two tables.
 ///
-/// The reference is [`SeekTable::from_source`] — the shipped synchronous driver,
+/// The reference is [`pgdt_xz_seek::walk()`] — the shipped synchronous driver,
 /// which is the straddling policy with the machine's own lookahead hint. Its own
 /// failure is a reference too: a damaged file must fail the same way under every
 /// policy.
@@ -169,7 +169,7 @@ fn report<S: CompressedSource>(out: &mut String, name: &str, source: &S, scope: 
             return false;
         }
     };
-    let reference = SeekTable::from_source(source);
+    let reference = pgdt_xz_seek::walk(source);
 
     let mut runs = Vec::new();
     if scope == Scope::Every {

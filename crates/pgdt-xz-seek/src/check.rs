@@ -30,7 +30,7 @@
 //! that `crc32fast` is *absent* from the unsafe-free build's graph, and the
 //! four structural CRC32s — the stream header's, each block header's, the
 //! index's and the footer's — are as much a use of that crate as the block
-//! check is. `table/walk.rs`, `block.rs` and `backend/seam.rs` all call it.
+//! check is. `walk.rs`, `block.rs` and `backend/seam.rs` all call it.
 //!
 //! # How the value is stored
 //!

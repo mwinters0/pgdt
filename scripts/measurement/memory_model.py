@@ -36,7 +36,7 @@ LIBRARY_CHUNK_BYTES = 1 << 20
 #: dictionary (`INPUTS["control_xz"]`).
 #:
 #: **The chunk term is a constant across every registered input, not a
-#: coincidence of one of them.** `SeekTable::input_chunk()` is the largest
+#: coincidence of one of them.** `Layout::input_chunk_bytes()` is the largest
 #: block's *compressed* extent **capped at `pgdt_xz_seek`'s 1 MiB `INPUT_CHUNK`**, and
 #: both compressed inputs here compress a block to far more than that — 4.6 MB
 #: at 24 MiB blocks, 24.5 MB at 128 MiB — so both saturate the cap. A file whose

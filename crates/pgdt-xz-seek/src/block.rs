@@ -37,7 +37,7 @@
 //! one its filter defines, an LZMA2 dictionary code the format does not assign,
 //! and a declared size that contradicts the index.
 //!
-//! That list follows `src/table/walk.rs`, "What a failure is called", and for its
+//! That list follows `src/walk.rs`, "What a failure is called", and for its
 //! reason: a caller acts on all of them identically — this file's structure
 //! disagrees with itself — and each carries the offset that says which it was.
 //!
@@ -398,7 +398,6 @@ fn properties(id: u64, props: &[u8], at: u64) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::SeekTable;
 
     /// The index entry a header is parsed against, with the sizes a test needs.
     fn entry(unpadded_size: u64, uncompressed_size: u64) -> BlockEntry {
@@ -697,8 +696,8 @@ mod tests {
             .filter(|f| f.intact || f.name.starts_with("corrupt-payload-"))
         {
             let source = std::fs::File::open(dir.join(f.name)).expect("the fixture opens");
-            let table = SeekTable::from_source(&source)
-                .unwrap_or_else(|e| panic!("{}: the walk: {e}", f.name));
+            let table =
+                crate::walk(&source).unwrap_or_else(|e| panic!("{}: the walk: {e}", f.name));
             files += 1;
 
             for (i, block) in table.blocks.iter().enumerate() {
@@ -871,8 +870,8 @@ mod tests {
         for f in pgdt_xz_seek_fixtures::FIXTURES.iter().filter(|f| f.intact) {
             let path = dir.join(f.name);
             let source = std::fs::File::open(&path).expect("the fixture opens");
-            let table = SeekTable::from_source(&source)
-                .unwrap_or_else(|e| panic!("{}: the walk: {e}", f.name));
+            let table =
+                crate::walk(&source).unwrap_or_else(|e| panic!("{}: the walk: {e}", f.name));
             let columns = pgdt_xz_seek_harness::oracle::block_headers_for(&path)
                 .unwrap_or_else(|e| panic!("{}: the oracle: {e}", f.name));
             assert_eq!(columns.len(), table.blocks.len(), "{}", f.name);
@@ -919,7 +918,7 @@ mod tests {
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
         let first = |name: &str| {
             let source = std::fs::File::open(dir.join(name)).expect("the fixture opens");
-            let table = SeekTable::from_source(&source).expect("the fixture walks");
+            let table = crate::walk(&source).expect("the fixture walks");
             let block = table.blocks[0];
             let check = table.streams[0].check;
             read_header(&source, &block, check).expect("the header parses")

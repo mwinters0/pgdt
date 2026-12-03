@@ -1,7 +1,7 @@
 //! The footer walk's **logical** request sequence, and a speculating cache
 //! written against it.
 //!
-//! The walk asks `src/table/walk.rs`'s `Backfill` for ranges and `Backfill` turns
+//! The walk asks `src/walk.rs`'s `Backfill` for ranges and `Backfill` turns
 //! those into source reads, coalescing four of them into one 4 KiB read per
 //! stream. A caller driving the walk over a transport of its own answers the
 //! *logical* ranges, not the coalesced ones, so that sequence — not the read
@@ -482,7 +482,7 @@ mod tests {
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
         let file = File::open(dir.join(name)).expect("the fixture opens");
         let recording = Recording::new(file);
-        let table = SeekTable::from_source(&recording).expect("the fixture walks");
+        let table = pgdt_xz_seek::walk(&recording).expect("the fixture walks");
         (table, recording.into_reads())
     }
 
@@ -525,7 +525,7 @@ mod tests {
         let bytes = one.repeat(copies);
         let source: &[u8] = &bytes;
         let recording = Recording::new(source);
-        let table = SeekTable::from_source(&recording).expect("concatenated streams walk");
+        let table = pgdt_xz_seek::walk(&recording).expect("concatenated streams walk");
         let reqs = requests(&table);
         verify(&table, &reqs, &recording.into_reads()).expect("the derivation holds");
         assert_eq!(table.stream_count(), copies);

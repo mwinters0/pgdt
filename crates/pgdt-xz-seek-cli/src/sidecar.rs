@@ -285,7 +285,7 @@ mod tests {
     fn walked(name: &str) -> SeekTable {
         let path = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds").join(name);
         let file = std::fs::File::open(&path).expect("the fixture opens");
-        SeekTable::from_source(&file).expect("the fixture walks")
+        pgdt_xz_seek::walk(&file).expect("the fixture walks")
     }
 
     /// Does a persisted table read back as the walk that made it? Over

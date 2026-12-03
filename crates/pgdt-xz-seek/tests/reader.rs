@@ -31,7 +31,7 @@
 use std::fs::File;
 use std::sync::Arc;
 
-use pgdt_xz_seek::{Builder, SeekTable, Verify, Window};
+use pgdt_xz_seek::{Builder, Verify, Window};
 
 mod common;
 use common::{check_pair, compiled_backends, expected, fixture, intact, pairs, reader, reader_on};
@@ -50,7 +50,7 @@ fn every_structured_pair_returns_the_bytes_xz_produces() {
         let path = fixture(name);
         let plaintext = pgdt_xz_seek_harness::oracle::plaintext_for(&path)
             .unwrap_or_else(|e| panic!("{name}: the oracle: {e}"));
-        let table = SeekTable::from_source(&File::open(&path).expect("the fixture opens"))
+        let table = pgdt_xz_seek::walk(&File::open(&path).expect("the fixture opens"))
             .expect("the fixture walks");
         assert_eq!(plaintext.len() as u64, table.uncompressed_size(), "{name}");
 
@@ -116,7 +116,7 @@ fn n_readers_over_one_source_agree_with_one() {
         let path = fixture(name);
         let plaintext = pgdt_xz_seek_harness::oracle::plaintext_for(&path).expect("xz -dc");
         let file = File::open(&path).expect("the fixture opens");
-        let table = SeekTable::from_source(&file).expect("the fixture walks");
+        let table = pgdt_xz_seek::walk(&file).expect("the fixture walks");
 
         // Two readers over one borrowed file, and one over an `Arc` of another.
         let mut a = pgdt_xz_seek::Reader::new(&file).expect("&File is a source");
@@ -161,7 +161,7 @@ fn a_reader_over_a_whole_file_window_agrees_with_one_over_the_file() {
         let path = fixture(name);
         let plaintext = pgdt_xz_seek_harness::oracle::plaintext_for(&path).expect("xz -dc");
         let bytes = std::fs::read(&path).expect("the fixture reads");
-        let table = SeekTable::from_source(&File::open(&path).expect("the fixture opens"))
+        let table = pgdt_xz_seek::walk(&File::open(&path).expect("the fixture opens"))
             .expect("the fixture walks");
 
         let window = Window::new(0, bytes.len() as u64, bytes);
@@ -186,7 +186,7 @@ fn past_the_end_is_zero_bytes_and_not_an_error() {
     for name in ["one-block.xz", "many-blocks.xz", "empty-stream.xz"] {
         let path = fixture(name);
         let mut r = reader(&path);
-        let size = SeekTable::from_source(&File::open(&path).unwrap()).unwrap().uncompressed_size();
+        let size = pgdt_xz_seek::walk(&File::open(&path).unwrap()).unwrap().uncompressed_size();
         let mut buf = [0u8; 64];
         assert_eq!(r.read_at(size, &mut buf).unwrap(), 0, "{name}");
         assert_eq!(r.read_at(size + 1_000_000, &mut buf).unwrap(), 0, "{name}");
@@ -205,7 +205,7 @@ fn the_verification_states_agree_on_the_bytes() {
         for name in ["many-blocks.xz", "check-sha256.xz", "check-none.xz"] {
             let path = fixture(name);
             let plaintext = pgdt_xz_seek_harness::oracle::plaintext_for(&path).expect("xz -dc");
-            let table = SeekTable::from_source(&File::open(&path).unwrap()).unwrap();
+            let table = pgdt_xz_seek::walk(&File::open(&path).unwrap()).unwrap();
             for verify in [Verify::Full, Verify::Streaming, Verify::Off] {
                 let mut r = Builder::new()
                     .verify(verify)
@@ -296,7 +296,7 @@ fn the_seek_away_escape_is_what_separates_full_from_streaming() {
     let path = fixture("check-crc64.xz");
     let good = std::fs::read(&path).expect("the fixture reads");
     let whole: &[u8] = &good;
-    let table = SeekTable::from_source(&whole).expect("the fixture walks");
+    let table = pgdt_xz_seek::walk(&whole).expect("the fixture walks");
     assert!(table.blocks.len() >= 2);
     let block = table.blocks[0];
 
@@ -360,7 +360,7 @@ fn the_seek_away_escape_is_what_separates_full_from_streaming() {
 fn a_check_none_stream_needs_no_escape() {
     let path = fixture("check-none.xz");
     let plaintext = pgdt_xz_seek_harness::oracle::plaintext_for(&path).expect("xz -dc");
-    let table = SeekTable::from_source(&File::open(&path).unwrap()).unwrap();
+    let table = pgdt_xz_seek::walk(&File::open(&path).unwrap()).unwrap();
     assert_eq!(table.streams[0].check, pgdt_xz_seek::Check::None);
     assert!(table.blocks.len() >= 2);
 
@@ -388,7 +388,7 @@ fn a_sequential_walk_verifies_the_last_block() {
         for name in ["check-crc32.xz", "check-crc64.xz", "check-sha256.xz"] {
             let good = std::fs::read(fixture(name)).expect("the fixture reads");
             let whole: &[u8] = &good;
-            let table = SeekTable::from_source(&whole).expect("the fixture walks");
+            let table = pgdt_xz_seek::walk(&whole).expect("the fixture walks");
             let last = *table.blocks.last().expect("the fixture has blocks");
             let check = table.streams.last().unwrap().check;
 

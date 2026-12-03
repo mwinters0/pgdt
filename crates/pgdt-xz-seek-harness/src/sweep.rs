@@ -391,7 +391,7 @@ fn shape_and_sweep(
     backends: &[Backend],
 ) -> Result<(), String> {
     let plaintext = crate::oracle::plaintext_for(path).map_err(|e| format!("the oracle: {e}"))?;
-    let table = SeekTable::from_source(&open(path)?).map_err(|e| format!("the walk: {e}"))?;
+    let table = pgdt_xz_seek::walk(&open(path)?).map_err(|e| format!("the walk: {e}"))?;
 
     row.streams = table.stream_count();
     row.blocks = table.block_count();

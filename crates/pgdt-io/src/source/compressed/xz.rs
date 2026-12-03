@@ -68,7 +68,7 @@ impl XzCodec {
     pub(super) fn walk(file: &DumpFile, stored_size: u64) -> Result<Self> {
         let path = file.path();
         tracing::info!(path = %path.display(), "seek table build started");
-        let table = pgdt_xz_seek::SeekTable::from_source(&Bridge(file)).map_err(xz_error)?;
+        let table = pgdt_xz_seek::walk(&Bridge(file)).map_err(xz_error)?;
         tracing::info!(
             path = %path.display(),
             streams = table.stream_count(),

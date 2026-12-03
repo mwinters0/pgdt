@@ -18,7 +18,7 @@
 //! writes it.
 //!
 //! `tests/walk.rs` asserts the same walk-time verdicts against
-//! `SeekTable::from_source`; the point of repeating them through
+//! `pgdt_xz_seek::walk`; the point of repeating them through
 //! `Builder::open` is that the constructor a caller actually uses is what
 //! carries them.
 //!
@@ -110,7 +110,7 @@ fn xz_prefix(path: &Path) -> Vec<u8> {
 }
 
 fn table(path: &Path) -> SeekTable {
-    SeekTable::from_source(&File::open(path).expect("the fixture opens")).expect("the walk")
+    pgdt_xz_seek::walk(&File::open(path).expect("the fixture opens")).expect("the walk")
 }
 
 fn open(path: &Path, verify: Verify, backend: Backend) -> Reader<File> {

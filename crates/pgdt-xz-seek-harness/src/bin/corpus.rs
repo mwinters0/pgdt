@@ -528,7 +528,7 @@ fn open(path: &Path) -> Result<File, String> {
 fn walk(cfg: &Config) -> Result<SeekTable, String> {
     let file = open(&cfg.xz)?;
     let start = Instant::now();
-    let table = SeekTable::from_source(&file).map_err(|e| format!("{e}"))?;
+    let table = pgdt_xz_seek::walk(&file).map_err(|e| format!("{e}"))?;
     let secs = start.elapsed().as_secs_f64();
     let mut out = String::new();
     let _ = write!(

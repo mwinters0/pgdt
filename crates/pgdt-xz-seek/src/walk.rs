@@ -230,7 +230,7 @@ pub enum Step {
 /// one before it, and a whole walk is the magic, then per stream a footer, an
 /// index, a header, and one padding probe per four bytes of stream padding
 /// **plus one** — the probe that finds a non-zero word is what ends the run,
-/// so a stream with no padding still costs one. [`Reader`](crate::Reader) and [`SeekTable::from_source`] are drivers
+/// so a stream with no padding still costs one. [`Reader`](crate::Reader) and [`walk`] are drivers
 /// over this, and the cost the file itself dictates is unchanged by which
 /// driver is used.
 #[derive(Debug)]
@@ -652,32 +652,22 @@ struct Walked {
     records: Vec<(u64, u64)>,
 }
 
-impl SeekTable {
-    /// Build the table by walking `source`'s stream footers backward.
-    ///
-    /// One read per stream and one for the file's tail; nothing is decoded.
-    /// The first block's header is *parsed* — it rides on the stream header's
-    /// own read, which is what [`StreamEntry::first_block_dict_size`] is read
-    /// out of — so no read is spent on one. This is what `Reader::new` will do before it has
-    /// a reader to hand back, and it is public so that a caller who wants only
-    /// the table — to persist it, or to report a file's shape — need not build
-    /// one.
-    ///
-    /// It is the *synchronous driver* over [`Walk`](crate::Walk), which is the
-    /// walk itself: a caller whose transport cannot answer a `&self` read —
-    /// because its reads are futures — drives that machine instead and gets the
-    /// same table.
-    pub fn from_source<S: crate::CompressedSource>(source: &S) -> crate::Result<SeekTable> {
-        walk(source)
-    }
-}
-
 /// Build a [`SeekTable`] by walking `source`'s stream footers backward.
 ///
-/// The synchronous driver: [`Backfill`] answers what [`Walk`] asks for, and the
-/// source's own `size()` is the one number the machine is handed rather than
-/// asking for.
-pub(crate) fn walk<S: CompressedSource>(source: &S) -> Result<SeekTable> {
+/// One read per stream and one for the file's tail; nothing is decoded.
+/// The first block's header is *parsed* — it rides on the stream header's
+/// own read, which is what [`StreamEntry::first_block_dict_size`] is read
+/// out of — so no read is spent on one. This is what `Reader::new` does before
+/// it has a reader to hand back, and it is public so that a caller who wants
+/// only the table — to persist it, or to report a file's shape — need not
+/// build one.
+///
+/// It is the *synchronous driver* over [`Walk`], which is the walk itself:
+/// a straddling cache answers what the machine asks for, and the source's own
+/// `size()` is the one number the machine is handed rather than asking for. A
+/// caller whose transport cannot answer a `&self` read — because its reads are
+/// futures — drives the machine instead and gets the same table.
+pub fn walk<S: CompressedSource>(source: &S) -> Result<SeekTable> {
     let size = source.size().map_err(|e| Error::io(0, e))?;
     let mut cache = Backfill::new(source);
     let (mut machine, mut request) = Walk::begin(size);

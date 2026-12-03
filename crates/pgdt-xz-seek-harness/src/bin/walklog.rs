@@ -158,7 +158,7 @@ fn name(path: &Path) -> String {
 /// the reads the walk made.
 fn observe<S: CompressedSource>(name: String, source: S) -> Result<Seen, String> {
     let recording = Recording::new(source);
-    let table = SeekTable::from_source(&recording).map_err(|e| e.to_string())?;
+    let table = pgdt_xz_seek::walk(&recording).map_err(|e| e.to_string())?;
     let requests = walklog::requests(&table);
     let reads = recording.into_reads();
     walklog::verify(&table, &requests, &reads)?;

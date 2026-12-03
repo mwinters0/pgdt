@@ -1078,12 +1078,10 @@ mod tests {
     #[cfg(feature = "xz4rust")]
     #[test]
     fn xz4rust_refuses_an_empty_input_slice_and_tolerates_an_empty_output_one() {
-        use crate::table::SeekTable;
-
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
         let bytes = std::fs::read(dir.join("many-blocks.xz")).expect("the fixture reads");
         let source: &[u8] = &bytes;
-        let table = SeekTable::from_source(&source).expect("the fixture walks");
+        let table = crate::walk(&source).expect("the fixture walks");
         let block = table.blocks[0];
         let header = crate::block::read_header(&source, &block, table.streams[0].check)
             .expect("the header parses");
@@ -1153,12 +1151,10 @@ mod tests {
     #[cfg(feature = "xz4rust")]
     #[test]
     fn only_an_undercut_declared_size_reaches_more_data_than_the_header_indicated() {
-        use crate::table::SeekTable;
-
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
         let bytes = std::fs::read(dir.join("many-blocks.xz")).expect("the fixture reads");
         let source: &[u8] = &bytes;
-        let table = SeekTable::from_source(&source).expect("the fixture walks");
+        let table = crate::walk(&source).expect("the fixture walks");
         let block = table.blocks[0];
         let header = crate::block::read_header(&source, &block, table.streams[0].check)
             .expect("the header parses");

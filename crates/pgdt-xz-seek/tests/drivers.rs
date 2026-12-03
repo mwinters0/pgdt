@@ -1,7 +1,7 @@
 //! The driver axis: five fetch policies over one [`Walk`](pgdt_xz_seek::Walk).
 //!
 //! The walk is one parser, so driving the machine and comparing the result
-//! against [`SeekTable::from_source`] compares the machine with itself — it
+//! against [`pgdt_xz_seek::walk()`] compares the machine with itself — it
 //! passes on a machine whose request sequence is nonsense, as long as both
 //! drivers ask for the same nonsense. Two things together make the sequence
 //! itself the thing under test:
@@ -120,7 +120,7 @@ fn one<'r>(runs: &'r [Run], name: &str) -> &'r Run {
 fn every_policy_builds_the_shipped_driver_s_table_over_the_whole_corpus() {
     for f in pgdt_xz_seek_fixtures::FIXTURES {
         let path = fixture(f.name);
-        let shipped = SeekTable::from_source(&File::open(&path).expect("the fixture opens"));
+        let shipped = pgdt_xz_seek::walk(&File::open(&path).expect("the fixture opens"));
         let file = File::open(&path).expect("the fixture opens");
         let runs = every_policy(&file);
         assert_eq!(runs.len(), 5, "the axis is five policies");

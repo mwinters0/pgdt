@@ -18,7 +18,7 @@ use std::sync::Arc;
 use crate::backend::Backend;
 use crate::check::{Check, Verify};
 use crate::error::{Error, Result};
-use crate::plan::{Bulk, RangePlan};
+use crate::plan::{self, Bulk, RangePlan};
 use crate::table::SeekTable;
 use crate::task::BlockTask;
 
@@ -244,7 +244,7 @@ impl Layout {
     /// # }
     /// ```
     pub fn decode_footprint(&self) -> u64 {
-        self.table.decode_footprint(self.backend, self.memlimit)
+        plan::decode_footprint(&self.table, self.backend, self.memlimit)
     }
 
     /// What one decode of this file holds when the source lends its bytes, in
@@ -295,7 +295,7 @@ impl Layout {
     /// # }
     /// ```
     pub fn decoder_bytes(&self) -> u64 {
-        self.table.decoder_bytes(self.backend, self.memlimit)
+        plan::decoder_bytes(&self.table, self.backend, self.memlimit)
     }
 
     /// The compressed input buffer a positioned read of this file may hold, in
@@ -336,7 +336,7 @@ impl Layout {
     /// # }
     /// ```
     pub fn input_chunk_bytes(&self) -> u64 {
-        self.table.input_chunk()
+        plan::input_chunk(&self.table)
     }
 
     /// What a bulk read over `range` under `bulk` would hold, and how many

@@ -31,8 +31,7 @@
 //! a state machine: it hands out a [`Request`] for a range of the compressed
 //! file and takes the bytes back, holding no borrow and no lifetime, so a
 //! caller whose transport is asynchronous drives it from a future.
-//! [`SeekTable::from_source`] is the synchronous driver over it, for a caller
-//! who has a file.
+//! [`walk()`] is the synchronous driver over it, for a caller who has a file.
 //!
 //! **Nothing that answers from the table needs a source.** [`Layout`] is the
 //! table, the memory limit, the verification state and the backend as one
@@ -97,6 +96,7 @@ mod reader;
 mod source;
 mod table;
 mod task;
+mod walk;
 mod window;
 
 pub use backend::Backend;
@@ -107,6 +107,7 @@ pub use plan::{Bulk, RangePlan};
 pub use range::RangeRead;
 pub use reader::{Builder, Reader};
 pub use source::CompressedSource;
-pub use table::{BlockEntry, Request, SeekTable, Step, StreamEntry, Walk};
+pub use table::{BlockEntry, SeekTable, StreamEntry};
 pub use task::{BlockRead, BlockTask};
+pub use walk::{Request, Step, Walk, walk};
 pub use window::Window;

@@ -27,7 +27,7 @@ use common::{check_pair, fixture, intact, pairs, reader};
 
 /// The walked table for a fixture.
 fn walked(name: &str) -> SeekTable {
-    SeekTable::from_source(&File::open(fixture(name)).expect("the fixture opens"))
+    pgdt_xz_seek::walk(&File::open(fixture(name)).expect("the fixture opens"))
         .expect("the fixture walks")
 }
 
@@ -58,7 +58,7 @@ fn through_json(table: &SeekTable) -> SeekTable {
 /// `check_pair`, and their returned bytes against each other.
 ///
 /// **The two comparisons do not earn the same thing.** `walked` against `plain`
-/// is two genuinely different construction paths — `SeekTable::from_source`
+/// is two genuinely different construction paths — `pgdt_xz_seek::walk`
 /// against `open_with_table` — and that is the round trip's property. `plain` against
 /// `json` is not: `SeekTable` is three public fields with `PartialEq` derived
 /// over all of them, and the `assert_eq!(round_tripped, table)` below runs

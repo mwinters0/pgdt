@@ -186,7 +186,7 @@ impl Builder {
     /// caller who named the wrong one does not pay for it.
     pub fn open<S: CompressedSource>(self, source: S) -> Result<Reader<S>> {
         let backend = self.compiled_backend()?;
-        let table = SeekTable::from_source(&source)?;
+        let table = crate::walk::walk(&source)?;
         Ok(Reader::over(self.held(Arc::new(table), backend), source))
     }
 

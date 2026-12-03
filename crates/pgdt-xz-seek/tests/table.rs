@@ -53,7 +53,7 @@ fn blocks_in_agrees_with_a_linear_scan_over_every_fixture() {
     let mut ranges_run = 0usize;
     for name in intact() {
         let path = fixture(name);
-        let table = SeekTable::from_source(&File::open(&path).expect("the fixture opens"))
+        let table = pgdt_xz_seek::walk(&File::open(&path).expect("the fixture opens"))
             .expect("the fixture walks");
         for (offset, len) in pairs(&table) {
             let range = offset..offset.saturating_add(len as u64);
@@ -78,7 +78,7 @@ fn blocks_in_agrees_with_a_linear_scan_over_every_fixture() {
 fn the_whole_file_is_every_block_and_a_block_is_itself() {
     for name in intact() {
         let path = fixture(name);
-        let table = SeekTable::from_source(&File::open(&path).expect("the fixture opens"))
+        let table = pgdt_xz_seek::walk(&File::open(&path).expect("the fixture opens"))
             .expect("the fixture walks");
 
         assert_eq!(table.blocks_in(0..table.uncompressed_size()), 0..table.block_count(), "{name}");

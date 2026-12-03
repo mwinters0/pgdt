@@ -44,7 +44,7 @@ and the first block header's lookahead grows that read forward. Rejected: the lo
 reach, a second read on any stream with a large index; a cursor forward through the index; a stride affordance or an
 announced lookahead — a parallel `xz` holds the *uncompressed* size constant, met divided by a content-varying ratio;
 sampling one file-wide dictionary size. No throughput target: the walk runs once a file. Reopens: stream padding to a
-compressed boundary. Code: `table/walk.rs`. Evidence: `harness/src/bin/drivers.rs`'s command, `tests/walk.rs`.
+compressed boundary. Code: `walk.rs`. Evidence: `harness/src/bin/drivers.rs`'s command, `tests/walk.rs`.
 
 ### D217 The walk's failures are three, and the lines between them
 `NotXz` is the magic at offset 0 and nothing else, keeping a random file apart from a clipped one. `Truncated` is the
@@ -61,7 +61,7 @@ for the synchronous path, so every gate on the walk covers the machine. `supply`
 no request kind is public and "nothing pending" is no state. No executor, no allocator choice, no `unsafe`. Rejected: an
 async API, an executor in the unsafe-free graph and a runtime a library fixes; a sans-IO `read_at`, which a caller
 holding block handles (D248) already spells out; `next_request()`; a public request kind, which no speculating cache
-needs (D216); `supply(request, at, bytes)`, an `at` every exact-fetch caller fills in. Code: `table/walk.rs`,
+needs (D216); `supply(request, at, bytes)`, an `at` every exact-fetch caller fills in. Code: `walk.rs`,
 `layout.rs`. Evidence: `tests/drivers.rs`.
 
 ### D219 The file's end is the walk's, and its panics name only a fault outside the file
@@ -78,8 +78,9 @@ constructor that does no walk, their serde derives behind the off-by-default `se
 of its own. A caller persisting the table needs the fields, and a format of ours is a second thing to version: `pgdt`'s
 cache holds the table, so a field renamed, dropped or added is a cache-format bump, and
 `the_serialized_table_is_the_documented_fields` is a tripwire never relaxed to pass. Taking a table back owes validation
-(D224) and a size cross-check against the source, never a re-walk. Rejected: a binary format of ours. Code: `table.rs`.
-Evidence: `tests/roundtrip.rs`.
+(D224) and a size cross-check against the source, never a re-walk. Rejected: a binary format of ours; the walk a child
+of the table, which has two producers, the walk and a caller's copy, and whose `Walk` `pgdt-io` drives without it. Code:
+`table.rs`. Evidence: `tests/roundtrip.rs`.
 
 ### D221 Every table field is an `xz --list -vv --robot` column, or one derivation from them
 It makes the table oracle a field-for-field diff rather than a spot check, so a field `xz` prints nothing of is a field
@@ -276,7 +277,7 @@ contradicting itself and panic; bytes ending early are the file's length and ear
 offset either, but a correct caller meets it as a runtime fact, so it is a variant. A value reaching the crate from a
 file, or from a table a caller persisted, is data however wrong, and earns a refusal. The criterion is recorded rather
 than the cases because the cases get misapplied: "driver misuse panics" reads as a rule about a call's shape. Code:
-`table/walk.rs`, `task.rs`.
+`walk.rs`, `task.rs`.
 
 ### D247 The pieces are a second product, and a task carries its block's *resolved* check
 `BlockTask` is `Copy`, `Send` and `'static` and carries no bytes: a consumer that decodes *and* parses one block on one
@@ -327,7 +328,7 @@ Slot, window and decoder are measured over the blocks and streams the range touc
 also holds far larger blocks is not priced against them, and a stream whose first block header did not parse is charged
 `memlimit` — file-wide, that would inflate every range in the file permanently. Rejected: the file-wide maximum
 `decode_footprint()` uses (D240), conservative about memory the read never touches, every xz block resetting the
-dictionary. It is not a sound ceiling (KD214); `memlimit` is. Code: `plan.rs`, `table/footprint.rs`.
+dictionary. It is not a sound ceiling (KD214); `memlimit` is. Code: `plan.rs`.
 
 ### D254 One fetch policy at every worker count, and two spare windows above one
 `BlockTask::fetch_window` serves the pool's fetch stage and the one-worker path alike; only the buffer differs.
@@ -432,7 +433,7 @@ escape is a deficiency, never a fork. Code: `check/safe.rs`, `scripts/unsafe_fre
 
 ### D269 Every check is this crate's, and every structural CRC32 routes through the same swap
 `liblzma`'s raw decoder verifies nothing (XZ5), so the block check is ours under either backend. The claim is that the
-fast crates are *absent* from the pure build, which a call in `table/walk.rs` denies as fully as one in `check.rs`, so
+fast crates are *absent* from the pure build, which a call in `walk.rs` denies as fully as one in `check.rs`, so
 the walk's and the header's CRC32s go through `check.rs` too. Rejected: `lzma_crc32`/`lzma_crc64` over FFI — `unsafe
 extern` only, SHA-256 unbound, none of them in an `xz4rust` build; the structural CRC32s on `crc32fast`; `crc` for the
 default build (`xzseek-checks`). Code: `check.rs`. Evidence: `xzseek-checks`.
@@ -498,8 +499,8 @@ only from below decays into a number nobody can act on; only from above it stops
 allocator, the crate's first `unsafe` beside a shipped unsafe-free claim. Evidence: `tests/footprint.rs`.
 
 ### D279 The request sequence is gated by five fetch policies and a derivation, not by the machine against itself
-Driving the one parser (D218) and comparing with `SeekTable::from_source` compares it with itself, so the axis is five
-fetch policies — minimal, superset, whole-file, straddling, speculating — over one machine, each owing the shipped
+Driving the one parser (D218) and comparing with its synchronous driver, `walk`, compares it with itself, so the axis is
+five fetch policies — minimal, superset, whole-file, straddling, speculating — over one machine, each owing the shipped
 driver's table, and each request's *kind* comes from `walklog::requests`' derivation off the finished table rather than
 from the machine, which says nothing. Attribution fails unless the emitted sequence *is* that derivation, element for
 element; a speculative fetch is not the answered request's miss. Rejected: the machine against the shipped driver alone,

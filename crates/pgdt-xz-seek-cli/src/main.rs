@@ -16,7 +16,7 @@ use std::io::{IsTerminal, Write};
 use std::sync::Arc;
 
 use cli::Cli;
-use pgdt_xz_seek::{Builder, Bulk, SeekTable};
+use pgdt_xz_seek::{Builder, Bulk};
 use report::Verbosity;
 
 fn main() {
@@ -82,7 +82,7 @@ fn run(args: &Cli) -> Result<Option<u8>, Box<dyn std::error::Error>> {
         // already refuses a range alongside `--index` and requires a sidecar
         // path, so `sidecar` is always `Some` here.
         let file = std::fs::File::open(&args.file)?;
-        let table = SeekTable::from_source(&file)?;
+        let table = pgdt_xz_seek::walk(&file)?;
         let path = sidecar.expect("validated: --index requires a sidecar path");
         sidecar::write_atomic(&path, &table)?;
         return Ok(None);
