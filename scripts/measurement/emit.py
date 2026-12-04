@@ -387,6 +387,10 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     # one: a machine an earlier sitting left pinned reads as pinned here.
     cpufreq_policy = machine_state.cpufreq_policy()
     log(machine_state.cpufreq_summary(cpufreq_policy))
+    # The kernel's cache-aware scheduling, beside it: root's to read, so a dry
+    # run, which must not need root, records that it read nothing.
+    llc_balancing = machine_state.LLC_UNREAD if cfg.dry_run else machine_state.llc_balancing(cfg.sudo)
+    log(machine_state.llc_balancing_summary(llc_balancing))
 
     #: One entry per figure that produced a table: its id, the section heading
     #: it opens (empty where it shares one), and everything below the marker.
@@ -626,6 +630,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
                     "error": governor.error if governor else None,
                 },
                 "cpufreq_policy": cpufreq_policy,
+                "llc_balancing": llc_balancing,
                 "runs": session.records,
             },
             indent=1,

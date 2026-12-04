@@ -92,6 +92,16 @@ class TheCpufreqStateIsRecorded(unittest.TestCase):
         self.assertEqual(source[:read].rsplit("\n", 1)[1], "    cpufreq_policy = ")
         self.assertIn('"cpufreq_policy": cpufreq_policy', source)
 
+    def test_the_cache_aware_scheduling_state_is_recorded_beside_it_but_on_a_dry_run(self):
+        source = inspect.getsource(emit.emit)
+        read = source.index("machine_state.llc_balancing(cfg.sudo)")
+        self.assertLess(source.index("machine_state.cpufreq_policy()"), read)
+        self.assertEqual(
+            source[:read].rsplit("\n", 1)[1],
+            "    llc_balancing = machine_state.LLC_UNREAD if cfg.dry_run else ",
+        )
+        self.assertIn('"llc_balancing": llc_balancing', source)
+
 
 if __name__ == "__main__":
     unittest.main()

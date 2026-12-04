@@ -326,7 +326,13 @@ impl BufferPool {
         }
         let buf = Self::pick(&mut state, len);
         drop(state);
-        PooledBuffer { buf: Some(buf), pool: Arc::clone(self), charged }
+        PooledBuffer {
+            buf: Some(buf),
+            pool: Arc::clone(self),
+            charged,
+            #[cfg(feature = "introspect")]
+            writing: Some(pgdt_core::internal::writing()),
+        }
     }
 
     /// Announce the read length a loop is about to repeat, so a buffer of
@@ -553,12 +559,35 @@ pub(super) struct PooledBuffer {
     /// taken, and carried here rather than re-derived at release so that a
     /// policy granted in between cannot leave the count wrong.
     charged: bool,
+    /// The write an instrumented binary hears this buffer filled by, begun
+    /// as it was taken, on the thread that fills it, and ended by
+    /// [`PooledBuffer::wrote`].
+    #[cfg(feature = "introspect")]
+    writing: Option<pgdt_core::internal::Writing>,
 }
 
 impl PooledBuffer {
     /// The bytes, for a caller that is about to fill them.
     pub(super) fn as_mut(&mut self) -> &mut [u8] {
         self.buf.as_deref_mut().unwrap_or(&mut [])
+    }
+
+    /// A write begins on the calling thread, where the buffer was taken on
+    /// another: a fetched unit's decode, handed to the blocking pool.
+    #[cfg(feature = "introspect")]
+    pub(super) fn begins(&mut self) {
+        self.writing = Some(pgdt_core::internal::writing());
+    }
+
+    /// Its first `len` bytes were filled as `how` says, on the thread the
+    /// write began on, which says so before it hands them on: where an
+    /// instrumented binary hears a chunk's write (`pgdt_core::instrument`'s
+    /// placement).
+    #[cfg(feature = "introspect")]
+    pub(super) fn wrote(&mut self, len: usize, how: pgdt_core::internal::Wrote) {
+        if let (Some(writing), Some(buf)) = (self.writing.take(), self.buf.as_deref()) {
+            writing.wrote(&buf[..len.min(buf.len())], how);
+        }
     }
 }
 
@@ -571,6 +600,8 @@ impl AsRef<[u8]> for PooledBuffer {
 impl Drop for PooledBuffer {
     fn drop(&mut self) {
         if let Some(buf) = self.buf.take() {
+            #[cfg(feature = "introspect")]
+            pgdt_core::internal::released(&buf);
             self.pool.release(buf, self.charged);
         }
     }

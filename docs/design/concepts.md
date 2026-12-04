@@ -138,8 +138,8 @@ the gate is blind").
 - **pgdt-core** — `instrument/`: the hooks every crate calls, one child a
   concern — statistics attribution, evaluation timing, block decodes, the
   factor a query planned, the moments a held line's draw is admitted and
-  returned, a buffer pool's waits for a slot — with what an instrumented
-  binary reads of it.
+  returned, a buffer pool's waits for a slot, where each chunk was written
+  and scanned — with what an instrumented binary reads of it.
 - **pgdt** — `introspect.rs`: what the process says about its memory, the
   factor its query planned and its pools' slot waits, in an `introspect` build alone; `introspect/blocks.rs`
   its block tracker, the large blocks resident at each of those moments.
@@ -792,11 +792,13 @@ sittings differenced.
 ## Instruments outside the register
 
 What is not a figure: a profile, a heap recording, a callgrind count, a slot
-count and the koji run printed rather than run, and a change's instructions counted against
+count, a placement reading and the koji run printed rather than run, a placement
+reading's events joined to the probe's windows, and a change's instructions counted against
 its parent ([`roadmap.md`](roadmap.md), "Attribution is introspective; only
 the gate is blind"; [`decisions.md`](decisions.md), "D108").
 
-- **scripts** — `measurement/recipes/`, `measurement/count_pair.py`.
+- **scripts** — `measurement/recipes/`, `measurement/placement.py`,
+  `measurement/count_pair.py`.
 
 ## The harness's command line
 

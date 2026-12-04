@@ -11,6 +11,10 @@ publish.workspace = true
 # `pgdt-query` turn it on in their dev-dependencies.
 [features]
 test-support = []
+# The introspection build: each chunk a `ChunkedScanner` hands out heard as
+# scanned (`pgdt_core::instrument`'s placement), and its source's writes
+# heard by `pgdt-io`'s. `pgdt-mapping`'s `introspect` turns it on.
+introspect = ["pgdt-core/introspect", "pgdt-io/introspect"]
 
 [dependencies]
 bincode = { workspace = true, features = ["serde"] }

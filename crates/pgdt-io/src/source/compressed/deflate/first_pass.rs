@@ -484,14 +484,17 @@ impl FirstPass {
                 };
                 let mut filled = 0usize;
                 loop {
-                    match pass.serve(
+                    let served = pass.serve(
                         route,
                         job.offset(),
                         job.buffer(&mut out),
                         &mut filled,
                         &windows,
                         stored_size,
-                    )? {
+                    )?;
+                    #[cfg(feature = "introspect")]
+                    heard_filled(&mut out, filled, &served);
+                    match served {
                         Served::Full => return Ok((out, filled, false)),
                         Served::Ended => {
                             return Ok((out, filled, matches!(route, Route::Frontier)));
@@ -559,6 +562,9 @@ impl FirstPass {
                     &windows,
                     stored_size,
                 )?;
+                // The last step's thread, which may not be the first's.
+                #[cfg(feature = "introspect")]
+                heard_filled(&mut out, filled, &served);
                 Ok::<_, Error>(Some((out, filled, route, served)))
             })
             .await
@@ -664,6 +670,18 @@ impl FirstPass {
 }
 
 /// `len` bytes at `offset` from the indexed source, strictly or up to its end.
+/// A read's buffer filled to `filled` where `served` answers it, which an
+/// instrumented binary hears as a decode on the thread serving it
+/// (`pgdt_core::instrument`'s placement).
+#[cfg(feature = "introspect")]
+fn heard_filled(out: &mut Option<PooledBuffer>, filled: usize, served: &Served) {
+    if matches!(served, Served::Full | Served::Ended)
+        && let Some(out) = out.as_mut()
+    {
+        out.wrote(filled, pgdt_core::internal::Wrote::Decode);
+    }
+}
+
 async fn delegated(
     done: &Arc<dyn ByteRangeSource>,
     offset: u64,

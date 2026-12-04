@@ -315,7 +315,12 @@ impl RemoteSource {
             .get_opts(&self.object.object(), options)
             .await
             .map_err(|e| self.failed(&e))?;
+        #[cfg(feature = "introspect")]
+        let writing = pgdt_core::internal::writing();
         let bytes = got.bytes().await.map_err(|e| self.failed(&e))?;
+        // The body as the transport collected it, on the thread polling it.
+        #[cfg(feature = "introspect")]
+        writing.wrote(&bytes, pgdt_core::internal::Wrote::Fetch);
         // A server answering a *prefix* of the range it was asked for is a
         // legal response and a different fault: `object_store` compares the
         // `Content-Range` it got against the one it asked for and refuses

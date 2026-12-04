@@ -7,6 +7,7 @@ from __future__ import annotations
 import atexit
 import shlex
 import signal
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
@@ -503,6 +504,56 @@ def cpufreq_summary(state: dict[str, dict[str, str]]) -> str:
             held = ", ".join(f"{v} on {n}" for v, n in sorted(counts.items()))
             bits.append(f"{name} {held}")
     return f"cpufreq over {len(state)} CPUs: " + "; ".join(bits)
+
+
+#: Where the kernel's cache-aware scheduling (`CONFIG_SCHED_CACHE`) is tuned,
+#: a file a knob (`docs/design/threading.md`, "How the kernel places
+#: threads"): debugfs, which only root reads.
+LLC_BALANCING = Path("/sys/kernel/debug/sched/llc_balancing")
+
+#: `llc_balancing`'s exit where its directory is not there to enter.
+_LLC_ABSENT = 3
+
+
+def llc_balancing(sudo: str = "sudo", root: Path = LLC_BALANCING) -> dict:
+    """Each knob under `root` as the kernel reads it now, by name, as
+    `{"knobs": {...}, "error": None}`; `knobs` empty and `error` saying why
+    where the directory is not there -- a kernel without cache-aware
+    scheduling, or debugfs unmounted -- or the read failed.
+
+    **Read in one elevation through `sudo`**, debugfs being root's: a sitting
+    already elevates for its `drop_caches` and its governor pin, so this asks
+    nothing a sitting did not. Read once, as `cpufreq_policy` is: a change
+    mid-sitting is not seen. P47's gate refuses a baseline taken under another
+    state (`docs/design/roadmap-P47-placement.md`, "The gate")."""
+    script = (
+        f"cd {shlex.quote(str(root))} 2>/dev/null || exit {_LLC_ABSENT}; "
+        'for f in *; do [ -f "$f" ] && printf \'%s=%s\\n\' "$f" "$(cat "$f")"; done; true'
+    )
+    try:
+        out = host.run([*shlex.split(sudo), "sh", "-c", script], capture=True)
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == _LLC_ABSENT:
+            why = f"{root} is not there: no cache-aware scheduling on this kernel, or debugfs unmounted"
+        else:
+            why = f"{root} not read: {exc}"
+        return {"knobs": {}, "error": why}
+    except OSError as exc:
+        return {"knobs": {}, "error": f"{root} not read: {exc}"}
+    knobs = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+    return {"knobs": knobs, "error": None}
+
+
+#: What a dry run records in `llc_balancing`'s place: it elevates nothing.
+LLC_UNREAD = {"knobs": {}, "error": "not read: a dry run elevates nothing"}
+
+
+def llc_balancing_summary(state: dict) -> str:
+    """One log line naming each knob's value, or why none was read."""
+    if state["error"]:
+        return f"llc_balancing: {state['error']}"
+    knobs = state["knobs"]
+    return "llc_balancing: " + (", ".join(f"{k}={v}" for k, v in sorted(knobs.items())) or "no knobs")
 
 
 #: The stops `ExitOnSignals` turns into an exit: SIGTERM is what `pkill -g`

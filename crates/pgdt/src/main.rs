@@ -105,6 +105,32 @@ fn init_status_output() {
     }
 }
 
+/// **An `introspect` build's `sql` writes what `PGDT_LOG` raises, and
+/// nothing else**, in the status output's format: the shell has none of its
+/// own ([`main`]), so a replay's `pgdt::placement` events reach stderr only
+/// where a directive names their target, a target no directive names left
+/// off rather than at `INFO`, and a directive that does not parse leaves the
+/// output unset.
+#[cfg(feature = "introspect")]
+fn init_instrument_output() {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    let stated = std::env::var(STATUS_DIRECTIVES).ok();
+    let Some(filter) = stated.and_then(|s| s.parse::<tracing_subscriber::filter::Targets>().ok())
+    else {
+        return;
+    };
+    let _ = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_target(false)
+        .with_max_level(tracing::Level::TRACE)
+        .with_timer(tracing_subscriber::fmt::time::UtcTime::rfc_3339())
+        .finish()
+        .with(filter)
+        .try_init();
+}
+
 /// **The variable whose `Targets` directives filter the status output**,
 /// raising a target or lowering them all; the probe's windows,
 /// `pgdt::probe=debug`, are what a measurement reads through it
@@ -149,6 +175,8 @@ fn main() -> Result<ExitCode> {
             // An `introspect` build's report: the allocator's sections and
             // the shell's own, written once `run` has returned.
             let _instrument = introspect::at_exit(introspect::Sections::AllocatorAndEvaluation);
+            #[cfg(feature = "introspect")]
+            init_instrument_output();
             Ok(datafusion_cli_pgdump::run(args, alloc::RETAINED_BOUND))
         }
         // Each library refusal says its remedy in `pgdt`'s flags, however

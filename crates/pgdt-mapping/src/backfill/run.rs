@@ -57,6 +57,8 @@ pub(super) async fn reread_run(
     // first line after it that does not continue it, which a run grown past
     // its record continues.
     let mut chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
+    #[cfg(feature = "introspect")]
+    chunked.place(pgdt_core::internal::Reader::Backfill);
     let mut holder = ctx.ledger.holder();
     let mut run: Option<OpenRun> = None;
     loop {

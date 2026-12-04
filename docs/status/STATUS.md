@@ -92,7 +92,7 @@ Every reader scans a chunk on the thread that read it
 Its first two slices are evidence; the grilling off `47.2` allocates the fix's
 rows from `47.4`, run before `47.3`.
 
-- [ ] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs
+- [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
 - [ ] **47.2** The readings, no code: the six the spec lists, the gate's baseline sitting last
 - [ ] **47.3** The gate's sitting against `47.2`'s baseline, closing `KD207`
 

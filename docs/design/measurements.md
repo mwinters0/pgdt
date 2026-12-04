@@ -1114,7 +1114,10 @@ deleted because the reasoning is machine-specific: a box on `acpi-cpufreq`
 with a genuine `ondemand` governor would show exactly the effect this was
 written for. Pinned or not, every sitting's `raw.json` records each CPU's
 governor and energy-performance preference as it read them before the first
-reading (`cpufreq_policy`, `measurement.machine_state.cpufreq_policy`).
+reading (`cpufreq_policy`, `measurement.machine_state.cpufreq_policy`), and
+beside them each knob of the kernel's cache-aware scheduling, read through
+`sudo` as the sitting's other elevations are, or why none was
+(`llc_balancing`, `measurement.machine_state.llc_balancing`).
 
 **Staging the binaries on tmpfs is the apparatus, in every regime; pinning a
 leg to L3 groups is an experiment's arm.** `measure.py --stage-binaries` is on
@@ -1227,6 +1230,15 @@ long, over the span it was charged in — off-CPU time no sampling profile sees,
 which `measure.py --slot-recipe` prints the sequence reading over
 `parallel-scan-throughput`'s plain legs
 ([`decisions.md`](decisions.md), "D4").
+**And it says where each chunk ran**: under `PGDT_LOG`'s
+`pgdt::placement=debug`, each chunk a reader scans is a `debug` event naming
+the reader, the CPUs its write and its scan began and ended on, their
+threads and the CPU its pooled buffer was last released on, the CPUs' L3
+domains said once beside them — the reading thread a profile cannot sample
+(`crates/pgdt-core/src/instrument/placement.rs`). `measurement.placement`
+joins the events to the probe's windows, and `measure.py --placement-recipe`
+prints the sequence reading P47's readers over it, `pgdt sql`'s included,
+which an instrumented build lets write that target to stderr.
 
 **One built instrument times rather than counts**: under
 `datafusion-cli-pgdump`'s own `introspect` feature, which `pgdt`'s turns on,

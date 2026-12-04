@@ -2,7 +2,8 @@
 //! allocations are statistics, how often a read began decoding a block,
 //! where a dynamic filter's row evaluation spends its time, the factor a
 //! query's plan settled, when a held line's draw is admitted and returned,
-//! and how a pooled read waited for its slot.
+//! how a pooled read waited for its slot, and where each chunk a reader
+//! scans was written and scanned.
 //!
 //! **Off by default and compiled out of every build that does not ask.** The
 //! `introspect` feature turns it on, and only a binary's own `introspect`
@@ -25,6 +26,7 @@ pub(crate) mod decode;
 pub(crate) mod evaluation;
 pub(crate) mod factor;
 pub(crate) mod lines;
+pub(crate) mod placement;
 pub(crate) mod slots;
 pub(crate) mod statistics;
 

@@ -17,13 +17,14 @@ Usage:
     uv run measure.py --heaptrack-recipe
     uv run measure.py --callgrind-recipe
     uv run measure.py --slot-recipe
+    uv run measure.py --placement-recipe
     uv run python -m unittest discover -s measurement -t . -v
 
-Five invocations are printed rather than run, for two reasons: koji's because
-it is an hour on another medium, and the four instrument recipes' because
-none of a sampling profile, a heap recording, a callgrind count or a slot count
-is a figure at all. All five live here because a command kept in prose is a
-command that stops running.
+Six invocations are printed rather than run, for two reasons: koji's because
+it is an hour on another medium, and the five instrument recipes' because
+none of a sampling profile, a heap recording, a callgrind count, a slot count
+or a placement reading is a figure at all. All six live here because a command
+kept in prose is a command that stops running.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ from measurement.figures import register
 from measurement.recipes import callgrind
 from measurement.recipes import heaptrack
 from measurement.recipes import koji
+from measurement.recipes import placement
 from measurement.recipes import profile
 from measurement.recipes import slots
 from measurement.staleness import outside_sections
@@ -147,6 +149,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "harness owns it but never runs it",
     )
     parser.add_argument(
+        "--placement-recipe",
+        action="store_true",
+        help="print the sequence reading where each chunk was written and scanned, joined to "
+        "the probe's windows, on every reader P47 reads, the introspection build's — the "
+        "harness owns it but never runs it",
+    )
+    parser.add_argument(
         "--count-pair",
         metavar="REV",
         help="the shipped build at REV, which must be the working tree's parent, and at the "
@@ -203,6 +212,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return callgrind.cmd_callgrind()
     if args.slot_recipe:
         return slots.cmd_slots()
+    if args.placement_recipe:
+        return placement.cmd_placement()
     if args.check:
         return check.cmd_check(config.REPO / "docs/design/measurements.md")
     if args.stale:

@@ -7,21 +7,25 @@ publish.workspace = true
 
 # The introspection build's hooks (`src/instrument/`): which allocations are
 # statistics, and what a dynamic filter's row evaluation spends, for `pgdt`'s
-# counting allocator and report. Every crate compiling a hook names its own
-# `introspect`, turning this one on, since a `cfg` is read where the code is
-# compiled; a build without it compiles every hook to nothing.
+# counting allocator and report, and where each chunk was written and scanned,
+# an event of its own (`instrument/placement.rs`), which reads the CPU through
+# `libc`. Every crate compiling a hook names its own `introspect`, turning
+# this one on, since a `cfg` is read where the code is compiled; a build
+# without it compiles every hook to nothing.
 [features]
-introspect = []
+introspect = ["dep:libc", "dep:tracing"]
 
 [dependencies]
 # The date a refusal names; no features, as `pgdt-model`'s.
 chrono = { workspace = true }
+libc = { workspace = true, optional = true }
 memchr = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 # SIMD UTF-8 validation, for the one bulk check a chunk of rows gets in place
 # of one per field (`copy::validated_prefix`).
 simdutf8 = "0.1.5"
 thiserror = { workspace = true }
+tracing = { workspace = true, optional = true }
 
 [lints]
 workspace = true

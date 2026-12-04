@@ -491,6 +491,8 @@ async fn record_rows(
     let line = block.address.line.after(1);
     let scanner = Scanner::resume(block.address.data_offset, in_copy, StandardStrings::On, line);
     let mut chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
+    #[cfg(feature = "introspect")]
+    chunked.place(pgdt_core::internal::Reader::Backfill);
     let mut holder = ctx.ledger.holder();
     loop {
         if cancel.is_cancelled() {

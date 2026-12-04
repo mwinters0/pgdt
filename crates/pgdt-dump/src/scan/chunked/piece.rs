@@ -73,6 +73,8 @@ impl ChunkedRunPiece {
             line_bound: read.line_bound(),
             spacing: read.checkpoint_spacing(),
             open: false,
+            #[cfg(feature = "introspect")]
+            reader: pgdt_core::internal::Reader::Run,
         };
         // Its scanner has read them, so they are a unit it holds and has
         // scanned past, as a carry pass leaves one (`Leftover::Unit`); with

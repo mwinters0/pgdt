@@ -110,6 +110,8 @@ impl ByteRangeSource for LocalFileSource {
             let slot = tokio::task::spawn_blocking(move || -> std::io::Result<PooledBuffer> {
                 let mut slot = pool.obtain(len);
                 file.read_exact_at(&mut slot.as_mut()[..len], offset)?;
+                #[cfg(feature = "introspect")]
+                slot.wrote(len, pgdt_core::internal::Wrote::Read);
                 Ok(slot)
             })
             .await

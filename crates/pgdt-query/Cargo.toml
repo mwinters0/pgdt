@@ -10,6 +10,7 @@ introspect = [
     "pgdt-core/introspect",
     "pgdt-model/introspect",
     "pgdt-io/introspect",
+    "pgdt-dump/introspect",
     "pgdt-mapping/introspect",
 ]
 

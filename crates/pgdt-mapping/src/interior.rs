@@ -633,6 +633,9 @@ async fn scan_partition(
         // The recorder and the carry go to the blocking pool with the bytes
         // and come back with the scan, one read of the piece at a time.
         let (scanned, returned, carried) = tokio::task::spawn_blocking(move || {
+            #[cfg(feature = "introspect")]
+            let _scanning =
+                pgdt_core::internal::scanning(&bytes, pgdt_core::internal::Reader::Rows, at);
             let scanned = scan_read(&mut carry, &bytes, at, eof, entry, limit, &mut recorder);
             (scanned, recorder, carry)
         })

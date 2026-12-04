@@ -410,6 +410,38 @@ class CpufreqPolicy(unittest.TestCase):
         self.assertEqual(machine_state.cpufreq_summary(state), "cpufreq: not exposed here")
 
 
+class LlcBalancing(unittest.TestCase):
+    """What a sitting records of the kernel's cache-aware scheduling: each
+    knob as read, or why none was. The reads here elevate nothing (`sudo`
+    empty), the directory a stand-in."""
+
+    def test_each_knob_is_read_by_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, value in {"enabled": "1", "imb_pct": "20", "epoch_period": "10"}.items():
+                (root / name).write_text(value + "\n")
+            (root / "nested").mkdir()
+            state = machine_state.llc_balancing("", root)
+        self.assertEqual(state, {"knobs": {"enabled": "1", "epoch_period": "10", "imb_pct": "20"}, "error": None})
+        self.assertEqual(
+            machine_state.llc_balancing_summary(state),
+            "llc_balancing: enabled=1, epoch_period=10, imb_pct=20",
+        )
+
+    def test_a_kernel_without_it_records_no_knob_and_says_why(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = machine_state.llc_balancing("", Path(tmp) / "llc_balancing")
+        self.assertEqual(state["knobs"], {})
+        self.assertIn("is not there", state["error"])
+        self.assertTrue(machine_state.llc_balancing_summary(state).startswith("llc_balancing: "))
+
+    def test_a_failed_elevation_records_the_failure_rather_than_raising(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = machine_state.llc_balancing("false", Path(tmp))
+        self.assertEqual(state["knobs"], {})
+        self.assertIn("not read", state["error"])
+
+
 class Stops(unittest.TestCase):
     """`ExitOnSignals`: the stop `CLAUDE.md` prescribes for a sweep unwinds
     through the governor's `atexit` hook rather than ending the process."""

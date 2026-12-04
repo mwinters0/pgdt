@@ -157,7 +157,11 @@ impl FetchedCompressedSource {
         let codec = Arc::clone(&self.codec);
         let slot = tokio::task::spawn_blocking(move || -> Result<PooledBuffer> {
             let mut slot = slot;
+            #[cfg(feature = "introspect")]
+            slot.begins();
             codec.decode(index, &window, &mut slot.as_mut()[..len])?;
+            #[cfg(feature = "introspect")]
+            slot.wrote(len, pgdt_core::internal::Wrote::Decode);
             Ok(slot)
         })
         .await
@@ -198,6 +202,8 @@ impl FetchedCompressedSource {
         if covered != len {
             return Err(short_read());
         }
+        #[cfg(feature = "introspect")]
+        out.wrote(len, pgdt_core::internal::Wrote::Copy);
         Ok(Bytes::from_owner(out).slice(..len))
     }
 
@@ -251,11 +257,17 @@ impl FetchedCompressedSource {
             let (returned, block, filled) =
                 tokio::task::spawn_blocking(move || -> Result<(PooledBuffer, HeldBlock, usize)> {
                     let mut out = out;
+                    // Each unit's piece heard as its own write, so the chunk
+                    // names the last of them.
+                    #[cfg(feature = "introspect")]
+                    out.begins();
                     // A handle is begun here rather than on the runtime's own
                     // task: it builds the decoder's state, which is the
                     // thread every other decode call already runs on.
                     let mut block = seat.seat(&*codec, index)?;
                     let filled = block.fill(from, &mut out.as_mut()[at..at + n])?;
+                    #[cfg(feature = "introspect")]
+                    out.wrote(at + filled, pgdt_core::internal::Wrote::Decode);
                     Ok((out, block, filled))
                 })
                 .await

@@ -3750,10 +3750,12 @@ name = "pgdt-core"
 version = "0.5.0"
 dependencies = [
  "chrono",
+ "libc",
  "memchr",
  "serde",
  "simdutf8",
  "thiserror",
+ "tracing",
 ]
 
 [[package]]

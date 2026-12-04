@@ -231,6 +231,8 @@ impl CompressedFileSource {
         // pool as the plain source's failed read does, and its claim, which
         // leaves whoever was waiting on it to claim the unit again.
         codec.decode(index, file, &mut slot.as_mut()[..len])?;
+        #[cfg(feature = "introspect")]
+        slot.wrote(len, pgdt_core::internal::Wrote::Decode);
         Ok(decoding.land(DecodedBlock { slot, len }))
     }
 
@@ -269,6 +271,8 @@ impl CompressedFileSource {
         if covered != len {
             return Err(short_read());
         }
+        #[cfg(feature = "introspect")]
+        out.wrote(len, pgdt_core::internal::Wrote::Copy);
         Ok(Bytes::from_owner(out).slice(..len))
     }
 
@@ -334,6 +338,8 @@ impl CompressedFileSource {
         if covered != len {
             return Err(short_read());
         }
+        #[cfg(feature = "introspect")]
+        out.wrote(len, pgdt_core::internal::Wrote::Decode);
         Ok(Bytes::from_owner(out).slice(..len))
     }
 }

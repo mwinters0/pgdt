@@ -1203,6 +1203,10 @@ pub struct ChunkedScanner {
     spacing: u64,
     /// Whether the chunk last handed out still has events to give.
     open: bool,
+    /// Which reader an instrumented binary hears scan each chunk
+    /// ([`place`](Self::place)).
+    #[cfg(feature = "introspect")]
+    reader: pgdt_core::internal::Reader,
 }
 
 impl ChunkedScanner {
@@ -1235,7 +1239,17 @@ impl ChunkedScanner {
             line_bound: read.line_bound(),
             spacing: read.checkpoint_spacing(),
             open: false,
+            #[cfg(feature = "introspect")]
+            reader: pgdt_core::internal::Reader::Serial,
         }
+    }
+
+    /// Each chunk it hands out from now on heard as scanned by `reader`
+    /// (`pgdt_core::instrument`'s placement): the serial loop where nothing
+    /// says otherwise.
+    #[cfg(feature = "introspect")]
+    pub fn place(&mut self, reader: pgdt_core::internal::Reader) {
+        self.reader = reader;
     }
 
     /// Read the next chunk from `source` — empty where nothing is left to
@@ -1359,6 +1373,10 @@ impl ChunkedScanner {
         self.open = true;
         // What its draw, where its loop draws, drew a run's line rows for.
         self.scanner.rows_drawn(self.carry.writes_rows());
+        // Begun before the carry pass absorbs the chunk's head, the scan's
+        // first touch of it, on the thread its events are taken on.
+        #[cfg(feature = "introspect")]
+        let scanning = pgdt_core::internal::scanning(&self.chunk, self.reader, offset);
         let passes = self.carry.absorb(&self.chunk, eof, line_start, fold);
         let (span, span_eof) = passes.span(ChunkPass::Carry);
         ChunkEvents {
@@ -1375,6 +1393,8 @@ impl ChunkedScanner {
             read_pos: &mut self.read_pos,
             #[cfg(test)]
             ahead,
+            #[cfg(feature = "introspect")]
+            _scanning: scanning,
         }
     }
 
@@ -1459,6 +1479,10 @@ pub struct ChunkEvents<'a> {
     /// The bytes of the carried line the scanner had scanned already.
     #[cfg(test)]
     ahead: usize,
+    /// The chunk's scan, which an instrumented binary hears end as these
+    /// events are dropped: where their loop has taken the last of them.
+    #[cfg(feature = "introspect")]
+    _scanning: pgdt_core::internal::Scanning,
 }
 
 impl<'a> ChunkEvents<'a> {

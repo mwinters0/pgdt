@@ -47,6 +47,10 @@ pub mod internal {
     #[cfg(feature = "introspect")]
     pub use crate::instrument::lines::line_moment;
     #[cfg(feature = "introspect")]
+    pub use crate::instrument::placement::{
+        PLACEMENT_TARGET, Reader, Scanning, Writing, Wrote, released, scanning, writing,
+    };
+    #[cfg(feature = "introspect")]
     pub use crate::instrument::slots::{SlotWait, slot_charged, slot_uncharged, slot_wait_began};
     #[cfg(feature = "introspect")]
     pub use crate::instrument::statistics::statistics_loaded;

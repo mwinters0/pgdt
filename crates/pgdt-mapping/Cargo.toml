@@ -6,7 +6,12 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-introspect = ["pgdt-core/introspect", "pgdt-model/introspect", "pgdt-io/introspect"]
+introspect = [
+    "pgdt-core/introspect",
+    "pgdt-model/introspect",
+    "pgdt-io/introspect",
+    "pgdt-dump/introspect",
+]
 # What a crate above's tests reach that nothing else may: one group's stored
 # bounds, which `pgdt-query`'s predicate tests hold against another order.
 test-support = []
