@@ -542,6 +542,53 @@ class CensoredCells(unittest.TestCase):
         self.assertIn("1 rep(s) OOM-killed", body)
         self.assertIn("out of the fit", body)
 
+    def _mechanism_rows(self, partly_killed):
+        """The mechanism table's rows, with one rep of `partly_killed` killed."""
+        raw = self._raw()
+        key = partly_killed.key(self.FIGURE)
+        raw["killed"][key] = 1
+        raw["rss"][key] = raw["rss"][key][:-1]
+        with tempfile.TemporaryDirectory() as tmp:
+            session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
+            session.figure_id = self.FIGURE
+            body = reserve.run_reserve(session)
+        table = body.split("What each mechanism moves")[1].split("What the block path costs")[0]
+        return [
+            [c.strip() for c in ln.strip("|").split("|")]
+            for ln in table.splitlines()
+            if ln.startswith("| ") and "Leg" not in ln and not ln.startswith("| ---")
+        ]
+
+    def test_a_partly_killed_mechanism_leg_prints_no_delta(self):
+        # The fit excludes a leg any rep of which was killed; a delta from one
+        # printed as a number is the same survivors' median, carried off
+        # without the kill beside it.
+        _, leg = reserve._reserve_mechanism_specs()[0]
+        rows = self._mechanism_rows(leg)
+        self.assertEqual(len(rows), 2)
+        _, cell, against = rows[1]
+        self.assertIn("1 rep(s) OOM-killed", cell)
+        self.assertIn("MiB", cell.split("·")[0])
+        self.assertIn("a censored leg is a bound, not a number", against)
+        self.assertNotIn("%", against)
+
+    def test_a_partly_killed_reference_prints_no_delta_against_it(self):
+        reference = next(
+            s
+            for s in reserve._reserve_flagless_specs()
+            if (s.input, s.memory) == (shapes.RESERVE_MECHANISM_INPUT, reserve.RESERVE_MECHANISM_LIMIT)
+        )
+        rows = self._mechanism_rows(reference)
+        self.assertIn("1 rep(s) OOM-killed", rows[0][1])
+        self.assertIn("a censored leg is a bound, not a number", rows[1][2])
+        self.assertNotIn("%", rows[1][2])
+
+    def test_an_unkilled_mechanism_leg_prints_its_delta(self):
+        # The guard is the kill, not the table: with nothing killed in either
+        # leg the delta is a number.
+        rows = self._mechanism_rows(reserve._reserve_specs()[0])
+        self.assertIn("%", rows[1][2])
+
     def test_a_killed_leg_is_printed_as_a_constraint_and_names_its_allocation(self):
         # The reading the fit cannot use and the figure must not lose: what the
         # kill still proves. Discarded, it left `KILL_TOLERANT` recording a

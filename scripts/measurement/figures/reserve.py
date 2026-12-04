@@ -1361,10 +1361,12 @@ def run_reserve(session: Session) -> str:
     for label, spec in mechanism:
         readings = rss(spec)
         killed = session.kills(figure, spec)
-        # A delta against a reference, or from a leg, with no surviving reading
-        # is said, never printed as a number; one partly killed still prints
-        # its survivors' delta.
-        if not readings or not ref_readings:
+        # A delta from or against a leg any rep of which was killed is said,
+        # never printed as a number, as the fit excludes such a leg whether or
+        # not a rep survived (`run_reserve`): a derived number is the one a
+        # reader carries off without the cell's kill beside it. The cell itself
+        # still prints the survivors, the kill beside them.
+        if killed or ref_killed or not readings or not ref_readings:
             against = "— · a censored leg is a bound, not a number"
         else:
             delta = formatting.median(readings) - formatting.median(ref_readings)
