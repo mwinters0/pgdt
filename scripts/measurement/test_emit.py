@@ -80,5 +80,18 @@ class CensoredSittingsBarPublication(unittest.TestCase):
         self.assertIn("censored_note(kills)", inspect.getsource(emit.render))
 
 
+class TheCpufreqStateIsRecorded(unittest.TestCase):
+    """`raw.json`'s `cpufreq_policy`: the state a sitting ran in, whatever left it there."""
+
+    def test_a_sitting_records_it_after_the_pin_and_whether_or_not_it_pins(self):
+        source = inspect.getsource(emit.emit)
+        read = source.index("machine_state.cpufreq_policy()")
+        self.assertLess(source.index("governor.__enter__()"), read)
+        # At the body's own depth, outside the `cfg.pin_governor` and
+        # `cfg.dry_run` branches: an unpinned sitting records it too.
+        self.assertEqual(source[:read].rsplit("\n", 1)[1], "    cpufreq_policy = ")
+        self.assertIn('"cpufreq_policy": cpufreq_policy', source)
+
+
 if __name__ == "__main__":
     unittest.main()

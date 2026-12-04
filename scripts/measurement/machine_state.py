@@ -1,5 +1,6 @@
 """The apparatus: the machine state the recorded figures assume -- the staging regimes, the CPU
-arms a leg is pinned under, the governor pin, and the contention a reading is refused over."""
+arms a leg is pinned under, the governor pin and the cpufreq state a sitting records, and the
+contention a reading is refused over."""
 
 from __future__ import annotations
 
@@ -459,6 +460,49 @@ class GovernorPin:
     @property
     def ok(self) -> bool:
         return self.error is None
+
+
+#: The per-CPU cpufreq settings a sitting records as the state it ran in. The
+#: governor names the policy; on `amd-pstate-epp` the energy-performance
+#: preference is what does the work (`SWEEP_GOVERNOR`), and a driver without
+#: one exposes no file, so a CPU records what it has.
+CPUFREQ_POLICY_FILES = ("scaling_governor", "energy_performance_preference")
+
+
+def cpufreq_policy(root: Path = release.CPU_SYSFS) -> dict[str, dict[str, str]]:
+    """Each CPU's `CPUFREQ_POLICY_FILES` as sysfs reads them now, by CPU number;
+    `{}` where cpufreq is not exposed.
+
+    Read whether or not the governor is pinned: what a sitting ran in is
+    whatever the machine was left in, a pin by an earlier sitting included,
+    and `raw.json`'s `governor` records only what this one asked for."""
+    state: dict[str, dict[str, str]] = {}
+    for cpu in sorted(root.glob("cpu[0-9]*"), key=lambda p: int(p.name[3:])):
+        values = {}
+        for name in CPUFREQ_POLICY_FILES:
+            try:
+                values[name] = (cpu / "cpufreq" / name).read_text().strip()
+            except OSError:
+                continue
+        if values:
+            state[cpu.name] = values
+    return state
+
+
+def cpufreq_summary(state: dict[str, dict[str, str]]) -> str:
+    """One log line naming each setting's values and how many CPUs hold each."""
+    if not state:
+        return "cpufreq: not exposed here"
+    bits = []
+    for name in CPUFREQ_POLICY_FILES:
+        counts: dict[str, int] = {}
+        for values in state.values():
+            if name in values:
+                counts[values[name]] = counts.get(values[name], 0) + 1
+        if counts:
+            held = ", ".join(f"{v} on {n}" for v, n in sorted(counts.items()))
+            bits.append(f"{name} {held}")
+    return f"cpufreq over {len(state)} CPUs: " + "; ".join(bits)
 
 
 #: The stops `ExitOnSignals` turns into an exit: SIGTERM is what `pkill -g`

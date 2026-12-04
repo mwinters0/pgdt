@@ -383,6 +383,10 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
             governor = machine_state.GovernorPin(sudo=cfg.sudo, log=log)
             governor.__enter__()
         session.sampler.start()
+    # What the sitting runs in, read after any pin and whether or not there is
+    # one: a machine an earlier sitting left pinned reads as pinned here.
+    cpufreq_policy = machine_state.cpufreq_policy()
+    log(machine_state.cpufreq_summary(cpufreq_policy))
 
     #: One entry per figure that produced a table: its id, the section heading
     #: it opens (empty where it shares one), and everything below the marker.
@@ -621,6 +625,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
                     "pinned": bool(governor and governor.ok),
                     "error": governor.error if governor else None,
                 },
+                "cpufreq_policy": cpufreq_policy,
                 "runs": session.records,
             },
             indent=1,

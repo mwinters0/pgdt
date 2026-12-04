@@ -376,6 +376,40 @@ class Governor(unittest.TestCase):
             self.assertEqual([set(w.values()) for w in written], [{"performance"}, {"powersave"}, {"powersave"}])
 
 
+class CpufreqPolicy(unittest.TestCase):
+    """What a sitting records of the cpufreq state it ran in, pinned or not."""
+
+    def test_each_cpu_records_what_its_driver_exposes_in_cpu_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for cpu, files in {
+                "cpu10": {"scaling_governor": "powersave", "energy_performance_preference": "balance_performance"},
+                "cpu2": {"scaling_governor": "performance", "energy_performance_preference": "performance"},
+                "cpu0": {"scaling_governor": "ondemand"},
+            }.items():
+                d = root / cpu / "cpufreq"
+                d.mkdir(parents=True)
+                for name, value in files.items():
+                    (d / name).write_text(value + "\n")
+            (root / "cpuidle").mkdir()
+            (root / "cpu3").mkdir()
+            state = machine_state.cpufreq_policy(root)
+            self.assertEqual(list(state), ["cpu0", "cpu2", "cpu10"])
+            self.assertEqual(state["cpu0"], {"scaling_governor": "ondemand"})
+            self.assertEqual(state["cpu10"]["energy_performance_preference"], "balance_performance")
+            self.assertEqual(
+                machine_state.cpufreq_summary(state),
+                "cpufreq over 3 CPUs: scaling_governor ondemand on 1, performance on 1, powersave on 1; "
+                "energy_performance_preference balance_performance on 1, performance on 1",
+            )
+
+    def test_a_machine_without_cpufreq_records_nothing_and_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = machine_state.cpufreq_policy(Path(tmp))
+        self.assertEqual(state, {})
+        self.assertEqual(machine_state.cpufreq_summary(state), "cpufreq: not exposed here")
+
+
 class Stops(unittest.TestCase):
     """`ExitOnSignals`: the stop `CLAUDE.md` prescribes for a sweep unwinds
     through the governor's `atexit` hook rather than ending the process."""

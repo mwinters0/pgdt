@@ -1112,7 +1112,9 @@ runs of a 3 GiB tmpfs read). `measure.py --pin-governor` implements it and is
 re-sweep in exchange for nothing measurable here. It is kept rather than
 deleted because the reasoning is machine-specific: a box on `acpi-cpufreq`
 with a genuine `ondemand` governor would show exactly the effect this was
-written for.
+written for. Pinned or not, every sitting's `raw.json` records each CPU's
+governor and energy-performance preference as it read them before the first
+reading (`cpufreq_policy`, `measurement.machine_state.cpufreq_policy`).
 
 **Staging the binaries on tmpfs is the apparatus, in every regime; pinning a
 leg to L3 groups is an experiment's arm.** `measure.py --stage-binaries` is on
