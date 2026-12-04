@@ -93,7 +93,7 @@ Its first two slices are evidence; the grilling off `47.2` allocates the fix's
 rows from `47.4`, run before `47.3`.
 
 - [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
-- [ ] **47.2** The readings, no code: the six the spec lists, the gate's baseline sitting last ([notes](roadmap-P47.2-readings-notes.md)). Readings 1 to 5 and the baseline's first five figures landed; the gate's six replay figures' sitting, `--alone`, is owed, before the fix's grilling
+- [x] **47.2** The readings, no code: the six the spec lists, the gate's baseline last, two `--alone` sittings holding every figure the gate names ([notes](roadmap-P47.2-readings-notes.md))
 - [ ] **47.3** The gate's sitting against `47.2`'s baseline, closing `KD207`
 
 ## Not started

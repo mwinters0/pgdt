@@ -2,13 +2,15 @@
 
 What the fix's grilling inherits from the six readings
 ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
-"What is read first"). Readings 1 to 5 are read; reading 6 holds the
-baseline's first five figures, its six replay figures owed.
+"What is read first"). All six are read; reading 6, the gate's baseline, is
+two sittings.
 
 ## Where the readings are
 
-All of these are at `ffc0654f`, the commit this slice's tree sits on. The slice
-changes no declared path, so the baseline is that commit's.
+Readings 1 to 5 and the baseline's first sitting are at `ffc0654f`, the commit
+`47.1` landed. Its second sitting is at `e68f3db6`, whose only changes past
+`ffc0654f` are under `docs/`, so it moves no declared path and its timed binary
+is the first sitting's. The baseline is `ffc0654f`'s.
 
 - **Readings 1, 2, 3 and 5** come from `measure.py --placement-recipe` as it
   prints, on the instrument build. The logs and their join (`joined.txt`) are
@@ -27,24 +29,30 @@ changes no declared path, so the baseline is that commit's.
     and width;
   - **alike** means the two arms' per-rep pass rates overlap in range;
   - a window closing its block counts as neither slow nor settled.
-- **Reading 6, the gate's baseline**, is `runs/measure-20261204T073807/`
-  (`tables.md`, `raw.json`): `scan-throughput-cold`, `-warm`, `-nvme`,
-  `chunk-size` and `parallel-scan-throughput`, the provider's columns
-  included. It was taken `--alone`, as the gate's sitting must be: the harness
-  refuses these five without it (`runs/p47.2-baseline/refused-without-alone.log`),
-  `scan-throughput-warm` sharing a reading with `nested-end-to-end` and
-  `allocator`, and none of the five borrows one, so the flag changes nothing
-  measured and marks the tables not publishable. The sitting is clean at
-  `ffc0654f`, with no failure and no kill, and its `raw.json` records
-  `llc_balancing` enabled, the state the gate must match. Its launch and log
-  are `runs/p47.2-baseline/`. **Owed**: a second `--alone` sitting of the
-  gate's six replay figures (below), `nested-end-to-end` sharing a reading
-  with `scan-throughput-warm` and `allocator` as the five do.
+- **Reading 6, the gate's baseline**, is two `--alone` sittings, each with
+  its `tables.md` and `raw.json`, together every figure "The gate" holds:
+  - `runs/measure-20261204T073807/`: `scan-throughput-cold`, `-warm`, `-nvme`,
+    `chunk-size` and `parallel-scan-throughput`, the provider's columns
+    included. Its launch and log are `runs/p47.2-baseline/`.
+  - `runs/measure-20261204T173346/`: the six replay figures,
+    `dynamic-filter-join` and `-topk`, `projection-widths`, `predicate-terms`,
+    `statistics-pruning` and `nested-end-to-end`. Its launch, log and handoff
+    are `runs/p47.2-replay-baseline-20261204-1735/`.
+
+  `--alone` is what the gate's sitting must state too: the harness refuses the
+  first five without it (`runs/p47.2-baseline/refused-without-alone.log`),
+  `scan-throughput-warm` and `nested-end-to-end` each sharing a reading with
+  the other and `allocator`. No figure in either sitting borrows a reading, so
+  the flag changes nothing measured and marks the tables not publishable. Both
+  sittings are clean, with no failure, no kill and no disagreeing digest or row
+  count, under one `mimalloc` build and glibc. Their `raw.json`s record the same
+  `llc_balancing` knobs, enabled, and the same cpufreq state, and the gate must
+  match that `llc_balancing` state.
 
 **Every pass rate below comes from an `introspect` build.** Each event takes a
 process-wide lock, so a rate is an attribution and never a figure, and none
 is set beside reading 6's walls. The prototype and the unpatched instrument
-build are both built from this commit, the prototype with its patch, so only
+build are both built from `ffc0654f`, the prototype with its patch, so only
 that patch differs between them. That makes them comparable
 as attributions. The gate (`47.3`) is what prices the fix.
 
@@ -116,7 +124,12 @@ as attributions. The gate (`47.3`) is what prices the fix.
   range, binds where "within its baseline range" barely does. Every other
   unstated plain-file cell also reads slower than its column's best stated
   row, the device-bound ones by a hair; the gate holds each against its own
-  baseline range. Every probed column reads at or under `PROBE_MARGIN`.
+  baseline range. Every probed column reads at or under `PROBE_MARGIN`. In
+  the replay figures every column reads as its figure says it should: each
+  filter and each statistic skips what its row says, and the rows that can
+  narrow nothing read alike in both legs. One slow rep widens two cells'
+  ranges, `nested-end-to-end`'s composite `strings` leg and `predicate-terms`'
+  five terms on the first column.
 
 ## What the fix's grilling inherits
 
@@ -141,9 +154,23 @@ as attributions. The gate (`47.3`) is what prices the fix.
   ("Does the probe measure placement rather than width?"). The prototype's
   wider climb suggests that the crossing is what held the width down, but no
   reading separates the two.
-- **The baseline holds the five figures and none of the other replay
-  figures the gate holds** ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
-  "The gate"): `dynamic-filter-join` and `-topk` under `sql`,
-  `projection-widths`, `predicate-terms`, `statistics-pruning` and
-  `nested-end-to-end` under `pgdt query`. Their baseline must be taken before
-  the first fix row moves a declared path.
+- **The baseline is complete and binds from here**: its two sittings hold
+  every figure "The gate" names
+  ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md)),
+  at `ffc0654f`'s declared paths. Any change that moves one of them before
+  `47.3` and is not a P47 fix row means a re-take of the baseline first.
+- **As the spec words the gate, it fails a fix that changes nothing.** The
+  spec's "within its range or faster" is read the way the harness reads
+  "within a range" for the unstated cell (`held_to`): a cell passes when its
+  median is at or under the baseline's slowest rep. Nothing compares two
+  sittings yet. Take a gate sitting of an unchanged build,
+  its reps drawn like the baseline's. A cell fails when at least half of its
+  new reps land above every old one. That is one chance in five at three reps,
+  one in twelve at five, and between one in thirty-three and one in eleven at
+  six. Summed over the two sittings' cells (those not timing `dd`), about ten
+  cells are expected to fail. Drift between sittings and ranges that tie at
+  printed precision, such as the cold SSD's, only raise that. The `dd` floors
+  are timed walls too, and nothing in `pgdt` moves them. This is arithmetic on
+  the rep counts, with nothing measured. So the grilling must say what the
+  gate holds a cell to before `47.3`, which is the one row the fix cannot
+  change.
