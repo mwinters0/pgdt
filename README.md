@@ -74,7 +74,7 @@ Otherwise, this bash snippet will download it to `$PWD`:
 ```bash
 (
   set -o pipefail
-  PGDT_VERSION=0.4.1
+  PGDT_VERSION=0.5.0
   NAME="pgdt-v${PGDT_VERSION}-$(uname -m)-unknown-linux-gnu"
   curl -fsSL "https://github.com/mwinters0/pgdt/releases/download/v${PGDT_VERSION}/${NAME}.tar.xz" \
     | tar -xJ -O "${NAME}/pgdt" \
@@ -140,7 +140,7 @@ run as yourself, since `pgdt` writes its cache beside the dump:
 
 ```sh
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" \
-  ghcr.io/mwinters0/pgdt:0.4 parse --source=mydump.xz
+  ghcr.io/mwinters0/pgdt:0.5 parse --source=mydump.xz
 ```
 
 Since that's a mouthful, for ease of use you can instead define `pgdt` as a shell function:
@@ -149,7 +149,7 @@ Since that's a mouthful, for ease of use you can instead define `pgdt` as a shel
 pgdt() {
   local tty=; [ -t 0 ] && [ -t 1 ] && tty=-t
   docker run --rm -i $tty --user "$(id -u):$(id -g)" -v "$PWD:/data" \
-    ghcr.io/mwinters0/pgdt:0.4 "$@"
+    ghcr.io/mwinters0/pgdt:0.5 "$@"
 }
 ```
 

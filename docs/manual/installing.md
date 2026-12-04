@@ -22,7 +22,7 @@ image" below).
 ## Install
 
 ```sh
-v=0.4.0 target=x86_64-unknown-linux-gnu
+v=0.5.0 target=x86_64-unknown-linux-gnu
 base=https://github.com/mwinters0/pgdt/releases/download/v$v
 curl -fLO $base/pgdt-v$v-$target.tar.xz -O $base/SHA256SUMS
 
@@ -43,7 +43,7 @@ about itself; a build from source adds `(unreleased)` after the version.**
 ## Container image
 
 `ghcr.io/mwinters0/pgdt` is each release's binary on a slim Debian 13, for
-x86-64 and arm64, tagged with the version (`0.4.1`), its minor line (`0.4`,
+x86-64 and arm64, tagged with the version (`0.5.0`), its minor line (`0.5`,
 which no breaking change moves) and `latest`. Its `pgdt` is the archive's, byte
 for byte. The entrypoint is `pgdt` and the working directory `/data`: mount the
 directory holding your dump there, and run as yourself, since `pgdt` writes its
