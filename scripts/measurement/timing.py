@@ -583,6 +583,15 @@ class Session:
             ]
         # The spec's own limit first: a flagless leg's container limit is the
         # axis it is read across, so it overrides the figure's one container.
+        # Only one its figure declares, which preflight held to the ceiling.
+        if spec.memory is not None:
+            figure = register.EVERY_BY_ID.get(self.figure_id)
+            if figure is None or spec.memory not in figure.leg_memory:
+                raise RuntimeError(
+                    f"{spec.label} states a container of {spec.memory} that "
+                    f"{self.figure_id or 'no figure'}'s `leg_memory` does not declare, "
+                    "so no preflight held it to `contained.MAX_FRACTION`"
+                )
         memory = spec.memory or self.container()
         argv = [
             *self.cfg.container_argv(),

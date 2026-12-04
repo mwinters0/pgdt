@@ -504,8 +504,8 @@ whose glibc binaries built there are held to and which carries `perf`,
 its own path. Its limit guards the machine and is no figure's budget, so a
 shape stating no allowance discovers it. **Half the machine is the one ceiling**
 (`contained.MAX_FRACTION`): `contained.py` refuses a `--memory` past it, and
-`measurement.preflight.memory_preflight` a sweep with any figure's container past it, before
-the first reading.
+`measurement.preflight.memory_preflight` a sweep with any figure's or leg's container past it,
+before the first reading.
 **The rule is checked, not remembered**: a `PreToolUse` hook
 (`.claude/settings.json`) refuses a Bash command running a built binary, `cargo
 run`, `cargo bench` or a profiler outside a container, and

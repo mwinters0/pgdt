@@ -936,6 +936,9 @@ FIGURES: list[declaration.Figure] = [
             )
         ),
         memory=shapes.PARALLEL_MEMORY,
+        # The flagless axis, whose limit is what it is read across; the
+        # mechanism, instrument, diagnostic and step legs each take one of its.
+        leg_memory=tuple(token for token, _ in shapes.RESERVE_LIMITS),
     ),
     # The data level's two figures. The first stands in `peak-rss`'s closure,
     # its control metadata leg being that figure's run
@@ -1190,6 +1193,9 @@ FIGURES: list[declaration.Figure] = [
             "Cargo.lock",
         ),
         warm_inputs=("control",),
+        # The parallel scan's rows run in that figure's container, the rest in
+        # the register's.
+        leg_memory=(shapes.PARALLEL_MEMORY,),
     ),
     # What each purge delay leaves resident over `long-line-resident`'s legs:
     # that figure's paths, and the allocator's as above.

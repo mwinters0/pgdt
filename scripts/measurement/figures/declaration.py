@@ -107,6 +107,13 @@ class Figure:
     #: size of that container cannot be one of them. Held under
     #: `contained.MAX_FRACTION` of the machine (`memory_preflight`).
     memory: str | None = None
+    #: Every container limit a leg of this figure states for itself
+    #: (`RunSpec.memory`). **Declared because a leg is built only as its
+    #: figure runs**, too late for a preflight: `memory_preflight` holds each
+    #: under the same ceiling before the first reading, and `Session.time_run`
+    #: refuses a leg stating one not declared here, which a dry run of every
+    #: figure (`test_stand_ins`) reaches.
+    leg_memory: tuple[str, ...] = ()
     #: Consumers that repeat this figure's numbers **without naming it** — the
     #: residue the scan cannot find. `depends` is the edge into a figure; the
     #: edge out is `consumers()`, computed from who spells the figure's id, and

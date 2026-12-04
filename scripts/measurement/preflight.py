@@ -124,19 +124,25 @@ def apparatus_preflight(cfg: Config, log: Callable[[str], None]) -> list[str]:
 
 
 def memory_preflight(cfg: Config, figures: Sequence[Figure], machine: int) -> list[str]:
-    """Each container a selected figure's legs run in — its own (`Figure.memory`)
-    or the sweep's (`Config.memory`) — held to `contained.MAX_FRACTION` of
-    `machine`, the memory of the machine the sweep runs on: one problem line for
-    each past it, as `contained.py` refuses its own `--memory`.
+    """Each container a selected figure's legs run in — the sweep's
+    (`Config.memory`), the figure's own (`Figure.memory`) or a leg's own
+    (`Figure.leg_memory`) — held to `contained.MAX_FRACTION` of `machine`, the
+    memory of the machine the sweep runs on: one problem line for each past it,
+    as `contained.py` refuses its own `--memory`.
 
     **One ceiling for every container a reading runs in**: a limit near the
-    machine's is no limit, whether a figure or a hand run states it, and a
-    figure's container sized on a larger machine is refused here rather than
-    run past it."""
+    machine's is no limit, whether a figure, a leg or a hand run states it, and
+    a container sized on a larger machine is refused here rather than run past
+    it."""
     problems: list[str] = []
     for what, memory in (
         ("the sweep's container (PGDT_MEASURE_MEMORY)", cfg.memory),
         *((f"{fig.id}'s container", fig.memory) for fig in figures if fig.memory),
+        *(
+            (f"a {fig.id} leg's own container", memory)
+            for fig in figures
+            for memory in fig.leg_memory
+        ),
     ):
         try:
             contained.check_memory(memory, machine, what)

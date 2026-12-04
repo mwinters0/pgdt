@@ -203,6 +203,42 @@ class TimeRunHandlesAKill(unittest.TestCase):
         self.assertNotIn("gate twin", str(caught.exception))
 
 
+class TimeRunHoldsALegsOwnContainer(unittest.TestCase):
+    """A leg stating its own container runs only in one its figure declares
+    (`Figure.leg_memory`), the set `memory_preflight` held to the ceiling."""
+
+    TIMED = "\nreal\t0m0.012s\nuser\t0m0.008s\nsys\t0m0.004s\n"
+
+    def _argv(self, figure, spec):
+        cfg = config.Config()
+        session = timing.Session(cfg, staging.Stager(cfg, lambda _m: None), lambda _m: None)
+        session.figure_id = figure
+        session.input_path = lambda name, regime: Path("/dev/null")
+        session.binary_path = lambda which: Path("/dev/null")
+        argvs = []
+
+        def run(argv, *a, **k):
+            argvs.append(argv)
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr=self.TIMED)
+
+        with unittest.mock.patch.object(subprocess, "run", run):
+            session.time_run(spec)
+        return argvs[-1]
+
+    def test_a_declared_limit_is_the_leg_s_container(self):
+        spec = runspec.RunSpec("pgdt", "control", "parse", "warm", "leg", memory="1g")
+        argv = self._argv("reserve", spec)
+        self.assertEqual(argv[argv.index("-m") + 1], "1g")
+
+    def test_an_undeclared_limit_is_refused_before_it_runs(self):
+        for figure, memory in (("reserve", "3g"), ("blocks", "1g"), ("", "1g")):
+            with self.subTest(figure=figure, memory=memory):
+                spec = runspec.RunSpec("pgdt", "control", "parse", "warm", "leg", memory=memory)
+                with self.assertRaises(RuntimeError) as caught:
+                    self._argv(figure, spec)
+                self.assertIn("leg_memory", str(caught.exception))
+
+
 class TimeRunMountsTheCacheOut(unittest.TestCase):
     """The warm directory is mounted where a shape writes its cache out, for
     the shapes `shapes.CACHE_OUT_SHAPES` names and no other."""

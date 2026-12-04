@@ -123,8 +123,14 @@ class MemoryPreflight(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("PGDT_MEASURE_MEMORY", problems[0])
 
+    def test_a_leg_s_own_container_past_half_the_machine_is_refused_by_name(self):
+        figure = dataclasses.replace(register.FIGURES_BY_ID["reserve"], leg_memory=("1g", "17g"))
+        problems = preflight.memory_preflight(config.Config(), [figure], self.HOST)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("a reserve leg's own container 17g", problems[0])
+
     def test_every_figure_fits_the_register_s_machine(self):
-        # Every container a figure states runs on the machine its table is
+        # Every container a figure or one of its legs states runs on the machine its table is
         # taken on; `long-line-resident`'s is the largest.
         self.assertEqual(
             preflight.memory_preflight(config.Config(), register.EVERY_FIGURE, self.HOST), []

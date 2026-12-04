@@ -52,8 +52,9 @@ REPO = Path(__file__).resolve().parent.parent
 DEFAULT_MEMORY = "4g"
 
 #: The largest limit a run may state, as a fraction of the machine's memory: a
-#: limit near the machine's is no limit. **The one ceiling**, a figure's own
-#: container held to it as this script's is (`measurement.preflight.memory_preflight`).
+#: limit near the machine's is no limit. **The one ceiling**, a figure's and a
+#: leg's own container held to it as this script's is
+#: (`measurement.preflight.memory_preflight`).
 MAX_FRACTION = 0.5
 
 #: The container runtime, as `release.py` names it.
@@ -91,7 +92,7 @@ def machine_bytes(meminfo: Path = Path("/proc/meminfo")) -> int:
 
 def check_memory(size: str, machine: int, what: str = "--memory") -> None:
     """Refuse a limit past `MAX_FRACTION` of the machine's memory: this
-    script's `--memory`, and each container a figure's legs run in, which
+    script's `--memory`, and each container a figure or a leg states, which
     `measurement.preflight.memory_preflight` refuses before the first reading."""
     if size_bytes(size) > machine * MAX_FRACTION:
         raise ValueError(
