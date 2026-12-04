@@ -250,8 +250,11 @@ class Allocator(unittest.TestCase):
         for leg in leg_binaries.ALLOCATOR_LEGS:
             with self.subTest(leg=leg):
                 self.assertIn(leg, manifest["features"])
+        dry = config.Config(dry_run=True)
         self.assertEqual(
-            allocator._allocator_reference(config.Config(dry_run=True)),
+            allocator._allocator_reference(
+                timing.Session(dry, staging.Stager(dry, lambda _m: None), lambda _m: None)
+            ),
             leg_binaries.ALLOCATOR_LEGS[0],
         )
 

@@ -15,15 +15,23 @@ from pathlib import Path
 
 from measurement import config
 from measurement import emit
+from measurement import host
 from measurement import replay
 from measurement import runspec
+from measurement import shapes
 from measurement import staging
 from measurement import timing
+from measurement.builds import leg_binaries
+from measurement.figures import allocator
+from measurement.figures import blocks
 from measurement.figures import dynfilter
 from measurement.figures import gathering
 from measurement.figures import nested
 from measurement.figures import prose
 from measurement.figures import query
+from measurement.figures import register
+from measurement.figures import release_profile
+from measurement.figures import xz_decode
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
@@ -274,6 +282,94 @@ class ContentFacts(unittest.TestCase):
                 session.save_count("per-block-quadratic", "blocks4000")
             with self.assertRaisesRegex(KeyError, "first `COPY` header"):
                 session.first_copy_offset("preamble-prepass", "blocks4000")
+
+
+class LegBinaries(unittest.TestCase):
+    """What a renderer prints of a leg binary -- the allocator or profile its
+    `--version` names -- is kept in `reported` (`Session.recorded`), and a
+    render builds, runs and asks nothing: `build_before_sweep` is a no-op and
+    `ReplaySession.recorded` serves the sitting's answer or refuses."""
+
+    def _render(self, runner, figure: str, specs, reported: dict, **raw) -> str:
+        raw = {
+            "readings": {s.key(figure): [1.0] * 5 for s in specs},
+            "reported": reported,
+            "runs": [],
+            "input_sizes": {},
+            **raw,
+        }
+        refused = unittest.mock.Mock(side_effect=AssertionError("a render built or asked a binary"))
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(timing.Session, "binary_path", refused), \
+                unittest.mock.patch.object(leg_binaries, "binary_allocator", refused), \
+                unittest.mock.patch.object(leg_binaries, "binary_profile", refused), \
+                unittest.mock.patch.object(host, "run", refused):
+            # A render needs no build root (`CONTRIBUTING.md`, "Measurement locations").
+            cfg = dataclasses.replace(config.Config(), alloc_build_root=None)
+            session = replay.ReplaySession(cfg, raw, Path(tmp), lambda _m: None)
+            session.figure_id = figure
+            return runner(session)
+
+    def _allocator(self, reported: dict) -> str:
+        specs = allocator._allocator_specs(leg_binaries.ALLOCATOR_LEGS[0])
+        return self._render(allocator.run_allocator, "allocator", specs, reported)
+
+    def test_a_sweep_asks_each_leg_once_and_keeps_the_answer(self):
+        cfg = config.Config()
+        session = timing.Session(cfg, staging.Stager(cfg, lambda _m: None), lambda _m: None)
+        asked: list[Path] = []
+        with unittest.mock.patch.object(
+            timing.Session, "binary_path", lambda _s, which: Path(f"/{which}")
+        ), unittest.mock.patch.object(
+            leg_binaries, "binary_allocator", lambda binary: asked.append(binary) or "system"
+        ):
+            self.assertEqual(allocator._linked(session, "alloc:system"), "system")
+            self.assertEqual(allocator._linked(session, "alloc:system"), "system")
+        self.assertEqual(asked, [Path("/alloc:system")])
+        self.assertEqual(session.reported["allocator/linked/alloc:system"], {"allocator": "system"})
+
+    def test_allocator_renders_what_each_leg_named(self):
+        reported = {
+            f"allocator/linked/{allocator._leg_binary(leg, leg_binaries.ALLOCATOR_LEGS[0])}": {"allocator": leg}
+            for leg in leg_binaries.ALLOCATOR_LEGS
+        }
+        body = self._allocator(reported)
+        self.assertIn("Every leg was asked what it links against", body)
+        self.assertIn(", ".join(f"`{leg}`" for leg in leg_binaries.ALLOCATOR_LEGS), body)
+        with self.assertRaisesRegex(KeyError, "allocator for `pgdt`"):
+            self._allocator({})
+
+    def test_release_profile_renders_what_each_leg_named(self):
+        figure = "release-profile"
+        specs = release_profile._release_profile_specs()
+        answers = {
+            s.key(figure): {"result_rows": "1", "result_first": "100", "result_digest": "ab"}
+            for s in specs
+            if s.command == shapes.PARALLEL_SCAN
+        }
+        named = {
+            f"{figure}/built-under/{leg}": {"profile": leg} for leg, _ in leg_binaries.PROFILE_LEGS
+        }
+        body = self._render(release_profile.run_release_profile, figure, specs, {**answers, **named})
+        self.assertIn(", ".join(f"`{leg}`" for leg, _ in leg_binaries.PROFILE_LEGS), body)
+        with self.assertRaisesRegex(KeyError, "profile for `profile:"):
+            self._render(release_profile.run_release_profile, figure, specs, answers)
+
+    def test_rss_attribution_and_xz_decode_build_nothing(self):
+        legs = register._attribution_specs()
+        specs = [spec for _, small, big in legs for spec in (small, big)]
+        rss = {s.key("rss-attribution"): [1024.0] * 3 for s in specs}
+        body = self._render(blocks.run_rss_attribution, "rss-attribution", specs, {}, rss=rss)
+        self.assertIn("Per block", body)
+        specs = xz_decode._decode_specs()
+        body = self._render(
+            xz_decode.run_xz_decode_scaling,
+            "xz-decode-scaling",
+            specs,
+            {s.key("xz-decode-scaling"): {"delivered": "4096"} for s in specs},
+            input_sizes={leg: 1024 for leg, _ in xz_decode.DECODE_LEGS},
+        )
+        self.assertIn("4.00×", body)
 
 
 def _run(figure: str, memory: str, spec_memory: str | None = None) -> dict:

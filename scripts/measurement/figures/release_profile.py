@@ -68,8 +68,7 @@ def run_release_profile(session: Session) -> str:
     figure = "release-profile"
     specs = _release_profile_specs()
     # Every leg built before the first reading, for `run_allocator`'s reason.
-    for leg, _ in leg_binaries.PROFILE_LEGS:
-        leg_binaries.ensure_profile_binary(session.cfg, leg, session.log)
+    session.build_before_sweep(specs)
     session.sweep(figure, specs, session.cfg.reps(RELEASE_PROFILE_REPS))
     # The three builds are one source, so the query's answer is one answer.
     problems = parallel.parallel_answer_problems(
@@ -110,10 +109,7 @@ def run_release_profile(session: Session) -> str:
     if session.cfg.dry_run:
         provenance = "Legs are not built or interrogated under `--dry-run`.\n"
     else:
-        named = ", ".join(
-            f"`{leg_binaries.binary_profile(leg_binaries.ensure_profile_binary(session.cfg, leg, session.log))}`"
-            for leg, _ in leg_binaries.PROFILE_LEGS
-        )
+        named = ", ".join(f"`{_built_under(session, leg)}`" for leg, _ in leg_binaries.PROFILE_LEGS)
         provenance = (
             f"Every leg was asked which profile built it before it was timed — {named} — "
             f"and each links `{leg_binaries.ALLOCATOR_LEGS[0]}`, the shipped allocator, so the columns "
@@ -145,6 +141,18 @@ def run_release_profile(session: Session) -> str:
         + prose._per_rep(figure, session, specs)
         + _per_rep_counts(figure, specs, counts)
     )
+
+
+def _built_under(session: Session, leg: str) -> str:
+    """Which profile `leg`'s binary names (`binary_profile`), kept in the
+    sitting (`Session.recorded`), so a render names what the sitting's leg
+    answered and builds nothing."""
+    binary = f"profile:{leg}"
+    return session.recorded(
+        f"release-profile/built-under/{leg}",
+        f"profile for `{binary}`",
+        lambda: {"profile": leg_binaries.binary_profile(session.binary_path(binary))},
+    )["profile"]
 
 
 def _release_profile_counts(

@@ -105,11 +105,13 @@ class ReplaySession(timing.Session):
     call** (`_NoStager`), so nothing a render asks reaches the input cache or
     tmpfs.
 
-    **What a render still runs**: `run_nested_decode_micro` runs `cargo bench`
-    in today's release image, so a re-render's fold-in takes its section from
-    the sitting's own `tables-as-taken.md`, or from a re-take; and the runners
-    in `allocator.py`, `release_profile.py`, `blocks.py`'s `rss-attribution`,
-    `xz_decode.py` and `micro.py`'s resumable reader build or run a binary.
+    **Nothing a renderer prints is asked of a binary now**: what a leg's
+    `--version` named and a bench's criterion estimates are kept in `reported`
+    (`Session.recorded`) and served from it here, a sitting that recorded none
+    being refused as an input it never sized is, and `build_before_sweep`
+    builds nothing. **One step a render still runs**: `run_nested_decode_micro`
+    runs `cargo bench` in today's release image, so a re-render's fold-in takes
+    its section from the sitting's own `tables-as-taken.md`, or from a re-take.
     """
 
     def __init__(self, cfg: Config, raw: dict, sizes_dir: Path, log: Callable[[str], None]) -> None:
@@ -171,6 +173,11 @@ class ReplaySession(timing.Session):
         would read today's input, which need not be the sitting's."""
         got = self._recorded(f"{figure}/profile/{name}", f"{figure}'s row count for {name!r}")
         return {"rows": int(got["rows"]), "columns": int(got["columns"])}
+
+    def recorded(self, key: str, what: str, ask: Callable[[], dict[str, str]]) -> dict[str, str]:
+        """The sitting's answer (`Session.recorded`), never `ask`'s: asking now
+        would build or run today's binary."""
+        return self._recorded(key, what)
 
     def _recorded(self, key: str, what: str) -> dict[str, str]:
         if key not in self.reported:

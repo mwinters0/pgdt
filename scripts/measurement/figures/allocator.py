@@ -12,11 +12,10 @@ from measurement.figures import prose
 from measurement.figures import register
 
 if TYPE_CHECKING:
-    from measurement.config import Config
     from measurement.timing import Session
 
 
-def _allocator_reference(cfg: Config) -> str:
+def _allocator_reference(session: Session) -> str:
     """The allocator the *shipped* binary links against, read out of it.
 
     This figure's reference column is the shipped binary itself rather than
@@ -33,9 +32,25 @@ def _allocator_reference(cfg: Config) -> str:
     Reading the name off the binary rather than assuming the default is what
     makes the figure survive its own answer: adopt a leg and this becomes the
     reference, with the other two measured against it and no code change."""
-    if cfg.dry_run:
+    if session.cfg.dry_run:
         return leg_binaries.ALLOCATOR_LEGS[0]
-    return leg_binaries.binary_allocator(cfg.bin_pgdt)
+    return _linked(session, "pgdt")
+
+
+def _leg_binary(leg: str, reference: str) -> str:
+    """The binary (`Session.binary_path`'s name) that times `leg`."""
+    return "pgdt" if leg == reference else f"alloc:{leg}"
+
+
+def _linked(session: Session, binary: str) -> str:
+    """Which allocator `binary` links against (`binary_allocator`), kept in
+    the sitting (`Session.recorded`), so a render names what the sitting's leg
+    answered and builds nothing."""
+    return session.recorded(
+        f"allocator/linked/{binary}",
+        f"allocator for `{binary}`",
+        lambda: {"allocator": leg_binaries.binary_allocator(session.binary_path(binary))},
+    )["allocator"]
 
 
 def allocator_columns(reference: str) -> list[str]:
@@ -58,7 +73,7 @@ def _allocator_specs(reference: str) -> list[runspec.RunSpec]:
     specs = []
     for command, label, _ in register._ALLOCATOR_SHAPES:
         for leg in allocator_columns(reference):
-            binary = "pgdt" if leg == reference else f"alloc:{leg}"
+            binary = _leg_binary(leg, reference)
             specs.append(runspec.RunSpec(binary, "control", command, "warm", f"{label} ({leg})"))
     specs.append(runspec.RunSpec("none", "control", "dd", "warm", "`dd` → `/dev/null` (warm)"))
     return specs
@@ -66,16 +81,14 @@ def _allocator_specs(reference: str) -> list[runspec.RunSpec]:
 
 def run_allocator(session: Session) -> str:
     figure = "allocator"
-    reference = _allocator_reference(session.cfg)
+    reference = _allocator_reference(session)
     columns = allocator_columns(reference)
     specs = _allocator_specs(reference)
     # Every leg built before the first reading, not lazily at the rep that
     # first wants one: a `cargo` build across this machine's cores moves the
     # very number the next rep takes, which is the same rule that keeps a
     # sweep off a busy machine.
-    for leg in columns:
-        if leg != reference:
-            leg_binaries.ensure_allocator_binary(session.cfg, leg, session.log)
+    session.build_before_sweep(specs)
     # The reference column, shape by shape, from whichever figure already took
     # it. Borrowed rather than retaken so the doc carries one number per
     # measurement; measured here, with a note, when this figure runs alone.
@@ -90,7 +103,7 @@ def run_allocator(session: Session) -> str:
             session.get(figure, runspec.RunSpec("pgdt", "control", command, "warm", ""))
         )
         for leg in columns:
-            binary = "pgdt" if leg == reference else f"alloc:{leg}"
+            binary = _leg_binary(leg, reference)
             values = session.get(figure, runspec.RunSpec(binary, "control", command, "warm", ""))
             cell = formatting.fmt_median_spread(values)
             if leg != reference:
@@ -113,12 +126,7 @@ def run_allocator(session: Session) -> str:
     if session.cfg.dry_run:
         provenance = "Legs are not built or interrogated under `--dry-run`.\n"
     else:
-        legs = ", ".join(
-            f"`{leg}`"
-            if leg == reference
-            else f"`{leg_binaries.binary_allocator(leg_binaries.ensure_allocator_binary(session.cfg, leg, session.log))}`"
-            for leg in columns
-        )
+        legs = ", ".join(f"`{_linked(session, _leg_binary(leg, reference))}`" for leg in columns)
         provenance = (
             "Every leg was asked what it links against before it was timed — "
             f"{legs} — so a leg whose build silently dropped its feature cannot be "

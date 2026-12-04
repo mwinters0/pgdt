@@ -278,6 +278,16 @@ class Session:
         if not self.cfg.dry_run and where not in self.glibcs:
             self.glibcs[where] = leg_binaries.glibc_of(self.cfg, where)
 
+    def recorded(self, key: str, what: str, ask: Callable[[], dict[str, str]]) -> dict[str, str]:
+        """What `ask` answers -- a leg binary's `--version`, a bench's
+        estimates -- asked once a sitting and kept in `reported` under `key`, a
+        key no spec takes, so `raw.json` carries it and a render serves the
+        sitting's answer rather than building or running anything
+        (`ReplaySession.recorded`). `what` names it in a render's refusal."""
+        if key not in self.reported:
+            self.reported[key] = ask()
+        return self.reported[key]
+
     def purge_delay(self, figure: str, delay: int | None) -> int | None:
         """The purge delay `figure`'s `delay` leg runs under, asked of the
         shipped binary once a sitting (`binary_purge_delay`) and kept in

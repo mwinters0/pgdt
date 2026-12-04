@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 import release
@@ -240,21 +240,42 @@ class ResumableRow:
         return -self.shipped.push_gap > self.push_noise_ns
 
 
-def resumable_forms(root: Path, literal: str, feed: str) -> ResumableForms:
+def resumable_ids() -> list[str]:
+    """Every criterion id the table reads, in the bench's order."""
+    return [
+        f"resumable/{literal}/{form}/{feed}"
+        for literal, _, _ in RESUMABLE_LITERALS
+        for feed, _ in RESUMABLE_FEEDS
+        for form in RESUMABLE_FORMS
+    ]
+
+
+def resumable_estimates(root: Path) -> dict[str, str]:
+    """Every id's estimate under one build's criterion `root`, as `reported`
+    keeps it: its median, lower and upper bound, each `repr`'d, so a render
+    reads back the floats criterion wrote."""
+    out = {}
+    for full_id in resumable_ids():
+        est = parsing.criterion_estimate(root, full_id)
+        out[full_id] = f"{est.median!r} {est.lower!r} {est.upper!r}"
+    return out
+
+
+def resumable_forms(estimates: Mapping[str, str], literal: str, feed: str) -> ResumableForms:
     est = {
-        form: parsing.criterion_estimate(root, f"resumable/{literal}/{form}/{feed}")
+        form: parsing.Estimate(*map(float, estimates[f"resumable/{literal}/{form}/{feed}"].split()))
         for form in RESUMABLE_FORMS
     }
     return ResumableForms(est["pull"], est["pull_again"], est["async"], est["push"])
 
 
-def resumable_rows(root: Path, aligned_root: Path) -> list[ResumableRow]:
-    """Every literal and feed's row, read out of each build's criterion
-    estimates."""
+def resumable_rows(shipped: Mapping[str, str], aligned: Mapping[str, str]) -> list[ResumableRow]:
+    """Every literal and feed's row, read out of each build's estimates
+    (`resumable_estimates`)."""
     return [
         ResumableRow(
             literal, feed, nbytes,
-            resumable_forms(root, literal, feed), resumable_forms(aligned_root, literal, feed),
+            resumable_forms(shipped, literal, feed), resumable_forms(aligned, literal, feed),
         )  # fmt: skip
         for literal, _, nbytes in RESUMABLE_LITERALS
         for feed, _ in RESUMABLE_FEEDS
@@ -365,11 +386,26 @@ def render_resumable(rows: Sequence[ResumableRow]) -> str:
 
 
 def run_resumable_reader_micro(session: Session) -> str:
-    root = bench_in_image(session, "resumable-reader-micro", RESUMABLE_BENCH) / "resumable"
-    aligned = bench_in_image(
-        session, "resumable-reader-micro", RESUMABLE_ALIGNED_BENCH,
-        image.image_target_dir(session.cfg, RESUMABLE_ALIGNED_DIR),
-    ) / "resumable"  # fmt: skip
+    """Both builds' benches, each run once and its estimates kept in the
+    sitting (`Session.recorded`), so a render reads the sitting's and runs
+    no bench."""
+    figure = "resumable-reader-micro"
+    builds = (("shipped", RESUMABLE_BENCH, None), ("aligned", RESUMABLE_ALIGNED_BENCH, RESUMABLE_ALIGNED_DIR))
+
+    def root(leg: release.Bench, own_dir: str | None) -> Path:
+        target = None if own_dir is None else image.image_target_dir(session.cfg, own_dir)
+        return bench_in_image(session, figure, leg, target) / "resumable"
+
     if session.cfg.dry_run:
+        for _, leg, own_dir in builds:
+            root(leg, own_dir)
         return "(dry run: criterion not executed)"
-    return render_resumable(resumable_rows(root, aligned))
+    got = {
+        build: session.recorded(
+            f"{figure}/criterion/{build}",
+            f"{build} build's criterion estimates",
+            lambda leg=leg, own_dir=own_dir: resumable_estimates(root(leg, own_dir)),
+        )
+        for build, leg, own_dir in builds
+    }
+    return render_resumable(resumable_rows(got["shipped"], got["aligned"]))

@@ -13,6 +13,7 @@ from pathlib import Path
 from measurement import config
 from measurement import host
 from measurement import parsing
+from measurement import replay
 from measurement import staging
 from measurement import timing
 from measurement.builds import image
@@ -163,7 +164,9 @@ class ResumableReader(unittest.TestCase):
             root, aligned = Path(tmp) / "shipped", Path(tmp) / "aligned"
             self._write_estimates(root, 50.0)
             self._write_estimates(aligned, 70.0)
-            rows = micro.resumable_rows(root, aligned)
+            rows = micro.resumable_rows(
+                micro.resumable_estimates(root), micro.resumable_estimates(aligned)
+            )
         self.assertEqual(len(rows), len(micro.RESUMABLE_LITERALS) * len(micro.RESUMABLE_FEEDS))
         # Each build's estimates are read from its own root.
         self.assertTrue(all(row.shipped.pull.median == 50.0 for row in rows))
@@ -181,6 +184,38 @@ class ResumableReader(unittest.TestCase):
             self.assertIn(f'("{feed}", ', bench)
         self.assertIn('"-1234567890".to_owned()', bench)
         self.assertEqual(dict((lit, n) for lit, _, n in micro.RESUMABLE_LITERALS)["int8"], 11)
+
+    def test_a_render_reads_the_sitting_s_estimates_and_runs_no_bench(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, aligned = Path(tmp) / "shipped", Path(tmp) / "aligned"
+            self._write_estimates(root, 50.0)
+            self._write_estimates(aligned, 70.0)
+            figure = "resumable-reader-micro"
+            raw = {
+                "readings": {},
+                "input_sizes": {},
+                "runs": [],
+                "reported": {
+                    f"{figure}/criterion/shipped": micro.resumable_estimates(root),
+                    f"{figure}/criterion/aligned": micro.resumable_estimates(aligned),
+                },
+            }
+            # The floats criterion wrote come back exactly.
+            self.assertEqual(
+                raw["reported"][f"{figure}/criterion/shipped"]["resumable/int8/pull/whole"],
+                "50.0 49.0 51.0",
+            )
+            # A render needs no build root (`CONTRIBUTING.md`, "Measurement locations").
+            cfg = dataclasses.replace(config.Config(), alloc_build_root=None)
+            session = replay.ReplaySession(cfg, raw, Path(tmp), lambda _m: None)
+            with unittest.mock.patch.object(micro, "bench_in_image", side_effect=AssertionError("ran")):
+                body = micro.run_resumable_reader_micro(session)
+                self.assertIn("resume as `async` walks", body)
+                del raw["reported"][f"{figure}/criterion/aligned"]
+                with self.assertRaisesRegex(KeyError, "aligned build's criterion estimates"):
+                    micro.run_resumable_reader_micro(
+                        replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
+                    )
 
     def test_a_dry_run_records_where_it_would_run_and_runs_nothing(self):
         cfg = config.Config(dry_run=True)
@@ -209,14 +244,20 @@ class ResumableReader(unittest.TestCase):
                 unittest.mock.patch.object(release, "prepare_state"), \
                 unittest.mock.patch.object(session, "ran_in"), \
                 unittest.mock.patch.object(host, "run", lambda argv, **_k: ran.append(argv)), \
+                unittest.mock.patch.object(micro, "resumable_estimates", lambda root: {"root": str(root)}), \
                 unittest.mock.patch.object(micro, "render_resumable", lambda rows: "table"), \
-                unittest.mock.patch.object(micro, "resumable_rows", lambda *roots: roots):
+                unittest.mock.patch.object(micro, "resumable_rows", lambda *builds: builds):
             micro.run_resumable_reader_micro(session)
         own = image.image_target_dir(cfg, micro.RESUMABLE_ALIGNED_DIR)
         shipped, aligned = ran
         self.assertNotIn(f"{own.resolve()}:", " ".join(shipped))
         self.assertIn(f"{own.resolve()}:", " ".join(aligned))
         self.assertIn(f"--rustflags={leg.rustflags}", aligned)
+        # Each build's estimates are kept in the sitting, under its own key.
+        self.assertEqual(
+            {k for k in session.reported if k.startswith("resumable-reader-micro/criterion/")},
+            {"resumable-reader-micro/criterion/shipped", "resumable-reader-micro/criterion/aligned"},
+        )
         # A bench stating flags in the release state's target dir is refused.
         with self.assertRaises(ValueError):
             micro.bench_in_image(session, "resumable-reader-micro", leg)

@@ -10,7 +10,6 @@ from measurement import formatting
 from measurement import inputs
 from measurement import runspec
 from measurement import staging
-from measurement.builds import leg_binaries
 from measurement.figures import register
 
 if TYPE_CHECKING:
@@ -145,18 +144,16 @@ def run_rss_attribution(session: Session) -> str:
     """
     figure = "rss-attribution"
     legs = register._attribution_specs()
+    specs = [spec for _, small, big in legs for spec in (small, big)]
     # Before the first reading, as the `allocator` figure builds its own: a leg
     # discovered missing at rep two has already spent the session's first rep
     # under a different machine state.
-    for _, binary, _ in register._ATTRIBUTION_LEGS:
-        if binary.startswith("alloc:"):
-            leg_binaries.ensure_allocator_binary(session.cfg, binary.removeprefix("alloc:"), session.log)
+    session.build_before_sweep(specs)
     # The `parse` reference row, from `peak-rss` where this sitting took it.
     # Borrowed rather than re-measured so the doc carries one number per
     # measurement, and *dropped from the interleave* rather than left in it: a
     # spec the sitting already holds would spend a reading to overwrite one.
     note = borrowing.share_readings(session, figure)
-    specs = [spec for _, small, big in legs for spec in (small, big)]
     session.sweep(
         figure, [s for s in specs if not session.has(figure, s)], session.cfg.reps(3)
     )

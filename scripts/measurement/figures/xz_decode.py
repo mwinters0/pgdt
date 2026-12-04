@@ -10,7 +10,6 @@ from measurement import formatting
 from measurement import runspec
 from measurement import shapes
 from measurement import staging
-from measurement.builds import image
 from measurement.figures import prose
 
 if TYPE_CHECKING:
@@ -59,8 +58,8 @@ def run_xz_decode_scaling(session: Session) -> str:
     reps resolved the bottom of the curve and left the top ambiguous, and the
     whole sitting is minutes rather than the hours a sweep costs.
     """
-    image.ensure_xz_decode_binary(session.cfg, session.log)
     specs = _decode_specs()
+    session.build_before_sweep(specs)
     session.sweep("xz-decode-scaling", specs, session.cfg.reps(5))
 
     by_leg: dict[str, dict[int, list[float]]] = {leg: {} for leg, _ in DECODE_LEGS}
