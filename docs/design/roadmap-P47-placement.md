@@ -75,8 +75,9 @@ hypothesis's falsifier stated before it is read:
 5. a query's replay, under `pgdt query`'s `current_thread` runtime and under
    `sql`'s multi-thread one, which says whether the fix reaches each query
    path and whether the provider's figures join the gate;
-6. **the gate's baseline**: a full sitting of the gate's figures at `47.2`'s
-   commit, the one the gate is read against.
+6. **the gate's baseline**: the gate's figures, in one sitting or several, each
+   at a commit moving no declared path past `47.2`'s readings, the one the gate
+   is read against.
 
 **Two neighbours ride along**: the buffer's releasing CPU says whether the
 pool's reuse crosses domains, and the gate re-reads `chunk-size`, since a chunk
@@ -102,7 +103,7 @@ read to read it again (D157, D163), so a fused task keeps it between them; the
 serial loop scans on the runtime thread, a fused one moving both into one
 blocking task; under `sql` a replay's parse may change thread at any `await`;
 the gzip frontier already keeps its read on one blocking thread (D126), the
-precedent. **The gate's baseline is `47.2`'s sitting**, not the figures'
+precedent. **The gate's baseline is `47.2`'s**, not the figures'
 published ones, which predate P48 and two months of the tree. **`pgdt-xz-seek`'s shape is ours**, a crate of this workspace
 ([`decisions.md`](decisions.md), "D14"): a fix needing a decode on the caller's
 thread or into the caller's buffer changes it there, never bridges it in `pgdt-io`.
@@ -112,8 +113,18 @@ thread or into the caller's buffer changes it there, never bridges it in `pgdt-i
 ## The gate
 
 A full `parallel-scan-throughput` sitting, `scan-throughput-*` and
-`chunk-size`, the provider's figures too where the replay is in scope. **Every
-cell within its range in the baseline sitting (`47.2`) or faster**, and the
+`chunk-size`, and, the replay being in scope (reading 5), **every figure
+timing a query's replay under either runtime**: `dynamic-filter-join` and
+`dynamic-filter-topk` under `sql`, `projection-widths`, `predicate-terms`,
+`statistics-pruning` and `nested-end-to-end` under `pgdt query`. Both commands
+replay through one path, so a fix to it reaches both, and the short legs and
+the replay's skips are where a per-piece cost or a reworked draw shows. **No
+resident figure**: the ledger charges a buffer whichever thread holds it
+([`decisions.md`](decisions.md), "D4"), so the fix moves residency without raising it past the charge, and
+those figures are re-taken as they go stale. **Every
+timed cell within its range in the baseline (`47.2`) or faster**: a leg's wall,
+never a cell derived from walls (a Δ, a per-row cost, a speedup), which has no
+range of its own and moves only with a wall the gate holds, and the
 warm unstated `COPY` cell within its column's serial row's range, which closes
 `KD207`. A cell slower stops the fix; it is not a price recorded. **A gate
 whose `llc_balancing` state differs from the baseline's is refused.** **Only P47's

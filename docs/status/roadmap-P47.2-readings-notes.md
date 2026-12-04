@@ -2,7 +2,8 @@
 
 What the fix's grilling inherits from the six readings
 ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
-"What is read first"). All six are read.
+"What is read first"). Readings 1 to 5 are read; reading 6 holds the
+baseline's first five figures, its six replay figures owed.
 
 ## Where the readings are
 
@@ -36,7 +37,9 @@ changes no declared path, so the baseline is that commit's.
   measured and marks the tables not publishable. The sitting is clean at
   `ffc0654f`, with no failure and no kill, and its `raw.json` records
   `llc_balancing` enabled, the state the gate must match. Its launch and log
-  are `runs/p47.2-baseline/`.
+  are `runs/p47.2-baseline/`. **Owed**: a second `--alone` sitting of the
+  gate's six replay figures (below), `nested-end-to-end` sharing a reading
+  with `scan-throughput-warm` and `allocator` as the five do.
 
 **Every pass rate below comes from an `introspect` build.** Each event takes a
 process-wide lock, so a rate is an attribution and never a figure, and none
@@ -138,8 +141,9 @@ as attributions. The gate (`47.3`) is what prices the fix.
   ("Does the probe measure placement rather than width?"). The prototype's
   wider climb suggests that the crossing is what held the width down, but no
   reading separates the two.
-- **The baseline holds the five figures and no other provider figure.**
+- **The baseline holds the five figures and none of the other replay
+  figures the gate holds** ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
+  "The gate"): `dynamic-filter-join` and `-topk` under `sql`,
   `projection-widths`, `predicate-terms`, `statistics-pruning` and
-  `dynamic-filter-*` time a provider scan too. A baseline for any of them
-  must be taken before the first fix row moves a declared path, and taken
-  `--alone` like this one.
+  `nested-end-to-end` under `pgdt query`. Their baseline must be taken before
+  the first fix row moves a declared path.
