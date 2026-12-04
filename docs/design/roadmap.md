@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P47 — a chunk scanned where it was read | Specified | [spec](roadmap-P47-placement.md) — evidence first |
+| P47 — a chunk scanned where it was read | Current | [spec](roadmap-P47-placement.md) — evidence first |
 | P18 — zstd and lz4 input | Sketched; not grilled | this file, below; [inbox](roadmap-P18-zstd-inbox.md) — carved out of the gzip work |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
 | P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below; [inbox](roadmap-P42-directory-tar-inbox.md) |
@@ -752,7 +752,7 @@ item; see below.
 **Specified in [`roadmap-P47-placement.md`](roadmap-P47-placement.md)**: every
 reader scans a chunk on the thread that read it, read chunk by chunk first and
 fixed after, placement by the work's shape and never by affinity. It owns
-`KD207`, and is next.
+`KD207`, and is current.
 
 ## P18 — zstd and lz4 input
 

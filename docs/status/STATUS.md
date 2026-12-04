@@ -85,16 +85,24 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P47 progress
+
+Every reader scans a chunk on the thread that read it
+([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md)).
+Its first two slices are evidence; the grilling off `47.2` allocates the fix's
+rows from `47.4`, run before `47.3`.
+
+- [ ] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs
+- [ ] **47.2** The readings, no code: the six the spec lists, the gate's baseline sitting last
+- [ ] **47.3** The gate's sitting against `47.2`'s baseline, closing `KD207`
+
 ## Not started
 
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
-- **P47 is specified and next**, its first slices evidence
-  ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md)).
-  A dump is readable over HTTP, plain, `.xz` and gzip, with nothing about the
-  network's speed priced
-  (`KD35`, `KD36`). What statistics may hold resident is bounded and their
+- **A dump is readable over HTTP**, plain, `.xz` and gzip, with nothing about
+  the network's speed priced (`KD35`, `KD36`). What statistics may hold resident is bounded and their
   coverage is not (`KD33`, `KD34`), both owned by P23, whose sketch in
   [`../design/roadmap.md`](../design/roadmap.md), "P23 — Statistics coverage
   and the resident reserve" holds what it inherits. Every other built

@@ -45,18 +45,38 @@ events to `pgdt::probe`'s windows and says, per window, whether each chunk was
 read and scanned in one L3. **An attribution, never a figure** (`roadmap.md`,
 "Attribution is introspective; only the gate is blind"). It covers every reader
 in one slice, so the replay's reading and the fix's before and after read
-through it.
+through it. **Every sitting records the kernel's cache-aware scheduling state**
+too, each `sched/llc_balancing/` knob in `raw.json` beside `cpufreq_policy`,
+read where the sitting already elevates, debugfs being root's.
 
-**The readings** (`47.2`), each a `runs/` artifact its notes cite:
+**The readings** (`47.2`), each a `runs/` artifact its notes cite, each
+hypothesis's falsifier stated before it is read:
 
-1. the unconfined baseline, per chunk, where the profile read only per window;
-2. an equal-CPU control: six CPUs across two L3s without SMT against six in
-   one L3 with it, separating the domain count from the CPU count;
+1. the unconfined baseline, per chunk, where the profile read only per window:
+   warm `control`, `insert_run` and `control_xz` at `--jobs 1`, `2` and
+   unstated, every reader shape the fix may touch, and cold-NVMe `control`
+   unstated, the one device whose read does not drown the placement — the crossing is refuted if a slow window's chunks are read and scanned
+   in different L3s no more often than a settled window's;
+2. an equal-CPU control in two pairs, each read stating no `--jobs` and
+   stating `--jobs 2`: two cores without SMT in one L3 against two cores in
+   two L3s, the same physical cores and only the domain count differing, at
+   the ceiling of two `KD207`'s climb reads; and six CPUs across two L3s
+   without SMT against six in one L3 with it, the shape the attribution's
+   confinement had — the domain count is refuted as the cause, and the fix's
+   premise with it, if the two-core pair's arms read alike;
 3. the kernel's cache-aware scheduling off and on (`llc_balancing`), saying
-   what gathers threads over a pass, if anything;
-4. a throwaway fused-read prototype over the local source, read unconfined,
-   kept as a patch and a reading and never in the tree;
-5. a query's replay, which says whether the fix reaches the query path.
+   what gathers threads over a pass, if anything — aggregation is refuted as
+   what settles a pass if off and on settle alike;
+4. a throwaway fused-read prototype, the mapping pass's pieces over the local
+   source alone, the draw kept between read and scan, read unconfined,
+   kept as a patch and a reading and never in the tree — one thread reading
+   and scanning a chunk is refuted as the direction if the slow windows
+   persist, and the grilling off `47.2` reopens it before the trait changes;
+5. a query's replay, under `pgdt query`'s `current_thread` runtime and under
+   `sql`'s multi-thread one, which says whether the fix reaches each query
+   path and whether the provider's figures join the gate;
+6. **the gate's baseline**: a full sitting of the gate's figures at `47.2`'s
+   commit, the one the gate is read against.
 
 **Two neighbours ride along**: the buffer's releasing CPU says whether the
 pool's reuse crosses domains, and the gate re-reads `chunk-size`, since a chunk
@@ -70,6 +90,8 @@ a slice unless a reading asks for one.
   released and scanned — `pgdt-io`'s sources and pool, `pgdt-dump`'s serial
   loop, `pgdt-mapping`'s pieces, `pgdt-query`'s replay — its joiner a script
   under `scripts/measurement/`.
+- **The scheduling state's record** is "The apparatus"'s, beside
+  `cpufreq_policy` in `measurement/machine_state.py`.
 - **The fix** is placed by its grilling, off `47.2`.
 
 ## Facts the fix's grilling inherits
@@ -80,9 +102,8 @@ read to read it again (D157, D163), so a fused task keeps it between them; the
 serial loop scans on the runtime thread, a fused one moving both into one
 blocking task; under `sql` a replay's parse may change thread at any `await`;
 the gzip frontier already keeps its read on one blocking thread (D126), the
-precedent. **The gate's current sittings** are `runs/measure-20261201T062831/`,
-the unstated row's, and `runs/measure-20261201T202707/`, `cold-hdd-parallel`'s
-and the first stating the margin's judgement. **`pgdt-xz-seek`'s shape is ours**, a crate of this workspace
+precedent. **The gate's baseline is `47.2`'s sitting**, not the figures'
+published ones, which predate P48 and two months of the tree. **`pgdt-xz-seek`'s shape is ours**, a crate of this workspace
 ([`decisions.md`](decisions.md), "D14"): a fix needing a decode on the caller's
 thread or into the caller's buffer changes it there, never bridges it in `pgdt-io`.
 `pgdt-io` decodes its `BlockTask`s on its own workers ([`decisions.md`](decisions.md),
@@ -92,17 +113,25 @@ thread or into the caller's buffer changes it there, never bridges it in `pgdt-i
 
 A full `parallel-scan-throughput` sitting, `scan-throughput-*` and
 `chunk-size`, the provider's figures too where the replay is in scope. **Every
-cell within its current range or faster**, and the warm unstated `COPY` cell
-within its column's serial row's range, which closes `KD207`. A cell slower
-stops the fix; it is not a price recorded.
+cell within its range in the baseline sitting (`47.2`) or faster**, and the
+warm unstated `COPY` cell within its column's serial row's range, which closes
+`KD207`. A cell slower stops the fix; it is not a price recorded. **A gate
+whose `llc_balancing` state differs from the baseline's is refused.** **Only P47's
+own rows move a figure's declared path between the baseline and the gate**;
+anything else that does means the baseline is re-taken first, or the gate
+prices it under P47's name (`.claude/skills/evidence/SKILL.md`, "7. A
+comparison between two builds decays unless something expires it").
 
 ## Slices
 
 1. **The placement instrument**: `pgdt::placement` and its joiner, every
    reader, as "What is read first" states it.
-2. **The readings**, no code: the five above, read through `47.1`, and what
+2. **The readings**, no code: the six above, read through `47.1`, and what
    they say of the fix's scope.
+3. **The gate's sitting**, as "The gate" states it, closing `KD207`. Run last.
 
-Then a grilling off `47.2` writes the fix's rows — likely the trait's read on
-the blocking thread with its implementations, then the readers moved onto it —
-and the gate's sitting last.
+Between `47.2` and `47.3` a grilling off the readings writes the fix's rows —
+likely the trait's read on the blocking thread with its implementations, then
+the readers moved onto it — allocated `47.4` onward and run before `47.3`:
+the gate is the one row the fix cannot change, so it is numbered now and
+`KD207` names it.

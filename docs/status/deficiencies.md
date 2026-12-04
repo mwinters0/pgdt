@@ -114,7 +114,7 @@ than reading as a phase nobody has sliced.
   the pass's scans read chunks across L3 domains, so two gains nothing and
   the block settles at one, its windows paying that placement where the
   serial loop's threads stay together (D201; `parallel-scan-throughput`).
-  **(b) owned by P47**, which scans a chunk on the thread that read it.
+  **(b) owned by P47**, `47.3`, whose gate holds that column within serial's.
   Detail:
   `crates/pgdt-mapping/src/interior/width.rs`.
 
