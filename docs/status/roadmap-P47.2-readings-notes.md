@@ -2,15 +2,15 @@
 
 What the fix's grilling inherits from the six readings
 ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
-"What is read first"). All six are read; reading 6, the gate's baseline, is
-two sittings.
+"What is read first"). All six are read; reading 6, the gate's figures before
+the fix, is two sittings.
 
 ## Where the readings are
 
-Readings 1 to 5 and the baseline's first sitting are at `ffc0654f`, the commit
+Readings 1 to 5 and reading 6's first sitting are at `ffc0654f`, the commit
 `47.1` landed. Its second sitting is at `e68f3db6`, whose only changes past
 `ffc0654f` are under `docs/`, so it moves no declared path and its timed binary
-is the first sitting's. The baseline is `ffc0654f`'s.
+is the first sitting's. Reading 6 is `ffc0654f`'s.
 
 - **Readings 1, 2, 3 and 5** come from `measure.py --placement-recipe` as it
   prints, on the instrument build. The logs and their join (`joined.txt`) are
@@ -29,7 +29,7 @@ is the first sitting's. The baseline is `ffc0654f`'s.
     and width;
   - **alike** means the two arms' per-rep pass rates overlap in range;
   - a window closing its block counts as neither slow nor settled.
-- **Reading 6, the gate's baseline**, is two `--alone` sittings, each with
+- **Reading 6, the gate's figures before the fix**, is two `--alone` sittings, each with
   its `tables.md` and `raw.json`, together every figure "The gate" holds:
   - `runs/measure-20261204T073807/`: `scan-throughput-cold`, `-warm`, `-nvme`,
     `chunk-size` and `parallel-scan-throughput`, the provider's columns
@@ -79,18 +79,27 @@ as attributions. The gate (`47.3`) is what prices the fix.
 - **Reading 2: split by count.**
   - **At a stated `--jobs 2`, which holds the width, the two-core pair does
     not read alike.** `{0,1}` in one L3 is clearly faster than `{0,3}` across
-    two, with no overlap, and its chunks never cross. So the domain count
-    stands as a cause.
+    two, with no overlap. Its chunks never cross, and the two-L3 arm's
+    cross for over a quarter of them. So the domain count stands as a cause,
+    on the crossing counts: the pass-rate gap is no wider than the drift
+    within a sitting below, so it adds nothing.
   - **Unstated, the pair's arms overlap**, and by the mechanical criterion that
     refutes it. But the climb kept width 1 in five of the six reps, and the
     one rep at width 2 is the one-L3 arm's fastest. So the unstated comparison
     is mostly between widths, not between domains.
   - **The six-CPU pair** also overlaps at `--jobs 2`, by one rep. Unstated, its
     one-L3 arm is faster, but the arms settled at different widths.
-- **Reading 3: aggregation does not settle a pass.**
-  - With `llc_balancing` off and on, the slow-window counts overlap and so do
-    the pass rates, so the criterion refutes aggregation as what settles a
-    pass.
+- **Reading 3: not read.** Whether aggregation settles a pass is unanswered.
+  - **Two arms of one configuration do not overlap.** Reading 1's unstated
+    `control` and reading 3's "on" arm are the same build, input, knobs and
+    sitting, an hour apart in `run.sh`, and their pass rates are disjoint
+    (`analysis.txt`). So within one sitting a configuration's spread is wider
+    than its three reps' range, and "alike" by overlapping ranges cannot
+    separate a configuration from drift. The "off" arm overlaps both.
+  - Nothing in the fix rests on it: the kernel's aggregation is an
+    experiment's arm, never a remedy
+    ([`../design/threading.md`](../design/threading.md), "Controlling
+    placement", (d)).
   - With it on, fewer chunks cross. The width the climb kept varies from rep
     to rep in both states, and across readings 1 and 3, so one rep's climb
     says little.
@@ -117,14 +126,13 @@ as attributions. The gate (`47.3`) is what prices the fix.
   baseline already takes them). Whether `pgdt query`'s replay is worth
   changing is the grilling's call. It costs nothing to leave, and it is the
   same code path.
-- **Reading 6: `KD207` stands in the baseline.** The warm unstated `COPY`
+- **Reading 6: `KD207` stands before the fix.** The warm unstated `COPY`
   cell reads slower than its column's serial row, settling at a different
   width from rep to rep, and its reps spread wider than any other warm
   cell's. So for that cell the gate's `KD207` clause, within the serial row's
-  range, binds where "within its baseline range" barely does. Every other
+  range, binds where "not slower than before" barely does. Every other
   unstated plain-file cell also reads slower than its column's best stated
-  row, the device-bound ones by a hair; the gate holds each against its own
-  baseline range. Every probed column reads at or under `PROBE_MARGIN`. In
+  row, the device-bound ones by a hair. Every probed column reads at or under `PROBE_MARGIN`. In
   the replay figures every column reads as its figure says it should: each
   filter and each statistic skips what its row says, and the rows that can
   narrow nothing read alike in both legs. One slow rep widens two cells'
@@ -154,23 +162,19 @@ as attributions. The gate (`47.3`) is what prices the fix.
   ("Does the probe measure placement rather than width?"). The prototype's
   wider climb suggests that the crossing is what held the width down, but no
   reading separates the two.
-- **The baseline is complete and binds from here**: its two sittings hold
-  every figure "The gate" names
+- **The two sittings are the record the fix's grilling read**: every figure
+  "The gate" names
   ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md)),
-  at `ffc0654f`'s declared paths. Any change that moves one of them before
-  `47.3` and is not a P47 fix row means a re-take of the baseline first.
-- **As the spec words the gate, it fails a fix that changes nothing.** The
-  spec's "within its range or faster" is read the way the harness reads
-  "within a range" for the unstated cell (`held_to`): a cell passes when its
-  median is at or under the baseline's slowest rep. Nothing compares two
-  sittings yet. Take a gate sitting of an unchanged build,
-  its reps drawn like the baseline's. A cell fails when at least half of its
-  new reps land above every old one. That is one chance in five at three reps,
-  one in twelve at five, and between one in thirty-three and one in eleven at
-  six. Summed over the two sittings' cells (those not timing `dd`), about ten
-  cells are expected to fail. Drift between sittings and ranges that tie at
-  printed precision, such as the cold SSD's, only raise that. The `dd` floors
-  are timed walls too, and nothing in `pgdt` moves them. This is arithmetic on
-  the rep counts, with nothing measured. So the grilling must say what the
-  gate holds a cell to before `47.3`, which is the one row the fix cannot
-  change.
+  at `ffc0654f`'s declared paths. They are not what the gate compares against:
+  the gate's sitting times its own baseline leg beside the fix
+  ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
+  "The gate").
+- **A gate held to another sitting's range fails a fix that changes
+  nothing.** Read as `held_to` reads a range, a median at or under the other
+  sitting's slowest rep, an unchanged build's cell fails when half its reps
+  land above every old one, even with reps exchangeable across sittings: one
+  chance in five at three reps, one in twelve at five, one in thirty-three to
+  one in eleven at six, about ten of the baseline's 157 cells, which hold 3,
+  5, 6 or 9 reps. Reading 3's two same-configuration arms show reps are not
+  exchangeable even within a sitting, which only raises it. Arithmetic on the
+  rep counts, nothing measured.

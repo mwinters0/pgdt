@@ -196,8 +196,8 @@ threads.** It is the hypothesis the open checks below test.
 
 - **(a) One thread reads and scans a chunk.** P47's direction, settled in
   its grilling and not yet a `D<k>`; how each reader and the trait take it is
-  open ([`roadmap.md`](roadmap.md), "P47 — A chunk scanned where it was
-  read"). It is the shape the gzip frontier already takes
+  P47's spec's ([`roadmap-P47-placement.md`](roadmap-P47-placement.md), "The
+  fix"). It is the shape the gzip frontier already takes
   ([`decisions.md`](decisions.md), "D126") and D52's fused worker carried
   down to the thread: a piece's blocking task runs the positioned read itself
   and scans what it read, and the serial loop's read and scan share one
@@ -240,32 +240,21 @@ threads.** It is the hypothesis the open checks below test.
 
 ## Open questions
 
-P47's evidence slices are cut to answer these
-([`roadmap.md`](roadmap.md), "P47 — A chunk scanned where it was read");
-STATUS holds when.
+`47.2`'s readings answered most of what P47's evidence slices were cut for
+([`../status/roadmap-P47.2-readings-notes.md`](../status/roadmap-P47.2-readings-notes.md)):
+a slow window's chunks cross domains far more often than a settled one's; the
+domain count is a cause, on equal cores; one thread reading and scanning
+removes the slow windows warm; the serial loop's reader and runtime thread
+share a domain for nearly every chunk; `sql`'s replay crosses and `pgdt
+query`'s barely does. What stays open:
 
-- **Do a slow window's chunks cross domains, chunk by chunk?** A per-chunk
-  record, under the `introspect` feature, of the CPU each chunk's read ran on
-  and the CPU its scan ran on, joined to the probe's windows: the reading
-  thread made observable rather than inferred
-  ([`roadmap.md`](roadmap.md), "Attribution is introspective; only the gate is
-  blind").
-- **Is it the domain count, or the CPU count and SMT?** A control holding the
-  CPUs equal across one domain and two: the same count once inside one domain
-  with SMT siblings, once spread over two without, and where the part allows,
-  the same physical cores without SMT in both arms.
-- **What does cache-aware scheduling do to it?** The same runs with
-  `sched/llc_balancing/enabled` off and on.
-- **Does one thread reading and scanning remove it unconfined?** A throwaway
-  prototype of (a), read unconfined against the confined runs, before the
-  trait is changed for it.
+- **What does cache-aware scheduling do to it?** Not read: two arms of one
+  configuration in one sitting read apart, so pass rates off and on cannot
+  separate it from drift.
 - **Does the probe measure placement rather than width?** The climb reads one
   and two inside the slow stretch at a pass's opening, and the margin was read
   off windows carrying the same placement
   ([`decisions.md`](decisions.md), "D201", "D202"), so a rung kept or refused
-  may be a scheduler transient's.
-- **Do the serial loop's reader and runtime thread share a domain, and
-  why**, `--jobs 1` reading alike confined or not where a piece's reader and
-  scanner do not? The per-chunk record reads the serial loop too.
-- **Does a replay pay it?** Under `sql` a sub-stream's parse runs on a
-  multi-thread runtime's workers, whose placement nothing here has read.
+  may be a scheduler transient's. `47.3`'s notes read the climb on the fix's
+  build ([`roadmap-P47-placement.md`](roadmap-P47-placement.md), "Slices").
+- **Why the serial loop's two threads share a domain** is not read.

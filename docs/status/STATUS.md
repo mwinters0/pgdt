@@ -89,12 +89,19 @@ commits the same way, as the account their pairs must sum to.
 
 Every reader scans a chunk on the thread that read it
 ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md)).
-Its first two slices are evidence; the grilling off `47.2` allocates the fix's
-rows from `47.4`, run before `47.3`.
+Its first two slices are evidence; the numbers after `47.2` are allocation
+order, the rows running `47.4`, `47.5` to `47.10`, then `47.3`.
 
 - [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
 - [x] **47.2** The readings, no code: the six the spec lists, the gate's baseline last, two `--alone` sittings holding every figure the gate names ([notes](roadmap-P47.2-readings-notes.md))
-- [ ] **47.3** The gate's sitting against `47.2`'s baseline, closing `KD207`
+- [ ] **47.3** The gate's sitting, a baseline leg beside the fix's, closing `KD207`
+- [ ] **47.4** Two builds in one sitting: a gate figure timed as a baseline commit's build and the tree's, interleaved, saying which cells separate, a standing rule of "The apparatus"; ticked on an A/A sitting where no cell separates twice
+- [ ] **47.5** The kept thread lifted into `pgdt-io`, the gzip frontier on it, its behaviour unchanged
+- [ ] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining
+- [ ] **47.7** The `COPY` piece on its kept thread, landing the `D<k>` "one thread reads and scans a chunk"
+- [ ] **47.8** The `INSERT` run piece on its kept thread
+- [ ] **47.9** The serial loop on its kept thread, its scan cut into jobs at each await
+- [ ] **47.10** A replay's sub-stream on its kept thread, under either runtime
 
 ## Not started
 

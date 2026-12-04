@@ -75,14 +75,41 @@ hypothesis's falsifier stated before it is read:
 5. a query's replay, under `pgdt query`'s `current_thread` runtime and under
    `sql`'s multi-thread one, which says whether the fix reaches each query
    path and whether the provider's figures join the gate;
-6. **the gate's baseline**: the gate's figures, in one sitting or several, each
-   at a commit moving no declared path past `47.2`'s readings, the one the gate
-   is read against.
+6. **the gate's figures before the fix**, in one sitting or several, each at a
+   commit moving no declared path past `47.2`'s readings: what the fix's
+   grilling reads. The gate times its own baseline leg ("The gate").
 
 **Two neighbours ride along**: the buffer's releasing CPU says whether the
 pool's reuse crosses domains, and the gate re-reads `chunk-size`, since a chunk
 scanned where it was read may favour another size (D10's reopening). Neither is
 a slice unless a reading asks for one.
+
+## The fix
+
+Settled off `47.2`'s readings
+([2026-12-04](../status/history/2026-12-04.md), "Decisions reviewed: the
+grilling off `47.2`").
+
+- **Every reader keeps one blocking thread**: a mapping pass's piece, the
+  serial loop, a replay's sub-stream. Every synchronous stretch of its work
+  is a job on that thread — the read, the draw's bound and charge, the scan
+  up to its next await — and every await runs on the runtime between jobs:
+  the draw's wait, park or give-up, a block's save, a batch's yield. A chunk
+  dropped on a wait is read again by the next read job (D158). It is D126's
+  kept thread carried from the gzip frontier to every reader, its panic and
+  shutdown handling with it. Why: the one shape that reaches the readers
+  whose scan awaits mid-chunk, and it leaves the draw (D157, D158, D163)
+  untouched. Rejected: a job per chunk on any blocking thread with a
+  synchronous try-admission, which reaches the pieces alone and adds a second
+  admission path beside D157's order; the pieces alone, leaving `sql`'s
+  replay crossing.
+- **`ByteRangeSource` offers an optional synchronous read**, one body with
+  its async read: the plain file and the local compressed sources give it,
+  decoding on the caller's thread (D14); a fetched source declines, its
+  bytes arriving on the runtime, and its reader hands them to the kept
+  thread, crossing as before. Rejected: a synchronous read on every source,
+  a fetched one blocking its kept thread on the network and its race
+  against cancellation for no placement gain.
 
 ## Where it lives
 
@@ -93,7 +120,16 @@ a slice unless a reading asks for one.
   under `scripts/measurement/`.
 - **The scheduling state's record** is "The apparatus"'s, beside
   `cpufreq_policy` in `measurement/machine_state.py`.
-- **The fix** is placed by its grilling, off `47.2`.
+- **Two builds in one sitting** is "The apparatus"'s too, under
+  `scripts/measurement/`.
+- **The kept thread** is "Memory and parallelism"'s, in `pgdt-io`, lifted out
+  of the gzip frontier's `first_pass/` into a module of its own and used by it:
+  the lowest crate every reader shares, so one mechanism and no copy.
+- **The synchronous read** is "The byte sources"', in `pgdt-io`'s `source/`
+  read contract beside the async one.
+- **The readers move where they are**: the pieces in `pgdt-mapping` and
+  `pgdt-dump`'s chunked scanner, the serial loop in `pgdt-dump`, the replay
+  in `pgdt-query`.
 
 ## Facts the fix's grilling inherits
 
@@ -103,8 +139,17 @@ read to read it again (D157, D163), so a fused task keeps it between them; the
 serial loop scans on the runtime thread, a fused one moving both into one
 blocking task; under `sql` a replay's parse may change thread at any `await`;
 the gzip frontier already keeps its read on one blocking thread (D126), the
-precedent. **The gate's baseline is `47.2`'s**, not the figures'
-published ones, which predate P48 and two months of the tree. **`pgdt-xz-seek`'s shape is ours**, a crate of this workspace
+precedent. **Every reader's chunks cross unstated**, and the `COPY` piece and
+`sql`'s replay show it in a timed pass, the rest bound by their parse or decode
+(`47.2`'s notes), which affirms "Scope": the interface is every reader's.
+**The draw is async alone**: the ledger offers no synchronous admission, and one
+poll of a draw left pending has already asked later lines to give up and
+rebalanced (`pgdt-io`'s `ledger.rs`, `State::poll_draw`). **A piece's scan is
+a separable job; the serial loop's and a replay's are not**: theirs are pulled
+an event at a time and await mid-chunk, the serial loop to close a block or
+scan a region, a replay to yield a batch or draw again
+(`pgdt-dump`'s `forward.rs`, `pgdt-query`'s `replay.rs`).
+**`pgdt-xz-seek`'s shape is ours**, a crate of this workspace
 ([`decisions.md`](decisions.md), "D14"): a fix needing a decode on the caller's
 thread or into the caller's buffer changes it there, never bridges it in `pgdt-io`.
 `pgdt-io` decodes its `BlockTask`s on its own workers ([`decisions.md`](decisions.md),
@@ -121,17 +166,31 @@ replay through one path, so a fix to it reaches both, and the short legs and
 the replay's skips are where a per-piece cost or a reworked draw shows. **No
 resident figure**: the ledger charges a buffer whichever thread holds it
 ([`decisions.md`](decisions.md), "D4"), so the fix moves residency without raising it past the charge, and
-those figures are re-taken as they go stale. **Every
-timed cell within its range in the baseline (`47.2`) or faster**: a leg's wall,
-never a cell derived from walls (a Δ, a per-row cost, a speedup), which has no
-range of its own and moves only with a wall the gate holds, and the
-warm unstated `COPY` cell within its column's serial row's range, which closes
-`KD207`. A cell slower stops the fix; it is not a price recorded. **A gate
-whose `llc_balancing` state differs from the baseline's is refused.** **Only P47's
-own rows move a figure's declared path between the baseline and the gate**;
-anything else that does means the baseline is re-taken first, or the gate
-prices it under P47's name (`.claude/skills/evidence/SKILL.md`, "7. A
-comparison between two builds decays unless something expires it").
+those figures are re-taken as they go stale.
+
+**The gate's sitting times two builds, interleaved rep by rep** (`47.4`): a
+baseline leg built from the commit before P47's first fix row, and the fix's
+leg from the gate's tree, each built in the image and asked what it is before
+it is timed. Neither `47.2`'s sittings nor the published figures are the
+baseline: reps are not exchangeable across sittings, nor within one an hour
+apart, and held to another sitting's range an unchanged build fails about ten
+cells (`47.2`'s notes). **A cell is a `pgdt` leg's wall**, never a cell derived
+from walls (a Δ, a per-row cost, a speedup), which has no range of its own and
+moves only with a wall the gate holds, and never a `dd` floor, which no build
+moves. **A cell stops the fix when every fix rep is slower than every baseline
+rep**; its figure is re-taken once, interleaved again, and the fix stops only
+if the cell separates again. With reps exchangeable inside an interleave, an
+unchanged build separates a cell one time in 20 at three reps, 252 at five and
+924 at six, about one cell in the gate, which the re-take squares. A cell
+slower stops the fix; it is not a price recorded. **The fix's warm unstated
+`COPY` cell within its column's serial row's range**, read as `held_to` reads
+it, closes `KD207`; read slower, it is re-taken once alike, the gate holding
+both clauses to one standard. **A gate
+whose `llc_balancing` state differs from `47.2`'s sittings' is refused.**
+**Only P47's own rows move a figure's declared path between the baseline leg's
+commit and the gate's tree**; anything else would be priced under P47's name,
+so the gate refuses it (`.claude/skills/evidence/SKILL.md`, "7. A comparison
+between two builds decays unless something expires it").
 
 ## Slices
 
@@ -140,9 +199,44 @@ comparison between two builds decays unless something expires it").
 2. **The readings**, no code: the six above, read through `47.1`, and what
    they say of the fix's scope.
 3. **The gate's sitting**, as "The gate" states it, closing `KD207`. Run last.
+   Its notes also read the fix's build through `47.1`'s instrument, as `47.2`
+   read the tree: per reader and width, the crossing left, the widths the
+   climb kept rep by rep and the slow windows, an attribution changing
+   nothing the gate holds. They say whether D201 and D202's reopening fires
+   ([`threading.md`](threading.md), "Open questions"), filing it as a `KD` or
+   an inbox entry if it does: the probe's redesign is not P47's.
+4. **Two builds in one sitting**: the harness times a gate figure as a
+   baseline commit's build and the tree's, interleaved, and says which cells
+   separate, landed as a standing rule of "The apparatus"
+   ([`measurements.md`](measurements.md)): a comparison gating a change
+   between two builds is two legs in one sitting, each built from source and
+   asked what it is. **Its proof is an A/A sitting**, every gate figure with
+   one build in both legs, ticked when no cell separates twice: the gate's
+   rule assumes reps exchangeable inside an interleave, which reading 3's two
+   arms put in doubt, and this is the reading that can say no. A cell
+   separating twice returns the gate's rule to a grilling. Run before the
+   fix's rows.
+5. **The kept thread lifted** into `pgdt-io`, the gzip frontier on it, its
+   behaviour unchanged.
+6. **The optional synchronous read** on `ByteRangeSource`, one body with the
+   async read in the plain and local compressed sources, a fetched one
+   declining.
+7. **The `COPY` piece on its kept thread**, the shape `47.2`'s prototype read,
+   landing the `D<k>` "one thread reads and scans a chunk" that
+   [`threading.md`](threading.md)'s (a) then cites.
+8. **The `INSERT` run piece on its kept thread**.
+9. **The serial loop on its kept thread**, its scan cut into jobs at each
+   await.
+10. **A replay's sub-stream on its kept thread**, under either runtime.
 
-Between `47.2` and `47.3` a grilling off the readings writes the fix's rows —
-likely the trait's read on the blocking thread with its implementations, then
-the readers moved onto it — allocated `47.4` onward and run before `47.3`:
-the gate is the one row the fix cannot change, so it is numbered now and
-`KD207` names it.
+**Each reader row proves "one thread" twice**: a test pinning that its jobs run
+on its kept thread, and its notes citing a `--placement-recipe` run of its
+reader on the row's `introspect` build, every windowed chunk written and
+scanned by one thread, a fetched source's excepted — the test so no later
+change undoes it, the run because a real pass is where the scheduler, parks
+and re-reads act. An attribution, never a figure.
+
+The rows run `47.4`, then `47.5` to `47.10` in order, then `47.3`, the one
+row the fix cannot change, numbered first so `KD207` names it. The rows are
+sized by their review: lifting a tested core path and adding a trait method
+are two confidences, as are two pieces in two crates.
