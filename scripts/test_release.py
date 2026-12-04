@@ -516,6 +516,23 @@ def build_script(package_id: str, out_dir: Path) -> str:
     })  # fmt: skip
 
 
+#: A workspace member's ID, as cargo's JSON messages print one.
+WORKSPACE = "path+file:///work/crates/"
+
+
+def artifact(package_id: str, name: str, kind: str, executable: str | None) -> str:
+    return json.dumps({
+        "reason": "compiler-artifact",
+        "package_id": package_id,
+        "target": {"name": name, "kind": [kind]},
+        "executable": executable,
+    })  # fmt: skip
+
+
+#: What `Build()`'s cargo prints of the binary it wrote.
+PGDT_BUILT = artifact(f"{WORKSPACE}pgdt#0.1.0", "pgdt", "bin", "/t/release/pgdt")
+
+
 class CMake(unittest.TestCase):
     """`docs/design/decisions.md`, "D111": a build is refused where a crate
     the shipped package depends on ran CMake, and only there."""
@@ -561,7 +578,10 @@ class CMake(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp, "out")
             out.mkdir()
-            messages = build_script("registry+https://github.com/rust-lang/crates.io-index#aws-lc-sys@0.45.0", out)
+            messages = "\n".join([
+                build_script("registry+https://github.com/rust-lang/crates.io-index#aws-lc-sys@0.45.0", out),
+                PGDT_BUILT,
+            ])  # fmt: skip
 
             def fake_run(argv, **_kwargs):
                 runs.append(list(argv))
@@ -875,6 +895,46 @@ class ThisRepo(unittest.TestCase):
         self.assertIn("--bin=bench", bench.options())
         self.assertNotIn("--bin", release.Build().cargo_argv())
 
+    def test_a_build_checks_what_cargo_says_it_built_not_the_package_s_name(self):
+        cli, harness = f"{WORKSPACE}pgdt-xz-seek-cli#0.1.0", f"{WORKSPACE}pgdt-xz-seek-harness#0.1.0"
+        messages = "\n".join([
+            artifact(f"{WORKSPACE}pgdt-xz-seek#0.1.0", "pgdt_xz_seek", "lib", None),
+            artifact(f"{WORKSPACE}pgdt-xz-seek-fixtures#0.1.0", "pgdt-xz-seek-fixtures", "bin", "/t/fixtures"),
+            artifact(cli, "xz-seek", "bin", "/t/release/xz-seek"),
+            artifact(harness, "bench", "bin", "/t/release/bench"),
+            artifact(harness, "sweep", "bin", "/t/release/sweep"),
+            artifact(f"{WORKSPACE}pgdt-io#0.1.0", "xz_decode", "example", "/t/release/examples/xz_decode"),
+            json.dumps({"reason": "build-finished", "success": True}),
+            "not json",
+        ])  # fmt: skip
+        for build, built in (
+            (release.Build(package="pgdt-xz-seek-cli"), ["/t/release/xz-seek"]),
+            (release.Build(package="pgdt-xz-seek-harness"), ["/t/release/bench", "/t/release/sweep"]),
+            (release.Build(package="pgdt-xz-seek-harness", bin="sweep"), ["/t/release/sweep"]),
+            (release.Build(package="pgdt-io", example="xz_decode"), ["/t/release/examples/xz_decode"]),
+            (release.Build(package="pgdt-io"), []),
+        ):
+            with self.subTest(build=build.options()):
+                self.assertEqual(build.executables(messages), [Path(b) for b in built])
+
+        checked = []
+
+        def readelf(binary):
+            checked.append(binary)
+            return with_needs("GLIBC_2.34")
+
+        with unittest.mock.patch.object(
+            release.subprocess, "run", lambda argv, **_: subprocess.CompletedProcess(argv, 0, stdout=messages)
+        ), \
+                unittest.mock.patch.object(release, "shipped_tree", lambda *a, **k: set()), \
+                unittest.mock.patch.object(release, "readelf_of", readelf), \
+                unittest.mock.patch.object(release, "image_floor", lambda t: (2, 41)), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(release.step_build([release.Build(package="pgdt-xz-seek-cli")]), 0)
+            self.assertEqual(checked, [Path("/t/release/xz-seek")])
+            with self.assertRaisesRegex(release.ReleaseError, "no executable for --package=pgdt-io"):
+                release.step_build([release.Build(package="pgdt-io")])
+
     def test_a_profile_leg_is_the_release_build_under_another_profile(self):
         # Cargo refuses `--release` beside `--profile`, so the one replaces the
         # other and nothing else moves; the binary lands in the profile's own
@@ -912,7 +972,7 @@ class ThisRepo(unittest.TestCase):
 
         def fake(argv, **kw):
             seen.update(kw.get("env") or {})
-            return subprocess.CompletedProcess(argv, 0, stdout="")
+            return subprocess.CompletedProcess(argv, 0, stdout=PGDT_BUILT)
 
         with unittest.mock.patch.object(release.subprocess, "run", fake), \
                 unittest.mock.patch.object(release, "shipped_tree", lambda *a, **k: set()), \

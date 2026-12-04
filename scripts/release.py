@@ -705,11 +705,21 @@ class Build:
         return argv
 
     def binary(self, target_dir: Path) -> Path:
-        """Where the build writes its binary under `target_dir`."""
+        """Where the build writes its binary under `target_dir`, for a host
+        caller naming one: its example, its `bin`, else the package's name.
+        `step_build` checks what cargo says it built instead (`executables`)."""
         out = target_dir / self.target / self.profile
         if self.example is not None:
             return out / "examples" / self.example
         return out / (self.bin if self.bin is not None else self.package)
+
+    def executables(self, messages: str) -> list[Path]:
+        """What this build made, out of the JSON messages its cargo printed:
+        its example, else the binary `bin` names, else every binary of
+        `package`, whatever each is called."""
+        if self.example is not None:
+            return artifact_executables(messages, "example", self.example, self.package)
+        return artifact_executables(messages, "bin", self.bin, self.package)
 
     def options(self) -> list[str]:
         """The `build` step's flags naming this build but for its target."""
@@ -789,24 +799,35 @@ class Bench:
         return {**os.environ, "RUSTFLAGS": self.rustflags} if self.rustflags else None
 
 
-def bench_executables(messages: str, bench: str) -> list[Path]:
-    """The executables `cargo bench --no-run --message-format=json` built for
-    the bench target `bench`, out of the JSON messages it printed."""
+def artifact_executables(
+    messages: str, kind: str, name: str | None = None, package: str | None = None
+) -> list[Path]:
+    """The executables cargo's `--message-format=json` messages say it wrote
+    for a target of `kind`: the one called `name` where it is given, else every
+    one, of `package` where it is given."""
     found = []
     for line in messages.splitlines():
         try:
             msg = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if not isinstance(msg, dict) or msg.get("reason") != "compiler-artifact":
+            continue
         target = msg.get("target") or {}
         if (
-            msg.get("reason") == "compiler-artifact"
-            and msg.get("executable")
-            and "bench" in target.get("kind", ())
-            and target.get("name") == bench
+            msg.get("executable")
+            and kind in target.get("kind", ())
+            and (name is None or target.get("name") == name)
+            and (package is None or package_of(msg["package_id"]).name == package)
         ):
             found.append(Path(msg["executable"]))
     return found
+
+
+def bench_executables(messages: str, bench: str) -> list[Path]:
+    """The executables `cargo bench --no-run --message-format=json` built for
+    the bench target `bench`, out of the JSON messages it printed."""
+    return artifact_executables(messages, "bench", bench)
 
 
 def run_step(argv: Sequence[str], env: Mapping[str, str] | None = None) -> None:
@@ -873,12 +894,15 @@ def step_build(builds: Sequence[Build]) -> int:
                 f"{build.target}: {crate}, which {SHIPPED} depends on, built under CMake: {cache}",
                 flush=True,
             )
-        binary = build.binary(target_dir())
-        ok, lines = check_floor(readelf_of(binary), image_floor(build.target))
-        failed += not ok
-        print(f"{build.target}: {binary}", flush=True)
-        for line in lines:
-            print(f"  {line}", flush=True)
+        binaries = build.executables(messages)
+        if not binaries:
+            raise ReleaseError(f"cargo built no executable for {shlex.join(build.options())}")
+        for binary in binaries:
+            ok, lines = check_floor(readelf_of(binary), image_floor(build.target))
+            failed += not ok
+            print(f"{build.target}: {binary}", flush=True)
+            for line in lines:
+                print(f"  {line}", flush=True)
     return 1 if failed else 0
 
 
