@@ -737,7 +737,8 @@ parallelism").
 ## The harness's builds
 
 Each binary a figure times, built in the release image once a sitting and asked
-which it is before it is timed, and the gate's twin beside the shipped build.
+which it is before it is timed, the gate's twin beside the shipped build, and
+the shipped build of another commit, made from a checkout of it.
 
 - **scripts** — `measurement/builds/`, `measurement/gating.py`: the image
   and its build the release script's, imported, never transcribed.
@@ -781,13 +782,14 @@ stale figure does not oblige a sweep").
 ## A sitting's record
 
 A sitting emitted into [`measurements.md`](measurements.md), re-rendered from
-its raw readings, the register reconciled against the document, and two
-sittings differenced.
+its raw readings, the register reconciled against the document, two sittings
+differenced, and two builds in one sitting set side by side.
 
 - **scripts** — `measurement/emit.py`, `measurement/replay.py`,
-  `measurement/check.py`, `measurement/consumers.py`, `measurement/drift.py`:
-  the stamp and each figure's section, `--render`, `--check`, who repeats a
-  figure, and `--drift`.
+  `measurement/check.py`, `measurement/consumers.py`, `measurement/drift.py`,
+  `measurement/separation.py`: the stamp and each figure's section,
+  `--render`, `--check`, who repeats a figure, `--drift`, and `--baseline`'s
+  sitting read by `--separation`.
 
 ## Instruments outside the register
 

@@ -161,7 +161,7 @@ can name, and records no default for any of them. Set them in
 | Variable | Names | Needed by |
 |---|---|---|
 | `PGDT_MEASURE_CACHE_DIR` | a directory for the generated inputs, kept between sittings; the cold figures read them in place, so a disk, not tmpfs | every sitting, `--count-pair`, `--count-span`, and the profile, heaptrack and callgrind recipes |
-| `PGDT_MEASURE_ALLOC_BUILD_ROOT` | a directory for the harness's own cargo target dirs (the legs, the instrument, the recipes' builds), each a full build | the same |
+| `PGDT_MEASURE_ALLOC_BUILD_ROOT` | a directory for the harness's own cargo target dirs (the legs, the instrument, a `--baseline` commit's build, the recipes' builds), each a full build | the same |
 | `PGDT_MEASURE_NVME_DIR` | a directory on an NVMe device, the cold-NVMe figures' staging area | a sitting taking a cold-NVMe figure |
 | `PGDT_MEASURE_HDD_DIR` | a directory on a rotational disk, the cold-HDD legs' staging area | a sitting taking a figure with a cold-HDD leg |
 | `PGDT_KOJI_DUMP` | the koji sample: a plain-format `pg_dump` of Fedora's Koji database | `--koji-recipe` |

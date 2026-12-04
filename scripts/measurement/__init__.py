@@ -71,8 +71,10 @@ costs inside a run is an attribution, read off a profile
 blind"), not a second build differenced against the first. The builds of
 another tree publish nothing: `--count-pair`'s is of one change's parent alone
 — the working tree's, or a named commit's — and prices one slice's change in
-`instructions:u`, and `--count-span`'s is of a run of landed commits, read only
-as the account the pairs on them must sum to.
+`instructions:u`, `--count-span`'s is of a run of landed commits, read only
+as the account the pairs on them must sum to, and `--baseline`'s is an
+ancestor of the tree timed beside the tree's build in one unpublishable
+sitting, read only for the cells `--separation` names.
 
 Machine facts stay out of here: every path only a machine can name is an
 environment variable with no default (`config.LOCATIONS`), and the procedure
@@ -101,7 +103,7 @@ it holds (`module_graph.py` holds the first, `test_layout` the second):
 * `borrowing`, `figures.prose`, `figures.gate_table`, and a module per figure
   family -- how each figure is taken and rendered, `figures.runners` binding
   each to its id;
-* `consumers`, `staleness`, `drift`, `emit`, `replay`, `check`,
+* `consumers`, `staleness`, `drift`, `separation`, `emit`, `replay`, `check`,
   `verify_additive`, `count_pair`, `recipes` -- what the command line does
   with them (`scripts/measure.py`).
 

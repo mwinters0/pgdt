@@ -58,24 +58,48 @@ def arm_values(choice: str, flag: str, recorded: bool) -> tuple[bool, ...]:
     raise ValueError(f"{flag} takes one of {', '.join(ARM_CHOICES)}, not {choice!r}")
 
 
+#: The build a leg of the shipped binary runs under an arm: the tree's, which
+#: every sitting times, or `--baseline`'s, a commit's build timed beside it in
+#: a two-build sitting (`checkout.ensure_baseline_binary`).
+TREE_BUILD = "tree"
+
+BASELINE_BUILD = "baseline"
+
+
 @dataclass(frozen=True)
 class Arm:
-    """One arrangement a leg is placed under: pinned to L3 groups or not, and
-    its binaries on tmpfs or where cargo left them.
+    """One arrangement a leg is placed under: pinned to L3 groups or not, its
+    binaries on tmpfs or where cargo left them, and which build of the shipped
+    binary it runs.
 
     **The defaults are the recorded apparatus**: unpinned, pinning being
-    refuted, and staged, which is adopted in every regime
+    refuted, staged, which is adopted in every regime, and the tree's build
     (`measurements.md`, "The apparatus"). The first arm of `Config.arms` is
     the one every table renders, and a second arm's readings go to
-    `raw.json`'s `arms` alone, read by `--arms` within one sitting and
-    `--drift` across two."""
+    `raw.json`'s `arms` alone, read by `--arms` within one sitting,
+    `--drift` across two and, for a baseline's, `--separation`. **A
+    baseline arm takes only the legs running the shipped binary**
+    (`gating.SHIPPED_BINARIES`): a floor or another build is the same program
+    under either, so it is taken once (`Session._sweep_one`)."""
 
     pinned: bool = False
     staged: bool = True
+    build: str = TREE_BUILD
 
     @property
     def name(self) -> str:
-        return f"{'pinned' if self.pinned else 'unpinned'}+{'staged' if self.staged else 'unstaged'}"
+        # The tree's build names nothing, so a sitting of one build keeps the
+        # names its arms always had.
+        return (
+            f"{'pinned' if self.pinned else 'unpinned'}+{'staged' if self.staged else 'unstaged'}"
+            + ("" if self.build == TREE_BUILD else f"+{self.build}")
+        )
+
+    @property
+    def tree(self) -> "Arm":
+        """This arrangement under the tree's build: what a baseline arm's
+        readings are set beside."""
+        return Arm(pinned=self.pinned, staged=self.staged)
 
 #: The L3 groups `--pin-cpus` places on, as indices into `l3_groups`' order
 #: (by lowest CPU). **This machine's arrangement, deliberately**: a 3900X is

@@ -22,6 +22,7 @@ from measurement import inputs
 from measurement import machine_state
 from measurement import preflight
 from measurement import replay
+from measurement import separation
 from measurement import staging
 from measurement import timing
 from measurement.builds import leg_binaries
@@ -314,6 +315,9 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
             "arms: " + ", ".join(a.name for a in cfg.arms)
             + (" — each leg taken under each in turn; tables render the first" if len(cfg.arms) > 1 else "")
         )
+    # A two-build sitting's builds, asked what each is and what moved between
+    # them before the first reading (`separation.builds_record`).
+    builds = separation.builds_record(cfg, figures, log) if cfg.baseline else None
     unpublishable = cfg.unpublishable_reason
     if unpublishable:
         log(
@@ -624,6 +628,8 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
                     if len(cfg.arms) > 1
                     else {}
                 ),
+                # A two-build sitting's two builds, read by `--separation`.
+                **({"builds": builds} if builds is not None else {}),
                 "governor": {
                     "requested": machine_state.SWEEP_GOVERNOR if cfg.pin_governor else None,
                     "pinned": bool(governor and governor.ok),

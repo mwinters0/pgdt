@@ -190,6 +190,12 @@ class Config:
     # (`Session.stage_binary`). On: it is the recorded apparatus, in every
     # regime, and anything else marks the run unpublishable.
     stage_binaries: str = _env("PGDT_MEASURE_STAGE_BINARIES", "on")
+    # `--baseline`: the commit whose shipped build every leg of the shipped
+    # binary is also taken under, beside the tree's, interleaved rep by rep
+    # (`machine_state.BASELINE_BUILD`). `None`, one build, is the recorded
+    # apparatus; a commit marks the run unpublishable, its reading being
+    # `--separation`'s.
+    baseline: str | None = None
     # Rep-count override, for smoke runs only. None means each figure's own.
     reps_override: int | None = None
     dry_run: bool = False
@@ -244,6 +250,12 @@ class Config:
                 "below that republishes a shared reading measured it here for itself. "
                 "It says whether a change moved a figure; it is not a table to fold in."
             )
+        if self.baseline is not None:
+            return (
+                f"This run timed every leg of the shipped binary twice, as `--baseline "
+                f"{self.baseline[:10]}`'s build and as the tree's, interleaved. It is a "
+                "comparison's sitting, read with `--separation`; it is not a figure."
+            )
         if self.arms != (machine_state.Arm(),):
             return (
                 f"This run placed its legs under an apparatus not adopted "
@@ -256,10 +268,17 @@ class Config:
     @property
     def arms(self) -> tuple["machine_state.Arm", ...]:
         """The arrangements every leg of this run is taken under, the first
-        being the one `readings` and every table carry (`Arm`)."""
+        being the one `readings` and every table carry (`Arm`): the tree's
+        build, and `baseline`'s beside it under each placement where one is
+        named."""
         pins = machine_state.arm_values(self.pin_cpus, "--pin-cpus", machine_state.Arm().pinned)
         stages = machine_state.arm_values(self.stage_binaries, "--stage-binaries", machine_state.Arm().staged)
-        return tuple(machine_state.Arm(pinned=p, staged=s) for p in pins for s in stages)
+        builds = (machine_state.TREE_BUILD,) + (
+            (machine_state.BASELINE_BUILD,) if self.baseline is not None else ()
+        )
+        return tuple(
+            machine_state.Arm(pinned=p, staged=s, build=b) for p in pins for s in stages for b in builds
+        )
 
     @property
     def publishable(self) -> bool:

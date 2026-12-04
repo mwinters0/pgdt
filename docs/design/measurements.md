@@ -1168,6 +1168,36 @@ here was taken staged. The first staged stamp, `da05a72`, read the cold-SSD
 stamps, so the alternation above remains the term's price. The cold-NVMe gap is "Scan throughput by input
 shape"'s.
 
+**A comparison gating a change between two builds is two legs in one sitting,
+each built from source and asked what it is.** `measure.py --alone --baseline
+<rev> --figure <ids>` times every leg of the shipped binary twice, as `<rev>`'s
+build and as the tree's, interleaved rep by rep, which goes first alternating
+(`Config.arms`); a floor or another build is one program under either and is
+taken once. The baseline is made from a detached checkout of `<rev>` in the
+release image, in a target dir of its own, and refused unless `<rev>` is an
+ancestor of `HEAD` built in the tree's image
+(`measurement.separation.baseline_problem`); its `--version` must name `release`
+and the shipped allocator (`measurement.builds.checkout`), a cache a leg reads
+ahead of its timer is built by each build for itself, and the sitting records
+each build's digest and, per figure, every commit between the two touching a
+path the figure declares — what the comparison prices, held by its reader to
+the change it names (`.claude/skills/evidence/SKILL.md`, rule 7). `--separation
+<sitting> [<re-take>]` reads it. **A cell is a leg's wall on the shipped
+binary**, never a `dd` floor, which no build moves, nor a cell derived from
+walls, which has no range of its own. **A cell separates when every tree rep is
+slower than every baseline rep**, which reps exchangeable inside an interleave
+do by chance one time in `C(m + n, n)` — 20 at three reps a leg, 252 at five,
+924 at six — and the reader prints how many of the sitting's cells chance alone
+would separate; a separated cell's figure is re-taken once, interleaved again,
+and a cell separating in both sittings is the verdict. Such a sitting is
+unpublishable: it prices a change and publishes no figure. *Rejected:* the
+change's sitting held to an earlier sitting's range, reps being exchangeable
+neither across sittings nor within one an hour apart, so an unchanged build
+fails about ten of the P47 gate's cells
+([`../status/history/2026-12-04.md`](../status/history/2026-12-04.md),
+"Decisions reviewed: the grilling off `47.2`"); a baseline binary kept between
+sittings, which stands for every commit since it was built.
+
 **One prose recipe never goes**, because the harness genuinely does not own
 it: the generator invocations a reader may want on their own. koji's the
 harness owns — `uv run measure.py --koji-recipe` prints it.

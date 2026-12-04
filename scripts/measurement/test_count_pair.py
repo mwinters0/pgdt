@@ -22,6 +22,7 @@ from measurement import parsing
 from measurement import preflight
 from measurement import shapes
 from measurement import staging
+from measurement.builds import checkout
 from measurement.builds import image
 from measurement.builds import leg_binaries
 from measurement.figures import release_profile
@@ -73,19 +74,6 @@ class CountPair(unittest.TestCase):
 
         with unittest.mock.patch.object(host, "run", missing):
             self.assertIn("names no commit", count_pair.count_pair_refusal("nope", self.PARENT, True))
-
-    def test_a_moved_toolchain_or_image_is_refused(self):
-        here = {"Dockerfile": b"FROM x", "rust-toolchain.toml": b"1.90", "mise.toml": b"m"}
-        with unittest.mock.patch.object(release, "image_inputs", return_value=here):
-            with unittest.mock.patch.object(count_pair, "image_inputs_at", return_value=dict(here)):
-                self.assertIsNone(count_pair.count_pair_image_refusal(self.PARENT))
-            moved = {**here, "rust-toolchain.toml": b"1.89"}
-            with unittest.mock.patch.object(count_pair, "image_inputs_at", return_value=moved):
-                self.assertIn("rust-toolchain.toml", count_pair.count_pair_image_refusal(self.PARENT))
-
-    def test_the_image_inputs_at_a_commit_are_the_ones_release_reads(self):
-        at = count_pair.image_inputs_at("HEAD")
-        self.assertEqual(set(at), set(release.image_inputs()))
 
     def test_the_shapes_are_the_spec_s_five_a_nested_decode_a_long_field_s_and_a_run_s_parses(self):
         rows = [(command, name) for command, _, name in count_pair.COUNT_PAIR_SHAPES]
@@ -256,7 +244,7 @@ class CountPair(unittest.TestCase):
         patches = (
             unittest.mock.patch.object(count_pair, "count_pair_parent", return_value=(self.PARENT, True)),
             unittest.mock.patch.object(count_pair, "count_pair_refusal", return_value=None),
-            unittest.mock.patch.object(count_pair, "count_pair_image_refusal", return_value=None),
+            unittest.mock.patch.object(checkout, "image_refusal", return_value=None),
             unittest.mock.patch.object(count_pair, "count_pair_named", return_value=named),
             unittest.mock.patch.object(count_pair, "count_span_named", return_value=spanned),
             unittest.mock.patch.object(preflight, "counter_preflight", return_value=[]),
@@ -351,7 +339,7 @@ class CountPair(unittest.TestCase):
         with unittest.mock.patch.object(
             count_pair, "count_pair_named", return_value=("a" * 40, "c" * 40, None)
         ), unittest.mock.patch.object(
-            count_pair, "count_pair_image_refusal", side_effect=refusals.get
+            checkout, "image_refusal", side_effect=refusals.get
         ), unittest.mock.patch.object(count_pair, "count_pair_binary") as binary, \
              contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(count_pair.cmd_count_pair("p..c", config.Config()), 2)
@@ -409,7 +397,7 @@ class CountPair(unittest.TestCase):
             with self.subTest(rev=rev), unittest.mock.patch.object(
                 count_pair, "count_span_named", return_value=spanned
             ), unittest.mock.patch.object(
-                count_pair, "count_pair_image_refusal", return_value=None
+                checkout, "image_refusal", return_value=None
             ), unittest.mock.patch.object(count_pair, "count_pair_binary") as binary, \
                  contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(count_pair.cmd_count_pair(rev, config.Config(), span=True), 2)
@@ -437,7 +425,7 @@ class CountPair(unittest.TestCase):
     def test_a_refused_pair_builds_nothing(self):
         with unittest.mock.patch.object(count_pair, "count_pair_parent", return_value=(self.PARENT, False)), \
              unittest.mock.patch.object(count_pair, "count_pair_refusal", return_value="not the parent"), \
-             unittest.mock.patch.object(count_pair, "count_pair_image_refusal", return_value=None), \
+             unittest.mock.patch.object(checkout, "image_refusal", return_value=None), \
              unittest.mock.patch.object(count_pair, "count_pair_binary") as binary, \
              contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(count_pair.cmd_count_pair("HEAD~3", config.Config()), 2)

@@ -1,0 +1,225 @@
+"""Tests of `measurement.separation`, and of the two-build sitting it reads: the arms a baseline
+adds, the legs the baseline takes, and the cache each build reads."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+import measure
+from measurement import config
+from measurement import git
+from measurement import machine_state
+from measurement import runspec
+from measurement import separation
+from measurement import staging
+from measurement import timing
+from measurement.builds import checkout
+from measurement.figures import declaration
+from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
+
+BASE = "b" * 40
+TREE_ARM = "unpinned+staged"
+BASE_ARM = "unpinned+staged+baseline"
+
+
+def _raw(tree: dict, base: dict, commit: str = "abc", sha: str = "t") -> dict:
+    return {
+        "commit": commit,
+        "builds": {
+            "tree": {"sha256": sha},
+            "baseline": {"commit": BASE, "sha256": "b"},
+            "identical": False,
+            "moved": {},
+        },
+        "arms": {
+            "primary": TREE_ARM,
+            "names": [TREE_ARM, BASE_ARM],
+            "readings": {TREE_ARM: tree, BASE_ARM: base},
+        },
+    }
+
+
+class TwoBuildArms(unittest.TestCase):
+    def test_a_baseline_adds_an_arm_beside_each_placement_the_tree_s_first(self):
+        cfg = config.Config(baseline=BASE)
+        self.assertEqual([a.name for a in cfg.arms], [TREE_ARM, BASE_ARM])
+        self.assertEqual(cfg.arms[1].tree, cfg.arms[0])
+        both = config.Config(baseline=BASE, pin_cpus="alternate").arms
+        self.assertEqual(
+            [a.name for a in both],
+            [TREE_ARM, BASE_ARM, "pinned+staged", "pinned+staged+baseline"],
+        )
+
+    def test_a_two_build_sitting_is_unpublishable_and_says_what_reads_it(self):
+        cfg = config.Config(baseline=BASE)
+        self.assertFalse(cfg.publishable)
+        self.assertIn("--separation", cfg.unpublishable_reason)
+        self.assertIn(BASE[:10], cfg.unpublishable_reason)
+
+
+class TwoBuildSweep(unittest.TestCase):
+    def _session(self, tmp: str) -> timing.Session:
+        cfg = config.Config(baseline=BASE, dry_run=True, warm_dir=Path(tmp))
+        session = timing.Session(cfg, staging.Stager(cfg, lambda _m: None), lambda _m: None)
+        session.figure_id = "f"
+        return session
+
+    def test_the_baseline_takes_the_shipped_legs_alone_alternating_which_goes_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session = self._session(tmp)
+            taken = []
+
+            def take(spec, rep):
+                taken.append((rep, spec.binary, session.arm.build))
+                session._last_killed = False
+                session._last_stdout = {}
+                session._last_instrument = {}
+                session._last_rss = None
+                return 1.0 if session.arm.build == machine_state.TREE_BUILD else 2.0
+
+            session.take = take
+            shipped = runspec.RunSpec("pgdt", "control", "parse", "warm", "")
+            floor = runspec.RunSpec("none", "control", "dd", "warm", "")
+            session._sweep_one("f", [shipped, floor], 2)
+        self.assertEqual(
+            taken,
+            [
+                (0, "pgdt", "tree"), (0, "pgdt", "baseline"), (0, "none", "tree"),
+                (1, "none", "tree"), (1, "pgdt", "baseline"), (1, "pgdt", "tree"),
+            ],
+        )
+        self.assertEqual(session.readings[shipped.key("f")], [1.0, 1.0])
+        self.assertEqual(session.arm_readings[BASE_ARM][shipped.key("f")], [2.0, 2.0])
+        self.assertNotIn(floor.key("f"), session.arm_readings[BASE_ARM])
+        # A runner asking after its sweep asks the tree's build.
+        self.assertEqual(session.arm.build, machine_state.TREE_BUILD)
+
+    def test_a_shipped_leg_runs_the_build_its_arm_names_and_nothing_else_moves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session = self._session(tmp)
+            with unittest.mock.patch.object(
+                checkout, "ensure_baseline_binary", return_value=Path("/b/pgdt-baseline")
+            ):
+                self.assertEqual(session.binary_path("pgdt"), session.cfg.bin_pgdt)
+                session.arm = session.arms[1]
+                self.assertEqual(session.binary_path("pgdt"), Path("/b/pgdt-baseline"))
+                self.assertEqual(session.binary_path("dfcli"), Path("/b/pgdt-baseline"))
+                self.assertEqual(
+                    session.binary_path("dfcli", machine_state.TREE_BUILD), session.cfg.bin_pgdt
+                )
+
+    def test_each_build_reads_the_cache_it_built(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session = self._session(tmp)
+            dump = Path(tmp) / "control.sql"
+            session.input_path = lambda name, regime: dump
+            builder = declaration.Prebuilt(reads="q", builder="b {cache}")
+            session._prebuilt_reads = lambda: builder
+            with unittest.mock.patch.object(
+                checkout, "ensure_baseline_binary", return_value=Path("/b/pgdt-baseline")
+            ):
+                session.prebuild(
+                    [
+                        runspec.RunSpec("dfcli", "control", "q", "warm", ""),
+                        runspec.RunSpec("alloc:system", "control", "q-other", "warm", ""),
+                    ]
+                )
+        self.assertEqual(
+            session._prebuilt,
+            {
+                (dump, "tree"): Path(tmp) / "control.sql.pgdt",
+                (dump, "baseline"): Path(tmp) / "control.sql.baseline.pgdt",
+            },
+        )
+
+
+class Separation(unittest.TestCase):
+    def test_chance_is_one_ordering_of_the_interleave(self):
+        self.assertEqual(round(1 / separation.chance(3, 3)), 20)
+        self.assertEqual(round(1 / separation.chance(5, 5)), 252)
+        self.assertEqual(round(1 / separation.chance(6, 6)), 924)
+
+    def test_a_cell_is_a_shipped_leg_s_wall_both_builds_took(self):
+        raw = _raw(
+            {"f/pgdt/c/parse/warm": [2.0], "f/dfcli/c/q/warm": [1.0], "f/none/c/dd/warm": [3.0],
+             "f/alloc:system/c/parse/warm": [1.0], "f/pgdt/c/killed/warm": []},
+            {"f/pgdt/c/parse/warm": [1.0], "f/dfcli/c/q/warm": [1.0], "f/pgdt/c/killed/warm": [1.0]},
+        )
+        self.assertEqual(sorted(separation.cells(raw)), ["f/dfcli/c/q/warm", "f/pgdt/c/parse/warm"])
+        with self.assertRaises(ValueError):
+            separation.cells({"commit": "abc", "arms": {"names": [TREE_ARM, "pinned+staged"]}})
+
+    def test_a_cell_separates_only_where_every_tree_rep_is_slower_than_every_baseline_rep(self):
+        raw = _raw(
+            {"f/pgdt/a/p/warm": [1.3, 1.4, 1.5], "f/pgdt/b/p/warm": [1.0, 1.4, 1.5],
+             "f/pgdt/c/p/warm": [0.5, 0.6, 0.7], "f/pgdt/d/p/warm": [1.2, 1.3, 1.4]},
+            {"f/pgdt/a/p/warm": [1.0, 1.1, 1.2], "f/pgdt/b/p/warm": [1.0, 1.1, 1.2],
+             "f/pgdt/c/p/warm": [1.0, 1.1, 1.2], "f/pgdt/d/p/warm": [1.0, 1.1, 1.2]},
+        )
+        slower, faster, expected = separation.separated(raw)
+        # Meeting at one value is no separation, as `resolved_above` reads it.
+        self.assertEqual(sorted(slower), ["f/pgdt/a/p/warm"])
+        self.assertEqual(faster, ["f/pgdt/c/p/warm"])
+        self.assertAlmostEqual(expected, 4 / 20)
+        text, stops = separation.separation_table(raw)
+        self.assertFalse(stops)
+        self.assertIn("**1 separate slower**, 0.20 expected by chance; 1 separate faster", text)
+        self.assertIn(f"--baseline {BASE[:10]} --figure f", text)
+
+    def test_a_cell_stops_only_when_it_separates_in_the_re_take_too(self):
+        first = _raw({"f/pgdt/a/p/warm": [2.0], "g/pgdt/b/p/warm": [2.0]},
+                     {"f/pgdt/a/p/warm": [1.0], "g/pgdt/b/p/warm": [1.0]})
+        again = _raw({"f/pgdt/a/p/warm": [2.0], "g/pgdt/b/p/warm": [1.0]},
+                     {"f/pgdt/a/p/warm": [1.0], "g/pgdt/b/p/warm": [2.0]})
+        text, stops = separation.separation_table(first, again)
+        self.assertTrue(stops)
+        self.assertIn("**1 cell(s) separate twice**: `f/pgdt/a/p/warm`; 0 separate faster twice", text)
+        # The other way round is said beside it and stops nothing.
+        text, stops = separation.separation_table(again, again)
+        self.assertTrue(stops)
+        self.assertIn("1 separate faster twice: `g/pgdt/b/p/warm`", text)
+        with self.assertRaises(ValueError):
+            separation.separation_table(first, _raw({}, {}, sha="other"))
+
+    def test_a_baseline_is_an_ancestor_of_the_tree(self):
+        with unittest.mock.patch.object(git, "resolve_commit", return_value=None):
+            self.assertIn("names no commit", separation.baseline_problem("nope")[1])
+        with unittest.mock.patch.object(git, "resolve_commit", return_value=BASE), \
+             unittest.mock.patch.object(git, "is_ancestor", return_value=False):
+            self.assertIn("no ancestor of HEAD", separation.baseline_problem("x")[1])
+        with unittest.mock.patch.object(git, "resolve_commit", return_value=BASE), \
+             unittest.mock.patch.object(git, "is_ancestor", return_value=True), \
+             unittest.mock.patch.object(checkout, "image_refusal", return_value="moved"):
+            self.assertEqual(separation.baseline_problem("x"), (BASE, "moved"))
+
+    def test_the_commits_moving_a_figure_s_paths_are_named(self):
+        fig = unittest.mock.Mock(id="f", depends=("crates/a", "scripts/b.py"))
+        touching = {"crates/a": ["c1", "c2"], "scripts/b.py": ["c2"]}
+        with unittest.mock.patch.object(git, "commits_touching", return_value=touching), \
+             unittest.mock.patch.object(git, "dirty_paths", return_value={"crates/a/x.rs", "docs/y.md"}):
+            self.assertEqual(
+                separation.moved_paths([fig], BASE), {"f": ["c1", "c2", "dirty: crates/a/x.rs"]}
+            )
+
+    def test_the_flags_reach_their_commands_and_refuse_before_building(self):
+        with unittest.mock.patch.object(separation, "cmd_separation", return_value=0) as cmd:
+            self.assertEqual(measure.main(["--separation", "a", "b"]), 0)
+        cmd.assert_called_once_with(["a", "b"])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            measure.main(["--separation", "a", "b", "c"])
+        with unittest.mock.patch.object(
+            separation, "baseline_problem", return_value=(BASE, "no ancestor")
+        ), unittest.mock.patch.object(checkout, "ensure_baseline_binary") as built, \
+             contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            measure.main(["--baseline", "x", "--figure", "chunk-size", "--alone", "--dry-run"])
+        built.assert_not_called()
+        self.assertIn("--baseline refused: no ancestor", err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,6 +10,8 @@ Usage:
     uv run measure.py --stage warm
     uv run measure.py --all
     uv run measure.py --stale --since <rev>
+    uv run measure.py --alone --baseline <rev> --figure <ids>
+    uv run measure.py --separation <run-dir> [<re-take-dir>]
     uv run measure.py --count-pair HEAD~1
     uv run measure.py --count-pair <parent>..<change>
     uv run measure.py --count-span <base>..<tip>
@@ -40,8 +42,10 @@ from measurement import count_pair
 from measurement import drift
 from measurement import emit
 from measurement import machine_state
+from measurement import separation
 from measurement import shapes
 from measurement import verify_additive
+from measurement.builds import checkout
 from measurement.builds import image
 from measurement.figures import register
 from measurement.recipes import callgrind
@@ -104,6 +108,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="RUN_DIR",
         help="one runs/measure-* directory taken under more than one arm: set its arms' "
         "readings beside each other",
+    )
+    parser.add_argument(
+        "--baseline",
+        metavar="REV",
+        help="time every leg of the shipped binary twice, as REV's shipped build — made from a "
+        "checkout of it, REV an ancestor of HEAD built in the tree's image — and as the tree's, "
+        "interleaved rep by rep; unpublishable, read with --separation",
+    )
+    parser.add_argument(
+        "--separation",
+        nargs="+",
+        metavar="RUN_DIR",
+        help="one runs/measure-* directory taken with --baseline: name each cell whose every "
+        "tree rep is slower than every baseline rep; a second, its re-take, names those "
+        "separating in both, and exits 1 if any does",
     )
     parser.add_argument(
         "--koji-recipe",
@@ -202,6 +221,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return drift.cmd_drift(*args.drift)
     if args.arms:
         return drift.cmd_arms(args.arms)
+    if args.separation:
+        if len(args.separation) > 2:
+            parser.error("--separation reads a sitting and, at most, its one re-take")
+        return separation.cmd_separation(args.separation)
     if args.koji_recipe:
         return koji.cmd_koji(args.wrap, args.koji_jobs)
     if args.profile_recipe:
@@ -246,7 +269,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             "nothing selected: pass --figure, --stage, --all, --list, --stale or --verify-additive"
         )
 
+    baseline = None
+    if args.baseline:
+        baseline, problem = separation.baseline_problem(args.baseline)
+        if problem:
+            parser.error(f"--baseline refused: {problem}")
     cfg = config.Config(
+        baseline=baseline,
         reps_override=args.reps,
         dry_run=args.dry_run,
         keep_warm=args.keep_warm,
@@ -288,6 +317,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     # the sitting's log, which `emit` has not opened yet — a build that fails
     # here must not leave an empty run directory behind it.
     image.ensure_pgdt_binary(cfg, lambda msg: print(msg, flush=True))
+    # The baseline beside it, and before the first reading for the same reason.
+    if cfg.baseline:
+        checkout.ensure_baseline_binary(cfg, lambda msg: print(msg, flush=True))
     if not cfg.dry_run and not cfg.bin_pgdt.exists():
         parser.error(
             f"{cfg.bin_pgdt} is missing, and PGDT_MEASURE_BIN names a binary this harness does "

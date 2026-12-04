@@ -27,6 +27,7 @@ from measurement import machine_state
 from measurement import parsing
 from measurement import shapes
 from measurement import staging
+from measurement.builds import checkout
 from measurement.builds import image
 from measurement.builds import leg_binaries
 from measurement.figures import register
@@ -176,9 +177,10 @@ class Session:
         #: renderer asks one question rather than comparing rep counts.
         self.killed: dict[str, int] = {}
         #: The caches `prebuild` wrote this sitting, by the input path each
-        #: was built over. `time_run` mounts only these, so a cache an earlier
-        #: sitting's binary left on the device is never read.
-        self._prebuilt: dict[Path, Path] = {}
+        #: was built over and the build that wrote it. `time_run` mounts only
+        #: these, so a cache an earlier sitting's binary left on the device, or
+        #: the other build's, is never read.
+        self._prebuilt: dict[tuple[Path, str], Path] = {}
         self._dry_reps: dict[str, int] = {}
         self._last_telemetry: dict[str, float] = {}
         self._last_rss: float | None = None
@@ -337,8 +339,13 @@ class Session:
 
     # -- one timed run ----------------------------------------------------
 
-    def binary_path(self, which: str) -> Path:
-        if which in ("pgdt", "dfcli"):
+    def binary_path(self, which: str, build: str | None = None) -> Path:
+        """The binary a `RunSpec.binary` names: the shipped one under `build`,
+        the arm in force's unless named — the tree's, or the baseline's in a
+        two-build sitting — and every other build as itself."""
+        if which in gating.SHIPPED_BINARIES:
+            if (build or self.arm.build) == machine_state.BASELINE_BUILD:
+                return checkout.ensure_baseline_binary(self.cfg, self.log)
             return self.cfg.bin_pgdt
         if which == "xzdecode":
             return image.ensure_xz_decode_binary(self.cfg, self.log)
@@ -460,24 +467,30 @@ class Session:
 
         **Removed and built again every sitting**, beside the input on the
         device the regime reads, because a cache is its build's: one an earlier
-        binary wrote is refused or, worse, read. The container is the figure's,
+        binary wrote is refused or, worse, read. So a two-build sitting builds
+        one for each build, the baseline's beside the tree's under a name of
+        its own. The container is the figure's,
         the builder discovering its statistics allowance from it (D85), so the
         cache is the one the figure's in-container builder writes."""
         prebuilt = self._prebuilt_reads()
         if prebuilt is None:
             return
-        for spec in specs:
+        builds = dict.fromkeys(a.build for a in self.arms)
+        for spec, build in ((spec, build) for spec in specs for build in builds):
             if not spec.command.startswith(prebuilt.reads):
                 continue
-            dump = self.input_path(spec.input, spec.regime)
-            if dump in self._prebuilt:
+            if build != machine_state.TREE_BUILD and spec.binary not in gating.SHIPPED_BINARIES:
                 continue
-            cache = dump.with_name(dump.name + ".pgdt")
+            dump = self.input_path(spec.input, spec.regime)
+            if (dump, build) in self._prebuilt:
+                continue
+            suffix = ".pgdt" if build == machine_state.TREE_BUILD else f".{build}.pgdt"
+            cache = dump.with_name(dump.name + suffix)
             memory = self.container()
             argv = [
                 *self.cfg.container_argv(), "run", "--rm",
                 "-m", memory, "--memory-swap", memory,
-                "-v", f"{self.binary_path(spec.binary)}:/pgdt:ro",
+                "-v", f"{self.binary_path(spec.binary, build)}:/pgdt:ro",
                 "-v", f"{dump}:/dump.sql:ro",
                 "-v", f"{cache.parent}:{PREBUILT_MOUNT}",
                 self.cfg.image, "bash", "-c", prebuilt.builder.format(cache=f"{PREBUILT_MOUNT}/{cache.name}"),
@@ -493,7 +506,7 @@ class Session:
                         f"the untimed builder of {cache} exited {proc.returncode}"
                         f"\n{proc.stderr[-2000:]}"
                     )
-            self._prebuilt[dump] = cache
+            self._prebuilt[(dump, build)] = cache
 
     def _prebuilt_reads(self) -> Prebuilt | None:
         """The cache the figure in hand declares its legs read, if any."""
@@ -560,12 +573,14 @@ class Session:
         mounts.append(f"{dump}:/dump.sql:ro")
         prebuilt = self._prebuilt_reads()
         if prebuilt is not None and spec.command.startswith(prebuilt.reads):
-            # Where `--source` looks for it, and only one this sitting built.
-            if dump not in self._prebuilt:
+            # Where `--source` looks for it, and only one this sitting built
+            # with the build in force.
+            if (dump, self.arm.build) not in self._prebuilt:
                 raise RuntimeError(
-                    f"{spec.label} reads a cache `Session.prebuild` did not build this sitting"
+                    f"{spec.label} reads a cache `Session.prebuild` did not build this sitting "
+                    f"with the {self.arm.build}'s build"
                 )
-            mounts.append(f"{self._prebuilt[dump]}:/dump.sql.pgdt:ro")
+            mounts.append(f"{self._prebuilt[(dump, self.arm.build)]}:/dump.sql.pgdt:ro")
         # A staged leg reads its binaries once before the timer, inside the
         # container and off the path it will run them from.
         preread = (
@@ -761,7 +776,15 @@ class Session:
                 return 0.0
             # A kill is a gate reading wherever it lands, so the shipped
             # build's is read on `GATE_BINARY` before its figure fails on it.
-            twin = self._gate_twin_of_kill(spec) if oom and spec.binary in gating.SHIPPED_BINARIES else ""
+            # The twin is the tree's `system` build, so only the tree's leg
+            # has one: a baseline leg's kill is raised as it is.
+            twin = (
+                self._gate_twin_of_kill(spec)
+                if oom
+                and spec.binary in gating.SHIPPED_BINARIES
+                and self.arm.build == machine_state.TREE_BUILD
+                else ""
+            )
             raise RuntimeError(
                 f"{spec.label} exited {proc.returncode}{why}{twin}"
                 f"\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
@@ -876,6 +899,10 @@ class Session:
             # rep by rep, so neither arm is always the warmer one.
             arms = self.arms if rep % 2 == 0 else tuple(reversed(self.arms))
             for spec, arm in ((spec, arm) for spec in order for arm in arms):
+                if arm.build != machine_state.TREE_BUILD and spec.binary not in gating.SHIPPED_BINARIES:
+                    # A floor or another build is one program under either
+                    # build, so the baseline does not take it again (`Arm`).
+                    continue
                 self.arm = arm
                 seconds = self.take(spec, rep)
                 if len(self.arms) > 1 and not self._last_killed:
@@ -932,6 +959,9 @@ class Session:
                 if spec.env == parsing.PROBE_ENV:
                     self.windows.setdefault(spec.key(figure), []).append(self._last_windows)
                     self.statuses.setdefault(spec.key(figure), []).append(self._last_status)
+        # Back to the recorded arm, so whatever a runner asks after its sweep
+        # — a save count, a leg's `--version` — asks the tree's build.
+        self.arm = self.arms[0]
 
     def take(self, spec: RunSpec, rep: int) -> float:
         """One reading, retaken while the machine says it was contended.

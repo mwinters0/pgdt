@@ -24,6 +24,7 @@ from measurement import parsing
 from measurement import preflight
 from measurement import shapes
 from measurement import staging
+from measurement.builds import checkout
 from measurement.builds import image
 from measurement.builds import leg_binaries
 from measurement.figures import release_profile
@@ -195,36 +196,6 @@ def count_span_named(base_rev: str, tip_rev: str) -> tuple[str, str, int, str | 
     return base, tip, chain.index(base), None
 
 
-def image_inputs_at(rev: str) -> dict[str, bytes]:
-    """`release.image_inputs` as `rev` has them, read out of git."""
-    paths = {"Dockerfile": "release/Dockerfile", **{n: n for n in release.CONTEXT_FILES}}
-    return {
-        name: subprocess.run(
-            ["git", "show", f"{rev}:{path}"], cwd=config.REPO, capture_output=True, check=True
-        ).stdout
-        for name, path in paths.items()
-    }
-
-
-def count_pair_image_refusal(rev: str) -> str | None:
-    """Why the two legs cannot be built in one image, or `None`.
-
-    Both legs are built in the image `release.ensure_image` makes of the
-    tree's toolchain files, and the parent's own `release.py --inside`
-    refuses an image made from other copies than its checkout's. Asked here
-    first, so a change that moves the toolchain or the image is named as such
-    before a build is spent: a compiler's difference is not a slice's, and is
-    priced by `release-profile`'s re-take on the new toolchain."""
-    here, there = release.image_inputs(), image_inputs_at(rev)
-    moved = sorted(name for name in here if here[name] != there.get(name))
-    if not moved:
-        return None
-    return (
-        f"{', '.join(moved)} differ(s) between {rev} and the tree, so the two legs would be "
-        "built by different toolchains or images and the count would price that too"
-    )
-
-
 def count_pair_leg_binary(cfg: Config, leg: str) -> Path:
     """Where `--count-pair` leaves a leg's binary, overwritten by the next pair
     and read by `callgrind_recipe` as the binary counted."""
@@ -267,26 +238,17 @@ COUNT_PAIR_CHANGE_TARGET = "count-pair-change"
 def count_pair_checkout_binary(
     cfg: Config, leg: str, commit: str, log: Callable[[str], None], target: str | None = None
 ) -> Path:
-    """One leg built from a detached checkout of `commit` under
-    `Config.out_dir`, added just before its build and removed after it, in
-    `target` (`count_pair_binary`). Its files are written then, so cargo,
-    which reads a source file's mtime against its last build in the kept
-    target directory, every checkout being mounted at one path, never finds
-    a build of another tree fresh. That holds only in a directory no older
-    files build in, so a named change's leg is never built where the
-    checkout's tree leg is (`COUNT_PAIR_CHANGE_TARGET`)."""
-    work = cfg.out_dir / f"count-pair-worktree-{commit[:10]}"
-    if cfg.dry_run:
-        log(f"  [dry-run] would check {commit[:10]} out at {work}")
-        return count_pair_binary(cfg, leg, work, log, target)
-    cfg.out_dir.mkdir(parents=True, exist_ok=True)
-    if work.exists():
-        host.run(["git", "worktree", "remove", "--force", str(work)], cwd=config.REPO, quiet=True)
-    host.run(["git", "worktree", "add", "--detach", str(work), commit], cwd=config.REPO, quiet=True)
-    try:
-        return count_pair_binary(cfg, leg, work, log, target)
-    finally:
-        host.run(["git", "worktree", "remove", "--force", str(work)], cwd=config.REPO, quiet=True)
+    """One leg built from a detached checkout of `commit` (`checkout.checked_out`),
+    in `target` (`count_pair_binary`): a named change's leg is never built where
+    the checkout's tree leg is (`COUNT_PAIR_CHANGE_TARGET`), for the reason
+    `checked_out` gives."""
+    return checkout.checked_out(
+        cfg,
+        commit,
+        f"count-pair-worktree-{commit[:10]}",
+        lambda work: count_pair_binary(cfg, leg, work, log, target),
+        log,
+    )
 
 
 def count_pair_argv(cfg: Config, binary: Path, counter: Path, dump: Path, command: str) -> list[str]:
@@ -358,7 +320,7 @@ def cmd_count_pair(rev: str, cfg: Config, span: bool = False) -> int:
     orders a figure's. A shape any of whose runs answers differently from
     another is refused, since its counts would be two workloads'. **Refused
     unless `rev` is the tree's parent** (`count_pair_refusal`), or where the
-    two would build under different toolchains (`count_pair_image_refusal`).
+    two would build under different toolchains (`checkout.image_refusal`).
     The parent is built from a worktree under `Config.out_dir`, removed after;
     the tree from the checkout itself, uncommitted files included.
 
@@ -383,19 +345,19 @@ def cmd_count_pair(rev: str, cfg: Config, span: bool = False) -> int:
             return 2
         parent, change, commits, refusal = count_span_named(named, change_rev)
         refusals = [refusal] if refusal else [
-            count_pair_image_refusal(parent), count_pair_image_refusal(change)
+            checkout.image_refusal(parent), checkout.image_refusal(change)
         ]
         described = f"{change[:10]}, an account over {commits} commits"
     elif change_rev:
         parent, change, refusal = count_pair_named(named, change_rev)
         refusals = [refusal] if refusal else [
-            count_pair_image_refusal(parent), count_pair_image_refusal(change)
+            checkout.image_refusal(parent), checkout.image_refusal(change)
         ]
         described = change[:10]
     else:
         parent, dirty = count_pair_parent()
         change = None
-        refusals = [count_pair_refusal(rev, parent, dirty), count_pair_image_refusal(parent)]
+        refusals = [count_pair_refusal(rev, parent, dirty), checkout.image_refusal(parent)]
         described = "the uncommitted tree" if dirty else f"HEAD ({parent[:10]}..HEAD)"
     for refusal in refusals:
         if refusal:
