@@ -1,13 +1,14 @@
 ---
 name: release
-description: Prepare a `pgdt` release on the maintainer's machine — check the tree and the Debian pin, bump the version and commit, rehearse what the release workflows run, and stop with the commands the maintainer runs. Use when the user invokes /release, or asks to cut, prepare or rehearse a release.
+description: Prepare a `pgdt` release on the maintainer's machine — check the tree and the Debian pin, bump the version and commit, rehearse what the release workflows run, and stop with the commands the maintainer runs; once it is published, move the docs to the new version. Use when the user invokes /release, or asks to cut, prepare or rehearse a release.
 ---
 
 A release is cut in three hands: **this skill makes one commit and a
-rehearsal; the maintainer pushes, dispatches the build, attaches the arm64
+rehearsal, and once the release is published the docs' commit naming it
+(step 6); the maintainer pushes, dispatches the build, attaches the arm64
 archive and tags; CI owns the x86-64 bytes, and the rehearsal the arm64 ones**
 (`scripts/release_ci.py`, "Build first, tag second";
-`docs/design/decisions.md`, "D109"). **Nothing here leaves the machine** — no
+`docs/design/decisions.md`, "D109"). **Nothing before publication leaves the machine** — no
 `git push`, no `gh workflow run`, no `release_ci.py attach`, no tag — since a
 draft is visible to anyone with access to the repository and a tag is a
 `releases.atom` entry at once. It asks the maintainer one
@@ -148,6 +149,23 @@ is in its six-to-twelve-month band. A rehearsal, an `attach` or a publication
 meeting something unexpected of GitHub or of an installer is a walk of
 [`docs/design/release-invariants.md`](../../../docs/design/release-invariants.md)
 before anything is worked around.
+
+## 6. Name the release in the docs
+
+Once `gh release view v<V> --json isDraft` says `false`, the docs move to it:
+never before, since a doc naming an unpublished version is an install that
+404s. **A run finding `V` released does this first** where the docs still
+name an earlier one, and a session carrying the release does it at
+publication.
+
+Search `README.md` and `docs/manual/` with `rg` for every earlier release's
+version and minor line (`git tag -l 'v*'`), not only the last one's, since a
+site skipped once falls further behind. A hit naming a `pgdt` release a user
+installs (an archive's version, an image's tag, an example of either) moves
+to `V` or its minor line; a dependency's version or a figure's decimal stays.
+`git diff` must touch those files alone; commit as `Docs name v<V>`. Its push
+is the maintainer's, printed as `git push origin main`, unless the maintainer
+has handed the session the release to finish, when it pushes.
 
 ## The release notes
 
