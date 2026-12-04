@@ -93,7 +93,7 @@ Its first two slices are evidence; the grilling off `47.2` allocates the fix's
 rows from `47.4`, run before `47.3`.
 
 - [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
-- [ ] **47.2** The readings, no code: the six the spec lists, the gate's baseline sitting last
+- [x] **47.2** The readings, no code: the six the spec lists, the gate's baseline sitting last ([notes](roadmap-P47.2-readings-notes.md))
 - [ ] **47.3** The gate's sitting against `47.2`'s baseline, closing `KD207`
 
 ## Not started
@@ -125,3 +125,17 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **The gate's baseline reads "the provider's figures" as
+  `parallel-scan-throughput`'s provider columns** (`47.2`, unattended). The
+  spec's gate adds "the provider's figures too where the replay is in scope",
+  and reading 5 put the provider's replay in scope. The baseline sitting took
+  the five figures the 2026-12-04 re-grilling named, whose provider columns
+  time a typed provider scan at every count, and `47.2` is ticked on that
+  reading. `projection-widths`, `predicate-terms`, `statistics-pruning` and
+  `dynamic-filter-*` also time a provider scan and are not in it. This reading
+  was chosen because those five are the figures that grilling named and the
+  provider columns are where a scan's width meets the replay. Reconsidering
+  means one more `--alone` sitting of the added figures at a commit where no
+  declared path has moved since `ffc0654f`, taken before the first fix row
+  lands; the grilling off `47.2` can settle it.
