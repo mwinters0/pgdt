@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import atexit
 import shlex
+import signal
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
@@ -380,11 +381,14 @@ class GovernorPin:
     it back afterwards.
 
     Restoration is the part that matters: this changes a machine-wide setting
-    that outlives the process, so it is restored on the way out of the context
-    **and** from an `atexit` hook, which covers the exits that skip `finally`.
-    A failure to restore is logged loudly, with the commands to fix it by
-    hand, rather than swallowed -- a machine left pinned is a changed
-    apparatus for whatever runs next.
+    that outlives the process. `__exit__` restores it on the normal way out;
+    the `atexit` hook, registered before the first write, on every exit the
+    interpreter runs -- an exception past the caller, `SystemExit`, and a stop
+    by SIGTERM or SIGHUP under `ExitOnSignals`. A death the interpreter does
+    not see -- SIGKILL, or a stopping signal nothing turned into an exit --
+    leaves it pinned. A failure to restore is logged loudly, with the commands
+    to fix it by hand, rather than swallowed -- a machine left pinned is a
+    changed apparatus for whatever runs next.
     """
 
     def __init__(
@@ -420,6 +424,8 @@ class GovernorPin:
             return self
         try:
             self.previous = {p: p.read_text().strip() for p in files}
+            # Before the write, so a stop arriving inside it still restores.
+            atexit.register(self.restore)
             self._write_all({p: self.governor for p in files})
         except Exception as exc:
             self.error = str(exc)
@@ -428,20 +434,24 @@ class GovernorPin:
             return self
         was = sorted(set(self.previous.values()))
         self.log(f"governor pinned to {self.governor} (was {', '.join(was)})")
-        atexit.register(self.restore)
         return self
 
     def restore(self) -> None:
         if not self.previous:
             return
-        previous, self.previous = self.previous, {}
+        previous = self.previous
         try:
             self._write_all(previous)
-            self.log(f"governor restored to {', '.join(sorted(set(previous.values())))}")
         except Exception as exc:  # loud: the machine has been left changed
+            self.previous = {}
             self.log(f"!! GOVERNOR NOT RESTORED ({exc}) — restore it by hand:")
             for p, v in previous.items():
                 self.log(f"     echo {v} | sudo tee {p}")
+            return
+        # Cleared only once written: a stop interrupting the write leaves it
+        # to the `atexit` hook, which writes it again.
+        self.previous = {}
+        self.log(f"governor restored to {', '.join(sorted(set(previous.values())))}")
 
     def __exit__(self, *exc_info: object) -> None:
         self.restore()
@@ -449,3 +459,38 @@ class GovernorPin:
     @property
     def ok(self) -> bool:
         return self.error is None
+
+
+#: The stops `ExitOnSignals` turns into an exit: SIGTERM is what `pkill -g`
+#: sends (`CLAUDE.md`, "Long-running processes"), SIGHUP a lost terminal.
+#: SIGINT already raises `KeyboardInterrupt` where it is not ignored.
+EXIT_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+
+
+class ExitOnSignals:
+    """Turn each of `EXIT_SIGNALS` into `SystemExit(128 + signum)` while held,
+    so a sitting stopped by one unwinds and the interpreter runs its `atexit`
+    hooks -- `GovernorPin.restore` above all -- where the default action would
+    end the process without either.
+
+    A signal the process inherited ignored stays ignored: a `nohup` launch
+    asked for exactly that. The previous handlers are put back on `__exit__`.
+    """
+
+    def __init__(self) -> None:
+        self.previous: dict[signal.Signals, object] = {}
+
+    @staticmethod
+    def _exit(signum: int, _frame: object) -> None:
+        raise SystemExit(128 + signum)
+
+    def __enter__(self) -> "ExitOnSignals":
+        for sig in EXIT_SIGNALS:
+            if signal.getsignal(sig) is not signal.SIG_IGN:
+                self.previous[sig] = signal.signal(sig, self._exit)
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        previous, self.previous = self.previous, {}
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)

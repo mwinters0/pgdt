@@ -6,7 +6,9 @@ import collections
 import dataclasses
 import release
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import unittest
 import unittest.mock
@@ -349,6 +351,90 @@ class Governor(unittest.TestCase):
             pin.restore()
             pin.restore()
             self.assertEqual(len(written), 2)
+
+    def test_a_stop_inside_the_restore_leaves_it_to_the_hook(self):
+        # `SystemExit` from `ExitOnSignals` can land inside `__exit__`'s
+        # write; the `atexit` hook must still have something to write.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            d = root / "cpu0" / "cpufreq"
+            d.mkdir(parents=True)
+            (d / "scaling_governor").write_text("powersave\n")
+            written = []
+
+            def write(values):
+                written.append(dict(values))
+                if len(written) == 2:
+                    raise SystemExit(143)
+
+            pin = machine_state.GovernorPin(log=lambda _m: None, root=root)
+            pin._write_all = write
+            pin.__enter__()
+            with self.assertRaises(SystemExit):
+                pin.__exit__()
+            pin.restore()
+            self.assertEqual([set(w.values()) for w in written], [{"performance"}, {"powersave"}, {"powersave"}])
+
+
+class Stops(unittest.TestCase):
+    """`ExitOnSignals`: the stop `CLAUDE.md` prescribes for a sweep unwinds
+    through the governor's `atexit` hook rather than ending the process."""
+
+    def test_a_held_signal_raises_system_exit(self):
+        with machine_state.ExitOnSignals():
+            with self.assertRaises(SystemExit) as raised:
+                signal.raise_signal(signal.SIGHUP)
+        self.assertEqual(raised.exception.code, 128 + signal.SIGHUP)
+
+    def test_the_previous_handlers_are_put_back(self):
+        before = {sig: signal.getsignal(sig) for sig in machine_state.EXIT_SIGNALS}
+        with machine_state.ExitOnSignals():
+            self.assertNotEqual(signal.getsignal(signal.SIGTERM), before[signal.SIGTERM])
+        self.assertEqual({sig: signal.getsignal(sig) for sig in machine_state.EXIT_SIGNALS}, before)
+
+    def test_an_ignored_signal_stays_ignored(self):
+        before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        try:
+            with machine_state.ExitOnSignals():
+                self.assertIs(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+        finally:
+            signal.signal(signal.SIGHUP, before)
+
+    def test_sigterm_restores_the_governor(self):
+        # The whole path in its own process: pinned, stopped by SIGTERM while
+        # blocked, and the governor file holds the old value afterwards.
+        child = (
+            "import sys, time\n"
+            "from pathlib import Path\n"
+            "from measurement import machine_state\n"
+            "root = Path(sys.argv[1])\n"
+            "pin = machine_state.GovernorPin(log=lambda _m: None, root=root)\n"
+            "pin._write_all = lambda values: [p.write_text(v + '\\n') for p, v in values.items()]\n"
+            "machine_state.ExitOnSignals().__enter__()\n"
+            "pin.__enter__()\n"
+            "print('pinned', flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            governor = root / "cpu0" / "cpufreq" / "scaling_governor"
+            governor.parent.mkdir(parents=True)
+            governor.write_text("powersave\n")
+            proc = subprocess.Popen(
+                [sys.executable, "-c", child, tmp],
+                cwd=config.REPO / "scripts",
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                self.assertEqual(proc.stdout.readline().strip(), "pinned")
+                self.assertEqual(governor.read_text().strip(), "performance")
+                proc.send_signal(signal.SIGTERM)
+                self.assertEqual(proc.wait(timeout=30), 128 + signal.SIGTERM)
+            finally:
+                proc.kill()
+                proc.stdout.close()
+            self.assertEqual(governor.read_text().strip(), "powersave")
 
 
 class Arms(unittest.TestCase):

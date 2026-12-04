@@ -369,13 +369,16 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     session = timing.Session(cfg, stager, log, out_root)
     if glibc is not None:
         session.glibcs[cfg.image] = glibc
-    # The apparatus, in the order it has to be established: pin the governor
-    # (a machine-wide change, restored on the normal way out; an exception past
-    # the per-figure `try` leaves it pinned), then start sampling.
-    # `--dry-run` touches neither: it runs nothing worth witnessing and must
-    # not need root.
+    # The apparatus, in the order it has to be established: turn a stop by
+    # SIGTERM or SIGHUP into an exit, then pin the governor (a machine-wide
+    # change, restored below on the normal way out and by `GovernorPin`'s
+    # `atexit` hook on any exit the interpreter runs, those stops included;
+    # SIGKILL leaves it pinned), then start sampling. `--dry-run` touches
+    # none of it: it runs nothing worth witnessing and must not need root.
     governor = None
+    stops = machine_state.ExitOnSignals()
     if not cfg.dry_run:
+        stops.__enter__()
         if cfg.pin_governor:
             governor = machine_state.GovernorPin(sudo=cfg.sudo, log=log)
             governor.__enter__()
@@ -496,6 +499,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
         session.sampler.stop()
     if governor is not None:
         governor.__exit__()
+    stops.__exit__()
 
     # What the doc still carries from somewhere other than this sitting: the
     # markers already in it, minus whatever this run just replaced.
