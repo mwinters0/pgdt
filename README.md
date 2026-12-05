@@ -14,13 +14,13 @@ Available as:
 <details>
 
 <summary>
-🧐🤖 <i>Human author, LLM collaborator.</i>
+🧐🤖 <i>Human author, LLM worker.</i>
 </summary>
 
 **Short version:**
-My goal is a code base where the architecture quality is high and the code is navigable /
-approachable by humans. I handle the architecture and the LLM handles the code.  I'm willing to
-sacrifice some noisy AI commentary and git burden (carrying extensive context) to get there.
+I've made thousands of architectural decisions in this repo, while letting Claude own the
+implementation.  I'm allowing Claude to have what it needs to stay on track, which makes this repo a
+bit noisy.
 
 **Longer version:**
 I'm experimenting in this repo to ask -- what would it look like to _collaborate_ with AI? This is a
@@ -28,14 +28,14 @@ third option to the apparent dichotomy that others are taking of A) trying to ma
 human (human-only artifacts and process), or B) "vibe coding" everything (AI-only artifacts and
 process).
 
-I'm keeping a tight grip on the architecture while letting the agent perform all of the
-implementation, and I'm letting the agent "have" things it benefits from in the repo.  This makes it
-noisier than a human repo, but helps the agent achieve the quality that I wanted with virtually no
-churn.
+As part of that collaboration, I'm letting the agent "have" things it benefits from in the repo.
+This makes it noisier than a human repo, but helps the agent achieve the quality that I want, and
+has generally kept the work moving steadily forward.
 
-We're also taking an "Actually Agile" approach for the first time in modern history (ha!) --
-accepting up-front that the work becomes known as you do it, and that we can aim for targets but
-shouldn't try to plan the entire trajectory.
+We're also taking an "Actually Agile" approach for the first time in modern history (heh...) --
+we're accepting up-front that the work becomes known only as you do it, and that we can aim for
+targets but that those targets will move and you shouldn't try to plan the entire trajectory.  This
+too adds some noise.
 
 This repo is still young and I'm intentionally leaving some messes around to come back to and clean
 up later, just as I would when coding by hand.  (Though admittedly, AI messes _are_ messier.)
