@@ -9,10 +9,18 @@ What `47.3`'s gate and the A/A sitting inherit from the harness
 ## What landed, and what is left
 
 The harness times a figure as a baseline commit's build and the tree's,
-interleaved, and says which cells separate. The A/A sitting, the row's proof, is
+interleaved, and says which cells separate. Before the A/A is taken, the
+reader and the interleave change as the spec's slice 4 states: an A/A, its two
+builds one file's bytes, counted both ways, and each figure holding a cell it
+counts re-taken, and neither arm first more often at an odd rep count. Today
+`--separation` counts slower alone, prints the re-take for slower cells'
+figures alone, so its "faster twice" sees only figures re-taken for another
+cell, and the arm going first alternates by rep, the tree first once more at
+three or five reps (`Session` in `timing.py`). The A/A sitting, the row's proof, is
 not taken: it is a reading, and a reading is taken from a commit, never from a
-tree carrying its own apparatus uncommitted. It is the next round's, from the
-commit landing this, with the tree clean so `HEAD` is both builds' source:
+tree carrying its own apparatus uncommitted. It is the round's after those
+changes, from the commit landing them, with the tree clean so `HEAD` is both
+builds' source:
 
 ```sh
 cd scripts && uv run measure.py --alone --baseline HEAD --figure scan-throughput-cold,scan-throughput-warm,scan-throughput-nvme,chunk-size,parallel-scan-throughput,dynamic-filter-join,dynamic-filter-topk,projection-widths,predicate-terms,statistics-pruning,nested-end-to-end
@@ -23,8 +31,9 @@ then the figures `--separation` names re-taken with the command it prints, and
 `--separation <sitting> <re-take>`, which says whether any cell separates twice.
 `47.2`'s two sittings of those figures took about 1.9 hours on one build, so
 the A/A is about twice that: detached, per `CLAUDE.md`, "Long-running
-processes". The row is ticked when no cell separates slower twice. A cell that
-does returns the gate's rule to a grilling.
+processes". The row is ticked as the spec's slice 4 says: no cell separating
+the same way in both sittings, either way. A cell that does returns the gate's
+rule to a grilling.
 
 **The A/A's two legs are one file's bytes.** `HEAD`'s baseline, built from a
 checkout of it into its own target dir, is the tree's register build byte for

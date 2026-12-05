@@ -211,9 +211,16 @@ between two builds decays unless something expires it").
    ([`measurements.md`](measurements.md)): a comparison gating a change
    between two builds is two legs in one sitting, each built from source and
    asked what it is. **Its proof is an A/A sitting**, every gate figure with
-   one build in both legs, ticked when no cell separates twice: the gate's
-   rule assumes reps exchangeable inside an interleave, which reading 3's two
-   arms put in doubt, and this is the reading that can say no. A cell
+   one build in both legs, ticked when no cell separates the same way in both
+   sittings, slower or faster: the gate's rule assumes reps exchangeable
+   inside an interleave, which reading 3's two arms put in doubt, and this is
+   the reading that can say no. Its two labels are arbitrary, so either
+   direction doubts that alike, and a faster one would, in the gate, favour
+   the fix's leg; the gate itself stops on slower alone. The reader knows an
+   A/A by its two builds being one file's bytes, re-takes every figure holding
+   a cell it counts, and the interleave puts neither arm first more often over
+   a sitting, an odd rep count included
+   ([`../status/history/2026-12-05.md`](../status/history/2026-12-05.md)). A cell
    separating twice returns the gate's rule to a grilling. Run before the
    fix's rows.
 5. **The kept thread lifted** into `pgdt-io`, the gzip frontier on it, its
