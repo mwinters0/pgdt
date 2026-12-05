@@ -120,8 +120,9 @@ pub trait ByteRangeSource: Send + Sync {
     ///
     /// **The default declines**, right for a source whose bytes arrive on the
     /// runtime, a fetched one: its reader keeps reading there and handing the
-    /// bytes over. A source whose [`ByteRangeSource::extent`] can answer
-    /// `Open` declines too, so a loop reading to an open end never meets one.
+    /// bytes over. A local gzip file's first pass gives one from its first
+    /// read, its frontier's job run on the calling thread, so a loop reading to
+    /// an open end reads by [`BlockingRead::read_at_most`].
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         None
     }
@@ -379,11 +380,30 @@ pub trait BlockingRead: Send + Sync {
     /// [`ByteRangeSource::read_range`] answers them — the same body, run on
     /// the calling thread.
     ///
-    /// **It blocks**: on the file, on a decode, and on a pooled slot where
-    /// the read loop granted [`WaitPolicy::MayWait`]. So it is called from a
+    /// **It blocks**: on the file, on a decode, on a gzip first pass's lock
+    /// and the tasks ahead of its frontier, and on a pooled slot where the
+    /// read loop granted [`WaitPolicy::MayWait`]. So it is called from a
     /// blocking thread and never from a runtime thread, where a wait for a
     /// slot would stall the very reads that free one.
     fn read_range(&self, offset: u64, len: usize) -> Result<Bytes>;
+    /// Up to `len` bytes at `offset`, short only where the source ends first,
+    /// as [`ByteRangeSource::read_at_most`] answers them — the same body, run
+    /// on the calling thread, and blocking as
+    /// [`BlockingRead::read_range`] does.
+    fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes>;
+}
+
+/// [`BlockingRead::read_at_most`] over a source `end` bytes long: the exact
+/// read of what lies before the end, empty at or past it, as
+/// [`ByteRangeSource::read_at_most`]'s default answers.
+pub(crate) fn read_within(
+    read: &dyn BlockingRead,
+    end: u64,
+    offset: u64,
+    len: usize,
+) -> Result<Bytes> {
+    let len = (len as u64).min(end.saturating_sub(offset)) as usize;
+    if len == 0 { Ok(Bytes::new()) } else { read.read_range(offset, len) }
 }
 
 /// How many addressable bytes a source holds, as far as it knows

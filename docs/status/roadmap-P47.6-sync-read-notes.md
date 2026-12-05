@@ -21,13 +21,9 @@ remote one decline by the default.
   `47.5`'s notes require of a job. A reader that got `None` reads on the
   runtime for its life and hands the bytes to its thread, as the spec says a
   fetched reader does.
-- **It is `read_range`'s contract alone**, exactly `len` bytes or an error.
-  No synchronous `read_at_most` exists, because a source whose extent can be
-  `Open` declines. A loop reading to an open end therefore never holds one.
-- **A first pass asked before its hand-over declines for that reader's
-  life.** A cold gzip scan's one reader keeps the async path, and each chunk
-  still comes from the frontier's own thread until `47.11` gives the pass
-  one (the spec's "The fix").
+- **Its contract and its open-end read, and a local gzip first pass's from
+  its first read, are `47.11`'s**
+  ([notes](roadmap-P47.11-first-pass-sync-read-notes.md)).
 - **It blocks**: on the file, on a decode's claim of a block another reader
   is decoding, and on a chunk slot under `WaitPolicy::MayWait`. That is right
   on a kept thread and wrong on a runtime thread.

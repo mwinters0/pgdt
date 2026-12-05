@@ -219,14 +219,16 @@ Rejected: generics per command; `enum AnySource`; `size()` beside a flag each si
 an `Unscanned` tail to the bound, which each save re-reads, or open-ended, a case for every span consumer.
 
 ### D280 A source's synchronous read is optional, one body with its async read; a fetched source declines
-`blocking_read` hands a reader's own blocking thread a read it makes there, so a chunk is read and scanned on one
-thread. A source giving one answers `read_range` by running that read on `spawn_blocking`, so the two cannot drift: the
-plain file and the local compressed file, decoding on the caller's thread (D14). A gzip first pass declines until it
-hands over, its extent open and its frontier on a thread of its own (D126), then gives the indexed source's. Rejected:
-a synchronous read on every source, a fetched one holding its reader's thread on the network and racing the run's
-cancellation for no placement gain; a second body beside the async one, two reads free to disagree. Reopens: a reading
-pricing a fetched reader's crossing. Code: `ByteRangeSource::blocking_read`. Evidence:
-`a_blocking_read_answers_what_the_async_read_answers_on_either_arm`.
+`blocking_read` hands a reader's own blocking thread a read it makes there, exact or to an open end, so a chunk is read
+and scanned on one thread. A source giving one answers its async reads by running that body on a blocking thread, so the
+two cannot drift: the plain file; the local compressed file, decoding on the caller's thread (D14); a local gzip first
+pass, its frontier's job on the caller's thread under the pass's lock until it hands over, then the indexed source's
+(D126). Rejected: one on every source, a fetched one holding its reader's thread on the network and racing the run's
+cancellation for no placement gain; a second body beside the async one, two reads free to disagree; a first pass
+declining, a crossing on the one reader of the one open-extent local source. Reopens: a reading pricing a fetched
+reader's crossing. Code: `ByteRangeSource::blocking_read`. Evidence:
+`a_blocking_read_answers_what_the_async_read_answers_on_either_arm`,
+`a_local_pass_reads_on_the_calling_thread_until_it_hands_over`.
 
 ### D7 `partitions()` says where and at what cost, never whether
 The same file is worth cutting for extraction and not for discovery, so the caller decides. Past a region of open

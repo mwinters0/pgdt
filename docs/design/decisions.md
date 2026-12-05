@@ -61,7 +61,7 @@ are `docs/process.md`, "The decision register".
 - **D123** A taken chunk's decode records a BGZF member as its start, header and end, three events a chain read counts
 - **D124** A gzip first pass charges a task what `pgdt-gzip-seek` bounds it to write, and frees no decode buffer while it runs
 - **D125** A parallel first pass hands out no speculation from when one finds nothing until its frontier crosses a block or member start
-- **D126** A local gzip first pass keeps its frontier on one blocking thread from read to read
+- **D126** A local gzip first pass's async reads keep its frontier on one blocking thread from read to read
 - **D127** `pgdt-gzip-seek` is a leaf crate of this workspace: a gzip index of our own over a bought inflater
 - **D128** A gzip index is one checkpoint list, the first full pass's by-product, each unit checked by its own CRC-32
 - **D20** The library never replaces cache data automatically

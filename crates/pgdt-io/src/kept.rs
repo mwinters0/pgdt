@@ -1,8 +1,8 @@
 //! A reader's own blocking thread: every job its holder sends run in order on
 //! one `spawn_blocking`, kept until the holder retires it or drops, so the
 //! work stays on one thread, and on the core whose caches hold its state, from
-//! one job to the next. A local gzip first pass keeps its frontier on one
-//! (`docs/design/decisions.md`, "D126").
+//! one job to the next. A local gzip first pass's async reads keep its
+//! frontier on one (`docs/design/decisions.md`, "D126").
 //!
 //! **Why a `spawn_blocking` a job would not do**: the runtime's blocking
 //! pool wakes one idle thread on a condvar, the one waiting longest in

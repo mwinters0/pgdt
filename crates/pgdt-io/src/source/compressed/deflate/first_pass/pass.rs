@@ -348,6 +348,37 @@ impl Pass {
         Ok(Inflating::new(decode))
     }
 
+    /// `job` over the pass, its decode pulling its compressed bytes from
+    /// `file`, answered in `out`: what it filled — the buffer, how many bytes,
+    /// and whether the frontier met the file's end. A frontier waiting for a
+    /// task ahead waits where it stands, so this returns only once served.
+    pub(super) fn pull(
+        &mut self,
+        job: Job,
+        mut out: Option<PooledBuffer>,
+        file: &DumpFile,
+        windows: &PassWindows,
+        stored_size: u64,
+    ) -> Result<(Option<PooledBuffer>, usize, bool)> {
+        let Some(route) = job.route(self)? else {
+            return Ok((None, 0, false));
+        };
+        let mut filled = 0usize;
+        loop {
+            let buffer = job.buffer(&mut out);
+            let served =
+                self.serve(route, job.offset(), buffer, &mut filled, windows, stored_size)?;
+            #[cfg(feature = "introspect")]
+            heard_filled(&mut out, filled, &served);
+            match served {
+                Served::Full => return Ok((out, filled, false)),
+                Served::Ended => return Ok((out, filled, matches!(route, Route::Frontier))),
+                Served::Needs(at) => self.refill_from_file(route, file, at, stored_size)?,
+                Served::Waits => unreachable!("a pulled frontier waits where it stands"),
+            }
+        }
+    }
+
     /// The routed decode's input, pulled from `file` at `at`.
     pub(super) fn refill_from_file(
         &mut self,
@@ -385,6 +416,18 @@ impl Pass {
     #[cfg(test)]
     pub(super) fn behind_is_closed(&self) -> Option<bool> {
         self.behind.as_ref().map(|decode| matches!(decode.decode, Behind::Closed(_)))
+    }
+}
+
+/// A read's buffer filled to `filled` where `served` answers it, which an
+/// instrumented binary hears as a decode on the thread serving it
+/// (`pgdt_core::instrument`'s placement).
+#[cfg(feature = "introspect")]
+pub(super) fn heard_filled(out: &mut Option<PooledBuffer>, filled: usize, served: &Served) {
+    if matches!(served, Served::Full | Served::Ended)
+        && let Some(out) = out.as_mut()
+    {
+        out.wrote(filled, pgdt_core::internal::Wrote::Decode);
     }
 }
 

@@ -234,14 +234,16 @@ fn a_plain_source_recommends_the_chunk_a_reader_holds() {
 
 /// **The synchronous read answers what the async read answers, on the thread
 /// that calls it** (`docs/design/decisions.md`, "D280"): made on a thread no
-/// runtime owns, which a read reaching for one would panic on, and a range
-/// running past the end refused as the async read refuses it.
+/// runtime owns, which a read reaching for one would panic on, a range
+/// running past the end refused as the async read refuses it, and the
+/// open-end read short at the end and empty past it, as the async one is.
 #[tokio::test]
 async fn a_blocking_read_answers_what_the_async_read_answers_on_the_calling_thread() {
     let (_file, source) = source_of(b"0123456789abcdef");
     let read = source.blocking_read().expect("a plain file gives a synchronous read");
-    let (within, past) = std::thread::spawn(move || {
-        (read.read_range(3, 9).unwrap(), read.read_range(10, 7).unwrap_err())
+    let (within, past, open) = std::thread::spawn(move || {
+        let open = [(10, 7), (16, 4), (20, 4)].map(|(at, len)| read.read_at_most(at, len).unwrap());
+        (read.read_range(3, 9).unwrap(), read.read_range(10, 7).unwrap_err(), open)
     })
     .join()
     .unwrap();
@@ -249,4 +251,8 @@ async fn a_blocking_read_answers_what_the_async_read_answers_on_the_calling_thre
     assert_eq!(within, source.read_range(3, 9).await.unwrap());
     let refused = source.read_range(10, 7).await.unwrap_err();
     assert_eq!(past.to_string(), refused.to_string());
+    for ((at, len), got) in [(10, 7), (16, 4), (20, 4)].into_iter().zip(open) {
+        assert_eq!(got, source.read_at_most(at, len).await.unwrap(), "at {at}");
+    }
+    assert_eq!(&source.read_at_most(10, 7).await.unwrap()[..], b"abcdef");
 }

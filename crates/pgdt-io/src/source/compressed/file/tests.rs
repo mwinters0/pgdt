@@ -585,7 +585,8 @@ async fn an_xz_source_advises_its_block_boundaries() {
 /// arm, on the thread that calls it** (`docs/design/decisions.md`, "D280"),
 /// over `.xz` and BGZF: inside one unit, straddling several, and empty, made
 /// on a thread no runtime owns and then by the async read, and a range past
-/// the end refused alike. The piecewise arm's two reads share one live
+/// the end refused alike, and the open-end read short at the end and empty
+/// past it, as the async one is. The piecewise arm's two reads share one live
 /// handle, so a unit a synchronous read left seated is the one the run's
 /// reads complete.
 #[tokio::test]
@@ -617,7 +618,16 @@ async fn a_blocking_read_answers_what_the_async_read_answers_on_either_arm() {
                 assert_eq!(got, awaited.unwrap(), "at {at}, {budget:?}");
             }
             let read = source.blocking_read().unwrap();
-            std::thread::spawn(move || read.read_range(1_000, 10).unwrap()).join().unwrap();
+            let tail = std::thread::spawn(move || {
+                let tail = read.read_at_most(end - 7, 100).unwrap();
+                assert!(read.read_at_most(end, 100).unwrap().is_empty(), "{budget:?}");
+                read.read_range(1_000, 10).unwrap();
+                tail
+            })
+            .join()
+            .unwrap();
+            assert_eq!(tail, source.read_at_most(end - 7, 100).await.unwrap(), "{budget:?}");
+            assert_eq!(&tail[..], &payload[payload.len() - 7..], "{budget:?}");
             let seated = || source.live.lock().unwrap().is_some();
             assert_eq!(seated(), budget.is_some(), "the piecewise arm seats a unit");
             source.complete_reads().await.unwrap();

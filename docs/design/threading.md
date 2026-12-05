@@ -45,9 +45,11 @@ rewrite of the one it changes, written as what is.
   A reader parked above the width holds no read and runs nothing
   ([`decisions.md`](decisions.md), "D162", "D163").
 - **One place keeps a thread on purpose**: a local gzip first pass runs its
-  frontier on one kept `spawn_blocking` so its decode state stays on one core
-  ([`decisions.md`](decisions.md), "D126"), its speculative decodes on the
-  pool beside it ([`decisions.md`](decisions.md), "D117").
+  frontier for an async read on one kept `spawn_blocking` so its decode state
+  stays on one core ([`decisions.md`](decisions.md), "D126"), and for a
+  synchronous one on the caller's thread ([`decisions.md`](decisions.md),
+  "D280"), its speculative decodes on the pool beside it
+  ([`decisions.md`](decisions.md), "D117").
 
 ## The life of one chunk
 
@@ -203,9 +205,10 @@ threads.** It is the hypothesis the open checks below test.
   blocking task likewise, its runtime thread left to poll. It is
   topology-agnostic, removing the crossing on any machine and costing
   nothing where there is one L3. The blocking thread reads through the
-  trait's optional synchronous read, the body the plain and local compressed
-  sources' async reads run on a `spawn_blocking`, which a fetched source
-  declines, keeping the async path ([`decisions.md`](decisions.md), "D280").
+  trait's optional synchronous read, the body the local sources' async reads
+  run on a blocking thread, a gzip first pass's included, which a fetched
+  source declines, keeping the async path ([`decisions.md`](decisions.md),
+  "D280").
   The draw stays between the read and the scan (above).
 - **(b) Affinity from topology discovery.** `sched_setaffinity` over the CPUs
   `/sys/devices/system/cpu/cpu*/cache/index3/shared_cpu_list` groups, or

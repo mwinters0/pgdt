@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -8,8 +9,8 @@ use bytes::Bytes;
 use crate::source::compressed::index_refused;
 use crate::test_support::*;
 use crate::{
-    ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource, Origin,
-    Recognized,
+    BlockingRead, ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource,
+    Origin, Recognized,
 };
 
 use super::*;
@@ -1054,15 +1055,84 @@ fn the_readers_parked_during_the_pass_are_replayed_on_the_indexed_source() {
     assert_eq!(done.parked(), 2, "each reader parked at the hand-over, once");
 }
 
-/// **A first pass declines the synchronous read until it reaches the end, and
-/// gives the indexed source's from then on** (`docs/design/decisions.md`,
-/// "D126", "D280"): a pulled pass's the local file's, answering what the file
-/// holds, and a fetched one's still none.
+/// `read` read forward from `from` to its end in `chunk`-byte reads by its
+/// open-end read, on the calling thread.
+fn scanned_blocking(read: &dyn BlockingRead, from: u64, chunk: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    loop {
+        let more = read.read_at_most(from + out.len() as u64, chunk).unwrap();
+        out.extend_from_slice(&more);
+        if more.len() < chunk {
+            return out;
+        }
+    }
+}
+
+/// Every thread a pulled read's job has run on in `pass`.
+fn served_on(pass: &FirstPass) -> HashSet<std::thread::ThreadId> {
+    pass.served_on.lock().unwrap().clone()
+}
+
+/// **A local pass's synchronous read is its frontier's job run on the calling
+/// thread, from its first read, and the indexed source's once it has handed
+/// over** (`docs/design/decisions.md`, "D126", "D280"): read to the end by its
+/// open-end read on a thread no runtime owns, serially and with tasks run
+/// ahead, every job runs there, the plaintext whole and the index the serial
+/// pass builds; past the end it answers what the async read answers, empty
+/// open-ended and a range running past it refused, and no read after the
+/// hand-over is a job of the pass's.
 #[tokio::test]
-async fn a_first_pass_gives_a_synchronous_read_only_once_it_has_handed_over() {
+async fn a_local_pass_reads_on_the_calling_thread_until_it_hands_over() {
+    let payload = gzip_test_payload();
+    let (compressed, expected) = gzip_indexed(&payload, SPACING.get());
+    let stored = std::fs::metadata(compressed.path()).unwrap().len();
+    let end = payload.len() as u64;
+    for jobs in [1, 4] {
+        let pass = FirstPass::chunked(
+            named(compressed.path()),
+            feed("pulled", compressed.path()),
+            stored,
+            SPACING,
+            CHUNKING,
+            &std::env::temp_dir(),
+        )
+        .unwrap();
+        pass.hint_parallelism(lifted(jobs));
+        assert_eq!(pass.ahead_tasks(), jobs - 1, "at {jobs}");
+        let read = pass.blocking_read().expect("a local pass gives one before its first read");
+        let (reader, got, after) = std::thread::spawn(move || {
+            let got = scanned_blocking(&*read, 0, 7919);
+            let after = (
+                read.read_at_most(end, 10).unwrap(),
+                read.read_range(end - 5, 10).unwrap_err(),
+                read.read_range(1_000, 5_000).unwrap(),
+            );
+            (std::thread::current().id(), got, after)
+        })
+        .join()
+        .unwrap();
+        assert_eq!(got, payload, "at {jobs}");
+        assert_eq!(gzip_index_of(&pass), expected, "at {jobs}");
+        assert_eq!(served_on(&pass), HashSet::from([reader]), "at {jobs}: every job, there");
+        let (past, refused, behind) = after;
+        assert!(past.is_empty(), "at {jobs}");
+        let awaited = pass.read_range(end - 5, 10).await.unwrap_err();
+        assert_eq!(refused.to_string(), awaited.to_string(), "at {jobs}");
+        assert_eq!(&behind[..], &payload[1_000..6_000], "at {jobs}");
+    }
+}
+
+/// **A local pass's async read is the same body on its kept thread, and a
+/// fetched pass declines the synchronous read before the end and after it**
+/// (`docs/design/decisions.md`, "D126", "D280"): a local pass read half by
+/// its async read and the rest by its synchronous read runs its jobs on two
+/// threads, the kept one and the caller's, over one pass, the plaintext whole.
+#[tokio::test]
+async fn a_pass_shares_its_frontier_between_its_reads_and_a_fetched_one_declines() {
     let payload = gzip_test_payload();
     let compressed = gzip_compress(&payload);
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
+    let half = payload.len() / 2;
     for feed_name in FEEDS {
         let pass = FirstPass::spaced(
             named(compressed.path()),
@@ -1072,15 +1142,22 @@ async fn a_first_pass_gives_a_synchronous_read_only_once_it_has_handed_over() {
             &std::env::temp_dir(),
         )
         .unwrap();
-        assert!(pass.blocking_read().is_none(), "{feed_name}: before its first read");
-        pass.read_range(0, payload.len() / 2).await.unwrap();
-        assert!(pass.blocking_read().is_none(), "{feed_name}: halfway, the extent open");
-        scanned(&pass, payload.len() as u64 / 2, 7919).await;
-        let read = pass.blocking_read();
-        assert_eq!(read.is_some(), feed_name == "pulled", "{feed_name}: handed over");
-        if let Some(read) = read {
-            let got = std::thread::spawn(move || read.read_range(1_000, 5_000).unwrap());
-            assert_eq!(&got.join().unwrap()[..], &payload[1_000..6_000]);
-        }
+        let mut got = pass.read_range(0, half).await.unwrap().to_vec();
+        let Some(read) = pass.blocking_read() else {
+            assert_eq!(feed_name, "fetched", "a local pass gives one");
+            got.extend_from_slice(&scanned(&pass, half as u64, 7919).await);
+            assert_eq!(got, payload, "{feed_name}");
+            assert!(pass.blocking_read().is_none(), "{feed_name}: handed over");
+            continue;
+        };
+        let (reader, rest) = std::thread::spawn(move || {
+            (std::thread::current().id(), scanned_blocking(&*read, half as u64, 7919))
+        })
+        .join()
+        .unwrap();
+        got.extend_from_slice(&rest);
+        assert_eq!(got, payload, "{feed_name}");
+        let threads = served_on(&pass);
+        assert!(threads.len() == 2 && threads.contains(&reader), "{feed_name}: {threads:?}");
     }
 }

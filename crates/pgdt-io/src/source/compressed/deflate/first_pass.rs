@@ -74,7 +74,11 @@ use self::ahead::{Chunking, Frontier, Lift, Reads};
 #[cfg(any(feature = "http", test))]
 use self::download::Download;
 use self::inflating::Inflating;
-use self::pass::{Job, Pass, Route, SKIP_SCRATCH, Served};
+#[cfg(all(feature = "introspect", any(feature = "http", test)))]
+use self::pass::heard_filled;
+use self::pass::{Job, Pass, SKIP_SCRATCH};
+#[cfg(any(feature = "http", test))]
+use self::pass::{Route, Served};
 use self::spill::PassWindows;
 
 /// What one forward decode of the pass holds besides the plaintext it hands
@@ -118,7 +122,18 @@ const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;
 /// decodes the frontier's own bytes and is the frontier's to check, and is
 /// left once the frontier closes that unit, the next read there decoding the
 /// closed unit.
+///
+/// **A local file's reads have one body**, run on the calling thread by the
+/// synchronous read it hands a reader with a thread of its own, and on the
+/// pass's kept thread by its async read ([`Shared::read_pulled`];
+/// `docs/design/decisions.md`, "D126", "D280").
 pub(crate) struct FirstPass {
+    shared: Arc<Shared>,
+}
+
+/// What a [`FirstPass`] holds, shared with the synchronous read it hands out
+/// and reached through it, every field and method private to the pass.
+pub(crate) struct Shared {
     feed: Feed,
     /// What the pass's status lines name the file by: its origin as a message
     /// to the user names it.
@@ -126,11 +141,12 @@ pub(crate) struct FirstPass {
     /// The compressed file's length, as the open's probe found it.
     stored_size: u64,
     /// The decodes and the index as far as they have got, locked for
-    /// a pulled read whole, a fetched read's decode steps, or a snapshot, never
-    /// across an `await`.
+    /// a pulled read whole, its hand-over included, a fetched read's decode
+    /// steps, or a snapshot, never across an `await`.
     inner: Arc<Mutex<Pass>>,
-    /// Serialises reads: the frontier goes forward only, and a fetched feed
-    /// releases `inner` while it waits for bytes.
+    /// Serialises a fetched feed's reads: the frontier goes forward only, and
+    /// the feed releases `inner` while it waits for bytes.
+    #[cfg(any(feature = "http", test))]
     turn: tokio::sync::Mutex<()>,
     /// Every window the pass has placed, in its spill file, and the provider a
     /// saved index reads them through.
@@ -153,8 +169,19 @@ pub(crate) struct FirstPass {
     download: Option<Arc<Download>>,
     /// Told each time a task ahead lands, for a fetched read awaiting one.
     landed: Arc<Notify>,
-    /// The thread a pulled pass's every job runs on.
+    /// The thread a pulled pass's every async read runs on.
     kept: Kept,
+    /// Every thread a pulled read's job has run on.
+    #[cfg(test)]
+    served_on: Mutex<std::collections::HashSet<std::thread::ThreadId>>,
+}
+
+impl std::ops::Deref for FirstPass {
+    type Target = Shared;
+
+    fn deref(&self) -> &Shared {
+        &self.shared
+    }
 }
 
 /// Where a pass started, for its started line.
@@ -326,11 +353,12 @@ impl FirstPass {
                 Some(Arc::new(Download::new(Arc::clone(raw), chunking.bytes, stored_size)))
             }
         };
-        FirstPass {
+        let shared = Shared {
             feed,
             named,
             stored_size,
             inner: Arc::new(Mutex::new(pass)),
+            #[cfg(any(feature = "http", test))]
             turn: tokio::sync::Mutex::new(()),
             windows: Arc::new(windows),
             pool: Arc::new(BufferPool::default()),
@@ -342,7 +370,135 @@ impl FirstPass {
             download,
             landed: Arc::new(Notify::new()),
             kept: Kept::new("a gzip first pass's frontier"),
+            #[cfg(test)]
+            served_on: Mutex::default(),
+        };
+        FirstPass { shared: Arc::new(shared) }
+    }
+
+    /// Up to `len` bytes at `offset`, short only at the file's end: a local
+    /// file's on the pass's kept thread, a fetched one's stepped between the
+    /// runtime and a blocking thread.
+    async fn read_up_to(&self, offset: u64, len: usize, strict: bool) -> Result<Bytes> {
+        if let Some(done) = self.done.get() {
+            return delegated(done, offset, len, strict).await;
         }
+        match &self.feed {
+            Feed::File(file) => {
+                let (shared, file) = (Arc::clone(&self.shared), Arc::clone(file));
+                let runtime = tokio::runtime::Handle::current();
+                self.kept
+                    .run(move || shared.read_pulled(&file, offset, len, strict, Some(&runtime)))
+                    .await?
+            }
+            #[cfg(any(feature = "http", test))]
+            Feed::Fetched(raw) => self.read_fetched(Arc::clone(raw), offset, len, strict).await,
+        }
+    }
+
+    /// Leave the decode behind the frontier where it sits inside a closed
+    /// unit, decoding the unit to its end so its check is compared.
+    ///
+    /// Deficiency register: `deficiency: KD138` — run with no tasks, so on a
+    /// fetched pass its lift sets the download's room to two pieces, whatever
+    /// a read's lift last set, at every `complete_reads`, a save's included,
+    /// until the next read: a task handed out under the wider room is refused
+    /// the pieces past two and hands back nothing, the frontier decoding those
+    /// bytes itself. **(c) unowned**; promoted by a reading of a fetched pass
+    /// at a stated `--jobs` falling short of a local one's.
+    async fn leave_behind(&self) -> Result<()> {
+        match &self.feed {
+            Feed::File(file) => {
+                let (shared, file) = (Arc::clone(&self.shared), Arc::clone(file));
+                let runtime = tokio::runtime::Handle::current();
+                self.kept
+                    .run(move || {
+                        let mut pass = shared.lock();
+                        shared.pull(&mut pass, &file, Job::Leave, None, 0, Some(&runtime))
+                    })
+                    .await?
+                    .map(|_| ())
+            }
+            #[cfg(any(feature = "http", test))]
+            Feed::Fetched(raw) => {
+                let _turn = self.turn.lock().await;
+                self.run_fetched(Arc::clone(raw), Job::Leave, 0).await.map(|_| ())
+            }
+        }
+    }
+}
+
+impl Shared {
+    /// Up to `len` bytes at `offset` of a local file, all of them where
+    /// `strict`, on the calling thread: the indexed source's once the pass has
+    /// handed over, the pass's until then, handing over where the frontier
+    /// meets the end. Tasks run ahead of the frontier on `runtime` where there
+    /// is one.
+    ///
+    /// **The pass's lock is the read's turn**, held from its route to its
+    /// hand-over, so the frontier goes forward one read at a time whichever
+    /// thread each runs on, and no read finds the frontier gone before the
+    /// indexed source is there to answer it.
+    fn read_pulled(
+        &self,
+        file: &Arc<DumpFile>,
+        offset: u64,
+        len: usize,
+        strict: bool,
+        runtime: Option<&tokio::runtime::Handle>,
+    ) -> Result<Bytes> {
+        if len == 0 {
+            return Ok(Bytes::new());
+        }
+        if let Some(done) = self.done.get() {
+            return delegated_here(done, offset, len, strict);
+        }
+        let job = Job::Read { offset, len };
+        // Taken before the lock: a wait for a slot holds no other read up.
+        let out = job.obtain(&self.pool);
+        let mut pass = self.lock();
+        if let Some(done) = self.done.get() {
+            drop(pass);
+            return delegated_here(done, offset, len, strict);
+        }
+        let tasks = runtime.map_or(0, |_| self.ahead_tasks());
+        self.announce(tasks);
+        let (out, filled, ended) = self.pull(&mut pass, file, job, out, tasks, runtime)?;
+        if ended {
+            let index = pass.ended.clone().expect("the frontier reached the end");
+            self.hand_over(index)?;
+        }
+        drop(pass);
+        answered(out.expect("a read is answered in a buffer"), filled, len, strict)
+    }
+
+    /// `job` over the locked `pass`, pulling from `file`, `tasks` let run
+    /// ahead of the frontier on `runtime` where there is one, each on a
+    /// blocking task of its own ([`Pass::pull`]).
+    fn pull(
+        &self,
+        pass: &mut Pass,
+        file: &Arc<DumpFile>,
+        job: Job,
+        out: Option<PooledBuffer>,
+        tasks: usize,
+        runtime: Option<&tokio::runtime::Handle>,
+    ) -> Result<(Option<PooledBuffer>, usize, bool)> {
+        #[cfg(test)]
+        self.served_on
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(std::thread::current().id());
+        if let Some(runtime) = runtime {
+            pass.lift(&Lift {
+                reads: Reads::File(Arc::clone(file)),
+                stored_size: self.stored_size,
+                runtime: runtime.clone(),
+                tasks,
+                landed: Arc::clone(&self.landed),
+            });
+        }
+        pass.pull(job, out, file, &self.windows, self.stored_size)
     }
 
     /// How many tasks may run ahead of the frontier: every worker the
@@ -421,11 +577,16 @@ impl FirstPass {
         GzipIndex { index, windows: Some(Arc::clone(&self.windows) as Arc<dyn WindowProvider>) }
     }
 
-    /// Up to `len` bytes at `offset`, short only at the file's end.
-    async fn read_up_to(&self, offset: u64, len: usize, strict: bool) -> Result<Bytes> {
-        if let Some(done) = self.done.get() {
-            return delegated(done, offset, len, strict).await;
-        }
+    /// A fetched feed's read of up to `len` bytes at `offset`, one read at a
+    /// time, handing over where it meets the end.
+    #[cfg(any(feature = "http", test))]
+    async fn read_fetched(
+        &self,
+        raw: Arc<dyn ByteRangeSource>,
+        offset: u64,
+        len: usize,
+        strict: bool,
+    ) -> Result<Bytes> {
         let turn = self.turn.lock().await;
         if let Some(done) = self.done.get() {
             drop(turn);
@@ -433,81 +594,14 @@ impl FirstPass {
         }
         let tasks = self.ahead_tasks();
         self.announce(tasks);
-        let (out, filled, ended) = self.run(Job::Read { offset, len }, tasks).await?;
+        let (out, filled, ended) = self.run_fetched(raw, Job::Read { offset, len }, tasks).await?;
         let out = out.expect("a read is answered in a buffer");
         if ended {
-            self.hand_over()?;
+            let index = self.lock().ended.clone().expect("the frontier reached the end");
+            self.hand_over(index)?;
         }
         drop(turn);
-        if strict && filled < len {
-            return Err(short_read());
-        }
-        Ok(Bytes::from_owner(out).slice(..filled))
-    }
-
-    /// `job` run over the pass on its feed, `tasks` let run ahead of a pulled
-    /// frontier: what a read filled — its buffer, how many bytes, and whether
-    /// the frontier met the file's end.
-    async fn run(&self, job: Job, tasks: usize) -> Result<(Option<PooledBuffer>, usize, bool)> {
-        match &self.feed {
-            Feed::File(file) => self.run_pulled(Arc::clone(file), job, tasks).await,
-            #[cfg(any(feature = "http", test))]
-            Feed::Fetched(raw) => self.run_fetched(Arc::clone(raw), job, tasks).await,
-        }
-    }
-
-    /// `job`, its decode pulling its compressed bytes from the file, the
-    /// whole of it on the pass's kept thread (`crate::kept`), `tasks` let run
-    /// ahead of the frontier each on a blocking task of its own.
-    async fn run_pulled(
-        &self,
-        file: Arc<DumpFile>,
-        job: Job,
-        tasks: usize,
-    ) -> Result<(Option<PooledBuffer>, usize, bool)> {
-        let (inner, windows, pool) =
-            (Arc::clone(&self.inner), Arc::clone(&self.windows), Arc::clone(&self.pool));
-        let stored_size = self.stored_size;
-        let lift = Lift {
-            reads: Reads::File(Arc::clone(&file)),
-            stored_size,
-            runtime: tokio::runtime::Handle::current(),
-            tasks,
-            landed: Arc::clone(&self.landed),
-        };
-        self.kept
-            .run(move || {
-                let mut out = job.obtain(&pool);
-                let mut pass = inner.lock().unwrap_or_else(|e| e.into_inner());
-                pass.lift(&lift);
-                let Some(route) = job.route(&mut pass)? else {
-                    return Ok((None, 0, false));
-                };
-                let mut filled = 0usize;
-                loop {
-                    let served = pass.serve(
-                        route,
-                        job.offset(),
-                        job.buffer(&mut out),
-                        &mut filled,
-                        &windows,
-                        stored_size,
-                    )?;
-                    #[cfg(feature = "introspect")]
-                    heard_filled(&mut out, filled, &served);
-                    match served {
-                        Served::Full => return Ok((out, filled, false)),
-                        Served::Ended => {
-                            return Ok((out, filled, matches!(route, Route::Frontier)));
-                        }
-                        Served::Needs(at) => {
-                            pass.refill_from_file(route, &file, at, stored_size)?
-                        }
-                        Served::Waits => unreachable!("a pulled frontier waits where it stands"),
-                    }
-                }
-            })
-            .await?
+        answered(out, filled, len, strict)
     }
 
     /// `job`, its decode fed bytes fetched through the transport, back on
@@ -595,28 +689,12 @@ impl FirstPass {
         }
     }
 
-    /// Leave the decode behind the frontier where it sits inside a closed
-    /// unit, decoding the unit to its end so its check is compared.
-    ///
-    /// Deficiency register: `deficiency: KD138` — run with no tasks, so on a
-    /// fetched pass its lift sets the download's room to two pieces, whatever
-    /// a read's lift last set, at every `complete_reads`, a save's included,
-    /// until the next read: a task handed out under the wider room is refused
-    /// the pieces past two and hands back nothing, the frontier decoding those
-    /// bytes itself. **(c) unowned**; promoted by a reading of a fetched pass
-    /// at a stated `--jobs` falling short of a local one's.
-    async fn leave_behind(&self) -> Result<()> {
-        let _turn = self.turn.lock().await;
-        self.run(Job::Leave, 0).await.map(|_| ())
-    }
-
-    /// The pass has reached the end: the indexed source over the complete
-    /// index, its windows still read out of the spill file, which every read,
+    /// The pass has reached the end, `index` complete: the indexed source over
+    /// it, its windows still read out of the spill file, which every read,
     /// partitioning and index answer is from now on — the identity answers
     /// staying the feed's — with what callers announced replayed on it, saying
     /// what the index holds.
-    fn hand_over(&self) -> Result<()> {
-        let index = self.lock().ended.clone().expect("the frontier reached the end");
+    fn hand_over(&self, index: pgdt_gzip_seek::Index) -> Result<()> {
         self.kept.retire();
         #[cfg(any(feature = "http", test))]
         if let Some(download) = &self.download {
@@ -671,18 +749,6 @@ impl FirstPass {
 }
 
 /// `len` bytes at `offset` from the indexed source, strictly or up to its end.
-/// A read's buffer filled to `filled` where `served` answers it, which an
-/// instrumented binary hears as a decode on the thread serving it
-/// (`pgdt_core::instrument`'s placement).
-#[cfg(feature = "introspect")]
-fn heard_filled(out: &mut Option<PooledBuffer>, filled: usize, served: &Served) {
-    if matches!(served, Served::Full | Served::Ended)
-        && let Some(out) = out.as_mut()
-    {
-        out.wrote(filled, pgdt_core::internal::Wrote::Decode);
-    }
-}
-
 async fn delegated(
     done: &Arc<dyn ByteRangeSource>,
     offset: u64,
@@ -690,6 +756,48 @@ async fn delegated(
     strict: bool,
 ) -> Result<Bytes> {
     if strict { done.read_range(offset, len).await } else { done.read_at_most(offset, len).await }
+}
+
+/// A read's answer, `filled` of `len` bytes in `out`: short refused where it
+/// is `strict`, as only the file's end makes it.
+fn answered(out: PooledBuffer, filled: usize, len: usize, strict: bool) -> Result<Bytes> {
+    if strict && filled < len {
+        return Err(short_read());
+    }
+    Ok(Bytes::from_owner(out).slice(..filled))
+}
+
+/// `len` bytes at `offset` from the indexed source, strictly or up to its end,
+/// on the calling thread.
+fn delegated_here(
+    done: &Arc<dyn ByteRangeSource>,
+    offset: u64,
+    len: usize,
+    strict: bool,
+) -> Result<Bytes> {
+    let read =
+        done.blocking_read().expect("a local file's indexed source reads on the caller's thread");
+    if strict { read.read_range(offset, len) } else { read.read_at_most(offset, len) }
+}
+
+/// A local file's first pass, read on the calling thread
+/// ([`ByteRangeSource::blocking_read`]).
+struct PassRead {
+    shared: Arc<Shared>,
+    file: Arc<DumpFile>,
+    /// The runtime the tasks ahead of the frontier run on: the one the read
+    /// was asked for on, none where it was asked outside one.
+    runtime: Option<tokio::runtime::Handle>,
+}
+
+impl BlockingRead for PassRead {
+    fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
+        self.shared.read_pulled(&self.file, offset, len, true, self.runtime.as_ref())
+    }
+
+    fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
+        self.shared.read_pulled(&self.file, offset, len, false, self.runtime.as_ref())
+    }
 }
 
 /// What callers have announced, replayed on the indexed source when the pass
@@ -756,11 +864,22 @@ impl ByteRangeSource for FirstPass {
         })
     }
 
-    /// **Declined until the pass reaches the end, the indexed source's from
-    /// then on**: until then the extent is open and the frontier keeps its
-    /// own thread (`docs/design/decisions.md`, "D126", "D280").
+    /// **A local file's from the first read**, the frontier's job on the
+    /// calling thread until the pass reaches the end and the indexed source's
+    /// read from then on, its open-end read beside the exact one; tasks ahead
+    /// run on the runtime this is asked on, none where it is asked outside one.
+    /// **A fetched file declines**, before the end and after it, as the
+    /// fetched source does (`docs/design/decisions.md`, "D126", "D280").
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
-        self.done.get().and_then(|done| done.blocking_read())
+        match &self.feed {
+            Feed::File(file) => Some(Arc::new(PassRead {
+                shared: Arc::clone(&self.shared),
+                file: Arc::clone(file),
+                runtime: tokio::runtime::Handle::try_current().ok(),
+            })),
+            #[cfg(any(feature = "http", test))]
+            Feed::Fetched(_) => None,
+        }
     }
 
     /// Open at the frontier until the pass reaches the end, the indexed

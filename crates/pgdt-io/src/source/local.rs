@@ -19,7 +19,7 @@ use crate::partition::Partitioning;
 use super::pool::{BufferPool, POOL_MAX_BYTES, Seats, budget_bytes};
 use super::{
     BlockingRead, ByteRangeSource, Extent, Recommendation, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
-    WaitPolicy,
+    WaitPolicy, read_within,
 };
 
 /// How many read chunks one piece of a plain file's window covers
@@ -125,6 +125,13 @@ impl BlockingRead for PlainRead {
         #[cfg(feature = "introspect")]
         slot.wrote(len, pgdt_core::internal::Wrote::Read);
         Ok(Bytes::from_owner(slot).slice(..len))
+    }
+
+    /// Within the file's length as it stands, as the async read's default
+    /// reads within [`ByteRangeSource::extent`]'s.
+    fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
+        let end = self.file.metadata().map_err(dump_failure(READ_DUMP, &self.path))?.len();
+        read_within(self, end, offset, len)
     }
 }
 

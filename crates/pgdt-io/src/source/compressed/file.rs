@@ -16,7 +16,9 @@ use pgdt_core::{Error, Result};
 use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
 use crate::source::pool::BufferPool;
-use crate::source::{BlockingRead, ByteRangeSource, Extent, Recommendation, WaitPolicy};
+use crate::source::{
+    BlockingRead, ByteRangeSource, Extent, Recommendation, WaitPolicy, read_within,
+};
 
 use super::blocks::{BlockCache, Claim, DecodeBudget, DecodedBlock};
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
@@ -382,6 +384,11 @@ impl BlockingRead for FileRead {
                 CompressedFileSource::read_in_pieces(offset, len, codec, file, &self.live, chunks)
             }
         }
+    }
+
+    /// Within the plaintext the index states.
+    fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
+        read_within(self, self.codec.plaintext_size(), offset, len)
     }
 }
 
