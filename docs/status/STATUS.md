@@ -101,7 +101,7 @@ order, the rows running `47.4`, `47.5`, `47.6`, `47.11`, `47.7` to `47.10`,
 - [x] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining ([notes](roadmap-P47.6-sync-read-notes.md))
 - [x] **47.7** The `COPY` piece on its kept thread, landing D281, "one thread reads and scans a chunk" ([notes](roadmap-P47.7-copy-piece-notes.md))
 - [x] **47.8** The `INSERT` run piece on its kept thread ([notes](roadmap-P47.8-run-piece-notes.md))
-- [ ] **47.9** The serial loop on its kept thread, its scan cut into jobs at each await, its placement run reading a plain file and a cold gzip
+- [ ] **47.9** The serial loop on its kept thread, its scan cut into jobs at each await, the `INSERT` run pieces the leader reads alone jobs on it too, its placement run reading a plain file and a cold gzip
 - [ ] **47.10** A replay's sub-stream on its kept thread, under either runtime
 - [x] **47.11** The local gzip first pass's synchronous read, its open-end read beside the exact one, the frontier's job on the caller's thread ([notes](roadmap-P47.11-first-pass-sync-read-notes.md))
 - [ ] **47.12** `gzip-first-pass`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion
@@ -135,17 +135,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`47.8` moved a run's pieces on workers, not the ones the leader reads
-  alone.** The call: `read_alone` (`pgdt-mapping`'s `interior/run.rs`), which
-  reads each run's first piece, and every piece of a run whose statements keep
-  no layout, on the leader's loop until D199's guess is possible, still scans
-  on the runtime thread, as the serial loop does. Why: the row and
-  threading.md's "The life of one chunk" name the windowed piece, the row's
-  proof counts windowed chunks only, and that loop feeds the run's own
-  recorder and a block opener borrowing the pass's metadata, which no
-  `'static` job takes as written — a rework of a tested path no row sized.
-  `runs/p47.8-placement/one_thread.txt` counts nine such chunks a pass on
-  `insert_run`, every one crossed. Reconsidering means a row of its own (or a
-  clause of `47.9`'s) moving that loop onto a kept thread, and the gate then
-  counting a layout-less run; affirming it, the reason goes beside D199.

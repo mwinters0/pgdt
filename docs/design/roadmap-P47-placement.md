@@ -91,7 +91,10 @@ Settled off `47.2`'s readings
 grilling off `47.2`").
 
 - **Every reader keeps one blocking thread**: a mapping pass's piece, the
-  serial loop, a replay's sub-stream. Every synchronous stretch of its work
+  serial loop, the `INSERT` run pieces its leader reads alone (D199) on the
+  serial loop's thread, a replay's sub-stream
+  ([`../status/history/2026-12-05.md`](../status/history/2026-12-05.md), "Decisions
+  reviewed: the run pieces the leader reads alone"). Every synchronous stretch of its work
   is a job on that thread — the read, the draw's bound and charge, the scan
   up to its next await — and every await runs on the runtime between jobs:
   the draw's wait, park or give-up, a block's save, a batch's yield. A chunk
@@ -248,7 +251,8 @@ between two builds decays unless something expires it").
    [`threading.md`](threading.md)'s (a) then cites.
 8. **The `INSERT` run piece on its kept thread**.
 9. **The serial loop on its kept thread**, its scan cut into jobs at each
-   await, its `--placement-recipe` run reading a plain file and a cold gzip.
+   await, the `INSERT` run pieces the leader reads alone jobs on that thread
+   too, its `--placement-recipe` run reading a plain file and a cold gzip.
 10. **A replay's sub-stream on its kept thread**, under either runtime.
 11. **The local gzip first pass's synchronous read**, its open-end read
     beside the exact one, the frontier's job on the caller's thread,
@@ -262,8 +266,8 @@ between two builds decays unless something expires it").
 
 **Each reader row proves "one thread" twice**: a test pinning that its jobs run
 on its kept thread, and its notes citing a `--placement-recipe` run of its
-reader on the row's `introspect` build, every windowed chunk written and
-scanned by one thread, a fetched source's excepted — the test so no later
+reader on the row's `introspect` build, every chunk it reads off a local
+source written and scanned by one thread, windowed or not — the test so no later
 change undoes it, the run because a real pass is where the scheduler, parks
 and re-reads act. An attribution, never a figure.
 

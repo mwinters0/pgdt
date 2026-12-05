@@ -35,9 +35,10 @@ the open read beside the exact one: `read_at_most` and `read_at_most_then`.
   as the serial loop does (`read_alone`, D199): the first piece of each run,
   and every piece of a run whose statements keep no layout. Its events loop
   feeds the run's own recorder and its block opener, which borrows the pass's
-  metadata, so no `'static` job can take it as written. It is not the windowed
-  piece this row moved, nor the serial loop's `47.9`; nothing here measured
-  what it costs.
+  metadata, so no `'static` job can take it as written — the borrow the serial
+  loop's `RunTuple` arm (`forward.rs`) makes too. `47.9` moves it onto the
+  serial loop's kept thread ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
+  "Slices").
 - **The cut-line search matches on the runtime thread** and a held entry's
   read-back restores there, both over bytes the piece's thread read: once per
   piece, as a give-up's restore is (`47.7`'s notes).
