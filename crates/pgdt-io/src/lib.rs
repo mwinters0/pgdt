@@ -29,10 +29,10 @@ pub use memory::{DEFAULT_MEMORY_BUDGET, MemoryLimit, available_memory, discover_
 pub use parallelism::{BatchSpan, Parallelism, WorkerMemory};
 pub use partition::{PartitionBoundaries, PartitionRead, Partitioning, RetainedUnit};
 pub use source::{
-    ByteRangeSource, CompressedFileSource, CompressionIndex, Extent, FetchedCompressedSource,
-    GzipIndex, KnownCompression, LocalFileSource, Origin, OriginProbe, ParkedReader, Recognized,
-    Recommendation, RemoteIdentity, SCAN_CHUNK_DEFAULT_SIZE_BYTES, SeekTable, WaitPolicy,
-    WindowProvider, open,
+    BlockingRead, ByteRangeSource, CompressedFileSource, CompressionIndex, Extent,
+    FetchedCompressedSource, GzipIndex, KnownCompression, LocalFileSource, Origin, OriginProbe,
+    ParkedReader, Recognized, Recommendation, RemoteIdentity, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+    SeekTable, WaitPolicy, WindowProvider, open,
 };
 #[cfg(feature = "http")]
 pub use source::{REMOTE_READ_TIMEOUT, RemoteSource};

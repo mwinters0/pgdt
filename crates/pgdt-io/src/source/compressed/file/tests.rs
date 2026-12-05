@@ -580,3 +580,48 @@ async fn an_xz_source_advises_its_block_boundaries() {
     // allowance on top ([`RetainedUnit`]).
     assert_eq!(whole.retained_unit(), RetainedUnit::Partition);
 }
+
+/// **The synchronous read answers what the async read answers, on either
+/// arm, on the thread that calls it** (`docs/design/decisions.md`, "D280"),
+/// over `.xz` and BGZF: inside one unit, straddling several, and empty, made
+/// on a thread no runtime owns and then by the async read, and a range past
+/// the end refused alike. The piecewise arm's two reads share one live
+/// handle, so a unit a synchronous read left seated is the one the run's
+/// reads complete.
+#[tokio::test]
+async fn a_blocking_read_answers_what_the_async_read_answers_on_either_arm() {
+    let xz = xz_test_payload();
+    let bgzf = gzip_test_payload();
+    let files = [(&xz, xz_compress(&xz, &["--block-size=4096"])), (&bgzf, bgzf_compress(&bgzf))];
+    for (payload, compressed) in &files {
+        let end = payload.len() as u64;
+        let ranges = [(100u64, 900usize), (3_000, 6_000), (60_000, 10_000), (12_500, 0), (end, 1)];
+        for budget in [None, Some(1)] {
+            let source = CompressedFileSource::open(compressed.path()).unwrap();
+            source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
+            assert_eq!(source.budget.block_path().is_none(), budget.is_some(), "{budget:?}");
+            let read = source.blocking_read().expect("a local compressed file gives one");
+            let answered =
+                std::thread::spawn(move || ranges.map(|(at, len)| read.read_range(at, len)))
+                    .join()
+                    .unwrap();
+            for ((at, len), got) in ranges.into_iter().zip(answered) {
+                let awaited = source.read_range(at, len).await;
+                if at + len as u64 > end {
+                    let (got, awaited) = (got.unwrap_err(), awaited.unwrap_err());
+                    assert_eq!(got.to_string(), awaited.to_string(), "at {at}, {budget:?}");
+                    continue;
+                }
+                let got = got.unwrap();
+                assert_eq!(&got[..], &payload[at as usize..at as usize + len], "{budget:?}");
+                assert_eq!(got, awaited.unwrap(), "at {at}, {budget:?}");
+            }
+            let read = source.blocking_read().unwrap();
+            std::thread::spawn(move || read.read_range(1_000, 10).unwrap()).join().unwrap();
+            let seated = || source.live.lock().unwrap().is_some();
+            assert_eq!(seated(), budget.is_some(), "the piecewise arm seats a unit");
+            source.complete_reads().await.unwrap();
+            assert!(!seated(), "{budget:?}");
+        }
+    }
+}

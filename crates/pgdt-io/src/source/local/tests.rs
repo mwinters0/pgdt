@@ -231,3 +231,22 @@ fn a_plain_source_recommends_the_chunk_a_reader_holds() {
         assert_eq!(memory, source.partitions(0..16).worker_memory(), "the charge the cut meets");
     }
 }
+
+/// **The synchronous read answers what the async read answers, on the thread
+/// that calls it** (`docs/design/decisions.md`, "D280"): made on a thread no
+/// runtime owns, which a read reaching for one would panic on, and a range
+/// running past the end refused as the async read refuses it.
+#[tokio::test]
+async fn a_blocking_read_answers_what_the_async_read_answers_on_the_calling_thread() {
+    let (_file, source) = source_of(b"0123456789abcdef");
+    let read = source.blocking_read().expect("a plain file gives a synchronous read");
+    let (within, past) = std::thread::spawn(move || {
+        (read.read_range(3, 9).unwrap(), read.read_range(10, 7).unwrap_err())
+    })
+    .join()
+    .unwrap();
+    assert_eq!(&within[..], b"3456789ab");
+    assert_eq!(within, source.read_range(3, 9).await.unwrap());
+    let refused = source.read_range(10, 7).await.unwrap_err();
+    assert_eq!(past.to_string(), refused.to_string());
+}

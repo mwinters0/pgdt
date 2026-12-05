@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D279 -->
+<!-- decision-watermark: D280 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -32,6 +32,7 @@ are `docs/process.md`, "The decision register".
 - **D4** A budget is solved against a source's cost, never divided by it
 - **D5** A wait is a permission the read loop grants
 - **D6** `ByteRangeSource` mirrors `object_store` and is dyn-compatible
+- **D280** A source's synchronous read is optional, one body with its async read; a fetched source declines
 - **D7** `partitions()` says where and at what cost, never whether
 - **D8** The cut is one unit wide, sized apart from the charge
 - **D10** mmap, `fadvise` and double-buffered readahead are refused

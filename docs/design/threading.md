@@ -202,14 +202,11 @@ threads.** It is the hypothesis the open checks below test.
   and scans what it read, and the serial loop's read and scan share one
   blocking task likewise, its runtime thread left to poll. It is
   topology-agnostic, removing the crossing on any machine and costing
-  nothing where there is one L3. It needs a synchronous read on
-  the blocking thread, which `ByteRangeSource`'s boxed async read does not
-  offer ([`decisions.md`](decisions.md), "D6"), so it reaches the trait: the
-  local and compressed sources already read synchronously inside their own
-  `spawn_blocking`, and a fetched source keeps the async path; a decode on
-  the caller's thread may reach `pgdt-xz-seek`, changed in the crate rather
-  than bridged ([`decisions.md`](decisions.md), "D14"). The draw stays
-  between the read and the scan (above).
+  nothing where there is one L3. The blocking thread reads through the
+  trait's optional synchronous read, the body the plain and local compressed
+  sources' async reads run on a `spawn_blocking`, which a fetched source
+  declines, keeping the async path ([`decisions.md`](decisions.md), "D280").
+  The draw stays between the read and the scan (above).
 - **(b) Affinity from topology discovery.** `sched_setaffinity` over the CPUs
   `/sys/devices/system/cpu/cpu*/cache/index3/shared_cpu_list` groups, or
   `hwlocality`'s view of them. An experiment's arm only: placement is

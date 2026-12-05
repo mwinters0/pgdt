@@ -54,7 +54,9 @@ use crate::kept::Kept;
 use crate::parallelism::{Parallelism, WorkerMemory, worker_count};
 use crate::partition::Partitioning;
 use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer, budget_bytes};
-use crate::source::{ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy};
+use crate::source::{
+    BlockingRead, ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy,
+};
 
 #[cfg(any(feature = "http", test))]
 use super::super::FetchedCompressedSource;
@@ -752,6 +754,13 @@ impl ByteRangeSource for FirstPass {
             }
             self.read_up_to(offset, len, false).await
         })
+    }
+
+    /// **Declined until the pass reaches the end, the indexed source's from
+    /// then on**: until then the extent is open and the frontier keeps its
+    /// own thread (`docs/design/decisions.md`, "D126", "D280").
+    fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
+        self.done.get().and_then(|done| done.blocking_read())
     }
 
     /// Open at the frontier until the pass reaches the end, the indexed

@@ -381,3 +381,14 @@ async fn the_compressed_window_is_inside_the_charge() {
              widest window {widest}",
     );
 }
+
+/// **A fetched source declines the synchronous read**
+/// (`docs/design/decisions.md`, "D280"): its bytes arrive on the runtime, so
+/// its reader keeps reading there.
+#[tokio::test]
+async fn a_fetched_source_declines_the_synchronous_read() {
+    let payload = xz_test_payload();
+    let compressed = xz_compress(&payload, &["--block-size=4096"]);
+    let (source, _) = fetched_xz(compressed.path()).await;
+    assert!(source.blocking_read().is_none());
+}

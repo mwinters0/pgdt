@@ -4,7 +4,7 @@ use std::future::Future;
 use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::os::unix::fs::FileExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -16,8 +16,11 @@ use pgdt_core::{Error, Result};
 use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
 
-use super::pool::{BufferPool, POOL_MAX_BYTES, PooledBuffer, Seats, budget_bytes};
-use super::{ByteRangeSource, Extent, Recommendation, SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy};
+use super::pool::{BufferPool, POOL_MAX_BYTES, Seats, budget_bytes};
+use super::{
+    BlockingRead, ByteRangeSource, Extent, Recommendation, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+    WaitPolicy,
+};
 
 /// How many read chunks one piece of a plain file's window covers
 /// ([`LocalFileSource::partitions`]) — **the cut width, never the charge**:
@@ -60,11 +63,12 @@ pub(crate) fn dump_failure(
     move |cause| Error::file(doing, path, cause)
 }
 
-/// A local file, read via blocking positioned reads on a `spawn_blocking`
-/// task (`tokio` has no native async positioned-read). See
-/// `docs/design/decisions.md`, "D10".
+/// A local file, read by blocking positioned reads: on a `spawn_blocking`
+/// task for the async read (`tokio` has no native async positioned-read), or
+/// on the caller's own blocking thread through
+/// [`ByteRangeSource::blocking_read`]. See `docs/design/decisions.md`, "D10".
 pub struct LocalFileSource {
-    path: PathBuf,
+    path: Arc<Path>,
     file: Arc<std::fs::File>,
     pool: Arc<BufferPool>,
     /// The readers the pool's depth seats
@@ -74,10 +78,10 @@ pub struct LocalFileSource {
 
 impl LocalFileSource {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref().to_path_buf();
-        let file = std::fs::File::open(&path).map_err(dump_failure(OPEN_DUMP, &path))?;
+        let path = path.as_ref();
+        let file = std::fs::File::open(path).map_err(dump_failure(OPEN_DUMP, path))?;
         Ok(Self {
-            path,
+            path: Arc::from(path),
             file: Arc::new(file),
             pool: Arc::new(BufferPool::default()),
             seats: Seats::default(),
@@ -87,6 +91,41 @@ impl LocalFileSource {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// The read both [`ByteRangeSource::read_range`] and
+    /// [`ByteRangeSource::blocking_read`] make.
+    fn plain_read(&self) -> PlainRead {
+        PlainRead {
+            path: Arc::clone(&self.path),
+            file: Arc::clone(&self.file),
+            pool: Arc::clone(&self.pool),
+        }
+    }
+}
+
+/// A positioned read into the buffer pool, on the calling thread: the one
+/// body of this source's reads (`docs/design/decisions.md`, "D280").
+struct PlainRead {
+    path: Arc<Path>,
+    file: Arc<std::fs::File>,
+    pool: Arc<BufferPool>,
+}
+
+impl BlockingRead for PlainRead {
+    /// **The slot is taken here, on the blocking thread**: `obtain` blocks for
+    /// a loop that granted the wait, and blocking the runtime thread that is
+    /// meant to be driving the sibling reads which would free a slot is the
+    /// one way to turn that wait into a deadlock. A read that fails drops its
+    /// buffer, whose `Drop` releases it to the pool as any holder's does.
+    fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
+        let mut slot = self.pool.obtain(len);
+        self.file
+            .read_exact_at(&mut slot.as_mut()[..len], offset)
+            .map_err(dump_failure(READ_DUMP, &self.path))?;
+        #[cfg(feature = "introspect")]
+        slot.wrote(len, pgdt_core::internal::Wrote::Read);
+        Ok(Bytes::from_owner(slot).slice(..len))
+    }
 }
 
 impl ByteRangeSource for LocalFileSource {
@@ -95,30 +134,16 @@ impl ByteRangeSource for LocalFileSource {
         offset: u64,
         len: usize,
     ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
+        let read = self.plain_read();
         Box::pin(async move {
-            let file = Arc::clone(&self.file);
-            let pool = Arc::clone(&self.pool);
-            let failed = dump_failure(READ_DUMP, &self.path);
-            // A read that fails drops its buffer, whose `Drop` releases it to
-            // the pool as any holder's does.
-            //
-            // **The slot is taken inside the blocking task, not before it.**
-            // `obtain` blocks for a loop that granted the wait, and blocking the
-            // runtime thread that is meant to be driving the sibling reads which
-            // would free a slot is the one way to turn that wait into a
-            // deadlock.
-            let slot = tokio::task::spawn_blocking(move || -> std::io::Result<PooledBuffer> {
-                let mut slot = pool.obtain(len);
-                file.read_exact_at(&mut slot.as_mut()[..len], offset)?;
-                #[cfg(feature = "introspect")]
-                slot.wrote(len, pgdt_core::internal::Wrote::Read);
-                Ok(slot)
-            })
-            .await
-            .map_err(Error::join)?
-            .map_err(failed)?;
-            Ok(Bytes::from_owner(slot).slice(..len))
+            tokio::task::spawn_blocking(move || read.read_range(offset, len))
+                .await
+                .map_err(Error::join)?
         })
+    }
+
+    fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
+        Some(Arc::new(self.plain_read()))
     }
 
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {

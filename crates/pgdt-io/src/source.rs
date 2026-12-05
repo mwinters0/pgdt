@@ -8,6 +8,7 @@
 use std::future::Future;
 use std::ops::Range;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use bytes::Bytes;
@@ -104,6 +105,25 @@ pub trait ByteRangeSource: Send + Sync {
             let len = (len as u64).min(end.saturating_sub(offset)) as usize;
             if len == 0 { Ok(Bytes::new()) } else { self.read_range(offset, len).await }
         })
+    }
+    /// **This source's read made on the thread that calls it**, or `None`
+    /// where it declines one — for a reader whose jobs run on one blocking
+    /// thread of its own, which reads a chunk there and scans it there rather
+    /// than crossing to the runtime and back (`docs/design/decisions.md`,
+    /// "D280").
+    ///
+    /// **One body with [`ByteRangeSource::read_range`]**: a source giving one
+    /// answers its async read by running this read on a blocking thread, so
+    /// the two answer alike, pooled buffers, wait policy and errors included.
+    /// The plain file and the local compressed file give one, the compressed
+    /// file decoding on the caller's thread.
+    ///
+    /// **The default declines**, right for a source whose bytes arrive on the
+    /// runtime, a fetched one: its reader keeps reading there and handing the
+    /// bytes over. A source whose [`ByteRangeSource::extent`] can answer
+    /// `Open` declines too, so a loop reading to an open end never meets one.
+    fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
+        None
     }
     /// How many addressable (decompressed, for a compressed source) bytes
     /// this source holds, as far as it knows: [`Extent::Exact`], or
@@ -349,6 +369,21 @@ pub trait ByteRangeSource: Send + Sync {
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async { Ok(()) })
     }
+}
+
+/// A source's synchronous read ([`ByteRangeSource::blocking_read`]): owned
+/// and `'static`, so a job sent to a reader's own thread carries it, as it
+/// carries everything else it needs.
+pub trait BlockingRead: Send + Sync {
+    /// Exactly `len` bytes at `offset`, or an error, as
+    /// [`ByteRangeSource::read_range`] answers them — the same body, run on
+    /// the calling thread.
+    ///
+    /// **It blocks**: on the file, on a decode, and on a pooled slot where
+    /// the read loop granted [`WaitPolicy::MayWait`]. So it is called from a
+    /// blocking thread and never from a runtime thread, where a wait for a
+    /// slot would stall the very reads that free one.
+    fn read_range(&self, offset: u64, len: usize) -> Result<Bytes>;
 }
 
 /// How many addressable bytes a source holds, as far as it knows

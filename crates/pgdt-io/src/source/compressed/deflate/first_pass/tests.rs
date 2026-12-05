@@ -1053,3 +1053,34 @@ fn the_readers_parked_during_the_pass_are_replayed_on_the_indexed_source() {
     hints.replay(&done);
     assert_eq!(done.parked(), 2, "each reader parked at the hand-over, once");
 }
+
+/// **A first pass declines the synchronous read until it reaches the end, and
+/// gives the indexed source's from then on** (`docs/design/decisions.md`,
+/// "D126", "D280"): a pulled pass's the local file's, answering what the file
+/// holds, and a fetched one's still none.
+#[tokio::test]
+async fn a_first_pass_gives_a_synchronous_read_only_once_it_has_handed_over() {
+    let payload = gzip_test_payload();
+    let compressed = gzip_compress(&payload);
+    let stored = std::fs::metadata(compressed.path()).unwrap().len();
+    for feed_name in FEEDS {
+        let pass = FirstPass::spaced(
+            named(compressed.path()),
+            feed(feed_name, compressed.path()),
+            stored,
+            SPACING,
+            &std::env::temp_dir(),
+        )
+        .unwrap();
+        assert!(pass.blocking_read().is_none(), "{feed_name}: before its first read");
+        pass.read_range(0, payload.len() / 2).await.unwrap();
+        assert!(pass.blocking_read().is_none(), "{feed_name}: halfway, the extent open");
+        scanned(&pass, payload.len() as u64 / 2, 7919).await;
+        let read = pass.blocking_read();
+        assert_eq!(read.is_some(), feed_name == "pulled", "{feed_name}: handed over");
+        if let Some(read) = read {
+            let got = std::thread::spawn(move || read.read_range(1_000, 5_000).unwrap());
+            assert_eq!(&got.join().unwrap()[..], &payload[1_000..6_000]);
+        }
+    }
+}

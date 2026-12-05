@@ -97,7 +97,7 @@ order, the rows running `47.4`, `47.5` to `47.10`, then `47.3`.
 - [ ] **47.3** The gate's sitting, a baseline leg beside the fix's, closing `KD207`
 - [x] **47.4** Two builds in one sitting: a gate figure timed as a baseline commit's build and the tree's, interleaved, saying which cells separate, a standing rule of "The apparatus" (`--baseline`, `--separation`); its A/A sitting separates no cell, so none separates the same way twice ([notes](roadmap-P47.4-two-builds-notes.md))
 - [x] **47.5** The kept thread lifted into `pgdt-io`, the gzip frontier on it, its behaviour unchanged ([notes](roadmap-P47.5-kept-thread-notes.md))
-- [ ] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining
+- [x] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining ([notes](roadmap-P47.6-sync-read-notes.md))
 - [ ] **47.7** The `COPY` piece on its kept thread, landing the `D<k>` "one thread reads and scans a chunk"
 - [ ] **47.8** The `INSERT` run piece on its kept thread
 - [ ] **47.9** The serial loop on its kept thread, its scan cut into jobs at each await
@@ -132,3 +132,18 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A local gzip first pass declines the synchronous read until it hands
+  over** (`47.6`, unattended; [`../design/decisions.md`](../design/decisions.md),
+  "D280"). The spec says "the local compressed sources" give one. The pass is
+  a local compressed source, but its extent is open and its frontier runs on
+  a kept thread of its own (D126). So a cold gzip scan's one reader, the
+  serial loop that `47.9` puts on its kept thread, still gets each chunk from
+  the frontier's thread: one crossing per chunk that the fix leaves. Made so
+  because giving it means running the frontier's jobs on whichever blocking
+  thread calls, replacing D126's own thread and turning the pass's async
+  `turn` wait into a blocking one. That reworks a tested core path, which an
+  unattended round does not do on a judgement call. Reconsidering gives the
+  pass a synchronous read whose body is `run_pulled`'s job, amends D126 to
+  "the frontier runs on its reader's thread", and decides whether `47.9`
+  carries that or it earns a row of its own.

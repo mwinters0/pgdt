@@ -16,7 +16,7 @@ use pgdt_core::{Error, Result};
 use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
 use crate::source::pool::BufferPool;
-use crate::source::{ByteRangeSource, Extent, Recommendation, WaitPolicy};
+use crate::source::{BlockingRead, ByteRangeSource, Extent, Recommendation, WaitPolicy};
 
 use super::blocks::{BlockCache, Claim, DecodeBudget, DecodedBlock};
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
@@ -71,7 +71,7 @@ pub struct CompressedFileSource {
     /// pools, which arm a read takes, and what a reader of this file costs.
     /// [`FetchedCompressedSource`](crate::FetchedCompressedSource) holds the
     /// same value ([`DecodeBudget`]).
-    pub(super) budget: DecodeBudget,
+    pub(super) budget: Arc<DecodeBudget>,
 }
 
 impl CompressedFileSource {
@@ -190,7 +190,7 @@ impl CompressedFileSource {
     // buys accuracy and no protection, the build having already happened; a
     // first pass's grows while the run reads.
     fn over(file: Arc<DumpFile>, codec: Arc<dyn Codec>) -> Self {
-        let budget = DecodeBudget::over(codec.largest_unit(), codec.pulling_footprint());
+        let budget = Arc::new(DecodeBudget::over(codec.largest_unit(), codec.pulling_footprint()));
         Self { file, codec, live: Arc::new(Mutex::new(None)), budget }
     }
 
@@ -198,13 +198,25 @@ impl CompressedFileSource {
         self.file.path()
     }
 
+    /// The read both [`ByteRangeSource::read_range`] and
+    /// [`ByteRangeSource::blocking_read`] make.
+    fn file_read(&self) -> FileRead {
+        FileRead {
+            file: Arc::clone(&self.file),
+            codec: Arc::clone(&self.codec),
+            live: Arc::clone(&self.live),
+            budget: Arc::clone(&self.budget),
+        }
+    }
+
     /// The unit at `index`, from the retention list, from another reader's
     /// decode of it, or freshly decoded into a slot of the block pool
     /// ([`BlockCache::claim`]).
     ///
-    /// **A wait here blocks the thread**, which is the `spawn_blocking` one
-    /// [`CompressedFileSource::read_range`](ByteRangeSource::read_range) runs
-    /// every read on.
+    /// **A wait here blocks the thread**, which is the blocking one every read
+    /// runs on: a `spawn_blocking`'s for
+    /// [`CompressedFileSource::read_range`](ByteRangeSource::read_range), the
+    /// caller's own for [`ByteRangeSource::blocking_read`].
     fn block(
         index: usize,
         cache: &BlockCache,
@@ -344,30 +356,53 @@ impl CompressedFileSource {
     }
 }
 
+/// A read decoding the units it lands in, on the calling thread: the one body
+/// of this source's reads (`docs/design/decisions.md`, "D280"), taking the arm
+/// the budget picks as the read starts.
+struct FileRead {
+    file: Arc<DumpFile>,
+    codec: Arc<dyn Codec>,
+    live: Arc<Mutex<Option<LiveBlock>>>,
+    budget: Arc<DecodeBudget>,
+}
+
+impl BlockingRead for FileRead {
+    fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
+        // A zero-length read covers no units, so it is answered here rather
+        // than left to look like a read past the end.
+        if len == 0 {
+            return Ok(Bytes::new());
+        }
+        let (codec, file, chunks) = (&*self.codec, &*self.file, &self.budget.pool);
+        match self.budget.block_path() {
+            Some(cache) => {
+                CompressedFileSource::read_by_blocks(offset, len, cache, codec, file, chunks)
+            }
+            None => {
+                CompressedFileSource::read_in_pieces(offset, len, codec, file, &self.live, chunks)
+            }
+        }
+    }
+}
+
 impl ByteRangeSource for CompressedFileSource {
     fn read_range(
         &self,
         offset: u64,
         len: usize,
     ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
+        let read = self.file_read();
         Box::pin(async move {
-            // A zero-length read covers no units, so it is answered here
-            // rather than left to look like a read past the end.
-            if len == 0 {
-                return Ok(Bytes::new());
-            }
-            let chunks = Arc::clone(&self.budget.pool);
-            let codec = Arc::clone(&self.codec);
-            let file = Arc::clone(&self.file);
-            let live = Arc::clone(&self.live);
-            let blocks = self.budget.block_path().cloned();
-            tokio::task::spawn_blocking(move || match blocks {
-                Some(cache) => Self::read_by_blocks(offset, len, &cache, &*codec, &file, &chunks),
-                None => Self::read_in_pieces(offset, len, &*codec, &file, &live, &chunks),
-            })
-            .await
-            .map_err(Error::join)?
+            tokio::task::spawn_blocking(move || read.read_range(offset, len))
+                .await
+                .map_err(Error::join)?
         })
+    }
+
+    /// The decode on the caller's thread, either arm, as the async read makes
+    /// it on a blocking task's.
+    fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
+        Some(Arc::new(self.file_read()))
     }
 
     /// The plaintext length, from the index built at open or handed in — no further
