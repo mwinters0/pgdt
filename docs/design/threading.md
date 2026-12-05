@@ -49,27 +49,27 @@ rewrite of the one it changes, written as what is.
   stays on one core ([`decisions.md`](decisions.md), "D126"), and for a
   synchronous one on the caller's thread ([`decisions.md`](decisions.md),
   "D280"), its speculative decodes on the pool beside it
-  ([`decisions.md`](decisions.md), "D117"); and a mapping pass's `COPY` piece
-  reads and scans each chunk on one kept for the piece's life
-  ([`decisions.md`](decisions.md), "D281").
+  ([`decisions.md`](decisions.md), "D117"); and a mapping pass's piece on a
+  worker, a `COPY` block's or an `INSERT` run's, reads and scans each chunk on
+  one kept for the piece's life ([`decisions.md`](decisions.md), "D281").
 
 ## The life of one chunk
 
-A chunk is a pooled buffer. On every reader but a `COPY` piece **the thread
-that writes it and the thread that scans it are chosen independently**, one
-reading and another scanning. The shapes that takes:
+A chunk is a pooled buffer. On every reader but a mapping pass's piece on a
+worker **the thread that writes it and the thread that scans it are chosen
+independently**, one reading and another scanning. The shapes that takes:
 
-- **The serial loop**: the read on a blocking thread, the draw and the scan on
-  the runtime thread.
-- **A mapping pass's `INSERT` run piece**: the read on a blocking thread, the
-  draw on the runtime thread, which also reads the chunk's head while its
-  carry holds a line, and the scan on a second blocking thread. Three
-  threads, where the serial loop has two.
-- **A mapping pass's `COPY` piece**: the read, the measure of what its draw
-  will charge and the scan on the thread the piece keeps, the draw's waits
-  alone on the runtime thread, and what a wait dropped read again on the
-  kept thread ([`decisions.md`](decisions.md), "D281"). A source declining
-  the synchronous read is read on the runtime thread, and the rest kept.
+- **The serial loop**, and an `INSERT` run's pieces the leader reads alone
+  until a statement keeps its layout ([`decisions.md`](decisions.md),
+  "D199"): the read on a blocking thread, the draw and the scan on the
+  runtime thread.
+- **A mapping pass's piece on a worker**, a `COPY` block's or an `INSERT`
+  run's: the read, the measure of what its draw will charge and the scan on
+  the thread the piece keeps, the draw's waits alone on the runtime thread,
+  and what a wait dropped read again on the kept thread
+  ([`decisions.md`](decisions.md), "D281"); a run piece's cut-line search
+  reads there too, its match on the runtime thread. A source declining the
+  synchronous read is read on the runtime thread, and the rest kept.
 - **A compressed source** decodes on the thread its read runs on, or copies out
   of a retained block another thread decoded ([`decisions.md`](decisions.md),
   "D15"); the chunk then goes where its caller's path sends it.

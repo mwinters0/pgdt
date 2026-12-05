@@ -64,27 +64,73 @@ impl<'a> ReaderThread<'a> {
         len: usize,
         then: impl FnOnce(Bytes) -> T + Send + 'static,
     ) -> Result<T> {
-        match &self.read {
-            Some(read) => {
-                let read = Arc::clone(read);
-                self.kept.run(move || read.read_range(offset, len).map(then)).await?
-            }
-            None => {
-                let bytes = self.source.read_range(offset, len).await?;
-                self.kept.run(move || then(bytes)).await
-            }
-        }
+        self.read_with(offset, len, false, then).await
+    }
+
+    /// [`read_then`](Self::read_then) of up to `len` bytes at `offset`, short
+    /// only where the source ends first
+    /// ([`ByteRangeSource::read_at_most`]): a read to an open end.
+    pub async fn read_at_most_then<T: Send + 'static>(
+        &self,
+        offset: u64,
+        len: usize,
+        then: impl FnOnce(Bytes) -> T + Send + 'static,
+    ) -> Result<T> {
+        self.read_with(offset, len, true, then).await
     }
 
     /// The `len` bytes at `offset`, read on the kept thread where the source
     /// gives a read there and on the runtime where it declines.
     pub async fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
+        self.read(offset, len, false).await
+    }
+
+    /// Up to `len` bytes at `offset`, short only where the source ends
+    /// first, read where [`read_range`](Self::read_range) reads.
+    pub async fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
+        self.read(offset, len, true).await
+    }
+
+    /// `then` of the read [`read_then`](Self::read_then) makes, or the open
+    /// one where `at_most`.
+    async fn read_with<T: Send + 'static>(
+        &self,
+        offset: u64,
+        len: usize,
+        at_most: bool,
+        then: impl FnOnce(Bytes) -> T + Send + 'static,
+    ) -> Result<T> {
         match &self.read {
             Some(read) => {
                 let read = Arc::clone(read);
-                self.kept.run(move || read.read_range(offset, len)).await?
+                self.kept.run(move || blocking(&*read, offset, len, at_most).map(then)).await?
             }
+            None => {
+                let bytes = self.read(offset, len, at_most).await?;
+                self.kept.run(move || then(bytes)).await
+            }
+        }
+    }
+
+    /// The read [`read_range`](Self::read_range) makes, or the open one
+    /// where `at_most`.
+    async fn read(&self, offset: u64, len: usize, at_most: bool) -> Result<Bytes> {
+        match &self.read {
+            Some(read) => {
+                let read = Arc::clone(read);
+                self.kept.run(move || blocking(&*read, offset, len, at_most)).await?
+            }
+            None if at_most => self.source.read_at_most(offset, len).await,
             None => self.source.read_range(offset, len).await,
         }
+    }
+}
+
+/// `read`'s exact read of `len` bytes at `offset`, or its open one where
+/// `at_most`, on the calling thread.
+fn blocking(read: &dyn BlockingRead, offset: u64, len: usize, at_most: bool) -> Result<Bytes> {
+    match at_most {
+        true => read.read_at_most(offset, len),
+        false => read.read_range(offset, len),
     }
 }

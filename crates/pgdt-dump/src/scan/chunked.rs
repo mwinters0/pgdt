@@ -1259,6 +1259,18 @@ pub struct ChunkedScanner {
     reader: pgdt_core::internal::Reader,
 }
 
+/// Where a [`ChunkedScanner`]'s next chunk comes from
+/// ([`ChunkedScanner::next_read`]).
+enum NextRead {
+    /// The last read's rest, behind a unit its scanner holds or from where it
+    /// stopped — or nothing, where its end is reached.
+    Kept(Bytes),
+    /// The `len` bytes at `at`, before the end it knows.
+    Exact { at: u64, len: usize },
+    /// Up to `len` bytes at `at`, a read short of them finding the end.
+    AtMost { at: u64, len: usize },
+}
+
 impl ChunkedScanner {
     /// Read `scanner` on from its [`position`](Scanner::position) to
     /// `end`, which is the true end of what it scans — the file's, or a replay
@@ -1338,39 +1350,57 @@ impl ChunkedScanner {
         fold: Option<&mut dyn FieldFold>,
         drawing: Option<Drawing<'_>>,
     ) -> Result<Bytes> {
-        // The read before, whose events have run out, let go before the next
-        // is read and drawn for: a reader waiting on its source for a buffer,
-        // on a draw or parked holds none of it, so one always finishes and a
-        // park gives back its whole share (`docs/design/decisions.md`, "D5",
-        // "D162").
-        self.chunk = Bytes::new();
-        let mut bytes = match self.end {
-            // The last read's rest, behind a unit its scanner holds or from
-            // where it stopped.
-            _ if !self.kept.is_empty() => std::mem::take(&mut self.kept),
-            Some(end) => {
-                let want = self.chunk_size.min((end - self.read_pos) as usize);
-                if want > 0 { source.read_range(self.read_pos, want).await? } else { Bytes::new() }
-            }
-            None => {
-                let bytes = source.read_at_most(self.read_pos, self.chunk_size).await?;
-                if bytes.len() < self.chunk_size {
-                    self.end = Some(self.read_pos + bytes.len() as u64);
-                }
-                bytes
-            }
+        let next = self.next_read();
+        let at_most = matches!(next, NextRead::AtMost { .. });
+        let mut bytes = match next {
+            NextRead::Kept(bytes) => bytes,
+            NextRead::Exact { at, len } => source.read_range(at, len).await?,
+            NextRead::AtMost { at, len } => source.read_at_most(at, len).await?,
         };
-        self.hold_to_bound(&bytes)?;
-        self.scanner.draws(drawing.is_some());
+        let eof = self.took(&bytes, at_most, drawing.is_some())?;
         if let Some(drawing) = drawing {
-            // As `feed` reads the end, but before `read_pos` moves past it.
-            let eof = self.end.is_some_and(|end| self.read_pos + bytes.len() as u64 >= end);
             let (carry, at, excess) = (&mut self.carry, self.read_pos, self.scanner.run_drawn());
             draw_absorbing(carry, drawing, source, at, &mut bytes, eof, fold, excess)
                 .await
                 .map_err(|e| e.in_run_of(|| self.scanner.run_table()))?;
         }
         Ok(bytes)
+    }
+
+    /// **Where its next chunk comes from**, the read before, whose events
+    /// have run out, let go first: a reader waiting on its source for a
+    /// buffer, on a draw or parked holds none of it, so one always finishes
+    /// and a park gives back its whole share (`docs/design/decisions.md`,
+    /// "D5", "D162").
+    fn next_read(&mut self) -> NextRead {
+        self.chunk = Bytes::new();
+        if !self.kept.is_empty() {
+            return NextRead::Kept(std::mem::take(&mut self.kept));
+        }
+        let at = self.read_pos;
+        match self.end {
+            Some(end) => match self.chunk_size.min((end - at) as usize) {
+                0 => NextRead::Kept(Bytes::new()),
+                len => NextRead::Exact { at, len },
+            },
+            None => NextRead::AtMost { at, len: self.chunk_size },
+        }
+    }
+
+    /// **`bytes`, its [`next_read`](Self::next_read)'s, taken before they
+    /// are drawn for**: an open read come back short ends the scan there
+    /// (`at_most`), the line they end or grow is held to the bound, and its
+    /// scanner told whether its reader `draws` — whether they end the scan,
+    /// as `feed` reads its end, but before `read_pos` moves past them. What
+    /// a reader on a thread of its own does with a chunk where it was read
+    /// (`docs/design/decisions.md`, "D281").
+    fn took(&mut self, bytes: &[u8], at_most: bool, draws: bool) -> Result<bool> {
+        if at_most && bytes.len() < self.chunk_size {
+            self.end = Some(self.read_pos + bytes.len() as u64);
+        }
+        self.hold_to_bound(bytes)?;
+        self.scanner.draws(draws);
+        Ok(self.end.is_some_and(|end| self.read_pos + bytes.len() as u64 >= end))
     }
 
     /// [`next_chunk`](Self::next_chunk) over `file`, held in memory whole:

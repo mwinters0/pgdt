@@ -19,11 +19,12 @@ use std::ops::Range;
 use bytes::Bytes;
 
 use super::{
-    ChunkCarry, ChunkEvents, ChunkedScanner, Drawing, Leftover, PassEnd, ReadOptions,
-    absorbing_charge, admitted, line_rows,
+    ChunkCarry, ChunkEvents, ChunkedScanner, Drawing, Leftover, NextRead, PassEnd, ReadOptions,
+    absorbing_charge, admitted, draw_absorbed, line_rows,
 };
 use crate::scan::{Event, PieceEnd, RunEntry, RunRow, Scanner, Unwritten};
 use pgdt_core::Result;
+use pgdt_io::internal::ReaderThread;
 use pgdt_io::{Admission, ByteRangeSource, Extent};
 use pgdt_model::FileLine;
 
@@ -86,7 +87,8 @@ impl ChunkedRunPiece {
     }
 
     /// **The piece guessed at the first cut line at or past `from` before
-    /// `to`**, found by reading `source` a chunk at a time from `from`, and
+    /// `to`**, found by reading a chunk at a time from `from` on `thread`,
+    /// the piece's reader's, which so writes its first chunk, and
     /// guessed from it over `base`'s run ([`RunEntry::at_cut`]), numbering
     /// its lines from the first, to the first cut line at or past `limit`:
     /// the guess, which the exit before it settles or refutes, and the piece,
@@ -102,10 +104,10 @@ impl ChunkedRunPiece {
         base: &RunEntry,
         (from, to): (u64, u64),
         limit: u64,
-        (source, extent): (&dyn ByteRangeSource, Extent),
+        (thread, extent): (&ReaderThread<'_>, Extent),
         read: ReadOptions,
     ) -> Result<Option<(RunEntry, Self)>> {
-        let Some((at, guess, kept)) = find_cut_line(base, (from, to), source, extent, read).await?
+        let Some((at, guess, kept)) = find_cut_line(base, (from, to), thread, extent, read).await?
         else {
             return Ok(None);
         };
@@ -142,24 +144,73 @@ impl ChunkedRunPiece {
 
     /// **[`next_chunk`](Self::next_chunk)'s read, its scan left to
     /// [`events`](Self::events)**: the chunk read from `source` and drawn
-    /// for, so a worker reads here and scans it on the blocking pool
-    /// (`docs/design/decisions.md`, "D52").
+    /// for, every read made on the runtime.
     pub async fn read_chunk(
         &mut self,
         source: &dyn ByteRangeSource,
         mut drawing: Option<Drawing<'_>>,
     ) -> Result<RunChunk> {
-        debug_assert!(!self.done, "a chunk read past a piece's end");
-        // Only before its first chunk, so it holds no read yet; `read_drawn`
-        // lets each later one's read before go (`docs/design/decisions.md`,
-        // "D5").
-        if let Some(held) = self.held.take() {
-            let (carry, scanner) = (&mut self.chunked.carry, &self.chunked.scanner);
-            read_back(carry, drawing.as_mut(), source, held)
-                .await
-                .map_err(|e| e.in_run_of(|| scanner.run_table()))?;
-        }
+        self.read_held(&ReaderThread::declined(source), drawing.as_mut()).await?;
         Ok(RunChunk(self.chunked.read_drawn(source, None, drawing).await?))
+    }
+
+    /// **[`read_chunk`](Self::read_chunk) on `thread`, the piece's own**:
+    /// every read it makes, and what it then does with the chunk before it
+    /// draws — the line held to the bound, and what the draw will charge —
+    /// one job there, and the draw alone awaited here, so a worker reads,
+    /// measures and scans a chunk on one thread (`docs/design/decisions.md`,
+    /// "D52", "D281"). The piece goes to the thread with the job and comes
+    /// back with the chunk.
+    pub async fn read_chunk_on(
+        mut self: Box<Self>,
+        thread: &ReaderThread<'_>,
+        mut drawing: Option<Drawing<'_>>,
+    ) -> Result<(Box<Self>, RunChunk)> {
+        self.read_held(thread, drawing.as_mut()).await?;
+        let draws = drawing.is_some();
+        // The read, held to the bound and measured where it was made.
+        let took = move |mut piece: Box<Self>, bytes: Bytes, at_most: bool| {
+            let chunked = &mut piece.chunked;
+            let eof = chunked.took(&bytes, at_most, draws)?;
+            let absorbing =
+                draws.then(|| chunked.carry.absorbing(chunked.read_pos, &bytes, eof, None));
+            Ok::<_, pgdt_core::Error>((piece, bytes, absorbing))
+        };
+        let (mut piece, mut bytes, absorbing) = match self.chunked.next_read() {
+            NextRead::Kept(bytes) => thread.run(move || took(self, bytes, false)).await??,
+            NextRead::Exact { at, len } => {
+                thread.read_then(at, len, move |bytes| took(self, bytes, false)).await??
+            }
+            NextRead::AtMost { at, len } => {
+                thread.read_at_most_then(at, len, move |bytes| took(self, bytes, true)).await??
+            }
+        };
+        if let (Some(drawing), Some(absorbing)) = (drawing, absorbing) {
+            let chunked = &mut piece.chunked;
+            let (carry, at, excess) =
+                (&mut chunked.carry, chunked.read_pos, chunked.scanner.run_drawn());
+            draw_absorbed(carry, drawing, thread, at, &mut bytes, absorbing, excess)
+                .await
+                .map_err(|e| e.in_run_of(|| chunked.scanner.run_table()))?;
+        }
+        Ok((piece, RunChunk(bytes)))
+    }
+
+    /// **Read back the bytes its exact entry holds**, drawn for through
+    /// `drawing` first, reading on `thread` — only before its first chunk,
+    /// so it holds no read yet; `read_drawn` lets each later one's read
+    /// before go (`docs/design/decisions.md`, "D5").
+    async fn read_held(
+        &mut self,
+        thread: &ReaderThread<'_>,
+        drawing: Option<&mut Drawing<'_>>,
+    ) -> Result<()> {
+        debug_assert!(!self.done, "a chunk read past a piece's end");
+        let Some(held) = self.held.take() else { return Ok(()) };
+        let (carry, scanner) = (&mut self.chunked.carry, &self.chunked.scanner);
+        read_back(carry, drawing, thread, held)
+            .await
+            .map_err(|e| e.in_run_of(|| scanner.run_table()))
     }
 
     /// The events of `chunk`, its [`read_chunk`](Self::read_chunk)'s.
@@ -248,7 +299,7 @@ impl<'a> RunPieceEvents<'a> {
 async fn read_back(
     carry: &mut ChunkCarry,
     drawing: Option<&mut Drawing<'_>>,
-    source: &dyn ByteRangeSource,
+    thread: &ReaderThread<'_>,
     held: Range<u64>,
 ) -> Result<()> {
     let outgrows = carry.line.outgrows();
@@ -265,13 +316,13 @@ async fn read_back(
     let mut at = held.start;
     while at < held.end {
         let want = (outgrows.max(1) as u64).min(held.end - at);
-        carry.restore(&source.read_range(at, want as usize).await?);
+        carry.restore(&thread.read_range(at, want as usize).await?);
         at += want;
     }
     Ok(())
 }
 
-/// **The first cut line at or past `from` before `to`**, read from `source`
+/// **The first cut line at or past `from` before `to`**, read on `thread`
 /// a chunk at a time: where it starts, the guess it names over `base`'s run,
 /// and the rest of the last read from it on — empty where the line's head
 /// began in an earlier read, or the file's end ends the line. A line's start is looked at no further than
@@ -279,7 +330,7 @@ async fn read_back(
 async fn find_cut_line(
     base: &RunEntry,
     (from, to): (u64, u64),
-    source: &dyn ByteRangeSource,
+    thread: &ReaderThread<'_>,
     extent: Extent,
     read: ReadOptions,
 ) -> Result<Option<(u64, RunEntry, Bytes)>> {
@@ -296,12 +347,12 @@ async fn find_cut_line(
                 let want = read.chunk().min(end.saturating_sub(pos) as usize);
                 let bytes = match want {
                     0 => Bytes::new(),
-                    want => source.read_range(pos, want).await?,
+                    want => thread.read_range(pos, want).await?,
                 };
                 (bytes, pos + want as u64 >= end)
             }
             None => {
-                let bytes = source.read_at_most(pos, read.chunk()).await?;
+                let bytes = thread.read_at_most(pos, read.chunk()).await?;
                 let eof = bytes.len() < read.chunk();
                 (bytes, eof)
             }

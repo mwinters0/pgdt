@@ -17,12 +17,12 @@
 use std::ops::Range;
 use std::time::Instant;
 
-use pgdt_core::{BlockHeader, Error, Result};
+use pgdt_core::{BlockHeader, Result};
 use pgdt_dump::internal::{
     ChunkedRunPiece, Drawing, PieceEnd, RunChunk, RunEntry, RunExit, RunFold,
 };
 use pgdt_dump::{Event, RunEnd, RunStart};
-use pgdt_io::internal::cut;
+use pgdt_io::internal::{ReaderThread, cut};
 use pgdt_model::{BlockRecord, FileLine};
 
 use super::width::{Shape, Window};
@@ -136,7 +136,8 @@ async fn read_run(
             asks.push((Ask::Guessed { base: exact.clone(), range }, recorder));
         }
         // One future per piece, each a read followed by the parse of what it
-        // read, on the blocking pool: the fused worker (D52), in file order.
+        // read, on a blocking thread the piece keeps: the fused worker (D52,
+        // D281), in file order.
         let dispatched: futures::stream::FuturesOrdered<_> =
             asks.into_iter().map(|(ask, recorder)| read_asked(ctx, ask, recorder)).collect();
         let mut reads = futures::StreamExt::collect::<Vec<_>>(dispatched).await.into_iter();
@@ -177,7 +178,8 @@ async fn read_run(
                 let recorder = run.piece(before.line()).expect("an opened run");
                 let (entry, entered) = (before.exact(), (cut, before.line()));
                 let piece = ChunkedRunPiece::cut(entry, entered, limit, ctx.extent, ctx.scan.read);
-                let (end, recorder) = record_piece(ctx, piece, recorder).await?;
+                let thread = ReaderThread::new(ctx.source, PIECE_READER);
+                let (end, recorder) = record_piece(ctx, &thread, piece, recorder).await?;
                 (end, recorder, before.line())
             };
             fold.enter(entered);
@@ -224,36 +226,44 @@ struct Read {
     read: Result<(PieceEnd, OpenRunPiece)>,
 }
 
-/// One worker: the piece `ask` names, read into `recorder` — `None` where it
-/// is guessed and no cut line starts in its range, and a failure finding its
-/// cut line the window's.
+/// What a worker's thread is named in a panicking job's error.
+const PIECE_READER: &str = "an `INSERT` run piece's reader";
+
+/// One worker: the piece `ask` names, read into `recorder` on a thread of its
+/// own, its cut line searched for there too — `None` where it is guessed and
+/// no cut line starts in its range, and a failure finding its cut line the
+/// window's.
 async fn read_asked(
     ctx: &ReadContext<'_>,
     ask: Ask,
     recorder: OpenRunPiece,
 ) -> Result<Option<Read>> {
     let (extent, read) = (ctx.extent, ctx.scan.read);
+    let thread = ReaderThread::new(ctx.source, PIECE_READER);
     match ask {
         Ask::Exact { entry, at, limit } => {
             let piece = ChunkedRunPiece::cut(&entry, at, limit, extent, read);
-            Ok(Some(Read { guess: None, limit, read: record_piece(ctx, piece, recorder).await }))
+            let read = record_piece(ctx, &thread, piece, recorder).await;
+            Ok(Some(Read { guess: None, limit, read }))
         }
         Ask::Guessed { base, range } => {
             let (bounds, limit) = ((range.start, range.end), range.end);
-            let found = ChunkedRunPiece::at_cut(&base, bounds, limit, (ctx.source, extent), read);
+            let found = ChunkedRunPiece::at_cut(&base, bounds, limit, (&thread, extent), read);
             let Some((guess, piece)) = found.await? else { return Ok(None) };
             let guess = Some((piece.at(), guess));
-            Ok(Some(Read { guess, limit, read: record_piece(ctx, piece, recorder).await }))
+            let read = record_piece(ctx, &thread, piece, recorder).await;
+            Ok(Some(Read { guess, limit, read }))
         }
     }
 }
 
 /// **Read `piece` to its end into `recorder`**, a chunk at a time, each read
-/// here, drawing on the run's ledger, and scanned and recorded on the
-/// blocking pool (`docs/design/decisions.md`, "D52"): what it answers and
-/// what it recorded.
-async fn record_piece(
+/// and scanned and recorded on `thread`, the piece's own, drawing on the
+/// run's ledger here between them (`docs/design/decisions.md`, "D52",
+/// "D281"): what it answers and what it recorded.
+pub(super) async fn record_piece(
     ctx: &ReadContext<'_>,
+    thread: &ReaderThread<'_>,
     piece: ChunkedRunPiece,
     recorder: OpenRunPiece,
 ) -> Result<(PieceEnd, OpenRunPiece)> {
@@ -261,15 +271,15 @@ async fn record_piece(
     let mut holder = ctx.ledger.holder();
     while !piece.done() {
         let drawing = Drawing::held(&mut holder).parking();
-        let chunk = piece.read_chunk(ctx.source, Some(drawing)).await?;
-        // The piece and its recorder go to the blocking pool with the chunk
-        // and come back with its scan.
-        let (returned, kept, scanned) = tokio::task::spawn_blocking(move || {
-            let scanned = record_chunk(&mut piece, chunk, &mut recorder);
-            (piece, recorder, scanned)
-        })
-        .await
-        .map_err(Error::join)?;
+        let (mut read, chunk) = piece.read_chunk_on(thread, Some(drawing)).await?;
+        // The piece and its recorder go to its thread with the chunk and
+        // come back with its scan.
+        let (returned, kept, scanned) = thread
+            .run(move || {
+                let scanned = record_chunk(&mut read, chunk, &mut recorder);
+                (read, recorder, scanned)
+            })
+            .await?;
         (piece, recorder) = (returned, kept);
         scanned?;
     }

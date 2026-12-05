@@ -131,7 +131,8 @@ impl Pieces for Chunked<'_> {
         (from, to): (u64, u64),
         limit: u64,
     ) -> Option<(u64, RunEntry, (Vec<Raw>, PieceEnd))> {
-        let found: (&dyn ByteRangeSource, _) = (&self.source, self.extent());
+        let thread = ReaderThread::declined(&self.source);
+        let found = (&thread, self.extent());
         let found =
             ready(ChunkedRunPiece::at_cut(base, (from, to), limit, found, self.read)).unwrap();
         let buffered = Buffer(self.text).guessed(base, (from, to), limit);

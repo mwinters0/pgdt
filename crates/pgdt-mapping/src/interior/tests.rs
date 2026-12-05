@@ -1394,6 +1394,117 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
     }
 }
 
+/// A run of `public.u`'s one-row statements, its columns listed, long
+/// enough to be read in many 8-byte chunks.
+fn insert_run() -> String {
+    let mut file = String::from("SET standard_conforming_strings = on;\n\n");
+    for i in 0..60 {
+        file.push_str(&format!("INSERT INTO public.u (a, b) VALUES ({i}, 'q{i}');\n"));
+    }
+    file.push_str("\n\n--\n-- end\n--\n\n");
+    file
+}
+
+/// **The run of the file at `path`, `size` bytes, as the leader is offered
+/// it**: its start, its read at its first line, and what records it,
+/// opened at its first tuple with a census testing its first column on
+/// `counter`.
+async fn opened_run(
+    path: &std::path::Path,
+    size: u64,
+    counter: Arc<dyn FieldCount>,
+) -> (pgdt_dump::RunStart, pgdt_dump::internal::RunEntry, crate::open::OpenRun) {
+    let source = LocalFileSource::open(path).unwrap();
+    let mut chunked = pgdt_dump::ChunkedScanner::new(Scanner::new(), size, ReadOptions::default());
+    let mut opened = None;
+    loop {
+        let mut chunk = chunked.next_chunk(&source).await.unwrap();
+        while let Some(event) = chunk.next_event().unwrap() {
+            match event {
+                Event::RunStart(start) => {
+                    chunk.declare_run(None);
+                    let entry = chunk.scanner().run_entry().expect("a run's start opens it");
+                    opened = Some(((*start).clone(), entry, crate::open::OpenRun::new(&start)));
+                }
+                Event::RunTuple(tuple) => {
+                    let (start, entry, mut run) = opened.expect("a tuple of an opened run");
+                    let row = chunk.run_row().expect("a tuple's row");
+                    let opening = |header: &BlockHeader, (offset, line)| crate::open::OpenBlock {
+                        recorder: Recorder::new(offset, line)
+                            .with_census(header.columns.len(), Arc::clone(&counter)),
+                        streams: true,
+                        offers_interior: true,
+                    };
+                    run.tuple(&tuple, row, || chunk.run_columns(), opening);
+                    return (start, entry, run);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// **A run's piece reads and scans every chunk on one thread, kept for its
+/// life**, however many of the runtime's blocking threads idle, as a `COPY`
+/// piece does ([`a_piece_reads_and_scans_every_chunk_on_one_thread`];
+/// `docs/design/decisions.md`, "D281"): every synchronous read of a run read
+/// in many chunks, and every field its census tests, on one thread that is
+/// not the runtime's. A source declining the synchronous read is read on the
+/// runtime, and scanned on one thread all the same.
+#[tokio::test(flavor = "current_thread")]
+async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
+    idle_blocking_threads(8).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("run.sql");
+    let text = insert_run();
+    std::fs::write(&path, &text).unwrap();
+    let size = text.len() as u64;
+    let runtime = std::thread::current().id();
+    for source in [
+        Recording::new(open_local(&path), None),
+        Recording::new(open_local(&path), None).declining(),
+    ] {
+        let scanned = Arc::new(ScannedOn {
+            tested: vec![(0, Kept::Whole)],
+            threads: std::sync::Mutex::new(Vec::new()),
+        });
+        let counter: Arc<dyn FieldCount> = Arc::clone(&scanned) as Arc<dyn FieldCount>;
+        let (start, entry, run) = opened_run(&path, size, counter).await;
+        // What the first tuple's opening censused, on the runtime's thread.
+        scanned.threads.lock().unwrap().clear();
+        let (options, ledger, cancel) =
+            (scheduled(&source.inner, 2), Ledger::unlimited(), CancellationToken::new());
+        let ctx = reads(&source, &options, &ledger, &cancel, size);
+        let at = (start.offset, start.line);
+        let piece = pgdt_dump::internal::ChunkedRunPiece::cut(
+            &entry,
+            at,
+            u64::MAX,
+            ctx.extent,
+            options.read,
+        );
+        let recorder = run.piece(start.line).expect("an opened run");
+        let thread = ReaderThread::new(&source, "a test's run piece");
+        let (end, _) = run::record_piece(&ctx, &thread, piece, recorder).await.unwrap();
+        let arm = if source.blocking { "kept" } else { "declined" };
+        assert!(end.end.is_some(), "{arm}: the piece reads to its run's end");
+        let chunks = source.reads.lock().unwrap().len();
+        let scanned_on: std::collections::HashSet<_> =
+            scanned.threads.lock().unwrap().iter().copied().collect();
+        let read_on: std::collections::HashSet<_> =
+            source.threads.lock().unwrap().iter().copied().collect();
+        assert_eq!(scanned_on.len(), 1, "{arm}: scanned on {scanned_on:?}");
+        assert!(!scanned_on.contains(&runtime), "{arm}: scanned on the runtime's thread");
+        match source.blocking {
+            true => {
+                assert!(chunks > 4, "kept: {chunks} reads, too few to rotate");
+                assert_eq!(read_on, scanned_on, "kept: read on {read_on:?}");
+            }
+            false => assert!(read_on.is_empty(), "declined: no synchronous read"),
+        }
+    }
+}
+
 /// **A split block refuses the row a serial scan refuses** (I91): the
 /// first row ending otherwise than the block's first, named by `COPY`'s
 /// line and its offset, whichever piece it falls in and whether or not it
