@@ -10,8 +10,10 @@ earlier sitting. **A cell is a leg's wall on the shipped binary**: a `dd` floor
 no build moves, and a cell derived from walls has no range of its own, so
 neither is read. **A cell separates when every tree rep is slower than every
 baseline rep**, which reps exchangeable inside an interleave do by chance one
-time in `C(m + n, n)`; a separated cell's figure is re-taken once, interleaved
-again, and a cell separating in both sittings is the verdict."""
+time in `C(m + n, n)`; a counted cell's figure is re-taken once, interleaved
+again, and a cell separating the same way in both sittings is the verdict.
+Counted is slower alone, but where the two builds are one file's bytes, an A/A,
+either way (`counted`)."""
 
 from __future__ import annotations
 
@@ -133,15 +135,40 @@ def cells(raw: dict) -> dict[str, tuple[list[float], list[float]]]:
     return out
 
 
-def separated(raw: dict) -> tuple[dict[str, tuple[list[float], list[float]]], list[str], float]:
-    """The cells whose every tree rep is slower than every baseline rep, the
-    cells whose every one is faster, and how many cells reps exchangeable
-    inside the interleave would separate slower by chance."""
+SLOWER = "slower"
+FASTER = "faster"
+
+
+def separated(raw: dict) -> tuple[dict[str, str], float]:
+    """Each cell whose every tree rep is slower than every baseline rep, or
+    whose every one is faster, with which, and how many cells reps
+    exchangeable inside the interleave would separate one given way by
+    chance."""
     every = cells(raw)
-    slower = {k: v for k, v in every.items() if formatting.resolved_above(*v)}
-    faster = sorted(k for k, (t, b) in every.items() if formatting.resolved_above(b, t))
+    out = {}
+    for key, (tree, base) in every.items():
+        if formatting.resolved_above(tree, base):
+            out[key] = SLOWER
+        elif formatting.resolved_above(base, tree):
+            out[key] = FASTER
     expected = sum(chance(len(t), len(b)) for t, b in every.values())
-    return slower, faster, expected
+    return out, expected
+
+
+def is_a_a(raw: dict) -> bool:
+    """Whether the sitting timed one file's bytes under both labels, which
+    makes the labels arbitrary (`builds.identical`)."""
+    return bool(raw["builds"].get("identical"))
+
+
+def counted(raw: dict) -> dict[str, str]:
+    """The separated cells the reading counts: **slower alone, but in an A/A,
+    either way** (`roadmap-P47-placement.md`, "Slices", 4). The gate stops a
+    change on a slower cell alone; an A/A asks whether reps are exchangeable
+    inside an interleave, and a direction between two labels on one binary
+    means nothing, so either doubts it alike."""
+    every, _ = separated(raw)
+    return {k: d for k, d in every.items() if d == SLOWER or is_a_a(raw)}
 
 
 def _range(values: Sequence[float]) -> str:
@@ -149,28 +176,44 @@ def _range(values: Sequence[float]) -> str:
     return f"{lo:.3f}–{hi:.3f} ({len(values)})"
 
 
+def _keys(keys: Sequence[str]) -> str:
+    return (": " + ", ".join(f"`{k}`" for k in keys)) if keys else ""
+
+
 def separation_table(raw: dict, retake: dict | None = None) -> tuple[str, bool]:
     """The cells a two-build sitting separates, and with `retake`, a second
-    sitting of the same two builds, those separating in both: the verdict,
-    and whether any cell gave it."""
-    slower, faster, expected = separated(raw)
+    sitting of the same two builds, those separating the same way in both:
+    the verdict, and whether any cell gave it. Only a counted cell's
+    "twice" is read (`counted`), and the re-take must hold every one."""
     every = cells(raw)
+    split, expected = separated(raw)
+    count = counted(raw)
+    a_a = is_a_a(raw)
+    faster = sorted(k for k, d in split.items() if d == FASTER)
     rows = [
-        [key.split("/")[0], f"`{'/'.join(key.split('/')[1:])}`", _range(t), _range(b), f"1 in {round(1 / chance(len(t), len(b)))}"]
-        for key, (t, b) in sorted(slower.items())
+        [key.split("/")[0], f"`{'/'.join(key.split('/')[1:])}`", way, _range(every[key][0]),
+         _range(every[key][1]), f"1 in {round(1 / chance(len(every[key][0]), len(every[key][1])))}"]
+        for key, way in sorted(count.items())
     ]
     base = raw["builds"]["baseline"]["commit"]
-    lines = [
-        f"Tree `{raw['commit']}` against baseline `{base[:10]}`"
-        + (", one file's bytes" if raw["builds"].get("identical") else "")
-        + f": {len(every)} cells, **{len(slower)} separate slower**, "
-        f"{expected:.2f} expected by chance; {len(faster)} separate faster.",
-    ]
+    head = f"Tree `{raw['commit']}` against baseline `{base[:10]}`"
+    if a_a:
+        n_slower = len(count) - len(faster)
+        head += (
+            f", one file's bytes, an A/A: {len(every)} cells, **{len(count)} separate either way** "
+            f"({n_slower} slower, {len(faster)} faster), {2 * expected:.2f} expected by chance."
+        )
+    else:
+        head += (
+            f": {len(every)} cells, **{len(count)} separate slower**, "
+            f"{expected:.2f} expected by chance; {len(faster)} separate faster."
+        )
+    lines = [head]
     if rows:
         lines += [
             "",
             formatting.md_table(
-                ["Figure", "Reading", "tree, s (reps)", "baseline, s (reps)", "by chance"], rows
+                ["Figure", "Reading", "separates", "tree, s (reps)", "baseline, s (reps)", "by chance"], rows
             ),
         ]
     again: list[str] = []
@@ -180,21 +223,29 @@ def separation_table(raw: dict, retake: dict | None = None) -> tuple[str, bool]:
             or retake["builds"]["baseline"].get("sha256") != raw["builds"]["baseline"].get("sha256")
         ):
             raise ValueError("the re-take timed other builds than the sitting it re-takes")
-        retaken = separated(retake)
-        again = sorted(set(slower) & set(retaken[0]))
-        # The other direction, said and never the verdict: what an A/A
-        # sitting, whose two labels are arbitrary, reads beside it.
-        faster_again = sorted(set(faster) & set(retaken[1]))
-        lines += [
-            "",
-            f"Re-taken: **{len(again)} cell(s) separate twice**"
-            + (": " + ", ".join(f"`{k}`" for k in again) if again else "")
-            + f"; {len(faster_again)} separate faster twice"
-            + (": " + ", ".join(f"`{k}`" for k in faster_again) if faster_again else "")
-            + ".",
-        ]
-    elif slower:
-        figures = sorted({k.split("/")[0] for k in slower})
+        held = cells(retake)
+        if missing := sorted(k for k in count if k not in held):
+            figures = sorted({k.split("/")[0] for k in missing})
+            raise ValueError(
+                f"the re-take holds no reading of {', '.join(missing)}, which this sitting counts: "
+                f"re-take {', '.join(figures)}"
+            )
+        retaken, _ = separated(retake)
+        again = sorted(k for k, d in count.items() if retaken.get(k) == d)
+        verdict = f"Re-taken: **{len(again)} cell(s) separate the same way twice**{_keys(again)}"
+        if not a_a:
+            # The other direction, said and never the verdict, over the
+            # faster cells the re-take happens to hold: it re-takes the
+            # slower cells' figures alone.
+            reread = [k for k in faster if k in held]
+            faster_again = [k for k in reread if retaken.get(k) == FASTER]
+            verdict += (
+                f"; of {len(faster)} faster, the re-take holds {len(reread)}, "
+                f"{len(faster_again)} separating faster twice{_keys(faster_again)}"
+            )
+        lines += ["", verdict + "."]
+    elif count:
+        figures = sorted({k.split("/")[0] for k in count})
         lines += [
             "",
             "Re-take each once, interleaved again, then read both: `measure.py --alone "
@@ -204,7 +255,8 @@ def separation_table(raw: dict, retake: dict | None = None) -> tuple[str, bool]:
 
 
 def cmd_separation(run_dirs: Sequence[str]) -> int:
-    """`--separation <sitting> [<re-take>]`: 1 where a cell separates in both."""
+    """`--separation <sitting> [<re-take>]`: 1 where a counted cell separates
+    the same way in both."""
     raws = [json.loads((Path(d) / "raw.json").read_text()) for d in run_dirs]
     text, stops = separation_table(raws[0], raws[1] if len(raws) > 1 else None)
     print(text)

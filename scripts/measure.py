@@ -121,8 +121,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         nargs="+",
         metavar="RUN_DIR",
         help="one runs/measure-* directory taken with --baseline: name each cell whose every "
-        "tree rep is slower than every baseline rep; a second, its re-take, names those "
-        "separating in both, and exits 1 if any does",
+        "tree rep is slower than every baseline rep, or either way where the two builds are one "
+        "file's bytes (an A/A); a second, its re-take, names those separating the same way in "
+        "both, and exits 1 if any does",
     )
     parser.add_argument(
         "--koji-recipe",

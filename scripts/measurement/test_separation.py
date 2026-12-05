@@ -27,13 +27,13 @@ TREE_ARM = "unpinned+staged"
 BASE_ARM = "unpinned+staged+baseline"
 
 
-def _raw(tree: dict, base: dict, commit: str = "abc", sha: str = "t") -> dict:
+def _raw(tree: dict, base: dict, commit: str = "abc", sha: str = "t", identical: bool = False) -> dict:
     return {
         "commit": commit,
         "builds": {
-            "tree": {"sha256": sha},
+            "tree": {"sha256": "b" if identical else sha},
             "baseline": {"commit": BASE, "sha256": "b"},
-            "identical": False,
+            "identical": identical,
             "moved": {},
         },
         "arms": {
@@ -99,6 +99,38 @@ class TwoBuildSweep(unittest.TestCase):
         # A runner asking after its sweep asks the tree's build.
         self.assertEqual(session.arm.build, machine_state.TREE_BUILD)
 
+    def test_neither_arm_goes_first_more_often_over_a_sitting_at_an_odd_rep_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session = self._session(tmp)
+            first: list[tuple[str, str]] = []
+
+            def take(spec, rep):
+                if not first or first[-1][0] != f"{spec.input}/{rep}":
+                    first.append((f"{spec.input}/{rep}", session.arm.build))
+                session._last_killed = False
+                session._last_stdout = {}
+                session._last_instrument = {}
+                session._last_rss = None
+                return 1.0
+
+            session.take = take
+            legs = [runspec.RunSpec("pgdt", name, "parse", "warm", "") for name in ("a", "b", "c")]
+            floor = runspec.RunSpec("none", "control", "dd", "warm", "")
+            # Two figures' sweeps: the surplus alternates across them too.
+            session._sweep_one("f", [legs[0], floor, legs[1]], 3)
+            session._sweep_one("g", [legs[2]], 3)
+        by_leg: dict[str, list[str]] = {}
+        for at, build in first:
+            by_leg.setdefault(at.split("/")[0], []).append(build)
+        # Each leg alternates rep by rep, its surplus to one arm…
+        self.assertEqual(by_leg["a"], ["tree", "baseline", "tree"])
+        self.assertEqual(by_leg["b"], ["baseline", "tree", "baseline"])
+        self.assertEqual(by_leg["c"], ["tree", "baseline", "tree"])
+        # …and the floor, taken under one arm, moves no leg's turn.
+        self.assertEqual(by_leg["control"], ["tree"] * 3)
+        shipped = [b for leg in ("a", "b", "c") for b in by_leg[leg]]
+        self.assertLessEqual(abs(shipped.count("tree") - shipped.count("baseline")), 1)
+
     def test_a_shipped_leg_runs_the_build_its_arm_names_and_nothing_else_moves(self):
         with tempfile.TemporaryDirectory() as tmp:
             session = self._session(tmp)
@@ -161,15 +193,38 @@ class Separation(unittest.TestCase):
             {"f/pgdt/a/p/warm": [1.0, 1.1, 1.2], "f/pgdt/b/p/warm": [1.0, 1.1, 1.2],
              "f/pgdt/c/p/warm": [1.0, 1.1, 1.2], "f/pgdt/d/p/warm": [1.0, 1.1, 1.2]},
         )
-        slower, faster, expected = separation.separated(raw)
+        split, expected = separation.separated(raw)
         # Meeting at one value is no separation, as `resolved_above` reads it.
-        self.assertEqual(sorted(slower), ["f/pgdt/a/p/warm"])
-        self.assertEqual(faster, ["f/pgdt/c/p/warm"])
+        self.assertEqual(split, {"f/pgdt/a/p/warm": "slower", "f/pgdt/c/p/warm": "faster"})
         self.assertAlmostEqual(expected, 4 / 20)
         text, stops = separation.separation_table(raw)
         self.assertFalse(stops)
         self.assertIn("**1 separate slower**, 0.20 expected by chance; 1 separate faster", text)
-        self.assertIn(f"--baseline {BASE[:10]} --figure f", text)
+        self.assertIn(f"--baseline {BASE[:10]} --figure f`", text)
+
+    def test_an_a_a_counts_either_way_and_re_takes_every_figure_it_counts(self):
+        raw = _raw(
+            {"f/pgdt/a/p/warm": [2.0], "g/pgdt/b/p/warm": [1.0], "h/pgdt/c/p/warm": [1.0]},
+            {"f/pgdt/a/p/warm": [1.0], "g/pgdt/b/p/warm": [2.0], "h/pgdt/c/p/warm": [1.0]},
+            identical=True,
+        )
+        self.assertEqual(separation.counted(raw), {"f/pgdt/a/p/warm": "slower", "g/pgdt/b/p/warm": "faster"})
+        text, stops = separation.separation_table(raw)
+        self.assertFalse(stops)
+        self.assertIn("an A/A: 3 cells, **2 separate either way** (1 slower, 1 faster), 3.00 expected", text)
+        self.assertIn("--figure f,g`", text)
+        # A cell separating the other way in the re-take is not "twice".
+        again = _raw(
+            {"f/pgdt/a/p/warm": [1.0], "g/pgdt/b/p/warm": [1.0]},
+            {"f/pgdt/a/p/warm": [2.0], "g/pgdt/b/p/warm": [2.0]},
+            identical=True,
+        )
+        text, stops = separation.separation_table(raw, again)
+        self.assertTrue(stops)
+        self.assertIn("**1 cell(s) separate the same way twice**: `g/pgdt/b/p/warm`.", text)
+        # Every counted cell's figure must be re-taken.
+        with self.assertRaisesRegex(ValueError, "re-take g"):
+            separation.separation_table(raw, _raw({"f/pgdt/a/p/warm": [2.0]}, {"f/pgdt/a/p/warm": [1.0]}, identical=True))
 
     def test_a_cell_stops_only_when_it_separates_in_the_re_take_too(self):
         first = _raw({"f/pgdt/a/p/warm": [2.0], "g/pgdt/b/p/warm": [2.0]},
@@ -178,11 +233,17 @@ class Separation(unittest.TestCase):
                      {"f/pgdt/a/p/warm": [1.0], "g/pgdt/b/p/warm": [2.0]})
         text, stops = separation.separation_table(first, again)
         self.assertTrue(stops)
-        self.assertIn("**1 cell(s) separate twice**: `f/pgdt/a/p/warm`; 0 separate faster twice", text)
+        self.assertIn(
+            "**1 cell(s) separate the same way twice**: `f/pgdt/a/p/warm`; of 0 faster, the re-take holds 0", text
+        )
         # The other way round is said beside it and stops nothing.
         text, stops = separation.separation_table(again, again)
         self.assertTrue(stops)
-        self.assertIn("1 separate faster twice: `g/pgdt/b/p/warm`", text)
+        self.assertIn("of 1 faster, the re-take holds 1, 1 separating faster twice: `g/pgdt/b/p/warm`", text)
+        faster_only = _raw({"g/pgdt/b/p/warm": [1.0]}, {"g/pgdt/b/p/warm": [2.0]})
+        text, stops = separation.separation_table(faster_only, _raw({}, {}))
+        self.assertFalse(stops)
+        self.assertIn("of 1 faster, the re-take holds 0, 0 separating faster twice.", text)
         with self.assertRaises(ValueError):
             separation.separation_table(first, _raw({}, {}, sha="other"))
 

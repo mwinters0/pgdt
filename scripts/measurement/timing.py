@@ -208,6 +208,10 @@ class Session:
         #: The first is the one `readings` and every table carry.
         self.arms = cfg.arms
         self.arm = self.arms[0]
+        #: How many legs taken under several arms at an odd rep count the
+        #: sitting has swept, whose parity says which arm the next one's
+        #: surplus rep goes first to (`_arm_offset`).
+        self._odd_legs = 0
         #: Every arm's readings under the same keys as `readings`, kept only
         #: where there is more than one arm (`raw.json`'s `arms`).
         self.arm_readings: dict[str, dict[str, list[float]]] = {}
@@ -877,13 +881,40 @@ class Session:
             self.stage(figure, gi)
             self._sweep_one(figure, part, reps)
 
+    @staticmethod
+    def _takes(spec: RunSpec, arm: machine_state.Arm) -> bool:
+        """Whether `spec` is taken under `arm`: a floor or another build is
+        one program under either build, so the baseline does not take it
+        again (`Arm`)."""
+        return arm.build == machine_state.TREE_BUILD or spec.binary in gating.SHIPPED_BINARIES
+
+    def _arm_order(self, turn: int) -> tuple[machine_state.Arm, ...]:
+        """The arms in the order a leg takes them at `turn`: the recorded one
+        first at an even turn, last at an odd one."""
+        return self.arms if turn % 2 == 0 else tuple(reversed(self.arms))
+
+    def _arm_offset(self, spec: RunSpec, reps: int) -> int:
+        """Where a leg's turns start, so **neither arm goes first more often
+        over a sitting**. A leg's arm going first alternates rep by rep, which
+        at an odd rep count leaves one arm first once more; each such leg
+        taken under several arms hands that rep to the other arm than the
+        sitting's last one did, so the surplus alternates leg by leg."""
+        if sum(self._takes(spec, a) for a in self.arms) < 2 or reps % 2 == 0:
+            return 0
+        offset = self._odd_legs % 2
+        self._odd_legs += 1
+        return offset
+
     def _sweep_one(self, figure: str, specs: Sequence[RunSpec], reps: int) -> None:
         """One interleaved sweep: every rep runs every spec in turn, and the
-        second half of the reps runs them in the opposite order.
+        second half of the reps runs them in the opposite order; each spec
+        under every arm in turn, which goes first alternating rep by rep
+        (`_arm_offset`).
 
-        Both halves matter. Interleaving keeps a session's slow upward drift
+        All three matter. Interleaving keeps a session's slow upward drift
         off whichever file went first; reversing keeps the pair's own warming
-        off whichever binary went first."""
+        off whichever binary went first; alternating keeps it off whichever
+        arm went first."""
         keys = [s.key(figure) for s in specs]
         for k in keys:
             self.readings.setdefault(k, [])
@@ -893,15 +924,11 @@ class Session:
         for spec in specs:
             if spec.binary != "none":
                 self.ran_in(figure, self.cfg.image)
+        offsets = {id(spec): self._arm_offset(spec, reps) for spec in specs}
         for rep in range(reps):
             order = list(specs) if rep < (reps + 1) // 2 else list(reversed(specs))
-            # Each leg under every arm in turn, the arm going first alternating
-            # rep by rep, so neither arm is always the warmer one.
-            arms = self.arms if rep % 2 == 0 else tuple(reversed(self.arms))
-            for spec, arm in ((spec, arm) for spec in order for arm in arms):
-                if arm.build != machine_state.TREE_BUILD and spec.binary not in gating.SHIPPED_BINARIES:
-                    # A floor or another build is one program under either
-                    # build, so the baseline does not take it again (`Arm`).
+            for spec, arm in ((spec, arm) for spec in order for arm in self._arm_order(rep + offsets[id(spec)])):
+                if not self._takes(spec, arm):
                     continue
                 self.arm = arm
                 seconds = self.take(spec, rep)

@@ -9,18 +9,18 @@ What `47.3`'s gate and the A/A sitting inherit from the harness
 ## What landed, and what is left
 
 The harness times a figure as a baseline commit's build and the tree's,
-interleaved, and says which cells separate. Before the A/A is taken, the
-reader and the interleave change as the spec's slice 4 states: an A/A, its two
-builds one file's bytes, counted both ways, and each figure holding a cell it
-counts re-taken, and neither arm first more often at an odd rep count. Today
-`--separation` counts slower alone, prints the re-take for slower cells'
-figures alone, so its "faster twice" sees only figures re-taken for another
-cell, and the arm going first alternates by rep, the tree first once more at
-three or five reps (`Session` in `timing.py`). The A/A sitting, the row's proof, is
-not taken: it is a reading, and a reading is taken from a commit, never from a
-tree carrying its own apparatus uncommitted. It is the round's after those
-changes, from the commit landing them, with the tree clean so `HEAD` is both
-builds' source:
+interleaved, and says which cells separate, reading an A/A as the spec's slice 4
+states: a sitting whose two builds are one file's bytes (`builds.identical`)
+counts a cell separating either way, prints the re-take for every figure holding
+a counted cell, and reads "twice" as the same way twice
+(`separation.counted`, `separation_table`). The interleave puts neither arm
+first more often over a sitting: a leg's first arm alternates rep by rep, and
+at an odd rep count each leg taken under several arms starts on the other arm
+than the sitting's last such leg did (`Session._arm_offset` in `timing.py`), so
+each cell's surplus rep alternates leg by leg. The A/A sitting, the row's proof,
+is not taken: it is a reading, and a reading is taken from a commit, never from
+a tree carrying its own apparatus uncommitted. It is the next round's, from the
+commit landing this one, with the tree clean so `HEAD` is both builds' source:
 
 ```sh
 cd scripts && uv run measure.py --alone --baseline HEAD --figure scan-throughput-cold,scan-throughput-warm,scan-throughput-nvme,chunk-size,parallel-scan-throughput,dynamic-filter-join,dynamic-filter-topk,projection-widths,predicate-terms,statistics-pruning,nested-end-to-end
@@ -28,7 +28,8 @@ cd scripts && uv run measure.py --separation <that sitting's runs/measure-* dir>
 ```
 
 then the figures `--separation` names re-taken with the command it prints, and
-`--separation <sitting> <re-take>`, which says whether any cell separates twice.
+`--separation <sitting> <re-take>`, which says whether any cell separates the
+same way twice, refusing a re-take missing a cell the sitting counts.
 `47.2`'s two sittings of those figures took about 1.9 hours on one build, so
 the A/A is about twice that: detached, per `CLAUDE.md`, "Long-running
 processes". The row is ticked as the spec's slice 4 says: no cell separating
@@ -66,15 +67,21 @@ built, so the A/A's baseline build is incremental.
   are one source. For the gate, the fix's rows have their own tests.
 - **A baseline leg killed by the OOM killer runs no gate twin.** The twin is
   the tree's `system` build, which says nothing about the baseline's.
-- **`--separation` prints the cells separating faster too, never as the
-  verdict.** Both directions are printed for the sitting and, given a re-take,
-  for both sittings, because an A/A's two labels are arbitrary. Its exit status
-  is 1 only where a cell separates slower in both sittings.
+- **The gate counts slower cells alone; `--separation` prints the faster
+  ones beside them, never as the verdict**, and given a re-take says how many
+  of them it holds, since the printed re-take names the slower cells' figures
+  alone. Its exit status is 1 only where a counted cell separates the same way
+  in both sittings. An A/A is told apart by `builds.identical` alone, so the
+  gate's sitting, its builds differing, can never be read as one.
 - **What chance alone separates is printed**, summed over the sitting's cells
   at their own rep counts, so a count of separated cells is read against it.
 
 ## Negative results
 
+- **No cell is balanced at an odd rep count, only the sitting.** One arm of a
+  leg taken three or five times goes first once more whatever the order; the
+  offset makes which arm that is alternate across legs, so an order effect
+  cannot sit on one label sitting-wide, but a single cell still carries it.
 - **`--count-pair`'s checkout and image refusal moved into
   `builds/checkout.py`**, so the two comparisons of another commit's build
   share one checkout and one refusal. `count_pair_image_refusal` is

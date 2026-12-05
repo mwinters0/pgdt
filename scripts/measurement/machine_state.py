@@ -80,7 +80,7 @@ class Arm:
     `--drift` across two and, for a baseline's, `--separation`. **A
     baseline arm takes only the legs running the shipped binary**
     (`gating.SHIPPED_BINARIES`): a floor or another build is the same program
-    under either, so it is taken once (`Session._sweep_one`)."""
+    under either, so it is taken once (`Session._takes`)."""
 
     pinned: bool = False
     staged: bool = True
