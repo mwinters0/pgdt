@@ -90,7 +90,8 @@ commits the same way, as the account their pairs must sum to.
 Every reader scans a chunk on the thread that read it
 ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md)).
 Its first two slices are evidence; the numbers after `47.2` are allocation
-order, the rows running `47.4`, `47.5` to `47.10`, then `47.3`.
+order, the rows running `47.4`, `47.5`, `47.6`, `47.11`, `47.7` to `47.10`,
+`47.12` at any point before `47.3`, then `47.3`.
 
 - [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
 - [x] **47.2** The readings, no code: the six the spec lists, the gate's baseline last, two `--alone` sittings holding every figure the gate names ([notes](roadmap-P47.2-readings-notes.md))
@@ -100,8 +101,10 @@ order, the rows running `47.4`, `47.5` to `47.10`, then `47.3`.
 - [x] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining ([notes](roadmap-P47.6-sync-read-notes.md))
 - [ ] **47.7** The `COPY` piece on its kept thread, landing the `D<k>` "one thread reads and scans a chunk"
 - [ ] **47.8** The `INSERT` run piece on its kept thread
-- [ ] **47.9** The serial loop on its kept thread, its scan cut into jobs at each await
+- [ ] **47.9** The serial loop on its kept thread, its scan cut into jobs at each await, its placement run reading a plain file and a cold gzip
 - [ ] **47.10** A replay's sub-stream on its kept thread, under either runtime
+- [ ] **47.11** The local gzip first pass's synchronous read, its open-end read beside the exact one, the frontier's job on the caller's thread
+- [ ] **47.12** `gzip-first-pass`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion
 
 ## Not started
 
@@ -132,18 +135,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A local gzip first pass declines the synchronous read until it hands
-  over** (`47.6`, unattended; [`../design/decisions.md`](../design/decisions.md),
-  "D280"). The spec says "the local compressed sources" give one. The pass is
-  a local compressed source, but its extent is open and its frontier runs on
-  a kept thread of its own (D126). So a cold gzip scan's one reader, the
-  serial loop that `47.9` puts on its kept thread, still gets each chunk from
-  the frontier's thread: one crossing per chunk that the fix leaves. Made so
-  because giving it means running the frontier's jobs on whichever blocking
-  thread calls, replacing D126's own thread and turning the pass's async
-  `turn` wait into a blocking one. That reworks a tested core path, which an
-  unattended round does not do on a judgement call. Reconsidering gives the
-  pass a synchronous read whose body is `run_pulled`'s job, amends D126 to
-  "the frontier runs on its reader's thread", and decides whether `47.9`
-  carries that or it earns a row of its own.

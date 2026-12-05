@@ -110,6 +110,19 @@ grilling off `47.2`").
   thread, crossing as before. Rejected: a synchronous read on every source,
   a fetched one blocking its kept thread on the network and its race
   against cancellation for no placement gain.
+- **A local gzip first pass gives one too**, its extent open: the read
+  carries a synchronous `read_at_most` beside its exact read, and its body
+  is the frontier's job, run on the caller's thread until the hand-over and
+  the indexed source's after it, so a reader holds one read for its life.
+  Its async read is that body on D126's kept thread, which serves async
+  callers alone. Why: a cold gzip scan's serial loop is every `.gz` dump's
+  first scan, and its scan a large share of a parallel pass's wall
+  (`gzip-first-pass`'s floor column); with tasks run ahead the frontier
+  copies their plaintext into the read's buffer, so the buffer is written
+  where the frontier runs. Rejected: declining, a crossing on the one
+  reader of the one open-extent local source; the frontier on whichever
+  thread calls, D126 replaced where its reason still holds for an async
+  caller ([`../status/history/2026-12-05.md`](../status/history/2026-12-05.md)).
 
 ## Where it lives
 
@@ -158,7 +171,9 @@ thread or into the caller's buffer changes it there, never bridges it in `pgdt-i
 ## The gate
 
 A full `parallel-scan-throughput` sitting, `scan-throughput-*` and
-`chunk-size`, and, the replay being in scope (reading 5), **every figure
+`chunk-size`, **`gzip-first-pass`**, the one figure timing a cold gzip scan,
+whose serial loop and frontier the fix moves (D126's reopening), and, the
+replay being in scope (reading 5), **every figure
 timing a query's replay under either runtime**: `dynamic-filter-join` and
 `dynamic-filter-topk` under `sql`, `projection-widths`, `predicate-terms`,
 `statistics-pruning` and `nested-end-to-end` under `pgdt query`. Both commands
@@ -233,8 +248,17 @@ between two builds decays unless something expires it").
    [`threading.md`](threading.md)'s (a) then cites.
 8. **The `INSERT` run piece on its kept thread**.
 9. **The serial loop on its kept thread**, its scan cut into jobs at each
-   await.
+   await, its `--placement-recipe` run reading a plain file and a cold gzip.
 10. **A replay's sub-stream on its kept thread**, under either runtime.
+11. **The local gzip first pass's synchronous read**, its open-end read
+    beside the exact one, the frontier's job on the caller's thread,
+    admitted after spec time ("The fix"). A source row, proved by a test
+    alone: the frontier's job runs on the calling thread, and the read
+    delegates to the indexed source's after the hand-over; `9`'s run is
+    where a cold gzip shows one thread.
+12. **`gzip-first-pass`'s A/A**, the figure alone under `--baseline HEAD`,
+    read by slice 4's criterion: it joined the gate after `4`'s A/A, and
+    has never been timed as two builds. Admitted after spec time.
 
 **Each reader row proves "one thread" twice**: a test pinning that its jobs run
 on its kept thread, and its notes citing a `--placement-recipe` run of its
@@ -243,7 +267,10 @@ scanned by one thread, a fetched source's excepted — the test so no later
 change undoes it, the run because a real pass is where the scheduler, parks
 and re-reads act. An attribution, never a figure.
 
-The rows run `47.4`, then `47.5` to `47.10` in order, then `47.3`, the one
-row the fix cannot change, numbered first so `KD207` names it. The rows are
+The rows run `47.4`, `47.5`, `47.6`, `47.11`, then `47.7` to `47.10` in
+order, `47.12` at any point before `47.3`, then `47.3`, the one row the fix
+cannot change, numbered first so `KD207` names it. `47.11` runs ahead of
+`47.7`, so the `D<k>` that row lands covers every local source from the
+start. The rows are
 sized by their review: lifting a tested core path and adding a trait method
 are two confidences, as are two pieces in two crates.
