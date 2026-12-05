@@ -16,10 +16,10 @@ the wording.
 
 ## What the reader rows inherit
 
-- **`Kept` is `pub(crate)`.** Nothing above `pgdt-io` names it yet, so no
-  export was added; the first row using it from `pgdt-mapping`, `pgdt-dump` or
-  `pgdt-query` exports it through `pgdt_io::internal`, the crate's word for
-  what a crate above reaches past its API.
+- **`Kept` is `pub(crate)`.** A reader in a crate above holds it through
+  `ReaderThread`, exported through `pgdt_io::internal`, the crate's word for
+  what a crate above reaches past its API
+  ([notes](roadmap-P47.7-copy-piece-notes.md)).
 - **A job is an owned `'static` closure answered through `run`**, so a job
   borrows nothing of its reader: state a reader carries from job to job moves
   into each job and back out with its answer, or is shared. That is the shape

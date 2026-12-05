@@ -99,7 +99,7 @@ order, the rows running `47.4`, `47.5`, `47.6`, `47.11`, `47.7` to `47.10`,
 - [x] **47.4** Two builds in one sitting: a gate figure timed as a baseline commit's build and the tree's, interleaved, saying which cells separate, a standing rule of "The apparatus" (`--baseline`, `--separation`); its A/A sitting separates no cell, so none separates the same way twice ([notes](roadmap-P47.4-two-builds-notes.md))
 - [x] **47.5** The kept thread lifted into `pgdt-io`, the gzip frontier on it, its behaviour unchanged ([notes](roadmap-P47.5-kept-thread-notes.md))
 - [x] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining ([notes](roadmap-P47.6-sync-read-notes.md))
-- [ ] **47.7** The `COPY` piece on its kept thread, landing the `D<k>` "one thread reads and scans a chunk"
+- [x] **47.7** The `COPY` piece on its kept thread, landing D281, "one thread reads and scans a chunk" ([notes](roadmap-P47.7-copy-piece-notes.md))
 - [ ] **47.8** The `INSERT` run piece on its kept thread
 - [ ] **47.9** The serial loop on its kept thread, its scan cut into jobs at each await, its placement run reading a plain file and a cold gzip
 - [ ] **47.10** A replay's sub-stream on its kept thread, under either runtime

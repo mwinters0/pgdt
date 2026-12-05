@@ -44,25 +44,32 @@ rewrite of the one it changes, written as what is.
   ([`decisions.md`](decisions.md), "D201", "D202"); a query's replay takes one.
   A reader parked above the width holds no read and runs nothing
   ([`decisions.md`](decisions.md), "D162", "D163").
-- **One place keeps a thread on purpose**: a local gzip first pass runs its
+- **Two places keep a thread on purpose**: a local gzip first pass runs its
   frontier for an async read on one kept `spawn_blocking` so its decode state
   stays on one core ([`decisions.md`](decisions.md), "D126"), and for a
   synchronous one on the caller's thread ([`decisions.md`](decisions.md),
   "D280"), its speculative decodes on the pool beside it
-  ([`decisions.md`](decisions.md), "D117").
+  ([`decisions.md`](decisions.md), "D117"); and a mapping pass's `COPY` piece
+  reads and scans each chunk on one kept for the piece's life
+  ([`decisions.md`](decisions.md), "D281").
 
 ## The life of one chunk
 
-A chunk is a pooled buffer, read by one thread and scanned by another, and on
-every reader **the thread that writes it and the thread that scans it are
-chosen independently**. The shapes that takes:
+A chunk is a pooled buffer. On every reader but a `COPY` piece **the thread
+that writes it and the thread that scans it are chosen independently**, one
+reading and another scanning. The shapes that takes:
 
 - **The serial loop**: the read on a blocking thread, the draw and the scan on
   the runtime thread.
-- **A mapping pass's piece**, a `COPY` block's or an `INSERT` run's: the read
-  on a blocking thread, the draw on the runtime thread, which also reads the
-  chunk's head while its carry holds a line, and the scan on a second blocking
-  thread. Three threads, where the serial loop has two.
+- **A mapping pass's `INSERT` run piece**: the read on a blocking thread, the
+  draw on the runtime thread, which also reads the chunk's head while its
+  carry holds a line, and the scan on a second blocking thread. Three
+  threads, where the serial loop has two.
+- **A mapping pass's `COPY` piece**: the read, the measure of what its draw
+  will charge and the scan on the thread the piece keeps, the draw's waits
+  alone on the runtime thread, and what a wait dropped read again on the
+  kept thread ([`decisions.md`](decisions.md), "D281"). A source declining
+  the synchronous read is read on the runtime thread, and the rest kept.
 - **A compressed source** decodes on the thread its read runs on, or copies out
   of a retained block another thread decoded ([`decisions.md`](decisions.md),
   "D15"); the chunk then goes where its caller's path sends it.
@@ -195,21 +202,19 @@ threads.** It is the hypothesis the open checks below test.
 
 ## Controlling placement
 
-- **(a) One thread reads and scans a chunk.** P47's direction, settled in
-  its grilling and not yet a `D<k>`; how each reader and the trait take it is
-  P47's spec's ([`roadmap-P47-placement.md`](roadmap-P47-placement.md), "The
-  fix"). It is the shape the gzip frontier already takes
+- **(a) One thread reads and scans a chunk** ([`decisions.md`](decisions.md),
+  "D281"): a reader keeps one blocking thread for its life, every synchronous
+  stretch of its work a job on it and every await on the runtime between
+  jobs. It is the shape the gzip frontier already takes
   ([`decisions.md`](decisions.md), "D126") and D52's fused worker carried
-  down to the thread: a piece's blocking task runs the positioned read itself
-  and scans what it read, and the serial loop's read and scan share one
-  blocking task likewise, its runtime thread left to poll. It is
-  topology-agnostic, removing the crossing on any machine and costing
-  nothing where there is one L3. The blocking thread reads through the
-  trait's optional synchronous read, the body the local sources' async reads
-  run on a blocking thread, a gzip first pass's included, which a fetched
-  source declines, keeping the async path ([`decisions.md`](decisions.md),
-  "D280").
-  The draw stays between the read and the scan (above).
+  down to the thread. It is topology-agnostic, removing the crossing on any
+  machine and costing nothing where there is one L3. The kept thread reads
+  through the trait's optional synchronous read, the body the local sources'
+  async reads run on a blocking thread, a gzip first pass's included, which a
+  fetched source declines, keeping the async path
+  ([`decisions.md`](decisions.md), "D280"). The draw stays between the read
+  and the scan (above). How each other reader takes it is P47's spec's
+  ([`roadmap-P47-placement.md`](roadmap-P47-placement.md), "The fix").
 - **(b) Affinity from topology discovery.** `sched_setaffinity` over the CPUs
   `/sys/devices/system/cpu/cpu*/cache/index3/shared_cpu_list` groups, or
   `hwlocality`'s view of them. An experiment's arm only: placement is

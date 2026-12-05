@@ -1,0 +1,90 @@
+//! A reader's own thread and the read its source makes there: what a reader
+//! reading a chunk and scanning it on one thread holds for its life
+//! (`docs/design/decisions.md`, "D281").
+
+use std::sync::Arc;
+
+use bytes::Bytes;
+use pgdt_core::Result;
+
+use super::Kept;
+use crate::source::{BlockingRead, ByteRangeSource};
+
+/// **A reader's kept thread, and its source's read made there**, asked once
+/// as the reader starts ([`ByteRangeSource::blocking_read`]): every job it is
+/// handed runs in order on one blocking thread, a read among them where its
+/// source gives one, so a chunk is written and scanned by the same thread.
+///
+/// **A source declining** — a fetched one, its bytes arriving on the
+/// runtime — is read there, and what a job does with the bytes runs on the
+/// kept thread: the crossing is the one a fetched source keeps
+/// (`docs/design/decisions.md`, "D280").
+pub struct ReaderThread<'a> {
+    source: &'a dyn ByteRangeSource,
+    read: Option<Arc<dyn BlockingRead>>,
+    kept: Kept,
+}
+
+impl<'a> ReaderThread<'a> {
+    /// `source`'s reader's thread, `whose` naming it in a panicking job's
+    /// error, as "a job on `whose` thread panicked"; none is started until
+    /// its first job, on the runtime that job is sent from.
+    pub fn new(source: &'a dyn ByteRangeSource, whose: &'static str) -> Self {
+        Self { source, read: source.blocking_read(), kept: Kept::new(whose) }
+    }
+
+    /// A reader keeping no read on a thread: every read it makes is
+    /// `source`'s on the runtime, as a reader with no thread of its own reads.
+    pub fn declined(source: &'a dyn ByteRangeSource) -> Self {
+        Self { source, read: None, kept: Kept::new("a reader's") }
+    }
+
+    /// The source it reads.
+    pub fn source(&self) -> &'a dyn ByteRangeSource {
+        self.source
+    }
+
+    /// `work`'s answer, run on the kept thread after every job before it,
+    /// a panic in it an [`pgdt_core::Error::Join`] that leaves the thread
+    /// kept.
+    pub async fn run<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T> {
+        self.kept.run(work).await
+    }
+
+    /// **`then` of the `len` bytes at `offset`, both run on the kept thread**
+    /// where the source gives a read there, and `then` alone where it
+    /// declines, its bytes read on the runtime first: a reader's read and
+    /// whatever it does with the chunk before it awaits again, one job.
+    pub async fn read_then<T: Send + 'static>(
+        &self,
+        offset: u64,
+        len: usize,
+        then: impl FnOnce(Bytes) -> T + Send + 'static,
+    ) -> Result<T> {
+        match &self.read {
+            Some(read) => {
+                let read = Arc::clone(read);
+                self.kept.run(move || read.read_range(offset, len).map(then)).await?
+            }
+            None => {
+                let bytes = self.source.read_range(offset, len).await?;
+                self.kept.run(move || then(bytes)).await
+            }
+        }
+    }
+
+    /// The `len` bytes at `offset`, read on the kept thread where the source
+    /// gives a read there and on the runtime where it declines.
+    pub async fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
+        match &self.read {
+            Some(read) => {
+                let read = Arc::clone(read);
+                self.kept.run(move || read.read_range(offset, len)).await?
+            }
+            None => self.source.read_range(offset, len).await,
+        }
+    }
+}

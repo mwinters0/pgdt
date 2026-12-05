@@ -25,13 +25,13 @@ use std::time::Instant;
 
 use pgdt_core::{Error, Result};
 use pgdt_dump::internal::{
-    BlockEndings, ChunkCarry, Drawing, PieceEntry, PieceScan, draw_absorbing, folding, merge,
+    BlockEndings, ChunkCarry, Drawing, PieceEntry, PieceScan, draw_absorbed, folding, merge,
     scan_read,
 };
 use pgdt_dump::{CopyEnd, ScanOptions, ScannedLine};
 use pgdt_io::{
     ByteRangeSource, PartitionRead, Partitioning, WaitPolicy,
-    internal::{cut, worker_count},
+    internal::{ReaderThread, cut, worker_count},
 };
 use pgdt_model::internal::{Recorder, RowObserver};
 
@@ -459,8 +459,8 @@ async fn run_region(
         let pieces_cut = ranges.len();
         let mut scans: Vec<PieceScan> = Vec::with_capacity(ranges.len());
         // One future per piece, each a read followed by the parse of what it
-        // read, on the blocking pool: the fused worker
-        // (`docs/design/decisions.md`, "D52").
+        // read, on a blocking thread the piece keeps: the fused worker
+        // (`docs/design/decisions.md`, "D52", "D281").
         let mut dispatched: futures::stream::FuturesOrdered<_> = ranges
             .into_iter()
             .enumerate()
@@ -614,33 +614,43 @@ async fn scan_partition(
         PartitionRead::Chunked => (chunk as u64).max(1),
     };
 
+    // One thread for the piece's life, which reads each chunk and scans it,
+    // the draw between them awaited here (`docs/design/decisions.md`, "D281").
+    let thread = ReaderThread::new(source, "a `COPY` piece's reader");
     while at < size {
         let end = (at + want).min(size);
         let len = usize::try_from(end - at).unwrap_or(usize::MAX);
-        let mut bytes = source.read_range(at, len).await?;
-        // The line the read ends or grows held to the bound before anything
-        // is drawn for it, as the serial loop holds it.
-        if carry.passes_bound(&bytes, bound) {
-            let offset = at - carry.carried() as u64;
-            return Err(Error::LineTooLong { offset, table: None, bound });
-        }
-        // Drawn in this half, which can wait: the blocking half absorbs it.
         let eof = end >= size;
+        // The read, the line it ends or grows held to the bound before
+        // anything is drawn for it, as the serial loop holds it, and what the
+        // draw will charge, one job: the carry and the recorder go with it.
+        let (mut bytes, absorbing, held, folds) = thread
+            .read_then(at, len, move |bytes| {
+                if carry.passes_bound(&bytes, bound) {
+                    let offset = at - carry.carried() as u64;
+                    return Err(Error::LineTooLong { offset, table: None, bound });
+                }
+                let absorbing = carry.absorbing(at, &bytes, eof, folding(&mut recorder).as_deref());
+                Ok((bytes, absorbing, carry, recorder))
+            })
+            .await??;
+        (carry, recorder) = (held, folds);
+        // Drawn here, which can wait: what it drops is read again on the
+        // piece's thread, and the scan absorbs it.
         let drawing = Drawing::held(&mut holder).parking();
-        let fold = folding(&mut recorder);
         // A `COPY` block's rows: no run's row excess to draw.
-        draw_absorbing(&mut carry, drawing, source, at, &mut bytes, eof, fold, None).await?;
-        // The recorder and the carry go to the blocking pool with the bytes
+        draw_absorbed(&mut carry, drawing, &thread, at, &mut bytes, absorbing, None).await?;
+        // The recorder and the carry go to the piece's thread with the bytes
         // and come back with the scan, one read of the piece at a time.
-        let (scanned, returned, carried) = tokio::task::spawn_blocking(move || {
-            #[cfg(feature = "introspect")]
-            let _scanning =
-                pgdt_core::internal::scanning(&bytes, pgdt_core::internal::Reader::Rows, at);
-            let scanned = scan_read(&mut carry, &bytes, at, eof, entry, limit, &mut recorder);
-            (scanned, recorder, carry)
-        })
-        .await
-        .map_err(Error::join)?;
+        let (scanned, returned, carried) = thread
+            .run(move || {
+                #[cfg(feature = "introspect")]
+                let _scanning =
+                    pgdt_core::internal::scanning(&bytes, pgdt_core::internal::Reader::Rows, at);
+                let scanned = scan_read(&mut carry, &bytes, at, eof, entry, limit, &mut recorder);
+                (scanned, recorder, carry)
+            })
+            .await?;
         (recorder, carry) = (returned, carried);
         let scanned = scanned?;
         out.extend(scanned.scans);

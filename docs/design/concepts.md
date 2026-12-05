@@ -88,8 +88,9 @@ cut
   it, carrying where the allowance came from beside the `Parallelism` that never
   does (D64), and carving the ledger a run's held lines draw from (D157) and the
   readers its lines and statistics past the room park (D163); the one blocking
-  thread a reader keeps its jobs on across reads, a local gzip first pass's
-  frontier its first (D126), here as the lowest crate every reader shares; the
+  thread a reader keeps its jobs on across reads, and the read its source
+  makes there (D281), a local gzip first pass's frontier its first (D126),
+  here as the lowest crate every reader shares; the
   partition advice and the cut read a worker's cost, and nothing in sizing reads
   them.
 - **pgdt-core** — `amount.rs`: a byte amount as a user writes and reads one,

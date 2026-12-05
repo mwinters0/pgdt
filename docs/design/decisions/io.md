@@ -230,6 +230,17 @@ reader's crossing. Code: `ByteRangeSource::blocking_read`. Evidence:
 `a_blocking_read_answers_what_the_async_read_answers_on_either_arm`,
 `a_local_pass_reads_on_the_calling_thread_until_it_hands_over`.
 
+### D281 One thread reads and scans a chunk: a reader's synchronous stretches are jobs on a thread it keeps
+A reader holds a `ReaderThread` for its life, every synchronous stretch of its work a job on it: the read, through the
+source's synchronous read (D280); the line's bound and what its draw will charge (`ChunkCarry::absorbing`); the scan.
+The draw's wait, park or give-up is awaited on the runtime between jobs (D157, D158, D163), and what it drops is read
+again on the thread. A source declining the read is read on the runtime, its bytes handed to the thread. Why: a chunk
+written in one cache domain and scanned in another pays the crossing in its line search (`KD207`), and one thread
+places it on any topology, costing nothing under one L3, with the draw unchanged. Rejected: a job a chunk on any
+blocking thread with a synchronous try-admission, a second admission path beside D157's order; affinity or a scheduler
+knob (D1, D12); a pool per domain. Reopens: P47's gate reading a cell slower. Code: `pgdt-io`'s `kept/reader.rs`;
+`scan_partition`, a `COPY` piece. Evidence: `a_piece_reads_and_scans_every_chunk_on_one_thread`.
+
 ### D7 `partitions()` says where and at what cost, never whether
 The same file is worth cutting for extraction and not for discovery, so the caller decides. Past a region of open
 extent, which it never cuts, the scheduler's only refusal is a memory floor against the file's remainder, erring serial

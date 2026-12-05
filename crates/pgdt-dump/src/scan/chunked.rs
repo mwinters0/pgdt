@@ -26,7 +26,8 @@ use pgdt_core::internal::delimiters;
 use pgdt_core::{Error, Holding, LINE_BOUND, Result};
 use pgdt_io::{
     Admission, ByteRangeSource, Extent, Holder, Parallelism, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
-    WaitPolicy, internal::memory_budget_display,
+    WaitPolicy,
+    internal::{ReaderThread, memory_budget_display},
 };
 use pgdt_model::{FileLine, StandardStrings};
 
@@ -441,7 +442,30 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 /// run's rows beside it ([`held_charge`], "D187"): the line it carries,
 /// or the field of a streamed row `fold` holds whole, keyed by where that
 /// starts ([`ChunkCarry::holding_from`]), or nothing, which returns the last
-/// draw.
+/// draw. What it holds is measured ([`ChunkCarry::absorbing`]) and drawn
+/// ([`draw_absorbed`]) here, every read again made on the runtime.
+#[allow(clippy::too_many_arguments)]
+pub async fn draw_absorbing(
+    carry: &mut ChunkCarry,
+    drawing: Drawing<'_>,
+    source: &dyn ByteRangeSource,
+    read_pos: u64,
+    chunk: &mut Bytes,
+    eof: bool,
+    fold: Option<&mut (dyn FieldFold + '_)>,
+    excess: Option<Excess>,
+) -> Result<()> {
+    let absorbing = carry.absorbing(read_pos, chunk, eof, fold.as_deref());
+    let reads = ReaderThread::declined(source);
+    draw_absorbed(carry, drawing, &reads, read_pos, chunk, absorbing, excess).await
+}
+
+/// **Draw from `drawing` what `carry` will hold past its chunk**, as
+/// `absorbing` measured it of `chunk`, the bytes read from `read_pos` — the
+/// draw [`draw_absorbing`] makes, measured where the chunk was read, so a
+/// reader reading and scanning on a thread of its own touches the chunk
+/// there alone, and reads again through it whatever it drops
+/// (`docs/design/decisions.md`, "D281").
 ///
 /// **A draw that waits holds no chunk it was handed**: `chunk` is dropped and
 /// read again once the draw is admitted, and a [`ChunkedScanner`] let the
@@ -457,7 +481,8 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 ///
 /// **A [`parking`](Drawing::parking) reader asked to park drops `chunk`
 /// first**, parks holding none of it, and reads it again as it resumes
-/// (`docs/design/decisions.md`, "D163").
+/// (`docs/design/decisions.md`, "D163"). What it measured of `chunk` stands:
+/// the bytes read again are the bytes it measured, at the same place.
 ///
 /// **A row's `excess` is drawn beside what it holds**, charged as a line its
 /// reader reads, where its scanner stopped at the tuple writing it: `chunk`
@@ -471,33 +496,25 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 /// holds begins, a held line's charge passing them: the term a query carves
 /// for each reader ("D190"), released by the first chunk absorbed outside a
 /// run, whose scanner stops at a run's opening line to draw it ("D191").
-#[allow(clippy::too_many_arguments)]
-pub async fn draw_absorbing(
+pub async fn draw_absorbed(
     carry: &mut ChunkCarry,
     drawing: Drawing<'_>,
-    source: &dyn ByteRangeSource,
+    reads: &ReaderThread<'_>,
     read_pos: u64,
     chunk: &mut Bytes,
-    eof: bool,
-    fold: Option<&mut (dyn FieldFold + '_)>,
+    absorbing: Absorbing,
     excess: Option<Excess>,
 ) -> Result<()> {
     let Drawing { holder, charge: charged, parks, kept } = drawing;
     if parks && holder.stand(read_pos) {
         let len = chunk.len();
         *chunk = Bytes::new();
-        holder.park(source, kept).await;
+        holder.park(reads.source(), kept).await;
         if len > 0 {
-            *chunk = source.read_range(read_pos, len).await?;
+            *chunk = reads.read_range(read_pos, len).await?;
         }
     }
-    // Read in a scope no await crosses, a `&dyn FieldFold` being `!Send`.
-    let (held, start) = {
-        let fold = fold.as_deref();
-        let held = carry.charge_absorbing(chunk, eof, fold);
-        (held, carry.holding_from(read_pos, chunk, eof, fold))
-    };
-    let rows = carry.writes_rows().then(|| line_rows(carry.line.outgrows()));
+    let Absorbing { held, start, rows } = absorbing;
     let Some(drawn) = absorbing_charge(held, rows, excess, charged) else {
         holder.release();
         return Ok(());
@@ -510,7 +527,7 @@ pub async fn draw_absorbing(
         if held == 0 {
             while admitted(holder, &charge, chunk).await? == Admission::GiveUp {}
             if chunk.len() < len {
-                *chunk = source.read_range(read_pos, len).await?;
+                *chunk = reads.read_range(read_pos, len).await?;
             }
             return Ok(());
         }
@@ -521,14 +538,28 @@ pub async fn draw_absorbing(
         let mut at = range.start;
         while at < range.end {
             let want = step.min(range.end - at);
-            carry.restore(&source.read_range(at, want as usize).await?);
+            carry.restore(&reads.read_range(at, want as usize).await?);
             at += want;
         }
     }
     if chunk.len() < len {
-        *chunk = source.read_range(read_pos, len).await?;
+        *chunk = reads.read_range(read_pos, len).await?;
     }
     Ok(())
+}
+
+/// **What a carry will hold past its chunk once it absorbs one**, measured
+/// of the chunk where it was read ([`ChunkCarry::absorbing`]) and drawn for
+/// on the runtime ([`draw_absorbed`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Absorbing {
+    /// The bytes held past the chunk ([`ChunkCarry::charge_absorbing`]).
+    held: u64,
+    /// Where they start ([`ChunkCarry::holding_from`]).
+    start: u64,
+    /// The rows a line within its chunk writes, where its line writes a
+    /// run's ([`line_rows`]).
+    rows: Option<u64>,
 }
 
 /// **What a reader absorbing a chunk draws**: `held` bytes past its chunk
@@ -670,6 +701,25 @@ impl ChunkCarry {
         match self.run_line {
             RunLine::Opens => opened_table(self.carried_line()),
             RunLine::No | RunLine::Run => None,
+        }
+    }
+
+    /// **What a draw for absorbing `next`, read from `read_pos`, will
+    /// charge** ([`Absorbing`]): what it holds past its chunk, where that
+    /// starts, and a run's rows beside it — everything of `next` and of the
+    /// carry a draw reads, read where `next` was, so the draw itself reads
+    /// neither (`docs/design/decisions.md`, "D281").
+    pub fn absorbing(
+        &self,
+        read_pos: u64,
+        next: &[u8],
+        eof: bool,
+        fold: Option<&dyn FieldFold>,
+    ) -> Absorbing {
+        Absorbing {
+            held: self.charge_absorbing(next, eof, fold),
+            start: self.holding_from(read_pos, next, eof, fold),
+            rows: self.writes_rows().then(|| line_rows(self.line.outgrows())),
         }
     }
 

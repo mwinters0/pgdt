@@ -134,7 +134,7 @@ pub struct PieceScan {
 /// census, where the block is at the data level, and its observer, where it
 /// gathers or checks (`docs/design/decisions.md`, "D35", "D169").
 /// **Synchronous and free of I/O**: [`scan_read`], which
-/// a `spawn_blocking` task runs once per read of the piece, calls it on each
+/// a blocking thread runs once per read of the piece, calls it on each
 /// span of the read it holds, so it takes a slice
 /// rather than a source (`docs/design/decisions.md`, "D52").
 pub fn scan_piece(

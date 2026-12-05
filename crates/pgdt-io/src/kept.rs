@@ -2,7 +2,8 @@
 //! one `spawn_blocking`, kept until the holder retires it or drops, so the
 //! work stays on one thread, and on the core whose caches hold its state, from
 //! one job to the next. A local gzip first pass's async reads keep its
-//! frontier on one (`docs/design/decisions.md`, "D126").
+//! frontier on one (`docs/design/decisions.md`, "D126"), and a reader reads
+//! and scans its chunks on one ([`ReaderThread`], "D281").
 //!
 //! **Why a `spawn_blocking` a job would not do**: the runtime's blocking
 //! pool wakes one idle thread on a condvar, the one waiting longest in
@@ -23,6 +24,9 @@
 use std::sync::{Arc, Mutex, Weak, mpsc};
 
 use pgdt_core::{Error, Result};
+
+mod reader;
+pub use reader::ReaderThread;
 
 /// One job, run where it is sent.
 type Work = Box<dyn FnOnce() + Send>;

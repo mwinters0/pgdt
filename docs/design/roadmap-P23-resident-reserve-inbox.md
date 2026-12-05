@@ -60,7 +60,8 @@ candidates are two:
   waits on the page's `xthread_free` list until its owner collects, unless
   the page is abandoned (`free.c`, `mi_free_block_mt`); `purge_delay` does
   not reach it. `pgdt` frees cross-thread on every path — each read and each
-  parse is its own `spawn_blocking` task, and a block's last `Arc` drops on
+  parse is its own `spawn_blocking` task but a `COPY` piece's, both on one
+  thread the piece keeps (`docs/design/decisions.md`, "D281"), and a block's last `Arc` drops on
   whichever task evicts it or ends a scan holding its
   view (`source/compressed/blocks.rs`, `BlockCache::slot`, `claim`; `source/pool.rs`, `PooledBuffer`'s
   `Drop`); a

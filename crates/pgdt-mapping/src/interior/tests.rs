@@ -6,7 +6,7 @@ use pgdt_dump::internal::{ChunkCarry, scan_piece};
 use pgdt_dump::{Event, ScannedLine, Scanner};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{edge_cases, fixture};
-use pgdt_io::{ByteRangeSource, Ledger, PartitionRead};
+use pgdt_io::{BlockingRead, ByteRangeSource, Ledger, PartitionRead};
 use pgdt_io::{LocalFileSource, Parallelism};
 use pgdt_model::internal::{FieldCount, Kept, Recorder};
 use pgdt_model::{BlockCensus, UnrepresentableTier};
@@ -658,14 +658,60 @@ async fn a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same(
     assert!(found_full > 0, "no read found every slot held, so none waited");
 }
 
-/// Answers exactly what it wraps, recording every read's length.
+/// Answers exactly what it wraps, recording every read's length — its async
+/// read's and, unless it [declines](Recording::declining) one, its
+/// synchronous read's, with the thread each of the latter ran on.
 struct Recording {
     inner: LocalFileSource,
-    reads: std::sync::Mutex<Vec<(u64, usize)>>,
+    reads: Arc<std::sync::Mutex<Vec<(u64, usize)>>>,
+    /// The thread each synchronous read ran on, in order.
+    threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
     /// When set, the advice is restated as
     /// [`pgdt_io::PartitionRead::Whole`] at this unit — the only way to
     /// put a `Whole` piece *wider* than a unit in front of the leader.
     unit: Option<u64>,
+    /// Whether it gives its synchronous read, as the local file does, or
+    /// declines it, as a fetched source does.
+    blocking: bool,
+}
+
+impl Recording {
+    /// `inner`, recorded, its advice restated at `unit` where one is given.
+    fn new(inner: LocalFileSource, unit: Option<u64>) -> Self {
+        let (reads, threads) = (Arc::default(), Arc::default());
+        Self { inner, reads, threads, unit, blocking: true }
+    }
+
+    /// The same, declining the synchronous read: a piece reads it on the
+    /// runtime, as it reads a fetched source.
+    fn declining(self) -> Self {
+        Self { blocking: false, ..self }
+    }
+}
+
+/// A [`Recording`]'s synchronous read: its source's, recorded.
+struct RecordedRead {
+    inner: Arc<dyn BlockingRead>,
+    reads: Arc<std::sync::Mutex<Vec<(u64, usize)>>>,
+    threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
+}
+
+impl RecordedRead {
+    fn record(&self, offset: u64, len: usize) {
+        self.reads.lock().unwrap().push((offset, len));
+        self.threads.lock().unwrap().push(std::thread::current().id());
+    }
+}
+
+impl BlockingRead for RecordedRead {
+    fn read_range(&self, offset: u64, len: usize) -> pgdt_core::Result<bytes::Bytes> {
+        self.record(offset, len);
+        self.inner.read_range(offset, len)
+    }
+    fn read_at_most(&self, offset: u64, len: usize) -> pgdt_core::Result<bytes::Bytes> {
+        self.record(offset, len);
+        self.inner.read_at_most(offset, len)
+    }
 }
 
 impl pgdt_io::ByteRangeSource for Recording {
@@ -697,6 +743,11 @@ impl pgdt_io::ByteRangeSource for Recording {
     > {
         self.inner.modified()
     }
+    fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
+        let inner = self.inner.blocking_read().filter(|_| self.blocking)?;
+        let (reads, threads) = (Arc::clone(&self.reads), Arc::clone(&self.threads));
+        Some(Arc::new(RecordedRead { inner, reads, threads }))
+    }
     fn hint_read_size(&self, len: usize) {
         self.inner.hint_read_size(len);
     }
@@ -720,43 +771,45 @@ impl pgdt_io::ByteRangeSource for Recording {
 /// where the bound that binds is the source's own unit
 /// ([`no_read_a_worker_makes_exceeds_the_stated_unit`]) — evidence
 /// `parallel-peak-rss`. The assertion is on the reads the leader issued, not
-/// on the advice.
+/// on the advice, read on a piece's own thread or, a source declining that,
+/// on the runtime.
 #[tokio::test]
 async fn no_read_a_worker_makes_exceeds_the_chunk_size() {
     let path = edge_cases();
     let file = std::fs::read(&path).unwrap();
     let size = file.len() as u64;
     let blocks = reference(&file);
-    let inner = LocalFileSource::open(&path).unwrap();
-    let source = Recording { inner, reads: std::sync::Mutex::new(Vec::new()), unit: None };
+    let open = || LocalFileSource::open(&path).unwrap();
     let mut scheduled_blocks = 0usize;
-    for block in &blocks {
-        for jobs in [2usize, 3, 8] {
-            source.reads.lock().unwrap().clear();
-            let options = scheduled(&source.inner, jobs);
-            let got = region(
-                &source,
-                &options,
-                &CancellationToken::new(),
-                block.header_offset,
-                block.data_offset,
-                block.columns,
-                size,
-            )
-            .await
-            .unwrap();
-            if matches!(got.scan, RegionScan::Closed(_)) {
-                scheduled_blocks += 1;
-            }
-            let reads = source.reads.lock().unwrap();
-            assert!(!reads.is_empty(), "a scheduled region reads something");
-            for &(offset, len) in reads.iter() {
-                assert!(
-                    len <= options.read.chunk_size_bytes,
-                    "the read at {offset} under {jobs} jobs is {len} bytes, past the {}-byte \
-                     chunk",
-                    options.read.chunk_size_bytes
-                );
+    for source in [Recording::new(open(), None), Recording::new(open(), None).declining()] {
+        for block in &blocks {
+            for jobs in [2usize, 3, 8] {
+                source.reads.lock().unwrap().clear();
+                let options = scheduled(&source.inner, jobs);
+                let got = region(
+                    &source,
+                    &options,
+                    &CancellationToken::new(),
+                    block.header_offset,
+                    block.data_offset,
+                    block.columns,
+                    size,
+                )
+                .await
+                .unwrap();
+                if matches!(got.scan, RegionScan::Closed(_)) {
+                    scheduled_blocks += 1;
+                }
+                let reads = source.reads.lock().unwrap();
+                assert!(!reads.is_empty(), "a scheduled region reads something");
+                for &(offset, len) in reads.iter() {
+                    assert!(
+                        len <= options.read.chunk_size_bytes,
+                        "the read at {offset} under {jobs} jobs is {len} bytes, past the {}-byte \
+                         chunk",
+                        options.read.chunk_size_bytes
+                    );
+                }
             }
         }
     }
@@ -786,7 +839,7 @@ async fn no_read_a_worker_makes_exceeds_the_stated_unit() {
     let size = file.len() as u64;
     let blocks = reference(&file);
     let inner = LocalFileSource::open(&path).unwrap();
-    let source = Recording { inner, reads: std::sync::Mutex::new(Vec::new()), unit: Some(UNIT) };
+    let source = Recording::new(inner, Some(UNIT));
     let mut scheduled_blocks = 0usize;
     let mut wide_pieces = 0usize;
     for block in &blocks {
@@ -1099,6 +1152,11 @@ async fn a_row_longer_than_a_tail_read_is_still_one_row() {
     }
 }
 
+/// The local file at `path`.
+fn open_local(path: &std::path::Path) -> LocalFileSource {
+    LocalFileSource::open(path).unwrap()
+}
+
 /// A block of one short row, a `LONG`-byte row and another short row, written
 /// under `dir` and opened behind a [`Recording`]: the file, the block's data
 /// offset, and the source.
@@ -1110,7 +1168,7 @@ fn long_line(dir: &std::path::Path) -> (Vec<u8>, u64, Recording) {
     let path = dir.join("long.sql");
     std::fs::write(&path, &file).unwrap();
     let inner = LocalFileSource::open(&path).unwrap();
-    let source = Recording { inner, reads: std::sync::Mutex::new(Vec::new()), unit: None };
+    let source = Recording::new(inner, None);
     (file, header.len() as u64, source)
 }
 
@@ -1199,21 +1257,24 @@ async fn a_piece_inside_a_line_reads_its_own_range_alone() {
 /// the long row, its LF included, is read at a bound of its length and
 /// refused at its start a byte under it, a read whole past the bound read in
 /// reads of it, the table left to the region that knows it
-/// ([`Error::in_copy_of`]).
+/// ([`Error::in_copy_of`]), whether the piece measures it on its own thread
+/// or on the runtime.
 #[tokio::test]
 async fn a_worker_holds_a_line_to_the_bound_exactly() {
     let dir = tempfile::tempdir().unwrap();
     let (file, data_offset, source) = long_line(dir.path());
+    let declining = long_line(dir.path()).2.declining();
     let row = (LONG + 1) as u64;
     let end = data_offset + 2 + row + 2;
-    for read in [PartitionRead::Chunked, PartitionRead::Whole { unit: 1 << 20 }] {
+    let reads_of = [PartitionRead::Chunked, PartitionRead::Whole { unit: 1 << 20 }];
+    for (source, read) in [&source, &declining].into_iter().flat_map(|s| reads_of.map(|r| (s, r))) {
         for (bound, refused) in [(LONG + 1, false), (LONG, true)] {
             let mut options = scheduled(&source.inner, 2);
             options.read = with_line_bound(options.read, bound);
             source.reads.lock().unwrap().clear();
             let scanned = scan_partition(
                 &reads(
-                    &source,
+                    source,
                     &options,
                     &Ledger::unlimited(),
                     &CancellationToken::new(),
@@ -1236,6 +1297,99 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
             }
             let reads = source.reads.lock().unwrap();
             assert!(reads.iter().all(|&(_, len)| len <= bound), "{read:?} at {bound}: {reads:?}");
+        }
+    }
+}
+
+/// Records the thread each field of every column it tests is asked about
+/// on: the thread a piece's scan ran on, its census asking as it scans.
+struct ScannedOn {
+    tested: Vec<(usize, Kept)>,
+    threads: std::sync::Mutex<Vec<std::thread::ThreadId>>,
+}
+
+impl FieldCount for ScannedOn {
+    fn tested(&self) -> &[(usize, Kept)] {
+        &self.tested
+    }
+
+    fn tier(&self, _column: usize, _field: &[u8]) -> Option<UnrepresentableTier> {
+        self.threads.lock().unwrap().push(std::thread::current().id());
+        None
+    }
+}
+
+/// Leave `threads` of the runtime's blocking threads idle, each having run a
+/// job, so a job the pool is handed goes to whichever its condvar wakes.
+async fn idle_blocking_threads(threads: usize) {
+    let barrier = Arc::new(std::sync::Barrier::new(threads));
+    let jobs: Vec<_> = (0..threads)
+        .map(|_| {
+            let barrier = Arc::clone(&barrier);
+            tokio::task::spawn_blocking(move || {
+                barrier.wait();
+            })
+        })
+        .collect();
+    for job in jobs {
+        job.await.unwrap();
+    }
+}
+
+/// **A piece reads and scans every chunk on one thread, kept for its life**,
+/// however many of the runtime's blocking threads idle, where a
+/// `spawn_blocking` a read and one a scan rotate over them
+/// (`docs/design/decisions.md`, "D281"): every synchronous read of a block
+/// read in many chunks, and every field its scan censuses, on one thread
+/// that is not the runtime's. A source declining the synchronous read is read
+/// on the runtime, and scanned on one thread all the same.
+#[tokio::test(flavor = "current_thread")]
+async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
+    idle_blocking_threads(8).await;
+    let path = edge_cases();
+    let file = std::fs::read(&path).unwrap();
+    let size = file.len() as u64;
+    let block = reference(&file)
+        .into_iter()
+        .filter(|block| block.columns.is_some_and(|columns| columns > 0))
+        .max_by_key(|block| block.end_offset - block.data_offset)
+        .expect("a block with a column");
+    let runtime = std::thread::current().id();
+    for source in [
+        Recording::new(open_local(&path), None),
+        Recording::new(open_local(&path), None).declining(),
+    ] {
+        let options = scheduled(&source.inner, 2);
+        let scanned = Arc::new(ScannedOn {
+            tested: vec![(0, Kept::Whole)],
+            threads: std::sync::Mutex::new(Vec::new()),
+        });
+        let columns = block.columns.expect("a block with a column");
+        let counter: Arc<dyn FieldCount> = Arc::clone(&scanned) as Arc<dyn FieldCount>;
+        let whole = Recorder::new(block.data_offset, FileLine::FIRST).with_census(columns, counter);
+        let (scans, _) = scan_partition(
+            &reads(&source, &options, &Ledger::unlimited(), &CancellationToken::new(), size),
+            PartitionRead::Chunked,
+            PieceEntry::RowStart,
+            block.data_offset..block.end_offset,
+            size,
+            whole.piece(),
+        )
+        .await
+        .unwrap();
+        let arm = if source.blocking { "kept" } else { "declined" };
+        assert!(merge(&scans).is_some(), "{arm}: the piece reads to the terminator");
+        let chunks = source.reads.lock().unwrap().len();
+        assert!(chunks > 4, "{arm}: {chunks} reads, too few to rotate");
+        let scanned_on: std::collections::HashSet<_> =
+            scanned.threads.lock().unwrap().iter().copied().collect();
+        let read_on: std::collections::HashSet<_> =
+            source.threads.lock().unwrap().iter().copied().collect();
+        assert_eq!(scanned_on.len(), 1, "{arm}: scanned on {scanned_on:?}");
+        assert!(!scanned_on.contains(&runtime), "{arm}: scanned on the runtime's thread");
+        match source.blocking {
+            true => assert_eq!(read_on, scanned_on, "kept: read on {read_on:?}"),
+            false => assert!(read_on.is_empty(), "declined: no synchronous read"),
         }
     }
 }
