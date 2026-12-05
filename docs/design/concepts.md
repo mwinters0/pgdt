@@ -38,8 +38,7 @@ the compressed file pulled or fetched, the remote object
   the BGZF walk that reads a local BGZF file's index at open, and the first
   pass that builds any other's, the source a file no cache has indexed is read
   through until it hands over to the arms, the tasks it runs ahead of its
-  frontier on the caller's threads, the one blocking thread a local file's
-  frontier is kept on across reads, the one download a fetched file's
+  frontier on the caller's threads, the one download a fetched file's
   frontier and tasks read, and the file it spills its windows to, in the
   directory `open`'s caller names.
 - **pgdt-gzip-seek** — `index.rs`, `forward.rs`, `placement.rs`, `parallel/`,
@@ -79,16 +78,20 @@ the compressed file pulled or fetched, the remote object
 The memory allowance and its discovery, its resolution into what a pass
 runs under, a caller's parallelism, the physical cores a process may run on,
 what a worker holds resident, what a held line draws past its chunk term, the
-partition advice a source gives and the cut
+thread a reader keeps its work on, the partition advice a source gives and the
+cut
 ([`decisions.md`](decisions.md), "I/O, memory and parallelism").
 
 - **pgdt-io** — `memory.rs`, `arrangement.rs`, `parallelism.rs`, `ledger/`,
-  `cores.rs`, `partition.rs`: a source says what a worker holds, so sizing sits
-  beside it (D68), and the one resolution every embedder calls with it, carrying
-  where the allowance came from beside the `Parallelism` that never does (D64),
-  and carving the ledger a run's held lines draw from (D157) and the readers
-  its lines and statistics past the room park (D163); the partition advice and the cut read a worker's
-  cost, and nothing in sizing reads them.
+  `cores.rs`, `kept/`, `partition.rs`: a source says what a worker holds, so
+  sizing sits beside it (D68), and the one resolution every embedder calls with
+  it, carrying where the allowance came from beside the `Parallelism` that never
+  does (D64), and carving the ledger a run's held lines draw from (D157) and the
+  readers its lines and statistics past the room park (D163); the one blocking
+  thread a reader keeps its jobs on across reads, a local gzip first pass's
+  frontier its first (D126), here as the lowest crate every reader shares; the
+  partition advice and the cut read a worker's cost, and nothing in sizing reads
+  them.
 - **pgdt-core** — `amount.rs`: a byte amount as a user writes and reads one,
   the one parser every byte amount typed to `pgdt` shares and the units a
   refusal prints, in the crate below both front ends and the provider (D211).

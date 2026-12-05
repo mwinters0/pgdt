@@ -1431,7 +1431,7 @@ threads of the same blocking pool. `runtime/blocking/pool.rs`: `BlockingPool`'s
 `Drop` calls `shutdown(None)`, which joins every worker thread. Observed by
 `a_runtime_shuts_down_at_once_with_a_pass_left_unretired` and
 `a_pass_reads_on_across_two_runtimes`
-(`crates/pgdt-io/src/source/compressed/deflate/first_pass/kept/tests.rs`),
+(`crates/pgdt-io/src/kept/tests.rs`),
 on both flavours.
 
 **Scope limit.** A runtime dropped, not one shut down by
@@ -1444,7 +1444,7 @@ before the wait ends.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D126" — the gzip first
 pass's kept frontier thread, whose channel's one sender a parked task holds
-(`crates/pgdt-io/src/source/compressed/deflate/first_pass/kept.rs`).
+(`crates/pgdt-io/src/kept.rs`).
 
 **Re-verify:**
 

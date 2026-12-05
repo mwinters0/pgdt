@@ -31,9 +31,8 @@ rewrite of the one it changes, written as what is.
   starts one; otherwise it wakes one idle thread on the pool's condvar, in
   `pgdt`'s build the one idle longest, so tasks rotate over every idle thread
   rather than returning to the one that last ran
-  ([`decisions.md`](decisions.md), "D126";
-  `crates/pgdt-io/src/source/compressed/deflate/first_pass/kept.rs`). An idle
-  thread exits only once it has waited out tokio's keep-alive
+  ([`decisions.md`](decisions.md), "D126"; `crates/pgdt-io/src/kept.rs`). An
+  idle thread exits only once it has waited out tokio's keep-alive
   (`Builder::thread_keep_alive`); while tasks keep arriving the rotation
   reaches every thread first, so a pool grown at a wider width keeps its
   threads through a step down. Threads are therefore created where a pass

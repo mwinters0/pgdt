@@ -168,7 +168,7 @@ the tasks ahead leave threads idle the frontier changes thread and core at every
 run in order on one `spawn_blocking`, ended at the hand-over, on drop, or by its runtime's shutdown, dropping the task
 holding its channel's sender (RT28). Rejected: a thread of our own (D12); pinning to a core, the operator's; keeping the
 fetched arm's (D15); a kept thread only where tasks run ahead, a second path; an idle timeout, a value nothing anchors.
-Reopens: `gzip-first-pass` reading a default count no faster than before it. Code: `first_pass/kept.rs`. Evidence:
+Reopens: `gzip-first-pass` reading a default count no faster than before it. Code: `pgdt-io`'s `kept.rs`. Evidence:
 `every_job_runs_on_one_thread_while_other_blocking_threads_idle`,
 `a_runtime_shuts_down_at_once_with_a_pass_left_unretired`, `gzip-first-pass`.
 

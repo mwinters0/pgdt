@@ -1,18 +1,18 @@
-//! The frontier's own blocking thread: every job of a pulled pass run on one
-//! `spawn_blocking` kept until the hand-over — a `complete_reads` after it
-//! taking another, kept until the pass drops — so the frontier's decode stays
-//! on one thread, and on the core whose caches hold its state, from one scan
-//! read to the next (`docs/design/decisions.md`, "D126").
+//! A reader's own blocking thread: every job its holder sends run in order on
+//! one `spawn_blocking`, kept until the holder retires it or drops, so the
+//! work stays on one thread, and on the core whose caches hold its state, from
+//! one job to the next. A local gzip first pass keeps its frontier on one
+//! (`docs/design/decisions.md`, "D126").
 //!
-//! **Why a `spawn_blocking` a read would not do**: the runtime's blocking
+//! **Why a `spawn_blocking` a job would not do**: the runtime's blocking
 //! pool wakes one idle thread on a condvar, the one waiting longest in
-//! `pgdt`'s build, whose tokio waits on `parking_lot`'s queue — so once the tasks run ahead of the frontier
-//! have left threads idle, each read lands on the next of them in turn, each
-//! on the core it last ran on; kept, the frontier stays on one thread at every
-//! worker count, as a serial pass's does.
+//! `pgdt`'s build, whose tokio waits on `parking_lot`'s queue — so once other
+//! tasks have left threads idle, each job lands on the next of them in turn,
+//! each on the core it last ran on; kept, the jobs stay on one thread however
+//! many are idle.
 //!
-//! **What ends the thread** is its channel closing: the pass retiring it at
-//! hand-over, the pass dropped, or the thread's runtime shutting down. The
+//! **What ends the thread** is its channel closing: the holder retiring it,
+//! the holder dropped, or the thread's runtime shutting down. The
 //! channel's one sender sits in a slot held strongly only by a parked task
 //! spawned beside the thread on its runtime, and [`Kept`] sends through a
 //! weak reference to it, so a runtime shutting down, which drops every task
@@ -62,22 +62,26 @@ impl Line {
     }
 }
 
-/// The frontier's thread: started by the first job, kept until the pass
-/// [retires](Kept::retire) it or is dropped, or its runtime shuts down, the
+/// A holder's thread: started by the first job, kept until the holder
+/// [retires](Kept::retire) it or drops it, or its runtime shuts down, the
 /// next job then starting another.
-pub(super) struct Kept {
+pub(crate) struct Kept {
     line: Mutex<Option<Line>>,
+    /// Whose thread it is, as a panicking job's error names it.
+    whose: &'static str,
 }
 
 impl Kept {
-    pub(super) fn new() -> Kept {
-        Kept { line: Mutex::new(None) }
+    /// A holder's thread, none started until its first job; `whose` names it
+    /// in a panicking job's error, as "a job on `whose` thread panicked".
+    pub(crate) fn new(whose: &'static str) -> Kept {
+        Kept { line: Mutex::new(None), whose }
     }
 
     /// `work`'s answer, run on the kept thread after every job sent before it;
     /// a panic in it is an [`Error::Join`], as one in a `spawn_blocking` is,
     /// and leaves the thread kept.
-    pub(super) async fn run<T: Send + 'static>(
+    pub(crate) async fn run<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T> {
@@ -88,15 +92,16 @@ impl Kept {
         }));
         match answered.await {
             Ok(Ok(value)) => Ok(value),
-            Ok(Err(_)) => Err(Error::join(std::io::Error::other(
-                "a job on a gzip first pass's frontier thread panicked",
-            ))),
+            Ok(Err(_)) => Err(Error::join(std::io::Error::other(format!(
+                "a job on {} thread panicked",
+                self.whose
+            )))),
             Err(dropped) => Err(Error::join(dropped)),
         }
     }
 
     /// Give the thread back to the runtime once the jobs sent so far are run.
-    pub(super) fn retire(&self) {
+    pub(crate) fn retire(&self) {
         if let Some(line) = lock(&self.line).take() {
             line.close();
         }

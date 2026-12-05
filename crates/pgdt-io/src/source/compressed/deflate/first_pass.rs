@@ -50,6 +50,7 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::{Error, Result};
 
 use crate::cores::physical_cores;
+use crate::kept::Kept;
 use crate::parallelism::{Parallelism, WorkerMemory, worker_count};
 use crate::partition::Partitioning;
 use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer, budget_bytes};
@@ -64,7 +65,6 @@ mod ahead;
 #[cfg(any(feature = "http", test))]
 mod download;
 mod inflating;
-mod kept;
 mod pass;
 mod spill;
 
@@ -72,7 +72,6 @@ use self::ahead::{Chunking, Frontier, Lift, Reads};
 #[cfg(any(feature = "http", test))]
 use self::download::Download;
 use self::inflating::Inflating;
-use self::kept::Kept;
 use self::pass::{Job, Pass, Route, SKIP_SCRATCH, Served};
 use self::spill::PassWindows;
 
@@ -340,7 +339,7 @@ impl FirstPass {
             #[cfg(any(feature = "http", test))]
             download,
             landed: Arc::new(Notify::new()),
-            kept: Kept::new(),
+            kept: Kept::new("a gzip first pass's frontier"),
         }
     }
 
@@ -456,7 +455,7 @@ impl FirstPass {
     }
 
     /// `job`, its decode pulling its compressed bytes from the file, the
-    /// whole of it on the pass's kept thread (`kept.rs`), `tasks` let run
+    /// whole of it on the pass's kept thread (`crate::kept`), `tasks` let run
     /// ahead of the frontier each on a blocking task of its own.
     async fn run_pulled(
         &self,

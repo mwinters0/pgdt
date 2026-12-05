@@ -1,5 +1,8 @@
 use super::*;
 
+/// Whose thread a test's [`Kept`] is, as a panicking job's error names it.
+const WHOSE: &str = "a test's";
+
 /// Leave `threads` of the runtime's blocking threads idle, each having
 /// run a job, as the tasks ahead of a frontier leave them.
 async fn idle_blocking_threads(threads: usize) {
@@ -28,7 +31,7 @@ async fn every_job_runs_on_one_thread_while_other_blocking_threads_idle() {
         pooled.insert(tokio::task::spawn_blocking(|| std::thread::current().id()).await.unwrap());
     }
     assert!(pooled.len() > 1, "the pool rotates jobs over its idle threads");
-    let kept = Kept::new();
+    let kept = Kept::new(WHOSE);
     let mut ran_on = std::collections::HashSet::new();
     for _ in 0..16 {
         ran_on.insert(kept.run(|| std::thread::current().id()).await.unwrap());
@@ -38,10 +41,11 @@ async fn every_job_runs_on_one_thread_while_other_blocking_threads_idle() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_panicking_job_is_an_error_and_the_next_runs_on_the_same_thread() {
-    let kept = Kept::new();
+    let kept = Kept::new(WHOSE);
     let before = kept.run(|| std::thread::current().id()).await.unwrap();
     let failed = kept.run(|| -> u8 { panic!("a job panics") }).await;
-    assert!(matches!(failed, Err(Error::Join(_))));
+    let Err(failed @ Error::Join(_)) = failed else { panic!("a panicking job is a join error") };
+    assert_eq!(failed.to_string(), "background task failed: a job on a test's thread panicked");
     assert_eq!(kept.run(|| std::thread::current().id()).await.unwrap(), before);
 }
 
@@ -65,7 +69,7 @@ async fn a_blocking_thread_is_free() -> bool {
 #[test]
 fn a_retired_or_dropped_thread_is_given_back_and_a_later_job_starts_one() {
     one_blocking_thread().block_on(async {
-        let kept = Kept::new();
+        let kept = Kept::new(WHOSE);
         assert_eq!(kept.run(|| 1).await.unwrap(), 1);
         kept.retire();
         assert!(a_blocking_thread_is_free().await, "the retired thread is given back");
@@ -81,7 +85,7 @@ fn a_retired_or_dropped_thread_is_given_back_and_a_later_job_starts_one() {
 #[test]
 fn a_thread_stays_kept_between_reads_however_long_the_gap() {
     one_blocking_thread().block_on(async {
-        let kept = Kept::new();
+        let kept = Kept::new(WHOSE);
         let before = kept.run(|| std::thread::current().id()).await.unwrap();
         let outside = tokio::task::spawn_blocking(|| ());
         let gap = std::time::Duration::from_millis(500);
@@ -114,7 +118,7 @@ fn both_flavours() -> [tokio::runtime::Runtime; 2] {
 #[test]
 fn a_runtime_shuts_down_at_once_with_a_pass_left_unretired() {
     for runtime in both_flavours() {
-        let kept = Kept::new();
+        let kept = Kept::new(WHOSE);
         runtime.block_on(kept.run(|| ())).unwrap();
         assert!(shuts_down_at_once(runtime), "the shutdown waited on the kept thread");
         drop(kept);
@@ -123,7 +127,7 @@ fn a_runtime_shuts_down_at_once_with_a_pass_left_unretired() {
 
 #[test]
 fn a_pass_reads_on_across_two_runtimes() {
-    let kept = Kept::new();
+    let kept = Kept::new(WHOSE);
     for runtime in both_flavours() {
         assert_eq!(runtime.block_on(kept.run(|| 1)).unwrap(), 1);
         assert!(shuts_down_at_once(runtime), "the shutdown waited on the kept thread");
