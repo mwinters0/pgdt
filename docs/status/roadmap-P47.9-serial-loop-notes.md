@@ -49,9 +49,9 @@ hard function limit.
   ending there always costs one job's hand-off a block, where a close whose
   thread depended on whether it saves would be two paths.
 - **`next_chunk_folding`, `read_drawn` and `draw_absorbing` still read on the
-  runtime**, for the readers no row moves: the preamble scan (`scan`), a
-  back-fill's re-read, the eager fixture pass and the in-memory tests. A
-  replay's is `47.10`'s.
+  runtime**, for the preamble scan (`scan`), a back-fill's re-read, the eager
+  fixture pass and the in-memory tests. A replay's is `47.10`'s, a back-fill's
+  `47.13`'s, and `47.14` moves the rest and deletes them.
 - **`scan/chunked.rs` stands at 91 functions of the hard limit's 100** after
   the cut, past its soft limit as before.
 
@@ -91,9 +91,8 @@ written before any log existed. An attribution, never a figure.
   one thread in another domain by its scan than its decode's end (`47.7`'s
   notes; not read).
 - **The preamble scan's chunk still crosses**, its read on a blocking thread
-  and its scan on the runtime's, held to nothing by the falsifier; STATUS's
-  "Decisions worth another look" holds whether it, and a back-fill's re-read,
-  should move.
+  and its scan on the runtime's, held to nothing by the falsifier; `47.14`
+  moves it, and `47.13` a back-fill's re-read.
 - **A plain file's serial loop reads one chunk a pass** at these counts, the
   rest of the one block the leader's.
 

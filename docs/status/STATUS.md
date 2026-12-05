@@ -91,7 +91,8 @@ Every reader scans a chunk on the thread that read it
 ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md)).
 Its first two slices are evidence; the numbers after `47.2` are allocation
 order, the rows running `47.4`, `47.5`, `47.6`, `47.11`, `47.7` to `47.10`,
-`47.12` at any point before `47.3`, then `47.3`.
+`47.13`, `47.14`, `47.12` at any point before `47.3`, `47.15` at any point
+and `47.16` after it before `47.3`, then `47.3`.
 
 - [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
 - [x] **47.2** The readings, no code: the six the spec lists, the gate's baseline last, two `--alone` sittings holding every figure the gate names ([notes](roadmap-P47.2-readings-notes.md))
@@ -105,6 +106,10 @@ order, the rows running `47.4`, `47.5`, `47.6`, `47.11`, `47.7` to `47.10`,
 - [ ] **47.10** A replay's sub-stream on its kept thread, under either runtime
 - [x] **47.11** The local gzip first pass's synchronous read, its open-end read beside the exact one, the frontier's job on the caller's thread ([notes](roadmap-P47.11-first-pass-sync-read-notes.md))
 - [ ] **47.12** `gzip-first-pass`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion
+- [ ] **47.13** A back-fill's re-read on its kept thread: `record_rows` and `reread_run`, its placement run a strict parse over a default cache at `--jobs 1` and unstated
+- [ ] **47.14** The preamble scan on its kept thread, its chunks a reader of their own, and `ChunkedScanner`'s read on the runtime deleted
+- [ ] **47.15** The `backfill-reread` figure: a strict parse over a cache an untimed default parse built, warm `control` and `insert_run` at `--jobs 1` and unstated, taken and published
+- [ ] **47.16** `backfill-reread`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion
 
 ## Not started
 
@@ -135,16 +140,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`47.9` moved `map_forward`'s serial loop and left the preamble scan and a
-  back-fill's re-read reading on the runtime**, each a `ChunkedScanner` loop
-  whose chunk is read on a blocking thread and scanned on the runtime thread
-  (`pgdt-dump`'s `scan`, `pgdt-mapping`'s `backfill.rs` and `backfill/run.rs`).
-  The call: P47's "The fix" names the readers that keep a thread — a mapping
-  pass's pieces, the serial loop, the run pieces its leader reads alone, a
-  replay's sub-stream — and neither is among them, though the instrument tags
-  the preamble's chunks `serial` and a back-fill's `backfill`. Why: the row is
-  the spec's, and no gate figure times a back-fill, nor more than a prefix of
-  preamble. Reconsidering means a row for either before `47.3`, the spec's
-  "every reader" read as every `ChunkedScanner` loop; `47.9`'s falsifier holds
-  the preamble's chunks to nothing (`runs/p47.9-placement/one_thread.py`).

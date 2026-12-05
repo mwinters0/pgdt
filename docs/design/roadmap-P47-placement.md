@@ -92,9 +92,13 @@ grilling off `47.2`").
 
 - **Every reader keeps one blocking thread**: a mapping pass's piece, the
   serial loop, the `INSERT` run pieces its leader reads alone (D199) on the
-  serial loop's thread, a replay's sub-stream
+  serial loop's thread, a replay's sub-stream, a back-fill's re-read of a block
+  or a run, and the preamble scan, whose chunks the instrument tags as a reader of
+  their own; once none reads otherwise, a `ChunkedScanner` reads only through its
+  kept thread, its read on the runtime deleted
   ([`../status/history/2026-12-05.md`](../status/history/2026-12-05.md), "Decisions
-  reviewed: the run pieces the leader reads alone"). Every synchronous stretch of its work
+  reviewed: the run pieces the leader reads alone", "Decisions reviewed: every
+  `ChunkedScanner` loop"). Every synchronous stretch of its work
   is a job on that thread — the read, the draw's bound and charge, the scan
   up to its next await — and every await runs on the runtime between jobs:
   the draw's wait, park or give-up, a block's save, a batch's yield. A chunk
@@ -137,7 +141,9 @@ grilling off `47.2`").
 - **The scheduling state's record** is "The apparatus"'s, beside
   `cpufreq_policy` in `measurement/machine_state.py`.
 - **Two builds in one sitting** is "The apparatus"'s too, under
-  `scripts/measurement/`.
+  `scripts/measurement/`, and so is **`backfill-reread`**, a figure beside the
+  others under `scripts/measurement/figures/`, its cache written by an untimed
+  builder ahead of each run as `PROVIDER_BUILDER`'s is.
 - **The kept thread** is "Memory and parallelism"'s, in `pgdt-io`, lifted out
   of the gzip frontier's `first_pass/` into a module of its own and used by it:
   the lowest crate every reader shares, so one mechanism and no copy.
@@ -145,7 +151,8 @@ grilling off `47.2`").
   read contract beside the async one.
 - **The readers move where they are**: the pieces in `pgdt-mapping` and
   `pgdt-dump`'s chunked scanner, the serial loop in `pgdt-dump`, the replay
-  in `pgdt-query`.
+  in `pgdt-query`, a back-fill's re-read in `pgdt-mapping`'s `backfill/`, the
+  preamble scan in `pgdt-dump`'s `scan`.
 
 ## Facts the fix's grilling inherits
 
@@ -181,7 +188,13 @@ timing a query's replay under either runtime**: `dynamic-filter-join` and
 `dynamic-filter-topk` under `sql`, `projection-widths`, `predicate-terms`,
 `statistics-pruning` and `nested-end-to-end` under `pgdt query`. Both commands
 replay through one path, so a fix to it reaches both, and the short legs and
-the replay's skips are where a per-piece cost or a reworked draw shows. **No
+the replay's skips are where a per-piece cost or a reworked draw shows. **A
+figure timing a back-fill's re-read**, `backfill-reread`, joins it, the back-fill being in scope and
+no figure timing one: a strict parse over a cache a default parse built, warm
+`control` and `insert_run` at `--jobs 1` and unstated, the widths at which its
+`COPY` path declines the split and its `INSERT` path reads every run
+([`../status/history/2026-12-05.md`](../status/history/2026-12-05.md), "Decisions
+reviewed: every `ChunkedScanner` loop"). **No
 resident figure**: the ledger charges a buffer whichever thread holds it
 ([`decisions.md`](decisions.md), "D4"), so the fix moves residency without raising it past the charge, and
 those figures are re-taken as they go stale.
@@ -263,6 +276,24 @@ between two builds decays unless something expires it").
 12. **`gzip-first-pass`'s A/A**, the figure alone under `--baseline HEAD`,
     read by slice 4's criterion: it joined the gate after `4`'s A/A, and
     has never been timed as two builds. Admitted after spec time.
+13. **A back-fill's re-read on its kept thread**: `record_rows`, the serial
+    read a `COPY` block's back-fill takes where the split declines, and
+    `reread_run`, every `INSERT` run's, each a `ReadsChunks` loop cut into
+    jobs at each await as the serial loop is. Its placement run is a strict
+    parse over a cache a default parse built, warm `control` and `insert_run`
+    at `--jobs 1` and unstated, each path showing at one. Admitted after spec
+    time.
+14. **The preamble scan on its kept thread, and the read on the runtime
+    deleted**: `scan` on `read_on`, its chunks tagged a reader of their own,
+    the eager fixture pass and the in-memory tests moved, and
+    `next_chunk_folding`, `read_drawn` and `draw_absorbing` gone, which
+    compiles only once no reader is left on them. Its placement run is any
+    parse's preamble. Admitted after spec time.
+15. **The `backfill-reread` figure**, as "The gate" states it: its shape and
+    untimed builder in the harness, taken and published like any figure.
+    Admitted after spec time.
+16. **`backfill-reread`'s A/A**, the figure alone under `--baseline HEAD`,
+    read by slice 4's criterion, as `12` is. Admitted after spec time.
 
 **Each reader row proves "one thread" twice**: a test pinning that its jobs run
 on its kept thread, and its notes citing a `--placement-recipe` run of its
@@ -271,8 +302,10 @@ source written and scanned by one thread, windowed or not — the test so no lat
 change undoes it, the run because a real pass is where the scheduler, parks
 and re-reads act. An attribution, never a figure.
 
-The rows run `47.4`, `47.5`, `47.6`, `47.11`, then `47.7` to `47.10` in
-order, `47.12` at any point before `47.3`, then `47.3`, the one row the fix
+The rows run `47.4`, `47.5`, `47.6`, `47.11`, then `47.7` to `47.10`,
+`47.13` and `47.14` in order, `47.14`'s deletion waiting on every other
+reader's row, `47.12` at any point before `47.3`, `47.15` at any point and
+`47.16` after it, both before `47.3`, then `47.3`, the one row the fix
 cannot change, numbered first so `KD207` names it. `47.11` runs ahead of
 `47.7`, so the `D<k>` that row lands covers every local source from the
 start. The rows are
