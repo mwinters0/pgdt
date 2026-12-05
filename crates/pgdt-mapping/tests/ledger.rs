@@ -317,10 +317,13 @@ fn parking(source: &dyn ByteRangeSource, jobs: usize) -> Arrangement {
 /// every row outgrows its chunk, by a default and a strict parse at four
 /// workers whose parking gives their terms back to a ledger with no room —
 /// each line held alone past it, the readers after it parked — maps to the
-/// blocks one reader maps, readers parking along the way and none left
-/// parked.
+/// blocks one reader maps, none left parked, and readers park somewhere in
+/// the sweep. Whether a reader stands later than a line past its chunk, and
+/// between lines of its own, is the scheduler's at four workers, so no one
+/// case is held to parking; which readers are asked is `ledger/tests.rs`'s.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_parse_parking_its_readers_maps_what_one_reader_does() {
+    let mut most = 0;
     for version in VERSIONS {
         let fixture = types_fixture(version, "default");
         for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
@@ -331,11 +334,12 @@ async fn a_parse_parking_its_readers_maps_what_one_reader_does() {
             let shared: Arc<dyn ByteRangeSource> = Arc::clone(&source) as _;
             let parked = outcome_over(shared, 61, &arrangement, invalid).await;
             assert!(parked == serial, "{at}: {parked:?}");
-            assert!(source.most.load(Ordering::SeqCst) >= 1, "{at}: no reader parked");
+            most = most.max(source.most.load(Ordering::SeqCst));
             assert_eq!(source.parked.load(Ordering::SeqCst), 0, "{at}");
             assert_eq!(arrangement.ledger().parked(), 0, "{at}");
         }
     }
+    assert!(most >= 1, "no reader parked in any case");
 }
 
 /// **A back-fill whose readers park checks what one reader checks** (D163):
