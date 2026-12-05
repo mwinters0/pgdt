@@ -95,7 +95,7 @@ order, the rows running `47.4`, `47.5` to `47.10`, then `47.3`.
 - [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
 - [x] **47.2** The readings, no code: the six the spec lists, the gate's baseline last, two `--alone` sittings holding every figure the gate names ([notes](roadmap-P47.2-readings-notes.md))
 - [ ] **47.3** The gate's sitting, a baseline leg beside the fix's, closing `KD207`
-- [ ] **47.4** Two builds in one sitting: a gate figure timed as a baseline commit's build and the tree's, interleaved, saying which cells separate, a standing rule of "The apparatus"; ticked on an A/A sitting where no cell separates the same way twice. The harness and the rule landed (`--baseline`, `--separation`), reading an A/A both ways and balancing which arm goes first. Remaining: the A/A sitting and its re-take, from a commit, their commands in the [notes](roadmap-P47.4-two-builds-notes.md)
+- [x] **47.4** Two builds in one sitting: a gate figure timed as a baseline commit's build and the tree's, interleaved, saying which cells separate, a standing rule of "The apparatus" (`--baseline`, `--separation`); its A/A sitting separates no cell, so none separates the same way twice ([notes](roadmap-P47.4-two-builds-notes.md))
 - [ ] **47.5** The kept thread lifted into `pgdt-io`, the gzip frontier on it, its behaviour unchanged
 - [ ] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining
 - [ ] **47.7** The `COPY` piece on its kept thread, landing the `D<k>` "one thread reads and scans a chunk"

@@ -1,12 +1,12 @@
 # P47.4 — two builds in one sitting: notes
 
-What `47.3`'s gate and the A/A sitting inherit from the harness
+What `47.3`'s gate inherits from the harness and its A/A sitting
 ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
 "The gate"). The rule is [`../design/measurements.md`](../design/measurements.md),
 "The apparatus"; the mechanism is `scripts/measurement/separation.py` and
 `scripts/measurement/builds/checkout.py`.
 
-## What landed, and what is left
+## What landed
 
 The harness times a figure as a baseline commit's build and the tree's,
 interleaved, and says which cells separate, reading an A/A as the spec's slice 4
@@ -17,31 +17,32 @@ a counted cell, and reads "twice" as the same way twice
 first more often over a sitting: a leg's first arm alternates rep by rep, and
 at an odd rep count each leg taken under several arms starts on the other arm
 than the sitting's last such leg did (`Session._arm_offset` in `timing.py`), so
-each cell's surplus rep alternates leg by leg. The A/A sitting, the row's proof,
-is not taken: it is a reading, and a reading is taken from a commit, never from
-a tree carrying its own apparatus uncommitted. It is the next round's, from the
-commit landing this one, with the tree clean so `HEAD` is both builds' source:
+each cell's surplus rep alternates leg by leg.
 
-```sh
-cd scripts && uv run measure.py --alone --baseline HEAD --figure scan-throughput-cold,scan-throughput-warm,scan-throughput-nvme,chunk-size,parallel-scan-throughput,dynamic-filter-join,dynamic-filter-topk,projection-widths,predicate-terms,statistics-pruning,nested-end-to-end
-cd scripts && uv run measure.py --separation <that sitting's runs/measure-* dir>
-```
+**The A/A, the row's proof, separates no cell, so nothing is re-taken.** It is
+`runs/measure-20261205T035912/`, every gate figure under `--alone --baseline
+HEAD` at `1a292b13` with the tree clean; its launch, log and handoff are
+`runs/p47.4-aa-20261205-0349/`. `cd scripts && uv run measure.py --separation
+../runs/measure-20261205T035912` reads it: one file's bytes, 139 cells, none
+separating either way, 1.33 expected by chance. With no cell counted the
+re-take set is empty, so no cell can separate the same way twice and the row
+is ticked as the spec's slice 4 says. The sitting is otherwise clean: exit 0,
+no failure or kill, `llc_balancing`'s knobs those `47.2`'s sittings recorded.
 
-then the figures `--separation` names re-taken with the command it prints, and
-`--separation <sitting> <re-take>`, which says whether any cell separates the
-same way twice, refusing a re-take missing a cell the sitting counts.
-`47.2`'s two sittings of those figures took about 1.9 hours on one build, so
-the A/A is about twice that: detached, per `CLAUDE.md`, "Long-running
-processes". The row is ticked as the spec's slice 4 says: no cell separating
-the same way in both sittings, either way. A cell that does returns the gate's
-rule to a grilling.
+Read beyond the verdict, the same `raw.json` gives no sign of a label effect
+short of separation: the tree's median is lower in 73 cells, the baseline's in
+58, tied in 8, their ratio's geometric mean 0.996 over the 139; two cells sit
+one rep pair from separating, one each way (`nested-end-to-end`'s
+`query-strings`, the tree's faster; `parallel-scan-throughput`'s `control_xz`
+at eight jobs, the baseline's). Cells share a sitting, so these are not
+independent trials, and none of it is a verdict.
 
-**The A/A's two legs are one file's bytes.** `HEAD`'s baseline, built from a
+**The A/A's two legs are one file's bytes**, by digest in `raw.json`'s
+`builds`, though staged under two tags: `HEAD`'s baseline, built from a
 checkout of it into its own target dir, is the tree's register build byte for
 byte (`runs/p47.4-baseline-check/check.log`, made by `check.py` beside it, at
-`b8335197`). So the A/A times one binary under two labels, and its sitting
-records `identical` in `raw.json`'s `builds`. The baseline's target dir is now
-built, so the A/A's baseline build is incremental.
+`b8335197`). So the A/A times one binary under two labels and two paths, which
+is what a two-build sitting holds constant apart from the build.
 
 ## What the gate inherits
 
@@ -88,4 +89,7 @@ built, so the A/A's baseline build is incremental.
   `checkout.image_refusal`. No behaviour changed.
 - **The baseline's build target is `alloc-builds/image/baseline`**, and its
   binary `runs/pgdt-baseline`, overwritten by the next two-build sitting. A
-  cold build there takes as long as a cold build of the shipped binary.
+  cold build there takes as long as a cold build of the shipped binary, and a
+  warm one still recompiles every workspace crate, the checkout being fresh:
+  the A/A's took 9m55s before its first rep (`runs/p47.4-aa-20261205-0349/log`'s
+  head), its dependencies reused.
