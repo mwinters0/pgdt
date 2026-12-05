@@ -434,7 +434,7 @@ async fn region_recorded(
 /// reader's charge, so a larger chunk would decline a trailing block and
 /// the sweeps below, which assert a closed region and a non-empty read list
 /// for every block, would fail on it.
-fn scheduled(source: &LocalFileSource, jobs: usize) -> ScanOptions {
+pub(crate) fn scheduled(source: &LocalFileSource, jobs: usize) -> ScanOptions {
     source.hint_read_size(8);
     ScanOptions {
         read: ReadOptions::default().with_chunk_size(8),
@@ -661,30 +661,30 @@ async fn a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same(
 /// Answers exactly what it wraps, recording every read's length — its async
 /// read's and, unless it [declines](Recording::declining) one, its
 /// synchronous read's, with the thread each of the latter ran on.
-struct Recording {
-    inner: LocalFileSource,
-    reads: Arc<std::sync::Mutex<Vec<(u64, usize)>>>,
+pub(crate) struct Recording {
+    pub(crate) inner: LocalFileSource,
+    pub(crate) reads: Arc<std::sync::Mutex<Vec<(u64, usize)>>>,
     /// The thread each synchronous read ran on, in order.
-    threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
+    pub(crate) threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
     /// When set, the advice is restated as
     /// [`pgdt_io::PartitionRead::Whole`] at this unit — the only way to
     /// put a `Whole` piece *wider* than a unit in front of the leader.
     unit: Option<u64>,
     /// Whether it gives its synchronous read, as the local file does, or
     /// declines it, as a fetched source does.
-    blocking: bool,
+    pub(crate) blocking: bool,
 }
 
 impl Recording {
     /// `inner`, recorded, its advice restated at `unit` where one is given.
-    fn new(inner: LocalFileSource, unit: Option<u64>) -> Self {
+    pub(crate) fn new(inner: LocalFileSource, unit: Option<u64>) -> Self {
         let (reads, threads) = (Arc::default(), Arc::default());
         Self { inner, reads, threads, unit, blocking: true }
     }
 
     /// The same, declining the synchronous read: a piece reads it on the
     /// runtime, as it reads a fetched source.
-    fn declining(self) -> Self {
+    pub(crate) fn declining(self) -> Self {
         Self { blocking: false, ..self }
     }
 }
@@ -1303,9 +1303,9 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
 
 /// Records the thread each field of every column it tests is asked about
 /// on: the thread a piece's scan ran on, its census asking as it scans.
-struct ScannedOn {
-    tested: Vec<(usize, Kept)>,
-    threads: std::sync::Mutex<Vec<std::thread::ThreadId>>,
+pub(crate) struct ScannedOn {
+    pub(crate) tested: Vec<(usize, Kept)>,
+    pub(crate) threads: std::sync::Mutex<Vec<std::thread::ThreadId>>,
 }
 
 impl FieldCount for ScannedOn {
@@ -1321,7 +1321,7 @@ impl FieldCount for ScannedOn {
 
 /// Leave `threads` of the runtime's blocking threads idle, each having run a
 /// job, so a job the pool is handed goes to whichever its condvar wakes.
-async fn idle_blocking_threads(threads: usize) {
+pub(crate) async fn idle_blocking_threads(threads: usize) {
     let barrier = Arc::new(std::sync::Barrier::new(threads));
     let jobs: Vec<_> = (0..threads)
         .map(|_| {

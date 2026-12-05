@@ -49,20 +49,18 @@ rewrite of the one it changes, written as what is.
   stays on one core ([`decisions.md`](decisions.md), "D126"), and for a
   synchronous one on the caller's thread ([`decisions.md`](decisions.md),
   "D280"), its speculative decodes on the pool beside it
-  ([`decisions.md`](decisions.md), "D117"); and a mapping pass's piece on a
-  worker, a `COPY` block's or an `INSERT` run's, reads and scans each chunk on
-  one kept for the piece's life ([`decisions.md`](decisions.md), "D281").
+  ([`decisions.md`](decisions.md), "D117"); and a mapping pass's readers read
+  and scan each chunk on one kept for the reader's life
+  ([`decisions.md`](decisions.md), "D281"): a piece on a worker, a `COPY`
+  block's or an `INSERT` run's, and the serial loop, the pieces of a run its
+  leader reads alone among its jobs.
 
 ## The life of one chunk
 
-A chunk is a pooled buffer. On every reader but a mapping pass's piece on a
-worker **the thread that writes it and the thread that scans it are chosen
+A chunk is a pooled buffer. On every reader but a mapping pass's own
+**the thread that writes it and the thread that scans it are chosen
 independently**, one reading and another scanning. The shapes that takes:
 
-- **The serial loop**, and an `INSERT` run's pieces the leader reads alone
-  until a statement keeps its layout ([`decisions.md`](decisions.md),
-  "D199"): the read on a blocking thread, the draw and the scan on the
-  runtime thread.
 - **A mapping pass's piece on a worker**, a `COPY` block's or an `INSERT`
   run's: the read, the measure of what its draw will charge and the scan on
   the thread the piece keeps, the draw's waits alone on the runtime thread,
@@ -70,6 +68,14 @@ independently**, one reading and another scanning. The shapes that takes:
   ([`decisions.md`](decisions.md), "D281"); a run piece's cut-line search
   reads there too, its match on the runtime thread. A source declining the
   synchronous read is read on the runtime thread, and the rest kept.
+- **The serial loop** takes the same shape, its scan cut into jobs where it
+  awaits: a block's or a run's offer to the interior split, a block's close
+  and its save, each on the runtime thread between them, the events left of
+  the chunk taken up again in the next job. The pieces of a run its leader
+  reads alone until a statement keeps its layout
+  ([`decisions.md`](decisions.md), "D199") are jobs on its thread.
+- **The preamble scan and a back-fill's re-read**: the read on a blocking
+  thread, the scan on the runtime thread.
 - **A compressed source** decodes on the thread its read runs on, or copies out
   of a retained block another thread decoded ([`decisions.md`](decisions.md),
   "D15"); the chunk then goes where its caller's path sends it.
@@ -261,4 +267,3 @@ query`'s barely does. What stays open:
   ([`decisions.md`](decisions.md), "D201", "D202"), so a rung kept or refused
   may be a scheduler transient's. `47.3`'s notes read the climb on the fix's
   build ([`roadmap-P47-placement.md`](roadmap-P47-placement.md), "Slices").
-- **Why the serial loop's two threads share a domain** is not read.

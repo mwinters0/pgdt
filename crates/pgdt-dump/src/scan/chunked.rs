@@ -6,6 +6,7 @@
 
 mod line;
 mod piece;
+mod streamed;
 
 use std::num::NonZeroU64;
 use std::ops::ControlFlow;
@@ -16,10 +17,10 @@ use bytes::Bytes;
 use self::line::CarriedLine;
 pub use self::line::LineMapping;
 pub use self::piece::{ChunkedRunPiece, RunChunk, RunPieceEvents};
+pub use self::streamed::{FieldFold, StreamedLine};
 use super::run::{INSERT_INTO, opened_table};
 use super::{
-    EndingScan, Event, Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RowEnding, RunLine, RunRow,
-    Scanner, Unwritten,
+    Event, Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RunLine, RunRow, Scanner, Unwritten,
 };
 use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
@@ -162,6 +163,32 @@ pub struct ChunkCarry {
     /// Whether the line carried into the next chunk may write an `INSERT`
     /// run's rows beside it, as its scanner last said.
     run_line: RunLine,
+    /// Where the last chunk absorbed stands in its two passes.
+    passes: PassState,
+}
+
+/// **Where an absorbed chunk's two passes stand**, apart from its bytes: what
+/// [`absorb`](ChunkCarry::absorb) found of the chunk, and what its passes
+/// have recorded since. Kept in the carry, so the passes handed out again
+/// ([`ChunkCarry::passes`]) are the ones its read loop left: a loop scanning
+/// a chunk across jobs resumes them (`docs/design/decisions.md`, "D281").
+#[derive(Debug, Clone, Copy, Default)]
+struct PassState {
+    /// Where in the chunk the in-place pass begins.
+    split: usize,
+    /// Whether the carry pass scans a unit's line where it lies, joined by
+    /// the chunk whole or to its first LF.
+    unit: bool,
+    /// Whether the carry pass left a unit its scanner holds, so the rest is
+    /// not scanned in place but kept as the next chunk.
+    keeps: bool,
+    line_waits: bool,
+    /// The streamed row this chunk ended, which the carry pass hands out.
+    ended: Option<StreamedLine>,
+    /// Bytes of a row still being streamed.
+    streaming: usize,
+    line_eof: bool,
+    eof: bool,
 }
 
 /// **What a carry's last chunk left for the next**: nothing, a line in exactly
@@ -204,153 +231,6 @@ impl Leftover {
             Self::Held { ahead, .. } | Self::Tail { ahead } => ahead,
             Self::Unit { from, scanned } => scanned - from,
             Self::Nothing | Self::Waiting | Self::Streamed(_) | Self::Dropped => 0,
-        }
-    }
-}
-
-/// **What a reader folds a streamed row's fields into**, as its bytes go by
-/// ([`ChunkCarry`]): each run of a field's bytes in order, its index
-/// beside it, a delimiter never among them — scanning, no decoding. The
-/// carry strips the row's line ending as a [`Row`](super::Row)'s `raw`
-/// strips it, so a fold sees the bytes a held row's fields hold.
-pub trait FieldFold: Send {
-    /// Whether field `field` is wanted whole: the carry then holds it and
-    /// hands it over once, as its last bytes.
-    fn holds(&self, field: usize) -> bool;
-    /// A streamed row begins, its first byte at file offset `offset`, ahead
-    /// of any of its fields' bytes.
-    fn begin_row(&mut self, offset: u64);
-    /// The next `bytes` of field `field`, `ends` where they are its last.
-    fn fold(&mut self, field: usize, bytes: &[u8], ends: bool);
-    /// The row ends, `fields` wide, its last field's end folded already.
-    fn end_row(&mut self, fields: usize);
-}
-
-/// A row a read loop reads through without holding ([`ChunkCarry`]): what
-/// its end needs of the bytes that went by, and how many fields they held.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StreamedLine {
-    /// The row's bytes so far, an LF that ends it included.
-    len: u64,
-    /// How the bytes before its LF end.
-    ending: EndingScan,
-    /// Whether an LF has ended it, rather than the file's end or nothing yet.
-    terminated: bool,
-    /// The fields its bytes so far hold: one past its delimiters, as
-    /// `pgdt_core::split_fields` counts them, so a reader holding the row to
-    /// its header's width needs none of its bytes.
-    fields: usize,
-    /// Whether the bytes folded so far stop short of a CR no backslash
-    /// escapes, the last byte read: the row's own if more follow it, and
-    /// stripped if the row ends there, as a held row's is.
-    cr: bool,
-}
-
-impl Default for StreamedLine {
-    fn default() -> Self {
-        Self { len: 0, ending: EndingScan::default(), terminated: false, fields: 1, cr: false }
-    }
-}
-
-impl StreamedLine {
-    /// The row's bytes, its LF included where one ended it.
-    pub fn bytes(&self) -> u64 {
-        self.len
-    }
-
-    /// How the row ends, as `RowEnding::of` reads its bytes before the LF.
-    pub fn ending(&self) -> RowEnding {
-        self.ending.ending()
-    }
-
-    /// Whether an LF ended the row: `false` only for one the file's end did.
-    pub fn terminated(&self) -> bool {
-        self.terminated
-    }
-
-    /// The row's fields, as `pgdt_core::split_fields` counts its line's: a
-    /// raw tab is a delimiter wherever it lies, and neither a CR nor an LF
-    /// is one.
-    pub fn fields(&self) -> usize {
-        self.fields
-    }
-
-    /// Fold in the row's next bytes, `bytes` of a chunk up to and including
-    /// the LF ending it where `terminated`, handing its fields' to `fold`.
-    fn read<'f>(
-        &mut self,
-        bytes: &[u8],
-        terminated: bool,
-        fold: Option<&mut (dyn FieldFold + 'f)>,
-        field: &mut CarriedLine,
-    ) {
-        let before = if terminated { &bytes[..bytes.len() - 1] } else { bytes };
-        match fold {
-            Some(fold) => self.fold(before, fold, field),
-            None => self.fields += delimiters(before),
-        }
-        self.ending.feed(before);
-        self.len += bytes.len() as u64;
-        self.terminated = terminated;
-    }
-
-    /// Hand `before`'s fields to `fold`, a CR ending them held back until
-    /// the next byte says whether it ends the row.
-    fn fold(&mut self, before: &[u8], fold: &mut dyn FieldFold, field: &mut CarriedLine) {
-        if before.is_empty() {
-            return;
-        }
-        if std::mem::take(&mut self.cr) {
-            self.fold_run(b"\r", fold, field);
-        }
-        let run = match before.split_last() {
-            Some((b'\r', head)) if !self.ending.escapes(head) => {
-                self.cr = true;
-                head
-            }
-            _ => before,
-        };
-        self.fold_run(run, fold, field);
-    }
-
-    /// Hand `run`'s fields to `fold`, counting its delimiters.
-    fn fold_run(&mut self, run: &[u8], fold: &mut dyn FieldFold, field: &mut CarriedLine) {
-        let mut start = 0;
-        for tab in memchr::memchr_iter(b'\t', run) {
-            self.fold_field(&run[start..tab], true, fold, field);
-            self.fields += 1;
-            start = tab + 1;
-        }
-        self.fold_field(&run[start..], false, fold, field);
-    }
-
-    /// Hand `fold` the next `bytes` of the row's current field, holding a
-    /// field it holds whole until `ends`.
-    fn fold_field(
-        &self,
-        bytes: &[u8],
-        ends: bool,
-        fold: &mut dyn FieldFold,
-        field: &mut CarriedLine,
-    ) {
-        let index = self.fields - 1;
-        if fold.holds(index) {
-            field.extend(bytes);
-            if ends {
-                fold.fold(index, field.bytes(), true);
-                field.clear();
-            }
-        } else if ends || !bytes.is_empty() {
-            fold.fold(index, bytes, ends);
-        }
-    }
-
-    /// End the row for `fold`: a CR held back is its ending, stripped.
-    fn end<'f>(&mut self, fold: Option<&mut (dyn FieldFold + 'f)>, field: &mut CarriedLine) {
-        if let Some(fold) = fold {
-            self.cr = false;
-            self.fold_field(&[], true, fold, field);
-            fold.end_row(self.fields);
         }
     }
 }
@@ -660,6 +540,7 @@ impl ChunkCarry {
             streams: false,
             field: CarriedLine::new(chunk_size),
             run_line: RunLine::No,
+            passes: PassState::default(),
         }
     }
 
@@ -932,8 +813,21 @@ impl ChunkCarry {
         chunk: &'a [u8],
         eof: bool,
         line_start: u64,
-        mut fold: Option<&mut dyn FieldFold>,
+        fold: Option<&mut dyn FieldFold>,
     ) -> Passes<'a> {
+        self.take_in(chunk, eof, line_start, fold);
+        self.passes(chunk)
+    }
+
+    /// [`absorb`](Self::absorb), its passes left to
+    /// [`passes`](Self::passes).
+    fn take_in(
+        &mut self,
+        chunk: &[u8],
+        eof: bool,
+        line_start: u64,
+        mut fold: Option<&mut dyn FieldFold>,
+    ) {
         // The line carried in is wherever the last passes left it: what a
         // carry pass left of its line is taken back, a tail the in-place pass
         // left becomes the line, and an unfinished line stays where it lies.
@@ -1029,24 +923,37 @@ impl ChunkCarry {
             Leftover::Streamed(row) => row.len as usize,
             _ => 0,
         };
-        let Self { left, line, held, tail, streams, run_line, .. } = self;
-        let (held, line): (&'a Bytes, &'a CarriedLine) = (held, line);
-        let scanned = if line_waits || unit { line.bytes() } else { held.as_ref() };
-        Passes {
-            line: scanned,
-            held,
+        self.passes = PassState {
+            split,
             unit: unit && !line_waits,
             keeps: false,
-            rest: &chunk[split..],
             line_waits,
             ended,
             streaming,
-            streams,
-            run_line,
             // The carry pass runs to the true end of the file only when
             // nothing of the chunk is left over for the in-place pass.
             line_eof: eof && split == chunk.len(),
             eof,
+        };
+    }
+
+    /// **The passes of `chunk`, the chunk it last absorbed**, where they
+    /// stand: as [`absorb`](Self::absorb) handed them out, with what they
+    /// have recorded since.
+    pub fn passes<'a>(&'a mut self, chunk: &'a [u8]) -> Passes<'a> {
+        let Self { left, line, held, tail, streams, run_line, passes, .. } = self;
+        let (held, line): (&'a Bytes, &'a CarriedLine) = (held, line);
+        let scanned = match passes.line_waits || passes.unit {
+            true => line.bytes(),
+            false => held.as_ref(),
+        };
+        Passes {
+            line: scanned,
+            held,
+            rest: &chunk[passes.split..],
+            state: passes,
+            streams,
+            run_line,
             left,
             tail,
         }
@@ -1059,20 +966,10 @@ pub struct Passes<'a> {
     line: &'a [u8],
     /// `line` frozen, where the carry pass scans it.
     held: &'a Bytes,
-    /// Whether the carry pass scans a unit's line where it lies, joined by
-    /// the chunk whole or to its first LF.
-    unit: bool,
-    /// Whether the carry pass left a unit its scanner holds, so `rest` is
-    /// not scanned in place but kept as the next chunk (`kept`).
-    keeps: bool,
     rest: &'a [u8],
-    line_waits: bool,
-    /// The streamed row this chunk ended, which the carry pass hands out.
-    ended: Option<StreamedLine>,
-    /// Bytes of a row still being streamed.
-    streaming: usize,
-    line_eof: bool,
-    eof: bool,
+    /// Where they stand, the carry's, so they are handed out again as they
+    /// were left ([`ChunkCarry::passes`]).
+    state: &'a mut PassState,
     /// What the passes leave for the next chunk, as each records what it
     /// consumed.
     left: &'a mut Leftover,
@@ -1093,7 +990,7 @@ impl<'a> Passes<'a> {
     /// The streamed row this chunk's carry pass hands out in place of a held
     /// line: one this chunk ended, or the file's end.
     pub fn streamed(&self) -> Option<StreamedLine> {
-        self.ended
+        self.state.ended
     }
 
     /// Say whether the line this chunk leaves for the next is a row whose
@@ -1115,9 +1012,9 @@ impl<'a> Passes<'a> {
     /// file. A carry pass handing out a streamed row scans nothing.
     pub fn span(&self, pass: ChunkPass) -> (&'a [u8], bool) {
         match pass {
-            ChunkPass::Carry if self.line_waits || self.ended.is_some() => (&[], false),
-            ChunkPass::Carry => (self.line, self.line_eof),
-            ChunkPass::InPlace if self.keeps => (&[], false),
+            ChunkPass::Carry if self.state.line_waits || self.state.ended.is_some() => (&[], false),
+            ChunkPass::Carry => (self.line, self.state.line_eof),
+            ChunkPass::InPlace if self.state.keeps => (&[], false),
             ChunkPass::InPlace => {
                 // **The carry is spent here whenever this span has anything in
                 // it**, and that is what keeps `Scanner::base` correct
@@ -1133,7 +1030,7 @@ impl<'a> Passes<'a> {
                     !matches!(*self.left, Leftover::Held { .. }) || self.rest.is_empty(),
                     "an unfinished carry beside a non-empty in-place span mis-bases the scanner"
                 );
-                (self.rest, self.eof)
+                (self.rest, self.state.eof)
             }
         }
     }
@@ -1157,10 +1054,10 @@ impl<'a> Passes<'a> {
         match pass {
             // A line no chunk has ended, or a unit waiting with it: nothing
             // was scanned, and what the absorb left stays.
-            _ if self.line_waits => {}
+            _ if self.state.line_waits => {}
             ChunkPass::Carry => {
-                self.keeps = ahead > 0 && !self.rest.is_empty();
-                if self.unit {
+                self.state.keeps = ahead > 0 && !self.rest.is_empty();
+                if self.state.unit {
                     *self.left = Leftover::Unit { from: used, scanned: used + ahead };
                 } else if used < self.held.len() {
                     debug_assert!(
@@ -1170,7 +1067,7 @@ impl<'a> Passes<'a> {
                     *self.left = Leftover::Held { used, ahead };
                 }
             }
-            ChunkPass::InPlace if self.keeps => {}
+            ChunkPass::InPlace if self.state.keeps => {}
             ChunkPass::InPlace if used < self.rest.len() => {
                 self.tail.extend_from_slice(&self.rest[used..]);
                 *self.left = Leftover::Tail { ahead };
@@ -1184,7 +1081,7 @@ impl<'a> Passes<'a> {
     /// pass left its scanner holding (`docs/design/decisions.md`, "D173").
     /// Known once the carry pass has recorded what it consumed.
     fn kept(&self) -> usize {
-        if self.keeps { self.rest.len() } else { 0 }
+        if self.state.keeps { self.rest.len() } else { 0 }
     }
 
     /// **The scanner stopped at a tuple** in the pass now ending, scanning
@@ -1195,7 +1092,7 @@ impl<'a> Passes<'a> {
     /// (`docs/design/decisions.md`, "D189").
     fn stop(&mut self) {
         *self.left = Leftover::Dropped;
-        self.keeps = true;
+        self.state.keeps = true;
     }
 
     /// Bytes carried over into the next chunk, once both passes have recorded
@@ -1209,7 +1106,7 @@ impl<'a> Passes<'a> {
             Leftover::Held { used, .. } => self.held.len() - used,
             Leftover::Waiting => self.line.len(),
             Leftover::Tail { .. } => self.tail.len(),
-            Leftover::Streamed(_) => self.streaming,
+            Leftover::Streamed(_) => self.state.streaming,
             // Left only where the carry pass scans the carry's line.
             Leftover::Unit { from, .. } => self.line.len() - from,
             Leftover::Dropped => 0,
@@ -1230,12 +1127,22 @@ impl<'a> Passes<'a> {
 /// events ([`ChunkEvents::next_event`]); what it does between two chunks —
 /// polling a cancellation, consulting a dynamic filter — is its own. Once a
 /// chunk's events run out it asks [`at_end`](Self::at_end) whether that chunk
-/// was the last. A chunk left before its events run out leaves this scanner
-/// usable only through [`skip_to`](Self::skip_to).
+/// was the last. A chunk left before its events run out is taken up again
+/// where it was left ([`events`](Self::events)), or put down past
+/// ([`skip_to`](Self::skip_to)). **A loop on a thread of its own** reads
+/// there ([`read_on`](Self::read_on)), draws here
+/// ([`draw_on`](Self::draw_on)), and feeds the chunk there
+/// ([`feed`](Self::feed)), its events taken up in as many jobs as it awaits
+/// between (`docs/design/decisions.md`, "D281").
 #[derive(Debug)]
 pub struct ChunkedScanner {
     scanner: Scanner,
     carry: ChunkCarry,
+    /// The chunk's scan, which an instrumented binary hears end once its
+    /// events run out, on the thread its loop took the last of them on —
+    /// or once its loop leaves it, before its chunk goes.
+    #[cfg(feature = "introspect")]
+    scanning: Option<pgdt_core::internal::Scanning>,
     /// The chunk last read, which its events borrow.
     chunk: Bytes,
     /// The end of `chunk` its passes left unscanned behind a unit its
@@ -1251,8 +1158,16 @@ pub struct ChunkedScanner {
     line_bound: usize,
     /// The widest window a run's checkpoints are placed in.
     spacing: u64,
-    /// Whether the chunk last handed out still has events to give.
-    open: bool,
+    /// The pass of the chunk last handed out its events come from, `None`
+    /// once they have run out: where [`events`](Self::events) resumes them.
+    pass: Option<ChunkPass>,
+    /// The file offset of the chunk last handed out.
+    offset: u64,
+    /// The file offset of the first byte of the line its carry pass scans.
+    line_start: u64,
+    /// The bytes of the carried line the scanner had scanned already.
+    #[cfg(test)]
+    ahead: usize,
     /// Which reader an instrumented binary hears scan each chunk
     /// ([`place`](Self::place)).
     #[cfg(feature = "introspect")]
@@ -1300,9 +1215,15 @@ impl ChunkedScanner {
             chunk_size: read.chunk(),
             line_bound: read.line_bound(),
             spacing: read.checkpoint_spacing(),
-            open: false,
+            pass: None,
+            offset: 0,
+            line_start: 0,
+            #[cfg(test)]
+            ahead: 0,
             #[cfg(feature = "introspect")]
             reader: pgdt_core::internal::Reader::Serial,
+            #[cfg(feature = "introspect")]
+            scanning: None,
         }
     }
 
@@ -1342,8 +1263,8 @@ impl ChunkedScanner {
 
     /// **The bytes [`next_chunk_folding`](Self::next_chunk_folding) hands
     /// out the events of**, read, held to the bound and drawn for, not yet
-    /// fed: what a loop scanning them on another thread reads here, its
-    /// scan taking them to [`feed`](Self::feed) there.
+    /// fed ([`feed`](Self::feed)), every read made on the runtime: a loop
+    /// keeping no thread's ([`read_on`](Self::read_on)).
     async fn read_drawn(
         &mut self,
         source: &dyn ByteRangeSource,
@@ -1367,12 +1288,63 @@ impl ChunkedScanner {
         Ok(bytes)
     }
 
+    /// **`reader`'s next chunk, read on `thread`, its reader's own**: the
+    /// read, and what is done with it where it was read — held to the bound
+    /// and, where its loop `draws`, measured for its draw, a streamed row's
+    /// fold beside it — one job there, `reader` going with it and coming
+    /// back with the chunk (`docs/design/decisions.md`, "D281"). Not yet
+    /// drawn for ([`draw_on`](Self::draw_on)) nor fed ([`feed`](Self::feed)).
+    pub async fn read_on<R: ReadsChunks>(
+        mut reader: R,
+        thread: &ReaderThread<'_>,
+        draws: bool,
+    ) -> Result<(R, Bytes, Option<Absorbing>)> {
+        let took = move |mut reader: R, bytes: Bytes, at_most: bool| {
+            let (chunked, fold) = reader.chunked();
+            let eof = chunked.took(&bytes, at_most, draws)?;
+            let fold = fold.as_deref();
+            let absorbing =
+                draws.then(|| chunked.carry.absorbing(chunked.read_pos, &bytes, eof, fold));
+            Ok::<_, Error>((reader, bytes, absorbing))
+        };
+        match reader.chunked().0.next_read() {
+            NextRead::Kept(bytes) => thread.run(move || took(reader, bytes, false)).await?,
+            NextRead::Exact { at, len } => {
+                thread.read_then(at, len, move |bytes| took(reader, bytes, false)).await?
+            }
+            NextRead::AtMost { at, len } => {
+                thread.read_at_most_then(at, len, move |bytes| took(reader, bytes, true)).await?
+            }
+        }
+    }
+
+    /// **Draw through `drawing` what its carry will hold past `bytes`**, its
+    /// [`read_on`](Self::read_on)'s, as `absorbing` measured it, awaiting
+    /// here — on the runtime — and reading again on `thread` whatever a
+    /// wait drops ([`draw_absorbed`]).
+    pub async fn draw_on(
+        &mut self,
+        drawing: Drawing<'_>,
+        thread: &ReaderThread<'_>,
+        bytes: &mut Bytes,
+        absorbing: Absorbing,
+    ) -> Result<()> {
+        let (carry, at, excess) = (&mut self.carry, self.read_pos, self.scanner.run_drawn());
+        draw_absorbed(carry, drawing, thread, at, bytes, absorbing, excess)
+            .await
+            .map_err(|e| e.in_run_of(|| self.scanner.run_table()))
+    }
+
     /// **Where its next chunk comes from**, the read before, whose events
     /// have run out, let go first: a reader waiting on its source for a
     /// buffer, on a draw or parked holds none of it, so one always finishes
     /// and a park gives back its whole share (`docs/design/decisions.md`,
     /// "D5", "D162").
     fn next_read(&mut self) -> NextRead {
+        #[cfg(feature = "introspect")]
+        {
+            self.scanning = None;
+        }
         self.chunk = Bytes::new();
         if !self.kept.is_empty() {
             return NextRead::Kept(std::mem::take(&mut self.kept));
@@ -1435,46 +1407,58 @@ impl ChunkedScanner {
 
     /// Hand out the events of `bytes`, the source's bytes from where the last
     /// chunk ended, a streamed row's fields to `fold`.
-    pub(super) fn feed(
-        &mut self,
-        bytes: Bytes,
-        fold: Option<&mut dyn FieldFold>,
-    ) -> ChunkEvents<'_> {
-        debug_assert!(!self.open, "a chunk was left before its events ran out");
-        let offset = self.read_pos;
+    pub fn feed(&mut self, bytes: Bytes, fold: Option<&mut dyn FieldFold>) -> ChunkEvents<'_> {
+        debug_assert!(self.pass.is_none(), "a chunk was left before its events ran out");
+        self.offset = self.read_pos;
         // Where the line carried in starts: the scanner stands at the first
         // byte the last chunk's passes left unconsumed.
-        let line_start = self.scanner.held_from();
+        self.line_start = self.scanner.held_from();
         #[cfg(test)]
-        let ahead = self.scanner.ahead();
+        {
+            self.ahead = self.scanner.ahead();
+        }
         self.read_pos += bytes.len() as u64;
         let eof = self.at_end();
         self.chunk = bytes;
-        self.open = true;
+        self.pass = Some(ChunkPass::Carry);
         // What its draw, where its loop draws, drew a run's line rows for.
         self.scanner.rows_drawn(self.carry.writes_rows());
         // Begun before the carry pass absorbs the chunk's head, the scan's
         // first touch of it, on the thread its events are taken on.
         #[cfg(feature = "introspect")]
-        let scanning = pgdt_core::internal::scanning(&self.chunk, self.reader, offset);
-        let passes = self.carry.absorb(&self.chunk, eof, line_start, fold);
-        let (span, span_eof) = passes.span(ChunkPass::Carry);
+        {
+            self.scanning =
+                Some(pgdt_core::internal::scanning(&self.chunk, self.reader, self.offset));
+        }
+        self.carry.take_in(&self.chunk, eof, self.line_start, fold);
+        self.events()
+    }
+
+    /// **The events left of the chunk last handed out**, where its loop
+    /// left them — none once they have run out: so a loop scanning a chunk
+    /// in several jobs, awaiting between them, takes each up where the last
+    /// stopped (`docs/design/decisions.md`, "D281").
+    pub fn events(&mut self) -> ChunkEvents<'_> {
+        let passes = self.carry.passes(&self.chunk);
+        let (span, span_eof) = match self.pass {
+            Some(pass) => passes.span(pass),
+            None => (&[][..], false),
+        };
         ChunkEvents {
             scanner: &mut self.scanner,
             passes,
-            pass: Some(ChunkPass::Carry),
+            pass: &mut self.pass,
             span,
             span_eof,
             chunk: &self.chunk,
-            offset,
-            line_start,
-            open: &mut self.open,
+            offset: self.offset,
+            line_start: self.line_start,
             kept: &mut self.kept,
             read_pos: &mut self.read_pos,
             #[cfg(test)]
-            ahead,
+            ahead: self.ahead,
             #[cfg(feature = "introspect")]
-            _scanning: scanning,
+            scanning: &mut self.scanning,
         }
     }
 
@@ -1514,7 +1498,11 @@ impl ChunkedScanner {
         self.carry = ChunkCarry::new(self.chunk_size).standing(&self.scanner);
         self.kept = Bytes::new();
         self.read_pos = at;
-        self.open = false;
+        self.pass = None;
+        #[cfg(feature = "introspect")]
+        {
+            self.scanning = None;
+        }
     }
 
     /// The same scanner, its read loop drawing on a ledger, so an open run
@@ -1534,6 +1522,14 @@ impl ChunkedScanner {
     }
 }
 
+/// **What a reader reading on a thread of its own sends there with each
+/// read** ([`ChunkedScanner::read_on`]): its scanner, and what folds a row
+/// it streams, where anything does.
+pub trait ReadsChunks: Send + 'static {
+    /// Its scanner, and its fold.
+    fn chunked(&mut self) -> (&mut ChunkedScanner, Option<&mut dyn FieldFold>);
+}
+
 /// One chunk's events, in file order across its two passes.
 ///
 /// An event borrows the chunk, not this, so a loop may hold one while it asks
@@ -1542,15 +1538,16 @@ impl ChunkedScanner {
 pub struct ChunkEvents<'a> {
     scanner: &'a mut Scanner,
     passes: Passes<'a>,
-    /// The pass being scanned, `None` once both have run out.
-    pass: Option<ChunkPass>,
+    /// The pass being scanned, `None` once both have run out: its
+    /// scanner's, so its events are resumed where they were left
+    /// ([`ChunkedScanner::events`]).
+    pass: &'a mut Option<ChunkPass>,
     span: &'a [u8],
     span_eof: bool,
     chunk: &'a Bytes,
     offset: u64,
     /// The file offset of the carried line's first byte.
     line_start: u64,
-    open: &'a mut bool,
     /// Where the chunk's rest goes where the carry pass keeps it
     /// ([`Passes::kept`]) or the scanner stopped ([`Self::stop`]), and the
     /// read position it moves back to.
@@ -1560,9 +1557,9 @@ pub struct ChunkEvents<'a> {
     #[cfg(test)]
     ahead: usize,
     /// The chunk's scan, which an instrumented binary hears end as these
-    /// events are dropped: where their loop has taken the last of them.
+    /// events run out: where their loop has taken the last of them.
     #[cfg(feature = "introspect")]
-    _scanning: pgdt_core::internal::Scanning,
+    scanning: &'a mut Option<pgdt_core::internal::Scanning>,
 }
 
 impl<'a> ChunkEvents<'a> {
@@ -1652,7 +1649,7 @@ impl<'a> ChunkEvents<'a> {
         if stopped && self.pass.is_some() {
             return Ok(self.stop());
         }
-        match self.pass {
+        match *self.pass {
             Some(ChunkPass::Carry) => {
                 self.passes.consumed_ahead(ChunkPass::Carry, used, ahead);
                 let kept = self.passes.kept();
@@ -1661,7 +1658,7 @@ impl<'a> ChunkEvents<'a> {
                     *self.read_pos -= kept as u64;
                 }
                 (self.span, self.span_eof) = self.passes.span(ChunkPass::InPlace);
-                self.pass = Some(ChunkPass::InPlace);
+                *self.pass = Some(ChunkPass::InPlace);
                 match self.passes.streamed() {
                     Some(line) => Ok(PassEnd::Streamed(self.scanner.streamed_row(
                         line.bytes(),
@@ -1677,9 +1674,7 @@ impl<'a> ChunkEvents<'a> {
                 self.scanner.drop_run_rows();
                 self.passes.streams(self.scanner.streams_rows());
                 self.passes.run_line(self.scanner.line_kind());
-                (self.span, self.span_eof) = (&[], false);
-                self.pass = None;
-                *self.open = false;
+                self.run_out();
                 Ok(PassEnd::Done)
             }
             None => Ok(PassEnd::Done),
@@ -1705,10 +1700,18 @@ impl<'a> ChunkEvents<'a> {
         self.scanner.drop_run_rows();
         self.passes.streams(self.scanner.streams_rows());
         self.passes.run_line(self.scanner.line_kind());
-        (self.span, self.span_eof) = (&[], false);
-        self.pass = None;
-        *self.open = false;
+        self.run_out();
         PassEnd::Done
+    }
+
+    /// The chunk's events have run out: no pass is left to scan.
+    fn run_out(&mut self) {
+        (self.span, self.span_eof) = (&[], false);
+        *self.pass = None;
+        #[cfg(feature = "introspect")]
+        {
+            *self.scanning = None;
+        }
     }
 
     /// The scanner, standing past the last event handed out.
@@ -1748,8 +1751,8 @@ impl<'a> ChunkEvents<'a> {
     /// scanned again, nor a rest kept for the next chunk.
     #[cfg(test)]
     pub(super) fn scanned(&self) -> usize {
-        let line = if self.passes.line_waits { 0 } else { self.passes.line.len() };
-        let rest = if self.passes.keeps { 0 } else { self.passes.rest.len() };
+        let line = if self.passes.state.line_waits { 0 } else { self.passes.line.len() };
+        let rest = if self.passes.state.keeps { 0 } else { self.passes.rest.len() };
         line - self.ahead.min(line) + rest
     }
 }

@@ -671,4 +671,4 @@ pub(crate) mod run;
 pub(crate) mod width;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

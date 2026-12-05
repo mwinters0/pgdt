@@ -19,8 +19,8 @@ use std::ops::Range;
 use bytes::Bytes;
 
 use super::{
-    ChunkCarry, ChunkEvents, ChunkedScanner, Drawing, Leftover, NextRead, PassEnd, ReadOptions,
-    absorbing_charge, admitted, draw_absorbed, line_rows,
+    ChunkCarry, ChunkEvents, ChunkedScanner, Drawing, FieldFold, Leftover, PassEnd, ReadOptions,
+    ReadsChunks, absorbing_charge, admitted, line_rows,
 };
 use crate::scan::{Event, PieceEnd, RunEntry, RunRow, Scanner, Unwritten};
 use pgdt_core::Result;
@@ -73,9 +73,15 @@ impl ChunkedRunPiece {
             chunk_size: read.chunk(),
             line_bound: read.line_bound(),
             spacing: read.checkpoint_spacing(),
-            open: false,
+            pass: None,
+            offset: 0,
+            line_start: 0,
+            #[cfg(test)]
+            ahead: 0,
             #[cfg(feature = "introspect")]
             reader: pgdt_core::internal::Reader::Run,
+            #[cfg(feature = "introspect")]
+            scanning: None,
         };
         // Its scanner has read them, so they are a unit it holds and has
         // scanned past, as a carry pass leaves one (`Leftover::Unit`); with
@@ -167,31 +173,10 @@ impl ChunkedRunPiece {
         mut drawing: Option<Drawing<'_>>,
     ) -> Result<(Box<Self>, RunChunk)> {
         self.read_held(thread, drawing.as_mut()).await?;
-        let draws = drawing.is_some();
-        // The read, held to the bound and measured where it was made.
-        let took = move |mut piece: Box<Self>, bytes: Bytes, at_most: bool| {
-            let chunked = &mut piece.chunked;
-            let eof = chunked.took(&bytes, at_most, draws)?;
-            let absorbing =
-                draws.then(|| chunked.carry.absorbing(chunked.read_pos, &bytes, eof, None));
-            Ok::<_, pgdt_core::Error>((piece, bytes, absorbing))
-        };
-        let (mut piece, mut bytes, absorbing) = match self.chunked.next_read() {
-            NextRead::Kept(bytes) => thread.run(move || took(self, bytes, false)).await??,
-            NextRead::Exact { at, len } => {
-                thread.read_then(at, len, move |bytes| took(self, bytes, false)).await??
-            }
-            NextRead::AtMost { at, len } => {
-                thread.read_at_most_then(at, len, move |bytes| took(self, bytes, true)).await??
-            }
-        };
+        let (mut piece, mut bytes, absorbing) =
+            ChunkedScanner::read_on(self, thread, drawing.is_some()).await?;
         if let (Some(drawing), Some(absorbing)) = (drawing, absorbing) {
-            let chunked = &mut piece.chunked;
-            let (carry, at, excess) =
-                (&mut chunked.carry, chunked.read_pos, chunked.scanner.run_drawn());
-            draw_absorbed(carry, drawing, thread, at, &mut bytes, absorbing, excess)
-                .await
-                .map_err(|e| e.in_run_of(|| chunked.scanner.run_table()))?;
+            piece.chunked.draw_on(drawing, thread, &mut bytes, absorbing).await?;
         }
         Ok((piece, RunChunk(bytes)))
     }
@@ -222,6 +207,13 @@ impl ChunkedRunPiece {
     /// **What it answers**, once [`done`](Self::done): `None` before.
     pub fn end(mut self) -> Option<PieceEnd> {
         self.done.then(|| self.chunked.scanner.take_piece_end()).flatten()
+    }
+}
+
+impl ReadsChunks for Box<ChunkedRunPiece> {
+    /// A run's line is never streamed, so nothing folds one.
+    fn chunked(&mut self) -> (&mut ChunkedScanner, Option<&mut dyn FieldFold>) {
+        (&mut self.chunked, None)
     }
 }
 
@@ -265,9 +257,7 @@ impl<'a> RunPieceEvents<'a> {
     /// The piece is done: the chunk is left with no pass to scan.
     fn finish(&mut self) -> Option<Event<'a>> {
         *self.done = true;
-        let events = &mut self.events;
-        (events.span, events.span_eof, events.pass) = (&[], false, None);
-        *events.open = false;
+        self.events.run_out();
         None
     }
 

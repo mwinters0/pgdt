@@ -15,9 +15,10 @@
 //! them `crate::open`'s (`OpenRun`; "D197").
 
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::Instant;
 
-use pgdt_core::{BlockHeader, Result};
+use pgdt_core::Result;
 use pgdt_dump::internal::{
     ChunkedRunPiece, Drawing, PieceEnd, RunChunk, RunEntry, RunExit, RunFold,
 };
@@ -28,11 +29,11 @@ use pgdt_model::{BlockRecord, FileLine};
 use super::width::{Shape, Window};
 use super::{Arrangement, granting_wait};
 use crate::context::ReadContext;
-use crate::open::{OpenBlock, OpenRun, OpenRunPiece};
+use crate::open::{OpenRun, OpenRunPiece, Opening};
 
 /// One `INSERT` run, as the leader is offered it at its start: where it
-/// begins, its read at its first line, what records its rows, and how a
-/// block is opened under its pass's policy.
+/// begins, its read at its first line, what records its rows, how a
+/// block is opened under its pass's policy, and the leader's own thread.
 pub(crate) struct RunRegion<'a> {
     /// The run's start: its first byte and the line it is on.
     pub start: &'a RunStart,
@@ -43,7 +44,10 @@ pub(crate) struct RunRegion<'a> {
     pub run: OpenRun,
     /// Opens a block under the pass's policy, given its header and where its
     /// data begins, as [`OpenRun::tuple`] and [`OpenRun::finish`] take it.
-    pub opening: &'a (dyn Fn(&BlockHeader, (u64, FileLine)) -> OpenBlock + Sync),
+    pub opening: Opening,
+    /// The leader's thread, the serial loop's, which reads and scans each
+    /// piece it reads alone (`docs/design/decisions.md`, "D281").
+    pub thread: &'a ReaderThread<'a>,
 }
 
 /// What the leader made of a run it read.
@@ -89,7 +93,7 @@ async fn read_run(
     arrangement: &Arrangement,
     region: RunRegion<'_>,
 ) -> Result<RunScan> {
-    let RunRegion { start, entry, mut run, opening } = region;
+    let RunRegion { start, entry, mut run, opening, thread } = region;
     let Arrangement { advice, workers, size } = arrangement;
     let mut fold = RunFold::default();
     let (mut exact, mut at, mut line) = (entry, start.offset, start.line);
@@ -112,10 +116,11 @@ async fn read_run(
         let opened = exact.guesses().then(|| run.piece(line)).flatten();
         let Some(first) = opened else {
             fold.enter(line);
-            let alone = (&exact, (at, line));
-            let end = read_alone(ctx, &mut run, &mut fold, alone, limit, opening).await?;
+            let read = Alone { run, fold, opening: Arc::clone(&opening) };
+            let (end, read) = read_alone(ctx, thread, read, (&exact, (at, line)), limit).await?;
+            (run, fold) = (read.run, read.fold);
             match folded(&mut run, &mut fold, end, None)? {
-                Folded::End(end) => return closed(run, *end, opening),
+                Folded::End(end) => return closed(run, *end, &opening),
                 Folded::Exit(exit) => {
                     (exact, at, line) = (exit.exact().clone(), exit.at(), exit.line())
                 }
@@ -150,7 +155,7 @@ async fn read_run(
         let mut before = match folded(&mut run, &mut fold, end, Some(recorder))? {
             Folded::End(end) => {
                 measure(end.end_offset, true);
-                return closed(run, *end, opening);
+                return closed(run, *end, &opening);
             }
             Folded::Exit(exit) => *exit,
         };
@@ -186,7 +191,7 @@ async fn read_run(
             before = match folded(&mut run, &mut fold, end, Some(recorder))? {
                 Folded::End(end) => {
                     measure(end.end_offset, true);
-                    return closed(run, *end, opening);
+                    return closed(run, *end, &opening);
                 }
                 Folded::Exit(exit) => *exit,
             };
@@ -198,12 +203,8 @@ async fn read_run(
 
 /// The run closed at `end`, its recorder finished into its record as its
 /// `RunEnd` arm finishes it.
-fn closed(
-    run: OpenRun,
-    end: RunEnd,
-    opening: &(dyn Fn(&BlockHeader, (u64, FileLine)) -> OpenBlock + Sync),
-) -> Result<RunScan> {
-    let record = run.finish(&end, opening)?;
+fn closed(run: OpenRun, end: RunEnd, opening: &Opening) -> Result<RunScan> {
+    let record = run.finish(&end, &**opening)?;
     Ok(RunScan::Closed(Box::new(end), Box::new(record)))
 }
 
@@ -309,31 +310,61 @@ fn record_chunk(
     Ok(())
 }
 
-/// **The piece entered exactly at `entry`, at `at`, read on the leader's
-/// loop to the first cut line at or past `limit`**, its tuples and statement
-/// ends folded and recorded as the run's serial read records them — its
-/// recorder opened at its first tuple written, which says whether its rows
-/// are written from there (`docs/design/decisions.md`, "D193") — `fold`
-/// entered on its line: what it answers.
+/// **The piece entered exactly at `entry`, at `at`, read by the leader
+/// alone to the first cut line at or past `limit`**, each chunk read and
+/// scanned on `thread`, the serial loop's, its draw awaited here between
+/// them (`docs/design/decisions.md`, "D281"), its tuples and statement ends
+/// folded and recorded as the run's serial read records them — its recorder
+/// opened at its first tuple written, which says whether its rows are
+/// written from there ("D193") — `read`'s fold entered on its line: what it
+/// answers, and `read` back.
 async fn read_alone(
     ctx: &ReadContext<'_>,
-    run: &mut OpenRun,
-    fold: &mut RunFold,
+    thread: &ReaderThread<'_>,
+    read: Alone,
     (entry, at): (&RunEntry, (u64, FileLine)),
     limit: u64,
-    opening: &(dyn Fn(&BlockHeader, (u64, FileLine)) -> OpenBlock + Sync),
-) -> Result<PieceEnd> {
-    let mut piece = ChunkedRunPiece::cut(entry, at, limit, ctx.extent, ctx.scan.read);
+) -> Result<(PieceEnd, Alone)> {
+    let mut piece = Box::new(ChunkedRunPiece::cut(entry, at, limit, ctx.extent, ctx.scan.read));
+    let mut read = Box::new(read);
     let mut holder = ctx.ledger.holder();
     while !piece.done() {
         let drawing = Drawing::held(&mut holder).parking();
-        let mut events = piece.next_chunk(ctx.source, Some(drawing)).await?;
+        let (mut chunked, chunk) = piece.read_chunk_on(thread, Some(drawing)).await?;
+        // The piece and what records it go to the thread with the chunk and
+        // come back with its scan.
+        let (returned, kept, scanned) = thread
+            .run(move || {
+                let scanned = read.chunk(&mut chunked, chunk);
+                (chunked, read, scanned)
+            })
+            .await?;
+        (piece, read) = (returned, kept);
+        scanned?;
+    }
+    Ok((piece.end().expect("a piece read to its exit or its run's end"), *read))
+}
+
+/// **What the leader's piece read alone records into**, carried to its
+/// thread and back with each chunk: the run's recorder, the fold of its
+/// pieces' answers, and what opens its block.
+struct Alone {
+    run: OpenRun,
+    fold: RunFold,
+    opening: Opening,
+}
+
+impl Alone {
+    /// `chunk`'s tuples and statement ends, folded and recorded.
+    fn chunk(&mut self, piece: &mut ChunkedRunPiece, chunk: RunChunk) -> Result<()> {
+        let Self { run, fold, opening } = self;
+        let mut events = piece.events(chunk);
         while let Some(event) = events.next_event()? {
             match event {
                 Event::RunTuple(tuple) => {
                     let tuple = fold.tuple(tuple);
                     let Some(row) = events.run_row() else { continue };
-                    let reads = run.tuple(&tuple, row, || events.run_columns(), opening);
+                    let reads = run.tuple(&tuple, row, || events.run_columns(), &**opening);
                     if let Some(reads) = reads {
                         events.write_run_rows(reads);
                     }
@@ -342,8 +373,8 @@ async fn read_alone(
                 other => unreachable!("a run's piece hands out {other:?}"),
             }
         }
+        Ok(())
     }
-    Ok(piece.end().expect("a piece read to its exit or its run's end"))
 }
 
 /// Where a piece folded left its run.

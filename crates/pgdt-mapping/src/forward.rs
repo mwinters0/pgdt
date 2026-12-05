@@ -5,16 +5,19 @@
 
 use std::sync::Arc;
 
+use bytes::Bytes;
 use pgdt_core::{BlockHeader, Error, Result};
 use pgdt_dump::attach_text;
 use pgdt_dump::dump_metadata_from_spans;
 use pgdt_dump::internal::Builder;
 use pgdt_dump::internal::derived_diagnostics;
-use pgdt_dump::internal::{Drawing, FieldFold, announce_read_loop, finish_block};
-use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
-use pgdt_io::internal::memory_budget_display;
+use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block};
+use pgdt_dump::{ChunkedScanner, CopyEnd, CopyStart, Event, RunStart, Scanner};
+use pgdt_io::internal::{ReaderThread, memory_budget_display};
 use pgdt_model::internal::Recorder;
-use pgdt_model::{BlockRecord, DumpIndex, FileLine, Span, SpanBody, StandardStrings, timescaledb};
+use pgdt_model::{
+    BlockRecord, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, StandardStrings, timescaledb,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::context::PassContext;
@@ -23,9 +26,11 @@ use crate::interior::width::{Shape, Width};
 use crate::interior::{
     ArrangementReport, Region, RegionOutcome, RegionScan, arrange, report_arrangement, scan_region,
 };
-use crate::open::{OpenRun, Pass, Policy, open as open_block, open_run, run_group_size};
+use crate::open::{OpenRun, Opener, Pass, open_run, run_group_size};
 
 mod save;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use self::save::SaveThrottle;
 
@@ -222,11 +227,29 @@ async fn interrupted(ctx: &PassContext<'_>, index: &DumpIndex) -> Result<MapStop
 /// which returns its draw before the leader hands a region or an `INSERT`
 /// run to workers that read past it, and each worker's (`scan_region`,
 /// `scan_run`).
+///
+/// **This loop reads and scans each chunk on a thread it keeps**
+/// (`docs/design/decisions.md`, "D281"): the read and what the draw will
+/// charge one job, the scan up to the next event it awaits on another, and
+/// the draw, a block's offer to the interior and its save awaited here
+/// between them, its scan's state carried to the thread and back (`Serial`).
+/// The pieces of a run the leader reads alone are jobs on it too.
 pub async fn map_forward(
     ctx: &PassContext<'_>,
     index: &mut DumpIndex,
     target: Option<Target<'_>>,
     mapping: Pass<'_>,
+) -> Result<MapStop> {
+    forward(ctx, index, target, mapping, Opener::maps(mapping)).await
+}
+
+/// [`map_forward`], each block opened by `opener`.
+pub(crate) async fn forward(
+    ctx: &PassContext<'_>,
+    index: &mut DumpIndex,
+    target: Option<Target<'_>>,
+    mapping: Pass<'_>,
+    opener: Opener,
 ) -> Result<MapStop> {
     let (source, scan_options, extent) = (ctx.source(), ctx.read.scan, ctx.read.extent);
     if extent.reached_by(index.scanned_through) {
@@ -259,7 +282,6 @@ pub async fn map_forward(
     let database = prefix.last().and_then(|s| s.database.clone()).or_else(|| {
         index.metadata.as_ref().and_then(|m| m.databases.first()).and_then(|db| db.name.clone())
     });
-    let mut builder = Builder::with_database(database);
 
     // The database whose first `COPY` block the metadata in hand was computed
     // at — the outer `None` meaning "no metadata at all", the inner one a
@@ -275,7 +297,16 @@ pub async fn map_forward(
     // Lexing under the setting the map recorded at its frontier (D176), and
     // numbering lines from its line there (D180).
     let resumed = Scanner::resume(start, None, index.standard_strings, index.line);
-    let mut chunked = ChunkedScanner::to_source_end(resumed, extent, scan_options.read);
+    let mut serial = Box::new(Serial {
+        chunked: ChunkedScanner::to_source_end(resumed, extent, scan_options.read),
+        builder: Builder::with_database(database),
+        open: None,
+        run: None,
+        metadata: index.metadata.clone(),
+        opener,
+    });
+    // This loop's thread, asked for its source's read as it starts.
+    let thread = ReaderThread::new(source, "the serial loop's reader");
     // Where the file ends, wherever the source has said so: one whose end is
     // not known yet is asked again after each chunk, a read being where it
     // can meet the end — so a map saved after it carries the tail the saved
@@ -285,22 +316,15 @@ pub async fn map_forward(
     // This loop's draws: one reader, so never waiting on a line of its own.
     let mut holder = ctx.read.ledger.holder();
     // Whether the open block — a `COPY` block or an `INSERT` run — is one
-    // `target_settled` would count: see the `CopyEnd` and `RunEnd` arms and
-    // the `CopyStart` arm's closed region, its readers.
+    // `target_settled` would count: see `Stop::Closed`'s arm and the
+    // `CopyStart` arm's closed region, its readers.
     let mut open_block_targets = false;
     // Whether `scan arrangement` has been said for this scan — see
     // [`report_arrangement`], its only reader and writer.
     let mut arrangement_reported = false;
-    // The open `COPY` block's header and what records its rows, from its
-    // `CopyStart` to its `CopyEnd`.
-    let mut open: Option<(BlockHeader, Recorder)> = None;
-    // What records the open `INSERT` run's rows, from its `RunStart` to its
-    // `RunEnd`, where this loop reads it: one its `RunStart` arm did not
-    // hand to [`scan_run`].
-    let mut run: Option<OpenRun> = None;
 
-    loop {
-        // Once per chunk, the `CopyEnd` arm carrying the other check
+    'chunks: loop {
+        // Once per chunk, the close of a block carrying the other check
         // (`docs/design/decisions.md`, "D63").
         // `index`'s spans are consistent at the last *spliced* watermark
         // whatever the buffer holds, so the save needs no snapshot logic of
@@ -308,40 +332,51 @@ pub async fn map_forward(
         if ctx.cancel().is_cancelled() {
             return interrupted(ctx, index).await;
         }
-        // A row the open block streams hands its fields to its recorder.
-        let fold = open
-            .as_mut()
-            .map(|(_, recorder)| recorder)
-            .filter(|recorder| recorder.folds())
-            .map(|recorder| recorder as &mut dyn FieldFold);
-        let read = chunked
-            .next_chunk_folding(source, fold, Some(Drawing::held(&mut holder).parking()))
-            .await;
-        let mut chunk = match read {
-            Ok(chunk) => chunk,
-            // The check point above, reached through the read rather than
-            // through the token ([`cancelled_read`]): the same chunk and the
-            // same watermark, so this banks what that would have banked.
+        // The read, held to the bound and measured for the draw on the
+        // thread, then drawn for here. Either failing as a cancelled read is
+        // the check point above, reached through the read rather than through
+        // the token ([`cancelled_read`]): the same chunk and the same
+        // watermark, so this banks what that would have banked.
+        let (read, mut bytes, absorbing) =
+            match ChunkedScanner::read_on(serial, &thread, true).await {
+                Ok(read) => read,
+                Err(e) if cancelled_read(&e, ctx.cancel()) => {
+                    return interrupted(ctx, index).await;
+                }
+                Err(e) => return Err(e),
+            };
+        serial = read;
+        let drawing = Drawing::held(&mut holder).parking();
+        let absorbing = absorbing.expect("a read loop drawing measures its draw");
+        match serial.chunked.draw_on(drawing, &thread, &mut bytes, absorbing).await {
+            Ok(()) => {}
             Err(e) if cancelled_read(&e, ctx.cancel()) => return interrupted(ctx, index).await,
             Err(e) => return Err(e),
-        };
+        }
         if segment.file_end.is_none() {
             segment.file_end = source.extent().await?.exact();
         }
 
-        // Where the leader closed a block the workers scanned, and so where
-        // the serial scanner has to be put back down, and on what line.
-        // `None` for a chunk no region was taken out of.
-        let mut resume_at: Option<(u64, FileLine)> = None;
-        while let Some(event) = chunk.next_event()? {
-            match event {
-                Event::CopyStart(start) => {
+        let mut fed = Some(bytes);
+        loop {
+            let bytes = fed.take();
+            let (scanned, stop) = thread
+                .run(move || {
+                    let stop = serial.scan(bytes);
+                    (serial, stop)
+                })
+                .await?;
+            serial = scanned;
+            match stop? {
+                Stop::Out => break,
+                Stop::CopyStart(start) => {
                     // The current database's first `COPY` block is the
                     // recurring one of the two boundaries
                     // `dump_metadata_from_spans` may be called at (I1).
                     // Retreat to a pending TOC comment's own start as
                     // `pgdt_dump::internal::scan_preamble` does, so the span list
                     // ends where the `Data` span is about to begin.
+                    let builder = &mut serial.builder;
                     let boundary = builder.pending_comment_start().unwrap_or(start.header_offset);
                     // Read off the header, for the offer below.
                     let header_offset = start.header_offset;
@@ -351,26 +386,22 @@ pub async fn map_forward(
                     builder.on_copy_start(*start);
                     let db = builder.database().map(str::to_owned);
                     // Whether this block can be the one that settles
-                    // `target` — the `CopyEnd` arm's reason to splice for
+                    // `target` — the close's reason to splice for
                     // a block the throttle would have skipped. **The
                     // target's own test alone**, a superset of
                     // `target_settled`'s, whose partition-root and
                     // `\connect` vetoes need the map.
                     open_block_targets =
                         target.is_some_and(|target| target(db.as_deref(), &header));
-                    restate_metadata(index, &mut metadata_covers, &segment, &builder, boundary);
+                    restate_metadata(index, &mut metadata_covers, &segment, builder, boundary);
+                    serial.metadata = index.metadata.clone();
                     // After the restatement, so the count and the
                     // observer resolve the block against its database's
                     // DDL — the first segment of its name's (`KD133`).
-                    let opened = open_block(
-                        &header,
-                        (data_offset, line),
-                        index.metadata.as_deref(),
-                        db.as_deref(),
-                        Policy::Maps(mapping),
-                    );
-                    chunk.stream_rows(opened.streams);
-                    let (header, recorder) = open.insert((header, opened.recorder));
+                    let (metadata, at) = (index.metadata.as_deref(), (data_offset, line));
+                    let opened = serial.opener.open(&header, at, metadata, db.as_deref());
+                    serial.chunked.events().stream_rows(opened.streams);
+                    let (header, recorder) = serial.open.insert((header, opened.recorder));
                     // **The offer, and this loop is the leader making it**
                     // ([`scan_region`]): everything from
                     // `data_offset` until `\.` is line-structured rows, so
@@ -407,18 +438,19 @@ pub async fn map_forward(
                             // `data_offset`, no row sets the strings, and
                             // each row is a line, as is the `\.` a region
                             // closes on, never the file's end (`KD177`).
-                            let strings = chunk.scanner().standard_strings();
-                            let line = chunk.scanner().line().after(end.row_count + 1);
+                            let scanner = serial.chunked.scanner();
+                            let strings = scanner.standard_strings();
+                            let line = scanner.line().after(end.row_count + 1);
                             // The workers recorded the rows into the
                             // block's recorder, which this loop handed
                             // none.
-                            let watermark = close_open(&mut builder, &mut open, end)?;
+                            let watermark = close_open(&mut serial.builder, &mut serial.open, end)?;
                             let settles = target.filter(|_| open_block_targets);
                             open_block_targets = false;
                             match close_block(
                                 ctx,
                                 index,
-                                &mut builder,
+                                &mut serial.builder,
                                 &mut throttle,
                                 &segment,
                                 settles,
@@ -426,14 +458,19 @@ pub async fn map_forward(
                             )
                             .await?
                             {
-                                // The serial scanner is still at this
-                                // block's `data_offset` and the chunk in
-                                // hand is bytes the workers already read,
-                                // so both are dropped — after the event
-                                // loop, where they can be moved at all.
+                                // **The leader took a region, so the serial
+                                // scanner is put back down past it**,
+                                // `watermark` being a line start past every
+                                // byte the carry held: the chunk in hand is
+                                // bytes the workers already read.
                                 BlockClose::Continue => {
-                                    resume_at = Some((watermark, line));
-                                    break;
+                                    serial.chunked.skip_to(watermark, line);
+                                    // The three hints this loop announced
+                                    // still stand: `scan_region` restores
+                                    // `WaitPolicy::NeverWait` on its way out,
+                                    // announces the same `Parallelism`, and
+                                    // never touches the read size.
+                                    continue 'chunks;
                                 }
                                 BlockClose::Settled => {
                                     // A query stopping at its own target,
@@ -453,57 +490,13 @@ pub async fn map_forward(
                         RegionScan::Cancelled => return interrupted(ctx, index).await,
                     }
                 }
-                // This pass needs only the block's extent; row bytes
-                // become batches in the replay phase. Rows are read here
-                // for a data-level block's census and count
-                // (`docs/design/decisions.md`, "D35", "D96"), a
-                // gathering block's statistics, a strict parse's checks
-                // and TimescaleDB's catalog (D133).
-                Event::Row(row) => {
-                    if let Some((_, recorder)) = &mut open {
-                        recorder.row(row.offset, row.raw);
-                    }
-                }
-                // A row of a block whose rows are not recorded, which the
-                // scanner counted and the recorder folded.
-                Event::StreamedRow(_) => {
-                    debug_assert!(open.as_ref().is_none_or(|(_, r)| !r.holds_rows()));
-                }
-                Event::CopyEnd(end) => {
-                    let settles = target.filter(|_| open_block_targets);
-                    open_block_targets = false;
-                    let end_offset = close_open(&mut builder, &mut open, *end)?;
-                    let (strings, line) =
-                        (chunk.scanner().standard_strings(), chunk.scanner().line());
-                    match close_block(
-                        ctx,
-                        index,
-                        &mut builder,
-                        &mut throttle,
-                        &segment,
-                        settles,
-                        (end_offset, strings, line),
-                    )
-                    .await?
-                    {
-                        BlockClose::Continue => {}
-                        BlockClose::Settled => {
-                            scan_complete(ctx.read.width, end_offset, false);
-                            return Ok(MapStop::Reached);
-                        }
-                        BlockClose::Interrupted => return Ok(MapStop::Interrupted),
-                    }
-                }
-                Event::Line(line) => builder.feed_line(&line),
-                Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
-                Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
-                Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
                 // A run opens as a block does, its database's first restating
                 // the metadata (I1), and its reader is told what its table
                 // declares, which its columns are founded over, and the size
                 // its rows are gathered at, which its checkpoints are placed
                 // by (D181).
-                Event::RunStart(start) => {
+                Stop::RunStart(start) => {
+                    let builder = &mut serial.builder;
                     let boundary = builder.pending_comment_start().unwrap_or(start.offset);
                     let table = start.qualified_name();
                     // The target's own test alone, as at `CopyStart`.
@@ -514,12 +507,14 @@ pub async fn map_forward(
                     };
                     open_block_targets =
                         target.is_some_and(|target| target(builder.database(), &header));
-                    run = Some(OpenRun::new(&start));
+                    serial.run = Some(OpenRun::new(&start));
                     let opened = (*start).clone();
                     builder.on_run_start(*start);
-                    restate_metadata(index, &mut metadata_covers, &segment, &builder, boundary);
-                    let db = builder.database();
+                    restate_metadata(index, &mut metadata_covers, &segment, builder, boundary);
+                    serial.metadata = index.metadata.clone();
+                    let db = serial.builder.database();
                     let declared = open_run(&table, index.metadata.as_deref(), db);
+                    let mut chunk = serial.chunked.events();
                     if let Some(size) = run_group_size(&opened, declared.as_deref(), mapping) {
                         chunk.gather_run(size);
                     }
@@ -540,29 +535,27 @@ pub async fn map_forward(
                     // The line this loop drew for lies before the run, as
                     // before a region.
                     holder.release();
-                    let (metadata, db) = (index.metadata.as_deref(), builder.database());
-                    let opening = |header: &BlockHeader, at| {
-                        open_block(header, at, metadata, db, Policy::Maps(mapping))
-                    };
-                    let run = run.take().expect("a run opened above");
-                    let region = RunRegion { start: &opened, entry, run, opening: &opening };
+                    let db = serial.builder.database().map(str::to_owned);
+                    let opening = serial.opener.within(index.metadata.clone(), db);
+                    let run = serial.run.take().expect("a run opened above");
+                    let region = RunRegion { start: &opened, entry, run, opening, thread: &thread };
                     let (end, record) = match scan_run(&ctx.read, &arrangement, region).await? {
                         RunScan::Closed(end, record) => (end, record),
                         // `index` is consistent at the last spliced
                         // watermark, which is before the run.
                         RunScan::Cancelled => return interrupted(ctx, index).await,
                     };
-                    // Closed as the `RunEnd` arm closes a run, the serial
-                    // scanner then put back down past it.
+                    // Closed as a run the serial scanner reads is closed,
+                    // the serial scanner then put back down past it.
                     let settles = target.filter(|_| open_block_targets);
                     open_block_targets = false;
                     let (end_offset, line) = (end.end_offset, end.end_line);
-                    builder.on_run_end(*end, *record);
-                    let strings = chunk.scanner().standard_strings();
+                    serial.builder.on_run_end(*end, *record);
+                    let strings = serial.chunked.scanner().standard_strings();
                     match close_block(
                         ctx,
                         index,
-                        &mut builder,
+                        &mut serial.builder,
                         &mut throttle,
                         &segment,
                         settles,
@@ -571,8 +564,8 @@ pub async fn map_forward(
                     .await?
                     {
                         BlockClose::Continue => {
-                            resume_at = Some((end_offset, line));
-                            break;
+                            serial.chunked.skip_to(end_offset, line);
+                            continue 'chunks;
                         }
                         BlockClose::Settled => {
                             scan_complete(ctx.read.width, end_offset, false);
@@ -581,65 +574,25 @@ pub async fn map_forward(
                         BlockClose::Interrupted => return Ok(MapStop::Interrupted),
                     }
                 }
-                // Each tuple's row, written by the scanner (D175), recorded
-                // as a block's is — the run opened under this pass's policy
-                // at its first, after the restatement, so against its
-                // database's DDL (D182) — and a run whose recorder reads no
-                // row checked from the next line, none written, a tuple then
-                // reaching it only where its check refused it (D193).
-                Event::RunTuple(tuple) => {
-                    let mut reads = None;
-                    if let (Some(run), Some(row)) = (&mut run, chunk.run_row()) {
-                        let (metadata, db) = (index.metadata.as_deref(), builder.database());
-                        let policy = Policy::Maps(mapping);
-                        reads = run.tuple(
-                            &tuple,
-                            row,
-                            || chunk.run_columns(),
-                            |header, at| open_block(header, at, metadata, db, policy),
-                        );
-                    }
-                    if let Some(reads) = reads {
-                        chunk.write_run_rows(reads);
-                    }
-                }
-                // A refused field fails the pass as its statement closes, as
-                // a restore under `ON_ERROR_STOP` fails it (D183).
-                Event::RunStatementEnd(end) => {
-                    if let Some(run) = &mut run {
-                        run.statement_end(&end)?;
-                    }
-                }
-                // A run closes as a block does, at the line its last
-                // statement ends: the splice, the throttled save and the
-                // early-stop check.
-                Event::RunEnd(end) => {
-                    let record = match run.take() {
-                        Some(run) => run.finish(&end, |header, at| {
-                            let (metadata, db) = (index.metadata.as_deref(), builder.database());
-                            open_block(header, at, metadata, db, Policy::Maps(mapping))
-                        })?,
-                        None => BlockRecord::default(),
-                    };
+                // A block or run the serial scanner read closed: the splice,
+                // the throttled save and the early-stop check.
+                Stop::Closed(watermark, strings, line) => {
                     let settles = target.filter(|_| open_block_targets);
                     open_block_targets = false;
-                    let (end_offset, line) = (end.end_offset, end.end_line);
-                    builder.on_run_end(*end, record);
-                    let strings = chunk.scanner().standard_strings();
                     match close_block(
                         ctx,
                         index,
-                        &mut builder,
+                        &mut serial.builder,
                         &mut throttle,
                         &segment,
                         settles,
-                        (end_offset, strings, line),
+                        (watermark, strings, line),
                     )
                     .await?
                     {
                         BlockClose::Continue => {}
                         BlockClose::Settled => {
-                            scan_complete(ctx.read.width, end_offset, false);
+                            scan_complete(ctx.read.width, watermark, false);
                             return Ok(MapStop::Reached);
                         }
                         BlockClose::Interrupted => return Ok(MapStop::Interrupted),
@@ -648,18 +601,7 @@ pub async fn map_forward(
             }
         }
 
-        // **The leader took a region, so the serial scanner is put back down
-        // past it**, `end_offset` being a line start past every byte the
-        // carry held.
-        if let Some((at, line)) = resume_at {
-            chunked.skip_to(at, line);
-            // The three hints this loop announced still stand: `scan_region`
-            // restores `WaitPolicy::NeverWait` on its way out, announces the
-            // same `Parallelism`, and never touches the read size.
-            continue;
-        }
-
-        if chunked.at_end() {
+        if serial.chunked.at_end() {
             break;
         }
     }
@@ -669,6 +611,7 @@ pub async fn map_forward(
     // held rather than at one whose spans lost their text with nothing that
     // would ever re-attach it — a resumed run past `scanned_through` re-reads
     // nothing.
+    let Serial { chunked, builder, .. } = *serial;
     let roles: Vec<String> = builder.roles().iter().cloned().collect();
     let tablespaces: Vec<String> = builder.tablespaces().iter().cloned().collect();
     let size = chunked.end().expect("a scan out of its loop reached the end");
@@ -697,6 +640,149 @@ pub async fn map_forward(
     // its settled target.
     scan_complete(ctx.read.width, size, true);
     Ok(MapStop::Reached)
+}
+
+/// **What the serial loop's scan holds**, carried to its thread with each
+/// job and back with its answer (`docs/design/decisions.md`, "D281"): its
+/// scanner, the map it builds, what records the open block's or run's rows,
+/// and what opens a run's block at its first tuple, against the metadata
+/// last restated.
+struct Serial {
+    chunked: ChunkedScanner,
+    builder: Builder,
+    /// The open `COPY` block's header and what records its rows, from its
+    /// `CopyStart` to its `CopyEnd`.
+    open: Option<(BlockHeader, Recorder)>,
+    /// What records the open `INSERT` run's rows, from its `RunStart` to its
+    /// `RunEnd`, where this loop reads it: one its `RunStart` was not handed
+    /// to [`scan_run`].
+    run: Option<OpenRun>,
+    /// `index.metadata`, as the loop last restated it.
+    metadata: Option<Arc<DumpMetadata>>,
+    opener: Opener,
+}
+
+/// **Where a job scanning the serial loop's chunk stopped**: its events ran
+/// out, or it reached one the loop awaits on.
+enum Stop {
+    /// The chunk's events ran out.
+    Out,
+    /// A `COPY` block's header, which the loop opens and offers.
+    CopyStart(Box<CopyStart>),
+    /// An `INSERT` run's start, which the loop opens and offers.
+    RunStart(Box<RunStart>),
+    /// A block or run the scanner read closed at a watermark, the file
+    /// having stated its strings there, on a line: what the loop splices and
+    /// may save.
+    Closed(u64, StandardStrings, FileLine),
+}
+
+impl ReadsChunks for Box<Serial> {
+    /// A row the open block streams hands its fields to its recorder.
+    fn chunked(&mut self) -> (&mut ChunkedScanner, Option<&mut dyn FieldFold>) {
+        let Serial { chunked, open, .. } = &mut **self;
+        let fold = open
+            .as_mut()
+            .map(|(_, recorder)| recorder)
+            .filter(|recorder| recorder.folds())
+            .map(|recorder| recorder as &mut dyn FieldFold);
+        (chunked, fold)
+    }
+}
+
+impl Serial {
+    /// **Scan the chunk in hand on its thread**: `bytes`, read and drawn
+    /// for, or what is left of the last where `None`, until its events run
+    /// out or one the loop awaits on.
+    fn scan(&mut self, bytes: Option<Bytes>) -> Result<Stop> {
+        let Self { chunked, builder, open, run, metadata, opener } = self;
+        let mut chunk = match bytes {
+            // A row the open block streams hands its fields to its recorder.
+            Some(bytes) => {
+                let fold = open
+                    .as_mut()
+                    .map(|(_, recorder)| recorder)
+                    .filter(|recorder| recorder.folds())
+                    .map(|recorder| recorder as &mut dyn FieldFold);
+                chunked.feed(bytes, fold)
+            }
+            None => chunked.events(),
+        };
+        while let Some(event) = chunk.next_event()? {
+            match event {
+                Event::CopyStart(start) => return Ok(Stop::CopyStart(start)),
+                Event::RunStart(start) => return Ok(Stop::RunStart(start)),
+                // This pass needs only the block's extent; row bytes
+                // become batches in the replay phase. Rows are read here
+                // for a data-level block's census and count
+                // (`docs/design/decisions.md`, "D35", "D96"), a
+                // gathering block's statistics, a strict parse's checks
+                // and TimescaleDB's catalog (D133).
+                Event::Row(row) => {
+                    if let Some((_, recorder)) = open {
+                        recorder.row(row.offset, row.raw);
+                    }
+                }
+                // A row of a block whose rows are not recorded, which the
+                // scanner counted and the recorder folded.
+                Event::StreamedRow(_) => {
+                    debug_assert!(open.as_ref().is_none_or(|(_, r)| !r.holds_rows()));
+                }
+                Event::CopyEnd(end) => {
+                    let watermark = close_open(builder, open, *end)?;
+                    let scanner = chunk.scanner();
+                    return Ok(Stop::Closed(watermark, scanner.standard_strings(), scanner.line()));
+                }
+                Event::Line(line) => builder.feed_line(&line),
+                Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
+                Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
+                Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
+                // Each tuple's row, written by the scanner (D175), recorded
+                // as a block's is — the run opened under this pass's policy
+                // at its first, after the restatement, so against its
+                // database's DDL (D182) — and a run whose recorder reads no
+                // row checked from the next line, none written, a tuple then
+                // reaching it only where its check refused it (D193).
+                Event::RunTuple(tuple) => {
+                    let mut reads = None;
+                    if let (Some(run), Some(row)) = (run.as_mut(), chunk.run_row()) {
+                        let (metadata, db) = (metadata.as_deref(), builder.database());
+                        reads = run.tuple(
+                            &tuple,
+                            row,
+                            || chunk.run_columns(),
+                            |header, at| opener.open(header, at, metadata, db),
+                        );
+                    }
+                    if let Some(reads) = reads {
+                        chunk.write_run_rows(reads);
+                    }
+                }
+                // A refused field fails the pass as its statement closes, as
+                // a restore under `ON_ERROR_STOP` fails it (D183).
+                Event::RunStatementEnd(end) => {
+                    if let Some(run) = run {
+                        run.statement_end(&end)?;
+                    }
+                }
+                // A run closes as a block does, at the line its last
+                // statement ends.
+                Event::RunEnd(end) => {
+                    let record = match run.take() {
+                        Some(run) => run.finish(&end, |header, at| {
+                            opener.open(header, at, metadata.as_deref(), builder.database())
+                        })?,
+                        None => BlockRecord::default(),
+                    };
+                    let (end_offset, line) = (end.end_offset, end.end_line);
+                    builder.on_run_end(*end, record);
+                    let strings = chunk.scanner().standard_strings();
+                    return Ok(Stop::Closed(end_offset, strings, line));
+                }
+            }
+        }
+        Ok(Stop::Out)
+    }
 }
 
 /// **The pass's closing status**: where it stopped, whether that is the

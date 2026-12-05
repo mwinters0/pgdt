@@ -101,7 +101,7 @@ order, the rows running `47.4`, `47.5`, `47.6`, `47.11`, `47.7` to `47.10`,
 - [x] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining ([notes](roadmap-P47.6-sync-read-notes.md))
 - [x] **47.7** The `COPY` piece on its kept thread, landing D281, "one thread reads and scans a chunk" ([notes](roadmap-P47.7-copy-piece-notes.md))
 - [x] **47.8** The `INSERT` run piece on its kept thread ([notes](roadmap-P47.8-run-piece-notes.md))
-- [ ] **47.9** The serial loop on its kept thread, its scan cut into jobs at each await, the `INSERT` run pieces the leader reads alone jobs on it too, its placement run reading a plain file and a cold gzip
+- [x] **47.9** The serial loop on its kept thread, its scan cut into jobs at each await, the `INSERT` run pieces the leader reads alone jobs on it too, its placement run reading a plain file and a cold gzip ([notes](roadmap-P47.9-serial-loop-notes.md))
 - [ ] **47.10** A replay's sub-stream on its kept thread, under either runtime
 - [x] **47.11** The local gzip first pass's synchronous read, its open-end read beside the exact one, the frontier's job on the caller's thread ([notes](roadmap-P47.11-first-pass-sync-read-notes.md))
 - [ ] **47.12** `gzip-first-pass`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion
@@ -135,3 +135,16 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`47.9` moved `map_forward`'s serial loop and left the preamble scan and a
+  back-fill's re-read reading on the runtime**, each a `ChunkedScanner` loop
+  whose chunk is read on a blocking thread and scanned on the runtime thread
+  (`pgdt-dump`'s `scan`, `pgdt-mapping`'s `backfill.rs` and `backfill/run.rs`).
+  The call: P47's "The fix" names the readers that keep a thread — a mapping
+  pass's pieces, the serial loop, the run pieces its leader reads alone, a
+  replay's sub-stream — and neither is among them, though the instrument tags
+  the preamble's chunks `serial` and a back-fill's `backfill`. Why: the row is
+  the spec's, and no gate figure times a back-fill, nor more than a prefix of
+  preamble. Reconsidering means a row for either before `47.3`, the spec's
+  "every reader" read as every `ChunkedScanner` loop; `47.9`'s falsifier holds
+  the preamble's chunks to nothing (`runs/p47.9-placement/one_thread.py`).

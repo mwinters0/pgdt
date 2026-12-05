@@ -239,11 +239,13 @@ through ([`decisions.md`](decisions.md), "The scanner").
   for a mapping pass reading a block in pieces; `scan/measure.rs`: a
   line, or what a run holds at a line's end, as the scanner measures it, a
   block's longest kept in its record (D140); `scan/chunked.rs`: the read loop, its carried line,
-  unit or streamed row held to the line bound (D164), a streamed row's
-  fields handed to its reader's fold (`FieldFold`), what the carry holds past
-  its chunk drawn on the run's ledger and given up to it (D158), and the
-  preamble scan over it; the carry is also a `COPY` piece's over its reads;
-  `scan/chunked/line.rs`: the carried line, in a mapping of its own grown in
+  unit or streamed row held to the line bound (D164), what the carry holds
+  past its chunk drawn on the run's ledger and given up to it (D158), a
+  chunk read on its reader's thread and its events resumed across jobs
+  (D281), and the preamble scan over it; the carry is also a `COPY` piece's
+  over its reads; `scan/chunked/streamed.rs`: a row the carry reads through
+  without holding, its fields handed to its reader's fold (`FieldFold`,
+  D138); `scan/chunked/line.rs`: the carried line, in a mapping of its own grown in
   huge-page steps once it outgrows its chunk (D139); `scan/chunked/piece.rs`:
   a run's piece read a chunk at a time from a source, its cut line found
   across reads and its draws the serial read's (D198). No decoding and no

@@ -5,6 +5,8 @@
 //! pass gathers it at ([`run_group_size`]) and what records its rows
 //! ([`OpenRun`]).
 
+use std::sync::Arc;
+
 use pgdt_codec::internal::{bare_number, bit_string, counter_for};
 use pgdt_core::{BlockHeader, Result};
 use pgdt_dump::internal::{DeclaredColumn, RunFold};
@@ -142,6 +144,75 @@ pub fn open(
     let streams = !recorder.holds_rows();
     let offers_interior = !records && !serial;
     OpenBlock { recorder, streams, offers_interior }
+}
+
+/// **What opens a block under a mapping pass's policy, on any thread**: [`open`]
+/// under [`Policy::Maps`], its pass owned, so a job a reader runs on a thread
+/// of its own opens there the block a run's first tuple opens
+/// (`docs/design/decisions.md`, "D281").
+#[derive(Clone)]
+pub(crate) struct Opener(Arc<OpenFn>);
+
+/// [`Opener`]'s open: a block's header, where its data begins and its line,
+/// and the metadata and database it is opened against.
+type OpenFn = dyn Fn(&BlockHeader, (u64, FileLine), Option<&DumpMetadata>, Option<&str>) -> OpenBlock
+    + Send
+    + Sync;
+
+/// What opens a block of a run its reader reads on a thread of its own:
+/// [`Opener::within`] the metadata and database the run is read against.
+pub(crate) type Opening = Arc<dyn Fn(&BlockHeader, (u64, FileLine)) -> OpenBlock + Send + Sync>;
+
+impl Opener {
+    /// [`open`] under [`Policy::Maps`] of `pass`, its gathering's request
+    /// and account held here.
+    pub(crate) fn maps(pass: Pass<'_>) -> Self {
+        let owned = match pass {
+            Pass::Query => None,
+            Pass::Parse(gathering) => {
+                Some((gathering.request.clone(), Arc::clone(gathering.account), gathering.invalid))
+            }
+        };
+        Self(Arc::new(move |header, at, metadata, database| {
+            let pass = match &owned {
+                None => Pass::Query,
+                Some((request, account, invalid)) => {
+                    Pass::Parse(Gathering { request, account, invalid: *invalid })
+                }
+            };
+            open(header, at, metadata, database, Policy::Maps(pass))
+        }))
+    }
+
+    /// Opens a block as `open` does: a test's, recording what it is told to.
+    #[cfg(test)]
+    pub(crate) fn new(
+        open: impl Fn(&BlockHeader, (u64, FileLine)) -> OpenBlock + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(move |header, at, _, _| open(header, at)))
+    }
+
+    /// The block whose header is `header` opened, its data beginning at
+    /// `at`, against `metadata`'s DDL for `database`.
+    pub(crate) fn open(
+        &self,
+        header: &BlockHeader,
+        at: (u64, FileLine),
+        metadata: Option<&DumpMetadata>,
+        database: Option<&str>,
+    ) -> OpenBlock {
+        (self.0)(header, at, metadata, database)
+    }
+
+    /// What opens a block against `metadata`'s DDL for `database`.
+    pub(crate) fn within(
+        &self,
+        metadata: Option<Arc<DumpMetadata>>,
+        database: Option<String>,
+    ) -> Opening {
+        let opener = Arc::clone(&self.0);
+        Arc::new(move |header, at| opener(header, at, metadata.as_deref(), database.as_deref()))
+    }
 }
 
 /// **What the `INSERT` run of `table` declares**, `table` qualified as the
