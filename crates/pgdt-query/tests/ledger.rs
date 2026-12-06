@@ -28,7 +28,7 @@ use std::time::{Duration, SystemTime};
 use arrow::array::{ArrayRef, AsArray, RecordBatch};
 use arrow::compute::concat_batches;
 use bytes::Bytes;
-use futures::StreamExt;
+use futures::{Stream, StreamExt};
 use pgdt_codec::SchemaMode;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
@@ -194,9 +194,8 @@ async fn a_held_line_draws_its_bytes_and_its_query_s_decode() {
             let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
             let mut stream = plan.stream(0, 8192);
             let mut batches = Vec::new();
-            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
             loop {
-                let batch = match stream.poll_next_unpin(&mut cx) {
+                let batch = match settled_poll(&mut stream) {
                     std::task::Poll::Ready(Some(batch)) => batch.unwrap(),
                     std::task::Poll::Ready(None) => break,
                     std::task::Poll::Pending => {
@@ -298,10 +297,9 @@ async fn a_read_over_mapped_blocks_carves_its_longest_line() {
         assert_eq!(earlier.draw(0, nonzero(rest)).await, Admission::Held);
         let plan = table.plan(reads(CHUNK), every, &arrangement).unwrap();
         let mut stream = plan.stream(0, 8192);
-        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
         let mut rows = 0;
         loop {
-            match stream.poll_next_unpin(&mut cx) {
+            match settled_poll(&mut stream) {
                 std::task::Poll::Ready(Some(batch)) => rows += batch.unwrap().num_rows(),
                 std::task::Poll::Ready(None) => break,
                 std::task::Poll::Pending => panic!("{declared}: the carved line waited"),
@@ -619,10 +617,9 @@ async fn a_replay_draws_its_line_s_rows_again_past_each_batch_in_a_run() {
     assert_eq!(earlier.draw(0, nonzero(1)).await, Admission::Held);
     let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
     let mut stream = plan.stream(0, 1);
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     let (mut batches, mut waited) = (Vec::new(), 0);
     loop {
-        match stream.poll_next_unpin(&mut cx) {
+        match settled_poll(&mut stream) {
             std::task::Poll::Ready(Some(batch)) => {
                 assert_eq!(ledger.drawn(), earlier.held(), "returned as its batch is yielded");
                 batches.push(batch.unwrap());
@@ -677,9 +674,8 @@ async fn a_row_s_excess_is_drawn_before_it_is_written() {
         let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
         let mut stream = plan.stream(0, 8192);
         let (mut batches, mut waited) = (Vec::new(), false);
-        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
         loop {
-            let batch = match stream.poll_next_unpin(&mut cx) {
+            let batch = match settled_poll(&mut stream) {
                 std::task::Poll::Ready(Some(batch)) => batch.unwrap(),
                 std::task::Poll::Ready(None) => break,
                 std::task::Poll::Pending => {
@@ -1012,6 +1008,44 @@ impl ByteRangeSource for Gated {
     }
 }
 
+/// **`stream`'s next poll, its reader's jobs waited out**: a replay reads
+/// and scans on a thread it keeps (`docs/design/decisions.md`, "D281"), so
+/// a poll is pending while a job runs there, which says nothing of the
+/// ledger. Polled again each time one answers, it is pending only where the
+/// stream waits on something else — a draw, a park or its source. Polled
+/// outside tokio's cooperative budget, which a test polling by hand never
+/// yields to restore: spent, it answers each job pending and defers its wake.
+fn settled_poll<S: Stream + Unpin>(stream: &mut S) -> Poll<Option<S::Item>> {
+    let woken = Arc::new(Woken(AtomicBool::new(false)));
+    let waker = Waker::from(Arc::clone(&woken));
+    let mut cx = Context::from_waker(&waker);
+    loop {
+        let next = std::future::poll_fn(|cx| Poll::Ready(stream.poll_next_unpin(cx)));
+        let Poll::Ready(polled) = std::pin::pin!(tokio::task::unconstrained(next)).poll(&mut cx)
+        else {
+            unreachable!("polling once is ready");
+        };
+        if let Poll::Ready(item) = polled {
+            return Poll::Ready(item);
+        }
+        while pgdt_io::internal::jobs_in_flight() > 0 {
+            std::thread::yield_now();
+        }
+        if !woken.0.swap(false, Ordering::SeqCst) {
+            return Poll::Pending;
+        }
+    }
+}
+
+/// A waker saying whether it was woken.
+struct Woken(AtomicBool);
+
+impl std::task::Wake for Woken {
+    fn wake(self: Arc<Self>) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 /// Rows a parking test's batches are cut at.
 const PARKING_BATCH: usize = 16;
 
@@ -1073,7 +1107,7 @@ async fn parks_keeping_its_batch(
     let mut stream = plan.stream(0, PARKING_BATCH);
     let mut cx = Context::from_waker(Waker::noop());
     let mut batches = Vec::new();
-    while let Poll::Ready(batch) = stream.poll_next_unpin(&mut cx) {
+    while let Poll::Ready(batch) = settled_poll(&mut stream) {
         batches.push(owned(batch.expect("it waits at the gate").unwrap()));
     }
     assert_eq!(batches.len(), 1, "it waits at the gate holding rows of its second batch");
@@ -1083,7 +1117,7 @@ async fn parks_keeping_its_batch(
         let mut draw = std::pin::pin!(line.draw(0, nonzero(1)));
         assert!(draw.as_mut().poll(&mut cx).is_pending(), "the line waits on the park");
         source.open.store(true, Ordering::SeqCst);
-        assert!(stream.poll_next_unpin(&mut cx).is_pending(), "it parks, yielding nothing");
+        assert!(settled_poll(&mut stream).is_pending(), "it parks, yielding nothing");
         assert_eq!((ledger.parked(), source.parked.now.load(Ordering::SeqCst)), (1, 1));
         let kept = scheduled - ledger.returned();
         match long {
@@ -1097,7 +1131,7 @@ async fn parks_keeping_its_batch(
     }
     line.release();
     loop {
-        match stream.poll_next_unpin(&mut cx) {
+        match settled_poll(&mut stream) {
             Poll::Ready(Some(batch)) => batches.push(owned(batch.unwrap())),
             Poll::Ready(None) => break,
             Poll::Pending => panic!("the released line let it go"),

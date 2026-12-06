@@ -84,6 +84,9 @@ pub(in crate::stream) struct ReplayPlan {
     /// At least the text bytes the replay emits of each projected field
     /// ([`Pruned::value_bytes`]).
     pub(in crate::stream) kept_value_bytes: Vec<Option<u64>>,
+    /// The thread each job scanning a replay of it ran on, in order.
+    #[cfg(test)]
+    pub(in crate::stream) scanned_on: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
 }
 
 impl ReplayPlan {
@@ -138,6 +141,8 @@ impl ReplayPlan {
             table_notes: Vec::new(),
             kept_rows,
             kept_value_bytes,
+            #[cfg(test)]
+            scanned_on: Arc::default(),
         })
     }
 

@@ -90,9 +90,13 @@ impl Kept {
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T> {
         let (answer, answered) = tokio::sync::oneshot::channel();
+        #[cfg(feature = "test-support")]
+        let flight = InFlight::start();
         self.send(Box::new(move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
             let _ = answer.send(outcome);
+            #[cfg(feature = "test-support")]
+            drop(flight);
         }));
         match answered.await {
             Ok(Ok(value)) => Ok(value),
@@ -148,6 +152,40 @@ impl Drop for Kept {
 fn serve(receiver: &mpsc::Receiver<Work>) {
     while let Ok(work) = receiver.recv() {
         work();
+    }
+}
+
+/// Jobs sent to any kept thread whose answer is not yet sent.
+#[cfg(feature = "test-support")]
+static IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// **How many jobs sent to a kept thread, in this process, have not yet
+/// answered**: what a test polling a reader by hand waits out before it
+/// reads a `Pending` as the reader's own wait — on a draw, a park or its
+/// source — rather than a job its thread is running. A test's seam, never
+/// an embedder's.
+#[cfg(feature = "test-support")]
+pub fn jobs_in_flight() -> usize {
+    IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// One job counted in [`IN_FLIGHT`] from its sending until its answer is
+/// sent, or until it is dropped unrun.
+#[cfg(feature = "test-support")]
+struct InFlight;
+
+#[cfg(feature = "test-support")]
+impl InFlight {
+    fn start() -> Self {
+        IN_FLIGHT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        InFlight
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        IN_FLIGHT.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 

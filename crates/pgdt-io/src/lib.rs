@@ -52,6 +52,10 @@ pub mod internal {
     /// A reader's own thread, which a reader in a crate above reads and
     /// scans its chunks on (`docs/design/decisions.md`, "D281").
     pub use crate::kept::ReaderThread;
+    /// How many jobs sent to a kept thread have not yet answered: what a
+    /// test polling a reader by hand waits out.
+    #[cfg(feature = "test-support")]
+    pub use crate::kept::jobs_in_flight;
     pub use crate::memory::{MEMORY_MARGIN_PERCENT, MEMORY_RESERVE, MEMORY_UNPOOLED_BOUND};
     pub use crate::parallelism::{memory_budget_display, worker_count};
     pub use crate::partition::cut;

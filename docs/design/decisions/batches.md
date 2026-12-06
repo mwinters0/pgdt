@@ -168,11 +168,11 @@ reader; a refused field valued under `ignore`, as no server values it. Code: `re
 
 ### D52 The worker is fused, and the earliest failing piece is the error
 A mapping pass's piece on a worker reads its range and parses each read on a thread it keeps (D281), `scan_piece` doing
-no I/O; a replay's sub-stream parses each read as it is polled. Rejected: decode and parse pools over a channel (the
-ratio is a property of the command); speculative splitting ahead of the leader; cross-block pipelining. Pieces drain in
-file order so the same truncated file names the same byte. A failure only reading finds is the lowest-indexed failed
-sub-stream's, after the rows before it; a resolution refusal comes from the plan (D54). Across a DataFusion query's
-partitions the first refusal wins, each true; rejected: ordering them.
+no I/O; a replay's sub-stream parses each read on one too, its batches yielded between jobs. Rejected: decode and parse
+pools over a channel (the ratio is a property of the command); speculative splitting ahead of the leader; cross-block
+pipelining. Pieces drain in file order so the same truncated file names the same byte. A failure only reading finds is
+the lowest-indexed failed sub-stream's, after the rows before it; a resolution refusal comes from the plan (D54). Across
+a DataFusion query's partitions the first refusal wins, each true; rejected: ordering them.
 
 ### D199 A run is offered whole at its start, read alone until a statement keeps its layout, then a window at a time
 A mapping pass offers an `INSERT` run to the interior split at its `RunStart`, as a block at its `CopyStart`, but a

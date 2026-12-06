@@ -53,13 +53,15 @@ rewrite of the one it changes, written as what is.
   and scan each chunk on one kept for the reader's life
   ([`decisions.md`](decisions.md), "D281"): a piece on a worker, a `COPY`
   block's or an `INSERT` run's, and the serial loop, the pieces of a run its
-  leader reads alone among its jobs.
+  leader reads alone among its jobs; so does each sub-stream of a query's
+  replay.
 
 ## The life of one chunk
 
-A chunk is a pooled buffer. On every reader but a mapping pass's own
-**the thread that writes it and the thread that scans it are chosen
-independently**, one reading and another scanning. The shapes that takes:
+A chunk is a pooled buffer. On every reader but a mapping pass's own and a
+query's replay **the thread that writes it and the thread that scans it are
+chosen independently**, one reading and another scanning. The shapes that
+takes:
 
 - **A mapping pass's piece on a worker**, a `COPY` block's or an `INSERT`
   run's: the read, the measure of what its draw will charge and the scan on
@@ -79,9 +81,13 @@ independently**, one reading and another scanning. The shapes that takes:
 - **A compressed source** decodes on the thread its read runs on, or copies out
   of a retained block another thread decoded ([`decisions.md`](decisions.md),
   "D15"); the chunk then goes where its caller's path sends it.
-- **A query's replay** scans on whichever thread polls the sub-stream
-  ([`decisions.md`](decisions.md), "D52"): `pgdt query`'s runtime thread, or
-  one of `sql`'s workers, which may change at any `await`.
+- **A query's replay** takes the serial loop's shape under either runtime,
+  `pgdt query`'s or `sql`'s ([`decisions.md`](decisions.md), "D52"): its scan
+  cut into jobs at each batch it yields, the batch flushed on its thread and
+  emitted from the runtime thread polling the sub-stream, which draws again
+  there what the batch's rows still hold. A segment's first-row search and an
+  `INSERT` run's checkpoint head, each read once a segment and neither a
+  chunk, stay on the runtime thread.
 - **A fetched source**'s body arrives on the runtime thread.
 
 **Within a piece the read and the scan are already strictly sequential.**

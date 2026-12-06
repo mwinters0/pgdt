@@ -12,18 +12,21 @@ pub(super) mod segment;
 
 use std::collections::VecDeque;
 use std::num::NonZeroU64;
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use arrow::array::RecordBatch;
 use async_stream::try_stream;
+use bytes::Bytes;
 use futures::Stream;
 
 use pgdt_codec::SchemaMode;
 use pgdt_core::BlockHeader;
 use pgdt_core::internal::{RawRow, RowSplit, validated_prefix};
 use pgdt_core::{Error, Holding, Result};
-use pgdt_dump::internal::{Drawing, announce_read_loop};
+use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop};
 use pgdt_dump::{ChunkedScanner, Event, Row, RunRow, RunTuple, Scanner};
+use pgdt_io::internal::ReaderThread;
 use pgdt_io::{Admission, ByteRangeSource, Holder, Ledger};
 use pgdt_mapping::internal::open_run;
 use pgdt_model::{BlockId, Construct, FileLine, RowSyntax, StandardStrings};
@@ -112,17 +115,11 @@ pub(super) fn replay<'a>(
     shared: StreamShared,
     resume: Option<ResumeToken>,
     fingerprint: u64,
-    mut dynamic: Option<DynamicRead>,
+    dynamic: Option<DynamicRead>,
 ) -> impl Stream<Item = Result<RecordBatch>> + Send + 'a {
     try_stream! {
         let read = plan.read;
-        let query_options = &plan.query_options;
-        let semantics = query_options.semantics;
-        // A field read verbatim is refused by nothing ([`refused_read`]).
-        let typed = query_options.schema_mode != SchemaMode::Strings;
-        // A `\v` tuple's row is written as v17 reads it, which a floor of 17
-        // or later reads (`MajorFloor::reads`).
-        let reads_vt = query_options.restoring_major_floor.reads(Construct::VerticalTab);
+        let semantics = plan.query_options.semantics;
 
         // The chunk length every segment's replay repeats, announced once for
         // the whole sub-stream. The budget is the replay's own arrangement's:
@@ -151,16 +148,13 @@ pub(super) fn replay<'a>(
         // Only the first segment can start mid-row (a resumed stream paused
         // between two of one block's rows); its scanner and in-flight batcher
         // are prebuilt here.
-        let (mut active, mut first_scanner) = match &resume {
+        let (active, mut first_scanner) = match &resume {
             Some(token) if paused_in.is_some() => {
                 let (scanner, active) = resume_state(token, &plan, max_rows)?;
                 (active, Some(scanner))
             }
             _ => (None, None),
         };
-        // One buffer for the whole replay: every row of a block has the same
-        // width, so it grows only at a block wider than any before.
-        let mut split = RowSplit::default();
         // This sub-stream's draws, for one line at a time, each charged its
         // bytes and the query's decode beside them, and a run's rows
         // (`pgdt_dump::internal::held_charge`).
@@ -183,6 +177,19 @@ pub(super) fn replay<'a>(
             }
         }
 
+        // This sub-stream's thread, asked for its source's read as it starts,
+        // and what its scan holds, carried there with each job
+        // (`docs/design/decisions.md`, "D281").
+        let thread = ReaderThread::new(source, "a replay's reader");
+        let mut state = Box::new(Replaying {
+            plan: Arc::clone(&plan),
+            max_rows,
+            split: RowSplit::default(),
+            dynamic,
+            active,
+            reading: None,
+        });
+
         // A segment a dynamic filter cut short is followed by the rest of it
         // the filter keeps, re-entered ahead of the segments after it.
         let mut queue = VecDeque::from(segments);
@@ -193,8 +200,7 @@ pub(super) fn replay<'a>(
             let seg_limit = segment.limit;
             let seg_end = address.end_offset;
             let block_database = plan.database.clone();
-            let stop = plan.stops.get(&id);
-            if let Some(dynamic) = dynamic.as_mut() {
+            if let Some(dynamic) = state.dynamic.as_mut() {
                 dynamic.enter((header, &address), &plan);
             }
 
@@ -208,7 +214,7 @@ pub(super) fn replay<'a>(
                 // The pause lies before this segment, and every row between
                 // the two is in a group pruning skipped: the paused block
                 // state holds nothing and is dropped.
-                active = None;
+                state.active = None;
             }
             let scanner = match resumed.filter(|_| resumes_here) {
                 Some(scanner) => scanner,
@@ -245,7 +251,7 @@ pub(super) fn replay<'a>(
                         if let Some(run) = opened.run.as_mut() {
                             run.tuples = checkpoint.row;
                         }
-                        active = Some(opened);
+                        state.active = Some(opened);
                         scanner
                     }
                     SegmentEntry::Interior => {
@@ -264,7 +270,7 @@ pub(super) fn replay<'a>(
                         .await?
                         .filter(|&start| start <= seg_limit && start < seg_end);
                         let Some(row_start) = row_start else { continue };
-                        let skip = dynamic.as_mut().map_or(Skip::Read, |dynamic| {
+                        let skip = state.dynamic.as_mut().map_or(Skip::Read, |dynamic| {
                             dynamic.at_row(row_start, seg_start, seg_limit, semantics)
                         });
                         match skip {
@@ -277,7 +283,7 @@ pub(super) fn replay<'a>(
                         }
                         // No header line is in range, so the block's state
                         // comes off the map's own copy of it.
-                        active = Some(activate(
+                        state.active = Some(activate(
                             id,
                             (header.clone(), address.header_offset, RowSyntax::Copy),
                             block_database.clone(),
@@ -289,27 +295,12 @@ pub(super) fn replay<'a>(
                     }
                 },
             };
-            let mut chunked = ChunkedScanner::new(scanner, seg_end, read);
+            let chunked = ChunkedScanner::new(scanner, seg_end, read);
+            // What a read's or a draw's refusal names.
+            let table = header.qualified_name();
+            state.reading = Some(Reading::new(segment, chunked));
             #[cfg(feature = "introspect")]
-            chunked.place(pgdt_core::internal::Reader::Replay);
-            let mut chunks = RetainedChunks::new();
-            // Set once this segment has read the line that ends at or past
-            // its limit — the last it owns, and the one the next segment's
-            // search skips, so the two tile — or a row past its block's
-            // sorted bound, after which it owns none the filter keeps, or the
-            // start of a group a dynamic filter rules out. A later segment of
-            // the same block stops at its own first row, where pruning has not
-            // already skipped it.
-            let mut past_limit = false;
-            // Where the row that stopped this segment ends, if one did.
-            let mut stopped_at: Option<u64> = None;
-            // Where the rest of this segment is searched from, where a
-            // dynamic filter ruled out the group its next row starts.
-            let mut rest_from: Option<u64> = None;
-            // The first tuple of an `INSERT` run this segment read and does
-            // not own — past its limit, or in a group a dynamic filter rules
-            // out — where a token past its last batch resumes.
-            let mut unowned: Option<u64> = None;
+            state.reading.as_mut().expect(READING).chunked.place(pgdt_core::internal::Reader::Replay);
 
             loop {
                 // The state is read again at each chunk taken, where it has
@@ -317,16 +308,18 @@ pub(super) fn replay<'a>(
                 // the chunk is read (`docs/design/decisions.md`, "D93") — but
                 // inside a statement holding a refused field, which is read
                 // to its close.
+                let Replaying { dynamic, active, reading, .. } = &mut *state;
+                let reading = reading.as_mut().expect(READING);
                 if let Some(dynamic) = dynamic.as_mut().filter(|_| !draining(active.as_ref())) {
                     match dynamic.at_chunk(
-                        chunked.scanner().position(),
+                        reading.chunked.scanner().position(),
                         seg_start,
                         seg_limit,
                         semantics,
                     ) {
                         Skip::Read => {}
                         Skip::To(start) => {
-                            rest_from = Some(start);
+                            reading.rest_from = Some(start);
                             break;
                         }
                         Skip::Rest => break,
@@ -339,39 +332,287 @@ pub(super) fn replay<'a>(
                 // back ("D163").
                 let kept = match active.as_mut() {
                     Some(open) if !open.batcher.is_empty() => holder
-                        .stand(chunked.read_pos())
-                        .then(|| open.batcher.own_views(&mut chunks)),
+                        .stand(reading.chunked.read_pos())
+                        .then(|| open.batcher.own_views(&mut reading.chunks)),
                     _ => Some(0),
                 };
+                // The read, held to the bound and measured for its draw on
+                // the thread, then drawn for here, what a wait drops read
+                // again there.
+                let (read_back, mut bytes, absorbing) = ChunkedScanner::read_on(state, &thread, true)
+                    .await
+                    .map_err(|e| e.in_copy_of(|| table.clone()))?;
+                state = read_back;
                 let drawing = Drawing::charged(&mut holder, &charge);
                 let drawing = match kept {
                     Some(kept) => drawing.keeping(kept),
                     None => drawing,
                 };
-                let mut chunk = chunked
-                    .next_chunk_folding(source, None, Some(drawing))
+                let absorbing = absorbing.expect("a read loop drawing measures its draw");
+                let reading = state.reading.as_mut().expect(READING);
+                reading
+                    .chunked
+                    .draw_on(drawing, &thread, &mut bytes, absorbing)
                     .await
-                    .map_err(|e| e.in_copy_of(|| header.qualified_name()))?;
-                // The line this chunk's carry pass completes, where it was
-                // drawn for past its chunk term, or the run's tuple whose
-                // row's excess was drawn, the chunk beginning at it, and its
-                // charge: its row, the chunk's first, ends its batch
-                // (`docs/design/decisions.md`, "D159", "D189").
-                let drawn = chunk
+                    .map_err(|e| e.in_copy_of(|| table.clone()))?;
+
+                // The chunk scanned on the thread, in as many jobs as it
+                // yields batches: each emitted here, and the draw it held
+                // taken again where its rows are still held
+                // (`docs/design/decisions.md`, "D159", "D191").
+                let mut job = Job::Chunk { bytes, held: holder.held(), absorbed: holder.drawn() };
+                loop {
+                    let (scanned, stop) = thread
+                        .run(move || {
+                            let stop = state.scan(job);
+                            (state, stop)
+                        })
+                        .await?;
+                    state = scanned;
+                    match stop? {
+                        Scanned::Out => break,
+                        Scanned::Emit(flushed, after) => {
+                            yield emits.publish(*flushed, &mut holder);
+                            if let Some(line) = after.hold {
+                                hold_again(&mut holder, line).await?;
+                            }
+                            job = Job::Resume(after.then);
+                        }
+                    }
+                }
+
+                let reading = state.reading.as_ref().expect(READING);
+                if (reading.past_limit && !draining(state.active.as_ref()))
+                    || reading.chunked.at_end()
+                {
+                    break;
+                }
+            }
+            // Whatever the segment's last line drew is returned with it.
+            holder.release();
+
+            let Replaying { dynamic, reading, .. } = &mut *state;
+            let reading = reading.as_mut().expect(READING);
+            if let Some(stopped_at) = reading.stopped_at {
+                let owned_end = seg_limit.saturating_add(1).min(address.terminator_offset);
+                let unread = owned_end.saturating_sub(stopped_at);
+                if unread > 0 {
+                    let mut early_stops = shared.early_stops.lock().unwrap();
+                    record_unread(&mut early_stops, id, unread);
+                }
+            }
+            if let Some(start) = reading.rest_from {
+                let checkpoints = dynamic.as_ref().map_or(&[][..], |d| d.checkpoints(id));
+                queue.push_front(reading.segment.rest_from(start, checkpoints));
+            }
+
+            // A segment that stopped at its limit rather than at the block's
+            // `\.` has no `CopyEnd` to flush it, so it flushes here — and
+            // clears the block state either way, the next segment possibly
+            // being a different block with a different schema
+            // ([`Replaying::flush_out`]).
+            if state.active.as_ref().is_some_and(|open| !open.batcher.is_empty()) {
+                let (flushed_out, flushed) = thread
+                    .run(move || {
+                        let flushed = state.flush_out();
+                        (state, flushed)
+                    })
+                    .await?;
+                state = flushed_out;
+                yield emits.publish(*flushed?, &mut holder);
+            }
+            state.active = None;
+            state.reading = None;
+        }
+    }
+}
+
+/// What [`Replaying`]'s scan expects of a replay between a segment's
+/// scanner being built and its last chunk read.
+const READING: &str = "a segment is being read";
+
+/// **What a replay's scan holds**, carried to its thread with each job and
+/// back with its answer (`docs/design/decisions.md`, "D281"): the plan, the
+/// one row split it reuses, its dynamic filter, the block it reads rows of,
+/// and the segment it is reading.
+struct Replaying {
+    plan: Arc<ReplayPlan>,
+    max_rows: usize,
+    /// One buffer for the whole replay: every row of a block has the same
+    /// width, so it grows only at a block wider than any before.
+    split: RowSplit,
+    dynamic: Option<DynamicRead>,
+    active: Option<Active>,
+    reading: Option<Reading>,
+}
+
+/// **One segment as its replay reads it**: its scanner, the chunks its rows'
+/// views point into, how it ended, and what the chunk in hand drew.
+struct Reading {
+    segment: Segment,
+    chunked: ChunkedScanner,
+    chunks: RetainedChunks,
+    /// Set once this segment has read the line that ends at or past its
+    /// limit — the last it owns, and the one the next segment's search
+    /// skips, so the two tile — or a row past its block's sorted bound,
+    /// after which it owns none the filter keeps, or the start of a group a
+    /// dynamic filter rules out. A later segment of the same block stops at
+    /// its own first row, where pruning has not already skipped it.
+    past_limit: bool,
+    /// Where the row that stopped this segment ends, if one did.
+    stopped_at: Option<u64>,
+    /// Where the rest of this segment is searched from, where a dynamic
+    /// filter ruled out the group its next row starts.
+    rest_from: Option<u64>,
+    /// The first tuple of an `INSERT` run this segment read and does not own
+    /// — past its limit, or in a group a dynamic filter rules out — where a
+    /// token past its last batch resumes.
+    unowned: Option<u64>,
+    /// The line the chunk in hand's carry pass completes, where it was drawn
+    /// for past its chunk term, or the run's tuple whose row's excess was
+    /// drawn, the chunk beginning at it, and its charge: its row, the
+    /// chunk's first, ends its batch (`docs/design/decisions.md`, "D159",
+    /// "D189").
+    drawn: Option<(u64, NonZeroU64)>,
+    /// What the chunk in hand's absorb drew, which a reader reading a run
+    /// holds until the chunk's events run out, its rows the scanner's: drawn
+    /// again past each batch emitted inside the run ("D191").
+    absorbed: Option<(u64, NonZeroU64)>,
+    /// Where the chunk in hand ends: every read chunk before it is released
+    /// once its events run out.
+    chunk_end: u64,
+}
+
+impl Reading {
+    fn new(segment: Segment, chunked: ChunkedScanner) -> Self {
+        Self {
+            segment,
+            chunked,
+            chunks: RetainedChunks::new(),
+            past_limit: false,
+            stopped_at: None,
+            rest_from: None,
+            unowned: None,
+            drawn: None,
+            absorbed: None,
+            chunk_end: 0,
+        }
+    }
+}
+
+impl ReadsChunks for Box<Replaying> {
+    /// No row a replay streams is folded.
+    fn chunked(&mut self) -> (&mut ChunkedScanner, Option<&mut dyn FieldFold>) {
+        (&mut self.reading.as_mut().expect(READING).chunked, None)
+    }
+}
+
+/// **What a job scanning a replay's chunk is handed**: the chunk, read and
+/// drawn for, with what its reader held once it was, or where the job
+/// before it stopped.
+enum Job {
+    Chunk {
+        bytes: Bytes,
+        /// The charge its reader holds for the line it drew for.
+        held: u64,
+        /// The line and charge its absorb drew.
+        absorbed: Option<(u64, NonZeroU64)>,
+    },
+    Resume(Pending),
+}
+
+/// **Where a job left its chunk's events at a batch it emitted**, for the
+/// next to take up.
+enum Pending {
+    /// A `COPY` row the batch was cut before (`RowBatcher::cuts_before`),
+    /// not yet pushed: `len` bytes at `offset` of the span it was scanned
+    /// out of, `validated` where they were read as text, and `drawn` where
+    /// its line was drawn for, so its row ends its batch.
+    Row { offset: u64, len: usize, validated: bool, drawn: bool },
+    /// The tuple of an `INSERT` run the batch was cut before, its row the
+    /// scanner's still, and `drawn` as a row's.
+    Tuple { range: Range<u64>, drawn: bool },
+    /// What follows an event once its row, if any, is pushed: a flush where
+    /// it `counted` one, and the segment's limit and the dynamic filter's
+    /// group asked of the next row where it stands `at_row`.
+    Tail { counted: bool, at_row: bool },
+}
+
+/// **What a job scanning a replay's chunk answers**.
+enum Scanned {
+    /// The chunk's events ran out, or its segment ended in it.
+    Out,
+    /// A batch to emit, and what the job after it takes up.
+    Emit(Box<Flushed>, After),
+}
+
+/// **What the replay does past a batch it emitted**: draws `hold` again,
+/// where its rows are still held, then scans on from `then`.
+struct After {
+    hold: Option<(u64, NonZeroU64)>,
+    then: Pending,
+}
+
+/// What one event left its job to do.
+enum Step {
+    /// Take the next event, nothing following this one.
+    Next,
+    /// What follows an event ([`Pending::Tail`]).
+    Tail { counted: bool, at_row: bool },
+    /// End the segment.
+    Break,
+    /// Emit a batch.
+    Emit(Box<Flushed>, After),
+}
+
+impl Replaying {
+    /// **Scan the chunk in hand on its thread** from where `job` says, until
+    /// its events run out, its segment ends, or a batch is to be emitted:
+    /// every event the replay reads, its rows filtered and decoded where they
+    /// were read (`docs/design/decisions.md`, "D281").
+    fn scan(&mut self, job: Job) -> Result<Scanned> {
+        #[cfg(test)]
+        self.plan.scanned_on.lock().unwrap().push(std::thread::current().id());
+        let Self { plan, max_rows, split, dynamic, active, reading } = self;
+        let plan: &ReplayPlan = plan;
+        let max_rows = *max_rows;
+        let Reading {
+            segment,
+            chunked,
+            chunks,
+            past_limit,
+            stopped_at,
+            rest_from,
+            unowned,
+            drawn,
+            absorbed,
+            chunk_end,
+        } = reading.as_mut().expect(READING);
+        let (header, address) = (&segment.header, segment.address);
+        let id = address.id();
+        let (seg_start, seg_limit) = (segment.start, segment.limit);
+        let stop = plan.stops.get(&id);
+        let semantics = plan.query_options.semantics;
+        // A field read verbatim is refused by nothing ([`refused_read`]).
+        let typed = plan.query_options.schema_mode != SchemaMode::Strings;
+        // A `\v` tuple's row is written as v17 reads it, which a floor of 17
+        // or later reads (`MajorFloor::reads`).
+        let reads_vt = plan.query_options.restoring_major_floor.reads(Construct::VerticalTab);
+
+        let (mut chunk, mut pending) = match job {
+            Job::Chunk { bytes, held, absorbed: drew } => {
+                let mut chunk = chunked.feed(bytes, None);
+                *drawn = chunk
                     .held()
                     .map(|(start, _)| start)
                     .or_else(|| chunk.scanner().run_drawn().map(|excess| excess.offset))
-                    .and_then(|start| Some((start, NonZeroU64::new(holder.held())?)));
+                    .and_then(|start| Some((start, NonZeroU64::new(held)?)));
                 if drawn.is_some()
                     && let Some(open) = active.as_mut()
                 {
                     open.batcher.holds_drawn_line();
                 }
-                // What the absorb drew, which a reader reading a run holds
-                // until the chunk's events run out, its rows the scanner's:
-                // drawn again past each batch emitted inside the run
-                // (`docs/design/decisions.md`, "D191").
-                let absorbed = holder.drawn();
+                *absorbed = drew;
                 // Whether the line this chunk leaves for the next may be
                 // streamed: said again each chunk, a block entered inside
                 // its data having no header to say it at.
@@ -389,151 +630,187 @@ pub(super) fn replay<'a>(
                 if !bytes.is_empty() {
                     chunks.retain(offset, bytes);
                 }
-                let chunk_end = offset + bytes.len() as u64;
-                // The rows of the span being scanned, validated as UTF-8 in one
-                // pass rather than one `from_utf8` per field, and where the span
-                // starts, which turns a row's file offset into a position in
-                // them. **Taken on the first row that will decode something**,
-                // so a query that decodes nothing pays nothing
-                // (`docs/design/decisions.md`, "D27").
-                let mut validated: Option<(u64, &str)> = None;
-                while let Some(event) = chunk.next_event()? {
+                *chunk_end = offset + bytes.len() as u64;
+                (chunk, None)
+            }
+            Job::Resume(pending) => (chunked.events(), Some(pending)),
+        };
+        let (drawn, absorbed) = (*drawn, *absorbed);
+        // The rows of the span being scanned, validated as UTF-8 in one pass
+        // rather than one `from_utf8` per field: the span's base, where the
+        // pass started — the first row this job took that will decode
+        // something — and what it validated, which turns a row's file offset
+        // into a position in it. **Taken on the first row that will decode
+        // something**, so a query that decodes nothing pays nothing
+        // (`docs/design/decisions.md`, "D27"), and a job taken up past a
+        // batch validates none of what the job before it did.
+        let mut validated: Option<(u64, u64, &str)> = None;
+
+        loop {
+            let step = match pending.take() {
+                // The row the batch was cut before, pushed into the next.
+                Some(Pending::Row { offset, len, validated: text, drawn }) => {
+                    let open = active.as_mut().expect("a row cut before is its block's");
+                    if drawn {
+                        open.batcher.holds_drawn_line();
+                    }
+                    let (span_base, span) = chunk.span();
+                    let bytes = usize::try_from(offset - span_base)
+                        .ok()
+                        .and_then(|from| span.get(from..)?.get(..len))
+                        .expect("a row lies in the span it was scanned from");
+                    let raw = match text.then(|| std::str::from_utf8(bytes).ok()).flatten() {
+                        Some(row) => RawRow::validated(row),
+                        None => RawRow::unchecked(bytes),
+                    };
+                    open.batcher.push_row(open.header_offset, offset, raw, split, chunks)?;
+                    Step::Tail { counted: true, at_row: true }
+                }
+                // The tuple the batch was cut before, pushed into the next.
+                Some(Pending::Tuple { range, drawn }) => {
+                    let open = active.as_mut().expect("a tuple cut before is its run's");
+                    if drawn {
+                        open.batcher.holds_drawn_line();
+                    }
+                    let Some(Ok(row)) = chunk.run_row() else {
+                        return Err(moved(address.header_offset));
+                    };
+                    let raw = RawRow::unchecked(row.raw);
+                    open.batcher.push_written_row(open.header_offset, range, raw, split, chunks)?;
+                    Step::Tail { counted: true, at_row: false }
+                }
+                Some(Pending::Tail { counted, at_row }) => Step::Tail { counted, at_row },
+                None => {
+                    let Some(event) = chunk.next_event()? else { break };
                     // Whether the scanner now stands at a row's start
                     // inside the block's data, and whether a row was taken.
-                    let counted = matches!(
-                        event,
-                        Event::Row(_) | Event::StreamedRow(_) | Event::RunTuple(_)
-                    );
+                    let counted =
+                        matches!(event, Event::Row(_) | Event::StreamedRow(_) | Event::RunTuple(_));
                     // A run's tuple is asked of a dynamic filter as it is
                     // read, its next one's start being unknown here.
                     let at_row = matches!(
                         event,
                         Event::Row(_) | Event::StreamedRow(_) | Event::CopyStart(_)
                     );
+                    let tail = Step::Tail { counted, at_row };
                     match event {
                         Event::CopyStart(start) => {
                             let opened = activate(
                                 start.id(),
                                 (start.header, start.header_offset, RowSyntax::Copy),
-                                block_database.clone(),
-                                &plan,
+                                plan.database.clone(),
+                                plan,
                                 max_rows,
                             )?;
                             chunk.stream_rows(reads_no_field(&opened, stop));
-                            active = Some(opened);
+                            *active = Some(opened);
+                            tail
                         }
-                        Event::Row(row) => {
-                            if let Some(open) = active.as_mut() {
-                                let unchecked = RawRow::unchecked(row.raw);
-                                let raw = if open.batcher.decodes_fields()
-                                    || open.filter.reads_fields()
-                                    || dynamic.as_ref().is_some_and(DynamicRead::reads_fields)
-                                {
-                                    let (span_base, span) = chunk.span();
-                                    let prefix = match validated {
-                                        Some((base, prefix)) if base == span_base => prefix,
-                                        _ => {
-                                            let prefix = validated_prefix(span);
-                                            validated = Some((span_base, prefix));
-                                            prefix
-                                        }
-                                    };
-                                    row_text(prefix, span_base, &row)
-                                        .map_or(unchecked, RawRow::validated)
-                                } else {
-                                    unchecked
-                                };
-                                // One split per row, shared
-                                // (`docs/design/decisions.md`, "D28").
-                                split.restart();
-                                let keep = open.filter.matches(
-                                    raw,
-                                    &mut split,
-                                    open.batcher.table(),
-                                    row.offset,
-                                )?;
-                                // A kept row a dynamic filter's state
-                                // rejects is dropped before a column of
-                                // it decodes (`DynamicRead::rejects`).
-                                let rejected = keep
-                                    && dynamic.as_ref().is_some_and(|dynamic| {
-                                        dynamic.rejects(
-                                            raw,
-                                            &mut split,
-                                            open.batcher.table(),
-                                            row.offset,
-                                        )
-                                    });
-                                // A row a filter keeps makes every term
-                                // of its stop `True`, so the static stop
-                                // is asked only of a row its filter
-                                // rejected, and the dynamic one's, in a
-                                // group it is armed in
-                                // (`DynamicPruning::arm`), of a row
-                                // either filter rejected and of every
-                                // row there where its rows are not
-                                // evaluated.
-                                let dynamic_stop = dynamic.as_ref().and_then(DynamicRead::stop);
-                                let unevaluated = dynamic
-                                    .as_ref()
-                                    .is_some_and(|dynamic| !dynamic.evaluates_rows());
-                                let passed = if keep {
-                                    (rejected || unevaluated)
-                                        && dynamic_stop
-                                            .is_some_and(|stop| stop.passed(raw, &mut split))
-                                } else {
-                                    stop.is_some_and(|stop| stop.passed(raw, &mut split))
-                                        || dynamic_stop
-                                            .is_some_and(|stop| stop.passed(raw, &mut split))
-                                };
-                                if passed {
-                                    past_limit = true;
-                                    stopped_at = Some(chunk.scanner().position());
-                                } else if keep && !rejected {
-                                    // A long nested value starts a batch of
-                                    // its own (`RowBatcher::cuts_before`):
-                                    // the rows before it are emitted, and a
-                                    // pause there resumes at its row, which
-                                    // is counted as read and is the next.
-                                    if open.batcher.cuts_before(raw, &mut split) {
-                                        let read = open.rows_read(chunk.scanner());
-                                        let in_copy = open.in_copy(read.saturating_sub(1));
-                                        yield emits.emit(
-                                            &mut open.batcher,
-                                            &mut chunks,
-                                            &mut holder,
-                                            row.offset,
-                                            Some(in_copy),
-                                        )?;
-                                        // The row's line, still held, is
-                                        // drawn for again, held once under
-                                        // the floor, and its row marked
-                                        // drawn again, the flush having
-                                        // cleared the mark: its row ends
-                                        // its batch whatever its value
-                                        // reads as (`docs/design/decisions.md`,
-                                        // "D159").
-                                        if let Some(line) =
-                                            drawn.filter(|&(start, _)| start == row.offset)
-                                        {
-                                            hold_again(&mut holder, line).await?;
-                                            open.batcher.holds_drawn_line();
-                                        }
+                        Event::Row(row) => 'row: {
+                            let Some(open) = active.as_mut() else { break 'row tail };
+                            let unchecked = RawRow::unchecked(row.raw);
+                            let mut text = false;
+                            let raw = if open.batcher.decodes_fields()
+                                || open.filter.reads_fields()
+                                || dynamic.as_ref().is_some_and(DynamicRead::reads_fields)
+                            {
+                                let (span_base, span) = chunk.span();
+                                let (base, prefix) = match validated {
+                                    Some((key, base, prefix)) if key == span_base => (base, prefix),
+                                    _ => {
+                                        let from = row
+                                            .offset
+                                            .checked_sub(span_base)
+                                            .and_then(|from| usize::try_from(from).ok())
+                                            .filter(|&from| from <= span.len())
+                                            .unwrap_or(0);
+                                        let base = span_base + from as u64;
+                                        let prefix = validated_prefix(&span[from..]);
+                                        validated = Some((span_base, base, prefix));
+                                        (base, prefix)
                                     }
-                                    open.batcher.push_row(
-                                        open.header_offset,
-                                        row.offset,
-                                        raw,
-                                        &mut split,
-                                        &mut chunks,
-                                    )?;
+                                };
+                                match row_text(prefix, base, &row) {
+                                    Some(row) => {
+                                        text = true;
+                                        RawRow::validated(row)
+                                    }
+                                    None => unchecked,
                                 }
+                            } else {
+                                unchecked
+                            };
+                            // One split per row, shared
+                            // (`docs/design/decisions.md`, "D28").
+                            split.restart();
+                            let keep = open.filter.matches(
+                                raw,
+                                split,
+                                open.batcher.table(),
+                                row.offset,
+                            )?;
+                            // A kept row a dynamic filter's state rejects is
+                            // dropped before a column of it decodes
+                            // (`DynamicRead::rejects`).
+                            let rejected = keep
+                                && dynamic.as_ref().is_some_and(|dynamic| {
+                                    dynamic.rejects(raw, split, open.batcher.table(), row.offset)
+                                });
+                            // A row a filter keeps makes every term of its
+                            // stop `True`, so the static stop is asked only of
+                            // a row its filter rejected, and the dynamic
+                            // one's, in a group it is armed in
+                            // (`DynamicPruning::arm`), of a row either filter
+                            // rejected and of every row there where its rows
+                            // are not evaluated.
+                            let dynamic_stop = dynamic.as_ref().and_then(DynamicRead::stop);
+                            let unevaluated =
+                                dynamic.as_ref().is_some_and(|dynamic| !dynamic.evaluates_rows());
+                            let passed = if keep {
+                                (rejected || unevaluated)
+                                    && dynamic_stop.is_some_and(|stop| stop.passed(raw, split))
+                            } else {
+                                stop.is_some_and(|stop| stop.passed(raw, split))
+                                    || dynamic_stop.is_some_and(|stop| stop.passed(raw, split))
+                            };
+                            if passed {
+                                *past_limit = true;
+                                *stopped_at = Some(chunk.scanner().position());
+                            } else if keep && !rejected {
+                                // A long nested value starts a batch of its
+                                // own (`RowBatcher::cuts_before`): the rows
+                                // before it are emitted, and a pause there
+                                // resumes at its row, which is counted as
+                                // read and is the next. The row's line, still
+                                // held, is drawn for again, held once under
+                                // the floor, and its row marked drawn again,
+                                // the flush having cleared the mark: its row
+                                // ends its batch whatever its value reads as
+                                // (`docs/design/decisions.md`, "D159").
+                                if open.batcher.cuts_before(raw, split) {
+                                    let read = open.rows_read(chunk.scanner());
+                                    let in_copy = open.in_copy(read.saturating_sub(1));
+                                    let flushed = flush(open, chunks, row.offset, Some(in_copy))?;
+                                    let hold = drawn.filter(|&(start, _)| start == row.offset);
+                                    let (offset, len) = (row.offset, row.raw.len());
+                                    let drawn = hold.is_some();
+                                    let then = Pending::Row { offset, len, validated: text, drawn };
+                                    break 'row Step::Emit(flushed, After { hold, then });
+                                }
+                                open.batcher.push_row(
+                                    open.header_offset,
+                                    row.offset,
+                                    raw,
+                                    split,
+                                    chunks,
+                                )?;
                             }
+                            tail
                         }
-                        // A row nothing here reads a field of, counted as
-                        // it went by (`reads_no_field`): its filter's answer
-                        // is the tree's alone, and its fields are held to
-                        // the block's width as a held row's are.
+                        // A row nothing here reads a field of, counted as it
+                        // went by (`reads_no_field`): its filter's answer is
+                        // the tree's alone, and its fields are held to the
+                        // block's width as a held row's are.
                         Event::StreamedRow(row) => {
                             if let Some(open) = active.as_mut()
                                 && open.filter.matches_unread(open.batcher.table(), row.offset)?
@@ -545,65 +822,61 @@ pub(super) fn replay<'a>(
                                     row.len,
                                 )?;
                             }
+                            tail
                         }
                         // The block is over, so its batch resumes outside it.
-                        Event::CopyEnd(_) => {
-                            if let Some(mut open) = active.take()
-                                && !open.batcher.is_empty()
-                            {
+                        Event::CopyEnd(_) => match active.take() {
+                            Some(mut open) if !open.batcher.is_empty() => {
                                 let at = chunk.scanner().position();
-                                yield emits.emit(
-                                    &mut open.batcher,
-                                    &mut chunks,
-                                    &mut holder,
-                                    at,
-                                    None,
-                                )?;
+                                let flushed = flush(&mut open, chunks, at, None)?;
+                                let then = Pending::Tail { counted, at_row };
+                                Step::Emit(flushed, After { hold: None, then })
                             }
-                        }
+                            _ => tail,
+                        },
                         // An `INSERT` run's segment entered at its first
                         // statement: its table declared as the pass that
-                        // mapped it declared it, so its tuples are written
-                        // in the columns its block lists.
+                        // mapped it declared it, so its tuples are written in
+                        // the columns its block lists.
                         Event::RunStart(start) => {
                             if start.offset != address.data_offset {
-                                Err(moved(address.header_offset))?;
+                                return Err(moved(address.header_offset));
                             }
                             let metadata = plan.metadata.as_deref();
                             let qualified = start.qualified_name();
-                            let database = block_database.as_deref();
+                            let database = plan.database.as_deref();
                             chunk.declare_run(open_run(&qualified, metadata, database));
-                            let opened = activate(
+                            *active = Some(activate(
                                 id,
                                 (header.clone(), address.header_offset, segment.syntax),
-                                block_database.clone(),
-                                &plan,
+                                plan.database.clone(),
+                                plan,
                                 max_rows,
-                            )?;
-                            active = Some(opened);
+                            )?);
+                            tail
                         }
-                        Event::RunTuple(tuple) => {
-                            let Some(open) = active.as_mut() else { continue };
-                            let Some(run) = open.run.as_mut() else { continue };
+                        Event::RunTuple(tuple) => 'tuple: {
+                            let Some(open) = active.as_mut() else { break 'tuple Step::Next };
+                            let Some(run) = open.run.as_mut() else { break 'tuple Step::Next };
                             // A statement holding a refused field is failed
                             // as it closes; its later rows are not read, but
                             // the statement is, past any limit or skip.
                             if run.refused.is_some() {
                                 run.tuples += 1;
-                                continue;
+                                break 'tuple Step::Next;
                             }
                             // A tuple past the segment's limit is the next
                             // segment's, so this one ends before it.
                             if tuple.offset > seg_limit {
-                                (past_limit, unowned) = (true, Some(tuple.offset));
-                                break;
+                                (*past_limit, *unowned) = (true, Some(tuple.offset));
+                                break 'tuple Step::Break;
                             }
                             // One ahead of the segment's first, between the
                             // checkpoint it entered at and its start, an
                             // earlier segment's.
                             if !segment.owns(tuple.offset) {
                                 run.tuples += 1;
-                                continue;
+                                break 'tuple Step::Next;
                             }
                             // The next row is this segment's: where it enters
                             // a group a dynamic filter rules out, the segment
@@ -611,20 +884,18 @@ pub(super) fn replay<'a>(
                             if let Some(dynamic) = dynamic.as_mut() {
                                 let skip =
                                     dynamic.at_row(tuple.offset, seg_start, seg_limit, semantics);
-                                match skip {
-                                    Skip::Read => {}
-                                    Skip::To(start) => rest_from = Some(start),
-                                    Skip::Rest => {}
+                                if let Skip::To(start) = skip {
+                                    *rest_from = Some(start);
                                 }
                                 if !matches!(skip, Skip::Read) {
-                                    (past_limit, unowned) = (true, Some(tuple.offset));
-                                    break;
+                                    (*past_limit, *unowned) = (true, Some(tuple.offset));
+                                    break 'tuple Step::Break;
                                 }
                             }
                             run.tuples += 1;
                             if !run.founded {
                                 if chunk.run_columns().as_ref() != Some(&header.columns) {
-                                    Err(moved(address.header_offset))?;
+                                    return Err(moved(address.header_offset));
                                 }
                                 run.founded = true;
                             }
@@ -634,32 +905,24 @@ pub(super) fn replay<'a>(
                                 // or a `\v` under a floor not reading it
                                 // (`Error::InsertStatementUnread`), so the
                                 // run moved.
-                                Some(_) | None => Err(moved(address.header_offset))?,
+                                Some(_) | None => return Err(moved(address.header_offset)),
                             };
                             split.restart();
                             let refused = typed
-                                .then(|| {
-                                    let dynamic = dynamic.as_ref();
-                                    refused_read(open, &row, &tuple, &mut split, dynamic)
-                                })
+                                .then(|| refused_read(open, &row, &tuple, split, dynamic.as_ref()))
                                 .flatten();
                             if let Some(refused) = refused {
                                 if let Some(run) = open.run.as_mut() {
                                     run.refused = Some(refused);
                                 }
-                                continue;
+                                break 'tuple Step::Next;
                             }
                             let raw = RawRow::unchecked(row.raw);
-                            let keep = open.filter.matches(
-                                raw,
-                                &mut split,
-                                open.batcher.table(),
-                                tuple.offset,
-                            )?;
+                            let table = open.batcher.table();
+                            let keep = open.filter.matches(raw, split, table, tuple.offset)?;
                             let rejected = keep
                                 && dynamic.as_ref().is_some_and(|dynamic| {
-                                    let table = open.batcher.table();
-                                    dynamic.rejects(raw, &mut split, table, tuple.offset)
+                                    dynamic.rejects(raw, split, table, tuple.offset)
                                 });
                             // As a `COPY` row's stops are asked, above.
                             let dynamic_stop = dynamic.as_ref().and_then(DynamicRead::stop);
@@ -667,189 +930,154 @@ pub(super) fn replay<'a>(
                                 dynamic.as_ref().is_some_and(|dynamic| !dynamic.evaluates_rows());
                             let passed = if keep {
                                 (rejected || unevaluated)
-                                    && dynamic_stop
-                                        .is_some_and(|stop| stop.passed(raw, &mut split))
+                                    && dynamic_stop.is_some_and(|stop| stop.passed(raw, split))
                             } else {
-                                stop.is_some_and(|stop| stop.passed(raw, &mut split))
-                                    || dynamic_stop
-                                        .is_some_and(|stop| stop.passed(raw, &mut split))
+                                stop.is_some_and(|stop| stop.passed(raw, split))
+                                    || dynamic_stop.is_some_and(|stop| stop.passed(raw, split))
                             };
                             if passed {
-                                past_limit = true;
-                                stopped_at = Some(chunk.scanner().position());
+                                *past_limit = true;
+                                *stopped_at = Some(chunk.scanner().position());
                             } else if keep && !rejected {
-                                if open.batcher.cuts_before(raw, &mut split) {
+                                // Cut as a `COPY` row's batch is, the run's
+                                // rows, and the line or excess drawn with
+                                // them, held still (D191).
+                                if open.batcher.cuts_before(raw, split) {
                                     let read = open.rows_read(chunk.scanner());
                                     let in_copy = open.in_copy(read - 1);
-                                    yield emits.emit(
-                                        &mut open.batcher,
-                                        &mut chunks,
-                                        &mut holder,
-                                        tuple.offset,
-                                        Some(in_copy),
-                                    )?;
-                                    // The run's rows, and the line or
-                                    // excess drawn with them, are held
-                                    // still (D191).
-                                    if let Some(absorbed) = absorbed {
-                                        hold_again(&mut holder, absorbed).await?;
-                                    }
-                                    if drawn.is_some_and(|(start, _)| start == tuple.offset) {
-                                        open.batcher.holds_drawn_line();
-                                    }
+                                    let flushed = flush(open, chunks, tuple.offset, Some(in_copy))?;
+                                    let range = tuple.offset..tuple.end;
+                                    let drawn =
+                                        drawn.is_some_and(|(start, _)| start == tuple.offset);
+                                    let then = Pending::Tuple { range, drawn };
+                                    break 'tuple Step::Emit(
+                                        flushed,
+                                        After { hold: absorbed, then },
+                                    );
                                 }
                                 open.batcher.push_written_row(
                                     open.header_offset,
                                     tuple.offset..tuple.end,
                                     raw,
-                                    &mut split,
-                                    &mut chunks,
+                                    split,
+                                    chunks,
                                 )?;
                             }
+                            tail
                         }
                         Event::RunStatementEnd(end) => {
                             if let Some(open) = active.as_mut()
                                 && let Some(run) = open.run.as_mut()
                                 && let Some(refused) = run.refused.take()
                             {
-                                Err(refused.into_error(open, end.line, &plan))?;
+                                return Err(refused.into_error(open, end.line, plan));
                             }
+                            tail
                         }
                         // The run is over, so its batch resumes outside it:
                         // a statement its end closed with no `;` first.
-                        Event::RunEnd(end) => {
-                            if let Some(mut open) = active.take() {
+                        Event::RunEnd(end) => match active.take() {
+                            Some(mut open) => {
                                 let refused = open.run.as_mut().and_then(|run| run.refused.take());
                                 if let (Some(refused), Some(unclosed)) = (refused, end.unclosed) {
-                                    Err(refused.into_error(&open, unclosed.line, &plan))?;
+                                    return Err(refused.into_error(&open, unclosed.line, plan));
                                 }
-                                if !open.batcher.is_empty() {
+                                if open.batcher.is_empty() {
+                                    tail
+                                } else {
                                     let at = chunk.scanner().position();
-                                    yield emits.emit(
-                                        &mut open.batcher,
-                                        &mut chunks,
-                                        &mut holder,
-                                        at,
-                                        None,
-                                    )?;
+                                    let flushed = flush(&mut open, chunks, at, None)?;
+                                    let then = Pending::Tail { counted, at_row };
+                                    Step::Emit(flushed, After { hold: None, then })
                                 }
                             }
-                        }
-                        // A replay segment covers exactly one block, so
-                        // the only non-row lines in range are a `COPY`
-                        // block's header and `\.`, arriving as `CopyStart`
-                        // and `CopyEnd`, or a run's statements, as the run's
+                            None => tail,
+                        },
+                        // A replay segment covers exactly one block, so the
+                        // only non-row lines in range are a `COPY` block's
+                        // header and `\.`, arriving as `CopyStart` and
+                        // `CopyEnd`, or a run's statements, as the run's
                         // events above.
-                        Event::Line(_) | Event::DollarQuoteEnd(_) => {}
-                        Event::LargeObjectStart(_) | Event::LargeObjectEnd(_) => {}
+                        Event::Line(_) | Event::DollarQuoteEnd(_) => tail,
+                        Event::LargeObjectStart(_) | Event::LargeObjectEnd(_) => tail,
                     }
-                    // A run's batch resumes at its next tuple's start, which
-                    // its line may hold short of the scanner's position, as
-                    // its piece is owned by tuple starts (D185).
-                    if counted
-                        && let Some(open) = active.as_mut()
-                        && open.batcher.should_flush()
-                    {
-                        let scanner = chunk.scanner();
-                        let in_copy = open.in_copy(open.rows_read(scanner));
-                        let at = scanner.run_next_tuple().unwrap_or_else(|| scanner.position());
-                        yield emits.emit(
-                            &mut open.batcher,
-                            &mut chunks,
-                            &mut holder,
-                            at,
-                            Some(in_copy),
-                        )?;
-                        // Inside a run, its rows are held still (D191).
-                        if open.run.is_some()
-                            && let Some(absorbed) = absorbed
-                        {
-                            hold_again(&mut holder, absorbed).await?;
-                        }
-                    }
-                    // The line just consumed ended at or past this
-                    // segment's limit, so it was its last. Checked after
-                    // the event, the straddling row being *this*
-                    // segment's. A statement holding a refused field is
-                    // read on to its close, which fails the read. Inside
-                    // an `INSERT` run the scanner's position says nothing
-                    // of ownership — a line may hold tuples on both sides
-                    // of the limit — so its first tuple past the limit
-                    // ends the segment, above.
-                    let line_past = chunk.scanner().position() > seg_limit
-                        && !active.as_ref().is_some_and(|open| open.run.is_some());
-                    if (past_limit || line_past) && !draining(active.as_ref()) {
-                        past_limit = true;
+                }
+            };
+            let (counted, at_row) = match step {
+                Step::Next => continue,
+                Step::Break => break,
+                Step::Emit(flushed, after) => return Ok(Scanned::Emit(flushed, after)),
+                Step::Tail { counted, at_row } => (counted, at_row),
+            };
+            // A run's batch resumes at its next tuple's start, which its line
+            // may hold short of the scanner's position, as its piece is owned
+            // by tuple starts (D185). Inside a run, its rows are held still
+            // past the batch (D191).
+            if counted
+                && let Some(open) = active.as_mut()
+                && open.batcher.should_flush()
+            {
+                let scanner = chunk.scanner();
+                let in_copy = open.in_copy(open.rows_read(scanner));
+                let at = scanner.run_next_tuple().unwrap_or_else(|| scanner.position());
+                let flushed = flush(open, chunks, at, Some(in_copy))?;
+                let hold = absorbed.filter(|_| open.run.is_some());
+                let then = Pending::Tail { counted: false, at_row };
+                return Ok(Scanned::Emit(flushed, After { hold, then }));
+            }
+            // The line just consumed ended at or past this segment's limit,
+            // so it was its last. Checked after the event, the straddling row
+            // being *this* segment's. A statement holding a refused field is
+            // read on to its close, which fails the read. Inside an `INSERT`
+            // run the scanner's position says nothing of ownership — a line
+            // may hold tuples on both sides of the limit — so its first tuple
+            // past the limit ends the segment, above.
+            let line_past = chunk.scanner().position() > seg_limit
+                && !active.as_ref().is_some_and(|open| open.run.is_some());
+            if (*past_limit || line_past) && !draining(active.as_ref()) {
+                *past_limit = true;
+                break;
+            }
+            // The next row is this segment's: where it enters a group a
+            // dynamic filter rules out, the segment ends.
+            if at_row && let Some(dynamic) = dynamic.as_mut() {
+                match dynamic.at_row(chunk.scanner().position(), seg_start, seg_limit, semantics) {
+                    Skip::Read => {}
+                    Skip::To(start) => {
+                        *rest_from = Some(start);
+                        *past_limit = true;
                         break;
                     }
-                    // The next row is this segment's: where it enters a
-                    // group a dynamic filter rules out, the segment ends.
-                    if at_row && let Some(dynamic) = dynamic.as_mut() {
-                        match dynamic.at_row(
-                            chunk.scanner().position(),
-                            seg_start,
-                            seg_limit,
-                            semantics,
-                        ) {
-                            Skip::Read => {}
-                            Skip::To(start) => {
-                                rest_from = Some(start);
-                                past_limit = true;
-                                break;
-                            }
-                            Skip::Rest => {
-                                past_limit = true;
-                                break;
-                            }
-                        }
+                    Skip::Rest => {
+                        *past_limit = true;
+                        break;
                     }
                 }
-
-                // Every row of the chunk has had its chance to be referenced
-                // by a zero-copy view, and what it leaves unconsumed is copied
-                // into the carry, so nothing read so far is needed again —
-                // a line many chunks long releases each as it is copied.
-                // Which chunks that releases is `RetainedChunks`' rule, not
-                // this loop's.
-                chunks.release_through(chunk_end);
-
-                if (past_limit && !draining(active.as_ref())) || chunked.at_end() {
-                    break;
-                }
-            }
-            // Whatever the segment's last line drew is returned with it.
-            holder.release();
-
-            if let Some(stopped_at) = stopped_at {
-                let owned_end = seg_limit.saturating_add(1).min(address.terminator_offset);
-                let unread = owned_end.saturating_sub(stopped_at);
-                if unread > 0 {
-                    let mut early_stops = shared.early_stops.lock().unwrap();
-                    record_unread(&mut early_stops, id, unread);
-                }
-            }
-            if let Some(start) = rest_from {
-                let checkpoints = dynamic.as_ref().map_or(&[][..], |d| d.checkpoints(id));
-                queue.push_front(segment.rest_from(start, checkpoints));
-            }
-
-            // A segment that stopped at its limit rather than at the block's
-            // `\.` has no `CopyEnd` to flush it, so it flushes here — and
-            // clears the block state either way, the next segment possibly
-            // being a different block with a different schema. Its token
-            // carries no in-copy state: a resume re-enters the block's data at
-            // its offset as an interior piece, or a run at the checkpoint
-            // before the first tuple it did not own (`Segment::resumed_at`),
-            // or past a sorted stop, the next tuple's.
-            if let Some(mut open) = active.take()
-                && !open.batcher.is_empty()
-            {
-                let scanner = chunked.scanner();
-                let next = unowned.or_else(|| scanner.run_next_tuple());
-                let at = next.unwrap_or_else(|| scanner.position());
-                yield emits.emit(&mut open.batcher, &mut chunks, &mut holder, at, None)?;
             }
         }
+
+        // Every row of the chunk has had its chance to be referenced by a
+        // zero-copy view, and what it leaves unconsumed is copied into the
+        // carry, so nothing read so far is needed again — a line many chunks
+        // long releases each as it is copied. Which chunks that releases is
+        // `RetainedChunks`' rule, not this loop's.
+        chunks.release_through(*chunk_end);
+        Ok(Scanned::Out)
+    }
+
+    /// **The batch a segment ends with**, where it stopped at its limit
+    /// rather than at the block's `\.`, which has no `CopyEnd` to flush it,
+    /// its block's state cleared. Its token carries no in-copy state: a
+    /// resume re-enters the block's data at its offset as an interior piece,
+    /// or a run at the checkpoint before the first tuple it did not own
+    /// (`Segment::resumed_at`), or past a sorted stop, the next tuple's.
+    fn flush_out(&mut self) -> Result<Box<Flushed>> {
+        let mut open = self.active.take().expect("a segment ending in a block flushes it");
+        let reading = self.reading.as_mut().expect(READING);
+        let scanner = reading.chunked.scanner();
+        let next = reading.unowned.or_else(|| scanner.run_next_tuple());
+        let at = next.unwrap_or_else(|| scanner.position());
+        flush(&mut open, &mut reading.chunks, at, None)
     }
 }
 
@@ -1169,27 +1397,13 @@ impl Emits {
         }
     }
 
-    /// **The one step every batch is emitted by**: `batcher`'s batch
-    /// flushed, the block indices `chunks` cached for its builders cleared,
-    /// the line `holder` drew returned, the batch published, and the reader
-    /// stood aside, so a caller holding the stream back at the yield stalls
-    /// no line (`docs/design/decisions.md`, "D159", "D163"). The
-    /// sites differ only in `offset`, where the next row starts, and
-    /// `in_copy`, the block a token resumes inside, `None` where the batch
-    /// ends at its block's `\.`, at its segment's limit, or where a sorted
-    /// stop or a dynamic filter's skip ends it. A batch holding
-    /// no row — a `max_rows` or `max_bytes` of 0 — begins at `offset`.
-    fn emit(
-        &mut self,
-        batcher: &mut RowBatcher,
-        chunks: &mut RetainedChunks,
-        holder: &mut Holder,
-        offset: u64,
-        in_copy: Option<InCopyResume>,
-    ) -> Result<RecordBatch> {
-        let begins_at = batcher.batch_start().unwrap_or(offset);
-        let batch = batcher.flush()?;
-        chunks.invalidate_block_cache();
+    /// **The one step every batch is emitted by**, past its flush on the
+    /// thread its rows were scanned on ([`flush`]): the line `holder` drew
+    /// returned, the batch published, and the reader stood aside, so a
+    /// caller holding the stream back at the yield stalls no line
+    /// (`docs/design/decisions.md`, "D159", "D163").
+    fn publish(&mut self, flushed: Flushed, holder: &mut Holder) -> RecordBatch {
+        let Flushed { batch, begins_at, offset, in_copy } = flushed;
         holder.release();
         self.rows_emitted += batch.num_rows() as u64;
         *self.batch_offset.lock().unwrap() = begins_at;
@@ -1201,8 +1415,35 @@ impl Emits {
             in_copy,
         };
         holder.stand_aside();
-        Ok(batch)
+        batch
     }
+}
+
+/// **A batch flushed where its rows were scanned**, for its replay to emit
+/// ([`Emits::publish`]): where it begins, and where the next row starts and
+/// the block a token resumes inside, `None` where the batch ends at its
+/// block's `\.`, at its segment's limit, or where a sorted stop or a
+/// dynamic filter's skip ends it.
+struct Flushed {
+    batch: RecordBatch,
+    begins_at: u64,
+    offset: u64,
+    in_copy: Option<InCopyResume>,
+}
+
+/// **Flush `open`'s batch**, the block indices `chunks` cached for its
+/// builders cleared, `offset` where the next row starts. A batch holding no
+/// row — a `max_rows` or `max_bytes` of 0 — begins at `offset`.
+fn flush(
+    open: &mut Active,
+    chunks: &mut RetainedChunks,
+    offset: u64,
+    in_copy: Option<InCopyResume>,
+) -> Result<Box<Flushed>> {
+    let begins_at = open.batcher.batch_start().unwrap_or(offset);
+    let batch = open.batcher.flush()?;
+    chunks.invalidate_block_cache();
+    Ok(Box::new(Flushed { batch, begins_at, offset, in_copy }))
 }
 
 /// Where `row` sits inside `prefix`, the UTF-8-validated leading part of the

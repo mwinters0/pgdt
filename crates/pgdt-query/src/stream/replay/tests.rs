@@ -1,7 +1,10 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
+use futures::future::BoxFuture;
 use pgdt_core::{BlockHeader, Error};
 use pgdt_dump::{ReadOptions, ScanOptions};
+use pgdt_io::{BlockingRead, ByteRangeSource};
 use pgdt_model::Block;
 
 use super::activate;
@@ -103,4 +106,190 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     // An activation the entry does not describe resolves for itself.
     let other = open(&second.header, first).unwrap_or_else(|e| panic!("{e}"));
     assert!(!Arc::ptr_eq(&other.filter, &planned.filter));
+}
+
+/// A `COPY` block of `public.t`'s rows, then a run of `public.u`'s one-row
+/// statements, each long enough to be read in many 8-byte chunks.
+fn block_and_run() -> String {
+    let mut file =
+        String::from("SET standard_conforming_strings = on;\n\nCOPY public.t (a) FROM stdin;\n");
+    for i in 0..60 {
+        file.push_str(&format!("{i}\n"));
+    }
+    file.push_str("\\.\n\n");
+    for i in 0..60 {
+        file.push_str(&format!("INSERT INTO public.u (a, b) VALUES ({i}, 'q{i}');\n"));
+    }
+    file.push_str("\n\n--\n-- end\n--\n\n");
+    file
+}
+
+/// **A replay reads and scans every chunk on one thread, kept for its life,
+/// under either runtime** (`docs/design/decisions.md`, "D281"): every
+/// synchronous read of a `COPY` block and of an `INSERT` run read in many
+/// chunks, and every job scanning them, on one thread that is not one the
+/// stream is polled on, however many of the runtime's blocking threads idle,
+/// its batches cut many times. A source declining the synchronous read is
+/// read on the runtime, and scanned on one thread all the same.
+#[test]
+fn a_replay_reads_and_scans_every_chunk_on_one_thread() {
+    use futures::StreamExt;
+    use pgdt_dump::ScanOptions;
+    use pgdt_io::{Ledger, LocalFileSource, Parallelism};
+
+    use crate::stream::resume::ResumeToken;
+    use crate::stream::table::StreamShared;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("block_and_run.sql");
+    std::fs::write(&path, block_and_run()).unwrap();
+    let flavors = [
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(),
+        tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap(),
+    ];
+    for (flavor, runtime) in ["current_thread", "multi_thread"].into_iter().zip(flavors) {
+        runtime.block_on(async {
+            idle_blocking_threads(8).await;
+            let index = pgdt_fixtures::build_index(
+                &LocalFileSource::open(&path).unwrap(),
+                &ScanOptions::default(),
+            )
+            .await
+            .unwrap();
+            let blocks: Vec<Block> = index.blocks().cloned().collect();
+            assert_eq!(blocks.len(), 2, "{flavor}: the block and the run");
+            for (block, blocking) in blocks.iter().flat_map(|b| [(b, true), (b, false)]) {
+                let arm = format!(
+                    "{flavor}, {}, {}",
+                    block.header.qualified_name(),
+                    match blocking {
+                        true => "kept",
+                        false => "declined",
+                    }
+                );
+                let recording = Recording::new(LocalFileSource::open(&path).unwrap(), blocking);
+                let threads = Arc::clone(&recording.threads);
+                let plan = ReplayPlan::new(
+                    ReadOptions::default().with_chunk_size(8),
+                    QueryOptions::default(),
+                    Parallelism::default(),
+                    None,
+                    &block.header.qualified_name(),
+                    std::slice::from_ref(block),
+                    index.metadata.clone(),
+                )
+                .unwrap();
+                let plan = Arc::new(plan);
+                let segments = plan.segments(block);
+                let shared = StreamShared::new(ResumeToken::start(0));
+                let stream = super::replay(
+                    &recording,
+                    Arc::clone(&plan),
+                    Ledger::unlimited(),
+                    7,
+                    segments,
+                    shared,
+                    None,
+                    0,
+                    None,
+                );
+                let mut stream = Box::pin(stream);
+                let (mut rows, mut batches, mut polled_on) = (0, 0, HashSet::new());
+                while let Some(batch) = stream.next().await {
+                    polled_on.insert(std::thread::current().id());
+                    rows += batch.unwrap().num_rows();
+                    batches += 1;
+                }
+                assert_eq!(rows, 60, "{arm}");
+                assert!(batches > 4, "{arm}: {batches} batches, too few to cut the scan");
+                let scanned = plan.scanned_on.lock().unwrap();
+                assert!(scanned.len() > batches, "{arm}: {} jobs", scanned.len());
+                let scanned_on: HashSet<_> = scanned.iter().copied().collect();
+                let read_on: HashSet<_> = threads.lock().unwrap().iter().copied().collect();
+                assert_eq!(scanned_on.len(), 1, "{arm}: scanned on {scanned_on:?}");
+                assert!(scanned_on.is_disjoint(&polled_on), "{arm}: scanned where polled");
+                match blocking {
+                    true => assert_eq!(read_on, scanned_on, "{arm}: read on {read_on:?}"),
+                    false => assert!(read_on.is_empty(), "{arm}: no synchronous read"),
+                }
+            }
+        });
+    }
+}
+
+/// Leave `threads` of the runtime's blocking threads idle, each having run a
+/// job, so a job the pool is handed goes to whichever its condvar wakes.
+async fn idle_blocking_threads(threads: usize) {
+    let barrier = Arc::new(std::sync::Barrier::new(threads));
+    let jobs: Vec<_> = (0..threads)
+        .map(|_| {
+            let barrier = Arc::clone(&barrier);
+            tokio::task::spawn_blocking(move || {
+                barrier.wait();
+            })
+        })
+        .collect();
+    for job in jobs {
+        job.await.unwrap();
+    }
+}
+
+/// Answers exactly what it wraps, recording the thread each synchronous read
+/// ran on, or declining that read, as a fetched source does.
+struct Recording {
+    inner: pgdt_io::LocalFileSource,
+    threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
+    blocking: bool,
+}
+
+impl Recording {
+    fn new(inner: pgdt_io::LocalFileSource, blocking: bool) -> Self {
+        Self { inner, threads: Arc::default(), blocking }
+    }
+}
+
+/// A [`Recording`]'s synchronous read: its source's, its thread recorded.
+struct RecordedRead {
+    inner: Arc<dyn BlockingRead>,
+    threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
+}
+
+impl BlockingRead for RecordedRead {
+    fn read_range(&self, offset: u64, len: usize) -> pgdt_core::Result<bytes::Bytes> {
+        self.threads.lock().unwrap().push(std::thread::current().id());
+        self.inner.read_range(offset, len)
+    }
+    fn read_at_most(&self, offset: u64, len: usize) -> pgdt_core::Result<bytes::Bytes> {
+        self.threads.lock().unwrap().push(std::thread::current().id());
+        self.inner.read_at_most(offset, len)
+    }
+}
+
+impl ByteRangeSource for Recording {
+    fn read_range(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> BoxFuture<'_, pgdt_core::Result<bytes::Bytes>> {
+        self.inner.read_range(offset, len)
+    }
+    fn extent(&self) -> BoxFuture<'_, pgdt_core::Result<pgdt_io::Extent>> {
+        self.inner.extent()
+    }
+    fn modified(&self) -> BoxFuture<'_, pgdt_core::Result<Option<std::time::SystemTime>>> {
+        self.inner.modified()
+    }
+    fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
+        let inner = self.inner.blocking_read().filter(|_| self.blocking)?;
+        Some(Arc::new(RecordedRead { inner, threads: Arc::clone(&self.threads) }))
+    }
+    fn hint_read_size(&self, len: usize) {
+        self.inner.hint_read_size(len);
+    }
+    fn hint_parallelism(&self, parallelism: pgdt_io::Parallelism) {
+        self.inner.hint_parallelism(parallelism);
+    }
+    fn hint_wait_policy(&self, policy: pgdt_io::WaitPolicy) {
+        self.inner.hint_wait_policy(policy);
+    }
 }

@@ -103,7 +103,7 @@ and `47.16` after it before `47.3`, then `47.3`.
 - [x] **47.7** The `COPY` piece on its kept thread, landing D281, "one thread reads and scans a chunk" ([notes](roadmap-P47.7-copy-piece-notes.md))
 - [x] **47.8** The `INSERT` run piece on its kept thread ([notes](roadmap-P47.8-run-piece-notes.md))
 - [x] **47.9** The serial loop on its kept thread, its scan cut into jobs at each await, the `INSERT` run pieces the leader reads alone jobs on it too, its placement run reading a plain file and a cold gzip ([notes](roadmap-P47.9-serial-loop-notes.md))
-- [ ] **47.10** A replay's sub-stream on its kept thread, under either runtime
+- [x] **47.10** A replay's sub-stream on its kept thread, under either runtime ([notes](roadmap-P47.10-replay-notes.md))
 - [x] **47.11** The local gzip first pass's synchronous read, its open-end read beside the exact one, the frontier's job on the caller's thread ([notes](roadmap-P47.11-first-pass-sync-read-notes.md))
 - [ ] **47.12** `gzip-first-pass`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion
 - [ ] **47.13** A back-fill's re-read on its kept thread: `record_rows` and `reread_run`, its placement run a strict parse over a default cache at `--jobs 1` and unstated
