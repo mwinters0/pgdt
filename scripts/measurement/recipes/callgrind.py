@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import contained
-
 from measurement import config
 from measurement import count_pair
 from measurement import inputs
@@ -18,9 +16,9 @@ from measurement.recipes import profile
 CALLGRIND = "valgrind"
 
 #: Each callgrind run's container limit: a guard on the machine, sized to hold
-#: valgrind beside the run. **The run is not given it**: each states the limit
-#: its row's pair container had as its allowance (`callgrind_invocation`), so it
-#: carves what the counted run discovered rather than this.
+#: valgrind beside the run. **The run is not given it**: each states the
+#: allowance its row's counted run carved (`count_pair.count_pair_allowance`),
+#: so it carves what the counted run did rather than this.
 CALLGRIND_MEMORY = "4g"
 
 #: What a counted run is started under, so `pgdt` is not its PID namespace's
@@ -66,7 +64,7 @@ def callgrind_invocation(
     `memory` as its allowance.
 
     `_script`'s timed line and builder flag for flag, with one addition:
-    **the allowance the pair's container gave the row, stated**, `--memory` on
+    **the allowance the pair's run carved, stated**, `--memory` on
     a `pgdt` command and `SET pgdump.memory` ahead of the provider's query,
     since callgrind's container is larger and a discovered allowance would
     carve something else. `test_callgrind.py`'s `CallgrindRecipe` holds the rest
@@ -100,6 +98,23 @@ def callgrind_invocation(
             *shapes.STRICT_FLAG.split(),
         ]  # fmt: skip
         return [], [*argv, *stated], None
+    if command == count_pair.BACKFILL_ROW:
+        # The strict check over a cache `BACKFILL_BUILDER`'s flags write first,
+        # each stating `memory` where the shape states the figure's allowance,
+        # which the recipe hands it (`count_pair.count_pair_allowance`).
+        common = ["--source", str(source), "--cache", str(cache)]
+        builder = [
+            "parse", *common,
+            "--jobs", str(shapes.SWEEP_JOBS),
+            *shapes.GATHER_STATISTICS.split(),
+        ]  # fmt: skip
+        argv = [
+            "parse", *common,
+            "--jobs", command.removeprefix(shapes.BACKFILL_FAMILY),
+            *shapes.GATHER_STATISTICS.split(),
+            *shapes.STRICT_FLAG.split(),
+        ]  # fmt: skip
+        return [], [*argv, *stated], [*builder, *stated]
     if command not in {c for c, *_ in count_pair.COUNT_PAIR_SHAPES}:
         raise ValueError(f"{command!r} is not a `--count-pair` shape")
     builder = profile.profile_builder_argv(command, source, cache)
@@ -122,7 +137,7 @@ def callgrind_recipe(cfg: config.Config) -> str:
     * **the pair's own inputs, shapes and worker count**: each row's input
       off the SSD cache, unstaged as the pair reads it, and each row
       `_script`'s line (`callgrind_invocation`).
-    * **the allowance the pair's container gave**, stated, since this
+    * **the allowance the pair's run carved**, stated, since this
       container is larger: a discovered allowance moves the readers and the
       statistics a run holds (D85).
     * **a fresh cache before every run**, the pair's container starting from
@@ -197,7 +212,7 @@ def callgrind_recipe(cfg: config.Config) -> str:
 
     head(
         "One block per row; run only the block of a row the pair resolved. Each run",
-        "states the allowance its pair container gave it, starts from no cache as",
+        "states the allowance its pair run carved, starts from no cache as",
         "the pair's container did, and writes pgdt's stderr beside its count: its",
         "arrangement line must read the same in all four. Then the gate, read",
         "before any function: each rep pair's total, tree less parent, against the",
@@ -208,9 +223,9 @@ def callgrind_recipe(cfg: config.Config) -> str:
         "called as often is layout (D108).",
     )
     reps = CALLGRIND_REPS
-    allowance = contained.size_bytes(cfg.memory)
     for command, label, name in count_pair.COUNT_PAIR_SHAPES:
         row_name = count_pair.count_pair_row(command, name)
+        allowance = count_pair.count_pair_allowance(cfg, command)
         env, argv, builder = callgrind_invocation(command, dumps[name], cache, allowance)
         written = builder[builder.index("--cache") + 1] if builder else str(cache)
         lines += ["", f"# {label}"]

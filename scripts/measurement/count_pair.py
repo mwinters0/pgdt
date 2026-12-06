@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
+import contained
 import release
 
 from measurement import config
@@ -20,6 +21,7 @@ from measurement import formatting
 from measurement import git
 from measurement import host
 from measurement import inputs
+from measurement import memory_model
 from measurement import parsing
 from measurement import preflight
 from measurement import shapes
@@ -79,6 +81,12 @@ COUNT_PAIR_LONG_INPUTS: tuple[str, ...] = tuple(
 #: a unit past its chunk is joined a line at a time (D173). A query has none: a
 #: run's replay shares the scanner these count, and each query shape names the
 #: control's table.
+#:
+#: **A back-fill's re-read of a run has one** (`BACKFILL_ROW`):
+#: `backfill-reread`'s `--jobs 1` leg over `insert_run`, the strict check of
+#: every run a default parse left unchecked, read on `reread_run`'s thread,
+#: which no mapping pass reaches. Its builder runs uncounted ahead of each rep,
+#: as the figure's does, in that figure's container (`count_pair_memory`).
 COUNT_PAIR_SHAPES: tuple[tuple[str, str, str], ...] = (
     ("parse", "`pgdt parse` at the metadata level", COUNT_PAIR_INPUT),
     (f"{shapes.STATISTICS_FAMILY}data", "`pgdt parse` at the data level", COUNT_PAIR_INPUT),
@@ -101,7 +109,34 @@ COUNT_PAIR_SHAPES: tuple[tuple[str, str, str], ...] = (
         inputs.INSERT_RUN_INPUTS[0],
     ),
     ("parse", "`pgdt parse` at the metadata level over `insert_held`", inputs.INSERT_RUN_INPUTS[1]),
+    (
+        f"{shapes.BACKFILL_FAMILY}1",
+        "a strict `pgdt parse`'s back-fill at `--jobs 1` over `insert_run`",
+        inputs.INSERT_RUN_INPUTS[0],
+    ),
 )
+
+#: The back-fill row's shape: the one whose run states its own allowance and
+#: needs its figure's container.
+BACKFILL_ROW = f"{shapes.BACKFILL_FAMILY}1"
+
+
+def count_pair_memory(cfg: Config, command: str) -> str:
+    """The container a row's run is counted in: the register's
+    (`Config.memory`), but for the back-fill row, which states
+    `backfill-reread`'s allowance, past the register's limit, and so runs in
+    that figure's container (`shapes.PARALLEL_MEMORY`)."""
+    return shapes.PARALLEL_MEMORY if command == BACKFILL_ROW else cfg.memory
+
+
+def count_pair_allowance(cfg: Config, command: str) -> int:
+    """The allowance a row's counted run carved, in bytes: the one its shape
+    states (`backfill-reread`'s, `memory_model.stated_allowance`), or else
+    its container's limit, which a run stating none discovers. What
+    `--callgrind-recipe` states for the row, its container being larger."""
+    if command == BACKFILL_ROW:
+        return memory_model.stated_allowance(shapes.PARALLEL_BUDGET)
+    return contained.size_bytes(cfg.memory)
 
 
 def count_pair_row(command: str, name: str) -> str:
@@ -252,13 +287,15 @@ def count_pair_checkout_binary(
 
 
 def count_pair_argv(cfg: Config, binary: Path, counter: Path, dump: Path, command: str) -> list[str]:
-    """One counted run of `command`: `time_run`'s container, `_script`'s
+    """One counted run of `command`: `time_run`'s container, at the row's
+    limit (`count_pair_memory`), `_script`'s
     shape under the counter (`counted_script`), and nothing staged — a count
     is not a wall clock, so no binary is read ahead of it and no cache is
     dropped."""
+    memory = count_pair_memory(cfg, command)
     return [
         *cfg.container_argv(), "run", "--rm",
-        "-m", cfg.memory, "--memory-swap", cfg.memory,
+        "-m", memory, "--memory-swap", memory,
         *(a for cap in parsing.COUNT_INSTRUCTIONS_CAPS for a in ("--cap-add", cap)),
         "-v", f"{binary}:/pgdt:ro",
         "-v", f"{counter}:{parsing.COUNT_INSTRUCTIONS}:ro",

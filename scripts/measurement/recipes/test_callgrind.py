@@ -71,6 +71,12 @@ class CallgrindRecipe(unittest.TestCase):
                     self.assertEqual(argv[-2:], stated)
                     argv = argv[:-2]
                 script = shapes._script(command)
+                if command == count_pair.BACKFILL_ROW:
+                    # The shape states its allowance itself, where the recipe
+                    # states it last, as every row's.
+                    own = count_pair.count_pair_allowance(config.Config(), command)
+                    self.assertEqual(script.count(f" --memory {own} "), 2)
+                    script = script.replace(f" --memory {own} ", " ")
                 before, _, timed = script.partition("time ")
                 timed = timed.split(" >", 1)[0]
                 self.assertEqual(
@@ -87,14 +93,15 @@ class CallgrindRecipe(unittest.TestCase):
         with self.assertRaises(ValueError):
             callgrind.callgrind_invocation("parse-rss", "/d", "/c", 1)
 
-    def test_each_run_states_the_allowance_its_pair_container_gave(self):
+    def test_each_run_states_the_allowance_its_pair_run_carved(self):
         # The container here is larger, to hold valgrind; a discovered
         # allowance would move the readers and what statistics may hold (D85).
+        # A row stating its own is held to it (`count_pair_allowance`).
         cfg = config.Config()
         lines = re.sub(r"\\\n", " ", self._recipe()).splitlines()
         prefix = callgrind.callgrind_prefix(cfg)
-        allowance = contained.size_bytes(cfg.memory)
         for command, label, _ in count_pair.COUNT_PAIR_SHAPES:
+            allowance = count_pair.count_pair_allowance(cfg, command)
             self.assertGreater(contained.size_bytes(callgrind.CALLGRIND_MEMORY), allowance)
             row = lines[lines.index(f"# {label}") + 1:]
             row = row[: next((i for i, ln in enumerate(row) if ln.startswith("# ") or not ln), len(row))]

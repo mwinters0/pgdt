@@ -111,7 +111,7 @@ and `47.16` after it before `47.3`, then `47.3`; once it stopped the fix,
 - [x] **47.14** The preamble scan on its kept thread, its chunks a reader of their own, and `ChunkedScanner`'s read on the runtime deleted ([notes](roadmap-P47.14-preamble-notes.md))
 - [x] **47.15** The `backfill-reread` figure: a strict parse over a cache an untimed default parse built, warm `control` and `insert_run` at `--jobs 1` and unstated, taken at `d049b525` in a sitting of its own and published; neither unstated cell slower than its `--jobs 1` range ([notes](roadmap-P47.15-backfill-reread-notes.md))
 - [x] **47.16** `backfill-reread`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion; it separates no cell, so none separates the same way twice ([notes](roadmap-P47.16-backfill-reread-aa-notes.md))
-- [ ] **47.17** The `INSERT` back-fill cell attributed: what the tree's strict re-read of `insert_run` does that the baseline's does not, before its remedy is grilled; a `--count-pair` row of its leg, `--count-span` from `db7f54c0`, a profile of both builds if the counts are alike
+- [ ] **47.17** The `INSERT` back-fill cell attributed: what the tree's strict re-read of `insert_run` does that the baseline's does not, before its remedy is grilled; the `--count-pair` row of its leg landed, `--callgrind-recipe` placing it, and only the readings remain: `--count-span db7f54c0..HEAD` from a commit carrying the row, then callgrind or a profile of both builds as they read ([notes](roadmap-P47.17-insert-backfill-notes.md))
 - [ ] **47.18** One job a chunk: a chunk's scan to its end and the next chunk's read and measure one job in every reader, the draw awaited between; each reader's test pinning it
 
 ## Not started

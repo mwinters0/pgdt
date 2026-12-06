@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contained
 import contextlib
 import io
 import re
@@ -18,6 +19,7 @@ from measurement import count_pair
 from measurement import formatting
 from measurement import host
 from measurement import inputs
+from measurement import memory_model
 from measurement import parsing
 from measurement import preflight
 from measurement import shapes
@@ -25,6 +27,8 @@ from measurement import staging
 from measurement.builds import checkout
 from measurement.builds import image
 from measurement.builds import leg_binaries
+from measurement.figures import backfill
+from measurement.figures import register
 from measurement.figures import release_profile
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
@@ -94,6 +98,7 @@ class CountPair(unittest.TestCase):
                 ("parse", "insert_run"),
                 ("parse-statistics-data", "insert_run"),
                 ("parse", "insert_held"),
+                (count_pair.BACKFILL_ROW, "insert_run"),
             ],
         )
         # The run rows read the scan-throughput figures' `INSERT` input, and
@@ -141,6 +146,16 @@ class CountPair(unittest.TestCase):
             strict.replace(f" {shapes.STRICT_FLAG}", ""), gathering
         )
         self.assertIn("--postgres-invalid-values strict", strict)
+        # The back-fill row is `backfill-reread`'s `--jobs 1` leg, its builder
+        # outside the counter, as the figure times it.
+        self.assertEqual(count_pair.BACKFILL_ROW, f"{shapes.BACKFILL_FAMILY}1")
+        self.assertIn(count_pair.BACKFILL_ROW, [f"{shapes.BACKFILL_FAMILY}{leg}" for leg in shapes.BACKFILL_LEGS])
+        builder, _, timed = parsing.counted_script(shapes._script(count_pair.BACKFILL_ROW)).partition(" && ")
+        self.assertEqual(builder, shapes.BACKFILL_BUILDER.removesuffix(" && "))
+        self.assertNotIn(parsing.COUNT_INSTRUCTIONS, builder)
+        self.assertIn(f"{parsing.COUNT_INSTRUCTIONS} /pgdt parse", timed)
+        self.assertIn("--jobs 1 ", timed)
+        self.assertIn(shapes.STRICT_FLAG, timed)
 
     def test_a_run_is_the_counted_shape_in_the_register_s_image(self):
         cfg = config.Config()
@@ -155,6 +170,28 @@ class CountPair(unittest.TestCase):
         self.assertIn("-v /d/control.sql:/dump.sql:ro", joined)
         self.assertEqual(argv[-4:-1], [cfg.image, "bash", "-c"])
         self.assertEqual(argv[-1], parsing.counted_script(shapes._script("query-typed")))
+
+    def test_the_back_fill_row_runs_in_its_figure_s_container(self):
+        # It states `backfill-reread`'s allowance, past the register's limit,
+        # so it is counted where that figure times it; every other row in the
+        # register's.
+        cfg = config.Config()
+        stated = memory_model.stated_allowance(shapes.PARALLEL_BUDGET)
+        self.assertIn(f"--memory {stated} ", shapes._script(count_pair.BACKFILL_ROW))
+        self.assertGreater(stated, contained.size_bytes(cfg.memory))
+        self.assertEqual(register.FIGURES_BY_ID[backfill.FIGURE].memory, shapes.PARALLEL_MEMORY)
+        for command, _, name in count_pair.COUNT_PAIR_SHAPES:
+            argv = count_pair.count_pair_argv(
+                cfg, Path("/b/pgdt-x"), Path("/c/counter"), Path(f"/d/{name}.sql"), command
+            )
+            backfill_row = command == count_pair.BACKFILL_ROW
+            memory = shapes.PARALLEL_MEMORY if backfill_row else cfg.memory
+            with self.subTest(shape=command):
+                self.assertIn(f"-m {memory} --memory-swap {memory}", " ".join(argv))
+                self.assertEqual(
+                    count_pair.count_pair_allowance(cfg, command),
+                    stated if backfill_row else contained.size_bytes(cfg.memory),
+                )
 
     def test_a_leg_naming_another_profile_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
