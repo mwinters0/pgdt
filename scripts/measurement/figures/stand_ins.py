@@ -55,6 +55,11 @@ def dynamic_filter(spec: RunSpec, digest: bytes) -> StandIn:
     )
 
 
+#: The plain inputs a probed leg reads as an `INSERT` run's tuples:
+#: `parallel-scan-throughput`'s and `held-unit-join`'s.
+_RUN_INPUTS: tuple[str, ...] = inputs.INSERT_RUN_INPUTS
+
+
 def parallel_scan(spec: RunSpec, digest: bytes) -> StandIn:
     """One answer for every provider leg (`PARALLEL_SCAN`, whose prefix the
     prebuilt family's shares), which `parallel_answer_problems` refuses
@@ -68,10 +73,10 @@ def parallel_scan(spec: RunSpec, digest: bytes) -> StandIn:
     `target_partitions` its session ran at, which `provider_unstated_problems`
     holds it to."""
     if spec.command == shapes.PARALLEL_UNSTATED:
-        if spec.input not in ("control", "insert_run"):
+        if spec.input not in ("control", *_RUN_INPUTS):
             return StandIn({"resolved_jobs": "12"})
         width = 4
-        field = "insert_width" if spec.input == "insert_run" else "copy_width"
+        field = "insert_width" if spec.input in _RUN_INPUTS else "copy_width"
         return StandIn(
             {"resolved_jobs": str(shapes.PARALLEL_JOBS[-1])},
             windows=_windows(spec, width, digest),
@@ -106,7 +111,7 @@ def _windows(spec: RunSpec, jobs: int, digest: bytes) -> list[dict]:
     reads. None for a serial rep or a leg not run under `PROBE_ENV`."""
     if spec.env != parsing.PROBE_ENV or jobs == shapes.PARALLEL_BASELINE:
         return []
-    shape = "run" if spec.input == "insert_run" else "rows"
+    shape = "run" if spec.input in _RUN_INPUTS else "rows"
     piece = 8 * config.MIB
     return [
         {

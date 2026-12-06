@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from measurement import formatting
 from measurement import inputs
 from measurement import memory_model
+from measurement import parsing
 from measurement import runspec
 from measurement import shapes
 from measurement.figures import parallel
@@ -27,9 +28,11 @@ HELD_INPUT = inputs.INSERT_RUN_INPUTS[1]
 #: held unit, and its unstated row, the run read in pieces at the count the
 #: source recommends (`docs/design/decisions.md`, "D199"). **Those figures'
 #: shapes, not a family of their own**: the two differ by `--jobs 1` alone.
-#: Unlike that figure's `insert_run` rows, neither runs under
-#: `parsing.PROBE_ENV`, and the unstated leg is held to no probe status.
-#: *Rejected:* the `--jobs 1` leg alone, which holds no wall over the pieces,
+#: **Both run under `parsing.PROBE_ENV`, as that figure's `insert_run` rows
+#: do**, so a leg differs from its row there by the input alone: the
+#: `--jobs 1` leg held to saying no window, the unstated one to having probed
+#: and its cell saying the ceiling and width it settled at, by that figure's
+#: own checks (`HELD_SHAPES`). *Rejected:* the `--jobs 1` leg alone, which holds no wall over the pieces,
 #: whose reads take a held line's round as the serial loop's do
 #: (`ChunkedScanner::read_on`); and an `insert_run` unstated leg beside them
 #: to read what held units cost a parallel pass, a difference of walls being
@@ -42,6 +45,10 @@ HELD_LEGS: tuple[tuple[str, str], ...] = (
     (shapes.PARALLEL_UNSTATED, "unstated"),
 )
 
+#: The shape the probe reads its input's windows as: an `INSERT` run's
+#: tuples, `insert_run`'s, whose rows it holds (`parallel.PROBED_SHAPES`).
+HELD_SHAPES: dict[str, str] = {HELD_INPUT: parallel.PROBED_SHAPES["insert_run"]}
+
 #: Reps a leg, as most of the register's figures take.
 HELD_REPS = 5
 
@@ -51,8 +58,20 @@ REGIME = "warm-parallel"
 
 
 def _held_specs() -> list[runspec.RunSpec]:
-    """Both legs, over the one input."""
-    return [runspec.RunSpec("pgdt", HELD_INPUT, shape, REGIME, label) for shape, label in HELD_LEGS]
+    """Both legs, over the one input, under the probe's environment."""
+    return [
+        runspec.RunSpec("pgdt", HELD_INPUT, shape, REGIME, label, env=parsing.PROBE_ENV)
+        for shape, label in HELD_LEGS
+    ]
+
+
+def held_problems(specs: list[runspec.RunSpec], session: Session) -> list[str]:
+    """Why a leg did not read what its row in `parallel-scan-throughput`
+    reads: the `--jobs 1` leg saying a window, or the unstated leg not
+    having probed (`parallel.probe_problems`, `parallel.unstated_problems`)."""
+    return parallel.probe_problems(
+        specs, session.windows, FIGURE, HELD_SHAPES
+    ) + parallel.unstated_problems(specs, session.statuses, session.windows, FIGURE, HELD_SHAPES)
 
 
 def run_held_unit_join(session: Session) -> str:
@@ -64,11 +83,20 @@ def run_held_unit_join(session: Session) -> str:
     **What a held unit's join costs a pass is what this figure holds**, a
     cost in the kernel's wakes between a reader's kept thread and the
     runtime, which `--count-pair`'s `insert_held` row cannot see. The unstated
-    cell is held one way to `--jobs 1`'s range (`parallel.held_to`;
-    `measurements.md`, "The apparatus")."""
+    cell says the ceiling and width its pass settled at, and is held one way
+    to `--jobs 1`'s range (`parallel.held_to`; `measurements.md`, "The
+    apparatus"); a leg not reading what its row in `parallel-scan-throughput`
+    reads is refused (`held_problems`)."""
     specs = _held_specs()
     session.sweep(FIGURE, [s for s in specs if not session.has(FIGURE, s)], session.cfg.reps(HELD_REPS))
+    problems = held_problems(specs, session)
+    if problems:
+        raise RuntimeError(f"{FIGURE}'s legs did not read what their rows read: " + "; ".join(problems))
     walls = [session.get(FIGURE, s) for s in specs]
+    unstated = specs[1].key(FIGURE)
+    chose = parallel.choice(
+        HELD_INPUT, "parse", session.statuses.get(unstated, []), session.reported.get(unstated, {}), HELD_SHAPES
+    )
     size = session.input_size(HELD_INPUT, REGIME)
     table = formatting.md_table(
         [
@@ -83,7 +111,7 @@ def run_held_unit_join(session: Session) -> str:
                     f"{formatting.fmt_median_spread(w)} · {formatting.fmt_rate(size, formatting.median(w))}"
                     for w in walls
                 ),
-                parallel.held_to({shapes.PARALLEL_BASELINE: walls[0]}, walls[1]),
+                f"{chose} · {parallel.held_to({shapes.PARALLEL_BASELINE: walls[0]}, walls[1])}",
             ]
         ],
     )
@@ -96,13 +124,17 @@ def run_held_unit_join(session: Session) -> str:
         + "\n\nEach cell is wall clock and the rate it implies per byte of the input. Every leg "
         f"is `pgdt parse` at the metadata level, `{shapes.NO_STATISTICS}`, stating `--memory "
         f"{allowance}`, `parallel-scan-throughput`'s allowance, in {prose.container(session, why)}; "
-        "the legs are that figure's `--jobs 1` and unstated rows over this input. It is "
+        "the legs are that figure's `--jobs 1` and unstated rows over this input, each "
+        f"under `{parsing.PROBE_ENV}` as its rows are, the `--jobs 1` leg held to saying no "
+        "window and the unstated leg to having probed. It is "
         f"`insert_run`'s rows with every {every}th row's long text a literal of {held} bytes "
         "in short lines, held past a read chunk, so each such unit is joined a line at a "
         "time, a read and a draw a line. At `--jobs 1` the serial loop "
-        "reads every unit; stating no count, the run is read in pieces at the count the "
-        "source recommends. The unstated cell is held one way to `--jobs 1`'s range of "
-        "reps, slower than it the one verdict against the default."
+        "reads every unit; stating no count, the run is read in pieces, the pass probing its "
+        'width up to the ceiling the source recommends (`docs/design/decisions.md`, "D201"). '
+        "The unstated cell says that ceiling and the width each rep's run settled at, alike "
+        "or in rep order, and is held one way to `--jobs 1`'s range of reps, slower than it "
+        "the one verdict against the default."
         "\n\n"
         + prose._per_rep(FIGURE, session, specs)
     )

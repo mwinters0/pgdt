@@ -600,8 +600,8 @@ settles at, or a strict parse's check reads a block at — is an arrangement no
 stated count expresses, and none is read alone: each cell is held one way to
 its own column's best stated row in the same sitting, `backfill-reread`'s and
 `held-unit-join`'s to their `--jobs 1` leg, slower than that row's range the one verdict against the
-default, and each `parallel-scan-throughput` run to the ceiling and widths its
-own status lines said. No measurement container states `--cpus`, so a plain
+default, and each `parallel-scan-throughput` and `held-unit-join` run to the
+ceiling and widths its own status lines said. No measurement container states `--cpus`, so a plain
 unstated row probes up to every CPU the machine has, the ceiling being the
 container's CPUs, cut to what the budget seats. `unstated_jobs_problems` fails
 one whose timed run states a count or drops the allowance, or whose builder

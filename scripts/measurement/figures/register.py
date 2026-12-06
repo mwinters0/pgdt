@@ -1292,9 +1292,11 @@ UNTAKEN: list[declaration.Figure] = [
     # what the timed parse reads — the scanner, the run, the map, the read
     # path, the kept thread and the ledger each line's draw awaits on, the
     # pieces and the probe its unstated leg reads the run in — and the
-    # generator behind its input.
+    # generator behind its input. Its legs are `parallel-scan-throughput`'s
+    # rows, so they report as that figure's stand-ins do.
     declaration.Figure(
         id="held-unit-join",
+        stand_in=stand_ins.parallel_scan,
         section="What a held unit's join costs a mapping pass",
         stage="warm-parallel",
         depends=declaration._declare(

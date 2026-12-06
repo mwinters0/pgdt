@@ -5,7 +5,7 @@ held unit's join ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-p
 "The gate"). The figure is `scripts/measurement/figures/held.py`, registered
 untaken (`register.UNTAKEN`) with its section named, "What a held unit's join
 costs a mapping pass". **Its readings are owed**: `cd scripts && uv run
-measure.py --figure held-unit-join`, from the commit landing this instrument,
+measure.py --figure held-unit-join`, from a commit carrying `held_problems`,
 then published as `backfill-reread` was (`47.15`'s notes): the entry moved
 into `FIGURES`, the table under its heading in
 [`../design/measurements.md`](../design/measurements.md), the stamp's count
@@ -17,9 +17,9 @@ assertion turned round.
 - **Two legs over `insert_held`, warm, five reps**: a metadata-level `parse`
   at `--jobs 1` and stating no count, `parallel-scan-throughput`'s own
   `parse-jobs-1` and `parse-unstated-jobs` shapes, in that figure's container
-  under its allowance. No family of its own: the two differ by `--jobs 1`
-  alone. They are not yet that figure's `insert_run` cells over another
-  input, which run under `parsing.PROBE_ENV`.
+  under its allowance and its `insert_run` rows' `parsing.PROBE_ENV`. No
+  family of its own: the two differ by `--jobs 1` alone, and from that
+  figure's rows by the input alone.
 - **The unstated leg is the run read in pieces** (D199), the one other reader
   a held unit's per-line round reaches in a mapping pass, and the case D173's
   "Reopens" names, a parallel pass waiting on a held unit's serial join. It is
@@ -28,14 +28,16 @@ assertion turned round.
 - **It declares the kept thread and its ledger** (`declaration.KEPT`), the
   thread each held line's read and the runtime each line's draw cross, as
   `backfill-reread` does and no other gate figure.
-- **No leg runs under the probe's environment yet** and no check reads its
-  status lines, so the sitting keeps no windows or settled width for the
-  unstated leg. **Owed before the readings**
-  ([`history/2026-12-06.md`](history/2026-12-06.md), "Decisions reviewed:
-  `47.20`'s call"): both legs under `parsing.PROBE_ENV`, the unstated leg
-  held to `parallel.unstated_problems` with `insert_held` read as the `run`
-  shape, and its cell saying its ceiling and settled width as that figure's
-  does.
+- **Each leg is held by that figure's own checks** (`held.held_problems`),
+  `insert_held` read as the `run` shape (`HELD_SHAPES`): the `--jobs 1` leg
+  to saying no window (`parallel.probe_problems`), the unstated leg to having
+  probed (`parallel.unstated_problems`), its cell saying the ceiling and
+  width it settled at (`parallel.choice`). A sitting failing either is
+  refused before a table is written. Its dry run reports as that figure's
+  legs do (`stand_ins.parallel_scan`).
+- **No real rep has yet said what the unstated leg settles at over
+  `insert_held`**: the readings round's first rep is the first to, and a
+  refusal there is the instrument's to fix before any reading stands.
 
 ## What the readings round and the gate inherit
 

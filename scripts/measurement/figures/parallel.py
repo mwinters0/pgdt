@@ -369,10 +369,14 @@ def parse_reader_problems(
 
 
 def probe_problems(
-    specs: Sequence[runspec.RunSpec], windows: Mapping[str, Sequence[Sequence[Mapping]]]
+    specs: Sequence[runspec.RunSpec],
+    windows: Mapping[str, Sequence[Sequence[Mapping]]],
+    figure: str = FIGURE,
+    probed: Mapping[str, str] = PROBED_SHAPES,
 ) -> list[str]:
     """Why a probed `parse` leg's windows are not the instrument its table
-    reads, keyed by each spec's `RunSpec.key`.
+    reads, keyed by each spec's `RunSpec.key` under `figure`, each input's
+    shape read off `probed`.
 
     **Every rep of a leg above one worker must say windows, each at the
     width its `--jobs` states and of its input's shape**, the probe measuring
@@ -386,7 +390,7 @@ def probe_problems(
         if spec.env != parsing.PROBE_ENV or spec.command == shapes.PARALLEL_UNSTATED:
             continue
         jobs = int(spec.command.rpartition("-jobs-")[2])
-        reps = windows.get(spec.key(FIGURE))
+        reps = windows.get(spec.key(figure))
         if not reps:
             bad.append(f"{spec.label}: no rep's windows were kept")
             continue
@@ -400,7 +404,7 @@ def probe_problems(
             widths = {w["width"] for w in rep} - {jobs}
             if widths:
                 bad.append(f"{spec.label}, rep {i}: windows at widths {sorted(widths)}")
-            shapes_said = {w["shape"] for w in rep} - {PROBED_SHAPES[spec.input]}
+            shapes_said = {w["shape"] for w in rep} - {probed[spec.input]}
             if shapes_said:
                 bad.append(f"{spec.label}, rep {i}: windows of shape {sorted(shapes_said)}")
     return bad
@@ -410,9 +414,12 @@ def unstated_problems(
     specs: Sequence[runspec.RunSpec],
     statuses: Mapping[str, Sequence[Mapping[str, int]]],
     windows: Mapping[str, Sequence[Sequence[Mapping]]],
+    figure: str = FIGURE,
+    probed: Mapping[str, str] = PROBED_SHAPES,
 ) -> list[str]:
     """Why a `parse` column's unstated row did not read what the default
-    reads, keyed by each spec's `RunSpec.key`.
+    reads, keyed by each spec's `RunSpec.key` under `figure`, an input
+    `probed` gives a shape read as plain and any other as compressed.
 
     **Every rep over a plain input must say its ceiling and the width its
     input's shape settled at, no wider than the ceiling, and every window it
@@ -426,12 +433,12 @@ def unstated_problems(
     for spec in specs:
         if spec.command != shapes.PARALLEL_UNSTATED:
             continue
-        key = spec.key(FIGURE)
+        key = spec.key(figure)
         reps = statuses.get(key)
         if not reps:
             bad.append(f"{spec.label}: no rep's status was kept")
             continue
-        shape = PROBED_SHAPES.get(spec.input)
+        shape = probed.get(spec.input)
         for i, status in enumerate(reps, 1):
             if shape is None:
                 if status:
@@ -493,16 +500,21 @@ def held_to(stated: Mapping[int, Sequence[float]], got: Sequence[float], unit: s
     return f"within {ref}{unit}'s range"
 
 
-def _choice(
-    inp: str, family: str, statuses: Sequence[Mapping[str, int]], said: Mapping[str, str]
+def choice(
+    inp: str,
+    family: str,
+    statuses: Sequence[Mapping[str, int]],
+    said: Mapping[str, str],
+    probed: Mapping[str, str] = PROBED_SHAPES,
 ) -> str:
     """What an unstated row's run said it chose: a provider column's
     session `target_partitions`, a plain input's ceiling and each rep's
     settled width, alike or in rep order, or a compressed input's
-    recommended count off its `scan started` line."""
+    recommended count off its `scan started` line; plain an input `probed`
+    gives a shape."""
     if family != "parse":
         return f"{said.get('target_partitions', '?')}p, the session's"
-    shape = PROBED_SHAPES.get(inp)
+    shape = probed.get(inp)
     if shape is None:
         return f"{said.get('resolved_jobs', '?')}j recommended"
     ceilings = sorted({s["ceiling"] for s in statuses})
@@ -866,7 +878,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         leg, values = by_leg[(inp, family, regime)], session.get(figure, spec)
         got, base = formatting.median(values), formatting.median(leg[shapes.PARALLEL_BASELINE])
         nbytes = session.input_size(PARALLEL_PLAINTEXT[inp], WARM)
-        choice = _choice(
+        chose = choice(
             inp,
             family,
             session.statuses.get(spec.key(figure), []),
@@ -874,7 +886,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         )
         cells.append(
             f"{formatting.fmt_median_spread(values)} · {formatting.fmt_rate(nbytes, got)} · "
-            f"{base / got:.2f}× · {choice} · {held_to(leg, values, _unit(family))}"
+            f"{base / got:.2f}× · {chose} · {held_to(leg, values, _unit(family))}"
         )
     rows.append(cells)
     table = formatting.md_table(
