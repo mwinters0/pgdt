@@ -22,9 +22,12 @@ class BackfillReread(unittest.TestCase):
 
     LEGS = tuple(f"{shapes.BACKFILL_FAMILY}{leg}" for leg in shapes.BACKFILL_LEGS)
 
-    def test_it_is_registered_untaken_and_borrows_nothing(self):
+    def test_it_is_taken_and_borrows_nothing(self):
+        # Sharing nothing is what lets it be published outside the sweep, its
+        # marker naming its own commit (`measurements.md`, "A figure may be
+        # published outside the sweep").
         fig = register.SELECTABLE_BY_ID[backfill.FIGURE]
-        self.assertIn(fig, register.UNTAKEN)
+        self.assertIn(fig, register.FIGURES)
         self.assertEqual(fig.shares, ())
         self.assertEqual(borrowing.entangled_with(fig.id), [])
         self.assertEqual(fig.warm_inputs, tuple(inp for inp, _ in backfill.BACKFILL_INPUTS))

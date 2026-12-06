@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 37 figures below come from that sitting.** The other 14 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 38 figures below come from that sitting.** The other 15 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -2980,6 +2980,39 @@ Per-rep readings (s; peak RSS):
 - `INSERT` run, `dd` → `/dev/null`: 0.289, 0.294, 0.300
 
 Apparatus over every run in this table: CPU stall ≤0.29%, I/O stall ≤44.53%, machine ≤7% busy, steal ≤0.00%, busiest core ≥3.97 GHz, ≤66°C.
+
+## What a strict parse's check of an unchecked cache costs
+
+<!-- figure: backfill-reread — taken at `d049b525` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure backfill-reread` -->
+
+| Input | `--jobs 1` | Unstated | Unstated against `--jobs 1` | Blocks checked |
+|---|---|---|---|---|
+| `COPY` block | **2.13 s** (2.07–2.17) · ~1509 MB/s | **0.389 s** (0.380–0.422) · ~8281 MB/s | faster than 1j's range, 0.18× its median | 1 |
+| `INSERT` run | **22.41 s** (22.03–22.48) · ~144 MB/s | **22.27 s** (21.94–22.63) · ~145 MB/s | within 1j's range | 1 |
+
+Each cell is wall clock and the rate it implies per byte of the input. Every leg is `pgdt parse --postgres-invalid-values strict` over a cache one untimed default `parse` — `--jobs 1`, `--statistics-level data --row-group-size 1048576` — wrote in the same container ahead of every rep, a strict parse recording in the cache each block it checked; so each rep checks the blocks that parse left unchecked, which its closing line counts, re-gathers no statistics, and reads nothing else of the dump, its wall carrying the cache's load and saves. Both parses state the gathering request and `--memory 2550136832`, `parallel-scan-throughput`'s allowance, in a 4g container, an apparatus departure from the register's 2g, sized as that figure's is. At `--jobs 1` a `COPY` block's check declines the interior split and re-reads the block serially; stating no count, it is the split's, at the count the source recommends. An `INSERT` run's check re-reads the run serially at both. The unstated cell is held one way to `--jobs 1`'s range of reps, slower than it the one verdict against the default.
+
+Per-rep readings (s):
+- `COPY` block, `--jobs 1`: 2.08, 2.13, 2.07, 2.17, 2.14
+- `COPY` block, unstated: 0.380, 0.392, 0.422, 0.380, 0.389
+- `INSERT` run, `--jobs 1`: 22.41, 22.23, 22.03, 22.47, 22.48
+- `INSERT` run, unstated: 22.63, 22.59, 22.18, 21.94, 22.27
+
+Apparatus over every run in this table: CPU stall ≤0.39%, I/O stall ≤1.05%, machine ≤8% busy, steal ≤0.00%, busiest core ≥3.41 GHz, ≤67°C.
+
+**Neither unstated cell is slower than its `--jobs 1` range**, so neither
+reads against the default. The `COPY` block's every unstated rep lies below
+every serial one: stating no count, its check is the interior split's
+windowed pieces ([`decisions.md`](decisions.md), "D281"), not a back-fill's
+serial re-read. The `INSERT` run's two legs overlap rep for rep, which is what
+its path predicts: `reread_run` reads the run serially whatever the count.
+
+**The run's check costs about ten times the block's at one worker, over inputs
+of one size, and nothing here says why.** Each input is 3.00 GiB holding the
+one block its leg checks; what the run's re-read and check spend beyond the
+block's is unattributed, and a profile of each `--jobs 1` leg would attribute
+it. No other sitting's reading is set beside these, reps being exchangeable
+neither across sittings nor within one an hour apart ("The apparatus").
 
 ## What row-group statistics buy a query
 
