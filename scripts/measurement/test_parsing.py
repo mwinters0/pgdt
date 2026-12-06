@@ -197,6 +197,33 @@ class ProbeStatus(unittest.TestCase):
         self.assertEqual(parsing.parse_arrangement(self.PROBED), {})
 
 
+class Backfill(unittest.TestCase):
+    """What a parse's back-fill says it did, off its closing lines
+    (`pgdt_mapping`'s `backfill.rs`): a strict parse over a complete cache's,
+    as `runs/p47.13-placement/` logged them."""
+
+    STRICT = (
+        "2026-12-06T00:48:39.882431295Z  INFO check of blocks no strict parse checked started blocks=1\n"
+        "2026-12-06T00:48:42.013439685Z  INFO check of blocks no strict parse checked complete blocks=1\n"
+    )
+
+    def test_it_reads_the_blocks_a_check_completed(self):
+        self.assertEqual(parsing.parse_backfill(self.STRICT), {"checked_blocks": "1"})
+
+    def test_it_reads_a_statistics_back_fill_beside_it(self):
+        text = (
+            "INFO statistics back-fill started blocks=3\n"
+            "INFO statistics back-fill complete blocks=2\n" + self.STRICT
+        )
+        self.assertEqual(
+            parsing.parse_backfill(text), {"checked_blocks": "1", "regathered_blocks": "2"}
+        )
+
+    def test_a_check_that_never_completed_says_nothing(self):
+        started = self.STRICT.splitlines()[0]
+        self.assertEqual(parsing.parse_backfill(started), {})
+
+
 class OomKillOracle(unittest.TestCase):
     """Telling an OOM kill from any other failure.
 

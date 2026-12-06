@@ -10,6 +10,7 @@ from typing import Callable
 from typing import TYPE_CHECKING
 
 from measurement.figures import allocator
+from measurement.figures import backfill
 from measurement.figures import blocks
 from measurement.figures import dynfilter
 from measurement.figures import gathering
@@ -71,6 +72,7 @@ RUNS: dict[str, Callable[[Session], str]] = {
     "gzip-resident": gzip_resident.run_gzip_resident,
     "gzip-first-pass": gzip_first_pass.run_gzip_first_pass,
     "long-line-resident": long_line.run_long_line_resident,
+    "backfill-reread": backfill.run_backfill_reread,
     "purge-delay": purge_delay.run_purge_delay,
     "purge-delay-resident": purge_delay.run_purge_delay_resident,
     "xzseek-backend": xzseek.run_xzseek_backend,

@@ -170,6 +170,9 @@ class XzDecodeScaling(unittest.TestCase):
         "long-line-resident",
         # The same legs, at each purge delay.
         "purge-delay-resident",
+        # `parallel-scan-throughput`'s allowance, its unstated leg reading at
+        # that figure's budget.
+        "backfill-reread",
     }
 
     def test_every_other_figure_runs_under_the_recorded_memory(self):

@@ -707,6 +707,38 @@ STRICT_PARSE = "parse-strict"
 #: What it states beside the data level's request.
 STRICT_FLAG = "--postgres-invalid-values strict"
 
+#: `backfill-reread`'s shapes, `<family><leg>`: a strict parse timed over a
+#: complete cache an untimed default parse wrote in the same container ahead of
+#: it (`BACKFILL_BUILDER`), so what it reads is the check of the blocks no
+#: strict parse checked — a block's back-fill re-read, or the interior split
+#: where that check takes it (`pgdt_mapping`'s `backfill.rs`) — beside the
+#: cache's load and saves. **The builder runs ahead of every rep**: a strict
+#: parse records each block it checked in the cache it read, so a second rep
+#: over that cache would check nothing. Both state `GATHER_STATISTICS`, so the
+#: strict parse finds no block lacking and re-gathers none, and the allowance
+#: every `parallel-scan-throughput` row states, so the default reads its width
+#: under the budget the gate's other figures do.
+BACKFILL_FAMILY = "parse-backfill-"
+
+#: Its legs, in the table's column order: `--jobs 1`, where a `COPY` block's
+#: check declines the interior split, and no `--jobs`, the default, its count
+#: the source's recommendation as `PARALLEL_UNSTATED`'s is; an `INSERT` run's
+#: check re-reads the run at both.
+BACKFILL_LEGS: tuple[str, ...] = ("1", "unstated")
+
+#: The leg stating no count (`_UNSTATED_JOBS`).
+BACKFILL_UNSTATED = f"{BACKFILL_FAMILY}unstated"
+
+#: The allowance both of its parses state.
+_BACKFILL_MEMORY = f"--memory {memory_model.stated_allowance(PARALLEL_BUDGET)}"
+
+#: That builder, ahead of the timer: the default request, at `SWEEP_JOBS`
+#: whichever leg follows, so every leg checks one cache.
+BACKFILL_BUILDER = (
+    f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {SWEEP_JOBS} "
+    f"{_BACKFILL_MEMORY} {GATHER_STATISTICS} >/dev/null && "
+)
+
 #: `statistics-pruning`'s shapes, `<family><filter>-<leg>`: a `pgdt query`
 #: timed against a cache one untimed gathering `parse` wrote in the same
 #: container, as `info-cache-rss` builds its own — so the cache is by
@@ -1433,6 +1465,17 @@ def _script(command: str) -> str:
             f"{q} parse --source /dump.sql --cache /tmp/x.pgdt {j} {GATHER_STATISTICS} "
             f"{STRICT_FLAG} >/dev/null"
         )
+    if command.startswith(BACKFILL_FAMILY):
+        # `backfill-reread`: the strict parse over its builder's cache, at the
+        # leg's count or none, under the allowance either way.
+        leg = command.removeprefix(BACKFILL_FAMILY)
+        if leg not in BACKFILL_LEGS:
+            raise ValueError(f"{command!r} names a leg the figure does not carry")
+        jobs = "" if command == BACKFILL_UNSTATED else f"--jobs {leg} "
+        return (
+            f"{BACKFILL_BUILDER}{q} parse --source /dump.sql --cache /tmp/x.pgdt {jobs}"
+            f"{_BACKFILL_MEMORY} {GATHER_STATISTICS} {STRICT_FLAG} >/dev/null"
+        )
     if command.startswith(PRUNING_FAMILY):
         # `statistics-pruning`. The builder is outside the timer and states the
         # gathering request; the timed `query` states which use it makes of it.
@@ -1767,6 +1810,7 @@ def command_shapes() -> tuple[str, ...]:
         *(f"parse-chunk-{n}" for n in CHUNK_SIZES),
         *(f"{STATISTICS_FAMILY}{leg}{rss}" for leg, _ in STATISTICS_LEGS for rss in ("-rss", "")),
         STRICT_PARSE,
+        *(f"{BACKFILL_FAMILY}{leg}" for leg in BACKFILL_LEGS),
         *(f"{PRUNING_FAMILY}{name}-{leg}" for name in PRUNING_FILTERS for leg in PRUNING_LEGS),
         *dynfilter_shapes(),
         DYNFILTER_STARTUP,
@@ -1817,10 +1861,11 @@ _NO_FLAGS = (RESERVE_FLAGLESS,)
 #: to: `parallel-scan-throughput`'s unstated rows, whose reading is the count
 #: the source recommends under a stated `--memory` (`PARALLEL_UNSTATED`), or
 #: the session's own `target_partitions` under a stated `pgdump.memory`
-#: (`PARALLEL_SCAN_UNSTATED`).
+#: (`PARALLEL_SCAN_UNSTATED`), and `backfill-reread`'s, a strict parse's check
+#: at the count its source recommends (`BACKFILL_UNSTATED`).
 #: Apart from `_NO_FLAGS`, which states neither flag, so each exemption is
 #: held to its own half (`unstated_jobs_problems`, `flagless_flag_problems`).
-_UNSTATED_JOBS = (PARALLEL_UNSTATED, PARALLEL_SCAN_UNSTATED)
+_UNSTATED_JOBS = (PARALLEL_UNSTATED, PARALLEL_SCAN_UNSTATED, BACKFILL_UNSTATED)
 
 
 def worker_count_problems() -> list[str]:
@@ -1915,6 +1960,7 @@ _PARSE_RUN = re.compile(r"/pgdt parse (?:(?!&&)[^;])*")
 GATHERING_FAMILIES: tuple[str, ...] = (
     STATISTICS_FAMILY,
     STRICT_PARSE,
+    BACKFILL_FAMILY,
     PRUNING_FAMILY,
     DYNFILTER_FAMILY,
     PARALLEL_SCAN,
@@ -1938,7 +1984,8 @@ def statistics_flag_problems() -> list[str]:
     untimed builder gathered, and the query figures', which read the cache it
     wrote (`DATA_LEVEL_QUERIES`, `PARALLEL_SCAN`), and `long-line-resident`'s, a default
     parse being one of its passes (`LONG_RSS_FAMILY`) and its instrument legs reading
-    through its builder's cache (`LONG_FACTOR_FAMILY`) — and a `parse` of theirs that inherits
+    through its builder's cache (`LONG_FACTOR_FAMILY`), and `backfill-reread`'s, a
+    strict check over a default parse's cache (`BACKFILL_FAMILY`) — and a `parse` of theirs that inherits
     the request is reported exactly as anyone else's is."""
     return [
         command
@@ -1980,6 +2027,17 @@ def flagless_flag_problems() -> list[str]:
     return bad
 
 
+#: Where a script's timed command starts: the whole script, or after a `;` or
+#: an `&&`, never a bare `time ` inside an argument (a `v_time` column).
+_TIMER = re.compile(r"(?:\A|; |&& )(?=time )")
+
+
+def _timed_run(script: str) -> str:
+    """`script` from its timer on, or whole where it times nothing."""
+    match = _TIMER.search(script)
+    return script[match.end():] if match else script
+
+
 def unstated_jobs_problems() -> list[str]:
     """Shapes exempt as stating no count (`_UNSTATED_JOBS`) that state one
     after all, or state no allowance.
@@ -1989,10 +2047,17 @@ def unstated_jobs_problems() -> list[str]:
     count under a row saying unstated, and one that dropped `--memory` would
     read another budget than the stated rows it is held to. A shape running
     the SQL shell is held to stating no `target_partitions` on any run of it
-    and its allowance as a `SET pgdump.memory`, the provider's spelling."""
+    and its allowance as a `SET pgdump.memory`, the provider's spelling.
+    **Each is read from its timer on** (`_timed_run`), and an untimed
+    builder ahead of it is held to `SWEEP_JOBS`, so every leg of its figure
+    reads one cache."""
     bad = []
     for command in _UNSTATED_JOBS:
-        script = _script(command)
+        whole = _script(command)
+        script = _timed_run(whole)
+        ahead = whole[: len(whole) - len(script)]
+        if _PARSE_RUN.search(ahead) and set(_WORKER_COUNT.findall(ahead)) != {f"--jobs {SWEEP_JOBS}"}:
+            bad.append(f"{command}'s builder states no `--jobs {SWEEP_JOBS}` alone")
         if stated := _WORKER_COUNT.findall(script):
             bad.append(f"{command} states {', '.join(sorted(stated))}")
         if partitions := _DFCLI_PARTITIONS.findall(script):

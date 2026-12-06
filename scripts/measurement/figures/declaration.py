@@ -254,6 +254,15 @@ READ = tuple(
     )
 )
 
+#: The thread a reader keeps, which every reader reads and scans a chunk on,
+#: and the ledger its draw between them awaits on the runtime: `pgdt-io`'s
+#: `kept` and `ledger`. **Outside `READ`**, so a figure declaring `READ`
+#: alone reads green against a change to them; `backfill-reread` declares
+#: them beside it. Their tests are not declared.
+KEPT = tuple(
+    f"crates/pgdt-io/src/{name}.rs" for name in ("kept", "kept/reader", "ledger", "ledger/park")
+)
+
 #: An `INSERT` run's read, past the statement end `SCAN` holds: the run's
 #: state in the scanner, and the tuple reader and transcoder writing each
 #: tuple's row, which a figure over a run reads and a `COPY` input never

@@ -138,6 +138,7 @@ class StatisticsFigures(unittest.TestCase):
             {
                 shapes.STATISTICS_FAMILY,
                 shapes.STRICT_PARSE,
+                shapes.BACKFILL_FAMILY,
                 shapes.PRUNING_FAMILY,
                 shapes.DYNFILTER_FAMILY,
                 shapes.PARALLEL_SCAN,

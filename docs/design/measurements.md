@@ -192,8 +192,8 @@ Eighteen standing rules for reading anything below:
   the `reserve` figure's stated legs, which hold the count at
   `measurement.shapes.RESERVE_JOBS` and vary the budget, that figure's flagless legs,
   whose reading is the count a run stating nothing resolves, and
-  `parallel-scan-throughput`'s `unstated` row, whose reading is the count a
-  `parse` stating no `--jobs` reads a block at. The `dd` floor
+  `parallel-scan-throughput`'s `unstated` row and `backfill-reread`'s, whose
+  reading is the count a `parse` stating no `--jobs` reads or checks a block at. The `dd` floor
   states no count because it is not a run of `pgdt`, and neither do the
   `gzip-inflate`, `gz_read` and `bench` instruments, serial by construction (`measurement.shapes._NO_WORKERS`). koji is
   the one invocation that takes the count as a parameter (`--koji-jobs`),
@@ -215,7 +215,8 @@ Eighteen standing rules for reading anything below:
   figures whose subject it is — `statistics-gathering` and
   `statistics-pruning`, and the dynamic-filter figures, whose untimed builder
   leaves the statistics their scans prune by — and they are the one
-  exemption, with the query figures' untimed builder
+  exemption, with `backfill-reread`, whose strict parse checks a cache its
+  untimed builder gathered, and the query figures' untimed builder
   (`measurement.shapes.DATA_LEVEL_QUERIES`): each of their `pgdt query` runs reads a
   data-level cache written ahead of its timer and states `--statistics none`,
   so it times neither a mapping pass nor pruning. A `parse` of theirs that gathers states
@@ -589,16 +590,21 @@ declares its own container memory: stated in the table and reconciled by
 `unstated` rows** (`measurement.shapes.PARALLEL_UNSTATED`, one in each `parse`
 column, stating the allowance every row states and no `--jobs`, and
 `PARALLEL_SCAN_UNSTATED`, in the HDD's provider column, stating no
-`target_partitions`; both named in `measurement.shapes._UNSTATED_JOBS`). It is the one throughput reading
-off an unpinned shape, licensed because what it reads — the width a probed pass
-settles at — is an arrangement no stated count expresses, and it is never read
-alone: each cell is held one way to its own column's best stated row in the
-same sitting, slower than that row's range the one verdict against the default,
-and each run to the ceiling and widths its own status lines said. No
-measurement container states `--cpus`, so a plain unstated row probes up to
-every CPU the machine has, the ceiling being the container's CPUs, cut to what
-the budget seats. `unstated_jobs_problems` fails it should it state a count or
-drop the allowance.
+`target_partitions`) **and `backfill-reread`'s unstated leg**
+(`measurement.shapes.BACKFILL_UNSTATED`, a strict parse stating that allowance
+and no `--jobs`, its untimed builder stating `--jobs 1`), all named in
+`measurement.shapes._UNSTATED_JOBS`. They are the throughput readings off an
+unpinned shape, licensed because what they read — the width a probed pass
+settles at, or a strict parse's check reads a block at — is an arrangement no
+stated count expresses, and none is read alone: each cell is held one way to
+its own column's best stated row in the same sitting, `backfill-reread`'s to
+its `--jobs 1` leg, slower than that row's range the one verdict against the
+default, and each `parallel-scan-throughput` run to the ceiling and widths its
+own status lines said. No measurement container states `--cpus`, so a plain
+unstated row probes up to every CPU the machine has, the ceiling being the
+container's CPUs, cut to what the budget seats. `unstated_jobs_problems` fails
+one whose timed run states a count or drops the allowance, or whose builder
+states a count other than 1.
 
 *Rejected:* recording, per figure, the count it was actually taken at — the
 stronger guarantee, since it survives the constant being changed between two

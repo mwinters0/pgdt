@@ -156,14 +156,26 @@ class WorkerCount(unittest.TestCase):
         # Exempt from stating a count, so held to the other half: a count it
         # acquired would be published under a row saying unstated, and an
         # allowance it lost would read another budget than its stated rows.
-        self.assertEqual(shapes._UNSTATED_JOBS, (shapes.PARALLEL_UNSTATED, shapes.PARALLEL_SCAN_UNSTATED))
+        self.assertEqual(
+            shapes._UNSTATED_JOBS,
+            (shapes.PARALLEL_UNSTATED, shapes.PARALLEL_SCAN_UNSTATED, shapes.BACKFILL_UNSTATED),
+        )
         self.assertEqual(shapes.unstated_jobs_problems(), [])
         stated = shapes._script(f"parse-jobs-{shapes.PARALLEL_JOBS[-1]}")
         self.assertEqual(
             shapes._script(shapes.PARALLEL_UNSTATED),
             stated.replace(f"--jobs {shapes.PARALLEL_JOBS[-1]} ", ""),
         )
-        self.assertIsNone(shapes.stated_threads(shapes.PARALLEL_UNSTATED))
+        # `backfill-reread`'s legs differ by the timed run's `--jobs` alone.
+        self.assertEqual(
+            shapes._script(shapes.BACKFILL_UNSTATED),
+            shapes._script(f"{shapes.BACKFILL_FAMILY}1").replace("time /pgdt parse --source /dump.sql "
+                                                                 "--cache /tmp/x.pgdt --jobs 1 ",
+                                                                 "time /pgdt parse --source /dump.sql "
+                                                                 "--cache /tmp/x.pgdt "),
+        )
+        for command in shapes._UNSTATED_JOBS:
+            self.assertIsNone(shapes.stated_threads(command))
         sql = f"time {shapes.SQL_SHELL} --source x=/dump.sql -c 'SET pgdump.memory = 9' -c q"
         for script, problem in (
             ("time /pgdt parse --source /dump.sql --jobs 4 --memory 9 >/dev/null", "--jobs 4"),
@@ -176,10 +188,24 @@ class WorkerCount(unittest.TestCase):
                 shapes, "_script", lambda c, script=script: script
             ):
                 reported = shapes.unstated_jobs_problems()
-                self.assertEqual(len(reported), 2, reported)
+                self.assertEqual(len(reported), len(shapes._UNSTATED_JOBS), reported)
                 self.assertTrue(all(problem in r for r in reported), reported)
         with unittest.mock.patch.object(shapes, "_script", lambda c: sql):
             self.assertEqual(shapes.unstated_jobs_problems(), [])
+        # A builder ahead of the timer is read apart: its count is held to
+        # the apparatus's, and does not count against the timed run.
+        timed = "time /pgdt parse --source /dump.sql --memory 9 >/dev/null"
+        for builder, problems in (
+            (f"/pgdt parse --source /dump.sql --jobs {shapes.SWEEP_JOBS} >/dev/null && ", 0),
+            ("/pgdt parse --source /dump.sql --jobs 4 >/dev/null && ", 1),
+            ("/pgdt parse --source /dump.sql >/dev/null && ", 1),
+        ):
+            with self.subTest(builder=builder), unittest.mock.patch.object(
+                shapes, "_script", lambda c, script=builder + timed: script
+            ):
+                reported = shapes.unstated_jobs_problems()
+                self.assertEqual(len(reported), problems * len(shapes._UNSTATED_JOBS), reported)
+                self.assertTrue(all("builder" in r for r in reported), reported)
 
     def test_a_builder_beside_the_sql_shell_states_its_own(self):
         # The shell's count is its partitions, which does not pin the `parse`

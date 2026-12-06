@@ -1254,7 +1254,41 @@ FIGURES_BY_ID = {f.id: f for f in FIGURES}
 #: two ways over byte-identical rows — `projection-widths` makes the same
 #: isolation a subtraction between two adjacent rows of one table over one
 #: file.
-UNTAKEN: list[declaration.Figure] = []
+UNTAKEN: list[declaration.Figure] = [
+    # A strict parse's check over a default parse's cache, a back-fill's
+    # re-read where the split declines it: what the timed parse reads — the
+    # scanner, the run, the map, the read path, the kept thread and its
+    # ledger, the split and its probe, the cache and the strict check's
+    # statistics — and the generators behind its two inputs.
+    declaration.Figure(
+        id="backfill-reread",
+        stand_in=stand_ins.backfill,
+        section="What a strict parse's check of an unchecked cache costs",
+        stage="warm-parallel",
+        depends=declaration._declare(
+            *declaration.SCAN,
+            *declaration.INSERT_RUN,
+            *declaration.MAP,
+            *declaration.READ,
+            *declaration.KEPT,
+            *declaration.CACHE,
+            *declaration.STATISTICS,
+            *declaration.UNREPRESENTABLE,
+            *declaration.INTERIOR,
+            *declaration.QUERY_CLI,
+            "crates/pgdt-mapping/src/backfill/run.rs",
+            "crates/pgdt-mapping/src/open.rs",
+            "crates/pgdt-mapping/src/interior/width.rs",
+            "crates/pgdt-io/src/cores.rs",
+            *declaration.GEN_PERF,
+            "scripts/generate_insert_run_bench.py",
+        ),
+        warm_inputs=("control", "insert_run"),
+        # No cell is read across the two.
+        warm_groups=(("control",), ("insert_run",)),
+        memory=shapes.PARALLEL_MEMORY,
+    ),
+]
 
 #: A figure that no sweep produces, because it is computed *across* two of
 #: them. It still gets a section, a marker and both declared edges — it is one

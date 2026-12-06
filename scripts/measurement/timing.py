@@ -807,6 +807,7 @@ class Session:
             **parsing.parse_resolution(proc.stderr),
             **parsing.parse_arrangement(proc.stderr),
             **parsing.parse_first_pass(proc.stderr),
+            **parsing.parse_backfill(proc.stderr),
             **parsing.parse_query_notes(proc.stderr),
             **(parsing.parse_bench_report(proc.stderr) if spec.binary.startswith("xzseek:") else {}),
         }

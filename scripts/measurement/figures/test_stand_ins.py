@@ -63,6 +63,7 @@ class StandIns(unittest.TestCase):
             "gzip_spacing",
             "xzseek",
             "reserve",
+            "backfill",
         ):
             with self.subTest(name=name):
                 self.assertEqual(getattr(stand_ins, name)(spec, bytes(32)), stand_ins.NOTHING)

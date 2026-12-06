@@ -282,6 +282,28 @@ def parse_first_pass(text: str) -> dict[str, str]:
     workers = FIRST_PASS_WORKERS_RE.search(match.group(1))
     return {"first_pass_workers": workers.group(1) if workers else "1"}
 
+#: A back-fill's closing lines (`pgdt_mapping`'s `backfill.rs`,
+#: `backfill_statistics`): the blocks a strict parse checked that no strict
+#: parse had, and the blocks it re-read for statistics they lacked.
+CHECKED_BLOCKS_RE = re.compile(r"\bcheck of blocks no strict parse checked complete blocks=(\d+)\b")
+
+REGATHERED_BLOCKS_RE = re.compile(r"\bstatistics back-fill complete blocks=(\d+)\b")
+
+
+def parse_backfill(text: str) -> dict[str, str]:
+    """How many blocks a parse's back-fill checked and re-gathered, off its
+    own closing lines: `checked_blocks` and `regathered_blocks`, each absent
+    where the run said no such line, having found no block to check or none
+    lacking statistics. **The process's own count**, so a leg timed as a check
+    that checked nothing, or that gathered as well, is refused rather than
+    tabled (`backfill_problems`)."""
+    out: dict[str, str] = {}
+    if match := CHECKED_BLOCKS_RE.search(text):
+        out["checked_blocks"] = match.group(1)
+    if match := REGATHERED_BLOCKS_RE.search(text):
+        out["regathered_blocks"] = match.group(1)
+    return out
+
 #: What `pgdt query` says on stderr about the rows it did not read, and how many
 #: it returned: the pruning note (`PlanNoteKind::StatisticsPruned`), the early
 #: stop's note, and the closing count.

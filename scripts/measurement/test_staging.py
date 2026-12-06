@@ -191,6 +191,8 @@ class WarmBound(unittest.TestCase):
                         (f"long_{kind}_bound",),
                     )
                 ),
+                # One input a sweep, no cell read across the two.
+                "backfill-reread": (("control",), ("insert_run",)),
             },
         )
 

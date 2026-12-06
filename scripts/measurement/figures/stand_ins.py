@@ -151,6 +151,15 @@ def pruning(spec: RunSpec, digest: bytes) -> StandIn:
     )
 
 
+def backfill(spec: RunSpec, digest: bytes) -> StandIn:
+    """What a strict leg's check says it did: one block checked, the one the
+    builder's default parse left unchecked in each input, and none
+    re-gathered; the back-fill table refuses a leg that checked nothing."""
+    if not spec.command.startswith(shapes.BACKFILL_FAMILY):
+        return NOTHING
+    return StandIn({"checked_blocks": "1"})
+
+
 def gzip_first_pass(spec: RunSpec, digest: bytes) -> StandIn:
     """A resolution: the first-pass table refuses a leg whose run resolved
     another count, or a gzip leg that opened no first pass and a plain one

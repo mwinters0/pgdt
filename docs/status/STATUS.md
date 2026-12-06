@@ -108,7 +108,7 @@ and `47.16` after it before `47.3`, then `47.3`.
 - [x] **47.12** `gzip-first-pass`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion; it separates no cell, so none separates the same way twice ([notes](roadmap-P47.12-gzip-first-pass-aa-notes.md))
 - [x] **47.13** A back-fill's re-read on its kept thread: `record_rows` and `reread_run`, its placement run a strict parse over a default cache at `--jobs 1` and unstated ([notes](roadmap-P47.13-backfill-reread-notes.md))
 - [x] **47.14** The preamble scan on its kept thread, its chunks a reader of their own, and `ChunkedScanner`'s read on the runtime deleted ([notes](roadmap-P47.14-preamble-notes.md))
-- [ ] **47.15** The `backfill-reread` figure: a strict parse over a cache an untimed default parse built, warm `control` and `insert_run` at `--jobs 1` and unstated, taken and published
+- [ ] **47.15** The `backfill-reread` figure: a strict parse over a cache an untimed default parse built, warm `control` and `insert_run` at `--jobs 1` and unstated, taken and published — the instrument landed, registered untaken; only its readings and publication remain ([notes](roadmap-P47.15-backfill-reread-notes.md))
 - [ ] **47.16** `backfill-reread`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion
 
 ## Not started
