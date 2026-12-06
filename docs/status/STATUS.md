@@ -105,7 +105,7 @@ and `47.16` after it before `47.3`, then `47.3`.
 - [x] **47.9** The serial loop on its kept thread, its scan cut into jobs at each await, the `INSERT` run pieces the leader reads alone jobs on it too, its placement run reading a plain file and a cold gzip ([notes](roadmap-P47.9-serial-loop-notes.md))
 - [x] **47.10** A replay's sub-stream on its kept thread, under either runtime ([notes](roadmap-P47.10-replay-notes.md))
 - [x] **47.11** The local gzip first pass's synchronous read, its open-end read beside the exact one, the frontier's job on the caller's thread ([notes](roadmap-P47.11-first-pass-sync-read-notes.md))
-- [ ] **47.12** `gzip-first-pass`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion
+- [x] **47.12** `gzip-first-pass`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion; it separates no cell, so none separates the same way twice ([notes](roadmap-P47.12-gzip-first-pass-aa-notes.md))
 - [x] **47.13** A back-fill's re-read on its kept thread: `record_rows` and `reread_run`, its placement run a strict parse over a default cache at `--jobs 1` and unstated ([notes](roadmap-P47.13-backfill-reread-notes.md))
 - [x] **47.14** The preamble scan on its kept thread, its chunks a reader of their own, and `ChunkedScanner`'s read on the runtime deleted ([notes](roadmap-P47.14-preamble-notes.md))
 - [ ] **47.15** The `backfill-reread` figure: a strict parse over a cache an untimed default parse built, warm `control` and `insert_run` at `--jobs 1` and unstated, taken and published
