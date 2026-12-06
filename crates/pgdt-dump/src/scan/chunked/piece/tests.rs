@@ -31,25 +31,41 @@ fn ready<T>(future: impl Future<Output = T>) -> T {
     }
 }
 
+/// **`future` run to its end on the calling thread's runtime**, where a
+/// piece's reader starts the thread it keeps
+/// ([`ChunkedRunPiece::read_chunk_on`]): one a test thread, so a piece's
+/// thread outlives the call that started it, and each piece its own.
+fn on_runtime<T>(future: impl Future<Output = T>) -> T {
+    thread_local! {
+        static RUNTIME: tokio::runtime::Runtime =
+            tokio::runtime::Builder::new_current_thread().build().expect("a test's runtime");
+    }
+    RUNTIME.with(|runtime| runtime.block_on(future))
+}
+
 /// `chunk` bytes a read.
 fn options(chunk: usize) -> ReadOptions {
     ReadOptions::default().with_chunk_size(chunk)
 }
 
-/// **`piece` read a chunk at a time from `source` to its end**, its draws on
-/// `holder` where it is given one: what it handed out, its answers, and the
-/// excess its scanner stood at before each chunk, where it drew one.
+/// **`piece` read a chunk at a time from `source` to its end**, on a thread
+/// it keeps ([`ChunkedRunPiece::read_chunk_on`]), its draws on `holder`
+/// where it is given one: what it handed out, its answers, and the excess
+/// its scanner stood at before each chunk, where it drew one.
 async fn read_chunked(
     source: &InMemory,
-    mut piece: ChunkedRunPiece,
+    piece: ChunkedRunPiece,
     mut holder: Option<&mut Holder>,
 ) -> ((Vec<Raw>, PieceEnd), Vec<Excess>) {
-    let (mut raws, mut drawn) = (Vec::new(), Vec::new());
+    let thread = ReaderThread::new(source, "a test's run piece");
+    let (mut piece, mut raws, mut drawn) = (Box::new(piece), Vec::new(), Vec::new());
     while !piece.done() {
         assert!(!piece.chunked.at_end(), "a piece ends before its source does");
         drawn.extend(piece.chunked.scanner.run_drawn());
         let drawing = holder.as_deref_mut().map(Drawing::held);
-        let mut events = piece.next_chunk(source, drawing).await.unwrap();
+        let (read, chunk) = piece.read_chunk_on(&thread, drawing).await.unwrap();
+        piece = read;
+        let mut events = piece.events(chunk);
         while let Some(event) = events.next_event().unwrap() {
             raws.push(match event {
                 Event::RunTuple(tuple) => Raw::Tuple(tuple, row_text(events.run_row())),
@@ -58,7 +74,7 @@ async fn read_chunked(
             });
         }
     }
-    ((raws, piece.end().expect("a piece read to its end")), drawn)
+    ((raws, (*piece).end().expect("a piece read to its end")), drawn)
 }
 
 /// **A run's pieces read a chunk at a time**, each held to the same piece
@@ -92,7 +108,7 @@ impl<'t> Chunked<'t> {
     ) -> (Vec<Raw>, PieceEnd) {
         let at = piece.at();
         let mut holder = self.ledger.as_ref().map(Ledger::holder);
-        let (read, drawn) = ready(read_chunked(&self.source, piece, holder.as_mut()));
+        let (read, drawn) = on_runtime(read_chunked(&self.source, piece, holder.as_mut()));
         self.drawn.extend(drawn);
         let chunk = self.read.chunk();
         assert_eq!(read.0, buffered.0, "chunk {chunk}: the piece at {at}");
@@ -131,7 +147,7 @@ impl Pieces for Chunked<'_> {
         (from, to): (u64, u64),
         limit: u64,
     ) -> Option<(u64, RunEntry, (Vec<Raw>, PieceEnd))> {
-        let thread = ReaderThread::declined(&self.source);
+        let thread = ReaderThread::new(&self.source, "a test's run piece");
         let found = (&thread, self.extent());
         let found =
             ready(ChunkedRunPiece::at_cut(base, (from, to), limit, found, self.read)).unwrap();
@@ -230,8 +246,8 @@ fn held_run() -> String {
 /// having read nothing, while an earlier line holds the room; then reads it
 /// back a chunk at a time, and hands out what the same piece out of one
 /// buffer does (`docs/design/decisions.md`, "D198").
-#[test]
-fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
+#[tokio::test]
+async fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
     let text = held_run();
     let read = Read { spacing: RUN_CHECKPOINT_SPACING, writes: true };
     let serial: Serial = serial_runs(text.as_bytes(), read).pop().unwrap();
@@ -260,16 +276,19 @@ fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
 
     let source = InMemory::of(text.as_bytes());
     let extent = Extent::Exact(text.len() as u64);
-    let mut piece = ChunkedRunPiece::cut(&entry, at, u64::MAX, extent, options(chunk));
+    let piece = Box::new(ChunkedRunPiece::cut(&entry, at, u64::MAX, extent, options(chunk)));
+    let thread = ReaderThread::new(&source, "a test's run piece");
     let mut cx = Context::from_waker(Waker::noop());
     let reads = || source.read.load(std::sync::atomic::Ordering::SeqCst);
     {
-        let mut next = std::pin::pin!(piece.next_chunk(&source, Some(Drawing::held(&mut reader))));
+        let drawing = Some(Drawing::held(&mut reader));
+        let mut next = std::pin::pin!(piece.read_chunk_on(&thread, drawing));
         assert!(next.as_mut().poll(&mut cx).is_pending(), "it waits behind the earlier line");
         assert_eq!(reads(), 0, "nothing read back before its draw is admitted");
         earlier.release();
-        let Poll::Ready(events) = next.as_mut().poll(&mut cx) else { panic!("admitted") };
-        assert!(events.is_ok(), "{events:?}");
+        // Admitted, it reads its chunk on its thread.
+        let read = next.as_mut().await;
+        assert!(read.is_ok(), "{read:?}");
     }
     // Read back a chunk at a time, then its first chunk from where it was
     // entered; drawn as the unit joined by that chunk, which holds no LF,
@@ -285,7 +304,7 @@ fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
     let ledger = Ledger::unlimited();
     let mut holder = ledger.holder();
     let piece = ChunkedRunPiece::cut(&entry, at, u64::MAX, extent, options(chunk));
-    let ((raws, end), _) = ready(read_chunked(&source, piece, Some(&mut holder)));
+    let ((raws, end), _) = read_chunked(&source, piece, Some(&mut holder)).await;
     let (whole, whole_end) = crate::scan::piece::tests::read_piece(
         text.as_bytes(),
         RunPiece::cut(&entry, at.0, at.1, u64::MAX),
@@ -399,12 +418,16 @@ fn exact_chain(text: &[u8], serial: &Serial, cuts: &[u64], read: ReadOptions) ->
     loop {
         let limit = limits.find(|&limit| limit > at).expect("the last limit is past every exit");
         fold.enter(line);
-        let mut piece = ChunkedRunPiece::cut(&entry, (at, line), limit, extent, read);
+        let mut piece = Box::new(ChunkedRunPiece::cut(&entry, (at, line), limit, extent, read));
+        let thread = ReaderThread::new(&source, "a test's run piece");
         while !piece.done() {
-            let chunk = ready(piece.read_chunk(&source, Some(Drawing::held(&mut holder))));
+            let got = on_runtime(piece.read_chunk_on(&thread, Some(Drawing::held(&mut holder))));
             drawn = drawn.max(holder.held());
-            let chunk = match chunk {
-                Ok(chunk) => chunk,
+            let chunk = match got {
+                Ok((back, chunk)) => {
+                    piece = back;
+                    chunk
+                }
                 Err(error) => return Chain { read: Err(error), drawn, exits },
             };
             let mut events = piece.events(chunk);

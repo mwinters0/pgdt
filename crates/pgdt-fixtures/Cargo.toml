@@ -15,6 +15,7 @@ publish.workspace = true
 # types are not the test's; nothing passes one across today.
 [features]
 mapping = [
+    "dep:bytes",
     "dep:pgdt-core",
     "dep:pgdt-mapping",
     "dep:pgdt-dump",
@@ -24,6 +25,8 @@ mapping = [
 ]
 
 [dependencies]
+# The chunk the eager pass's scan job is handed.
+bytes = { workspace = true, optional = true }
 pgdt-core = { path = "../pgdt-core", optional = true }
 pgdt-dump = { path = "../pgdt-dump", optional = true }
 # `test-support` for an arrangement at a budget a test states (`arranged_as`).

@@ -112,7 +112,7 @@ pub enum ChunkPass {
 /// (`docs/design/decisions.md`, "D138").
 ///
 /// **What it holds past its chunk is drawn from the run's ledger**, where its
-/// read loop is handed one, before each chunk is absorbed ([`draw_absorbing`]), and dropped and read again
+/// read loop is handed one, before each chunk is absorbed ([`draw_absorbed`]), and dropped and read again
 /// where an earlier line needs the room ([`give_up`](Self::give_up))
 /// (`docs/design/decisions.md`, "D157", "D158") — with the rows an `INSERT`
 /// run writes beside a line of it ([`writes_rows`](Self::writes_rows), "D187").
@@ -315,37 +315,16 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
     }
 }
 
-/// **Draw from `drawing` what `carry` holds past its chunk once it absorbs
-/// `chunk`**, the bytes a read loop read from `read_pos`, ending the file
-/// where `eof`, before it absorbs them, a streamed row's fields folded by
-/// `fold` (`docs/design/decisions.md`, "D157", "D158"), and an `INSERT`
-/// run's rows beside it ([`held_charge`], "D187"): the line it carries,
-/// or the field of a streamed row `fold` holds whole, keyed by where that
-/// starts ([`ChunkCarry::holding_from`]), or nothing, which returns the last
-/// draw. What it holds is measured ([`ChunkCarry::absorbing`]) and drawn
-/// ([`draw_absorbed`]) here, every read again made on the runtime.
-#[allow(clippy::too_many_arguments)]
-pub async fn draw_absorbing(
-    carry: &mut ChunkCarry,
-    drawing: Drawing<'_>,
-    source: &dyn ByteRangeSource,
-    read_pos: u64,
-    chunk: &mut Bytes,
-    eof: bool,
-    fold: Option<&mut (dyn FieldFold + '_)>,
-    excess: Option<Excess>,
-) -> Result<()> {
-    let absorbing = carry.absorbing(read_pos, chunk, eof, fold.as_deref());
-    let reads = ReaderThread::declined(source);
-    draw_absorbed(carry, drawing, &reads, read_pos, chunk, absorbing, excess).await
-}
-
-/// **Draw from `drawing` what `carry` will hold past its chunk**, as
-/// `absorbing` measured it of `chunk`, the bytes read from `read_pos` — the
-/// draw [`draw_absorbing`] makes, measured where the chunk was read, so a
-/// reader reading and scanning on a thread of its own touches the chunk
-/// there alone, and reads again through it whatever it drops
-/// (`docs/design/decisions.md`, "D281").
+/// **Draw from `drawing` what `carry` will hold past its chunk once it
+/// absorbs `chunk`**, the bytes a read loop read from `read_pos`, before it
+/// absorbs them, an `INSERT` run's rows beside it ([`held_charge`], "D187"):
+/// the line it carries, or the field of a streamed row its fold holds whole,
+/// keyed by where that starts ([`ChunkCarry::holding_from`]), or nothing,
+/// which returns the last draw (`docs/design/decisions.md`, "D157",
+/// "D158"). What it holds is `absorbing`, measured where the chunk was read
+/// ([`ChunkCarry::absorbing`]), so a reader reading and scanning on a thread
+/// of its own touches the chunk there alone, and reads again through `reads`
+/// whatever it drops (`docs/design/decisions.md`, "D281").
 ///
 /// **A draw that waits holds no chunk it was handed**: `chunk` is dropped and
 /// read again once the draw is admitted, and a [`ChunkedScanner`] let the
@@ -1123,17 +1102,16 @@ impl<'a> Passes<'a> {
 /// is found by the read that answers short
 /// ([`ByteRangeSource::read_at_most`]), and is [`end`](Self::end) from then on.
 ///
-/// A loop asks for a chunk ([`next_chunk`](Self::next_chunk)) and drains its
-/// events ([`ChunkEvents::next_event`]); what it does between two chunks —
-/// polling a cancellation, consulting a dynamic filter — is its own. Once a
-/// chunk's events run out it asks [`at_end`](Self::at_end) whether that chunk
-/// was the last. A chunk left before its events run out is taken up again
-/// where it was left ([`events`](Self::events)), or put down past
-/// ([`skip_to`](Self::skip_to)). **A loop on a thread of its own** reads
-/// there ([`read_on`](Self::read_on)), draws here
-/// ([`draw_on`](Self::draw_on)), and feeds the chunk there
-/// ([`feed`](Self::feed)), its events taken up in as many jobs as it awaits
-/// between (`docs/design/decisions.md`, "D281").
+/// **A loop reads on a thread of its own** ([`read_on`](Self::read_on)),
+/// draws on the runtime ([`draw_on`](Self::draw_on)), and feeds the chunk
+/// on its thread ([`feed`](Self::feed)), draining its events
+/// ([`ChunkEvents::next_event`]) in as many jobs as it awaits between
+/// (`docs/design/decisions.md`, "D281"); there is no read on the runtime.
+/// What it does between two chunks — polling a cancellation, consulting a
+/// dynamic filter — is its own. Once a chunk's events run out it asks
+/// [`at_end`](Self::at_end) whether that chunk was the last. A chunk left
+/// before its events run out is taken up again where it was left
+/// ([`events`](Self::events)), or put down past ([`skip_to`](Self::skip_to)).
 #[derive(Debug)]
 pub struct ChunkedScanner {
     scanner: Scanner,
@@ -1235,65 +1213,16 @@ impl ChunkedScanner {
         self.reader = reader;
     }
 
-    /// Read the next chunk from `source` — empty where nothing is left to
-    /// read, so the last line is still scanned to the end — and hand out its
-    /// events. A read's error is returned as the source gave it, and a line
-    /// the chunk would carry past the bound is refused before it is absorbed
-    /// ([`Error::LineTooLong`]).
-    pub async fn next_chunk(&mut self, source: &dyn ByteRangeSource) -> Result<ChunkEvents<'_>> {
-        self.next_chunk_folding(source, None, None).await
-    }
-
-    /// [`next_chunk`](Self::next_chunk), handing the fields of a row the
-    /// open block streams to `fold`, its reader's ([`FieldFold`]), and
-    /// drawing what the carry holds past its chunk through `drawing`, its
-    /// reader's draws on the run's ledger ([`draw_absorbing`]), once the
-    /// line it completes or grows is held to the bound, so a line past it
-    /// draws nothing.
-    pub async fn next_chunk_folding(
-        &mut self,
-        source: &dyn ByteRangeSource,
-        mut fold: Option<&mut dyn FieldFold>,
-        drawing: Option<Drawing<'_>>,
-    ) -> Result<ChunkEvents<'_>> {
-        let refold = fold.as_mut().map(|fold| &mut **fold as &mut dyn FieldFold);
-        let bytes = self.read_drawn(source, refold, drawing).await?;
-        Ok(self.feed(bytes, fold))
-    }
-
-    /// **The bytes [`next_chunk_folding`](Self::next_chunk_folding) hands
-    /// out the events of**, read, held to the bound and drawn for, not yet
-    /// fed ([`feed`](Self::feed)), every read made on the runtime: a loop
-    /// keeping no thread's ([`read_on`](Self::read_on)).
-    async fn read_drawn(
-        &mut self,
-        source: &dyn ByteRangeSource,
-        fold: Option<&mut dyn FieldFold>,
-        drawing: Option<Drawing<'_>>,
-    ) -> Result<Bytes> {
-        let next = self.next_read();
-        let at_most = matches!(next, NextRead::AtMost { .. });
-        let mut bytes = match next {
-            NextRead::Kept(bytes) => bytes,
-            NextRead::Exact { at, len } => source.read_range(at, len).await?,
-            NextRead::AtMost { at, len } => source.read_at_most(at, len).await?,
-        };
-        let eof = self.took(&bytes, at_most, drawing.is_some())?;
-        if let Some(drawing) = drawing {
-            let (carry, at, excess) = (&mut self.carry, self.read_pos, self.scanner.run_drawn());
-            draw_absorbing(carry, drawing, source, at, &mut bytes, eof, fold, excess)
-                .await
-                .map_err(|e| e.in_run_of(|| self.scanner.run_table()))?;
-        }
-        Ok(bytes)
-    }
-
-    /// **`reader`'s next chunk, read on `thread`, its reader's own**: the
-    /// read, and what is done with it where it was read — held to the bound
-    /// and, where its loop `draws`, measured for its draw, a streamed row's
-    /// fold beside it — one job there, `reader` going with it and coming
-    /// back with the chunk (`docs/design/decisions.md`, "D281"). Not yet
-    /// drawn for ([`draw_on`](Self::draw_on)) nor fed ([`feed`](Self::feed)).
+    /// **`reader`'s next chunk, read on `thread`, its reader's own** — empty
+    /// where nothing is left to read, so the last line is still scanned to
+    /// the end: the read, and what is done with it where it was read — held
+    /// to the bound, a line the chunk would carry past it refused before it
+    /// is absorbed ([`Error::LineTooLong`]), and, where its loop `draws`,
+    /// measured for its draw, a streamed row's fold beside it — one job
+    /// there, `reader` going with it and coming back with the chunk
+    /// (`docs/design/decisions.md`, "D281"). A read's error is returned as
+    /// the source gave it. Not yet drawn for ([`draw_on`](Self::draw_on))
+    /// nor fed ([`feed`](Self::feed)).
     pub async fn read_on<R: ReadsChunks>(
         mut reader: R,
         thread: &ReaderThread<'_>,
@@ -1375,10 +1304,12 @@ impl ChunkedScanner {
         Ok(self.end.is_some_and(|end| self.read_pos + bytes.len() as u64 >= end))
     }
 
-    /// [`next_chunk`](Self::next_chunk) over `file`, held in memory whole:
-    /// the rest of a read its passes kept, or else the file's next chunk.
-    #[cfg(test)]
-    pub(crate) fn next_chunk_of(&mut self, file: &[u8]) -> Result<ChunkEvents<'_>> {
+    /// **The events of its next chunk out of `file`, held in memory whole**:
+    /// the rest of a read its passes kept, or else the file's next chunk,
+    /// held to the bound as [`read_on`](Self::read_on) holds it and drawing
+    /// nothing — a test's reference read, reading no source.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn next_chunk_of(&mut self, file: &[u8]) -> Result<ChunkEvents<'_>> {
         let bytes = if self.kept.is_empty() {
             let at = self.read_pos as usize;
             Bytes::copy_from_slice(&file[at..at + self.chunk_size.min(file.len() - at)])
@@ -1507,8 +1438,7 @@ impl ChunkedScanner {
 
     /// The same scanner, its read loop drawing on a ledger, so an open run
     /// stops at a tuple whose row's excess is drawn ([`Scanner::draws`]), as
-    /// [`next_chunk_folding`](Self::next_chunk_folding) says of a loop
-    /// handed draws.
+    /// [`read_on`](Self::read_on) says of a loop that draws.
     #[cfg(test)]
     pub(crate) fn drawing(mut self) -> Self {
         self.scanner.draws(true);
@@ -1583,7 +1513,7 @@ impl<'a> ChunkEvents<'a> {
 
     /// Say whether the open block's rows are streamed: where `streams`, its
     /// reader reads none of a row past its count and its fields' count, or
-    /// folds its fields as they go by ([`ChunkedScanner::next_chunk_folding`]),
+    /// folds its fields as they go by ([`ChunkedScanner::feed`]),
     /// so a row a whole chunk passes inside is counted without its bytes
     /// being held and handed out as an [`Event::StreamedRow`], flat in memory at
     /// any length but for a field its fold holds whole. Asked of the line this chunk leaves for the next, so a reader
@@ -1907,28 +1837,33 @@ pub struct Scanned {
     pub line: FileLine,
 }
 
-/// Scan `source` from the beginning, invoking `on_event` for every event, in
-/// `options`' chunks, announcing their parallelism to the source, and answer
-/// where it stopped ([`Scanned`]).
+/// **Scan `source` from the beginning, handing `state` and every event to
+/// `on_event`**, in `options`' chunks, announcing their parallelism to the
+/// source, and answer where it stopped ([`Scanned`]) and `state` back.
 ///
-/// The callback may return [`ControlFlow::Break`] to stop early. Nothing
+/// `on_event` may return [`ControlFlow::Break`] to stop early. Nothing
 /// stops it from outside: it polls no cancellation
 /// (`docs/design/decisions.md`, "D26").
-pub async fn scan<F>(
+///
+/// **Each chunk is read and scanned on the thread the scan keeps**, a job
+/// each, so `on_event` runs there, `state` going with it and coming back —
+/// which is why both are owned (`docs/design/decisions.md`, "D281").
+pub async fn scan<S, F>(
     source: &dyn ByteRangeSource,
     options: &ScanOptions,
-    mut on_event: F,
-) -> Result<Scanned>
+    state: S,
+    on_event: F,
+) -> Result<(Scanned, S)>
 where
-    F: FnMut(Event<'_>) -> ControlFlow<()>,
+    S: Send + 'static,
+    F: FnMut(&mut S, Event<'_>) -> ControlFlow<()> + Send + 'static,
 {
     let ScanOptions { read, parallelism } = *options;
     let extent = source.extent().await?;
     // Named "preamble scan", not "scan": the caller a `parse` runs is
     // `preamble::scan_preamble`, and `pgdt_mapping`'s `map_forward` announces
-    // itself as "scan". `pgdt_fixtures`' `build_index` and `build_map` share this label
-    // while scanning to EOF; neither is reached from the CLI. A single `parse` runs both in sequence, so two passes sharing
-    // one name would read as an interrupted-and-resumed run.
+    // itself as "scan". A single `parse` runs both in sequence, so two passes
+    // sharing one name would read as an interrupted-and-resumed run.
     tracing::info!(
         bytes = %extent,
         chunk_size = read.chunk(),
@@ -1937,29 +1872,76 @@ where
         "preamble scan started",
     );
     announce_read_loop(source, read, parallelism);
+    #[cfg_attr(not(feature = "introspect"), allow(unused_mut))]
     let mut chunked = ChunkedScanner::to_source_end(Scanner::new(), extent, read);
-
+    #[cfg(feature = "introspect")]
+    chunked.place(pgdt_core::internal::Reader::Preamble);
+    let thread = ReaderThread::new(source, "the preamble scan's reader");
+    let mut scanning = Box::new(EventScan { chunked, state, on_event });
     loop {
-        let mut chunk = chunked.next_chunk(source).await?;
+        let (read, bytes, _) = ChunkedScanner::read_on(scanning, &thread, false).await?;
+        let (scanned, stopped) = thread
+            .run(move || {
+                let mut read = read;
+                let stopped = read.scan(bytes);
+                (read, stopped)
+            })
+            .await?;
+        scanning = scanned;
+        let (standard_strings, line) =
+            (scanning.chunked.scanner().standard_strings(), scanning.chunked.scanner().line());
+        if let Some(bytes) = stopped? {
+            // The ordinary outcome for `scan_preamble`, which breaks at the
+            // first `COPY` header — still this call's completion, just not
+            // at EOF, which `reached_eof` says.
+            tracing::info!(bytes, reached_eof = false, "preamble scan complete");
+            return Ok((Scanned { reached: None, standard_strings, line }, scanning.state));
+        }
+        if let Some(end) = scanning.chunked.end().filter(|_| scanning.chunked.at_end()) {
+            tracing::info!(bytes = end, reached_eof = true, "preamble scan complete");
+            return Ok((Scanned { reached: Some(end), standard_strings, line }, scanning.state));
+        }
+    }
+}
+
+/// **What [`scan`] holds**, carried to its thread with each job and back: its
+/// scanner, and its caller's state and what it hands each event to.
+struct EventScan<S, F> {
+    chunked: ChunkedScanner,
+    state: S,
+    on_event: F,
+}
+
+impl<S, F> ReadsChunks for Box<EventScan<S, F>>
+where
+    S: Send + 'static,
+    F: FnMut(&mut S, Event<'_>) -> ControlFlow<()> + Send + 'static,
+{
+    /// No row is streamed, so nothing folds one.
+    fn chunked(&mut self) -> (&mut ChunkedScanner, Option<&mut dyn FieldFold>) {
+        (&mut self.chunked, None)
+    }
+}
+
+impl<S, F> EventScan<S, F>
+where
+    F: FnMut(&mut S, Event<'_>) -> ControlFlow<()>,
+{
+    /// **Scan `bytes` on the scan's thread**, every event handed to
+    /// `on_event`: where it stops the scan, the end of the chunk it stopped
+    /// in, the chunk then left, and `None` where the events ran out first.
+    fn scan(&mut self, bytes: Bytes) -> Result<Option<u64>> {
+        let Self { chunked, state, on_event } = self;
+        let mut chunk = chunked.feed(bytes, None);
         while let Some(event) = chunk.next_event()? {
-            if on_event(event).is_break() {
-                // The ordinary outcome for `scan_preamble`, which breaks
-                // here at the first `COPY` header — still this call's
-                // completion, just not at EOF, which `reached_eof` says.
-                let (offset, chunk_bytes) = chunk.read();
-                let bytes = offset + chunk_bytes.len() as u64;
-                tracing::info!(bytes, reached_eof = false, "preamble scan complete");
-                let (standard_strings, line) =
-                    (chunk.scanner().standard_strings(), chunk.scanner().line());
-                return Ok(Scanned { reached: None, standard_strings, line });
+            if on_event(state, event).is_break() {
+                let (offset, read) = chunk.read();
+                let through = offset + read.len() as u64;
+                chunk.run_out();
+                return Ok(Some(through));
             }
         }
-        if let Some(end) = chunked.end().filter(|_| chunked.at_end()) {
-            tracing::info!(bytes = end, reached_eof = true, "preamble scan complete");
-            let (standard_strings, line) =
-                (chunked.scanner().standard_strings(), chunked.scanner().line());
-            return Ok(Scanned { reached: Some(end), standard_strings, line });
-        }
+        Ok(None)
     }
 }
 

@@ -35,27 +35,30 @@ pub async fn scan_preamble(
     source: &dyn ByteRangeSource,
     options: &ScanOptions,
 ) -> Result<Preamble> {
-    let mut spans = Builder::new();
-    let mut stop = None;
     // A block's start is not fed to the map builder: it would open a `Data`
     // span this scan never closes. The stop retreats to a pending TOC
     // comment's own start rather than guessing the comment's kind, leaving it
     // for the later scan that absorbs it into the `Data` span
     // (`docs/design/decisions.md`, "D31", "D33"). Kept beside the block's
     // start and line, which the stop's is counted back from.
-    let stop_at = |spans: &Builder, stop: &mut Option<(u64, u64, FileLine)>, at, line| {
+    fn stop_at(
+        (spans, stop): &mut (Builder, Option<(u64, u64, FileLine)>),
+        at: u64,
+        line: FileLine,
+    ) -> ControlFlow<()> {
         *stop = Some((spans.pending_comment_start().unwrap_or(at), at, line));
         ControlFlow::Break(())
-    };
-    let scanned = scan(source, options, |event| match event {
-        Event::CopyStart(start) => stop_at(&spans, &mut stop, start.header_offset, start.line),
-        Event::RunStart(start) => stop_at(&spans, &mut stop, start.offset, start.line),
+    }
+    let found = (Builder::new(), None);
+    let (scanned, (spans, stop)) = scan(source, options, found, |found, event| match event {
+        Event::CopyStart(start) => stop_at(found, start.header_offset, start.line),
+        Event::RunStart(start) => stop_at(found, start.offset, start.line),
         Event::Line(line) => {
-            spans.feed_line(&line);
+            found.0.feed_line(&line);
             ControlFlow::Continue(())
         }
         Event::DollarQuoteEnd(end) => {
-            spans.on_dollar_quote_end(end.offset);
+            found.0.on_dollar_quote_end(end.offset);
             ControlFlow::Continue(())
         }
         // I1/I12: within one database the first `COPY` header this scan stops
@@ -64,11 +67,11 @@ pub async fn scan_preamble(
         // region, and a file's with large objects but no `COPY` blocks, still
         // maps as its own `Data` span.
         Event::LargeObjectStart(start) => {
-            spans.on_large_object_start(start.start_offset);
+            found.0.on_large_object_start(start.start_offset);
             ControlFlow::Continue(())
         }
         Event::LargeObjectEnd(end) => {
-            spans.on_large_object_end(end.end_offset);
+            found.0.on_large_object_end(end.end_offset);
             ControlFlow::Continue(())
         }
         // Never actually reached: `CopyStart` and `RunStart` above always

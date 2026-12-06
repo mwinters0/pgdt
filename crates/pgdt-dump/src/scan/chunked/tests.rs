@@ -14,7 +14,7 @@ struct Driven {
 }
 
 /// Feed `file` to a [`ChunkedScanner`] over `scanner` in `read`'s chunks,
-/// as `next_chunk` would read them, each held to the line bound first,
+/// as its read (`ChunkedScanner::read_on`) reads them, each held to the line bound first,
 /// handing every event to `on_event`.
 fn feed_all(
     scanner: Scanner,
@@ -416,8 +416,7 @@ async fn a_scan_finds_an_open_end_where_a_read_answers_short() {
                 read: std::sync::atomic::AtomicUsize::new(0),
             };
             let options = ScanOptions { read: options(chunk_size), ..ScanOptions::default() };
-            let mut events = Vec::new();
-            let end = scan(&source, &options, |event| {
+            let (end, events) = scan(&source, &options, Vec::new(), |events, event| {
                 events.push(format!("{event:?}"));
                 ControlFlow::Continue(())
             })
@@ -427,6 +426,115 @@ async fn a_scan_finds_an_open_end_where_a_read_answers_short() {
         }
         assert_eq!(answers[0].1.reached, Some(file.len() as u64), "chunk {chunk_size}");
         assert_eq!(answers[0], answers[1], "chunk {chunk_size}");
+    }
+}
+
+/// A local file, its synchronous read recording the thread each read ran on
+/// — or declined, as a fetched source declines it.
+struct Recording {
+    inner: pgdt_io::LocalFileSource,
+    threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
+    blocking: bool,
+}
+
+/// A [`Recording`]'s synchronous read: its file's, recorded.
+struct RecordedRead {
+    inner: Arc<dyn pgdt_io::BlockingRead>,
+    threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
+}
+
+impl pgdt_io::BlockingRead for RecordedRead {
+    fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
+        self.threads.lock().unwrap().push(std::thread::current().id());
+        self.inner.read_range(offset, len)
+    }
+    fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
+        self.threads.lock().unwrap().push(std::thread::current().id());
+        self.inner.read_at_most(offset, len)
+    }
+}
+
+impl ByteRangeSource for Recording {
+    fn read_range(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Bytes>> + Send + '_>> {
+        self.inner.read_range(offset, len)
+    }
+    fn extent(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Extent>> + Send + '_>> {
+        self.inner.extent()
+    }
+    fn modified(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Option<std::time::SystemTime>>> + Send + '_>,
+    > {
+        self.inner.modified()
+    }
+    fn blocking_read(&self) -> Option<Arc<dyn pgdt_io::BlockingRead>> {
+        let inner = self.inner.blocking_read().filter(|_| self.blocking)?;
+        Some(Arc::new(RecordedRead { inner, threads: Arc::clone(&self.threads) }))
+    }
+}
+
+/// **The preamble scan reads and scans every chunk on one thread, kept for
+/// its life**, however many of the runtime's blocking threads idle, as every
+/// reader does (`docs/design/decisions.md`, "D281"): every synchronous read
+/// of a preamble read in many chunks, and every event its caller is handed,
+/// on one thread that is not the runtime's. A source declining the
+/// synchronous read is read on the runtime, and scanned on one thread all
+/// the same.
+#[tokio::test(flavor = "current_thread")]
+async fn the_preamble_scan_reads_and_scans_every_chunk_on_one_thread() {
+    // Leave blocking threads idle, each having run a job, so a job the pool
+    // is handed goes to whichever its condvar wakes.
+    let barrier = Arc::new(std::sync::Barrier::new(8));
+    let idle: Vec<_> = (0..8)
+        .map(|_| {
+            let barrier = Arc::clone(&barrier);
+            tokio::task::spawn_blocking(move || {
+                barrier.wait();
+            })
+        })
+        .collect();
+    for job in idle {
+        job.await.unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("preamble.sql");
+    let mut text = String::new();
+    (0..60).for_each(|i| text.push_str(&format!("SET x{i} = {i};\n")));
+    text.push_str("COPY public.t (a) FROM stdin;\n1\n\\.\n");
+    std::fs::write(&path, &text).unwrap();
+    let runtime = std::thread::current().id();
+    for blocking in [true, false] {
+        let threads = Arc::default();
+        let inner = pgdt_io::LocalFileSource::open(&path).unwrap();
+        let source = Recording { inner, threads: Arc::clone(&threads), blocking };
+        let options = ScanOptions { read: options(8), ..ScanOptions::default() };
+        let (scanned, on) = scan(&source, &options, Vec::new(), |on, event| {
+            on.push(std::thread::current().id());
+            match event {
+                Event::CopyStart(_) => ControlFlow::Break(()),
+                _ => ControlFlow::Continue(()),
+            }
+        })
+        .await
+        .unwrap();
+        let arm = if blocking { "kept" } else { "declined" };
+        assert_eq!(scanned.reached, None, "{arm}: the scan stops at the block");
+        assert!(on.len() > 4, "{arm}: {} events, too few to rotate", on.len());
+        let scanned_on: std::collections::HashSet<_> = on.into_iter().collect();
+        let read_on: std::collections::HashSet<_> = threads.lock().unwrap().drain(..).collect();
+        assert_eq!(scanned_on.len(), 1, "{arm}: scanned on {scanned_on:?}");
+        assert!(!scanned_on.contains(&runtime), "{arm}: scanned on the runtime's thread");
+        match blocking {
+            true => assert_eq!(read_on, scanned_on, "kept: read on {read_on:?}"),
+            false => assert!(read_on.is_empty(), "declined: no synchronous read"),
+        }
     }
 }
 
@@ -569,7 +677,7 @@ fn stream_holding(file: &[u8], read: ReadOptions, stream: bool, holds: Option<us
 /// [`stream_holding`], its carry made — where `give_up` — to give up what it
 /// holds past its chunk before every chunk it absorbs and take it back read
 /// again from `file` a chunk at a time, as a reader a ledger asks does
-/// ([`draw_absorbing`]).
+/// ([`draw_absorbed`]).
 fn stream_giving_up(
     file: &[u8],
     read: ReadOptions,
@@ -828,14 +936,39 @@ fn a_carry_given_up_and_taken_back_reads_as_one_never_given_up() {
     }
 }
 
+/// A [`ChunkedScanner`] alone, folding nothing, as a test's loop sends it to
+/// its thread ([`ChunkedScanner::read_on`]).
+struct Alone(ChunkedScanner);
+
+impl ReadsChunks for Alone {
+    fn chunked(&mut self) -> (&mut ChunkedScanner, Option<&mut dyn FieldFold>) {
+        (&mut self.0, None)
+    }
+}
+
+/// **`chunked`'s next chunk, read on `thread` as a drawing loop reads it**
+/// ([`ChunkedScanner::read_on`]): the scanner back, the chunk, and what its
+/// draw will charge, not yet drawn for ([`ChunkedScanner::draw_on`]) nor
+/// fed. A test then polls the draw by hand, on the runtime, where every
+/// read again a source declining the synchronous read makes is the
+/// source's own (`docs/design/decisions.md`, "D281").
+async fn read_drawing(
+    chunked: ChunkedScanner,
+    thread: &ReaderThread<'_>,
+) -> (ChunkedScanner, Bytes, Absorbing) {
+    let (read, bytes, absorbing) =
+        ChunkedScanner::read_on(Alone(chunked), thread, true).await.unwrap();
+    (read.0, bytes, absorbing.expect("a read loop drawing measures its draw"))
+}
+
 /// **A held line waits behind an earlier one, and gives its own up to it**:
 /// on a ledger with no room, a read loop's line past its chunk waits while an
 /// earlier line holds, its chunk dropped and read again once admitted; and
 /// asked for its room by an earlier line, it drops the line, waits behind
 /// that line and reads the line again from its start — its events those of a
 /// loop drawing on no ledger, its source read past the file's length.
-#[test]
-fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
+#[tokio::test]
+async fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
     use pgdt_io::{Admission, Allowance, Arrangement, ArrangementRequest};
     use std::future::Future;
     use std::task::{Context, Waker};
@@ -866,6 +999,7 @@ fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
     assert_eq!(drawn, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
+    let thread = ReaderThread::new(&source, "a test's reader");
     let (mut events, mut waited, mut gave_up) = (Vec::new(), false, false);
     while !chunked.at_end() {
         // Once the reader holds its line, an earlier one asks for room,
@@ -876,14 +1010,13 @@ fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
             assert!(draw.as_mut().poll(&mut cx).is_pending(), "the reader holds the room");
             draw
         });
-        let mut next = std::pin::pin!(chunked.next_chunk_folding(
-            &source,
-            None,
-            Some(Drawing::held(&mut reader))
-        ));
-        let mut chunk = loop {
+        let (read, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
+        chunked = read;
+        let drawing = Drawing::held(&mut reader);
+        let mut next = Box::pin(chunked.draw_on(drawing, &thread, &mut bytes, absorbing));
+        loop {
             match next.as_mut().poll(&mut cx) {
-                Poll::Ready(chunk) => break chunk.unwrap(),
+                Poll::Ready(drawn) => break drawn.unwrap(),
                 // The reader gave its line up and waits behind the earlier
                 // one, which is admitted now and done with its line.
                 Poll::Pending if asking.is_some() => {
@@ -903,7 +1036,9 @@ fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
                     earlier.release();
                 }
             }
-        };
+        }
+        drop(next);
+        let mut chunk = chunked.feed(bytes, None);
         while let Some(event) = chunk.next_event().unwrap() {
             events.push(format!("{event:?}"));
         }
@@ -942,15 +1077,15 @@ struct Drawn {
     line: (u64, usize),
 }
 
-/// Feed `file` to a [`ChunkedScanner`] in `read`'s chunks, as `next_chunk`
-/// reads them — the rest of a read its passes kept, or else the file's next
+/// Feed `file` to a [`ChunkedScanner`] in `read`'s chunks, as its read
+/// ([`ChunkedScanner::read_on`]) reads them — the rest of a read its passes kept, or else the file's next
 /// bytes — its scanner holding a unit, as a tuple across lines is held,
 /// from each line opening with `(` to the next line ending with `)`, and
 /// holding at every line of one that the span the line was scanned from
 /// holds the unit from its first byte, as the file does. Where `give_up`,
 /// the carry gives up what it holds past its chunk before every chunk and
 /// takes it back read again, as a reader a ledger asks does
-/// ([`draw_absorbing`]).
+/// ([`draw_absorbed`]).
 fn hold_units(file: &[u8], read: ReadOptions, give_up: bool) -> Result<Units> {
     let mut out = Units {
         events: Vec::new(),
@@ -1380,8 +1515,8 @@ fn a_loop_drawing_a_row_s_excess_stops_at_its_tuple_and_reads_as_one_drawing_non
 /// whose room an earlier line holds but for the rows waits there, is admitted
 /// once that line is done, and hands out what a loop drawing nothing does
 /// (`docs/design/decisions.md`, "D189", "D191").
-#[test]
-fn a_row_s_excess_is_drawn_at_its_tuple_and_a_draw_that_waits_reads_it_again() {
+#[tokio::test]
+async fn a_row_s_excess_is_drawn_at_its_tuple_and_a_draw_that_waits_reads_it_again() {
     use pgdt_io::{Admission, Allowance, Arrangement, ArrangementRequest};
     use std::future::Future;
     use std::task::{Context, Waker};
@@ -1416,24 +1551,26 @@ fn a_row_s_excess_is_drawn_at_its_tuple_and_a_draw_that_waits_reads_it_again() {
     assert_eq!(held, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
+    let thread = ReaderThread::new(&source, "a test's reader");
     let (mut events, mut waited, mut charges) = (Vec::new(), false, Vec::new());
     while !chunked.at_end() {
         let stopped = chunked.scanner().run_drawn();
-        let mut next = std::pin::pin!(chunked.next_chunk_folding(
-            &source,
-            None,
-            Some(Drawing::held(&mut reader))
-        ));
-        let mut chunk = loop {
+        let (read, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
+        chunked = read;
+        let drawing = Drawing::held(&mut reader);
+        let mut next = Box::pin(chunked.draw_on(drawing, &thread, &mut bytes, absorbing));
+        loop {
             match next.as_mut().poll(&mut cx) {
-                Poll::Ready(chunk) => break chunk.unwrap(),
+                Poll::Ready(drawn) => break drawn.unwrap(),
                 Poll::Pending => {
                     assert!(!waited && stopped.is_some(), "it waits once, for the excess");
                     waited = true;
                     earlier.release();
                 }
             }
-        };
+        }
+        drop(next);
+        let mut chunk = chunked.feed(bytes, None);
         charges.push((stopped.map(|excess| excess.offset), ledger.drawn()));
         while let Some(event) = chunk.next_event().unwrap() {
             events.push(match event {
@@ -1528,8 +1665,8 @@ fn a_drawing_loop_stops_at_a_run_s_opening_line() {
 /// charged as a line — alone by a pass, and at a query's charge — keyed
 /// where the chunk begins, nothing held past it
 /// (`docs/design/decisions.md`, "D191").
-#[test]
-fn a_run_s_reader_draws_its_line_s_rows_per_chunk() {
+#[tokio::test]
+async fn a_run_s_reader_draws_its_line_s_rows_per_chunk() {
     use pgdt_io::{Allowance, Arrangement, ArrangementRequest};
     use std::future::Future;
     use std::task::{Context, Waker};
@@ -1547,6 +1684,7 @@ fn a_run_s_reader_draws_its_line_s_rows_per_chunk() {
     let ledger = Arrangement::resolve(&allowance, request).ledger().clone();
     let mut cx = Context::from_waker(Waker::noop());
     let tripled = |bytes: u64| 3 * bytes;
+    let thread = ReaderThread::new(&source, "a test's reader");
     for (chunk_size, query) in [(48usize, false), (64, true), (4096, false), (4096, true)] {
         let mut reader = ledger.holder();
         let mut chunked =
@@ -1558,11 +1696,14 @@ fn a_run_s_reader_draws_its_line_s_rows_per_chunk() {
                 true => Drawing::charged(&mut reader, &tripled),
                 false => Drawing::held(&mut reader),
             };
-            let mut next = std::pin::pin!(chunked.next_chunk_folding(&source, None, Some(drawing)));
-            let Poll::Ready(chunk) = next.as_mut().poll(&mut cx) else {
+            let (read, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
+            chunked = read;
+            let next = chunked.draw_on(drawing, &thread, &mut bytes, absorbing);
+            let Poll::Ready(drawn) = std::pin::pin!(next).as_mut().poll(&mut cx) else {
                 panic!("a ledger with room admits at once");
             };
-            let mut chunk = chunk.unwrap();
+            drawn.unwrap();
+            let mut chunk = chunked.feed(bytes, None);
             let rows = line_rows(chunk_size);
             let wants = if query { tripled(rows) } else { rows };
             let want = if writes { wants } else { 0 };
@@ -1661,8 +1802,8 @@ fn no_room(source: &Counting) -> pgdt_io::Ledger {
 /// read loop's line past its chunk waits while an earlier line holds,
 /// holding neither the chunk it drew for nor the one before it, and reads
 /// what a loop drawing on no ledger reads (`docs/design/decisions.md`, "D5").
-#[test]
-fn a_reader_waiting_on_a_draw_holds_no_read() {
+#[tokio::test]
+async fn a_reader_waiting_on_a_draw_holds_no_read() {
     use pgdt_io::Admission;
     use std::future::Future;
     use std::task::{Context, Waker};
@@ -1680,16 +1821,16 @@ fn a_reader_waiting_on_a_draw_holds_no_read() {
     assert_eq!(drawn, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
+    let thread = ReaderThread::new(&source, "a test's reader");
     let (mut events, mut waited) = (Vec::new(), false);
     while !chunked.at_end() {
-        let mut next = std::pin::pin!(chunked.next_chunk_folding(
-            &source,
-            None,
-            Some(Drawing::held(&mut reader))
-        ));
-        let mut chunk = loop {
+        let (read, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
+        chunked = read;
+        let drawing = Drawing::held(&mut reader);
+        let mut next = Box::pin(chunked.draw_on(drawing, &thread, &mut bytes, absorbing));
+        loop {
             match next.as_mut().poll(&mut cx) {
-                Poll::Ready(chunk) => break chunk.unwrap(),
+                Poll::Ready(drawn) => break drawn.unwrap(),
                 Poll::Pending => {
                     assert!(!waited, "it waits behind the earlier line once");
                     assert_eq!(source.live(), 0, "waiting, it holds no read");
@@ -1697,7 +1838,9 @@ fn a_reader_waiting_on_a_draw_holds_no_read() {
                     earlier.release();
                 }
             }
-        };
+        }
+        drop(next);
+        let mut chunk = chunked.feed(bytes, None);
         while let Some(event) = chunk.next_event().unwrap() {
             events.push(format!("{event:?}"));
         }
@@ -1712,8 +1855,8 @@ fn a_reader_waiting_on_a_draw_holds_no_read() {
 /// before it, the line is admitted once it has, and it resumes as the line's
 /// draw is returned, reading what a loop drawing on no ledger reads
 /// (`docs/design/decisions.md`, "D162", "D163").
-#[test]
-fn a_parked_reader_holds_no_read() {
+#[tokio::test]
+async fn a_parked_reader_holds_no_read() {
     use pgdt_io::Admission;
     use std::future::Future;
     use std::task::{Context, Waker};
@@ -1729,6 +1872,7 @@ fn a_parked_reader_holds_no_read() {
     let mut cx = Context::from_waker(Waker::noop());
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
+    let thread = ReaderThread::new(&source, "a test's reader");
     let (mut events, mut draw, mut parked) = (Vec::new(), None, false);
     while !chunked.at_end() {
         // Once the reader stands past the lines longer than its chunk, whose
@@ -1741,14 +1885,13 @@ fn a_parked_reader_holds_no_read() {
             assert!(waits.as_mut().poll(&mut cx).is_pending(), "the line waits on the park");
             draw = Some(waits);
         }
-        let mut next = std::pin::pin!(chunked.next_chunk_folding(
-            &source,
-            None,
-            Some(Drawing::held(&mut reader).parking())
-        ));
-        let mut chunk = loop {
+        let (read, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
+        chunked = read;
+        let drawing = Drawing::held(&mut reader).parking();
+        let mut next = Box::pin(chunked.draw_on(drawing, &thread, &mut bytes, absorbing));
+        loop {
             match next.as_mut().poll(&mut cx) {
-                Poll::Ready(chunk) => break chunk.unwrap(),
+                Poll::Ready(drawn) => break drawn.unwrap(),
                 Poll::Pending => {
                     assert!(!parked, "it parks once");
                     assert_eq!(ledger.parked(), 1, "it parks");
@@ -1763,7 +1906,9 @@ fn a_parked_reader_holds_no_read() {
                     parked = true;
                 }
             }
-        };
+        }
+        drop(next);
+        let mut chunk = chunked.feed(bytes, None);
         while let Some(event) = chunk.next_event().unwrap() {
             events.push(format!("{event:?}"));
         }

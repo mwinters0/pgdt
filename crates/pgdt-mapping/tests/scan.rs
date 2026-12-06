@@ -25,9 +25,8 @@ use tokio_util::sync::CancellationToken;
 async fn render(path: &Path, chunk_size: usize) -> String {
     let source = LocalFileSource::open(path).unwrap();
     let read = ReadOptions::default().with_chunk_size(chunk_size);
-    let mut out = String::new();
-
-    scan(&source, &ScanOptions { read, ..ScanOptions::default() }, |event| {
+    let options = ScanOptions { read, ..ScanOptions::default() };
+    let (_, out) = scan(&source, &options, String::new(), |out, event| {
         match event {
             Event::CopyStart(start) => {
                 let cols = if start.header.columns.is_empty() {
@@ -87,7 +86,6 @@ async fn render(path: &Path, chunk_size: usize) -> String {
     })
     .await
     .unwrap();
-
     out
 }
 
@@ -208,50 +206,51 @@ async fn data_only_dumps_carry_every_block() {
 async fn copy_text_escaping_round_trips_through_postgres() {
     for version in [13, 16, 18] {
         let source = LocalFileSource::open(edge_cases_fixture(version, "default")).unwrap();
-        let mut in_escapes = false;
-        let mut checked = 0usize;
+        // Whether the scan is inside `public.escapes`, and its rows checked.
+        let state = (false, 0usize);
+        let (_, (_, checked)) =
+            scan(&source, &ScanOptions::default(), state, move |state, event| {
+                let (in_escapes, checked) = state;
+                match event {
+                    Event::CopyStart(start) => *in_escapes = start.header.matches("public.escapes"),
+                    Event::CopyEnd(_) => *in_escapes = false,
+                    Event::Row(row) if *in_escapes => {
+                        let raw_fields: Vec<&[u8]> = split_fields(row.raw).collect();
+                        let fields: Vec<Option<String>> = raw_fields
+                            .iter()
+                            .map(|f| unescape_field(f).unwrap().map(|v| v.into_owned()))
+                            .collect();
+                        assert_eq!(fields.len(), 2, "pg_dump {version} escapes row {}", row.index);
 
-        scan(&source, &ScanOptions::default(), |event| {
-            match event {
-                Event::CopyStart(start) => in_escapes = start.header.matches("public.escapes"),
-                Event::CopyEnd(_) => in_escapes = false,
-                Event::Row(row) if in_escapes => {
-                    let raw_fields: Vec<&[u8]> = split_fields(row.raw).collect();
-                    let fields: Vec<Option<String>> = raw_fields
-                        .iter()
-                        .map(|f| unescape_field(f).unwrap().map(|v| v.into_owned()))
-                        .collect();
-                    assert_eq!(fields.len(), 2, "pg_dump {version} escapes row {}", row.index);
-
-                    let codepoint: u32 = fields[0].as_deref().unwrap().parse().unwrap();
-                    let expected = char::from_u32(codepoint).unwrap().to_string();
-                    assert_eq!(
-                        fields[1].as_deref(),
-                        Some(expected.as_str()),
-                        "pg_dump {version} codepoint {codepoint}",
-                    );
-
-                    for (raw, decoded) in raw_fields.iter().zip(&fields) {
+                        let codepoint: u32 = fields[0].as_deref().unwrap().parse().unwrap();
+                        let expected = char::from_u32(codepoint).unwrap().to_string();
                         assert_eq!(
-                            escape_field(decoded.as_deref()),
-                            *raw,
+                            fields[1].as_deref(),
+                            Some(expected.as_str()),
                             "pg_dump {version} codepoint {codepoint}",
                         );
+
+                        for (raw, decoded) in raw_fields.iter().zip(&fields) {
+                            assert_eq!(
+                                escape_field(decoded.as_deref()),
+                                *raw,
+                                "pg_dump {version} codepoint {codepoint}",
+                            );
+                        }
+                        *checked += 1;
                     }
-                    checked += 1;
+                    Event::Row(_) | Event::StreamedRow(_) => {}
+                    Event::Line(_) | Event::DollarQuoteEnd(_) => {}
+                    Event::LargeObjectStart(_) | Event::LargeObjectEnd(_) => {}
+                    Event::RunStart(_)
+                    | Event::RunTuple(_)
+                    | Event::RunStatementEnd(_)
+                    | Event::RunEnd(_) => {}
                 }
-                Event::Row(_) | Event::StreamedRow(_) => {}
-                Event::Line(_) | Event::DollarQuoteEnd(_) => {}
-                Event::LargeObjectStart(_) | Event::LargeObjectEnd(_) => {}
-                Event::RunStart(_)
-                | Event::RunTuple(_)
-                | Event::RunStatementEnd(_)
-                | Event::RunEnd(_) => {}
-            }
-            ControlFlow::Continue(())
-        })
-        .await
-        .unwrap();
+                ControlFlow::Continue(())
+            })
+            .await
+            .unwrap();
 
         assert_eq!(checked, 132, "pg_dump {version}");
     }
@@ -260,11 +259,10 @@ async fn copy_text_escaping_round_trips_through_postgres() {
 #[tokio::test]
 async fn scanning_can_stop_early() {
     let source = LocalFileSource::open(edge_cases()).unwrap();
-    let mut starts = 0;
-    scan(&source, &ScanOptions::default(), |event| {
+    let (_, starts) = scan(&source, &ScanOptions::default(), 0, |starts, event| {
         if let Event::CopyStart(_) = event {
-            starts += 1;
-            if starts == 2 {
+            *starts += 1;
+            if *starts == 2 {
                 return ControlFlow::Break(());
             }
         }
@@ -327,8 +325,8 @@ async fn crlf_line_endings_are_tolerated() {
     let path = dir.path().join("crlf.sql");
     std::fs::write(&path, b"COPY public.t (a, b) FROM stdin;\r\n1\tone\r\n\\.\r\n").unwrap();
     let source = LocalFileSource::open(&path).unwrap();
-    let mut rows: Vec<Vec<Option<String>>> = Vec::new();
-    scan(&source, &ScanOptions::default(), |event| {
+    let rows: Vec<Vec<Option<String>>> = Vec::new();
+    let (_, rows) = scan(&source, &ScanOptions::default(), rows, |rows, event| {
         if let Event::Row(row) = event {
             rows.push(
                 split_fields(row.raw)
@@ -346,8 +344,8 @@ async fn crlf_line_endings_are_tolerated() {
 /// Every block's table and decoded rows, as the serial scanner reads them.
 async fn decoded_blocks(path: &Path) -> Vec<(String, Vec<Vec<Option<String>>>)> {
     let source = LocalFileSource::open(path).unwrap();
-    let mut blocks: Vec<(String, Vec<Vec<Option<String>>>)> = Vec::new();
-    scan(&source, &ScanOptions::default(), |event| {
+    let blocks: Vec<(String, Vec<Vec<Option<String>>>)> = Vec::new();
+    let (_, blocks) = scan(&source, &ScanOptions::default(), blocks, |blocks, event| {
         match event {
             Event::CopyStart(start) => blocks.push((start.header.qualified_name(), Vec::new())),
             Event::Row(row) => blocks.last_mut().unwrap().1.push(
@@ -516,20 +514,20 @@ async fn large_object_region_is_skipped_without_surfacing_lines() {
     std::fs::write(&path, text).unwrap();
     let source = LocalFileSource::open(&path).unwrap();
 
-    let mut lines = Vec::new();
-    let mut starts = Vec::new();
-    let mut ends = Vec::new();
-    scan(&source, &ScanOptions::default(), |event| {
-        match event {
-            Event::Line(line) => lines.push(String::from_utf8_lossy(line.raw).into_owned()),
-            Event::LargeObjectStart(start) => starts.push(start.start_offset),
-            Event::LargeObjectEnd(end) => ends.push(end.end_offset),
-            _ => {}
-        }
-        ControlFlow::Continue(())
-    })
-    .await
-    .unwrap();
+    let found = (Vec::new(), Vec::new(), Vec::new());
+    let (_, (lines, starts, ends)) =
+        scan(&source, &ScanOptions::default(), found, |found, event| {
+            let (lines, starts, ends) = found;
+            match event {
+                Event::Line(line) => lines.push(String::from_utf8_lossy(line.raw).into_owned()),
+                Event::LargeObjectStart(start) => starts.push(start.start_offset),
+                Event::LargeObjectEnd(end) => ends.push(end.end_offset),
+                _ => {}
+            }
+            ControlFlow::Continue(())
+        })
+        .await
+        .unwrap();
 
     assert_eq!(
         lines,
@@ -563,12 +561,10 @@ async fn unterminated_large_object_region_is_an_error() {
 #[tokio::test]
 async fn v17_plus_reports_one_large_object_region_per_blobs_entry() {
     let source = LocalFileSource::open(fixture18_objects("default")).unwrap();
-    let mut starts = 0;
-    let mut ends = 0;
-    scan(&source, &ScanOptions::default(), |event| {
+    let (_, (starts, ends)) = scan(&source, &ScanOptions::default(), (0, 0), |found, event| {
         match event {
-            Event::LargeObjectStart(_) => starts += 1,
-            Event::LargeObjectEnd(_) => ends += 1,
+            Event::LargeObjectStart(_) => found.0 += 1,
+            Event::LargeObjectEnd(_) => found.1 += 1,
             _ => {}
         }
         ControlFlow::Continue(())
@@ -595,9 +591,9 @@ async fn dollar_quote_end_reports_a_position_and_surfaces_no_lines() {
     std::fs::write(&path, text).unwrap();
     let source = LocalFileSource::open(&path).unwrap();
 
-    let mut lines = Vec::new();
-    let mut ends = Vec::new();
-    scan(&source, &ScanOptions::default(), |event| {
+    let found = (Vec::new(), Vec::new());
+    let (_, (lines, ends)) = scan(&source, &ScanOptions::default(), found, |found, event| {
+        let (lines, ends) = found;
         match event {
             Event::Line(line) => lines.push(String::from_utf8_lossy(line.raw).into_owned()),
             Event::DollarQuoteEnd(end) => ends.push(end.offset),
@@ -630,8 +626,7 @@ async fn a_single_line_dollar_quoted_region_reports_its_end() {
     std::fs::write(&path, format!("{first}SELECT 2;\n")).unwrap();
     let source = LocalFileSource::open(&path).unwrap();
 
-    let mut ends = Vec::new();
-    scan(&source, &ScanOptions::default(), |event| {
+    let (_, ends) = scan(&source, &ScanOptions::default(), Vec::new(), |ends, event| {
         if let Event::DollarQuoteEnd(end) = event {
             ends.push(end.offset);
         }
@@ -648,8 +643,7 @@ async fn headers_of(text: &str) -> Vec<String> {
     let path = dir.path().join("dump.sql");
     std::fs::write(&path, text).unwrap();
     let source = LocalFileSource::open(&path).unwrap();
-    let mut headers = Vec::new();
-    scan(&source, &ScanOptions::default(), |event| {
+    let (_, headers) = scan(&source, &ScanOptions::default(), Vec::new(), |headers, event| {
         if let Event::CopyStart(start) = event {
             headers.push(start.header.qualified_name());
         }

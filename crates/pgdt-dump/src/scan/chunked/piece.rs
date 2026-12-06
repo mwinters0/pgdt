@@ -25,7 +25,7 @@ use super::{
 use crate::scan::{Event, PieceEnd, RunEntry, RunRow, Scanner, Unwritten};
 use pgdt_core::Result;
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{Admission, ByteRangeSource, Extent};
+use pgdt_io::{Admission, Extent};
 use pgdt_model::FileLine;
 
 /// **A piece of an `INSERT` run read a chunk at a time from a source**: a
@@ -134,39 +134,16 @@ impl ChunkedRunPiece {
         self.done
     }
 
-    /// **Read its next chunk from `source`**, drawing what its carry holds
-    /// past its chunk through `drawing` as
-    /// [`ChunkedScanner::next_chunk_folding`] does, and hand out its events
-    /// — the bytes its exact entry holds read back first, drawn for before
-    /// they are read.
-    pub async fn next_chunk(
-        &mut self,
-        source: &dyn ByteRangeSource,
-        drawing: Option<Drawing<'_>>,
-    ) -> Result<RunPieceEvents<'_>> {
-        let chunk = self.read_chunk(source, drawing).await?;
-        Ok(self.events(chunk))
-    }
-
-    /// **[`next_chunk`](Self::next_chunk)'s read, its scan left to
-    /// [`events`](Self::events)**: the chunk read from `source` and drawn
-    /// for, every read made on the runtime.
-    pub async fn read_chunk(
-        &mut self,
-        source: &dyn ByteRangeSource,
-        mut drawing: Option<Drawing<'_>>,
-    ) -> Result<RunChunk> {
-        self.read_held(&ReaderThread::declined(source), drawing.as_mut()).await?;
-        Ok(RunChunk(self.chunked.read_drawn(source, None, drawing).await?))
-    }
-
-    /// **[`read_chunk`](Self::read_chunk) on `thread`, the piece's own**:
-    /// every read it makes, and what it then does with the chunk before it
-    /// draws — the line held to the bound, and what the draw will charge —
-    /// one job there, and the draw alone awaited here, so a worker reads,
-    /// measures and scans a chunk on one thread (`docs/design/decisions.md`,
-    /// "D52", "D281"). The piece goes to the thread with the job and comes
-    /// back with the chunk.
+    /// **Read its next chunk on `thread`, the piece's own**, drawing what
+    /// its carry holds past its chunk through `drawing`, where its loop
+    /// draws — the bytes its exact entry holds read back first, drawn for
+    /// before they are read: every read it makes, and what it then does with
+    /// the chunk before it draws — the line held to the bound, and what the
+    /// draw will charge — one job there, and the draw alone awaited here, so
+    /// a worker reads, measures and scans a chunk on one thread
+    /// (`docs/design/decisions.md`, "D52", "D281"). The piece goes to the
+    /// thread with the job and comes back with the chunk, its events handed
+    /// out by [`events`](Self::events).
     pub async fn read_chunk_on(
         mut self: Box<Self>,
         thread: &ReaderThread<'_>,
@@ -183,8 +160,8 @@ impl ChunkedRunPiece {
 
     /// **Read back the bytes its exact entry holds**, drawn for through
     /// `drawing` first, reading on `thread` — only before its first chunk,
-    /// so it holds no read yet; `read_drawn` lets each later one's read
-    /// before go (`docs/design/decisions.md`, "D5").
+    /// so it holds no read yet; `ChunkedScanner::read_on` lets each later
+    /// one's read before go (`docs/design/decisions.md`, "D5").
     async fn read_held(
         &mut self,
         thread: &ReaderThread<'_>,
@@ -198,7 +175,7 @@ impl ChunkedRunPiece {
             .map_err(|e| e.in_run_of(|| scanner.run_table()))
     }
 
-    /// The events of `chunk`, its [`read_chunk`](Self::read_chunk)'s.
+    /// The events of `chunk`, its [`read_chunk_on`](Self::read_chunk_on)'s.
     pub fn events(&mut self, chunk: RunChunk) -> RunPieceEvents<'_> {
         let events = self.chunked.feed(chunk.0, None);
         RunPieceEvents { events, done: &mut self.done }

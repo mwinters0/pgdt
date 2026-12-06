@@ -12,16 +12,22 @@
 
 use std::sync::Arc;
 
+use bytes::Bytes;
+use pgdt_core::BlockHeader;
 use pgdt_core::Result;
-use pgdt_dump::internal::{Builder, announce_read_loop, derived_diagnostics, finish_block};
+use pgdt_dump::internal::{
+    Builder, FieldFold, ReadsChunks, announce_read_loop, derived_diagnostics, finish_block,
+};
 use pgdt_dump::{
     ChunkedScanner, Event, ReadOptions, ScanOptions, Scanner, attach_text, dump_metadata_from_spans,
 };
+use pgdt_io::internal::ReaderThread;
 use pgdt_io::{Arrangement, ByteRangeSource};
 use pgdt_mapping::internal::{
     OpenBlock, OpenRun, Policy, ReadContext, Width, backfill_one, open, open_run,
 };
 use pgdt_mapping::statistics::StatisticsRequest;
+use pgdt_model::internal::Recorder;
 use pgdt_model::{
     Block, BlockRecord, DumpIndex, DumpMetadata, FileLine, PostgresInvalidValues, Span,
     StandardStrings,
@@ -77,25 +83,64 @@ pub async fn build_map(source: &dyn ByteRangeSource, options: &ScanOptions) -> R
 /// told what its table declares ([`open_run`]), against the DDL above it,
 /// restated once per database, and the end of the file it reached, with the
 /// `standard_conforming_strings` the file had stated there and the line it
-/// ends on. A read
-/// loop of its own rather than [`pgdt_dump::scan`]'s, a run's start being
-/// answered on the chunk that handed it out.
+/// ends on. A read loop of its own rather than [`pgdt_dump::scan`]'s, a
+/// run's start being answered on the chunk that handed it out. **Each chunk
+/// is read and scanned on the thread the pass keeps**, a job each, as every
+/// reader's is (`docs/design/decisions.md`, "D281").
 async fn eager_pass(
     source: &dyn ByteRangeSource,
     options: &ScanOptions,
 ) -> Result<(Builder, u64, StandardStrings, FileLine)> {
-    let mut builder = Builder::new();
-    // The database the metadata in hand was stated for, and that metadata.
-    let mut stated: Option<(Option<String>, DumpMetadata)> = None;
-    // The open `COPY` block's header and what records its rows.
-    let mut opened = None;
-    // What records the open `INSERT` run's rows.
-    let mut run: Option<OpenRun> = None;
     let extent = source.extent().await?;
     announce_read_loop(source, options.read, options.parallelism);
-    let mut chunked = ChunkedScanner::to_source_end(Scanner::new(), extent, options.read);
+    let chunked = ChunkedScanner::to_source_end(Scanner::new(), extent, options.read);
+    let builder = Builder::new();
+    let mut eager = Box::new(Eager { chunked, builder, stated: None, opened: None, run: None });
+    let thread = ReaderThread::new(source, "the eager pass's reader");
     loop {
-        let mut chunk = chunked.next_chunk(source).await?;
+        let (read, bytes, _) = ChunkedScanner::read_on(eager, &thread, false).await?;
+        let (scanned, done) = thread
+            .run(move || {
+                let mut read = read;
+                let done = read.scan(bytes);
+                (read, done)
+            })
+            .await?;
+        eager = scanned;
+        done?;
+        if let Some(end) = eager.chunked.end().filter(|_| eager.chunked.at_end()) {
+            let Eager { chunked, builder, .. } = *eager;
+            let scanner = chunked.scanner();
+            return Ok((builder, end, scanner.standard_strings(), scanner.line()));
+        }
+    }
+}
+
+/// **What [`eager_pass`] holds**, carried to its thread with each job and
+/// back: its scanner, the builder, the DDL last stated and for which
+/// database, the open `COPY` block's header and what records its rows, and
+/// what records the open `INSERT` run's.
+struct Eager {
+    chunked: ChunkedScanner,
+    builder: Builder,
+    stated: Option<(Option<String>, DumpMetadata)>,
+    opened: Option<(BlockHeader, Recorder)>,
+    run: Option<OpenRun>,
+}
+
+impl ReadsChunks for Box<Eager> {
+    /// Nothing here streams a row, so nothing folds one.
+    fn chunked(&mut self) -> (&mut ChunkedScanner, Option<&mut dyn FieldFold>) {
+        (&mut self.chunked, None)
+    }
+}
+
+impl Eager {
+    /// **Scan `bytes` on the pass's thread**, every event to the builder or
+    /// the open block's or run's recorder.
+    fn scan(&mut self, bytes: Bytes) -> Result<()> {
+        let Self { chunked, builder, stated, opened, run } = self;
+        let mut chunk = chunked.feed(bytes, None);
         while let Some(event) = chunk.next_event()? {
             match event {
                 Event::CopyStart(start) => {
@@ -103,12 +148,12 @@ async fn eager_pass(
                     let header = start.header.clone();
                     let at = (start.data_offset, start.line);
                     builder.on_copy_start(*start);
-                    let (db, metadata) = state(&mut stated, &builder, boundary);
+                    let (db, metadata) = state(stated, builder, boundary);
                     let OpenBlock { recorder, .. } = open(&header, at, metadata, db, Policy::Eager);
-                    opened = Some((header, recorder));
+                    *opened = Some((header, recorder));
                 }
                 Event::Row(row) => {
-                    if let Some((_, recorder)) = &mut opened {
+                    if let Some((_, recorder)) = opened {
                         recorder.row(row.offset, row.raw);
                     }
                 }
@@ -130,14 +175,14 @@ async fn eager_pass(
                 Event::RunStart(start) => {
                     let boundary = builder.pending_comment_start().unwrap_or(start.offset);
                     let table = start.qualified_name();
-                    run = Some(OpenRun::new(&start));
+                    *run = Some(OpenRun::new(&start));
                     builder.on_run_start(*start);
-                    let (db, metadata) = state(&mut stated, &builder, boundary);
+                    let (db, metadata) = state(stated, builder, boundary);
                     chunk.declare_run(open_run(&table, metadata, db));
                 }
                 Event::RunTuple(tuple) => {
-                    if let (Some(run), Some(row)) = (&mut run, chunk.run_row()) {
-                        let (db, metadata) = stated_ddl(&stated, &builder);
+                    if let (Some(run), Some(row)) = (run.as_mut(), chunk.run_row()) {
+                        let (db, metadata) = stated_ddl(stated, builder);
                         run.tuple(
                             &tuple,
                             row,
@@ -148,14 +193,14 @@ async fn eager_pass(
                 }
                 // Nothing here observes a row, so no statement raises.
                 Event::RunStatementEnd(end) => {
-                    if let Some(run) = &mut run {
+                    if let Some(run) = run {
                         run.statement_end(&end)?;
                     }
                 }
                 Event::RunEnd(end) => {
                     let record = match run.take() {
                         Some(run) => run.finish(&end, |header, at| {
-                            let (db, metadata) = stated_ddl(&stated, &builder);
+                            let (db, metadata) = stated_ddl(stated, builder);
                             open(header, at, metadata, db, Policy::Eager)
                         })?,
                         None => BlockRecord::default(),
@@ -164,14 +209,7 @@ async fn eager_pass(
                 }
             }
         }
-        if let Some(end) = chunked.end().filter(|_| chunked.at_end()) {
-            return Ok((
-                builder,
-                end,
-                chunked.scanner().standard_strings(),
-                chunked.scanner().line(),
-            ));
-        }
+        Ok(())
     }
 }
 

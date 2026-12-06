@@ -169,7 +169,7 @@ absorbed outside a run releases it. A scanner absorbed outside one stops at the 
 emits in a run (`hold_again`). Why: a run opening in a chunk writes rows no absorb drew for, held by the scanner until
 the chunk's events run out. Rejected: searching a chunk read outside a run for `INSERT INTO ` (DDL searched twice, a
 body's text drawing, a `COPY` dump's charge moved); a replay drawing off its plan beside a pass's stop; keying the term
-at the run's start, its earliest line all run long. Code: `draw_absorbing`, `Scanner::rows_drawn`. Evidence:
+at the run's start, its earliest line all run long. Code: `draw_absorbed`, `Scanner::rows_drawn`. Evidence:
 `a_drawing_loop_stops_at_a_run_s_opening_line`, `a_run_s_reader_draws_its_line_s_rows_per_chunk`.
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
@@ -192,7 +192,7 @@ admitting it first; parking only behind a line alone; asking a reader whose line
 yield, unpolled under a merge; emitting its batch, which a consumer may hold; dropping it, rewinding its rows; crediting
 its span whole, admitting a line past the room, or the chunk alone, parking past need; keeping views no carve states
 (`KD23`), or a read, credited; never asking one holding rows; crediting an unscaled term (`KD21`). Code:
-`ledger/park.rs`, `draw_absorbing`, `replay`. Evidence: `ledger/tests.rs`, `tests/ledger.rs`.
+`ledger/park.rs`, `draw_absorbed`, `replay`. Evidence: `ledger/tests.rs`, `tests/ledger.rs`.
 
 ### D4 A budget is solved against a source's cost, never divided by it
 `WorkerMemory` carries a per-worker term and a shared pool term (`affords`, `at`): the block pool's retention list is
@@ -238,7 +238,8 @@ on the thread; a source declining the read is read on the runtime. Why: a chunk 
 in another pays the crossing in its line search (`KD207`); one thread places it on any topology, costing nothing under
 one L3. Rejected: a job a chunk on any blocking thread with a synchronous try-admission, a second admission path beside
 D157's order; affinity or a scheduler knob (D1, D12); a pool per domain. Reopens: P47's gate reading a cell slower.
-Code: `kept/reader.rs`; `scan_partition`, `record_piece`, `Serial`, `Replaying`, the back-fill's `Rows` and `Rereading`.
+Code: `kept/reader.rs`, `read_on`; `scan_partition`, `record_piece`, `Serial`, `Replaying`, `Rows`, `Rereading`,
+`EventScan`.
 Evidence: each reader's `…_reads_and_scans_every_chunk_on_one_thread`.
 
 ### D7 `partitions()` says where and at what cost, never whether

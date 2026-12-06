@@ -51,6 +51,8 @@ mod enabled {
         Run,
         /// A query's replay of a sub-stream.
         Replay,
+        /// The preamble scan, up to the first block or run.
+        Preamble,
     }
 
     impl Reader {
@@ -62,6 +64,7 @@ mod enabled {
                 Self::Rows => "rows",
                 Self::Run => "run",
                 Self::Replay => "replay",
+                Self::Preamble => "preamble",
             }
         }
     }

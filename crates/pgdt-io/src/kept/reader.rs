@@ -33,12 +33,6 @@ impl<'a> ReaderThread<'a> {
         Self { source, read: source.blocking_read(), kept: Kept::new(whose) }
     }
 
-    /// A reader keeping no read on a thread: every read it makes is
-    /// `source`'s on the runtime, as a reader with no thread of its own reads.
-    pub fn declined(source: &'a dyn ByteRangeSource) -> Self {
-        Self { source, read: None, kept: Kept::new("a reader's") }
-    }
-
     /// The source it reads.
     pub fn source(&self) -> &'a dyn ByteRangeSource {
         self.source

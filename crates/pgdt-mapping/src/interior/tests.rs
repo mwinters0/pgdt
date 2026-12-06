@@ -1409,16 +1409,16 @@ fn insert_run() -> String {
 /// it**: its start, its read at its first line, and what records it,
 /// opened at its first tuple with a census testing its first column on
 /// `counter`.
-async fn opened_run(
+fn opened_run(
     path: &std::path::Path,
     size: u64,
     counter: Arc<dyn FieldCount>,
 ) -> (pgdt_dump::RunStart, pgdt_dump::internal::RunEntry, crate::open::OpenRun) {
-    let source = LocalFileSource::open(path).unwrap();
+    let text = std::fs::read(path).unwrap();
     let mut chunked = pgdt_dump::ChunkedScanner::new(Scanner::new(), size, ReadOptions::default());
     let mut opened = None;
     loop {
-        let mut chunk = chunked.next_chunk(&source).await.unwrap();
+        let mut chunk = chunked.next_chunk_of(&text).unwrap();
         while let Some(event) = chunk.next_event().unwrap() {
             match event {
                 Event::RunStart(start) => {
@@ -1469,7 +1469,7 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
             threads: std::sync::Mutex::new(Vec::new()),
         });
         let counter: Arc<dyn FieldCount> = Arc::clone(&scanned) as Arc<dyn FieldCount>;
-        let (start, entry, run) = opened_run(&path, size, counter).await;
+        let (start, entry, run) = opened_run(&path, size, counter);
         // What the first tuple's opening censused, on the runtime's thread.
         scanned.threads.lock().unwrap().clear();
         let (options, ledger, cancel) =

@@ -14,7 +14,6 @@ use pgdt_dump::{
     ChunkedScanner, Event, ReadOptions, RunEnd, RunStart, Scanner, dump_metadata_from_spans,
 };
 use pgdt_fixtures::{HAND_WRITTEN_INSERTS, INSERT_FLAG_SETS, VERSIONS, fixture, fixtures_root};
-use pgdt_io::LocalFileSource;
 use pgdt_model::{BlockRecord, DumpMetadata, FileLine, PostgresInvalidValues};
 
 use super::*;
@@ -67,23 +66,20 @@ fn declared(text: &[u8]) -> (DumpMetadata, Vec<Option<String>>) {
     (dump_metadata_from_spans(&builder.finish(text.len() as u64)), databases)
 }
 
-/// Every run of a statement in the file at `path`, holding `text`, read and
-/// recorded serially as a mapping pass under `pass` reads and records it,
-/// against `metadata`: a run whose statement raises read on to its end,
-/// recording nothing more.
-async fn serial(
-    path: &Path,
+/// Every run of a statement in `text`, read and recorded serially as a
+/// mapping pass under `pass` reads and records it, against `metadata`: a run
+/// whose statement raises read on to its end, recording nothing more.
+fn serial(
     text: &[u8],
     (metadata, databases): (&DumpMetadata, &[Option<String>]),
     pass: Pass<'_>,
 ) -> Vec<Serial> {
-    let source = LocalFileSource::open(path).unwrap();
     let end = text.len() as u64;
     let mut chunked = ChunkedScanner::new(Scanner::new(), end, ReadOptions::default());
     let (mut runs, mut databases) = (Vec::new(), databases.iter());
     let mut reading: Option<Reading> = None;
     loop {
-        let mut chunk = chunked.next_chunk(&source).await.unwrap();
+        let mut chunk = chunked.next_chunk_of(text).unwrap();
         while let Some(event) = chunk.next_event().unwrap() {
             match event {
                 Event::RunStart(start) => {
@@ -347,7 +343,7 @@ async fn hold_runs(path: &Path, strides: &[u64], windows: &[usize], held: &mut H
             }
             None => Pass::Query,
         };
-        for serial in serial(path, &text, (&metadata, &databases), pass).await {
+        for serial in serial(&text, (&metadata, &databases), pass) {
             held.runs += 1;
             held.failed += usize::from(serial.record.starts_with("Err"));
             held.gone_past += usize::from(serial.record.contains("ignored_refusals: Some"));

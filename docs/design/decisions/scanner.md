@@ -39,7 +39,7 @@ its block's longest; I71's bound reserved per line, counted whole by an address-
 A read loop handed its run's ledger draws on it (D157) what its carry would hold past its chunk with a run's rows once
 it absorbs the chunk in hand — a line completed or joined, or a held field grown to its next delimiter, nothing else of
 a row it starts streaming (D138) but a line held past its chunk before its block streamed, charged joined whole — keyed
-by where that starts (`draw_absorbing`). A waiting draw drops the chunk, read again once admitted; one told to give up
+by where that starts (`draw_absorbed`). A waiting draw drops the chunk, read again once admitted; one told to give up
 drops what it holds and reads it again. Why: the charge is known before the copy, and a waiter keeping a pooled read
 could starve the earliest line's (D5). Rejected: drawing before the read (every carried tail charged a chunk); after
 absorbing (a field ending in the chunk grows uncharged); charging a row starting to stream its line (refused under a

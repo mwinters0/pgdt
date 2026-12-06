@@ -3783,6 +3783,7 @@ dependencies = [
 name = "pgdt-fixtures"
 version = "0.5.0"
 dependencies = [
+ "bytes",
  "pgdt-core",
  "pgdt-dump",
  "pgdt-io",
