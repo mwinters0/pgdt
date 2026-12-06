@@ -194,7 +194,12 @@ no figure timing one: a strict parse over a cache a default parse built, warm
 `control` and `insert_run` at `--jobs 1` and unstated, the widths at which its
 `COPY` path declines the split and its `INSERT` path reads every run
 ([`../status/history/2026-12-05.md`](../status/history/2026-12-05.md), "Decisions
-reviewed: every `ChunkedScanner` loop"). **No
+reviewed: every `ChunkedScanner` loop"). **A figure timing a held unit's
+join** joins it too: a warm parse over `insert_held`, where a unit past its
+chunk is joined a line at a time (D173), each line a round through the
+reader's draw — a cost in the kernel's wakes, which a count cannot see
+([`../status/history/2026-12-06.md`](../status/history/2026-12-06.md),
+"Decisions reviewed: `47.17`'s two calls"). **No
 resident figure**: the ledger charges a buffer whichever thread holds it
 ([`decisions.md`](decisions.md), "D4"), so the fix moves residency without raising it past the charge, and
 those figures are re-taken as they go stale.
@@ -310,6 +315,30 @@ between two builds decays unless something expires it").
     test pins that a chunk whose events run out costs one job. The remedy of
     `chunk-size`'s 64 KiB warm cell, which stopped the fix by one cross-thread
     round trip a chunk past the baseline's. Admitted after the gate stopped.
+19. **The back-fill cell's misses named**: what makes the tree's strict re-read
+    of `insert_run` miss L1 data several times as often as the baseline's on the
+    same instructions (`47.17`'s notes). First an L1-miss recording of the
+    non-strict serial `insert_run` scan on both legs, a kept thread that is not
+    slower, then builds moving one candidate each, those the notes name and any
+    that control turns up. An attribution, never a figure. It ends in a named
+    cause with a remedy row admitted after it, or in a "Decisions worth another
+    look" entry handing the maintainer what no remedy inside the kept-thread
+    design removes; never a further attribution row. Admitted after `47.17`
+    ([`../status/history/2026-12-06.md`](../status/history/2026-12-06.md),
+    "Decisions reviewed: `47.17`'s two calls").
+20. **The held-unit figure**, as "The gate" states it: a warm parse over
+    `insert_held`, its shapes settled by the row, taken and published like
+    any figure; `insert_held` stops being a count's input alone. Admitted
+    after `47.17`.
+21. **The held-unit figure's A/A**, the figure alone under `--baseline HEAD`,
+    read by slice 4's criterion, as `12` and `16` are. Admitted after `47.17`.
+22. **A held unit's lines joined without a round each**: a unit past its chunk
+    term costs no cross-thread trip a line. Its mechanism is grilled with the
+    maintainer before code, each candidate amending a register entry — D173's
+    line at a time, or D281's rejected try-admission. Its own pair on
+    `--count-pair`'s `insert_held` row counts it, and `20`'s figure holds its
+    wall; that judges the span's `insert_held` rise, no callgrind placement of
+    it owed (D155). Admitted after `47.17`.
 
 **Each reader row proves "one thread" twice**: a test pinning that its jobs run
 on its kept thread, and its notes citing a `--placement-recipe` run of its
@@ -322,7 +351,9 @@ The rows run `47.4`, `47.5`, `47.6`, `47.11`, then `47.7` to `47.10`,
 `47.13` and `47.14` in order, `47.14`'s deletion waiting on every other
 reader's row, `47.12` at any point before `47.3`, `47.15` at any point and
 `47.16` after it, both before `47.3`, then `47.3`; once it stopped the fix,
-`47.17` and `47.18` in either order, then `47.3` again; `47.3` is the one row the fix
+`47.17` and `47.18` in either order, `47.19` after `47.17` and in either order with
+`47.18`, `47.20` at any point and `47.21` after it, `47.22` after `47.18` and `47.20`, then
+`47.3` again; `47.3` is the one row the fix
 cannot change, numbered first so `KD207` names it. `47.11` runs ahead of
 `47.7`, so the `D<k>` that row lands covers every local source from the
 start. The rows are

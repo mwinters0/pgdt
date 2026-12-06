@@ -93,11 +93,13 @@ Its first two slices are evidence; the numbers after `47.2` are allocation
 order, the rows running `47.4`, `47.5`, `47.6`, `47.11`, `47.7` to `47.10`,
 `47.13`, `47.14`, `47.12` at any point before `47.3`, `47.15` at any point
 and `47.16` after it before `47.3`, then `47.3`; once it stopped the fix,
-`47.17` and `47.18` in either order, then `47.3` again.
+`47.17` and `47.18` in either order, `47.19` after `47.17` in either order
+with `47.18`, `47.20` at any point and `47.21` after it, `47.22` after
+`47.18` and `47.20`, then `47.3` again.
 
 - [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
 - [x] **47.2** The readings, no code: the six the spec lists, the gate's baseline last, two `--alone` sittings holding every figure the gate names ([notes](roadmap-P47.2-readings-notes.md))
-- [ ] **47.3** The gate's sitting, a baseline leg beside the fix's, closing `KD207`; the sitting and the re-take of its five figures holding a slower cell run, every gate figure under `--alone --baseline db7f54c0`, `47.5`'s parent, and two cells separate slower in both, which stops the fix: `chunk-size`'s `control/parse-chunk-65536/warm` and `backfill-reread`'s `insert_run/parse-backfill-1/warm-parallel` ([2026-12-06](history/2026-12-06.md)); `KD207`'s clause holds on both. The gate is sat whole again after `47.17` and `47.18`; the fix's build read through `47.1`'s instrument, `KD207` struck, and the notes wait on it
+- [ ] **47.3** The gate's sitting, a baseline leg beside the fix's, closing `KD207`; the sitting and the re-take of its five figures holding a slower cell run, every gate figure under `--alone --baseline db7f54c0`, `47.5`'s parent, and two cells separate slower in both, which stops the fix: `chunk-size`'s `control/parse-chunk-65536/warm` and `backfill-reread`'s `insert_run/parse-backfill-1/warm-parallel` ([2026-12-06](history/2026-12-06.md)); `KD207`'s clause holds on both. The gate is sat whole again after `47.17` to `47.22`; the fix's build read through `47.1`'s instrument, `KD207` struck, and the notes wait on it
 - [x] **47.4** Two builds in one sitting: a gate figure timed as a baseline commit's build and the tree's, interleaved, saying which cells separate, a standing rule of "The apparatus" (`--baseline`, `--separation`); its A/A sitting separates no cell, so none separates the same way twice ([notes](roadmap-P47.4-two-builds-notes.md))
 - [x] **47.5** The kept thread lifted into `pgdt-io`, the gzip frontier on it, its behaviour unchanged ([notes](roadmap-P47.5-kept-thread-notes.md))
 - [x] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining ([notes](roadmap-P47.6-sync-read-notes.md))
@@ -113,6 +115,10 @@ and `47.16` after it before `47.3`, then `47.3`; once it stopped the fix,
 - [x] **47.16** `backfill-reread`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion; it separates no cell, so none separates the same way twice ([notes](roadmap-P47.16-backfill-reread-aa-notes.md))
 - [x] **47.17** The `INSERT` back-fill cell attributed: `--count-span db7f54c0..4814038a` counts the strict re-read's work alike, and `--profile-recipe`'s pair block reads it on both legs as the same instructions on the kept thread missing L1 data several times as often, on the same CPUs, pinned or not; what of that thread's data misses is unnamed. The span also found every held line past its chunk term two hand-offs between threads, `insert_held`'s metadata parse an order of magnitude slower ([notes](roadmap-P47.17-insert-backfill-notes.md))
 - [ ] **47.18** One job a chunk: a chunk's scan to its end and the next chunk's read and measure one job in every reader, the draw awaited between; each reader's test pinning it
+- [ ] **47.19** The back-fill cell's misses named: the non-strict serial `insert_run` scan's L1 misses on both legs first, then a build moving one candidate each; ends in a cause and a remedy row, or an entry for the maintainer
+- [ ] **47.20** The held-unit figure: a warm parse over `insert_held`, taken and published, joining the gate
+- [ ] **47.21** The held-unit figure's A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion
+- [ ] **47.22** A held unit's lines joined without a round each, its mechanism grilled with the maintainer before code; its pair on `insert_held` counts it, `47.20`'s figure holds its wall
 
 ## Not started
 
@@ -143,26 +149,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`47.17` ticked with the back-fill cell's misses unowned.** Its row asked
-  what the tree's strict re-read does that the baseline's does not, counted
-  then profiled; it does the same instructions on its kept thread, missing L1
-  data several times as often on every hot function, on the same CPUs and
-  held to one, which no code change in the span explains. The call: that
-  is the attribution the remedy's grilling needs, though which of the
-  thread's data misses (its page-aligned stack, its fresh allocator heap) is
-  not read apart. Reconsidering means a row naming it first: an L1-miss
-  recording of the non-strict serial `insert_run` scan, also on a kept thread
-  and not slower, then a build moving one candidate
-  ([notes](roadmap-P47.17-insert-backfill-notes.md), "The back-fill cell").
-- **`insert_held`'s slowed metadata parse is recorded, given no row.** The
-  span's `insert_held` row rose; read on its legs, the tree's parse is an order
-  of magnitude slower, every line of a held unit past its chunk term (D173) a
-  read of its own that the kept thread's loop hands over twice. No gate figure
-  times a held unit, and `47.18` as written leaves one hand-off a line. The
-  call: no row admitted, no callgrind placement taken (D155 owes one before
-  rework or acceptance), the code's account and the switch count standing
-  meanwhile. Reconsidering means admitting a row that places and remedies it,
-  or widening `47.18` to a stretch no draw awaits, and whether the gate gains
-  a figure timing a held unit ([notes](roadmap-P47.17-insert-backfill-notes.md),
-  "`insert_held`").

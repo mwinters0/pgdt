@@ -105,8 +105,10 @@ Every line of a held unit past its chunk term, two hand-offs between threads.
 - **No gate figure times a held unit** (`inputs.py`, `INSERT_RUN_INPUTS`), so
   `47.3` sat again would not stop on it. D173's rejection of "a cheaper round
   per line" priced a round on the runtime.
-- **Not placed by callgrind**, which D155 owes a span's resolved rise before
-  rework or acceptance; STATUS, "Decisions worth another look".
+- **Not placed by callgrind**, and none owed: the rise is judged, reworked by
+  `47.22`, whose own pair counts the remedy and `47.20`'s figure its wall
+  ([`history/2026-12-06.md`](history/2026-12-06.md), "Decisions reviewed:
+  `47.17`'s two calls").
 
 ## How it was read
 
