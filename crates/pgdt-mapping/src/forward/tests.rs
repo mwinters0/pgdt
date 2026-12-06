@@ -38,58 +38,13 @@ fn block_and_run() -> String {
 #[tokio::test(flavor = "current_thread")]
 async fn the_serial_loop_reads_and_scans_every_chunk_on_one_thread() {
     idle_blocking_threads(8).await;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("block_and_run.sql");
-    let text = block_and_run();
-    std::fs::write(&path, &text).unwrap();
-    let size = text.len() as u64;
     let runtime = std::thread::current().id();
     for blocking in [true, false] {
-        let recording = Recording::new(LocalFileSource::open(&path).unwrap(), None);
-        let recording = if blocking { recording } else { recording.declining() };
-        let scan = scheduled(&recording.inner, 2);
-        let (reads, threads) = (Arc::clone(&recording.reads), Arc::clone(&recording.threads));
-        let source: Arc<dyn ByteRangeSource> = Arc::new(recording);
-        let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
-        let scanned = Arc::new(ScannedOn {
-            tested: vec![(0, Kept::Whole)],
-            threads: std::sync::Mutex::new(Vec::new()),
-        });
-        let counter: Arc<dyn FieldCount> = Arc::clone(&scanned) as Arc<dyn FieldCount>;
-        // Every row held, so the run is read alone, and the block never
-        // offered: each is the loop's own.
-        let opener = Opener::new(move |header: &BlockHeader, (offset, line)| OpenBlock {
-            recorder: Recorder::new(offset, line)
-                .with_census(header.columns.len(), Arc::clone(&counter))
-                .with_rows(),
-            streams: false,
-            offers_interior: false,
-        });
-        let (ledger, cancel, width) =
-            (Ledger::unlimited(), CancellationToken::new(), Width::fixed());
-        let ctx = PassContext {
-            read: ReadContext {
-                source: opened.source.as_ref(),
-                scan,
-                ledger: &ledger,
-                cancel: &cancel,
-                extent: Extent::Exact(size),
-                width: &width,
-            },
-            cache: &CacheMode::DISABLED,
-            watch: &opened.watch,
-        };
-        let mut index = DumpIndex::default();
-        let stop = forward(&ctx, &mut index, None, Pass::Query, opener).await.unwrap();
         let arm = if blocking { "kept" } else { "declined" };
-        assert_eq!(stop, MapStop::Reached, "{arm}");
-        assert_eq!(index.blocks_with_database().count(), 2, "{arm}: the block and the run");
-        let chunks = reads.lock().unwrap().len();
-        assert!(chunks > 4, "{arm}: {chunks} reads, too few to rotate");
-        let scanned_on: std::collections::HashSet<_> =
-            scanned.threads.lock().unwrap().iter().copied().collect();
-        let read_on: std::collections::HashSet<_> =
-            threads.lock().unwrap().iter().copied().collect();
+        let mapped = map_recorded(&block_and_run(), blocking).await;
+        assert_eq!(mapped.blocks, 2, "{arm}: the block and the run");
+        assert!(mapped.reads > 4, "{arm}: {} reads, too few to rotate", mapped.reads);
+        let Mapped { scanned_on, read_on, .. } = mapped;
         assert_eq!(scanned_on.len(), 1, "{arm}: scanned on {scanned_on:?}");
         assert!(!scanned_on.contains(&runtime), "{arm}: scanned on the runtime's thread");
         match blocking {
@@ -97,4 +52,86 @@ async fn the_serial_loop_reads_and_scans_every_chunk_on_one_thread() {
             false => assert!(read_on.is_empty(), "declined: no synchronous read"),
         }
     }
+}
+
+/// **The serial loop reads a chunk in one job**, its scan to the chunk's
+/// end and the next chunk's read and measure one synchronous stretch
+/// (`docs/design/decisions.md`, "D281"): over a block it reads itself, a job
+/// a read on its thread, the first read's, and one taking the scan up again
+/// past each event the loop awaits on — the block's header and its close.
+/// The map's text is read on the runtime once the loop ends.
+#[tokio::test(flavor = "current_thread")]
+async fn the_serial_loop_reads_a_chunk_in_one_job() {
+    let mut text =
+        String::from("SET standard_conforming_strings = on;\n\nCOPY public.t (a) FROM stdin;\n");
+    (0..60).for_each(|i| text.push_str(&format!("{i}\n")));
+    text.push_str("\\.\n\n--\n-- end\n--\n\n");
+    let Mapped { blocks, jobs, blocking_reads: reads, .. } = map_recorded(&text, true).await;
+    assert_eq!(blocks, 1, "the block");
+    assert!(reads > 4, "{reads} reads, too few to count");
+    assert_eq!(jobs, reads + 1 + 2, "{jobs} jobs over {reads} reads");
+}
+
+/// What [`map_recorded`] found: the blocks mapped, the jobs its loop sent
+/// to kept threads, the reads it made, those of them made synchronously, and
+/// the threads its census and its synchronous reads ran on.
+struct Mapped {
+    blocks: usize,
+    jobs: usize,
+    reads: usize,
+    blocking_reads: usize,
+    scanned_on: std::collections::HashSet<std::thread::ThreadId>,
+    read_on: std::collections::HashSet<std::thread::ThreadId>,
+}
+
+/// **`text` mapped by the serial loop in 8-byte reads**, every row held, so
+/// a run is read alone, and no block offered: each the loop's own. Its
+/// source reads on the loop's thread where `blocking`, and declines to
+/// otherwise.
+async fn map_recorded(text: &str, blocking: bool) -> Mapped {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mapped.sql");
+    std::fs::write(&path, text).unwrap();
+    let size = text.len() as u64;
+    let recording = Recording::new(LocalFileSource::open(&path).unwrap(), None);
+    let recording = if blocking { recording } else { recording.declining() };
+    let scan = scheduled(&recording.inner, 2);
+    let (reads, threads) = (Arc::clone(&recording.reads), Arc::clone(&recording.threads));
+    let source: Arc<dyn ByteRangeSource> = Arc::new(recording);
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let scanned = Arc::new(ScannedOn {
+        tested: vec![(0, Kept::Whole)],
+        threads: std::sync::Mutex::new(Vec::new()),
+    });
+    let counter: Arc<dyn FieldCount> = Arc::clone(&scanned) as Arc<dyn FieldCount>;
+    let opener = Opener::new(move |header: &BlockHeader, (offset, line)| OpenBlock {
+        recorder: Recorder::new(offset, line)
+            .with_census(header.columns.len(), Arc::clone(&counter))
+            .with_rows(),
+        streams: false,
+        offers_interior: false,
+    });
+    let (ledger, cancel, width) = (Ledger::unlimited(), CancellationToken::new(), Width::fixed());
+    let ctx = PassContext {
+        read: ReadContext {
+            source: opened.source.as_ref(),
+            scan,
+            ledger: &ledger,
+            cancel: &cancel,
+            extent: Extent::Exact(size),
+            width: &width,
+        },
+        cache: &CacheMode::DISABLED,
+        watch: &opened.watch,
+    };
+    let mut index = DumpIndex::default();
+    let mapping = forward(&ctx, &mut index, None, Pass::Query, opener);
+    let (stop, jobs) = pgdt_io::internal::counting_jobs(mapping).await;
+    assert_eq!(stop.unwrap(), MapStop::Reached);
+    let reads = reads.lock().unwrap().len();
+    let blocking_reads = threads.lock().unwrap().len();
+    let scanned_on = scanned.threads.lock().unwrap().iter().copied().collect();
+    let read_on = threads.lock().unwrap().iter().copied().collect();
+    let blocks = index.blocks_with_database().count();
+    Mapped { blocks, jobs, reads, blocking_reads, scanned_on, read_on }
 }

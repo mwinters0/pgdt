@@ -129,7 +129,8 @@ fn block_and_run() -> String {
 /// synchronous read of a `COPY` block and of an `INSERT` run read in many
 /// chunks, and every job scanning them, on one thread that is not one the
 /// stream is polled on, however many of the runtime's blocking threads idle,
-/// its batches cut many times. A source declining the synchronous read is
+/// its batches cut many times, and no job reading a chunk alone but the
+/// segment's first: the job a chunk's events run out in reads the next. A source declining the synchronous read is
 /// read on the runtime, and scanned on one thread all the same.
 #[test]
 fn a_replay_reads_and_scans_every_chunk_on_one_thread() {
@@ -195,15 +196,23 @@ fn a_replay_reads_and_scans_every_chunk_on_one_thread() {
                 );
                 let mut stream = Box::pin(stream);
                 let (mut rows, mut batches, mut polled_on) = (0, 0, HashSet::new());
-                while let Some(batch) = stream.next().await {
-                    polled_on.insert(std::thread::current().id());
-                    rows += batch.unwrap().num_rows();
-                    batches += 1;
-                }
+                let draining = async {
+                    while let Some(batch) = stream.next().await {
+                        polled_on.insert(std::thread::current().id());
+                        rows += batch.unwrap().num_rows();
+                        batches += 1;
+                    }
+                };
+                let ((), jobs) = pgdt_io::internal::counting_jobs(draining).await;
                 assert_eq!(rows, 60, "{arm}");
                 assert!(batches > 4, "{arm}: {batches} batches, too few to cut the scan");
                 let scanned = plan.scanned_on.lock().unwrap();
                 assert!(scanned.len() > batches, "{arm}: {} jobs", scanned.len());
+                // Every job a scan, the job a chunk's events run out in
+                // reading the next, but for its one segment's first read.
+                if blocking {
+                    assert_eq!(jobs, scanned.len() + 1, "{arm}: {jobs} jobs");
+                }
                 let scanned_on: HashSet<_> = scanned.iter().copied().collect();
                 let read_on: HashSet<_> = threads.lock().unwrap().iter().copied().collect();
                 assert_eq!(scanned_on.len(), 1, "{arm}: scanned on {scanned_on:?}");

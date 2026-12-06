@@ -23,10 +23,11 @@
 use std::ops::Range;
 use std::time::Instant;
 
+use bytes::Bytes;
 use pgdt_core::{Error, Result};
 use pgdt_dump::internal::{
-    BlockEndings, ChunkCarry, Drawing, PieceEntry, PieceScan, draw_absorbed, folding, merge,
-    scan_read,
+    Absorbing, BlockEndings, ChunkCarry, Drawing, PieceEntry, PieceScan, draw_absorbed, folding,
+    merge, scan_read,
 };
 use pgdt_dump::{CopyEnd, ScanOptions, ScannedLine};
 use pgdt_io::{
@@ -617,41 +618,65 @@ async fn scan_partition(
     // One thread for the piece's life, which reads each chunk and scans it,
     // the draw between them awaited here (`docs/design/decisions.md`, "D281").
     let thread = ReaderThread::new(source, "a `COPY` piece's reader");
+    // The chunk the last scan's job read, where it read one.
+    let mut next: Option<Result<(Bytes, Absorbing)>> = None;
     while at < size {
         let end = (at + want).min(size);
         let len = usize::try_from(end - at).unwrap_or(usize::MAX);
         let eof = end >= size;
         // The read, the line it ends or grows held to the bound before
         // anything is drawn for it, as the serial loop holds it, and what the
-        // draw will charge, one job: the carry and the recorder go with it.
-        let (mut bytes, absorbing, held, folds) = thread
-            .read_then(at, len, move |bytes| {
-                if carry.passes_bound(&bytes, bound) {
-                    let offset = at - carry.carried() as u64;
-                    return Err(Error::LineTooLong { offset, table: None, bound });
-                }
-                let absorbing = carry.absorbing(at, &bytes, eof, folding(&mut recorder).as_deref());
-                Ok((bytes, absorbing, carry, recorder))
-            })
-            .await??;
-        (carry, recorder) = (held, folds);
+        // draw will charge, one job: the carry and the recorder go with it —
+        // made already by the job that scanned the chunk before, where it
+        // could read there.
+        let (mut bytes, absorbing) = match next.take() {
+            Some(read) => read?,
+            None => {
+                let (read, held, folds) = thread
+                    .read_then(at, len, move |bytes| {
+                        let read = took_piece(&mut carry, &mut recorder, bytes, at, eof, bound);
+                        (read, carry, recorder)
+                    })
+                    .await?;
+                (carry, recorder) = (held, folds);
+                read?
+            }
+        };
         // Drawn here, which can wait: what it drops is read again on the
         // piece's thread, and the scan absorbs it.
         let drawing = Drawing::held(&mut holder).parking();
         // A `COPY` block's rows: no run's row excess to draw.
         draw_absorbed(&mut carry, drawing, &thread, at, &mut bytes, absorbing, None).await?;
         // The recorder and the carry go to the piece's thread with the bytes
-        // and come back with the scan, one read of the piece at a time.
-        let (scanned, returned, carried) = thread
-            .run(move || {
-                #[cfg(feature = "introspect")]
-                let _scanning =
-                    pgdt_core::internal::scanning(&bytes, pgdt_core::internal::Reader::Rows, at);
-                let scanned = scan_read(&mut carry, &bytes, at, eof, entry, limit, &mut recorder);
-                (scanned, recorder, carry)
+        // and come back with the scan, one read of the piece at a time, the
+        // scan reading the next chunk where the piece goes on: a chunk's scan
+        // to its end and the next one's read one job.
+        let next_at = end;
+        let next_end = (next_at + (chunk as u64).max(1)).min(size);
+        let (scanned, returned, carried, read) = thread
+            .run_reading(move |read| {
+                let scanned = {
+                    #[cfg(feature = "introspect")]
+                    let _scanning = pgdt_core::internal::scanning(
+                        &bytes,
+                        pgdt_core::internal::Reader::Rows,
+                        at,
+                    );
+                    scan_read(&mut carry, &bytes, at, eof, entry, limit, &mut recorder)
+                };
+                drop(bytes);
+                let goes_on = scanned.as_ref().is_ok_and(|scanned| !scanned.done) && !eof;
+                let next = read.filter(|_| goes_on).map(|read| {
+                    let len = usize::try_from(next_end - next_at).unwrap_or(usize::MAX);
+                    read.read_range(next_at, len).and_then(|bytes| {
+                        let eof = next_end >= size;
+                        took_piece(&mut carry, &mut recorder, bytes, next_at, eof, bound)
+                    })
+                });
+                (scanned, recorder, carry, next)
             })
             .await?;
-        (recorder, carry) = (returned, carried);
+        (recorder, carry, next) = (returned, carried, read);
         let scanned = scanned?;
         out.extend(scanned.scans);
         // Finished when it has read the line ending at or past its limit,
@@ -665,6 +690,26 @@ async fn scan_partition(
         want = (chunk as u64).max(1);
     }
     Ok((out, recorder))
+}
+
+/// **What a `COPY` piece does with `bytes`, its read at `at`, where it was
+/// read**: the line they end or grow held to `bound` before anything is
+/// drawn for it, as the serial loop holds it, and what the draw will charge,
+/// the read ending the file where `eof`.
+fn took_piece(
+    carry: &mut ChunkCarry,
+    recorder: &mut Recorder<dyn RowObserver>,
+    bytes: Bytes,
+    at: u64,
+    eof: bool,
+    bound: usize,
+) -> Result<(Bytes, Absorbing)> {
+    if carry.passes_bound(&bytes, bound) {
+        let offset = at - carry.carried() as u64;
+        return Err(Error::LineTooLong { offset, table: None, bound });
+    }
+    let absorbing = carry.absorbing(at, &bytes, eof, folding(recorder).as_deref());
+    Ok((bytes, absorbing))
 }
 
 pub(crate) mod run;

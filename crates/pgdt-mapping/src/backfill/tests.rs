@@ -402,11 +402,14 @@ fn block_and_run() -> String {
 /// block's serial read, the one its back-fill takes where the split
 /// declines, and an `INSERT` run's, each read in many chunks, every
 /// synchronous read and every field its census tests on one thread that is
-/// not the runtime's. A source declining the synchronous read is read on the
-/// runtime, and scanned on one thread all the same.
+/// not the runtime's, a chunk one job, its scan reading the next. A source
+/// declining the synchronous read is read on the runtime, and scanned on one
+/// thread all the same.
 #[tokio::test(flavor = "current_thread")]
 async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
-    use crate::interior::tests::{Recording, ScannedOn, idle_blocking_threads, scheduled};
+    use crate::interior::tests::{
+        Recording, ScannedOn, idle_blocking_threads, one_job_a_chunk, scheduled,
+    };
     use crate::open::Opener;
     use pgdt_model::internal::{FieldCount, Kept};
 
@@ -464,10 +467,13 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
         let counter: Arc<dyn FieldCount> = Arc::clone(&on_copy) as Arc<dyn FieldCount>;
         let recorder = Recorder::new(copy.address.data_offset, copy.address.line)
             .with_census(copy.header.columns.len(), counter);
-        let (end, _) = record_rows(&ctx, copy, recorder, true).await.unwrap().expect("not stopped");
+        let rows = record_rows(&ctx, copy, recorder, true);
+        let (rows, jobs) = pgdt_io::internal::counting_jobs(rows).await;
+        let (end, _) = rows.unwrap().expect("not stopped");
         assert_eq!(end.row_count, copy.record.row_count, "{arm}");
         let chunks = recording.reads.lock().unwrap().drain(..).count();
         assert!(chunks > 4, "{arm}: {chunks} reads of the block, too few to rotate");
+        one_job_a_chunk(blocking, jobs, chunks, &format!("{arm}: the block"));
         threads_of(&on_copy, "the block");
 
         let on_run = scanned();
@@ -483,10 +489,13 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
         .within(None, None);
         let rereading = run::Rereading::new(&ctx, run, opening, declared.clone(), None);
         let moved = || panic!("{arm}: the run reads as recorded");
-        let record = run::read_run(&ctx, rereading, moved).await.unwrap().expect("not stopped");
+        let reread = run::read_run(&ctx, rereading, moved);
+        let (reread, jobs) = pgdt_io::internal::counting_jobs(reread).await;
+        let record = reread.unwrap().expect("not stopped");
         assert_eq!(record.row_count, run.record.row_count, "{arm}");
         let chunks = recording.reads.lock().unwrap().drain(..).count();
         assert!(chunks > 4, "{arm}: {chunks} reads of the run, too few to rotate");
+        one_job_a_chunk(blocking, jobs, chunks, &format!("{arm}: the run"));
         threads_of(&on_run, "the run");
     }
 }

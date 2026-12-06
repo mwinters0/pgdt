@@ -62,9 +62,10 @@ pub(super) async fn reread_run(
 }
 
 /// **The run `rereading` holds read again, on a thread of its own**
-/// (`docs/design/decisions.md`, "D281"): each chunk a read job there, its
-/// draw awaited here, then a job scanning its events, `rereading` carried to
-/// the thread with each and back. Answers as [`reread_run`] does.
+/// (`docs/design/decisions.md`, "D281"): each chunk one job there, scanning
+/// its events and reading the next, its draw awaited here between them,
+/// `rereading` carried to the thread with each and back. Answers as
+/// [`reread_run`] does.
 pub(super) async fn read_run(
     ctx: &ReadContext<'_>,
     mut rereading: Box<Rereading>,
@@ -95,8 +96,11 @@ pub(super) async fn read_run(
             Err(e) => return Err(e),
         }
         let (scanned, outcome) = thread
-            .run(move || {
+            .run_reading(move |next| {
                 let outcome = rereading.scan(bytes);
+                if matches!(outcome, Ok(Scanned::Out)) && !rereading.chunked.at_end() {
+                    ChunkedScanner::read_here(&mut rereading, next, true);
+                }
                 (rereading, outcome)
             })
             .await?;

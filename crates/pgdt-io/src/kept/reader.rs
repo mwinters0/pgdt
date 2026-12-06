@@ -48,6 +48,19 @@ impl<'a> ReaderThread<'a> {
         self.kept.run(work).await
     }
 
+    /// **`work`'s answer, run as [`run`](Self::run) runs it, handed the
+    /// source's read on the kept thread** — `None` where the source declines
+    /// it: so a job whose chunk's events run out reads the next chunk before
+    /// it answers, the two one synchronous stretch and one job
+    /// (`docs/design/decisions.md`, "D281").
+    pub async fn run_reading<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(Option<&dyn BlockingRead>) -> T + Send + 'static,
+    ) -> Result<T> {
+        let read = self.read.clone();
+        self.kept.run(move || work(read.as_deref())).await
+    }
+
     /// **`then` of the `len` bytes at `offset`, both run on the kept thread**
     /// where the source gives a read there, and `then` alone where it
     /// declines, its bytes read on the runtime first: a reader's read and

@@ -92,6 +92,9 @@ impl Kept {
         let (answer, answered) = tokio::sync::oneshot::channel();
         #[cfg(feature = "test-support")]
         let flight = InFlight::start();
+        #[cfg(feature = "test-support")]
+        let _ =
+            COUNTED.try_with(|counted| counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
         self.send(Box::new(move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
             let _ = answer.send(outcome);
@@ -167,6 +170,24 @@ static IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsiz
 #[cfg(feature = "test-support")]
 pub fn jobs_in_flight() -> usize {
     IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    /// The jobs sent to any kept thread from the task [`counting_jobs`]
+    /// scopes.
+    static COUNTED: Arc<std::sync::atomic::AtomicUsize>;
+}
+
+/// **`future`'s output, and how many jobs it sent to kept threads** while
+/// polled in this task — a task it spawns is not counted: what a test pins
+/// a reader's jobs a chunk by (`docs/design/decisions.md`, "D281"). A test's
+/// seam, never an embedder's.
+#[cfg(feature = "test-support")]
+pub async fn counting_jobs<F: std::future::Future>(future: F) -> (F::Output, usize) {
+    let counted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let output = COUNTED.scope(Arc::clone(&counted), future).await;
+    (output, counted.load(std::sync::atomic::Ordering::SeqCst))
 }
 
 /// One job counted in [`IN_FLIGHT`] from its sending until its answer is

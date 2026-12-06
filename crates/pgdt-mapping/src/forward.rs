@@ -229,10 +229,11 @@ async fn interrupted(ctx: &PassContext<'_>, index: &DumpIndex) -> Result<MapStop
 /// `scan_run`).
 ///
 /// **This loop reads and scans each chunk on a thread it keeps**
-/// (`docs/design/decisions.md`, "D281"): the read and what the draw will
-/// charge one job, the scan up to the next event it awaits on another, and
-/// the draw, a block's offer to the interior and its save awaited here
-/// between them, its scan's state carried to the thread and back (`Serial`).
+/// (`docs/design/decisions.md`, "D281"): the scan up to the next event it
+/// awaits one job, and the read and what the draw will charge of the next
+/// chunk the same job where its events ran out, the draw, a block's offer to
+/// the interior and its save awaited here between them, its scan's state
+/// carried to the thread and back (`Serial`).
 /// The pieces of a run the leader reads alone are jobs on it too.
 pub async fn map_forward(
     ctx: &PassContext<'_>,
@@ -361,8 +362,11 @@ pub(crate) async fn forward(
         loop {
             let bytes = fed.take();
             let (scanned, stop) = thread
-                .run(move || {
+                .run_reading(move |next| {
                     let stop = serial.scan(bytes);
+                    if matches!(stop, Ok(Stop::Out)) && !serial.chunked.at_end() {
+                        ChunkedScanner::read_here(&mut serial, next, true);
+                    }
                     (serial, stop)
                 })
                 .await?;

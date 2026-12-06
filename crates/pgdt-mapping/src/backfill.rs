@@ -489,9 +489,9 @@ pub async fn reread_rows(
 /// (`docs/design/decisions.md`, "D138") — and answer the `CopyEnd` the
 /// scanner met and `recorder` back — `None` where `ctx`'s token fired first,
 /// read once per chunk as [`map_forward`](crate::forward::map_forward) reads
-/// it. **Each chunk is read and scanned on the thread the re-read keeps**, a
-/// job each, its draw awaited here between them (`docs/design/decisions.md`,
-/// "D281").
+/// it. **Each chunk is read and scanned on the thread the re-read keeps**,
+/// one job a chunk, its scan reading the next, its draw awaited here between
+/// them (`docs/design/decisions.md`, "D281").
 async fn record_rows(
     ctx: &ReadContext<'_>,
     block: &Block,
@@ -534,8 +534,11 @@ async fn record_rows(
             Err(e) => return Err(in_copy(e)),
         }
         let (scanned, end) = thread
-            .run(move || {
+            .run_reading(move |next| {
                 let end = rows.scan(bytes);
+                if matches!(end, Ok(None)) && !rows.chunked.at_end() {
+                    ChunkedScanner::read_here(&mut rows, next, true);
+                }
                 (rows, end)
             })
             .await?;

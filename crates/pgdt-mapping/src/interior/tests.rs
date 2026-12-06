@@ -1319,6 +1319,18 @@ impl FieldCount for ScannedOn {
     }
 }
 
+/// **`jobs` sent to a reader's kept thread over its `reads`, as one job a
+/// chunk sends them** (`docs/design/decisions.md`, "D281"): a chunk's scan
+/// reading the next where its source reads on that thread (`blocking`), and
+/// the first read's; and a source declining its read reading each on the
+/// runtime and measuring it in a job of its own, beside its scan's.
+pub(crate) fn one_job_a_chunk(blocking: bool, jobs: usize, reads: usize, arm: &str) {
+    match blocking {
+        true => assert_eq!(jobs, reads + 1, "{arm}: {jobs} jobs over {reads} reads"),
+        false => assert_eq!(jobs, 2 * reads, "{arm}: {jobs} jobs over {reads} reads"),
+    }
+}
+
 /// Leave `threads` of the runtime's blocking threads idle, each having run a
 /// job, so a job the pool is handed goes to whichever its condvar wakes.
 pub(crate) async fn idle_blocking_threads(threads: usize) {
@@ -1341,7 +1353,7 @@ pub(crate) async fn idle_blocking_threads(threads: usize) {
 /// `spawn_blocking` a read and one a scan rotate over them
 /// (`docs/design/decisions.md`, "D281"): every synchronous read of a block
 /// read in many chunks, and every field its scan censuses, on one thread
-/// that is not the runtime's. A source declining the synchronous read is read
+/// that is not the runtime's, a chunk one job ([`one_job_a_chunk`]). A source declining the synchronous read is read
 /// on the runtime, and scanned on one thread all the same.
 #[tokio::test(flavor = "current_thread")]
 async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
@@ -1367,20 +1379,24 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
         let columns = block.columns.expect("a block with a column");
         let counter: Arc<dyn FieldCount> = Arc::clone(&scanned) as Arc<dyn FieldCount>;
         let whole = Recorder::new(block.data_offset, FileLine::FIRST).with_census(columns, counter);
-        let (scans, _) = scan_partition(
-            &reads(&source, &options, &Ledger::unlimited(), &CancellationToken::new(), size),
+        let (ledger, cancel) = (Ledger::unlimited(), CancellationToken::new());
+        let ctx = reads(&source, &options, &ledger, &cancel, size);
+        let range = block.data_offset..block.end_offset;
+        let piece = scan_partition(
+            &ctx,
             PartitionRead::Chunked,
             PieceEntry::RowStart,
-            block.data_offset..block.end_offset,
+            range,
             size,
             whole.piece(),
-        )
-        .await
-        .unwrap();
+        );
+        let (scanned_piece, jobs) = pgdt_io::internal::counting_jobs(piece).await;
+        let (scans, _) = scanned_piece.unwrap();
         let arm = if source.blocking { "kept" } else { "declined" };
         assert!(merge(&scans).is_some(), "{arm}: the piece reads to the terminator");
         let chunks = source.reads.lock().unwrap().len();
         assert!(chunks > 4, "{arm}: {chunks} reads, too few to rotate");
+        one_job_a_chunk(source.blocking, jobs, chunks, arm);
         let scanned_on: std::collections::HashSet<_> =
             scanned.threads.lock().unwrap().iter().copied().collect();
         let read_on: std::collections::HashSet<_> =
@@ -1449,7 +1465,7 @@ fn opened_run(
 /// piece does ([`a_piece_reads_and_scans_every_chunk_on_one_thread`];
 /// `docs/design/decisions.md`, "D281"): every synchronous read of a run read
 /// in many chunks, and every field its census tests, on one thread that is
-/// not the runtime's. A source declining the synchronous read is read on the
+/// not the runtime's, a chunk one job ([`one_job_a_chunk`]). A source declining the synchronous read is read on the
 /// runtime, and scanned on one thread all the same.
 #[tokio::test(flavor = "current_thread")]
 async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
@@ -1485,10 +1501,13 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
         );
         let recorder = run.piece(start.line).expect("an opened run");
         let thread = ReaderThread::new(&source, "a test's run piece");
-        let (end, _) = run::record_piece(&ctx, &thread, piece, recorder).await.unwrap();
+        let recording = run::record_piece(&ctx, &thread, piece, recorder);
+        let (recorded, jobs) = pgdt_io::internal::counting_jobs(recording).await;
+        let (end, _) = recorded.unwrap();
         let arm = if source.blocking { "kept" } else { "declined" };
         assert!(end.end.is_some(), "{arm}: the piece reads to its run's end");
         let chunks = source.reads.lock().unwrap().len();
+        one_job_a_chunk(source.blocking, jobs, chunks, arm);
         let scanned_on: std::collections::HashSet<_> =
             scanned.threads.lock().unwrap().iter().copied().collect();
         let read_on: std::collections::HashSet<_> =
@@ -1502,6 +1521,29 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
             }
             false => assert!(read_on.is_empty(), "declined: no synchronous read"),
         }
+
+        // The same piece read alone by the leader, recorded as the run's
+        // serial read records it, a chunk one job alike.
+        let counter: Arc<dyn FieldCount> = Arc::clone(&scanned) as Arc<dyn FieldCount>;
+        let (start, entry, run) = opened_run(&path, size, Arc::clone(&counter));
+        let opening: crate::open::Opening =
+            Arc::new(move |header: &BlockHeader, (offset, line)| crate::open::OpenBlock {
+                recorder: Recorder::new(offset, line)
+                    .with_census(header.columns.len(), Arc::clone(&counter)),
+                streams: true,
+                offers_interior: true,
+            });
+        let mut fold = pgdt_dump::internal::RunFold::default();
+        fold.enter(start.line);
+        let alone = run::Alone { run, fold, opening };
+        source.reads.lock().unwrap().clear();
+        let at = (start.offset, start.line);
+        let reading = run::read_alone(&ctx, &thread, alone, (&entry, at), u64::MAX);
+        let (read, jobs) = pgdt_io::internal::counting_jobs(reading).await;
+        let (end, _) = read.unwrap();
+        assert!(end.end.is_some(), "{arm}: the piece read alone reads to its run's end");
+        let chunks = source.reads.lock().unwrap().len();
+        one_job_a_chunk(source.blocking, jobs, chunks, &format!("{arm}: read alone"));
     }
 }
 

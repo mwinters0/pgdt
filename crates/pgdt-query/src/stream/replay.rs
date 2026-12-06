@@ -27,7 +27,7 @@ use pgdt_core::{Error, Holding, Result};
 use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop};
 use pgdt_dump::{ChunkedScanner, Event, Row, RunRow, RunTuple, Scanner};
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{Admission, ByteRangeSource, Holder, Ledger};
+use pgdt_io::{Admission, BlockingRead, ByteRangeSource, Holder, Ledger};
 use pgdt_mapping::internal::open_run;
 use pgdt_model::{BlockId, Construct, FileLine, RowSyntax, StandardStrings};
 
@@ -157,8 +157,7 @@ pub(super) fn replay<'a>(
         };
         // This sub-stream's draws, for one line at a time, each charged its
         // bytes and the query's decode beside them, and a run's rows
-        // (`pgdt_dump::internal::held_charge`).
-        let mut holder = ledger.holder();
+        // (`pgdt_dump::internal::held_charge`), its holder in `Replaying`.
         let factor = plan.factor();
         let charge = move |held: u64| charged(factor, held);
 
@@ -188,6 +187,7 @@ pub(super) fn replay<'a>(
             dynamic,
             active,
             reading: None,
+            holder: ledger.holder(),
         });
 
         // A segment a dynamic filter cut short is followed by the rest of it
@@ -302,55 +302,33 @@ pub(super) fn replay<'a>(
             #[cfg(feature = "introspect")]
             state.reading.as_mut().expect(READING).chunked.place(pgdt_core::internal::Reader::Replay);
 
+            // What precedes the segment's first read; each later one is
+            // settled by the job whose chunk's events ran out, which reads
+            // it there (`Replaying::after_chunk`).
+            let mut next = state.before_read();
             loop {
-                // The state is read again at each chunk taken, where it has
-                // moved, and a group it now rules out ends the segment before
-                // the chunk is read (`docs/design/decisions.md`, "D93") — but
-                // inside a statement holding a refused field, which is read
-                // to its close.
-                let Replaying { dynamic, active, reading, .. } = &mut *state;
-                let reading = reading.as_mut().expect(READING);
-                if let Some(dynamic) = dynamic.as_mut().filter(|_| !draining(active.as_ref())) {
-                    match dynamic.at_chunk(
-                        reading.chunked.scanner().position(),
-                        seg_start,
-                        seg_limit,
-                        semantics,
-                    ) {
-                        Skip::Read => {}
-                        Skip::To(start) => {
-                            reading.rest_from = Some(start);
-                            break;
-                        }
-                        Skip::Rest => break,
-                    }
-                }
-                // A reader asked to park parks holding no read
-                // (`docs/design/decisions.md`, "D162"), and with its batch:
-                // the read chunks its views point into are given up first, and
-                // what the batch keeps of them comes off what the park gives
-                // back ("D163").
-                let kept = match active.as_mut() {
-                    Some(open) if !open.batcher.is_empty() => holder
-                        .stand(reading.chunked.read_pos())
-                        .then(|| open.batcher.own_views(&mut reading.chunks)),
-                    _ => Some(0),
+                let kept = match next {
+                    Next::End => break,
+                    Next::Read(kept) => kept,
                 };
                 // The read, held to the bound and measured for its draw on
-                // the thread, then drawn for here, what a wait drops read
+                // the thread — made already by the job before, where it could
+                // read there — then drawn for here, what a wait drops read
                 // again there.
                 let (read_back, mut bytes, absorbing) = ChunkedScanner::read_on(state, &thread, true)
                     .await
                     .map_err(|e| e.in_copy_of(|| table.clone()))?;
                 state = read_back;
-                let drawing = Drawing::charged(&mut holder, &charge);
+                let Replaying { holder, reading, .. } = &mut *state;
+                let drawing = Drawing::charged(holder, &charge);
                 let drawing = match kept {
                     Some(kept) => drawing.keeping(kept),
                     None => drawing,
                 };
                 let absorbing = absorbing.expect("a read loop drawing measures its draw");
-                let reading = state.reading.as_mut().expect(READING);
                 reading
+                    .as_mut()
+                    .expect(READING)
                     .chunked
                     .draw_on(drawing, &thread, &mut bytes, absorbing)
                     .await
@@ -359,37 +337,38 @@ pub(super) fn replay<'a>(
                 // The chunk scanned on the thread, in as many jobs as it
                 // yields batches: each emitted here, and the draw it held
                 // taken again where its rows are still held
-                // (`docs/design/decisions.md`, "D159", "D191").
-                let mut job = Job::Chunk { bytes, held: holder.held(), absorbed: holder.drawn() };
+                // (`docs/design/decisions.md`, "D159", "D191"). The job its
+                // events run out in settles what follows and reads the next
+                // chunk: one job a chunk ("D281").
+                let (held, absorbed) = (state.holder.held(), state.holder.drawn());
+                let mut job = Job::Chunk { bytes, held, absorbed };
                 loop {
-                    let (scanned, stop) = thread
-                        .run(move || {
+                    let (scanned, stop, after) = thread
+                        .run_reading(move |read| {
                             let stop = state.scan(job);
-                            (state, stop)
+                            let after = matches!(stop, Ok(Scanned::Out))
+                                .then(|| Replaying::after_chunk(&mut state, read));
+                            (state, stop, after)
                         })
                         .await?;
                     state = scanned;
                     match stop? {
-                        Scanned::Out => break,
+                        Scanned::Out => {
+                            next = after.expect("a chunk run out settles what follows");
+                            break;
+                        }
                         Scanned::Emit(flushed, after) => {
-                            yield emits.publish(*flushed, &mut holder);
+                            yield emits.publish(*flushed, &mut state.holder);
                             if let Some(line) = after.hold {
-                                hold_again(&mut holder, line).await?;
+                                hold_again(&mut state.holder, line).await?;
                             }
                             job = Job::Resume(after.then);
                         }
                     }
                 }
-
-                let reading = state.reading.as_ref().expect(READING);
-                if (reading.past_limit && !draining(state.active.as_ref()))
-                    || reading.chunked.at_end()
-                {
-                    break;
-                }
             }
             // Whatever the segment's last line drew is returned with it.
-            holder.release();
+            state.holder.release();
 
             let Replaying { dynamic, reading, .. } = &mut *state;
             let reading = reading.as_mut().expect(READING);
@@ -419,7 +398,7 @@ pub(super) fn replay<'a>(
                     })
                     .await?;
                 state = flushed_out;
-                yield emits.publish(*flushed?, &mut holder);
+                yield emits.publish(*flushed?, &mut state.holder);
             }
             state.active = None;
             state.reading = None;
@@ -444,6 +423,19 @@ struct Replaying {
     dynamic: Option<DynamicRead>,
     active: Option<Active>,
     reading: Option<Reading>,
+    /// This sub-stream's draws, carried with the scan, so the job whose
+    /// chunk's events ran out stands where it reads next before it reads.
+    holder: Holder,
+}
+
+/// **What follows a chunk of a segment**: its end, or a read, kept to park
+/// with the batch's views re-owned where its reader was asked to
+/// (`docs/design/decisions.md`, "D162", "D163").
+enum Next {
+    End,
+    /// What the batch keeps while parked, `None` where its reader was not
+    /// asked to park ([`Drawing::keeping`]).
+    Read(Option<u64>),
 }
 
 /// **One segment as its replay reads it**: its scanner, the chunks its rows'
@@ -573,7 +565,7 @@ impl Replaying {
     fn scan(&mut self, job: Job) -> Result<Scanned> {
         #[cfg(test)]
         self.plan.scanned_on.lock().unwrap().push(std::thread::current().id());
-        let Self { plan, max_rows, split, dynamic, active, reading } = self;
+        let Self { plan, max_rows, split, dynamic, active, reading, holder: _ } = self;
         let plan: &ReplayPlan = plan;
         let max_rows = *max_rows;
         let Reading {
@@ -1063,6 +1055,54 @@ impl Replaying {
         // `RetainedChunks`' rule, not this loop's.
         chunks.release_through(*chunk_end);
         Ok(Scanned::Out)
+    }
+
+    /// **What follows the chunk whose events just ran out**, settled in the
+    /// job they ran out in: the segment's end where its last line is read or
+    /// its block's end reached, and otherwise what precedes the next read
+    /// ([`before_read`](Self::before_read)), that read made here through
+    /// `read`, its source's read on this thread, so a chunk costs the replay
+    /// one job (`docs/design/decisions.md`, "D281").
+    fn after_chunk(state: &mut Box<Self>, read: Option<&dyn BlockingRead>) -> Next {
+        let reading = state.reading.as_ref().expect(READING);
+        if (reading.past_limit && !draining(state.active.as_ref())) || reading.chunked.at_end() {
+            return Next::End;
+        }
+        let next = state.before_read();
+        if matches!(next, Next::Read(_)) {
+            ChunkedScanner::read_here(state, read, true);
+        }
+        next
+    }
+
+    /// **What precedes a segment's next read**: the dynamic filter's state
+    /// read again where it has moved, a group it now rules out ending the
+    /// segment before the chunk is read (`docs/design/decisions.md`, "D93") —
+    /// but inside a statement holding a refused field, which is read to its
+    /// close — and its reader standing where it reads, one asked to park
+    /// parking holding no read and with its batch, the read chunks its views
+    /// point into given up first ("D162", "D163").
+    fn before_read(&mut self) -> Next {
+        let Self { plan, dynamic, active, reading, holder, .. } = self;
+        let reading = reading.as_mut().expect(READING);
+        let (seg_start, seg_limit) = (reading.segment.start, reading.segment.limit);
+        if let Some(dynamic) = dynamic.as_mut().filter(|_| !draining(active.as_ref())) {
+            let at = reading.chunked.scanner().position();
+            match dynamic.at_chunk(at, seg_start, seg_limit, plan.query_options.semantics) {
+                Skip::Read => {}
+                Skip::To(start) => {
+                    reading.rest_from = Some(start);
+                    return Next::End;
+                }
+                Skip::Rest => return Next::End,
+            }
+        }
+        Next::Read(match active.as_mut() {
+            Some(open) if !open.batcher.is_empty() => holder
+                .stand(reading.chunked.read_pos())
+                .then(|| open.batcher.own_views(&mut reading.chunks)),
+            _ => Some(0),
+        })
     }
 
     /// **The batch a segment ends with**, where it stopped at its limit

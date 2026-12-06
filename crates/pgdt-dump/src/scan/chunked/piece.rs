@@ -25,7 +25,7 @@ use super::{
 use crate::scan::{Event, PieceEnd, RunEntry, RunRow, Scanner, Unwritten};
 use pgdt_core::Result;
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{Admission, Extent};
+use pgdt_io::{Admission, BlockingRead, Extent};
 use pgdt_model::FileLine;
 
 /// **A piece of an `INSERT` run read a chunk at a time from a source**: a
@@ -69,6 +69,7 @@ impl ChunkedRunPiece {
             scanner: scanner.held_to(read.line_bound()),
             chunk: Bytes::new(),
             kept: Bytes::new(),
+            next: None,
             end: extent.exact(),
             chunk_size: read.chunk(),
             line_bound: read.line_bound(),
@@ -139,11 +140,12 @@ impl ChunkedRunPiece {
     /// draws — the bytes its exact entry holds read back first, drawn for
     /// before they are read: every read it makes, and what it then does with
     /// the chunk before it draws — the line held to the bound, and what the
-    /// draw will charge — one job there, and the draw alone awaited here, so
-    /// a worker reads, measures and scans a chunk on one thread
-    /// (`docs/design/decisions.md`, "D52", "D281"). The piece goes to the
-    /// thread with the job and comes back with the chunk, its events handed
-    /// out by [`events`](Self::events).
+    /// draw will charge — one job there, or none where the job scanning its
+    /// last chunk read it ([`read_here`](Self::read_here)), and the draw
+    /// alone awaited here, so a worker reads, measures and scans a chunk on
+    /// one thread (`docs/design/decisions.md`, "D52", "D281"). The piece goes
+    /// to the thread with the job and comes back with the chunk, its events
+    /// handed out by [`events`](Self::events).
     pub async fn read_chunk_on(
         mut self: Box<Self>,
         thread: &ReaderThread<'_>,
@@ -156,6 +158,20 @@ impl ChunkedRunPiece {
             piece.chunked.draw_on(drawing, thread, &mut bytes, absorbing).await?;
         }
         Ok((piece, RunChunk(bytes)))
+    }
+
+    /// **`piece`'s next chunk, read in the job its last chunk's events ran
+    /// out in** where it is not yet done, through `read`, its source's read
+    /// there, its loop drawing where `draws`
+    /// ([`ChunkedScanner::read_here`]): the read the next
+    /// [`read_chunk_on`](Self::read_chunk_on) then draws for, so a chunk
+    /// whose events run out costs its reader one job
+    /// (`docs/design/decisions.md`, "D281").
+    pub fn read_here(piece: &mut Box<Self>, read: Option<&dyn BlockingRead>, draws: bool) {
+        debug_assert!(piece.held.is_none(), "read here before its held bytes are read back");
+        if !piece.done {
+            ChunkedScanner::read_here(piece, read, draws);
+        }
     }
 
     /// **Read back the bytes its exact entry holds**, drawn for through

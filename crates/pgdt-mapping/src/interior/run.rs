@@ -259,9 +259,10 @@ async fn read_asked(
 }
 
 /// **Read `piece` to its end into `recorder`**, a chunk at a time, each read
-/// and scanned and recorded on `thread`, the piece's own, drawing on the
-/// run's ledger here between them (`docs/design/decisions.md`, "D52",
-/// "D281"): what it answers and what it recorded.
+/// and scanned and recorded on `thread`, the piece's own, one job a chunk,
+/// its scan reading the next, drawing on the run's ledger here between them
+/// (`docs/design/decisions.md`, "D52", "D281"): what it answers and what it
+/// recorded.
 pub(super) async fn record_piece(
     ctx: &ReadContext<'_>,
     thread: &ReaderThread<'_>,
@@ -276,8 +277,11 @@ pub(super) async fn record_piece(
         // The piece and its recorder go to its thread with the chunk and
         // come back with its scan.
         let (returned, kept, scanned) = thread
-            .run(move || {
+            .run_reading(move |next| {
                 let scanned = record_chunk(&mut read, chunk, &mut recorder);
+                if scanned.is_ok() {
+                    ChunkedRunPiece::read_here(&mut read, next, true);
+                }
                 (read, recorder, scanned)
             })
             .await?;
@@ -312,13 +316,13 @@ fn record_chunk(
 
 /// **The piece entered exactly at `entry`, at `at`, read by the leader
 /// alone to the first cut line at or past `limit`**, each chunk read and
-/// scanned on `thread`, the serial loop's, its draw awaited here between
-/// them (`docs/design/decisions.md`, "D281"), its tuples and statement ends
+/// scanned on `thread`, the serial loop's, one job a chunk, its draw awaited
+/// here between them (`docs/design/decisions.md`, "D281"), its tuples and statement ends
 /// folded and recorded as the run's serial read records them — its recorder
 /// opened at its first tuple written, which says whether its rows are
 /// written from there ("D193") — `read`'s fold entered on its line: what it
 /// answers, and `read` back.
-async fn read_alone(
+pub(super) async fn read_alone(
     ctx: &ReadContext<'_>,
     thread: &ReaderThread<'_>,
     read: Alone,
@@ -334,8 +338,11 @@ async fn read_alone(
         // The piece and what records it go to the thread with the chunk and
         // come back with its scan.
         let (returned, kept, scanned) = thread
-            .run(move || {
+            .run_reading(move |next| {
                 let scanned = read.chunk(&mut chunked, chunk);
+                if scanned.is_ok() {
+                    ChunkedRunPiece::read_here(&mut chunked, next, true);
+                }
                 (chunked, read, scanned)
             })
             .await?;
@@ -348,10 +355,10 @@ async fn read_alone(
 /// **What the leader's piece read alone records into**, carried to its
 /// thread and back with each chunk: the run's recorder, the fold of its
 /// pieces' answers, and what opens its block.
-struct Alone {
-    run: OpenRun,
-    fold: RunFold,
-    opening: Opening,
+pub(super) struct Alone {
+    pub(super) run: OpenRun,
+    pub(super) fold: RunFold,
+    pub(super) opening: Opening,
 }
 
 impl Alone {

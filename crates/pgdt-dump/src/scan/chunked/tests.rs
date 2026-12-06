@@ -484,7 +484,8 @@ impl ByteRangeSource for Recording {
 /// its life**, however many of the runtime's blocking threads idle, as every
 /// reader does (`docs/design/decisions.md`, "D281"): every synchronous read
 /// of a preamble read in many chunks, and every event its caller is handed,
-/// on one thread that is not the runtime's. A source declining the
+/// on one thread that is not the runtime's, a chunk one job, its scan
+/// reading the next. A source declining the
 /// synchronous read is read on the runtime, and scanned on one thread all
 /// the same.
 #[tokio::test(flavor = "current_thread")]
@@ -515,16 +516,21 @@ async fn the_preamble_scan_reads_and_scans_every_chunk_on_one_thread() {
         let inner = pgdt_io::LocalFileSource::open(&path).unwrap();
         let source = Recording { inner, threads: Arc::clone(&threads), blocking };
         let options = ScanOptions { read: options(8), ..ScanOptions::default() };
-        let (scanned, on) = scan(&source, &options, Vec::new(), |on, event| {
+        let scanning = scan(&source, &options, Vec::new(), |on, event| {
             on.push(std::thread::current().id());
             match event {
                 Event::CopyStart(_) => ControlFlow::Break(()),
                 _ => ControlFlow::Continue(()),
             }
-        })
-        .await
-        .unwrap();
+        });
+        let (scanned, jobs) = pgdt_io::internal::counting_jobs(scanning).await;
+        let (scanned, on) = scanned.unwrap();
         let arm = if blocking { "kept" } else { "declined" };
+        // One job a chunk, its scan reading the next, and the first read's.
+        if blocking {
+            let reads = threads.lock().unwrap().len();
+            assert_eq!(jobs, reads + 1, "kept: {jobs} jobs over {reads} reads");
+        }
         assert_eq!(scanned.reached, None, "{arm}: the scan stops at the block");
         assert!(on.len() > 4, "{arm}: {} events, too few to rotate", on.len());
         let scanned_on: std::collections::HashSet<_> = on.into_iter().collect();

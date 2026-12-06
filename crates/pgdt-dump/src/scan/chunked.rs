@@ -26,8 +26,8 @@ use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
 use pgdt_core::{Error, Holding, LINE_BOUND, Result};
 use pgdt_io::{
-    Admission, ByteRangeSource, Extent, Holder, Parallelism, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
-    WaitPolicy,
+    Admission, BlockingRead, ByteRangeSource, Extent, Holder, Parallelism,
+    SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
     internal::{ReaderThread, memory_budget_display},
 };
 use pgdt_model::{FileLine, StandardStrings};
@@ -1105,7 +1105,8 @@ impl<'a> Passes<'a> {
 /// **A loop reads on a thread of its own** ([`read_on`](Self::read_on)),
 /// draws on the runtime ([`draw_on`](Self::draw_on)), and feeds the chunk
 /// on its thread ([`feed`](Self::feed)), draining its events
-/// ([`ChunkEvents::next_event`]) in as many jobs as it awaits between
+/// ([`ChunkEvents::next_event`]) in as many jobs as it awaits between, the
+/// job they run out in reading the next chunk ([`read_here`](Self::read_here))
 /// (`docs/design/decisions.md`, "D281"); there is no read on the runtime.
 /// What it does between two chunks — polling a cancellation, consulting a
 /// dynamic filter — is its own. Once a chunk's events run out it asks
@@ -1130,6 +1131,10 @@ pub struct ChunkedScanner {
     /// Where the next chunk is read from: `kept`'s first byte, where it
     /// holds any.
     read_pos: u64,
+    /// The next chunk, read and measured by the job its last chunk's events
+    /// ran out in ([`read_here`](Self::read_here)), or that read's failure:
+    /// what [`read_on`](Self::read_on) hands back in place of a job.
+    next: Option<Result<(Bytes, Option<Absorbing>)>>,
     /// Where the scan ends — `None` until a short read finds it.
     end: Option<u64>,
     chunk_size: usize,
@@ -1189,6 +1194,7 @@ impl ChunkedScanner {
                 .chunked(read.chunk()),
             chunk: Bytes::new(),
             kept: Bytes::new(),
+            next: None,
             end,
             chunk_size: read.chunk(),
             line_bound: read.line_bound(),
@@ -1223,17 +1229,21 @@ impl ChunkedScanner {
     /// (`docs/design/decisions.md`, "D281"). A read's error is returned as
     /// the source gave it. Not yet drawn for ([`draw_on`](Self::draw_on))
     /// nor fed ([`feed`](Self::feed)).
+    ///
+    /// **A chunk the job before read already is handed back with no job of
+    /// its own** ([`read_here`](Self::read_here)), its failure as it failed.
     pub async fn read_on<R: ReadsChunks>(
         mut reader: R,
         thread: &ReaderThread<'_>,
         draws: bool,
     ) -> Result<(R, Bytes, Option<Absorbing>)> {
+        if let Some(next) = reader.chunked().0.next.take() {
+            let (bytes, absorbing) = next?;
+            debug_assert_eq!(absorbing.is_some(), draws, "read where it ran out as it reads here");
+            return Ok((reader, bytes, absorbing));
+        }
         let took = move |mut reader: R, bytes: Bytes, at_most: bool| {
-            let (chunked, fold) = reader.chunked();
-            let eof = chunked.took(&bytes, at_most, draws)?;
-            let fold = fold.as_deref();
-            let absorbing =
-                draws.then(|| chunked.carry.absorbing(chunked.read_pos, &bytes, eof, fold));
+            let absorbing = took_read(&mut reader, &bytes, at_most, draws)?;
             Ok::<_, Error>((reader, bytes, absorbing))
         };
         match reader.chunked().0.next_read() {
@@ -1245,6 +1255,32 @@ impl ChunkedScanner {
                 thread.read_at_most_then(at, len, move |bytes| took(reader, bytes, true)).await?
             }
         }
+    }
+
+    /// **`reader`'s next chunk, read in the job its last chunk's events ran
+    /// out in**, through `read`, its source's read on that thread
+    /// ([`ReaderThread::run_reading`]), and done with there as
+    /// [`read_on`](Self::read_on) does with it, held for the next `read_on`
+    /// to hand back: a chunk's scan to its end and the next chunk's read and
+    /// measure are one synchronous stretch, so one job, and a chunk whose
+    /// events run out costs its reader one (`docs/design/decisions.md`,
+    /// "D281"). Nothing is read where the next chunk is the source's and
+    /// `read` is `None`, a source declining its read there: `read_on` reads
+    /// it on the runtime. Called only by a loop that reads again, never ahead
+    /// of a chunk whose events are still to run out — the read before is let
+    /// go first, as `read_on` lets it go ("D5").
+    pub fn read_here<R: ReadsChunks>(reader: &mut R, read: Option<&dyn BlockingRead>, draws: bool) {
+        let chunked = reader.chunked().0;
+        debug_assert!(chunked.pass.is_none(), "a chunk read before its last one's events ran out");
+        debug_assert!(chunked.next.is_none(), "a chunk read here twice");
+        let (bytes, at_most) = match (chunked.next_read(), read) {
+            (NextRead::Kept(bytes), _) => (Ok(bytes), false),
+            (NextRead::Exact { at, len }, Some(read)) => (read.read_range(at, len), false),
+            (NextRead::AtMost { at, len }, Some(read)) => (read.read_at_most(at, len), true),
+            (NextRead::Exact { .. } | NextRead::AtMost { .. }, None) => return,
+        };
+        let next = bytes.and_then(|bytes| Ok((took_read(reader, &bytes, at_most, draws)?, bytes)));
+        reader.chunked().0.next = Some(next.map(|(absorbing, bytes)| (bytes, absorbing)));
     }
 
     /// **Draw through `drawing` what its carry will hold past `bytes`**, its
@@ -1428,6 +1464,7 @@ impl ChunkedScanner {
             .chunked(self.chunk_size);
         self.carry = ChunkCarry::new(self.chunk_size).standing(&self.scanner);
         self.kept = Bytes::new();
+        self.next = None;
         self.read_pos = at;
         self.pass = None;
         #[cfg(feature = "introspect")]
@@ -1450,6 +1487,22 @@ impl ChunkedScanner {
     pub(super) fn carried(&self) -> usize {
         self.carry.carried()
     }
+}
+
+/// **What `reader` does with `bytes`, its next read, where it was read**
+/// ([`ChunkedScanner::took`]), and, where its loop `draws`, what its draw
+/// will charge, a streamed row's fold beside it: [`ChunkedScanner::read_on`]'s
+/// and [`ChunkedScanner::read_here`]'s, one body.
+fn took_read<R: ReadsChunks>(
+    reader: &mut R,
+    bytes: &Bytes,
+    at_most: bool,
+    draws: bool,
+) -> Result<Option<Absorbing>> {
+    let (chunked, fold) = reader.chunked();
+    let eof = chunked.took(bytes, at_most, draws)?;
+    let fold = fold.as_deref();
+    Ok(draws.then(|| chunked.carry.absorbing(chunked.read_pos, bytes, eof, fold)))
 }
 
 /// **What a reader reading on a thread of its own sends there with each
@@ -1845,9 +1898,10 @@ pub struct Scanned {
 /// stops it from outside: it polls no cancellation
 /// (`docs/design/decisions.md`, "D26").
 ///
-/// **Each chunk is read and scanned on the thread the scan keeps**, a job
-/// each, so `on_event` runs there, `state` going with it and coming back —
-/// which is why both are owned (`docs/design/decisions.md`, "D281").
+/// **Each chunk is read and scanned on the thread the scan keeps**, one job
+/// a chunk, its scan reading the next, so `on_event` runs there, `state`
+/// going with it and coming back — which is why both are owned
+/// (`docs/design/decisions.md`, "D281").
 pub async fn scan<S, F>(
     source: &dyn ByteRangeSource,
     options: &ScanOptions,
@@ -1881,9 +1935,12 @@ where
     loop {
         let (read, bytes, _) = ChunkedScanner::read_on(scanning, &thread, false).await?;
         let (scanned, stopped) = thread
-            .run(move || {
+            .run_reading(move |next| {
                 let mut read = read;
                 let stopped = read.scan(bytes);
+                if matches!(stopped, Ok(None)) && !read.chunked.at_end() {
+                    ChunkedScanner::read_here(&mut read, next, false);
+                }
                 (read, stopped)
             })
             .await?;

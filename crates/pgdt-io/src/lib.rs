@@ -52,6 +52,10 @@ pub mod internal {
     /// A reader's own thread, which a reader in a crate above reads and
     /// scans its chunks on (`docs/design/decisions.md`, "D281").
     pub use crate::kept::ReaderThread;
+    /// A future's output and the jobs it sent to kept threads: what a test
+    /// pins a reader's jobs a chunk by.
+    #[cfg(feature = "test-support")]
+    pub use crate::kept::counting_jobs;
     /// How many jobs sent to a kept thread have not yet answered: what a
     /// test polling a reader by hand waits out.
     #[cfg(feature = "test-support")]

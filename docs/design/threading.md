@@ -65,23 +65,25 @@ shapes that takes:
 
 - **A mapping pass's piece on a worker**, a `COPY` block's or an `INSERT`
   run's: the read, the measure of what its draw will charge and the scan on
-  the thread the piece keeps, the draw's waits alone on the runtime thread,
-  and what a wait dropped read again on the kept thread
+  the thread the piece keeps, one job a chunk, the scan reading the next
+  chunk where its events run out; the draw's waits alone on the runtime
+  thread, and what a wait dropped read again on the kept thread
   ([`decisions.md`](decisions.md), "D281"); a run piece's cut-line search
   reads there too, its match on the runtime thread. A source declining the
   synchronous read is read on the runtime thread, and the rest kept.
 - **The serial loop** takes the same shape, its scan cut into jobs where it
   awaits: a block's or a run's offer to the interior split, a block's close
   and its save, each on the runtime thread between them, the events left of
-  the chunk taken up again in the next job. The pieces of a run its leader
+  the chunk taken up again in the next job, and the job they run out in
+  reading the next chunk. The pieces of a run its leader
   reads alone until a statement keeps its layout
   ([`decisions.md`](decisions.md), "D199") are jobs on its thread.
 - **A back-fill's serial re-read**, a `COPY` block's where the interior
   split declines and every `INSERT` run's, takes the piece's shape: each
-  chunk a read job and a scan job on the thread it keeps, the draw between
-  them on the runtime thread. Its scan awaits nowhere mid-chunk.
-- **The preamble scan** takes the back-fill's shape, a read job and a scan
-  job a chunk, its caller's state and what it hands each event to going to
+  chunk one job on the thread it keeps, the draw between it and the next on
+  the runtime thread. Its scan awaits nowhere mid-chunk.
+- **The preamble scan** takes the back-fill's shape, one job a chunk, its
+  caller's state and what it hands each event to going to
   the thread with the scan.
 - **A compressed source** decodes on the thread its read runs on, or copies out
   of a retained block another thread decoded ([`decisions.md`](decisions.md),

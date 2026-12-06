@@ -85,8 +85,9 @@ pub async fn build_map(source: &dyn ByteRangeSource, options: &ScanOptions) -> R
 /// `standard_conforming_strings` the file had stated there and the line it
 /// ends on. A read loop of its own rather than [`pgdt_dump::scan`]'s, a
 /// run's start being answered on the chunk that handed it out. **Each chunk
-/// is read and scanned on the thread the pass keeps**, a job each, as every
-/// reader's is (`docs/design/decisions.md`, "D281").
+/// is read and scanned on the thread the pass keeps**, one job a chunk, its
+/// scan reading the next, as every reader's is (`docs/design/decisions.md`,
+/// "D281").
 async fn eager_pass(
     source: &dyn ByteRangeSource,
     options: &ScanOptions,
@@ -100,9 +101,12 @@ async fn eager_pass(
     loop {
         let (read, bytes, _) = ChunkedScanner::read_on(eager, &thread, false).await?;
         let (scanned, done) = thread
-            .run(move || {
+            .run_reading(move |next| {
                 let mut read = read;
                 let done = read.scan(bytes);
+                if done.is_ok() && !read.chunked.at_end() {
+                    ChunkedScanner::read_here(&mut read, next, false);
+                }
                 (read, done)
             })
             .await?;
