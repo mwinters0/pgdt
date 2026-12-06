@@ -8,6 +8,7 @@ from pathlib import Path
 import release
 
 from measurement import config
+from measurement import count_pair
 from measurement import inputs
 from measurement import parsing
 from measurement import shapes
@@ -119,6 +120,32 @@ PROFILE_INPUTS: tuple[str, ...] = ("control", "arrays")
 #: run's replay reads it through the scanner these profile.
 PROFILE_RUN_SHAPES: tuple[str, ...] = ("parse", f"{shapes.STATISTICS_FAMILY}data-rss")
 
+#: The `--count-pair` rows read on the two legs the last pair or span left
+#: (`count_pair.count_pair_leg_binary`), as `(command, input)`, for what a
+#: count cannot say of them: `backfill-reread`'s `--jobs 1` leg over
+#: `insert_run`, whose walls can differ where its counts do not, the same work
+#: slower; and the metadata level over `insert_held`, a unit past its chunk
+#: term joined a line at a time (D173), each line a read of its own, where what
+#: a read costs between threads shows in the symbols each leg spends on it.
+#: Each is read on time (`PAIR_STAT_EVENTS`) and on a flat profile's `perf
+#: diff`, never as a placement of an `instructions:u` rise, which is
+#: callgrind's (D108).
+PAIR_PROFILE_ROWS: tuple[tuple[str, str], ...] = (
+    (count_pair.BACKFILL_ROW, inputs.INSERT_RUN_INPUTS[0]),
+    ("parse", inputs.INSERT_RUN_INPUTS[1]),
+)
+
+#: What `perf stat` counts of each leg's run: the CPU it took beside its wall,
+#: their difference time off-CPU that a sampled profile does not see, and the
+#: count the pair took, which says the run is the workload counted; `perf
+#: stat` adds the user and system seconds. **No switch or migration**: under
+#: `perf_event_paranoid = 2` every event excludes the kernel, where a switch
+#: happens, so a software event counting one reads zero.
+PAIR_STAT_EVENTS = "task-clock,cycles:u,instructions:u"
+
+#: `perf stat` runs a leg, the leg going first alternated as the pair's are.
+PAIR_STAT_REPS = 3
+
 #: The row of a `pgdt sql` figure whose legs are profiled as a
 #: pair and read by the introspection build, as `(figure, query)`:
 #: `dynamic-filter-join`'s costing row, where evaluating rows rejects none.
@@ -172,6 +199,22 @@ def profile_argv(command: str, source: Path | str, cache: Path | str) -> list[st
             "--jobs", str(shapes.SWEEP_JOBS),
             *flags[leg].split(),
         ]
+    if command.startswith(shapes.BACKFILL_FAMILY):
+        # `backfill-reread`'s strict parse, over the cache
+        # `profile_builder_argv` writes first, unprofiled, under the
+        # figure's allowance.
+        leg = command.removeprefix(shapes.BACKFILL_FAMILY)
+        if leg not in shapes.BACKFILL_LEGS:
+            raise ValueError(f"unknown profile shape {command!r}")
+        return [
+            "parse",
+            "--source", str(source),
+            "--cache", str(cache),
+            *([] if command == shapes.BACKFILL_UNSTATED else ["--jobs", leg]),
+            *shapes.BACKFILL_MEMORY.split(),
+            *shapes.GATHER_STATISTICS.split(),
+            *shapes.STRICT_FLAG.split(),
+        ]  # fmt: skip
     if command in ("query-strings", "query-typed"):
         # Over the cache `profile_builder_argv` writes first, unprofiled.
         mode = command.split("-")[1]
@@ -193,8 +236,18 @@ def profile_builder_argv(command: str, source: Path | str, cache: Path | str) ->
 
     `DATA_LEVEL_BUILDER`'s flags, as `profile_argv` is `_script`'s: a query
     shape is timed over a data-level cache, so a profile of it over none would
-    attribute a mapping pass the figure never times. `test_profile.py`'s
-    `ProfileRecipe` holds the two builders together."""
+    attribute a mapping pass the figure never times. A back-fill shape's is
+    `BACKFILL_BUILDER`'s, the default parse whose cache its strict parse
+    checks. `test_profile.py`'s `ProfileRecipe` holds the builders together."""
+    if command.startswith(shapes.BACKFILL_FAMILY):
+        return [
+            "parse",
+            "--source", str(source),
+            "--cache", str(cache),
+            "--jobs", str(shapes.SWEEP_JOBS),
+            *shapes.BACKFILL_MEMORY.split(),
+            *shapes.GATHER_STATISTICS.split(),
+        ]  # fmt: skip
     if not command.startswith(shapes.DATA_LEVEL_QUERIES):
         return None
     return [
@@ -310,6 +363,14 @@ def profile_recipe(cfg: config.Config) -> str:
     `INSTRUMENT_OUT_VAR` names: a `runs/` artifact, like the profiles, and
     never a figure.
 
+    **The count pair's legs are read as a pair** on `PAIR_PROFILE_ROWS`: the
+    two files the last `--count-pair` or `--count-span` left, each asked first
+    that it is the shipped build, each row in the container the pair counted
+    it in, `perf stat` on the legs alternated, then a flat recording a leg and
+    `perf diff`. Where two builds' counts agree and their walls do not, this
+    says whether the excess is on-CPU and where; it never places a count's
+    rise, which is callgrind's (D108).
+
     **The downstream-build rule's differential** profiles no build of its own:
     it records a `release-profile` sitting's `RELEASE_DIFF_LEGS` binaries
     where the sitting left them (`profile_leg_binary`), each asked first which
@@ -411,6 +472,65 @@ def profile_recipe(cfg: config.Config) -> str:
         for shape in PROFILE_RUN_SHAPES:
             record(shape, name)
         lines += [f"rm -f {warm / inputs.input_file(name)} {cache}", ""]
+
+    head(
+        "The count pair's legs, read as a pair on each `PAIR_PROFILE_ROWS` row: the two",
+        "binaries the last `--count-pair` or `--count-span` left, never rebuilt, each",
+        "asked that it is the shipped build. Each row in the container the pair",
+        "counted it in, its builder ahead of every run, its input staged alone. First",
+        "`perf stat` on each leg, alternated: wall beside CPU, and the count",
+        "the pair took, which must reproduce. Then a flat recording a leg (the legs",
+        "carry no frame pointers) and `perf diff`, the parent the baseline. Read for",
+        "where time moved, never to place an `instructions:u` rise (D108). Run before",
+        "the next pair, which overwrites the legs.",
+    )
+    legs = {leg: count_pair.count_pair_leg_binary(cfg, leg) for leg in count_pair.COUNT_PAIR_LEGS}
+    for leg, leg_binary in legs.items():
+        lines.append(
+            f"{c} {leg_binary} --version | grep -qF '(profile: release)' "
+            f"|| echo '{leg_binary} is not the shipped build: stop' >&2"
+        )
+    lines += [
+        f"mkdir -p {warm} {out}",
+        f"sha256sum {' '.join(str(b) for b in legs.values())} > {out / 'profile-pair-legs.sha256'}",
+    ]
+    def fresh(prefix: str, binary: Path, built: str | None) -> list[str]:
+        """No cache, then `binary`'s run of the row's builder, `built`, if any."""
+        return [f"rm -f {cache}", *([f"{prefix} {binary}{built}"] if built else [])]
+
+    for command, name in PAIR_PROFILE_ROWS:
+        row = count_pair.count_pair_row(command, name)
+        pc = contained_prefix(cfg, count_pair.count_pair_memory(cfg, command))
+        dump = warm / inputs.input_file(name)
+        argv = " ".join(profile_argv(command, dump, cache))
+        builder = profile_builder_argv(command, dump, cache)
+        built = f" {' '.join(builder)} >/dev/null" if builder else None
+        lines += [
+            "",
+            f"# {row}",
+            generate_line(cfg, name),
+            f"cp -n {cfg.cache_dir / inputs.input_file(name)} {dump}",
+        ]
+        for rep in range(1, PAIR_STAT_REPS + 1):
+            first = rep - 1 < (PAIR_STAT_REPS + 1) // 2
+            for leg in count_pair.COUNT_PAIR_LEGS if first else count_pair.COUNT_PAIR_LEGS[::-1]:
+                lines += fresh(pc, legs[leg], built)
+                lines.append(
+                    f"{pc} {PERF} stat -e {PAIR_STAT_EVENTS} "
+                    f"-o {out / f'profile-pair-{row}-{leg}-{rep}.stat'} -- {legs[leg]} {argv} >/dev/null"
+                )
+        for leg in count_pair.COUNT_PAIR_LEGS:
+            lines += fresh(pc, legs[leg], built)
+            lines += [
+                f"{pc} {PERF} record -F {PERF_FREQ} -o {out / f'profile-pair-{row}-{leg}.data'} \\",
+                f"  -- {legs[leg]} {argv} >/dev/null",
+            ]
+        baseline, read = (out / f"profile-pair-{row}-{leg}.data" for leg in count_pair.COUNT_PAIR_LEGS)
+        lines += [
+            f"{pc} {PERF} diff --sort symbol {baseline} {read} > {out / f'profile-pair-{row}.txt'}",
+            f"rm -f {dump} {cache}",
+        ]
+    lines.append("")
 
     head("Stage the inputs warm, on the host.")
     lines.append(f"mkdir -p {warm} {out}")

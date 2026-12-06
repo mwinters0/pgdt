@@ -730,13 +730,13 @@ BACKFILL_LEGS: tuple[str, ...] = ("1", "unstated")
 BACKFILL_UNSTATED = f"{BACKFILL_FAMILY}unstated"
 
 #: The allowance both of its parses state.
-_BACKFILL_MEMORY = f"--memory {memory_model.stated_allowance(PARALLEL_BUDGET)}"
+BACKFILL_MEMORY = f"--memory {memory_model.stated_allowance(PARALLEL_BUDGET)}"
 
 #: That builder, ahead of the timer: the default request, at `SWEEP_JOBS`
 #: whichever leg follows, so every leg checks one cache.
 BACKFILL_BUILDER = (
     f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {SWEEP_JOBS} "
-    f"{_BACKFILL_MEMORY} {GATHER_STATISTICS} >/dev/null && "
+    f"{BACKFILL_MEMORY} {GATHER_STATISTICS} >/dev/null && "
 )
 
 #: `statistics-pruning`'s shapes, `<family><filter>-<leg>`: a `pgdt query`
@@ -1474,7 +1474,7 @@ def _script(command: str) -> str:
         jobs = "" if command == BACKFILL_UNSTATED else f"--jobs {leg} "
         return (
             f"{BACKFILL_BUILDER}{q} parse --source /dump.sql --cache /tmp/x.pgdt {jobs}"
-            f"{_BACKFILL_MEMORY} {GATHER_STATISTICS} {STRICT_FLAG} >/dev/null"
+            f"{BACKFILL_MEMORY} {GATHER_STATISTICS} {STRICT_FLAG} >/dev/null"
         )
     if command.startswith(PRUNING_FAMILY):
         # `statistics-pruning`. The builder is outside the timer and states the

@@ -111,7 +111,7 @@ and `47.16` after it before `47.3`, then `47.3`; once it stopped the fix,
 - [x] **47.14** The preamble scan on its kept thread, its chunks a reader of their own, and `ChunkedScanner`'s read on the runtime deleted ([notes](roadmap-P47.14-preamble-notes.md))
 - [x] **47.15** The `backfill-reread` figure: a strict parse over a cache an untimed default parse built, warm `control` and `insert_run` at `--jobs 1` and unstated, taken at `d049b525` in a sitting of its own and published; neither unstated cell slower than its `--jobs 1` range ([notes](roadmap-P47.15-backfill-reread-notes.md))
 - [x] **47.16** `backfill-reread`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion; it separates no cell, so none separates the same way twice ([notes](roadmap-P47.16-backfill-reread-aa-notes.md))
-- [ ] **47.17** The `INSERT` back-fill cell attributed: what the tree's strict re-read of `insert_run` does that the baseline's does not, before its remedy is grilled; the `--count-pair` row of its leg landed, `--callgrind-recipe` placing it, and only the readings remain: `--count-span db7f54c0..HEAD` from a commit carrying the row, then callgrind or a profile of both builds as they read ([notes](roadmap-P47.17-insert-backfill-notes.md))
+- [x] **47.17** The `INSERT` back-fill cell attributed: `--count-span db7f54c0..4814038a` counts the strict re-read's work alike, and `--profile-recipe`'s pair block reads it on both legs as the same instructions on the kept thread missing L1 data several times as often, on the same CPUs, pinned or not; what of that thread's data misses is unnamed. The span also found every held line past its chunk term two hand-offs between threads, `insert_held`'s metadata parse an order of magnitude slower ([notes](roadmap-P47.17-insert-backfill-notes.md))
 - [ ] **47.18** One job a chunk: a chunk's scan to its end and the next chunk's read and measure one job in every reader, the draw awaited between; each reader's test pinning it
 
 ## Not started
@@ -144,3 +144,25 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
+- **`47.17` ticked with the back-fill cell's misses unowned.** Its row asked
+  what the tree's strict re-read does that the baseline's does not, counted
+  then profiled; it does the same instructions on its kept thread, missing L1
+  data several times as often on every hot function, on the same CPUs and
+  held to one, which no code change in the span explains. The call: that
+  is the attribution the remedy's grilling needs, though which of the
+  thread's data misses (its page-aligned stack, its fresh allocator heap) is
+  not read apart. Reconsidering means a row naming it first: an L1-miss
+  recording of the non-strict serial `insert_run` scan, also on a kept thread
+  and not slower, then a build moving one candidate
+  ([notes](roadmap-P47.17-insert-backfill-notes.md), "The back-fill cell").
+- **`insert_held`'s slowed metadata parse is recorded, given no row.** The
+  span's `insert_held` row rose; read on its legs, the tree's parse is an order
+  of magnitude slower, every line of a held unit past its chunk term (D173) a
+  read of its own that the kept thread's loop hands over twice. No gate figure
+  times a held unit, and `47.18` as written leaves one hand-off a line. The
+  call: no row admitted, no callgrind placement taken (D155 owes one before
+  rework or acceptance), the code's account and the switch count standing
+  meanwhile. Reconsidering means admitting a row that places and remedies it,
+  or widening `47.18` to a stretch no draw awaits, and whether the gate gains
+  a figure timing a held unit ([notes](roadmap-P47.17-insert-backfill-notes.md),
+  "`insert_held`").

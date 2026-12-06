@@ -9,6 +9,7 @@ import unittest.mock
 from pathlib import Path
 
 from measurement import config
+from measurement import count_pair
 from measurement import host
 from measurement import inputs
 from measurement import parsing
@@ -158,6 +159,7 @@ class ProfileRecipe(unittest.TestCase):
             len(recorded),
             len(profile.PROFILE_INPUTS) * len(profile.PROFILE_SHAPES)
             + len(inputs.INSERT_RUN_INPUTS) * len(profile.PROFILE_RUN_SHAPES)
+            + len(profile.PAIR_PROFILE_ROWS) * len(count_pair.COUNT_PAIR_LEGS)
             + len(profile.DFCLI_ACCOUNT_LEGS)
             + len(release_profile.RELEASE_PROFILE_SHAPES) * len(profile.RELEASE_DIFF_LEGS),
         )
@@ -381,6 +383,102 @@ class ProfileRecipe(unittest.TestCase):
                 with self.subTest(line=line):
                     self.assertTrue(f"--source {dump} " in line or f"={dump} " in line, line)
         self.assertIn(f"{dump}.pgdt", lines[-1].split())
+
+    def test_a_back_fill_shape_is_the_shape_its_figure_times(self):
+        """`backfill-reread`'s legs, profiled, run `_script`'s strict parse
+        and its builder flag for flag: the default parse whose cache the
+        strict one checks, both under the figure's allowance."""
+        for leg in shapes.BACKFILL_LEGS:
+            command = f"{shapes.BACKFILL_FAMILY}{leg}"
+            with self.subTest(shape=command):
+                built, _, timed = shapes._script(command).partition(" && ")
+                timed = timed.split()
+                self.assertEqual(timed[:2], ["time", "/pgdt"])
+                self.assertEqual(
+                    profile.profile_argv(command, "/dump.sql", "/tmp/x.pgdt"),
+                    [w for w in timed[2:] if w != ">/dev/null"],
+                )
+                built = built.split()
+                self.assertEqual(built[0], "/pgdt")
+                self.assertEqual(
+                    profile.profile_builder_argv(command, "/dump.sql", "/tmp/x.pgdt"),
+                    [w for w in built[1:] if w != ">/dev/null"],
+                )
+        with self.assertRaises(ValueError):
+            profile.profile_argv(f"{shapes.BACKFILL_FAMILY}2", "/dump.sql", "/tmp/x.pgdt")
+
+    def test_the_pair_reads_the_count_pair_s_own_legs(self):
+        """Each `PAIR_PROFILE_ROWS` row is a `--count-pair` row, read on the
+        two files the pair left, never rebuilt, each asked that it is the
+        shipped build before anything runs, in the container the pair counted
+        the row in, over its input warm and from a fresh cache, its builder
+        ahead of every run: otherwise a reading of some other workload than
+        the one counted."""
+        cfg = config.Config()
+        lines = profile.profile_recipe(cfg).splitlines()
+        legs = {leg: count_pair.count_pair_leg_binary(cfg, leg) for leg in count_pair.COUNT_PAIR_LEGS}
+        rows = {(command, name) for command, _, name in count_pair.COUNT_PAIR_SHAPES}
+        first_run = next(i for i, ln in enumerate(lines) if "profile-pair-" in ln and " stat " in ln)
+        for leg, binary in legs.items():
+            with self.subTest(leg=leg):
+                asked = next(i for i, ln in enumerate(lines) if f"{binary} --version" in ln)
+                self.assertIn("'(profile: release)'", lines[asked])
+                self.assertLess(asked, first_run)
+        self.assertIn(count_pair.BACKFILL_ROW, {command for command, _ in profile.PAIR_PROFILE_ROWS})
+        for command, name in profile.PAIR_PROFILE_ROWS:
+            row = count_pair.count_pair_row(command, name)
+            prefix = profile.contained_prefix(cfg, count_pair.count_pair_memory(cfg, command))
+            dump = cfg.warm_dir / inputs.input_file(name)
+            argv = " ".join(profile.profile_argv(command, dump, cfg.warm_dir / "profile.pgdt"))
+            builder = profile.profile_builder_argv(command, dump, cfg.warm_dir / "profile.pgdt")
+            with self.subTest(row=row):
+                self.assertIn((command, name), rows)
+                self.assertIn(f"--jobs {shapes.SWEEP_JOBS} ", argv)
+                runs = [
+                    i for i, ln in enumerate(lines)
+                    if f"profile-pair-{row}-" in ln and (" stat " in ln or " record " in ln)
+                ]
+                self.assertEqual(
+                    len(runs), (profile.PAIR_STAT_REPS + 1) * len(count_pair.COUNT_PAIR_LEGS)
+                )
+                for i in runs:
+                    run = lines[i] + lines[i + 1] if lines[i].endswith("\\") else lines[i]
+                    self.assertTrue(lines[i].startswith(f"{prefix} {profile.PERF} "), lines[i])
+                    self.assertNotIn("--call-graph", run)
+                    (leg,) = [leg for leg, b in legs.items() if f" -- {b} {argv} >/dev/null" in run]
+                    built = 2 if builder else 1
+                    if builder:
+                        self.assertEqual(
+                            lines[i - 1], f"{prefix} {legs[leg]} {' '.join(builder)} >/dev/null"
+                        )
+                    self.assertEqual(lines[i - built], f"rm -f {cfg.warm_dir / 'profile.pgdt'}")
+                # The leg going first alternates over the reps, as the pair's.
+                stats = [ln for ln in lines if f"profile-pair-{row}-" in ln and " stat " in ln]
+                firsts = [
+                    next(leg for leg in legs if f"-{leg}-{rep}.stat" in stats[2 * (rep - 1)])
+                    for rep in range(1, profile.PAIR_STAT_REPS + 1)
+                ]
+                self.assertEqual(set(firsts), set(count_pair.COUNT_PAIR_LEGS))
+                parent, tree = (
+                    cfg.out_dir / f"profile-pair-{row}-{leg}.data" for leg in count_pair.COUNT_PAIR_LEGS
+                )
+                self.assertIn(
+                    f"{prefix} {profile.PERF} diff --sort symbol {parent} {tree} > "
+                    f"{cfg.out_dir / f'profile-pair-{row}.txt'}",
+                    lines,
+                )
+                self.assertIn(f"cp -n {cfg.cache_dir / inputs.input_file(name)} {dump}", lines)
+
+    def test_the_pair_states_no_event_that_reads_zero(self):
+        # Under `perf_event_paranoid = 2` every event excludes the kernel, and
+        # a switch or a migration happens there: `perf stat` prints a zero,
+        # which reads as a count.
+        events = profile.PAIR_STAT_EVENTS.split(",")
+        self.assertIn("task-clock", events)
+        self.assertIn("instructions:u", events)
+        for event in events:
+            with self.subTest(event=event):
+                self.assertNotIn(event.split(":")[0], ("context-switches", "cs", "cpu-migrations"))
 
     def test_the_recipe_never_runs_anything(self):
         # The same rule koji's recipe obeys: this prints, and a session runs it
