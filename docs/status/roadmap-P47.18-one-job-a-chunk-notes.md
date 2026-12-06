@@ -51,7 +51,8 @@ Every reader calls it where its loop would read again:
   `47.17`'s notes said this row could take. The draw between stays; `47.22`
   owns it.
 - **The back-fill cell's excess is gone on this tree**, though not by its
-  second job a chunk, and what removed it is unnamed (`47.19`'s notes).
+  second job a chunk, at equal instructions, layout its candidate (`47.19`'s
+  notes).
 - **A replay dropped mid-job returns its draw when that job ends**, the
   holder being on the kept thread with the scan, where before it went with the
   stream's future at once: one chunk's scan later at most.

@@ -95,7 +95,7 @@ order, the rows running `47.4`, `47.5`, `47.6`, `47.11`, `47.7` to `47.10`,
 and `47.16` after it before `47.3`, then `47.3`; once it stopped the fix,
 `47.17` and `47.18` in either order, `47.19` after `47.17` in either order
 with `47.18`, `47.20` at any point and `47.21` after it, `47.22` after
-`47.18` and `47.20`, then `47.3` again.
+`47.18` and `47.20`, `47.23` at any point, then `47.3` again.
 
 - [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
 - [x] **47.2** The readings, no code: the six the spec lists, the gate's baseline last, two `--alone` sittings holding every figure the gate names ([notes](roadmap-P47.2-readings-notes.md))
@@ -115,10 +115,11 @@ with `47.18`, `47.20` at any point and `47.21` after it, `47.22` after
 - [x] **47.16** `backfill-reread`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion; it separates no cell, so none separates the same way twice ([notes](roadmap-P47.16-backfill-reread-aa-notes.md))
 - [x] **47.17** The `INSERT` back-fill cell attributed: `--count-span db7f54c0..4814038a` counts the strict re-read's work alike, and `--profile-recipe`'s pair block reads it on both legs as the same instructions on the kept thread missing L1 data several times as often, on the same CPUs, pinned or not; what of that thread's data misses is unnamed. The span also found every held line past its chunk term two hand-offs between threads, `insert_held`'s metadata parse an order of magnitude slower ([notes](roadmap-P47.17-insert-backfill-notes.md))
 - [x] **47.18** One job a chunk: a chunk's scan to its end and the next chunk's read and measure one job in every reader, the draw awaited between; each reader's test pinning it ([notes](roadmap-P47.18-one-job-a-chunk-notes.md))
-- [x] **47.19** The back-fill cell's misses named: the kept thread's fresh heap puts the strict re-read's first objects at page starts, crowding five L1 sets, and a build seeding it removes them, at no change in cycles; at `9010bd89` the cell's excess is gone, not by `47.18`'s second job a chunk, what removed it unnamed, so no remedy row and an entry for the maintainer ([notes](roadmap-P47.19-backfill-misses-notes.md))
+- [x] **47.19** The back-fill cell's misses named: the kept thread's fresh heap puts the strict re-read's first objects at page starts, crowding five L1 sets, and a build seeding it removes them, at no change in cycles; at `9010bd89` the cell's excess is gone at equal instructions, not by `47.18`'s second job a chunk, a layout move its candidate, so no remedy row ([notes](roadmap-P47.19-backfill-misses-notes.md))
 - [ ] **47.20** The held-unit figure: a warm parse over `insert_held`, taken and published, joining the gate
 - [ ] **47.21** The held-unit figure's A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion
 - [ ] **47.22** A held unit's lines joined without a round each, its mechanism grilled with the maintainer before code; its pair on `insert_held` counts it, `47.20`'s figure holds its wall
+- [ ] **47.23** The gate's layout test: `--baseline`'s two legs built aligned on request, and a separated cell's command counted on both legs
 
 ## Not started
 
@@ -149,18 +150,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`47.19` ticked with the back-fill cell's excess absent and its cause
-  unnamed.** The row was to name the strict `INSERT` re-read's extra L1 misses
-  and end in a cause with a remedy row, or an entry. The misses are named — the
-  kept thread's fresh mimalloc heap putting the re-read's first objects at page
-  starts, which a build seeding that heap removes — but they cost no cycles: at
-  `9010bd89` the re-read runs at the parent's cycles with the misses intact, and
-  undoing `47.18`'s back-fill hunk alone, the next chunk read in a job of its
-  own again, does not bring the excess back. So no remedy row is admitted, and
-  what in `47.18` removed the excess is left unnamed rather than bisected, the
-  spec admitting no further attribution row; `47.3` sat again holds the wall
-  ([notes](roadmap-P47.19-backfill-misses-notes.md)). Reconsidering means a row
-  undoing `47.18`'s other hunks on this path by build (`ChunkedScanner`'s held
-  read, `run_reading`), if an excess gone by an unnamed change is not one to
-  carry into the gate.

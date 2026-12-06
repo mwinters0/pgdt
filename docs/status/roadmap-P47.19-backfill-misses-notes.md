@@ -7,8 +7,9 @@ What `47.20` to `47.22` and `47.3` sat again inherit from naming the strict
 reading is in `runs/p47.19-misses-20261206/`, each script stating what it reads
 and what would falsify it: `control.sh`, `ibs.sh`, `build.sh`, `measure.sh`,
 `measure2.sh`, `split.sh`, read by `where.py`, `sets.py` and `tab.sh`; the probe
-builds' diffs are `variant-*.diff`, their binaries `pgdt-*` and digests
-`builds.sha256`, the span's legs `legs.sha256`.
+builds' diffs are `variant-*.diff` and their binaries' digests `builds.sha256`,
+each rebuilt by `build.sh` from `9010bd89` rather than kept, the span's legs
+`legs.sha256`.
 
 ## The cell is gone at `9010bd89`, and the misses were never its cost
 
@@ -21,13 +22,15 @@ builds' diffs are `variant-*.diff`, their binaries `pgdt-*` and digests
 - **Not by `47.18`'s second job a chunk**: `9010bd89` with that commit's
   back-fill hunk undone alone, the next chunk read in a job of its own again
   (`split/`, `variant-split.diff`), takes 89.9–90.6 G beside `9010bd89`'s
-  89.2–90.7 G, the parent's 90.5–90.8 G and the tree's 95.0–95.5 G. **What in
-  `47.18` removed the excess is unnamed**: the rest of its diff on this path is
+  89.2–90.7 G, the parent's 90.5–90.8 G and the tree's 95.0–95.5 G. **The
+  candidate is layout**: the rest of `47.18`'s diff on this path is
   `ChunkedScanner`'s held read (`next`, `read_here`) and `run_reading`, beside
-  the other readers' hunks, which move the fat-LTO binary's layout; no
-  instruction count moves with any of it. What would name it is a build
-  undoing each in turn, an attribution row the spec does not admit (STATUS,
-  "Decisions worth another look").
+  the other readers' hunks, which move the fat-LTO binary's layout, and no
+  instruction count moves with any of it — the signature of
+  [`../design/measurements.md`](../design/measurements.md), "Two builds of one
+  source can differ by layout", whose bisect over the hunks would land on
+  whichever shifted the binary and explain nothing. Its test is an aligned pair,
+  read only where the gate separates the cell again (the spec, "The gate").
 - **Removing the misses moves no cycles**: a build seeding the kept thread's
   heap (below) misses 0.11–0.12 G times, the parent's count, at 91.0–91.3 G
   cycles, beside `9010bd89`'s 89.5–91.7 G. The extra misses are served near

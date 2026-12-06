@@ -218,7 +218,17 @@ rep**; its figure is re-taken once, interleaved again, and the fix stops only
 if the cell separates again. With reps exchangeable inside an interleave, an
 unchanged build separates a cell one time in 20 at three reps, 252 at five and
 924 at six, about one cell in the gate, which the re-take squares. A cell
-slower stops the fix; it is not a price recorded. **A stopped fix stays in the
+slower stops the fix; it is not a price recorded. **A cell separating on layout alone does not
+stop it**: two builds of one source can differ by layout
+([`measurements.md`](measurements.md), "Two builds of one source can differ by
+layout"), the floor of every comparison between two builds, which an A/A, one
+build in both legs, never samples. So a cell separating again is counted, its
+command's `instructions:u` on both legs, and sat once more with both legs built
+under `-C llvm-args=-align-all-functions=6`; counted alike and not separating
+aligned, it is a layout move, recorded in the gate's notes, and the fix goes on.
+The aligned legs attribute and are never a figure
+([`../status/history/2026-12-06.md`](../status/history/2026-12-06.md),
+"Decisions reviewed: `47.19`'s call"). **A stopped fix stays in the
 tree**: each cell is attributed and remedied by rows of its own, and the gate
 is then sat whole again on the remedied tree, never the stopped cells alone
 ([`../status/history/2026-12-06.md`](../status/history/2026-12-06.md)). **The fix's warm unstated
@@ -339,6 +349,10 @@ between two builds decays unless something expires it").
     `--count-pair`'s `insert_held` row counts it, and `20`'s figure holds its
     wall; that judges the span's `insert_held` rise, no callgrind placement of
     it owed (D155). Admitted after `47.17`.
+23. **The gate's layout test**, as "The gate" states it: `--baseline`'s two
+    legs built aligned on request, each in a target dir of its own, and a
+    separated cell's command counted on both legs, in the harness and its
+    tests. An instrument, never a figure. Admitted after `47.19`.
 
 **Each reader row proves "one thread" twice**: a test pinning that its jobs run
 on its kept thread, and its notes citing a `--placement-recipe` run of its
@@ -352,8 +366,8 @@ The rows run `47.4`, `47.5`, `47.6`, `47.11`, then `47.7` to `47.10`,
 reader's row, `47.12` at any point before `47.3`, `47.15` at any point and
 `47.16` after it, both before `47.3`, then `47.3`; once it stopped the fix,
 `47.17` and `47.18` in either order, `47.19` after `47.17` and in either order with
-`47.18`, `47.20` at any point and `47.21` after it, `47.22` after `47.18` and `47.20`, then
-`47.3` again; `47.3` is the one row the fix
+`47.18`, `47.20` at any point and `47.21` after it, `47.22` after `47.18` and `47.20`, `47.23`
+at any point, then `47.3` again; `47.3` is the one row the fix
 cannot change, numbered first so `KD207` names it. `47.11` runs ahead of
 `47.7`, so the `D<k>` that row lands covers every local source from the
 start. The rows are
