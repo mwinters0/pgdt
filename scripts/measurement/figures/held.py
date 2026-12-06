@@ -26,9 +26,17 @@ HELD_INPUT = inputs.INSERT_RUN_INPUTS[1]
 #: `parallel-scan-throughput`'s `--jobs 1` row, the serial loop reading every
 #: held unit, and its unstated row, the run read in pieces at the count the
 #: source recommends (`docs/design/decisions.md`, "D199"). **Those figures'
-#: shapes, not a family of their own**: the two differ by `--jobs 1` alone,
-#: and each reads `insert_held` exactly as that figure's row reads
-#: `insert_run`, so a cell here and a cell there differ by the input alone.
+#: shapes, not a family of their own**: the two differ by `--jobs 1` alone.
+#: Unlike that figure's `insert_run` rows, neither runs under
+#: `parsing.PROBE_ENV`, and the unstated leg is held to no probe status.
+#: *Rejected:* the `--jobs 1` leg alone, which holds no wall over the pieces,
+#: whose reads take a held line's round as the serial loop's do
+#: (`ChunkedScanner::read_on`); and an `insert_run` unstated leg beside them
+#: to read what held units cost a parallel pass, a difference of walls being
+#: no gate cell. **The unstated cell's verdict is the apparatus's, never
+#: D173's reopening test**: a pass of many pieces beats one worker however
+#: long it waits on a held unit's join, which the probe's windows or a
+#: placement run attribute.
 HELD_LEGS: tuple[tuple[str, str], ...] = (
     (f"{shapes.JOBS_AXIS[0]}{shapes.PARALLEL_BASELINE}", "`--jobs 1`"),
     (shapes.PARALLEL_UNSTATED, "unstated"),

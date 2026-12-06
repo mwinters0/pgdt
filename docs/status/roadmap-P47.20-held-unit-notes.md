@@ -18,8 +18,8 @@ assertion turned round.
   at `--jobs 1` and stating no count, `parallel-scan-throughput`'s own
   `parse-jobs-1` and `parse-unstated-jobs` shapes, in that figure's container
   under its allowance. No family of its own: the two differ by `--jobs 1`
-  alone, and each cell differs from that figure's `insert_run` cell by the
-  input alone.
+  alone. They are not yet that figure's `insert_run` cells over another
+  input, which run under `parsing.PROBE_ENV`.
 - **The unstated leg is the run read in pieces** (D199), the one other reader
   a held unit's per-line round reaches in a mapping pass, and the case D173's
   "Reopens" names, a parallel pass waiting on a held unit's serial join. It is
@@ -28,9 +28,14 @@ assertion turned round.
 - **It declares the kept thread and its ledger** (`declaration.KEPT`), the
   thread each held line's read and the runtime each line's draw cross, as
   `backfill-reread` does and no other gate figure.
-- **No leg runs under the probe's environment** and no check reads its
+- **No leg runs under the probe's environment yet** and no check reads its
   status lines, so the sitting keeps no windows or settled width for the
-  unstated leg.
+  unstated leg. **Owed before the readings**
+  ([`history/2026-12-06.md`](history/2026-12-06.md), "Decisions reviewed:
+  `47.20`'s call"): both legs under `parsing.PROBE_ENV`, the unstated leg
+  held to `parallel.unstated_problems` with `insert_held` read as the `run`
+  shape, and its cell saying its ceiling and settled width as that figure's
+  does.
 
 ## What the readings round and the gate inherit
 
