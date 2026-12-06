@@ -43,7 +43,7 @@ async fn mapped(source: Arc<dyn ByteRangeSource>, request: &StatisticsRequest) -
 async fn gathered_at(
     source: &dyn ByteRangeSource,
     options: ScanOptions,
-    metadata: Option<&DumpMetadata>,
+    metadata: Option<&Arc<DumpMetadata>>,
     database: Option<&str>,
     block: &Block,
     plan: &StatisticsBackfill,
@@ -96,7 +96,8 @@ async fn every_fixture_block_past_its_cap_gathers_what_its_final_size_gathers() 
     for fixture in all_fixtures() {
         let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&fixture).unwrap());
         let index = mapped(source.clone(), &StatisticsRequest::METADATA).await;
-        let metadata = index.metadata.as_deref();
+        let held = index.metadata.as_ref();
+        let metadata = held.map(Arc::as_ref);
         let refused = refused_field(&fixture).map(|r| r.table);
         // A block holding a field PostgreSQL refuses is refused by every
         // re-read (`pgdt-query`'s `tests/decode.rs`,
@@ -118,7 +119,7 @@ async fn every_fixture_block_past_its_cap_gathers_what_its_final_size_gathers() 
             };
             let gather = |options: ScanOptions, plan: StatisticsBackfill| {
                 let source = source.as_ref();
-                async move { gathered_at(source, options, metadata, database, block, &plan).await }
+                async move { gathered_at(source, options, held, database, block, &plan).await }
             };
             let reference = gather(serial(), capped.clone()).await;
             let label = format!("{}: {}", fixture.display(), block.header.table);
@@ -177,7 +178,8 @@ async fn every_fixture_block_sized_by_its_minimum_gathers_what_its_final_size_ga
     for fixture in all_fixtures() {
         let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&fixture).unwrap());
         let index = mapped(source.clone(), &StatisticsRequest::METADATA).await;
-        let metadata = index.metadata.as_deref();
+        let held = index.metadata.as_ref();
+        let metadata = held.map(Arc::as_ref);
         let refused = refused_field(&fixture).map(|r| r.table);
         // A block holding a field PostgreSQL refuses is refused by every
         // re-read (`pgdt-query`'s `tests/decode.rs`,
@@ -203,7 +205,7 @@ async fn every_fixture_block_sized_by_its_minimum_gathers_what_its_final_size_ga
             };
             let gather = |options: ScanOptions, plan: StatisticsBackfill| {
                 let source = source.as_ref();
-                async move { gathered_at(source, options, metadata, database, block, &plan).await }
+                async move { gathered_at(source, options, held, database, block, &plan).await }
             };
             let label = format!("{}: {}", fixture.display(), block.header.table);
             let reference = gather(serial(), sized.clone()).await;
@@ -376,4 +378,115 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
     assert!(!resumed.interrupted);
     assert_eq!((resumed.resumed_from, resumed.backfilled), (file.len() as u64, 1));
     assert!(resumed.index.blocks().all(|block| block.record.statistics.is_some()));
+}
+
+/// A `COPY` block of one column's rows, then a run of `public.u`'s one-row
+/// statements, each long enough to be read in many 8-byte chunks.
+fn block_and_run() -> String {
+    let mut file =
+        String::from("SET standard_conforming_strings = on;\n\nCOPY public.t (a) FROM stdin;\n");
+    for i in 0..60 {
+        file.push_str(&format!("{i}\n"));
+    }
+    file.push_str("\\.\n\n");
+    for i in 0..60 {
+        file.push_str(&format!("INSERT INTO public.u (a, b) VALUES ({i}, 'q{i}');\n"));
+    }
+    file.push_str("\n\n--\n-- end\n--\n\n");
+    file
+}
+
+/// **A back-fill's re-read reads and scans every chunk on one thread, kept
+/// for its life**, however many of the runtime's blocking threads idle, as
+/// the serial loop does (`docs/design/decisions.md`, "D281"): a `COPY`
+/// block's serial read, the one its back-fill takes where the split
+/// declines, and an `INSERT` run's, each read in many chunks, every
+/// synchronous read and every field its census tests on one thread that is
+/// not the runtime's. A source declining the synchronous read is read on the
+/// runtime, and scanned on one thread all the same.
+#[tokio::test(flavor = "current_thread")]
+async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
+    use crate::interior::tests::{Recording, ScannedOn, idle_blocking_threads, scheduled};
+    use crate::open::Opener;
+    use pgdt_model::internal::{FieldCount, Kept};
+
+    idle_blocking_threads(8).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("block_and_run.sql");
+    let text = block_and_run();
+    std::fs::write(&path, &text).unwrap();
+    let file: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let index = mapped(file, &StatisticsRequest::METADATA).await;
+    let copy = index.blocks().find(|b| !b.syntax.is_insert()).expect("the block");
+    let run = index.blocks().find(|b| b.syntax.is_insert()).expect("the run");
+    let declared =
+        crate::open::open_run(&run.header.qualified_name(), index.metadata.as_deref(), None);
+    let runtime = std::thread::current().id();
+    for blocking in [true, false] {
+        let arm = if blocking { "kept" } else { "declined" };
+        let recording = Recording::new(LocalFileSource::open(&path).unwrap(), None);
+        let recording = if blocking { recording } else { recording.declining() };
+        // One job, so a block's re-read is its serial one.
+        let scan = scheduled(&recording.inner, 1);
+        let (ledger, cancel, width) =
+            (Ledger::unlimited(), CancellationToken::new(), Width::fixed());
+        let extent = Extent::Exact(text.len() as u64);
+        let ctx = ReadContext {
+            source: &recording,
+            scan,
+            ledger: &ledger,
+            cancel: &cancel,
+            extent,
+            width: &width,
+        };
+        let scanned = || {
+            let scanned = ScannedOn {
+                tested: vec![(0, Kept::Whole)],
+                threads: std::sync::Mutex::new(Vec::new()),
+            };
+            Arc::new(scanned)
+        };
+        // Each reader's synchronous reads and the threads its census tested
+        // fields on.
+        let threads_of = |scanned: &ScannedOn, reader: &str| {
+            let read_on: HashSet<_> = recording.threads.lock().unwrap().drain(..).collect();
+            let scanned_on: HashSet<_> = scanned.threads.lock().unwrap().iter().copied().collect();
+            let label = format!("{arm}: {reader}");
+            assert_eq!(scanned_on.len(), 1, "{label}: scanned on {scanned_on:?}");
+            assert!(!scanned_on.contains(&runtime), "{label}: scanned on the runtime's thread");
+            match blocking {
+                true => assert_eq!(read_on, scanned_on, "{label}: read on {read_on:?}"),
+                false => assert!(read_on.is_empty(), "{label}: no synchronous read"),
+            }
+        };
+
+        let on_copy = scanned();
+        let counter: Arc<dyn FieldCount> = Arc::clone(&on_copy) as Arc<dyn FieldCount>;
+        let recorder = Recorder::new(copy.address.data_offset, copy.address.line)
+            .with_census(copy.header.columns.len(), counter);
+        let (end, _) = record_rows(&ctx, copy, recorder, true).await.unwrap().expect("not stopped");
+        assert_eq!(end.row_count, copy.record.row_count, "{arm}");
+        let chunks = recording.reads.lock().unwrap().drain(..).count();
+        assert!(chunks > 4, "{arm}: {chunks} reads of the block, too few to rotate");
+        threads_of(&on_copy, "the block");
+
+        let on_run = scanned();
+        let counter: Arc<dyn FieldCount> = Arc::clone(&on_run) as Arc<dyn FieldCount>;
+        let opening = Opener::new(move |header: &pgdt_core::BlockHeader, (offset, line)| {
+            let counter = Arc::clone(&counter);
+            OpenBlock {
+                recorder: Recorder::new(offset, line).with_census(header.columns.len(), counter),
+                streams: false,
+                offers_interior: false,
+            }
+        })
+        .within(None, None);
+        let rereading = run::Rereading::new(&ctx, run, opening, declared.clone(), None);
+        let moved = || panic!("{arm}: the run reads as recorded");
+        let record = run::read_run(&ctx, rereading, moved).await.unwrap().expect("not stopped");
+        assert_eq!(record.row_count, run.record.row_count, "{arm}");
+        let chunks = recording.reads.lock().unwrap().drain(..).count();
+        assert!(chunks > 4, "{arm}: {chunks} reads of the run, too few to rotate");
+        threads_of(&on_run, "the run");
+    }
 }

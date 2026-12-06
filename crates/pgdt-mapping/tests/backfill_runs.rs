@@ -174,7 +174,7 @@ async fn a_run_that_moved_is_refused() {
     let source = LocalFileSource::open(&path).unwrap();
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
     let run = runs(&index)[0].clone();
-    let metadata = index.metadata.as_deref();
+    let metadata = index.metadata.as_ref();
     let (read, data) = (ReadOptions::default(), &StatisticsRequest::DATA);
     let default = PostgresInvalidValues::Default;
     let arrangement = arranged(1);

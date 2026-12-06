@@ -54,12 +54,13 @@ rewrite of the one it changes, written as what is.
   ([`decisions.md`](decisions.md), "D281"): a piece on a worker, a `COPY`
   block's or an `INSERT` run's, and the serial loop, the pieces of a run its
   leader reads alone among its jobs; so does each sub-stream of a query's
-  replay.
+  replay, and a back-fill's serial re-read of a `COPY` block or an `INSERT`
+  run.
 
 ## The life of one chunk
 
-A chunk is a pooled buffer. On every reader but a mapping pass's own and a
-query's replay **the thread that writes it and the thread that scans it are
+A chunk is a pooled buffer. On every reader but a mapping pass's own, a
+back-fill's and a query's replay **the thread that writes it and the thread that scans it are
 chosen independently**, one reading and another scanning. The shapes that
 takes:
 
@@ -76,8 +77,12 @@ takes:
   the chunk taken up again in the next job. The pieces of a run its leader
   reads alone until a statement keeps its layout
   ([`decisions.md`](decisions.md), "D199") are jobs on its thread.
-- **The preamble scan and a back-fill's re-read**: the read on a blocking
-  thread, the scan on the runtime thread.
+- **A back-fill's serial re-read**, a `COPY` block's where the interior
+  split declines and every `INSERT` run's, takes the piece's shape: each
+  chunk a read job and a scan job on the thread it keeps, the draw between
+  them on the runtime thread. Its scan awaits nowhere mid-chunk.
+- **The preamble scan**: the read on a blocking thread, the scan on the
+  runtime thread.
 - **A compressed source** decodes on the thread its read runs on, or copies out
   of a retained block another thread decoded ([`decisions.md`](decisions.md),
   "D15"); the chunk then goes where its caller's path sends it.

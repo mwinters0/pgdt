@@ -238,7 +238,7 @@ on the thread; a source declining the read is read on the runtime. Why: a chunk 
 in another pays the crossing in its line search (`KD207`); one thread places it on any topology, costing nothing under
 one L3. Rejected: a job a chunk on any blocking thread with a synchronous try-admission, a second admission path beside
 D157's order; affinity or a scheduler knob (D1, D12); a pool per domain. Reopens: P47's gate reading a cell slower.
-Code: `kept/reader.rs`; `scan_partition`, `record_piece`, `forward.rs`'s `Serial`, `replay.rs`'s `Replaying`.
+Code: `kept/reader.rs`; `scan_partition`, `record_piece`, `Serial`, `Replaying`, the back-fill's `Rows` and `Rereading`.
 Evidence: each reader's `…_reads_and_scans_every_chunk_on_one_thread`.
 
 ### D7 `partitions()` says where and at what cost, never whether

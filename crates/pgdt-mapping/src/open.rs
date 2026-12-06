@@ -12,11 +12,15 @@ use pgdt_core::{BlockHeader, Result};
 use pgdt_dump::internal::{DeclaredColumn, RunFold};
 use pgdt_dump::{RunEnd, RunRow, RunStart, RunTuple, StatementEnd, Unwritten};
 use pgdt_model::internal::{FieldRefusalExt, PieceJoin, Recorder, RowObserver};
-use pgdt_model::{BlockRecord, BlockStatistics, DumpMetadata, FieldRefusal, FileLine, timescaledb};
+use pgdt_model::{
+    BlockRecord, BlockStatistics, DumpMetadata, FieldRefusal, FileLine, PostgresInvalidValues,
+    timescaledb,
+};
 
 use crate::context::Gathering;
+use crate::statistics::account::StatisticsAccount;
 use crate::statistics::gather;
-use crate::statistics::request::StatisticsBackfill;
+use crate::statistics::request::{StatisticsBackfill, StatisticsRequest};
 
 /// What a mapping pass records of each block it maps
 /// (`docs/design/decisions.md`, "D77").
@@ -146,12 +150,31 @@ pub fn open(
     OpenBlock { recorder, streams, offers_interior }
 }
 
-/// **What opens a block under a mapping pass's policy, on any thread**: [`open`]
-/// under [`Policy::Maps`], its pass owned, so a job a reader runs on a thread
-/// of its own opens there the block a run's first tuple opens
-/// (`docs/design/decisions.md`, "D281").
+/// **What opens a block under a pass's policy, on any thread**: [`open`]
+/// under [`Policy::Maps`] or [`Policy::Rereads`], what the policy borrows
+/// owned, so a job a reader runs on a thread of its own opens there the block
+/// a run's first tuple opens (`docs/design/decisions.md`, "D281").
 #[derive(Clone)]
 pub(crate) struct Opener(Arc<OpenFn>);
+
+/// A [`Gathering`]'s request and account, held so an [`Opener`] lends it
+/// wherever it opens a block.
+struct HeldGathering {
+    request: StatisticsRequest,
+    account: Arc<StatisticsAccount>,
+    invalid: PostgresInvalidValues,
+}
+
+impl HeldGathering {
+    fn of(gathering: Gathering<'_>) -> Self {
+        let (request, invalid) = (gathering.request.clone(), gathering.invalid);
+        Self { request, account: Arc::clone(gathering.account), invalid }
+    }
+
+    fn lent(&self) -> Gathering<'_> {
+        Gathering { request: &self.request, account: &self.account, invalid: self.invalid }
+    }
+}
 
 /// [`Opener`]'s open: a block's header, where its data begins and its line,
 /// and the metadata and database it is opened against.
@@ -167,20 +190,33 @@ impl Opener {
     /// [`open`] under [`Policy::Maps`] of `pass`, its gathering's request
     /// and account held here.
     pub(crate) fn maps(pass: Pass<'_>) -> Self {
-        let owned = match pass {
+        let held = match pass {
             Pass::Query => None,
-            Pass::Parse(gathering) => {
-                Some((gathering.request.clone(), Arc::clone(gathering.account), gathering.invalid))
-            }
+            Pass::Parse(gathering) => Some(HeldGathering::of(gathering)),
         };
         Self(Arc::new(move |header, at, metadata, database| {
-            let pass = match &owned {
-                None => Pass::Query,
-                Some((request, account, invalid)) => {
-                    Pass::Parse(Gathering { request, account, invalid: *invalid })
-                }
-            };
+            let pass = held.as_ref().map_or(Pass::Query, |held| Pass::Parse(held.lent()));
             open(header, at, metadata, database, Policy::Maps(pass))
+        }))
+    }
+
+    /// [`open`] under [`Policy::Rereads`] of `reread`, its plan and its
+    /// gathering's request and account held here.
+    pub(crate) fn rereads(reread: Reread<'_>) -> Self {
+        let (plan, held) = match reread {
+            Reread::Gathers(plan, gathering) => {
+                (Some(plan.clone()), Some(HeldGathering::of(gathering)))
+            }
+            Reread::Checks(gathering) => (None, Some(HeldGathering::of(gathering))),
+            Reread::Censuses => (None, None),
+        };
+        Self(Arc::new(move |header, at, metadata, database| {
+            let reread = match (&plan, &held) {
+                (Some(plan), Some(held)) => Reread::Gathers(plan, held.lent()),
+                (None, Some(held)) => Reread::Checks(held.lent()),
+                _ => Reread::Censuses,
+            };
+            open(header, at, metadata, database, Policy::Rereads(reread))
         }))
     }
 

@@ -216,7 +216,7 @@ pub async fn backfill_block(
     arrangement: &Arrangement,
     invalid: PostgresInvalidValues,
     request: &StatisticsRequest,
-    metadata: Option<&DumpMetadata>,
+    metadata: Option<&Arc<DumpMetadata>>,
     database: Option<&str>,
     block: &mut Block,
 ) -> Result<bool> {

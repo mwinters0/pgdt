@@ -4,17 +4,25 @@
 //! mapped it recorded them ([`OpenRun`], "D182"), and its checkpoints placed
 //! by the size the read gathers at ("D181").
 
-use pgdt_core::{BlockHeader, Error, Result};
-use pgdt_dump::internal::Drawing;
+use std::sync::Arc;
+
+use bytes::Bytes;
+use pgdt_core::{Error, Result};
+use pgdt_dump::internal::{DeclaredColumn, Drawing, FieldFold, ReadsChunks};
 use pgdt_dump::{ChunkedScanner, Event, RunEnd, Scanner, StatementStart};
+use pgdt_io::internal::ReaderThread;
 use pgdt_model::{Block, BlockRecord, DumpMetadata, RowSyntax, UnreadStatement};
 
 use crate::context::ReadContext;
 use crate::forward::cancelled_read;
-use crate::open::{OpenBlock, OpenRun, Policy, Reread, open, open_run};
+use crate::open::{OpenBlock, OpenRun, Opener, Opening, Reread, open_run};
+
+/// Whose thread a back-fill's reader keeps, as a panicking job names it.
+pub(super) const BACKFILL_READER: &str = "a back-fill's reader";
 
 /// **Read every row of the run `block` again**, as a mapping pass reads it —
-/// on one loop, never offered to the interior — from its first `INSERT INTO`
+/// on one thread of its own ([`read_run`]), never offered to the interior —
+/// from its first `INSERT INTO`
 /// byte to the line ending it, the scanner resumed there under the
 /// `standard_conforming_strings` its tag records (D179) and numbering lines
 /// from its address's (D180); and answer the record the read finished, its
@@ -32,17 +40,13 @@ use crate::open::{OpenBlock, OpenRun, Policy, Reread, open, open_run};
 /// the read at its statement's end, as it fails the pass ("D183").
 pub(super) async fn reread_run(
     ctx: &ReadContext<'_>,
-    (metadata, database): (Option<&DumpMetadata>, Option<&str>),
+    (metadata, database): (Option<&Arc<DumpMetadata>>, Option<&str>),
     block: &Block,
     reread: Reread<'_>,
     moved: impl Fn() -> Error,
 ) -> Result<Option<BlockRecord>> {
-    let RowSyntax::Insert { strings } = block.syntax else {
-        unreachable!("a run's re-read is handed a run");
-    };
     let address = block.address;
-    let opening =
-        |header: &BlockHeader, at| open(header, at, metadata, database, Policy::Rereads(reread));
+    let opening = Opener::rereads(reread).within(metadata.cloned(), database.map(str::to_owned));
     if address.end_offset == address.data_offset {
         let OpenBlock { recorder, .. } =
             opening(&block.header, (address.data_offset, address.line));
@@ -52,68 +56,163 @@ pub(super) async fn reread_run(
         Reread::Gathers(plan, _) => Some(plan.group_size),
         Reread::Checks(_) | Reread::Censuses => None,
     };
-    let scanner = Scanner::resume(address.data_offset, None, strings, address.line);
-    // To the source's end, not the recorded one: where the run ends is the
-    // first line after it that does not continue it, which a run grown past
-    // its record continues.
-    let mut chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
+    // Its start is refused unless it names the block's table.
+    let declared = open_run(&block.header.qualified_name(), metadata.map(Arc::as_ref), database);
+    read_run(ctx, Rereading::new(ctx, block, opening, declared, group_size), moved).await
+}
+
+/// **The run `rereading` holds read again, on a thread of its own**
+/// (`docs/design/decisions.md`, "D281"): each chunk a read job there, its
+/// draw awaited here, then a job scanning its events, `rereading` carried to
+/// the thread with each and back. Answers as [`reread_run`] does.
+pub(super) async fn read_run(
+    ctx: &ReadContext<'_>,
+    mut rereading: Box<Rereading>,
+    moved: impl Fn() -> Error,
+) -> Result<Option<BlockRecord>> {
     #[cfg(feature = "introspect")]
-    chunked.place(pgdt_core::internal::Reader::Backfill);
+    rereading.chunked.place(pgdt_core::internal::Reader::Backfill);
+    let thread = ReaderThread::new(ctx.source, BACKFILL_READER);
     let mut holder = ctx.ledger.holder();
-    let mut run: Option<OpenRun> = None;
     loop {
         if ctx.cancel.is_cancelled() {
             return Ok(None);
         }
-        let drawing = Some(Drawing::held(&mut holder).parking());
-        let mut chunk = match chunked.next_chunk_folding(ctx.source, None, drawing).await {
-            Ok(chunk) => chunk,
-            // The check above, reached through the read ([`cancelled_read`]).
+        // Either failing as a cancelled read is the check above, reached
+        // through the read ([`cancelled_read`]).
+        let (read, mut bytes, absorbing) =
+            match ChunkedScanner::read_on(rereading, &thread, true).await {
+                Ok(read) => read,
+                Err(e) if cancelled_read(&e, ctx.cancel) => return Ok(None),
+                Err(e) => return Err(e),
+            };
+        rereading = read;
+        let drawing = Drawing::held(&mut holder).parking();
+        let absorbing = absorbing.expect("a read loop drawing measures its draw");
+        match rereading.chunked.draw_on(drawing, &thread, &mut bytes, absorbing).await {
+            Ok(()) => {}
             Err(e) if cancelled_read(&e, ctx.cancel) => return Ok(None),
             Err(e) => return Err(e),
+        }
+        let (scanned, outcome) = thread
+            .run(move || {
+                let outcome = rereading.scan(bytes);
+                (rereading, outcome)
+            })
+            .await?;
+        rereading = scanned;
+        match outcome? {
+            Scanned::Out => {}
+            Scanned::Read(record) => return Ok(Some(*record)),
+            Scanned::Moved => return Err(moved()),
+        }
+        if rereading.chunked.at_end() {
+            return Err(moved());
+        }
+    }
+}
+
+/// **What a run's re-read holds**, carried to its thread with each job and
+/// back: its scanner, the run as the map records it, what records its rows
+/// once its start opens it, what opens its block, and what its start is told.
+pub(super) struct Rereading {
+    chunked: ChunkedScanner,
+    /// The run as the map records it, which the read is held to.
+    block: Block,
+    run: Option<OpenRun>,
+    opening: Opening,
+    /// What its table declares, handed to the scanner at its start.
+    declared: Option<Vec<DeclaredColumn>>,
+    /// The size its rows are gathered at, which places its checkpoints.
+    group_size: Option<u64>,
+}
+
+/// Where a job scanning a run's chunk stopped.
+enum Scanned {
+    /// The chunk's events ran out.
+    Out,
+    /// The run ended as its record says, recorded.
+    Read(Box<BlockRecord>),
+    /// The bytes no longer read as the record says.
+    Moved,
+}
+
+impl ReadsChunks for Box<Rereading> {
+    /// No row of a run is streamed.
+    fn chunked(&mut self) -> (&mut ChunkedScanner, Option<&mut dyn FieldFold>) {
+        (&mut self.chunked, None)
+    }
+}
+
+impl Rereading {
+    /// The run `block` read from its first statement under `ctx`, each block
+    /// it records opened by `opening`.
+    pub(super) fn new(
+        ctx: &ReadContext<'_>,
+        block: &Block,
+        opening: Opening,
+        declared: Option<Vec<DeclaredColumn>>,
+        group_size: Option<u64>,
+    ) -> Box<Self> {
+        let RowSyntax::Insert { strings } = block.syntax else {
+            unreachable!("a run's re-read is handed a run");
         };
+        let address = block.address;
+        let scanner = Scanner::resume(address.data_offset, None, strings, address.line);
+        // To the source's end, not the recorded one: where the run ends is the
+        // first line after it that does not continue it, which a run grown past
+        // its record continues.
+        let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
+        let block = block.clone();
+        Box::new(Self { chunked, block, run: None, opening, declared, group_size })
+    }
+
+    /// **Scan `bytes` on the run's thread**, read and drawn for, until its
+    /// events run out or the run ends.
+    fn scan(&mut self, bytes: Bytes) -> Result<Scanned> {
+        let Self { chunked, block, run, opening, declared, group_size } = self;
+        let address = block.address;
+        let mut chunk = chunked.feed(bytes, None);
         while let Some(event) = chunk.next_event()? {
             match event {
                 Event::RunStart(start) => {
                     let named = (start.schema.as_ref(), &start.table);
                     let header = (block.header.schema.as_ref(), &block.header.table);
                     if run.is_some() || start.offset != address.data_offset || named != header {
-                        return Err(moved());
+                        return Ok(Scanned::Moved);
                     }
-                    let declared = open_run(&start.qualified_name(), metadata, database);
-                    if let Some(size) = group_size {
+                    if let Some(size) = *group_size {
                         chunk.gather_run(size);
                     }
-                    chunk.declare_run(declared);
-                    run = Some(OpenRun::new(&start));
+                    chunk.declare_run(declared.take());
+                    *run = Some(OpenRun::new(&start));
                 }
                 Event::RunTuple(tuple) => {
-                    if let (Some(run), Some(row)) = (&mut run, chunk.run_row()) {
-                        run.tuple(&tuple, row, || chunk.run_columns(), opening);
+                    if let (Some(run), Some(row)) = (run.as_mut(), chunk.run_row()) {
+                        run.tuple(&tuple, row, || chunk.run_columns(), &**opening);
                     }
                 }
                 Event::RunStatementEnd(end) => {
-                    if let Some(run) = &mut run {
+                    if let Some(run) = run {
                         run.statement_end(&end)?;
                     }
                 }
                 Event::RunEnd(end) => {
                     let Some(run) = run.take().filter(|_| reads_as_recorded(block, &end)) else {
-                        return Err(moved());
+                        return Ok(Scanned::Moved);
                     };
-                    let record = run.finish(&end, opening)?;
+                    let record = run.finish(&end, &**opening)?;
                     let (data, line) = (address.data_offset, address.line);
                     let checkpoints =
                         end.checkpoints.iter().map(|checkpoint| checkpoint.in_block(data, line));
-                    return Ok(Some(BlockRecord { checkpoints: checkpoints.collect(), ..record }));
+                    let record = BlockRecord { checkpoints: checkpoints.collect(), ..record };
+                    return Ok(Scanned::Read(Box::new(record)));
                 }
                 // The bytes at its address open no run.
-                _ => return Err(moved()),
+                _ => return Ok(Scanned::Moved),
             }
         }
-        if chunked.at_end() {
-            return Err(moved());
-        }
+        Ok(Scanned::Out)
     }
 }
 

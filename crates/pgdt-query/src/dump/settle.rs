@@ -228,7 +228,7 @@ impl ColdPass<'_> {
                 true => &mut read.through,
                 false => &mut read.blocks,
             };
-            self.census(&ctx.read, metadata.as_deref(), database, blocks).await?;
+            self.census(&ctx.read, metadata.as_ref(), database, blocks).await?;
         }
         // **A streamed schema needs no completeness test**
         // (`docs/design/decisions.md`, "D34"): the pass has finished and the
@@ -245,7 +245,7 @@ impl ColdPass<'_> {
     async fn census(
         &self,
         read: &ReadContext<'_>,
-        metadata: Option<&DumpMetadata>,
+        metadata: Option<&Arc<DumpMetadata>>,
         database: Option<&str>,
         blocks: &mut [Block],
     ) -> Result<()> {

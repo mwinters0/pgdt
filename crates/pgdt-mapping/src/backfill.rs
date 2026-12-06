@@ -6,9 +6,11 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
+use bytes::Bytes;
 use pgdt_core::{Error, Result};
-use pgdt_dump::internal::{Drawing, FieldFold, announce_read_loop, finish_block};
+use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
+use pgdt_io::internal::ReaderThread;
 use pgdt_model::{
     Block, BlockId, BlockRecord, BlockStatistics, DataBlock, DumpIndex, DumpMetadata,
     PostgresInvalidValues, Span, SpanBody, StandardStrings,
@@ -24,6 +26,8 @@ use crate::statistics::density::BlockStatisticsExt;
 use crate::statistics::request::{StatisticsBackfill, StatisticsRequest};
 
 mod run;
+
+use self::run::BACKFILL_READER;
 
 /// What [`backfill_statistics`] did.
 pub(crate) struct BackfillRun {
@@ -146,7 +150,7 @@ pub(crate) async fn backfill_statistics(
         let SpanBody::Data(DataBlock::Rows(block)) = body else {
             unreachable!("the positions were read off blocks of this span list");
         };
-        if !reader.fill(metadata.as_deref(), database.as_deref(), block, backfill).await? {
+        if !reader.fill(metadata.as_ref(), database.as_deref(), block, backfill).await? {
             ctx.save(index).await?;
             run.interrupted = true;
             return Ok(run);
@@ -258,9 +262,10 @@ pub(crate) fn report_statistics_declines(
 ///
 /// **It reads as a pass's readers do**: offered to the leader under `read`'s
 /// parallelism and read serially where it declines — an `INSERT` run read
-/// on one loop, never offered (`run::reread_run`) — its readers drawing what
-/// they hold past their chunk from `read`'s ledger, which the block's
-/// statistics draw on first (`docs/design/decisions.md`, "D157"), bounded by
+/// by one reader, never offered (`run::reread_run`) — each reader reading and
+/// scanning its chunks on a thread it keeps (`docs/design/decisions.md`,
+/// "D281"), and drawing what they hold past their chunk from `read`'s ledger,
+/// which the block's statistics draw on first ("D157"), bounded by
 /// `allowance`, those it already holds included, a read past it declining.
 /// A block that no longer ends where the map says is refused,
 /// [`Error::CachedBlockChanged`] naming no cache, or as a block with no
@@ -275,11 +280,11 @@ pub async fn backfill_one(
     allowance: Option<u64>,
     invalid: PostgresInvalidValues,
     request: &StatisticsRequest,
-    metadata: Option<&DumpMetadata>,
+    metadata: Option<&Arc<DumpMetadata>>,
     database: Option<&str>,
     block: &mut Block,
 ) -> Result<bool> {
-    let plan = request.backfill(block, metadata, database, allowance);
+    let plan = request.backfill(block, metadata.map(Arc::as_ref), database, allowance);
     let unchecked = invalid == PostgresInvalidValues::Strict && !block.record.checked_in_full;
     if plan.is_none() && !unchecked {
         return Ok(false);
@@ -324,7 +329,7 @@ impl Rereads<'_> {
     /// block keeping what the reads before it recorded.
     async fn fill(
         &mut self,
-        metadata: Option<&DumpMetadata>,
+        metadata: Option<&Arc<DumpMetadata>>,
         database: Option<&str>,
         block: &mut Block,
         plan: Option<StatisticsBackfill>,
@@ -343,7 +348,8 @@ impl Rereads<'_> {
             self.record(block, reread, plan.is_some());
             if plan.is_some() {
                 let (request, allowance) = (self.gathering.request, self.gathering.allowance());
-                next = request.backfill(block, metadata, database, allowance).map(Some);
+                let ddl = metadata.map(Arc::as_ref);
+                next = request.backfill(block, ddl, database, allowance).map(Some);
             }
         }
         Ok(true)
@@ -355,7 +361,7 @@ impl Rereads<'_> {
     /// gathering says. `None` is the token stopping it.
     async fn reread(
         &mut self,
-        metadata: Option<&DumpMetadata>,
+        metadata: Option<&Arc<DumpMetadata>>,
         database: Option<&str>,
         block: &Block,
         plan: Option<&StatisticsBackfill>,
@@ -400,9 +406,10 @@ impl Rereads<'_> {
 /// finished: what a back-fill's read (`Rereads::reread`) and a query's census
 /// of a block mapped at the metadata level (`pgdt_query::Table::settle`,
 /// [`Reread::Censuses`]) both read, a field the observer refuses failing it.
-/// An `INSERT` run is read again from its first statement, on this loop,
+/// An `INSERT` run is read again from its first statement, on one reader,
 /// and checked against its record as a block is (`docs/design/decisions.md`,
-/// "D184"). `None` is
+/// "D184"); a reader reads and scans each chunk on a thread it keeps
+/// ("D281"). `None` is
 /// `ctx`'s token stopping it first, by its flag or by a read it dropped, whichever
 /// reader made that read, and nothing else answers it; a block no
 /// longer ending where the map says is [`Error::CachedBlockChanged`], naming
@@ -412,7 +419,7 @@ impl Rereads<'_> {
 pub async fn reread_rows(
     ctx: &ReadContext<'_>,
     cache_path: Option<&Path>,
-    metadata: Option<&DumpMetadata>,
+    metadata: Option<&Arc<DumpMetadata>>,
     database: Option<&str>,
     block: &Block,
     reread: Reread<'_>,
@@ -432,8 +439,9 @@ pub async fn reread_rows(
         return run::reread_run(ctx, (metadata, database), block, reread, moved).await;
     }
     let at = (block.address.data_offset, block.address.line);
+    let ddl = metadata.map(Arc::as_ref);
     let OpenBlock { mut recorder, streams, offers_interior } =
-        open(&block.header, at, metadata, database, Policy::Rereads(reread));
+        open(&block.header, at, ddl, database, Policy::Rereads(reread));
     // A re-read records no rows as text, so is always offered.
     debug_assert!(offers_interior);
     let region = Region {
@@ -454,8 +462,11 @@ pub async fn reread_rows(
     let end = match outcome.scan {
         RegionScan::Closed(end) => end,
         RegionScan::Cancelled => return Ok(None),
-        RegionScan::Declined => match record_rows(ctx, block, &mut recorder, streams).await? {
-            Some(end) => end,
+        RegionScan::Declined => match record_rows(ctx, block, recorder, streams).await? {
+            Some((end, recorded)) => {
+                recorder = recorded;
+                end
+            }
             None => return Ok(None),
         },
     };
@@ -476,42 +487,94 @@ pub async fn reread_rows(
 /// data byte to its terminator — a row outgrowing its chunk streamed where
 /// the block `streams`, its fields folded as they go by
 /// (`docs/design/decisions.md`, "D138") — and answer the `CopyEnd` the
-/// scanner met — `None` where `ctx`'s token fired first, read once per chunk
-/// as [`map_forward`](crate::forward::map_forward) reads it.
+/// scanner met and `recorder` back — `None` where `ctx`'s token fired first,
+/// read once per chunk as [`map_forward`](crate::forward::map_forward) reads
+/// it. **Each chunk is read and scanned on the thread the re-read keeps**, a
+/// job each, its draw awaited here between them (`docs/design/decisions.md`,
+/// "D281").
 async fn record_rows(
     ctx: &ReadContext<'_>,
     block: &Block,
-    recorder: &mut Recorder,
+    recorder: Recorder,
     streams: bool,
-) -> Result<Option<CopyEnd>> {
-    let (source, cancel) = (ctx.source, ctx.cancel);
+) -> Result<Option<(CopyEnd, Recorder)>> {
+    let cancel = ctx.cancel;
     // A `COPY` block's rows, which no `standard_conforming_strings` reads,
     // from the line after its header's.
     let in_copy = Some((block.address.header_offset, 0));
     let line = block.address.line.after(1);
     let scanner = Scanner::resume(block.address.data_offset, in_copy, StandardStrings::On, line);
-    let mut chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
+    let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
+    let mut rows = Box::new(Rows { chunked, recorder, streams });
     #[cfg(feature = "introspect")]
-    chunked.place(pgdt_core::internal::Reader::Backfill);
+    rows.chunked.place(pgdt_core::internal::Reader::Backfill);
+    let thread = ReaderThread::new(ctx.source, BACKFILL_READER);
     let mut holder = ctx.ledger.holder();
+    let in_copy = |e: Error| e.in_copy_of(|| block.header.qualified_name());
     loop {
         if cancel.is_cancelled() {
             return Ok(None);
         }
-        let fold = Some(&mut *recorder as &mut dyn FieldFold);
-        let read = chunked
-            .next_chunk_folding(source, fold, Some(Drawing::held(&mut holder).parking()))
-            .await;
-        let mut chunk = match read {
-            Ok(chunk) => chunk,
-            // The check above, reached through the read rather than
-            // through the token ([`cancelled_read`]). This block's re-read
-            // is abandoned either way, so the caller hears the same
-            // `None`.
+        // Either failing as a cancelled read is the check above, reached
+        // through the read rather than through the token
+        // ([`cancelled_read`]). This block's re-read is abandoned either
+        // way, so the caller hears the same `None`.
+        let (read, mut bytes, absorbing) = match ChunkedScanner::read_on(rows, &thread, true).await
+        {
+            Ok(read) => read,
             Err(e) if cancelled_read(&e, cancel) => return Ok(None),
-            Err(e) => return Err(e.in_copy_of(|| block.header.qualified_name())),
+            Err(e) => return Err(in_copy(e)),
         };
-        chunk.stream_rows(streams);
+        rows = read;
+        let drawing = Drawing::held(&mut holder).parking();
+        let absorbing = absorbing.expect("a read loop drawing measures its draw");
+        match rows.chunked.draw_on(drawing, &thread, &mut bytes, absorbing).await {
+            Ok(()) => {}
+            Err(e) if cancelled_read(&e, cancel) => return Ok(None),
+            Err(e) => return Err(in_copy(e)),
+        }
+        let (scanned, end) = thread
+            .run(move || {
+                let end = rows.scan(bytes);
+                (rows, end)
+            })
+            .await?;
+        rows = scanned;
+        if let Some(end) = end? {
+            return Ok(Some((end, rows.recorder)));
+        }
+        if rows.chunked.at_end() {
+            return Err(Error::UnterminatedCopyBlock {
+                header_offset: block.address.header_offset,
+            });
+        }
+    }
+}
+
+/// **What a `COPY` block's serial re-read holds**, carried to its thread
+/// with each job and back: its scanner, what records the block's rows, and
+/// whether a row outgrowing its chunk is streamed.
+struct Rows {
+    chunked: ChunkedScanner,
+    recorder: Recorder,
+    streams: bool,
+}
+
+impl ReadsChunks for Box<Rows> {
+    /// A streamed row hands its fields to the recorder.
+    fn chunked(&mut self) -> (&mut ChunkedScanner, Option<&mut dyn FieldFold>) {
+        (&mut self.chunked, Some(&mut self.recorder as &mut dyn FieldFold))
+    }
+}
+
+impl Rows {
+    /// **Scan `bytes` on the re-read's thread**, read and drawn for, every
+    /// row handed to the recorder: the `CopyEnd` the scanner met, or `None`
+    /// where the chunk's events ran out first.
+    fn scan(&mut self, bytes: Bytes) -> Result<Option<CopyEnd>> {
+        let Self { chunked, recorder, streams } = self;
+        let mut chunk = chunked.feed(bytes, Some(&mut *recorder as &mut dyn FieldFold));
+        chunk.stream_rows(*streams);
         while let Some(event) = chunk.next_event()? {
             match event {
                 Event::Row(row) => recorder.row(row.offset, row.raw),
@@ -522,11 +585,7 @@ async fn record_rows(
                 _ => {}
             }
         }
-        if chunked.at_end() {
-            return Err(Error::UnterminatedCopyBlock {
-                header_offset: block.address.header_offset,
-            });
-        }
+        Ok(None)
     }
 }
 
