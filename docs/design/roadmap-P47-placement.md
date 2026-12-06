@@ -213,7 +213,10 @@ rep**; its figure is re-taken once, interleaved again, and the fix stops only
 if the cell separates again. With reps exchangeable inside an interleave, an
 unchanged build separates a cell one time in 20 at three reps, 252 at five and
 924 at six, about one cell in the gate, which the re-take squares. A cell
-slower stops the fix; it is not a price recorded. **The fix's warm unstated
+slower stops the fix; it is not a price recorded. **A stopped fix stays in the
+tree**: each cell is attributed and remedied by rows of its own, and the gate
+is then sat whole again on the remedied tree, never the stopped cells alone
+([`../status/history/2026-12-06.md`](../status/history/2026-12-06.md)). **The fix's warm unstated
 `COPY` cell within its column's serial row's range**, read as `held_to` reads
 it, closes `KD207`; read slower, it is re-taken once alike, the gate holding
 both clauses to one standard. **A gate
@@ -294,6 +297,19 @@ between two builds decays unless something expires it").
     Admitted after spec time.
 16. **`backfill-reread`'s A/A**, the figure alone under `--baseline HEAD`,
     read by slice 4's criterion, as `12` is. Admitted after spec time.
+17. **The `INSERT` back-fill cell attributed**: what the tree's strict re-read
+    of `insert_run` does that the baseline's does not, `backfill-reread`'s
+    `insert_run` at `--jobs 1` having stopped the fix, before its remedy is
+    grilled. `--count-pair` first gains that leg's command as a row, and
+    `--count-span` from the baseline's commit counts it; counts alike, both
+    builds' re-read is profiled. An attribution, never a figure. Admitted
+    after the gate stopped.
+18. **One job a chunk**: a chunk's scan to its end and the next chunk's read
+    and measure are one synchronous stretch (D281), so one job, in every
+    reader, the draw still awaited between a read and its scan; each reader's
+    test pins that a chunk whose events run out costs one job. The remedy of
+    `chunk-size`'s 64 KiB warm cell, which stopped the fix by one cross-thread
+    round trip a chunk past the baseline's. Admitted after the gate stopped.
 
 **Each reader row proves "one thread" twice**: a test pinning that its jobs run
 on its kept thread, and its notes citing a `--placement-recipe` run of its
@@ -305,7 +321,8 @@ and re-reads act. An attribution, never a figure.
 The rows run `47.4`, `47.5`, `47.6`, `47.11`, then `47.7` to `47.10`,
 `47.13` and `47.14` in order, `47.14`'s deletion waiting on every other
 reader's row, `47.12` at any point before `47.3`, `47.15` at any point and
-`47.16` after it, both before `47.3`, then `47.3`, the one row the fix
+`47.16` after it, both before `47.3`, then `47.3`; once it stopped the fix,
+`47.17` and `47.18` in either order, then `47.3` again; `47.3` is the one row the fix
 cannot change, numbered first so `KD207` names it. `47.11` runs ahead of
 `47.7`, so the `D<k>` that row lands covers every local source from the
 start. The rows are

@@ -92,11 +92,12 @@ Every reader scans a chunk on the thread that read it
 Its first two slices are evidence; the numbers after `47.2` are allocation
 order, the rows running `47.4`, `47.5`, `47.6`, `47.11`, `47.7` to `47.10`,
 `47.13`, `47.14`, `47.12` at any point before `47.3`, `47.15` at any point
-and `47.16` after it before `47.3`, then `47.3`.
+and `47.16` after it before `47.3`, then `47.3`; once it stopped the fix,
+`47.17` and `47.18` in either order, then `47.3` again.
 
 - [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
 - [x] **47.2** The readings, no code: the six the spec lists, the gate's baseline last, two `--alone` sittings holding every figure the gate names ([notes](roadmap-P47.2-readings-notes.md))
-- [ ] **47.3** The gate's sitting, a baseline leg beside the fix's, closing `KD207`
+- [ ] **47.3** The gate's sitting, a baseline leg beside the fix's, closing `KD207`; the sitting and the re-take of its five figures holding a slower cell run, every gate figure under `--alone --baseline db7f54c0`, `47.5`'s parent, and two cells separate slower in both, which stops the fix: `chunk-size`'s `control/parse-chunk-65536/warm` and `backfill-reread`'s `insert_run/parse-backfill-1/warm-parallel` ([2026-12-06](history/2026-12-06.md)); `KD207`'s clause holds on both. The gate is sat whole again after `47.17` and `47.18`; the fix's build read through `47.1`'s instrument, `KD207` struck, and the notes wait on it
 - [x] **47.4** Two builds in one sitting: a gate figure timed as a baseline commit's build and the tree's, interleaved, saying which cells separate, a standing rule of "The apparatus" (`--baseline`, `--separation`); its A/A sitting separates no cell, so none separates the same way twice ([notes](roadmap-P47.4-two-builds-notes.md))
 - [x] **47.5** The kept thread lifted into `pgdt-io`, the gzip frontier on it, its behaviour unchanged ([notes](roadmap-P47.5-kept-thread-notes.md))
 - [x] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining ([notes](roadmap-P47.6-sync-read-notes.md))
@@ -110,6 +111,8 @@ and `47.16` after it before `47.3`, then `47.3`.
 - [x] **47.14** The preamble scan on its kept thread, its chunks a reader of their own, and `ChunkedScanner`'s read on the runtime deleted ([notes](roadmap-P47.14-preamble-notes.md))
 - [x] **47.15** The `backfill-reread` figure: a strict parse over a cache an untimed default parse built, warm `control` and `insert_run` at `--jobs 1` and unstated, taken at `d049b525` in a sitting of its own and published; neither unstated cell slower than its `--jobs 1` range ([notes](roadmap-P47.15-backfill-reread-notes.md))
 - [x] **47.16** `backfill-reread`'s A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion; it separates no cell, so none separates the same way twice ([notes](roadmap-P47.16-backfill-reread-aa-notes.md))
+- [ ] **47.17** The `INSERT` back-fill cell attributed: what the tree's strict re-read of `insert_run` does that the baseline's does not, before its remedy is grilled; a `--count-pair` row of its leg, `--count-span` from `db7f54c0`, a profile of both builds if the counts are alike
+- [ ] **47.18** One job a chunk: a chunk's scan to its end and the next chunk's read and measure one job in every reader, the draw awaited between; each reader's test pinning it
 
 ## Not started
 
@@ -140,3 +143,4 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
