@@ -17,6 +17,7 @@ from measurement.figures import gathering
 from measurement.figures import gzip_first_pass
 from measurement.figures import gzip_resident
 from measurement.figures import gzseek
+from measurement.figures import held
 from measurement.figures import inflate
 from measurement.figures import long_line
 from measurement.figures import micro
@@ -73,6 +74,7 @@ RUNS: dict[str, Callable[[Session], str]] = {
     "gzip-first-pass": gzip_first_pass.run_gzip_first_pass,
     "long-line-resident": long_line.run_long_line_resident,
     "backfill-reread": backfill.run_backfill_reread,
+    "held-unit-join": held.run_held_unit_join,
     "purge-delay": purge_delay.run_purge_delay,
     "purge-delay-resident": purge_delay.run_purge_delay_resident,
     "xzseek-backend": xzseek.run_xzseek_backend,

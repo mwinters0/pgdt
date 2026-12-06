@@ -192,7 +192,8 @@ Eighteen standing rules for reading anything below:
   the `reserve` figure's stated legs, which hold the count at
   `measurement.shapes.RESERVE_JOBS` and vary the budget, that figure's flagless legs,
   whose reading is the count a run stating nothing resolves, and
-  `parallel-scan-throughput`'s `unstated` row and `backfill-reread`'s, whose
+  `parallel-scan-throughput`'s `unstated` row, read over `insert_held` by
+  `held-unit-join` too, and `backfill-reread`'s, whose
   reading is the count a `parse` stating no `--jobs` reads or checks a block at. The `dd` floor
   states no count because it is not a run of `pgdt`, and neither do the
   `gzip-inflate`, `gz_read` and `bench` instruments, serial by construction (`measurement.shapes._NO_WORKERS`). koji is
@@ -590,15 +591,15 @@ declares its own container memory: stated in the table and reconciled by
 `unstated` rows** (`measurement.shapes.PARALLEL_UNSTATED`, one in each `parse`
 column, stating the allowance every row states and no `--jobs`, and
 `PARALLEL_SCAN_UNSTATED`, in the HDD's provider column, stating no
-`target_partitions`) **and `backfill-reread`'s unstated leg**
+`target_partitions`; `held-unit-join` reads the first over `insert_held`) **and `backfill-reread`'s unstated leg**
 (`measurement.shapes.BACKFILL_UNSTATED`, a strict parse stating that allowance
 and no `--jobs`, its untimed builder stating `--jobs 1`), all named in
 `measurement.shapes._UNSTATED_JOBS`. They are the throughput readings off an
 unpinned shape, licensed because what they read — the width a probed pass
 settles at, or a strict parse's check reads a block at — is an arrangement no
 stated count expresses, and none is read alone: each cell is held one way to
-its own column's best stated row in the same sitting, `backfill-reread`'s to
-its `--jobs 1` leg, slower than that row's range the one verdict against the
+its own column's best stated row in the same sitting, `backfill-reread`'s and
+`held-unit-join`'s to their `--jobs 1` leg, slower than that row's range the one verdict against the
 default, and each `parallel-scan-throughput` run to the ceiling and widths its
 own status lines said. No measurement container states `--cpus`, so a plain
 unstated row probes up to every CPU the machine has, the ceiling being the

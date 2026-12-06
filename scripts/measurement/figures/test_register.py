@@ -68,13 +68,12 @@ class Register(unittest.TestCase):
         no figure took the reading — so nothing re-took it when the code it
         controls for moved.
 
-        **An input `--count-pair` counts is taken too** (`insert_held`): every
-        pair re-reads it, regenerated where its stamp moved, so it is no
-        control left behind, and a pair's counts are never a quoted number, so
-        none can go stale. What `insert_held` prices, the per-line join, D173
-        reopens on a profile's share of it, which no rate a figure publishes
-        gives; and the scan-throughput figures time each kind's usual shape,
-        a `COPY` field past its chunk having no row either."""
+        **An input `--count-pair` counts is taken too**: every pair re-reads
+        it, regenerated where its stamp moved, so it is no control left
+        behind, and a pair's counts are never a quoted number, so none can go
+        stale. No input is a count's alone today: `insert_held`, the per-line
+        join's, is `held-unit-join`'s too, its cost being wakes a count does
+        not see."""
         used = {
             n
             for f in register.SELECTABLE

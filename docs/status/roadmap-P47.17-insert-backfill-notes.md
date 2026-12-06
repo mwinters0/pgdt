@@ -97,8 +97,8 @@ Every line of a held unit past its chunk term, two hand-offs between threads.
   loops; only the serial metadata parse was read.
 - **`47.18` as written halves it at most**: the draw stays awaited between a
   read and its scan, one hand-off a line.
-- **No gate figure times a held unit** (`inputs.py`, `INSERT_RUN_INPUTS`), so
-  `47.3` sat again would not stop on it. D173's rejection of "a cheaper round
+- **No gate figure timed a held unit** until `held-unit-join` (`47.20`), so
+  `47.3` sat again would not have stopped on it. D173's rejection of "a cheaper round
   per line" priced a round on the runtime.
 - **Not placed by callgrind**, and none owed: the rise is judged, reworked by
   `47.22`, whose own pair counts the remedy and `47.20`'s figure its wall

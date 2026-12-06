@@ -1287,7 +1287,32 @@ FIGURES_BY_ID = {f.id: f for f in FIGURES}
 #: two ways over byte-identical rows — `projection-widths` makes the same
 #: isolation a subtraction between two adjacent rows of one table over one
 #: file.
-UNTAKEN: list[declaration.Figure] = []
+UNTAKEN: list[declaration.Figure] = [
+    # A mapping pass over a run whose held units are joined a line at a time:
+    # what the timed parse reads — the scanner, the run, the map, the read
+    # path, the kept thread and the ledger each line's draw awaits on, the
+    # pieces and the probe its unstated leg reads the run in — and the
+    # generator behind its input.
+    declaration.Figure(
+        id="held-unit-join",
+        section="What a held unit's join costs a mapping pass",
+        stage="warm-parallel",
+        depends=declaration._declare(
+            *declaration.SCAN,
+            *declaration.INSERT_RUN,
+            *declaration.MAP,
+            *declaration.READ,
+            *declaration.KEPT,
+            *declaration.INTERIOR,
+            *declaration.QUERY_CLI,
+            "crates/pgdt-mapping/src/interior/width.rs",
+            "crates/pgdt-io/src/cores.rs",
+            "scripts/generate_insert_run_bench.py",
+        ),
+        warm_inputs=(inputs.INSERT_RUN_INPUTS[1],),
+        memory=shapes.PARALLEL_MEMORY,
+    ),
+]
 
 #: A figure that no sweep produces, because it is computed *across* two of
 #: them. It still gets a section, a marker and both declared edges — it is one

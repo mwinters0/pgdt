@@ -296,7 +296,8 @@ def release_diff_invocation(
 def generate_line(cfg: config.Config, name: str) -> str:
     """A printed line generating input `name` into the cold cache where its
     stamp is not `input_stamp`'s, and stamping it, as `Stager.ensure_generated`
-    does: an input no sweep stages (`insert_held`) is then on hand, and one
+    does: an input the cold cache may lack (`insert_held`, which one figure
+    and the count pair read) is then on hand, and one
     whose generator moved is regenerated rather than profiled stale."""
     spec = inputs.INPUTS[name]
     cold = cfg.cache_dir / inputs.input_file(name)

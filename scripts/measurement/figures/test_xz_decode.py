@@ -173,6 +173,8 @@ class XzDecodeScaling(unittest.TestCase):
         # `parallel-scan-throughput`'s allowance, its unstated leg reading at
         # that figure's budget.
         "backfill-reread",
+        # That figure's own `--jobs 1` and unstated rows, over another input.
+        "held-unit-join",
     }
 
     def test_every_other_figure_runs_under_the_recorded_memory(self):

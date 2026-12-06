@@ -116,7 +116,7 @@ with `47.18`, `47.20` at any point and `47.21` after it, `47.22` after
 - [x] **47.17** The `INSERT` back-fill cell attributed: `--count-span db7f54c0..4814038a` counts the strict re-read's work alike, and `--profile-recipe`'s pair block reads it on both legs as the same instructions on the kept thread missing L1 data several times as often, on the same CPUs, pinned or not; what of that thread's data misses is unnamed. The span also found every held line past its chunk term two hand-offs between threads, `insert_held`'s metadata parse an order of magnitude slower ([notes](roadmap-P47.17-insert-backfill-notes.md))
 - [x] **47.18** One job a chunk: a chunk's scan to its end and the next chunk's read and measure one job in every reader, the draw awaited between; each reader's test pinning it ([notes](roadmap-P47.18-one-job-a-chunk-notes.md))
 - [x] **47.19** The back-fill cell's misses named: the kept thread's fresh heap puts the strict re-read's first objects at page starts, crowding five L1 sets, and a build seeding it removes them, at no change in cycles; at `9010bd89` the cell's excess is gone at equal instructions, not by `47.18`'s second job a chunk, a layout move its candidate, so no remedy row ([notes](roadmap-P47.19-backfill-misses-notes.md))
-- [ ] **47.20** The held-unit figure: a warm parse over `insert_held`, taken and published, joining the gate
+- [ ] **47.20** The held-unit figure: a warm parse over `insert_held`, taken and published, joining the gate — the instrument landed, `held-unit-join` registered untaken, `parallel-scan-throughput`'s `--jobs 1` and unstated rows over `insert_held`; only its readings and publication remain ([notes](roadmap-P47.20-held-unit-notes.md))
 - [ ] **47.21** The held-unit figure's A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion
 - [ ] **47.22** A held unit's lines joined without a round each, its mechanism grilled with the maintainer before code; its pair on `insert_held` counts it, `47.20`'s figure holds its wall
 - [ ] **47.23** The gate's layout test: `--baseline`'s two legs built aligned on request, and a separated cell's command counted on both legs
@@ -150,3 +150,17 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`held-unit-join` times two legs, not the serial parse alone.** `47.20`'s row
+  left its shapes to the row; the figure takes `parallel-scan-throughput`'s
+  `--jobs 1` and unstated rows over `insert_held`, five reps each, the unstated
+  one held one way to `--jobs 1`'s range. Why: a held line's round is every
+  reader's (`ChunkedScanner::read_on`), the unstated leg is the run read in
+  pieces (D199), the other reader of a mapping pass, and D173 reopens on a
+  parallel pass waiting on a held unit's join; reusing that figure's shapes
+  makes the legs differ by `--jobs 1` alone, as `backfill-reread`'s do.
+  Reconsidering changes the gate: the serial leg alone shortens the figure's
+  sitting and drops a cell that can stop the fix, leaving `47.22` held to the
+  serial loop's wall; the `parse` shape instead would match `--count-pair`'s row
+  argv for argv, but cannot sit beside an unstated leg in one container
+  ([notes](roadmap-P47.20-held-unit-notes.md)).
