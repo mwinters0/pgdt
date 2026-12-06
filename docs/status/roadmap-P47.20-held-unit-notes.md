@@ -2,15 +2,11 @@
 
 What `47.21`, `47.22` and `47.3` sat again inherit from the figure timing a
 held unit's join ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
-"The gate"). The figure is `scripts/measurement/figures/held.py`, registered
-untaken (`register.UNTAKEN`) with its section named, "What a held unit's join
-costs a mapping pass". **Its readings are owed**: `cd scripts && uv run
-measure.py --figure held-unit-join`, from a commit carrying `held_problems`,
-then published as `backfill-reread` was (`47.15`'s notes): the entry moved
-into `FIGURES`, the table under its heading in
-[`../design/measurements.md`](../design/measurements.md), the stamp's count
-of figures and of their own sittings moved, and `test_held.py`'s untaken
-assertion turned round.
+"The gate"). The figure is `scripts/measurement/figures/held.py`; its table is
+[`../design/measurements.md`](../design/measurements.md), "What a held unit's
+join costs a mapping pass", taken at `e42761c3` in a sitting of its own
+(`runs/measure-20261206T231258/`, its launch and log
+`runs/p47.20-held-unit-join-20261206-2302/`), exit 0, nothing refused.
 
 ## What the figure is
 
@@ -35,20 +31,23 @@ assertion turned round.
   width it settled at (`parallel.choice`). A sitting failing either is
   refused before a table is written. Its dry run reports as that figure's
   legs do (`stand_ins.parallel_scan`).
-- **No real rep has yet said what the unstated leg settles at over
-  `insert_held`**: the readings round's first rep is the first to, and a
-  refusal there is the instrument's to fix before any reading stands.
 
-## What the readings round and the gate inherit
+## What `47.21`, `47.22` and the gate inherit
 
+- **The unstated cell's spread is its settled width.** Its reps settled at
+  three widths (the cell's "settled at"), and each read its run at about the
+  rate of its own probe windows at that width (`raw.json`'s `windows`); the
+  rep at the narrowest is the cell's slowest. So a separation on
+  this cell, `47.21`'s or the gate's, can be a width drawn differently rather
+  than a build; the cell names each rep's width, which is what tells the two
+  apart. Why two reps read their wider windows slower than the other three is
+  unattributed.
 - **The `--jobs 1` leg is not `--count-pair`'s `insert_held` row**: that row
   is the `parse` shape, stating no `--memory`, in the register's container;
   this leg states `parallel-scan-throughput`'s allowance in its container. A
   count and this wall are of one reader and one input, not of one argv.
-- **The sitting may run past 30 minutes**: `47.17`'s notes read the tree's
-  metadata parse over `insert_held` at several minutes a pass, before
-  `47.18` took one round a line away, and no reading of the unstated leg
-  exists. The readings round hands off per `gosub` if its first rep says so.
+- **A sitting takes about twelve minutes past the build**, its ten reps
+  well inside `gosub`'s handoff threshold.
 - **`47.3`'s gate command gains `held-unit-join`** beside the figures its
   first sitting named (`runs/p47.3-gate-20261206-0615/run.sh`); its baseline
   leg, `db7f54c0`, joins a held line on the runtime, with no round.

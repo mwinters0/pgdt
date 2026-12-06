@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 38 figures below come from that sitting.** The other 15 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 39 figures below come from that sitting.** The other 16 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -3014,6 +3014,37 @@ one block its leg checks; what the run's re-read and check spend beyond the
 block's is unattributed, and a profile of each `--jobs 1` leg would attribute
 it. No other sitting's reading is set beside these, reps being exchangeable
 neither across sittings nor within one an hour apart ("The apparatus").
+
+## What a held unit's join costs a mapping pass
+
+<!-- figure: held-unit-join — taken at `e42761c3` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure held-unit-join` -->
+
+| Input | `--jobs 1` | Unstated | Unstated against `--jobs 1` |
+|---|---|---|---|
+| `insert_held` | **95.35 s** (94.12–101.23) · ~34 MB/s | **38.98 s** (37.27–57.33) · ~83 MB/s | ceiling 24, settled at 4/4/4/8/2 · faster than 1j's range, 0.41× its median |
+
+Each cell is wall clock and the rate it implies per byte of the input. Every leg is `pgdt parse` at the metadata level, `--statistics-level metadata`, stating `--memory 2550136832`, `parallel-scan-throughput`'s allowance, in a 4g container, an apparatus departure from the register's 2g, sized as that figure's is; the legs are that figure's `--jobs 1` and unstated rows over this input, each under `PGDT_LOG=pgdt::probe=debug` as its rows are, the `--jobs 1` leg held to saying no window and the unstated leg to having probed. It is `insert_run`'s rows with every 10000th row's long text a literal of 4194304 bytes in short lines, held past a read chunk, so each such unit is joined a line at a time, a read and a draw a line. At `--jobs 1` the serial loop reads every unit; stating no count, the run is read in pieces, the pass probing its width up to the ceiling the source recommends (`docs/design/decisions.md`, "D201"). The unstated cell says that ceiling and the width each rep's run settled at, alike or in rep order, and is held one way to `--jobs 1`'s range of reps, slower than it the one verdict against the default.
+
+Per-rep readings (s):
+- `--jobs 1`: 94.12, 101.23, 95.35, 95.10, 98.42
+- unstated: 38.92, 38.98, 37.27, 41.13, 57.33
+
+Apparatus over every run in this table: CPU stall ≤3.35%, I/O stall ≤4.28%, machine ≤9% busy, steal ≤0.00%, busiest core ≥3.91 GHz, ≤71°C.
+
+**The unstated cell is not slower than `--jobs 1`'s range**, so it does not
+read against the default: every unstated rep lies below every serial one.
+
+**Its spread is the width each rep settled at.** The sitting's `raw.json`
+keeps each rep's probe windows, and each rep read its run at about the rate
+its windows at the settled width read: the three settling at four, the one at
+eight, and the slowest, at two. The reps settling at eight and at two read
+their width-4 windows slower than the other three did, and the one at two its
+width-8 windows too, and its climb did not try 16. Why those windows read
+slower is unattributed; a gate cell over this figure's
+unstated leg compares widths as much as builds, which its `ceiling, settled
+at` cell says rep by rep. No other sitting's reading is set beside these, reps
+being exchangeable neither across sittings nor within one an hour apart ("The
+apparatus").
 
 ## What row-group statistics buy a query
 
