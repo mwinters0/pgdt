@@ -65,20 +65,15 @@ often.
 - **Data misses**: the tree misses L1 708–833 M times against 127–147 M, and
   the data TLB 0.8–1.4 M against 0.2 M. At Zen 2's twelve-cycle L2 the
   560–690 M extra misses would cost 6.7–8.3 G cycles unoverlapped, against the
-  3.5–5.2 G excess: the same order, out-of-order execution hiding part. They
+  3.5–5.2 G excess, the same order — yet not the excess's cause
+  (`47.19`'s notes). They
   fall on **every hot function of the scan**, two to nine times the parent's
   each (`probe/misses-*.txt`), `push_copy` the largest, its source unchanged
   across the span: no one structure misses, the thread's data does.
-- **Unattributed: what the kept thread's data shares that the main thread's
-  does not.** Candidates the code names: its stack, a page-aligned mapping
-  where the main thread's starts at a random offset in its page, so hot frames
-  and page-aligned heap data share L1 sets; and its allocator heap, a fresh
-  thread's. Neither has been read apart. The non-strict serial `insert_run`
-  scan runs on a kept thread too and was not slower in the gate, so what
-  names it is an L1-miss recording of that scan on both legs beside this one,
-  then a build moving one candidate.
-- **`47.18` does not touch it**: the factor is per instruction on the thread,
-  not per job.
+- **What the kept thread's data shares that the main thread's does not** is
+  its fresh allocator heap, whose first blocks sit at page starts and crowd
+  five L1 sets; and the cell's cycles are gone at `47.18`'s commit, its misses
+  not (`47.19`'s notes).
 
 ### `insert_held`
 

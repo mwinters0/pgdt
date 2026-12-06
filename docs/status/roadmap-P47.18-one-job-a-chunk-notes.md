@@ -50,8 +50,8 @@ Every reader calls it where its loop would read again:
   chunk term costs one job and one draw where it cost two jobs — the half
   `47.17`'s notes said this row could take. The draw between stays; `47.22`
   owns it.
-- **The back-fill cell is untouched**: its cost is per instruction, not per
-  job (`47.17`'s notes); `47.19` reads it on this tree.
+- **The back-fill cell's excess is gone on this tree**, though not by its
+  second job a chunk, and what removed it is unnamed (`47.19`'s notes).
 - **A replay dropped mid-job returns its draw when that job ends**, the
   holder being on the kept thread with the scan, where before it went with the
   stream's future at once: one chunk's scan later at most.
