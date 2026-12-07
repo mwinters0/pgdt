@@ -280,7 +280,10 @@ nothing through eight workers, so the probe reads width, not placement
 - **Why does a climbing step's first window read slow?** On a `COPY` block
   it still does, its chunks hardly crossing, where a step back down does
   not. Unattributed: the new readers' first reads and their buffers' first
-  touch are candidates. No gate cell pays it.
+  touch are candidates. The climb counts that window in the step's span, a
+  population `PROBE_MARGIN` was not read from; setting it aside as a block's
+  opening window is set aside is `M358`
+  ([`../status/out-of-band.md`](../status/out-of-band.md)).
 - **What does the domain count cost besides the chunk?** Two cores across two
   domains still read slower than two in one at a stated two, their chunks
   hardly crossing; the pool's reuse, neighbour (g), is a candidate.

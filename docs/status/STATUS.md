@@ -151,20 +151,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`47.3` reads D201 and D202's reopening as not firing, though a climbing
-  step's first `COPY` window still reads slow on the fix's build.** That
-  window reads about half to nine-tenths of its width's later windows at
-  four, eight and sixteen workers, its chunks crossing nothing through eight,
-  where a step back down reads at its width's rate
-  (`runs/p47.3-placement-4a3bb61e/first_windows.txt`;
-  [notes](roadmap-P47.3-gate-notes.md), "The fix's build through `47.1`'s
-  instrument"). Why: the spec asks whether the probe measures placement
-  rather than width, and on the fix's build its windows cross nothing through
-  eight workers and `llc_balancing` off and on climb alike; the window lowers
-  a step that `COPY`'s stated rows from four workers up show is worth no
-  more than the margin concedes, so no gate cell pays it, and the remainder is
-  left an open question in [`../design/threading.md`](../design/threading.md),
-  "Open questions", with its candidates. Reconsidering files it instead: a
-  `KD<k>`, `(c) unowned`, at `interior/width.rs`'s climb, or an entry in the
-  inbox of whichever phase takes the probe's redesign, before P47 wraps.

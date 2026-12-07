@@ -153,8 +153,10 @@ every event takes a process-wide lock.
 "Open questions"). The climb's windows carry no crossing through eight
 workers, and `llc_balancing` off and on climb alike, so the probe reads width
 on the fix's build, not placement. What is left, the slow first window above,
-is not placement, and no cell pays it. This was decided unattended and is
-under STATUS's "Decisions worth another look".
+is not placement, and no cell pays it. The climb still counts that window in
+a step's span, which `M358` sets aside
+([`history/2026-12-07.md`](history/2026-12-07.md), "Decisions reviewed:
+`47.3`'s call").
 
 ## Negative results
 
