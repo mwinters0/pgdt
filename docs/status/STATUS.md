@@ -95,11 +95,11 @@ order, the rows running `47.4`, `47.5`, `47.6`, `47.11`, `47.7` to `47.10`,
 and `47.16` after it before `47.3`, then `47.3`; once it stopped the fix,
 `47.17` and `47.18` in either order, `47.19` after `47.17` in either order
 with `47.18`, `47.20` at any point and `47.21` after it, `47.22` after
-`47.18` and `47.20`, `47.23` at any point, then `47.3` again.
+`47.18`, `47.20` and `47.24`, `47.23` and `47.24` at any point, then `47.3` again.
 
 - [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
 - [x] **47.2** The readings, no code: the six the spec lists, the gate's baseline last, two `--alone` sittings holding every figure the gate names ([notes](roadmap-P47.2-readings-notes.md))
-- [ ] **47.3** The gate's sitting, a baseline leg beside the fix's, closing `KD207`; the sitting and the re-take of its five figures holding a slower cell run, every gate figure under `--alone --baseline db7f54c0`, `47.5`'s parent, and two cells separate slower in both, which stops the fix: `chunk-size`'s `control/parse-chunk-65536/warm` and `backfill-reread`'s `insert_run/parse-backfill-1/warm-parallel` ([2026-12-06](history/2026-12-06.md)); `KD207`'s clause holds on both. The gate is sat whole again after `47.17` to `47.22`; the fix's build read through `47.1`'s instrument, `KD207` struck, and the notes wait on it
+- [ ] **47.3** The gate's sitting, a baseline leg beside the fix's, closing `KD207`; the sitting and the re-take of its five figures holding a slower cell run, every gate figure under `--alone --baseline db7f54c0`, `47.5`'s parent, and two cells separate slower in both, which stops the fix: `chunk-size`'s `control/parse-chunk-65536/warm` and `backfill-reread`'s `insert_run/parse-backfill-1/warm-parallel` ([2026-12-06](history/2026-12-06.md)); `KD207`'s clause holds on both. The gate is sat whole again after `47.17` to `47.24`; the fix's build read through `47.1`'s instrument, `KD207` struck, and the notes wait on it
 - [x] **47.4** Two builds in one sitting: a gate figure timed as a baseline commit's build and the tree's, interleaved, saying which cells separate, a standing rule of "The apparatus" (`--baseline`, `--separation`); its A/A sitting separates no cell, so none separates the same way twice ([notes](roadmap-P47.4-two-builds-notes.md))
 - [x] **47.5** The kept thread lifted into `pgdt-io`, the gzip frontier on it, its behaviour unchanged ([notes](roadmap-P47.5-kept-thread-notes.md))
 - [x] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining ([notes](roadmap-P47.6-sync-read-notes.md))
@@ -118,8 +118,9 @@ with `47.18`, `47.20` at any point and `47.21` after it, `47.22` after
 - [x] **47.19** The back-fill cell's misses named: the kept thread's fresh heap puts the strict re-read's first objects at page starts, crowding five L1 sets, and a build seeding it removes them, at no change in cycles; at `9010bd89` the cell's excess is gone at equal instructions, not by `47.18`'s second job a chunk, a layout move its candidate, so no remedy row ([notes](roadmap-P47.19-backfill-misses-notes.md))
 - [x] **47.20** The held-unit figure: a warm parse over `insert_held`, `held-unit-join`, `parallel-scan-throughput`'s `--jobs 1` and unstated rows over it under the probe's environment, taken at `e42761c3` in a sitting of its own and published, joining the gate; the unstated cell not slower than its `--jobs 1` range, its spread the width each rep settled at ([notes](roadmap-P47.20-held-unit-notes.md))
 - [x] **47.21** The held-unit figure's A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion; it separates no cell, so none separates the same way twice ([notes](roadmap-P47.21-held-unit-aa-notes.md))
-- [ ] **47.22** A held unit's lines joined without a round each, its mechanism grilled with the maintainer before code; its pair on `insert_held` counts it, `47.20`'s figure holds its wall
+- [ ] **47.22** A held unit's lines joined without a round each: every drawing reader's job running on across each chunk boundary whose draw waits on nothing, a pending draw handed to the runtime still registered
 - [ ] **47.23** The gate's layout test: `--baseline`'s two legs built aligned on request, a separated cell's command counted on both legs, and every run's record keeping its probe windows and settled widths under either arm, a probed cell's counts alike only at equal widths
+- [ ] **47.24** Each drawing reader's `Holder` travelling with its jobs, as a replay sub-stream's does, behaviour unchanged
 
 ## Not started
 

@@ -348,12 +348,20 @@ between two builds decays unless something expires it").
 21. **The held-unit figure's A/A**, the figure alone under `--baseline HEAD`,
     read by slice 4's criterion, as `12` and `16` are. Admitted after `47.17`.
 22. **A held unit's lines joined without a round each**: a unit past its chunk
-    term costs no cross-thread trip a line. Its mechanism is grilled with the
-    maintainer before code, each candidate amending a register entry — D173's
-    line at a time, or D281's rejected try-admission. Its own pair on
-    `--count-pair`'s `insert_held` row counts it, and `20`'s figure holds its
-    wall; that judges the span's `insert_held` rise, no callgrind placement of
-    it owed (D155). Admitted after `47.17`.
+    term costs no cross-thread trip a line. A draw that waits on nothing runs in
+    its reader's job, the same draw polled where its read was measured, D173's
+    line at a time and D157's order unchanged, so every drawing reader's job
+    runs on across each chunk boundary where nothing waits; one that would
+    wait, park or give up ends the job, a pending draw reaching the runtime
+    still registered, its `Holder` carried by `24` ([`../status/history/2026-12-07.md`](../status/history/2026-12-07.md),
+    "Grilling `47.22`: a held unit's lines joined without a round each"). Each
+    reader's test pins that a stretch of chunks whose draws wait on nothing is
+    one job, and that a draw that waits ends it with its line still waiting
+    under its key. Its own pair on `--count-pair`'s `insert_held` row counts
+    it, and its notes read `20`'s figure under `--baseline` its parent by
+    slice 4's criterion, both cells expected faster, an attribution and never
+    the gate; that judges the span's `insert_held` rise, no callgrind placement
+    of it owed (D155). Admitted after `47.17`; runs after `24`.
 23. **The gate's layout test**, as "The gate" states it: `--baseline`'s two
     legs built aligned on request, each in a target dir of its own, and a
     separated cell's command counted on both legs, in the harness and its
@@ -361,6 +369,10 @@ between two builds decays unless something expires it").
     under either arm, as its RSS and count already are, so a count and a
     stopped probed cell say each leg's widths. An instrument, never a figure.
     Admitted after `47.19`; widened after `47.21`.
+24. **Each drawing reader's `Holder` travelling with its jobs**, as a replay
+    sub-stream's already does, its behaviour unchanged and its tests unchanged:
+    the restructure `22` needs to hand a pending draw to the runtime still
+    registered, apart from the behaviour `22` changes. Admitted after `47.21`.
 
 **Each reader row proves "one thread" twice**: a test pinning that its jobs run
 on its kept thread, and its notes citing a `--placement-recipe` run of its
