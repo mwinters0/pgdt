@@ -1923,3 +1923,96 @@ async fn a_parked_reader_holds_no_read() {
     assert_eq!(ledger.parked(), 0);
     assert_eq!(events, reference);
 }
+
+/// A file held in memory, read synchronously: what a reader's job reads its
+/// next chunk through ([`ChunkedScanner::read_here`]).
+struct MemRead(Bytes);
+
+impl BlockingRead for MemRead {
+    fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
+        Ok(self.0.slice(offset as usize..offset as usize + len))
+    }
+    fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
+        let at = (offset as usize).min(self.0.len());
+        Ok(self.0.slice(at..(at + len).min(self.0.len())))
+    }
+}
+
+/// **A job runs on across each chunk whose draw waits on nothing, and hands
+/// a draw that waits to the runtime still waiting under its key**
+/// (`docs/design/decisions.md`, "D281"): on a ledger with no room, an
+/// earlier line holding, a read loop's job draws for each chunk it reads
+/// where it read it ([`ChunkedScanner::draw_here`]), meeting every draw of a
+/// line within its chunk; the first draw for a line past it is pending
+/// there, so the job ends with the line waiting at its start, and the
+/// runtime's draw ([`ChunkedScanner::draw_on`]) polls that same draw on until
+/// the earlier line is done; from then on, the line alone, every draw is met
+/// in the job — its events those of a loop drawing on no ledger.
+#[tokio::test]
+async fn a_job_draws_where_nothing_waits_and_hands_on_a_draw_that_waits() {
+    use pgdt_io::{Admission, Allowance, Arrangement, ArrangementRequest};
+
+    let mut file = b"SET x = 1;\nCOPY public.t (a) FROM stdin;\n".to_vec();
+    let line = file.len() as u64;
+    file.extend_from_slice("y".repeat(600).as_bytes());
+    file.extend_from_slice(b"\n1\n2\n3\n\\.\nSELECT 1;\n");
+    let chunk_size = 64;
+    let reference = drive(&file, chunk_size).events;
+    let source = InMemory::of(&file);
+    let read = MemRead(Bytes::from(file.clone()));
+    // A ledger of no room, which admits the earliest line alone.
+    let (allowance, request) =
+        (Allowance::Stated(1 << 30), ArrangementRequest::recommended(1, None));
+    let drawn = Arrangement::resolve(&allowance, request).ledger().capacity().unwrap();
+    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request });
+    let ledger = ledger.ledger().clone();
+    let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
+    let mut cx = Context::from_waker(Waker::noop());
+    let held = std::pin::pin!(earlier.draw(0, NonZeroU64::MIN)).as_mut().poll(&mut cx);
+    assert_eq!(held, Poll::Ready(Admission::Held), "the earliest line alone");
+
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
+    let thread = ReaderThread::new(&source, "a test's reader");
+    let (mut read_back, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
+    read_back.draw_on(Drawing::held(&mut reader), &thread, &mut bytes, absorbing).await.unwrap();
+    chunked = read_back;
+    let (mut events, mut met, mut ended) = (Vec::new(), 0, 0);
+    loop {
+        let mut chunk = chunked.feed(bytes, None);
+        while let Some(event) = chunk.next_event().unwrap() {
+            events.push(format!("{event:?}"));
+        }
+        if chunked.at_end() {
+            break;
+        }
+        // The job its events ran out in reads the next chunk and draws for it.
+        let mut alone = Alone(chunked);
+        ChunkedScanner::read_here(&mut alone, Some(&read), true);
+        chunked = alone.0;
+        if let Some(drawn) = chunked.draw_here(Drawing::held(&mut reader)) {
+            met += 1;
+            bytes = drawn;
+            continue;
+        }
+        ended += 1;
+        assert_eq!(ledger.waiting(), [line], "the job ends with its line waiting at its start");
+        // The runtime takes the chunk and the draw up where the job left them.
+        let (read_back, mut next, absorbing) = read_drawing(chunked, &thread).await;
+        chunked = read_back;
+        let drawing = Drawing::held(&mut reader);
+        let mut drawing = Box::pin(chunked.draw_on(drawing, &thread, &mut next, absorbing));
+        assert!(drawing.as_mut().poll(&mut cx).is_pending(), "it waits on the earlier line");
+        assert_eq!(ledger.waiting(), [line], "the same line waits on the runtime");
+        earlier.release();
+        let Poll::Ready(drawn) = drawing.as_mut().poll(&mut cx) else {
+            panic!("the line alone is admitted once the earlier one is done");
+        };
+        drop(drawing);
+        drawn.unwrap();
+        bytes = next;
+    }
+    assert_eq!(ended, 1, "the job ends once, at the line's first draw past its chunk");
+    assert!(met > 4, "{met} chunks drawn for in their job");
+    assert!(ledger.waiting().is_empty());
+    assert_eq!(events, reference);
+}

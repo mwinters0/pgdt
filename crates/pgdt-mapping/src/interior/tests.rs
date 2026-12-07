@@ -1320,13 +1320,16 @@ impl FieldCount for ScannedOn {
 }
 
 /// **`jobs` sent to a reader's kept thread over its `reads`, as one job a
-/// chunk sends them** (`docs/design/decisions.md`, "D281"): a chunk's scan
-/// reading the next where its source reads on that thread (`blocking`), and
-/// the first read's; and a source declining its read reading each on the
-/// runtime and measuring it in a job of its own, beside its scan's.
-pub(crate) fn one_job_a_chunk(blocking: bool, jobs: usize, reads: usize, arm: &str) {
+/// stretch whose draws wait on nothing sends them**
+/// (`docs/design/decisions.md`, "D281"): the first read's, and one more that
+/// scans every chunk, each reading and drawing for the next, where its
+/// source reads on that thread (`blocking`); and a source declining its read
+/// reading each on the runtime and measuring it in a job of its own, beside
+/// its scan's.
+pub(crate) fn one_job_a_stretch(blocking: bool, jobs: usize, reads: usize, arm: &str) {
+    assert!(reads > 2, "{arm}: {reads} reads, too few to run on");
     match blocking {
-        true => assert_eq!(jobs, reads + 1, "{arm}: {jobs} jobs over {reads} reads"),
+        true => assert_eq!(jobs, 2, "{arm}: {jobs} jobs over {reads} reads"),
         false => assert_eq!(jobs, 2 * reads, "{arm}: {jobs} jobs over {reads} reads"),
     }
 }
@@ -1353,7 +1356,7 @@ pub(crate) async fn idle_blocking_threads(threads: usize) {
 /// `spawn_blocking` a read and one a scan rotate over them
 /// (`docs/design/decisions.md`, "D281"): every synchronous read of a block
 /// read in many chunks, and every field its scan censuses, on one thread
-/// that is not the runtime's, a chunk one job ([`one_job_a_chunk`]). A source declining the synchronous read is read
+/// that is not the runtime's, a stretch of chunks one job ([`one_job_a_stretch`]). A source declining the synchronous read is read
 /// on the runtime, and scanned on one thread all the same.
 #[tokio::test(flavor = "current_thread")]
 async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
@@ -1396,7 +1399,7 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
         assert!(merge(&scans).is_some(), "{arm}: the piece reads to the terminator");
         let chunks = source.reads.lock().unwrap().len();
         assert!(chunks > 4, "{arm}: {chunks} reads, too few to rotate");
-        one_job_a_chunk(source.blocking, jobs, chunks, arm);
+        one_job_a_stretch(source.blocking, jobs, chunks, arm);
         let scanned_on: std::collections::HashSet<_> =
             scanned.threads.lock().unwrap().iter().copied().collect();
         let read_on: std::collections::HashSet<_> =
@@ -1465,7 +1468,7 @@ fn opened_run(
 /// piece does ([`a_piece_reads_and_scans_every_chunk_on_one_thread`];
 /// `docs/design/decisions.md`, "D281"): every synchronous read of a run read
 /// in many chunks, and every field its census tests, on one thread that is
-/// not the runtime's, a chunk one job ([`one_job_a_chunk`]). A source declining the synchronous read is read on the
+/// not the runtime's, a stretch of chunks one job ([`one_job_a_stretch`]). A source declining the synchronous read is read on the
 /// runtime, and scanned on one thread all the same.
 #[tokio::test(flavor = "current_thread")]
 async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
@@ -1507,7 +1510,7 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
         let arm = if source.blocking { "kept" } else { "declined" };
         assert!(end.end.is_some(), "{arm}: the piece reads to its run's end");
         let chunks = source.reads.lock().unwrap().len();
-        one_job_a_chunk(source.blocking, jobs, chunks, arm);
+        one_job_a_stretch(source.blocking, jobs, chunks, arm);
         let scanned_on: std::collections::HashSet<_> =
             scanned.threads.lock().unwrap().iter().copied().collect();
         let read_on: std::collections::HashSet<_> =
@@ -1523,7 +1526,7 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
         }
 
         // The same piece read alone by the leader, recorded as the run's
-        // serial read records it, a chunk one job alike.
+        // serial read records it, a stretch one job alike.
         let counter: Arc<dyn FieldCount> = Arc::clone(&scanned) as Arc<dyn FieldCount>;
         let (start, entry, run) = opened_run(&path, size, Arc::clone(&counter));
         let opening: crate::open::Opening =
@@ -1543,8 +1546,138 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
         let (end, _) = read.unwrap();
         assert!(end.end.is_some(), "{arm}: the piece read alone reads to its run's end");
         let chunks = source.reads.lock().unwrap().len();
-        one_job_a_chunk(source.blocking, jobs, chunks, &format!("{arm}: read alone"));
+        one_job_a_stretch(source.blocking, jobs, chunks, &format!("{arm}: read alone"));
     }
+}
+
+/// **A piece's job ends on a draw that waits, its line still waiting under
+/// its key** (`docs/design/decisions.md`, "D281"): over a block whose row
+/// grows well past its chunks, the piece's first read, one job scanning to
+/// the first draw for the row that waits, the chunk that draw dropped read
+/// again once it is admitted, and one job scanning on to the terminator.
+#[tokio::test(flavor = "current_thread")]
+async fn a_piece_s_job_ends_on_a_draw_that_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.sql");
+    let header = "COPY public.t (a) FROM stdin;\n";
+    let long = format!("{}\n", "y".repeat(200));
+    let text = format!("{header}1\n2\n{long}3\n\\.\n\n");
+    std::fs::write(&path, &text).unwrap();
+    let (size, data_offset) = (text.len() as u64, header.len() as u64);
+    let line = data_offset + 4;
+    let source = Recording::new(open_local(&path), None);
+    let options = scheduled(&source.inner, 2);
+    // Room for every line but the long row, whose field the census holds
+    // whole as it streams.
+    let (ledger, earlier) = pgdt_io::internal::waiting_ledger(64);
+    let cancel = CancellationToken::new();
+    let ctx = reads(&source, &options, &ledger, &cancel, size);
+    let counter: Arc<dyn FieldCount> = Arc::new(ScannedOn {
+        tested: vec![(0, Kept::Whole)],
+        threads: std::sync::Mutex::new(Vec::new()),
+    });
+    let whole = Recorder::new(data_offset, FileLine::FIRST).with_census(1, counter);
+    let range = data_offset..size - 4;
+    let piece = scan_partition(
+        &ctx,
+        PartitionRead::Chunked,
+        PieceEntry::RowStart,
+        range,
+        size,
+        whole.piece(),
+    );
+    let (scanned, jobs) =
+        pgdt_io::internal::waits_behind(piece, &ledger, earlier, line, "a piece").await;
+    let (scans, _) = scanned.unwrap();
+    let rows: u64 = scans.iter().map(|scan| scan.rows).sum();
+    assert_eq!(rows, 4, "every row read");
+    let chunks = source.reads.lock().unwrap().len();
+    assert!(chunks > 8, "{chunks} reads");
+    assert_eq!(jobs, 4, "{jobs} jobs over {chunks} reads");
+}
+
+/// A run of `public.u`'s one-row statements as [`insert_run`] writes it, and
+/// the offset of its one statement holding a value that grows its line well
+/// past the rest: a draw of [`RUN_ROOM`] or less meets each line but its.
+fn insert_run_with_a_long_line() -> (String, u64) {
+    let mut file = String::from("SET standard_conforming_strings = on;\n\n");
+    let mut line = 0;
+    for i in 0..20 {
+        if i == 10 {
+            line = file.len() as u64;
+            let long = "y".repeat(400);
+            file.push_str(&format!("INSERT INTO public.u (a, b) VALUES ({i}, '{long}');\n"));
+        } else {
+            file.push_str(&format!("INSERT INTO public.u (a, b) VALUES ({i}, 'q{i}');\n"));
+        }
+    }
+    file.push_str("\n\n--\n-- end\n--\n\n");
+    (file, line)
+}
+
+/// The room beside which a run's line of [`insert_run_with_a_long_line`]
+/// draws, its rows beside it: the long line's alone passes it.
+const RUN_ROOM: u64 = 512;
+
+/// **A run's piece's job ends on a draw that waits, its line still waiting
+/// under its key**, worker or read alone by the leader, as a `COPY` piece's
+/// does ([`a_piece_s_job_ends_on_a_draw_that_waits`]).
+#[tokio::test(flavor = "current_thread")]
+async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("run.sql");
+    let (text, line) = insert_run_with_a_long_line();
+    std::fs::write(&path, &text).unwrap();
+    let size = text.len() as u64;
+    let source = Recording::new(open_local(&path), None);
+    let options = scheduled(&source.inner, 2);
+    let cancel = CancellationToken::new();
+    let counter: Arc<dyn FieldCount> = Arc::new(ScannedOn {
+        tested: vec![(0, Kept::Whole)],
+        threads: std::sync::Mutex::new(Vec::new()),
+    });
+
+    let (ledger, earlier) = pgdt_io::internal::waiting_ledger(RUN_ROOM);
+    let ctx = reads(&source, &options, &ledger, &cancel, size);
+    let (start, entry, run) = opened_run(&path, size, Arc::clone(&counter));
+    let piece = pgdt_dump::internal::ChunkedRunPiece::cut(
+        &entry,
+        (start.offset, start.line),
+        u64::MAX,
+        ctx.extent,
+        options.read,
+    );
+    let recorder = run.piece(start.line).expect("an opened run");
+    let thread = ReaderThread::new(&source, "a test's run piece");
+    let recording = run::record_piece(&ctx, &thread, piece, recorder);
+    let (recorded, jobs) =
+        pgdt_io::internal::waits_behind(recording, &ledger, earlier, line, "a run's piece").await;
+    assert!(recorded.unwrap().0.end.is_some(), "the piece reads to its run's end");
+    let chunks = source.reads.lock().unwrap().drain(..).count();
+    assert!(chunks > 8, "{chunks} reads");
+    assert_eq!(jobs, 4, "{jobs} jobs over {chunks} reads");
+
+    let (ledger, earlier) = pgdt_io::internal::waiting_ledger(RUN_ROOM);
+    let ctx = reads(&source, &options, &ledger, &cancel, size);
+    let (start, entry, run) = opened_run(&path, size, Arc::clone(&counter));
+    let opening: crate::open::Opening =
+        Arc::new(move |header: &BlockHeader, (offset, line)| crate::open::OpenBlock {
+            recorder: Recorder::new(offset, line)
+                .with_census(header.columns.len(), Arc::clone(&counter)),
+            streams: true,
+            offers_interior: true,
+        });
+    let mut fold = pgdt_dump::internal::RunFold::default();
+    fold.enter(start.line);
+    let alone = run::Alone { run, fold, opening };
+    let at = (start.offset, start.line);
+    let reading = run::read_alone(&ctx, &thread, alone, (&entry, at), u64::MAX);
+    let (read, jobs) =
+        pgdt_io::internal::waits_behind(reading, &ledger, earlier, line, "read alone").await;
+    assert!(read.unwrap().0.end.is_some(), "the piece read alone reads to its run's end");
+    let chunks = source.reads.lock().unwrap().len();
+    assert!(chunks > 8, "{chunks} reads");
+    assert_eq!(jobs, 4, "read alone: {jobs} jobs over {chunks} reads");
 }
 
 /// **A split block refuses the row a serial scan refuses** (I91): the

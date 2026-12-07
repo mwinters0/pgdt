@@ -310,6 +310,46 @@ impl Ledger {
     pub fn parked(&self) -> usize {
         self.shared.as_ref().map_or(0, |shared| shared.lock().readers.parked())
     }
+
+    /// **Where each line waiting now starts**, in file order, none without
+    /// limit: what a test pins a draw's wait by, its line waiting under its
+    /// key from the job that found it pending to the runtime that answers
+    /// it. A test's seam, never an embedder's.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn waiting(&self) -> Vec<u64> {
+        self.shared.as_ref().map_or_else(Vec::new, |shared| {
+            let state = shared.lock();
+            state
+                .lines
+                .iter()
+                .filter(|(_, line)| line.wants.is_some())
+                .map(|(&(at, _), _)| at)
+                .collect()
+        })
+    }
+}
+
+/// **`reading`, a reader's future, ends its job on a draw that waits, its
+/// line waiting at `line`** under its key while nothing runs on its thread
+/// ([`crate::internal::settled_poll`]), and reads on once `earlier`, the
+/// line it waits behind, is done (`docs/design/decisions.md`, "D281"): its
+/// output, and the jobs it sent to kept threads. A test's seam, never an
+/// embedder's.
+#[cfg(feature = "test-support")]
+pub async fn waits_behind<F: Future>(
+    reading: F,
+    ledger: &Ledger,
+    earlier: Holder,
+    line: u64,
+    arm: &str,
+) -> (F::Output, usize) {
+    use crate::kept::{counting_jobs, settled_poll};
+
+    let mut counted = Box::pin(counting_jobs(reading));
+    assert!(settled_poll(counted.as_mut()).is_pending(), "{arm}: it waits on its draw");
+    assert_eq!(ledger.waiting(), [line], "{arm}: its line waits under its key");
+    drop(earlier);
+    counted.await
 }
 
 /// **One reader's draws**, for one line at a time: a draw for another line
@@ -354,19 +394,41 @@ impl Holder {
     /// Dropped while it waits, the line keeps what it held and waits for
     /// nothing.
     pub async fn draw(&mut self, start: u64, charge: NonZeroU64) -> Admission {
+        let mut draw = self.begin(start, charge);
+        let admission = (&mut draw).await;
+        self.settle(&draw, admission);
+        admission
+    }
+
+    /// **[`draw`](Self::draw)'s wait, owning what it waits under**, so a
+    /// draw found pending where its reader's job polled it reaches the
+    /// runtime still registered, its line waiting under its key throughout
+    /// (`docs/design/decisions.md`, "D281"): its answer is handed to
+    /// [`settle`](Self::settle) before the holder draws again.
+    pub fn begin(&mut self, start: u64, charge: NonZeroU64) -> Draw {
         if self.line.is_some_and(|line| line != start) {
             self.release();
         }
         self.line = Some(start);
+        let wait = self.ledger.shared.clone().map(|shared| Wait {
+            shared,
+            key: (start, self.id),
+            settled: false,
+        });
+        Draw {
+            wait,
+            #[cfg(feature = "introspect")]
+            start,
+            charge,
+        }
+    }
+
+    /// **Take `draw`'s answer, `admission`**, the draw [`begin`](Self::begin)
+    /// made: what its line holds from now on.
+    pub fn settle(&mut self, draw: &Draw, admission: Admission) {
+        let charge = draw.charge;
         #[cfg(feature = "introspect")]
-        let before = self.held;
-        let admission = match self.ledger.shared.clone() {
-            None => Admission::Held,
-            Some(shared) => {
-                let mut wait = Wait { shared: &shared, key: (start, self.id), settled: false };
-                poll_fn(|cx| wait.poll(charge, cx)).await
-            }
-        };
+        let (start, before) = (draw.start, self.held);
         match admission {
             Admission::Held => self.held = self.held.max(charge.get()),
             Admission::GiveUp => (self.line, self.held) = (None, 0),
@@ -384,7 +446,6 @@ impl Holder {
             }
             _ => {}
         }
-        admission
     }
 
     /// Tell an instrumented binary `moment` of the line at `start`, holding
@@ -551,15 +612,43 @@ impl Shared {
     }
 }
 
+/// **One draw of a [`Holder`]'s** ([`Holder::begin`]), answering its
+/// [`Admission`] once polled to it: on a limited ledger its line waits under
+/// its key from its first poll until it is answered or dropped, wherever it
+/// is polled from. Dropped unanswered, its line keeps what it held and waits
+/// for nothing.
+#[derive(Debug)]
+pub struct Draw {
+    /// Its wait, `None` on a ledger without limit, which meets it at once.
+    wait: Option<Wait>,
+    /// The start of its line, which an instrumented binary hears it at.
+    #[cfg(feature = "introspect")]
+    start: u64,
+    charge: NonZeroU64,
+}
+
+impl std::future::Future for Draw {
+    type Output = Admission;
+
+    fn poll(self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Admission> {
+        let Self { wait, charge, .. } = self.get_mut();
+        match wait {
+            None => Poll::Ready(Admission::Held),
+            Some(wait) => wait.poll(*charge, cx),
+        }
+    }
+}
+
 /// One draw's wait on a limited ledger: dropped unsettled, its line stops
 /// waiting.
-struct Wait<'a> {
-    shared: &'a Shared,
+#[derive(Debug)]
+struct Wait {
+    shared: Arc<Shared>,
     key: Key,
     settled: bool,
 }
 
-impl Wait<'_> {
+impl Wait {
     fn poll(&mut self, charge: NonZeroU64, cx: &mut Context<'_>) -> Poll<Admission> {
         let mut woken = Vec::new();
         let poll = self.shared.lock().poll_draw(
@@ -575,7 +664,7 @@ impl Wait<'_> {
     }
 }
 
-impl Drop for Wait<'_> {
+impl Drop for Wait {
     fn drop(&mut self) {
         if self.settled {
             return;

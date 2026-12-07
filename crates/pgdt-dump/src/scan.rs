@@ -64,10 +64,10 @@ use pgdt_model::internal::BlockIdExt;
 use pgdt_model::{BlockAddress, BlockId, FileLine, RowSyntax, RunCheckpoint, StandardStrings};
 
 pub use self::chunked::{
-    Absorbing, ChunkCarry, ChunkEvents, ChunkPass, ChunkedRunPiece, ChunkedScanner, Drawing,
-    FieldFold, GivenUp, LineMapping, Passes, ReadOptions, ReadsChunks, RunChunk, RunPieceEvents,
-    ScanOptions, Scanned, StreamedLine, announce_read_loop, draw_absorbed, held_charge, line_rows,
-    scan,
+    Absorbing, Begun, ChunkCarry, ChunkEvents, ChunkPass, ChunkedRunPiece, ChunkedScanner, Drawing,
+    FieldFold, GivenUp, Here, LineMapping, Passes, ReadOptions, ReadsChunks, RunChunk,
+    RunPieceEvents, ScanOptions, Scanned, StreamedLine, announce_read_loop, draw_absorbed,
+    draw_here, held_charge, line_rows, scan,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use self::chunked::{with_checkpoint_spacing, with_line_bound};

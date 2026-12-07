@@ -402,13 +402,14 @@ fn block_and_run() -> String {
 /// block's serial read, the one its back-fill takes where the split
 /// declines, and an `INSERT` run's, each read in many chunks, every
 /// synchronous read and every field its census tests on one thread that is
-/// not the runtime's, a chunk one job, its scan reading the next. A source
+/// not the runtime's, a stretch of chunks whose draws wait on nothing one
+/// job, each read and drawn for where the last was scanned. A source
 /// declining the synchronous read is read on the runtime, and scanned on one
 /// thread all the same.
 #[tokio::test(flavor = "current_thread")]
 async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
     use crate::interior::tests::{
-        Recording, ScannedOn, idle_blocking_threads, one_job_a_chunk, scheduled,
+        Recording, ScannedOn, idle_blocking_threads, one_job_a_stretch, scheduled,
     };
     use crate::open::Opener;
     use pgdt_model::internal::{FieldCount, Kept};
@@ -473,7 +474,7 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
         assert_eq!(end.row_count, copy.record.row_count, "{arm}");
         let chunks = recording.reads.lock().unwrap().drain(..).count();
         assert!(chunks > 4, "{arm}: {chunks} reads of the block, too few to rotate");
-        one_job_a_chunk(blocking, jobs, chunks, &format!("{arm}: the block"));
+        one_job_a_stretch(blocking, jobs, chunks, &format!("{arm}: the block"));
         threads_of(&on_copy, "the block");
 
         let on_run = scanned();
@@ -495,7 +496,86 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
         assert_eq!(record.row_count, run.record.row_count, "{arm}");
         let chunks = recording.reads.lock().unwrap().drain(..).count();
         assert!(chunks > 4, "{arm}: {chunks} reads of the run, too few to rotate");
-        one_job_a_chunk(blocking, jobs, chunks, &format!("{arm}: the run"));
+        one_job_a_stretch(blocking, jobs, chunks, &format!("{arm}: the run"));
         threads_of(&on_run, "the run");
     }
+}
+
+/// **A back-fill's job ends on a draw that waits, its line still waiting
+/// under its key** (`docs/design/decisions.md`, "D281"), a `COPY` block's
+/// serial re-read and an `INSERT` run's alike: over a row or a statement
+/// growing well past its chunks, the first read's job, one scanning to the
+/// first draw for it that waits, the chunk that draw dropped read again
+/// once it is admitted, and one scanning on to the block's or the run's end.
+#[tokio::test(flavor = "current_thread")]
+async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
+    use crate::interior::tests::{Recording, scheduled};
+    use crate::open::Opener;
+    use pgdt_io::internal::{waiting_ledger, waits_behind};
+
+    // A row and a statement each long past every other line, the rows a
+    // run's line writes beside it.
+    let long = "y".repeat(400);
+    let mut text = String::from("SET standard_conforming_strings = on;\n\n");
+    text.push_str("COPY public.t (a) FROM stdin;\n1\n2\n");
+    let row = text.len() as u64;
+    text.push_str(&format!("{long}\n3\n\\.\n\n"));
+    text.push_str("INSERT INTO public.u (a, b) VALUES (1, 'q1');\n");
+    let statement = text.len() as u64;
+    text.push_str(&format!("INSERT INTO public.u (a, b) VALUES (2, '{long}');\n"));
+    text.push_str("INSERT INTO public.u (a, b) VALUES (3, 'q3');\n\n\n--\n-- end\n--\n\n");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.sql");
+    std::fs::write(&path, &text).unwrap();
+    let file: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let index = mapped(file, &StatisticsRequest::METADATA).await;
+    let copy = index.blocks().find(|b| !b.syntax.is_insert()).expect("the block");
+    let run = index.blocks().find(|b| b.syntax.is_insert()).expect("the run");
+    let declared =
+        crate::open::open_run(&run.header.qualified_name(), index.metadata.as_deref(), None);
+    let recording = Recording::new(LocalFileSource::open(&path).unwrap(), None);
+    let scan = scheduled(&recording.inner, 1);
+    let (cancel, width) = (CancellationToken::new(), Width::fixed());
+    let extent = Extent::Exact(text.len() as u64);
+
+    let (ledger, earlier) = waiting_ledger(64);
+    let ctx = ReadContext {
+        source: &recording,
+        scan,
+        ledger: &ledger,
+        cancel: &cancel,
+        extent,
+        width: &width,
+    };
+    let recorder = Recorder::new(copy.address.data_offset, copy.address.line);
+    let rows = record_rows(&ctx, copy, recorder, false);
+    let (rows, jobs) = waits_behind(rows, &ledger, earlier, row, "the block").await;
+    let (end, _) = rows.unwrap().expect("not stopped");
+    assert_eq!(end.row_count, copy.record.row_count);
+    let chunks = recording.reads.lock().unwrap().drain(..).count();
+    assert!(chunks > 8, "the block: {chunks} reads");
+    assert_eq!(jobs, 4, "the block: {jobs} jobs over {chunks} reads");
+
+    let (ledger, earlier) = waiting_ledger(512);
+    let ctx = ReadContext {
+        source: &recording,
+        scan,
+        ledger: &ledger,
+        cancel: &cancel,
+        extent,
+        width: &width,
+    };
+    let opening = Opener::new(|_: &pgdt_core::BlockHeader, (offset, line)| OpenBlock {
+        recorder: Recorder::new(offset, line),
+        streams: false,
+        offers_interior: false,
+    })
+    .within(None, None);
+    let rereading = run::Rereading::new(&ctx, run, opening, declared, None);
+    let reread = run::read_run(&ctx, rereading, || panic!("the run reads as recorded"));
+    let (reread, jobs) = waits_behind(reread, &ledger, earlier, statement, "the run").await;
+    assert_eq!(reread.unwrap().expect("not stopped").row_count, run.record.row_count);
+    let chunks = recording.reads.lock().unwrap().len();
+    assert!(chunks > 8, "the run: {chunks} reads");
+    assert_eq!(jobs, 4, "the run: {jobs} jobs over {chunks} reads");
 }

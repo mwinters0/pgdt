@@ -10,13 +10,14 @@ use bytes::Bytes;
 use pgdt_core::{Error, Result};
 use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
-use pgdt_io::Holder;
 use pgdt_io::internal::ReaderThread;
+use pgdt_io::{BlockingRead, Holder};
 use pgdt_model::{
     Block, BlockId, BlockRecord, BlockStatistics, DataBlock, DumpIndex, DumpMetadata,
     PostgresInvalidValues, Span, SpanBody, StandardStrings,
     internal::{BlockRecordExt, Recorder},
 };
+use tokio_util::sync::CancellationToken;
 
 use crate::context::{Gathering, PassContext, ReadContext};
 use crate::forward::{SaveThrottle, cancelled_read};
@@ -490,9 +491,11 @@ pub async fn reread_rows(
 /// (`docs/design/decisions.md`, "D138") — and answer the `CopyEnd` the
 /// scanner met and `recorder` back — `None` where `ctx`'s token fired first,
 /// read once per chunk as [`map_forward`](crate::forward::map_forward) reads
-/// it. **Each chunk is read and scanned on the thread the re-read keeps**,
-/// one job a chunk, its scan reading the next, its draw awaited here between
-/// them (`docs/design/decisions.md`, "D281").
+/// it, in the job where the next chunk is read. **Each chunk is read and
+/// scanned on the thread the re-read keeps**, its scan reading and drawing
+/// for the next and scanning on where that draw waits on nothing
+/// ([`Rows::scan_on`]), a draw that waits awaited here
+/// (`docs/design/decisions.md`, "D281").
 async fn record_rows(
     ctx: &ReadContext<'_>,
     block: &Block,
@@ -535,12 +538,10 @@ async fn record_rows(
             Err(e) if cancelled_read(&e, cancel) => return Ok(None),
             Err(e) => return Err(in_copy(e)),
         }
+        let cancel = cancel.clone();
         let (scanned, end) = thread
             .run_reading(move |next| {
-                let end = rows.scan(bytes);
-                if matches!(end, Ok(None)) && !rows.chunked.at_end() {
-                    ChunkedScanner::read_here(&mut rows, next, true);
-                }
+                let end = rows.scan_on(bytes, next, &cancel);
                 (rows, end)
             })
             .await?;
@@ -574,6 +575,36 @@ impl ReadsChunks for Box<Rows> {
 }
 
 impl Rows {
+    /// **Scan `bytes` on the re-read's thread, and on into each next chunk
+    /// whose draw waits on nothing**: [`scan`](Self::scan) until its events
+    /// run out, then the next chunk read through `read`, its source's read
+    /// on this thread, and drawn for here ([`ChunkedScanner::draw_here`])
+    /// where `cancel` has not fired — one job until the block's end, the
+    /// source's, a declined read or a draw that would wait, park or give up
+    /// (`docs/design/decisions.md`, "D281").
+    fn scan_on(
+        self: &mut Box<Self>,
+        mut bytes: Bytes,
+        read: Option<&dyn BlockingRead>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<CopyEnd>> {
+        loop {
+            let end = self.scan(bytes)?;
+            if end.is_some() || self.chunked.at_end() {
+                return Ok(end);
+            }
+            ChunkedScanner::read_here(self, read, true);
+            if cancel.is_cancelled() {
+                return Ok(None);
+            }
+            let Self { chunked, holder, .. } = &mut **self;
+            match chunked.draw_here(Drawing::held(holder).parking()) {
+                Some(drawn) => bytes = drawn,
+                None => return Ok(None),
+            }
+        }
+    }
+
     /// **Scan `bytes` on the re-read's thread**, read and drawn for, every
     /// row handed to the recorder: the `CopyEnd` the scanner met, or `None`
     /// where the chunk's events ran out first.

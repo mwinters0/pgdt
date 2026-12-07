@@ -231,16 +231,15 @@ reader's crossing. Code: `ByteRangeSource::blocking_read`. Evidence:
 `a_local_pass_reads_on_the_calling_thread_until_it_hands_over`.
 
 ### D281 One thread reads and scans a chunk: a reader's synchronous stretches are jobs on a thread it keeps
-A reader holds a `ReaderThread` for its life, each synchronous stretch a job on it: a chunk's scan to its next await, or
-to its end and then the next chunk's read (D280), measured for its draw — one job a chunk. The draw's wait, park or
-give-up, and any other await, run on the runtime between jobs (D157, D158, D163). Why: a chunk written in one cache
-domain and scanned in another pays the crossing in its line search (`KD207`); one thread places it on any topology,
-costing nothing under one L3. Rejected: a read job and a scan job a chunk (`chunk-size`); a synchronous try-admission, a
-second admission path beside D157's order; affinity or a scheduler knob (D1, D12); a pool per domain; a `Holder` in
-`ChunkedRunPiece`, where every loop owns its draws and builds each `Drawing`. Reopens: P47's gate reading a cell slower.
-Code: `kept/reader.rs`, `read_here`; `scan_partition`, `record_piece`, `Serial`, `Replaying`, `Rows`, `Rereading`,
-`EventScan`.
-Evidence: each reader's `…_on_one_thread` test, and `…_in_one_job`.
+A reader holds a `ReaderThread` for its life, each synchronous stretch a job on it: a chunk's scan to its next await or
+its end, then the next chunk's read (D280), measure and draw, scanning on wherever the draw waits on nothing. A draw
+that would wait, park or give up ends the job, handed to the runtime still registered, as is every other await (D157,
+D158, D163). Why: a chunk scanned in another cache domain than wrote it pays the crossing in its line search
+(`KD207`); one thread places it on any topology. Rejected: a read job and a scan job a chunk (`chunk-size`); a job a
+chunk, a round each; a try-admission beside the draw; a pending draw dropped and drawn anew, a later line taking its
+room; affinity or a scheduler knob (D1, D12); a pool per domain; a `Holder` in `ChunkedRunPiece`. Reopens: P47's gate
+reading a cell slower. Code: `kept/reader.rs`, `read_here`, `draw_here`, `Holder::begin`, each reader's loop.
+Evidence: each reader's `…_on_one_thread` and `…_ends_on_a_draw_that_waits` tests.
 
 ### D7 `partitions()` says where and at what cost, never whether
 The same file is worth cutting for extraction and not for discovery, so the caller decides. Past a region of open

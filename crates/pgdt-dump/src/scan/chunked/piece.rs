@@ -70,6 +70,7 @@ impl ChunkedRunPiece {
             chunk: Bytes::new(),
             kept: Bytes::new(),
             next: None,
+            begun: None,
             end: extent.exact(),
             chunk_size: read.chunk(),
             line_bound: read.line_bound(),
@@ -142,7 +143,8 @@ impl ChunkedRunPiece {
     /// the chunk before it draws — the line held to the bound, and what the
     /// draw will charge — one job there, or none where the job scanning its
     /// last chunk read it ([`read_here`](Self::read_here)), and the draw
-    /// alone awaited here, so a worker reads, measures and scans a chunk on
+    /// awaited here, the one its job began taken up where it was left
+    /// ([`draw_here`](Self::draw_here)), so a worker reads, measures and scans a chunk on
     /// one thread (`docs/design/decisions.md`, "D52", "D281"). The piece goes
     /// to the thread with the job and comes back with the chunk, its events
     /// handed out by [`events`](Self::events).
@@ -172,6 +174,17 @@ impl ChunkedRunPiece {
         if !piece.done {
             ChunkedScanner::read_here(piece, read, draws);
         }
+    }
+
+    /// **The chunk [`read_here`](Self::read_here) read, drawn for through
+    /// `drawing` in the same job, where its draw waits on nothing**
+    /// ([`ChunkedScanner::draw_here`]): the chunk the job scans on with, or
+    /// `None` where the job ends, the next
+    /// [`read_chunk_on`](Self::read_chunk_on) taking the chunk and the draw
+    /// up on the runtime (`docs/design/decisions.md`, "D281").
+    pub fn draw_here(&mut self, drawing: Drawing<'_>) -> Option<RunChunk> {
+        debug_assert!(self.held.is_none(), "drawn here before its held bytes are read back");
+        self.chunked.draw_here(drawing).map(RunChunk)
     }
 
     /// **Read back the bytes its exact entry holds**, drawn for through
@@ -293,7 +306,7 @@ async fn read_back(
         if let Some(drawn) = absorbing_charge(past, rows, None, *charge) {
             // Holding nothing, it has nothing to give up.
             let (mut none, charge) = (Bytes::new(), drawn.at(held.start, carry));
-            while admitted(holder, &charge, &mut none).await? == Admission::GiveUp {}
+            while admitted(holder, &charge, &mut none, None).await? == Admission::GiveUp {}
         }
     }
     let mut at = held.start;

@@ -130,7 +130,9 @@ fn block_and_run() -> String {
 /// chunks, and every job scanning them, on one thread that is not one the
 /// stream is polled on, however many of the runtime's blocking threads idle,
 /// its batches cut many times, and no job reading a chunk alone but the
-/// segment's first: the job a chunk's events run out in reads the next. A source declining the synchronous read is
+/// segment's first: the job a chunk's events run out in reads the next,
+/// draws for it and scans on, so a job ends only at a batch to emit and at
+/// the segment's end. A source declining the synchronous read is
 /// read on the runtime, and scanned on one thread all the same.
 #[test]
 fn a_replay_reads_and_scans_every_chunk_on_one_thread() {
@@ -208,10 +210,11 @@ fn a_replay_reads_and_scans_every_chunk_on_one_thread() {
                 assert!(batches > 4, "{arm}: {batches} batches, too few to cut the scan");
                 let scanned = plan.scanned_on.lock().unwrap();
                 assert!(scanned.len() > batches, "{arm}: {} jobs", scanned.len());
-                // Every job a scan, the job a chunk's events run out in
-                // reading the next, but for its one segment's first read.
+                // The segment's first read, a job ending at each batch, and
+                // the last ending at the segment's end, every chunk read,
+                // drawn for and scanned in one.
                 if blocking {
-                    assert_eq!(jobs, scanned.len() + 1, "{arm}: {jobs} jobs");
+                    assert_eq!(jobs, 1 + batches + 1, "{arm}: {jobs} jobs");
                 }
                 let scanned_on: HashSet<_> = scanned.iter().copied().collect();
                 let read_on: HashSet<_> = threads.lock().unwrap().iter().copied().collect();
@@ -224,6 +227,77 @@ fn a_replay_reads_and_scans_every_chunk_on_one_thread() {
             }
         });
     }
+}
+
+/// **A replay's job ends on a draw that waits, its line still waiting under
+/// its key** (`docs/design/decisions.md`, "D281"): over a block whose row
+/// grows well past its chunks, behind an earlier line, the segment's first
+/// read, one job scanning to the first draw for the row,
+/// which waits, the chunk that draw dropped read again once it is admitted,
+/// one job scanning on to each of the block's two batches, the long row
+/// ending the first (`docs/design/decisions.md`, "D159"), and one to the
+/// segment's end.
+#[tokio::test(flavor = "current_thread")]
+async fn a_replay_s_job_ends_on_a_draw_that_waits() {
+    use futures::StreamExt;
+    use pgdt_io::{LocalFileSource, Parallelism};
+
+    use crate::stream::resume::ResumeToken;
+    use crate::stream::table::StreamShared;
+
+    let mut text = String::from("SET standard_conforming_strings = on;\n\n");
+    text.push_str("COPY public.t (a) FROM stdin;\n1\n2\n");
+    let line = text.len() as u64;
+    text.push_str(&format!("{}\n3\n\\.\n\n", "y".repeat(1000)));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.sql");
+    std::fs::write(&path, &text).unwrap();
+    let index =
+        pgdt_fixtures::build_index(&LocalFileSource::open(&path).unwrap(), &ScanOptions::default())
+            .await
+            .unwrap();
+    let block = index.blocks().next().expect("the block").clone();
+    let recording = Recording::new(LocalFileSource::open(&path).unwrap(), true);
+    let plan = ReplayPlan::new(
+        ReadOptions::default().with_chunk_size(8),
+        QueryOptions::default(),
+        Parallelism::default(),
+        None,
+        &block.header.qualified_name(),
+        std::slice::from_ref(&block),
+        index.metadata.clone(),
+    )
+    .unwrap();
+    let plan = Arc::new(plan);
+    // Room for every line but the long row, at the query's factor.
+    let (ledger, earlier) = pgdt_io::internal::waiting_ledger(256);
+    let segments = plan.segments(&block);
+    let shared = StreamShared::new(ResumeToken::start(0));
+    let stream = super::replay(
+        &recording,
+        Arc::clone(&plan),
+        ledger.clone(),
+        7,
+        segments,
+        shared,
+        None,
+        0,
+        None,
+    );
+    let draining = async {
+        let mut stream = Box::pin(stream);
+        let mut rows = Vec::new();
+        while let Some(batch) = stream.next().await {
+            rows.push(batch.unwrap().num_rows());
+        }
+        rows
+    };
+    let (rows, jobs) =
+        pgdt_io::internal::waits_behind(draining, &ledger, earlier, line, "a replay").await;
+    assert_eq!(rows, [3, 1], "the long row, drawn for past its chunk, ends its batch");
+    let reads = recording.threads.lock().unwrap().len();
+    assert!(reads > 8, "{reads} reads");
+    assert_eq!(jobs, 6, "{jobs} jobs over {reads} reads");
 }
 
 /// Leave `threads` of the runtime's blocking threads idle, each having run a

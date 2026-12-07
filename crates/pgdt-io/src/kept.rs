@@ -172,6 +172,49 @@ pub fn jobs_in_flight() -> usize {
     IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// **`future`'s next poll, its jobs on kept threads waited out**: a reader
+/// reads and scans on a thread it keeps (`docs/design/decisions.md`,
+/// "D281"), so a poll is pending while a job runs there, which says nothing
+/// of what it waits on. Polled again each time one answers, it is pending
+/// only where the future waits on something else — a draw, a park or its
+/// source. Polled outside tokio's cooperative budget, which a test polling by
+/// hand never yields to restore. A test's seam, never an embedder's.
+#[cfg(feature = "test-support")]
+pub fn settled_poll<F: std::future::Future + ?Sized>(
+    mut future: std::pin::Pin<&mut F>,
+) -> std::task::Poll<F::Output> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::task::{Context, Poll, Wake, Waker};
+
+    /// A waker saying whether it was woken.
+    struct Woken(AtomicBool);
+    impl Wake for Woken {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let woken = Arc::new(Woken(AtomicBool::new(false)));
+    let waker = Waker::from(Arc::clone(&woken));
+    let mut cx = Context::from_waker(&waker);
+    loop {
+        let once = std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx)));
+        let Poll::Ready(polled) = std::pin::pin!(tokio::task::unconstrained(once)).poll(&mut cx)
+        else {
+            unreachable!("polling once is ready");
+        };
+        if polled.is_ready() {
+            return polled;
+        }
+        while jobs_in_flight() > 0 {
+            std::thread::yield_now();
+        }
+        if !woken.0.swap(false, Ordering::SeqCst) {
+            return Poll::Pending;
+        }
+    }
+}
+
 #[cfg(feature = "test-support")]
 tokio::task_local! {
     /// The jobs sent to any kept thread from the task [`counting_jobs`]

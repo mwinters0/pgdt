@@ -464,6 +464,32 @@ impl Arrangement {
     }
 }
 
+/// **A ledger of `room` bytes beside an earlier line's one**, that line
+/// holding its byte at the file's start until the holder returned is dropped:
+/// a reader's draws of `room` or less are met beside it, and one of more
+/// waits behind it (`docs/design/decisions.md`, "D157"). Carved by
+/// [`Arrangement::resolve`] for one reader, so
+/// no reader is asked to park. A test's seam, never an embedder's.
+#[cfg(feature = "test-support")]
+pub fn waiting_ledger(room: u64) -> (Ledger, crate::ledger::Holder) {
+    use crate::ledger::Admission;
+    use std::task::{Context, Poll, Waker};
+
+    let (allowance, request) =
+        (Allowance::Stated(1 << 30), ArrangementRequest::recommended(1, None));
+    let whole = Arrangement::resolve(&allowance, request).ledger().capacity();
+    let drawn = whole.expect("a stated allowance carves a limit") - (1 + room);
+    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request });
+    let ledger = ledger.ledger().clone();
+    assert_eq!(ledger.capacity(), Some(1 + room));
+    let mut earlier = ledger.holder();
+    let mut draw = earlier.begin(0, std::num::NonZeroU64::MIN);
+    let held = std::pin::Pin::new(&mut draw).poll(&mut Context::from_waker(Waker::noop()));
+    assert_eq!(held, Poll::Ready(Admission::Held), "the earliest line alone");
+    earlier.settle(&draw, Admission::Held);
+    (ledger, earlier)
+}
+
 /// **`parallelism` as an arrangement under [`Allowance::NoneFound`]**, its
 /// ledger without limit and its statistics declining nothing, as
 /// [`Arrangement::resolve`] makes one of a stated count there — but at the

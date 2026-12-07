@@ -8,9 +8,10 @@ mod line;
 mod piece;
 mod streamed;
 
+use std::future::Future;
 use std::num::NonZeroU64;
 use std::ops::ControlFlow;
-use std::task::Poll;
+use std::task::{Context, Poll, Waker};
 
 use bytes::Bytes;
 
@@ -26,7 +27,7 @@ use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
 use pgdt_core::{Error, Holding, LINE_BOUND, Result};
 use pgdt_io::{
-    Admission, BlockingRead, ByteRangeSource, Extent, Holder, Parallelism,
+    Admission, BlockingRead, ByteRangeSource, Draw, Extent, Holder, Parallelism,
     SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
     internal::{ReaderThread, memory_budget_display},
 };
@@ -265,17 +266,26 @@ pub struct Drawing<'a> {
     parks: bool,
     /// What its reader keeps while parked ([`keeping`](Self::keeping)).
     kept: u64,
+    /// The draw its reader's job began and did not meet ([`draw_here`]),
+    /// which [`draw_absorbed`] takes up.
+    begun: Option<Begun>,
 }
 
 impl<'a> Drawing<'a> {
     /// `holder`'s draws, charged the bytes held alone.
     pub fn held(holder: &'a mut Holder) -> Self {
-        Self { holder, charge: &held_alone, parks: false, kept: 0 }
+        Self { holder, charge: &held_alone, parks: false, kept: 0, begun: None }
     }
 
     /// `holder`'s draws, charged `charge` of the bytes held.
     pub fn charged(holder: &'a mut Holder, charge: &'a (dyn Fn(u64) -> u64 + Sync)) -> Self {
-        Self { holder, charge, parks: false, kept: 0 }
+        Self { holder, charge, parks: false, kept: 0, begun: None }
+    }
+
+    /// These draws, taking up `begun`, the draw [`draw_here`] began in its
+    /// reader's job and left to the runtime, where it began one.
+    pub fn begun(self, begun: Option<Begun>) -> Self {
+        Self { begun, ..self }
     }
 
     /// These draws, their reader standing where it reads before each and
@@ -355,6 +365,11 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 /// holds begins, a held line's charge passing them: the term a query carves
 /// for each reader ("D190"), released by the first chunk absorbed outside a
 /// run, whose scanner stops at a run's opening line to draw it ("D191").
+///
+/// **A draw its reader's job began is taken up where the job left it**
+/// ([`Drawing::begun`]): its reader stood there already, and a draw found
+/// pending there is the one awaited here, its line waiting under its key
+/// throughout (`docs/design/decisions.md`, "D281").
 pub async fn draw_absorbed(
     carry: &mut ChunkCarry,
     drawing: Drawing<'_>,
@@ -364,8 +379,8 @@ pub async fn draw_absorbed(
     absorbing: Absorbing,
     excess: Option<Excess>,
 ) -> Result<()> {
-    let Drawing { holder, charge: charged, parks, kept } = drawing;
-    if parks && holder.stand(read_pos) {
+    let Drawing { holder, charge: charged, parks, kept, begun } = drawing;
+    if begun.is_none() && parks && holder.stand(read_pos) {
         let len = chunk.len();
         *chunk = Bytes::new();
         holder.park(reads.source(), kept).await;
@@ -375,23 +390,24 @@ pub async fn draw_absorbed(
     }
     let Absorbing { held, start, rows } = absorbing;
     let Some(drawn) = absorbing_charge(held, rows, excess, charged) else {
+        debug_assert!(begun.is_none(), "a draw begun for nothing");
         holder.release();
         return Ok(());
     };
     debug_assert!(excess.is_none_or(|excess| excess.offset == start), "a row's excess at its `(`");
     let charge = drawn.at(start, carry);
     let len = chunk.len();
-    if admitted(holder, &charge, chunk).await? == Admission::GiveUp {
+    if admitted(holder, &charge, chunk, begun).await? == Admission::GiveUp {
         // Holding nothing past its chunk, it has nothing to give up.
         if held == 0 {
-            while admitted(holder, &charge, chunk).await? == Admission::GiveUp {}
+            while admitted(holder, &charge, chunk, None).await? == Admission::GiveUp {}
             if chunk.len() < len {
                 *chunk = reads.read_range(read_pos, len).await?;
             }
             return Ok(());
         }
         let given = carry.give_up();
-        while admitted(holder, &charge, chunk).await? == Admission::GiveUp {}
+        while admitted(holder, &charge, chunk, None).await? == Admission::GiveUp {}
         let range = given.range(read_pos);
         let step = carry.line.outgrows().max(1) as u64;
         let mut at = range.start;
@@ -481,17 +497,31 @@ pub fn line_rows(chunk: usize) -> u64 {
 }
 
 /// `holder`'s draw of `charge`, `chunk` dropped where it waits, or its
-/// refusal where it passes the ledger's floor.
-async fn admitted(holder: &mut Holder, charge: &Charge, chunk: &mut Bytes) -> Result<Admission> {
+/// refusal where it passes the ledger's floor: the draw its reader's job
+/// began, where `begun` holds one, taken up where it was left.
+async fn admitted(
+    holder: &mut Holder,
+    charge: &Charge,
+    chunk: &mut Bytes,
+    begun: Option<Begun>,
+) -> Result<Admission> {
     let Charge { start, charge, ref holding } = *charge;
-    let admission = {
-        let mut draw = std::pin::pin!(holder.draw(start, charge));
-        match futures::poll!(draw.as_mut()) {
-            Poll::Ready(admission) => admission,
-            Poll::Pending => {
-                *chunk = Bytes::new();
-                draw.await
-            }
+    let admission = match begun {
+        Some(Begun::Answered(admission)) => admission,
+        begun => {
+            let mut draw = match begun {
+                Some(Begun::Waits(draw)) => draw,
+                _ => holder.begin(start, charge),
+            };
+            let admission = match futures::poll!(&mut draw) {
+                Poll::Ready(admission) => admission,
+                Poll::Pending => {
+                    *chunk = Bytes::new();
+                    (&mut draw).await
+                }
+            };
+            holder.settle(&draw, admission);
+            admission
         }
     };
     match admission {
@@ -499,6 +529,68 @@ async fn admitted(holder: &mut Holder, charge: &Charge, chunk: &mut Bytes) -> Re
             Err(holder.refusal(floor, start, charge.get(), holding.clone()))
         }
         admission => Ok(admission),
+    }
+}
+
+/// **A draw its reader's job began and did not meet** ([`draw_here`]),
+/// handed to the runtime to take up where the job left it ([`Drawing::begun`]).
+#[derive(Debug)]
+pub enum Begun {
+    /// Pending where the job polled it, its line waiting under its key.
+    Waits(Draw),
+    /// Answered there otherwise than held: a give-up, or a refusal.
+    Answered(Admission),
+}
+
+/// **What a draw tried in its reader's job came to** ([`draw_here`]).
+#[derive(Debug)]
+pub enum Here {
+    /// It waited on nothing: the chunk is absorbed and scanned in the job.
+    Met,
+    /// It would wait, park or give up, or is refused: the job ends, and the
+    /// runtime takes up the draw it began, where it began one, its reader
+    /// standing where it reads ([`draw_absorbed`]).
+    Ends(Option<Begun>),
+}
+
+/// **Draw from `drawing` in its reader's job what [`draw_absorbed`] would on
+/// the runtime, where that waits on nothing**: its reader standing where it
+/// reads, `read_pos`, and the draw of what its carry will hold past the chunk
+/// `absorbing` measured, polled once where it was measured — the same draw,
+/// keyed and ordered as on the runtime (`docs/design/decisions.md`, "D157").
+/// Met, the job absorbs the chunk and scans on, so a reader's job runs on
+/// across each chunk boundary where nothing waits; a draw that would wait,
+/// park or give up ends the job, a pending one reaching the runtime still
+/// registered ("D281").
+pub fn draw_here(
+    drawing: Drawing<'_>,
+    read_pos: u64,
+    absorbing: Absorbing,
+    excess: Option<Excess>,
+) -> Here {
+    let Drawing { holder, charge: charged, parks, begun, .. } = drawing;
+    debug_assert!(begun.is_none(), "a draw begun twice");
+    if parks && holder.stand(read_pos) {
+        return Here::Ends(None);
+    }
+    let Absorbing { held, start, rows } = absorbing;
+    let Some(drawn) = absorbing_charge(held, rows, excess, charged) else {
+        holder.release();
+        return Here::Met;
+    };
+    debug_assert!(excess.is_none_or(|excess| excess.offset == start), "a row's excess at its `(`");
+    let mut draw = holder.begin(start, drawn.charge);
+    // Polled where it was measured: pending, it is registered under its key,
+    // and the runtime's poll, which follows, is the one that waits.
+    match std::pin::Pin::new(&mut draw).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(admission) => {
+            holder.settle(&draw, admission);
+            match admission {
+                Admission::Held => Here::Met,
+                admission => Here::Ends(Some(Begun::Answered(admission))),
+            }
+        }
+        Poll::Pending => Here::Ends(Some(Begun::Waits(draw))),
     }
 }
 
@@ -1107,6 +1199,8 @@ impl<'a> Passes<'a> {
 /// on its thread ([`feed`](Self::feed)), draining its events
 /// ([`ChunkEvents::next_event`]) in as many jobs as it awaits between, the
 /// job they run out in reading the next chunk ([`read_here`](Self::read_here))
+/// and, where its loop draws, drawing for it and scanning on where that
+/// waits on nothing ([`draw_here`](Self::draw_here))
 /// (`docs/design/decisions.md`, "D281"); there is no read on the runtime.
 /// What it does between two chunks — polling a cancellation, consulting a
 /// dynamic filter — is its own. Once a chunk's events run out it asks
@@ -1135,6 +1229,10 @@ pub struct ChunkedScanner {
     /// ran out in ([`read_here`](Self::read_here)), or that read's failure:
     /// what [`read_on`](Self::read_on) hands back in place of a job.
     next: Option<Result<(Bytes, Option<Absorbing>)>>,
+    /// The draw for `next` its job began and left to the runtime
+    /// ([`draw_here`](Self::draw_here)), which [`draw_on`](Self::draw_on)
+    /// takes up.
+    begun: Option<Begun>,
     /// Where the scan ends — `None` until a short read finds it.
     end: Option<u64>,
     chunk_size: usize,
@@ -1195,6 +1293,7 @@ impl ChunkedScanner {
             chunk: Bytes::new(),
             kept: Bytes::new(),
             next: None,
+            begun: None,
             end,
             chunk_size: read.chunk(),
             line_bound: read.line_bound(),
@@ -1283,10 +1382,36 @@ impl ChunkedScanner {
         reader.chunked().0.next = Some(next.map(|(absorbing, bytes)| (bytes, absorbing)));
     }
 
+    /// **The chunk [`read_here`](Self::read_here) read, drawn for through
+    /// `drawing` in the same job, where its draw waits on nothing**
+    /// ([`draw_here`]): its bytes, to feed and scan on in that job, so a
+    /// reader's job runs on across each chunk boundary where nothing waits
+    /// (`docs/design/decisions.md`, "D281"). `None` where nothing was read
+    /// here, the read failed, or the draw would wait, park or give up, or is
+    /// refused: the job ends, and [`read_on`](Self::read_on) hands the chunk
+    /// back on the runtime, where [`draw_on`](Self::draw_on) takes the draw
+    /// up as the job left it, a pending one still waiting under its key.
+    pub fn draw_here(&mut self, drawing: Drawing<'_>) -> Option<Bytes> {
+        debug_assert!(self.begun.is_none(), "a draw begun twice");
+        let Some(Ok((_, Some(absorbing)))) = &self.next else { return None };
+        let (absorbing, excess) = (*absorbing, self.scanner.run_drawn());
+        match draw_here(drawing, self.read_pos, absorbing, excess) {
+            Here::Met => match self.next.take() {
+                Some(Ok((bytes, _))) => Some(bytes),
+                _ => unreachable!("a chunk read here is drawn for here"),
+            },
+            Here::Ends(begun) => {
+                self.begun = begun;
+                None
+            }
+        }
+    }
+
     /// **Draw through `drawing` what its carry will hold past `bytes`**, its
     /// [`read_on`](Self::read_on)'s, as `absorbing` measured it, awaiting
     /// here — on the runtime — and reading again on `thread` whatever a
-    /// wait drops ([`draw_absorbed`]).
+    /// wait drops ([`draw_absorbed`]), the draw its job began taken up where
+    /// it was left ([`draw_here`](Self::draw_here)).
     pub async fn draw_on(
         &mut self,
         drawing: Drawing<'_>,
@@ -1294,6 +1419,7 @@ impl ChunkedScanner {
         bytes: &mut Bytes,
         absorbing: Absorbing,
     ) -> Result<()> {
+        let drawing = drawing.begun(self.begun.take());
         let (carry, at, excess) = (&mut self.carry, self.read_pos, self.scanner.run_drawn());
         draw_absorbed(carry, drawing, thread, at, bytes, absorbing, excess)
             .await
@@ -1465,6 +1591,7 @@ impl ChunkedScanner {
         self.carry = ChunkCarry::new(self.chunk_size).standing(&self.scanner);
         self.kept = Bytes::new();
         self.next = None;
+        self.begun = None;
         self.read_pos = at;
         self.pass = None;
         #[cfg(feature = "introspect")]

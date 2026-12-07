@@ -13,8 +13,8 @@ use pgdt_dump::internal::Builder;
 use pgdt_dump::internal::derived_diagnostics;
 use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, CopyStart, Event, RunStart, Scanner};
-use pgdt_io::Holder;
 use pgdt_io::internal::{ReaderThread, memory_budget_display};
+use pgdt_io::{BlockingRead, Holder};
 use pgdt_model::internal::Recorder;
 use pgdt_model::{
     BlockRecord, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, StandardStrings, timescaledb,
@@ -231,10 +231,11 @@ async fn interrupted(ctx: &PassContext<'_>, index: &DumpIndex) -> Result<MapStop
 ///
 /// **This loop reads and scans each chunk on a thread it keeps**
 /// (`docs/design/decisions.md`, "D281"): the scan up to the next event it
-/// awaits one job, and the read and what the draw will charge of the next
-/// chunk the same job where its events ran out, the draw, a block's offer to
-/// the interior and its save awaited here between them, its scan's state
-/// carried to the thread and back (`Serial`).
+/// awaits one job, and the next chunk's read, measure and draw the same job
+/// where its events ran out, scanned on there where the draw waits on
+/// nothing (`Serial::scan_on`); a draw that waits, a block's offer to the
+/// interior and its save awaited here between jobs, its scan's state carried
+/// to the thread and back (`Serial`).
 /// The pieces of a run the leader reads alone are jobs on it too.
 pub async fn map_forward(
     ctx: &PassContext<'_>,
@@ -363,12 +364,13 @@ pub(crate) async fn forward(
         let mut fed = Some(bytes);
         loop {
             let bytes = fed.take();
+            // Where the file's end is known, nothing between two chunks
+            // awaits but a draw: the job runs on across each boundary whose
+            // draw waits on nothing (`docs/design/decisions.md`, "D281").
+            let (runs_on, cancel) = (segment.file_end.is_some(), ctx.cancel().clone());
             let (scanned, stop) = thread
                 .run_reading(move |next| {
-                    let stop = serial.scan(bytes);
-                    if matches!(stop, Ok(Stop::Out)) && !serial.chunked.at_end() {
-                        ChunkedScanner::read_here(&mut serial, next, true);
-                    }
+                    let stop = serial.scan_on(bytes, next, runs_on, &cancel);
                     (serial, stop)
                 })
                 .await?;
@@ -700,6 +702,38 @@ impl ReadsChunks for Box<Serial> {
 }
 
 impl Serial {
+    /// **Scan the chunk in hand on its thread, and on into each next chunk
+    /// whose draw waits on nothing**: [`scan`](Self::scan) until its events
+    /// run out, then the next chunk read through `read`, its source's read on
+    /// this thread, and drawn for here ([`ChunkedScanner::draw_here`]) where
+    /// the loop `runs_on` and `cancel` has not fired — one job until an event
+    /// the loop awaits on, a draw that would wait, park or give up, or the
+    /// end (`docs/design/decisions.md`, "D281"). What a job ending on a read
+    /// or a draw leaves, the loop takes up on the runtime.
+    fn scan_on(
+        self: &mut Box<Self>,
+        mut bytes: Option<Bytes>,
+        read: Option<&dyn BlockingRead>,
+        runs_on: bool,
+        cancel: &CancellationToken,
+    ) -> Result<Stop> {
+        loop {
+            let stop = self.scan(bytes.take())?;
+            if !matches!(stop, Stop::Out) || self.chunked.at_end() {
+                return Ok(stop);
+            }
+            ChunkedScanner::read_here(self, read, true);
+            if !runs_on || cancel.is_cancelled() {
+                return Ok(stop);
+            }
+            let Self { chunked, holder, .. } = &mut **self;
+            match chunked.draw_here(Drawing::held(holder).parking()) {
+                Some(drawn) => bytes = Some(drawn),
+                None => return Ok(stop),
+            }
+        }
+    }
+
     /// **Scan the chunk in hand on its thread**: `bytes`, read and drawn
     /// for, or what is left of the last where `None`, until its events run
     /// out or one the loop awaits on.

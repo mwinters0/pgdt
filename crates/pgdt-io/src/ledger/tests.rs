@@ -753,3 +753,42 @@ fn an_instrumented_binary_hears_a_line_admitted_once_and_returned_once() {
         ]
     );
 }
+
+/// **A draw begun under one waker and answered under another waits under its
+/// key throughout** (`Holder::begin`, `docs/design/decisions.md`, "D281"): a
+/// reader's job finds it pending and the runtime polls the same draw on, so
+/// a later line waits behind it, never in its place, from the first poll;
+/// answered, it is settled into its holder, and a draw dropped unanswered
+/// waits for nothing.
+#[test]
+fn a_draw_handed_on_pending_waits_under_its_key_throughout() {
+    let ledger = limited(10);
+    let (mut earlier, mut reader, mut later) = (ledger.holder(), ledger.holder(), ledger.holder());
+    assert_eq!(drawn_now(&mut earlier, 0, 10), Admission::Held);
+    let mut draw = reader.begin(5, nonzero(4));
+    let found = Pin::new(&mut draw).poll(&mut Context::from_waker(Waker::noop()));
+    assert!(found.is_pending(), "the reader's line waits on the earlier one");
+    assert_eq!(ledger.waiting(), [5], "its line waits under its key as its job ends");
+    // Handed on: the runtime polls the same draw under its own waker.
+    let runtime = Woken::new();
+    assert!(runtime.poll(Pin::new(&mut draw)).is_pending());
+    earlier.release();
+    assert_eq!(runtime.times(), 1, "the earlier line's release wakes the runtime's poll");
+    // A later line fitting the room waits behind the reader's.
+    let behind = Woken::new();
+    let mut late = pin!(later.draw(9, nonzero(1)));
+    assert!(behind.poll(late.as_mut()).is_pending(), "a later line waits behind it");
+    let Poll::Ready(admission) = runtime.poll(Pin::new(&mut draw)) else {
+        panic!("the reader's line is admitted once the earlier one is done");
+    };
+    reader.settle(&draw, admission);
+    assert_eq!((admission, reader.held(), ledger.drawn()), (Admission::Held, 4, 4));
+    assert_eq!(behind.poll(late.as_mut()), Poll::Ready(Admission::Held));
+
+    // Dropped unanswered, it waits for nothing.
+    let mut again = reader.begin(20, nonzero(10));
+    assert!(Pin::new(&mut again).poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    assert_eq!(ledger.waiting(), [20]);
+    drop(again);
+    assert!(ledger.waiting().is_empty(), "a dropped draw's line waits no longer");
+}

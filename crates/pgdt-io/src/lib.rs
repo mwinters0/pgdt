@@ -24,7 +24,7 @@ mod source;
 mod test_support;
 
 pub use arrangement::{Allowance, Arrangement, ArrangementRequest, Jobs};
-pub use ledger::{Admission, Floor, Holder, Ledger};
+pub use ledger::{Admission, Draw, Floor, Holder, Ledger};
 pub use memory::{DEFAULT_MEMORY_BUDGET, MemoryLimit, available_memory, discover_memory_limit};
 pub use parallelism::{BatchSpan, Parallelism, WorkerMemory};
 pub use partition::{PartitionBoundaries, PartitionRead, Partitioning, RetainedUnit};
@@ -60,6 +60,10 @@ pub mod internal {
     /// test polling a reader by hand waits out.
     #[cfg(feature = "test-support")]
     pub use crate::kept::jobs_in_flight;
+    /// A future's next poll, its jobs on kept threads waited out: what a test
+    /// reads a reader's own wait by.
+    #[cfg(feature = "test-support")]
+    pub use crate::kept::settled_poll;
     pub use crate::memory::{MEMORY_MARGIN_PERCENT, MEMORY_RESERVE, MEMORY_UNPOOLED_BOUND};
     pub use crate::parallelism::{memory_budget_display, worker_count};
     pub use crate::partition::cut;
@@ -69,4 +73,9 @@ pub mod internal {
     #[cfg(feature = "test-support")]
     pub use crate::source::gzip_indexed_in_memory;
     pub use crate::source::is_weak_tag;
+    /// A ledger an earlier line holds on, and a reader's future polled to a
+    /// draw that waits behind that line, its line asserted waiting, then read
+    /// on: what a test pins a reader's job ending on such a draw by.
+    #[cfg(feature = "test-support")]
+    pub use crate::{arrangement::waiting_ledger, ledger::waits_behind};
 }

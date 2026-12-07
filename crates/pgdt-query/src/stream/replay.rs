@@ -338,16 +338,13 @@ pub(super) fn replay<'a>(
                 // yields batches: each emitted here, and the draw it held
                 // taken again where its rows are still held
                 // (`docs/design/decisions.md`, "D159", "D191"). The job its
-                // events run out in settles what follows and reads the next
-                // chunk: one job a chunk ("D281").
-                let (held, absorbed) = (state.holder.held(), state.holder.drawn());
-                let mut job = Job::Chunk { bytes, held, absorbed };
+                // events run out in settles what follows, reads the next
+                // chunk and scans on where its draw waits on nothing ("D281").
+                let mut job = Job::chunk(bytes, &state.holder);
                 loop {
                     let (scanned, stop, after) = thread
                         .run_reading(move |read| {
-                            let stop = state.scan(job);
-                            let after = matches!(stop, Ok(Scanned::Out))
-                                .then(|| Replaying::after_chunk(&mut state, read));
+                            let (stop, after) = state.scan_on(job, read, &charge);
                             (state, stop, after)
                         })
                         .await?;
@@ -511,6 +508,14 @@ enum Job {
         absorbed: Option<(u64, NonZeroU64)>,
     },
     Resume(Pending),
+}
+
+impl Job {
+    /// `bytes`, read and drawn for through `holder`, with what it holds once
+    /// they were.
+    fn chunk(bytes: Bytes, holder: &Holder) -> Self {
+        Job::Chunk { bytes, held: holder.held(), absorbed: holder.drawn() }
+    }
 }
 
 /// **Where a job left its chunk's events at a batch it emitted**, for the
@@ -1055,6 +1060,41 @@ impl Replaying {
         // `RetainedChunks`' rule, not this loop's.
         chunks.release_through(*chunk_end);
         Ok(Scanned::Out)
+    }
+
+    /// **Scan on its thread from where `job` says, and on into each next
+    /// chunk whose draw waits on nothing**: [`scan`](Self::scan) until its
+    /// events run out, what follows settled there
+    /// ([`after_chunk`](Self::after_chunk)), and the chunk that reads drawn
+    /// for here through its holder, charged `charge`
+    /// ([`ChunkedScanner::draw_here`]) — one job until a batch to emit, the
+    /// segment's end, a declined read, or a draw that would wait, park or
+    /// give up (`docs/design/decisions.md`, "D281"). What follows a chunk
+    /// whose events ran out, where it stopped there.
+    fn scan_on(
+        self: &mut Box<Self>,
+        mut job: Job,
+        read: Option<&dyn BlockingRead>,
+        charge: &(dyn Fn(u64) -> u64 + Sync),
+    ) -> (Result<Scanned>, Option<Next>) {
+        loop {
+            let stop = self.scan(job);
+            if !matches!(stop, Ok(Scanned::Out)) {
+                return (stop, None);
+            }
+            let next = Replaying::after_chunk(self, read);
+            let Next::Read(kept) = next else { return (stop, Some(next)) };
+            let Self { holder, reading, .. } = &mut **self;
+            let drawing = Drawing::charged(holder, charge);
+            let drawing = match kept {
+                Some(kept) => drawing.keeping(kept),
+                None => drawing,
+            };
+            match reading.as_mut().expect(READING).chunked.draw_here(drawing) {
+                Some(bytes) => job = Job::chunk(bytes, holder),
+                None => return (stop, Some(next)),
+            }
+        }
     }
 
     /// **What follows the chunk whose events just ran out**, settled in the

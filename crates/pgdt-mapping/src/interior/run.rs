@@ -24,6 +24,7 @@ use pgdt_dump::internal::{
 };
 use pgdt_dump::{Event, RunEnd, RunStart};
 use pgdt_io::internal::{ReaderThread, cut};
+use pgdt_io::{BlockingRead, Holder};
 use pgdt_model::{BlockRecord, FileLine};
 
 use super::width::{Shape, Window};
@@ -259,8 +260,9 @@ async fn read_asked(
 }
 
 /// **Read `piece` to its end into `recorder`**, a chunk at a time, each read
-/// and scanned and recorded on `thread`, the piece's own, one job a chunk,
-/// its scan reading the next, drawing on the run's ledger here between them
+/// and scanned and recorded on `thread`, the piece's own, its scan reading
+/// and drawing for the next and scanning on where that draw waits on nothing
+/// ([`scan_on`]), a draw on the run's ledger that waits awaited here
 /// (`docs/design/decisions.md`, "D52", "D281"): what it answers and what it
 /// recorded.
 pub(super) async fn record_piece(
@@ -278,10 +280,9 @@ pub(super) async fn record_piece(
         // chunk and come back with its scan.
         let (returned, kept, drawn, scanned) = thread
             .run_reading(move |next| {
-                let scanned = record_chunk(&mut read, chunk, &mut recorder);
-                if scanned.is_ok() {
-                    ChunkedRunPiece::read_here(&mut read, next, true);
-                }
+                let scanned = scan_on(&mut read, chunk, &mut holder, next, |piece, chunk| {
+                    record_chunk(piece, chunk, &mut recorder)
+                });
                 (read, recorder, holder, scanned)
             })
             .await?;
@@ -290,6 +291,31 @@ pub(super) async fn record_piece(
     }
     let end = piece.end().expect("a piece read to its exit or its run's end");
     Ok((end, recorder))
+}
+
+/// **`chunk` scanned by `scan` on the piece's thread, and on into each next
+/// chunk whose draw through `holder` waits on nothing**: each read through
+/// `read`, its source's read on this thread, where the piece goes on
+/// ([`ChunkedRunPiece::read_here`]), and drawn for here
+/// ([`ChunkedRunPiece::draw_here`]) — one job until the piece is done, its
+/// source declines the read, or a draw would wait, park or give up
+/// (`docs/design/decisions.md`, "D281"). What a job ending on a read or a
+/// draw leaves, the next [`ChunkedRunPiece::read_chunk_on`] takes up.
+fn scan_on(
+    piece: &mut Box<ChunkedRunPiece>,
+    mut chunk: RunChunk,
+    holder: &mut Holder,
+    read: Option<&dyn BlockingRead>,
+    mut scan: impl FnMut(&mut ChunkedRunPiece, RunChunk) -> Result<()>,
+) -> Result<()> {
+    loop {
+        scan(piece, chunk)?;
+        ChunkedRunPiece::read_here(piece, read, true);
+        match piece.draw_here(Drawing::held(holder).parking()) {
+            Some(drawn) => chunk = drawn,
+            None => return Ok(()),
+        }
+    }
 }
 
 /// `chunk`'s tuples and statement ends, handed to `recorder` as the piece
@@ -316,8 +342,8 @@ fn record_chunk(
 
 /// **The piece entered exactly at `entry`, at `at`, read by the leader
 /// alone to the first cut line at or past `limit`**, each chunk read and
-/// scanned on `thread`, the serial loop's, one job a chunk, its draw awaited
-/// here between them (`docs/design/decisions.md`, "D281"), its tuples and statement ends
+/// scanned on `thread`, the serial loop's, as [`record_piece`] reads its
+/// piece (`docs/design/decisions.md`, "D281"), its tuples and statement ends
 /// folded and recorded as the run's serial read records them — its recorder
 /// opened at its first tuple written, which says whether its rows are
 /// written from there ("D193") — `read`'s fold entered on its line: what it
@@ -339,10 +365,9 @@ pub(super) async fn read_alone(
         // chunk and come back with its scan.
         let (returned, kept, drawn, scanned) = thread
             .run_reading(move |next| {
-                let scanned = read.chunk(&mut chunked, chunk);
-                if scanned.is_ok() {
-                    ChunkedRunPiece::read_here(&mut chunked, next, true);
-                }
+                let scanned = scan_on(&mut chunked, chunk, &mut holder, next, |piece, chunk| {
+                    read.chunk(piece, chunk)
+                });
                 (chunked, read, holder, scanned)
             })
             .await?;

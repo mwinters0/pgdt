@@ -54,14 +54,16 @@ async fn the_serial_loop_reads_and_scans_every_chunk_on_one_thread() {
     }
 }
 
-/// **The serial loop reads a chunk in one job**, its scan to the chunk's
-/// end and the next chunk's read and measure one synchronous stretch
-/// (`docs/design/decisions.md`, "D281"): over a block it reads itself, a job
-/// a read on its thread, the first read's, and one taking the scan up again
-/// past each event the loop awaits on — the block's header and its close.
-/// The map's text is read on the runtime once the loop ends.
+/// **The serial loop reads a stretch of chunks in one job**, each chunk's
+/// scan to its end and the next chunk's read, measure and draw one
+/// synchronous stretch wherever the draw waits on nothing
+/// (`docs/design/decisions.md`, "D281"): over a block it reads itself, the
+/// first read's job and one a stretch, ended by each event the loop awaits
+/// on — the block's header and its close — and the file's end, however many
+/// chunks each spans. The map's text is read on the runtime once the loop
+/// ends.
 #[tokio::test(flavor = "current_thread")]
-async fn the_serial_loop_reads_a_chunk_in_one_job() {
+async fn the_serial_loop_reads_a_stretch_in_one_job() {
     let mut text =
         String::from("SET standard_conforming_strings = on;\n\nCOPY public.t (a) FROM stdin;\n");
     (0..60).for_each(|i| text.push_str(&format!("{i}\n")));
@@ -69,7 +71,39 @@ async fn the_serial_loop_reads_a_chunk_in_one_job() {
     let Mapped { blocks, jobs, blocking_reads: reads, .. } = map_recorded(&text, true).await;
     assert_eq!(blocks, 1, "the block");
     assert!(reads > 4, "{reads} reads, too few to count");
-    assert_eq!(jobs, reads + 1 + 2, "{jobs} jobs over {reads} reads");
+    assert_eq!(jobs, 1 + 3, "{jobs} jobs over {reads} reads");
+}
+
+/// **The serial loop's job ends on a draw that waits, its line still
+/// waiting under its key** (`docs/design/decisions.md`, "D281"): over a
+/// block whose row grows well past its chunks, the first read's job, one a
+/// stretch ended by the block's header, by the first draw for the row that
+/// waits, by the block's close and by the file's end, and the chunk the
+/// draw dropped read again once it is admitted.
+#[tokio::test(flavor = "current_thread")]
+async fn the_serial_loop_s_job_ends_on_a_draw_that_waits() {
+    let mut text =
+        String::from("SET standard_conforming_strings = on;\n\nCOPY public.t (a) FROM stdin;\n");
+    text.push_str("1\n2\n");
+    let line = text.len() as u64;
+    text.push_str(&format!("{}\n3\n\\.\n\n--\n-- end\n--\n\n", "y".repeat(200)));
+    // Room for every line but the long row, held whole.
+    let (ledger, earlier) = pgdt_io::internal::waiting_ledger(64);
+    let waiting = Waiting { ledger: &ledger, earlier, line };
+    let Mapped { blocks, jobs, blocking_reads: reads, .. } =
+        map_recorded_on(&text, true, Some(waiting)).await;
+    assert_eq!(blocks, 1, "the block");
+    assert!(reads > 8, "{reads} reads, too few to count");
+    assert_eq!(jobs, 1 + 4 + 1, "{jobs} jobs over {reads} reads");
+}
+
+/// A ledger a mapping pass draws on, an earlier line holding on it, and the
+/// start of the line whose draw waits behind that one
+/// ([`pgdt_io::internal::waits_behind`]).
+struct Waiting<'a> {
+    ledger: &'a Ledger,
+    earlier: pgdt_io::Holder,
+    line: u64,
 }
 
 /// What [`map_recorded`] found: the blocks mapped, the jobs its loop sent
@@ -89,6 +123,12 @@ struct Mapped {
 /// source reads on the loop's thread where `blocking`, and declines to
 /// otherwise.
 async fn map_recorded(text: &str, blocking: bool) -> Mapped {
+    map_recorded_on(text, blocking, None).await
+}
+
+/// [`map_recorded`], drawing on `waiting`'s ledger where one is given, its
+/// one wait asserted where it waits.
+async fn map_recorded_on(text: &str, blocking: bool, waiting: Option<Waiting<'_>>) -> Mapped {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mapped.sql");
     std::fs::write(&path, text).unwrap();
@@ -111,12 +151,14 @@ async fn map_recorded(text: &str, blocking: bool) -> Mapped {
         streams: false,
         offers_interior: false,
     });
-    let (ledger, cancel, width) = (Ledger::unlimited(), CancellationToken::new(), Width::fixed());
+    let unlimited = Ledger::unlimited();
+    let ledger = waiting.as_ref().map_or(&unlimited, |waiting| waiting.ledger);
+    let (cancel, width) = (CancellationToken::new(), Width::fixed());
     let ctx = PassContext {
         read: ReadContext {
             source: opened.source.as_ref(),
             scan,
-            ledger: &ledger,
+            ledger,
             cancel: &cancel,
             extent: Extent::Exact(size),
             width: &width,
@@ -126,7 +168,12 @@ async fn map_recorded(text: &str, blocking: bool) -> Mapped {
     };
     let mut index = DumpIndex::default();
     let mapping = forward(&ctx, &mut index, None, Pass::Query, opener);
-    let (stop, jobs) = pgdt_io::internal::counting_jobs(mapping).await;
+    let (stop, jobs) = match waiting {
+        None => pgdt_io::internal::counting_jobs(mapping).await,
+        Some(Waiting { ledger, earlier, line }) => {
+            pgdt_io::internal::waits_behind(mapping, ledger, earlier, line, "the serial loop").await
+        }
+    };
     assert_eq!(stop.unwrap(), MapStop::Reached);
     let reads = reads.lock().unwrap().len();
     let blocking_reads = threads.lock().unwrap().len();
