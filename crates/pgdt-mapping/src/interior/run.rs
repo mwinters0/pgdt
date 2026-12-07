@@ -274,18 +274,18 @@ pub(super) async fn record_piece(
     while !piece.done() {
         let drawing = Drawing::held(&mut holder).parking();
         let (mut read, chunk) = piece.read_chunk_on(thread, Some(drawing)).await?;
-        // The piece and its recorder go to its thread with the chunk and
-        // come back with its scan.
-        let (returned, kept, scanned) = thread
+        // The piece, its recorder and its draws go to its thread with the
+        // chunk and come back with its scan.
+        let (returned, kept, drawn, scanned) = thread
             .run_reading(move |next| {
                 let scanned = record_chunk(&mut read, chunk, &mut recorder);
                 if scanned.is_ok() {
                     ChunkedRunPiece::read_here(&mut read, next, true);
                 }
-                (read, recorder, scanned)
+                (read, recorder, holder, scanned)
             })
             .await?;
-        (piece, recorder) = (returned, kept);
+        (piece, recorder, holder) = (returned, kept, drawn);
         scanned?;
     }
     let end = piece.end().expect("a piece read to its exit or its run's end");
@@ -335,18 +335,18 @@ pub(super) async fn read_alone(
     while !piece.done() {
         let drawing = Drawing::held(&mut holder).parking();
         let (mut chunked, chunk) = piece.read_chunk_on(thread, Some(drawing)).await?;
-        // The piece and what records it go to the thread with the chunk and
-        // come back with its scan.
-        let (returned, kept, scanned) = thread
+        // The piece, what records it and its draws go to the thread with the
+        // chunk and come back with its scan.
+        let (returned, kept, drawn, scanned) = thread
             .run_reading(move |next| {
                 let scanned = read.chunk(&mut chunked, chunk);
                 if scanned.is_ok() {
                     ChunkedRunPiece::read_here(&mut chunked, next, true);
                 }
-                (chunked, read, scanned)
+                (chunked, read, holder, scanned)
             })
             .await?;
-        (piece, read) = (returned, kept);
+        (piece, read, holder) = (returned, kept, drawn);
         scanned?;
     }
     Ok((piece.end().expect("a piece read to its exit or its run's end"), *read))

@@ -120,7 +120,7 @@ with `47.18`, `47.20` at any point and `47.21` after it, `47.22` after
 - [x] **47.21** The held-unit figure's A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion; it separates no cell, so none separates the same way twice ([notes](roadmap-P47.21-held-unit-aa-notes.md))
 - [ ] **47.22** A held unit's lines joined without a round each: every drawing reader's job running on across each chunk boundary whose draw waits on nothing, a pending draw handed to the runtime still registered
 - [x] **47.23** The gate's layout test: `--baseline`'s two legs built aligned on request (`--aligned`), a separated cell's command counted on both legs (`--count-cells`), and every run's record keeping its probe windows and settled widths under either arm, a probed cell's counts alike only at equal widths ([notes](roadmap-P47.23-layout-test-notes.md))
-- [ ] **47.24** Each drawing reader's `Holder` travelling with its jobs, as a replay sub-stream's does, behaviour unchanged
+- [x] **47.24** Each drawing reader's `Holder` travelling with its jobs, as a replay sub-stream's does, behaviour unchanged: every scan job reading the next chunk holds its reader's holder, a run piece's borrowed on the runtime by its read job ([notes](roadmap-P47.24-holder-travels-notes.md))
 
 ## Not started
 
@@ -151,3 +151,17 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A run piece's holder travels with its scan jobs alone.** `47.24` keeps
+  each `INSERT` run piece's `Holder` in its caller (`record_piece`,
+  `read_alone` in `pgdt-mapping`'s `interior/run.rs`), moved into each scan
+  job and back, and borrowed on the runtime by `ChunkedRunPiece::read_chunk_on`'s
+  draw, so the read job `read_on` makes inside it — the piece's first read and
+  any after an await — carries none, where a replay's, the serial loop's, a
+  `COPY` piece's and both back-fills' carry theirs in every job. Why: `47.22`'s
+  in-job draw is polled by the scan job that read the next chunk, which has it,
+  and carrying it in the read job too means the piece owning it and
+  `read_chunk_on` taking a charge in place of a `Drawing`, a `pgdt-dump` API
+  change and its tests' with it, which the row ruled out. Reconsidering moves
+  the holder into `ChunkedRunPiece` before `47.22`
+  ([notes](roadmap-P47.24-holder-travels-notes.md)).

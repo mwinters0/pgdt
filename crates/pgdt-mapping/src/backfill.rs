@@ -10,6 +10,7 @@ use bytes::Bytes;
 use pgdt_core::{Error, Result};
 use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
+use pgdt_io::Holder;
 use pgdt_io::internal::ReaderThread;
 use pgdt_model::{
     Block, BlockId, BlockRecord, BlockStatistics, DataBlock, DumpIndex, DumpMetadata,
@@ -505,11 +506,11 @@ async fn record_rows(
     let line = block.address.line.after(1);
     let scanner = Scanner::resume(block.address.data_offset, in_copy, StandardStrings::On, line);
     let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
-    let mut rows = Box::new(Rows { chunked, recorder, streams });
+    let holder = ctx.ledger.holder();
+    let mut rows = Box::new(Rows { chunked, recorder, streams, holder });
     #[cfg(feature = "introspect")]
     rows.chunked.place(pgdt_core::internal::Reader::Backfill);
     let thread = ReaderThread::new(ctx.source, BACKFILL_READER);
-    let mut holder = ctx.ledger.holder();
     let in_copy = |e: Error| e.in_copy_of(|| block.header.qualified_name());
     loop {
         if cancel.is_cancelled() {
@@ -526,9 +527,10 @@ async fn record_rows(
             Err(e) => return Err(in_copy(e)),
         };
         rows = read;
-        let drawing = Drawing::held(&mut holder).parking();
+        let Rows { chunked, holder, .. } = &mut *rows;
+        let drawing = Drawing::held(holder).parking();
         let absorbing = absorbing.expect("a read loop drawing measures its draw");
-        match rows.chunked.draw_on(drawing, &thread, &mut bytes, absorbing).await {
+        match chunked.draw_on(drawing, &thread, &mut bytes, absorbing).await {
             Ok(()) => {}
             Err(e) if cancelled_read(&e, cancel) => return Ok(None),
             Err(e) => return Err(in_copy(e)),
@@ -555,12 +557,13 @@ async fn record_rows(
 }
 
 /// **What a `COPY` block's serial re-read holds**, carried to its thread
-/// with each job and back: its scanner, what records the block's rows, and
-/// whether a row outgrowing its chunk is streamed.
+/// with each job and back: its scanner, what records the block's rows,
+/// whether a row outgrowing its chunk is streamed, and its draws.
 struct Rows {
     chunked: ChunkedScanner,
     recorder: Recorder,
     streams: bool,
+    holder: Holder,
 }
 
 impl ReadsChunks for Box<Rows> {
@@ -575,7 +578,7 @@ impl Rows {
     /// row handed to the recorder: the `CopyEnd` the scanner met, or `None`
     /// where the chunk's events ran out first.
     fn scan(&mut self, bytes: Bytes) -> Result<Option<CopyEnd>> {
-        let Self { chunked, recorder, streams } = self;
+        let Self { chunked, recorder, streams, .. } = self;
         let mut chunk = chunked.feed(bytes, Some(&mut *recorder as &mut dyn FieldFold));
         chunk.stream_rows(*streams);
         while let Some(event) = chunk.next_event()? {

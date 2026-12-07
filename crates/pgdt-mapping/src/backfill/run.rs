@@ -10,6 +10,7 @@ use bytes::Bytes;
 use pgdt_core::{Error, Result};
 use pgdt_dump::internal::{DeclaredColumn, Drawing, FieldFold, ReadsChunks};
 use pgdt_dump::{ChunkedScanner, Event, RunEnd, Scanner, StatementStart};
+use pgdt_io::Holder;
 use pgdt_io::internal::ReaderThread;
 use pgdt_model::{Block, BlockRecord, DumpMetadata, RowSyntax, UnreadStatement};
 
@@ -74,7 +75,6 @@ pub(super) async fn read_run(
     #[cfg(feature = "introspect")]
     rereading.chunked.place(pgdt_core::internal::Reader::Backfill);
     let thread = ReaderThread::new(ctx.source, BACKFILL_READER);
-    let mut holder = ctx.ledger.holder();
     loop {
         if ctx.cancel.is_cancelled() {
             return Ok(None);
@@ -88,9 +88,10 @@ pub(super) async fn read_run(
                 Err(e) => return Err(e),
             };
         rereading = read;
-        let drawing = Drawing::held(&mut holder).parking();
+        let Rereading { chunked, holder, .. } = &mut *rereading;
+        let drawing = Drawing::held(holder).parking();
         let absorbing = absorbing.expect("a read loop drawing measures its draw");
-        match rereading.chunked.draw_on(drawing, &thread, &mut bytes, absorbing).await {
+        match chunked.draw_on(drawing, &thread, &mut bytes, absorbing).await {
             Ok(()) => {}
             Err(e) if cancelled_read(&e, ctx.cancel) => return Ok(None),
             Err(e) => return Err(e),
@@ -118,7 +119,8 @@ pub(super) async fn read_run(
 
 /// **What a run's re-read holds**, carried to its thread with each job and
 /// back: its scanner, the run as the map records it, what records its rows
-/// once its start opens it, what opens its block, and what its start is told.
+/// once its start opens it, what opens its block, what its start is told, and
+/// its draws.
 pub(super) struct Rereading {
     chunked: ChunkedScanner,
     /// The run as the map records it, which the read is held to.
@@ -129,6 +131,7 @@ pub(super) struct Rereading {
     declared: Option<Vec<DeclaredColumn>>,
     /// The size its rows are gathered at, which places its checkpoints.
     group_size: Option<u64>,
+    holder: Holder,
 }
 
 /// Where a job scanning a run's chunk stopped.
@@ -150,7 +153,7 @@ impl ReadsChunks for Box<Rereading> {
 
 impl Rereading {
     /// The run `block` read from its first statement under `ctx`, each block
-    /// it records opened by `opening`.
+    /// it records opened by `opening`, drawing on `ctx`'s ledger.
     pub(super) fn new(
         ctx: &ReadContext<'_>,
         block: &Block,
@@ -167,14 +170,14 @@ impl Rereading {
         // first line after it that does not continue it, which a run grown past
         // its record continues.
         let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
-        let block = block.clone();
-        Box::new(Self { chunked, block, run: None, opening, declared, group_size })
+        let (block, holder) = (block.clone(), ctx.ledger.holder());
+        Box::new(Self { chunked, block, run: None, opening, declared, group_size, holder })
     }
 
     /// **Scan `bytes` on the run's thread**, read and drawn for, until its
     /// events run out or the run ends.
     fn scan(&mut self, bytes: Bytes) -> Result<Scanned> {
-        let Self { chunked, block, run, opening, declared, group_size } = self;
+        let Self { chunked, block, run, opening, declared, group_size, .. } = self;
         let address = block.address;
         let mut chunk = chunked.feed(bytes, None);
         while let Some(event) = chunk.next_event()? {

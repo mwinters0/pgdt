@@ -13,6 +13,7 @@ use pgdt_dump::internal::Builder;
 use pgdt_dump::internal::derived_diagnostics;
 use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, CopyStart, Event, RunStart, Scanner};
+use pgdt_io::Holder;
 use pgdt_io::internal::{ReaderThread, memory_budget_display};
 use pgdt_model::internal::Recorder;
 use pgdt_model::{
@@ -305,6 +306,8 @@ pub(crate) async fn forward(
         run: None,
         metadata: index.metadata.clone(),
         opener,
+        // One reader, so never waiting on a line of its own.
+        holder: ctx.read.ledger.holder(),
     });
     // This loop's thread, asked for its source's read as it starts.
     let thread = ReaderThread::new(source, "the serial loop's reader");
@@ -314,8 +317,6 @@ pub(crate) async fn forward(
     // extent states.
     let mut segment = Segment { prefix, start, file_end: extent.exact() };
     let mut throttle = SaveThrottle::new();
-    // This loop's draws: one reader, so never waiting on a line of its own.
-    let mut holder = ctx.read.ledger.holder();
     // Whether the open block — a `COPY` block or an `INSERT` run — is one
     // `target_settled` would count: see `Stop::Closed`'s arm and the
     // `CopyStart` arm's closed region, its readers.
@@ -347,9 +348,10 @@ pub(crate) async fn forward(
                 Err(e) => return Err(e),
             };
         serial = read;
-        let drawing = Drawing::held(&mut holder).parking();
+        let Serial { chunked, holder, .. } = &mut *serial;
+        let drawing = Drawing::held(holder).parking();
         let absorbing = absorbing.expect("a read loop drawing measures its draw");
-        match serial.chunked.draw_on(drawing, &thread, &mut bytes, absorbing).await {
+        match chunked.draw_on(drawing, &thread, &mut bytes, absorbing).await {
             Ok(()) => {}
             Err(e) if cancelled_read(&e, ctx.cancel()) => return interrupted(ctx, index).await,
             Err(e) => return Err(e),
@@ -425,7 +427,7 @@ pub(crate) async fn forward(
                             // block and is scanned: kept while it waits on
                             // the region, it is the earliest, which no
                             // worker's draw could pass.
-                            holder.release();
+                            serial.holder.release();
                             let region = Region {
                                 table: &header.qualified_name(),
                                 header_offset,
@@ -538,7 +540,7 @@ pub(crate) async fn forward(
                     let Some(arrangement) = arrangement else { continue };
                     // The line this loop drew for lies before the run, as
                     // before a region.
-                    holder.release();
+                    serial.holder.release();
                     let db = serial.builder.database().map(str::to_owned);
                     let opening = serial.opener.within(index.metadata.clone(), db);
                     let run = serial.run.take().expect("a run opened above");
@@ -615,7 +617,8 @@ pub(crate) async fn forward(
     // held rather than at one whose spans lost their text with nothing that
     // would ever re-attach it — a resumed run past `scanned_through` re-reads
     // nothing.
-    let Serial { chunked, builder, .. } = *serial;
+    // Its last draw held through the text and the save.
+    let Serial { chunked, builder, holder: _holder, .. } = *serial;
     let roles: Vec<String> = builder.roles().iter().cloned().collect();
     let tablespaces: Vec<String> = builder.tablespaces().iter().cloned().collect();
     let size = chunked.end().expect("a scan out of its loop reached the end");
@@ -649,8 +652,8 @@ pub(crate) async fn forward(
 /// **What the serial loop's scan holds**, carried to its thread with each
 /// job and back with its answer (`docs/design/decisions.md`, "D281"): its
 /// scanner, the map it builds, what records the open block's or run's rows,
-/// and what opens a run's block at its first tuple, against the metadata
-/// last restated.
+/// what opens a run's block at its first tuple, against the metadata last
+/// restated, and its draws.
 struct Serial {
     chunked: ChunkedScanner,
     builder: Builder,
@@ -664,6 +667,8 @@ struct Serial {
     /// `index.metadata`, as the loop last restated it.
     metadata: Option<Arc<DumpMetadata>>,
     opener: Opener,
+    /// This loop's draws, carried with its scan as a replay's are.
+    holder: Holder,
 }
 
 /// **Where a job scanning the serial loop's chunk stopped**: its events ran
@@ -699,7 +704,7 @@ impl Serial {
     /// for, or what is left of the last where `None`, until its events run
     /// out or one the loop awaits on.
     fn scan(&mut self, bytes: Option<Bytes>) -> Result<Stop> {
-        let Self { chunked, builder, open, run, metadata, opener } = self;
+        let Self { chunked, builder, open, run, metadata, opener, .. } = self;
         let mut chunk = match bytes {
             // A row the open block streams hands its fields to its recorder.
             Some(bytes) => {
