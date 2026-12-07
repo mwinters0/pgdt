@@ -11,8 +11,10 @@
 //! container (`--figure xzseek-backend`, `xzseek-checks`, `xzseek-decoder-reuse`). A hand run:
 //!
 //! ```sh
-//! cargo build --release -p pgdt-xz-seek-harness --bin bench --features pgdt-xz-seek/default
-//! python3 scripts/contained.py -- target/release/bench read-all --file <file.xz>
+//! (cd scripts && uv run release.py build --package pgdt-xz-seek-harness --bin bench \
+//!     --features pgdt-xz-seek/default --target x86_64-unknown-linux-gnu)
+//! python3 scripts/contained.py -- \
+//!     target/release-image/target/x86_64-unknown-linux-gnu/release/bench read-all --file <file.xz>
 //! ```
 //!
 //! # The counting window is the shape, not the process

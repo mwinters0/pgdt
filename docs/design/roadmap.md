@@ -19,6 +19,7 @@ reused, including a struck phase's.
 | P47 — a chunk scanned where it was read | Complete | [spec](roadmap-P47-placement.md), [notes](../status/roadmap-P47-placement-notes.md) |
 | P18 — zstd and lz4 input | Sketched; not grilled | this file, below; [inbox](roadmap-P18-zstd-inbox.md) — carved out of the gzip work |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
+| P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
 | P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below; [inbox](roadmap-P42-directory-tar-inbox.md) |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
 | P34 — macOS | Sketched; not grilled | this file, below; [inbox](roadmap-P34-macos-inbox.md) — the maintainer sets its order |
@@ -848,6 +849,15 @@ offset is unset when the archive was written to a pipe
 `_PrintTocData` does (`pg_backup_custom.c`). **The grilling settles the shared
 model against all three formats**, so that P42 inherits it rather than
 reopening it.
+
+## P49 — PostgreSQL 19
+
+**19 joins the supported majors.** Every invariant walked at it, its `*_in`
+changes and the escapes of `COPY` text read against the codec and the manual's
+"Where PostgreSQL majors differ", the oracle and the fixtures' routine set
+extended, and `MajorFloor::NEWEST` moved, closing `KD223`. Until then a dump
+its `pg_dump` writes is read as the newest supported major reads it
+([`decisions.md`](decisions.md), "D282"). Sketched to corner-avoidance depth.
 
 ## P42 — `--format=directory` and `--format=tar`
 

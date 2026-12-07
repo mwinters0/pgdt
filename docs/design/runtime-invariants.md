@@ -1414,11 +1414,13 @@ On a host of the table's shape each run prints its row; on another, the
 last count is the cores its sibling lists give the allowed CPUs.
 `crate::cores::tests` holds the reading against a built tree.
 
-## RT28 — a tokio runtime shutting down drops every task before it waits for its blocking threads
+## RT28 — a tokio runtime shutting down drops every task before its wait for its blocking threads ends
 
-**Claim.** Dropping a tokio `Runtime`, of either flavour, drops every task
-spawned on it that has not finished, its future with it, and then waits for
-every blocking thread it started, with no timeout; so a blocking thread
+**Claim.** Dropping a tokio `Runtime`, of either flavour, waits for every
+blocking thread it started, with no timeout, and drops every task spawned on
+it that has not finished, its future with it, before that wait ends: a
+current-thread runtime before the wait starts, a multi-thread one on its
+workers, threads of the same pool the wait joins. So a blocking thread
 waiting on a channel whose last sender a task holds sees the channel close,
 and the shutdown waits only for what it was running.
 
@@ -1435,10 +1437,7 @@ threads of the same blocking pool. `runtime/blocking/pool.rs`: `BlockingPool`'s
 on both flavours.
 
 **Scope limit.** A runtime dropped, not one shut down by
-`shutdown_timeout` or `shutdown_background`, which bound or skip the wait. A
-task's future is dropped on the runtime's threads, so on the multi-thread
-flavour not necessarily before `Runtime::drop`'s caller reaches the wait, only
-before the wait ends.
+`shutdown_timeout` or `shutdown_background`, which bound or skip the wait.
 
 **Verified against:** tokio 1.53.1.
 

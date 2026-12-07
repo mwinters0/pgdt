@@ -1,9 +1,10 @@
 //! The driver axis, printed: five fetch policies over one `Walk`.
 //!
 //! ```sh
-//! cargo build --release -p pgdt-xz-seek-harness --bin drivers --features pgdt-xz-seek/default
-//! python3 scripts/contained.py -- target/release/drivers
-//! python3 scripts/contained.py -- target/release/drivers \
+//! (cd scripts && uv run release.py build --package pgdt-xz-seek-harness --bin drivers \
+//!     --features pgdt-xz-seek/default --target x86_64-unknown-linux-gnu)
+//! python3 scripts/contained.py -- target/release-image/target/x86_64-unknown-linux-gnu/release/drivers
+//! python3 scripts/contained.py -- target/release-image/target/x86_64-unknown-linux-gnu/release/drivers \
 //!     <the koji multistream sample>   # CLAUDE.local.md names it
 //! ```
 //!

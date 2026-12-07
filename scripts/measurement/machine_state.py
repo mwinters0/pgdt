@@ -413,8 +413,10 @@ class GovernorPin:
     interpreter runs -- an exception past the caller, `SystemExit`, and a stop
     by SIGTERM or SIGHUP under `ExitOnSignals`. A death the interpreter does
     not see -- SIGKILL, or a stopping signal nothing turned into an exit --
-    leaves it pinned, as does a write failing part-way, after which nothing
-    is restored. A failure to restore is logged loudly, with the commands
+    leaves it pinned. So does a write failing part-way: the one `sh -c`
+    exits with its last write's status, so an earlier failure goes unseen and
+    a last one leaves the CPUs before it pinned, nothing restored (`M359`).
+    A failure to restore is logged loudly, with the commands
     to fix it by hand, rather than swallowed -- a machine left pinned is a
     changed apparatus for whatever runs next.
     """

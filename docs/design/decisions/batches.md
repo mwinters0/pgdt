@@ -249,6 +249,14 @@ another refusing at its plan or reading the same rows.
 Code: `options.rs` (`MajorFloor`), `dump/descendants.rs` (`Refusals`). Evidence:
 `a_vertical_tab_run_reads_under_a_floor_of_17`.
 
+### D282 A dump a newer `pg_dump` wrote is read as the newest supported major reads it, wherever it parses
+The `pg_dump` and server versions a dump's header states are recorded and gate nothing: a dump written past
+`MajorFloor::NEWEST` is read under that major's readings, with no refusal and no warning, failing only where its text
+does not parse. Why: a new major changes few spellings, and refusing its dumps would bar every one until a release
+learns it. Rejected: refusing a major past the newest; a warning on reading one. Reopens: a major whose dump parses
+and means otherwise, which walking the invariants at it finds (P49, `KD223`). Code: `map.rs` (`version_header_field`),
+`options.rs` (`MajorFloor::NEWEST`).
+
 ### D119 A projection is the request's names, each once, in its order; the CLI repeats `--column`
 A projection resolves each name against the table's columns, then its block's as a predicate's column does, emitting
 them in the order asked; one asked twice is refused on the request (`QueryOptions::validate`) and one the table lacks

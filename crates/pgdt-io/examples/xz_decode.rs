@@ -8,8 +8,9 @@
 //! later session can run again.
 //!
 //! ```sh
-//! cargo build --release -p pgdt-io --example xz_decode
-//! ./target/release/examples/xz_decode --source control_xz.xz --workers 8
+//! (cd scripts && uv run release.py build --package pgdt-io --example xz_decode --target x86_64-unknown-linux-gnu)
+//! python3 scripts/contained.py -- \
+//!     target/release-image/target/x86_64-unknown-linux-gnu/release/examples/xz_decode --source control_xz.xz --workers 8
 //! ```
 //!
 //! # Why an example and not a `pgdt` flag

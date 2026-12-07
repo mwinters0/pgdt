@@ -264,6 +264,9 @@ impl MajorFloor {
     /// The oldest supported major: every supported one, so no floor at all.
     pub const OLDEST: Self = Self(13);
     /// The newest supported major.
+    // deficiency: KD223 — a dump a newer `pg_dump` wrote, 19's today, is read
+    // under this major's readings (D282): its `*_in` changes are unread and
+    // no invariant has been walked at it.
     pub const NEWEST: Self = Self(18);
 
     /// The floor at `major`, which names a supported major.

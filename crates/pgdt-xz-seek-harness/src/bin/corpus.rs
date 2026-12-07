@@ -8,9 +8,10 @@
 //! corpus this repo does not ship and cannot build, and a single pass is hours.
 //!
 //! ```sh
-//! cargo build --release -p pgdt-xz-seek-harness --bin corpus --features pgdt-xz-seek/default
+//! (cd scripts && uv run release.py build --package pgdt-xz-seek-harness --bin corpus \
+//!     --features pgdt-xz-seek/default --target x86_64-unknown-linux-gnu)
 //! mkdir -p runs/<dir>
-//! setsid python3 scripts/contained.py -- target/release/corpus \
+//! setsid python3 scripts/contained.py -- target/release-image/target/x86_64-unknown-linux-gnu/release/corpus \
 //!     <the koji multistream sample> \
 //!     --plain <its plain original> \
 //!     > runs/<dir>/corpus.log 2>&1 &   # CLAUDE.local.md names both inputs

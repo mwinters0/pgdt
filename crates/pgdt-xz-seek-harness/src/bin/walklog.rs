@@ -2,9 +2,10 @@
 //! speculating cache over it.
 //!
 //! ```sh
-//! cargo build --release -p pgdt-xz-seek-harness --bin walklog --features pgdt-xz-seek/default
-//! python3 scripts/contained.py -- target/release/walklog
-//! python3 scripts/contained.py -- target/release/walklog \
+//! (cd scripts && uv run release.py build --package pgdt-xz-seek-harness --bin walklog \
+//!     --features pgdt-xz-seek/default --target x86_64-unknown-linux-gnu)
+//! python3 scripts/contained.py -- target/release-image/target/x86_64-unknown-linux-gnu/release/walklog
+//! python3 scripts/contained.py -- target/release-image/target/x86_64-unknown-linux-gnu/release/walklog \
 //!     <the koji multistream sample> --log runs/<dir>/koji.requests   # CLAUDE.local.md names it
 //! ```
 //!

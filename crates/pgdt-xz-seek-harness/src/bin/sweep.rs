@@ -5,8 +5,9 @@
 //! the harness was run over. Exits non-zero if any fixture failed.
 //!
 //! ```sh
-//! cargo build --release -p pgdt-xz-seek-harness --bin sweep --features pgdt-xz-seek/default
-//! python3 scripts/contained.py -- target/release/sweep
+//! (cd scripts && uv run release.py build --package pgdt-xz-seek-harness --bin sweep \
+//!     --features pgdt-xz-seek/default --target x86_64-unknown-linux-gnu)
+//! python3 scripts/contained.py -- target/release-image/target/x86_64-unknown-linux-gnu/release/sweep
 //! ```
 //!
 //! The features name the backends: the harness resolves none of its own
