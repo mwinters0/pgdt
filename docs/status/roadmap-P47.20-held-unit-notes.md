@@ -40,7 +40,8 @@ join costs a mapping pass", taken at `e42761c3` in a sitting of its own
   rep at the narrowest is the cell's slowest. So a separation on
   this cell, `47.21`'s or the gate's, can be a width drawn differently rather
   than a build; the cell names each rep's width, which is what tells the two
-  apart. Why two reps read their wider windows slower than the other three is
+  apart, but under `--baseline` only the tree's arm's
+  ([`roadmap-P47.21-held-unit-aa-notes.md`](roadmap-P47.21-held-unit-aa-notes.md)). Why two reps read their wider windows slower than the other three is
   unattributed.
 - **The `--jobs 1` leg is not `--count-pair`'s `insert_held` row**: that row
   is the `parse` shape, stating no `--memory`, in the register's container;
