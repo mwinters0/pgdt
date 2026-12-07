@@ -117,3 +117,13 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`M357` names the tree's width dip over `insert_held` as the ledger's lock, and reads it as D173's first
+  "Reopens" firing.** Each held line's draw takes the ledger's one lock twice in its piece's job (`Holder::stand`,
+  then `Draw::poll`, each running `State::rebalance`), and at a stated width of four or eight the pieces contend for it,
+  `sys` rising with the width; the tree still reads faster than 47.22's parent at every width read
+  (`runs/m357-held-width/`; history 2026-12-07, "M357: …"). It was filed against D173 rather than D281 because the
+  count of draws is D173's per-line join, whose Rejected holds "a cheaper round per line (a ledger fast path)", and
+  47.22 only moved where each draw runs. Deciding is the maintainer's: whether the reopening fires, and if it does,
+  whether a held line's draw becomes cheaper (one lock a line, or a draw ahead of the line) or the join changes, each
+  a decision D173, D157 or D281 records; or that a dump many of whose bytes are such units is rare enough to leave it.

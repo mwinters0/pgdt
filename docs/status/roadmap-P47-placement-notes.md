@@ -66,8 +66,8 @@ What the phase leaves the phases after it, and what it tried and refused. The sp
 
 ## Open past the phase
 
-- **`M357`**: the tree's join over `insert_held` reads slower past width 2, a candidate being a piece's held line
-  waiting for room (D157), which would be D173's "Reopens". **`M358`**: the climb counts a step's first window, which
+- **`M357`**: the tree's join over `insert_held` reads slower past width 2, each held line's draw contending for the
+  ledger's lock across pieces, D173's first "Reopens" (STATUS, "Decisions worth another look"). **`M358`**: the climb counts a step's first window, which
   still reads slow on a `COPY` block with its chunks hardly crossing.
 - **Unattributed, no decision waiting**: what the strict `INSERT` check spends beyond the `COPY` block's (about ten
   times at one worker); `user` falling by three-quarters over `insert_held` at `--jobs 1` where the count falls a
