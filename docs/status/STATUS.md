@@ -117,12 +117,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`M356` quiets `backfill-reread`'s builder alone.** Every other untimed builder ahead of a timed run
-  (`DATA_LEVEL_BUILDER`, `PROVIDER_BUILDER`, `LONG_LINE_BUILDER`, `statistics-pruning`'s and the dynamic-filter
-  figures') still prints its `scan started`, and where the timed run prints none, as `pgdt sql` and a query over a
-  complete cache do not, `raw.json` records the builder's pair as the leg's: in
-  `runs/measure-20261206T062530/raw.json` every `parallel-scan-throughput` `dfcli` row over `control_xz` reads
-  `resolved_jobs` 1 at every partition count. Nothing checks those legs' pair today (`long_line_leg_problems`'s
-  docstring names the gap for its query legs), so the row's scope was kept. Reconsidering admits a row stating
-  `BACKFILL_BUILDER_ENV`, renamed, on every builder, and strikes that docstring's caveat.
