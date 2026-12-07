@@ -33,9 +33,10 @@ cell's 25 rep pairs and 21 of the unstated cell's, where separating takes 0 or
   (`raw.json`'s `runs`, `reported`).
 - **Each unstated rep's settled width is recorded for the tree's arm alone**:
   `raw.json`'s `windows` and the cell's "settled at" are the primary arm's,
-  and a baseline run's record says no width. The gate excuses no cell for its
-  width ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
-  "The gate"); `47.23` keeps both arms' widths for a stopped cell's
+  and this sitting's baseline runs' records say no width. The gate excuses no
+  cell for its width ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
+  "The gate"); every run's record keeps its widths under either arm since
+  `47.23` ([notes](roadmap-P47.23-layout-test-notes.md)), for a stopped cell's
   attribution and its layout count. Here the
   tree's reps settled at 4/4/8/4/4, the width-8 rep the slowest, against
   `47.20`'s sitting, whose narrowest rep was its slowest; unattributed, and

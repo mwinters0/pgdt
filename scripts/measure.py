@@ -10,8 +10,9 @@ Usage:
     uv run measure.py --stage warm
     uv run measure.py --all
     uv run measure.py --stale --since <rev>
-    uv run measure.py --alone --baseline <rev> --figure <ids>
+    uv run measure.py --alone --baseline <rev> [--aligned] --figure <ids>
     uv run measure.py --separation <run-dir> [<re-take-dir>]
+    uv run measure.py --count-cells <run-dir> [<re-take-dir>]
     uv run measure.py --count-pair HEAD~1
     uv run measure.py --count-pair <parent>..<change>
     uv run measure.py --count-span <base>..<tip>
@@ -36,6 +37,7 @@ from pathlib import Path
 from typing import Sequence
 
 from measurement import borrowing
+from measurement import cell_count
 from measurement import check
 from measurement import config
 from measurement import count_pair
@@ -115,6 +117,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="time every leg of the shipped binary twice, as REV's shipped build — made from a "
         "checkout of it, REV an ancestor of HEAD built in the tree's image — and as the tree's, "
         "interleaved rep by rep; unpublishable, read with --separation",
+    )
+    parser.add_argument(
+        "--aligned",
+        action="store_true",
+        help="with --baseline: build both legs with every function aligned, each in a target "
+        "dir of its own — the layout test's sitting, which attributes and is never a figure",
+    )
+    parser.add_argument(
+        "--count-cells",
+        nargs="+",
+        metavar="RUN_DIR",
+        help="one runs/measure-* directory taken with --baseline, and its re-take: each cell "
+        "separating the same way in both, or with one sitting each it counts, its command's "
+        "instructions:u counted on both of the sitting's builds, refused unless each is rebuilt "
+        "byte for byte, a probed cell's settled widths beside each count",
     )
     parser.add_argument(
         "--separation",
@@ -226,6 +243,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         if len(args.separation) > 2:
             parser.error("--separation reads a sitting and, at most, its one re-take")
         return separation.cmd_separation(args.separation)
+    if args.count_cells:
+        if len(args.count_cells) > 2:
+            parser.error("--count-cells reads a sitting and, at most, its one re-take")
+        return cell_count.cmd_count_cells(
+            args.count_cells,
+            config.Config(dry_run=args.dry_run, reps_override=args.reps),
+            lambda msg: print(msg, flush=True),
+        )
     if args.koji_recipe:
         return koji.cmd_koji(args.wrap, args.koji_jobs)
     if args.profile_recipe:
@@ -275,8 +300,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         baseline, problem = separation.baseline_problem(args.baseline)
         if problem:
             parser.error(f"--baseline refused: {problem}")
+    if args.aligned and baseline is None:
+        parser.error(
+            "--aligned builds a two-build sitting's legs aligned: name the baseline, --baseline <rev>"
+        )
+    if args.aligned and config.Config().bin_pgdt != config.REGISTER_BIN:
+        parser.error(
+            "--aligned builds the tree's leg from the checkout, and PGDT_MEASURE_BIN names another binary"
+        )
     cfg = config.Config(
         baseline=baseline,
+        aligned=args.aligned,
         reps_override=args.reps,
         dry_run=args.dry_run,
         keep_warm=args.keep_warm,
@@ -318,9 +352,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     # the sitting's log, which `emit` has not opened yet — a build that fails
     # here must not leave an empty run directory behind it.
     image.ensure_pgdt_binary(cfg, lambda msg: print(msg, flush=True))
-    # The baseline beside it, and before the first reading for the same reason.
+    # The baseline beside it, and the tree's aligned leg, before the first
+    # reading for the same reason.
     if cfg.baseline:
         checkout.ensure_baseline_binary(cfg, lambda msg: print(msg, flush=True))
+        checkout.ensure_tree_binary(cfg, lambda msg: print(msg, flush=True))
     if not cfg.dry_run and not cfg.bin_pgdt.exists():
         parser.error(
             f"{cfg.bin_pgdt} is missing, and PGDT_MEASURE_BIN names a binary this harness does "

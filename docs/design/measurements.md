@@ -1210,6 +1210,21 @@ fails about ten of the P47 gate's cells
 "Decisions reviewed: the grilling off `47.2`"); a baseline binary kept between
 sittings, which stands for every commit since it was built.
 
+**A cell separating the same way twice is told from layout by a count and an
+aligned sitting**, neither of them a figure. `measure.py --count-cells
+<sitting> <re-take>` counts each such cell's command in `instructions:u` on
+the sitting's two builds, rebuilt and refused unless each is the file the
+sitting timed, run as the sitting ran it — its figure's container, staging and
+untimed builder — at `release-profile`'s reps, the two builds alternating; a
+probed cell's counts are alike only where every counted run on both builds
+settled at one set of widths, an unstated command probing again when counted
+(`measurement.cell_count.verdict`). `--aligned` beside `--baseline` builds both
+legs with every function aligned (`measurement.builds.image.ALIGN_FUNCTIONS`),
+each in a target dir of its own; a cell counted alike that does not separate
+aligned is a layout move. Every run's record in `raw.json` keeps a probed leg's
+windows and settled widths under either build, as it keeps its resident set
+and count.
+
 **One prose recipe never goes**, because the harness genuinely does not own
 it: the generator invocations a reader may want on their own. koji's the
 harness owns — `uv run measure.py --koji-recipe` prints it.

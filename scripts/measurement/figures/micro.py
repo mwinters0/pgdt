@@ -129,13 +129,10 @@ def run_nested_decode_micro(session: Session) -> str:
 RESUMABLE_BENCH = release.Bench("pgdt-codec", "resumable", "resumable")
 
 #: The figure's layout leg: the same bench built with every function aligned
-#: to 64 bytes, so a gap between two forms that moves with where the linker
-#: put them is seen moving (`docs/design/measurements.md`, "Two builds of one
-#: source can differ by layout"). Its own target dir, `RESUMABLE_ALIGNED_DIR`
-#: under `image_target_dir`, since the flags fingerprint every crate.
-RESUMABLE_ALIGNED_BENCH = dataclasses.replace(
-    RESUMABLE_BENCH, rustflags="-C llvm-args=-align-all-functions=6"
-)
+#: (`image.ALIGN_FUNCTIONS`), so a gap between two forms that moves with where
+#: the linker put them is seen moving. Its own target dir,
+#: `RESUMABLE_ALIGNED_DIR` under `image_target_dir`.
+RESUMABLE_ALIGNED_BENCH = dataclasses.replace(RESUMABLE_BENCH, rustflags=image.ALIGN_FUNCTIONS)
 
 RESUMABLE_ALIGNED_DIR = "resumable-aligned"
 

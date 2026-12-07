@@ -102,6 +102,14 @@ def build_in_image(
     return build.binary(target_dir if target_dir is not None else release.STATE / "target")
 
 
+#: `RUSTFLAGS` aligning every function to 64 bytes: a layout leg, two builds
+#: of one source no longer differing by where the linker put a hot loop
+#: (`docs/design/measurements.md`, "Two builds of one source can differ by
+#: layout"). The flags fingerprint every crate, so a build stating them has a
+#: target dir of its own.
+ALIGN_FUNCTIONS = "-C llvm-args=-align-all-functions=6"
+
+
 def image_target_dir(cfg: Config, name: str) -> Path:
     """The cargo target directory of one build in the image that is not the
     shipped one: under `Config.alloc_build_root`, apart from the host builds

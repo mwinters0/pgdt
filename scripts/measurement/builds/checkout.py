@@ -1,6 +1,7 @@
 """The shipped build of another commit, made from a detached checkout of it: `--count-pair`'s
 legs at a commit, and a two-build sitting's baseline (`--baseline`), each refused where the two
-trees would build under different toolchains or images."""
+trees would build under different toolchains or images; and the sitting's two builds aligned on
+request (`--aligned`), the tree's beside the baseline's."""
 
 from __future__ import annotations
 
@@ -83,20 +84,52 @@ def checked_out(
 #: its own, never the register's or a count pair's, for `checked_out`'s reason.
 BASELINE_TARGET = "baseline"
 
+#: The target directories of an aligned sitting's two builds (`Config.aligned`):
+#: each its own, since the flags fingerprint every crate, and neither the
+#: shipped build's nor the unaligned baseline's, which the next sitting reuses.
+ALIGNED_BASELINE_TARGET = "baseline-aligned"
+ALIGNED_TREE_TARGET = "tree-aligned"
+
 
 def baseline_binary(cfg: Config) -> Path:
     """Where a sitting leaves its baseline's binary, overwritten by the next
-    two-build sitting."""
-    return cfg.out_dir / "pgdt-baseline"
+    two-build sitting of its alignment."""
+    return cfg.out_dir / ("pgdt-baseline-aligned" if cfg.aligned else "pgdt-baseline")
 
 
-#: The commit this process built the baseline from, for `_PGDT_BUILT`'s
-#: reason: once a process, and never a file an earlier sitting left.
-_BASELINE_BUILT: str | None = None
+def aligned_tree_binary(cfg: Config) -> Path:
+    """Where an aligned sitting leaves the tree's aligned build."""
+    return cfg.out_dir / "pgdt-tree-aligned"
+
+
+def _build(cfg: Config) -> release.Build:
+    """The shipped build, its functions aligned where the sitting asks."""
+    return release.Build(rustflags=image.ALIGN_FUNCTIONS if cfg.aligned else "")
+
+
+def _held_to_shipped(out: Path, what: str) -> tuple[str, str]:
+    """`out`'s profile and allocator, or `out` removed and refused where they
+    are not the shipped build's: timing it beside the other leg would compare
+    something else."""
+    profile, allocator = leg_binaries.binary_profile(out), leg_binaries.binary_allocator(out)
+    if (profile, allocator) != ("release", leg_binaries.ALLOCATOR_LEGS[0]):
+        out.unlink()
+        raise RuntimeError(
+            f"{what} reports profile `{profile}` and allocator `{allocator}`: a two-build "
+            f"sitting's leg is the shipped build, `release` at {leg_binaries.ALLOCATOR_LEGS[0]}, "
+            "or timing it beside the other compares something else"
+        )
+    return profile, allocator
+
+
+#: The commit, and alignment, this process built the baseline from, for
+#: `_PGDT_BUILT`'s reason: once a process, and never a file an earlier sitting
+#: left.
+_BASELINE_BUILT: tuple[str, bool] | None = None
 
 #: The commit a dry run has announced the baseline's build of, so it says so
 #: once rather than at every leg (`_ALLOC_ANNOUNCED`).
-_BASELINE_ANNOUNCED: str | None = None
+_BASELINE_ANNOUNCED: tuple[str, bool] | None = None
 
 
 def ensure_baseline_binary(cfg: Config, log: Callable[[str], None]) -> Path:
@@ -105,44 +138,75 @@ def ensure_baseline_binary(cfg: Config, log: Callable[[str], None]) -> Path:
 
     `ensure_allocator_binary`'s details, with the commit in the feature's
     place: **the default features at `release`**, as the tree's own build is,
-    so the two legs differ by their source alone; **its own target dir**
-    (`BASELINE_TARGET`); **`--version` read back**, naming `release` and the
-    shipped allocator, and naming no instrument, or the build is refused; and
-    **once per process**, never a file an earlier sitting left, which was
-    built from whatever commit that sitting named."""
+    so the two legs differ by their source alone, every function aligned
+    where `Config.aligned` says, as the tree's is then (`ensure_tree_binary`);
+    **its own target dir** (`BASELINE_TARGET`, `ALIGNED_BASELINE_TARGET`);
+    **`--version` read back**, naming `release` and the shipped allocator,
+    and naming no instrument, or the build is refused; and **once per
+    process**, never a file an earlier sitting left, which was built from
+    whatever commit that sitting named."""
     global _BASELINE_BUILT, _BASELINE_ANNOUNCED
     commit = cfg.baseline
     if commit is None:
         raise ValueError("no baseline commit: this sitting times one build")
     out = baseline_binary(cfg)
-    if _BASELINE_BUILT == commit or (cfg.dry_run and _BASELINE_ANNOUNCED == commit):
+    which = (commit, cfg.aligned)
+    if _BASELINE_BUILT == which or (cfg.dry_run and _BASELINE_ANNOUNCED == which):
         return out
-    target = image.image_target_dir(cfg, BASELINE_TARGET)
+    target = image.image_target_dir(cfg, ALIGNED_BASELINE_TARGET if cfg.aligned else BASELINE_TARGET)
+    aligned = ", aligned," if cfg.aligned else ""
 
     def build(work: Path) -> Path:
         if cfg.dry_run:
-            log(f"  [dry-run] would build the baseline {commit[:10]} from {work} into {target}")
+            log(f"  [dry-run] would build the baseline {commit[:10]}{aligned} from {work} into {target}")
             return out
-        log(f"  building the baseline {commit[:10]} from {work} into {target}")
-        built = image.build_in_image(cfg, release.Build(), target_dir=target, tree=work)
+        log(f"  building the baseline {commit[:10]}{aligned} from {work} into {target}")
+        built = image.build_in_image(cfg, _build(cfg), target_dir=target, tree=work)
         shutil.copyfile(built, out)
         out.chmod(0o755)
         return out
 
     checked_out(cfg, commit, f"baseline-worktree-{commit[:10]}", build, log)
     if cfg.dry_run:
-        _BASELINE_ANNOUNCED = commit
+        _BASELINE_ANNOUNCED = which
         return out
-    profile, allocator = leg_binaries.binary_profile(out), leg_binaries.binary_allocator(out)
-    if (profile, allocator) != ("release", leg_binaries.ALLOCATOR_LEGS[0]):
-        out.unlink()
-        raise RuntimeError(
-            f"the baseline {commit[:10]} reports profile `{profile}` and allocator `{allocator}`: "
-            f"a baseline is the shipped build, `release` at {leg_binaries.ALLOCATOR_LEGS[0]}, "
-            "or timing it beside the tree's compares something else"
-        )
-    _BASELINE_BUILT = commit
-    log(f"  {out.name}: {commit[:10]}, {profile}, {allocator}")
+    profile, allocator = _held_to_shipped(out, f"the baseline {commit[:10]}")
+    _BASELINE_BUILT = which
+    log(f"  {out.name}: {commit[:10]}, {profile}, {allocator}{', aligned' if cfg.aligned else ''}")
+    return out
+
+
+#: Whether this process has built the tree's aligned leg, for `_PGDT_BUILT`'s
+#: reason.
+_ALIGNED_TREE_BUILT = False
+
+
+def ensure_tree_binary(cfg: Config, log: Callable[[str], None]) -> Path:
+    """The tree's leg of a two-build sitting: the shipped binary
+    (`Config.bin_pgdt`, which `ensure_pgdt_binary` builds before the sitting),
+    or under `Config.aligned` the tree's own checkout built as the baseline is
+    (`ensure_baseline_binary`), every function aligned, in
+    `ALIGNED_TREE_TARGET`, its uncommitted files included, as the shipped
+    binary's are. Once a process, and asked what it is."""
+    global _ALIGNED_TREE_BUILT
+    if not cfg.aligned:
+        return cfg.bin_pgdt
+    out = aligned_tree_binary(cfg)
+    if _ALIGNED_TREE_BUILT:
+        return out
+    target = image.image_target_dir(cfg, ALIGNED_TREE_TARGET)
+    if cfg.dry_run:
+        log(f"  [dry-run] would build the tree, aligned, into {target}")
+        _ALIGNED_TREE_BUILT = True
+        return out
+    log(f"  building the tree, aligned, into {target}")
+    cfg.out_dir.mkdir(parents=True, exist_ok=True)
+    built = image.build_in_image(cfg, _build(cfg), target_dir=target)
+    shutil.copyfile(built, out)
+    out.chmod(0o755)
+    profile, allocator = _held_to_shipped(out, "the tree's aligned build")
+    _ALIGNED_TREE_BUILT = True
+    log(f"  {out.name}: the tree, {profile}, {allocator}, aligned")
     return out
 
 

@@ -801,12 +801,12 @@ differenced, and two builds in one sitting set side by side.
 
 What is not a figure: a profile, a heap recording, a callgrind count, a slot
 count, a placement reading and the koji run printed rather than run, a placement
-reading's events joined to the probe's windows, and a change's instructions counted against
-its parent ([`roadmap.md`](roadmap.md), "Attribution is introspective; only
+reading's events joined to the probe's windows, a change's instructions counted against
+its parent, and a two-build sitting's separated cells counted on its two builds ([`roadmap.md`](roadmap.md), "Attribution is introspective; only
 the gate is blind"; [`decisions.md`](decisions.md), "D108").
 
 - **scripts** — `measurement/recipes/`, `measurement/placement.py`,
-  `measurement/count_pair.py`.
+  `measurement/count_pair.py`, `measurement/cell_count.py`.
 
 ## The harness's command line
 

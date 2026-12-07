@@ -119,7 +119,7 @@ with `47.18`, `47.20` at any point and `47.21` after it, `47.22` after
 - [x] **47.20** The held-unit figure: a warm parse over `insert_held`, `held-unit-join`, `parallel-scan-throughput`'s `--jobs 1` and unstated rows over it under the probe's environment, taken at `e42761c3` in a sitting of its own and published, joining the gate; the unstated cell not slower than its `--jobs 1` range, its spread the width each rep settled at ([notes](roadmap-P47.20-held-unit-notes.md))
 - [x] **47.21** The held-unit figure's A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion; it separates no cell, so none separates the same way twice ([notes](roadmap-P47.21-held-unit-aa-notes.md))
 - [ ] **47.22** A held unit's lines joined without a round each: every drawing reader's job running on across each chunk boundary whose draw waits on nothing, a pending draw handed to the runtime still registered
-- [ ] **47.23** The gate's layout test: `--baseline`'s two legs built aligned on request, a separated cell's command counted on both legs, and every run's record keeping its probe windows and settled widths under either arm, a probed cell's counts alike only at equal widths
+- [x] **47.23** The gate's layout test: `--baseline`'s two legs built aligned on request (`--aligned`), a separated cell's command counted on both legs (`--count-cells`), and every run's record keeping its probe windows and settled widths under either arm, a probed cell's counts alike only at equal widths ([notes](roadmap-P47.23-layout-test-notes.md))
 - [ ] **47.24** Each drawing reader's `Holder` travelling with its jobs, as a replay sub-stream's does, behaviour unchanged
 
 ## Not started

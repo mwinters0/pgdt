@@ -90,9 +90,94 @@ class BaselineBinary(unittest.TestCase):
                     self._build(tmp, **kw)
                 self.assertFalse(checkout.baseline_binary(config.Config(out_dir=Path(tmp))).exists())
 
+    def test_an_aligned_baseline_is_built_aligned_beside_the_unaligned_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = config.Config(out_dir=Path(tmp), baseline=COMMIT, aligned=True)
+            builds = []
+
+            def built(_cfg, build, target_dir=None, tree=config.REPO):
+                builds.append((build, target_dir))
+                out = Path(tmp) / "built"
+                out.write_text("")
+                return out
+
+            with unittest.mock.patch.object(host, "run", lambda argv, **_kw: ""), \
+                 unittest.mock.patch.object(image, "build_in_image", built), \
+                 unittest.mock.patch.object(leg_binaries, "binary_profile", return_value="release"), \
+                 unittest.mock.patch.object(
+                     leg_binaries, "binary_allocator", return_value=leg_binaries.ALLOCATOR_LEGS[0]
+                 ):
+                out = checkout.ensure_baseline_binary(cfg, lambda _m: None)
+                # The unaligned baseline of the same commit is another build.
+                unaligned = checkout.ensure_baseline_binary(
+                    config.Config(out_dir=Path(tmp), baseline=COMMIT), lambda _m: None
+                )
+        self.assertNotEqual(out, unaligned)
+        self.assertEqual(
+            builds,
+            [
+                (release.Build(rustflags=image.ALIGN_FUNCTIONS),
+                 image.image_target_dir(cfg, checkout.ALIGNED_BASELINE_TARGET)),
+                (release.Build(), image.image_target_dir(cfg, checkout.BASELINE_TARGET)),
+            ],
+        )
+
     def test_a_sitting_of_one_build_has_no_baseline(self):
         with self.assertRaises(ValueError):
             checkout.ensure_baseline_binary(config.Config(), lambda _m: None)
+
+
+class TreeBinary(unittest.TestCase):
+    def setUp(self):
+        checkout._ALIGNED_TREE_BUILT = False
+
+    def test_an_unaligned_sitting_s_tree_leg_is_the_shipped_binary_unbuilt(self):
+        cfg = config.Config(baseline=COMMIT)
+        with unittest.mock.patch.object(image, "build_in_image") as built:
+            self.assertEqual(checkout.ensure_tree_binary(cfg, lambda _m: None), cfg.bin_pgdt)
+        built.assert_not_called()
+
+    def test_an_aligned_tree_is_the_checkout_built_aligned_in_its_own_dir_once_a_process(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = config.Config(out_dir=Path(tmp), baseline=COMMIT, aligned=True)
+            builds = []
+
+            def built(_cfg, build, target_dir=None, tree=config.REPO):
+                builds.append((build, target_dir, tree))
+                out = Path(tmp) / "built"
+                out.write_text("")
+                return out
+
+            with unittest.mock.patch.object(image, "build_in_image", built), \
+                 unittest.mock.patch.object(leg_binaries, "binary_profile", return_value="release"), \
+                 unittest.mock.patch.object(
+                     leg_binaries, "binary_allocator", return_value=leg_binaries.ALLOCATOR_LEGS[0]
+                 ):
+                out = checkout.ensure_tree_binary(cfg, lambda _m: None)
+                checkout.ensure_tree_binary(cfg, lambda _m: None)
+            self.assertEqual(out, checkout.aligned_tree_binary(cfg))
+            self.assertNotEqual(out, cfg.bin_pgdt)
+        self.assertEqual(
+            builds,
+            [(release.Build(rustflags=image.ALIGN_FUNCTIONS),
+              image.image_target_dir(cfg, checkout.ALIGNED_TREE_TARGET), config.REPO)],
+        )
+
+    def test_an_aligned_tree_naming_another_allocator_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = config.Config(out_dir=Path(tmp), baseline=COMMIT, aligned=True)
+
+            def built(_cfg, build, target_dir=None, tree=config.REPO):
+                out = Path(tmp) / "built"
+                out.write_text("")
+                return out
+
+            with unittest.mock.patch.object(image, "build_in_image", built), \
+                 unittest.mock.patch.object(leg_binaries, "binary_profile", return_value="release"), \
+                 unittest.mock.patch.object(leg_binaries, "binary_allocator", return_value="system"), \
+                 self.assertRaises(RuntimeError):
+                checkout.ensure_tree_binary(cfg, lambda _m: None)
+            self.assertFalse(checkout.aligned_tree_binary(cfg).exists())
 
 
 if __name__ == "__main__":

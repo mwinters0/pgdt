@@ -75,9 +75,11 @@ def builds_record(cfg: Config, figures: Sequence[Figure], log: Callable[[str], N
     """What `raw.json` records of a two-build sitting's builds, asked of each
     binary and of git before the first reading, and logged: each build's
     commit, digest, allocator and profile, whether the two are one file's
-    bytes, and what moved each figure's paths between them (`moved_paths`)."""
+    bytes, whether both were built aligned (`Config.aligned`), and what moved
+    each figure's paths between them (`moved_paths`)."""
     assert cfg.baseline is not None
     base = checkout.ensure_baseline_binary(cfg, log)
+    tree = checkout.ensure_tree_binary(cfg, log)
     moved = moved_paths(figures, cfg.baseline)
     if cfg.dry_run:
         builds = {"tree": {}, "baseline": {"commit": cfg.baseline}}
@@ -88,12 +90,13 @@ def builds_record(cfg: Config, figures: Sequence[Figure], log: Callable[[str], N
                 "allocator": leg_binaries.binary_allocator(path),
                 "profile": leg_binaries.binary_profile(path),
             }
-            for name, path in (("tree", cfg.bin_pgdt), ("baseline", base))
+            for name, path in (("tree", tree), ("baseline", base))
         }
         builds["baseline"]["commit"] = cfg.baseline
     same = "sha256" in builds["tree"] and builds["tree"]["sha256"] == builds["baseline"].get("sha256")
     log(
         f"two builds: the tree's and {cfg.baseline[:10]}'s"
+        + (", both aligned" if cfg.aligned else "")
         + ("" if cfg.dry_run else (", one file's bytes" if same else ", differing bytes"))
     )
     for fid, commits in moved.items():
@@ -102,7 +105,7 @@ def builds_record(cfg: Config, figures: Sequence[Figure], log: Callable[[str], N
             + (f"{len(commits)} change(s) on its paths since the baseline: {', '.join(c[:10] for c in commits)}"
                if commits else "nothing on its paths since the baseline")
         )
-    return {**builds, "identical": same, "moved": moved}
+    return {**builds, "identical": same, "aligned": cfg.aligned, "moved": moved}
 
 
 # -- reading a two-build sitting ----------------------------------------------
@@ -171,6 +174,34 @@ def counted(raw: dict) -> dict[str, str]:
     return {k: d for k, d in every.items() if d == SLOWER or is_a_a(raw)}
 
 
+def same_builds(raw: dict, retake: dict) -> bool:
+    """Whether `retake` timed the two builds `raw` did, byte for byte."""
+    return (retake["commit"], retake["builds"]["baseline"]["commit"]) == (
+        raw["commit"], raw["builds"]["baseline"]["commit"]
+    ) and all(
+        retake["builds"][name].get("sha256") == raw["builds"][name].get("sha256")
+        for name in ("tree", "baseline")
+    )
+
+
+def twice(raw: dict, retake: dict) -> list[str]:
+    """The counted cells (`counted`) separating the same way in `retake`, a
+    second sitting of the same two builds: the verdict. Refused where the
+    re-take timed other builds, or holds no reading of a counted cell."""
+    if not same_builds(raw, retake):
+        raise ValueError("the re-take timed other builds than the sitting it re-takes")
+    count = counted(raw)
+    held = cells(retake)
+    if missing := sorted(k for k in count if k not in held):
+        figures = sorted({k.split("/")[0] for k in missing})
+        raise ValueError(
+            f"the re-take holds no reading of {', '.join(missing)}, which this sitting counts: "
+            f"re-take {', '.join(figures)}"
+        )
+    retaken, _ = separated(retake)
+    return sorted(k for k, d in count.items() if retaken.get(k) == d)
+
+
 def _range(values: Sequence[float]) -> str:
     lo, hi = formatting.spread(values)
     return f"{lo:.3f}–{hi:.3f} ({len(values)})"
@@ -197,6 +228,8 @@ def separation_table(raw: dict, retake: dict | None = None) -> tuple[str, bool]:
     ]
     base = raw["builds"]["baseline"]["commit"]
     head = f"Tree `{raw['commit']}` against baseline `{base[:10]}`"
+    if raw["builds"].get("aligned"):
+        head += ", both built with every function aligned"
     if a_a:
         n_slower = len(count) - len(faster)
         head += (
@@ -218,20 +251,9 @@ def separation_table(raw: dict, retake: dict | None = None) -> tuple[str, bool]:
         ]
     again: list[str] = []
     if retake is not None:
-        if (retake["commit"], retake["builds"]["baseline"]["commit"]) != (raw["commit"], base) or (
-            retake["builds"]["tree"].get("sha256") != raw["builds"]["tree"].get("sha256")
-            or retake["builds"]["baseline"].get("sha256") != raw["builds"]["baseline"].get("sha256")
-        ):
-            raise ValueError("the re-take timed other builds than the sitting it re-takes")
+        again = twice(raw, retake)
         held = cells(retake)
-        if missing := sorted(k for k in count if k not in held):
-            figures = sorted({k.split("/")[0] for k in missing})
-            raise ValueError(
-                f"the re-take holds no reading of {', '.join(missing)}, which this sitting counts: "
-                f"re-take {', '.join(figures)}"
-            )
         retaken, _ = separated(retake)
-        again = sorted(k for k, d in count.items() if retaken.get(k) == d)
         verdict = f"Re-taken: **{len(again)} cell(s) separate the same way twice**{_keys(again)}"
         if not a_a:
             # The other direction, said and never the verdict, over the
@@ -244,6 +266,16 @@ def separation_table(raw: dict, retake: dict | None = None) -> tuple[str, bool]:
                 f"{len(faster_again)} separating faster twice{_keys(faster_again)}"
             )
         lines += ["", verdict + "."]
+        if again and not a_a and not raw["builds"].get("aligned"):
+            # The layout test (`measurements.md`, "The apparatus").
+            figures = sorted({k.split("/")[0] for k in again})
+            lines += [
+                "",
+                "Count each on both builds, `measure.py --count-cells <this> <re-take>`, and sit "
+                f"them once aligned, `measure.py --alone --baseline {base[:10]} --aligned --figure "
+                f"{','.join(figures)}`: a cell counted alike and not separating aligned is a "
+                "layout move.",
+            ]
     elif count:
         figures = sorted({k.split("/")[0] for k in count})
         lines += [

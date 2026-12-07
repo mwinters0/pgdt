@@ -74,7 +74,8 @@ another tree publish nothing: `--count-pair`'s is of one change's parent alone
 `instructions:u`, `--count-span`'s is of a run of landed commits, read only
 as the account the pairs on them must sum to, and `--baseline`'s is an
 ancestor of the tree timed beside the tree's build in one unpublishable
-sitting, read only for the cells `--separation` names.
+sitting, read only for the cells `--separation` names, which `--count-cells`
+counts on the same two builds and `--aligned` sits again with both aligned.
 
 Machine facts stay out of here: every path only a machine can name is an
 environment variable with no default (`config.LOCATIONS`), and the procedure
@@ -104,7 +105,7 @@ it holds (`module_graph.py` holds the first, `test_layout` the second):
   family -- how each figure is taken and rendered, `figures.runners` binding
   each to its id;
 * `consumers`, `staleness`, `drift`, `separation`, `emit`, `replay`, `check`,
-  `verify_additive`, `count_pair`, `recipes` -- what the command line does
+  `verify_additive`, `count_pair`, `cell_count`, `recipes` -- what the command line does
   with them (`scripts/measure.py`).
 
 The order is described, not checked: declaring it as `layering.py` declares

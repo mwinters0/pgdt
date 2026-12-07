@@ -11,6 +11,7 @@ from pathlib import Path
 
 from measurement import config
 from measurement import gating
+from measurement import machine_state
 from measurement import parsing
 from measurement import runspec
 from measurement import shapes
@@ -141,6 +142,41 @@ class TimeRunHandlesAKill(unittest.TestCase):
         said = "INFO scan arrangement ceiling=24\nINFO scan complete bytes=9 reached_eof=true copy_width=4\n"
         session, _ = self._run(self._flagless(), said + self.TIMED, 0)
         self.assertEqual(session._last_status, {"ceiling": 24, "copy_width": 4})
+
+    def test_a_probed_run_s_record_keeps_its_windows_and_widths_under_either_arm(self):
+        window = 'DEBUG scan window shape="rows" width=2 pieces=2 bytes=9 nanos=3 closes=false\n'
+        said = "INFO scan arrangement ceiling=24\nINFO scan complete bytes=9 reached_eof=true copy_width=4\n"
+        probed = runspec.RunSpec("pgdt", "control", "parse", "warm", "", env=parsing.PROBE_ENV)
+        for build in (machine_state.TREE_BUILD, machine_state.BASELINE_BUILD):
+            with self.subTest(build=build):
+                session = self._session()
+                session.arm = machine_state.Arm(build=build)
+                proc = subprocess.CompletedProcess([], 0, stdout="", stderr=window + said + self.TIMED)
+                with unittest.mock.patch.object(subprocess, "run", lambda *a, **k: proc):
+                    session.time_run(probed)
+                    session.time_run(dataclasses.replace(probed, env=None))
+                kept, unprobed = session.records
+                self.assertEqual([w["width"] for w in kept["windows"]], [2])
+                self.assertEqual(kept["probe_status"], {"ceiling": 24, "copy_width": 4})
+                self.assertIsNone(unprobed["windows"])
+                self.assertIsNone(unprobed["probe_status"])
+
+    def test_a_killed_probed_run_s_record_keeps_what_it_said(self):
+        said = "INFO scan arrangement ceiling=24\n"
+        spec = dataclasses.replace(self._flagless(), env=parsing.PROBE_ENV)
+        session, _ = self._run(spec, said + self.TIMED + self.EVENTS, 1)
+        self.assertTrue(session.records[0]["killed"])
+        self.assertEqual(session.records[0]["probe_status"], {"ceiling": 24})
+        self.assertEqual(session.records[0]["windows"], [])
+
+    def test_a_session_counting_every_leg_counts_a_figure_that_declares_none(self):
+        session = self._session()
+        shipped = runspec.RunSpec("pgdt", "control", "parse", "warm", "")
+        floor = runspec.RunSpec("none", "control", "dd", "warm", "")
+        self.assertFalse(session.counted(shipped))
+        session.count_every_leg = True
+        self.assertTrue(session.counted(shipped))
+        self.assertFalse(session.counted(floor))
 
     def _kill_then(self, spec, twin_stderr, twin_returncode):
         """The shipped leg killed, then its gate twin's run as given; the

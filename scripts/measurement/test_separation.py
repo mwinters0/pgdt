@@ -247,6 +247,37 @@ class Separation(unittest.TestCase):
         with self.assertRaises(ValueError):
             separation.separation_table(first, _raw({}, {}, sha="other"))
 
+    def test_a_gate_cell_separating_twice_is_handed_to_the_layout_test(self):
+        first = _raw({"f/pgdt/a/p/warm": [2.0]}, {"f/pgdt/a/p/warm": [1.0]})
+        text, _ = separation.separation_table(first, first)
+        self.assertIn("`measure.py --count-cells <this> <re-take>`", text)
+        self.assertIn(f"--baseline {BASE[:10]} --aligned --figure f`", text)
+        # An aligned sitting is that test's own, and says so.
+        aligned = _raw({"f/pgdt/a/p/warm": [2.0]}, {"f/pgdt/a/p/warm": [1.0]})
+        aligned["builds"]["aligned"] = True
+        text, _ = separation.separation_table(aligned, aligned)
+        self.assertIn("both built with every function aligned", text)
+        self.assertNotIn("--count-cells", text)
+
+    def test_an_aligned_sitting_records_both_builds_aligned(self):
+        self.assertIn("aligned", config.Config(baseline=BASE, aligned=True).unpublishable_reason)
+        cfg = config.Config(baseline=BASE, aligned=True, dry_run=True)
+        with unittest.mock.patch.object(checkout, "ensure_baseline_binary", return_value=Path("/b")), \
+             unittest.mock.patch.object(
+                 checkout, "ensure_tree_binary", return_value=Path("/t")
+             ) as tree, \
+             unittest.mock.patch.object(separation, "moved_paths", return_value={}):
+            record = separation.builds_record(cfg, [], lambda _m: None)
+        tree.assert_called_once()
+        self.assertTrue(record["aligned"])
+
+    def test_an_aligned_sitting_times_the_aligned_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = config.Config(baseline=BASE, aligned=True, dry_run=True, warm_dir=Path(tmp))
+            session = timing.Session(cfg, staging.Stager(cfg, lambda _m: None), lambda _m: None)
+            with unittest.mock.patch.object(checkout, "ensure_tree_binary", return_value=Path("/t")):
+                self.assertEqual(session.binary_path("pgdt"), Path("/t"))
+
     def test_a_baseline_is_an_ancestor_of_the_tree(self):
         with unittest.mock.patch.object(git, "resolve_commit", return_value=None):
             self.assertIn("names no commit", separation.baseline_problem("nope")[1])
@@ -280,6 +311,9 @@ class Separation(unittest.TestCase):
             measure.main(["--baseline", "x", "--figure", "chunk-size", "--alone", "--dry-run"])
         built.assert_not_called()
         self.assertIn("--baseline refused: no ancestor", err.getvalue())
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            measure.main(["--aligned", "--figure", "chunk-size", "--alone", "--dry-run"])
+        self.assertIn("name the baseline", err.getvalue())
 
 
 if __name__ == "__main__":

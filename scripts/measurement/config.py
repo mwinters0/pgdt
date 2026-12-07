@@ -196,6 +196,12 @@ class Config:
     # apparatus; a commit marks the run unpublishable, its reading being
     # `--separation`'s.
     baseline: str | None = None
+    # `--aligned`: both of `baseline`'s two builds made with every function
+    # aligned (`image.ALIGN_FUNCTIONS`), each in a target dir of its own
+    # (`checkout.ensure_tree_binary`), so a cell separating on layout alone
+    # can be told from one separating on cost. A build that never ships, so
+    # such a sitting attributes and is never a figure.
+    aligned: bool = False
     # Rep-count override, for smoke runs only. None means each figure's own.
     reps_override: int | None = None
     dry_run: bool = False
@@ -253,8 +259,9 @@ class Config:
         if self.baseline is not None:
             return (
                 f"This run timed every leg of the shipped binary twice, as `--baseline "
-                f"{self.baseline[:10]}`'s build and as the tree's, interleaved. It is a "
-                "comparison's sitting, read with `--separation`; it is not a figure."
+                f"{self.baseline[:10]}`'s build and as the tree's, interleaved"
+                + (", both built with every function aligned" if self.aligned else "")
+                + ". It is a comparison's sitting, read with `--separation`; it is not a figure."
             )
         if self.arms != (machine_state.Arm(),):
             return (

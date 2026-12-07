@@ -225,6 +225,10 @@ class Session:
         self._harness_at: frozenset[int] | None = None
         #: Each binary's tmpfs copy, made once a process (`stage_binary`).
         self._staged_bins: dict[Path, Path] = {}
+        #: Whether every leg's timed command is counted, whatever its figure
+        #: declares: `--count-cells`, counting a separated cell's command on
+        #: both builds (`cell_count`), never a sitting.
+        self.count_every_leg = False
 
     def container(self) -> str:
         """The container the figure in hand runs a leg stating no limit of its
@@ -346,11 +350,12 @@ class Session:
     def binary_path(self, which: str, build: str | None = None) -> Path:
         """The binary a `RunSpec.binary` names: the shipped one under `build`,
         the arm in force's unless named — the tree's, or the baseline's in a
-        two-build sitting — and every other build as itself."""
+        two-build sitting, each aligned where it asks — and every other build
+        as itself."""
         if which in gating.SHIPPED_BINARIES:
             if (build or self.arm.build) == machine_state.BASELINE_BUILD:
                 return checkout.ensure_baseline_binary(self.cfg, self.log)
-            return self.cfg.bin_pgdt
+            return checkout.ensure_tree_binary(self.cfg, self.log)
         if which == "xzdecode":
             return image.ensure_xz_decode_binary(self.cfg, self.log)
         if which == "gzinflate":
@@ -556,6 +561,7 @@ class Session:
         self._last_instrument = {}
         self._last_windows = []
         self._last_status = {}
+        probed = spec.env == parsing.PROBE_ENV
         dump = self.input_path(spec.input, spec.regime)
         script = with_allowance(shapes._script(spec.command), spec)
         counted = self.counted(spec)
@@ -768,6 +774,9 @@ class Session:
                         "killed": True,
                         "maxrss_bound_kib": _bound(parsing.parse_maxrss_kib),
                         "seconds_to_kill": _bound(parsing.parse_bash_time),
+                        # What a probed pass said before it was killed.
+                        "windows": parsing.parse_windows(proc.stderr) if probed else None,
+                        "probe_status": parsing.parse_probe_status(proc.stderr) if probed else None,
                         "oom_kill": oom,
                         "exit": proc.returncode,
                         **self._arm_record(cpus),
@@ -829,6 +838,12 @@ class Session:
                 "maxrss_kib": self._last_rss,
                 # `None` on a leg its figure does not count.
                 "instructions_u": self._last_instructions,
+                # A probed leg's windows and the widths it settled at, under
+                # either arm, as its count is (`windows`, `statuses` keep the
+                # first arm's alone, for its tables); `None` on a leg not run
+                # under `parsing.PROBE_ENV`.
+                "windows": self._last_windows if probed else None,
+                "probe_status": self._last_status if probed else None,
                 # Zero where the container answered and nothing was killed;
                 # `None` where `memory.events` could not be read, which is a
                 # different answer and stays one (`parse_oom_kills`).
@@ -1033,9 +1048,11 @@ class Session:
     def counted(self, spec: RunSpec) -> bool:
         """Whether this run's timed command goes under the instruction counter:
         every leg running a `pgdt` of a figure declaring
-        `Figure.counts_instructions`, and no co-measured floor."""
+        `Figure.counts_instructions`, or of any figure where the session
+        counts every leg (`count_every_leg`), and no co-measured floor."""
         fig = register.EVERY_BY_ID.get(self.figure_id)
-        return bool(fig and fig.counts_instructions and spec.binary != "none")
+        counts = self.count_every_leg or bool(fig and fig.counts_instructions)
+        return counts and spec.binary != "none"
 
     def get_instructions(self, figure: str, spec: RunSpec) -> list[int] | None:
         """The user-space instructions of one spec's accepted reps, or `None`
