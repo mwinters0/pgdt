@@ -157,11 +157,11 @@ window. A profile is read for proportions; none of it is a figure.
 - **Confined to one L3 domain's CPUs, none of it appears**, and `--jobs 1`
   reads alike confined or not.
 - **A window's fold is not the cost of a pass at one**: confined, windows at
-  one, fold and all, read at the serial rate. `KD207` states the placement
-  ([`../status/deficiencies.md`](../status/deficiencies.md), `KD207`), and
-  the plain warm column's stop by two is attributed to it
+  one, fold and all, read at the serial rate. The plain warm column's stop
+  by two was this placement
   ([`measurements.md`](measurements.md), "What a second scan worker buys, and
-  where the plain path stops").
+  where the plain path stops"); one thread reading and scanning a chunk
+  removed it ([`decisions.md`](decisions.md), "D281").
 
 **What it does not show.**
 
@@ -270,14 +270,17 @@ a slow window's chunks cross domains far more often than a settled one's; the
 domain count is a cause, on equal cores; one thread reading and scanning
 removes the slow windows warm; the serial loop's reader and runtime thread
 share a domain for nearly every chunk; `sql`'s replay crosses and `pgdt
-query`'s barely does. What stays open:
+query`'s barely does. On the fix's build
+([`../status/roadmap-P47.3-gate-notes.md`](../status/roadmap-P47.3-gate-notes.md)),
+a reader's chunks cross only where its thread moves between read and scan,
+cache-aware scheduling off and on climb alike, and the climb's windows cross
+nothing through eight workers, so the probe reads width, not placement
+([`decisions.md`](decisions.md), "D201", "D202"). What stays open:
 
-- **What does cache-aware scheduling do to it?** Not read: two arms of one
-  configuration in one sitting read apart, so pass rates off and on cannot
-  separate it from drift.
-- **Does the probe measure placement rather than width?** The climb reads one
-  and two inside the slow stretch at a pass's opening, and the margin was read
-  off windows carrying the same placement
-  ([`decisions.md`](decisions.md), "D201", "D202"), so a rung kept or refused
-  may be a scheduler transient's. `47.3`'s notes read the climb on the fix's
-  build ([`roadmap-P47-placement.md`](roadmap-P47-placement.md), "Slices").
+- **Why does a climbing step's first window read slow?** On a `COPY` block
+  it still does, its chunks hardly crossing, where a step back down does
+  not. Unattributed: the new readers' first reads and their buffers' first
+  touch are candidates. No gate cell pays it.
+- **What does the domain count cost besides the chunk?** Two cores across two
+  domains still read slower than two in one at a stated two, their chunks
+  hardly crossing; the pool's reuse, neighbour (g), is a candidate.

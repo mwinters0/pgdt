@@ -56,7 +56,7 @@ PLACEMENT_REPS = 3
 
 #: The equal-CPU control's input, and the counts each arm is read at: stating
 #: none, so the climb's ceiling is the arm's CPUs, and two, the ceiling of two
-#: `KD207`'s climb reads.
+#: a `COPY` block's climb reads at a pass's opening.
 CONTROL_INPUT = "control"
 CONTROL_JOBS: tuple[int | None, ...] = (None, 2)
 

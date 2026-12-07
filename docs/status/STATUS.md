@@ -99,7 +99,7 @@ with `47.18`, `47.20` at any point and `47.21` after it, `47.22` after
 
 - [x] **47.1** The placement instrument: `pgdt::placement` a chunk under `introspect`, every reader, its joiner and `--placement-recipe`; every sitting records `llc_balancing`'s knobs ([notes](roadmap-P47.1-placement-instrument-notes.md))
 - [x] **47.2** The readings, no code: the six the spec lists, the gate's baseline last, two `--alone` sittings holding every figure the gate names ([notes](roadmap-P47.2-readings-notes.md))
-- [ ] **47.3** The gate's sitting, a baseline leg beside the fix's, closing `KD207`; the sitting and the re-take of its five figures holding a slower cell run, every gate figure under `--alone --baseline db7f54c0`, `47.5`'s parent, and two cells separate slower in both, which stops the fix: `chunk-size`'s `control/parse-chunk-65536/warm` and `backfill-reread`'s `insert_run/parse-backfill-1/warm-parallel` ([2026-12-06](history/2026-12-06.md)); `KD207`'s clause holds on both. The gate is sat whole again after `47.17` to `47.24`; the fix's build read through `47.1`'s instrument, `KD207` struck, and the notes wait on it
+- [x] **47.3** The gate's sitting, a baseline leg beside the fix's, closing `KD207`: every gate figure under `--alone --baseline db7f54c0`, `47.5`'s parent. The first sitting and its re-take stopped the fix on two cells ([2026-12-06](history/2026-12-06.md)); sat whole again at `4a3bb61e` after `47.17` to `47.24`, `held-unit-join` joining it, no cell separates slower and `KD207`'s clause holds, so `KD207` is struck; the fix's build read through `47.1`'s instrument writes and scans every local chunk on one thread, and D201 and D202's reopening does not fire ([notes](roadmap-P47.3-gate-notes.md))
 - [x] **47.4** Two builds in one sitting: a gate figure timed as a baseline commit's build and the tree's, interleaved, saying which cells separate, a standing rule of "The apparatus" (`--baseline`, `--separation`); its A/A sitting separates no cell, so none separates the same way twice ([notes](roadmap-P47.4-two-builds-notes.md))
 - [x] **47.5** The kept thread lifted into `pgdt-io`, the gzip frontier on it, its behaviour unchanged ([notes](roadmap-P47.5-kept-thread-notes.md))
 - [x] **47.6** The optional synchronous read on `ByteRangeSource`, the plain and local compressed sources giving it, a fetched one declining ([notes](roadmap-P47.6-sync-read-notes.md))
@@ -151,3 +151,20 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`47.3` reads D201 and D202's reopening as not firing, though a climbing
+  step's first `COPY` window still reads slow on the fix's build.** That
+  window reads about half to nine-tenths of its width's later windows at
+  four, eight and sixteen workers, its chunks crossing nothing through eight,
+  where a step back down reads at its width's rate
+  (`runs/p47.3-placement-4a3bb61e/first_windows.txt`;
+  [notes](roadmap-P47.3-gate-notes.md), "The fix's build through `47.1`'s
+  instrument"). Why: the spec asks whether the probe measures placement
+  rather than width, and on the fix's build its windows cross nothing through
+  eight workers and `llc_balancing` off and on climb alike; the window lowers
+  a step that `COPY`'s stated rows from four workers up show is worth no
+  more than the margin concedes, so no gate cell pays it, and the remainder is
+  left an open question in [`../design/threading.md`](../design/threading.md),
+  "Open questions", with its candidates. Reconsidering files it instead: a
+  `KD<k>`, `(c) unowned`, at `interior/width.rs`'s climb, or an entry in the
+  inbox of whichever phase takes the probe's redesign, before P47 wraps.

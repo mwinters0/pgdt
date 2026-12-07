@@ -751,8 +751,8 @@ item; see below.
 
 **Specified in [`roadmap-P47-placement.md`](roadmap-P47-placement.md)**: every
 reader scans a chunk on the thread that read it, read chunk by chunk first and
-fixed after, placement by the work's shape and never by affinity. It owns
-`KD207`, and is current.
+fixed after, placement by the work's shape and never by affinity. It is
+current.
 
 ## P18 — zstd and lz4 input
 

@@ -4303,7 +4303,8 @@ probed run said the ceiling 24, the container's CPUs, which the budget seats;
 each rep's windows sum to its wall within 0.05 s off tmpfs and solid state
 and 0.11 s off the HDD, so the climb and the width it settles at account each
 cell
-([`decisions.md`](decisions.md), "D201"; `KD207`).
+([`decisions.md`](decisions.md), "D201"; [`threading.md`](threading.md),
+"What the placement profile read").
 
 - **Where the device bounds it, the probe settles at the best stated row.** On
   the SATA SSD a run settled at four in every rep, 6.49 s, within four's range

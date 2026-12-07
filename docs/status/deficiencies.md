@@ -109,15 +109,6 @@ than reading as a phase nobody has sliced.
   dump read off a device the parse falls short of.
   Detail: `crates/pgdt-dump/src/scan/run.rs`.
 
-- **KD207** — a parse stating no `--jobs` reads a plain `COPY` block warm
-  slower than `--jobs 1`, on every byte: its climb reads one and two while
-  the pass's scans read chunks across L3 domains, so two gains nothing and
-  the block settles at one, its windows paying that placement where the
-  serial loop's read and scan stay together (D201; `parallel-scan-throughput`).
-  **(b) owned by P47**, `47.3`, whose gate holds that column within serial's.
-  Detail:
-  `crates/pgdt-mapping/src/interior/width.rs`.
-
 - **KD10** — a column whose declared type this build models no comparison for
   answers `=`/`!=` bytewise, which is not the server's answer for the geometric
   types (`box_eq` compares areas), so the row set is wrong; ordering is refused

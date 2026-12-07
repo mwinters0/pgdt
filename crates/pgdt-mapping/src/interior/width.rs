@@ -338,14 +338,6 @@ enum Phase {
 /// climb's rungs, paid once a pass for each shape, and a step gaining under
 /// the margin, the ceiling's included, are the margin's price**
 /// (`docs/design/decisions.md`, "D202").
-// deficiency: KD207 — warm, a pass's scans read chunks across L3 domains at
-// its opening and after a width change, their line search paying several
-// times its cycles a byte, and a `COPY` block's climb reads one and two
-// there, so two gains nothing, the block settles at one and a parse stating
-// no `--jobs` reads it slower than `--jobs 1` on every byte, each later block
-// entered at one (`measurements.md`, "What a second scan worker buys, and
-// where the plain path stops"). Not the fold: confined to one L3, windows
-// at one read at the serial rate. **(b) owned by P47**, `47.3`.
 #[derive(Debug, Clone)]
 pub(crate) struct Climb {
     ceiling: usize,
