@@ -996,7 +996,8 @@ impl ByteRangeSource for FirstPass {
     /// Deficiency register: `deficiency: KD156` — a pass stopped by its spill
     /// file refusing a window's write answers the index holding that window's
     /// checkpoint, which the pass placed before handing it out
-    /// (`Pass::serve_frontier`'s `stopped`), so a save of it refuses at that
+    /// (`Pass::serve_frontier`'s `stopped`) — but a pass resumed and placing
+    /// none since, which answers the index it resumed over — so a save of it refuses at that
     /// checkpoint's window, and a pass resumed from it would. `pgdt` saves
     /// nothing after the failure; a library caller saving or resuming does.
     /// **(c) unowned**; promoted by a caller that saves after a failed read.

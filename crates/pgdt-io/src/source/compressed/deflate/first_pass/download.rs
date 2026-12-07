@@ -16,8 +16,9 @@
 //! hands back nothing and the frontier meets those bytes itself; the frontier
 //! is never refused. The tasks ahead are handed out no further than the room
 //! reaches ([`Download::last_chunk`]), so a task is refused only where its
-//! chunk's speculation runs past the piece after it, or after a
-//! `complete_reads` has narrowed the room (`KD138`).
+//! chunk's speculation runs past the piece after it, or after the room has
+//! narrowed: by a `complete_reads` (`KD138`), or a read made under a lower
+//! parallelism than the task was handed out under.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;

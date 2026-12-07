@@ -24,8 +24,9 @@ pub enum VerifyArg {
     /// Every block the read touches is fully verified before the reader
     /// leaves it.
     Full,
-    /// A block is verified if the read decodes it to its end, and left
-    /// unverified if the read abandons it part-way.
+    /// A block is verified as its decode reaches its end, which a range read
+    /// reaches before handing over any of its bytes; a block declaring a
+    /// check this build does not implement decodes unverified.
     Streaming,
     /// No checks are computed.
     Off,
@@ -88,9 +89,10 @@ fn parse_memlimit(s: &str) -> Result<u64, String> {
     }
 }
 
-/// The default budget. The number is `xz`'s `mem_ceiling` for multithreaded
-/// decompression (`src/xz/hardware.c`) — **not** its `-T0` default, which is
-/// `total_ram / 4` on any 64-bit build; see `docs/design/xz-invariants.md`,
+/// The default budget. The number is `xz`'s `mem_ceiling` on a 32-bit build
+/// (`src/xz/hardware.c`) — **not** its `-T0` default on a 64-bit one, which
+/// is `total_ram / 4`, lowered to a data or address-space rlimit where one
+/// is set; see `docs/design/xz-invariants.md`,
 /// XZ22, and `docs/design/decisions.md`, "D263".
 ///
 /// `Cli`'s `--budget` default and `crate::plan`'s own test pinning the clamp

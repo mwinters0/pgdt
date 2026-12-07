@@ -355,7 +355,7 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 ///
 /// **A row's `excess` is drawn beside what it holds**, charged as a line its
 /// reader reads, where its scanner stopped at the tuple writing it: `chunk`
-/// then begins at the tuple's `(` or the carry holds the tuple from it, so
+/// then begins at the tuple's `(`, what the carry held from it given up, so
 /// the draw is keyed there, and a draw that waits drops `chunk` and reads it
 /// again from there (`docs/design/decisions.md`, "D189").
 ///
@@ -1201,7 +1201,8 @@ impl<'a> Passes<'a> {
 /// job they run out in reading the next chunk ([`read_here`](Self::read_here))
 /// and, where its loop draws, drawing for it and scanning on where that
 /// waits on nothing ([`draw_here`](Self::draw_here))
-/// (`docs/design/decisions.md`, "D281"); there is no read on the runtime.
+/// (`docs/design/decisions.md`, "D281"); a chunk is read on the runtime
+/// only from a source declining the synchronous read.
 /// What it does between two chunks — polling a cancellation, consulting a
 /// dynamic filter — is its own. Once a chunk's events run out it asks
 /// [`at_end`](Self::at_end) whether that chunk was the last. A chunk left
@@ -2025,8 +2026,9 @@ pub struct Scanned {
 /// stops it from outside: it polls no cancellation
 /// (`docs/design/decisions.md`, "D26").
 ///
-/// **Each chunk is read and scanned on the thread the scan keeps**, one job
-/// a chunk, its scan reading the next, so `on_event` runs there, `state`
+/// **Each chunk is scanned on the thread the scan keeps**, and read there
+/// but from a source declining the synchronous read, one job a chunk, its
+/// scan reading the next, so `on_event` runs there, `state`
 /// going with it and coming back — which is why both are owned
 /// (`docs/design/decisions.md`, "D281").
 pub async fn scan<S, F>(

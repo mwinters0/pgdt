@@ -119,7 +119,7 @@ class ColdNvme(unittest.TestCase):
 
     def test_the_regime_vocabulary_reconciles_both_ways(self):
         """`REGIMES`, `CONTENTION_LIMITS` and the figures' own `stage`
-        declarations name the same four regimes.
+        declarations name the same regimes.
 
         Each of the three is the one a half-landed regime would be missing
         from, and each fails silently on its own: a `stage` token nothing

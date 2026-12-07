@@ -319,8 +319,9 @@ pub(crate) async fn forward(
     let mut segment = Segment { prefix, start, file_end: extent.exact() };
     let mut throttle = SaveThrottle::new();
     // Whether the open block — a `COPY` block or an `INSERT` run — is one
-    // `target_settled` would count: see `Stop::Closed`'s arm and the
-    // `CopyStart` arm's closed region, its readers.
+    // `target_settled` would count: see `Stop::Closed`'s arm, the
+    // `CopyStart` arm's closed region and the `RunStart` arm's closed run,
+    // its readers.
     let mut open_block_targets = false;
     // Whether `scan arrangement` has been said for this scan — see
     // [`report_arrangement`], its only reader and writer.
@@ -645,7 +646,7 @@ pub(crate) async fn forward(
     ctx.save(index).await?;
     // The true end of the file, as opposed to the early
     // `Ok(MapStop::Reached)`s above: two before the scan, for a map already
-    // there or a target it already settles, and four stopping a query at
+    // there or a target it already settles, and three stopping a query at
     // its settled target.
     scan_complete(ctx.read.width, size, true);
     Ok(MapStop::Reached)
@@ -903,9 +904,9 @@ fn close_open(
 /// Do everything [`map_forward`] owes once a block has closed at
 /// `watermark` — a `COPY` block ([`close_open`]) or an `INSERT` run — the
 /// file having stated `strings` there, on `line`: the splice, the throttled
-/// save, and the early-stop check. **One body, four call sites** — the
-/// serial scanner's `CopyEnd` and `RunEnd`, a region [`scan_region`] closed
-/// and a run `scan_run` closed (`docs/design/decisions.md`, "D52") — and the
+/// save, and the early-stop check. **One body, three call sites** — a
+/// block or run the serial scanner closed, its `CopyEnd` and `RunEnd`
+/// alike, a region [`scan_region`] closed and a run `scan_run` closed (`docs/design/decisions.md`, "D52") — and the
 /// ordering it holds is
 /// splice before the settled test, save before the return. `settles` is the
 /// target, where this block's header could be the one that settles it, read

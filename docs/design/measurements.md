@@ -647,7 +647,7 @@ sitting** (`measurement.gating.GATE_LEG`): `reserve`'s flagless legs and
 `parallel-peak-rss`'s and `gzip-resident`'s legs each sweep a twin differing by
 the allocator alone, beside it in the interleave, and each figure prints the
 pair and a verdict per leg; a kill of a shipped binary's leg anywhere else,
-outside the tolerant families, runs it once on that build before the error is
+outside the tolerant families and a baseline's arm, runs it once on that build before the error is
 raised, and the error says what the twin did. A failure on both legs is not the
 allocator's and is filed; one on the shipped build alone is the allocator's,
 attributed on the instrument build before a remedy is chosen, and reopens
@@ -675,8 +675,8 @@ plausible table.** That is why the four staging areas are four directories
 and never one, why `cold-nvme` is its own regime rather than a flag on `cold`,
 and why `--stage cold` does not reach a cold-NVMe figure: its absolutes belong
 to no cold-SSD sitting. The contention gate carries a row per regime for the
-same reason — a regime with no row gates nothing, so a fourth one added without
-a row would silently take every reading it was handed.
+same reason — a regime with no row gates nothing, so one added without a row
+would silently take every reading it was handed.
 
 **Measurement's RAM is bounded by design, and the harness stages within it**,
 evicting what no later sweep wants.
@@ -1001,11 +1001,12 @@ reading and take it again** — the discipline `drop_caches` already applies to 
 dirty page cache. Control the apparatus; never model it.
 
 **The gate is armed, per regime**: `cpu_busy_pct` 15, `psi_cpu_some_pct` 5 and
-`cpu_steal_pct` 2, each roughly 3x the p95 observed over 182 readings, and
-`psi_io_some_pct` gated in neither regime — a cold run drops the page cache and
+`cpu_steal_pct` 2 in a serial regime, each a few times the p95 observed over
+182 readings, a parallel regime gating on steal alone, its own workers being
+what the other two see, and `psi_io_some_pct` gated in none — a cold run drops the page cache and
 reads 3.00 GiB off the SSD, so it stalls on I/O by construction and one global
 limit would fire on every cold reading or none. A reading over a limit is
-retaken up to three times; a figure that cannot get a quiet reading fails
+taken up to three times; a figure that cannot get a quiet reading fails
 loudly rather than publishing one nobody can defend.
 
 **What no counter can see — and it is not only a VM problem.** A neighbour
@@ -1179,7 +1180,7 @@ shape"'s.
 each built from source and asked what it is.** `measure.py --alone --baseline
 <rev> --figure <ids>` times every leg of the shipped binary twice, as `<rev>`'s
 build and as the tree's, interleaved rep by rep, which goes first alternating,
-and neither first more often over the sitting at an odd rep count
+and neither first more than once more over the sitting at an odd rep count
 (`Config.arms`, `Session._arm_offset`); a floor or another build is one program
 under either and is taken once. The baseline is made from a detached checkout of `<rev>` in the
 release image, in a target dir of its own, and refused unless `<rev>` is an
@@ -4879,7 +4880,7 @@ here attributes the flat curve.
 | `24` *(logical)* | **1.015 s** (0.962–1.106) · ~3174 MB/s · 3.00× serial | **1.021 s** (0.962–1.032) · ~3155 MB/s · 2.89× serial | **0.996 s** (0.953–1.030) · ~3234 MB/s · 2.89× serial | **9.21 s** (9.01–9.62) · ~350 MB/s · 1.00× serial |
 | `12`, 1 MiB chunks | **1.023 s** (0.987–1.090) · ~3149 MB/s · 2.97× serial | **0.987 s** (0.953–1.066) · ~3264 MB/s · 2.99× serial | **1.024 s** (0.988–1.136) · ~3146 MB/s · 2.81× serial | **9.12 s** (8.83–9.30) · ~353 MB/s · 1.01× serial |
 
-Each cell is wall clock, the rate it implies per byte of `control`'s plaintext, and a count's rate as a multiple of the same file's serial pass. Every leg is `pgdt parse` stating `--jobs` and `--memory 4697620480`, the allowance affording every row its count at a task's charge, which each run's `scan started` line confirms, in a 6g container, an apparatus departure from the register's 512m, which the stated allowance alone outgrows; a gzip leg's is its first pass, no cache preceding it, and its started line names the workers it ran. `--jobs` counts the frontier and not the scan's thread. Each writer's file is its own sweep, with the plain `parse` of `control` read in it, the floor a first pass falls toward. The 1 MiB row is a build of its own, the shipped build but for the chunk (`pgdt --version` names it), so its layout differs too.
+Each cell is wall clock, the rate it implies per byte of `control`'s plaintext, and a count's rate as a multiple of the same file's serial pass. Every leg is `pgdt parse` stating `--jobs` and `--memory 4697620480`, the allowance affording every row its count at a task's charge, which each run's `scan started` line confirms, in a 6g container, an apparatus departure from the register's 512m, which the stated allowance alone outgrows; a gzip leg's is its first pass, no cache preceding it, and its started line names the workers it may run. `--jobs` counts the frontier and not the scan's thread. Each writer's file is its own sweep, with the plain `parse` of `control` read in it, the floor a first pass falls toward. The 1 MiB row is a build of its own, the shipped build but for the chunk (`pgdt --version` names it), so its layout differs too.
 
 - zlib 1.3.1, level 6: `control_gz`, 754.7 MiB compressed, 4.07 : 1 — `pg_dump -Z` over stock zlib
 - zlib-ng-compat 2.3.3-3.fc44, level 6: `control_gz_ng`, 748.0 MiB compressed, 4.11 : 1 — `pg_dump -Z` on Fedora 44, whose zlib is zlib-ng's compatibility build

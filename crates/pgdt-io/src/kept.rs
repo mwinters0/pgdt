@@ -17,8 +17,8 @@
 //! channel's one sender sits in a slot held strongly only by a parked task
 //! spawned beside the thread on its runtime, and [`Kept`] sends through a
 //! weak reference to it, so a runtime shutting down, which drops every task
-//! before it waits for its blocking threads
-//! (`docs/design/runtime-invariants.md`, "RT28"), closes the channel and the
+//! before its wait for its blocking threads ends — a current-thread one
+//! before the wait starts (`docs/design/runtime-invariants.md`, "RT28") — closes the channel and the
 //! thread leaves rather than holding the shutdown up.
 
 use std::sync::{Arc, Mutex, Weak, mpsc};

@@ -36,9 +36,10 @@ pub(super) const BACKFILL_READER: &str = "a back-fill's reader";
 /// recorded as one with none read.
 ///
 /// `None` is `ctx`'s token stopping it, by its flag or by a read it dropped;
-/// a run no longer reading as its record says — its statement elsewhere, its
-/// end, its tuples, its columns, its longest hold, its largest row excess or
-/// its first statement a read cannot take — is `moved`'s refusal. A field PostgreSQL refuses fails
+/// a run no longer reading as its record says — its statement elsewhere or
+/// naming another table, its end, its tuples, its columns, its longest hold,
+/// its largest row excess, its first statement a read cannot take or its
+/// first holding a `\v` — is `moved`'s refusal. A field PostgreSQL refuses fails
 /// the read at its statement's end, as it fails the pass ("D183").
 pub(super) async fn reread_run(
     ctx: &ReadContext<'_>,

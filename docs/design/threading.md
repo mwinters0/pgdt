@@ -55,7 +55,8 @@ rewrite of the one it changes, written as what is.
   block's or an `INSERT` run's, and the serial loop, the pieces of a run its
   leader reads alone among its jobs; so does each sub-stream of a query's
   replay, a back-fill's serial re-read of a `COPY` block or an `INSERT`
-  run, and the preamble scan: no reader reads on the runtime.
+  run, and the preamble scan: no reader reads a chunk on the runtime but
+  from a source declining the synchronous read.
 
 ## The life of one chunk
 
@@ -78,37 +79,41 @@ shapes that takes:
   the chunk taken up again in the next job, and the job they run out in
   reading the next chunk and running on as a piece's does, where the file's
   end is known. The pieces of a run its leader
-  reads alone until a statement keeps its layout
-  ([`decisions.md`](decisions.md), "D199") are jobs on its thread.
+  reads alone, until a statement keeps its layout and a tuple has opened its
+  recorder and throughout one whose recorder holds its rows
+  ([`decisions.md`](decisions.md), "D199"), are jobs on its thread.
 - **A back-fill's serial re-read**, a `COPY` block's where the interior
   split declines and every `INSERT` run's, takes the piece's shape on the
   thread it keeps. Its scan awaits nowhere mid-chunk.
 - **The preamble scan**, which draws nothing, reads each chunk in the job
   the last ran out in and scans it in a job of its own, its caller's state
   and what it hands each event to going to the thread with the scan.
-- **A compressed source** decodes on the thread its read runs on, or copies out
-  of a retained block another thread decoded ([`decisions.md`](decisions.md),
-  "D15"); the chunk then goes where its caller's path sends it.
+- **A local compressed source** decodes on the thread its read runs on, or
+  hands out a slice of a retained block another thread decoded, copying only
+  a read straddling two; a fetched one decodes on a blocking thread of its
+  own ([`decisions.md`](decisions.md), "D15"). The chunk then goes where its
+  caller's path sends it.
 - **A query's replay** takes the serial loop's shape under either runtime,
   `pgdt query`'s or `sql`'s ([`decisions.md`](decisions.md), "D52"): its scan
   cut into jobs at each batch it yields, the batch flushed on its thread and
   emitted from the runtime thread polling the sub-stream, which draws again
   there what the batch's rows still hold. A segment's first-row search and an
-  `INSERT` run's checkpoint head, each read once a segment and neither a
-  chunk, stay on the runtime thread.
+  `INSERT` run's checkpoint head, each once a segment and neither a chunk the
+  scanner reads, stay on the runtime thread, as do a segment's entry and the
+  batch's publishing.
 - **A fetched source**'s body arrives on the runtime thread.
 
-**Within a piece the read and the scan are already strictly sequential.**
-A piece awaits its read, then the draw, then the scan's join, before it
-issues the next read, one read alive at a time
+**Within a piece the read and the scan are strictly sequential.** A piece
+reads a chunk, draws for it and scans it, and reads the next only once the
+last one's events have run out, one read alive at a time
 ([`decisions.md`](decisions.md), "D5"); there is no readahead to overlap
 ([`decisions.md`](decisions.md), "D10"). A read run on the scanning thread
-would therefore change no I/O order and no concurrency: the pieces in flight
-are still the width. **What it must keep is the draw between them**: it is
-async, and may park the reader or have it give up a line, dropping the chunk
-and reading it again once admitted ([`decisions.md`](decisions.md), "D157",
-"D158", "D163"), so a read and its scan fused into one task keep the draw's
-place between them.
+therefore changes no I/O order and no concurrency: the pieces in flight are
+still the width. **What it keeps is the draw between them**: it is async,
+and may park the reader, dropping the chunk and reading it again once
+admitted, or have it give up a line, read again from the source ([`decisions.md`](decisions.md), "D157",
+"D158", "D163"), so a draw that would wait ends the job and is awaited on
+the runtime.
 
 ## Why placement costs on split-L3 hardware
 
@@ -224,7 +229,7 @@ threads.** It is the hypothesis the open checks below test.
 
 - **(a) One thread reads and scans a chunk** ([`decisions.md`](decisions.md),
   "D281"): a reader keeps one blocking thread for its life, every synchronous
-  stretch of its work a job on it, a draw that waits on nothing among them,
+  stretch of its reading and scanning a job on it, a draw that waits on nothing among them,
   and every await on the runtime between jobs. It is the shape the gzip
   frontier already takes ([`decisions.md`](decisions.md), "D126") and D52's fused worker carried
   down to the thread. It is topology-agnostic, removing the crossing on any

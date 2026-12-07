@@ -140,7 +140,7 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by a phase reworking the block pool's sizing rule.
   Detail: `crates/pgdt-io/src/source/compressed/blocks.rs`.
 
-- **KD22** — the leader cuts a window of `workers` partitions or more from a
+- **KD22** — the leader cuts a window of up to `workers` partitions from a
   `COPY` block's start and drains every piece before merging, so a dump of
   blocks much smaller than that window is read and parsed two orders of
   magnitude over, worse at every worker added and reached with no flag typed.
@@ -457,8 +457,9 @@ than reading as a phase nobody has sliced.
   against its bound. Detail: `crates/pgdt-gzip-seek/src/chunk.rs`.
 
 - **KD156** — a gzip first pass stopped by its spill file refusing a write
-  answers an index holding the checkpoint whose window it could not keep, so
-  a library caller saving or resuming from it is refused there. **(c)
+  answers an index holding the checkpoint whose window it could not keep,
+  but where it resumed and has placed none since, so a library caller saving
+  or resuming from it is refused there. **(c)
   unowned**; promoted by a caller that saves after a failed read. Detail:
   `crates/pgdt-io/src/source/compressed/deflate/first_pass.rs`.
 

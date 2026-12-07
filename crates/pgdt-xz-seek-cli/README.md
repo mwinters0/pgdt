@@ -135,9 +135,9 @@ Every block a read touches has an integrity check, computed as it decodes
 and compared against the value in the file. `--verify` controls how
 strictly that check is enforced, and the default is `streaming`:
 
-- **`streaming`** (default) — a block is verified if the read reaches its
-  end, and left unverified if the read stops partway through it (a range
-  that ends mid-block, for instance).
+- **`streaming`** (default) — a block is verified as its decode reaches its
+  end, which a range read reaches before handing over any of its bytes, even
+  where the range ends mid-block (below).
 - **`full`** — every block a read touches is fully verified before you get
   any of its bytes.
 - **`off`** — no checks are computed at all. `--ignore-check` is a shorter

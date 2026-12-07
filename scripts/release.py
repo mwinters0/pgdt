@@ -61,7 +61,8 @@ build but for `--release`'s variable, which only `--version` reads; each
 variant it builds beside that one -- an allocator leg, the instrument (never
 timed), the `xz_decode` and `gz_read` examples, the `gzip-inflate` member, a
 `release-profile` leg -- is this recipe with only its
-package, example, features, profile or target directory changed (`Build`), so
+package, binary or example, features, profile, `RUSTFLAGS` or target directory
+changed (`Build`), so
 two binaries a figure compares differ by what the figure names.
 A `cargo bench` a figure runs runs here as well (`Bench`), on the same compiler
 and glibc, criterion's output landing in the release state's target directory.

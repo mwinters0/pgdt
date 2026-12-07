@@ -92,7 +92,7 @@ shrink the declared dictionary to fit. `-9`'s is the largest any preset declares
 
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D236" — the default memory limit admits every preset, `-9` included; `default`
-(Builder's, the library default's one reader; `xz-seek`'s `-M` default restates it); `build_into`, whose `large-dict.xz` is a 100 KB file declaring 64 MiB;
+(Builder's, the library default's one reader; `xz-seek`'s `-M` default restates it); `build_into`, whose `large-dict.xz` is 100 KB of input declaring 64 MiB;
 `a_dictionary_over_the_limit_is_refused_before_anything_is_built`.
 **Re-verify:** `head -c 100000 /dev/urandom | xz -9 -T1 -c | od -An -tx1 -j 12 -N 5` (`02 00 21 01 1c`).
 

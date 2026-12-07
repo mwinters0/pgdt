@@ -73,13 +73,15 @@ def control_arms(
     (`machine_state.l3_groups`) and each group's physical cores: two cores
     without SMT in one L3 against two in two, the same first core in each; and
     one L3's every CPU, SMT siblings included, against as many cores without
-    SMT across the first two L3s. **Each pair differs in the domain count
-    alone**, or in it and SMT together, as the spec states the pairs
-    (`docs/design/roadmap-P47-placement.md`, "What is read first").
+    SMT taken from the first L3 on into the second. **Each pair differs in the
+    domain count alone**, or in it and SMT together, as the spec states the
+    pairs (`docs/design/roadmap-P47-placement.md`, "What is read first"), on
+    a machine with SMT: on one without, one L3's CPUs are its cores, and the
+    second pair's arms are one set.
 
     Refused (`ValueError`) on a machine that cannot place them: fewer than two
-    L3 groups, or a group of fewer than two cores, or too few cores across
-    two groups to match one group's CPUs."""
+    L3 groups, fewer than two cores in the first or none in the second, or
+    too few cores across the two to match the first group's CPUs."""
     if len(groups) < 2:
         raise ValueError(f"the equal-CPU control needs two L3 groups and this machine has {len(groups)}")
     first, second = (cores_of(g) for g in groups[:2])

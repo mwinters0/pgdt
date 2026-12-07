@@ -5,7 +5,7 @@ status. Exists so compatibility scope stays explicit rather than implicit —
 raised during MVP design review. Populated/kept current by
 `scripts/generate_fixtures.py`, which takes real `pg_dump` output in
 containers on one pinned image family (`docs/design/decisions.md`, "D69")
-for the routine version set: the latest minor of every major from 13 on,
+for the routine version set: the latest minor of every major from 13 to 18,
 pinned in that script's `ROUTINE_VERSIONS`. Rows evidenced this
 way say so; rows not yet exercised by that tooling are asserted from manual
 inspection of the `koji` sample dump or from `pg_dump` documentation instead

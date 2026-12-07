@@ -73,8 +73,9 @@ pub(crate) enum RegionScan {
 
 /// What the leader made of one region, and what `scan arrangement` says of
 /// its arrangement. The second half is here because the two are known at
-/// the same instant and nowhere else: [`scan_region`] is the only party that
-/// sees the source's advice (`docs/design/decisions.md`, "D64").
+/// the same instant and nowhere else: [`arrange`] is the one place the
+/// source's advice is read, for a region and for a run
+/// (`docs/design/decisions.md`, "D64").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RegionOutcome {
     /// What happened to the region.

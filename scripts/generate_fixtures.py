@@ -96,7 +96,7 @@ DOCKER = ["sudo", "-n", "docker"]
 HOST_PORT = 55432
 
 # Routine version set: the latest minor release of every PostgreSQL major
-# from 13 onward (13 being the oldest still-supported major), each an exact
+# from 13 to 18, 13 the oldest this project reads, each an exact
 # minor on `-trixie` (docs/design/decisions.md, "D69"). This dict is the one
 # place the pins are stated: a floating tag drifts to whatever minor it
 # resolves to that day, and the unsuffixed `postgres:16` has already moved

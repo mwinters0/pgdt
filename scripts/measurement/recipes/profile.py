@@ -143,7 +143,8 @@ PAIR_PROFILE_ROWS: tuple[tuple[str, str], ...] = (
 #: happens, so a software event counting one reads zero.
 PAIR_STAT_EVENTS = "task-clock,cycles:u,instructions:u"
 
-#: `perf stat` runs a leg, the leg going first alternated as the pair's are.
+#: `perf stat` runs a leg, the leg going first reversed for the second half of
+#: the reps, as the pair's is.
 PAIR_STAT_REPS = 3
 
 #: The row of a `pgdt sql` figure whose legs are profiled as a

@@ -910,8 +910,8 @@ class Session:
         return self.arms if turn % 2 == 0 else tuple(reversed(self.arms))
 
     def _arm_offset(self, spec: RunSpec, reps: int) -> int:
-        """Where a leg's turns start, so **neither arm goes first more often
-        over a sitting**. A leg's arm going first alternates rep by rep, which
+        """Where a leg's turns start, so **neither arm goes first more than
+        once more over a sitting**. A leg's arm going first alternates rep by rep, which
         at an odd rep count leaves one arm first once more; each such leg
         taken under several arms hands that rep to the other arm than the
         sitting's last one did, so the surplus alternates leg by leg."""

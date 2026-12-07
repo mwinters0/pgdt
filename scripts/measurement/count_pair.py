@@ -52,8 +52,8 @@ COUNT_PAIR_LONG_INPUTS: tuple[str, ...] = tuple(
 )
 
 #: `--count-pair`'s shapes, in its comparison's row order, each with what the
-#: row is called and the input it reads, every one in the register's container
-#: (`config.REGISTER_MEMORY`). The hot paths a reshape can move: discovery; the
+#: row is called and the input it reads, every one but the back-fill row in
+#: the register's container (`config.REGISTER_MEMORY`). The hot paths a reshape can move: discovery; the
 #: data level, the only shape reaching statistics gathering, within an
 #: allowance discovered from the container (D85); both `query` modes; the
 #: provider's typed scan; and the typed `query` over the `arrays` input, the
@@ -354,7 +354,7 @@ def cmd_count_pair(rev: str, cfg: Config, span: bool = False) -> int:
     a change is read against the spread this pair takes at its own two trees,
     never against zero or another tree's. Each rep runs both legs, the leg
     going first reversed for the second half of the reps, as `_sweep_one`
-    orders a figure's. A shape any of whose runs answers differently from
+    orders a figure's specs. A shape any of whose runs answers differently from
     another is refused, since its counts would be two workloads'. **Refused
     unless `rev` is the tree's parent** (`count_pair_refusal`), or where the
     two would build under different toolchains (`checkout.image_refusal`).

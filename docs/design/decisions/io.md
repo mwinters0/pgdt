@@ -75,14 +75,14 @@ Code: `arrangement.rs`. Evidence: `reserve`.
 
 ### D157 A run's held lines draw from one ledger its arrangement carves, waiting in file order
 `Arrangement::resolve` carves one `Ledger` under a found allowance: the margin's ceiling less the budget, what others
-drew and what the allocator keeps (D165), a read's longest line off the ceiling; else no limit. Statistics draw first,
-opened at `held`. A line waits behind earlier waiters; the earliest unadmitted, or statistics past the room, ask later
-holders to give up, latest first. Why: the leftmost line progresses, a suspended holder keeps its buffer, statistics
-never hang on a line. Alone, the earliest passes the room, never asked, up to the floor (D161), once later readers park
-(D163). Rejected: dropping a waiter's buffer; giving up on every wait; a bound per worker; the cap, lending the margin;
-a fixed split; first come; `held` off the room, a back-fill billed twice; an uncarved estimate's room unmargined, past
-halving; waking only the next waiter, the admission test keeping file order, not the wake. Code: `ledger.rs`. Evidence:
-`ledger/tests.rs`.
+drew and what the allocator keeps (D165), a read's longest line off the ceiling, or off the cap under an estimate it
+does not carve; else no limit. Statistics draw first, opened at `held`. A line waits behind earlier waiters; the
+earliest unadmitted, or statistics past the room, ask later holders to give up, latest first. Why: the leftmost line
+progresses, a suspended holder keeps its buffer, statistics never hang on a line. Alone, the earliest passes the room,
+never asked, up to the floor (D161), once later readers park (D163). Rejected: dropping a waiter's buffer; giving up on
+every wait; a bound per worker; the cap, lending the margin; a fixed split; first come; `held` off the room, a back-fill
+billed twice; an uncarved estimate's room unmargined, past halving; waking only the next waiter, the admission test
+keeping file order, not the wake. Code: `ledger.rs`. Evidence: `ledger/tests.rs`.
 
 ### D160 A read over mapped blocks carves its longest line at its query's factor, then plans under that arrangement
 `Table::line_charge` answers the longest line of the blocks the read holds rows of, at its query's factor, zero where a
@@ -185,7 +185,7 @@ Evidence: `blocks/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as
-few as what they return covers: the carve's fall (`Terms`) less what each keeps as it parks, a sub-stream its batch,
+few as cover it: the carve's fall (`Terms`) less what each parked keeps, to its batch term, a sub-stream its batch,
 views re-owned; a line alone past it is admitted once they have parked or left. A park holds no read (D162). Why: the
 floor is the room and what others free (D161); a park gives back at once, a give-up at its holder's next draw. Rejected:
 admitting it first; parking only behind a line alone; asking a reader whose line waits, which waits on it, or one at a

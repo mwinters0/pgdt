@@ -334,9 +334,11 @@ pub(super) fn replay<'a>(
                     .await
                     .map_err(|e| e.in_copy_of(|| table.clone()))?;
 
-                // The chunk scanned on the thread, in as many jobs as it
-                // yields batches: each emitted here, and the draw it held
-                // taken again where its rows are still held
+                // The chunk scanned on the thread, a job ending at each
+                // batch it yields and at its events' end, one running on
+                // across chunks whose draw waits on nothing: each batch
+                // emitted here, and the draw it held taken again where its
+                // rows are still held
                 // (`docs/design/decisions.md`, "D159", "D191"). The job its
                 // events run out in settles what follows, reads the next
                 // chunk and scans on where its draw waits on nothing ("D281").
@@ -430,8 +432,9 @@ struct Replaying {
 /// (`docs/design/decisions.md`, "D162", "D163").
 enum Next {
     End,
-    /// What the batch keeps while parked, `None` where its reader was not
-    /// asked to park ([`Drawing::keeping`]).
+    /// What the batch keeps while parked, `None` where its reader holding a
+    /// batch was not asked to park, `Some(0)` where it holds none and its
+    /// draw stands for it ([`Drawing::keeping`]).
     Read(Option<u64>),
 }
 
@@ -1371,7 +1374,7 @@ impl Active {
 /// The five places a block becomes active — a `COPY` header the scanner
 /// read, a run's first statement, a piece entered inside a block's data, a
 /// run's checkpoint, and a resumed token — differ only in where the block's identity, header,
-/// address and row syntax come from.
+/// address, row syntax and database come from.
 /// None publishes a schema: a
 /// stream holds its plan's from before its first poll
 /// ([`TableStream::resolved_schema`](crate::stream::TableStream::resolved_schema)).

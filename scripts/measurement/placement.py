@@ -42,7 +42,8 @@ import release
 from measurement import parsing
 
 #: An event line of the status output, as `pgdt` writes it under `PGDT_LOG`:
-#: its RFC 3339 stamp, its level, its message, then its fields.
+#: its RFC 3339 stamp, its level, its message, then its fields. An event
+#: inside a span has the span's context before its message, so it is not read.
 EVENT_RE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z\s+DEBUG\s+(.*)$")
 
 #: Each message the joiner reads, and the fields its line must carry.
@@ -63,7 +64,8 @@ CHUNK_FIELDS = (
 )
 
 #: One field of an event line: a name, `_` and digits allowed, and its value,
-#: quoted where it holds a space.
+#: quoted where it is text (a `&str` field) and bare where it is displayed,
+#: so a displayed value holding a space is cut at it.
 FIELD_RE = re.compile(r'\b([a-z][a-z0-9_]*)=("[^"]*"|\S+)')
 
 #: The fields of a chunk read as text; every other is an integer.

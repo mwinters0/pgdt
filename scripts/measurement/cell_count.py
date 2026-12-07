@@ -11,7 +11,7 @@ sitting was — and refused unless each is the sitting's file byte for byte
 cell's own run**: its recorded spec, under its figure's container, staging,
 untimed builder and environment (`timing.Session.time_run`), its timed command
 under the counter (`Session.count_every_leg`), both builds alternating which
-goes first rep by rep, as `--count-pair` orders its legs.
+goes first rep by rep.
 
 **A probed cell's counts are alike only at equal settled widths**: an unstated
 command probes again when counted, and its `instructions:u` moves with the

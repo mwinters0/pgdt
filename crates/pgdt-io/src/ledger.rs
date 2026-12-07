@@ -34,7 +34,8 @@
 //! ([`Holder::park`]): the readers later in the file than the earliest line
 //! are asked to park, the latest first, until what their parking gives back
 //! covers the excess, and resume as it falls. What a parked reader gives
-//! back is its term less what it keeps, which it says as it parks, so a
+//! back is its term less what it keeps, which it says as it parks, no more
+//! than its batch's term coming off, so a
 //! reader more is asked where what the parked keep leaves the excess
 //! uncovered. Only a line alone is admitted on
 //! their parking: where no other line holds and the earliest still does not
@@ -117,8 +118,9 @@ impl std::fmt::Debug for Refusing {
 }
 
 /// **The most one line may hold**: what the allowance leaves one reader,
-/// whatever the worker count — the earliest line admitted alone up to it, its
-/// later holders parked, and any line past it refused at once — once what stays beside the line is
+/// whatever the worker count — the earliest line admitted alone up to it,
+/// later lines given up and later readers parked, and any line past it
+/// refused at once — once what stays beside the line is
 /// off it, and the allowance that was carved from, both of which a refusal
 /// names ([`Ledger::refusal`], `docs/design/decisions.md`, "D161").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -531,7 +533,8 @@ impl Holder {
     /// **Park its reader until the ledger no longer asks it to**, holding
     /// no read of `source` meanwhile and keeping `kept` bytes of what its
     /// term was carved for — a sub-stream's batch, its views re-owned —
-    /// which come off what its park gives back: the park is announced to
+    /// which come off what its park gives back up to its batch's term
+    /// (`Terms`' `batch`): the park is announced to
     /// `source` ([`ParkedReader`]), so its pools give back the reader's
     /// share, and a line waiting on the park is woken, a reader more asked
     /// where what it keeps leaves the excess uncovered. Returns at once where

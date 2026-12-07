@@ -335,7 +335,7 @@ impl Arrangement {
     /// what one reader leaves its line is short of that reader's span. A
     /// parked reader is credited its source's charge and the span the budget
     /// pays it beside that ([`BatchSpan::derived`]), less what its batch keeps
-    /// as it parks ([`Holder::park`](crate::Holder::park))
+    /// as it parks, up to its batch's term ([`Holder::park`](crate::Holder::park))
     /// (`docs/design/decisions.md`, "D84", "D162", "D163").
     pub fn resolve(allowance: &Allowance, request: ArrangementRequest) -> Self {
         let ArrangementRequest {
@@ -542,8 +542,8 @@ fn one_reader_leaves(
 /// cap while the margin's ceiling the floor is read off grows slower, so the
 /// floor falls. A charge the ramp's end admits is admitted from the least
 /// allowance below it that does, the floor never falling under the end's
-/// across the ramp; one it does not, only past it. Either side is a rising
-/// floor, halved back to from a doubling.
+/// across the ramp; one it does not, only past it. Below the ramp's end the
+/// least is halved back to from that end; past it, from a doubling.
 fn least_admitting(
     allowance: Allowance,
     request: ArrangementRequest,

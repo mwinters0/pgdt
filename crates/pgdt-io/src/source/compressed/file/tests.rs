@@ -459,7 +459,8 @@ async fn xz_source_reads_a_single_block_non_seekable_file() {
 
 /// **A source recommends what its workers hold**, so that "no limit found"
 /// cannot mean "serial" (`docs/design/decisions.md`, "D3"). The plain
-/// source inherits the silence it inherits for the worker count.
+/// source recommends its chunk a worker; a source stating nothing keeps the
+/// trait's silence.
 ///
 /// **A shape rather than a scalar**, because the block pool's retention
 /// list is not per worker: `block_decode_bytes` is that same shape

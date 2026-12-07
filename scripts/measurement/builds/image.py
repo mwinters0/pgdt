@@ -112,8 +112,8 @@ ALIGN_FUNCTIONS = "-C llvm-args=-align-all-functions=6"
 
 def image_target_dir(cfg: Config, name: str) -> Path:
     """The cargo target directory of one build in the image that is not the
-    shipped one: under `Config.alloc_build_root`, apart from the host builds
-    the printed recipes make there, whose build scripts link the host's glibc
+    shipped one: under `Config.alloc_build_root`, apart from the host-built
+    target dirs left beside it, whose build scripts link the host's glibc
     and must never be found fresh by the image's cargo."""
     return cfg.alloc_build_root / "image" / name
 

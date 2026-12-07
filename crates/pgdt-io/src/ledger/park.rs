@@ -77,7 +77,8 @@ impl Terms {
 /// park and has.
 #[derive(Debug, Default)]
 struct Reader {
-    /// Where it last said it reads, or `None` before its first read.
+    /// Where it last said it reads, or `None` before its first read and
+    /// while it stands aside.
     at: Option<u64>,
     /// Whether the ledger asks it to park.
     asked: bool,

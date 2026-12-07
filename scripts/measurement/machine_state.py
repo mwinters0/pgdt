@@ -105,7 +105,8 @@ class Arm:
 #: (by lowest CPU). **This machine's arrangement, deliberately**: a 3900X is
 #: four L3 groups of three cores and their SMT siblings, two to a die, which
 #: sysfs does not expose as dies — so the placement is declared here and
-#: `pin_topology_problem` refuses any other topology rather than guessing one.
+#: `pin_topology_problem` refuses a machine of another L3 group count, or of
+#: unequal groups, rather than guessing one.
 #:
 #: A leg stating up to one group's CPUs runs on group 1, one stating up to two
 #: groups' on groups 0 and 1 (die 0), and the harness beside a pinned leg — its
@@ -276,8 +277,8 @@ def regime_spec(name: str) -> Regime:
 #: has yet been seen that it would catch and `cpu_busy_pct` would not.
 #:
 #: Calibrated from 182 readings of the 2026-08-28 `fa186ab` sweep, whose
-#: apparatus lines witness a quiet machine throughout. Each limit sits at
-#: roughly three times the observed p95, because the gate is here to catch a
+#: apparatus lines witness a quiet machine throughout. Each limit sits a few
+#: times over the observed p95, because the gate is here to catch a
 #: machine that is *obviously* busy -- a limit tight enough to fire on ordinary
 #: variance costs three retakes per reading and buys nothing:
 #:
@@ -412,7 +413,8 @@ class GovernorPin:
     interpreter runs -- an exception past the caller, `SystemExit`, and a stop
     by SIGTERM or SIGHUP under `ExitOnSignals`. A death the interpreter does
     not see -- SIGKILL, or a stopping signal nothing turned into an exit --
-    leaves it pinned. A failure to restore is logged loudly, with the commands
+    leaves it pinned, as does a write failing part-way, after which nothing
+    is restored. A failure to restore is logged loudly, with the commands
     to fix it by hand, rather than swallowed -- a machine left pinned is a
     changed apparatus for whatever runs next.
     """
@@ -543,7 +545,8 @@ def llc_balancing(sudo: str = "sudo", root: Path = LLC_BALANCING) -> dict:
     """Each knob under `root` as the kernel reads it now, by name, as
     `{"knobs": {...}, "error": None}`; `knobs` empty and `error` saying why
     where the directory is not there -- a kernel without cache-aware
-    scheduling, or debugfs unmounted -- or the read failed.
+    scheduling, or debugfs unmounted -- or the elevation failed; a knob whose
+    own read fails is recorded empty.
 
     **Read in one elevation through `sudo`**, debugfs being root's: a sitting
     already elevates for its `drop_caches` and its governor pin, so this asks

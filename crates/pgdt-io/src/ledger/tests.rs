@@ -236,8 +236,8 @@ fn a_dropped_waiter_stops_waiting_and_keeps_what_it_held() {
 }
 
 /// **The earliest line is admitted past the capacity where nothing else is
-/// drawn**, so a ledger never stops a line it cannot hold; anything else
-/// drawn is asked back first.
+/// drawn**, so a ledger never stops a line it cannot hold; any other line
+/// drawn is asked back first, the statistics' draw never.
 #[test]
 fn the_earliest_line_is_admitted_past_the_capacity_alone() {
     let ledger = limited(10);

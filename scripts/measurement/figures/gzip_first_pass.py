@@ -418,7 +418,7 @@ def run_gzip_first_pass(session: Session) -> str:
         "the allowance affording every row its count at a task's charge, which each run's `scan started` "
         f"line confirms, in {prose.container(session, 'which the stated allowance alone outgrows')}; "
         "a gzip leg's is its first "
-        "pass, no cache preceding it, and its started line names the workers it ran. `--jobs` "
+        "pass, no cache preceding it, and its started line names the workers it may run. `--jobs` "
         "counts the frontier and not the scan's thread. Each writer's file is its own sweep, "
         "with the plain `parse` of `control` read in it, the floor a first pass falls toward. "
         f"The {leg_binaries.GZPASS_CHUNK_BYTES >> 20} MiB row is a build of its own, the shipped build but "

@@ -95,11 +95,12 @@ fn rss_bytes() -> u64 {
 /// The published footprint bounds what one live decode actually holds, and is
 /// not more than twice it.
 ///
-/// **`bulk-blocks.xz` is the only fixture this can be asked of**, and the reason
-/// is the dictionary: RSS counts pages that were *touched*, and a decoder
-/// touches only as much of its dictionary as it produces output. Every other
-/// fixture declares a dictionary larger than its blocks — `-3` declares 4 MiB
-/// whatever the input is — so a decode there leaves most of the buffer untouched
+/// **It is asked of `bulk-blocks.xz`, a fixture whose blocks fill their
+/// dictionary**, and the reason is the dictionary: RSS counts pages that were
+/// *touched*, and a decoder touches only as much of its dictionary as it
+/// produces output. Most fixtures declare a dictionary larger than their blocks
+/// — `-3` declares 4 MiB whatever the input is — so a decode there leaves most
+/// of the buffer untouched
 /// and the published figure would be many times the resident one, for a reason
 /// that says nothing about the bound. `bulk-blocks.xz` declares 64 KiB over
 /// 64 KiB blocks, so one whole block is one whole dictionary.

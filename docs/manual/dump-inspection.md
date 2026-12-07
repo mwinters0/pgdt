@@ -286,7 +286,7 @@ ends it, made in the cache's directory — beside the dump, or wherever
 directory (`TMPDIR`). It grows by up to 32 KiB for each 24 MiB of the dump,
 about a 768th of it — some 1 GB for a 784 GB dump — and the cache a `parse`
 saves holds the same. A run that cannot make that file stops at the first
-place it records, and one that cannot write to it — a disk filling partway
+place it records history, 24 MiB in (a smaller dump never does), and one that cannot write to it — a disk filling partway
 through the pass — or read it back stops there; each names the directory:
 
 ```
