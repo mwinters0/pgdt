@@ -37,11 +37,10 @@ join costs a mapping pass", taken at `e42761c3` in a sitting of its own
 - **The unstated cell's spread is its settled width.** Its reps settled at
   three widths (the cell's "settled at"), and each read its run at about the
   rate of its own probe windows at that width (`raw.json`'s `windows`); the
-  rep at the narrowest is the cell's slowest. So a separation on
-  this cell, `47.21`'s or the gate's, can be a width drawn differently rather
-  than a build; the cell names each rep's width, which is what tells the two
-  apart, but under `--baseline` only the tree's arm's
-  ([`roadmap-P47.21-held-unit-aa-notes.md`](roadmap-P47.21-held-unit-aa-notes.md)). Why two reps read their wider windows slower than the other three is
+  rep at the narrowest is the cell's slowest. The gate excuses no cell
+  for its width ([`../design/roadmap-P47-placement.md`](../design/roadmap-P47-placement.md),
+  "The gate"); each rep's width is what a stopped cell's attribution reads
+  first. Why two reps read their wider windows slower than the other three is
   unattributed.
 - **The `--jobs 1` leg is not `--count-pair`'s `insert_held` row**: that row
   is the `parse` shape, stating no `--memory`, in the register's container;

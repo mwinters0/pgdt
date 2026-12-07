@@ -213,7 +213,11 @@ apart, and held to another sitting's range an unchanged build fails about ten
 cells (`47.2`'s notes). **A cell is a `pgdt` leg's wall**, never a cell derived
 from walls (a Δ, a per-row cost, a speedup), which has no range of its own and
 moves only with a wall the gate holds, and never a `dd` floor, which no build
-moves. **A cell stops the fix when every fix rep is slower than every baseline
+moves. **A probed cell's settled width is part of its leg**, so no width
+excuses a cell: one drawn by chance is what the null rate below and the re-take
+price, one moved by layout alone is re-drawn by the aligned sitting, and one the
+fix's build moves is the fix's ([`../status/history/2026-12-07.md`](../status/history/2026-12-07.md),
+"Decisions reviewed: `47.21`'s call"). **A cell stops the fix when every fix rep is slower than every baseline
 rep**; its figure is re-taken once, interleaved again, and the fix stops only
 if the cell separates again. With reps exchangeable inside an interleave, an
 unchanged build separates a cell one time in 20 at three reps, 252 at five and
@@ -223,7 +227,8 @@ stop it**: two builds of one source can differ by layout
 ([`measurements.md`](measurements.md), "Two builds of one source can differ by
 layout"), the floor of every comparison between two builds, which an A/A, one
 build in both legs, never samples. So a cell separating again is counted, its
-command's `instructions:u` on both legs, and sat once more with both legs built
+command's `instructions:u` on both legs, a probed cell's two counts alike only
+at equal settled widths and otherwise attributed as a stopped cell is, and sat once more with both legs built
 under `-C llvm-args=-align-all-functions=6`; counted alike and not separating
 aligned, it is a layout move, recorded in the gate's notes, and the fix goes on.
 The aligned legs attribute and are never a figure
@@ -352,7 +357,10 @@ between two builds decays unless something expires it").
 23. **The gate's layout test**, as "The gate" states it: `--baseline`'s two
     legs built aligned on request, each in a target dir of its own, and a
     separated cell's command counted on both legs, in the harness and its
-    tests. An instrument, never a figure. Admitted after `47.19`.
+    tests; every run's record keeping its probe windows and settled widths
+    under either arm, as its RSS and count already are, so a count and a
+    stopped probed cell say each leg's widths. An instrument, never a figure.
+    Admitted after `47.19`; widened after `47.21`.
 
 **Each reader row proves "one thread" twice**: a test pinning that its jobs run
 on its kept thread, and its notes citing a `--placement-recipe` run of its

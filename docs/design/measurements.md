@@ -3040,9 +3040,8 @@ its windows at the settled width read: the three settling at four, the one at
 eight, and the slowest, at two. The reps settling at eight and at two read
 their width-4 windows slower than the other three did, and the one at two its
 width-8 windows too, and its climb did not try 16. Why those windows read
-slower is unattributed; a gate cell over this figure's
-unstated leg compares widths as much as builds, which its `ceiling, settled
-at` cell says rep by rep. No other sitting's reading is set beside these, reps
+slower is unattributed; its `ceiling, settled at` cell says each rep's width,
+part of what a gate cell over the unstated leg holds. No other sitting's reading is set beside these, reps
 being exchangeable neither across sittings nor within one an hour apart ("The
 apparatus").
 

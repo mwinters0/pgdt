@@ -119,7 +119,7 @@ with `47.18`, `47.20` at any point and `47.21` after it, `47.22` after
 - [x] **47.20** The held-unit figure: a warm parse over `insert_held`, `held-unit-join`, `parallel-scan-throughput`'s `--jobs 1` and unstated rows over it under the probe's environment, taken at `e42761c3` in a sitting of its own and published, joining the gate; the unstated cell not slower than its `--jobs 1` range, its spread the width each rep settled at ([notes](roadmap-P47.20-held-unit-notes.md))
 - [x] **47.21** The held-unit figure's A/A, the figure alone under `--baseline HEAD`, read by `47.4`'s criterion; it separates no cell, so none separates the same way twice ([notes](roadmap-P47.21-held-unit-aa-notes.md))
 - [ ] **47.22** A held unit's lines joined without a round each, its mechanism grilled with the maintainer before code; its pair on `insert_held` counts it, `47.20`'s figure holds its wall
-- [ ] **47.23** The gate's layout test: `--baseline`'s two legs built aligned on request, and a separated cell's command counted on both legs
+- [ ] **47.23** The gate's layout test: `--baseline`'s two legs built aligned on request, a separated cell's command counted on both legs, and every run's record keeping its probe windows and settled widths under either arm, a probed cell's counts alike only at equal widths
 
 ## Not started
 
@@ -150,17 +150,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **No row records the baseline arm's probe windows before `47.3` sits
-  again.** Under `--baseline` a sitting keeps each rep's windows for the tree's
-  arm alone (`measurement/timing.py`, `Session._sweep_one`, which keeps a
-  second arm's wall in `arm_readings` and nothing else; `raw.json`'s `windows` held
-  five reps for `held-unit-join`'s unstated cell, not ten), so a gate
-  separation on a probed unstated cell — `held-unit-join`'s, or
-  `parallel-scan-throughput`'s — cannot be told from a width drawn differently
-  under the baseline's label, which `47.20`'s notes name as that cell's spread.
-  `47.21` was ticked on its row's criterion, no cell separating, and admits
-  nothing: what the gate reads is the spec's to say. Reconsidering admits a
-  harness row before `47.3`, each arm's windows and statuses kept and a
-  separated unstated cell shown each arm's settled widths
-  ([notes](roadmap-P47.21-held-unit-aa-notes.md)).
