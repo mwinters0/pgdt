@@ -127,9 +127,9 @@ are `47.2`'s. Off `raw.json`'s `runs`:
   units may be, which these windows alone do not show. A candidate,
   unconfirmed: a piece's held line waiting for room the leftmost keeps
   (D157), each wait ending the job and restoring the round, which would be
-  D173's "Reopens". What would attribute it: a parse stating `--jobs 4` over
-  `insert_held` on both builds, its wall and `sys` beside the windows', then
-  a profile of it.
+  D173's "Reopens". Its attribution is `M357`, outside P47
+  ([`history/2026-12-07.md`](history/2026-12-07.md), "Decisions reviewed:
+  `47.22`'s call").
 
 ## Negative results
 

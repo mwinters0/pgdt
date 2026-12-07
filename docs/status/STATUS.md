@@ -151,17 +151,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`47.22` is ticked with the tree's width-4 probe windows unattributed.**
-  Over `insert_held`, every rep of the tree's unstated cell read its probe
-  windows at width 4 slower than at width 1 and about half as fast as at
-  width 2, where the baseline's read width 4 faster than width 2
-  (`runs/measure-20261207T065832/raw.json`'s `windows`;
-  [notes](roadmap-P47.22-run-on-notes.md), "What the readings leave
-  unattributed"). Why: both of the row's readings came out as it predicted,
-  and the probe settles at 2, so no cell is slower for it and the gate will
-  not stop on it; an attribution is a row, which no unattended session
-  admits. Reconsidering admits one before `47.3` sits again — a parse
-  stating `--jobs 4` over `insert_held` on both builds, then a profile —
-  whose finding, were it a held line waiting on another piece's room, is
-  D173's "Reopens".
