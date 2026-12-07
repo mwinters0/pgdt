@@ -61,7 +61,8 @@ What the phase leaves the phases after it, and what it tried and refused. The sp
 - **A baseline is a fresh checkout's build**: about ten minutes warm, its target dir `alloc-builds/image/baseline` and
   its binary `runs/pgdt-baseline`, overwritten by the next sitting.
 - **Only `backfill-reread` and `held-unit-join` declare the kept thread and its ledger** (`declaration.KEPT`), outside
-  `READ`; on `backfill-reread`'s legs `raw.json`'s `resolved_jobs` and `resolved_budget` are the untimed builder's.
+  `READ`; in this phase's sittings `backfill-reread`'s `raw.json` `resolved_jobs` and `resolved_budget` are the
+  untimed builder's, a later sitting's none (`M356`).
 
 ## Open past the phase
 

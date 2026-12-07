@@ -733,9 +733,16 @@ BACKFILL_UNSTATED = f"{BACKFILL_FAMILY}unstated"
 BACKFILL_MEMORY = f"--memory {memory_model.stated_allowance(PARALLEL_BUDGET)}"
 
 #: That builder, ahead of the timer: the default request, at `SWEEP_JOBS`
-#: whichever leg follows, so every leg checks one cache.
+#: whichever leg follows, so every leg checks one cache. **Its status output
+#: is `WARN` and above** (`BACKFILL_BUILDER_ENV`): the timed strict parse
+#: prints no `scan started`, so the builder's would be the one
+#: `parsing.parse_resolution` reads, recording the builder's count and budget
+#: as a leg's; a builder that fails still says why. The recipes running it
+#: (`profile_builder_argv`, `callgrind_invocation`) state no such
+#: environment, reading nothing off its log.
+BACKFILL_BUILDER_ENV = "PGDT_LOG=warn"
 BACKFILL_BUILDER = (
-    f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {SWEEP_JOBS} "
+    f"{BACKFILL_BUILDER_ENV} /pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {SWEEP_JOBS} "
     f"{BACKFILL_MEMORY} {GATHER_STATISTICS} >/dev/null && "
 )
 

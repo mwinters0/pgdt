@@ -6,6 +6,7 @@ import unittest
 
 from measurement import borrowing
 from measurement import memory_model
+from measurement import parsing
 from measurement import shapes
 from measurement.figures import backfill
 from measurement.figures import declaration
@@ -49,6 +50,11 @@ class BackfillReread(unittest.TestCase):
                 builders.add(builder)
                 self.assertNotIn("time ", builder)
                 self.assertNotIn(shapes.STRICT_FLAG, builder)
+                # The builder's status lines are kept out of the leg's log, so
+                # a `scan started` there is the timed run's; the timed run's
+                # own, its closing count among them, are kept in it.
+                self.assertTrue(builder.startswith(f"{shapes.BACKFILL_BUILDER_ENV} /pgdt parse "), builder)
+                self.assertNotIn("PGDT_LOG", timed)
                 self.assertIn(f"--jobs {shapes.SWEEP_JOBS} ", builder)
                 self.assertTrue(timed.startswith("time /pgdt parse "), timed)
                 self.assertEqual(timed.count("time "), 1)
@@ -68,6 +74,21 @@ class BackfillReread(unittest.TestCase):
         self.assertEqual(unstated, f"{builder} && {timed.replace(' --jobs 1 ', ' ')}")
         self.assertEqual(shapes.stated_threads(self.LEGS[0]), 1)
         self.assertIsNone(shapes.stated_threads(shapes.BACKFILL_UNSTATED))
+
+    def test_a_leg_reports_its_timed_run_alone(self):
+        # The timed strict parse's own lines, as a leg's log holds them with
+        # its builder at `WARN`: the CLI's provenance line and the check's,
+        # no `scan started`, so the leg records no arrangement rather than
+        # the builder's.
+        log = (
+            "2026-12-06T19:17:56Z  INFO resolved the arrangement jobs=24 (recommended by the source) "
+            "memory_bytes=25165824 (stated: --memory allows 2550136832 resident byte(s))\n"
+            "2026-12-06T19:17:56Z  INFO check of blocks no strict parse checked started blocks=1\n"
+            "2026-12-06T19:18:18Z  INFO check of blocks no strict parse checked complete blocks=1\n"
+            "real 0m21.600s\n"
+        )
+        self.assertEqual(parsing.parse_resolution(log), {})
+        self.assertEqual(parsing.parse_backfill(log), {"checked_blocks": "1"})
 
     def test_a_leg_the_figure_does_not_carry_is_refused(self):
         with self.assertRaises(ValueError):

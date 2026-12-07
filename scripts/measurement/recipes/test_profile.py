@@ -399,7 +399,8 @@ class ProfileRecipe(unittest.TestCase):
                     [w for w in timed[2:] if w != ">/dev/null"],
                 )
                 built = built.split()
-                self.assertEqual(built[0], "/pgdt")
+                self.assertEqual(built[:2], [shapes.BACKFILL_BUILDER_ENV, "/pgdt"])
+                built = built[1:]
                 self.assertEqual(
                     profile.profile_builder_argv(command, "/dump.sql", "/tmp/x.pgdt"),
                     [w for w in built[1:] if w != ">/dev/null"],
