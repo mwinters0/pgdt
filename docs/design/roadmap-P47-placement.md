@@ -354,7 +354,12 @@ between two builds decays unless something expires it").
     runs on across each chunk boundary where nothing waits; one that would
     wait, park or give up ends the job, a pending draw reaching the runtime
     still registered, its `Holder` carried by `24` ([`../status/history/2026-12-07.md`](../status/history/2026-12-07.md),
-    "Grilling `47.22`: a held unit's lines joined without a round each"). Each
+    "Grilling `47.22`: a held unit's lines joined without a round each"). A
+    run-on starts from a scan job, each loop handing the in-job draw a
+    `Drawing` it builds as it builds `draw_on`'s; a chunk `read_on` reads in a
+    job of its own — a reader's first, one after a stop, each of a fetched
+    source's — stays a read job then a scan job (D280's "Reopens"; same entry,
+    "Decisions reviewed: `47.24`'s call"). Each
     reader's test pins that a stretch of chunks whose draws wait on nothing is
     one job, and that a draw that waits ends it with its line still waiting
     under its key. Its own pair on `--count-pair`'s `insert_held` row counts
@@ -386,8 +391,8 @@ The rows run `47.4`, `47.5`, `47.6`, `47.11`, then `47.7` to `47.10`,
 reader's row, `47.12` at any point before `47.3`, `47.15` at any point and
 `47.16` after it, both before `47.3`, then `47.3`; once it stopped the fix,
 `47.17` and `47.18` in either order, `47.19` after `47.17` and in either order with
-`47.18`, `47.20` at any point and `47.21` after it, `47.22` after `47.18` and `47.20`, `47.23`
-at any point, then `47.3` again; `47.3` is the one row the fix
+`47.18`, `47.20` at any point and `47.21` after it, `47.22` after `47.18`, `47.20` and `47.24`,
+`47.23` and `47.24` at any point, then `47.3` again; `47.3` is the one row the fix
 cannot change, numbered first so `KD207` names it. `47.11` runs ahead of
 `47.7`, so the `D<k>` that row lands covers every local source from the
 start. The rows are
