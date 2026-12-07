@@ -200,7 +200,8 @@ sources still sharing one budget value — see `crates/pgdt-io/src/source/compre
 file. The gzip first pass, `FirstPass` (`deflate/first_pass.rs`), is a third
 `ByteRangeSource` built directly on `pgdt_gzip_seek::Parallel`, and the openers
 match gzip by name. Its codec-neutral parts sit under `deflate/`: hint replay,
-the hand-over to the indexed source, the kept thread (D126) and the download.
+the hand-over to the indexed source and the download; the thread it keeps for
+an async read is `pgdt-io`'s `kept.rs`, every reader's (D126, D281).
 `FirstPass` forwards each trait method with an "if handed over, delegate" arm.
 An enum of the handed-over state and the running one, forwarded once, is the
 shell a second codec could share.
@@ -210,8 +211,11 @@ implementing `Codec`". That holds for seekable zstd only. A streamed single
 frame, this phase's main case, is `Open` until a pass ends, and needs what
 `FirstPass` does. So the phase decides whether the codec-neutral shell is
 drawn out of `deflate/` or written a second time. Its serve loops do not merge:
-`run_pulled` and `run_fetched` are sync and async because the local pass keeps
-one blocking thread (D126) and the fetched arm is its own (D15).
+the local pass's (`Shared::read_pulled`, `Pass::pull`) is sync, its body the
+synchronous read a reader's own thread calls (D280) and its async read that
+body on its kept thread (D126), and `run_fetched` is async, the fetched arm
+being its own (D15). A streamed zstd pass gives the synchronous read too, or
+its readers cross as a fetched source's do.
 
 **Origin.** An architecture review at `ec20c8fd`, 2026-11-20. *Contingent on*
 `crates/pgdt-io/src/source/compressed/deflate/first_pass.rs`.

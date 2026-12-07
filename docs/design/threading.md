@@ -270,14 +270,12 @@ threads.** It is the hypothesis the open checks below test.
 ## Open questions
 
 `47.2`'s readings answered most of what P47's evidence slices were cut for
-([`../status/roadmap-P47.2-readings-notes.md`](../status/roadmap-P47.2-readings-notes.md)):
+([`../status/roadmap-P47-placement-notes.md`](../status/roadmap-P47-placement-notes.md)):
 a slow window's chunks cross domains far more often than a settled one's; the
 domain count is a cause, on equal cores; one thread reading and scanning
 removes the slow windows warm; the serial loop's reader and runtime thread
 share a domain for nearly every chunk; `sql`'s replay crosses and `pgdt
-query`'s barely does. On the fix's build
-([`../status/roadmap-P47.3-gate-notes.md`](../status/roadmap-P47.3-gate-notes.md)),
-a reader's chunks cross only where its thread moves between read and scan,
+query`'s barely does. On the fix's build, read at the gate, a reader's chunks cross only where its thread moves between read and scan,
 cache-aware scheduling off and on climb alike, and the climb's windows cross
 nothing through eight workers, so the probe reads width, not placement
 ([`decisions.md`](decisions.md), "D201", "D202"). What stays open:
