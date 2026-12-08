@@ -1246,8 +1246,8 @@ returned still named — an NFS client renaming an open unlinked file to
 
 **Verified against:** tempfile 3.27.0, Rust 1.98.0, Linux 7.2.
 
-**Relied on by:** [`decisions.md`](decisions.md), "D115" — a gzip first
-pass's spill file, which orphans nothing and has no name for the cache's
+**Relied on by:** [`decisions.md`](decisions.md), "D115" — a first pass's
+spill file, which orphans nothing and has no name for the cache's
 identity checks to cover.
 
 **Re-verify:**

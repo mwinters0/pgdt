@@ -2,13 +2,15 @@
 //! states, and the header a resume opens with.
 //!
 //! **Two kinds of frame.** A zstd frame is a header, blocks each behind a
-//! three-byte header stating its stored length, and a content checksum
+//! three-byte header stating its stored length, an RLE block's its
+//! plaintext's, and a content checksum
 //! where the header asks for one. A skippable frame is a magic, a length and
 //! that many bytes nobody decodes; the seekable format's seek table is one.
 //!
 //! **A resume opens with a header of its own**: libzstd decodes only from a
 //! frame's start, so the blocks after a checkpoint are fed to it behind a
-//! header declaring the original frame's window and nothing else.
+//! header declaring nothing else but a window: the original frame's, or the
+//! least a header declares at or above it (`Descriptor::resume_window`).
 
 use std::ops::RangeInclusive;
 
@@ -162,9 +164,9 @@ impl Descriptor {
     }
 }
 
-/// How many windows a unit spans at least, a frame's checkpoint spacing
-/// being the larger of the caller's and this many of its declared windows
-/// (`docs/design/decisions.md`, "D286").
+/// How many of a file's first frame's declared windows a pass's checkpoint
+/// spacing is at least, the caller's being the larger where it is
+/// ([`spacing`]; `docs/design/decisions.md`, "D286").
 pub const WINDOWS_A_UNIT: u64 = 12;
 
 /// The spacing a pass over a file whose first frame declares `window`
@@ -194,10 +196,21 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 ///   blocks, the block gathered for the walk, the history ring and the
 ///   window a checkpoint hands out;
 /// - a unit decode at a block checkpoint, the context and its buffer, the
-///   block gathered, the dictionary built from the checkpoint's window and
-///   libzstd's copy of it.
+///   block gathered, and libzstd's copy of the dictionary built from the
+///   checkpoint's window, that dictionary dropped once loaded;
+/// - a pass resumed inside a frame, both, libzstd's copy held until the
+///   frame ends.
 ///
-/// Each holds three windows and three blocks at most, and the context.
+/// It counts three windows and three blocks, and the context.
+///
+/// Deficiency register: `deficiency: KD226` — a pass resumed inside a frame
+/// holds four windows until the frame ends, a unit decode watching a block
+/// for its resume holds that block three times on this side (the engine's
+/// gathered copy, the watch's, the restated one) beside libzstd's two, and
+/// the gathered buffers grow by `extend_from_slice`, keeping up to twice
+/// what they hold; the window a caller reads, dropped once the decode holds
+/// its copy, is the slack `pgdt_io` charges beside this. **(c) unowned**;
+/// promoted by a reading of a zstd decode's resident over its charge.
 pub fn decoder_bytes(window: u64) -> u64 {
     window
         .saturating_mul(3)

@@ -32,15 +32,15 @@ fn magic(bytes: &[u8]) -> Option<pgdt_lz4_seek::Magic> {
 /// block's header, the span from one to the next a unit — and where each
 /// checkpoint's window is read from: [`CompressionIndex::Lz4`]'s layout.
 ///
-/// **Opaque**: `pgdt_lz4_seek`, whose index this wraps, is a crate to be
-/// split off this workspace (`docs/design/decisions.md`, "D127"), so its
-/// types are not part of this crate's API. What an embedder reads is the
+/// **Opaque**: `pgdt_lz4_seek`, whose index this wraps, is a leaf crate
+/// kept extractable (`docs/design/roadmap.md`, "A leaf crate stays
+/// extractable"), so its types are not part of this crate's API. What an embedder reads is the
 /// file's shape, through the methods below; what it persists is the
 /// checkpoints whole, under the `serde` feature.
 ///
-/// **Only offsets, CRCs, what each checkpoint's frame states and the
-/// largest frame's descriptor are held**, the last what a unit decode is
-/// charged (`docs/design/decisions.md`, "D285").
+/// **No window is held**: each checkpoint's offsets, CRC, window length and
+/// what its frame states, the spacing, frame count and end, and the largest
+/// frame's descriptor, the last what a unit decode is charged (`docs/design/decisions.md`, "D285").
 /// A unit decode inside a frame of linked blocks needs the plaintext before
 /// its checkpoint, which is read through the [`WindowProvider`] riding
 /// beside the checkpoints as that decode begins, so the index stays the size

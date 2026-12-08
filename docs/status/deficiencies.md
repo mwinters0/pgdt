@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD224 -->
+rather than being deleted. <!-- deficiency-watermark: KD232 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -164,7 +164,7 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-io/src/source/compressed/blocks.rs`.
 
 - **KD26** — no charge bills a compressed source's index — an `.xz` seek
-  table, a gzip or lz4 index — the only
+  table, a gzip, lz4 or zstd index — the only
   unbilled term in the account that grows with the file rather than the count —
   3.33 MiB on koji's download against 4.11 KiB on the fixtures the bound was
   read off. **(c) unowned**; promoted by a source whose index is not small
@@ -456,17 +456,17 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by such a file met, or a decode's events checked
   against its bound. Detail: `crates/pgdt-gzip-seek/src/chunk.rs`.
 
-- **KD156** — a gzip or lz4 first pass stopped by its spill file refusing a write
+- **KD156** — a gzip, lz4 or zstd first pass stopped by its spill file refusing a write
   answers an index holding the checkpoint whose window it could not keep,
   but where it resumed and has placed none since, so a library caller saving
   or resuming from it is refused there. **(c)
   unowned**; promoted by a caller that saves after a failed read. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
-- **KD157** — an open gzip or lz4 first pass's one partition costs one decode and the
+- **KD157** — an open gzip, lz4 or zstd first pass's one partition costs one decode and the
   skip scratch, where a pass read behind its frontier holds two, so a budget
   between the two is not said to be below one reader's floor. **(c)
-  unowned**; promoted by a reading of a cold `.gz` or `.lz4` query's resident
+  unowned**; promoted by a reading of a cold `.gz`, `.lz4` or `.zst` query's resident
   under a tight `--memory`. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
@@ -789,3 +789,49 @@ than reading as a phase nobody has sliced.
   names (D282). A spelling the set reads otherwise than the dump's own major
   is misread, refused, or read where that major refuses it. **(b) owned by
   P46**. Detail: `crates/pgdt-query/src/options.rs`.
+
+- **KD225** — an lz4 decode's gathered block and decoded plaintext grow by
+  doubling and are kept, so their capacity reaches up to twice the lengths
+  `Descriptor::decoder_bytes`, D285's charge, counts. **(c) unowned**;
+  promoted by a reading of an lz4 unit decode's resident over its charge.
+  Detail: `crates/pgdt-lz4-seek/src/frame.rs`.
+
+- **KD226** — `pgdt_zstd_seek::decoder_bytes` counts three windows and three
+  blocks, where a pass resumed inside a frame holds four windows and a unit
+  decode watching a block five blocks, its gathered buffers growing by
+  doubling. **(c) unowned**; promoted by a reading of a zstd decode's
+  resident over its charge. Detail: `crates/pgdt-zstd-seek/src/frame.rs`.
+
+- **KD227** — a gzip, lz4 or zstd first pass is charged two decodes but builds
+  its next decode behind the frontier before dropping the one it leaves,
+  holding three as a read moves between units. **(c) unowned**; promoted by
+  a reading of a first pass's resident over its charge. Detail:
+  `crates/pgdt-io/src/source/compressed/first_pass/codec_pass.rs`.
+
+- **KD228** — a remote probe sets the validators later reads pin to before it
+  reads behind leading skippable frames, so a probe failing there and then
+  retried answers one version's size beside another's validators. **(c)
+  unowned**; promoted by a retried probe of a remote lz4 or zstd file.
+  Detail: `crates/pgdt-io/src/source/remote.rs`.
+
+- **KD229** — a saved zstd index whose last window's entropy will not load is
+  answered by `open` as an error, not as a cache that does not describe the
+  file. **(c) unowned**; promoted by a damaged zstd cache met in use.
+  Detail: `crates/pgdt-io/src/source/compressed/zstd.rs`.
+
+- **KD230** — after a local first pass hands over, each `complete_reads`
+  starts a kept thread that idles until the pass drops. **(c) unowned**;
+  promoted by a blocking pool short of threads after a first pass's end.
+  Detail: `crates/pgdt-io/src/source/compressed/first_pass.rs`.
+
+- **KD231** — a reader re-admitted at once after giving a line up restores the
+  line while still holding its chunk, two pooled reads alive where D5 relies
+  on one. **(c) unowned**; promoted by a give-up re-admitted at once under a
+  pool that cannot lend a second read. Detail:
+  `crates/pgdt-dump/src/scan/chunked.rs`.
+
+- **KD232** — a zstd frame matching past its declared window but inside
+  libzstd's buffer decodes whole, yet a checkpoint placed after the match is
+  refused at its resume, its repeat offset past the window. **(c) unowned**;
+  promoted by such a frame from a real writer. Detail:
+  `crates/pgdt-zstd-seek/src/dictionary.rs`.

@@ -53,9 +53,10 @@ pub enum ChunkPass {
 /// tuple or a run's opening line (`docs/design/decisions.md`, "D189", "D191").
 ///
 /// [`Scanner`] consumes whole lines, so whatever a chunk leaves
-/// unconsumed is always a **single unterminated line** — never more, since
+/// unconsumed is a **single unterminated line** — never more, since
 /// [`next_event`](Scanner::next_event) stops only where it finds no
-/// newline, but for a unit it holds (below). That is the entirety of what the next chunk needs joined to it,
+/// newline, but for a unit it holds (below), or a stop at a tuple or a
+/// run's opening line, whose rest is read again. That is the entirety of what the next chunk needs joined to it,
 /// so a chunk is scanned in two passes: the carry with the chunk's first
 /// line-terminated prefix appended, then the chunk's remainder **where it
 /// lies** (`docs/design/decisions.md`, "D23"). Per chunk that is one row's
@@ -407,6 +408,12 @@ pub async fn draw_absorbed(
             }
             return Ok(());
         }
+        // Deficiency register: `deficiency: KD231` — `admitted` drops `chunk`
+        // only where a poll waits, and the ledger forgets a line it had give
+        // up, so a re-draw it admits at once leaves `chunk` held while the
+        // reads below restore the line: two pooled reads alive in one reader,
+        // against D5's one. **(c) unowned**; promoted by a give-up re-admitted
+        // at once under a pool that cannot lend a second read.
         let given = carry.give_up();
         while admitted(holder, &charge, chunk, None).await? == Admission::GiveUp {}
         let range = given.range(read_pos);
@@ -1338,8 +1345,9 @@ impl ChunkedScanner {
     ///
     /// **A chunk the job before read already is handed back with no job of
     /// its own** ([`read_here`](Self::read_here)), its failure as it failed.
-    /// One read here, a reader's first, one after a stop or a fetched
-    /// source's, stays a read job then a scan job: the scan is the caller's,
+    /// One read here, a reader's first, one after the leader puts its scanner
+    /// down past what its workers read, or a fetched source's, stays a read
+    /// job then a scan job: the scan is the caller's,
     /// carried into this job in no reader (`docs/design/decisions.md`,
     /// "D280").
     pub async fn read_on<R: ReadsChunks>(
@@ -1527,8 +1535,8 @@ impl ChunkedScanner {
         self.pass = Some(ChunkPass::Carry);
         // What its draw, where its loop draws, drew a run's line rows for.
         self.scanner.rows_drawn(self.carry.writes_rows());
-        // Begun before the carry pass absorbs the chunk's head, the scan's
-        // first touch of it, on the thread its events are taken on.
+        // Begun before the carry pass absorbs the chunk's head, on the thread
+        // its events are taken on.
         #[cfg(feature = "introspect")]
         {
             self.scanning =

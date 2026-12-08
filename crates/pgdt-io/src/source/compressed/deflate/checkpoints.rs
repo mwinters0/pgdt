@@ -14,13 +14,14 @@ use super::super::WindowProvider;
 /// begin, the span from one to the next a unit — and where each checkpoint's
 /// window is read from: [`CompressionIndex::Gzip`]'s layout.
 ///
-/// **Opaque**: `pgdt_gzip_seek`, whose index this wraps, is a crate to be split off
-/// this workspace (`docs/design/decisions.md`, "D127"), so its types are not
+/// **Opaque**: `pgdt_gzip_seek`, whose index this wraps, is a leaf crate kept
+/// extractable (`docs/design/decisions.md`, "D127"), so its types are not
 /// part of this crate's API. What an embedder reads is the file's shape,
 /// through the methods below; what it persists is the checkpoints whole,
 /// under the `serde` feature.
 ///
-/// **Only offsets, bit positions, CRCs and each checkpoint's kind are held.** A unit decode inside a
+/// **No window is held**: each checkpoint's offsets, bit, kind, window length
+/// and CRC, and the spacing, member count and end. A unit decode inside a
 /// member needs the plaintext before its checkpoint, which is read through the
 /// [`WindowProvider`] riding beside the checkpoints as that decode begins, so
 /// the index stays the size of its offsets. The provider is neither persisted

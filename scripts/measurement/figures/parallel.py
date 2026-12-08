@@ -921,8 +921,9 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "**The `INSERT` legs are `pgdt parse` over another plaintext**, "
         f"{formatting._fmt_bytes(insert)} holding one table as a run of `INSERT` statements — "
         "`scan-throughput-warm`'s `INSERT` row at a stated count. Above one worker the leader "
-        "reads the run in pieces, each guessed from the first line at or past its cut that "
-        "opens a statement or a tuple and settled in file order, a refuted one read again "
+        "reads the run a window at a time, its first piece entered where the last ended and "
+        "each later one guessed from the first line at or past its cut that opens a "
+        "statement or a tuple, settled in file order, a refuted one read again "
         '(`docs/design/decisions.md`, "D199"); at one it reads the run whole, and a parse '
         'stating no `--jobs` over a plain file probes its width (`docs/design/decisions.md`, '
         '"D201"). Its '

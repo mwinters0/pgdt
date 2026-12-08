@@ -22,8 +22,9 @@
 //! thread leaves once the jobs already queued are run, rather than holding
 //! the shutdown up.
 //!
-//! **A kept thread's heap is fresh**, so under mimalloc's per-thread heaps a
-//! reader's first objects sit at page starts, crowding a few L1 sets. It cost
+//! **A kept thread's heap is fresh where the pool starts a thread for it**,
+//! not where it hands over one idle, so under mimalloc's per-thread heaps a
+//! reader's first objects can sit at page starts, crowding a few L1 sets. It cost
 //! the strict `INSERT` re-read no cycles; a reader bound by L1 is where it
 //! would show, read off an IBS recording of its misses.
 

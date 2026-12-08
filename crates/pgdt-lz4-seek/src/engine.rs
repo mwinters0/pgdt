@@ -8,8 +8,8 @@
 //! the caller sees each place a checkpoint could go with the window before it
 //! intact. Bytes a piece needs that a call does not supply are gathered
 //! across calls; a block whose stored bytes arrive whole is decoded from the
-//! caller's input, and one whose plaintext fits the caller's room into it, so
-//! the common read copies nothing twice.
+//! caller's input, and into the caller's room where its frame's largest
+//! block fits there, so the common read copies nothing twice.
 //!
 //! **Every check the writer left is compared as it is read**: a block's
 //! checksum before the block is decoded, a frame's content checksum and
@@ -150,7 +150,7 @@ impl Engine {
     }
 
     /// Whether the decode stands where one could begin — between frames, or
-    /// at a block header — holding nothing, at [`Engine::offset`].
+    /// at a block header — or at an end mark, holding nothing, at [`Engine::offset`].
     pub(crate) fn is_resting(&self) -> bool {
         self.gathered.is_empty()
             && matches!(
@@ -180,7 +180,8 @@ impl Engine {
     }
 
     /// The plaintext a block decoded next may reach into: the frame's last
-    /// 64 KiB where its blocks are linked, none otherwise.
+    /// 64 KiB where its blocks are linked, none otherwise; between frames,
+    /// the last frame's until the next header clears it.
     pub(crate) fn window(&self) -> &[u8] {
         &self.history
     }

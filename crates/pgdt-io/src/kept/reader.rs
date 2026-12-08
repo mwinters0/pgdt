@@ -21,9 +21,11 @@ use crate::source::{BlockingRead, ByteRangeSource};
 /// (`docs/design/decisions.md`, "D280").
 ///
 /// **A reader dropped mid-job returns its draw when that job ends**, its
-/// holder being on the kept thread: one chunk's scan later at most. A
-/// cancel is read before each chunk's draw in a job, so an interrupted pass
-/// banks what it did.
+/// holder being on the kept thread: in the serial loop one chunk's scan later
+/// at most, a cancel being read there before each chunk's draw in a job, so
+/// an interrupted pass banks what it did; a piece of the interior split or of
+/// a run scans on to its limit while each draw is met, a cancel read once a
+/// window.
 pub struct ReaderThread<'a> {
     source: &'a dyn ByteRangeSource,
     read: Option<Arc<dyn BlockingRead>>,

@@ -6,7 +6,7 @@
 //! A checkpoint is placed at the file's start and at **the first place a
 //! decode can begin at or after each multiple of the spacing** in plaintext:
 //! a data block's header, or a frame's start — where the skippable frames
-//! before it begin, so a unit never ends holding one — so the same file and
+//! before it begin, so no unit but the last ends holding one — so the same file and
 //! spacing give the same index however the caller cuts its buffers, and
 //! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
 //! "D284"). Frames shorter than the spacing coalesce into one unit, as BGZF
@@ -216,8 +216,8 @@ impl Forward {
         self.checkpoints.last_mut().expect("a checkpoint").crc = Some(crc);
     }
 
-    /// The input has ended: the complete index, its end where the last frame
-    /// did.
+    /// The input has ended: the complete index, its end the input's, after
+    /// any skippable frames the last frame is followed by.
     ///
     /// # Errors
     ///

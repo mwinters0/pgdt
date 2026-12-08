@@ -175,7 +175,7 @@ formats until we reach v1.0.**
         - [x] xz (seekable)
         - [x] gzip (seekable once a first pass has indexed it) / bgzip (seekable)
         - [ ] zstd (non-seekable and seekable)
-        - [ ] lz4
+        - [x] lz4
     - File locations
         - [x] local
         - [x] http / https ranged requests (unauthenticated)

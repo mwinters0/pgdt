@@ -12,7 +12,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     /// The bytes at `offset`, where a frame must begin, are no lz4 frame's
     /// magic: at offset zero the file is not lz4, past it the file carries
-    /// something after its last frame.
+    /// something after its last frame or its leading skippable frames.
     NotLz4 {
         /// Compressed offset.
         offset: u64,

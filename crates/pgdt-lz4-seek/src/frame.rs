@@ -11,9 +11,9 @@
 //! frame's magic. A **skippable** frame is a magic, a length and that many
 //! bytes nobody decodes.
 //!
-//! **What a decode across a block boundary needs** is the descriptor and, in a
-//! frame whose blocks are linked, the 64 KiB of plaintext before it: the
-//! format has no entropy state.
+//! **What a decode across a block boundary needs** is the descriptor, where
+//! its frame's plaintext began, and, in a frame whose blocks are linked, the
+//! 64 KiB of plaintext before it: the format has no entropy state.
 
 use std::ops::RangeInclusive;
 
@@ -79,7 +79,8 @@ impl Magic {
 }
 
 /// What a frame's header says about its blocks: everything a decode resumed
-/// inside the frame needs besides the window.
+/// inside the frame needs besides the window and where the frame's plaintext
+/// began.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Descriptor {
     /// A legacy frame: no header, end mark or checksum, and blocks of
@@ -198,6 +199,14 @@ impl Descriptor {
     /// What one decode holds while it reads a frame of this descriptor: a
     /// block's stored bytes gathered across calls, its plaintext awaiting
     /// room, and the window.
+    ///
+    /// Deficiency register: `deficiency: KD225` — the sum is of lengths, and
+    /// the two buffers grow: the gathered block by `extend_from_slice` a call's
+    /// piece at a time, the plaintext by `resize` to each block's room, both
+    /// kept for the decode's life, so either's capacity reaches up to twice
+    /// its term (a checksummed 4 MiB block gathered in 64 KiB pieces holds
+    /// 8 MiB). **(c) unowned**; promoted by a reading of an lz4 unit decode's
+    /// resident over its charge.
     pub fn decoder_bytes(&self) -> u64 {
         u64::from(self.stored_max()) + 4 + u64::from(self.block_max) + WINDOW_SIZE as u64
     }

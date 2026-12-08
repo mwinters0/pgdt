@@ -367,7 +367,7 @@ pub enum Recognized {
 /// it has. Every argument and every answer is the same whichever it dispatches
 /// to, both acting on one verdict over the probe's first bytes.
 ///
-/// **`spill` is the directory a gzip or lz4 file's first pass writes the
+/// **`spill` is the directory a gzip, lz4 or zstd file's first pass writes the
 /// windows it places to**, in a file of its own with no name, made at the first window
 /// holding any bytes and refused naming `spill` where it cannot be: the caller's to choose,
 /// since this crate names no cache — `pgdt_dump`'s open names the enabled
@@ -382,8 +382,8 @@ pub async fn open(origin: &Origin, known: KnownCompression, spill: &Path) -> Res
 }
 
 /// Open `origin` as a [`ByteRangeSource`], choosing among
-/// [`LocalFileSource`], [`CompressedFileSource`] and a gzip or lz4 file's
-/// first pass by **content**, not by
+/// [`LocalFileSource`], [`CompressedFileSource`] and a gzip, lz4 or zstd
+/// file's first pass by **content**, not by
 /// name (`docs/design/decisions.md`, "D14"): the first bytes are checked
 /// against each format's magic, whatever the file is called. A file that
 /// really is `.xz`-compressed is recognised however it is named or

@@ -61,6 +61,13 @@ fn zstd_error(cause: pgdt_zstd_seek::Error) -> Error {
 /// Whether `error` is `pgdt_zstd_seek`, or this adapter on its behalf,
 /// refusing an index handed in as not describing the file
 /// ([`super::index_refused`]).
+///
+/// Deficiency register: `deficiency: KD229` — `Forward::resume` also refuses
+/// a saved window whose entropy will not load, as `Error::RepeatOffset`,
+/// `Error::Table` or `Error::Zstd` (a block checkpoint's window with its
+/// first repeat offset zeroed), which this does not match, so `open` answers
+/// that damaged cache with the error rather than `Recognized::Mismatch`.
+/// **(c) unowned**; promoted by a damaged zstd cache met in use.
 pub(super) fn refuses_index(error: &Error) -> bool {
     matches!(error.codec_cause(), Some(pgdt_zstd_seek::Error::InvalidIndex { .. }))
 }

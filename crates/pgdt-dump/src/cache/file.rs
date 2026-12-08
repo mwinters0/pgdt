@@ -34,8 +34,8 @@ const WRITE_BESIDE: &str = "write the cache's new copy at";
 const REPLACE_CACHE: &str = "rename the cache's new copy over the cache at";
 
 /// The bytes every cache file opens with, ahead of [`CACHE_FORMAT_VERSION`] as
-/// a little-endian `u32`, then the encoded [`CacheFile`] and, for a gzip
-/// or lz4 source, its window section ([`windows`]). **Both are read
+/// a little-endian `u32`, then the encoded [`CacheFile`] and, for a gzip,
+/// lz4 or zstd source, its window section ([`windows`]). **Both are read
 /// before the rest is decoded, and neither is ever reshaped**, so any build
 /// tells a file that is not a pgdt cache ([`Unusable::NotACache`]) from another
 /// build's ([`Unusable::UnsupportedVersion`]) — the difference between a file
@@ -70,8 +70,9 @@ pub struct CacheFile {
     ///
     /// Saved from
     /// [`ByteRangeSource::compression_index`](pgdt_io::ByteRangeSource::compression_index),
-    /// which a compressed source answers from the index it already built
-    /// while opening, so persisting a cache never rebuilds it; read back
+    /// which a compressed source answers from the index it has built — at
+    /// open, or a first pass's as far as it has read — so persisting a cache
+    /// never rebuilds it; read back
     /// before any source exists ([`CacheMode::open`](super::CacheMode::open)),
     /// which spares every later command that build.
     pub compression: Option<CompressionIndex>,

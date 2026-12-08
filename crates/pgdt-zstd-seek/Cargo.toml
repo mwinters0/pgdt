@@ -19,7 +19,7 @@ crc32fast = "1.5.1"
 # DataFusion already links, so this crate adds no engine to a release. Pinned
 # exactly, so a build is the engine a resume was proven against
 # (`docs/design/runtime-invariants.md`, "RT31"). No default features: nothing
-# here builds a dictionary or reads a legacy frame.
+# here trains a dictionary or reads a legacy frame.
 zstd-safe = { version = "=8.0.0", default-features = false }
 
 [dev-dependencies]

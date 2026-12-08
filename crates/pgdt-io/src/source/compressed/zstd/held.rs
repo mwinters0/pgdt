@@ -2,7 +2,8 @@
 //! held in memory, its windows held beside it: what a test reads a zstd file
 //! through, in this crate and above it under `test-support`, at a spacing it
 //! states where a first pass opened above this crate places checkpoints at
-//! the shipped one alone.
+//! the shipped one or twelve of its first frame's windows, the larger
+//! (`docs/design/decisions.md`, "D286").
 
 use std::num::NonZeroU64;
 use std::sync::Arc;

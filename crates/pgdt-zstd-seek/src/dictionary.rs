@@ -45,6 +45,12 @@ pub(crate) fn build(entropy: &Entropy, history: &[u8], window: u64) -> Result<Ve
     table(&mut out, &entropy.match_lengths, MATCH_LENGTHS, "match-lengths")?;
     table(&mut out, &entropy.literal_lengths, LITERAL_LENGTHS, "literal-lengths")?;
     let mut reach = 0;
+    // Deficiency register: `deficiency: KD232` — libzstd bounds a match by its
+    // buffer and dictionary, not by the frame's declared window (a frame
+    // declaring 1 KiB with a match 2000 back decodes whole), and the walker
+    // records the offset it leaves, so a checkpoint after such a match is
+    // placed and its resume refused here. **(c) unowned**; promoted by such a
+    // frame from a real writer.
     for offset in entropy.repeat_offsets {
         if offset == 0 || u64::from(offset) > window {
             return Err(Error::RepeatOffset { offset });

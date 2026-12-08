@@ -58,8 +58,9 @@ const PIECE: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();
 ///
 /// **What the frontier hands out is checked as the writer's checks are
 /// read**: libzstd compares a frame's content checksum and stated size at
-/// its end, where the frame carries them, and each block decodes to the
-/// plaintext its walk read; each unit's CRC-32 is recorded from the
+/// its end, where the frame carries them — of a frame a resumed pass began
+/// inside, `pgdt_zstd_seek` its stated size alone — and each block decodes
+/// to the plaintext its walk read; each unit's CRC-32 is recorded from the
 /// plaintext this pass decodes. A frame
 /// carrying no check — every one `pg_dump` writes — has its first pass
 /// trusted. **A read behind the frontier inside a closed unit is compared

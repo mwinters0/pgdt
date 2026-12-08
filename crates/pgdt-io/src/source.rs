@@ -120,8 +120,8 @@ pub trait ByteRangeSource: Send + Sync {
     ///
     /// **The default declines**, right for a source whose bytes arrive on the
     /// runtime, a fetched one: its reader keeps reading there and handing the
-    /// bytes over. A local gzip file's first pass gives one from its first
-    /// read, its frontier's job run on the calling thread, so a loop reading to
+    /// bytes over. A local file's first pass, whatever its codec, gives one
+    /// from its first read, its frontier's job run on the calling thread, so a loop reading to
     /// an open end reads by [`BlockingRead::read_at_most`].
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         None

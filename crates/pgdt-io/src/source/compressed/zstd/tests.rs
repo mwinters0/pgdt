@@ -273,8 +273,8 @@ async fn recognition_reads_zstd_through_its_first_pass_behind_skippable_frames()
         );
     }
 
-    // A header naming dictionary 0x1234: a two-byte ID, no window descriptor
-    // past the single-segment flag's absence, then a block nobody reads.
+    // A header naming dictionary 0x1234: the single-segment flag clear, so a
+    // window descriptor, then a two-byte ID, then a block nobody reads.
     let mut named = skippable(2, 4);
     let at = named.len() as u64;
     named.extend(pgdt_zstd_seek::FRAME_MAGIC.to_le_bytes());

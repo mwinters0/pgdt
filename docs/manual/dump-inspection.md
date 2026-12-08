@@ -153,9 +153,9 @@ level, `pg_dump | gzip`, gzip files concatenated, and what `bgzip` writes —
 though the first command to read one pays for something an `.xz` file does
 not need (below, "gzip files: the first pass builds the index").
 
-**Other compression is not read yet.** `.zst` and `.lz4` — including what
-`pg_dump -Fp --compress=zstd` or `lz4` writes — still have to be decompressed
-before pgdt sees them.
+**zstd and lz4 are read as gzip is** — including what
+`pg_dump -Fp --compress=zstd` or `lz4` writes — the first command to read one
+paying for the same first pass.
 
 **One `.xz` file in three is slow to seek into, and pgdt says so when it is.**
 An `.xz` file made of a single compressed block has nothing to seek by, so

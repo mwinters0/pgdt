@@ -20,9 +20,10 @@
 //! and hold no borrow across calls, so a caller decodes on whatever thread
 //! and over whatever transport it has.
 //!
-//! **Every byte handed out is checked.** The forward pass compares every
-//! check the writer left — a header's, each block's and each frame's content
-//! checksum, and a stated content size — and records each unit's own CRC-32
+//! **Every check there is, is compared.** The forward pass compares every
+//! check the writer left — a header's, each block's, and each frame's content
+//! checksum and stated content size where it read the frame from its header
+//! — and records each unit's own CRC-32
 //! as it goes; a unit decode compares the CRC-32 its index recorded, and the
 //! writer's checks it reads whole, before it reports itself finished; and a
 //! unit that ends anywhere but where its index says is refused. A frame
@@ -66,8 +67,9 @@
 //! # }
 //! ```
 //!
-//! Every byte of plaintext is `lz4_flex`'s block decoder's; the framing, the
-//! checks and the index are this crate's.
+//! Every compressed block's plaintext is `lz4_flex`'s block decoder's, a
+//! stored block's copied as it lies; the framing, the checks and the index
+//! are this crate's.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 

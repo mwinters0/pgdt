@@ -684,7 +684,8 @@ struct PassRead<P: CodecPass> {
     shared: Arc<Shared<P>>,
     file: Arc<DumpFile>,
     /// The runtime the tasks ahead of the frontier run on: the one the read
-    /// was asked for on, none where it was asked outside one.
+    /// was asked for on, or where it was asked outside one, whichever an
+    /// earlier read lifted a gzip pass's tasks on, if any did.
     runtime: Option<tokio::runtime::Handle>,
 }
 
@@ -765,7 +766,8 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// **A local file's from the first read**, the frontier's job on the
     /// calling thread until the pass reaches the end and the indexed source's
     /// read from then on, its open-end read beside the exact one; tasks ahead
-    /// run on the runtime this is asked on, none where it is asked outside one.
+    /// run on the runtime this is asked on, or asked outside one, on whichever
+    /// an earlier read lifted them on, if any did.
     /// **A fetched file declines**, before the end and after it, as the
     /// fetched source does (`docs/design/decisions.md`, "D126", "D280").
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
@@ -907,7 +909,7 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// read behind its frontier, as a cold query's replay reads it, holds two
     /// decodes and the scratch ([`Sizing::pass_bytes`]), so a budget between
     /// the two is not told it is below one reader's floor. **(c) unowned**;
-    /// promoted by a reading of a cold `.gz` or `.lz4` query's resident under
+    /// promoted by a reading of a cold `.gz`, `.lz4` or `.zst` query's resident under
     /// a tight `--memory`.
     fn partitions(&self, range: Range<u64>) -> Partitioning {
         match self.done.get() {
@@ -962,6 +964,13 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
 
     /// Leave the decode behind the frontier, comparing the check of a closed
     /// unit it sits inside, and then the indexed source's, once there is one.
+    ///
+    /// Deficiency register: `deficiency: KD230` — over a local file it sends
+    /// the leaving to the kept thread whether or not the pass has handed over,
+    /// and `hand_over` retired that thread, so each call after the end starts
+    /// another, idle in the blocking pool until the pass drops. **(c)
+    /// unowned**; promoted by a blocking pool short of threads after a first
+    /// pass's end.
     /// Nothing else: a pass stopped short of the end has not reached the
     /// checks its writer left there, and reaching them would mean decoding the
     /// rest of the file.

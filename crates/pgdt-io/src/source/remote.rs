@@ -1,7 +1,8 @@
 //! The remote source, over `object_store`'s HTTP backend; what an
 //! [`Origin`] needs to name one; and opening a remote origin — recognising
 //! its compression, the seek-table walk an uncached `.xz` pays, announced
-//! before it starts, and the first pass an uncached gzip file is read by.
+//! before it starts, and the first pass an uncached gzip, lz4 or zstd file is
+//! read by.
 //! Everything here is behind the `http` feature.
 
 use std::future::Future;
@@ -175,6 +176,14 @@ impl RemoteObject {
         );
         // Kept before the body is drained, so a probe that fails to read its
         // own bytes leaves no validators for a later request to pin against.
+        //
+        // Deficiency register: `deficiency: KD228` — set before the reads
+        // behind leading skippable frames, which pin to it, so a probe failing
+        // there leaves it set, and a retried probe, setting nothing, answers
+        // its own size and time beside the failed one's validators: across a
+        // rewrite between the two, the run's identity names two versions and
+        // its pinned reads are refused. **(c) unowned**; promoted by a retried
+        // probe of a remote lz4 or zstd file.
         let meta = got.meta.clone();
         let leading = got.bytes().await.map_err(|e| remote_failure(&self.url, &e))?;
         let _ = self.meta.set(meta);
@@ -442,9 +451,9 @@ impl ByteRangeSource for RemoteSource {
 /// **A remote compressed file is decoded as a local one is**, unit by unit,
 /// but through [`FetchedCompressedSource`] over the plain source rather than
 /// through [`CompressedFileSource`](crate::CompressedFileSource), which pulls
-/// from a file (`docs/design/decisions.md`, "D14" and "D18") — a gzip file
-/// whose index is not complete through its first pass instead, a BGZF one
-/// included: a walk of its members would download the object once before the
+/// from a file (`docs/design/decisions.md`, "D14" and "D18") — a gzip, lz4
+/// or zstd file whose index is not complete through its first pass instead,
+/// a BGZF one included: a walk of its members would download the object once before the
 /// scan downloads it again, for parallelism a fetched source does not
 /// recommend, and the pass builds the walk's index as it reads (D116). Where
 /// the cache holds a complete index there is no build at all; where it does

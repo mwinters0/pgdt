@@ -59,7 +59,8 @@ const PIECE: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();
 ///
 /// **What the frontier hands out is checked as the writer's checks are
 /// read**: a block's checksum before the block, a frame's content checksum
-/// and stated size at its end mark, where the frame carries them; each
+/// and stated size at its end mark, where the frame carries them, but the
+/// content checksum of a frame a resumed pass began inside; each
 /// unit's CRC-32 is recorded from the plaintext this pass decodes. A frame
 /// carrying no check — every one `pg_dump` writes — has its first pass
 /// trusted. **A read behind the frontier inside a closed unit is compared

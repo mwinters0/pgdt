@@ -286,9 +286,9 @@ impl<'a> RunPieceEvents<'a> {
 }
 
 /// **Read back `held`, the bytes an exact entry holds**, into `carry`, whose
-/// unit they are, once `drawing`, where its loop draws, has drawn for them as
-/// the first absorb will — the unit past its chunk with its row, beside its
-/// line's rows ([`absorbing_charge`]) — a chunk at a time, as a unit given up
+/// unit they are, once `drawing`, where its loop draws, has drawn for them
+/// alone by the first absorb's formula — the unit past its chunk with its
+/// row, beside its line's rows ([`absorbing_charge`]) — a chunk at a time, as a unit given up
 /// is read back ([`ChunkCarry::restore`]). **They are within the bound**: the
 /// piece before held them as its carry's unit, or in one chunk
 /// (`docs/design/decisions.md`, "D164").

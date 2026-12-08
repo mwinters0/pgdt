@@ -66,7 +66,7 @@ are `docs/process.md`, "The decision register".
 - **D127** `pgdt-gzip-seek` is a leaf crate of this workspace: a gzip index of our own over a bought inflater
 - **D128** A gzip index is one checkpoint list, the first full pass's by-product, each unit checked by its own CRC-32
 - **D283** A zstd checkpoint resumes through stock libzstd as a dictionary, a repeated RLE table restated
-- **D284** An lz4 index is D128's checkpoint list over frames and blocks, every byte `lz4_flex`'s block decoder's
+- **D284** An lz4 index is D128's checkpoint list over frames and blocks, every compressed block `lz4_flex`'s
 - **D285** An lz4 unit decode is charged the file's largest frame, its first pass the legacy frame's bound
 - **D286** A zstd index is D128's checkpoint list over frames and block boundaries, its state walked beside libzstd
 - **D287** A zstd decode is charged three declared windows, a first pass its first frame's at open, a unit decode the widest

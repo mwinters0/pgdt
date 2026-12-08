@@ -2,8 +2,9 @@
 //! tables in the mode the test names, recording at every block boundary what
 //! the frame carries across it.
 //!
-//! libzstd's own encoder repeats only a table it described, never an RLE or a
-//! predefined one, and leaves the state at each boundary unsaid; a frame
+//! libzstd's own encoder repeats an RLE table only in the sub-blocks
+//! `ZSTD_c_targetCBlockSize` splits a block into, and leaves the state at
+//! each boundary unsaid; a frame
 //! written here takes every mode the format allows where the test asks, and
 //! its state at each boundary is known by construction. libzstd's whole-frame
 //! decode of it is the plaintext a resume is held to.

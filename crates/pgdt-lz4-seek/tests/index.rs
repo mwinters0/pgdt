@@ -62,8 +62,8 @@ fn a_pass_builds_one_index_however_it_is_fed() {
 }
 
 /// A linked block's checkpoint carries its frame's last 64 KiB, and the
-/// window is what its decode reads: the same unit handed a window of zeros
-/// fails its CRC-32 or its decode.
+/// window is what its decode reads: some unit handed a window of zeros fails
+/// its CRC-32 or its decode.
 #[test]
 fn a_linked_block_needs_its_window() {
     let plaintext = text(600_000, 3);

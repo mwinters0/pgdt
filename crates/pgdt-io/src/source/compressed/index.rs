@@ -187,8 +187,8 @@ pub(crate) enum Format {
 impl Format {
     /// The format whose magic `leading` opens with — recognition by
     /// **content**, never by name (`docs/design/decisions.md`, "D14") — or,
-    /// where `leading` opens with a skippable frame, the one whose magic
-    /// `behind` opens with, `behind` being the bytes after a file's leading
+    /// where `leading` opens with a skippable frame, lz4 or zstd where
+    /// `behind` opens with its magic, `behind` being the bytes after a file's leading
     /// skippable frames ([`Skippable`]); `None` for a file with no
     /// compression layer this build reads.
     pub(crate) fn recognize(leading: &[u8], behind: &[u8]) -> Option<Self> {

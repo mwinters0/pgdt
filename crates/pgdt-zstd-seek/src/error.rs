@@ -12,13 +12,13 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[non_exhaustive]
 pub enum Error {
     /// A frame's window cannot be what a frame header declares: zero, or past
-    /// the format's largest.
+    /// the largest libzstd decodes.
     Window {
         /// The size asked for.
         size: u64,
     },
     /// A repeat offset a resume was given is zero or reaches past the frame's
-    /// window, which no frame's decode can leave.
+    /// window, which no conforming frame's decode leaves.
     RepeatOffset {
         /// The offending offset.
         offset: u32,
@@ -33,9 +33,10 @@ pub enum Error {
     /// block type, a section running past its block, a table description
     /// that is not one — or libzstd refuses to decode it.
     Block {
-        /// Compressed offset of the block's header: in the file for a pass or
-        /// a unit decode, counted from the checkpoint for a [`Resume`] fed
-        /// directly.
+        /// Compressed offset of the block's header, or of the frame's end
+        /// where libzstd refuses its checksum or reads the frame as going on:
+        /// in the file for a pass or a unit decode, counted from the
+        /// checkpoint for a [`Resume`] fed directly.
         ///
         /// [`Resume`]: crate::Resume
         offset: u64,
@@ -56,8 +57,9 @@ pub enum Error {
         /// Compressed offset.
         offset: u64,
     },
-    /// The frame header at `offset` cannot be read: a reserved bit set, or a
-    /// window past the largest libzstd decodes.
+    /// The frame header at `offset` cannot be read: no frame's magic, cut
+    /// short, a reserved bit set, a window past the largest libzstd decodes,
+    /// or libzstd refusing it or reading it as longer.
     Header {
         /// Compressed offset of the frame.
         offset: u64,
@@ -110,8 +112,8 @@ pub enum Error {
         /// What is wrong.
         reason: &'static str,
     },
-    /// A checkpoint's window is not the length its checkpoint states, or not
-    /// what one carries.
+    /// A checkpoint's window is not the length its checkpoint states; one of
+    /// that length that is not what it carries is [`Error::InvalidIndex`].
     WindowLength {
         /// The checkpoint's length.
         expected: usize,

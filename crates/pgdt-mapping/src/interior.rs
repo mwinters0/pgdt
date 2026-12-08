@@ -355,8 +355,8 @@ fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Op
 
 /// **Run `leading`, a leader's windows, granting the wait**
 /// (`docs/design/decisions.md`, "D5"): the one place it is granted. Each
-/// worker holds exactly one read at a time, so a worker blocked for a slot is
-/// always waiting on a sibling that will finish. **It is restored on the way
+/// worker holds exactly one read at a time (but `KD231`), so a worker
+/// blocked for a slot is always waiting on a sibling that will finish. **It is restored on the way
 /// out**: a leader runs inside a top-level loop and must leave the source as
 /// it found it, and each top-level loop announces `NeverWait` afresh, which
 /// covers a region dropped mid-await.
@@ -581,7 +581,8 @@ async fn run_region(
 /// read clipped to the next boundary (`docs/design/decisions.md`, "D8").
 ///
 /// **Each read begins where the last ended**, so a piece reads each of its
-/// bytes once: what a read leaves unconsumed — the start of a line it does
+/// bytes once but where a draw waits, parks or gives up, reading again what
+/// it dropped (`pgdt_dump`'s `draw_absorbed`): what a read leaves unconsumed — the start of a line it does
 /// not end — is carried into the next ([`scan_read`]), a line longer than a
 /// read growing there read by read up to the bound the serial loop holds it
 /// to, measured as it does ([`ChunkCarry::passes_bound`]), and each read
@@ -590,7 +591,7 @@ async fn run_region(
 /// stated footprint carries a chunk buffer beside whatever the source
 /// retains (`ByteRangeSource::partitions`). Handing back several
 /// [`PieceScan`]s keeps [`merge`]'s fold the only fold. **Exactly one read is
-/// alive at a time**, which is what makes [`WaitPolicy::MayWait`] safe here
+/// alive at a time** (but `KD231`), which is what makes [`WaitPolicy::MayWait`] safe here
 /// (`docs/design/decisions.md`, "D5").
 async fn scan_partition(
     ctx: &ReadContext<'_>,

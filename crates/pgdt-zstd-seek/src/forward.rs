@@ -11,8 +11,9 @@
 //! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
 //! "D286"). Frames shorter than the spacing coalesce into one unit.
 //!
-//! A resume is refused only where the state at its boundary holds a table as
-//! RLE and the first block after it to carry sequences repeats that table and
+//! A resume is refused only where the state at its boundary holds a repeat
+//! offset past the frame's window, which a frame matching past it leaves
+//! (`KD232`), or holds a table as RLE and the first block after it to carry sequences repeats that table and
 //! outgrows its frame's largest block once restated (`Error::Restated`). So a
 //! boundary whose state holds one is accepted only where the block after it
 //! settles the question: one carrying sequences that fits restated, or its

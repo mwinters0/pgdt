@@ -4,7 +4,7 @@
 //! (`docs/design/decisions.md`, "D128"). A checkpoint is a place a decode can
 //! begin: a plaintext offset, the compressed byte the decode resumes at, and
 //! what it needs there — nothing between frames, and inside one the frame's
-//! descriptor and, where its blocks are linked, the window of plaintext
+//! descriptor, where its plaintext began and, where its blocks are linked, the window of plaintext
 //! before the block, up to 64 KiB. A legacy frame's blocks and an
 //! independent-block frame's need no window. The span from one checkpoint to
 //! the next is a **unit**, the thing a caller decodes independently.
@@ -119,7 +119,8 @@ impl Index {
     ///
     /// [`Error::InvalidIndex`] where the parts break an invariant every index
     /// this crate builds holds: no checkpoint between frames at the file's
-    /// start, offsets running backward, a descriptor no header states, a
+    /// start, offsets not running forward, a descriptor no header states, a
+    /// frame beginning after its checkpoint, a
     /// window other than its frame's last 64 KiB where its blocks are linked
     /// and empty where they are not, a decodable unit with no CRC-32, fewer
     /// frames than its checkpoints show, or an end before the last

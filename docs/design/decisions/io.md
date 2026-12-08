@@ -207,9 +207,9 @@ ceiling in. Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
 ### D5 A wait is a permission the read loop grants
 `NeverWait` is the default and allocates past the budget. Only the interior split grants `MayWait` (`granting_wait`,
 around a `COPY` region and an `INSERT` run), restoring it on exit, and each top-level loop announces `NeverWait`
-(`announce_read_loop`), a dropped region's included: each leader worker holds one read, so a blocked one waits on a
-sibling that finishes. A loop retaining into a batch holds the buffers it would wait on, and the block pool never waits
-whatever the loop said. Rejected: gating on `Parallelism`.
+(`announce_read_loop`), a dropped region's included: each leader worker holds one read (but `KD231`), so a blocked one
+waits on a sibling that finishes. A loop retaining into a batch holds the buffers it would wait on, and the block pool
+never waits whatever the loop said. Rejected: gating on `Parallelism`.
 
 ### D6 `ByteRangeSource` mirrors `object_store` and is dyn-compatible
 `read_range`/`extent`/`modified` mirror `object_store`'s `get_range`/`head`, so a remote source is additive behind a
@@ -221,7 +221,7 @@ an `Unscanned` tail to the bound, which each save re-reads, or open-ended, a cas
 ### D280 A source's synchronous read is optional, one body with its async read; a fetched source declines
 `blocking_read` hands a reader's own blocking thread a read it makes there, exact or to an open end, so a chunk is read
 and scanned on one thread. A source giving one answers its async reads by running that body on a blocking thread, so the
-two cannot drift: the plain file; the local compressed file, decoding on the caller's thread (D14); a local gzip first
+two cannot drift: the plain file; the local compressed file, decoding on the caller's thread (D14); a local first
 pass, its frontier's job on the caller's thread under the pass's lock until it hands over, then the indexed source's
 (D126). Rejected: one on every source, a fetched one holding its reader's thread on the network and racing the run's
 cancellation for no placement gain; a second body beside the async one, two reads free to disagree; a first pass

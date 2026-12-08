@@ -37,15 +37,16 @@ fn magic(bytes: &[u8]) -> Option<pgdt_zstd_seek::Magic> {
 /// block's header, the span from one to the next a unit — and where each
 /// checkpoint's window is read from: [`CompressionIndex::Zstd`]'s layout.
 ///
-/// **Opaque**: `pgdt_zstd_seek`, whose index this wraps, is a crate to be
-/// split off this workspace (`docs/design/decisions.md`, "D127"), so its
-/// types are not part of this crate's API. What an embedder reads is the
+/// **Opaque**: `pgdt_zstd_seek`, whose index this wraps, is a leaf crate
+/// kept extractable (`docs/design/roadmap.md`, "A leaf crate stays
+/// extractable"), so its types are not part of this crate's API. What an embedder reads is the
 /// file's shape, through the methods below; what it persists is the
 /// checkpoints whole, under the `serde` feature.
 ///
-/// **Only offsets, CRCs, what each checkpoint's frame states, the lengths
-/// of what it carries and the largest window any frame declares are held**,
-/// the last what a unit decode is charged (`docs/design/decisions.md`,
+/// **No window is held**: each checkpoint's offsets, CRC, what its frame
+/// states and the lengths of what it carries, the spacing, frame count and
+/// end, and the largest window any frame declares, the last what a unit
+/// decode is charged (`docs/design/decisions.md`,
 /// "D287"). A unit decode at a block boundary needs the entropy and the
 /// plaintext its frame carries there, which are read through the
 /// [`WindowProvider`] riding beside the checkpoints as that decode begins, so
@@ -81,9 +82,9 @@ impl ZstdIndex {
 
     /// Whether the file has seek structure (`docs/design/decisions.md`,
     /// "D19"): no unit wider than twice the spacing a gzip file's checkpoints
-    /// are placed at (D113). A frame declaring a window past a twelfth of it
-    /// spaces its checkpoints wider (D286), and a writer's run of blocks
-    /// holding an RLE table resumes nowhere inside it, so a unit is read
+    /// are placed at (D113). A file whose first frame declares a window past a
+    /// twelfth of it spaces its checkpoints wider (D286), and a writer's run of blocks
+    /// carrying no sequences after an RLE table resumes nowhere inside it, so a unit is read
     /// correctly either way, by decoding from its start.
     pub fn is_seekable(&self) -> bool {
         self.largest_unit() <= CHECKPOINT_SPACING.get().saturating_mul(2)
@@ -206,7 +207,10 @@ impl std::fmt::Debug for ZstdIndex {
 /// The persisted form: the parts `pgdt_zstd_seek::Index::from_parts` takes
 /// back, which validates their structure, so a cache damaged there is refused
 /// as undecodable rather than handed out as an index; a damaged CRC-32 is
-/// refused by its unit's decode, and a damaged window by its resume.
+/// refused by its unit's decode, and a window's damaged entropy by its
+/// resume, its history only by a unit's CRC-32 where a match reaches the
+/// damage, and not by a pass resumed there, which records its CRC-32s from
+/// what it decodes.
 #[cfg(feature = "serde")]
 mod persisted {
     use std::num::NonZeroU64;
