@@ -19,6 +19,11 @@ use crate::source::{BlockingRead, ByteRangeSource};
 /// runtime — is read there, and what a job does with the bytes runs on the
 /// kept thread: the crossing is the one a fetched source keeps
 /// (`docs/design/decisions.md`, "D280").
+///
+/// **A reader dropped mid-job returns its draw when that job ends**, its
+/// holder being on the kept thread: one chunk's scan later at most. A
+/// cancel is read before each chunk's draw in a job, so an interrupted pass
+/// banks what it did.
 pub struct ReaderThread<'a> {
     source: &'a dyn ByteRangeSource,
     read: Option<Arc<dyn BlockingRead>>,

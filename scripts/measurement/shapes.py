@@ -738,7 +738,7 @@ STRICT_FLAG = "--postgres-invalid-values strict"
 #: over that cache would check nothing. Both state `GATHER_STATISTICS`, so the
 #: strict parse finds no block lacking and re-gathers none, and the allowance
 #: every `parallel-scan-throughput` row states, so the default reads its width
-#: under the budget the gate's other figures do.
+#: under the budget the other figures' do.
 BACKFILL_FAMILY = "parse-backfill-"
 
 #: Its legs, in the table's column order: `--jobs 1`, where a `COPY` block's

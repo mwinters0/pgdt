@@ -90,9 +90,8 @@ commits the same way, as the account their pairs must sum to.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
-- **No phase is current**: P47 is complete
-  ([`roadmap-P47-placement-notes.md`](roadmap-P47-placement-notes.md)), and
-  P18 is next in the roadmap table's order, grilled before it is specified.
+- **No phase is current**: P18 is next in the roadmap table's order, grilled
+  before it is specified.
 - **A dump is readable over HTTP**, plain, `.xz` and gzip, with nothing about
   the network's speed priced (`KD35`, `KD36`). What statistics may hold resident is bounded and their
   coverage is not (`KD33`, `KD34`), both owned by P23, whose sketch in
@@ -102,8 +101,8 @@ commits the same way, as the account their pairs must sum to.
   source recommends, a memory limit discovered and filled under the reserve
   and the margin, and a `parse` saying what it delivered rather than what it
   was asked for — is in [`../design/decisions.md`](../design/decisions.md).
-  Sixteen phases remain sketched — P18, P41, P42, P32, P34, P37, P22, P21,
-  P23, P26, P44, P24, P45, P39, P40, P46, in the roadmap table's schedule
+  Seventeen phases remain sketched — P18, P41, P49, P42, P32, P34, P37, P22,
+  P21, P23, P26, P44, P24, P45, P39, P40, P46, in the roadmap table's schedule
   order; a `P<k>` is an identifier, so the numbers say nothing about the order
   they run in. Each gets its own full grilling when it
   becomes current, and every one that carries an inbox must have it drained as

@@ -166,7 +166,7 @@ def is_a_a(raw: dict) -> bool:
 
 def counted(raw: dict) -> dict[str, str]:
     """The separated cells the reading counts: **slower alone, but in an A/A,
-    either way** (`roadmap-P47-placement.md`, "Slices", 4). The gate stops a
+    either way** (`docs/design/measurements.md`, "The apparatus"). A gate stops a
     change on a slower cell alone; an A/A asks whether reps are exchangeable
     inside an interleave, and a direction between two labels on one binary
     means nothing, so either doubts it alike."""

@@ -18,7 +18,10 @@ emitted, a chunk's as its scan ends and a window's as its last piece is
 folded, the window having begun `nanos` before. A `rows` chunk belongs to the
 `rows` window whose span holds its stamp, a `run` chunk to the `run` window's;
 the serial loop's, a back-fill's and a replay's belong to none and are counted
-per reader.
+per reader. An `.xz` input's `rows` chunk names the latest write whose region
+holds its first byte, so about half of them name another piece's decode of a
+block the two share (`docs/design/decisions.md`, "D15"), which no reader
+changes.
 
 Usage:
 

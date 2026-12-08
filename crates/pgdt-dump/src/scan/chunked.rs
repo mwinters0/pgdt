@@ -562,7 +562,8 @@ pub enum Here {
 /// Met, the job absorbs the chunk and scans on, so a reader's job runs on
 /// across each chunk boundary where nothing waits; a draw that would wait,
 /// park or give up ends the job, a pending one reaching the runtime still
-/// registered ("D281").
+/// registered ("D281"). The draw stays in this module: in one of its own it
+/// makes a module cycle.
 pub fn draw_here(
     drawing: Drawing<'_>,
     read_pos: u64,
@@ -731,7 +732,11 @@ impl ChunkCarry {
     /// or the whole of it where it holds no LF — so a unit past the term is
     /// held, measured and drawn for to the LF ending what it holds, as a
     /// carried line is, and within it the bound is out of reach and the draw
-    /// zero (`docs/design/decisions.md`, "D173").
+    /// zero (`docs/design/decisions.md`, "D173"). Not drawn for the read's
+    /// rest at once and joined a line at a time under that, which charges a
+    /// chunk ahead of the holds; nor a kept rest alone run on in its job, a
+    /// special case on whether a read is kept where D281's is whether its
+    /// boundary waits.
     fn unit_join(&self, carried: usize, next: &[u8]) -> usize {
         if carried + next.len() <= self.line.outgrows() {
             return next.len();
@@ -1333,6 +1338,10 @@ impl ChunkedScanner {
     ///
     /// **A chunk the job before read already is handed back with no job of
     /// its own** ([`read_here`](Self::read_here)), its failure as it failed.
+    /// One read here, a reader's first, one after a stop or a fetched
+    /// source's, stays a read job then a scan job: the scan is the caller's,
+    /// carried into this job in no reader (`docs/design/decisions.md`,
+    /// "D280").
     pub async fn read_on<R: ReadsChunks>(
         mut reader: R,
         thread: &ReaderThread<'_>,

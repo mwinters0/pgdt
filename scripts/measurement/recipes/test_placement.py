@@ -36,7 +36,7 @@ ARMS = CONTROL.arms
 
 class PlacementRecipe(unittest.TestCase):
     """A placement reading is read against `parallel-scan-throughput`'s rows
-    and P47's gate, so every mistake below reads a run no row measured."""
+    and a two-build gate's, so every mistake below reads a run no row measured."""
 
     def _recipe(self, cfg: config.Config | None = None, control: placement.ControlArms = CONTROL) -> str:
         return placement.placement_recipe(cfg or config.Config(), COMMIT, control)

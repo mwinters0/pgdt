@@ -189,7 +189,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--placement-recipe",
         action="store_true",
         help="print the sequence reading where each chunk was written and scanned, joined to "
-        "the probe's windows, on every reader P47 reads, the introspection build's — the "
+        "the probe's windows, on every reader, the introspection build's — the "
         "harness owns it but never runs it",
     )
     parser.add_argument(

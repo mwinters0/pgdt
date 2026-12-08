@@ -7,7 +7,10 @@
 //! Only an `introspect` build has the instrument, so only it has this test.
 //! **Its subscriber is the process's**, a chunk's events being emitted on the
 //! blocking pool's threads, which a thread's default never reaches: one test
-//! in its own target, so nothing else in the process hears it.
+//! in its own target, so nothing else in the process hears it. `mise run
+//! check` lints the `introspect` build and does not test it, so this runs by
+//! hand: `cargo nextest run -p pgdt-mapping --features introspect --test
+//! placement`, beside `-p pgdt-core --features introspect placement`.
 
 #![cfg(feature = "introspect")]
 

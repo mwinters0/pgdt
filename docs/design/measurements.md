@@ -1206,7 +1206,7 @@ exchangeable, and chance separates twice as many
 unpublishable: it prices a change and publishes no figure. *Rejected:* the
 change's sitting held to an earlier sitting's range, reps being exchangeable
 neither across sittings nor within one an hour apart, so an unchanged build
-fails about ten of the P47 gate's cells
+fails about ten cells of a full gate held so
 ([`../status/history/2026-12-04.md`](../status/history/2026-12-04.md),
 "Decisions reviewed: the grilling off `47.2`"); a baseline binary kept between
 sittings, which stands for every commit since it was built.
@@ -1225,6 +1225,20 @@ each in a target dir of its own; a cell counted alike that does not separate
 aligned is a layout move. Every run's record in `raw.json` keeps a probed leg's
 windows and settled widths under either build, as it keeps its resident set
 and count.
+
+**A gate holds every cell to the change.** It times every figure timing a
+path the change moves, a figure joining it where none does, and a figure new
+to two builds has an A/A of its own first, the reading that can say its reps
+are not exchangeable and so never its own evidence. A cell separating slower
+stops the change, never a price recorded, and no probed cell is excused by
+its settled width, which would excuse a regression in the probe's own choice.
+A stopped change stays in the tree, each stopped cell attributed and remedied
+by work of its own, and the gate is then sat whole on the remedied tree, never
+the stopped cells alone. An A/A separating a cell in both sittings returns the
+rule to the maintainer. Only the tree's arm is checked as a figure checks its
+own — answer digests, readers, windows, `held_to`, each figure's problems —
+the baseline's records kept for a hand read. `--count-cells` and `--aligned`
+have not yet run on a real sitting.
 
 **One prose recipe never goes**, because the harness genuinely does not own
 it: the generator invocations a reader may want on their own. koji's the
@@ -1295,7 +1309,7 @@ threads and the CPU its pooled buffer was last released on, the CPUs' L3
 domains said once beside them — the reading thread a profile cannot sample
 (`crates/pgdt-core/src/instrument/placement.rs`). `measurement.placement`
 joins the events to the probe's windows, and `measure.py --placement-recipe`
-prints the sequence reading P47's readers over it, `pgdt sql`'s included,
+prints the sequence reading every reader over it, `pgdt sql`'s included,
 which an instrumented build lets write that target to stderr.
 
 **One built instrument times rather than counts**: under
@@ -1398,7 +1412,14 @@ goes into reads and page copies reports the user-space remainder in proportion
 and says nothing about the kernel half — a plain partition's double read did
 not appear in one. Read such a profile against a figure's wall time, never
 instead of it. For the same reason `perf stat` counts no context switch or
-migration here; `/proc/<pid>/task/<tid>/sched` holds both.
+migration here; `/proc/<pid>/task/<tid>/sched` holds both. IBS's
+`--user-regs=sp` reads the kernel's stack pointer under `swfilt`, and a flat
+`perf diff` of two fat-LTO builds compares symbols, not code.
+
+**A cache-miss count is no cost by its size**: two builds at one
+`instructions:u` count have differed by billions of cycles, and two whose
+`L1-dcache-load-misses` were six times apart have read alike. A miss excess is
+attributed by a build removing it and the cycles following.
 
 **What this does not license.** An instrument reading taken outside a
 registered figure's sitting — an ad-hoc probe, a `runs/` artifact — is not a
@@ -3055,8 +3076,10 @@ keeps each rep's probe windows, and each rep read its run at about the rate
 its windows at the settled width read: the three settling at four, the one at
 eight, and the slowest, at two. The reps settling at eight and at two read
 their width-4 windows slower than the other three did, and the one at two its
-width-8 windows too, and its climb did not try 16. Why those windows read
-slower is unattributed; its `ceiling, settled at` cell says each rep's width,
+width-8 windows too, and its climb did not try 16. Past width 2 each held
+line's draw contends for the ledger's lock across pieces
+(`docs/design/decisions.md`, "D173"); what else slows those windows is
+unattributed; its `ceiling, settled at` cell says each rep's width,
 part of what a gate cell over the unstated leg holds. No other sitting's reading is set beside these, reps
 being exchangeable neither across sittings nor within one an hour apart ("The
 apparatus").

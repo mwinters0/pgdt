@@ -1,7 +1,8 @@
 """The placement recipe: where each chunk a reader scans was written and where
 it was scanned (`pgdt::placement`), joined to the probe's windows
 (`measurement.placement`), read by the introspection build over every reader
-P47's readings name. An attribution is no figure, so printed."""
+(`docs/design/threading.md`, "Open questions"). An attribution is no figure,
+so printed."""
 
 from __future__ import annotations
 
@@ -84,8 +85,7 @@ def control_arms(
     two in two, the same first core in each; and one L3's every CPU, SMT
     siblings included, against as many cores without SMT taken from the first
     L3 on into the second. **Each pair differs in the domain count alone**, or
-    in it and SMT together, as the spec states the pairs
-    (`docs/design/roadmap-P47-placement.md`, "What is read first").
+    in it and SMT together.
 
     **A pair whose arms are one set is dropped, saying why**: on a machine
     without SMT one L3's CPUs are its cores, so the second pair's arms
@@ -158,8 +158,7 @@ def placement_recipe(cfg: config.Config, commit: str, control: ControlArms | Non
 
     **What it answers** is where each chunk's write and scan ran, chunk by
     chunk, on every reader: the mapping pass's pieces, its serial loop, an
-    `.xz` file's decode and a query's replay under both runtimes
-    (`docs/design/roadmap-P47-placement.md`, "What is read first"). Each run's
+    `.xz` file's decode and a query's replay under both runtimes. Each run's
     stderr is its log; the join prints, a window a line, how many of its
     chunks were written and scanned in one L3 and how many crossed.
 
@@ -168,6 +167,9 @@ def placement_recipe(cfg: config.Config, commit: str, control: ControlArms | Non
     (reading 1); the domain count, if the two-core pair's arms read alike
     (reading 2, its arms `control`'s, this machine's `control_arms` unless
     named); the kernel's aggregation, if off and on settle alike (reading 3).
+    Reading 3's arms are an hour apart in one sitting, and two arms of one
+    configuration that far apart have read disjoint, so it reads each arm as
+    it ran and never a verdict between them.
     Reading 4's prototype is a throwaway build, read through these same lines,
     which this recipe does not print.
 
@@ -318,7 +320,7 @@ def cmd_placement() -> int:
         "# A placement reading is not a figure: no medians, no apparatus gate, no\n"
         "# marker in measurements.md. Each log is a runs/ artifact, in the\n"
         "# sitting's own directory, read for where each chunk was written and\n"
-        "# scanned (P47). Minutes, so not a detached job.\n"
+        "# scanned. Minutes, so not a detached job.\n"
     )
     print(recipe)
     return 0

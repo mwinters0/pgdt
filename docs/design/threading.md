@@ -87,12 +87,17 @@ shapes that takes:
   thread it keeps. Its scan awaits nowhere mid-chunk.
 - **The preamble scan**, which draws nothing, reads each chunk in the job
   the last ran out in and scans it in a job of its own, its caller's state
-  and what it hands each event to going to the thread with the scan.
+  and what it hands each event to going to the thread with the scan. Its
+  comment recount and `attach_text` read no scanner chunk and stay on the
+  runtime thread.
 - **A local compressed source** decodes on the thread its read runs on, or
   hands out a slice of a retained block another thread decoded, copying only
   a read straddling two; a fetched one decodes on a blocking thread of its
-  own ([`decisions.md`](decisions.md), "D15"). The chunk then goes where its
-  caller's path sends it.
+  own ([`decisions.md`](decisions.md), "D15"). A local gzip first pass's
+  frontier runs on the read's thread, and with tasks run ahead copies their
+  plaintext into the read's buffer, so the buffer is written where it is
+  scanned and the crossing moves into that sequential copy. The chunk then
+  goes where its caller's path sends it.
 - **A query's replay** takes the serial loop's shape under either runtime,
   `pgdt query`'s or `sql`'s ([`decisions.md`](decisions.md), "D52"): its scan
   cut into jobs at each batch it yields, the batch flushed on its thread and
@@ -239,14 +244,22 @@ threads.** It is the hypothesis the open checks below test.
   async reads run on a blocking thread, a gzip first pass's included, which a
   fetched source declines, keeping the async path
   ([`decisions.md`](decisions.md), "D280"). The draw stays between the read
-  and the scan (above). How each other reader takes it is P47's spec's
-  ([`roadmap-P47-placement.md`](roadmap-P47-placement.md), "The fix").
+  and the scan (above). **Every `ChunkedScanner` reader takes it**, the
+  preamble scan's and a back-fill's among them, so the scanner has one read
+  path: a reader left on the runtime keeps a second for the next reader to
+  pick the wrong one of. Rejected beside it: spinning the kept thread before
+  it parks, a timing knob as (b) is. A reader new to it proves one thread
+  twice, by a test pinning its jobs to its kept thread and by a
+  `--placement-recipe` run reading every chunk it takes off a local source
+  written and scanned by one thread, the run being where parks, re-reads and
+  the scheduler act. Beside the scan's own figures, `backfill-reread` times a
+  back-fill's re-read and `held-unit-join` a held unit's join, a draw a line,
+  the two readers no scan figure reaches.
 - **(b) Affinity from topology discovery.** `sched_setaffinity` over the CPUs
   `/sys/devices/system/cpu/cpu*/cache/index3/shared_cpu_list` groups, or
   `hwlocality`'s view of them. An experiment's arm only: placement is
   structural, nothing shipped pinning a thread or leaning on a scheduler
-  setting ([`roadmap.md`](roadmap.md), "P47 — A chunk scanned where it was
-  read"). The threads are the embedder's runtime's: a pinned pool thread
+  setting ([`decisions.md`](decisions.md), "D281"). The threads are the embedder's runtime's: a pinned pool thread
   outlives our task and
   binds whatever blocking work runs on it next, which no flavour-neutral
   library may impose ([`decisions.md`](decisions.md), "D1", "D12"), and
@@ -265,20 +278,22 @@ threads.** It is the hypothesis the open checks below test.
 - **(f) mmap.** Refused ([`decisions.md`](decisions.md), "D10"), for reasons
   placement does not touch.
 - **(g) A pool returning a buffer to the thread that last used it.**
-  Secondary: it removes the buffer's own crossing, not the chunk's, and (a)
-  gives it for nothing where one thread reuses its buffer.
+  It removes the buffer's own crossing, not the chunk's, and (a) gives it for
+  nothing where one thread reuses its buffer; under (a) it is the larger share
+  of what still crosses.
 
 ## Open questions
 
-`47.2`'s readings answered most of what P47's evidence slices were cut for
-([`../status/roadmap-P47-placement-notes.md`](../status/roadmap-P47-placement-notes.md)):
-a slow window's chunks cross domains far more often than a settled one's; the
-domain count is a cause, on equal cores; one thread reading and scanning
-removes the slow windows warm; the serial loop's reader and runtime thread
-share a domain for nearly every chunk; `sql`'s replay crosses and `pgdt
-query`'s barely does. On the fix's build, read at the gate, a reader's chunks cross only where its thread moves between read and scan,
-cache-aware scheduling off and on climb alike, and the climb's windows cross
-nothing through eight workers, so the probe reads width, not placement
+The placement readings before and after (a) answered most of this
+(`measure.py --placement-recipe`'s runs): a slow window's chunks cross domains far more
+often than a settled one's; the domain count is a cause, on equal cores; one
+thread reading and scanning removes the slow windows warm; the serial loop's
+reader and runtime thread share a domain for nearly every chunk; `sql`'s
+replay crosses and `pgdt query`'s barely does. Under (a) a reader's chunks
+cross only where its thread moves between read and scan, never at a hand-off,
+`sql`'s replay among DataFusion's workers moving most, cache-aware scheduling
+off and on climb alike, and the climb's windows cross nothing through eight
+workers, so the probe reads width, not placement
 ([`decisions.md`](decisions.md), "D201", "D202"). What stays open:
 
 - **Why does a climbing step's first window read slow?** On a `COPY` block

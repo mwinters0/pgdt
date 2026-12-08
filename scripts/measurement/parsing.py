@@ -118,7 +118,9 @@ def timed_stderr(script: str, text: str) -> str:
     **Every reading off stderr but the OOM oracle's is taken from this**, since a builder prints the
     status lines a timed run does (`scan started`, a probe's windows), and a
     run printing none of its own would otherwise record the builder's. A
-    builder that failed left no timed run, so nothing of the text is one's."""
+    builder that failed left no timed run, so nothing of the text is one's. A
+    sitting taken before the marker recorded its builders' `resolved_jobs` and
+    `resolved_budget` on every leg running one."""
     if BUILDER_DONE_ECHO not in script:
         return text
     marks = list(_BUILDER_DONE_RE.finditer(text))

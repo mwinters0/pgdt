@@ -20,7 +20,10 @@
 //! a local file is read, never on the runtime and back: a declined read
 //! crosses threads several times a read, each a wake a loaded host stretches.
 //! A settled width's failure prints every window's bytes and time, the step
-//! judged short among them.
+//! judged short among them. Not an injected clock: a window's pieces read
+//! concurrently, so a clock the delays advance must give a window its
+//! longest piece's time, not their sum. Not a retry, nor a wider stated
+//! gain, either hiding the next failure rather than attributing it.
 
 use std::future::Future;
 use std::ops::Range;

@@ -121,9 +121,9 @@ class TheRegister(unittest.TestCase):
         cases = {
             "docs/status/history/2026-12-02.md": True,
             "docs/status/history/README.md": False,
-            "docs/design/roadmap-P47-placement.md": True,
-            "docs/status/roadmap-P47.1-placement-instrument-notes.md": False,
-            "docs/status/roadmap-P47-placement-notes.md": False,
+            "docs/design/roadmap-P49-postgres-19.md": True,
+            "docs/status/roadmap-P49.1-oracle-notes.md": False,
+            "docs/status/roadmap-P49-postgres-19-notes.md": False,
             "docs/design/roadmap-P42-directory-tar-inbox.md": False,
             "docs/design/roadmap.md": False,
         }

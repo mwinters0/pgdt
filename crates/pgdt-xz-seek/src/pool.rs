@@ -198,7 +198,8 @@ impl Pool {
             // results sender never dropping. **(c) unowned**: the fix drops
             // the queue's receiver before the pool, and has a decoder's panic
             // hang up the free list. Promoted by a thread-spawn failure or a
-            // decoder panic met in use.
+            // decoder panic met in use. `pgdt-io` decodes its `BlockTask`s on
+            // its own workers (D247), never through this pool.
             return None;
         }
         for _ in 0..started {
