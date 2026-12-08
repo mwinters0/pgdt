@@ -77,13 +77,17 @@ the compressed file pulled or fetched, the remote object
   leaf beneath io naming no `pg_dump` and depending on no member,
   licensed apart so it extracts as it stands
   ([`decisions/xz.md`](decisions/xz.md)).
-- **pgdt-zstd-seek** — `entropy.rs`, `dictionary.rs`, `ncount.rs`,
-  `block.rs`, `frame.rs`, `resume.rs`, `error.rs`: a zstd file's positioned
-  read — what a frame carries across a block boundary, the dictionary a
+- **pgdt-zstd-seek** — `entropy.rs`, `carried.rs`, `dictionary.rs`,
+  `ncount.rs`, `block.rs`, `walk/`, `frame.rs`, `ring.rs`, `engine/`,
+  `index.rs`, `forward.rs`, `unit.rs`, `resume.rs`, `error.rs`: a zstd file's positioned read — what a frame carries across a
+  block boundary and its encoding as a checkpoint's window, the dictionary a
   checkpoint becomes for libzstd, the FSE table description, the block
-  restated where it repeats an RLE table, the frame header a resume opens
-  with, and the resume itself — a leaf naming no `pg_dump`, as the other two
-  are, licensed apart (D127, D283).
+  restated where it repeats an RLE table, the walk reading each block's state
+  and length beside libzstd, the framing and the header a resume opens with,
+  the history a pass keeps, the decode under every read and what feeds it
+  libzstd, the checkpoint index, the first pass placing it, a unit decoded
+  from its checkpoint, and the resume itself — a leaf beneath io naming no
+  `pg_dump`, as the other two are, licensed apart (D127, D283, D286).
 - **pgdt-lz4-seek** — `frame.rs`, `engine.rs`, `index.rs`, `forward.rs`,
   `unit.rs`, `error.rs`: an lz4 file's positioned read — the framing and
   what a header states, the decode under every read stopping where one could

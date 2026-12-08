@@ -18,6 +18,18 @@ pub(crate) struct Described {
 /// `FSE_readNCount` does, for a table of at most `max_symbol + 1` symbols and
 /// an accuracy log of at most `max_log`; `None` where it is not one.
 pub(crate) fn measure(bytes: &[u8], max_symbol: usize, max_log: u32) -> Option<Described> {
+    read(bytes, max_symbol, max_log, &mut Vec::new())
+}
+
+/// [`measure`], each symbol's probability written to `norm` as [`describe`]
+/// takes it.
+pub(crate) fn read(
+    bytes: &[u8],
+    max_symbol: usize,
+    max_log: u32,
+    norm: &mut Vec<i16>,
+) -> Option<Described> {
+    norm.clear();
     let mut bits = Bits { bytes, at: 0 };
     let accuracy_log = bits.take(4)? + MIN_ACCURACY_LOG;
     if accuracy_log > max_log {
@@ -41,6 +53,7 @@ pub(crate) fn measure(bytes: &[u8], max_symbol: usize, max_log: u32) -> Option<D
         if symbol > max_symbol {
             return None;
         }
+        norm.resize(symbol, 0);
         let max = 2 * threshold - 1 - remaining;
         let low = bits.peek(nb_bits - 1)?;
         let value = if low < max {
@@ -56,6 +69,7 @@ pub(crate) fn measure(bytes: &[u8], max_symbol: usize, max_log: u32) -> Option<D
         if weight >= remaining {
             return None;
         }
+        norm.push(if value == 0 { -1 } else { weight as i16 });
         remaining -= weight;
         previous_zero = value == 1;
         symbol += 1;

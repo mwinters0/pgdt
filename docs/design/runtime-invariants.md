@@ -16,7 +16,7 @@ with its own entries: a **kernel major**, a **container-runtime upgrade**, a **R
 toolchain bump** (`RT7`, `RT11`, `RT12` and `RT24`'s `temp_dir`, whose behaviour is `std`'s), a **glibc
 release** — the host's or the figures' image's (`RT10` only) — a **bash
 release** (`RT20`), an **arrow or DataFusion upgrade** (`RT21`, `RT22`, `RT25`), a
-**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`), an **`lz4_flex` upgrade** (`RT32`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
+**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`, `RT33`), an **`lz4_flex` upgrade** (`RT32`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
 **`object_store` upgrade** (`RT13`–`RT18`, whose behaviour is that crate's and
 whose re-verification is a test run against the oracle rather than a container;
 `crates/pgdt/tests/http_conformance.rs` reads the same claims against a real origin
@@ -37,7 +37,7 @@ citation that renumbers is a citation that lies. Two letters rather than one is
 merely advice — `R<n>` is already spoken for in this tree by `pgdt-xz-seek`'s
 requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)).
 
-**`RT1`–`RT32` are allocated**, and nothing at or below `RT32` is reused.
+**`RT1`–`RT33` are allocated**, and nothing at or below `RT33` is reused.
 
 **The `Re-verify` field is a container invocation, not a citation.** Reading the
 kernel source proves what the kernel *does*; what a decision here rests on is
@@ -1636,3 +1636,42 @@ rg -n 'could be skipped with unchecked-decode' "$(cargo metadata --format-versio
 
 The second must still find the checks, and no feature named in its
 `Cargo.toml` may remove them.
+
+## RT33 — libzstd's streaming decode, fed a frame a block at a time, writes each block whole before the next and answers zero at the frame's end
+
+**Claim.** `ZSTD_decompressStream`, fed a frame's header and then each block's
+header and body and nothing past them, decodes the block once its last byte is
+in and writes all of its plaintext, given room, before it takes another byte;
+holding back the frame's last input byte while plaintext of the last block is
+unwritten, released once it is written. It answers zero once the frame's last
+block, and the content checksum where the header states one, is taken and
+every byte written, and compares that checksum and a stated content size
+there.
+
+**Proof.** Upstream source, zstd 1.5.7 as `zstd-sys` 2.1.0+zstd.1.5.7 vendors
+it: `lib/decompress/zstd_decompress.c`, `ZSTD_decompressStream` — `zdss_read`
+and `zdss_load` take `ZSTD_nextSrcSizeToDecompress` bytes, a block's header
+then its body, and decode it whole (`ZSTD_decompressContinueStream`), then
+`zdss_flush` writes it before `zdss_read` asks again; the result's
+`nextSrcSizeHint == 0` arm returns zero once output is flushed and keeps the
+hostage byte otherwise; `ZSTD_decompressContinue`'s `ZSTDds_checkChecksum`
+and its `frameContentSize` comparison. Observed by
+`crates/pgdt-zstd-seek/tests/index.rs`, whose passes feed every frame down to
+a byte of input and of room at a time.
+
+**Scope limit.** A context with `ZSTD_d_stableOutBuffer` off, the default;
+skippable and legacy frames are not fed to it.
+
+**Verified against:** `zstd-sys` 2.1.0+zstd.1.5.7, through `zstd-safe` 8.0.0.
+
+**Relied on by:** [`decisions.md`](decisions.md), "D286" — a block's length
+held to its walk's, and a frame's end
+(`crates/pgdt-zstd-seek/src/engine.rs`, `engine/decoder.rs`); a libzstd that
+held a block back would be refused as disagreeing with the walk, never read
+wrong.
+
+**Re-verify:**
+
+```sh
+cargo nextest run -p pgdt-zstd-seek
+```

@@ -22,7 +22,7 @@ pub(crate) struct Header {
 
 /// A block's type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BlockType {
+pub(crate) enum BlockType {
     Raw,
     Rle,
     Compressed,
@@ -50,6 +50,18 @@ impl Header {
     /// Whether the frame ends with this block.
     pub(crate) fn last(&self) -> bool {
         self.last
+    }
+
+    /// The block's type.
+    pub(crate) fn kind(&self) -> BlockType {
+        self.kind
+    }
+
+    /// The size the header states: a raw block's stored length and
+    /// plaintext, an RLE block's plaintext, a compressed block's stored
+    /// length.
+    pub(crate) fn size(&self) -> usize {
+        self.size
     }
 
     fn bytes(&self) -> [u8; HEADER_LEN] {

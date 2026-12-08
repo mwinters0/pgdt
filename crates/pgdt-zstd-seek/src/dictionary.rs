@@ -77,7 +77,7 @@ fn table(out: &mut Vec<u8>, table: &Table, kind: Kind, name: &'static str) -> Re
 
 /// A Huffman tree description's length, read off its header byte: the
 /// compressed weights' size below 128, a count of 4-bit weights above.
-fn huffman_len(description: &[u8]) -> Option<usize> {
+pub(crate) fn huffman_len(description: &[u8]) -> Option<usize> {
     let header = usize::from(*description.first()?);
     Some(if header < 128 { 1 + header } else { 1 + (header - 127).div_ceil(2) })
 }

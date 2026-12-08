@@ -96,7 +96,7 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.3** `pgdt-lz4-seek`: the lz4, legacy and skippable framings, the writer's checks, a dictionary-naming frame refused, the first pass and its checkpoint index, a unit decoded from its checkpoint, and its oracle — [notes](roadmap-P18.3-lz4-seek-notes.md)
 - [x] **18.3.1** lz4 in `pgdt-io`: the adapter, its serial pass through the shell, `Lz4Index` in the cache, and recognition behind skippable frames — [notes](roadmap-P18.3.1-lz4-io-notes.md)
 - [x] **18.3.2** lz4 in `pgdt`: the `pg_dump` lz4 fixtures, and the parity, determinism and remote tests — [notes](roadmap-P18.3.2-lz4-pgdt-notes.md)
-- [ ] **18.4** `pgdt-zstd-seek` completed: the walker beside libzstd, checkpoint placement, the window-derived spacing, the index, a unit decoded from its checkpoint, a dictionary-naming frame refused, and its oracle
+- [x] **18.4** `pgdt-zstd-seek` completed: the walker beside libzstd, checkpoint placement, the window-derived spacing, the index, a unit decoded from its checkpoint, a dictionary-naming frame refused, and its oracle — [notes](roadmap-P18.4-zstd-seek-notes.md)
 - [ ] **18.5** zstd in `pgdt`: the adapter, its first pass, `ZstdIndex` in the cache, the wide-unit warning, the window's charge and refusal, concatenated frames, the `pg_dump` zstd fixtures, and the parity, determinism and remote tests
 - [ ] **18.6** The seekable format: its table read at open, frames coalesced into units, each checked by its table's checksum
 - [ ] **18.7** The figures: the first pass's, a thread ahead priced against the reader's own at more than one device and the slower removed, and `zstd-resident`
@@ -131,3 +131,15 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **A zstd block boundary whose state holds an RLE table is a checkpoint only
+  where the block after it settles its resume** (`pgdt_zstd_seek::Forward`,
+  D286). The call: such a boundary followed by a block carrying no sequences
+  that is not its frame's last is passed over, where 18.1's notes had the
+  checkpoint moved to "the nearest boundary whose resume is accepted", which
+  a later sequence-carrying block may settle. Why: holding a boundary for a
+  later block, kept a function of the file alone, holds a window's snapshot
+  for every boundary of the run, a run whose length the writer sets.
+  Reconsidering widens nothing for libzstd's frames of compressible text,
+  and costs a unit as wide as a run of blocks carrying no sequences after one
+  that left an RLE table; the alternative is that deferral, bounded.

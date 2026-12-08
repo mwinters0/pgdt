@@ -1,46 +1,69 @@
 //! Random access into zstd files: decode from a checkpoint without decoding
-//! from the frame's start.
+//! from the file's start.
 //!
-//! A zstd frame is a header and a run of blocks, and a block's decode leans on
-//! what the blocks before it left: the window of plaintext its matches reach
-//! into, the Huffman table a `Treeless` literals section reuses, the three
-//! sequence tables `Repeat_Mode` reuses, and the three repeat offsets. Given
-//! those at a block boundary — an [`Entropy`] and the plaintext before it —
-//! [`Resume`] decodes the frame on from there.
+//! A zstd file is one or more frames, each a header and a run of blocks, with
+//! skippable frames anywhere between them. A block's decode leans on what
+//! the blocks before it in its frame left: the window of plaintext its
+//! matches reach into, the Huffman table a `Treeless` literals section
+//! reuses, the three sequence tables `Repeat_Mode` reuses, and the three
+//! repeat offsets. An index of frame starts and block boundaries — [`Index`],
+//! a list of [`Checkpoint`]s, each block boundary's state carried beside it
+//! — makes every span between two of them, a **unit**, decodable on its own.
 //!
-//! **The engine is libzstd's**, unforked: a checkpoint becomes a zstd-format
-//! dictionary, which seeds a decode with exactly those four, and the blocks
-//! are fed behind a frame header of the resume's own. Every byte of plaintext
-//! handed out is libzstd's. The one thing a dictionary cannot hold is an RLE
-//! sequence table, so the first block after the checkpoint to carry sequences
-//! is restated where it repeats one (`docs/design/decisions.md`, "D283").
+//! **A file states nothing about its own interior**, so its index is a
+//! by-product of decoding it once: [`Forward`] is that pass, a walker reading
+//! each block's tables and sequences beside libzstd's decode of it, placing
+//! a checkpoint at the first place a decode can begin at or after each
+//! multiple of a spacing ([`spacing`]), and handing each checkpoint's window
+//! — the state its frame carries there — out as it goes.
 //!
-//! **Nothing here reads a file or walks one.** What a frame carries across a
-//! boundary is read by whoever decoded up to it; [`Resume::read`] takes the
-//! next compressed bytes and space for plaintext, starts no thread and holds
-//! no borrow across calls.
+//! **The engine is libzstd's**, unforked: a frame read from its header is fed
+//! to it whole, and one entered at a checkpoint inside it is a [`Resume`],
+//! which makes the checkpoint a zstd-format dictionary
+//! (`docs/design/decisions.md`, "D283"). Every byte of plaintext handed out
+//! is libzstd's; the framing, the walk and the index are this crate's.
+//!
+//! **Nothing here reads a file.** [`Forward::read`], [`UnitRead::read`] and
+//! [`Resume::read`] take the next compressed bytes and space for plaintext,
+//! start no thread and hold no borrow across calls, so a caller decodes on
+//! whatever thread and over whatever transport it has.
+//!
+//! **Every byte handed out is checked.** libzstd compares a frame's content
+//! size and checksum where it reads the frame from its header; each block
+//! decodes to the plaintext its walk read; the forward pass records each
+//! unit's CRC-32 and a unit decode compares it; and a unit that ends anywhere
+//! but where its index says is refused. A frame naming a dictionary is
+//! refused, nothing supplying one.
 //!
 //! ```
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! use pgdt_zstd_seek::{Entropy, Resume};
+//! use std::num::NonZeroU64;
 //!
-//! let plaintext: Vec<u8> = (0..100_000u32).flat_map(|i| (i % 251).to_le_bytes()).collect();
+//! let plaintext: Vec<u8> = (0..300_000u32).flat_map(|i| (i % 251).to_le_bytes()).collect();
 //! // Streamed, as `pg_dump` writes: no content size, no checksum, a 2 MiB window.
-//! let frame = zstd::stream::encode_all(&plaintext[..], 3)?;
-//! assert_eq!((frame[4], frame[5]), (0, 11 << 3));
+//! let file = zstd::stream::encode_all(&plaintext[..], 3)?;
 //!
-//! // The first block's boundary, past the six-byte header: the frame's start.
-//! let mut resume = Resume::new(2 << 20, &Entropy::frame_start(), &[])?;
-//! let (mut taken, mut written, mut out) = (6, 0, vec![0u8; plaintext.len()]);
+//! // The first pass: the plaintext, the index, and each checkpoint's window.
+//! let mut pass = pgdt_zstd_seek::Forward::new(NonZeroU64::new(256 * 1024).unwrap());
+//! let (mut taken, mut out, mut windows) = (0, vec![0u8; 64 * 1024], vec![Vec::new()]);
 //! loop {
-//!     let step = resume.read(&frame[taken..], &mut out[written..])?;
-//!     taken += step.consumed;
-//!     written += step.produced;
-//!     if step == Default::default() {
+//!     let step = pass.read(&file[taken..], &mut out)?;
+//!     taken += step.progress.consumed;
+//!     if step.checkpoint.is_some() {
+//!         windows.push(pass.window().to_vec());
+//!     }
+//!     if step.progress == Default::default() && step.checkpoint.is_none() {
 //!         break;
 //!     }
 //! }
-//! assert_eq!(out, plaintext);
+//! let index = pass.finish()?;
+//!
+//! // Any unit, decoded alone.
+//! let unit = index.unit(index.unit_count() - 1).unwrap();
+//! let range = unit.compressed_range();
+//! let mut decoded = vec![0u8; (unit.plaintext_range().end - unit.plaintext_range().start) as usize];
+//! unit.decode(&windows[unit.unit()], &file[range.start as usize..range.end as usize], &mut decoded)?;
+//! assert_eq!(decoded, plaintext[unit.plaintext_range().start as usize..]);
 //! # Ok(())
 //! # }
 //! ```
@@ -48,13 +71,27 @@
 #![warn(missing_docs)]
 
 mod block;
+mod carried;
 mod dictionary;
+mod engine;
 mod entropy;
 mod error;
+mod forward;
 mod frame;
+mod index;
 mod ncount;
 mod resume;
+mod ring;
+mod unit;
+mod walk;
 
 pub use entropy::{Entropy, REPEAT_OFFSETS_AT_START, Table};
 pub use error::{Error, Result};
+pub use forward::{Forward, ForwardStep};
+pub use frame::{
+    Descriptor, FRAME_MAGIC, HEADER_MAX, Magic, SKIPPABLE_MAGIC, WINDOW_MAX, WINDOWS_A_UNIT,
+    spacing,
+};
+pub use index::{Checkpoint, End, Index, Size, Start, UnitTask};
 pub use resume::{Progress, Resume};
+pub use unit::UnitRead;

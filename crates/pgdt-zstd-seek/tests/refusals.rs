@@ -1,0 +1,184 @@
+//! What a pass and a unit decode refuse, each by the error that names it,
+//! and the one boundary a checkpoint is never placed at: where a resume
+//! would be refused.
+
+mod support;
+
+use pgdt_zstd_seek::{Descriptor, Entropy, Error, Resume, Start, Table};
+use support::{check_resumes, check_units, pass, reference, sized, streamed, text};
+
+/// A frame header naming dictionary `id` in four bytes, its window 1 KiB.
+fn naming(id: u32) -> Vec<u8> {
+    let mut bytes = pgdt_zstd_seek::FRAME_MAGIC.to_le_bytes().to_vec();
+    bytes.extend([0b0000_0011, 0]);
+    bytes.extend(id.to_le_bytes());
+    bytes
+}
+
+/// A frame naming a dictionary is refused by its ID, at open of its header
+/// and where a pass reaches it after another frame.
+#[test]
+fn a_frame_naming_a_dictionary_is_refused() {
+    let mut file = naming(0xBEEF);
+    file.extend([1, 0, 0]);
+    assert_eq!(Descriptor::read(&file, 0), Err(Error::Dictionary { offset: 0, id: 0xBEEF }));
+    assert_eq!(
+        pass(&file, 1000, file.len(), 4096).err(),
+        Some(Error::Dictionary { offset: 0, id: 0xBEEF })
+    );
+    let mut later = streamed(&text(10_000, 1), 3, false, false);
+    let at = later.len() as u64;
+    later.extend(&file);
+    assert_eq!(
+        pass(&later, 1000, later.len(), 4096).err(),
+        Some(Error::Dictionary { offset: at, id: 0xBEEF })
+    );
+}
+
+/// A file that is not zstd, one carrying bytes after its last frame, and
+/// one ending inside a frame or holding none are refused, each where it
+/// goes wrong.
+#[test]
+fn what_is_not_a_whole_zstd_file_is_refused() {
+    assert_eq!(pass(b"COPY public.t", 1000, 64, 4096).err(), Some(Error::NotZstd { offset: 0 }));
+    let file = streamed(&text(200_000, 2), 3, false, false);
+    let mut trailed = file.clone();
+    trailed.extend(b"tail");
+    assert_eq!(
+        pass(&trailed, 1000, trailed.len(), 4096).err(),
+        Some(Error::NotZstd { offset: file.len() as u64 })
+    );
+    let cut = &file[..file.len() - 10];
+    assert!(matches!(pass(cut, 1000, cut.len(), 4096).err(), Some(Error::Truncated { .. })));
+    assert_eq!(pass(&[], 1000, 1, 4096).err(), Some(Error::Truncated { offset: 0 }));
+}
+
+/// A frame's checksum or stated size its plaintext contradicts fails the
+/// pass that reads the frame from its header.
+#[test]
+fn a_frame_s_own_checks_are_compared() {
+    let mut checked = streamed(&text(100_000, 3), 3, true, false);
+    let last = checked.len() - 1;
+    checked[last] ^= 1;
+    assert!(matches!(pass(&checked, 1000, checked.len(), 4096).err(), Some(Error::Block { .. })));
+    let file = sized(&text(5_000, 4), 3, false);
+    assert!(matches!(Descriptor::read(&file, 0), Ok(Descriptor { content_size: Some(5_000), .. })));
+}
+
+/// A unit whose stored bytes changed after its pass fails its CRC-32: a
+/// stored block decodes to whatever it holds, so only the index's check sees
+/// it.
+#[test]
+fn a_unit_changed_since_its_pass_fails_its_check() {
+    let plaintext: Vec<u8> = support::noise(400_000, 5);
+    let file = streamed(&plaintext, 3, false, false);
+    let whole = pass(&file, 100_000, file.len(), 1 << 20).unwrap();
+    let task = whole.index.unit(2).unwrap();
+    let range = task.compressed_range();
+    let mut changed = file[range.start as usize..range.end as usize].to_vec();
+    changed[200] ^= 0x40;
+    let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
+    let refused = task.decode(&whole.windows[2], &changed, &mut out).err();
+    assert!(
+        matches!(refused, Some(Error::UnitCheck { plaintext, .. }) if plaintext == task.plaintext_range().start)
+    );
+    let short = &whole.windows[2][..whole.windows[2].len() - 1];
+    assert!(matches!(task.begin(short).err(), Some(Error::WindowLength { .. })));
+}
+
+/// A frame of 1 KiB window: a block of three RLE tables, a stored block, a
+/// block of `literals` raw literals repeating all three tables, and a last
+/// stored block. Restated, the third is three bytes longer.
+fn holding_rle(literals: usize) -> (Vec<u8>, Vec<u8>) {
+    let mut file = pgdt_zstd_seek::FRAME_MAGIC.to_le_bytes().to_vec();
+    file.extend([0, 0]);
+    let block = |file: &mut Vec<u8>, kind: u32, body: &[u8], size: usize, last: bool| {
+        let [a, b, c, _] = (u32::from(last) | kind << 1 | (size as u32) << 3).to_le_bytes();
+        file.extend([a, b, c]);
+        file.extend(body);
+    };
+    let mut plaintext = b"abcdefghijjjj".to_vec();
+    // Ten raw literals, then one sequence under RLE tables: ten literals, a
+    // new offset of one, a three-byte match.
+    let mut first = vec![10 << 3];
+    first.extend(b"abcdefghij");
+    first.extend([1, 0x54, 10, 2, 0, 0b0000_0100]);
+    block(&mut file, 2, &first, first.len(), false);
+    let stored: Vec<u8> = (0..100u8).collect();
+    block(&mut file, 0, &stored, stored.len(), false);
+    plaintext.extend(&stored);
+    // Repeating every table: the same codes, the offset's extra bits zero.
+    let raw: Vec<u8> = (0..literals).map(|i| b'a' + (i % 26) as u8).collect();
+    let mut third = vec![(literals as u8 & 0xF) << 4 | 1 << 2, (literals >> 4) as u8];
+    third.extend(&raw);
+    third.extend([1, 0xFC, 0b0000_0100]);
+    block(&mut file, 2, &third, third.len(), false);
+    plaintext.extend(&raw[..10]);
+    plaintext.extend([raw[9]; 3]);
+    plaintext.extend(&raw[10..]);
+    let tail = b"the end".to_vec();
+    block(&mut file, 0, &tail, tail.len(), true);
+    plaintext.extend(&tail);
+    (file, plaintext)
+}
+
+/// A boundary whose state holds an RLE table is a checkpoint only where the
+/// block after it settles its resume: one carrying sequences that fits its
+/// frame's largest block restated, or the frame's last. Where the
+/// restatement would outgrow it — the third block is 1 KiB exactly — that
+/// boundary and the one before it are passed over, and every unit still
+/// decodes.
+#[test]
+fn no_checkpoint_is_placed_where_its_resume_would_be_refused() {
+    for (literals, refused) in [(1019, true), (1000, false)] {
+        let (file, plaintext) = holding_rle(literals);
+        assert!(reference(&file) == plaintext, "libzstd reads the frame");
+        let whole = pass(&file, 1, file.len(), 4096).unwrap();
+        assert!(whole.plaintext == plaintext);
+        let checkpoints = whole.index.checkpoints();
+        let holding = checkpoints.iter().filter(|c| matches!(c.start, Start::Block { .. })).count();
+        // The stored block's boundary is never settled by the block after it
+        // carrying no sequences; the third's is, unless it is refused; the
+        // last's always is.
+        assert_eq!(holding, if refused { 1 } else { 2 }, "{literals} literals");
+        // What the pass passed over, a resume there refuses.
+        let entropy = Entropy {
+            huffman: None,
+            literal_lengths: Table::Rle(10),
+            offsets: Table::Rle(2),
+            match_lengths: Table::Rle(0),
+            repeat_offsets: [1, 1, 4],
+        };
+        let third = 6 + 3 + 17 + 3 + 100;
+        let mut resume = Resume::new(1024, &entropy, &plaintext[..113]).unwrap();
+        let read = resume.read(&file[third..], &mut vec![0u8; 4096]);
+        assert_eq!(read.is_err(), refused, "{read:?}");
+        for (c, window) in checkpoints.iter().zip(&whole.windows).skip(1) {
+            let entropy = c.entropy(window).unwrap();
+            assert_eq!(entropy.offsets, Table::Rle(2));
+        }
+        check_units(&file, &whole, 7);
+        check_resumes(&file, &whole);
+    }
+}
+
+/// A single-segment frame's window is its content size, here smaller than
+/// the repeat offsets every frame starts with: a checkpoint inside it
+/// resumes as though it declared the least window a descriptor states.
+#[test]
+fn a_frame_smaller_than_any_window_resumes_inside() {
+    let mut file = pgdt_zstd_seek::FRAME_MAGIC.to_le_bytes().to_vec();
+    file.extend([0b0010_0000, 6]);
+    file.extend([3 << 3, 0, 0]);
+    file.extend(b"abc");
+    file.extend([1 | 3 << 3, 0, 0]);
+    file.extend(b"def");
+    let descriptor = Descriptor::read(&file, 0).unwrap();
+    assert_eq!((descriptor.window, descriptor.content_size), (6, Some(6)));
+    let whole = pass(&file, 1, file.len(), 4096).unwrap();
+    assert_eq!(whole.plaintext, b"abcdef");
+    let inside = whole.index.checkpoints()[1];
+    assert!(matches!(inside.start, Start::Block { history: 3, .. }), "{inside:?}");
+    check_units(&file, &whole, 1);
+    check_resumes(&file, &whole);
+}

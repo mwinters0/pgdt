@@ -1,18 +1,183 @@
-//! The frame header a resume opens with: libzstd decodes only from a frame's
-//! start, so the blocks after a checkpoint are fed to it behind a header of
-//! their own declaring the original frame's window and nothing else.
+//! The framing: the magics a file's frames begin with, what a frame's header
+//! states, and the header a resume opens with.
+//!
+//! **Two kinds of frame.** A zstd frame is a header, blocks each behind a
+//! three-byte header stating its stored length, and a content checksum
+//! where the header asks for one. A skippable frame is a magic, a length and
+//! that many bytes nobody decodes; the seekable format's seek table is one.
+//!
+//! **A resume opens with a header of its own**: libzstd decodes only from a
+//! frame's start, so the blocks after a checkpoint are fed to it behind a
+//! header declaring the original frame's window and nothing else.
+
+use std::ops::RangeInclusive;
 
 use crate::error::{Error, Result};
 
-/// A zstd frame's magic.
-pub(crate) const MAGIC: u32 = 0xFD2F_B528;
+/// The magic a zstd frame begins with, little-endian in the file.
+pub const FRAME_MAGIC: u32 = 0xFD2F_B528;
+pub(crate) const MAGIC: u32 = FRAME_MAGIC;
+
+/// The magics a skippable frame begins with; lz4 skips the same range.
+pub const SKIPPABLE_MAGIC: RangeInclusive<u32> = 0x184D_2A50..=0x184D_2A5F;
+
+/// The longest frame header: magic, descriptor, window descriptor, a
+/// four-byte dictionary ID and an eight-byte content size.
+pub const HEADER_MAX: usize = 18;
+
+/// The bytes a header's length is read from: magic and descriptor.
+pub(crate) const HEADER_FIXED: usize = 5;
+
+/// The largest window this crate decodes: libzstd's on a 64-bit target.
+pub const WINDOW_MAX: u64 = 1 << WINDOW_LOG_MAX;
+
+/// The smallest window a resume declares, what a descriptor's least
+/// exponent states: a frame stating a smaller one, by its content size, is
+/// resumed as though it declared this.
+pub(crate) const WINDOW_MIN: u64 = 1 << WINDOW_LOG_MIN;
+
+const FHD_RESERVED: u8 = 0b0000_1000;
+const FHD_CHECKSUM: u8 = 0b0000_0100;
+const FHD_SINGLE_SEGMENT: u8 = 0b0010_0000;
+
+/// What the four bytes a frame begins with say it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Magic {
+    /// A zstd frame.
+    Frame,
+    /// A skippable frame, its length in the four bytes after.
+    Skippable,
+}
+
+impl Magic {
+    /// The kind of frame `bytes` begin, `None` for anything else.
+    pub fn of(bytes: [u8; 4]) -> Option<Magic> {
+        match u32::from_le_bytes(bytes) {
+            FRAME_MAGIC => Some(Magic::Frame),
+            m if SKIPPABLE_MAGIC.contains(&m) => Some(Magic::Skippable),
+            _ => None,
+        }
+    }
+}
+
+/// What a zstd frame's header states about the blocks after it (RFC 8878,
+/// §3.1.1.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Descriptor {
+    /// The window, in bytes: what a block's matches may reach back into,
+    /// and what a decode holds. A single-segment frame's is its content size.
+    pub window: u64,
+    /// The plaintext's length, where the header states it.
+    pub content_size: Option<u64>,
+    /// Whether a content checksum follows the last block.
+    pub checksum: bool,
+}
+
+impl Descriptor {
+    /// The length of a header whose frame header descriptor byte is
+    /// `descriptor`.
+    pub(crate) fn header_len(descriptor: u8) -> usize {
+        let single_segment = descriptor & FHD_SINGLE_SEGMENT != 0;
+        let id = [0, 1, 2, 4][usize::from(descriptor & 3)];
+        let size = match descriptor >> 6 {
+            0 => usize::from(single_segment),
+            flag => 1 << flag,
+        };
+        HEADER_FIXED + usize::from(!single_segment) + id + size
+    }
+
+    /// The descriptor of the frame header `bytes` hold whole, the frame at
+    /// compressed `offset`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Header`] for a header that is not zstd's or that declares a
+    /// window past [`WINDOW_MAX`]; [`Error::Dictionary`] for one naming a
+    /// dictionary, which nothing supplies.
+    pub fn read(bytes: &[u8], offset: u64) -> Result<Descriptor> {
+        let header = |reason| Error::Header { offset, reason };
+        if bytes.len() < HEADER_FIXED + 1
+            || u32::from_le_bytes(bytes[..4].try_into().expect("four")) != FRAME_MAGIC
+        {
+            return Err(header("not a zstd frame's magic"));
+        }
+        let fhd = bytes[4];
+        let len = Descriptor::header_len(fhd);
+        if bytes.len() < len {
+            return Err(header("a header shorter than its descriptor states"));
+        }
+        if fhd & FHD_RESERVED != 0 {
+            return Err(header("the reserved bit is set"));
+        }
+        let single_segment = fhd & FHD_SINGLE_SEGMENT != 0;
+        let mut at = HEADER_FIXED;
+        let window = if single_segment {
+            None
+        } else {
+            let descriptor = bytes[at];
+            at += 1;
+            let log = WINDOW_LOG_MIN + u32::from(descriptor >> 3);
+            let base = 1u64 << log;
+            Some(base + base / 8 * u64::from(descriptor & 7))
+        };
+        let le = |field: &[u8]| field.iter().rev().fold(0u64, |word, &b| word << 8 | u64::from(b));
+        let id_len = [0, 1, 2, 4][usize::from(fhd & 3)];
+        let id = le(&bytes[at..at + id_len]) as u32;
+        at += id_len;
+        if id != 0 {
+            return Err(Error::Dictionary { offset, id });
+        }
+        let content_size = match len - at {
+            0 => None,
+            2 => Some(le(&bytes[at..len]) + 256),
+            _ => Some(le(&bytes[at..len])),
+        };
+        let window = match (window, content_size) {
+            (Some(window), _) => window,
+            (None, Some(size)) => size,
+            (None, None) => unreachable!("a single-segment header states its size"),
+        };
+        if window > WINDOW_MAX {
+            return Err(header("a window past the largest libzstd decodes"));
+        }
+        Ok(Descriptor { window, content_size, checksum: fhd & FHD_CHECKSUM != 0 })
+    }
+
+    /// The window a resume inside this frame declares: its own, or the least
+    /// a descriptor states where its content size is smaller.
+    pub(crate) fn resume_window(&self) -> u64 {
+        self.window.max(WINDOW_MIN)
+    }
+
+    /// Whether some header states this descriptor: a window a window
+    /// descriptor states, or a single segment's, its content size.
+    pub(crate) fn is_valid(&self) -> bool {
+        let declarable = (WINDOW_LOG_MIN..=WINDOW_LOG_MAX).any(|log| {
+            let base = 1u64 << log;
+            (0..8).any(|mantissa| base + base / 8 * mantissa == self.window)
+        });
+        self.window <= WINDOW_MAX && (declarable || self.content_size == Some(self.window))
+    }
+}
+
+/// How many windows a unit spans at least, a frame's checkpoint spacing
+/// being the larger of the caller's and this many of its declared windows
+/// (`docs/design/decisions.md`, "D286").
+pub const WINDOWS_A_UNIT: u64 = 12;
+
+/// The spacing a pass over a file whose first frame declares `window`
+/// places checkpoints at: `base`, or [`WINDOWS_A_UNIT`] windows where that is
+/// larger.
+pub fn spacing(base: std::num::NonZeroU64, window: u64) -> std::num::NonZeroU64 {
+    base.max(std::num::NonZeroU64::new(window.saturating_mul(WINDOWS_A_UNIT)).unwrap_or(base))
+}
 
 /// The largest block the format admits, whatever the window.
 pub(crate) const BLOCK_SIZE_MAX: u64 = 128 * 1024;
 
 /// The largest window log libzstd decodes on a 64-bit target
 /// (`ZSTD_WINDOWLOG_MAX_64`).
-const WINDOW_LOG_MAX: u32 = 31;
+pub(crate) const WINDOW_LOG_MAX: u32 = 31;
 
 /// The smallest window log a descriptor states.
 const WINDOW_LOG_MIN: u32 = 10;
