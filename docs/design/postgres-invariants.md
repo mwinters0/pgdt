@@ -6495,3 +6495,57 @@ grep -A1 '^CREATE DOMAIN' "$POSTGRES_18_SOURCE_DIR/src/backend/catalog/informati
 
 It prints `ee564654 1 base` at every major, the definitions being one text
 throughout, then the five definitions the claim lists.
+
+## I105 — A plain dump compressed by zstd or lz4 is one frame stating no size and no check, zstd at level 3 by default
+
+**Claim.** `pg_dump --format=plain --compress=zstd|lz4`, from 16, writes its whole
+output as one frame: zstd's writes are all `ZSTD_e_continue` and the frame ends
+only as the file closes, so it states no content size, and no checksum, window
+or worker parameter is set, the level 3 unless one is given and `:long` setting
+only long-distance matching; lz4's preferences are zero-filled but for the
+level, so its frame states no size and no check and its blocks are 64 KiB and
+linked. 13 to 15 compress plain output with gzip alone.
+
+**Proof.** `src/bin/pg_dump/pg_backup_archiver.c`, `SetOutput`: one
+`InitCompressFileHandle` for the output. `src/bin/pg_dump/compress_zstd.c`,
+`_ZstdCStreamParams` (`ZSTD_c_compressionLevel` and
+`ZSTD_c_enableLongDistanceMatching` alone), `Zstd_write` (`ZSTD_e_continue`)
+and `Zstd_close` (`ZSTD_e_end`); `src/common/compression.c`,
+`ZSTD_CLEVEL_DEFAULT` as zstd's default level. `src/bin/pg_dump/compress_lz4.c`,
+`InitCompressFileHandleLZ4`: `pg_malloc0` for the state, then
+`prefs.compressionLevel` alone. Observed by `crates/pgdt-io`'s
+`pg_dump_s_zstd_plain_dump_is_one_frame_of_the_shape_the_tests_write` and
+`pg_dump_s_lz4_plain_dump_is_one_frame_of_the_shape_the_tests_write`, over
+`fixtures/<16..18>/edge_cases/compress-{zstd,zstd-long,lz4}.sql.*`.
+
+**Scope limit.** Plain format; an archive format's data entry is a frame of its
+own (P41, P42). The window a zstd frame declares is its writer's libzstd's
+(RT34).
+
+**Verified against:** v16.16, v17.12, v18.7, v19.0 (source); 16.16, 17.12,
+18.7 observed.
+
+**Relied on by:** [`decisions.md`](decisions.md), "D286" — a zstd pass's
+spacing, twelve of a level-3 frame's windows being D113's spacing; the tests
+that write zstd and lz4 frames as `pg_dump`'s (`crates/pgdt-io/src/test_support.rs`,
+`zstd_frame`, `lz4_frame`).
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  z=$v/src/bin/pg_dump/compress_zstd.c
+  echo "$v" \
+    "$(grep -c 'ZSTD_c_checksumFlag\|ZSTD_c_contentSizeFlag\|ZSTD_c_windowLog\|ZSTD_c_nbWorkers' $z)" \
+    "$(sed -n '/^Zstd_write(/,/^}/p' $z | grep -c 'ZSTD_e_continue')" \
+    "$(sed -n '/^Zstd_write(/,/^}/p' $z | grep -c 'ZSTD_e_end\|ZSTD_e_flush')" \
+    "$(sed -n '/^Zstd_close(/,/^}/p' $z | grep -c 'ZSTD_e_end')" \
+    "$(grep -A3 'case PG_COMPRESSION_ZSTD' $v/src/common/compression.c | grep -c 'ZSTD_CLEVEL_DEFAULT')" \
+    "$(grep -o 'state->prefs\.[a-zA-Z]* =' $v/src/bin/pg_dump/compress_lz4.c | sort -u)"
+done
+cargo nextest run -p pgdt-io pg_dump_s_
+```
+
+It prints `0 1 0 1 1 state->prefs.compressionLevel =` at every major, and the
+two shape tests pass.

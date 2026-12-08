@@ -16,7 +16,7 @@ with its own entries: a **kernel major**, a **container-runtime upgrade**, a **R
 toolchain bump** (`RT7`, `RT11`, `RT12` and `RT24`'s `temp_dir`, whose behaviour is `std`'s), a **glibc
 release** — the host's or the figures' image's (`RT10` only) — a **bash
 release** (`RT20`), an **arrow or DataFusion upgrade** (`RT21`, `RT22`, `RT25`), a
-**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`, `RT33`), an **`lz4_flex` upgrade** (`RT32`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
+**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`, `RT33`, `RT34`), an **`lz4_flex` upgrade** (`RT32`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
 **`object_store` upgrade** (`RT13`–`RT18`, whose behaviour is that crate's and
 whose re-verification is a test run against the oracle rather than a container;
 `crates/pgdt/tests/http_conformance.rs` reads the same claims against a real origin
@@ -37,7 +37,7 @@ citation that renumbers is a citation that lies. Two letters rather than one is
 merely advice — `R<n>` is already spoken for in this tree by `pgdt-xz-seek`'s
 requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)).
 
-**`RT1`–`RT33` are allocated**, and nothing at or below `RT33` is reused.
+**`RT1`–`RT34` are allocated**, and nothing at or below `RT34` is reused.
 
 **The `Re-verify` field is a container invocation, not a citation.** Reading the
 kernel source proves what the kernel *does*; what a decision here rests on is
@@ -1674,4 +1674,45 @@ wrong.
 
 ```sh
 cargo nextest run -p pgdt-zstd-seek
+```
+
+## RT34 — libzstd declares a 2 MiB window for a level-3 stream of unknown size, and 128 MiB in long mode
+
+**Claim.** A libzstd stream compressed at level 3 whose size is not pledged,
+the first call `ZSTD_e_continue`, declares windowLog 21, a 2 MiB window, in a
+frame header stating no content size; with long-distance matching enabled and
+no window set, windowLog 27, 128 MiB.
+
+**Proof.** Upstream source, zstd 1.5.7 as `zstd-sys` 2.1.0+zstd.1.5.7 vendors
+it: `lib/compress/clevels.h`, `ZSTD_defaultCParameters[0]`'s level-3 row
+(`W` 21), the table for an unknown size;
+`lib/compress/zstd_compress.c`, `ZSTD_getCParamsFromCCtxParams`, where an
+enabled LDM sets `ZSTD_LDM_DEFAULT_WINDOW_LOG`, which `zstd_ldm.h` defines as
+`ZSTD_WINDOWLOG_LIMIT_DEFAULT`, 27 (`zstd.h`). Observed by `crates/pgdt-io`'s
+`pg_dump_s_zstd_plain_dump_is_one_frame_of_the_shape_the_tests_write`: the
+`zstd` crate's level-3 stream and long stream declare those windows, and so do
+`pg_dump`'s frames, written over the `postgres:*-trixie` images' libzstd
+1.5.7.
+
+**Scope limit.** The writer's libzstd: a user's `pg_dump` linked against
+another release may declare another window, which D286 reads from the header
+rather than assuming. A level other than 3 declares its own row's.
+
+**Verified against:** `zstd-sys` 2.1.0+zstd.1.5.7; Debian trixie's
+`libzstd1` 1.5.7+dfsg-1, observed.
+
+**Relied on by:** [`decisions.md`](decisions.md), "D286" — twelve windows of
+`pg_dump`'s default frame being D113's spacing, so its units are gzip's, and a
+long frame's twelve times 128 MiB; `crates/pgdt-io/src/test_support.rs`,
+`zstd_frame`, written as `pg_dump`'s.
+
+**Re-verify:**
+
+```sh
+z="$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "zstd-sys") | .manifest_path' | xargs dirname)/zstd/lib"
+grep -A5 '"default" - for any srcSize' "$z/compress/clevels.h" | grep 'level  3'
+grep -n 'enableLdm == ZSTD_ps_enable) cParams.windowLog' "$z/compress/zstd_compress.c"
+grep -n 'define ZSTD_LDM_DEFAULT_WINDOW_LOG' "$z/compress/zstd_ldm.h"
+grep -n 'define ZSTD_WINDOWLOG_LIMIT_DEFAULT' "$z/zstd.h"
+cargo nextest run -p pgdt-io pg_dump_s_zstd
 ```

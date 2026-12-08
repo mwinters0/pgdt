@@ -48,7 +48,9 @@
 //! gzip member, whose index a first pass builds — and where that pass was
 //! interrupted is the other thing that must not change the cache —
 //! [`an_lz4_dump_writes_one_cache_however_its_first_pass_ran`] over an lz4
-//! frame, whose serial pass builds one too, and
+//! frame, whose serial pass builds one too,
+//! [`a_zstd_dump_writes_one_cache_however_its_first_pass_ran`] over a zstd
+//! frame, and
 //! [`a_bgzf_dump_writes_the_serial_cache_at_every_stated_parallelism`] over
 //! BGZF, whose index is walked off its members' headers.
 
@@ -74,7 +76,7 @@ use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
 
 mod common;
-use common::{all_fixtures, lz4_frame, refused_field, run, stderr_of};
+use common::{all_fixtures, lz4_frame, refused_field, run, stderr_of, zstd_frame};
 
 /// `pgdt parse` under `extra`, writing its cache to `out`, and the bytes it
 /// wrote.
@@ -581,6 +583,51 @@ async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
             let cache = dir.path().join(format!("lz4-resumed-{n}-{jobs}.pgdt"));
             let partial = interrupted_at(&dump, &cache, after).await;
             assert!(matches!(partial, CompressionIndex::Lz4(_)), "{partial:?}");
+            assert!(!partial.is_complete() && partial.unit_count() >= 1, "stopped at {after}");
+            let got = cache_of(&dump, &cache, &["--jobs", jobs]);
+            let leg = ["resumed", &after.to_string(), "--jobs", jobs];
+            assert_same_cache(&got, &reference, &dump, &leg);
+        }
+    }
+}
+
+/// **A zstd dump writes one cache however its first pass ran**, byte for
+/// byte, as an lz4 frame does: serially under the one worker it
+/// recommends and under a stated `--jobs`, its pass serial and its scan one
+/// partition either way, at a chunk that ends nowhere in particular, and
+/// resumed by `pgdt parse` from a pass interrupted after its first
+/// checkpoint past the start — before the interrupted map's watermark and
+/// after it. Checkpoints are placed by the file alone, so the index, its
+/// windows and the map are the uninterrupted pass's.
+#[tokio::test]
+async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("many_units.sql.zst");
+    std::fs::write(&dump, zstd_frame(dump_text(6, 10 << 20).as_bytes())).unwrap();
+    let reference = cache_of(&dump, &dir.path().join("zstd-serial.pgdt"), &["--jobs", "1"]);
+    let saved = pgdt_dump::cache::OfflineCache::new(dir.path().join("zstd-serial.pgdt"));
+    let pgdt_dump::cache::CacheStatus::Loaded(saved) = saved.load().await.unwrap() else {
+        panic!("a parse saves a cache");
+    };
+    let shape = saved.compression.expect("a zstd cache records its compression");
+    assert!(
+        saved.is_complete() && shape.container == "zstd" && shape.blocks > 2,
+        "{} units: {}",
+        shape.blocks,
+        serde_json::to_string(&saved.envelope).unwrap()
+    );
+
+    let legs: [&[&str]; 3] = [&[], &["--jobs", "8"], &["--jobs", "1", "--chunk-size", "4099"]];
+    for (l, leg) in legs.iter().enumerate() {
+        let got = cache_of(&dump, &dir.path().join(format!("zstd-{l}.pgdt")), leg);
+        assert_same_cache(&got, &reference, &dump, leg);
+    }
+
+    for (n, after) in [(25u64 << 20), (45 << 20)].into_iter().enumerate() {
+        for jobs in ["1", "8"] {
+            let cache = dir.path().join(format!("zstd-resumed-{n}-{jobs}.pgdt"));
+            let partial = interrupted_at(&dump, &cache, after).await;
+            assert!(matches!(partial, CompressionIndex::Zstd(_)), "{partial:?}");
             assert!(!partial.is_complete() && partial.unit_count() >= 1, "stopped at {after}");
             let got = cache_of(&dump, &cache, &["--jobs", jobs]);
             let leg = ["resumed", &after.to_string(), "--jobs", jobs];

@@ -119,3 +119,16 @@ pub fn lz4_plaintext(file: &[u8]) -> Vec<u8> {
     std::io::Read::read_to_end(&mut lz4_flex::frame::FrameDecoder::new(file), &mut plain).unwrap();
     plain
 }
+
+/// `bytes` as one zstd frame of the shape `pg_dump --compress=zstd` writes —
+/// streamed, so no content size and no checksum, at level 3 — by libzstd's
+/// writer, not ours; `pgdt-io`'s `test_support` holds the fixtures to that
+/// shape.
+pub fn zstd_frame(bytes: &[u8]) -> Vec<u8> {
+    zstd::stream::encode_all(bytes, 3).unwrap()
+}
+
+/// A zstd file's plaintext, by libzstd's whole-stream decode.
+pub fn zstd_plaintext(file: &[u8]) -> Vec<u8> {
+    zstd::stream::decode_all(file).unwrap()
+}

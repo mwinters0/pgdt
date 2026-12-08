@@ -145,6 +145,10 @@ noodles-bgzf = { workspace = true }
 # dump written, or read back, by the frame codec `pgdt-lz4-seek`'s oracle
 # pins, pinned as it pins it.
 lz4_flex = { version = "=0.14.0", default-features = false, features = ["frame"] }
+# `tests/zstd_source.rs`, `tests/determinism.rs` and `tests/remote.rs`: a zstd
+# dump written, or read back, by libzstd, the writer `pgdt-zstd-seek`'s oracle
+# pins.
+zstd = { version = "0.14.0", default-features = false }
 # `tests/help_text.rs` only. The workspace's version, as `pgdt-query`'s, so
 # one `cargo insta review` covers both crates' snapshots.
 insta = { workspace = true }

@@ -7,7 +7,7 @@ throwaway, memory-limited Postgres container per version (never a host-run
 process, per this repo's CPU-heavy-machine / glibc-arena caution), loads one
 fixture schema at a time, runs pg_dump across each schema's own flag matrix, and
 writes the output under fixtures/<major-version>/<schema>/<flag-set>.sql
-(`.sql.gz` or `.sql.lz4` for a set that compresses).
+(`.sql.gz`, `.sql.lz4` or `.sql.zst` for a set that compresses).
 
 It also generates the **comparison oracle** -- what the server itself answers
 for a table of typed comparisons, written under
@@ -211,6 +211,11 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         # The same as one lz4 frame, `compress-lz4.sql.lz4`: what the lz4
         # source reads, a method `pg_dump` takes from 16.
         "compress-lz4": ("16", ["--compress=lz4"]),
+        # And as one zstd frame, at the default level and in long mode, whose
+        # window is the widest `pg_dump` declares: `compress-zstd.sql.zst`
+        # and `compress-zstd-long.sql.zst`.
+        "compress-zstd": ("16", ["--compress=zstd"]),
+        "compress-zstd-long": ("16", ["--compress=zstd:long"]),
     },
     "types": {
         "default": [],
@@ -696,6 +701,7 @@ def psql_command(name: str, database: str, sql: str) -> None:
 COMPRESSION_METHODS: dict[str, tuple[str, bytes]] = {
     "gzip": (".sql.gz", b"\x1f\x8b"),
     "lz4": (".sql.lz4", b"\x04\x22\x4d\x18"),
+    "zstd": (".sql.zst", b"\x28\xb5\x2f\xfd"),
 }
 
 
@@ -722,8 +728,8 @@ def compression_method(flags: FlagSet) -> str | None:
 
 
 def output_suffix(flags: FlagSet) -> str:
-    """The suffix a flag set's output is written under: its method's, `.sql.gz`
-    or `.sql.lz4`, for one that compresses ([`compression_method`]), the file being compressed
+    """The suffix a flag set's output is written under: its method's, `.sql.gz`,
+    `.sql.lz4` or `.sql.zst`, for one that compresses ([`compression_method`]), the file being compressed
     rather than text, so that nothing sweeping `*.sql` reads it as a dump;
     `.sql` otherwise."""
     method = compression_method(flags)

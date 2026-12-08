@@ -1,0 +1,178 @@
+//! `pgdt` against zstd input, end to end: what the binary does with the file
+//! `pg_dump -Fp --compress=zstd` writes, at its default level and in long
+//! mode.
+
+use std::path::{Path, PathBuf};
+
+mod common;
+use common::{
+    COMPRESS_METHOD_VERSIONS, run, run_ok, stderr_of, zstd_fixture, zstd_frame, zstd_plaintext,
+};
+
+/// The flag sets `pg_dump` writes a zstd dump under: the default level, and
+/// long mode, whose frame declares a 128 MiB window.
+const FLAG_SETS: [&str; 2] = ["compress-zstd", "compress-zstd-long"];
+
+/// `zstd` decompressed beside itself as `<name>.sql`, by a reader not ours.
+fn plaintext_beside(zstd: &Path) -> PathBuf {
+    let path = zstd.with_extension("");
+    std::fs::write(&path, zstd_plaintext(&std::fs::read(zstd).unwrap())).unwrap();
+    path
+}
+
+/// **A zstd dump reads as its plaintext reads**, at every major whose
+/// `pg_dump` writes one and under both its flag sets: a cold `query` runs the
+/// first pass and answers what the decompressed file answers, saving a map
+/// that tiles what it covers, a `parse` writes the cache beside the dump, a
+/// `query` through that cache answers the same again, and `info` describes
+/// what it describes — the container in zstd's words, and never warned
+/// non-seekable, a long frame's wide spacing holding the small dump in one
+/// unit.
+#[test]
+fn a_zstd_dump_reads_as_its_plaintext() {
+    for version in COMPRESS_METHOD_VERSIONS {
+        for flag_set in FLAG_SETS {
+            let at = format!("{version} {flag_set}");
+            let dir = tempfile::tempdir().unwrap();
+            let zstd = dir.path().join("dump.sql.zst");
+            std::fs::copy(zstd_fixture(version, "edge_cases", flag_set), &zstd).unwrap();
+            let plain = plaintext_beside(&zstd);
+            let (zstd_arg, plain_arg) = (zstd.to_str().unwrap(), plain.to_str().unwrap());
+            let cache = dir.path().join("dump.sql.zst.pgdt");
+
+            for table in ["public.widgets", "logs.events", "public.escapes"] {
+                let expected = run_ok(&["query", "--source", plain_arg, "--table", table]);
+                let cold = run_ok(&["query", "--source", zstd_arg, "--table", table]);
+                assert_eq!(cold, expected, "{at}: {table}, cold");
+                assert!(cache.exists(), "{at}: a cold query saves the map it built");
+                let info = run_ok(&["info", "--source", zstd_arg]);
+                assert!(!info.contains("does not tile"), "{at}: {table}: {info}");
+                std::fs::remove_file(&cache).unwrap();
+                run_ok(&["parse", "--source", zstd_arg]);
+                let warm = run_ok(&["query", "--source", zstd_arg, "--table", table]);
+                assert_eq!(warm, expected, "{at}: {table}, through the cache");
+            }
+            run_ok(&["parse", "--source", plain_arg]);
+            let described = |source: &str| {
+                let info = run_ok(&["info", "--source", source, "--json"]);
+                let info: serde_json::Value = serde_json::from_str(&info).unwrap();
+                assert!(info["metadata"].is_object(), "{at}: {source} describes its tables");
+                (info["metadata"].clone(), info["scanned_through"].clone())
+            };
+            assert_eq!(described(zstd_arg), described(plain_arg), "{at}: what info describes");
+
+            let info: serde_json::Value =
+                serde_json::from_str(&run_ok(&["info", "--source", zstd_arg, "--json"])).unwrap();
+            let diagnostics = info["diagnostics"].as_array().expect("diagnostics is an array");
+            assert!(
+                !diagnostics.iter().any(|d| d["kind"].get("NonSeekableCompressedSource").is_some()),
+                "{at}: {diagnostics:?}"
+            );
+            assert_eq!(info["compression"]["container"], "zstd", "{at}: {}", info["compression"]);
+            let detail = run_ok(&["info", "--source", zstd_arg, "--detail"]);
+            assert!(
+                detail.contains("compression: zstd — 1 unit(s) in 1 frame(s), largest unit "),
+                "{at}: {detail}"
+            );
+        }
+    }
+}
+
+/// The status lines naming a first pass in `stderr`: those saying it
+/// started, and those saying it completed.
+fn first_pass_lines(stderr: &str) -> (Vec<&str>, Vec<&str>) {
+    let lines = |what: &str| stderr.lines().filter(|l| l.contains(what)).collect::<Vec<_>>();
+    (lines("first pass started"), lines("first pass complete"))
+}
+
+/// `args` run to success, and what it wrote to stderr.
+fn stderr_ok(args: &[&str]) -> String {
+    let output = run(args);
+    let stderr = stderr_of(&output);
+    assert!(output.status.success(), "{args:?}: {stderr}");
+    stderr
+}
+
+/// **A zstd first pass says it ran, once, and that it reads serially**,
+/// however many workers are stated, its pass having no decode to run ahead
+/// (`docs/design/decisions.md`, "D64"): a cold `parse` says it started,
+/// naming the codec, and that it completed, naming the units and frames the
+/// index holds; a `parse` and an `info` over the complete cache it saved say
+/// nothing of it.
+#[test]
+fn a_zstd_first_pass_is_announced_once_started_and_complete() {
+    let dir = tempfile::tempdir().unwrap();
+    let zstd = dir.path().join("dump.sql.zst");
+    std::fs::copy(zstd_fixture(16, "edge_cases", "compress-zstd"), &zstd).unwrap();
+    let zstd_arg = zstd.to_str().unwrap();
+
+    for jobs in ["1", "3"] {
+        let cache = dir.path().join(format!("at-{jobs}.pgdt"));
+        let cache_arg = cache.to_str().unwrap();
+        let stderr =
+            stderr_ok(&["parse", "--source", zstd_arg, "--jobs", jobs, "--cache", cache_arg]);
+        let (started, complete) = first_pass_lines(&stderr);
+        assert_eq!((started.len(), complete.len()), (1, 1), "{jobs}: {stderr}");
+        assert!(started[0].contains("codec=zstd"), "{jobs}: {stderr}");
+        assert!(started[0].contains("reading serially while it builds the index"), "{stderr}");
+        assert!(!started[0].contains("resum"), "a fresh pass resumes nothing: {stderr}");
+        assert!(complete[0].contains("units=1 frames=1"), "{jobs}: {stderr}");
+        assert!(stderr.find("first pass started") < stderr.find("first pass complete"));
+
+        for args in [["parse", "--source", zstd_arg], ["info", "--source", zstd_arg]] {
+            let args = [&args[..], &["--cache", cache_arg]].concat();
+            let stderr = stderr_ok(&args);
+            assert!(!stderr.contains("first pass"), "{args:?}: {stderr}");
+        }
+    }
+}
+
+/// A dump of two tables, `small` then `large` of `rows` rows, as one zstd
+/// frame of `pg_dump`'s shape ([`zstd_frame`]).
+fn two_table_zstd(dir: &Path, rows: u64) -> PathBuf {
+    let mut plain = String::from("SET client_encoding = 'UTF8';\n\n");
+    for (table, rows) in [("small", 50u64), ("large", rows)] {
+        plain.push_str(&format!(
+            "CREATE TABLE public.{table} (\n    id integer,\n    name text\n);\n\n\
+             COPY public.{table} (id, name) FROM stdin;\n"
+        ));
+        for id in 1..=rows {
+            plain.push_str(&format!(
+                "{id}\trow {id} of {table}, {}\n",
+                id.wrapping_mul(7919) % 10_007
+            ));
+        }
+        plain.push_str("\\.\n\n");
+    }
+    let path = dir.join("dump.sql.zst");
+    std::fs::write(&path, zstd_frame(plain.as_bytes())).unwrap();
+    path
+}
+
+/// **A resumed zstd first pass names the checkpoint it resumes from**: a
+/// cold `query` stopped at a small table ahead of a large one saves an index
+/// reaching only as far as its pass got, saying it started and not that it
+/// completed, and the `parse` that resumes it says from which checkpoint,
+/// then that it completed; the table the cold query stopped at reads the
+/// same through the finished cache.
+#[test]
+fn a_resumed_zstd_first_pass_names_its_checkpoint() {
+    let dir = tempfile::tempdir().unwrap();
+    let zstd = two_table_zstd(dir.path(), 200_000);
+    let zstd_arg = zstd.to_str().unwrap();
+
+    let output = run(&["query", "--source", zstd_arg, "--table", "public.small"]);
+    let stderr = stderr_of(&output);
+    assert!(output.status.success(), "{stderr}");
+    let cold = String::from_utf8(output.stdout).unwrap();
+    let (started, complete) = first_pass_lines(&stderr);
+    assert_eq!((started.len(), complete.len()), (1, 0), "stopped short of the end: {stderr}");
+
+    let stderr = stderr_ok(&["parse", "--source", zstd_arg]);
+    let (started, complete) = first_pass_lines(&stderr);
+    assert_eq!((started.len(), complete.len()), (1, 1), "{stderr}");
+    assert!(started[0].contains("resuming from a saved checkpoint"), "{stderr}");
+    assert!(started[0].contains("checkpoint=0 plaintext=0"), "{stderr}");
+    assert!(complete[0].contains("frames=1"), "{stderr}");
+    assert_eq!(run_ok(&["query", "--source", zstd_arg, "--table", "public.small"]), cold);
+}

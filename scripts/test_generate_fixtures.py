@@ -115,7 +115,7 @@ class CommittedSchemas(unittest.TestCase):
                 self.assertNotIn("'", spec.value)
 
     def test_a_compressing_set_is_written_under_its_method_and_every_other_as_sql(self):
-        # A `.sql.gz` or `.sql.lz4` is outside every `*.sql` sweep, the
+        # A `.sql.gz`, `.sql.lz4` or `.sql.zst` is outside every `*.sql` sweep, the
         # generator's own register join and `pgdt_fixtures::all_fixtures` both.
         compressing = [
             (schema, name, gf.compression_method(spec[1] if isinstance(spec, tuple) else spec))
@@ -124,7 +124,12 @@ class CommittedSchemas(unittest.TestCase):
         ]
         self.assertEqual(
             [c for c in compressing if c[2]],
-            [("edge_cases", "compress", "gzip"), ("edge_cases", "compress-lz4", "lz4")],
+            [
+                ("edge_cases", "compress", "gzip"),
+                ("edge_cases", "compress-lz4", "lz4"),
+                ("edge_cases", "compress-zstd", "zstd"),
+                ("edge_cases", "compress-zstd-long", "zstd"),
+            ],
         )
         for flags in (["-Z", "6"], ["-Z6"], ["--compress=gzip:9"], ["--compress", "6"]):
             with self.subTest(flags=flags):
@@ -132,17 +137,27 @@ class CommittedSchemas(unittest.TestCase):
         for flags in (["--compress=lz4"], ["--compress=lz4:3"], ["-Z", "lz4"]):
             with self.subTest(flags=flags):
                 self.assertEqual(gf.output_suffix(flags), ".sql.lz4")
+        for flags in (["--compress=zstd"], ["--compress=zstd:long"], ["-Z", "zstd:level=9"]):
+            with self.subTest(flags=flags):
+                self.assertEqual(gf.output_suffix(flags), ".sql.zst")
         for flags in ([], ["--no-toast-compression"], gf.Dumpall(("--clean",)), gf.Setting("a", "b")):
             with self.subTest(flags=flags):
                 self.assertEqual(gf.output_suffix(flags), ".sql")
 
     def test_a_method_no_fixture_is_written_in_is_refused(self):
-        with self.assertRaisesRegex(ValueError, "zstd"):
-            gf.output_suffix(["--compress=zstd"])
+        with self.assertRaisesRegex(ValueError, "bzip2"):
+            gf.output_suffix(["--compress=bzip2"])
 
-    def test_the_lz4_set_runs_from_16(self):
-        self.assertNotIn("compress-lz4", dict(gf.flag_sets("edge_cases", "15")))
-        self.assertEqual(dict(gf.flag_sets("edge_cases", "16"))["compress-lz4"], ["--compress=lz4"])
+    def test_the_lz4_and_zstd_sets_run_from_16(self):
+        expected = {
+            "compress-lz4": ["--compress=lz4"],
+            "compress-zstd": ["--compress=zstd"],
+            "compress-zstd-long": ["--compress=zstd:long"],
+        }
+        for name, flags in expected.items():
+            with self.subTest(name=name):
+                self.assertNotIn(name, dict(gf.flag_sets("edge_cases", "15")))
+                self.assertEqual(dict(gf.flag_sets("edge_cases", "16"))[name], flags)
 
 
 class OneFlagSet(unittest.TestCase):

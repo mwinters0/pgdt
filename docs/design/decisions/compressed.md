@@ -238,7 +238,7 @@ table is one only where the next block settles its resume (D283): carrying seque
 last. Rejected: holding a run of blocks carrying no sequences until the block settling it, one verdict for the run, a
 window per spacing it spans, writer-sized and stated by no charge at open; holding one per run, a long run's unit no
 narrower; a spacing per frame. Reopens: a libzstd API handing back a decode's entropy. Code: `pgdt_zstd_seek::Forward`.
-Evidence: `crates/pgdt-zstd-seek/tests/index.rs`.
+Evidence: `crates/pgdt-zstd-seek/tests/index.rs`; I105, RT34.
 
 ### D287 A zstd decode is charged three declared windows, a first pass its first frame's at open, a unit decode the widest
 `pgdt_zstd_seek::decoder_bytes` states what one decode holds: libzstd's context buffering a window, and a pass's history

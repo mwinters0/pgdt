@@ -182,7 +182,8 @@ pub(crate) fn lz4_test_payload() -> Vec<u8> {
 }
 
 /// `bytes` as one lz4 frame of the shape `pg_dump --compress=lz4` writes —
-/// 64 KiB linked blocks, no size and no checks — with `lz4_flex`'s writer.
+/// 64 KiB linked blocks, no size and no checks — with `lz4_flex`'s writer
+/// (`docs/design/postgres-invariants.md`, "I105").
 pub(crate) fn lz4_frame(bytes: &[u8]) -> Vec<u8> {
     let info = lz4_flex::frame::FrameInfo::new()
         .block_size(lz4_flex::frame::BlockSize::Max64KB)
@@ -208,7 +209,8 @@ pub(crate) fn zstd_test_payload() -> Vec<u8> {
 
 /// `bytes` as one zstd frame of the shape `pg_dump --compress=zstd` writes —
 /// streamed, so no content size and no checksum, at level 3 — with the
-/// `zstd` crate's writer, libzstd's.
+/// `zstd` crate's writer, libzstd's (`docs/design/postgres-invariants.md`,
+/// "I105"; `docs/design/runtime-invariants.md`, "RT34").
 pub(crate) fn zstd_frame(bytes: &[u8]) -> Vec<u8> {
     zstd::stream::encode_all(bytes, 3).unwrap()
 }

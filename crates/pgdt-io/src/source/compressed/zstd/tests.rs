@@ -429,3 +429,36 @@ fn a_unit_wider_than_twice_gzips_spacing_is_no_seek_structure() {
     let (_, narrow) = zstd_indexed(&zstd_test_payload(), SPACING);
     assert!(narrow.is_seekable());
 }
+
+/// **`pg_dump -Fp --compress=zstd` writes one frame at every major that takes
+/// it, of the shape a libzstd stream writes at its level** — no content size
+/// and no checksum, the window level 3's, or long mode's under `:long` —
+/// holding the plain dump whole, so every test written over [`zstd_frame`]
+/// reads the shape a user hands us, and a long frame's is a long stream's. A
+/// regenerated fixture is not compared with the committed `default.sql`
+/// (D69), so its framing and major are what is checked.
+#[test]
+fn pg_dump_s_zstd_plain_dump_is_one_frame_of_the_shape_the_tests_write() {
+    let descriptor_of = |frame: &[u8]| pgdt_zstd_seek::Descriptor::read(frame, 0).unwrap();
+    let mut long = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
+    long.long_distance_matching(true).unwrap();
+    long.write_all(b"x").unwrap();
+    let written = [
+        ("compress-zstd", descriptor_of(&zstd_frame(b"x")), 2 << 20),
+        ("compress-zstd-long", descriptor_of(&long.finish().unwrap()), 128 << 20),
+    ];
+    for (flag_set, written, window) in written {
+        assert_eq!((written.window, written.content_size, written.checksum), (window, None, false));
+        for version in pgdt_fixtures::COMPRESS_METHOD_VERSIONS {
+            let path = pgdt_fixtures::zstd_fixture(version, "edge_cases", flag_set);
+            let at = path.display().to_string();
+            let file = std::fs::read(&path).unwrap_or_else(|e| panic!("{at}: {e}"));
+            assert_eq!(descriptor_of(&file), written, "{at}");
+            assert_eq!(held::indexed_in_memory(&file, SPACING).frame_count(), 1, "{at}");
+            let dump = String::from_utf8(zstd::stream::decode_all(&file[..]).unwrap()).unwrap();
+            assert!(dump.starts_with("--\n-- PostgreSQL database dump\n"), "{at}");
+            assert!(dump.contains(&format!("\n-- Dumped by pg_dump version {version}.")), "{at}");
+            assert!(dump.contains("\n-- PostgreSQL database dump complete\n"), "{at}");
+        }
+    }
+}
