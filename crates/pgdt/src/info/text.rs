@@ -96,12 +96,12 @@ pub(crate) fn print_metadata(metadata: &DumpMetadata, detail: bool) {
 /// blocks the pool keeps however few readers run, plus a read buffer and the
 /// decompressor's own working memory (`docs/design/decisions.md`, "D15").
 ///
-/// **In the container's own words**: a gzip or lz4 file's units are the
-/// spans between its checkpoints, and its streams its members or frames.
+/// **In the container's own words**: a gzip, lz4 or zstd file's units are
+/// the spans between its checkpoints, and its streams its members or frames.
 fn compression_line(shape: &CompressionShape) -> String {
     let (unit, stream) = match shape.container {
         "gzip" => ("unit", "member"),
-        "lz4" => ("unit", "frame"),
+        "lz4" | "zstd" => ("unit", "frame"),
         _ => ("block", "stream"),
     };
     format!(

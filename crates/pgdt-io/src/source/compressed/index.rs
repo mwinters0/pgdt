@@ -14,6 +14,7 @@ use super::WindowProvider;
 use super::deflate::{BGZF_HEADER_LEN, GZIP_MAGIC, GzipIndex};
 use super::lz4::{Lz4Index, is_lz4, skippable_len};
 use super::xz::{SeekTable, XZ_MAGIC};
+use super::zstd::{ZSTD_HEADER_MAX, ZstdIndex, is_zstd};
 
 /// Where a compressed file's units sit, in its codec's own layout.
 ///
@@ -32,6 +33,8 @@ pub enum CompressionIndex {
     Gzip(GzipIndex),
     /// An lz4 file's checkpoints, and where each one's window is read from.
     Lz4(Lz4Index),
+    /// A zstd file's checkpoints, and where each one's window is read from.
+    Zstd(ZstdIndex),
 }
 
 impl CompressionIndex {
@@ -44,7 +47,9 @@ impl CompressionIndex {
     /// (`docs/design/decisions.md`, "D19"): an `.xz` file more than one
     /// block, its blocks being its writer's; a gzip file no unit wider than
     /// twice its checkpoint spacing ([`GzipIndex::is_seekable`]); an lz4 file
-    /// always ([`Lz4Index::is_seekable`]). A file without it is read
+    /// always ([`Lz4Index::is_seekable`]); a zstd file no unit wider than
+    /// twice a gzip file's spacing ([`ZstdIndex::is_seekable`]). A file
+    /// without it is read
     /// correctly, a read inside its widest unit decoding from that unit's
     /// start.
     pub fn is_seekable(&self) -> bool {
@@ -52,27 +57,30 @@ impl CompressionIndex {
             Self::Xz(table) => table.is_seekable(),
             Self::Gzip(index) => index.is_seekable(),
             Self::Lz4(index) => index.is_seekable(),
+            Self::Zstd(index) => index.is_seekable(),
         }
     }
 
     /// Whether the index reaches the file's end: an `.xz` table always does,
-    /// and a gzip or lz4 index a first pass stopped short of it describes a
+    /// and a gzip, lz4 or zstd index a first pass stopped short of it describes a
     /// prefix.
     pub fn is_complete(&self) -> bool {
         match self {
             Self::Xz(_) => true,
             Self::Gzip(index) => index.is_complete(),
             Self::Lz4(index) => index.is_complete(),
+            Self::Zstd(index) => index.is_complete(),
         }
     }
 
     /// How many units — an `.xz` file's blocks, the spans between a gzip or
-    /// lz4 file's checkpoints — the file holds.
+    /// lz4 or zstd file's checkpoints — the file holds.
     pub fn unit_count(&self) -> usize {
         match self {
             Self::Xz(table) => table.block_count(),
             Self::Gzip(index) => index.unit_count(),
             Self::Lz4(index) => index.unit_count(),
+            Self::Zstd(index) => index.unit_count(),
         }
     }
 
@@ -83,21 +91,23 @@ impl CompressionIndex {
             Self::Xz(table) => table.max_block_uncompressed(),
             Self::Gzip(index) => index.largest_unit(),
             Self::Lz4(index) => index.largest_unit(),
+            Self::Zstd(index) => index.largest_unit(),
         }
     }
 
     /// The file's whole plaintext length — as far as the last checkpoint for
-    /// a gzip or lz4 index that stops short of the file's end.
+    /// a gzip, lz4 or zstd index that stops short of the file's end.
     pub fn uncompressed_size(&self) -> u64 {
         match self {
             Self::Xz(table) => table.uncompressed_size(),
             Self::Gzip(index) => index.uncompressed_size(),
             Self::Lz4(index) => index.uncompressed_size(),
+            Self::Zstd(index) => index.uncompressed_size(),
         }
     }
 
     /// How many checkpoints carry a window a cache keeps beside the index —
-    /// a gzip or lz4 index's every checkpoint, an incomplete one's last
+    /// a gzip, lz4 or zstd index's every checkpoint, an incomplete one's last
     /// included — or `None` for an index whose units need none, an `.xz`
     /// table's (`docs/design/decisions.md`, "D114").
     pub fn window_count(&self) -> Option<usize> {
@@ -105,6 +115,7 @@ impl CompressionIndex {
             Self::Xz(_) => None,
             Self::Gzip(index) => Some(index.checkpoint_count()),
             Self::Lz4(index) => Some(index.checkpoint_count()),
+            Self::Zstd(index) => Some(index.checkpoint_count()),
         }
     }
 
@@ -115,6 +126,7 @@ impl CompressionIndex {
             Self::Xz(_) => None,
             Self::Gzip(index) => index.window_len(checkpoint),
             Self::Lz4(index) => index.window_len(checkpoint),
+            Self::Zstd(index) => index.window_len(checkpoint),
         }
     }
 
@@ -135,6 +147,7 @@ impl CompressionIndex {
             )),
             Self::Gzip(index) => index.read_window(checkpoint, out),
             Self::Lz4(index) => index.read_window(checkpoint, out),
+            Self::Zstd(index) => index.read_window(checkpoint, out),
         }
     }
 
@@ -146,6 +159,7 @@ impl CompressionIndex {
             Self::Xz(table) => Self::Xz(table),
             Self::Gzip(index) => Self::Gzip(index.with_windows(windows)),
             Self::Lz4(index) => Self::Lz4(index.with_windows(windows)),
+            Self::Zstd(index) => Self::Zstd(index.with_windows(windows)),
         }
     }
 
@@ -156,6 +170,7 @@ impl CompressionIndex {
             Self::Xz(_) => Format::Xz,
             Self::Gzip(_) => Format::Gzip,
             Self::Lz4(_) => Format::Lz4,
+            Self::Zstd(_) => Format::Zstd,
         }
     }
 }
@@ -166,6 +181,7 @@ pub(crate) enum Format {
     Xz,
     Gzip,
     Lz4,
+    Zstd,
 }
 
 impl Format {
@@ -182,6 +198,8 @@ impl Format {
             Some(Self::Gzip)
         } else if is_lz4(leading) || (skippable_len(leading).is_some() && is_lz4(behind)) {
             Some(Self::Lz4)
+        } else if is_zstd(leading) || (skippable_len(leading).is_some() && is_zstd(behind)) {
+            Some(Self::Zstd)
         } else {
             None
         }
@@ -193,6 +211,7 @@ impl Format {
             Self::Xz => "xz",
             Self::Gzip => "gzip",
             Self::Lz4 => "lz4",
+            Self::Zstd => "zstd",
         }
     }
 }
@@ -217,8 +236,9 @@ pub(crate) struct Skippable {
 
 impl Skippable {
     /// How many bytes of a frame's head a probe reads: a skippable frame's
-    /// magic and length, or the magic behind it.
-    pub(crate) const HEAD: usize = 8;
+    /// magic and length, or the frame behind it — a zstd frame's whole
+    /// header, which a fresh pass reads its window from.
+    pub(crate) const HEAD: usize = if ZSTD_HEADER_MAX > 8 { ZSTD_HEADER_MAX } else { 8 };
 
     /// The walk past the skippable frame `leading` opens with, or `None`
     /// where it opens with none.
@@ -248,25 +268,25 @@ impl Skippable {
     }
 
     /// The bytes behind the skippable frames `leading` opens with, in a file
-    /// `stored_size` bytes long, each head read through `read_at`, which
-    /// answers how many bytes it filled: empty where it opens with none, or
-    /// where the walk ends with nothing behind.
+    /// `stored_size` bytes long, and the offset they were read at, each head
+    /// read through `read_at`, which answers how many bytes it filled: empty
+    /// where it opens with none, or where the walk ends with nothing behind.
     pub(crate) fn read_behind<E>(
         leading: &[u8],
         stored_size: u64,
         mut read_at: impl FnMut(u64, &mut [u8]) -> Result<usize, E>,
-    ) -> Result<Vec<u8>, E> {
+    ) -> Result<(u64, Vec<u8>), E> {
         let Some(mut walk) = Skippable::after(leading) else {
-            return Ok(Vec::new());
+            return Ok((0, Vec::new()));
         };
         let mut head = [0u8; Skippable::HEAD];
         while let Some(at) = walk.next(stored_size) {
             let read = read_at(at, &mut head)?;
             if !walk.past(&head[..read]) {
-                return Ok(head[..read].to_vec());
+                return Ok((at, head[..read].to_vec()));
             }
         }
-        Ok(Vec::new())
+        Ok((0, Vec::new()))
     }
 }
 

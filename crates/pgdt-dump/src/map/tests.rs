@@ -1081,6 +1081,32 @@ fn a_gzip_unit_wider_than_twice_its_spacing_is_warned_in_gzip_words() {
     assert!(!message.contains(".xz"), "{message}");
 }
 
+/// **D19's zstd rule**: a frame declaring an 8 MiB window spaces its
+/// checkpoints twelve windows apart, so a file under that spacing and over
+/// twice gzip's is one unit, warned in zstd's words, naming the spacing the
+/// window set and the seekable format as the remedy.
+#[test]
+fn a_zstd_unit_wider_than_twice_gzips_spacing_is_warned_in_zstd_words() {
+    let plain = one_row((48 << 20) + 2);
+    let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
+    encoder.window_log(23).unwrap();
+    std::io::Write::write_all(&mut encoder, &plain).unwrap();
+    let file = encoder.finish().unwrap();
+    let spacing = 12 * (8 << 20);
+    let index =
+        pgdt_io::CompressionIndex::Zstd(pgdt_io::internal::zstd_indexed_in_memory(&file, spacing));
+    assert!(index.largest_unit() > 48 << 20 && !index.is_seekable(), "twice gzip's 24 MiB");
+    let warned = non_seekable_compression_diagnostic(Some(&index)).expect("warned");
+    let DiagnosticKind::NonSeekableCompressedSource { container, .. } = warned.kind() else {
+        panic!("{warned:?}");
+    };
+    assert_eq!(*container, CompressedContainer::Zstd { spacing });
+    let message = warned.message();
+    assert!(message.starts_with("this zstd source has no seek structure"), "{message}");
+    assert!(message.contains(&format!("{spacing} bytes apart")), "{message}");
+    assert!(message.contains("seekable format"), "{message}");
+}
+
 /// **Where a gzip file is not warned**: under the spacing, one unit by the
 /// reader's choice, whatever its writer; written at the default level, which
 /// ends a block every few tens of KB, its units at most a spacing and a block

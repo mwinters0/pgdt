@@ -1,0 +1,431 @@
+use std::io::Write;
+use std::num::NonZeroU64;
+use std::ops::Range;
+use std::sync::Arc;
+
+use crate::source::compressed::{CHECKPOINT_SPACING, DumpFile};
+use crate::test_support::*;
+use crate::{
+    ByteRangeSource, CompressedFileSource, Extent, FetchedCompressedSource, KnownCompression,
+    LocalFileSource, Origin, Parallelism, Recognized,
+};
+
+use super::*;
+
+/// The spacing the tests index at: a dozen units over the payload, each a
+/// few of its 128 KiB blocks.
+const SPACING: u64 = 200 * 1024;
+
+/// A source over a buffer that lends every byte it holds, as a fetched
+/// window does: the feed a lending decode takes.
+struct Lent(Vec<u8>);
+
+impl Positioned for Lent {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        let at = (offset as usize).min(self.0.len());
+        let n = buf.len().min(self.0.len() - at);
+        buf[..n].copy_from_slice(&self.0[at..at + n]);
+        Ok(n)
+    }
+
+    fn size(&self) -> std::io::Result<u64> {
+        Ok(self.0.len() as u64)
+    }
+
+    fn slice_at(&self, offset: u64, len: usize) -> Option<&[u8]> {
+        let at = usize::try_from(offset).ok()?;
+        self.0.get(at..at.checked_add(len)?)
+    }
+}
+
+/// **The codec's units are the index's units**, as the arms read them: in
+/// file order, tiling the plaintext, each decoded whole to its plaintext over
+/// a source that lends and over one that does not.
+#[test]
+fn the_codecs_units_are_the_indexs_units() {
+    let payload = zstd_test_payload();
+    let (compressed, layout) = zstd_indexed(&payload, SPACING);
+    let file = DumpFile::open(compressed.path()).unwrap();
+    let stored_size = file.metadata().unwrap().len();
+    let codec = ZstdCodec::over(layout.clone(), stored_size).unwrap();
+
+    assert_eq!(codec.name(), "zstd");
+    assert_eq!(codec.index(), CompressionIndex::Zstd(layout));
+    assert_eq!(codec.plaintext_size(), payload.len() as u64);
+    assert_eq!(codec.compressed_size(), stored_size);
+    assert!(codec.unit_count() > 2, "{} units", codec.unit_count());
+    let units: Vec<_> = (0..codec.unit_count()).map(|i| codec.plaintext(i).unwrap()).collect();
+    assert_eq!(units.first().map(|u| u.start), Some(0));
+    assert!(units.windows(2).all(|w| w[0].end == w[1].start), "{units:?}");
+    assert_eq!(units.last().map(|u| u.end), Some(codec.plaintext_size()));
+    let past_a_multiple = |u: &Range<u64>| u.end >= (u.start / SPACING + 1) * SPACING;
+    assert!(units[..units.len() - 1].iter().all(past_a_multiple), "{units:?}");
+    assert_eq!(codec.plaintext(codec.unit_count()), None);
+    assert_eq!(codec.units_in(units[1].start..units[1].start + 1), 1..2);
+    assert_eq!(codec.units_in(units[1].start - 1..units[2].start + 1), 0..3);
+    assert!(codec.units_in(codec.plaintext_size()..codec.plaintext_size() + 1).is_empty());
+    let largest = units.iter().map(|u| u.end - u.start).max();
+    assert_eq!(largest, Some(codec.largest_unit()));
+    assert!(codec.pulling_footprint() > codec.lending_footprint(), "the input chunk");
+
+    let lent = Lent(std::fs::read(compressed.path()).unwrap());
+    for (unit, range) in units.iter().enumerate() {
+        let want = &payload[range.start as usize..range.end as usize];
+        let mut out = vec![0u8; want.len()];
+        codec.decode(unit, &file, &mut out).unwrap();
+        assert!(out == want, "unit {unit}, pulled");
+        out.fill(0);
+        codec.decode(unit, &lent, &mut out).unwrap();
+        assert!(out == want, "unit {unit}, lent");
+    }
+}
+
+/// **An index that does not describe the file is refused as such**, the
+/// error [`refuses_index`] names; an incomplete index, or one handed in with
+/// nowhere to read its windows, is a caller's error instead.
+#[test]
+fn an_index_for_another_file_is_refused_as_not_describing_it() {
+    let (compressed, layout) = zstd_indexed(&zstd_test_payload(), SPACING);
+    let stored_size = std::fs::metadata(compressed.path()).unwrap().len();
+
+    let error = ZstdCodec::over(layout.clone(), stored_size + 1).err().expect("refused");
+    assert!(refuses_index(&error), "{error}");
+    assert!(error.to_string().starts_with("zstd error: "), "{error}");
+
+    let bare = ZstdIndex { index: layout.index.clone(), windows: None };
+    let error = ZstdCodec::over(bare, stored_size).err().expect("no windows");
+    assert!(!refuses_index(&error), "{error}");
+
+    let file = std::fs::read(compressed.path()).unwrap();
+    let mut pass = pgdt_zstd_seek::Forward::new(NonZeroU64::new(SPACING).unwrap());
+    let mut out = vec![0u8; 4096];
+    pass.read(&file, &mut out).unwrap();
+    let partial = ZstdIndex { index: pass.index(), windows: layout.windows.clone() };
+    assert!(!partial.is_complete());
+    let error = ZstdCodec::over(partial, stored_size).err().expect("incomplete");
+    assert!(!refuses_index(&error), "{error}");
+}
+
+/// The payload's zstd file with one byte inside unit `unit`'s last block flipped,
+/// and the index of the intact file.
+fn damaged(unit: usize) -> (Vec<u8>, tempfile::NamedTempFile, ZstdIndex) {
+    let payload = zstd_test_payload();
+    let (compressed, layout) = zstd_indexed(&payload, SPACING);
+    let range = layout.task(unit).compressed_range();
+    let mut bytes = std::fs::read(compressed.path()).unwrap();
+    // Near the unit's end, so its first block, and a read of its first
+    // bytes, decode before the damage is met.
+    bytes[(range.end - 16) as usize] ^= 0x55;
+    std::fs::write(compressed.path(), &bytes).unwrap();
+    (payload, compressed, layout)
+}
+
+/// **A damaged unit is refused, never read as other bytes**: whichever check
+/// meets it first — the block decoder's, the unit's own CRC-32 or the
+/// index's placement — the decode is a zstd codec error.
+#[test]
+fn a_damaged_unit_is_refused() {
+    let (_, compressed, layout) = damaged(1);
+    let file = DumpFile::open(compressed.path()).unwrap();
+    let codec = ZstdCodec::over(layout, file.metadata().unwrap().len()).unwrap();
+    let len = codec.plaintext(1).map(|u| u.end - u.start).unwrap() as usize;
+    let error = codec.decode(1, &file, &mut vec![0u8; len]).expect_err("refused");
+    assert!(error.codec_cause::<pgdt_zstd_seek::Error>().is_some(), "{error}");
+    let len = codec.plaintext(0).map(|u| u.end - u.start).unwrap() as usize;
+    codec.decode(0, &file, &mut vec![0u8; len]).unwrap();
+}
+
+/// Both ways to a zstd file's bytes over an index handed in: the local file
+/// and the same file fetched through a plain source.
+async fn arms(path: &std::path::Path, layout: &ZstdIndex) -> [Box<dyn ByteRangeSource>; 2] {
+    let local = CompressedFileSource::with_index(path, CompressionIndex::Zstd(layout.clone()));
+    let transport: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
+    let stored_size = transport.stored_size().await.unwrap();
+    let fetched = FetchedCompressedSource::with_index(
+        transport,
+        stored_size,
+        CompressionIndex::Zstd(layout.clone()),
+    );
+    [Box::new(local.unwrap()), Box::new(fetched.unwrap())]
+}
+
+/// **One file, every arm, one answer**: a zstd file read through its index
+/// is its plaintext on the local and the fetched arm, decoding whole units
+/// where the budget holds one and in pieces where it does not — in reads
+/// that land inside a unit, straddle a checkpoint and span several, forward
+/// and back.
+#[tokio::test]
+async fn a_zstd_file_read_through_its_index_is_its_plaintext_on_every_arm() {
+    let payload = zstd_test_payload();
+    let (compressed, layout) = zstd_indexed(&payload, SPACING);
+    let starts: Vec<u64> = layout.unit_ranges().map(|u| u.start).collect();
+    for budget in [None, Some(1)] {
+        for source in arms(compressed.path(), &layout).await {
+            source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
+            let partitions = source.partitions(0..payload.len() as u64).max_partitions();
+            match budget {
+                None => assert!(partitions > Some(1), "whole units: {partitions:?}"),
+                Some(_) => assert_eq!(partitions, Some(1), "in pieces"),
+            }
+            assert_eq!(source.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
+            assert_eq!(source.compression_index(), Some(CompressionIndex::Zstd(layout.clone())));
+            let mut offset = 0u64;
+            for len in [100usize, 400_000, 3000, 700_000, 1] {
+                let at = offset as usize;
+                let got = source.read_range(offset, len).await.unwrap();
+                assert!(got[..] == payload[at..at + len], "at {offset}, budget {budget:?}");
+                offset += len as u64;
+            }
+            for &start in starts[1..].iter().rev() {
+                let at = (start - 10) as usize;
+                let got = source.read_range(start - 10, 20).await.unwrap();
+                assert_eq!(&got[..], &payload[at..at + 20], "at {start}, budget {budget:?}");
+            }
+            let end = payload.len() as u64;
+            assert!(source.read_range(end - 5, 10).await.is_err(), "past the end");
+            source.complete_reads().await.unwrap();
+        }
+    }
+}
+
+/// **A unit a read stopped inside owes its check until the run ends**, on
+/// both piecewise arms: the bytes before a damaged byte go out before the
+/// unit can be checked, and `complete_reads` is what refuses it.
+#[tokio::test]
+async fn a_unit_a_read_stopped_inside_is_compared_when_reads_complete() {
+    let (payload, compressed, layout) = damaged(1);
+    let start = layout.task(1).plaintext_range().start;
+    for source in arms(compressed.path(), &layout).await {
+        source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+        let at = start as usize;
+        let got = source.read_range(start, 10).await.unwrap();
+        assert_eq!(&got[..], &payload[at..at + 10]);
+        let error = source.complete_reads().await.expect_err("the unit's check");
+        assert!(error.codec_cause::<pgdt_zstd_seek::Error>().is_some(), "{error}");
+        source.complete_reads().await.unwrap();
+    }
+}
+
+/// A file of `bytes` in a directory of its own, and its path.
+fn file_of(bytes: &[u8]) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dump");
+    std::fs::File::create(&path).unwrap().write_all(bytes).unwrap();
+    (dir, path)
+}
+
+/// A skippable frame of `len` bytes, its magic's low nibble `nibble`.
+fn skippable(nibble: u8, len: u32) -> Vec<u8> {
+    let mut out = (0x184D_2A50u32 | u32::from(nibble & 0xF)).to_le_bytes().to_vec();
+    out.extend(len.to_le_bytes());
+    out.extend((0..len).map(|i| i as u8));
+    out
+}
+
+/// **Recognition knows zstd by its magic, or by the magic behind the
+/// skippable frames a file opens with**, as lz4's does: such a file opens for
+/// its first pass, which reads its frame header there and builds a complete
+/// index at the shipped spacing with its windows. An index a previous pass
+/// built opens the file without building one, a claim the file is plain is a
+/// mismatch, and a `CompressedFileSource` opens one only over a complete
+/// index. A first frame naming a dictionary is refused at open, by its ID and
+/// where its header is.
+#[tokio::test]
+async fn recognition_reads_zstd_through_its_first_pass_behind_skippable_frames() {
+    let payload = zstd_test_payload();
+    let frame = zstd_frame(&payload);
+    let mut behind = skippable(0, 40);
+    behind.extend(skippable(7, 0));
+    behind.extend(&frame);
+    for (name, bytes) in [("framed", frame.clone()), ("behind skippable frames", behind)] {
+        let (_dir, path) = file_of(&bytes);
+        let origin = Origin::local(&path);
+        let Recognized::Source(first) =
+            crate::open(&origin, KnownCompression::Unknown, &std::env::temp_dir()).await.unwrap()
+        else {
+            panic!("{name}: claiming nothing is never a mismatch");
+        };
+        assert_eq!(first.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{name}");
+        let read = first.read_at_most(0, payload.len() + 1).await.unwrap();
+        assert!(read[..] == payload[..], "{name}");
+        let Some(CompressionIndex::Zstd(built)) = first.compression_index() else {
+            panic!("{name}: a first pass answers a zstd index");
+        };
+        assert!(built.is_complete() && built.has_windows() && built.is_seekable(), "{name}");
+        assert_eq!((built.spacing(), built.frame_count()), (CHECKPOINT_SPACING.get(), 1));
+        assert_eq!(built.largest_window(), Some(2 << 20), "{name}: level 3's window");
+
+        let known = KnownCompression::Compressed(CompressionIndex::Zstd(built));
+        let Recognized::Source(cached) =
+            crate::open(&origin, known, &std::env::temp_dir()).await.unwrap()
+        else {
+            panic!("{name}: a zstd file opens over its own index");
+        };
+        assert_eq!(&cached.read_range(1000, 64).await.unwrap()[..], &payload[1000..1064]);
+        assert!(matches!(
+            crate::open(&origin, KnownCompression::Plain, &std::env::temp_dir()).await.unwrap(),
+            Recognized::Mismatch
+        ));
+        let refused = CompressedFileSource::open(&path).err().expect("refused");
+        assert!(
+            matches!(&refused, pgdt_core::Error::SourceNotReadable { why, .. } if why.contains("zstd")),
+            "{name}: {refused}"
+        );
+    }
+
+    // A header naming dictionary 0x1234: a two-byte ID, no window descriptor
+    // past the single-segment flag's absence, then a block nobody reads.
+    let mut named = skippable(2, 4);
+    let at = named.len() as u64;
+    named.extend(pgdt_zstd_seek::FRAME_MAGIC.to_le_bytes());
+    named.extend([0b0000_0010, 0x50, 0x34, 0x12]);
+    named.extend([1, 0, 0]);
+    let (_dir, path) = file_of(&named);
+    let origin = Origin::local(&path);
+    let opened = crate::open(&origin, KnownCompression::Unknown, &std::env::temp_dir()).await;
+    let error = opened.err().expect("a frame naming a dictionary is refused at open");
+    assert_eq!(
+        error.codec_cause::<pgdt_zstd_seek::Error>(),
+        Some(&pgdt_zstd_seek::Error::Dictionary { offset: at, id: 0x1234 }),
+        "{error}"
+    );
+}
+
+/// **Frames concatenated are read by the one pass**, skippable frames
+/// between them, each frame's start a checkpoint with no window: the index
+/// counts both, the shipped spacing kept from the first, and states the
+/// wider window of the two, which a unit decode is charged.
+#[tokio::test]
+async fn concatenated_frames_are_read_by_one_pass() {
+    let payload = zstd_test_payload();
+    let mut wide = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
+    wide.window_log(23).unwrap();
+    wide.write_all(&payload[200_000..]).unwrap();
+    let mut file = zstd_frame(&payload[..200_000]);
+    file.extend(skippable(5, 12));
+    file.extend(wide.finish().unwrap());
+    let (_dir, path) = file_of(&file);
+    let Recognized::Source(first) =
+        crate::open(&Origin::local(&path), KnownCompression::Unknown, &std::env::temp_dir())
+            .await
+            .unwrap()
+    else {
+        panic!("claiming nothing is never a mismatch");
+    };
+    let read = first.read_at_most(0, payload.len() + 1).await.unwrap();
+    assert!(read[..] == payload[..]);
+    let Some(CompressionIndex::Zstd(built)) = first.compression_index() else {
+        panic!("a zstd index");
+    };
+    assert_eq!(built.frame_count(), 2);
+    assert_eq!(built.spacing(), CHECKPOINT_SPACING.get(), "the first frame's");
+    assert_eq!(built.largest_window(), Some(8 << 20), "the second frame's");
+    let codec = ZstdCodec::over(built, file.len() as u64).unwrap();
+    assert_eq!(codec.lending_footprint(), decoder_bytes(8 << 20));
+}
+
+/// **An index is persisted as its checkpoints and read back as the same
+/// index**, its provider left behind for the reader to attach; parts
+/// `pgdt_zstd_seek` would refuse are undecodable rather than an index.
+#[cfg(feature = "serde")]
+#[test]
+fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_zstd_seek_would() {
+    let config = bincode::config::standard();
+    let mut file = zstd_frame(&zstd_test_payload()[..900_000]);
+    file.extend(zstd_frame(&zstd_test_payload()[..100_000]));
+    let layout = held::indexed_in_memory(&file, SPACING);
+    assert_eq!(layout.frame_count(), 2);
+    assert!(layout.index.checkpoints().iter().any(|c| c.window_len() > 0), "block checkpoints");
+    let persisted = CompressionIndex::Zstd(layout.clone());
+    let bytes = bincode::serde::encode_to_vec(&persisted, config).unwrap();
+    let (back, _): (CompressionIndex, _) =
+        bincode::serde::decode_from_slice(&bytes, config).unwrap();
+    assert_eq!(back, persisted);
+    let CompressionIndex::Zstd(back) = back else { panic!("a zstd index") };
+    assert!(!back.has_windows() && layout.has_windows());
+    assert_eq!((back.frame_count(), back.largest_window()), (2, Some(2 << 20)));
+
+    // Parts claiming fewer frames than their checkpoints show.
+    let counting = |frames| {
+        let index = pgdt_zstd_seek::Index::from_parts(
+            layout.index.spacing(),
+            vec![pgdt_zstd_seek::Checkpoint { crc: Some(0), ..layout.index.checkpoints()[0] }],
+            frames,
+            Some(2 << 20),
+            Some(pgdt_zstd_seek::End { plaintext: 10, compressed: 20 }),
+        )
+        .unwrap();
+        bincode::serde::encode_to_vec(ZstdIndex { index, windows: None }, config).unwrap()
+    };
+    // The frame count is the one byte two counts' encodings differ in.
+    let (mut bytes, two) = (counting(1), counting(2));
+    let differ: Vec<usize> = (0..bytes.len()).filter(|&i| bytes[i] != two[i]).collect();
+    assert_eq!(differ.len(), 1, "the frame count where the test expects it");
+    bytes[differ[0]] = 0;
+    let refused = bincode::serde::decode_from_slice::<ZstdIndex, _>(&bytes, config)
+        .expect_err("undecodable")
+        .to_string();
+    assert!(refused.contains("fewer frames than its checkpoints show"), "{refused}");
+}
+
+/// **A unit decode is charged what the widest window any frame declares
+/// makes one hold**, which a complete index states: `pg_dump`'s 2 MiB, three
+/// windows and the one read as it begins.
+#[test]
+fn a_unit_decode_is_charged_the_widest_window() {
+    let payload = zstd_test_payload();
+    let (compressed, layout) = zstd_indexed(&payload, SPACING);
+    let stored = std::fs::metadata(compressed.path()).unwrap().len();
+    let codec = ZstdCodec::over(layout, stored).unwrap();
+    let window = 2u64 << 20;
+    assert_eq!(codec.lending_footprint(), decoder_bytes(window));
+    assert!(codec.lending_footprint() >= 4 * window, "three windows held, one read");
+}
+
+/// **What a cache keeps beside an index is the index's to say**: a zstd
+/// index's every checkpoint has a window, read through its provider, empty
+/// between frames and the entropy and history inside one, and one attached to
+/// the bare checkpoints reads the same windows.
+#[test]
+fn a_zstd_index_answers_its_window_section() {
+    let (_, layout) = zstd_indexed(&zstd_test_payload(), SPACING);
+    let index = CompressionIndex::Zstd(layout.clone());
+    let count = index.window_count().expect("a zstd index has windows");
+    assert_eq!(count, layout.checkpoint_count());
+    let windows: Vec<Vec<u8>> = (0..count)
+        .map(|c| {
+            let mut window = vec![0u8; index.window_len(c).unwrap()];
+            index.read_window(c, &mut window).unwrap();
+            window
+        })
+        .collect();
+    assert!(windows[0].is_empty() && windows[1..].iter().all(|w| !w.is_empty()));
+    let provider = layout.windows.clone().unwrap();
+    let bare = CompressionIndex::Zstd(ZstdIndex { index: layout.index.clone(), windows: None });
+    let attached = bare.with_windows(provider);
+    for (c, window) in windows.iter().enumerate() {
+        let mut read = vec![0u8; window.len()];
+        attached.read_window(c, &mut read).unwrap();
+        assert_eq!(&read, window, "checkpoint {c}");
+    }
+}
+
+/// **A unit wider than twice gzip's spacing is no seek structure**: a frame
+/// declaring an 8 MiB window spaces its checkpoints twelve windows apart, so
+/// a file under that spacing and over twice gzip's is one such unit.
+#[test]
+fn a_unit_wider_than_twice_gzips_spacing_is_no_seek_structure() {
+    let line = b"0123456789abcdef\n";
+    let payload: Vec<u8> =
+        line.iter().copied().cycle().take(2 * CHECKPOINT_SPACING.get() as usize + 1).collect();
+    let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
+    encoder.window_log(23).unwrap();
+    encoder.write_all(&payload).unwrap();
+    let file = encoder.finish().unwrap();
+    let spacing = pgdt_zstd_seek::spacing(CHECKPOINT_SPACING, 8 << 20).get();
+    let layout = held::indexed_in_memory(&file, spacing);
+    assert_eq!(layout.unit_count(), 1);
+    assert!(!layout.is_seekable() && !CompressionIndex::Zstd(layout.clone()).is_seekable());
+    let (_, narrow) = zstd_indexed(&zstd_test_payload(), SPACING);
+    assert!(narrow.is_seekable());
+}

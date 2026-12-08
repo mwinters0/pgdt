@@ -37,7 +37,8 @@ save of one file.
 A budget decline is a `PlanNote`, a property of the file *and this run's budget*; a `Diagnostic` is a finding about the
 file alone. A file with no seek structure opens and is warned (`NonSeekableCompressedSource`), only its user being able
 to judge decoding a unit from its start: an `.xz` file of one block, a gzip file with a unit wider than twice the
-spacing, which only a writer coding more than a spacing in one dynamic block leaves (D118), or a false BGZF header. A
+spacing, which only a writer coding more than a spacing in one dynamic block leaves (D118), or a false BGZF header, and a
+zstd file with one wider than twice gzip's, a window past its twelfth or a run of RLE-holding blocks (D286). A
 gzip first pass is a note, the pass making the file seekable. A statistics skip is noted at zero wherever statistics
 were consulted, a narrowed span (D84) wherever the plan charged less than stated. Rejected: omitting a zero; counting
 only believed filtered columns; warning gzip by unit count, which says nothing of the writer. Reopens: a puzzling zero.
@@ -234,6 +235,17 @@ last. Rejected: holding a run of blocks carrying no sequences until the block se
 window per spacing it spans, writer-sized and stated by no charge at open; holding one per run, a long run's unit no
 narrower; a spacing per frame. Reopens: a libzstd API handing back a decode's entropy. Code: `pgdt_zstd_seek::Forward`.
 Evidence: `crates/pgdt-zstd-seek/tests/index.rs`.
+
+### D287 A zstd decode is charged three declared windows, a first pass its first frame's at open, a unit decode the widest
+`pgdt_zstd_seek::decoder_bytes` states what one decode holds: libzstd's context buffering a window, and a pass's history
+ring and handed-out window or a resume's dictionary and libzstd's copy, three windows, besides the window its caller
+reads. A first pass is charged its first frame's window, read off the header the probe brought back before any decoder,
+or a resumed index's widest where larger, fixed at open; a unit decode the widest a complete index states. Why: a pass
+is serial, so re-charging it as wider frames appear moves a number nothing re-plans (D285), and libzstd's largest window
+would dominate every charge. Rejected: that bound for every decode; the first frame's window for a unit decode, which a
+later frame's outgrows; `ZSTD_sizeof_DCtx`, an answer only once a frame has sized the context. Reopens: a parallel zstd
+first pass. Code: `pgdt_io`'s zstd adapter, `decoder_bytes`, `sizing`. Evidence:
+`a_pass_is_spaced_and_charged_by_its_first_frames_window`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source

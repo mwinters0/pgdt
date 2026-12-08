@@ -2,7 +2,7 @@
 //! that implements nothing it need not, one counting its parked readers, an
 //! `.xz` file and its seek table, a
 //! gzip and a BGZF file, a gzip file's index and its windows, an lz4 file and
-//! its index, and a fake filesystem root.
+//! its index, a zstd file and its index, and a fake filesystem root.
 
 use std::future::Future;
 use std::io::Write;
@@ -15,9 +15,10 @@ use bytes::Bytes;
 use pgdt_core::Result;
 
 use crate::source::gzip_indexed_in_memory as indexed_in_memory;
-use crate::source::lz4_indexed_in_memory;
+use crate::source::{lz4_indexed_in_memory, zstd_indexed_in_memory};
 use crate::{
     ByteRangeSource, CompressionIndex, Extent, GzipIndex, LocalFileSource, Lz4Index, SeekTable,
+    ZstdIndex,
 };
 
 pub(crate) fn source_of(bytes: &[u8]) -> (tempfile::NamedTempFile, LocalFileSource) {
@@ -196,6 +197,27 @@ pub(crate) fn lz4_frame(bytes: &[u8]) -> Vec<u8> {
 pub(crate) fn lz4_indexed(bytes: &[u8], spacing: u64) -> (tempfile::NamedTempFile, Lz4Index) {
     let frame = lz4_frame(bytes);
     let layout = lz4_indexed_in_memory(&frame, spacing);
+    (written(&frame), layout)
+}
+
+/// A payload of many lines, long enough that a zstd frame holds a dozen of
+/// its 128 KiB blocks — [`lz4_test_payload`]'s.
+pub(crate) fn zstd_test_payload() -> Vec<u8> {
+    lz4_test_payload()
+}
+
+/// `bytes` as one zstd frame of the shape `pg_dump --compress=zstd` writes —
+/// streamed, so no content size and no checksum, at level 3 — with the
+/// `zstd` crate's writer, libzstd's.
+pub(crate) fn zstd_frame(bytes: &[u8]) -> Vec<u8> {
+    zstd::stream::encode_all(bytes, 3).unwrap()
+}
+
+/// `bytes` as one zstd frame ([`zstd_frame`]) in a file, and its complete
+/// index at `spacing`, its windows held in memory.
+pub(crate) fn zstd_indexed(bytes: &[u8], spacing: u64) -> (tempfile::NamedTempFile, ZstdIndex) {
+    let frame = zstd_frame(bytes);
+    let layout = zstd_indexed_in_memory(&frame, spacing);
     (written(&frame), layout)
 }
 

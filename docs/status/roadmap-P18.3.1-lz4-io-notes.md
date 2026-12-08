@@ -19,7 +19,7 @@ this records what it cannot.
 - **Codec-neutral now**: `WindowProvider` (`compressed/window.rs`, its public
   path unchanged), the provider a pass's windows are read back through beside
   a resumed index's (`first_pass/windows.rs`, out of `deflate/`), and
-  `CHECKPOINT_SPACING` and `INPUT_CHUNK` (`codec.rs`). `CompressionIndex`
+  `CHECKPOINT_SPACING` (`spacing.rs`) and `INPUT_CHUNK` (`codec.rs`). `CompressionIndex`
   answers its window section (`window_count`, `window_len`, `read_window`,
   `with_windows`), so `pgdt-dump`'s section code names no codec.
 - **The leaf counts frames** (`pgdt_lz4_seek::Index::frame_count`, persisted

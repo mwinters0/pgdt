@@ -83,7 +83,7 @@ impl CompressedFileSource {
     ///
     /// A file whose first bytes name no format this build reads is refused,
     /// [`Error::SourceNotReadable`], and so is any other gzip one, and any lz4
-    /// one, whose index only a first pass builds — which [`open`](crate::open) runs — so it
+    /// or zstd one, whose index only a first pass builds — which [`open`](crate::open) runs — so it
     /// opens here only through [`CompressedFileSource::with_index`]: one that
     /// is not BGZF, and one opening with a BGZF member whose chain then breaks,
     /// each refused by its own reason.
@@ -95,7 +95,7 @@ impl CompressedFileSource {
         let read = Positioned::read_at(&file, 0, &mut leading)?;
         let leading = &leading[..read];
         let stored_size = file.metadata()?.len();
-        let behind = Skippable::read_behind(leading, stored_size, |at, head| {
+        let (_, behind) = Skippable::read_behind(leading, stored_size, |at, head| {
             Positioned::read_at(&file, at, head)
         })?;
         let named = file.path().display().to_string();
@@ -122,6 +122,11 @@ impl CompressedFileSource {
             Some(Format::Lz4) => Err(refuse(
                 "it is lz4-compressed, and such a file's index is built by a first pass over it, \
                  which `pgdt_io::open` runs: this source opens one only over a complete index \
+                 (`CompressedFileSource::with_index`)",
+            )),
+            Some(Format::Zstd) => Err(refuse(
+                "it is zstd-compressed, and such a file's index is built by a first pass over \
+                 it, which `pgdt_io::open` runs: this source opens one only over a complete index \
                  (`CompressedFileSource::with_index`)",
             )),
         }

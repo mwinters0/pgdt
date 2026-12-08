@@ -37,7 +37,8 @@ the compressed file pulled or fetched, the remote object
   codec's adapter, the only modules naming its codec's crate — gzip's with
   the BGZF walk that reads a local BGZF file's index at open, and its first
   pass's decodes, which build any other's and run tasks ahead of the frontier
-  on the caller's threads; lz4's with its serial first pass's decodes; and
+  on the caller's threads; lz4's and zstd's each with its serial first pass's
+  decodes, zstd's spaced and charged by the first frame's header; and
   beside the adapters the provider a checkpoint's window is read through,
   whatever the codec, and the first pass's codec-neutral shell, the source a
   file no cache has indexed is read through until it hands over to the arms,
@@ -86,8 +87,9 @@ the compressed file pulled or fetched, the remote object
   and length beside libzstd, the framing and the header a resume opens with,
   the history a pass keeps, the decode under every read and what feeds it
   libzstd, the checkpoint index, the first pass placing it, a unit decoded
-  from its checkpoint, and the resume itself — a leaf beneath io naming no
-  `pg_dump`, as the other two are, licensed apart (D127, D283, D286).
+  from its checkpoint, the resume itself and what a decode holds — a leaf
+  beneath io naming no `pg_dump`, as the other two are, licensed apart (D127,
+  D283, D286, D287).
 - **pgdt-lz4-seek** — `frame.rs`, `engine.rs`, `index.rs`, `forward.rs`,
   `unit.rs`, `error.rs`: an lz4 file's positioned read — the framing and
   what a header states, the decode under every read stopping where one could
@@ -97,9 +99,11 @@ the compressed file pulled or fetched, the remote object
 
 **Not in one place.** A first pass's decode behind its frontier — which
 decode serves a read, leaving a closed unit compared, the feed a decode steps
-over — is written twice, gzip's in `deflate/first_pass/pass.rs` and
-`inflating.rs`, lz4's in `lz4/first_pass/pass.rs` and `feeding.rs`, the
-shell's trait taking each codec's whole.
+over — is written three times, gzip's in `deflate/first_pass/pass.rs` and
+`inflating.rs`, lz4's in `lz4/first_pass/pass.rs` and `feeding.rs`, and
+zstd's in `zstd/first_pass/pass.rs` and `feeding.rs`, the last two the same
+serial pass over two leaf crates' like APIs, the shell's trait taking each
+codec's whole.
 
 ## Memory and parallelism
 

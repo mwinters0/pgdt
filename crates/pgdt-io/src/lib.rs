@@ -32,7 +32,7 @@ pub use source::{
     BlockingRead, ByteRangeSource, CompressedFileSource, CompressionIndex, Extent,
     FetchedCompressedSource, GzipIndex, KnownCompression, LocalFileSource, Lz4Index, Origin,
     OriginProbe, ParkedReader, Recognized, Recommendation, RemoteIdentity,
-    SCAN_CHUNK_DEFAULT_SIZE_BYTES, SeekTable, WaitPolicy, WindowProvider, open,
+    SCAN_CHUNK_DEFAULT_SIZE_BYTES, SeekTable, WaitPolicy, WindowProvider, ZstdIndex, open,
 };
 #[cfg(feature = "http")]
 pub use source::{REMOTE_READ_TIMEOUT, RemoteSource};
@@ -78,6 +78,11 @@ pub mod internal {
     /// it: what a test above this crate builds an index through.
     #[cfg(feature = "test-support")]
     pub use crate::source::lz4_indexed_in_memory;
+    /// A zstd file's complete index, built by a forward pass over the file
+    /// held in memory at a spacing the test states, its windows held beside
+    /// it: what a test above this crate builds an index through.
+    #[cfg(feature = "test-support")]
+    pub use crate::source::zstd_indexed_in_memory;
     /// A ledger an earlier line holds on, and a reader's future polled to a
     /// draw that waits behind that line, its line asserted waiting, then read
     /// on: what a test pins a reader's job ending on such a draw by.

@@ -13,8 +13,8 @@ use pgdt_core::{Error, Result};
 
 use super::ByteRangeSource;
 use super::compressed::{
-    CompressedFileSource, CompressionIndex, Feed, Format, GzipFirstPass, Lz4FirstPass,
-    RECOGNITION_BYTES, Skippable, index_refused, is_bgzf,
+    CompressedFileSource, CompressionIndex, Feed, Format, FrameHead, GzipFirstPass, Lz4FirstPass,
+    RECOGNITION_BYTES, Skippable, ZstdFirstPass, index_refused, is_bgzf,
 };
 use super::local::{LocalFileSource, OPEN_DUMP, READ_DUMP, dump_failure};
 #[cfg(feature = "http")]
@@ -91,6 +91,8 @@ pub struct OriginProbe {
     /// opens with, empty where it opens with none or none lies behind them
     /// within the probe's few reads.
     pub(super) behind: Vec<u8>,
+    /// Where that frame begins, zero where `behind` is empty.
+    pub(super) behind_at: u64,
 }
 
 impl OriginProbe {
@@ -116,6 +118,12 @@ impl OriginProbe {
     /// opens with none, or none lies behind them within a few reads.
     pub fn behind_skippable(&self) -> &[u8] {
         &self.behind
+    }
+
+    /// The probed bytes a zstd file's first frame header is read from: what
+    /// a fresh zstd pass is spaced and charged by.
+    pub(super) fn frame_head(&self) -> FrameHead<'_> {
+        FrameHead { leading: &self.leading, behind: &self.behind, behind_at: self.behind_at }
     }
 }
 
@@ -293,8 +301,9 @@ async fn probe_local_file(path: &Path) -> Result<OriginProbe> {
         let mut buf = [0u8; ORIGIN_LEADING_BYTES];
         let filled = read_at(0, &mut buf)?;
         let leading = buf[..filled].to_vec();
-        let behind = Skippable::read_behind(&leading, metadata.len(), read_at)?;
+        let (behind_at, behind) = Skippable::read_behind(&leading, metadata.len(), read_at)?;
         Ok(OriginProbe {
+            behind_at,
             stored_size: metadata.len(),
             modified: Some(metadata.modified().map_err(read())?),
             leading,
@@ -423,9 +432,9 @@ pub(crate) async fn open_local(
     };
     let probe = origin.probe().await?;
     match Verdict::of(probe, known) {
-        // A gzip or lz4 index a first pass stopped short of the end saved:
-        // the pass resumes from its last checkpoint rather than from the
-        // file's start.
+        // A gzip, lz4 or zstd index a first pass stopped short of the end
+        // saved: the pass resumes from its last checkpoint rather than from
+        // the file's start.
         Verdict::Known(CompressionIndex::Gzip(index)) if !index.is_complete() => {
             over_known_index(GzipFirstPass::resumed(
                 origin.to_string(),
@@ -441,6 +450,16 @@ pub(crate) async fn open_local(
                 Feed::file(path)?,
                 probe.stored_size(),
                 index,
+                spill,
+            ))
+        }
+        Verdict::Known(CompressionIndex::Zstd(index)) if !index.is_complete() => {
+            over_known_index(ZstdFirstPass::resumed(
+                origin.to_string(),
+                Feed::file(path)?,
+                probe.stored_size(),
+                index,
+                probe.frame_head(),
                 spill,
             ))
         }
@@ -476,6 +495,15 @@ pub(crate) async fn open_local(
             probe.stored_size(),
             spill,
         )))),
+        // A zstd file's too, spaced and charged by its first frame's header,
+        // which the probe read: a frame naming a dictionary refused here.
+        Verdict::Unknown(Format::Zstd) => Ok(Recognized::Source(Arc::new(ZstdFirstPass::fresh(
+            origin.to_string(),
+            Feed::file(path)?,
+            probe.stored_size(),
+            probe.frame_head(),
+            spill,
+        )?))),
         Verdict::Mismatch => Ok(Recognized::Mismatch),
         Verdict::Plain => Ok(Recognized::Source(Arc::new(LocalFileSource::open(path)?))),
     }

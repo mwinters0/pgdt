@@ -168,7 +168,7 @@ async fn a_probe_reads_past_leading_skippable_frames_a_round_trip_each() {
     let origin = Origin::resolve(&oracle.url()).unwrap();
     let probe = origin.probe().await.unwrap();
     assert_eq!(probe.leading(), &body[..probe.leading().len()]);
-    assert_eq!(probe.behind_skippable(), &body[59..67], "the head behind both frames");
+    assert_eq!(probe.behind_skippable(), &body[59..77], "the head behind both frames");
     let requests = oracle.requests();
     assert_eq!(requests.len(), 3, "{requests:?}");
     assert!(requests.iter().all(|r| r.method == "GET" && r.range().is_some()), "{requests:?}");

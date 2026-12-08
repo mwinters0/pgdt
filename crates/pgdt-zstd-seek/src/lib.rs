@@ -90,7 +90,7 @@ pub use error::{Error, Result};
 pub use forward::{Forward, ForwardStep};
 pub use frame::{
     Descriptor, FRAME_MAGIC, HEADER_MAX, Magic, SKIPPABLE_MAGIC, WINDOW_MAX, WINDOWS_A_UNIT,
-    spacing,
+    decoder_bytes, spacing, window_bytes,
 };
 pub use index::{Checkpoint, End, Index, Size, Start, UnitTask};
 pub use resume::{Progress, Resume};

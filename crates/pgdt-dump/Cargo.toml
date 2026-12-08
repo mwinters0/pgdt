@@ -42,6 +42,9 @@ flate2 = { workspace = true }
 # The same for an lz4 file, its writer the one `pgdt-lz4-seek`'s oracle pins
 # (`pgdt_io::internal::lz4_indexed_in_memory`).
 lz4_flex = { version = "=0.14.0", default-features = false, features = ["frame"] }
+# And a zstd file, its writer the one `pgdt-zstd-seek`'s oracle pins
+# (`pgdt_io::internal::zstd_indexed_in_memory`).
+zstd = { version = "0.14.0", default-features = false }
 pgdt-io = { path = "../pgdt-io", features = ["serde", "test-support"] }
 # The class of each fixture column's bare number, which the `INSERT` reader's
 # rows are held to the `COPY` reference's by.

@@ -1,4 +1,4 @@
-//! A gzip or lz4 cache's window section: every checkpoint's window, after the
+//! A gzip, lz4 or zstd cache's window section: every checkpoint's window, after the
 //! encoded file, in checkpoint order — written by a save out of the provider
 //! the saved index carries, and read back positionally by the provider a
 //! load attaches, as each unit's decode begins
@@ -42,7 +42,7 @@ pub(super) fn write_section(
     Ok(())
 }
 
-/// `compression` as a load hands it out: a gzip or lz4 index with the
+/// `compression` as a load hands it out: a gzip, lz4 or zstd index with the
 /// provider reading its windows out of `file`'s section, which begins at
 /// `base`, the encoded file's end — or [`Unusable::Unreadable`] where the
 /// file does not end with the section's last window, cut short or run on.

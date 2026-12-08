@@ -30,10 +30,10 @@ mod tests;
 
 pub use self::compressed::{
     CompressedFileSource, CompressionIndex, FetchedCompressedSource, GzipIndex, Lz4Index,
-    SeekTable, WindowProvider,
+    SeekTable, WindowProvider, ZstdIndex,
 };
 #[cfg(any(test, feature = "test-support"))]
-pub use self::compressed::{gzip_indexed_in_memory, lz4_indexed_in_memory};
+pub use self::compressed::{gzip_indexed_in_memory, lz4_indexed_in_memory, zstd_indexed_in_memory};
 pub use self::local::LocalFileSource;
 pub use self::origin::{KnownCompression, Origin, OriginProbe, Recognized, open};
 #[cfg(feature = "http")]

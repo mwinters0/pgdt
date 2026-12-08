@@ -1,0 +1,352 @@
+//! What the compression index names of zstd: its checkpoints as this crate
+//! hands them out, the magic recognition reads, and the first frame's header
+//! a fresh pass derives its spacing from — a leaf, so the index can name the
+//! layout without reaching the codec that decodes it.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use super::super::WindowProvider;
+use super::super::spacing::CHECKPOINT_SPACING;
+
+/// The longest zstd frame header, which a probe reads behind a file's
+/// leading skippable frames.
+pub(crate) const ZSTD_HEADER_MAX: usize = pgdt_zstd_seek::HEADER_MAX;
+
+/// Whether `leading` opens with a zstd frame's magic.
+pub(crate) fn is_zstd(leading: &[u8]) -> bool {
+    matches!(magic(leading), Some(pgdt_zstd_seek::Magic::Frame))
+}
+
+/// The bytes an origin's probe read that a zstd file's first frame header
+/// is among: `leading`, the file's first bytes, and where those open with a
+/// skippable frame, `behind`, the bytes behind the skippable frames, at
+/// compressed offset `behind_at`.
+#[derive(Clone, Copy)]
+pub(crate) struct FrameHead<'a> {
+    pub(crate) leading: &'a [u8],
+    pub(crate) behind: &'a [u8],
+    pub(crate) behind_at: u64,
+}
+
+fn magic(bytes: &[u8]) -> Option<pgdt_zstd_seek::Magic> {
+    pgdt_zstd_seek::Magic::of(bytes.get(..4)?.try_into().expect("four"))
+}
+
+/// Where a zstd file's units sit — its checkpoints, each a frame's start or a
+/// block's header, the span from one to the next a unit — and where each
+/// checkpoint's window is read from: [`CompressionIndex::Zstd`]'s layout.
+///
+/// **Opaque**: `pgdt_zstd_seek`, whose index this wraps, is a crate to be
+/// split off this workspace (`docs/design/decisions.md`, "D127"), so its
+/// types are not part of this crate's API. What an embedder reads is the
+/// file's shape, through the methods below; what it persists is the
+/// checkpoints whole, under the `serde` feature.
+///
+/// **Only offsets, CRCs, what each checkpoint's frame states, the lengths
+/// of what it carries and the largest window any frame declares are held**,
+/// the last what a unit decode is charged (`docs/design/decisions.md`,
+/// "D287"). A unit decode at a block boundary needs the entropy and the
+/// plaintext its frame carries there, which are read through the
+/// [`WindowProvider`] riding beside the checkpoints as that decode begins, so
+/// the index stays the size of its offsets (`docs/design/decisions.md`,
+/// "D286"). The provider is neither persisted nor compared: two
+/// indexes are equal where they describe the same checkpoints, whoever keeps
+/// the windows.
+///
+/// [`CompressionIndex::Zstd`]: super::super::CompressionIndex::Zstd
+#[derive(Clone)]
+pub struct ZstdIndex {
+    pub(crate) index: pgdt_zstd_seek::Index,
+    pub(crate) windows: Option<Arc<dyn WindowProvider>>,
+}
+
+impl ZstdIndex {
+    /// The same checkpoints, their windows read through `windows`: what a
+    /// caller holding them attaches before handing a persisted index back.
+    pub fn with_windows(self, windows: Arc<dyn WindowProvider>) -> Self {
+        Self { windows: Some(windows), ..self }
+    }
+
+    /// Whether a window provider rides beside the checkpoints.
+    pub fn has_windows(&self) -> bool {
+        self.windows.is_some()
+    }
+
+    /// Whether the checkpoints reach the file's end: an index a pass stopped
+    /// short of it describes a prefix.
+    pub fn is_complete(&self) -> bool {
+        self.index.is_complete()
+    }
+
+    /// Whether the file has seek structure (`docs/design/decisions.md`,
+    /// "D19"): no unit wider than twice the spacing a gzip file's checkpoints
+    /// are placed at (D113). A frame declaring a window past a twelfth of it
+    /// spaces its checkpoints wider (D286), and a writer's run of blocks
+    /// holding an RLE table resumes nowhere inside it, so a unit is read
+    /// correctly either way, by decoding from its start.
+    pub fn is_seekable(&self) -> bool {
+        self.largest_unit() <= CHECKPOINT_SPACING.get().saturating_mul(2)
+    }
+
+    /// The largest window any frame the index counts declares: what a unit
+    /// decode is charged, `None` where it counts no frame.
+    pub fn largest_window(&self) -> Option<u64> {
+        self.index.largest_window()
+    }
+
+    /// How many units can be decoded: every checkpoint's, but the last's while
+    /// the index is incomplete.
+    pub fn unit_count(&self) -> usize {
+        self.index.unit_count()
+    }
+
+    /// How many frames the file holds, as far as the index reaches: every
+    /// one once complete, and before, each whose magic lies before its last
+    /// checkpoint — a unit of whole small frames holding many. Skippable
+    /// frames are not counted.
+    pub fn frame_count(&self) -> u64 {
+        self.index.frame_count()
+    }
+
+    /// The plaintext spacing the checkpoints were placed at.
+    pub fn spacing(&self) -> u64 {
+        self.index.spacing().get()
+    }
+
+    /// Each unit's plaintext range, in file order: adjacent, and together the
+    /// whole of [`ZstdIndex::uncompressed_size`] once the index is complete.
+    pub fn unit_ranges(&self) -> impl ExactSizeIterator<Item = Range<u64>> + '_ {
+        (0..self.unit_count()).map(|unit| self.task(unit).plaintext_range())
+    }
+
+    /// The largest unit's plaintext length, which is what a reader must hold
+    /// to decode any unit whole; zero for a file with none.
+    pub fn largest_unit(&self) -> u64 {
+        self.unit_ranges().map(|unit| unit.end - unit.start).max().unwrap_or(0)
+    }
+
+    /// The plaintext's length: the whole file's once complete, otherwise as
+    /// far as the last checkpoint.
+    pub fn uncompressed_size(&self) -> u64 {
+        match self.index.size() {
+            pgdt_zstd_seek::Size::Exact(len) | pgdt_zstd_seek::Size::Open { at_least: len } => len,
+        }
+    }
+
+    /// The compressed file's length, once the index is complete: the length
+    /// a source's stored size must match for this index to describe it.
+    pub fn compressed_size(&self) -> Option<u64> {
+        self.index.end().map(|end| end.compressed)
+    }
+
+    /// How many checkpoints the index holds: one a unit, and an incomplete
+    /// index's last besides, which a pass resumes from.
+    pub fn checkpoint_count(&self) -> usize {
+        self.index.checkpoints().len()
+    }
+
+    /// The length of checkpoint `checkpoint`'s window, which a decode of the
+    /// unit it begins reads: zero between frames, and at a block boundary
+    /// the frame's entropy and its plaintext before it, up to its window.
+    pub fn window_len(&self, checkpoint: usize) -> Option<usize> {
+        self.index.checkpoints().get(checkpoint).map(pgdt_zstd_seek::Checkpoint::window_len)
+    }
+
+    /// Fill `out`, [`ZstdIndex::window_len`] long, with checkpoint
+    /// `checkpoint`'s window, read through the provider riding beside the
+    /// checkpoints — what a cache saving this index writes out — or nothing
+    /// read for an empty one.
+    ///
+    /// # Errors
+    ///
+    /// The provider's, and [`std::io::ErrorKind::InvalidInput`] for a
+    /// checkpoint the index does not hold, an `out` of another length, or a
+    /// window with no provider to read it through.
+    pub fn read_window(&self, checkpoint: usize, out: &mut [u8]) -> std::io::Result<()> {
+        let invalid = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, why);
+        let len = self.window_len(checkpoint).ok_or_else(|| invalid("no such checkpoint"))?;
+        if out.len() != len {
+            return Err(invalid("a window is read whole, into a buffer of its length"));
+        }
+        if len == 0 {
+            return Ok(());
+        }
+        let windows = self.windows.as_ref().ok_or_else(|| {
+            invalid("a zstd checkpoint's window has no provider to be read through")
+        })?;
+        windows.read_window(checkpoint, out)
+    }
+
+    /// Unit `unit`, which the caller has counted.
+    pub(crate) fn task(&self, unit: usize) -> pgdt_zstd_seek::UnitTask {
+        self.index.unit(unit).expect("a counted unit")
+    }
+}
+
+impl PartialEq for ZstdIndex {
+    /// The checkpoints alone: a provider is where the windows are read from,
+    /// not what they are.
+    fn eq(&self, other: &Self) -> bool {
+        self.index == other.index
+    }
+}
+
+impl Eq for ZstdIndex {}
+
+impl std::fmt::Debug for ZstdIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ZstdIndex")
+            .field("index", &self.index)
+            .field("windows", &self.windows.as_ref().map(|_| "attached"))
+            .finish()
+    }
+}
+
+/// The persisted form: the parts `pgdt_zstd_seek::Index::from_parts` takes
+/// back, which validates their structure, so a cache damaged there is refused
+/// as undecodable rather than handed out as an index; a damaged CRC-32 is
+/// refused by its unit's decode, and a damaged window by its resume.
+#[cfg(feature = "serde")]
+mod persisted {
+    use std::num::NonZeroU64;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::ZstdIndex;
+
+    #[derive(Serialize, Deserialize)]
+    struct Parts {
+        spacing: NonZeroU64,
+        checkpoints: Vec<Point>,
+        frames: u64,
+        largest: Option<u64>,
+        end: Option<End>,
+    }
+
+    /// A checkpoint: `block`, at a block boundary, what its frame states and
+    /// what it carries there, `None` between frames.
+    #[derive(Serialize, Deserialize)]
+    struct Point {
+        plaintext: u64,
+        offset: u64,
+        block: Option<Block>,
+        crc: Option<u32>,
+    }
+
+    /// What a block boundary's checkpoint carries of its frame: what its
+    /// header states, where the frame's plaintext began, and the lengths of
+    /// the entropy and the history its window holds.
+    #[derive(Serialize, Deserialize)]
+    struct Block {
+        stated: Stated,
+        frame_plaintext: u64,
+        entropy: u16,
+        history: u32,
+    }
+
+    /// A frame's descriptor, field for field.
+    #[derive(Serialize, Deserialize)]
+    struct Stated {
+        window: u64,
+        content_size: Option<u64>,
+        checksum: bool,
+    }
+
+    impl From<pgdt_zstd_seek::Descriptor> for Stated {
+        fn from(d: pgdt_zstd_seek::Descriptor) -> Self {
+            Stated { window: d.window, content_size: d.content_size, checksum: d.checksum }
+        }
+    }
+
+    impl From<Stated> for pgdt_zstd_seek::Descriptor {
+        fn from(s: Stated) -> Self {
+            pgdt_zstd_seek::Descriptor {
+                window: s.window,
+                content_size: s.content_size,
+                checksum: s.checksum,
+            }
+        }
+    }
+
+    #[derive(Serialize, Deserialize)]
+    struct End {
+        plaintext: u64,
+        compressed: u64,
+    }
+
+    impl Serialize for ZstdIndex {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let index = &self.index;
+            let checkpoints = index
+                .checkpoints()
+                .iter()
+                .map(|c| {
+                    let block = match c.start {
+                        pgdt_zstd_seek::Start::Frame => None,
+                        pgdt_zstd_seek::Start::Block {
+                            descriptor,
+                            frame_plaintext,
+                            entropy,
+                            history,
+                        } => Some(Block {
+                            stated: descriptor.into(),
+                            frame_plaintext,
+                            entropy,
+                            history,
+                        }),
+                    };
+                    Point { plaintext: c.plaintext, offset: c.offset, block, crc: c.crc }
+                })
+                .collect();
+            let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
+            Parts {
+                spacing: index.spacing(),
+                checkpoints,
+                frames: index.frame_count(),
+                largest: index.largest_window(),
+                end,
+            }
+            .serialize(serializer)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for ZstdIndex {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            let parts = Parts::deserialize(deserializer)?;
+            let checkpoints = parts
+                .checkpoints
+                .into_iter()
+                .map(|p| {
+                    let start = match p.block {
+                        None => pgdt_zstd_seek::Start::Frame,
+                        Some(b) => pgdt_zstd_seek::Start::Block {
+                            descriptor: b.stated.into(),
+                            frame_plaintext: b.frame_plaintext,
+                            entropy: b.entropy,
+                            history: b.history,
+                        },
+                    };
+                    pgdt_zstd_seek::Checkpoint {
+                        plaintext: p.plaintext,
+                        offset: p.offset,
+                        start,
+                        crc: p.crc,
+                    }
+                })
+                .collect();
+            let end = parts
+                .end
+                .map(|e| pgdt_zstd_seek::End { plaintext: e.plaintext, compressed: e.compressed });
+            let index = pgdt_zstd_seek::Index::from_parts(
+                parts.spacing,
+                checkpoints,
+                parts.frames,
+                parts.largest,
+                end,
+            )
+            .map_err(serde::de::Error::custom)?;
+            Ok(ZstdIndex { index, windows: None })
+        }
+    }
+}

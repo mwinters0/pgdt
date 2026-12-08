@@ -26,9 +26,10 @@ serde = ["dep:serde", "pgdt-xz-seek/serde"]
 # feature of the same name, which `pgdt --version` names. A measured leg,
 # never shipped.
 gzip-1mib-chunks = []
-# What a crate above's tests reach that nothing else may: a gzip or lz4 file's
-# index built in memory at a spacing the test states
-# (`internal::gzip_indexed_in_memory`, `internal::lz4_indexed_in_memory`),
+# What a crate above's tests reach that nothing else may: a gzip, lz4 or zstd
+# file's index built in memory at a spacing the test states
+# (`internal::gzip_indexed_in_memory`, `internal::lz4_indexed_in_memory`,
+# `internal::zstd_indexed_in_memory`),
 # where a first pass places checkpoints at the shipped one alone; and an
 # arrangement of a parallelism the test states (`internal::arrangement_of`).
 test-support = []
@@ -44,6 +45,10 @@ pgdt-gzip-seek = { path = "../pgdt-gzip-seek" }
 # submodules alone: a leaf of this workspace over `lz4_flex`'s block decoder,
 # the one arrow already links (`docs/design/decisions.md`, "D284").
 pgdt-lz4-seek = { path = "../pgdt-lz4-seek" }
+# The zstd codec's crate, named by `source/compressed/zstd.rs` and its
+# submodules alone: a leaf of this workspace over libzstd, the one DataFusion's
+# Parquet already links (`docs/design/decisions.md`, "D286").
+pgdt-zstd-seek = { path = "../pgdt-zstd-seek" }
 # `http` only, and `default-features = false` to leave out the `fs` backend:
 # what is wanted is one `HttpStore` over ranged GETs. The `http` feature
 # resolves to rustls over `aws-lc-rs`, whose `aws-lc-sys` is a C build by its
@@ -88,6 +93,9 @@ flate2 = { workspace = true }
 # The lz4 frame writer the tests' lz4 files are written with, the leaf
 # crate's own oracle, pinned as it pins it.
 lz4_flex = { version = "=0.14.0", default-features = false, features = ["frame"] }
+# The zstd writer the tests' zstd files are written with, the leaf crate's own
+# oracle, pinned as it pins it.
+zstd = { version = "0.14.0", default-features = false }
 noodles-bgzf = { workspace = true }
 # Where `pg_dump`'s own compressed fixtures are.
 pgdt-fixtures = { path = "../pgdt-fixtures" }

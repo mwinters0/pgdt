@@ -200,6 +200,9 @@ pub fn non_seekable_compression_diagnostic(
         pgdt_io::CompressionIndex::Lz4(_) => {
             unreachable!("an lz4 index is always seekable, every block a checkpoint's place")
         }
+        pgdt_io::CompressionIndex::Zstd(zstd) => {
+            CompressedContainer::Zstd { spacing: zstd.spacing() }
+        }
     };
     Some(Diagnostic::non_seekable_compressed_source(
         container,

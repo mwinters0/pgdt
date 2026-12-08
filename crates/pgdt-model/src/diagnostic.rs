@@ -180,11 +180,12 @@ pub enum DiagnosticKind {
     /// forward scan, and again for each read behind where it stands. Never a
     /// reason to refuse the file (`docs/design/decisions.md`, "D19"). What
     /// counts as none is the container's rule ([`CompressedContainer`]): one
-    /// `.xz` block, or a gzip unit wider than twice its checkpoint spacing.
+    /// `.xz` block, a gzip unit wider than twice its checkpoint spacing, or a
+    /// zstd unit wider than twice a gzip file's.
     ///
     /// `block_count` is `CompressionIndex::unit_count()` and `largest_unit`
     /// `CompressionIndex::largest_unit()`, plaintext bytes — the number a gzip
-    /// warning is raised on, and an `.xz` file's one block. Pushed once per
+    /// or zstd warning is raised on, and an `.xz` file's one block. Pushed once per
     /// complete index, by `pgdt_dump`'s `derived_diagnostics` wherever a whole
     /// map is finished or loaded, and by `pgdt_dump::preamble_only` for a
     /// preamble alone.
@@ -276,6 +277,14 @@ pub enum CompressedContainer {
     /// unit wider than twice the spacing is a writer that coded a whole
     /// spacing in one dynamic block.
     Gzip { spacing: u64 },
+    /// zstd, whose units are the spans between checkpoints a reader placed at
+    /// `spacing` plaintext bytes — twelve of its first frame's declared
+    /// windows where that is past gzip's spacing — each at the first place
+    /// past it a decode resumes at: a unit wider than twice gzip's spacing is
+    /// a writer's large window, or a run of blocks holding an RLE table that
+    /// no resume enters, and a rewrite into the seekable format seeks at
+    /// every frame.
+    Zstd { spacing: u64 },
 }
 
 /// One thing worth telling the caller about a file, with no `Result` to carry
@@ -331,6 +340,17 @@ impl Finding for Diagnostic {
                  checkpoints are placed at, its writer having coded them in one dynamic deflate \
                  block ({block_count} unit(s)) — every read inside that unit decodes it from its \
                  start; recompress with `bgzip` or `gzip` for random access"
+            ),
+            DiagnosticKind::NonSeekableCompressedSource {
+                container: CompressedContainer::Zstd { spacing },
+                block_count,
+                largest_unit,
+            } => format!(
+                "this zstd source has no seek structure: its largest unit holds {largest_unit} \
+                 byte(s) of plaintext ({block_count} unit(s)), its checkpoints placed \
+                 {spacing} bytes apart after its first frame's window — every read inside a \
+                 unit decodes it from its start; rewrite it in zstd's seekable format \
+                 (`t2sz`, `zeekstd`) for random access"
             ),
             DiagnosticKind::PartitionsThroughRoot {
                 database,

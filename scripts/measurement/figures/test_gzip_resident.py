@@ -194,10 +194,11 @@ class GzipResident(unittest.TestCase):
         repo = config.REPO
         deflate = (repo / "crates/pgdt-io/src/source/compressed/deflate.rs").read_text()
         codec = (repo / "crates/pgdt-io/src/source/compressed/codec.rs").read_text()
+        spacing = (repo / "crates/pgdt-io/src/source/compressed/spacing.rs").read_text()
         self.assertIn(
             "const CHECKPOINT_SPACING: NonZeroU64 = NonZeroU64::new("
             f"{gzip_charge.LIBRARY_GZIP_SPACING >> 20} << 20).unwrap();",
-            codec,
+            spacing,
         )
         self.assertIn(f"const INPUT_CHUNK: u64 = 1 << {gzip_charge.GZIP_INPUT_CHUNK.bit_length() - 1};",
                       codec)

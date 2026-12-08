@@ -12,6 +12,7 @@
 
 use std::ops::RangeInclusive;
 
+use crate::carried::ENTROPY_MAX;
 use crate::error::{Error, Result};
 
 /// The magic a zstd frame begins with, little-endian in the file.
@@ -170,6 +171,38 @@ pub const WINDOWS_A_UNIT: u64 = 12;
 /// larger.
 pub fn spacing(base: std::num::NonZeroU64, window: u64) -> std::num::NonZeroU64 {
     base.max(std::num::NonZeroU64::new(window.saturating_mul(WINDOWS_A_UNIT)).unwrap_or(base))
+}
+
+/// The most a checkpoint's window holds inside a frame declaring `window`:
+/// the entropy's longest encoding, then the history, up to the window.
+pub fn window_bytes(window: u64) -> u64 {
+    window.saturating_add(ENTROPY_MAX as u64)
+}
+
+/// What libzstd's decompression context holds besides the buffers its
+/// window sizes, rounded up: its entropy tables and literal buffer, which
+/// `the_context_holds_no_more_than_its_charge` reads off a live one.
+pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
+
+/// The most one decode inside a frame declaring `window` holds besides the
+/// plaintext it hands out and the window its caller hands it, so what a
+/// caller charges it before the frame is read
+/// (`docs/design/decisions.md`, "D287"):
+///
+/// - a forward pass, libzstd's context and its buffer of the window and two
+///   blocks, the block gathered for the walk, the history ring and the
+///   window a checkpoint hands out;
+/// - a unit decode at a block checkpoint, the context and its buffer, the
+///   block gathered, the dictionary built from the checkpoint's window and
+///   libzstd's copy of it.
+///
+/// Each holds three windows and three blocks at most, and the context.
+pub fn decoder_bytes(window: u64) -> u64 {
+    window
+        .saturating_mul(3)
+        .saturating_add(3 * BLOCK_SIZE_MAX)
+        .saturating_add(2 * ENTROPY_MAX as u64)
+        .saturating_add(CONTEXT_BYTES)
 }
 
 /// The largest block the format admits, whatever the window.

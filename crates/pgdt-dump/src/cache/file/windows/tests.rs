@@ -217,3 +217,47 @@ async fn an_lz4_cache_holds_each_window_after_the_encoded_file() {
         "an lz4 cache cut inside its section is unreadable"
     );
 }
+
+/// **A zstd cache holds its windows as an lz4 one does**: each checkpoint's
+/// entropy and history after the encoded file, read back as the same index
+/// over which a source reads the whole plaintext.
+#[tokio::test]
+async fn a_zstd_cache_holds_each_window_after_the_encoded_file() {
+    let plaintext: Vec<u8> = (0..60_000u32)
+        .flat_map(|i| format!("{i}\tvalue {}\n", i.wrapping_mul(7919) % 10_007).into_bytes())
+        .collect();
+    let compressed = zstd::stream::encode_all(&plaintext[..], 3).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("dump.sql.zst");
+    std::fs::write(&dump, &compressed).unwrap();
+    let index =
+        CompressionIndex::Zstd(pgdt_io::internal::zstd_indexed_in_memory(&compressed, 4 * SPACING));
+    let count = index.window_count().unwrap();
+    let windows: Vec<Vec<u8>> = (0..count)
+        .map(|c| {
+            let mut window = vec![0u8; index.window_len(c).unwrap()];
+            index.read_window(c, &mut window).unwrap();
+            window
+        })
+        .collect();
+    assert!(count > 2 && windows[1..].iter().all(|w| !w.is_empty()), "{count} checkpoints");
+    let (file, _) = cache_of(&dump, index.clone()).await;
+    let path = dir.path().join("dump.sql.zst.pgdt");
+    write(&path, &file);
+
+    let bytes = std::fs::read(&path).unwrap();
+    let header = [&CACHE_MAGIC[..], &CACHE_FORMAT_VERSION.to_le_bytes()].concat();
+    let encoded = bincode::serde::encode_to_vec(&file, bincode::config::standard()).unwrap();
+    assert_eq!(bytes, [header, encoded, windows.concat()].concat(), "the saved bytes");
+
+    let Ok(Ok(read)) = read_cache_file(&path) else { panic!("the cache reads back") };
+    let Some(back @ CompressionIndex::Zstd(zstd)) = &read.compression else {
+        panic!("a zstd index")
+    };
+    assert_eq!(back, &index);
+    assert_eq!(zstd.frame_count(), 1);
+    let source = CompressedFileSource::with_index(&dump, back.clone()).unwrap();
+    let got = source.read_range(0, plaintext.len()).await.unwrap();
+    assert!(got[..] == plaintext[..], "the plaintext, its windows read from the section");
+    source.complete_reads().await.unwrap();
+}

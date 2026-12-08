@@ -19,8 +19,10 @@ mod file;
 mod first_pass;
 mod index;
 mod lz4;
+mod spacing;
 pub(crate) mod window;
 mod xz;
+mod zstd;
 
 pub use self::deflate::GzipIndex;
 #[cfg(any(test, feature = "test-support"))]
@@ -34,14 +36,19 @@ pub use self::lz4::Lz4Index;
 pub use self::lz4::held::indexed_in_memory as lz4_indexed_in_memory;
 pub use self::window::WindowProvider;
 pub use self::xz::SeekTable;
+pub use self::zstd::ZstdIndex;
+#[cfg(any(test, feature = "test-support"))]
+pub use self::zstd::held::indexed_in_memory as zstd_indexed_in_memory;
 
-use self::codec::{CHECKPOINT_SPACING, INPUT_CHUNK};
+use self::codec::INPUT_CHUNK;
 pub(crate) use self::codec::{Codec, DumpFile, Positioned, UnitRead, short_read};
 pub(crate) use self::deflate::{GzipFirstPass, is_bgzf};
 pub(crate) use self::first_pass::Feed;
 pub(crate) use self::lz4::Lz4FirstPass;
+use self::spacing::CHECKPOINT_SPACING;
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::xz::walk_seek_table;
+pub(crate) use self::zstd::{FrameHead, ZstdFirstPass};
 
 /// The live piecewise decode: one [`UnitRead`] and the unit it sits in, kept
 /// between reads.
@@ -152,7 +159,7 @@ fn piece_of(unit: Range<u64>, offset: u64, end: u64) -> Option<(usize, u64, usiz
 
 /// The codec an index describes, over a compressed file of `stored_size`
 /// bytes, checked against that length without reading a byte — a seek
-/// table's consistency here too, a gzip or lz4 index's where its parts are
+/// table's consistency here too, a gzip, lz4 or zstd index's where its parts are
 /// read back (`pgdt_gzip_seek::Index::from_parts`); an index that does not describe the file is refused
 /// ([`index_refused`]).
 fn codec_over(index: CompressionIndex, stored_size: u64) -> Result<std::sync::Arc<dyn Codec>> {
@@ -166,6 +173,9 @@ fn codec_over(index: CompressionIndex, stored_size: u64) -> Result<std::sync::Ar
         CompressionIndex::Lz4(index) => {
             Ok(std::sync::Arc::new(lz4::Lz4Codec::over(index, stored_size)?))
         }
+        CompressionIndex::Zstd(index) => {
+            Ok(std::sync::Arc::new(zstd::ZstdCodec::over(index, stored_size)?))
+        }
     }
 }
 
@@ -173,5 +183,8 @@ fn codec_over(index: CompressionIndex, stored_size: u64) -> Result<std::sync::Ar
 /// the file — what [`open`](crate::open) turns into
 /// [`Recognized::Mismatch`](crate::Recognized::Mismatch) rather than a rebuild.
 pub(crate) fn index_refused(error: &Error) -> bool {
-    xz::refuses_table(error) || deflate::refuses_index(error) || lz4::refuses_index(error)
+    xz::refuses_table(error)
+        || deflate::refuses_index(error)
+        || lz4::refuses_index(error)
+        || zstd::refuses_index(error)
 }

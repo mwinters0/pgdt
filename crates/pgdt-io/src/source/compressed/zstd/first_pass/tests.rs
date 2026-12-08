@@ -1,0 +1,327 @@
+use crate::source::compressed::index_refused;
+use crate::source::compressed::zstd::held::indexed_in_memory;
+use crate::test_support::*;
+use crate::{
+    ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource, Origin,
+    Recognized, Recommendation,
+};
+
+use super::*;
+
+/// The spacing the tests place checkpoints at: a dozen units over the
+/// payload, each a few of its 128 KiB blocks.
+const SPACING: NonZeroU64 = NonZeroU64::new(200 * 1024).unwrap();
+
+/// The window [`zstd_frame`]'s frames declare: level 3's, its size unknown.
+const WINDOW: u64 = 2 << 20;
+
+/// The two feeds a pass reads through: the file pulled from, and the same
+/// file fetched through a transport.
+const FEEDS: [&str; 2] = ["pulled", "fetched"];
+
+/// A feed over `path` of the kind `name` names.
+fn feed(name: &str, path: &Path) -> Feed {
+    match name {
+        "pulled" => Feed::file(path).unwrap(),
+        _ => Feed::Fetched(Arc::new(LocalFileSource::open(path).unwrap())),
+    }
+}
+
+/// What a pass over `path` names it by.
+fn named(path: &Path) -> String {
+    Origin::local(path).to_string()
+}
+
+/// A pass over `path` from its start on the feed `feed_name` names, at the
+/// tests' spacing, spilling into the temp directory.
+fn spaced(feed_name: &str, path: &Path) -> ZstdFirstPass {
+    let stored = std::fs::metadata(path).unwrap().len();
+    let feed = feed(feed_name, path);
+    ZstdFirstPass::spaced(named(path), feed, stored, SPACING, WINDOW, &std::env::temp_dir())
+}
+
+/// `source` read forward from `from` to its end in `chunk`-byte reads, as a
+/// scan to an open end reads.
+async fn scanned(source: &dyn ByteRangeSource, from: u64, chunk: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    loop {
+        let read = source.read_at_most(from + out.len() as u64, chunk).await.unwrap();
+        out.extend_from_slice(&read);
+        if read.len() < chunk {
+            return out;
+        }
+    }
+}
+
+/// The probed bytes of a file `bytes` holds, opening with its frame.
+fn head(bytes: &[u8]) -> FrameHead<'_> {
+    FrameHead { leading: &bytes[..bytes.len().min(32)], behind: &[], behind_at: 0 }
+}
+
+/// `source`'s zstd index.
+fn zstd_index_of(source: &dyn ByteRangeSource) -> ZstdIndex {
+    match source.compression_index() {
+        Some(CompressionIndex::Zstd(index)) => index,
+        other => panic!("a zstd first pass answers a zstd index, not {other:?}"),
+    }
+}
+
+/// Every window `index` holds, read through its provider.
+fn windows_of(index: &ZstdIndex) -> Vec<Vec<u8>> {
+    (0..index.checkpoint_count())
+        .map(|c| {
+            let mut window = vec![0u8; index.window_len(c).unwrap()];
+            index.read_window(c, &mut window).unwrap();
+            window
+        })
+        .collect()
+}
+
+/// **A first pass reads the file and builds the index a forward pass over it
+/// builds**, on both feeds and at a chunk that ends nowhere in particular:
+/// the plaintext whole, the extent open until the read that meets the end and
+/// exact from it, one worker recommended, and the complete index, every
+/// checkpoint's window read through the provider beside it, equal to
+/// `pgdt_zstd_seek`'s own pass's.
+#[tokio::test]
+async fn a_first_pass_reads_the_file_and_builds_its_index() {
+    let payload = zstd_test_payload();
+    let (compressed, _) = zstd_indexed(&payload, SPACING.get());
+    let expected = indexed_in_memory(&std::fs::read(compressed.path()).unwrap(), SPACING.get());
+    for feed_name in FEEDS {
+        let pass = spaced(feed_name, compressed.path());
+        assert_eq!(pass.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{feed_name}");
+        assert_eq!(pass.default_workers(), Recommendation::Workers(1), "{feed_name}");
+        let half = pass.read_range(0, payload.len() / 2).await.unwrap();
+        assert!(half[..] == payload[..payload.len() / 2], "{feed_name}");
+        let Extent::Open { at_least } = pass.extent().await.unwrap() else {
+            panic!("{feed_name}: the end is not known halfway");
+        };
+        assert_eq!(at_least, payload.len() as u64 / 2, "{feed_name}");
+        let partial = zstd_index_of(&pass);
+        assert!(!partial.is_complete() && partial.unit_count() >= 1, "{feed_name}");
+
+        let rest = scanned(&pass, half.len() as u64, 7919).await;
+        assert!(rest[..] == payload[half.len()..], "{feed_name}");
+        assert_eq!(pass.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
+        let built = zstd_index_of(&pass);
+        assert_eq!(built, expected, "{feed_name}");
+        assert_eq!(windows_of(&built), windows_of(&expected), "{feed_name}");
+        pass.complete_reads().await.unwrap();
+    }
+}
+
+/// **A read behind the frontier is the plaintext, from a closed unit's own
+/// decode or the open unit's forward one**: reads landing in units the
+/// frontier has closed, back and forth, decode each from its checkpoint and
+/// leave it compared; one inside the unit the frontier stands in resumes
+/// there; and the frontier goes on from where it stood, building the same
+/// index.
+#[tokio::test]
+async fn reads_behind_the_frontier_are_the_plaintext() {
+    let payload = zstd_test_payload();
+    let (compressed, expected) = zstd_indexed(&payload, SPACING.get());
+    for feed_name in FEEDS {
+        let pass = spaced(feed_name, compressed.path());
+        let ahead = payload.len() * 3 / 5;
+        pass.read_range(0, ahead).await.unwrap();
+        let partial = zstd_index_of(&pass);
+        let open = partial.unit_ranges().last().unwrap().end;
+        assert!(open < ahead as u64, "{feed_name}: the frontier has closed some units");
+        for at in [10_000u64, open - 50_000, 300_000, open + 10, open - 5, 1] {
+            let got = pass.read_range(at, 20_000).await.unwrap();
+            let at = at as usize;
+            assert!(got[..] == payload[at..at + 20_000], "{feed_name}: at {at}");
+            // The decode kept is the one the read ended in.
+            let closed = at as u64 + 20_000 <= open;
+            let kept = pass.lock().behind_is_closed();
+            assert_eq!(kept, Some(closed), "{feed_name}: at {at}");
+        }
+        pass.complete_reads().await.unwrap();
+        assert_eq!(pass.lock().behind_is_closed(), None, "{feed_name}: left on completion");
+        let rest = scanned(&pass, ahead as u64, 1 << 20).await;
+        assert!(rest[..] == payload[ahead..], "{feed_name}");
+        assert_eq!(zstd_index_of(&pass), expected, "{feed_name}");
+    }
+}
+
+/// **A pass resumed from the index an interrupted one saved builds the index
+/// an uninterrupted one builds**, on both feeds, reading what lies before its
+/// checkpoint through the saved index's windows and what lies after through
+/// its own; an index whose last checkpoint lies past the file is refused as
+/// not describing it, which `open` turns into a mismatch.
+#[tokio::test]
+async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
+    let payload = zstd_test_payload();
+    let (compressed, expected) = zstd_indexed(&payload, SPACING.get());
+    let stored = std::fs::metadata(compressed.path()).unwrap().len();
+    let interrupted = spaced("pulled", compressed.path());
+    interrupted.read_range(0, payload.len() / 2).await.unwrap();
+    let saved = zstd_index_of(&interrupted);
+    let resumed_at = saved.unit_ranges().last().unwrap().end;
+    assert!(resumed_at > 0, "the interrupted pass placed checkpoints");
+    for feed_name in FEEDS {
+        let bytes = std::fs::read(compressed.path()).unwrap();
+        let pass = ZstdFirstPass::resumed(
+            named(compressed.path()),
+            feed(feed_name, compressed.path()),
+            stored,
+            saved.clone(),
+            head(&bytes),
+            &std::env::temp_dir(),
+        )
+        .unwrap();
+        assert_eq!(
+            pass.extent().await.unwrap(),
+            Extent::Open { at_least: resumed_at },
+            "{feed_name}"
+        );
+        let rest = scanned(&pass, resumed_at, 7919).await;
+        assert!(rest[..] == payload[resumed_at as usize..], "{feed_name}");
+        let built = zstd_index_of(&pass);
+        assert_eq!(built, expected, "{feed_name}");
+        assert_eq!(windows_of(&built), windows_of(&expected), "{feed_name}");
+        let early = pass.read_range(1000, 500).await.unwrap();
+        assert!(early[..] == payload[1000..1500], "{feed_name}");
+    }
+
+    let (shorter, _) = zstd_indexed(&payload[..payload.len() / 4], SPACING.get());
+    let short = std::fs::metadata(shorter.path()).unwrap().len();
+    let feed = Feed::file(shorter.path()).unwrap();
+    let bytes = std::fs::read(shorter.path()).unwrap();
+    let error = ZstdFirstPass::resumed(
+        named(shorter.path()),
+        feed,
+        short,
+        saved.clone(),
+        head(&bytes),
+        Path::new(""),
+    )
+    .err()
+    .expect("refused");
+    assert!(index_refused(&error), "{error}");
+    let known = KnownCompression::Compressed(CompressionIndex::Zstd(saved));
+    let origin = Origin::local(shorter.path());
+    let opened = crate::open(&origin, known, &std::env::temp_dir()).await.unwrap();
+    assert!(matches!(opened, Recognized::Mismatch));
+}
+
+/// **The pass holds its windows in a file with no name, made where it is
+/// told**: a pass spilling into a directory of its own leaves nothing there,
+/// halfway or at its end, while every window reads back as `pgdt_zstd_seek`'s
+/// own pass placed it.
+#[tokio::test]
+async fn a_first_pass_spills_its_windows_where_it_is_told() {
+    let payload = zstd_test_payload();
+    let (compressed, expected) = zstd_indexed(&payload, SPACING.get());
+    let stored = std::fs::metadata(compressed.path()).unwrap().len();
+    let dir = tempfile::tempdir().unwrap();
+    let left_in = |dir: &Path| std::fs::read_dir(dir).unwrap().count();
+    for feed_name in FEEDS {
+        let feed = feed(feed_name, compressed.path());
+        let pass = ZstdFirstPass::spaced(
+            named(compressed.path()),
+            feed,
+            stored,
+            SPACING,
+            WINDOW,
+            dir.path(),
+        );
+        let half = pass.read_range(0, payload.len() / 2).await.unwrap();
+        let partial = zstd_index_of(&pass);
+        assert!(partial.checkpoint_count() > 1, "{feed_name}: windows were placed");
+        assert_eq!(windows_of(&partial), windows_of(&expected)[..partial.checkpoint_count()]);
+        assert_eq!(left_in(dir.path()), 0, "{feed_name}: the spill file has no name");
+        scanned(&pass, half.len() as u64, 1 << 20).await;
+        assert_eq!(windows_of(&zstd_index_of(&pass)), windows_of(&expected), "{feed_name}");
+        assert_eq!(left_in(dir.path()), 0, "{feed_name}");
+    }
+}
+
+/// **A pass fails where the file does, and goes no further**: a frame whose
+/// content checksum does not match is refused where the frontier reaches its
+/// end, a file cut
+/// inside its frame at its end, and any read after either names the earlier
+/// failure rather than reading on.
+#[tokio::test]
+async fn a_pass_fails_where_the_file_does_and_goes_no_further() {
+    let payload = zstd_test_payload();
+    let mut encoder = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
+    encoder.include_checksum(true).unwrap();
+    std::io::Write::write_all(&mut encoder, &payload).unwrap();
+    let checked = encoder.finish().unwrap();
+    let mut summed = checked.clone();
+    let last = summed.len() - 1;
+    summed[last] ^= 0x55;
+    let cut = zstd_frame(&payload);
+    let cut = &cut[..cut.len() - 3];
+    for (name, bytes) in [("its checksum", &summed[..]), ("cut short", cut)] {
+        let file = written(bytes);
+        let pass = spaced("pulled", file.path());
+        let error = pass.read_at_most(0, payload.len() + 1).await.expect_err("refused");
+        assert!(error.codec_cause::<pgdt_zstd_seek::Error>().is_some(), "{name}: {error}");
+        for at in [0, payload.len() as u64] {
+            let after = pass.read_at_most(at, 10).await.expect_err("no further");
+            assert!(after.to_string().contains("does not continue past a failure"), "{name}");
+        }
+    }
+}
+
+/// **A pass is spaced and charged by its first frame's declared window**,
+/// read from the header before any block: `pg_dump`'s 2 MiB keeps the
+/// shipped spacing, an 8 MiB window spaces checkpoints twelve windows apart
+/// and charges its decodes for three windows each, and a frame after it
+/// declaring a wider one keeps the first's spacing. A pass resumed over an
+/// index is charged the widest window it or the first header states.
+#[tokio::test]
+async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
+    let payload = zstd_test_payload();
+    let wide = |log: u32, bytes: &[u8]| {
+        let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
+        encoder.window_log(log).unwrap();
+        std::io::Write::write_all(&mut encoder, bytes).unwrap();
+        encoder.finish().unwrap()
+    };
+    let mut concatenated = wide(23, &payload[..100_000]);
+    concatenated.extend(wide(25, &payload[100_000..]));
+    let cases = [
+        ("pg_dump's", zstd_frame(&payload), CHECKPOINT_SPACING.get(), 2u64 << 20),
+        ("8 MiB, then 32 MiB", concatenated, 12 * (8 << 20), 8 << 20),
+    ];
+    for (name, bytes, spacing, window) in cases {
+        let file = written(&bytes);
+        let stored = bytes.len() as u64;
+        let feed = Feed::file(file.path()).unwrap();
+        let fresh =
+            ZstdFirstPass::fresh(named(file.path()), feed, stored, head(&bytes), Path::new(""))
+                .unwrap();
+        let charged = fresh.partitions(0..payload.len() as u64).partition_bytes();
+        assert_eq!(charged, sizing(window).reader_bytes, "{name}");
+        assert!(charged > 3 * window, "{name}: three windows a decode");
+        let read = fresh.read_at_most(0, payload.len() + 1).await.unwrap();
+        assert!(read[..] == payload[..], "{name}");
+        let built = zstd_index_of(&fresh);
+        assert_eq!(built.spacing(), spacing, "{name}");
+        assert_eq!(built.frame_count(), if window == 2 << 20 { 1 } else { 2 }, "{name}");
+    }
+
+    let small = zstd_frame(&payload);
+    let file = written(&small);
+    // An index a pass interrupted before its second checkpoint saved.
+    let saved = ZstdIndex { index: pgdt_zstd_seek::Forward::new(SPACING).index(), windows: None };
+    let feed = Feed::file(file.path()).unwrap();
+    let stored = small.len() as u64;
+    let resumed = ZstdFirstPass::resumed(
+        named(file.path()),
+        feed,
+        stored,
+        saved,
+        head(&small),
+        Path::new(""),
+    )
+    .unwrap();
+    let charged = resumed.partitions(0..payload.len() as u64).partition_bytes();
+    assert_eq!(charged, sizing(2 << 20).reader_bytes, "the header's, the index counting none");
+    let read = resumed.read_at_most(0, payload.len() + 1).await.unwrap();
+    assert!(read[..] == payload[..], "resumed at the file's start");
+}
