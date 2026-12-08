@@ -41,10 +41,19 @@ import release
 
 from measurement import parsing
 
+#: The context `tracing`'s format writes before the message of an event
+#: inside a span: each span from the root, its name and its fields in braces
+#: where it has any, each closed by `:`, then a space. A quoted field may hold
+#: a brace. A message whose first word ends in `:` would read as a span's; none
+#: the joiner reads does.
+SPAN_CONTEXT = r'(?:[^\s{}:]+(?:\{(?:"(?:[^"\\]|\\.)*"|[^}"])*\})?:)+ '
+
 #: An event line of the status output, as `pgdt` writes it under `PGDT_LOG`:
-#: its RFC 3339 stamp, its level, its message, then its fields. An event
-#: inside a span has the span's context before its message, so it is not read.
-EVENT_RE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z\s+DEBUG\s+(.*)$")
+#: its RFC 3339 stamp, its level, any span's context (`SPAN_CONTEXT`), skipped,
+#: its message, then its fields.
+EVENT_RE = re.compile(
+    r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z\s+DEBUG\s+(?:" + SPAN_CONTEXT + r")?(.*)$"
+)
 
 #: Each message the joiner reads, and the fields its line must carry.
 CHUNK_FIELDS = (

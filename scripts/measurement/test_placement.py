@@ -63,6 +63,20 @@ class ParseLog(unittest.TestCase):
         self.assertEqual((w.shape, w.width, w.nanos), ("rows", 2, 1_000_000_000))
         self.assertEqual(w.ended - w.began, 1_000_000_000)
 
+    def test_an_event_inside_a_span_is_read_past_its_context(self):
+        # `tracing` writes each span from the root, `name{fields}:`, then a
+        # space, before the message; a quoted field may hold `}` or `:`.
+        context = 'mapping{held_bytes=0}:piece{name="a}: b" n=2}:inner: '
+        bare = [DOMAINS, chunk("01.000000002", "rows", (0, 1), (3, 3)), window("01.5", 1_000_000_000)]
+        spanned = [line.replace(" DEBUG ", f" DEBUG {context}", 1) for line in bare]
+        self.assertNotEqual(bare, spanned)
+        read, spanned_read = placement.parse_log("\n".join(bare)), placement.parse_log("\n".join(spanned))
+        self.assertEqual(spanned_read.domains, read.domains)
+        self.assertEqual(spanned_read.chunks, read.chunks)
+        self.assertEqual(spanned_read.windows, read.windows)
+        self.assertEqual(len(spanned_read.chunks), 1)
+        self.assertEqual(len(spanned_read.windows), 1)
+
     def test_a_line_missing_a_field_is_refused(self):
         line = chunk("01", "rows", (0, 0), (0, 0)).replace(" waited_nanos=50", "")
         with self.assertRaisesRegex(ValueError, "waited_nanos"):

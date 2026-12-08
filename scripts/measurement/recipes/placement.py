@@ -6,6 +6,7 @@ P47's readings name. An attribution is no figure, so printed."""
 from __future__ import annotations
 
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -65,19 +66,31 @@ CONTROL_JOBS: tuple[int | None, ...] = (None, 2)
 TOGGLE_INPUT = "control"
 
 
+@dataclass(frozen=True)
+class ControlArms:
+    """Reading 2's arms, as `(name, cpus)`, and a sentence for each pair left
+    out, which the recipe prints where the arms would have run."""
+
+    arms: tuple[tuple[str, frozenset[int]], ...]
+    dropped: tuple[str, ...] = ()
+
+
 def control_arms(
     groups: Sequence[frozenset[int]],
     cores_of: Callable[[frozenset[int]], list[frozenset[int]]] = release.physical_cores,
-) -> list[tuple[str, frozenset[int]]]:
-    """Reading 2's arms, as `(name, cpus)`, off the machine's L3 groups
-    (`machine_state.l3_groups`) and each group's physical cores: two cores
-    without SMT in one L3 against two in two, the same first core in each; and
-    one L3's every CPU, SMT siblings included, against as many cores without
-    SMT taken from the first L3 on into the second. **Each pair differs in the
-    domain count alone**, or in it and SMT together, as the spec states the
-    pairs (`docs/design/roadmap-P47-placement.md`, "What is read first"), on
-    a machine with SMT: on one without, one L3's CPUs are its cores, and the
-    second pair's arms are one set.
+) -> ControlArms:
+    """Reading 2's arms off the machine's L3 groups (`machine_state.l3_groups`)
+    and each group's physical cores: two cores without SMT in one L3 against
+    two in two, the same first core in each; and one L3's every CPU, SMT
+    siblings included, against as many cores without SMT taken from the first
+    L3 on into the second. **Each pair differs in the domain count alone**, or
+    in it and SMT together, as the spec states the pairs
+    (`docs/design/roadmap-P47-placement.md`, "What is read first").
+
+    **A pair whose arms are one set is dropped, saying why**: on a machine
+    without SMT one L3's CPUs are its cores, so the second pair's arms
+    coincide, and its question, SMT and the domain count together, has none to
+    read; its arms run under their names would read one placement twice.
 
     Refused (`ValueError`) on a machine that cannot place them: fewer than two
     L3 groups, fewer than two cores in the first or none in the second, or
@@ -91,12 +104,24 @@ def control_arms(
     wide = len(groups[0])
     if len(primary) < wide:
         raise ValueError(f"{len(primary)} cores across two L3 groups cannot match one group's {wide} CPUs")
-    return [
-        ("two-one-l3", frozenset({min(first[0]), min(first[1])})),
-        ("two-two-l3s", frozenset({min(first[0]), min(second[0])})),
-        ("six-one-l3-smt", frozenset(groups[0])),
-        ("six-two-l3s", frozenset(primary[:wide])),
-    ]
+    pairs = (
+        (
+            ("two-one-l3", frozenset({min(first[0]), min(first[1])})),
+            ("two-two-l3s", frozenset({min(first[0]), min(second[0])})),
+        ),
+        (("six-one-l3-smt", frozenset(groups[0])), ("six-two-l3s", frozenset(primary[:wide]))),
+    )
+    arms: list[tuple[str, frozenset[int]]] = []
+    dropped: list[str] = []
+    for one, other in pairs:
+        if one[1] == other[1]:
+            dropped.append(
+                f"{one[0]} and {other[0]} dropped: both are CPUs {release.cpu_list(one[1])}, "
+                "one L3's CPUs being its cores without SMT, so the pair has no difference to read."
+            )
+        else:
+            arms += [one, other]
+    return ControlArms(tuple(arms), tuple(dropped))
 
 
 def sitting_dir(cfg: config.Config, commit: str) -> Path:
@@ -127,9 +152,7 @@ def _counted(jobs: int | None) -> str:
     return "unstated" if jobs is None else str(jobs)
 
 
-def placement_recipe(
-    cfg: config.Config, commit: str, arms: Sequence[tuple[str, frozenset[int]]] | None = None
-) -> str:
+def placement_recipe(cfg: config.Config, commit: str, control: ControlArms | None = None) -> str:
     """The whole sequence, with every path filled in, its logs written into
     `sitting_dir` for `commit`, the commit the build reads.
 
@@ -143,10 +166,10 @@ def placement_recipe(
     **What would falsify the crossing**, stated before any run: a slow
     window's chunks crossing L3 domains no more often than a settled window's
     (reading 1); the domain count, if the two-core pair's arms read alike
-    (reading 2, its `arms` this machine's `control_arms` unless named); the
-    kernel's aggregation, if off and on settle alike (reading 3). Reading 4's
-    prototype is a throwaway build, read through these same lines, which this
-    recipe does not print.
+    (reading 2, its arms `control`'s, this machine's `control_arms` unless
+    named); the kernel's aggregation, if off and on settle alike (reading 3).
+    Reading 4's prototype is a throwaway build, read through these same lines,
+    which this recipe does not print.
 
     **Every line running a binary runs it in a container**, the figure's own
     (`shapes.PARALLEL_MEMORY`), so each `parse` resolves the arrangement the
@@ -161,7 +184,7 @@ def placement_recipe(
     c = profile.contained_prefix(cfg, shapes.PARALLEL_MEMORY)
     cache = warm / "placement.pgdt"
     staged = list(dict.fromkeys([*(name for name, _ in WARM_LEGS), QUERY_INPUT]))
-    arms = control_arms(machine_state.l3_groups()) if arms is None else arms
+    control = control_arms(machine_state.l3_groups()) if control is None else control
     enabled = machine_state.LLC_BALANCING / "enabled"
     if cfg.nvme_dir is None:
         raise ValueError("the cold leg reads the NVMe, and PGDT_MEASURE_NVME_DIR names none")
@@ -217,9 +240,10 @@ def placement_recipe(
     head(
         "Reading 2: the equal-CPU control, each arm confined by `taskset` inside",
         "its container, at each count.",
+        *control.dropped,
     )
     dump = warm / inputs.input_file(CONTROL_INPUT)
-    for arm, cpus in arms:
+    for arm, cpus in control.arms:
         for jobs in CONTROL_JOBS:
             for rep in range(1, PLACEMENT_REPS + 1):
                 argv = " ".join(placement_argv(jobs, dump, cache))

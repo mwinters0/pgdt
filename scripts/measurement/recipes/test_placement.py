@@ -30,15 +30,16 @@ def cores_of(group: frozenset[int]) -> list[frozenset[int]]:
 
 
 #: The arms a recipe under test is printed with, so no test reads the host.
-ARMS = placement.control_arms(GROUPS, cores_of)
+CONTROL = placement.control_arms(GROUPS, cores_of)
+ARMS = CONTROL.arms
 
 
 class PlacementRecipe(unittest.TestCase):
     """A placement reading is read against `parallel-scan-throughput`'s rows
     and P47's gate, so every mistake below reads a run no row measured."""
 
-    def _recipe(self, cfg: config.Config | None = None) -> str:
-        return placement.placement_recipe(cfg or config.Config(), COMMIT, ARMS)
+    def _recipe(self, cfg: config.Config | None = None, control: placement.ControlArms = CONTROL) -> str:
+        return placement.placement_recipe(cfg or config.Config(), COMMIT, control)
 
     def _binary(self, cfg: config.Config):
         return placement.PLACEMENT_BUILD.binary(image.image_target_dir(cfg, placement.PLACEMENT_TARGET))
@@ -88,6 +89,7 @@ class PlacementRecipe(unittest.TestCase):
         self.assertEqual(arms["two-two-l3s"], {0, 3})
         self.assertEqual(arms["six-one-l3-smt"], {0, 1, 2, 12, 13, 14})
         self.assertEqual(arms["six-two-l3s"], {0, 1, 2, 3, 4, 5})
+        self.assertEqual(CONTROL.dropped, ())
         with self.assertRaisesRegex(ValueError, "two L3 groups"):
             placement.control_arms(GROUPS[:1], cores_of)
         with self.assertRaisesRegex(ValueError, "cannot match"):
@@ -103,6 +105,20 @@ class PlacementRecipe(unittest.TestCase):
                     (line,) = [ln for ln in recipe.splitlines() if ln.endswith(stem)]
                     self.assertIn(f" -- taskset -c {release.cpu_list(cpus)} env ", line)
                     self.assertEqual("--jobs" in line, jobs is not None)
+
+    def test_a_pair_whose_arms_are_one_set_is_dropped_saying_why(self):
+        # Without SMT one L3's CPUs are its cores: the second pair's arms
+        # coincide, and run under two names they would read one placement
+        # as two.
+        groups = [frozenset(range(3 * g, 3 * g + 3)) for g in range(4)]
+        control = placement.control_arms(groups, lambda g: [frozenset({cpu}) for cpu in sorted(g)])
+        self.assertEqual(control.arms, (("two-one-l3", {0, 1}), ("two-two-l3s", {0, 3})))
+        (why,) = control.dropped
+        self.assertIn("six-one-l3-smt and six-two-l3s dropped: both are CPUs 0-2", why)
+        lines = self._recipe(control=control).splitlines()
+        self.assertIn(f"#    {why}", lines)
+        self.assertFalse([ln for ln in lines if "-six-" in ln])
+        self.assertEqual(len([ln for ln in lines if "-two-" in ln and ln.endswith("-1.log")]), 4)
 
     def test_the_toggle_reads_off_then_on_and_restores_what_was(self):
         cfg = config.Config()

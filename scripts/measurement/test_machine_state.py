@@ -307,6 +307,32 @@ class ApparatusNote(unittest.TestCase):
         self.assertIn("≥2.10 GHz", machine_state.apparatus_note(records))
 
 
+def governors(root: Path, *values: str) -> list[Path]:
+    """A stand-in sysfs under `root`: CPU `i`'s `scaling_governor` reading
+    `values[i]`."""
+    files = []
+    for i, value in enumerate(values):
+        d = root / f"cpu{i}" / "cpufreq"
+        d.mkdir(parents=True)
+        (d / "scaling_governor").write_text(value + "\n")
+        files.append(d / "scaling_governor")
+    return files
+
+
+def writing(written: list, refuse: frozenset[Path] = frozenset()):
+    """A `_write_all` that records each set and writes it as sysfs would,
+    leaving a file in `refuse` as it was, its failure unreported -- as the
+    `;`-joined `sh -c` leaves any but its last write's."""
+
+    def write(values):
+        written.append(dict(values))
+        for p, v in values.items():
+            if p not in refuse:
+                p.write_text(v + "\n")
+
+    return write
+
+
 class Governor(unittest.TestCase):
     def test_pinning_is_off_by_default(self):
         # It measures as a no-op on amd-pstate-epp, and turning it on is an
@@ -323,30 +349,84 @@ class Governor(unittest.TestCase):
     def test_the_previous_governor_is_read_before_it_is_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for cpu in ("cpu0", "cpu1"):
-                d = root / cpu / "cpufreq"
-                d.mkdir(parents=True)
-                (d / "scaling_governor").write_text("powersave\n")
+            files = governors(root, "powersave", "powersave")
             written = []
             pin = machine_state.GovernorPin(log=lambda _m: None, root=root)
-            pin._write_all = lambda values: written.append(dict(values))
+            pin._write_all = writing(written)
             pin.__enter__()
             self.assertTrue(pin.ok)
             self.assertEqual(set(written[0].values()), {"performance"})
             pin.restore()
             self.assertEqual(set(written[1].values()), {"powersave"})
+            self.assertEqual([f.read_text().strip() for f in files], ["powersave", "powersave"])
+
+    def test_a_cpu_the_pin_did_not_take_restores_every_cpu(self):
+        # A write failing before the `sh -c`'s last exits 0: only reading
+        # sysfs back sees it, and the CPUs that did take it are put back.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = governors(root, "powersave", "schedutil", "powersave")
+            written, said = [], []
+            pin = machine_state.GovernorPin(log=said.append, root=root)
+            pin._write_all = writing(written, refuse=frozenset({files[1]}))
+            pin.__enter__()
+            self.assertFalse(pin.ok)
+            self.assertIn("1 of 3 CPUs read back otherwise (cpu1 reads schedutil)", pin.error)
+            self.assertEqual([f.read_text().strip() for f in files], ["powersave", "schedutil", "powersave"])
+            self.assertEqual(len(written), 2)
+            self.assertEqual(said[-1], "governor restored to powersave, schedutil")
+            # Restored once: neither `__exit__` nor the hook writes it again.
+            pin.__exit__()
+            self.assertEqual(len(written), 2)
+
+    def test_a_failed_pin_write_restores_the_cpus_it_reached(self):
+        # The `sh -c` failing on its last write, after the others took.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = governors(root, "powersave", "powersave")
+            written = []
+
+            def write(values):
+                if written:
+                    return writing(written)(values)
+                writing(written, refuse=frozenset({files[1]}))(values)
+                raise subprocess.CalledProcessError(1, ["sh"])
+
+            pin = machine_state.GovernorPin(log=lambda _m: None, root=root)
+            pin._write_all = write
+            pin.__enter__()
+            self.assertFalse(pin.ok)
+            self.assertEqual(len(written), 2)
+            self.assertEqual([f.read_text().strip() for f in files], ["powersave", "powersave"])
+
+    def test_a_restore_a_cpu_did_not_take_is_said_loudly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = governors(root, "powersave", "powersave")
+            written, said = [], []
+            pin = machine_state.GovernorPin(log=said.append, root=root)
+            pin._write_all = writing(written)
+            pin.__enter__()
+            self.assertTrue(pin.ok)
+            pin._write_all = writing(written, refuse=frozenset({files[0]}))
+            pin.restore()
+            loud = [line for line in said if "GOVERNOR NOT RESTORED" in line]
+            self.assertEqual(len(loud), 1)
+            self.assertIn("cpu0 reads performance", loud[0])
+            self.assertIn(f"     echo powersave | sudo tee {files[0]}", said)
+            # Said once: the hook does not write it again.
+            pin.restore()
+            self.assertEqual(len(written), 2)
 
     def test_restoring_twice_is_a_no_op(self):
         # `__exit__` and the atexit hook both call it, and the second must not
         # re-write a governor the first already put back.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            d = root / "cpu0" / "cpufreq"
-            d.mkdir(parents=True)
-            (d / "scaling_governor").write_text("powersave\n")
+            governors(root, "powersave")
             written = []
             pin = machine_state.GovernorPin(log=lambda _m: None, root=root)
-            pin._write_all = lambda values: written.append(dict(values))
+            pin._write_all = writing(written)
             pin.__enter__()
             pin.restore()
             pin.restore()
@@ -357,13 +437,11 @@ class Governor(unittest.TestCase):
         # write; the `atexit` hook must still have something to write.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            d = root / "cpu0" / "cpufreq"
-            d.mkdir(parents=True)
-            (d / "scaling_governor").write_text("powersave\n")
+            governors(root, "powersave")
             written = []
 
             def write(values):
-                written.append(dict(values))
+                writing(written)(values)
                 if len(written) == 2:
                     raise SystemExit(143)
 

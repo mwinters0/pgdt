@@ -413,11 +413,14 @@ class GovernorPin:
     interpreter runs -- an exception past the caller, `SystemExit`, and a stop
     by SIGTERM or SIGHUP under `ExitOnSignals`. A death the interpreter does
     not see -- SIGKILL, or a stopping signal nothing turned into an exit --
-    leaves it pinned. So does a write failing part-way: the one `sh -c`
-    exits with its last write's status, so an earlier failure goes unseen and
-    a last one leaves the CPUs before it pinned, nothing restored (`M359`).
-    A failure to restore is logged loudly, with the commands
-    to fix it by hand, rather than swallowed -- a machine left pinned is a
+    leaves it pinned.
+
+    **Every write is read back**, never trusted to its exit status: the one
+    `sh -c` exits with its last write's alone, so an earlier failure would go
+    unseen. A pin any CPU does not read back as asked restores every CPU from
+    what was read before it and leaves the sitting unpinned (`ok` false); a
+    restore any CPU does not read back is logged loudly, with the commands to
+    fix it by hand, rather than swallowed -- a machine left pinned is a
     changed apparatus for whatever runs next.
     """
 
@@ -446,6 +449,24 @@ class GovernorPin:
         )
         host.run(shlex.split(self.sudo) + ["sh", "-c", script])
 
+    @staticmethod
+    def _misread(values: dict[Path, str]) -> str | None:
+        """Which of `values` sysfs does not read back as written, said in one
+        line, or `None` where every file reads as its value."""
+        off = {}
+        for p, v in values.items():
+            try:
+                got = p.read_text().strip()
+            except OSError as exc:
+                got = f"unreadable: {exc.strerror or exc}"
+            if got != v:
+                off[p] = got
+        if not off:
+            return None
+        shown = ", ".join(f"{p.parent.parent.name} reads {got}" for p, got in list(off.items())[:3])
+        more = f" and {len(off) - 3} more" if len(off) > 3 else ""
+        return f"{len(off)} of {len(values)} CPUs read back otherwise ({shown}{more})"
+
     def __enter__(self) -> "GovernorPin":
         files = self.files()
         if not files:
@@ -456,11 +477,17 @@ class GovernorPin:
             self.previous = {p: p.read_text().strip() for p in files}
             # Before the write, so a stop arriving inside it still restores.
             atexit.register(self.restore)
-            self._write_all({p: self.governor for p in files})
+            target = {p: self.governor for p in files}
+            self._write_all(target)
+            misread = self._misread(target)
+            if misread is not None:
+                raise RuntimeError(f"{misread} after writing {self.governor}")
         except Exception as exc:
             self.error = str(exc)
-            self.previous = {}
             self.log(f"!! governor not pinned: {exc}")
+            # Whatever part of the write took is undone: every CPU read
+            # before it is written back, and that write read back in turn.
+            self.restore()
             return self
         was = sorted(set(self.previous.values()))
         self.log(f"governor pinned to {self.governor} (was {', '.join(was)})")
@@ -472,6 +499,9 @@ class GovernorPin:
         previous = self.previous
         try:
             self._write_all(previous)
+            misread = self._misread(previous)
+            if misread is not None:
+                raise RuntimeError(misread)
         except Exception as exc:  # loud: the machine has been left changed
             self.previous = {}
             self.log(f"!! GOVERNOR NOT RESTORED ({exc}) — restore it by hand:")
