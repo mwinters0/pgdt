@@ -99,3 +99,23 @@ pub fn strip_cache_line(output: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// `bytes` as one lz4 frame of the shape `pg_dump --compress=lz4` writes —
+/// 64 KiB linked blocks, no size and no checks — by `lz4_flex`'s writer, not
+/// ours; `pgdt-io`'s `test_support` holds the fixtures to that shape.
+pub fn lz4_frame(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Write as _;
+    let info = lz4_flex::frame::FrameInfo::new()
+        .block_size(lz4_flex::frame::BlockSize::Max64KB)
+        .block_mode(lz4_flex::frame::BlockMode::Linked);
+    let mut encoder = lz4_flex::frame::FrameEncoder::with_frame_info(info, Vec::new());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// An lz4 file's plaintext, by `lz4_flex`'s frame reader.
+pub fn lz4_plaintext(file: &[u8]) -> Vec<u8> {
+    let mut plain = Vec::new();
+    std::io::Read::read_to_end(&mut lz4_flex::frame::FrameDecoder::new(file), &mut plain).unwrap();
+    plain
+}

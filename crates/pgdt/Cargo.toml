@@ -141,6 +141,10 @@ bytes = { workspace = true }
 # gzip or BGZF dump written, or read back, by an encoder not ours.
 flate2 = { workspace = true }
 noodles-bgzf = { workspace = true }
+# `tests/lz4_source.rs`, `tests/determinism.rs` and `tests/remote.rs`: an lz4
+# dump written, or read back, by the frame codec `pgdt-lz4-seek`'s oracle
+# pins, pinned as it pins it.
+lz4_flex = { version = "=0.14.0", default-features = false, features = ["frame"] }
 # `tests/help_text.rs` only. The workspace's version, as `pgdt-query`'s, so
 # one `cargo insta review` covers both crates' snapshots.
 insta = { workspace = true }

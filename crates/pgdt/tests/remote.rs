@@ -1323,3 +1323,90 @@ fn parse_and_query_over_a_remote_gzip_member_inflate_ahead_and_answer_what_the_l
     };
     assert_eq!(query(&url), query(local.to_str().unwrap()));
 }
+
+// ---------------------------------------------------------------------------
+// A remote lz4 frame, read by its serial first pass (D6, D18)
+// ---------------------------------------------------------------------------
+
+/// `pg_dump -Fp --compress=lz4`'s own output, one lz4 frame.
+fn lz4_dump_bytes() -> Vec<u8> {
+    std::fs::read(common::lz4_fixture(16, "edge_cases", "compress-lz4")).unwrap()
+}
+
+#[tokio::test]
+async fn a_remote_lz4_frame_reads_by_its_first_pass_and_then_by_its_index() {
+    // The fetched arm's genericity, as a gzip member's: the serial pass is a
+    // ranged read of the object, open until it meets the end, which then
+    // reads as the indexed source whose index a cache would hold — behind a
+    // leading skippable frame too, which the probe reads past and the pass
+    // reads again from the object's start (`docs/design/decisions.md`,
+    // "D15").
+    let mut behind = 0x184D_2A53u32.to_le_bytes().to_vec();
+    behind.extend(5u32.to_le_bytes());
+    behind.extend(b"hello");
+    behind.extend(lz4_dump_bytes());
+    let expected = common::lz4_plaintext(&lz4_dump_bytes());
+    // The probe's reads: its first, and one a skippable frame's head.
+    let cases = [("framed", lz4_dump_bytes(), 1), ("behind a skippable frame", behind, 2)];
+    for (name, bytes, probe_reads) in cases {
+        let oracle = Oracle::serving(bytes.clone()).start();
+        let source = source_of(&oracle.url_for("dump.sql.lz4")).await;
+        assert_eq!(source.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{name}");
+        let mut plaintext = Vec::new();
+        loop {
+            let read = source.read_at_most(plaintext.len() as u64, 1000).await.unwrap();
+            plaintext.extend_from_slice(&read);
+            if read.len() < 1000 {
+                break;
+            }
+        }
+        assert!(plaintext == expected, "{name}");
+        let requests = oracle.requests();
+        let passed = &requests[probe_reads..];
+        let range = |r: &common::oracle::Request| {
+            let range = r.range().expect("every read after the probe is ranged");
+            let (from, to) = range.trim_start_matches("bytes=").split_once('-').unwrap();
+            (from.parse::<u64>().unwrap(), to.parse::<u64>().unwrap() + 1)
+        };
+        let fetched: u64 = passed.iter().map(|r| range(r).1 - range(r).0).sum();
+        assert_eq!(fetched, bytes.len() as u64, "{name}: the pass downloads it once: {requests:?}");
+        assert_eq!(source.extent().await.unwrap(), Extent::Exact(expected.len() as u64));
+        let Some(CompressionIndex::Lz4(index)) = source.compression_index() else {
+            panic!("{name}: a fetched lz4 source answers its index");
+        };
+        assert!(index.is_complete() && index.has_windows(), "{name}");
+        assert_eq!(index.frame_count(), 1, "{name}");
+        assert_eq!(&source.read_range(100, 50).await.unwrap()[..], &expected[100..150]);
+    }
+}
+
+#[test]
+fn parse_and_query_over_a_remote_lz4_answer_what_the_local_file_answers() {
+    // A cold `query` over the URL runs the serial first pass through ranged
+    // GETs, a `parse` says it ran, and leaves a cache from which `info` costs
+    // the origin probe alone, as a remote gzip member's does.
+    let oracle = Oracle::serving(lz4_dump_bytes()).start();
+    let url = oracle.url_for("dump.sql.lz4");
+    let local_dir = tempfile::tempdir().unwrap();
+    let local = local_dir.path().join("dump.sql.lz4");
+    std::fs::write(&local, lz4_dump_bytes()).unwrap();
+    for table in ["public.widgets", "logs.events"] {
+        let query = |source: &str| {
+            run_ok(&["query", "--source", source, "--table", table, "--cache", "none"])
+        };
+        assert_eq!(query(&url), query(local.to_str().unwrap()), "{table}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let out = run_in(&dir, &["parse", "--source", &url]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let said = stderr_of(&out);
+    let started: Vec<_> = said.lines().filter(|line| line.contains("first pass started")).collect();
+    assert_eq!(started.len(), 1, "{said}");
+    assert!(started[0].contains("codec=lz4") && started[0].contains("reading serially"));
+    let after_parse = oracle.request_count();
+    let report = run_ok_in(&dir, &["info", "--source", &url, "--detail"]);
+    assert!(report.contains("public.widgets"), "{report}");
+    assert!(report.contains("compression: lz4 — 1 unit(s) in 1 frame(s)"), "{report}");
+    assert_eq!(oracle.request_count() - after_parse, 1, "the origin probe, and nothing else");
+}

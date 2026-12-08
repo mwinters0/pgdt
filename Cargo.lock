@@ -3705,6 +3705,7 @@ dependencies = [
  "insta",
  "libc",
  "libmimalloc-sys",
+ "lz4_flex",
  "mimalloc",
  "namespace-init",
  "noodles-bgzf",

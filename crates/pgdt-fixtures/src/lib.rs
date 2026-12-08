@@ -58,8 +58,9 @@ pub fn inserts(name: &str) -> (PathBuf, PathBuf) {
 }
 
 /// The root of the generated fixture tree, laid out as
-/// `fixtures/<version>/<schema>/<flag-set>.sql`, or `<flag-set>.sql.gz` for a
-/// flag set that compresses ([`gzip_fixture`]).
+/// `fixtures/<version>/<schema>/<flag-set>.sql`, or `<flag-set>.sql.gz` or
+/// `<flag-set>.sql.lz4` for a flag set that compresses ([`gzip_fixture`],
+/// [`lz4_fixture`]).
 pub fn fixtures_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
 }
@@ -76,6 +77,14 @@ pub fn fixture(version: u32, schema: &str, flag_set: &str) -> PathBuf {
 /// it, being gzip rather than a dump's text.
 pub fn gzip_fixture(version: u32, schema: &str, flag_set: &str) -> PathBuf {
     fixtures_root().join(version.to_string()).join(schema).join(format!("{flag_set}.sql.gz"))
+}
+
+/// One generated fixture a flag set passing `--compress=lz4` wrote, at one of
+/// [`COMPRESS_METHOD_VERSIONS`]: the plain dump compressed whole, as
+/// `pg_dump` writes it. [`all_fixtures`] does not list it, being lz4 rather
+/// than a dump's text.
+pub fn lz4_fixture(version: u32, schema: &str, flag_set: &str) -> PathBuf {
+    fixtures_root().join(version.to_string()).join(schema).join(format!("{flag_set}.sql.lz4"))
 }
 
 /// Real `pg_dump` output for the `edge_cases` schema — as distinct from the
@@ -129,6 +138,11 @@ pub fn statistics_fixture(version: u32, flag_set: &str) -> PathBuf {
 /// (I25 for the array literal shape, say) — running the same assertions on
 /// each is what says so.
 pub const VERSIONS: [u32; 6] = [13, 14, 15, 16, 17, 18];
+
+/// The majors of [`VERSIONS`] whose `pg_dump --compress` names a method other
+/// than gzip, lz4 and zstd arriving in 16: those an [`lz4_fixture`] is
+/// generated at.
+pub const COMPRESS_METHOD_VERSIONS: [u32; 3] = [16, 17, 18];
 
 /// The flag sets writing a table's data as `INSERT` statements, which every
 /// generated schema runs (`scripts/generate_fixtures.py`'s

@@ -7,7 +7,7 @@ throwaway, memory-limited Postgres container per version (never a host-run
 process, per this repo's CPU-heavy-machine / glibc-arena caution), loads one
 fixture schema at a time, runs pg_dump across each schema's own flag matrix, and
 writes the output under fixtures/<major-version>/<schema>/<flag-set>.sql
-(`.sql.gz` for a set that compresses).
+(`.sql.gz` or `.sql.lz4` for a set that compresses).
 
 It also generates the **comparison oracle** -- what the server itself answers
 for a table of typed comparisons, written under
@@ -208,6 +208,9 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         # written as `compress.sql.gz` (`output_suffix`): what the gzip
         # source reads, its shape asserted by `pgdt-io`'s `test_support`.
         "compress": ["--compress=6"],
+        # The same as one lz4 frame, `compress-lz4.sql.lz4`: what the lz4
+        # source reads, a method `pg_dump` takes from 16.
+        "compress-lz4": ("16", ["--compress=lz4"]),
     },
     "types": {
         "default": [],
@@ -687,24 +690,44 @@ def psql_command(name: str, database: str, sql: str) -> None:
     run(DOCKER + ["exec", name, "psql", "-U", DB_USER, "-d", database, "-c", sql], capture_output=True)
 
 
-#: gzip's magic, which a compressing flag set's output must open with.
-GZIP_MAGIC = b"\x1f\x8b"
+#: Each method a compressing flag set may name, by the name `--compress`
+#: takes: the suffix its output is written under and the magic it must open
+#: with. A bare level is gzip's.
+COMPRESSION_METHODS: dict[str, tuple[str, bytes]] = {
+    "gzip": (".sql.gz", b"\x1f\x8b"),
+    "lz4": (".sql.lz4", b"\x04\x22\x4d\x18"),
+}
 
 
-def compresses(flags: FlagSet) -> bool:
-    """Whether a `pg_dump` flag set compresses its plain output whole: it
-    passes `-Z`/`--compress`. A level of 0 compresses nothing, and no set
-    passes one."""
-    return isinstance(flags, list) and any(
-        flag.startswith("-Z") or flag.split("=", 1)[0] == "--compress" for flag in flags
-    )
+def compression_method(flags: FlagSet) -> str | None:
+    """The method a `pg_dump` flag set compresses its plain output whole
+    with, or None for one that does not: it passes `-Z`/`--compress`, a bare
+    level or `gzip` naming gzip. A level of 0 compresses nothing, and no set
+    passes one; a method [`COMPRESSION_METHODS`] lacks is refused."""
+    if not isinstance(flags, list):
+        return None
+    for i, flag in enumerate(flags):
+        if flag.startswith("-Z"):
+            value = flag[2:] or flags[i + 1]
+        elif flag.split("=", 1)[0] == "--compress":
+            value = flag.split("=", 1)[1] if "=" in flag else flags[i + 1]
+        else:
+            continue
+        method = value.split(":", 1)[0]
+        method = "gzip" if method.isdigit() else method
+        if method not in COMPRESSION_METHODS:
+            raise ValueError(f"{flags}: no fixture is written compressed by {method}")
+        return method
+    return None
 
 
 def output_suffix(flags: FlagSet) -> str:
-    """The suffix a flag set's output is written under: `.sql.gz` for one
-    that [`compresses`], the file being gzip rather than text, so that
-    nothing sweeping `*.sql` reads it as a dump; `.sql` otherwise."""
-    return ".sql.gz" if compresses(flags) else ".sql"
+    """The suffix a flag set's output is written under: its method's, `.sql.gz`
+    or `.sql.lz4`, for one that compresses ([`compression_method`]), the file being compressed
+    rather than text, so that nothing sweeping `*.sql` reads it as a dump;
+    `.sql` otherwise."""
+    method = compression_method(flags)
+    return COMPRESSION_METHODS[method][0] if method else ".sql"
 
 
 def dump_flag_set(
@@ -713,11 +736,11 @@ def dump_flag_set(
     out_dir = FIXTURES_DIR / version / schema
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{flag_name}{output_suffix(flags)}"
-    if compresses(flags):
+    if method := compression_method(flags):
         cmd = DOCKER + ["exec", name, "pg_dump", *PG_DUMP_ARGS, *flags, DB_NAME]
         result = run(cmd, stdout=subprocess.PIPE)
-        if not result.stdout.startswith(GZIP_MAGIC):
-            raise ValueError(f"{schema}/{flag_name}: {flags} wrote no gzip at {version}")
+        if not result.stdout.startswith(COMPRESSION_METHODS[method][1]):
+            raise ValueError(f"{schema}/{flag_name}: {flags} wrote no {method} at {version}")
         out_path.write_bytes(result.stdout)
         return out_path
     if isinstance(flags, Setting):

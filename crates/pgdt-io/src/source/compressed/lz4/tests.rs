@@ -394,3 +394,32 @@ fn an_lz4_index_answers_its_window_section() {
         assert_eq!(&read, window, "checkpoint {c}");
     }
 }
+
+/// **`pg_dump -Fp --compress=lz4` writes one frame at every major that takes
+/// it, of the shape [`lz4_frame`] writes** — 64 KiB linked blocks, no size
+/// and no checks — holding the plain dump whole, so every test written over
+/// `lz4_frame` reads the shape a user hands us. A regenerated fixture is not
+/// compared with the committed `default.sql` (D69), so its framing and major
+/// are what is checked.
+#[test]
+fn pg_dump_s_lz4_plain_dump_is_one_frame_of_the_shape_the_tests_write() {
+    use std::io::Read as _;
+    let written = pgdt_lz4_seek::Descriptor::read(&lz4_frame(b"x"), 0).unwrap();
+    for version in pgdt_fixtures::COMPRESS_METHOD_VERSIONS {
+        let path = pgdt_fixtures::lz4_fixture(version, "edge_cases", "compress-lz4");
+        let file = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let descriptor = pgdt_lz4_seek::Descriptor::read(&file, 0).unwrap();
+        assert_eq!(descriptor, written, "{}", path.display());
+        assert!(descriptor.linked && descriptor.block_max == 64 << 10, "{}", path.display());
+        assert_eq!(held::indexed_in_memory(&file, SPACING).frame_count(), 1, "{}", path.display());
+        let mut dump = String::new();
+        lz4_flex::frame::FrameDecoder::new(&file[..]).read_to_string(&mut dump).unwrap();
+        assert!(dump.starts_with("--\n-- PostgreSQL database dump\n"), "{}", path.display());
+        assert!(
+            dump.contains(&format!("\n-- Dumped by pg_dump version {version}.")),
+            "{}",
+            path.display()
+        );
+        assert!(dump.contains("\n-- PostgreSQL database dump complete\n"), "{}", path.display());
+    }
+}
