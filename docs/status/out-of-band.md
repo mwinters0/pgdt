@@ -48,7 +48,7 @@ until a keystone, which strikes it along with the phase docs and leaves a
 watermark saying which numbers are spent (`../process.md`, "The out-of-band
 ledger is struck too").
 
-**M1–M363 are spent**, and nothing at or below `M363` is reused; those the
+**M1–M365 are spent**, and nothing at or below `M365` is reused; those the
 table below carries are outstanding, and the rest are struck. That is a
 high-water mark rather than a claim that every one of them landed: some were
 absorbed into a neighbour, folded into a phase slice or withdrawn, and their
@@ -77,3 +77,5 @@ table as a work queue.
 | M361 | | `contained.py` keeps a top-level link such as `/bin`, `/sbin` or `/lib` unmounted, as it keeps `/usr`: a command naming `/bin/perf` mounts `/bin`'s target, the host's `/usr/bin`, over the image's | | [2026-12-08](history/2026-12-08.md), "Keystone: P47 struck" |
 | M362 | 2026-12-08 | `climb.rs`'s `a_dump_mixing_the_shapes_enters_each_block_at_its_own_shapes_width` reads the climb off injected time, not the wall clock, so it passes under the whole suite's load | | [2026-12-08](history/2026-12-08.md), "M362: the climb's tests read stated time" |
 | M363 | 2026-12-08 | A complete lz4 index states the file's largest frame descriptor, recorded by the first pass at every header and persisted; a unit decode is charged that descriptor's `decoder_bytes`, the first pass keeping the bound (D285 rewritten) | | [2026-12-08](history/2026-12-08.md), "M363: an lz4 unit decode charged its file's largest frame" |
+| M364 | | A cache checksums its encoded `CacheFile`, checked as a load decodes it, and records each window's CRC-32 beside its length, checked as the section is read; either failing refuses the cache as damaged (D20, D114 rewritten; `CACHE_FORMAT_VERSION` bumped) | | [2026-12-08](history/2026-12-08.md), "Decisions reviewed: the repoint at `42f3cf71`'s findings" |
+| M365 | | A give-up re-admitted at once drops its chunk before restoring the line, one pooled read per reader as D5 relies on; `KD231` struck, D5's exception dropped | | [2026-12-08](history/2026-12-08.md), "Decisions reviewed: the repoint at `42f3cf71`'s findings" |
