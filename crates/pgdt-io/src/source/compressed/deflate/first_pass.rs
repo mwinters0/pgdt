@@ -1,6 +1,6 @@
 //! gzip's first pass, run by the codec-neutral shell ([`FirstPass`]): its
-//! decodes, the tasks it runs ahead of its frontier, and where it keeps its
-//! windows.
+//! decodes, the tasks it runs ahead of its frontier, and what its spill file's
+//! failures say.
 //!
 //! **The index is the first full pass's by-product**
 //! (`docs/design/decisions.md`, "D128"): a single
@@ -22,18 +22,23 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::super::first_pass::{Feed, FirstPass, Sizing, Started};
+use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Spilling, Started};
 use super::{CHECKPOINT_SPACING, GzipIndex, INPUT_CHUNK, gzip_error};
 
 mod ahead;
 mod inflating;
 mod pass;
-mod windows;
 
 use self::ahead::{Chunking, Frontier};
 use self::inflating::Inflating;
 use self::pass::{Pass, SKIP_SCRATCH};
-use self::windows::PassWindows;
+
+/// What a failure of a gzip pass's spill file says it was doing.
+const SPILLING: Spilling = Spilling {
+    make: "make the file a gzip first pass holds its windows in, in",
+    write: "write the file a gzip first pass holds its windows in, in",
+    read: "read back the file a gzip first pass holds its windows in, in",
+};
 
 /// What one forward decode of the pass holds besides the plaintext it hands
 /// out: the inflater and its window, the window copy a checkpoint is read out
@@ -109,7 +114,7 @@ impl FirstPass<Pass> {
             pgdt_gzip_seek::Parallel::new(spacing, chunking.bytes, chunking.limit, stored_size)
                 .map_err(gzip_error)?;
         pass.set_lead(chunking.lead);
-        let windows = PassWindows::fresh(spill);
+        let windows = PassWindows::fresh(spill, &SPILLING);
         let frontier = Inflating::new(Frontier::new(pass));
         let pass = Pass::new(frontier, 0, None, Arc::new(windows));
         let sizing = sizing(chunking, stored_size);
@@ -176,7 +181,7 @@ impl FirstPass<Pass> {
         // A pass resumed at a member start places that checkpoint again.
         let placed = checkpoints.len() - usize::from(last.start == pgdt_gzip_seek::Start::Member);
         let base = checkpoints.len();
-        let pass_windows = PassWindows::after(windows, base, spill);
+        let pass_windows = PassWindows::after(windows, base, spill, &SPILLING);
         let frontier = Inflating::new(Frontier::new(pass));
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let pass = Pass::new(frontier, placed, Some(index), Arc::new(pass_windows));

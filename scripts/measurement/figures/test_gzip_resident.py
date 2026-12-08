@@ -193,13 +193,14 @@ class GzipResident(unittest.TestCase):
         # which the run's own stated bill then refuses at the sitting.
         repo = config.REPO
         deflate = (repo / "crates/pgdt-io/src/source/compressed/deflate.rs").read_text()
+        codec = (repo / "crates/pgdt-io/src/source/compressed/codec.rs").read_text()
         self.assertIn(
             "const CHECKPOINT_SPACING: NonZeroU64 = NonZeroU64::new("
             f"{gzip_charge.LIBRARY_GZIP_SPACING >> 20} << 20).unwrap();",
-            deflate,
+            codec,
         )
         self.assertIn(f"const INPUT_CHUNK: u64 = 1 << {gzip_charge.GZIP_INPUT_CHUNK.bit_length() - 1};",
-                      deflate)
+                      codec)
         self.assertIn("self.lending_footprint() + self.input_chunk()", deflate)
         self.assertIn("pgdt_gzip_seek::DECODER_BYTES + pgdt_gzip_seek::WINDOW_SIZE as u64", deflate)
         zlib = (repo / "crates/pgdt-gzip-seek/src/zlib.rs").read_text()

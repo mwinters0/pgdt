@@ -24,7 +24,7 @@ use super::blocks::{BlockCache, Claim, DecodeBudget, DecodedBlock};
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
 use super::xz::XzCodec;
 use super::{
-    Codec, CompressionIndex, DumpFile, Format, LiveBlock, Positioned, RECOGNITION_BYTES,
+    Codec, CompressionIndex, DumpFile, Format, LiveBlock, Positioned, RECOGNITION_BYTES, Skippable,
     codec_over, piece_of, short_read,
 };
 
@@ -82,8 +82,8 @@ impl CompressedFileSource {
     /// its stream footers, and for BGZF, its members' headers.
     ///
     /// A file whose first bytes name no format this build reads is refused,
-    /// [`Error::SourceNotReadable`], and so is any other gzip one, whose index
-    /// only a first pass builds — which [`open`](crate::open) runs — so it
+    /// [`Error::SourceNotReadable`], and so is any other gzip one, and any lz4
+    /// one, whose index only a first pass builds — which [`open`](crate::open) runs — so it
     /// opens here only through [`CompressedFileSource::with_index`]: one that
     /// is not BGZF, and one opening with a BGZF member whose chain then breaks,
     /// each refused by its own reason.
@@ -94,10 +94,14 @@ impl CompressedFileSource {
         let mut leading = [0u8; RECOGNITION_BYTES];
         let read = Positioned::read_at(&file, 0, &mut leading)?;
         let leading = &leading[..read];
+        let stored_size = file.metadata()?.len();
+        let behind = Skippable::read_behind(leading, stored_size, |at, head| {
+            Positioned::read_at(&file, at, head)
+        })?;
         let named = file.path().display().to_string();
         let refuse =
             |why: &str| Error::SourceNotReadable { origin: named.clone(), why: why.to_string() };
-        match Format::recognize(leading) {
+        match Format::recognize(leading, &behind) {
             None => Err(refuse("its first bytes name no compressed format this build reads")),
             Some(Format::Xz) => Self::walked_xz(file),
             Some(Format::Gzip) if is_bgzf(leading) => {
@@ -114,6 +118,11 @@ impl CompressedFileSource {
                 "it is gzip-compressed and not BGZF, and such a file's index is built by a first \
                  pass over it, which `pgdt_io::open` runs: this source opens one only over a \
                  complete index (`CompressedFileSource::with_index`)",
+            )),
+            Some(Format::Lz4) => Err(refuse(
+                "it is lz4-compressed, and such a file's index is built by a first pass over it, \
+                 which `pgdt_io::open` runs: this source opens one only over a complete index \
+                 (`CompressedFileSource::with_index`)",
             )),
         }
     }
@@ -180,7 +189,7 @@ impl CompressedFileSource {
     /// **Nothing bills the index.** One built inside
     /// [`CompressedFileSource::open`], or read from a cache before
     /// [`Self::with_index`] is handed it, is resident before any budget is
-    /// announced; one a gzip first pass hands over grew during the run's own
+    /// announced; one a first pass hands over grew during the run's own
     /// reads, under the budget announced to the pass, its checkpoints billed by
     /// none of the pass's terms.
     // Deficiency register: `deficiency: KD26` — this index is the only term in

@@ -148,6 +148,34 @@ async fn a_second_probe_asks_nothing_further() {
     assert_eq!(oracle.request_count(), 1);
 }
 
+/// **A probe of a file opening with skippable frames reads past them**, one
+/// ranged GET a frame's head, each pinned to the version the first saw, so
+/// recognition sees the magic behind them — an lz4 frame's here — as a local
+/// probe does.
+#[tokio::test]
+async fn a_probe_reads_past_leading_skippable_frames_a_round_trip_each() {
+    let skippable = |nibble: u32, len: u32| {
+        let mut frame = (0x184D_2A50u32 | nibble).to_le_bytes().to_vec();
+        frame.extend(len.to_le_bytes());
+        frame.extend(std::iter::repeat_n(0u8, len as usize));
+        frame
+    };
+    let mut body = skippable(0, 40);
+    body.extend(skippable(9, 3));
+    body.extend(0x184D_2204u32.to_le_bytes());
+    body.extend(b"not a whole frame, which the probe never reads");
+    let oracle = Oracle::serving(body.clone()).start();
+    let origin = Origin::resolve(&oracle.url()).unwrap();
+    let probe = origin.probe().await.unwrap();
+    assert_eq!(probe.leading(), &body[..probe.leading().len()]);
+    assert_eq!(probe.behind_skippable(), &body[59..67], "the head behind both frames");
+    let requests = oracle.requests();
+    assert_eq!(requests.len(), 3, "{requests:?}");
+    assert!(requests.iter().all(|r| r.method == "GET" && r.range().is_some()), "{requests:?}");
+    let etag = oracle.etag();
+    assert!(requests[1..].iter().all(|r| r.header("if-match") == Some(etag)), "{requests:?}");
+}
+
 #[tokio::test]
 async fn a_server_sending_no_modification_time_reads_as_silence() {
     // The backend cannot say "absent" for a `Last-Modified`: it substitutes

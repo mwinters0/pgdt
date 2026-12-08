@@ -19,7 +19,8 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::{Error, Result};
 
 use super::compressed::{
-    CompressionIndex, Feed, FetchedCompressedSource, Format, GzipFirstPass, walk_seek_table,
+    CompressionIndex, Feed, FetchedCompressedSource, Format, GzipFirstPass, Lz4FirstPass,
+    Skippable, walk_seek_table,
 };
 use super::origin::{
     KnownCompression, Location, ORIGIN_LEADING_BYTES, Origin, OriginProbe, Recognized, Verdict,
@@ -154,7 +155,9 @@ impl RemoteObject {
     /// questions: a 206 carries the object's **total** size in `Content-Range`
     /// and the response carries the validators beside it
     /// (`docs/design/runtime-invariants.md`, "RT13"). So the probe is one
-    /// round trip, not a `HEAD` and a `GET`.
+    /// round trip, not a `HEAD` and a `GET` — and one more for each leading
+    /// skippable frame's head, a few at most, pinned to the version the first
+    /// saw (`Skippable`).
     pub(super) async fn probe(&self) -> Result<OriginProbe> {
         let options = object_store::GetOptions {
             range: Some(object_store::GetRange::Bounded(0..ORIGIN_LEADING_BYTES as u64)),
@@ -175,7 +178,32 @@ impl RemoteObject {
         let meta = got.meta.clone();
         let leading = got.bytes().await.map_err(|e| remote_failure(&self.url, &e))?;
         let _ = self.meta.set(meta);
-        Ok(OriginProbe { stored_size, modified, leading: leading.to_vec() })
+        let behind = self.behind_skippable(&leading, stored_size).await?;
+        Ok(OriginProbe { stored_size, modified, leading: leading.to_vec(), behind })
+    }
+
+    /// The head of the first frame behind the skippable frames `leading`
+    /// opens with, one ranged GET a frame's head, each pinned to the version
+    /// the probe saw.
+    async fn behind_skippable(&self, leading: &[u8], stored_size: u64) -> Result<Vec<u8>> {
+        let Some(mut walk) = Skippable::after(leading) else {
+            return Ok(Vec::new());
+        };
+        while let Some(at) = walk.next(stored_size) {
+            let mut options = self.precondition();
+            let end = stored_size.min(at + Skippable::HEAD as u64);
+            options.range = Some(object_store::GetRange::Bounded(at..end));
+            let got = self
+                .store
+                .get_opts(&self.object(), options)
+                .await
+                .map_err(|e| remote_failure(&self.url, &e))?;
+            let head = got.bytes().await.map_err(|e| remote_failure(&self.url, &e))?;
+            if !walk.past(&head) {
+                return Ok(head.to_vec());
+            }
+        }
+        Ok(Vec::new())
     }
 }
 
@@ -446,11 +474,20 @@ pub(crate) async fn open_remote(
     let probe = origin.probe().await?;
     let fetched =
         || -> Arc<dyn ByteRangeSource> { Arc::new(RemoteSource::new(Arc::clone(object), probe)) };
-    match Verdict::of(probe.leading(), known) {
-        // A gzip index a first pass stopped short of the end saved, resumed
-        // from its last checkpoint.
+    match Verdict::of(probe, known) {
+        // A gzip or lz4 index a first pass stopped short of the end saved,
+        // resumed from its last checkpoint.
         Verdict::Known(CompressionIndex::Gzip(index)) if !index.is_complete() => {
             over_known_index(GzipFirstPass::resumed(
+                origin.to_string(),
+                Feed::Fetched(fetched()),
+                probe.stored_size(),
+                index,
+                spill,
+            ))
+        }
+        Verdict::Known(CompressionIndex::Lz4(index)) if !index.is_complete() => {
+            over_known_index(Lz4FirstPass::resumed(
                 origin.to_string(),
                 Feed::Fetched(fetched()),
                 probe.stored_size(),
@@ -493,6 +530,14 @@ pub(crate) async fn open_remote(
             probe.stored_size(),
             spill,
         )?))),
+        // An lz4 file's index is its first full pass's by-product too, read
+        // serially off one download of the object.
+        Verdict::Unknown(Format::Lz4) => Ok(Recognized::Source(Arc::new(Lz4FirstPass::fresh(
+            origin.to_string(),
+            Feed::Fetched(fetched()),
+            probe.stored_size(),
+            spill,
+        )))),
         Verdict::Mismatch => Ok(Recognized::Mismatch),
         Verdict::Plain => Ok(Recognized::Source(fetched())),
     }

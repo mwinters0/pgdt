@@ -191,11 +191,11 @@ fn a_failing_spill_file_names_its_directory() {
         assert_eq!((*doing, path.as_path()), (expected, dir.path()));
     };
 
-    let read_only = PassWindows::spilling_into(open(false), dir.path());
+    let read_only = PassWindows::spilling_into(open(false), dir.path(), &SPILLING);
     let error = read_only.place(0, &[7u8; 64]).expect_err("a read-only file refuses the write");
     named(&error, "write the file a gzip first pass holds its windows in, in");
 
-    let write_only = PassWindows::spilling_into(open(true), dir.path());
+    let write_only = PassWindows::spilling_into(open(true), dir.path(), &SPILLING);
     write_only.place(0, &[7u8; 64]).unwrap();
     let failed = write_only.read_window(0, &mut [0u8; 64]).expect_err("refused");
     named(&Error::from(failed), "read back the file a gzip first pass holds its windows in, in");
@@ -456,7 +456,7 @@ async fn a_read_behind_the_frontier_is_checked_against_its_units_crc() {
     let mut windows = windows_of(&saved);
     assert!(!windows[damaged].is_empty(), "the damaged unit begins inside the member");
     windows[damaged].iter_mut().for_each(|byte| *byte ^= 0x55);
-    let held = Arc::new(super::super::held::HeldWindows(windows));
+    let held = Arc::new(crate::source::compressed::window::HeldWindows(windows));
     let saved = saved.with_windows(held);
     let unit = units[damaged].clone();
     let open = units.last().unwrap().end as usize;

@@ -140,6 +140,9 @@ pub struct Pass {
     pub index: Index,
     /// Each checkpoint's window, the first's empty.
     pub windows: Vec<Vec<u8>>,
+    /// The index as the pass answered it as each checkpoint was placed: what
+    /// a pass interrupted there leaves.
+    pub snapshots: Vec<Index>,
     pub plaintext: Vec<u8>,
 }
 
@@ -147,7 +150,8 @@ pub struct Pass {
 /// a call.
 pub fn pass(file: &[u8], spacing: u64, input: usize, output: usize) -> pgdt_lz4_seek::Result<Pass> {
     let forward = Forward::new(NonZeroU64::new(spacing).unwrap());
-    run(forward, file, vec![Vec::new()], Vec::new(), input, output)
+    let snapshots = vec![forward.index()];
+    run(forward, file, vec![Vec::new()], snapshots, Vec::new(), input, output)
 }
 
 /// Drive `forward` over `file` from its position to the end.
@@ -155,6 +159,7 @@ pub fn run(
     mut forward: Forward,
     file: &[u8],
     mut windows: Vec<Vec<u8>>,
+    mut snapshots: Vec<Index>,
     mut plaintext: Vec<u8>,
     input: usize,
     output: usize,
@@ -167,6 +172,7 @@ pub fn run(
         plaintext.extend_from_slice(&out[..step.progress.produced]);
         if step.checkpoint.is_some() {
             windows.push(forward.window().to_vec());
+            snapshots.push(forward.index());
         }
         if step.progress == Progress::default() && step.checkpoint.is_none() {
             assert!(fed.is_empty(), "a pass fed bytes and room took neither");
@@ -174,7 +180,7 @@ pub fn run(
         }
     }
     let index = forward.finish()?;
-    Ok(Pass { index, windows, plaintext })
+    Ok(Pass { index, windows, snapshots, plaintext })
 }
 
 /// Every unit of `pass` decoded alone from its checkpoint, whole and fed in
@@ -202,21 +208,26 @@ pub fn check_units(file: &[u8], pass: &Pass, piece: usize) {
     }
 }
 
-/// A pass resumed at each checkpoint of `pass`, from the index as an
-/// interrupted pass would have left it there, builds the same index and the
+/// A pass resumed at each checkpoint of `pass`, from the index an
+/// interrupted pass answered there — read back through its parts, as a
+/// caller persisting it hands it back — builds the same index and the
 /// plaintext after it.
 pub fn check_resumes(file: &[u8], pass: &Pass) {
     let checkpoints = pass.index.checkpoints();
     for at in 0..checkpoints.len() {
+        let snapshot = &pass.snapshots[at];
         let mut open = checkpoints[..=at].to_vec();
         open[at].crc = None;
-        let index = Index::from_parts(pass.index.spacing(), open, None).unwrap();
+        assert_eq!(snapshot.checkpoints(), &open[..], "the index answered at checkpoint {at}");
+        let index =
+            Index::from_parts(snapshot.spacing(), open, snapshot.frame_count(), None).unwrap();
         let forward = Forward::resume(&index, &pass.windows[at]).unwrap();
         let before = checkpoints[at].plaintext as usize;
         let resumed = run(
             forward,
             file,
             pass.windows[..=at].to_vec(),
+            pass.snapshots[..=at].to_vec(),
             pass.plaintext[..before].to_vec(),
             1 << 16,
             100_000,

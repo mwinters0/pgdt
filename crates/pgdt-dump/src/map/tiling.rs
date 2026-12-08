@@ -181,7 +181,7 @@ pub fn derived_diagnostics(
 /// D19's warning for a compressed source with no usable seek structure, by
 /// its codec's rule (`pgdt_io::CompressionIndex::is_seekable`) — `None` when
 /// there is no compression layer at all (`index` is `None`), the index has
-/// seek structure, or it is a gzip first pass's that has not reached the end,
+/// seek structure, or it is a first pass's that has not reached the end,
 /// which says nothing yet of how wide its last unit is. A whole map's is
 /// [`derived_diagnostics`]'s; a preamble's alone is
 /// [`preamble_only`](crate::preamble::preamble_only)'s.
@@ -196,6 +196,9 @@ pub fn non_seekable_compression_diagnostic(
         pgdt_io::CompressionIndex::Xz(_) => CompressedContainer::Xz,
         pgdt_io::CompressionIndex::Gzip(gzip) => {
             CompressedContainer::Gzip { spacing: gzip.spacing() }
+        }
+        pgdt_io::CompressionIndex::Lz4(_) => {
+            unreachable!("an lz4 index is always seekable, every block a checkpoint's place")
         }
     };
     Some(Diagnostic::non_seekable_compressed_source(

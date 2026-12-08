@@ -11,7 +11,7 @@ from measurement import memory_model
 
 # -- what a gzip scan holds against its charge ------------------------------
 
-#: `pgdt_io`'s gzip `CHECKPOINT_SPACING`, mirrored: the plaintext a checkpoint
+#: `pgdt_io`'s `CHECKPOINT_SPACING`, mirrored: the plaintext a checkpoint
 #: unit holds at least, and so what a BGZF file's members are coalesced to
 #: (`bgzf_unit`).
 LIBRARY_GZIP_SPACING = 24 << 20
@@ -24,7 +24,7 @@ GZIP_DECODER_BYTES = 64 * 1024
 #: decode begins and copied out at each checkpoint a first pass places.
 GZIP_WINDOW_BYTES = 32 * 1024
 
-#: The gzip adapter's `INPUT_CHUNK` (`source/compressed/deflate.rs`), mirrored:
+#: The compressed layer's `INPUT_CHUNK` (`source/compressed/codec.rs`), mirrored:
 #: the compressed input a decode pulls through at a time, and what a local
 #: task reads its chunk in.
 GZIP_INPUT_CHUNK = 1 << 20

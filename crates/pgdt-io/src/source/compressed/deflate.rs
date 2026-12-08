@@ -10,12 +10,13 @@
 //! so the module is named for the codec and its name for a message is the
 //! container's.
 
-use std::num::NonZeroU64;
 use std::ops::Range;
 
 use pgdt_core::{Error, Result};
 
-use super::{Codec, CompressionIndex, Positioned, UnitRead, short_read};
+use super::{
+    CHECKPOINT_SPACING, Codec, CompressionIndex, INPUT_CHUNK, Positioned, UnitRead, short_read,
+};
 
 mod checkpoints;
 mod first_pass;
@@ -23,32 +24,13 @@ mod first_pass;
 pub(crate) mod held;
 mod walk;
 
+pub use self::checkpoints::GzipIndex;
 pub(crate) use self::checkpoints::{BGZF_HEADER_LEN, GZIP_MAGIC};
-pub use self::checkpoints::{GzipIndex, WindowProvider};
 pub(crate) use self::first_pass::GzipFirstPass;
 pub(crate) use self::walk::{is_bgzf, walk_file};
 
-/// The plaintext spacing a forward pass places a checkpoint at the first
-/// place a decode resumes at or after each multiple of — a deflate block
-/// boundary, or inside a static block before a symbol — and `pgdt_gzip_seek`'s BGZF
-/// walk coalesces members into units of at least, the last aside: **the block `xz -T0` writes at its
-/// default preset**, so a gzip unit is an ordinary `.xz` block's size for the
-/// block cache, the partition grain and the resident bounds read off `.xz`
-/// (`docs/design/decisions.md`, "D113").
-///
-/// A shipped constant, never derived from the file: a first pass chooses it
-/// before it knows how long the file is.
-pub(super) const CHECKPOINT_SPACING: NonZeroU64 = NonZeroU64::new(24 << 20).unwrap();
-
 /// The container's name, which the codec error and a message carry.
 const GZIP: &str = "gzip";
-
-/// How many compressed bytes a decode over a source that lends nothing pulls
-/// at a time, capped by its unit's compressed extent and charged as capped by
-/// the widest unit: `pgdt_xz_seek`'s own input chunk, so a
-/// gzip reader is charged the input term an `.xz` one is, under the resident
-/// bounds read off `.xz` (`docs/design/decisions.md`, "D113").
-const INPUT_CHUNK: u64 = 1 << 20;
 
 /// How many plaintext bytes a piecewise read throws away per decoder call
 /// while skipping to its first wanted byte, or draining a unit to its check:

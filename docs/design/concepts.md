@@ -37,11 +37,15 @@ the compressed file pulled or fetched, the remote object
   codec's adapter, the only modules naming its codec's crate — gzip's with
   the BGZF walk that reads a local BGZF file's index at open, and its first
   pass's decodes, which build any other's and run tasks ahead of the frontier
-  on the caller's threads; and beside the adapters the first pass's
-  codec-neutral shell, the source a file no cache has indexed is read through
-  until it hands over to the arms, over a trait each codec's pass implements,
-  with the one download a fetched file's frontier and tasks read, and the
-  file its windows spill to, in the directory `open`'s caller names.
+  on the caller's threads; lz4's with its serial first pass's decodes; and
+  beside the adapters the provider a checkpoint's window is read through,
+  whatever the codec, and the first pass's codec-neutral shell, the source a
+  file no cache has indexed is read through until it hands over to the arms,
+  over a trait each codec's pass implements, with the one download a fetched
+  file's frontier and tasks read, and the file its windows spill to, in the
+  directory `open`'s caller names, read back beside a resumed index's.
+  Recognition reads past a file's leading skippable frames to the magic
+  behind them.
 - **pgdt-gzip-seek** — `index.rs`, `forward.rs`, `placement.rs`, `parallel/`,
   `speculate/`, `find.rs`, `native/`, `chunk.rs`, `unit.rs`, `bgzf.rs`,
   `engine.rs`, `member.rs`, `zlib.rs`, `error.rs`: a gzip file's positioned
@@ -84,7 +88,14 @@ the compressed file pulled or fetched, the remote object
   `unit.rs`, `error.rs`: an lz4 file's positioned read — the framing and
   what a header states, the decode under every read stopping where one could
   begin, the checkpoint index, the first pass placing it, a unit decoded from
-  its checkpoint — a leaf naming no `pg_dump`, licensed apart (D127, D284).
+  its checkpoint — a leaf beneath io naming no `pg_dump`, licensed apart
+  (D127, D284).
+
+**Not in one place.** A first pass's decode behind its frontier — which
+decode serves a read, leaving a closed unit compared, the feed a decode steps
+over — is written twice, gzip's in `deflate/first_pass/pass.rs` and
+`inflating.rs`, lz4's in `lz4/first_pass/pass.rs` and `feeding.rs`, the
+shell's trait taking each codec's whole.
 
 ## Memory and parallelism
 
@@ -362,7 +373,7 @@ format is pgdt-model's, `CACHE_FORMAT_VERSION` at that crate's root.
 
 - **pgdt-dump** — `cache/`: the loader re-derives the map's diagnostics with
   the map's own functions, so the cache sits beside the parsers (D68); its part is opening a source through its cache too, which
-  needs the source and the persisted map, both at or below it, and a gzip cache's window section, read through the
+  needs the source and the persisted map, both at or below it, and a gzip or lz4 cache's window section, read through the
   provider trait io defines, so io names nothing of the cache (D114).
 - **pgdt-query** — `dump.rs`, `dump/descendants.rs`: the complete dump an
   embedder reads tables through, the tables it lists, a table named by a

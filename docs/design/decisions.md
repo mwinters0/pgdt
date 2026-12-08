@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D284 -->
+<!-- decision-watermark: D285 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -51,8 +51,8 @@ are `docs/process.md`, "The decision register".
 - **D19** A budget decline is a `PlanNote`; a non-seekable file is warned, not refused
 - **D112** `pgdt-gzip-seek` inflates through zlib-rs, by `libz-rs-sys`'s zlib C API
 - **D113** gzip's checkpoint spacing is the block `xz -T0` writes by default
-- **D114** A gzip cache's windows follow its encoded file, and every save writes them all
-- **D115** A gzip first pass spills its windows to a file with no name, beside the cache or in the temp directory
+- **D114** A cache's checkpoint windows follow its encoded file, and every save writes them all
+- **D115** A first pass spills its windows to a file with no name, beside the cache or in the temp directory
 - **D116** A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 - **D117** A parallel first pass speculates with a decoder of `pgdt-gzip-seek`'s own, and hands out only the engine's plaintext
 - **D118** A checkpoint inside a static block is placed by walking its codes beside the engine
@@ -67,6 +67,7 @@ are `docs/process.md`, "The decision register".
 - **D128** A gzip index is one checkpoint list, the first full pass's by-product, each unit checked by its own CRC-32
 - **D283** A zstd checkpoint resumes through stock libzstd as a dictionary, a repeated RLE table restated
 - **D284** An lz4 index is D128's checkpoint list over frames and blocks, every byte `lz4_flex`'s block decoder's
+- **D285** An lz4 decode is charged the most any frame makes one hold, a legacy frame's
 - **D20** The library never replaces cache data automatically
 - **D21** Identity is `stored_size()` plus weak signals, in an opaque enum
 - **D87** A remote cache is named from the URL, and the origin it records is advisory

@@ -7,18 +7,8 @@
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use super::checkpoints::{GzipIndex, WindowProvider};
-
-/// Each checkpoint's window, held in memory: a test's provider, standing in
-/// for the cache's window section.
-pub(crate) struct HeldWindows(pub(crate) Vec<Vec<u8>>);
-
-impl WindowProvider for HeldWindows {
-    fn read_window(&self, checkpoint: usize, out: &mut [u8]) -> std::io::Result<()> {
-        out.copy_from_slice(&self.0[checkpoint]);
-        Ok(())
-    }
-}
+use super::super::window::HeldWindows;
+use super::checkpoints::GzipIndex;
 
 /// The complete index of the gzip file `file` holds, checkpoints `spacing`
 /// plaintext bytes apart, and every checkpoint's window, as a forward pass

@@ -105,13 +105,14 @@ pub struct Index {
 struct Inner {
     spacing: NonZeroU64,
     checkpoints: Vec<Checkpoint>,
+    frames: u64,
     end: Option<End>,
 }
 
 impl Index {
-    /// Rebuild an index from what [`Index::spacing`], [`Index::checkpoints`]
-    /// and [`Index::end`] answered, as a caller that persisted it hands it
-    /// back.
+    /// Rebuild an index from what [`Index::spacing`], [`Index::checkpoints`],
+    /// [`Index::frame_count`] and [`Index::end`] answered, as a caller that
+    /// persisted it hands it back.
     ///
     /// # Errors
     ///
@@ -119,11 +120,13 @@ impl Index {
     /// this crate builds holds: no checkpoint between frames at the file's
     /// start, offsets running backward, a descriptor no header states, a
     /// window other than its frame's last 64 KiB where its blocks are linked
-    /// and empty where they are not, a decodable unit with no CRC-32, or an
-    /// end before the last checkpoint.
+    /// and empty where they are not, a decodable unit with no CRC-32, fewer
+    /// frames than its checkpoints show, or an end before the last
+    /// checkpoint.
     pub fn from_parts(
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
+        frames: u64,
         end: Option<End>,
     ) -> Result<Index> {
         let invalid = |reason| Error::InvalidIndex { reason };
@@ -165,7 +168,10 @@ impl Index {
         {
             return Err(invalid("the end is before the last checkpoint"));
         }
-        Ok(Index { inner: Arc::new(Inner { spacing, checkpoints, end }) })
+        if frames < frames_shown(&checkpoints, end.is_some()) {
+            return Err(invalid("fewer frames than its checkpoints show"));
+        }
+        Ok(Index { inner: Arc::new(Inner { spacing, checkpoints, frames, end }) })
     }
 
     /// Built by this crate, so every invariant [`Index::from_parts`] checks
@@ -173,13 +179,14 @@ impl Index {
     pub(crate) fn built(
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
+        frames: u64,
         end: Option<End>,
     ) -> Index {
         if cfg!(debug_assertions) {
-            return Index::from_parts(spacing, checkpoints, end)
+            return Index::from_parts(spacing, checkpoints, frames, end)
                 .expect("an index this crate built");
         }
-        Index { inner: Arc::new(Inner { spacing, checkpoints, end }) }
+        Index { inner: Arc::new(Inner { spacing, checkpoints, frames, end }) }
     }
 
     /// The plaintext spacing checkpoints were placed at.
@@ -190,6 +197,15 @@ impl Index {
     /// Every checkpoint, in file order.
     pub fn checkpoints(&self) -> &[Checkpoint] {
         &self.inner.checkpoints
+    }
+
+    /// How many frames the file holds, as far as the index reaches: every
+    /// one, a legacy frame included, once complete, and before, each whose
+    /// magic lies before the last checkpoint — so a pass resumed there counts
+    /// the rest as an uninterrupted pass does. Skippable frames are not
+    /// counted.
+    pub fn frame_count(&self) -> u64 {
+        self.inner.frames
     }
 
     /// Where the file ends, once a pass has reached it.
@@ -245,6 +261,17 @@ impl Index {
         };
         Some(UnitTask { unit, start: checkpoints[unit], end_plaintext, end_offset, last })
     }
+}
+
+/// The fewest frames `checkpoints` show: one beginning at each checkpoint
+/// between frames, but an incomplete index's last, whose magic may not have
+/// been read, and the frame a block checkpoint sits inside where no such
+/// checkpoint precedes it.
+fn frames_shown(checkpoints: &[Checkpoint], complete: bool) -> u64 {
+    let counted = if complete { checkpoints } else { &checkpoints[..checkpoints.len() - 1] };
+    let between = counted.iter().filter(|c| c.start == Start::Frame).count() as u64;
+    let inside = checkpoints.iter().any(|c| matches!(c.start, Start::Block { .. }));
+    between.max(u64::from(inside))
 }
 
 /// One unit, as one decode takes it: `Copy` and `Send`, holding no index.

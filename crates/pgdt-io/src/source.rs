@@ -28,12 +28,12 @@ mod remote;
 #[cfg(test)]
 mod tests;
 
-#[cfg(any(test, feature = "test-support"))]
-pub use self::compressed::gzip_indexed_in_memory;
 pub use self::compressed::{
-    CompressedFileSource, CompressionIndex, FetchedCompressedSource, GzipIndex, SeekTable,
-    WindowProvider,
+    CompressedFileSource, CompressionIndex, FetchedCompressedSource, GzipIndex, Lz4Index,
+    SeekTable, WindowProvider,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use self::compressed::{gzip_indexed_in_memory, lz4_indexed_in_memory};
 pub use self::local::LocalFileSource;
 pub use self::origin::{KnownCompression, Origin, OriginProbe, Recognized, open};
 #[cfg(feature = "http")]

@@ -90,10 +90,10 @@ EMBEDDERS = ("datafusion-pgdump", "datafusion-cli-pgdump", "pgdt")
 #: deliberately (D68). The dump's parsers and the codec are siblings, neither
 #: reaching the other; `namespace-init` installs a binary's signal handlers
 #: (D26), which no library does; `pgdt-gzip-seek` is a gzip file's positioned read
-#: beneath io, a leaf depending on no member, and `pgdt-xz-seek` an `.xz` file's,
-#: whose harness may take it and its fixtures, and whose CLI it alone, no `pgdt`
-#: crate depending on either; `pgdt-zstd-seek` is a zstd file's and
-#: `pgdt-lz4-seek` an lz4 file's, leaves no member links; and `peak-rss`,
+#: beneath io, a leaf depending on no member, as `pgdt-lz4-seek` is an lz4
+#: file's, and `pgdt-xz-seek` an `.xz` file's, whose harness may take it and
+#: its fixtures, and whose CLI it alone, no `pgdt` crate depending on either;
+#: `pgdt-zstd-seek` is a zstd file's, a leaf no member links; and `peak-rss`,
 #: `count-instructions` and `gzip-inflate` are the harness's. `pgdt-fixtures`
 #: is the tests' vocabulary, which no row lists, so only a dev-dependency
 #: reaches it; its edges, behind its
@@ -103,7 +103,7 @@ EMBEDDERS = ("datafusion-pgdump", "datafusion-cli-pgdump", "pgdt")
 GRAPH: dict[str, tuple[str, ...]] = {
     "pgdt-core": (),
     "pgdt-model": ("pgdt-core",),
-    "pgdt-io": ("pgdt-core", "pgdt-model", "pgdt-gzip-seek", "pgdt-xz-seek"),
+    "pgdt-io": ("pgdt-core", "pgdt-model", "pgdt-gzip-seek", "pgdt-lz4-seek", "pgdt-xz-seek"),
     "pgdt-dump": ("pgdt-core", "pgdt-model", "pgdt-io"),
     "pgdt-codec": ("pgdt-core", "pgdt-model"),
     "pgdt-mapping": ("pgdt-core", "pgdt-model", "pgdt-io", "pgdt-dump", "pgdt-codec"),

@@ -1,8 +1,8 @@
 //! Fixtures more than one module's tests build: a file to read, a source
 //! that implements nothing it need not, one counting its parked readers, an
 //! `.xz` file and its seek table, a
-//! gzip and a BGZF file, a gzip file's index and its windows, and a fake
-//! filesystem root.
+//! gzip and a BGZF file, a gzip file's index and its windows, an lz4 file and
+//! its index, and a fake filesystem root.
 
 use std::future::Future;
 use std::io::Write;
@@ -15,7 +15,10 @@ use bytes::Bytes;
 use pgdt_core::Result;
 
 use crate::source::gzip_indexed_in_memory as indexed_in_memory;
-use crate::{ByteRangeSource, CompressionIndex, Extent, GzipIndex, LocalFileSource, SeekTable};
+use crate::source::lz4_indexed_in_memory;
+use crate::{
+    ByteRangeSource, CompressionIndex, Extent, GzipIndex, LocalFileSource, Lz4Index, SeekTable,
+};
 
 pub(crate) fn source_of(bytes: &[u8]) -> (tempfile::NamedTempFile, LocalFileSource) {
     let mut file = tempfile::NamedTempFile::new().unwrap();
@@ -169,7 +172,34 @@ pub(crate) fn gzip_indexed(bytes: &[u8], spacing: u64) -> (tempfile::NamedTempFi
     (file, layout)
 }
 
-fn written(bytes: &[u8]) -> tempfile::NamedTempFile {
+/// A payload of many lines, long enough that an lz4 frame holds dozens of
+/// its 64 KiB blocks — [`gzip_test_payload`]'s lines, more of them.
+pub(crate) fn lz4_test_payload() -> Vec<u8> {
+    (0..150_000u32)
+        .flat_map(|i| format!("{i}\tvalue {}\n", i.wrapping_mul(7919) % 10_007).into_bytes())
+        .collect()
+}
+
+/// `bytes` as one lz4 frame of the shape `pg_dump --compress=lz4` writes —
+/// 64 KiB linked blocks, no size and no checks — with `lz4_flex`'s writer.
+pub(crate) fn lz4_frame(bytes: &[u8]) -> Vec<u8> {
+    let info = lz4_flex::frame::FrameInfo::new()
+        .block_size(lz4_flex::frame::BlockSize::Max64KB)
+        .block_mode(lz4_flex::frame::BlockMode::Linked);
+    let mut encoder = lz4_flex::frame::FrameEncoder::with_frame_info(info, Vec::new());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// `bytes` as one lz4 frame ([`lz4_frame`]) in a file, and its complete
+/// index at `spacing`, its windows held in memory.
+pub(crate) fn lz4_indexed(bytes: &[u8], spacing: u64) -> (tempfile::NamedTempFile, Lz4Index) {
+    let frame = lz4_frame(bytes);
+    let layout = lz4_indexed_in_memory(&frame, spacing);
+    (written(&frame), layout)
+}
+
+pub(crate) fn written(bytes: &[u8]) -> tempfile::NamedTempFile {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     file.write_all(bytes).unwrap();
     file.flush().unwrap();

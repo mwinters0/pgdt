@@ -18,8 +18,8 @@ names they reach the pass by, carry it.
 - **gzip's pass**, `deflate/first_pass.rs` and its children: the
   constructors (`GzipFirstPass::fresh`, `spaced`, `resumed`), `DECODE_BYTES`
   and `PASS_BYTES` read into a `Sizing`, `ahead.rs`, `inflating.rs`,
-  `pass.rs` (`impl CodecPass for Pass`), and `windows.rs`, the spill read
-  beside the resumed index's provider as gzip's `WindowProvider`.
+  and `pass.rs` (`impl CodecPass for Pass`); `windows.rs`, the spill read
+  beside the resumed index's provider, is the shell's since `18.3.1`.
 - **`KD138`, `KD156` and `KD157`'s markers** moved with the shell's
   `leave_behind`, `compression_index` and `partitions`; `KD152`'s stayed on
   `DECODE_BYTES`.
@@ -27,10 +27,9 @@ names they reach the pass by, carry it.
 ## What `18.3` inherits
 
 - **A codec's pass owns its windows; the shell holds none.** The spill is a
-  `Spill` the pass holds, its failures worded by the codec's `Spilling`. The
-  provider a saved index reads windows through stays the codec's own type,
-  `WindowProvider` being gzip's public trait, so the shell names nothing in
-  `deflate/` and the module graph stays one-way.
+  `Spill` the pass holds, its failures worded by the codec's `Spilling`, so
+  the shell names nothing in `deflate/` and the module graph stays one-way;
+  `WindowProvider` is codec-neutral since `18.3.1`.
 - **`CodecPass::lift` is where a fetched download's room is set**: gzip's
   frontier sets it to its tasks' pieces. A serial pass may leave it at the
   download's opening two pieces, the frontier's own, which it never refuses.

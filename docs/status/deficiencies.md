@@ -164,7 +164,7 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-io/src/source/compressed/blocks.rs`.
 
 - **KD26** — no charge bills a compressed source's index — an `.xz` seek
-  table, a gzip index — the only
+  table, a gzip or lz4 index — the only
   unbilled term in the account that grows with the file rather than the count —
   3.33 MiB on koji's download against 4.11 KiB on the fixtures the bound was
   read off. **(c) unowned**; promoted by a source whose index is not small
@@ -456,18 +456,18 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by such a file met, or a decode's events checked
   against its bound. Detail: `crates/pgdt-gzip-seek/src/chunk.rs`.
 
-- **KD156** — a gzip first pass stopped by its spill file refusing a write
+- **KD156** — a gzip or lz4 first pass stopped by its spill file refusing a write
   answers an index holding the checkpoint whose window it could not keep,
   but where it resumed and has placed none since, so a library caller saving
   or resuming from it is refused there. **(c)
   unowned**; promoted by a caller that saves after a failed read. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
-- **KD157** — an open gzip first pass's one partition costs one decode and the
+- **KD157** — an open gzip or lz4 first pass's one partition costs one decode and the
   skip scratch, where a pass read behind its frontier holds two, so a budget
   between the two is not said to be below one reader's floor. **(c)
-  unowned**; promoted by a reading of a cold `.gz` query's resident under a
-  tight `--memory`. Detail:
+  unowned**; promoted by a reading of a cold `.gz` or `.lz4` query's resident
+  under a tight `--memory`. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
 - **KD158** — a `--load-via-partition-root` dump's partitions refuse under

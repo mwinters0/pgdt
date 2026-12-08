@@ -13,8 +13,8 @@ use pgdt_core::{Error, Result};
 
 use super::ByteRangeSource;
 use super::compressed::{
-    CompressedFileSource, CompressionIndex, Feed, Format, GzipFirstPass, RECOGNITION_BYTES,
-    index_refused, is_bgzf,
+    CompressedFileSource, CompressionIndex, Feed, Format, GzipFirstPass, Lz4FirstPass,
+    RECOGNITION_BYTES, Skippable, index_refused, is_bgzf,
 };
 use super::local::{LocalFileSource, OPEN_DUMP, READ_DUMP, dump_failure};
 #[cfg(feature = "http")]
@@ -43,9 +43,11 @@ pub(super) const ORIGIN_LEADING_BYTES: usize = RECOGNITION_BYTES;
 /// assumption a source reached over the network does not meet.
 ///
 /// So the origin answers exactly what is needed that early — **stored size,
-/// weak identity, and the leading magic bytes** — and nothing else. It never
-/// opens a source, never builds a compressed file's index, and never
-/// reads past the leading bytes recognition compares.
+/// weak identity, and the leading magic bytes**, and where those open with a
+/// skippable frame the bytes behind it — and nothing else. It never opens a
+/// source, never builds a compressed file's index, and never reads past the
+/// bytes recognition compares: a few skippable frames' heads at most, each
+/// one more read (`Skippable`).
 ///
 /// **The probe runs at most once.** Locally that saves nothing worth naming;
 /// the reason it is cached is that a source whose probe is a round trip must
@@ -85,6 +87,10 @@ pub struct OriginProbe {
     pub(super) stored_size: u64,
     pub(super) modified: Option<SystemTime>,
     pub(super) leading: Vec<u8>,
+    /// The head of the first frame behind the skippable frames `leading`
+    /// opens with, empty where it opens with none or none lies behind them
+    /// within the probe's few reads.
+    pub(super) behind: Vec<u8>,
 }
 
 impl OriginProbe {
@@ -103,6 +109,13 @@ impl OriginProbe {
     /// source shorter than that.
     pub fn leading(&self) -> &[u8] {
         &self.leading
+    }
+
+    /// The head of the first frame behind the skippable frames the source
+    /// opens with — where an lz4 or zstd file's magic is — empty where it
+    /// opens with none, or none lies behind them within a few reads.
+    pub fn behind_skippable(&self) -> &[u8] {
+        &self.behind
     }
 }
 
@@ -255,29 +268,37 @@ impl std::fmt::Display for Origin {
     }
 }
 
-/// One `stat` and one short read, on a blocking thread as a local source's
+/// One `stat` and one short read — and one more for each leading skippable
+/// frame's head, a few at most — on a blocking thread as a local source's
 /// reads are; opening a compressed source, its index build included, is not.
 async fn probe_local_file(path: &Path) -> Result<OriginProbe> {
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || -> Result<OriginProbe> {
-        use std::io::Read;
+        use std::os::unix::fs::FileExt;
         let read = || dump_failure(READ_DUMP, &path);
-        let mut file = std::fs::File::open(&path).map_err(dump_failure(OPEN_DUMP, &path))?;
+        let file = std::fs::File::open(&path).map_err(dump_failure(OPEN_DUMP, &path))?;
         let metadata = file.metadata().map_err(read())?;
-        let mut buf = [0u8; ORIGIN_LEADING_BYTES];
-        let mut filled = 0;
-        while filled < buf.len() {
-            match file.read(&mut buf[filled..]) {
-                Ok(0) => break,
-                Ok(n) => filled += n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(read()(e)),
+        let read_at = |offset: u64, buf: &mut [u8]| {
+            let mut filled = 0;
+            while filled < buf.len() {
+                match file.read_at(&mut buf[filled..], offset + filled as u64) {
+                    Ok(0) => break,
+                    Ok(n) => filled += n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(read()(e)),
+                }
             }
-        }
+            Ok(filled)
+        };
+        let mut buf = [0u8; ORIGIN_LEADING_BYTES];
+        let filled = read_at(0, &mut buf)?;
+        let leading = buf[..filled].to_vec();
+        let behind = Skippable::read_behind(&leading, metadata.len(), read_at)?;
         Ok(OriginProbe {
             stored_size: metadata.len(),
             modified: Some(metadata.modified().map_err(read())?),
-            leading: buf[..filled].to_vec(),
+            leading,
+            behind,
         })
     })
     .await
@@ -337,8 +358,8 @@ pub enum Recognized {
 /// it has. Every argument and every answer is the same whichever it dispatches
 /// to, both acting on one verdict over the probe's first bytes.
 ///
-/// **`spill` is the directory a gzip file's first pass writes the windows it
-/// places to**, in a file of its own with no name, made at the first window
+/// **`spill` is the directory a gzip or lz4 file's first pass writes the
+/// windows it places to**, in a file of its own with no name, made at the first window
 /// holding any bytes and refused naming `spill` where it cannot be: the caller's to choose,
 /// since this crate names no cache — `pgdt_dump`'s open names the enabled
 /// cache's directory, or else the OS temp directory
@@ -352,8 +373,8 @@ pub async fn open(origin: &Origin, known: KnownCompression, spill: &Path) -> Res
 }
 
 /// Open `origin` as a [`ByteRangeSource`], choosing among
-/// [`LocalFileSource`], [`CompressedFileSource`] and a gzip file's first pass
-/// by **content**, not by
+/// [`LocalFileSource`], [`CompressedFileSource`] and a gzip or lz4 file's
+/// first pass by **content**, not by
 /// name (`docs/design/decisions.md`, "D14"): the first bytes are checked
 /// against each format's magic, whatever the file is called. A file that
 /// really is `.xz`-compressed is recognised however it is named or
@@ -401,11 +422,21 @@ pub(crate) async fn open_local(
         }
     };
     let probe = origin.probe().await?;
-    match Verdict::of(probe.leading(), known) {
-        // A gzip index a first pass stopped short of the end saved: the pass
-        // resumes from its last checkpoint rather than from the file's start.
+    match Verdict::of(probe, known) {
+        // A gzip or lz4 index a first pass stopped short of the end saved:
+        // the pass resumes from its last checkpoint rather than from the
+        // file's start.
         Verdict::Known(CompressionIndex::Gzip(index)) if !index.is_complete() => {
             over_known_index(GzipFirstPass::resumed(
+                origin.to_string(),
+                Feed::file(path)?,
+                probe.stored_size(),
+                index,
+                spill,
+            ))
+        }
+        Verdict::Known(CompressionIndex::Lz4(index)) if !index.is_complete() => {
+            over_known_index(Lz4FirstPass::resumed(
                 origin.to_string(),
                 Feed::file(path)?,
                 probe.stored_size(),
@@ -437,6 +468,14 @@ pub(crate) async fn open_local(
         Verdict::Unknown(Format::Xz) => {
             Ok(Recognized::Source(Arc::new(CompressedFileSource::xz(path)?)))
         }
+        // An lz4 file's index is its first full pass's by-product, read
+        // serially.
+        Verdict::Unknown(Format::Lz4) => Ok(Recognized::Source(Arc::new(Lz4FirstPass::fresh(
+            origin.to_string(),
+            Feed::file(path)?,
+            probe.stored_size(),
+            spill,
+        )))),
         Verdict::Mismatch => Ok(Recognized::Mismatch),
         Verdict::Plain => Ok(Recognized::Source(Arc::new(LocalFileSource::open(path)?))),
     }
@@ -462,10 +501,11 @@ pub(super) enum Verdict {
 }
 
 impl Verdict {
-    /// Recognition by **content**, not by name: `leading` compared with each
+    /// Recognition by **content**, not by name: the probe's leading bytes,
+    /// or those behind its leading skippable frames, compared with each
     /// format's magic, and `known` checked against it rather than believed.
-    pub(super) fn of(leading: &[u8], known: KnownCompression) -> Self {
-        match (Format::recognize(leading), known) {
+    pub(super) fn of(probe: &OriginProbe, known: KnownCompression) -> Self {
+        match (Format::recognize(probe.leading(), probe.behind_skippable()), known) {
             (Some(format), KnownCompression::Compressed(index)) if index.format() == format => {
                 Self::Known(index)
             }

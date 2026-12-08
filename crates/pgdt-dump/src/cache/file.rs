@@ -1,6 +1,6 @@
 //! The cache file — its format, its header, what it encodes, and the reading
 //! and the writing of it ([`read_cache_file`], [`write_cache_file`]) that
-//! every load and save goes through, a gzip cache's window section after it
+//! every load and save goes through, a gzip or lz4 cache's window section after it
 //! ([`windows`]) — and what a read of it finds
 //! ([`CacheStatus`], [`LoadedCache`]), with the shape of the container under
 //! its offsets ([`CompressionShape`]) and the rest it persists
@@ -35,7 +35,7 @@ const REPLACE_CACHE: &str = "rename the cache's new copy over the cache at";
 
 /// The bytes every cache file opens with, ahead of [`CACHE_FORMAT_VERSION`] as
 /// a little-endian `u32`, then the encoded [`CacheFile`] and, for a gzip
-/// source, its window section ([`windows`]). **Both are read
+/// or lz4 source, its window section ([`windows`]). **Both are read
 /// before the rest is decoded, and neither is ever reshaped**, so any build
 /// tells a file that is not a pgdt cache ([`Unusable::NotACache`]) from another
 /// build's ([`Unusable::UnsupportedVersion`]) — the difference between a file
@@ -93,8 +93,8 @@ pub struct CacheFile {
 
 /// The shape of the container a cache's offsets sit under, read off the
 /// persisted [`CompressionIndex`], each codec's terms mapped onto one shape:
-/// an `.xz` file's streams and blocks, a gzip file's members and the units
-/// between its checkpoints.
+/// an `.xz` file's streams and blocks, a gzip file's members and an lz4
+/// file's frames and the units between its checkpoints.
 ///
 /// Three numbers, each answering a question the user is otherwise sent to
 /// `xz --list` for. `max_block_uncompressed` is the largest term of what a
@@ -115,8 +115,8 @@ pub struct CacheFile {
 /// caller as `pgdt_query::PlanNoteKind::CompressedBlockPathDeclined`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct CompressionShape {
-    /// The container: `"xz"` or `"gzip"`. A word rather than an enum, being a
-    /// name to print.
+    /// The container: `"xz"`, `"gzip"` or `"lz4"`. A word rather than an
+    /// enum, being a name to print.
     pub container: &'static str,
     pub streams: usize,
     pub blocks: usize,
@@ -128,6 +128,9 @@ impl CompressionShape {
         let streams = match index {
             CompressionIndex::Xz(table) => table.stream_count(),
             CompressionIndex::Gzip(checkpoints) => checkpoints.member_count(),
+            CompressionIndex::Lz4(checkpoints) => {
+                usize::try_from(checkpoints.frame_count()).unwrap_or(usize::MAX)
+            }
         };
         Self {
             container: index.codec(),
@@ -140,7 +143,7 @@ impl CompressionShape {
 
 /// Everything a cache file's encoded part persists beside its index and
 /// `extent`, as it was read — the window section after it is not here, being
-/// the gzip index's provider's — — handed out on [`LoadedCache`] so a reporting caller can export the whole file, which `pgdt info --json`
+/// the gzip or lz4 index's provider's — handed out on [`LoadedCache`] so a reporting caller can export the whole file, which `pgdt info --json`
 /// does (`docs/design/decisions.md`, "D67").
 ///
 /// **Opaque to Rust, whole to serde**: the fields stay private, so no caller
@@ -283,7 +286,7 @@ pub fn read_cache_file(path: &Path) -> Result<std::result::Result<CacheFile, Cac
     }
 }
 
-/// `file` with its gzip index's provider attached, reading the window section
+/// `file` with its gzip or lz4 index's provider attached, reading the window section
 /// that begins where `reader`, over the cache at `path`, stopped decoding —
 /// the encoded file's end, bincode reading no byte past what it decodes.
 fn with_windows(
@@ -316,7 +319,7 @@ pub struct CacheFileRef<'a> {
 
 /// Write `file` to `path` as [`read_cache_file`] reads it back — [`CACHE_MAGIC`],
 /// [`CACHE_FORMAT_VERSION`] as a little-endian `u32`, the encoded file, then a
-/// gzip index's window section — streamed into a file beside `path` and
+/// gzip or lz4 index's window section — streamed into a file beside `path` and
 /// renamed over it ([`write_beside`]).
 pub fn write_cache_file(path: &Path, file: &CacheFileRef<'_>) -> Result<()> {
     write_beside(path, |writer, beside| {

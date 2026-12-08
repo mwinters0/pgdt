@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 pub(crate) use pgdt_gzip_seek::{BGZF_HEADER_LEN, GZIP_MAGIC};
 
+use super::super::WindowProvider;
+
 /// Where a gzip file's units sit — its checkpoints, each a place a decode can
 /// begin, the span from one to the next a unit — and where each checkpoint's
 /// window is read from: [`CompressionIndex::Gzip`]'s layout.
@@ -30,22 +32,6 @@ pub(crate) use pgdt_gzip_seek::{BGZF_HEADER_LEN, GZIP_MAGIC};
 pub struct GzipIndex {
     pub(crate) index: pgdt_gzip_seek::Index,
     pub(crate) windows: Option<Arc<dyn WindowProvider>>,
-}
-
-/// Where a unit decode reads its checkpoint's window from: the plaintext of
-/// the checkpoint's member before it, the last 32 KiB of it at most, which the
-/// forward pass that placed the checkpoint handed out as it did.
-///
-/// **Implemented by whoever keeps the windows** — a cache, which holds them in
-/// a section of its own read positionally; a first pass, which writes those it
-/// places to a file of its own and reads them as the section is; or a test's
-/// memory.
-pub trait WindowProvider: Send + Sync {
-    /// Fill `out` with the window of checkpoint `checkpoint` — the one unit
-    /// `checkpoint` begins at, or an incomplete index's last, which begins
-    /// none yet: exactly [`GzipIndex::window_len`] bytes, which `out` is long.
-    /// Never asked for an empty one.
-    fn read_window(&self, checkpoint: usize, out: &mut [u8]) -> std::io::Result<()>;
 }
 
 impl GzipIndex {

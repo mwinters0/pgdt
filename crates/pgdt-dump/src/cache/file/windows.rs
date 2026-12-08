@@ -1,4 +1,4 @@
-//! A gzip cache's window section: every checkpoint's window, after the
+//! A gzip or lz4 cache's window section: every checkpoint's window, after the
 //! encoded file, in checkpoint order — written by a save out of the provider
 //! the saved index carries, and read back positionally by the provider a
 //! load attaches, as each unit's decode begins
@@ -14,11 +14,11 @@ use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 
 use pgdt_core::{Error, Result, Unusable};
-use pgdt_io::{CompressionIndex, GzipIndex, WindowProvider};
+use pgdt_io::{CompressionIndex, WindowProvider};
 
 /// Write `compression`'s window section — each checkpoint's window, read
 /// through the provider its index carries, in checkpoint order — or nothing,
-/// for a source with no gzip layer.
+/// for a source whose units need no window (`CompressionIndex::window_count`).
 ///
 /// **A save whose index was loaded from the cache it replaces reads the
 /// previous file's windows**, through the handle its provider holds, which a
@@ -29,11 +29,12 @@ pub(super) fn write_section(
     failed: impl Fn(std::io::Error) -> Error,
     compression: Option<&CompressionIndex>,
 ) -> Result<()> {
-    let Some(CompressionIndex::Gzip(index)) = compression else {
+    let Some((index, count)) = compression.and_then(|index| Some((index, index.window_count()?)))
+    else {
         return Ok(());
     };
     let mut window = Vec::new();
-    for checkpoint in 0..index.checkpoint_count() {
+    for checkpoint in 0..count {
         window.resize(index.window_len(checkpoint).expect("a counted checkpoint"), 0);
         index.read_window(checkpoint, &mut window)?;
         writer.write_all(&window).map_err(&failed)?;
@@ -41,11 +42,11 @@ pub(super) fn write_section(
     Ok(())
 }
 
-/// `compression` as a load hands it out: a gzip index with the provider
-/// reading its windows out of `file`'s section, which begins at `base`, the
-/// encoded file's end — or [`Unusable::Unreadable`] where the file does not
-/// end with the section's last window, cut short or run on. Any other index
-/// is handed back as it was decoded. A read failing, now or as a decode
+/// `compression` as a load hands it out: a gzip or lz4 index with the
+/// provider reading its windows out of `file`'s section, which begins at
+/// `base`, the encoded file's end — or [`Unusable::Unreadable`] where the
+/// file does not end with the section's last window, cut short or run on.
+/// An index whose units need no window is handed back as it was decoded. A read failing, now or as a decode
 /// reads a window, is named by `failed`, which knows the cache's path.
 pub(super) fn attach_section(
     compression: Option<CompressionIndex>,
@@ -53,23 +54,24 @@ pub(super) fn attach_section(
     base: u64,
     failed: impl Fn(std::io::Error) -> Error + Send + Sync + 'static,
 ) -> Result<std::result::Result<Option<CompressionIndex>, Unusable>> {
-    let Some(CompressionIndex::Gzip(index)) = compression else {
+    let Some(count) = compression.as_ref().and_then(CompressionIndex::window_count) else {
         return Ok(Ok(compression));
     };
-    let (offsets, end) = offsets(&index, base);
+    let index = compression.expect("an index counts its windows");
+    let (offsets, end) = offsets(&index, count, base);
     let len = file.metadata().map_err(&failed)?.len();
     if len != end {
         return Ok(Err(Unusable::Unreadable));
     }
     let windows = SectionWindows { file, failed: Box::new(failed), offsets };
-    Ok(Ok(Some(CompressionIndex::Gzip(index.with_windows(Arc::new(windows))))))
+    Ok(Ok(Some(index.with_windows(Arc::new(windows)))))
 }
 
-/// Where each checkpoint's window begins in a section beginning at `base`,
-/// and where the section ends.
-fn offsets(index: &GzipIndex, base: u64) -> (Vec<u64>, u64) {
+/// Where each of `index`'s `count` checkpoints' windows begins in a section
+/// beginning at `base`, and where the section ends.
+fn offsets(index: &CompressionIndex, count: usize, base: u64) -> (Vec<u64>, u64) {
     let mut at = base;
-    let offsets = (0..index.checkpoint_count())
+    let offsets = (0..count)
         .map(|checkpoint| {
             let offset = at;
             at += index.window_len(checkpoint).expect("a counted checkpoint") as u64;

@@ -60,16 +60,16 @@ one whose legs overran `MEMORY_RESERVE`; a power of two for its own sake, a unit
 boundary. Reopens: a resume's fixed cost not small at it; a gzip resident reading overrunning `MEMORY_UNPOOLED_BOUND`.
 Code: `CHECKPOINT_SPACING`. Evidence: `gzseek-spacing`, `gzip-resident`, `reserve`.
 
-### D114 A gzip cache's windows follow its encoded file, and every save writes them all
-Each checkpoint's window follows the encoded `CacheFile` in the one cache file, so a load holds none and D20's and D21's
-checks and D78's rename cover them with the map; every save rewrites the whole section through the provider the saved
-index carries, its cost under D62's ratio. Rejected: windows inside the envelope, resident at open before any budget
-exists; a file beside the cache, which no identity check covers, as D78 refused one for statistics; appending in place,
-which leaves a killed save no whole previous cache. Reopens: a save's copy of the section, not the index's, setting a
-save's duration. Code: `pgdt_dump::cache::file::windows`. Evidence:
+### D114 A cache's checkpoint windows follow its encoded file, and every save writes them all
+Each gzip or lz4 checkpoint's window follows the encoded `CacheFile` in the one cache file, so a load holds none and
+D20's and D21's checks and D78's rename cover them with the map; every save rewrites the whole section through the
+provider the saved index carries, its cost under D62's ratio. Rejected: windows inside the envelope, resident at open
+before any budget exists; a file beside the cache, which no identity check covers, as D78 refused one for statistics;
+appending in place, which leaves a killed save no whole previous cache. Reopens: a save's copy of the section, not the
+index's, setting a save's duration. Code: `pgdt_dump::cache::file::windows`. Evidence:
 `a_cache_saved_over_itself_keeps_its_windows_and_reads_its_file`.
 
-### D115 A gzip first pass spills its windows to a file with no name, beside the cache or in the temp directory
+### D115 A first pass spills its windows to a file with no name, beside the cache or in the temp directory
 Each window is written as it is placed to a file with no name (RT24), each save copying the section out of it: none is
 resident in any cache mode, nothing outlives the run, and no name exists for D20's and D21's checks to cover. It is made
 in the enabled cache's directory, else the OS temp directory, `open`'s caller naming it so `pgdt-io` names no cache.
@@ -212,6 +212,15 @@ the spacing owes one. The decoder is built with no feature (RT32). Rejected: `lz
 block and resuming nowhere; a checkpoint at every legacy block, units a third of the spacing D113 sets by what a unit
 shares with `.xz`, which no window's absence moves; trusting a frame's own checks where it carries them; `safe-decode`,
 which moves arrow's decoder too. Reopens: an lz4 seek table a writer ships. Code: `pgdt_lz4_seek::Forward`. Evidence: `crates/pgdt-lz4-seek/tests/index.rs`.
+
+### D285 An lz4 decode is charged the most any frame makes one hold, a legacy frame's
+A unit's decode and a first pass's are each charged `pgdt_lz4_seek::DECODER_BYTES_MAX`, whatever the file's frames
+state: a charge is fixed at open, a pass meets frames of many descriptors after it, and a unit beginning between frames
+names no descriptor, so the bound is the one charge never under what a decode holds. Rejected: the first header's
+descriptor (`pg_dump`'s, the smallest blocks), a charge a later frame's larger blocks outgrow with nothing re-planned; the
+largest descriptor a complete index's block checkpoints state, which misses a frame no checkpoint sits inside. Reopens:
+a reading of an lz4 decode's resident far under the bound at a budget the bound denies a worker. Code: `pgdt_io`'s lz4
+adapter, `DECODER_BYTES`. Evidence: `pgdt_lz4_seek::Descriptor::decoder_bytes`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source

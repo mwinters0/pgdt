@@ -120,6 +120,7 @@ fn concatenated_frames_of_every_kind_are_one_index() {
     });
     assert!(before_skippable, "a frame's checkpoint is where the skippable frames before it begin");
     assert_eq!(whole.index.end().unwrap().compressed, file.len() as u64);
+    assert_eq!(whole.index.frame_count(), 5, "two legacy, three framed, no skippable");
     check_units(&file, &whole, 50_000);
     check_resumes(&file, &whole);
 
@@ -138,6 +139,7 @@ fn concatenated_frames_of_every_kind_are_one_index() {
     let checkpoints = coalesced.index.checkpoints();
     assert!(checkpoints.iter().all(|c| c.start == Start::Frame));
     assert!(checkpoints.len() < 10, "frames coalesce into units of the spacing");
+    assert_eq!(coalesced.index.frame_count(), 40);
     check_units(&small, &coalesced, 4096);
     check_resumes(&small, &coalesced);
 }

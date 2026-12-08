@@ -30,9 +30,9 @@ pub use parallelism::{BatchSpan, Parallelism, WorkerMemory};
 pub use partition::{PartitionBoundaries, PartitionRead, Partitioning, RetainedUnit};
 pub use source::{
     BlockingRead, ByteRangeSource, CompressedFileSource, CompressionIndex, Extent,
-    FetchedCompressedSource, GzipIndex, KnownCompression, LocalFileSource, Origin, OriginProbe,
-    ParkedReader, Recognized, Recommendation, RemoteIdentity, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
-    SeekTable, WaitPolicy, WindowProvider, open,
+    FetchedCompressedSource, GzipIndex, KnownCompression, LocalFileSource, Lz4Index, Origin,
+    OriginProbe, ParkedReader, Recognized, Recommendation, RemoteIdentity,
+    SCAN_CHUNK_DEFAULT_SIZE_BYTES, SeekTable, WaitPolicy, WindowProvider, open,
 };
 #[cfg(feature = "http")]
 pub use source::{REMOTE_READ_TIMEOUT, RemoteSource};
@@ -73,6 +73,11 @@ pub mod internal {
     #[cfg(feature = "test-support")]
     pub use crate::source::gzip_indexed_in_memory;
     pub use crate::source::is_weak_tag;
+    /// An lz4 file's complete index, built by a forward pass over the file
+    /// held in memory at a spacing the test states, its windows held beside
+    /// it: what a test above this crate builds an index through.
+    #[cfg(feature = "test-support")]
+    pub use crate::source::lz4_indexed_in_memory;
     /// A ledger an earlier line holds on, and a reader's future polled to a
     /// draw that waits behind that line, its line asserted waiting, then read
     /// on: what a test pins a reader's job ending on such a draw by.

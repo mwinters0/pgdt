@@ -8,7 +8,8 @@
 //! to the indexed source once there is one and to the pass until then, the
 //! hints replayed on the indexed source at the hand-over, the one download a
 //! fetched file's frontier and tasks read (`download.rs`), the file its
-//! windows spill to (`spill.rs`), and the kept thread a local file's async
+//! windows spill to (`spill.rs`) and the provider reading them back beside a
+//! resumed index's (`windows.rs`), and the kept thread a local file's async
 //! reads run on. What a codec's pass decides — where a checkpoint lies, what
 //! it carries, which decode serves a read and what runs ahead of the frontier
 //! — is its adapter's.
@@ -63,11 +64,13 @@ mod codec_pass;
 #[cfg(any(feature = "http", test))]
 mod download;
 mod spill;
+mod windows;
 
 pub(crate) use self::codec_pass::{CodecPass, Lift, Reads, Route, Served, Sizing};
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::download::Download;
 pub(crate) use self::spill::{Spill, Spilling};
+pub(crate) use self::windows::PassWindows;
 
 /// A compressed file read by its first pass ([`open`](crate::open)'s source
 /// for one no cache has indexed), building its index as a forward decode
@@ -883,9 +886,9 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     ///
     /// Deficiency register: `deficiency: KD156` — a pass stopped by its spill
     /// file refusing a window's write answers the index holding that window's
-    /// checkpoint, which the pass placed before handing it out (gzip's
-    /// `Pass::serve_frontier`'s `stopped`) — but a pass resumed and placing
-    /// none since, which answers the index it resumed over — so a save of it
+    /// checkpoint, which the pass placed before handing it out (each codec's
+    /// `Pass::serve_frontier`'s `stopped`) — but a gzip pass resumed and
+    /// placing none since, which answers the index it resumed over — so a save of it
     /// refuses at that checkpoint's window, and a pass resumed from it would.
     /// `pgdt` saves nothing after the failure; a library caller saving or
     /// resuming does. **(c) unowned**; promoted by a caller that saves after a
@@ -904,8 +907,8 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// read behind its frontier, as a cold query's replay reads it, holds two
     /// decodes and the scratch ([`Sizing::pass_bytes`]), so a budget between
     /// the two is not told it is below one reader's floor. **(c) unowned**;
-    /// promoted by a reading of a cold `.gz` query's resident under a tight
-    /// `--memory`.
+    /// promoted by a reading of a cold `.gz` or `.lz4` query's resident under
+    /// a tight `--memory`.
     fn partitions(&self, range: Range<u64>) -> Partitioning {
         match self.done.get() {
             Some(done) => done.partitions(range),

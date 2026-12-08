@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use pgdt_io::{ByteRangeSource, CompressedFileSource, Extent};
+use pgdt_io::{ByteRangeSource, CompressedFileSource, Extent, GzipIndex};
 use pgdt_model::{CACHE_FORMAT_VERSION, DumpIndex, calendar_end};
 
 use super::super::{
@@ -161,4 +161,59 @@ async fn a_failing_window_read_names_the_cache() {
     let error = source.read_range(0, plaintext.len()).await.expect_err("no window to read");
     let Error::File { doing, path: named, .. } = &error else { panic!("not named: {error:?}") };
     assert_eq!((*doing, named.as_path()), ("read the cache at", path.as_path()));
+}
+
+/// **An lz4 cache holds its windows as a gzip one does**: the encoded file,
+/// then each checkpoint's window in checkpoint order, read back as the same
+/// index — its frames counted — carrying the section's provider, over which
+/// a source reads the whole plaintext; a section cut short is unreadable.
+#[tokio::test]
+async fn an_lz4_cache_holds_each_window_after_the_encoded_file() {
+    let plaintext: Vec<u8> = (0..60_000u32)
+        .flat_map(|i| format!("{i}\tvalue {}\n", i.wrapping_mul(7919) % 10_007).into_bytes())
+        .collect();
+    let info = lz4_flex::frame::FrameInfo::new()
+        .block_size(lz4_flex::frame::BlockSize::Max64KB)
+        .block_mode(lz4_flex::frame::BlockMode::Linked);
+    let mut encoder = lz4_flex::frame::FrameEncoder::with_frame_info(info, Vec::new());
+    encoder.write_all(&plaintext).unwrap();
+    let compressed = encoder.finish().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("dump.sql.lz4");
+    std::fs::write(&dump, &compressed).unwrap();
+    let index =
+        CompressionIndex::Lz4(pgdt_io::internal::lz4_indexed_in_memory(&compressed, 4 * SPACING));
+    let count = index.window_count().unwrap();
+    let windows: Vec<Vec<u8>> = (0..count)
+        .map(|c| {
+            let mut window = vec![0u8; index.window_len(c).unwrap()];
+            index.read_window(c, &mut window).unwrap();
+            window
+        })
+        .collect();
+    assert!(count > 2 && windows[1..].iter().all(|w| !w.is_empty()), "{count} checkpoints");
+    let (file, _) = cache_of(&dump, index.clone()).await;
+    let path = dir.path().join("dump.sql.lz4.pgdt");
+    write(&path, &file);
+
+    let bytes = std::fs::read(&path).unwrap();
+    let header = [&CACHE_MAGIC[..], &CACHE_FORMAT_VERSION.to_le_bytes()].concat();
+    let encoded = bincode::serde::encode_to_vec(&file, bincode::config::standard()).unwrap();
+    assert_eq!(bytes, [header, encoded, windows.concat()].concat(), "the saved bytes");
+
+    let Ok(Ok(read)) = read_cache_file(&path) else { panic!("the cache reads back") };
+    let Some(back @ CompressionIndex::Lz4(lz4)) = &read.compression else { panic!("an lz4 index") };
+    assert_eq!(back, &index);
+    assert_eq!(lz4.frame_count(), 1);
+    let source = CompressedFileSource::with_index(&dump, back.clone()).unwrap();
+    let got = source.read_range(0, plaintext.len()).await.unwrap();
+    assert!(got[..] == plaintext[..], "the plaintext, its windows read from the section");
+    source.complete_reads().await.unwrap();
+    drop((read, source));
+
+    std::fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
+    assert!(
+        matches!(read_cache_file(&path), Ok(Err(CacheStatus::Unusable(Unusable::Unreadable)))),
+        "an lz4 cache cut inside its section is unreadable"
+    );
 }

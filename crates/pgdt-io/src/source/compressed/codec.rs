@@ -1,8 +1,11 @@
 //! What a compressed file's codec answers the two arms: the `Codec` trait over
 //! its units, the forward-only `UnitRead` handle, the `Positioned` read a
-//! decode pulls its compressed bytes through and the local dump it reads, and
-//! the short read every arm and codec reports a read past the plaintext as.
+//! decode pulls its compressed bytes through and the local dump it reads, the
+//! short read every arm and codec reports a read past the plaintext as, and
+//! the spacing a first pass places checkpoints at and the input chunk a
+//! decode pulls, which every codec placing checkpoints shares.
 
+use std::num::NonZeroU64;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +13,27 @@ use pgdt_core::{Error, Result};
 
 use super::CompressionIndex;
 use crate::source::local::{OPEN_DUMP, READ_DUMP, dump_failure};
+
+/// The plaintext spacing a forward pass places a checkpoint at the first
+/// place a decode resumes at or after each multiple of — for gzip a deflate
+/// block boundary, or inside a static block before a symbol; for lz4 a
+/// block's header or a frame's start — and a walk of BGZF members coalesces
+/// them into units of at least, the last aside: **the block `xz -T0` writes
+/// at its default preset**, so a unit is an ordinary `.xz` block's size for
+/// the block cache, the partition grain and the resident bounds read off
+/// `.xz` (`docs/design/decisions.md`, "D113").
+///
+/// A shipped constant, never derived from the file: a first pass chooses it
+/// before it knows how long the file is.
+pub(super) const CHECKPOINT_SPACING: NonZeroU64 = NonZeroU64::new(24 << 20).unwrap();
+
+/// How many compressed bytes a decode over a source that lends nothing pulls
+/// at a time, capped by its unit's compressed extent and charged as capped by
+/// the widest unit — and what a first pass's decode reads a refill of:
+/// `pgdt_xz_seek`'s own input chunk, so a gzip or lz4 reader is charged the
+/// input term an `.xz` one is, under the resident bounds read off `.xz`
+/// (`docs/design/decisions.md`, "D113").
+pub(super) const INPUT_CHUNK: u64 = 1 << 20;
 
 /// What a unit decode reads its compressed bytes through: a file pulled from,
 /// or a window of bytes already fetched, in the file's own coordinates.

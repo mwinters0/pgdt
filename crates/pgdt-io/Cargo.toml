@@ -26,8 +26,9 @@ serde = ["dep:serde", "pgdt-xz-seek/serde"]
 # feature of the same name, which `pgdt --version` names. A measured leg,
 # never shipped.
 gzip-1mib-chunks = []
-# What a crate above's tests reach that nothing else may: a gzip file's index
-# built in memory at a spacing the test states (`internal::gzip_indexed_in_memory`),
+# What a crate above's tests reach that nothing else may: a gzip or lz4 file's
+# index built in memory at a spacing the test states
+# (`internal::gzip_indexed_in_memory`, `internal::lz4_indexed_in_memory`),
 # where a first pass places checkpoints at the shipped one alone; and an
 # arrangement of a parallelism the test states (`internal::arrangement_of`).
 test-support = []
@@ -39,6 +40,10 @@ futures = { workspace = true }
 # layout alone: a leaf of this workspace, linked with its default engine,
 # zlib-rs, which builds no C (`docs/design/decisions.md`, "D112").
 pgdt-gzip-seek = { path = "../pgdt-gzip-seek" }
+# The lz4 codec's crate, named by `source/compressed/lz4.rs` and its
+# submodules alone: a leaf of this workspace over `lz4_flex`'s block decoder,
+# the one arrow already links (`docs/design/decisions.md`, "D284").
+pgdt-lz4-seek = { path = "../pgdt-lz4-seek" }
 # `http` only, and `default-features = false` to leave out the `fs` backend:
 # what is wanted is one `HttpStore` over ranged GETs. The `http` feature
 # resolves to rustls over `aws-lc-rs`, whose `aws-lc-sys` is a C build by its
@@ -80,6 +85,9 @@ bincode = { workspace = true, features = ["serde"] }
 # encoder writes; the lock pins each writer as `mise` pins a tool
 # (`docs/design/roadmap.md`, "A test may assume the tools `mise` pins").
 flate2 = { workspace = true }
+# The lz4 frame writer the tests' lz4 files are written with, the leaf
+# crate's own oracle, pinned as it pins it.
+lz4_flex = { version = "=0.14.0", default-features = false, features = ["frame"] }
 noodles-bgzf = { workspace = true }
 # Where `pg_dump`'s own compressed fixtures are.
 pgdt-fixtures = { path = "../pgdt-fixtures" }

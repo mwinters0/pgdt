@@ -48,6 +48,10 @@ pub struct Forward {
     /// Whether the pass has read inside a frame, which a file must hold one
     /// of.
     framed: bool,
+    /// How many frames' magics the pass has read.
+    frames: u64,
+    /// How many of them lie before the last checkpoint: what its index says.
+    frames_placed: u64,
 }
 
 impl Forward {
@@ -61,6 +65,8 @@ impl Forward {
             checkpoints: vec![Checkpoint::frame(0, 0)],
             window: Vec::new(),
             framed: false,
+            frames: 0,
+            frames_placed: 0,
         }
     }
 
@@ -98,6 +104,8 @@ impl Forward {
             checkpoints,
             window: Vec::new(),
             framed: matches!(last.start, Start::Block { .. }),
+            frames: index.frame_count(),
+            frames_placed: index.frame_count(),
         })
     }
 
@@ -125,7 +133,7 @@ impl Forward {
     /// The index as far as the pass has got: its last checkpoint's unit open,
     /// so that [`Forward::resume`] over it begins there.
     pub fn index(&self) -> Index {
-        Index::built(self.spacing, self.checkpoints.clone(), None)
+        Index::built(self.spacing, self.checkpoints.clone(), self.frames_placed, None)
     }
 
     /// Take compressed bytes from `input`, which begins at
@@ -158,12 +166,16 @@ impl Forward {
     fn place(&mut self, event: Event) -> Option<Checkpoint> {
         let plaintext = self.engine.plaintext();
         self.framed = true;
+        if matches!(event, Event::Frame { .. }) {
+            self.frames += 1;
+        }
         if plaintext < self.next_mark {
             return None;
         }
         let checkpoint = match event {
             Event::Frame { since } => {
                 self.window.clear();
+                self.frames_placed = self.frames - 1;
                 Checkpoint::frame(plaintext, since)
             }
             Event::Block { at } => {
@@ -172,6 +184,7 @@ impl Forward {
                 self.window.extend_from_slice(self.engine.window());
                 let window = u32::try_from(self.window.len()).expect("at most 64 KiB");
                 let start = Start::Block { descriptor, frame_plaintext, window };
+                self.frames_placed = self.frames;
                 Checkpoint { plaintext, offset: at, start, crc: None }
             }
         };
@@ -200,7 +213,7 @@ impl Forward {
         }
         self.close();
         let end = End { plaintext: self.engine.plaintext(), compressed: self.engine.offset() };
-        Ok(Index::built(self.spacing, self.checkpoints, Some(end)))
+        Ok(Index::built(self.spacing, self.checkpoints, self.frames, Some(end)))
     }
 }
 

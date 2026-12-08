@@ -18,12 +18,12 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::super::super::first_pass::{CodecPass, Lift, Route, Served};
+use super::super::super::WindowProvider;
+use super::super::super::first_pass::{CodecPass, Lift, PassWindows, Route, Served};
 use super::super::super::{CompressionIndex, DumpFile, Positioned};
-use super::super::{GZIP, GzipIndex, WindowProvider, gzip_error};
+use super::super::{GZIP, GzipIndex, gzip_error};
 use super::ahead::Frontier;
 use super::inflating::{Decode, Filled, Inflating, Step};
-use super::windows::PassWindows;
 use crate::source::Extent;
 
 /// How many plaintext bytes a read skipping forward to its first wanted byte
