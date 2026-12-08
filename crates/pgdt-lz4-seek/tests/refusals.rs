@@ -129,8 +129,10 @@ fn a_unit_disagreeing_with_its_index_is_refused() {
     let mut moved: Vec<Checkpoint> = whole.index.checkpoints().to_vec();
     assert!(matches!(moved[2].start, Start::Block { window: 0, .. }));
     moved[2].plaintext += 1;
+    let largest = whole.index.largest_descriptor();
     let index =
-        Index::from_parts(NonZeroU64::new(50_000).unwrap(), moved, 1, whole.index.end()).unwrap();
+        Index::from_parts(NonZeroU64::new(50_000).unwrap(), moved, 1, largest, whole.index.end())
+            .unwrap();
     let task = index.unit(1).unwrap();
     let range = task.compressed_range();
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];

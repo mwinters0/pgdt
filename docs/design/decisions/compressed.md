@@ -213,14 +213,16 @@ block and resuming nowhere; a checkpoint at every legacy block, units a third of
 shares with `.xz`, which no window's absence moves; trusting a frame's own checks where it carries them; `safe-decode`,
 which moves arrow's decoder too. Reopens: an lz4 seek table a writer ships. Code: `pgdt_lz4_seek::Forward`. Evidence: `crates/pgdt-lz4-seek/tests/index.rs`.
 
-### D285 An lz4 decode is charged the most any frame makes one hold, a legacy frame's
-A unit's decode and a first pass's are each charged `pgdt_lz4_seek::DECODER_BYTES_MAX`, whatever the file's frames
-state: a charge is fixed at open, a pass meets frames of many descriptors after it, and a unit beginning between frames
-names no descriptor, so the bound is the one charge never under what a decode holds. Rejected: the first header's
-descriptor (`pg_dump`'s, the smallest blocks), a charge a later frame's larger blocks outgrow with nothing re-planned; the
-largest descriptor a complete index's block checkpoints state, which misses a frame no checkpoint sits inside. Reopens:
-a reading of an lz4 decode's resident far under the bound at a budget the bound denies a worker. Code: `pgdt_io`'s lz4
-adapter, `DECODER_BYTES`. Evidence: `pgdt_lz4_seek::Descriptor::decoder_bytes`.
+### D285 An lz4 unit decode is charged the file's largest frame, its first pass the legacy frame's bound
+A unit decode is charged the `decoder_bytes` of the largest descriptor a complete index states, which the first pass
+records at every frame header and the cache persists; a first pass is charged `pgdt_lz4_seek::DECODER_BYTES_MAX`, fixed
+at open. Why: a frame has one descriptor, so the file's largest never understates a unit decode (unlike `.xz`'s, KD214),
+while the bound is many times what `pg_dump`'s frames make one hold and would dominate a worker's charge under a budget
+that binds; the pass is serial, so re-charging it as larger frames appear moves a number nothing re-plans. Rejected: the
+bound for every decode; the first header's descriptor, which a later frame's larger blocks outgrow; the largest a
+complete index's block checkpoints state, which misses a frame no checkpoint sits inside. Reopens: a parallel lz4 first
+pass. Code: `pgdt_io`'s lz4 adapter, `decoder_bytes` and `DECODE_BYTES`; `Index::largest_descriptor`. Evidence:
+`Descriptor::decoder_bytes`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source

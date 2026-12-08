@@ -313,32 +313,59 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_lz4_seek_would(
     assert_eq!(back.frame_count(), 2);
 
     // The same parts claiming fewer frames than its checkpoints show.
+    let largest = layout.index.largest_descriptor();
     let parts = pgdt_lz4_seek::Index::from_parts(
         layout.index.spacing(),
         layout.index.checkpoints().to_vec(),
         0,
+        largest,
         layout.index.end(),
     );
     let refusal = parts.expect_err("pgdt_lz4_seek refuses the parts").to_string();
-    let zeroed = Lz4Index {
-        index: pgdt_lz4_seek::Index::from_parts(
+    let counting = |frames| {
+        let index = pgdt_lz4_seek::Index::from_parts(
             layout.index.spacing(),
             vec![pgdt_lz4_seek::Checkpoint { crc: Some(0), ..layout.index.checkpoints()[0] }],
-            1,
+            frames,
+            largest,
             Some(pgdt_lz4_seek::End { plaintext: 10, compressed: 20 }),
         )
-        .unwrap(),
-        windows: None,
+        .unwrap();
+        bincode::serde::encode_to_vec(Lz4Index { index, windows: None }, config).unwrap()
     };
-    let mut bytes = bincode::serde::encode_to_vec(&zeroed, config).unwrap();
-    // The frame count, the parts' third field, is the byte before the end's tag.
-    let at = bytes.len() - 4;
-    assert_eq!(bytes[at], 1, "the frame count where the test expects it");
-    bytes[at] = 0;
+    // The frame count is the one byte two counts' encodings differ in.
+    let (mut bytes, two) = (counting(1), counting(2));
+    let differ: Vec<usize> = (0..bytes.len()).filter(|&i| bytes[i] != two[i]).collect();
+    assert_eq!(differ.len(), 1, "the frame count where the test expects it");
+    bytes[differ[0]] = 0;
     let refused = bincode::serde::decode_from_slice::<Lz4Index, _>(&bytes, config)
         .expect_err("undecodable")
         .to_string();
     assert!(refused.contains(&refusal), "{refused}");
+}
+
+/// **A unit decode is charged what the file's largest frame makes one
+/// hold**, which its index states: a frame of 4 MiB blocks after one of
+/// `pg_dump`'s 64 KiB blocks is charged as the larger, and both under the
+/// bound a first pass is charged.
+#[test]
+fn a_unit_decode_is_charged_the_files_largest_frame() {
+    let payload = lz4_test_payload();
+    let (compressed, layout) = lz4_indexed(&payload, SPACING);
+    let stored = std::fs::metadata(compressed.path()).unwrap().len();
+    let small = Lz4Codec::over(layout, stored).unwrap().lending_footprint();
+    let window = pgdt_lz4_seek::WINDOW_SIZE as u64;
+    assert_eq!(small, (64 << 10) * 2 + 4 + 2 * window, "pg_dump's frames");
+
+    let mut file = lz4_frame(&payload);
+    let info = lz4_flex::frame::FrameInfo::new().block_size(lz4_flex::frame::BlockSize::Max4MB);
+    let mut encoder = lz4_flex::frame::FrameEncoder::with_frame_info(info, Vec::new());
+    encoder.write_all(&payload[..300_000]).unwrap();
+    file.extend(encoder.finish().unwrap());
+    let layout = held::indexed_in_memory(&file, SPACING);
+    let large = Lz4Codec::over(layout, file.len() as u64).unwrap().lending_footprint();
+    assert_eq!(large, (4 << 20) * 2 + 4 + 2 * window, "the larger frame's, behind the first");
+    assert!(large < pgdt_lz4_seek::DECODER_BYTES_MAX, "under the first pass's bound");
 }
 
 /// **What a cache keeps beside an index is the index's to say**: an lz4

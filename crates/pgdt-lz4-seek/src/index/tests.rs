@@ -28,7 +28,7 @@ fn first() -> Checkpoint {
 
 fn refusal(checkpoints: Vec<Checkpoint>, end: Option<End>) -> &'static str {
     let frames = if end.is_some() { checkpoints.len() as u64 } else { 1 };
-    match Index::from_parts(SPACING, checkpoints, frames, end) {
+    match Index::from_parts(SPACING, checkpoints, frames, Some(linked()), end) {
         Err(Error::InvalidIndex { reason }) => reason,
         other => panic!("{other:?}"),
     }
@@ -92,7 +92,7 @@ fn an_index_s_units_run_checkpoint_to_checkpoint() {
     let mut checkpoints =
         vec![first(), Checkpoint::frame(1500, 300), block(70_000, 900, linked(), 65_536)];
     checkpoints[1].crc = Some(2);
-    let index = Index::from_parts(SPACING, checkpoints.clone(), 2, None).unwrap();
+    let index = Index::from_parts(SPACING, checkpoints.clone(), 2, Some(linked()), None).unwrap();
     assert_eq!(index.unit_count(), 2);
     assert_eq!(index.size(), super::Size::Open { at_least: 70_000 });
     let unit = index.unit(1).unwrap();
@@ -105,6 +105,7 @@ fn an_index_s_units_run_checkpoint_to_checkpoint() {
         SPACING,
         checkpoints,
         2,
+        Some(linked()),
         Some(End { plaintext: 80_000, compressed: 1000 }),
     )
     .unwrap_err();
@@ -120,14 +121,42 @@ fn an_index_counts_the_frames_its_checkpoints_show() {
     second.crc = Some(2);
     let end = Some(End { plaintext: 5000, compressed: 900 });
     let refused = |checkpoints: Vec<Checkpoint>, frames, end| {
-        Index::from_parts(SPACING, checkpoints, frames, end).unwrap_err()
+        Index::from_parts(SPACING, checkpoints, frames, Some(linked()), end).unwrap_err()
     };
     let fewer = Error::InvalidIndex { reason: "fewer frames than its checkpoints show" };
     assert_eq!(refused(vec![first(), second], 1, end), fewer);
-    assert!(Index::from_parts(SPACING, vec![first(), second], 2, end).is_ok());
-    assert!(
-        Index::from_parts(SPACING, vec![first(), Checkpoint::frame(1500, 300)], 1, None).is_ok()
-    );
+    let largest = Some(linked());
+    assert!(Index::from_parts(SPACING, vec![first(), second], 2, largest, end).is_ok());
+    let open = vec![first(), Checkpoint::frame(1500, 300)];
+    assert!(Index::from_parts(SPACING, open, 1, largest, None).is_ok());
     assert_eq!(refused(vec![first(), block(1500, 300, linked(), 1500)], 0, None), fewer);
-    assert!(Index::from_parts(SPACING, vec![Checkpoint::frame(0, 0)], 0, None).is_ok());
+    assert!(Index::from_parts(SPACING, vec![Checkpoint::frame(0, 0)], 0, None, None).is_ok());
+}
+
+/// An index states the largest descriptor of the frames it counts, none
+/// where it counts none, and never one a block's checkpoint outgrows.
+#[test]
+fn an_index_states_the_largest_descriptor_of_the_frames_it_counts() {
+    let largest = Descriptor { block_max: 4 << 20, ..linked() };
+    let at = |checkpoints: Vec<Checkpoint>, frames, largest| {
+        Index::from_parts(SPACING, checkpoints, frames, largest, None)
+    };
+    let refused = |reason| Err(Error::InvalidIndex { reason });
+    assert_eq!(at(vec![first()], 1, None), refused("no largest descriptor of the frames counted"));
+    assert_eq!(
+        at(vec![Checkpoint::frame(0, 0)], 0, Some(linked())),
+        refused("a largest descriptor of no frame")
+    );
+    let unnamed = Descriptor { block_max: 1000, ..linked() };
+    assert_eq!(at(vec![first()], 1, Some(unnamed)), refused("a descriptor no frame header states"));
+    let inside = vec![first(), block(1500, 300, largest, 1500)];
+    assert_eq!(
+        at(inside.clone(), 1, Some(linked())),
+        refused("a block's descriptor larger than the largest")
+    );
+    let index = at(inside, 1, Some(largest)).unwrap();
+    assert_eq!(index.largest_descriptor(), Some(largest));
+    // Only what a decode holds orders them: a legacy frame's is the most.
+    let index = at(vec![first(), block(1500, 300, largest, 1500)], 1, Some(Descriptor::LEGACY));
+    assert_eq!(index.unwrap().largest_descriptor(), Some(Descriptor::LEGACY));
 }

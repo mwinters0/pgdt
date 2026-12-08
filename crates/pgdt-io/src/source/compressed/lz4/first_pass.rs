@@ -20,7 +20,7 @@ use pgdt_core::{Error, Result};
 
 use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Spilling, Started};
 use super::super::{CHECKPOINT_SPACING, INPUT_CHUNK};
-use super::{DECODER_BYTES, Lz4Index, lz4_error};
+use super::{Lz4Index, lz4_error};
 
 mod feeding;
 mod pass;
@@ -36,9 +36,13 @@ const SPILLING: Spilling = Spilling {
 };
 
 /// What one forward decode of the pass holds besides the plaintext it hands
-/// out: the decode, the window copy a checkpoint is read out of, and the
+/// out: the most any frame makes a decode hold, a legacy frame's, since the
+/// pass meets frames it has not read when it is charged at open
+/// (`docs/design/decisions.md`, "D285"); the window read as a decode behind
+/// the frontier begins, and the copy a checkpoint is read out of; and the
 /// compressed input chunk.
-const DECODE_BYTES: u64 = DECODER_BYTES + pgdt_lz4_seek::WINDOW_SIZE as u64 + INPUT_CHUNK;
+const DECODE_BYTES: u64 =
+    pgdt_lz4_seek::DECODER_BYTES_MAX + 2 * pgdt_lz4_seek::WINDOW_SIZE as u64 + INPUT_CHUNK;
 
 /// What the pass holds besides the plaintext it hands out: its two decodes —
 /// the frontier and one behind it, a forward decode at most — and the scratch

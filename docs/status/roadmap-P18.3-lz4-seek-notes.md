@@ -33,10 +33,9 @@ so a unit begins with nothing but the window.
   checkpoint's window is empty, a linked block's the frame's last 64 KiB, an
   independent or legacy block's empty: `Checkpoint::window_len` says which.
 - **What a decode holds depends on the frame**: `Descriptor::decoder_bytes`
-  per frame, `DECODER_BYTES_MAX` for a legacy frame's, the most any holds. A
-  pass meets frames of many descriptors and is charged at open, so the adapter
-  either charges the maximum or reads the first header and re-charges; nothing
-  here decides which.
+  per frame, `DECODER_BYTES_MAX` for a legacy frame's, the most any holds, and
+  `Index::largest_descriptor` the largest of the frames an index counts; how
+  the adapter charges is D285.
 - **A stated content size answers `Exact` at open only for a one-frame
   file**: `Descriptor::read` reads it off the first header, but a later frame
   may follow, and nothing short of a pass says none does.

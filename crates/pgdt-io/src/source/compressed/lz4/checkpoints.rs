@@ -38,7 +38,9 @@ fn magic(bytes: &[u8]) -> Option<pgdt_lz4_seek::Magic> {
 /// file's shape, through the methods below; what it persists is the
 /// checkpoints whole, under the `serde` feature.
 ///
-/// **Only offsets, CRCs and what each checkpoint's frame states are held.**
+/// **Only offsets, CRCs, what each checkpoint's frame states and the
+/// largest frame's descriptor are held**, the last what a unit decode is
+/// charged (`docs/design/decisions.md`, "D285").
 /// A unit decode inside a frame of linked blocks needs the plaintext before
 /// its checkpoint, which is read through the [`WindowProvider`] riding
 /// beside the checkpoints as that decode begins, so the index stays the size
@@ -204,6 +206,7 @@ mod persisted {
         pub(in crate::source::compressed::lz4) spacing: NonZeroU64,
         pub(in crate::source::compressed::lz4) checkpoints: Vec<Point>,
         pub(in crate::source::compressed::lz4) frames: u64,
+        pub(in crate::source::compressed::lz4) largest: Option<Stated>,
         pub(in crate::source::compressed::lz4) end: Option<End>,
     }
 
@@ -217,18 +220,50 @@ mod persisted {
         pub(in crate::source::compressed::lz4) crc: Option<u32>,
     }
 
-    /// What a block's checkpoint carries of its frame: the descriptor's
-    /// fields, where the frame's plaintext began, and the window's length.
+    /// What a block's checkpoint carries of its frame: what its header
+    /// states, where the frame's plaintext began, and the window's length.
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed::lz4) struct Block {
-        pub(in crate::source::compressed::lz4) legacy: bool,
-        pub(in crate::source::compressed::lz4) linked: bool,
-        pub(in crate::source::compressed::lz4) block_checksums: bool,
-        pub(in crate::source::compressed::lz4) content_checksum: bool,
-        pub(in crate::source::compressed::lz4) block_max: u32,
-        pub(in crate::source::compressed::lz4) content_size: Option<u64>,
+        pub(in crate::source::compressed::lz4) stated: Stated,
         pub(in crate::source::compressed::lz4) frame_plaintext: u64,
         pub(in crate::source::compressed::lz4) window: u32,
+    }
+
+    /// A frame's descriptor, field for field.
+    #[derive(Serialize, Deserialize)]
+    pub(in crate::source::compressed::lz4) struct Stated {
+        legacy: bool,
+        linked: bool,
+        block_checksums: bool,
+        content_checksum: bool,
+        block_max: u32,
+        content_size: Option<u64>,
+    }
+
+    impl From<pgdt_lz4_seek::Descriptor> for Stated {
+        fn from(d: pgdt_lz4_seek::Descriptor) -> Self {
+            Stated {
+                legacy: d.legacy,
+                linked: d.linked,
+                block_checksums: d.block_checksums,
+                content_checksum: d.content_checksum,
+                block_max: d.block_max,
+                content_size: d.content_size,
+            }
+        }
+    }
+
+    impl From<Stated> for pgdt_lz4_seek::Descriptor {
+        fn from(s: Stated) -> Self {
+            pgdt_lz4_seek::Descriptor {
+                legacy: s.legacy,
+                linked: s.linked,
+                block_checksums: s.block_checksums,
+                content_checksum: s.content_checksum,
+                block_max: s.block_max,
+                content_size: s.content_size,
+            }
+        }
     }
 
     #[derive(Serialize, Deserialize)]
@@ -246,25 +281,22 @@ mod persisted {
                 .map(|c| {
                     let block = match c.start {
                         pgdt_lz4_seek::Start::Frame => None,
-                        pgdt_lz4_seek::Start::Block { descriptor: d, frame_plaintext, window } => {
-                            Some(Block {
-                                legacy: d.legacy,
-                                linked: d.linked,
-                                block_checksums: d.block_checksums,
-                                content_checksum: d.content_checksum,
-                                block_max: d.block_max,
-                                content_size: d.content_size,
-                                frame_plaintext,
-                                window,
-                            })
+                        pgdt_lz4_seek::Start::Block { descriptor, frame_plaintext, window } => {
+                            Some(Block { stated: descriptor.into(), frame_plaintext, window })
                         }
                     };
                     Point { plaintext: c.plaintext, offset: c.offset, block, crc: c.crc }
                 })
                 .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
-            Parts { spacing: index.spacing(), checkpoints, frames: index.frame_count(), end }
-                .serialize(serializer)
+            Parts {
+                spacing: index.spacing(),
+                checkpoints,
+                frames: index.frame_count(),
+                largest: index.largest_descriptor().map(Stated::from),
+                end,
+            }
+            .serialize(serializer)
         }
     }
 
@@ -278,14 +310,7 @@ mod persisted {
                     let start = match p.block {
                         None => pgdt_lz4_seek::Start::Frame,
                         Some(b) => pgdt_lz4_seek::Start::Block {
-                            descriptor: pgdt_lz4_seek::Descriptor {
-                                legacy: b.legacy,
-                                linked: b.linked,
-                                block_checksums: b.block_checksums,
-                                content_checksum: b.content_checksum,
-                                block_max: b.block_max,
-                                content_size: b.content_size,
-                            },
+                            descriptor: b.stated.into(),
                             frame_plaintext: b.frame_plaintext,
                             window: b.window,
                         },
@@ -301,9 +326,15 @@ mod persisted {
             let end = parts
                 .end
                 .map(|e| pgdt_lz4_seek::End { plaintext: e.plaintext, compressed: e.compressed });
-            let index =
-                pgdt_lz4_seek::Index::from_parts(parts.spacing, checkpoints, parts.frames, end)
-                    .map_err(serde::de::Error::custom)?;
+            let largest = parts.largest.map(pgdt_lz4_seek::Descriptor::from);
+            let index = pgdt_lz4_seek::Index::from_parts(
+                parts.spacing,
+                checkpoints,
+                parts.frames,
+                largest,
+                end,
+            )
+            .map_err(serde::de::Error::custom)?;
             Ok(Lz4Index { index, windows: None })
         }
     }

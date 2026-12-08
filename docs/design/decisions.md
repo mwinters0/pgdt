@@ -67,7 +67,7 @@ are `docs/process.md`, "The decision register".
 - **D128** A gzip index is one checkpoint list, the first full pass's by-product, each unit checked by its own CRC-32
 - **D283** A zstd checkpoint resumes through stock libzstd as a dictionary, a repeated RLE table restated
 - **D284** An lz4 index is D128's checkpoint list over frames and blocks, every byte `lz4_flex`'s block decoder's
-- **D285** An lz4 decode is charged the most any frame makes one hold, a legacy frame's
+- **D285** An lz4 unit decode is charged the file's largest frame, its first pass the legacy frame's bound
 - **D20** The library never replaces cache data automatically
 - **D21** Identity is `stored_size()` plus weak signals, in an opaque enum
 - **D87** A remote cache is named from the URL, and the origin it records is advisory

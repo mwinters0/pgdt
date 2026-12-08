@@ -25,6 +25,7 @@ use std::num::NonZeroU64;
 
 use crate::engine::{Engine, Event};
 use crate::error::{Error, Result};
+use crate::frame::Descriptor;
 use crate::index::{Checkpoint, End, Index, Size, Start};
 use crate::unit::Progress;
 
@@ -52,6 +53,11 @@ pub struct Forward {
     frames: u64,
     /// How many of them lie before the last checkpoint: what its index says.
     frames_placed: u64,
+    /// The largest descriptor of the frames read, by what a decode of each
+    /// holds.
+    largest: Option<Descriptor>,
+    /// The largest of those before the last checkpoint: what its index says.
+    largest_placed: Option<Descriptor>,
 }
 
 impl Forward {
@@ -67,6 +73,8 @@ impl Forward {
             framed: false,
             frames: 0,
             frames_placed: 0,
+            largest: None,
+            largest_placed: None,
         }
     }
 
@@ -106,6 +114,8 @@ impl Forward {
             framed: matches!(last.start, Start::Block { .. }),
             frames: index.frame_count(),
             frames_placed: index.frame_count(),
+            largest: index.largest_descriptor(),
+            largest_placed: index.largest_descriptor(),
         })
     }
 
@@ -133,7 +143,8 @@ impl Forward {
     /// The index as far as the pass has got: its last checkpoint's unit open,
     /// so that [`Forward::resume`] over it begins there.
     pub fn index(&self) -> Index {
-        Index::built(self.spacing, self.checkpoints.clone(), self.frames_placed, None)
+        let checkpoints = self.checkpoints.clone();
+        Index::built(self.spacing, checkpoints, self.frames_placed, self.largest_placed, None)
     }
 
     /// Take compressed bytes from `input`, which begins at
@@ -166,8 +177,11 @@ impl Forward {
     fn place(&mut self, event: Event) -> Option<Checkpoint> {
         let plaintext = self.engine.plaintext();
         self.framed = true;
+        let before = self.largest;
         if matches!(event, Event::Frame { .. }) {
             self.frames += 1;
+            let (descriptor, _) = self.engine.frame().expect("a frame's header was read");
+            self.largest = Some(larger(self.largest, descriptor));
         }
         if plaintext < self.next_mark {
             return None;
@@ -176,6 +190,7 @@ impl Forward {
             Event::Frame { since } => {
                 self.window.clear();
                 self.frames_placed = self.frames - 1;
+                self.largest_placed = before;
                 Checkpoint::frame(plaintext, since)
             }
             Event::Block { at } => {
@@ -185,6 +200,7 @@ impl Forward {
                 let window = u32::try_from(self.window.len()).expect("at most 64 KiB");
                 let start = Start::Block { descriptor, frame_plaintext, window };
                 self.frames_placed = self.frames;
+                self.largest_placed = self.largest;
                 Checkpoint { plaintext, offset: at, start, crc: None }
             }
         };
@@ -213,7 +229,17 @@ impl Forward {
         }
         self.close();
         let end = End { plaintext: self.engine.plaintext(), compressed: self.engine.offset() };
-        Ok(Index::built(self.spacing, self.checkpoints, self.frames, Some(end)))
+        Ok(Index::built(self.spacing, self.checkpoints, self.frames, self.largest, Some(end)))
+    }
+}
+
+/// The larger of `largest` and `descriptor` by what a decode of each holds,
+/// `largest` where they tie, so a resumed pass keeps the one an
+/// uninterrupted pass keeps.
+fn larger(largest: Option<Descriptor>, descriptor: Descriptor) -> Descriptor {
+    match largest {
+        Some(largest) if largest.decoder_bytes() >= descriptor.decoder_bytes() => largest,
+        _ => descriptor,
     }
 }
 

@@ -106,13 +106,14 @@ struct Inner {
     spacing: NonZeroU64,
     checkpoints: Vec<Checkpoint>,
     frames: u64,
+    largest: Option<Descriptor>,
     end: Option<End>,
 }
 
 impl Index {
     /// Rebuild an index from what [`Index::spacing`], [`Index::checkpoints`],
-    /// [`Index::frame_count`] and [`Index::end`] answered, as a caller that
-    /// persisted it hands it back.
+    /// [`Index::frame_count`], [`Index::largest_descriptor`] and
+    /// [`Index::end`] answered, as a caller that persisted it hands it back.
     ///
     /// # Errors
     ///
@@ -122,11 +123,13 @@ impl Index {
     /// window other than its frame's last 64 KiB where its blocks are linked
     /// and empty where they are not, a decodable unit with no CRC-32, fewer
     /// frames than its checkpoints show, or an end before the last
-    /// checkpoint.
+    /// checkpoint; a largest descriptor where it counts no frame, none where
+    /// it counts one, or one smaller than a block checkpoint's.
     pub fn from_parts(
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
         frames: u64,
+        largest: Option<Descriptor>,
         end: Option<End>,
     ) -> Result<Index> {
         let invalid = |reason| Error::InvalidIndex { reason };
@@ -171,7 +174,28 @@ impl Index {
         if frames < frames_shown(&checkpoints, end.is_some()) {
             return Err(invalid("fewer frames than its checkpoints show"));
         }
-        Ok(Index { inner: Arc::new(Inner { spacing, checkpoints, frames, end }) })
+        match largest {
+            None if frames > 0 => {
+                return Err(invalid("no largest descriptor of the frames counted"));
+            }
+            Some(_) if frames == 0 => return Err(invalid("a largest descriptor of no frame")),
+            Some(largest) if !largest.is_valid() => {
+                return Err(invalid("a descriptor no frame header states"));
+            }
+            Some(largest) => {
+                let larger = checkpoints.iter().any(|c| match c.start {
+                    Start::Block { descriptor, .. } => {
+                        descriptor.decoder_bytes() > largest.decoder_bytes()
+                    }
+                    Start::Frame => false,
+                });
+                if larger {
+                    return Err(invalid("a block's descriptor larger than the largest"));
+                }
+            }
+            None => {}
+        }
+        Ok(Index { inner: Arc::new(Inner { spacing, checkpoints, frames, largest, end }) })
     }
 
     /// Built by this crate, so every invariant [`Index::from_parts`] checks
@@ -180,13 +204,14 @@ impl Index {
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
         frames: u64,
+        largest: Option<Descriptor>,
         end: Option<End>,
     ) -> Index {
         if cfg!(debug_assertions) {
-            return Index::from_parts(spacing, checkpoints, frames, end)
+            return Index::from_parts(spacing, checkpoints, frames, largest, end)
                 .expect("an index this crate built");
         }
-        Index { inner: Arc::new(Inner { spacing, checkpoints, frames, end }) }
+        Index { inner: Arc::new(Inner { spacing, checkpoints, frames, largest, end }) }
     }
 
     /// The plaintext spacing checkpoints were placed at.
@@ -206,6 +231,15 @@ impl Index {
     /// counted.
     pub fn frame_count(&self) -> u64 {
         self.inner.frames
+    }
+
+    /// The largest descriptor of the frames [`Index::frame_count`] counts, by
+    /// [`Descriptor::decoder_bytes`] — the first read where several tie — so
+    /// what any unit decode of a complete index's file holds at most; `None`
+    /// where the index counts no frame. A complete index counts every frame,
+    /// so it always states one.
+    pub fn largest_descriptor(&self) -> Option<Descriptor> {
+        self.inner.largest
     }
 
     /// Where the file ends, once a pass has reached it.

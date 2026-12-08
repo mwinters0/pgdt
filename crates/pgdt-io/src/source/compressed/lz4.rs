@@ -28,13 +28,13 @@ const LZ4: &str = "lz4";
 /// on the stack, as the other adapters' is.
 const SKIP_CHUNK: usize = 4096;
 
-/// What one decode holds besides its output: the most any frame's blocks
-/// make it hold — a legacy frame's, whose blocks are the largest
-/// (`pgdt_lz4_seek::DECODER_BYTES_MAX`) — and the window read as it begins,
-/// dropped once the decode holds its copy. A pass meets frames of many
-/// descriptors and a unit may begin before any header it reads, so the
-/// charge is the bound, fixed at open (`docs/design/decisions.md`, "D285").
-const DECODER_BYTES: u64 = pgdt_lz4_seek::DECODER_BYTES_MAX + pgdt_lz4_seek::WINDOW_SIZE as u64;
+/// What one unit decode holds besides its output: what the file's largest
+/// frame makes it hold, which a complete index states, and the window read
+/// as it begins, dropped once the decode holds its copy
+/// (`docs/design/decisions.md`, "D285").
+fn decoder_bytes(largest: pgdt_lz4_seek::Descriptor) -> u64 {
+    largest.decoder_bytes() + pgdt_lz4_seek::WINDOW_SIZE as u64
+}
 
 /// A `pgdt_lz4_seek` failure as this crate's codec error, naming its format.
 fn lz4_error(cause: pgdt_lz4_seek::Error) -> Error {
@@ -60,6 +60,7 @@ pub(super) struct Lz4Codec {
     compressed_size: u64,
     largest_unit: u64,
     widest_compressed: u64,
+    decoder_bytes: u64,
 }
 
 impl Lz4Codec {
@@ -100,7 +101,9 @@ impl Lz4Codec {
             })
             .max()
             .unwrap_or(0);
-        Ok(Self { layout, compressed_size, largest_unit, widest_compressed })
+        let largest = layout.index.largest_descriptor().expect("a complete index states one");
+        let decoder_bytes = decoder_bytes(largest);
+        Ok(Self { layout, compressed_size, largest_unit, widest_compressed, decoder_bytes })
     }
 
     /// Unit `unit`'s task, or the short read past the last.
@@ -195,7 +198,7 @@ impl Codec for Lz4Codec {
     /// The decode alone: a lending source is fed from where it holds its
     /// bytes, so no input chunk is built.
     fn lending_footprint(&self) -> u64 {
-        DECODER_BYTES
+        self.decoder_bytes
     }
 
     fn decode(&self, unit: usize, source: &dyn Positioned, out: &mut [u8]) -> Result<()> {

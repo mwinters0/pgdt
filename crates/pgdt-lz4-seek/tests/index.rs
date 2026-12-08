@@ -5,7 +5,7 @@
 mod support;
 
 use lz4_flex::frame::{BlockMode, BlockSize, FrameInfo};
-use pgdt_lz4_seek::{Error, LEGACY_BLOCK, Magic, Start};
+use pgdt_lz4_seek::{Descriptor, Error, Index, LEGACY_BLOCK, Magic, Start};
 use support::{
     check_resumes, check_units, frame, legacy, noise, pass, pg_dump_info, reference, skippable,
     text,
@@ -121,6 +121,7 @@ fn concatenated_frames_of_every_kind_are_one_index() {
     assert!(before_skippable, "a frame's checkpoint is where the skippable frames before it begin");
     assert_eq!(whole.index.end().unwrap().compressed, file.len() as u64);
     assert_eq!(whole.index.frame_count(), 5, "two legacy, three framed, no skippable");
+    assert_eq!(whole.index.largest_descriptor(), Some(Descriptor::LEGACY), "a legacy frame's");
     check_units(&file, &whole, 50_000);
     check_resumes(&file, &whole);
 
@@ -142,6 +143,37 @@ fn concatenated_frames_of_every_kind_are_one_index() {
     assert_eq!(coalesced.index.frame_count(), 40);
     check_units(&small, &coalesced, 4096);
     check_resumes(&small, &coalesced);
+}
+
+/// The index states the largest descriptor of the frames it counts, by what
+/// a decode of each holds: an interrupted pass's of the frames before its
+/// last checkpoint, so a pass resumed there keeps what an uninterrupted one
+/// does, and a complete one's of every frame, wherever it lies.
+#[test]
+fn the_index_states_the_largest_frame_it_counts() {
+    let mut file = frame(&text(200_000, 20), pg_dump_info());
+    file.extend(frame(&text(300_000, 21), pg_dump_info().block_size(BlockSize::Max4MB)));
+    file.extend(frame(&text(200_000, 22), pg_dump_info()));
+    let whole = pass(&file, 50_000, file.len(), 1 << 20).unwrap();
+    let block_max = |index: &Index| index.largest_descriptor().map(|d| d.block_max);
+    assert_eq!(block_max(&whole.index), Some(4 << 20));
+    let mut seen = Vec::new();
+    for (at, snapshot) in whole.snapshots.iter().enumerate() {
+        let expected = match snapshot.frame_count() {
+            0 => None,
+            1 => Some(64 << 10),
+            _ => Some(4 << 20),
+        };
+        assert_eq!(block_max(snapshot), expected, "the index answered at checkpoint {at}");
+        seen.push(snapshot.frame_count().min(2));
+    }
+    seen.dedup();
+    assert_eq!(seen, [0, 1, 2], "a pass interrupted before, in and after the larger frame");
+    check_resumes(&file, &whole);
+
+    let file = frame(&text(200_000, 23), pg_dump_info());
+    let whole = pass(&file, 50_000, file.len(), 1 << 20).unwrap();
+    assert_eq!(block_max(&whole.index), Some(64 << 10), "pg_dump's alone");
 }
 
 /// A legacy frame ending at the file's end closes the file, as a frame's end
