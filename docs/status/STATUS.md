@@ -131,13 +131,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **18.3.1: an lz4 decode is charged the legacy frame's bound** (D285). Every
-  lz4 decode, a unit's or a first pass's, is charged
-  `pgdt_lz4_seek::DECODER_BYTES_MAX` whatever frames the file holds, where a
-  `pg_dump` frame's blocks make one hold a small fraction of it: the charge is
-  fixed at open and a unit may begin between frames, naming no descriptor, so
-  the bound was the one charge never under. Reconsidering — charging the
-  first header's descriptor, or the largest a complete index states — lets a
-  tight `--memory` afford more readers of a `pg_dump` lz4 file, at the cost
-  of an under-charge where a later frame's blocks are larger.

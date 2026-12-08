@@ -48,7 +48,7 @@ until a keystone, which strikes it along with the phase docs and leaves a
 watermark saying which numbers are spent (`../process.md`, "The out-of-band
 ledger is struck too").
 
-**M1–M362 are spent**, and nothing at or below `M362` is reused; those the
+**M1–M363 are spent**, and nothing at or below `M363` is reused; those the
 table below carries are outstanding, and the rest are struck. That is a
 high-water mark rather than a claim that every one of them landed: some were
 absorbed into a neighbour, folded into a phase slice or withdrawn, and their
@@ -76,3 +76,4 @@ table as a work queue.
 |---|---|---|---|---|
 | M361 | | `contained.py` keeps a top-level link such as `/bin`, `/sbin` or `/lib` unmounted, as it keeps `/usr`: a command naming `/bin/perf` mounts `/bin`'s target, the host's `/usr/bin`, over the image's | | [2026-12-08](history/2026-12-08.md), "Keystone: P47 struck" |
 | M362 | 2026-12-08 | `climb.rs`'s `a_dump_mixing_the_shapes_enters_each_block_at_its_own_shapes_width` reads the climb off injected time, not the wall clock, so it passes under the whole suite's load | | [2026-12-08](history/2026-12-08.md), "M362: the climb's tests read stated time" |
+| M363 | | A complete lz4 index states the file's largest frame descriptor, recorded by the first pass at every header and persisted; a unit decode is charged that descriptor's `decoder_bytes`, the first pass keeping the bound (D285 rewritten) | P18 | [2026-12-08](history/2026-12-08.md), "Decisions reviewed: 18.3.1's lz4 charge" |
