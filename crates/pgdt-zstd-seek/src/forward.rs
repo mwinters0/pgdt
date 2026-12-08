@@ -17,7 +17,10 @@
 //! boundary whose state holds one is accepted only where the block after it
 //! settles the question: one carrying sequences that fits restated, or its
 //! frame's last. Each boundary is decided by its own state and the block
-//! after it, so a pass resumed anywhere decides it as the whole pass did.
+//! after it, so a pass resumed anywhere decides it as the whole pass did. A
+//! block carrying no sequences leaves the tables as they were, so every
+//! boundary of a run of them shares one verdict, the block ending the run's;
+//! passing them over moves the checkpoint to the run's end (D286).
 //!
 //! # What a step hands out
 //!

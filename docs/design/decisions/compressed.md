@@ -226,14 +226,14 @@ pass. Code: `pgdt_io`'s lz4 adapter, `decoder_bytes` and `DECODE_BYTES`; `Index:
 
 ### D286 A zstd index is D128's checkpoint list over frames and block boundaries, its state walked beside libzstd
 A checkpoint is a frame's start, before the skippable frames ahead of it, or a block boundary with its frame's
-descriptor and the state it carries, its entropy encoded ahead of its window; placed by D128's rule at the larger of the
-caller's spacing and twelve declared windows, level 3's ratio to D113's, each unit's CRC-32 recorded. Our walker reads
-each block's tables and sequences for that state and its length, never a plaintext byte; libzstd is fed a block at a
-time (RT33), one decoding to another length refused. A boundary holding an RLE table is one only where the next block
-settles its resume (D283): carrying sequences that fit restated, or its frame's last. Rejected: holding such a boundary
-until a later block settles it, a window's snapshot per boundary of a run the writer sizes; a spacing per frame.
-Reopens: a libzstd API handing back a decode's entropy. Code: `pgdt_zstd_seek::Forward`. Evidence:
-`crates/pgdt-zstd-seek/tests/index.rs`.
+descriptor and the state it carries; placed by D128's rule at the larger of the caller's spacing and twelve declared
+windows, level 3's ratio to D113's, each unit's CRC-32 recorded. Our walker reads each block's tables and sequences for
+that state and its length, never a plaintext byte; libzstd is fed a block at a time (RT33). A boundary holding an RLE
+table is one only where the next block settles its resume (D283): carrying sequences that fit restated, or its frame's
+last. Rejected: holding a run of blocks carrying no sequences until the block settling it, one verdict for the run, a
+window per spacing it spans, writer-sized and stated by no charge at open; holding one per run, a long run's unit no
+narrower; a spacing per frame. Reopens: a libzstd API handing back a decode's entropy. Code: `pgdt_zstd_seek::Forward`.
+Evidence: `crates/pgdt-zstd-seek/tests/index.rs`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source

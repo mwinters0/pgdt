@@ -132,14 +132,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **A zstd block boundary whose state holds an RLE table is a checkpoint only
-  where the block after it settles its resume** (`pgdt_zstd_seek::Forward`,
-  D286). The call: such a boundary followed by a block carrying no sequences
-  that is not its frame's last is passed over, where 18.1's notes had the
-  checkpoint moved to "the nearest boundary whose resume is accepted", which
-  a later sequence-carrying block may settle. Why: holding a boundary for a
-  later block, kept a function of the file alone, holds a window's snapshot
-  for every boundary of the run, a run whose length the writer sets.
-  Reconsidering widens nothing for libzstd's frames of compressible text,
-  and costs a unit as wide as a run of blocks carrying no sequences after one
-  that left an RLE table; the alternative is that deferral, bounded.
