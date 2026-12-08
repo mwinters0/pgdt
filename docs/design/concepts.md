@@ -72,6 +72,13 @@ the compressed file pulled or fetched, the remote object
   leaf beneath io naming no `pg_dump` and depending on no member,
   licensed apart so it extracts as it stands
   ([`decisions/xz.md`](decisions/xz.md)).
+- **pgdt-zstd-seek** — `entropy.rs`, `dictionary.rs`, `ncount.rs`,
+  `block.rs`, `frame.rs`, `resume.rs`, `error.rs`: a zstd file's positioned
+  read — what a frame carries across a block boundary, the dictionary a
+  checkpoint becomes for libzstd, the FSE table description, the block
+  restated where it repeats an RLE table, the frame header a resume opens
+  with, and the resume itself — a leaf naming no `pg_dump`, as the other two
+  are, licensed apart (D127, D283).
 
 ## Memory and parallelism
 

@@ -3929,6 +3929,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pgdt-zstd-seek"
+version = "0.5.0"
+dependencies = [
+ "zstd 0.14.0",
+ "zstd-safe 8.0.0",
+]
+
+[[package]]
 name = "phf"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

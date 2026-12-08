@@ -16,7 +16,7 @@ with its own entries: a **kernel major**, a **container-runtime upgrade**, a **R
 toolchain bump** (`RT7`, `RT11`, `RT12` and `RT24`'s `temp_dir`, whose behaviour is `std`'s), a **glibc
 release** — the host's or the figures' image's (`RT10` only) — a **bash
 release** (`RT20`), an **arrow or DataFusion upgrade** (`RT21`, `RT22`, `RT25`), a
-**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
+**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
 **`object_store` upgrade** (`RT13`–`RT18`, whose behaviour is that crate's and
 whose re-verification is a test run against the oracle rather than a container;
 `crates/pgdt/tests/http_conformance.rs` reads the same claims against a real origin
@@ -37,7 +37,7 @@ citation that renumbers is a citation that lies. Two letters rather than one is
 merely advice — `R<n>` is already spoken for in this tree by `pgdt-xz-seek`'s
 requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)).
 
-**`RT1`–`RT30` are allocated**, and nothing at or below `RT30` is reused.
+**`RT1`–`RT31` are allocated**, and nothing at or below `RT31` is reused.
 
 **The `Re-verify` field is a container invocation, not a citation.** Reading the
 kernel source proves what the kernel *does*; what a decision here rests on is
@@ -1547,3 +1547,53 @@ cd runs/p33.12-line-steps && bash probe.sh growth
 The searches show a huge PMD still moved whole at a full extent and split
 otherwise; the probe's `remap` leg stays as fully backed as `sized`, as its
 falsifiers state.
+
+## RT31 — libzstd seeds a decode from a zstd-format dictionary's tables, offsets and content, and an RLE table from none
+
+**Claim.** A zstd-format dictionary (magic `0xEC30A437`) loaded into a
+decoding context (`ZSTD_DCtx_loadDictionary`) seeds every frame decoded after
+it: its Huffman tree description becomes the literals table a `Treeless`
+section reuses, its offsets', match lengths' and literal lengths' FSE
+descriptions, in that order, the sequence tables `Repeat_Mode` reuses, its
+three repeat offsets the frame's, each held to no more than the content's
+length, and its content the history the first block's matches reach into; a
+frame stating no dictionary ID is not checked against the dictionary's. A
+sequence table a block states as RLE is built with a table log of zero, so a
+block repeating it reads its state with no bits, while every FSE description
+states an accuracy log of at least five, so no dictionary seeds what a repeat
+of an RLE table reads. libzstd's encoder repeats only a table it described,
+never one it chose as RLE or predefined.
+
+**Proof.** Upstream source, zstd 1.5.7 as `zstd-sys` 2.1.0+zstd.1.5.7 vendors
+it: `lib/decompress/zstd_decompress.c`, `ZSTD_loadDEntropy` (the order, and
+`rep > dictContentSize` refused) and `ZSTD_decompress_insertDictionary`
+(`litEntropy = fseEntropy = 1`, then `ZSTD_refDictContent`), and
+`ZSTD_decodeFrameHeader`'s `dictionary_wrong` only where the frame states an
+ID; `lib/decompress/zstd_decompress_block.c`, `ZSTD_buildSeqTable_rle`
+(`tableLog = 0`) and `ZSTD_initFseState`, which reads `tableLog` bits;
+`lib/common/entropy_common.c`, `FSE_readNCount` (`(bitStream & 0xF) +
+FSE_MIN_TABLELOG`); `lib/compress/zstd_compress_sequences.c`,
+`ZSTD_selectEncodingType`, which sets `FSE_repeat_none` on choosing `set_rle`
+or `set_basic`. Observed by `crates/pgdt-zstd-seek/tests/resume.rs`: every
+boundary of frames written in every table mode resumes to libzstd's whole
+decode, and `an_rle_table_as_a_one_symbol_distribution_does_not_resume`
+refuses the block a dictionary's one-symbol table misreads.
+
+**Scope limit.** Decoding through the streaming API, a dictionary loaded by
+copy; a dictionary referenced, a prefix, or one of several selected by ID is
+not claimed.
+
+**Verified against:** `zstd-sys` 2.1.0+zstd.1.5.7, through `zstd-safe` 8.0.0.
+
+**Relied on by:** [`decisions.md`](decisions.md), "D283" — a checkpoint
+resumed as a dictionary (`crates/pgdt-zstd-seek/src/dictionary.rs`), and the
+block repeating an RLE table restated (`crates/pgdt-zstd-seek/src/block.rs`).
+
+**Re-verify:**
+
+```sh
+cargo nextest run -p pgdt-zstd-seek
+```
+
+The suite passes only while every boundary resumes and the one-symbol table
+still misreads; the second failing means the restatement may be dropped.

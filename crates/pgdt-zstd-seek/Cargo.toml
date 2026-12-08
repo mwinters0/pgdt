@@ -1,0 +1,28 @@
+[package]
+name = "pgdt-zstd-seek"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+# Random access into zstd files: the addressing layer `pgdt-io`'s zstd adapter
+# will read a `.zst` source through, as `pgdt-gzip-seek` is the `.gz` one's. A
+# leaf — it depends on no workspace crate and names nothing of `pg_dump` — so
+# that the split into its own repo is a move rather than a rewrite
+# (`docs/design/decisions.md`, "D127").
+
+[dependencies]
+# The decoder: libzstd 1.5.7, through the safe wrapper the workspace's
+# DataFusion already links, so this crate adds no engine to a release. Pinned
+# exactly, so a build is the engine a resume was proven against
+# (`docs/design/runtime-invariants.md`, "RT31"). No default features: nothing
+# here builds a dictionary or reads a legacy frame.
+zstd-safe = { version = "=8.0.0", default-features = false }
+
+[dev-dependencies]
+# The oracle: libzstd's own whole-frame decode and its encoder, the frames a
+# resume is held to.
+zstd = { version = "0.14.0", default-features = false }
+
+[lints]
+workspace = true

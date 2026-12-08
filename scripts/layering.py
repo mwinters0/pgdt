@@ -92,7 +92,8 @@ EMBEDDERS = ("datafusion-pgdump", "datafusion-cli-pgdump", "pgdt")
 #: (D26), which no library does; `pgdt-gzip-seek` is a gzip file's positioned read
 #: beneath io, a leaf depending on no member, and `pgdt-xz-seek` an `.xz` file's,
 #: whose harness may take it and its fixtures, and whose CLI it alone, no `pgdt`
-#: crate depending on either; and `peak-rss`,
+#: crate depending on either; `pgdt-zstd-seek` is a zstd file's, a leaf no
+#: member links; and `peak-rss`,
 #: `count-instructions` and `gzip-inflate` are the harness's. `pgdt-fixtures`
 #: is the tests' vocabulary, which no row lists, so only a dev-dependency
 #: reaches it; its edges, behind its
@@ -120,6 +121,7 @@ GRAPH: dict[str, tuple[str, ...]] = {
     "namespace-init": (),
     "pgdt-gzip-seek": (),
     "pgdt-xz-seek": (),
+    "pgdt-zstd-seek": (),
     "pgdt-xz-seek-fixtures": (),
     "pgdt-xz-seek-harness": ("pgdt-xz-seek", "pgdt-xz-seek-fixtures"),
     "pgdt-xz-seek-cli": ("pgdt-xz-seek",),
@@ -149,11 +151,26 @@ ARROW_BELOW_THE_CODEC = ("arrow", "arrow-schema", "arrow-buffer")
 
 #: What the core never names: every dependency whose error the core's error
 #: type would otherwise carry (D74).
-CORE_NAMES_NO_DEPENDENCY = ("pgdt_xz_seek", "pgdt_gzip_seek", "bincode", "tokio", "object_store")
+CORE_NAMES_NO_DEPENDENCY = (
+    "pgdt_xz_seek",
+    "pgdt_gzip_seek",
+    "pgdt_zstd_seek",
+    "bincode",
+    "tokio",
+    "object_store",
+)
 
 #: What the model and the codec never name: they do no I/O, and the codec is
 #: synchronous (D74).
-NO_IO = ("async fn", "ByteRangeSource", "std::fs", "tokio", "pgdt_xz_seek", "pgdt_gzip_seek")
+NO_IO = (
+    "async fn",
+    "ByteRangeSource",
+    "std::fs",
+    "tokio",
+    "pgdt_xz_seek",
+    "pgdt_gzip_seek",
+    "pgdt_zstd_seek",
+)
 
 #: The macros an embedder never invokes or imports.
 INTERNAL_MACROS = ("timed", "row_evaluated")
