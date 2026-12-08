@@ -27,6 +27,8 @@ pub mod internal {
     pub use crate::context::{PassContext, ReadContext};
     pub use crate::forward::{MapStop, Target, map_forward, splice};
     pub use crate::interior::width::Width;
+    #[cfg(feature = "test-support")]
+    pub use crate::interior::width::{StatedClock, windows_timed_by};
     pub use crate::open::{
         OpenBlock, OpenRun, OpenRunPiece, Pass, Policy, Reread, groups_start_on, open, open_run,
     };

@@ -75,4 +75,4 @@ table as a work queue.
 | Item | Date | What changed | Blocks | Why |
 |---|---|---|---|---|
 | M361 | | `contained.py` keeps a top-level link such as `/bin`, `/sbin` or `/lib` unmounted, as it keeps `/usr`: a command naming `/bin/perf` mounts `/bin`'s target, the host's `/usr/bin`, over the image's | | [2026-12-08](history/2026-12-08.md), "Keystone: P47 struck" |
-| M362 | | `climb.rs`'s `a_dump_mixing_the_shapes_enters_each_block_at_its_own_shapes_width` reads the climb off injected time, not the wall clock, so it passes under the whole suite's load | P18 | [2026-12-08](history/2026-12-08.md), "18.3 split: the leaf crate landed, `pgdt`'s side is 18.3.1 and 18.3.2" |
+| M362 | 2026-12-08 | `climb.rs`'s `a_dump_mixing_the_shapes_enters_each_block_at_its_own_shapes_width` reads the climb off injected time, not the wall clock, so it passes under the whole suite's load | | [2026-12-08](history/2026-12-08.md), "M362: the climb's tests read stated time" |

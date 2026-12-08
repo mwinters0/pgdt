@@ -21,7 +21,6 @@
 //! run so, whole, to [`run::scan_run`], cut as [`arrange`] says.
 
 use std::ops::Range;
-use std::time::Instant;
 
 use bytes::Bytes;
 use pgdt_core::{Error, Result};
@@ -37,7 +36,7 @@ use pgdt_io::{
 use pgdt_model::internal::{Recorder, RowObserver};
 
 use crate::context::ReadContext;
-use width::{Shape, Window};
+use width::{Cut, Shape, Window};
 
 /// One open `COPY` region, as the leader is offered it: the block it opens,
 /// where its rows begin, and what records them.
@@ -455,7 +454,7 @@ async fn run_region(
         if ctx.cancel.is_cancelled() {
             return Ok(None);
         }
-        let started = Instant::now();
+        let started = Cut::now();
         let width = probe.width();
         let ranges = cut(frontier..advice.window_end(frontier, width, size), advice, width);
         let pieces_cut = ranges.len();

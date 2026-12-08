@@ -3848,6 +3848,7 @@ dependencies = [
  "pgdt-dump",
  "pgdt-fixtures",
  "pgdt-io",
+ "pgdt-mapping",
  "pgdt-model",
  "serde",
  "tempfile",

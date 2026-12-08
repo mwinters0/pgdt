@@ -5,10 +5,11 @@
 //! `INSERT` run's alike, and the width it reads the next window at.
 //!
 //! **It holds no clock.** The dispatch times each window, from its cut to
-//! its last piece folded, and hands the probe the bytes the window carried
-//! the block or the run forward and how long that took ([`Window`]); the
-//! probe answers the width of the next. A test therefore hands it any
-//! duration it likes.
+//! its last piece folded ([`Cut`]), and hands the probe the bytes the window
+//! carried the block or the run forward and how long that took ([`Window`]);
+//! the probe answers the width of the next. A test therefore hands it any
+//! duration it likes, and a test of a whole pass states the dispatch's clock
+//! (`windows_timed_by`).
 //!
 //! **A count stated, or recommended as a count, is read at it**, or at the
 //! readers the budget affords where fewer: the probe measures and never
@@ -21,8 +22,10 @@
 //! off at fixed widths, in the shipped build, which `pgdt` raises to `debug`
 //! under `PGDT_LOG` (`docs/design/decisions.md`, "D200").
 
+#[cfg(feature = "test-support")]
+use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pgdt_io::{Arrangement, ByteRangeSource, ParkedReader};
 
@@ -140,6 +143,57 @@ pub(crate) struct Window {
     /// Whether it held the block's or run's end, past which its last pieces
     /// read bytes no row of it holds, so its rate is not the width's alone.
     pub closes: bool,
+}
+
+/// **When the dispatch cut a window, by the clock that times it**: the wall
+/// clock, or the one a test's pass runs under (`windows_timed_by`).
+pub(crate) enum Cut {
+    Wall(Instant),
+    #[cfg(feature = "test-support")]
+    Stated {
+        clock: StatedClock,
+        at: Duration,
+    },
+}
+
+impl Cut {
+    /// A window cut now.
+    pub(crate) fn now() -> Self {
+        #[cfg(feature = "test-support")]
+        if let Ok(clock) = STATED.try_with(Arc::clone) {
+            let at = clock();
+            return Self::Stated { clock, at };
+        }
+        Self::Wall(Instant::now())
+    }
+
+    /// How long since the window was cut.
+    pub(crate) fn elapsed(&self) -> Duration {
+        match self {
+            Self::Wall(at) => at.elapsed(),
+            #[cfg(feature = "test-support")]
+            Self::Stated { clock, at } => clock().saturating_sub(*at),
+        }
+    }
+}
+
+/// A clock a test states: the time since an origin it chose.
+#[cfg(feature = "test-support")]
+pub type StatedClock = Arc<dyn Fn() -> Duration + Send + Sync>;
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    /// The clock [`windows_timed_by`] scopes.
+    static STATED: StatedClock;
+}
+
+/// **`future`'s output, every window it dispatches in this task timed by
+/// `clock`** rather than the wall clock: so a test's pass climbs on the time
+/// its source states, whatever a loaded host adds to each read. A test's
+/// seam, never an embedder's.
+#[cfg(feature = "test-support")]
+pub async fn windows_timed_by<F: std::future::Future>(clock: StatedClock, future: F) -> F::Output {
+    STATED.scope(clock, future).await
 }
 
 /// **How a pass sets each window's width, and the width it carries from one

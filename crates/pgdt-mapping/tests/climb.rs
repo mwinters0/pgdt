@@ -12,25 +12,25 @@
 //! **The width the source sees is the probe's**: the readers above it are
 //! parked (`pgdt_io::ParkedReader`), so the readers announced less those
 //! parked is the width each window reads at, which the delay is a function
-//! of. The delays dwarf a read's own work, so each rate stands within the
-//! margin's distance of what the test states. It reads wall clock all the
-//! same: a host adding a millisecond to each read moves a step toward the
-//! margin, and the more so the wider the step, a window lasting as long as
-//! its slowest piece. So each delay is taken on its reader's own thread, as
-//! a local file is read, never on the runtime and back: a declined read
-//! crosses threads several times a read, each a wake a loaded host stretches.
-//! A settled width's failure prints every window's bytes and time, the step
-//! judged short among them. Not an injected clock: a window's pieces read
-//! concurrently, so a clock the delays advance must give a window its
-//! longest piece's time, not their sum. Not a retry, nor a wider stated
-//! gain, either hiding the next failure rather than attributing it.
+//! of.
+//!
+//! **The delays are stated time, never slept**: the pass's windows are timed
+//! by the source's clock (`pgdt_mapping::internal::windows_timed_by`), so a
+//! rate is the test's exactly, whatever a loaded host adds to each read. A
+//! window's pieces read concurrently, so the clock gives a window its longest
+//! piece's time, not their sum: each piece's reader (`ReaderThread`, one
+//! `BlockingRead` a piece) runs its own time on from the window's cut, and the
+//! clock reads the latest any reader has reached. A refuted run piece read
+//! again after its window's others is timed as one of them; this file's runs
+//! are uniform, so none is refuted. A settled width's failure prints every
+//! window's bytes and time, the step judged short among them.
 
 use std::future::Future;
 use std::ops::Range;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
@@ -41,6 +41,7 @@ use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, BlockingRead, ByteRangeSource, CompressionIndex,
     Extent, Jobs, LocalFileSource, Parallelism, Partitioning, WaitPolicy,
 };
+use pgdt_mapping::internal::windows_timed_by;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::PostgresInvalidValues;
@@ -51,12 +52,23 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// What a read at an offset takes, for the readers reading.
 type Delay = Box<dyn Fn(u64, usize) -> Duration + Send + Sync>;
 
-/// What a delayed file's reads share: the delay, and the readers reading.
+/// What a delayed file's reads share: the delay, the readers reading, and
+/// the time they state.
 struct Pace {
     delay: Delay,
     announced: AtomicUsize,
     parked: AtomicUsize,
     split: AtomicBool,
+    time: Mutex<Time>,
+}
+
+/// **The time the reads state**: the latest any reader has reached, where
+/// the window being read was cut, and how often the dispatch read it.
+#[derive(Default)]
+struct Time {
+    latest: Duration,
+    cut: Duration,
+    read: usize,
 }
 
 impl Pace {
@@ -70,38 +82,53 @@ impl Pace {
         self.split.load(Ordering::Relaxed).then(|| (self.delay)(offset, self.reading()))
     }
 
-    /// Take what a read at `offset` takes, on the calling thread.
-    fn take(&self, offset: u64) {
-        if let Some(delay) = self.delay(offset) {
-            std::thread::sleep(delay);
-        }
+    /// **Take what a read at `offset` takes, on the reader whose own time is
+    /// `reached`**: from the later of that and the window's cut, so a
+    /// window's pieces run their time on side by side.
+    fn take(&self, offset: u64, reached: &Mutex<Duration>) {
+        let Some(delay) = self.delay(offset) else { return };
+        let mut time = self.time.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut reached = reached.lock().unwrap_or_else(PoisonError::into_inner);
+        *reached = (*reached).max(time.cut) + delay;
+        time.latest = time.latest.max(*reached);
+    }
+
+    /// **The time the dispatch reads**: the latest any reader has reached,
+    /// which a window it cuts now starts from.
+    fn now(&self) -> Duration {
+        let mut time = self.time.lock().unwrap_or_else(PoisonError::into_inner);
+        time.cut = time.latest;
+        time.read += 1;
+        time.latest
     }
 }
 
 /// A local file whose reads inside an interior split — where the leader
 /// grants the wait — each take what `delay` answers for its offset and the
-/// readers reading, **on the thread reading**: it gives the blocking read a
-/// local file gives, so a reader takes its delay on its own kept thread
-/// (`docs/design/decisions.md`, "D280"), and its async read is that read on a
-/// blocking thread.
+/// readers reading, **on the reader reading**: it gives the blocking read a
+/// local file gives, one to each reader's kept thread
+/// (`docs/design/decisions.md`, "D280"), each running its own time, and its
+/// async read is a fresh one's read on a blocking thread.
 struct Delayed {
     inner: LocalFileSource,
     pace: Arc<Pace>,
 }
 
-/// The local file's read on its reader's own thread, taking its delay there.
+/// The local file's read on one reader's thread, taking its delay in the
+/// time it has reached.
 struct DelayedRead {
     inner: Arc<dyn BlockingRead>,
     pace: Arc<Pace>,
+    reached: Mutex<Duration>,
 }
 
 impl BlockingRead for DelayedRead {
     fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
-        self.pace.take(offset);
+        self.pace.take(offset, &self.reached);
         self.inner.read_range(offset, len)
     }
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
-        self.pace.take(offset);
+        self.pace.take(offset, &self.reached);
         self.inner.read_at_most(offset, len)
     }
 }
@@ -119,7 +146,8 @@ impl ByteRangeSource for Delayed {
     }
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         let inner = self.inner.blocking_read()?;
-        Some(Arc::new(DelayedRead { inner, pace: Arc::clone(&self.pace) }))
+        let reached = Mutex::new(Duration::ZERO);
+        Some(Arc::new(DelayedRead { inner, pace: Arc::clone(&self.pace), reached }))
     }
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         self.inner.extent()
@@ -255,28 +283,33 @@ fn mixed(rows: usize, tuples: usize) -> String {
 }
 
 /// The file at `path` mapped under `jobs`, 64 bytes a read, each read inside
-/// the split taking what `delay` answers: its map as text, and every window,
-/// in order.
+/// the split taking what `delay` answers, every window timed by the time the
+/// reads state: its map as text, and every window, in order.
 async fn mapped(path: &Path, jobs: Jobs, delay: Delay) -> (String, Vec<Window>) {
     let widths = Windows::default();
     let subscriber = tracing_subscriber::registry().with(widths.clone());
     let _default = tracing::subscriber::set_default(subscriber);
-    let pace = Pace {
+    let pace = Arc::new(Pace {
         delay,
         announced: AtomicUsize::new(1),
         parked: AtomicUsize::new(0),
         split: AtomicBool::new(false),
-    };
+        time: Mutex::new(Time::default()),
+    });
     let inner = LocalFileSource::open(path).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(Delayed { inner, pace: Arc::new(pace) });
+    let source: Arc<dyn ByteRangeSource> = Arc::new(Delayed { inner, pace: Arc::clone(&pace) });
     let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(64);
     let request = ArrangementRequest { jobs, ..ArrangementRequest::recommended(1, None) };
     let arranged = Arrangement::resolve(&Allowance::NoneFound, request);
     let (statistics, invalid) = (StatisticsRequest::DATA, PostgresInvalidValues::Default);
     let cancel = CancellationToken::new();
-    let run = map_file(opened, read, &arranged, invalid, &statistics, &cancel).await.unwrap();
+    let clock = Arc::clone(&pace);
+    let pass = map_file(opened, read, &arranged, invalid, &statistics, &cancel);
+    let run = windows_timed_by(Arc::new(move || clock.now()), pass).await.unwrap();
     let seen = widths.0.lock().unwrap().clone();
+    let read = pace.time.lock().unwrap().read;
+    assert!(read >= 2 * seen.len(), "every window timed by the stated clock, {read} reads");
     (format!("{:?}", run.index), seen)
 }
 
@@ -329,8 +362,7 @@ fn sata(millis: f64, width: usize) -> Duration {
 
 /// **Gaining under the margin at two and past it at four settles at four**
 /// (the SATA SSD's cold run): the step to two is passed through, four is kept
-/// against one, and eight, the ceiling, gains nothing on it. Its reads are
-/// the slowest here, so a read's own work moves the step to two least.
+/// against one, and eight, the ceiling, gains nothing on it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn gaining_under_the_margin_at_two_and_past_it_at_four_settles_at_four() {
     let windows = probed(4800, Jobs::Ceiling(8), |width| sata(10.0, width)).await;

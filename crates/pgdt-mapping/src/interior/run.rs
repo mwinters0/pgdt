@@ -16,7 +16,6 @@
 
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::Instant;
 
 use pgdt_core::Result;
 use pgdt_dump::internal::{
@@ -27,7 +26,7 @@ use pgdt_io::internal::{ReaderThread, cut};
 use pgdt_io::{BlockingRead, Holder};
 use pgdt_model::{BlockRecord, FileLine};
 
-use super::width::{Shape, Window};
+use super::width::{Cut, Shape, Window};
 use super::{Arrangement, granting_wait};
 use crate::context::ReadContext;
 use crate::open::{OpenRun, OpenRunPiece, Opening};
@@ -106,7 +105,7 @@ async fn read_run(
             return Ok(RunScan::Cancelled);
         }
         debug_assert!(at < *size, "a run going on past the file's end");
-        let started = Instant::now();
+        let started = Cut::now();
         let width = probe.width();
         let ranges = cut(at..advice.window_end(at, width, *size), advice, width);
         let limit = ranges[0].end;
