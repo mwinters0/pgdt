@@ -46,8 +46,9 @@ zstd-format dictionary (magic `0xEC30A437`) carries a Huffman description,
 three FSE normalized-count descriptions, three repeat offsets and content used
 as history (`ZSTD_loadDEntropy`), through the stable
 `ZSTD_DCtx_loadDictionary`, so a checkpoint is resumable by stock libzstd
-without a fork — unproven until a test resumes one, an RLE table written as a
-one-symbol distribution included. No libzstd API hands back the tables or the
+without a fork in every table mode but a repeated RLE table, which no
+dictionary seeds and the first block after the checkpoint restates
+(`decisions.md`, "D283"). No libzstd API hands back the tables or the
 offsets a decode is holding. A frame's block headers are 3 bytes, each stating
 its compressed size, so its blocks are walked without decoding; their
 plaintext sizes are not.

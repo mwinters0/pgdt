@@ -130,17 +130,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **18.1: a repeat of an RLE table is restated, not seeded** (D283). The spec's
-  "How a single streamed frame becomes seekable" has the dictionary carry an
-  RLE table "written as a one-symbol distribution"; it cannot: an RLE table's
-  state is read with no bits, a dictionary's with five or more (RT31), and
-  `an_rle_table_as_a_one_symbol_distribution_does_not_resume` shows libzstd
-  misreading the block. The call: keep the dictionary resume, and restate the
-  first block after a checkpoint carrying sequences where it repeats an RLE
-  table, as RLE of its symbol (`crates/pgdt-zstd-seek/src/block.rs`), rather
-  than read it as the failure the spec says reopens that section. Why: the
-  rewrite touches one block's modes byte and reads no entropy, every other
-  mode resumed as the spec predicted, and libzstd's encoder never repeats an
-  RLE table. Reconsidering reopens the section, or places no checkpoint
-  before such a repeat instead; either way the spec's sentence is amended,
-  which this round left as it was.

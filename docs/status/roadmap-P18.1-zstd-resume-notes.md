@@ -30,13 +30,12 @@ is `18.4`'s.
 
 ## Negative results
 
-- **An RLE table as a one-symbol distribution does not resume** — the spec's
-  "an RLE table written as a one-symbol distribution included". A repeat of an
+- **An RLE table as a one-symbol distribution does not resume**, as the spec
+  first proposed. A repeat of an
   RLE table reads its state with no bits, a dictionary's table with five or
   more, so the block is misread: libzstd reports corruption
   (`an_rle_table_as_a_one_symbol_distribution_does_not_resume`). The
-  restatement in D283 replaced it; STATUS's "Decisions worth another look"
-  carries the call.
+  restatement in D283 replaced it.
 - **libzstd refuses a run of steps that take and write nothing**
   (`noForwardProgress_inputEmpty`, after 16), so a resume steps it with no input
   only where its last step filled the room it was given (`Resume::owed`). A
@@ -49,6 +48,14 @@ is `18.4`'s.
   `ncount::measure` bounds it. `block::restate` already reads a block's
   literals section and sequences header to the descriptions' ends, which is
   the walker's first half; the repeat offsets need the sequences decoded.
+- **No checkpoint is placed where its resume is refused.** libzstd refuses a
+  compressed block past `min(window, 128 KiB)` (`ZSTD_blockSizeMax`), and the
+  restatement adds a byte per repeated RLE table, so a block within three bytes
+  of that limit, first after a checkpoint to carry sequences and repeating an
+  RLE table, is `Error::Restated` at read time. The walker reads that block's
+  modes byte as `block::restate` does and moves such a checkpoint to the
+  nearest boundary whose resume is accepted; the resume does not widen its
+  declared window to admit it, the 128 KiB limit needing the move anyway.
 - **A checkpoint at a frame's start is the frame's header, not a block**:
   `Resume` takes block boundaries only, so a unit opening at a frame start is
   decoded from its own header with no dictionary, or the walker records the

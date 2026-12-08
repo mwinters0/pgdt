@@ -195,13 +195,13 @@ Evidence: `determinism.rs`'s gzip tests.
 
 ### D283 A zstd checkpoint resumes through stock libzstd as a dictionary, a repeated RLE table restated
 A checkpoint's window, Huffman description, three sequence tables and repeat offsets become a zstd-format dictionary
-libzstd loads (RT31), the blocks after it fed behind a frame header of the resume's own, so every plaintext byte is
-libzstd's; no libzstd API seeds or hands back a decode's tables or offsets. An RLE table reads its state with no bits, a
-dictionary's with five or more, so one is written as the predefined table and the first block after the checkpoint
-carrying sequences restates each repeat of it as RLE of its symbol; libzstd's encoder never repeats one, another writer
-may. Rejected: a forked pure-Rust decoder (the spec's); an RLE table as a one-symbol distribution, which misreads the
-block; no checkpoint before such a repeat, a unit as wide as a writer's run of them. Reopens: a libzstd API seeding a
-decode's entropy. Code: `pgdt_zstd_seek::Resume`. Evidence: `crates/pgdt-zstd-seek/tests/resume.rs`.
+libzstd loads (RT31), the blocks after it fed behind a frame header of our own, so every plaintext byte is libzstd's; no
+libzstd API seeds or hands back a decode's tables or offsets. An RLE table reads its state with no bits, a dictionary's
+with five or more, so one is written as the predefined table and the first block after the checkpoint carrying
+sequences restates each repeat of it as RLE of its symbol; neither libzstd's encoder nor klauspost/compress's
+(`approxSize`) repeats one, another writer may. Rejected: a forked pure-Rust decoder (the spec's); an RLE table as a
+one-symbol distribution, which misreads the block; no checkpoint before such a repeat, a unit as wide as a writer's run
+of them. Reopens: a libzstd API seeding a decode's entropy. Code: `pgdt_zstd_seek::Resume`. Evidence: `crates/pgdt-zstd-seek/tests/resume.rs`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source
