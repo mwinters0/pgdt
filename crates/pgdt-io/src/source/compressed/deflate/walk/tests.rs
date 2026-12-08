@@ -3,7 +3,8 @@ use std::io::Write;
 use std::sync::Arc;
 
 use crate::source::compressed::CompressedFileSource;
-use crate::source::compressed::deflate::{Feed, FirstPass};
+use crate::source::compressed::Feed;
+use crate::source::compressed::deflate::GzipFirstPass;
 use crate::test_support::*;
 use crate::{
     ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource, Origin,
@@ -85,19 +86,21 @@ async fn a_first_pass_over_a_bgzf_file_builds_the_walk_s_index() {
     let named = Origin::local(file.path()).to_string();
     let spill = std::env::temp_dir();
     for (first, then) in [("pulled", "fetched"), ("fetched", "pulled")] {
-        let pass = FirstPass::spaced(named.clone(), feed(first), stored, SPACING, &spill).unwrap();
+        let pass =
+            GzipFirstPass::spaced(named.clone(), feed(first), stored, SPACING, &spill).unwrap();
         let whole = pass.read_at_most(0, payload.len() + 1).await.unwrap();
         assert!(whole[..] == payload[..], "{first}");
         assert_eq!(pass.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
         assert_eq!(index_of(&pass), walk, "{first}: the walk's index");
 
-        let pass = FirstPass::spaced(named.clone(), feed(first), stored, SPACING, &spill).unwrap();
+        let pass =
+            GzipFirstPass::spaced(named.clone(), feed(first), stored, SPACING, &spill).unwrap();
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
         let partial = index_of(&pass);
         assert!(!partial.is_complete() && partial.unit_count() >= 1, "{first}");
         assert!(partial.member_count() > partial.checkpoint_count(), "{first}: members counted");
         let resumed =
-            FirstPass::resumed(named.clone(), feed(then), stored, partial, &spill).unwrap();
+            GzipFirstPass::resumed(named.clone(), feed(then), stored, partial, &spill).unwrap();
         let from = half.len() as u64;
         let rest = resumed.read_at_most(from, payload.len()).await.unwrap();
         assert!(rest[..] == payload[half.len()..], "{first} then {then}");

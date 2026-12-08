@@ -223,7 +223,8 @@ class GzipResident(unittest.TestCase):
             first,
         )
         self.assertIn("const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;", first)
-        self.assertIn("let per_worker = if ahead { pass.max(task) } else { pass };", first)
+        shell = (first_pass.parent.parent / "first_pass.rs").read_text()
+        self.assertIn("let per_worker = if ahead { pass.max(task) } else { pass };", shell)
         ahead = (first_pass / "ahead.rs").read_text()
         self.assertIn(
             "const CHUNK_BYTES: NonZeroU64 = NonZeroU64::new("
@@ -485,7 +486,7 @@ class GzipResident(unittest.TestCase):
 
     def test_the_library_spells_the_line_the_harness_reads(self):
         source = (
-            config.REPO / "crates/pgdt-io/src/source/compressed/deflate/first_pass.rs"
+            config.REPO / "crates/pgdt-io/src/source/compressed/first_pass.rs"
         ).read_text()
         self.assertEqual(source.count('"first pass started, '), 4)
         self.assertIn("reading serially", source)

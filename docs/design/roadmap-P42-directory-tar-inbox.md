@@ -15,7 +15,7 @@ from — go re-check the origin rather than trusting an entry that has aged.
 
 **Fact.** `DecodeBudget` apportions the whole stated budget to its own pools
 (`source/compressed/blocks.rs`), and a gzip first pass spawns up to `jobs − 1`
-tasks (`deflate/first_pass.rs`). Each source answers for its own defaults
+tasks (`source/compressed/first_pass.rs`). Each source answers for its own defaults
 (`roadmap.md`, "A default runs as fast as the allocation permits"), as though
 it were the only one.
 

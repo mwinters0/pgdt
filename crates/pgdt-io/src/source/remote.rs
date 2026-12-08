@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::{Error, Result};
 
 use super::compressed::{
-    CompressionIndex, Feed, FetchedCompressedSource, FirstPass, Format, walk_seek_table,
+    CompressionIndex, Feed, FetchedCompressedSource, Format, GzipFirstPass, walk_seek_table,
 };
 use super::origin::{
     KnownCompression, Location, ORIGIN_LEADING_BYTES, Origin, OriginProbe, Recognized, Verdict,
@@ -450,7 +450,7 @@ pub(crate) async fn open_remote(
         // A gzip index a first pass stopped short of the end saved, resumed
         // from its last checkpoint.
         Verdict::Known(CompressionIndex::Gzip(index)) if !index.is_complete() => {
-            over_known_index(FirstPass::resumed(
+            over_known_index(GzipFirstPass::resumed(
                 origin.to_string(),
                 Feed::Fetched(fetched()),
                 probe.stored_size(),
@@ -487,7 +487,7 @@ pub(crate) async fn open_remote(
         // Any gzip file's index, a BGZF file's included, is its first full
         // pass's by-product, read off one download of the object, serially
         // but under a stated `--jobs`, announced as it starts and completes.
-        Verdict::Unknown(Format::Gzip) => Ok(Recognized::Source(Arc::new(FirstPass::fresh(
+        Verdict::Unknown(Format::Gzip) => Ok(Recognized::Source(Arc::new(GzipFirstPass::fresh(
             origin.to_string(),
             Feed::Fetched(fetched()),
             probe.stored_size(),

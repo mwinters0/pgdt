@@ -1,16 +1,18 @@
 use std::collections::HashSet;
 use std::future::Future;
+use std::num::NonZeroUsize;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use bytes::Bytes;
 
+use crate::WindowProvider;
 use crate::source::compressed::index_refused;
 use crate::test_support::*;
 use crate::{
     BlockingRead, ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource,
-    Origin, Recognized,
+    Origin, Parallelism, Recognized, Recommendation,
 };
 
 use super::*;
@@ -79,7 +81,7 @@ async fn a_first_pass_reads_the_file_and_builds_its_index() {
     let (compressed, expected) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for feed_name in FEEDS {
-        let pass = FirstPass::spaced(
+        let pass = GzipFirstPass::spaced(
             named(compressed.path()),
             feed(feed_name, compressed.path()),
             stored,
@@ -122,7 +124,7 @@ async fn a_first_pass_spills_its_windows_where_it_is_told() {
     let dir = tempfile::tempdir().unwrap();
     let left_in = |dir: &std::path::Path| std::fs::read_dir(dir).unwrap().count();
     for feed_name in FEEDS {
-        let pass = FirstPass::spaced(
+        let pass = GzipFirstPass::spaced(
             named(compressed.path()),
             feed(feed_name, compressed.path()),
             stored,
@@ -145,7 +147,7 @@ async fn a_first_pass_spills_its_windows_where_it_is_told() {
     let (small_compressed, _) = gzip_indexed(small, SPACING.get());
     let small_stored = std::fs::metadata(small_compressed.path()).unwrap().len();
     for feed_name in FEEDS {
-        let pass = FirstPass::spaced(
+        let pass = GzipFirstPass::spaced(
             named(small_compressed.path()),
             feed(feed_name, small_compressed.path()),
             small_stored,
@@ -155,7 +157,7 @@ async fn a_first_pass_spills_its_windows_where_it_is_told() {
         .unwrap();
         assert_eq!(scanned(&pass, 0, 4096).await, small, "{feed_name}");
 
-        let pass = FirstPass::spaced(
+        let pass = GzipFirstPass::spaced(
             named(compressed.path()),
             feed(feed_name, compressed.path()),
             stored,
@@ -209,7 +211,7 @@ async fn a_finished_pass_reads_as_the_indexed_source() {
     let (compressed, expected) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for feed_name in FEEDS {
-        let pass = FirstPass::spaced(
+        let pass = GzipFirstPass::spaced(
             named(compressed.path()),
             feed(feed_name, compressed.path()),
             stored,
@@ -249,7 +251,7 @@ async fn a_read_behind_the_frontier_reads_from_its_checkpoint() {
     let (compressed, expected) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for feed_name in FEEDS {
-        let pass = FirstPass::spaced(
+        let pass = GzipFirstPass::spaced(
             named(compressed.path()),
             feed(feed_name, compressed.path()),
             stored,
@@ -297,7 +299,7 @@ async fn a_kept_forward_decode_is_left_once_its_unit_closes() {
     let (compressed, _) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for feed_name in FEEDS {
-        let pass = FirstPass::spaced(
+        let pass = GzipFirstPass::spaced(
             named(compressed.path()),
             feed(feed_name, compressed.path()),
             stored,
@@ -390,7 +392,7 @@ async fn a_read_continuing_the_kept_decode_ignores_a_dropped_runs_leaving() {
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for dropped in ["a read elsewhere", "the reads completing"] {
         let raw = Stalling::over(compressed.path());
-        let pass = FirstPass::spaced(
+        let pass = GzipFirstPass::spaced(
             named(compressed.path()),
             Feed::Fetched(Arc::clone(&raw) as Arc<dyn ByteRangeSource>),
             stored,
@@ -438,7 +440,7 @@ async fn a_read_behind_the_frontier_is_checked_against_its_units_crc() {
     let payload = gzip_test_payload();
     let (compressed, _) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
-    let interrupted = FirstPass::spaced(
+    let interrupted = GzipFirstPass::spaced(
         named(compressed.path()),
         Feed::file(compressed.path()).unwrap(),
         stored,
@@ -460,7 +462,7 @@ async fn a_read_behind_the_frontier_is_checked_against_its_units_crc() {
     let open = units.last().unwrap().end as usize;
     for feed_name in FEEDS {
         let resumed = || {
-            FirstPass::resumed(
+            GzipFirstPass::resumed(
                 named(compressed.path()),
                 feed(feed_name, compressed.path()),
                 stored,
@@ -508,7 +510,7 @@ async fn a_resumed_pass_builds_the_uninterrupted_index() {
     let (compressed, expected) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for stop in [payload.len() / 2, 100] {
-        let interrupted = FirstPass::spaced(
+        let interrupted = GzipFirstPass::spaced(
             named(compressed.path()),
             Feed::file(compressed.path()).unwrap(),
             stored,
@@ -521,7 +523,7 @@ async fn a_resumed_pass_builds_the_uninterrupted_index() {
         let last = saved.unit_ranges().last().map_or(0, |unit| unit.end);
         for feed_name in FEEDS {
             for from in [last.saturating_sub(50), last + 3] {
-                let resumed = FirstPass::resumed(
+                let resumed = GzipFirstPass::resumed(
                     named(compressed.path()),
                     feed(feed_name, compressed.path()),
                     stored,
@@ -550,7 +552,7 @@ async fn a_saved_index_past_the_files_end_is_a_mismatch() {
     let payload = gzip_test_payload();
     let (compressed, _) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
-    let pass = FirstPass::spaced(
+    let pass = GzipFirstPass::spaced(
         named(compressed.path()),
         Feed::file(compressed.path()).unwrap(),
         stored,
@@ -563,7 +565,7 @@ async fn a_saved_index_past_the_files_end_is_a_mismatch() {
 
     let (shorter, _) = gzip_indexed(&payload[..payload.len() / 4], SPACING.get());
     let short_size = std::fs::metadata(shorter.path()).unwrap().len();
-    let refused = FirstPass::resumed(
+    let refused = GzipFirstPass::resumed(
         named(shorter.path()),
         Feed::file(shorter.path()).unwrap(),
         short_size,
@@ -605,7 +607,7 @@ async fn a_damaged_file_is_refused_where_the_pass_meets_it() {
     {
         let (file, _source) = source_of(&damaged);
         let stored = damaged.len() as u64;
-        let pass = FirstPass::spaced(
+        let pass = GzipFirstPass::spaced(
             named(file.path()),
             Feed::file(file.path()).unwrap(),
             stored,
@@ -634,7 +636,7 @@ fn lifted(jobs: usize) -> Parallelism {
 }
 
 /// How many chunks' decodes `pass`'s frontier has taken from a task so far.
-fn taken(pass: &FirstPass) -> u64 {
+fn taken(pass: &GzipFirstPass) -> u64 {
     pass.lock().frontier.as_ref().map_or(0, |frontier| frontier.decode.taken())
 }
 
@@ -656,7 +658,7 @@ async fn a_pass_inflates_ahead_on_either_feed_and_builds_the_serial_index() {
     for feed_name in FEEDS {
         for jobs in [1, 2, 4, 8] {
             let what = format!("{feed_name} at {jobs}");
-            let pass = FirstPass::chunked(
+            let pass = GzipFirstPass::chunked(
                 named(compressed.path()),
                 feed(feed_name, compressed.path()),
                 stored,
@@ -731,7 +733,7 @@ async fn a_fetched_pass_downloads_the_object_once_with_tasks_ahead() {
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for jobs in [1, 2, 4, 8] {
         let raw = Recording::over(compressed.path());
-        let pass = FirstPass::chunked(
+        let pass = GzipFirstPass::chunked(
             named(compressed.path()),
             Feed::Fetched(Arc::clone(&raw) as Arc<dyn ByteRangeSource>),
             stored,
@@ -784,7 +786,7 @@ const STEP: usize = 1024;
 /// it hands out land between reads, until it holds a decode ahead of its
 /// frontier: whether it does before the end. A wait for a landing is bounded
 /// by [`LANDING_BOUND`].
-async fn read_until_a_decode_is_ready(pass: &FirstPass, got: &mut Vec<u8>, end: usize) -> bool {
+async fn read_until_a_decode_is_ready(pass: &GzipFirstPass, got: &mut Vec<u8>, end: usize) -> bool {
     while got.len() < end {
         let len = STEP.min(end - got.len());
         got.extend_from_slice(&pass.read_range(got.len() as u64, len).await.unwrap());
@@ -797,7 +799,7 @@ async fn read_until_a_decode_is_ready(pass: &FirstPass, got: &mut Vec<u8>, end: 
             if running == 0 {
                 break;
             }
-            tokio::time::timeout(LANDING_BOUND, pass.landed.notified())
+            tokio::time::timeout(LANDING_BOUND, pass.landed().notified())
                 .await
                 .expect("a task ahead lands within the bound");
         }
@@ -822,7 +824,7 @@ async fn a_lifted_frontier_takes_the_chunks_its_tasks_decoded() {
         for jobs in [2, 4, 8] {
             for read in [4099, 1 << 20] {
                 let what = format!("{feed_name} at {jobs}, reads of {read}");
-                let pass = FirstPass::chunked(
+                let pass = GzipFirstPass::chunked(
                     named(compressed.path()),
                     feed(feed_name, compressed.path()),
                     stored,
@@ -860,7 +862,7 @@ async fn a_lifted_pass_resumes_into_the_uninterrupted_index() {
     for feed_name in FEEDS {
         for stop in [payload.len() / 2, 100] {
             let what = format!("{feed_name}, stopped at {stop}");
-            let interrupted = FirstPass::chunked(
+            let interrupted = GzipFirstPass::chunked(
                 named(compressed.path()),
                 feed(feed_name, compressed.path()),
                 stored,
@@ -872,7 +874,7 @@ async fn a_lifted_pass_resumes_into_the_uninterrupted_index() {
             interrupted.hint_parallelism(lifted(4));
             interrupted.read_range(0, stop).await.unwrap();
             let saved = gzip_index_of(&interrupted);
-            let resumed = FirstPass::resumed_chunked(
+            let resumed = GzipFirstPass::resumed_chunked(
                 named(compressed.path()),
                 feed(feed_name, compressed.path()),
                 stored,
@@ -902,7 +904,7 @@ async fn a_damaged_file_is_refused_with_tasks_ahead() {
     let damaged = bytes[..bytes.len() - 20].to_vec();
     let (file, _source) = source_of(&damaged);
     for feed_name in FEEDS {
-        let pass = FirstPass::chunked(
+        let pass = GzipFirstPass::chunked(
             named(file.path()),
             feed(feed_name, file.path()),
             damaged.len() as u64,
@@ -946,7 +948,7 @@ fn a_frontier_waits_for_a_task_that_nothing_has_started_on_either_feed() {
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for feed_name in FEEDS {
         runtime.block_on(async {
-            let pass = FirstPass::chunked(
+            let pass = GzipFirstPass::chunked(
                 named(compressed.path()),
                 feed(feed_name, compressed.path()),
                 stored,
@@ -957,7 +959,7 @@ fn a_frontier_waits_for_a_task_that_nothing_has_started_on_either_feed() {
             .unwrap();
             pass.hint_parallelism(lifted(4));
             let mut got = pass.read_range(0, STEP).await.unwrap().to_vec();
-            pass.kept.retire();
+            pass.kept().retire();
             loop {
                 let (ready, running) = pass
                     .lock()
@@ -968,7 +970,7 @@ fn a_frontier_waits_for_a_task_that_nothing_has_started_on_either_feed() {
                 if running == 0 {
                     break;
                 }
-                tokio::time::timeout(LANDING_BOUND, pass.landed.notified())
+                tokio::time::timeout(LANDING_BOUND, pass.landed().notified())
                     .await
                     .expect("a task ahead lands within the bound");
             }
@@ -1013,7 +1015,7 @@ async fn a_fetched_bgzf_file_inflates_ahead_over_one_download() {
     assert!(BGZF_CHUNKING.chunks(stored) > 8, "{stored} bytes");
     for jobs in [2, 4, 8] {
         let raw = Recording::over(file.path());
-        let pass = FirstPass::chunked(
+        let pass = GzipFirstPass::chunked(
             named(file.path()),
             Feed::Fetched(Arc::clone(&raw) as Arc<dyn ByteRangeSource>),
             stored,
@@ -1044,17 +1046,6 @@ async fn a_fetched_bgzf_file_inflates_ahead_over_one_download() {
     }
 }
 
-/// **A park announced during the pass reaches the indexed source**: the
-/// pass keeps the count of readers parked and replays it at the hand-over,
-/// as it does every hint (`docs/design/decisions.md`, "D162").
-#[test]
-fn the_readers_parked_during_the_pass_are_replayed_on_the_indexed_source() {
-    let hints = Hints { parked: 2, ..Hints::default() };
-    let done = ParkCounting::default();
-    hints.replay(&done);
-    assert_eq!(done.parked(), 2, "each reader parked at the hand-over, once");
-}
-
 /// `read` read forward from `from` to its end in `chunk`-byte reads by its
 /// open-end read, on the calling thread.
 fn scanned_blocking(read: &dyn BlockingRead, from: u64, chunk: usize) -> Vec<u8> {
@@ -1069,8 +1060,8 @@ fn scanned_blocking(read: &dyn BlockingRead, from: u64, chunk: usize) -> Vec<u8>
 }
 
 /// Every thread a pulled read's job has run on in `pass`.
-fn served_on(pass: &FirstPass) -> HashSet<std::thread::ThreadId> {
-    pass.served_on.lock().unwrap().clone()
+fn served_on(pass: &GzipFirstPass) -> HashSet<std::thread::ThreadId> {
+    pass.served_on()
 }
 
 /// **A local pass's synchronous read is its frontier's job run on the calling
@@ -1088,7 +1079,7 @@ async fn a_local_pass_reads_on_the_calling_thread_until_it_hands_over() {
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     let end = payload.len() as u64;
     for jobs in [1, 4] {
-        let pass = FirstPass::chunked(
+        let pass = GzipFirstPass::chunked(
             named(compressed.path()),
             feed("pulled", compressed.path()),
             stored,
@@ -1134,7 +1125,7 @@ async fn a_pass_shares_its_frontier_between_its_reads_and_a_fetched_one_declines
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     let half = payload.len() / 2;
     for feed_name in FEEDS {
-        let pass = FirstPass::spaced(
+        let pass = GzipFirstPass::spaced(
             named(compressed.path()),
             feed(feed_name, compressed.path()),
             stored,

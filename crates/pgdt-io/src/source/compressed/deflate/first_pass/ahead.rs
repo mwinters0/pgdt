@@ -12,10 +12,10 @@
 //! **A task reads what the frontier's feed reads.** On a local file each task
 //! is a `spawn_blocking` of its own reading the file positionally, as a unit
 //! read is (`docs/design/decisions.md`, "D12"). On a fetched one it reads the
-//! pass's one download (`download.rs`), each piece fetched on the runtime and
-//! decoded on a `spawn_blocking`, as the fetched arm goes back to the runtime
-//! between units (`docs/design/decisions.md`, "D15"), and its speculations are
-//! handed out no further ahead than the download holds.
+//! pass's one download (the shell's `download.rs`), each piece fetched on the
+//! runtime and decoded on a `spawn_blocking`, as the fetched arm goes back to
+//! the runtime between units (`docs/design/decisions.md`, "D15"), and its
+//! speculations are handed out no further ahead than the download holds.
 //!
 //! **A wait never rests on a thread the runtime has yet to give.** A pulled
 //! frontier, stepping on a blocking thread, waits there, running itself a task
@@ -31,10 +31,11 @@ use tokio::sync::Notify;
 
 use pgdt_core::{Error, Result};
 
+#[cfg(any(feature = "http", test))]
+use super::super::super::first_pass::Download;
+use super::super::super::first_pass::{Lift, Reads};
 use super::super::super::{DumpFile, Positioned};
 use super::super::{INPUT_CHUNK, gzip_error};
-#[cfg(any(feature = "http", test))]
-use super::download::Download;
 
 /// How many decodes a task may have handed out or held for the frontier,
 /// and how many speculations or their guesses: what `Ahead::top_up` hands out
@@ -283,25 +284,6 @@ impl Frontier {
         ahead.top_up(&mut self.pass, last);
         (self.pass.ready(), ahead.running)
     }
-}
-
-/// What a task reads its chunk from: the file a pulled feed reads, or the
-/// download a fetched one reads.
-#[derive(Clone)]
-pub(super) enum Reads {
-    File(Arc<DumpFile>),
-    #[cfg(any(feature = "http", test))]
-    Fetched(Arc<Download>),
-}
-
-/// What a read lets run ahead of the frontier ([`Frontier::lift`]).
-pub(super) struct Lift {
-    pub(super) reads: Reads,
-    pub(super) stored_size: u64,
-    pub(super) runtime: tokio::runtime::Handle,
-    pub(super) tasks: usize,
-    /// Told each time a task lands, for a read awaiting one.
-    pub(super) landed: Arc<Notify>,
 }
 
 /// The tasks running ahead of the frontier, and the channel their results

@@ -18,12 +18,13 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::super::super::{DumpFile, Positioned};
-use super::super::{WindowProvider, gzip_error};
-use super::ahead::{Frontier, Lift};
+use super::super::super::first_pass::{CodecPass, Lift, Route, Served};
+use super::super::super::{CompressionIndex, DumpFile, Positioned};
+use super::super::{GZIP, GzipIndex, WindowProvider, gzip_error};
+use super::ahead::Frontier;
 use super::inflating::{Decode, Filled, Inflating, Step};
-use super::spill::PassWindows;
-use crate::source::pool::{BufferPool, PooledBuffer};
+use super::windows::PassWindows;
+use crate::source::Extent;
 
 /// How many plaintext bytes a read skipping forward to its first wanted byte
 /// throws away per decoder call: the pass's one scratch buffer, which its
@@ -31,7 +32,7 @@ use crate::source::pool::{BufferPool, PooledBuffer};
 pub(super) const SKIP_SCRATCH: usize = 64 * 1024;
 
 /// The decodes and what the pass has learnt.
-pub(super) struct Pass {
+pub(crate) struct Pass {
     /// The decode at the frontier, until it reaches the end or fails.
     pub(super) frontier: Option<Inflating<Frontier>>,
     /// The complete index, once the frontier has reached the end.
@@ -54,26 +55,9 @@ pub(super) struct Pass {
     leaving: Option<Leaving>,
     /// Where a skipped read's plaintext is thrown away.
     scratch: Vec<u8>,
-}
-
-/// Which decode a read is served by.
-#[derive(Clone, Copy)]
-pub(super) enum Route {
-    Frontier,
-    Behind,
-}
-
-/// What a decode step left a read at.
-pub(super) enum Served {
-    /// The read's buffer is full.
-    Full,
-    /// The decode needs the compressed bytes from this offset on.
-    Needs(u64),
-    /// The decode reached the file's end, the read holding what there was.
-    Ended,
-    /// The frontier stands waiting for a task ahead, whose landing the read
-    /// awaits before serving on: a fetched feed's.
-    Waits,
+    /// Every window the pass has placed, and those of the index it resumed
+    /// over.
+    windows: Arc<PassWindows>,
 }
 
 /// A decode behind the frontier.
@@ -95,12 +79,14 @@ enum Leaving {
 }
 
 impl Pass {
-    /// The pass with `frontier` its decode, `placed` checkpoints held, and
-    /// the index it was resumed over, if it was.
+    /// The pass with `frontier` its decode, `placed` checkpoints held, the
+    /// index it was resumed over, if it was, and its windows kept by
+    /// `windows`.
     pub(super) fn new(
         frontier: Inflating<Frontier>,
         placed: usize,
         resumed_over: Option<pgdt_gzip_seek::Index>,
+        windows: Arc<PassWindows>,
     ) -> Pass {
         Pass {
             frontier: Some(frontier),
@@ -111,6 +97,7 @@ impl Pass {
             behind: None,
             leaving: None,
             scratch: vec![0u8; SKIP_SCRATCH],
+            windows,
         }
     }
 
@@ -124,6 +111,11 @@ impl Pass {
         }
     }
 
+    /// `index` with its windows read through the pass's own provider.
+    fn gzip_index(&self, index: pgdt_gzip_seek::Index) -> GzipIndex {
+        GzipIndex { index, windows: Some(Arc::clone(&self.windows) as Arc<dyn WindowProvider>) }
+    }
+
     /// The frontier's plaintext offset.
     pub(super) fn frontier_position(&self) -> Result<u64> {
         match &self.frontier {
@@ -135,96 +127,14 @@ impl Pass {
         }
     }
 
-    /// Let the frontier run tasks ahead of it as `lift` says, where it still
-    /// decodes.
-    pub(super) fn lift(&mut self, lift: &Lift) {
-        if let Some(frontier) = &mut self.frontier {
-            frontier.decode.lift(lift);
-        }
-    }
-
-    /// Which decode serves a read from `offset`: the frontier at or past it,
-    /// a decode behind it otherwise — the one kept from an earlier read where
-    /// it can continue there, or one begun at the last checkpoint at or
-    /// before `offset` once the kept one has been left. A kept forward decode
-    /// is left once the frontier has closed the unit it stands in, so every
-    /// byte a closed unit hands out is compared against the CRC-32 it
-    /// recorded.
-    ///
-    /// A read continuing the kept decode clears any mark to leave it: one
-    /// left by a read, or by the run's reads completing, that was dropped or
-    /// failed while it fetched for the drain is owed nothing now, and acting
-    /// on it would hand this read a later unit's bytes, or none. The kept
-    /// decode's check is still compared when it is next left or reaches its
-    /// unit's end.
-    pub(super) fn route(&mut self, offset: u64) -> Result<Route> {
-        if offset >= self.frontier_position()? {
-            return Ok(Route::Frontier);
-        }
-        let index = self.index();
-        let checkpoints = index.checkpoints();
-        // Behind the frontier, an offset no closed unit holds is in the open
-        // one, which the last checkpoint begins.
-        let unit = index.unit_at(offset);
-        let closed = unit.is_some();
-        let at = unit.unwrap_or(checkpoints.len() - 1);
-        let begins = checkpoints[at].plaintext;
-        // Continuing is never dearer than restarting where the kept decode
-        // stands between the checkpoint and the offset, and is the same check
-        // where the unit it stands in is what it was begun as.
-        if self.behind.as_ref().is_some_and(|decode| {
-            let position = decode.decode.position();
-            position <= offset && position >= begins && decode.decode.serves_in(closed)
-        }) {
-            self.leaving = None;
-            return Ok(Route::Behind);
-        }
-        self.leaving = Some(Leaving::For(at));
-        Ok(Route::Behind)
-    }
-
-    /// Whether the decode behind sits inside a closed unit it has not been
-    /// decoded to the end of — the one thing the run's reads completing owes
-    /// a check — marking it to be left, to no decode after it, if so.
-    pub(super) fn leave(&mut self) -> bool {
-        let owes = self.behind.as_ref().is_some_and(|decode| decode.decode.owes_check());
-        self.leaving = owes.then_some(Leaving::Done);
-        owes
-    }
-
-    /// Decode on into `out` for a read from `offset`, `filled` bytes of it
-    /// already there.
-    pub(super) fn serve(
-        &mut self,
-        route: Route,
-        offset: u64,
-        out: &mut [u8],
-        filled: &mut usize,
-        windows: &PassWindows,
-        stored_size: u64,
-    ) -> Result<Served> {
-        match route {
-            Route::Frontier => self.serve_frontier(offset, out, filled, windows, stored_size),
-            Route::Behind => {
-                let served = self.serve_behind(offset, out, filled, windows, stored_size);
-                if served.is_err() {
-                    self.behind = None;
-                    self.leaving = None;
-                }
-                served
-            }
-        }
-    }
-
     fn serve_frontier(
         &mut self,
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
-        windows: &PassWindows,
         stored_size: u64,
     ) -> Result<Served> {
-        let Pass { frontier, scratch, placed, resumed_over, ended, stopped, .. } = self;
+        let Pass { frontier, scratch, placed, resumed_over, ended, stopped, windows, .. } = self;
         let decode = frontier.as_mut().expect("a frontier read has its decode");
         let served = decode.fill(offset, out, filled, stored_size, scratch, |frontier| {
             windows.place(*placed, frontier.pass.window())?;
@@ -268,7 +178,6 @@ impl Pass {
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
-        windows: &PassWindows,
         stored_size: u64,
     ) -> Result<Served> {
         loop {
@@ -295,7 +204,7 @@ impl Pass {
                 }
                 self.leaving = None;
                 match leaving {
-                    Leaving::For(at) => self.behind = Some(self.begin_behind(at, windows)?),
+                    Leaving::For(at) => self.behind = Some(self.begin_behind(at)?),
                     Leaving::Done => {
                         self.behind = None;
                         return Ok(Served::Full);
@@ -314,7 +223,7 @@ impl Pass {
                         unreachable!("only a closed unit's decode ends at its unit's end")
                     };
                     let next = read.task().unit() + 1;
-                    self.behind = Some(self.begin_behind(next, windows)?);
+                    self.behind = Some(self.begin_behind(next)?);
                 }
             }
         }
@@ -323,12 +232,12 @@ impl Pass {
     /// A decode behind the frontier begun at checkpoint `at`, its window read
     /// through the pass's provider: the unit alone where the frontier has
     /// closed it, a forward decode resumed there where it is the open one.
-    fn begin_behind(&self, at: usize, windows: &PassWindows) -> Result<Inflating<Behind>> {
+    fn begin_behind(&self, at: usize) -> Result<Inflating<Behind>> {
         let index = self.index();
         let checkpoints = index.checkpoints();
         let mut window = vec![0u8; checkpoints[at].window_len()];
         if !window.is_empty() {
-            windows.read_window(at, &mut window)?;
+            self.windows.read_window(at, &mut window)?;
         }
         let decode = match index.unit(at) {
             Some(task) => Behind::Closed(task.begin(&window).map_err(gzip_error)?),
@@ -348,61 +257,6 @@ impl Pass {
         Ok(Inflating::new(decode))
     }
 
-    /// `job` over the pass, its decode pulling its compressed bytes from
-    /// `file`, answered in `out`: what it filled — the buffer, how many bytes,
-    /// and whether the frontier met the file's end. A frontier waiting for a
-    /// task ahead waits where it stands, so this returns only once served.
-    pub(super) fn pull(
-        &mut self,
-        job: Job,
-        mut out: Option<PooledBuffer>,
-        file: &DumpFile,
-        windows: &PassWindows,
-        stored_size: u64,
-    ) -> Result<(Option<PooledBuffer>, usize, bool)> {
-        let Some(route) = job.route(self)? else {
-            return Ok((None, 0, false));
-        };
-        let mut filled = 0usize;
-        loop {
-            let buffer = job.buffer(&mut out);
-            let served =
-                self.serve(route, job.offset(), buffer, &mut filled, windows, stored_size)?;
-            #[cfg(feature = "introspect")]
-            heard_filled(&mut out, filled, &served);
-            match served {
-                Served::Full => return Ok((out, filled, false)),
-                Served::Ended => return Ok((out, filled, matches!(route, Route::Frontier))),
-                Served::Needs(at) => self.refill_from_file(route, file, at, stored_size)?,
-                Served::Waits => unreachable!("a pulled frontier waits where it stands"),
-            }
-        }
-    }
-
-    /// The routed decode's input, pulled from `file` at `at`.
-    pub(super) fn refill_from_file(
-        &mut self,
-        route: Route,
-        file: &DumpFile,
-        at: u64,
-        stored_size: u64,
-    ) -> Result<()> {
-        let read = |buf: &mut [u8]| Ok(Positioned::read_at(file, at, buf)?);
-        match route {
-            Route::Frontier => self.frontier_input().refill(at, stored_size, read),
-            Route::Behind => self.behind_input().refill(at, stored_size, read),
-        }
-    }
-
-    /// The routed decode's input, `bytes` fetched from `at`.
-    #[cfg(any(feature = "http", test))]
-    pub(super) fn supply(&mut self, route: Route, at: u64, bytes: &[u8]) {
-        match route {
-            Route::Frontier => self.frontier_input().supply(at, bytes),
-            Route::Behind => self.behind_input().supply(at, bytes),
-        }
-    }
-
     fn frontier_input(&mut self) -> &mut Inflating<Frontier> {
         self.frontier.as_mut().expect("a frontier read has its decode")
     }
@@ -419,56 +273,143 @@ impl Pass {
     }
 }
 
-/// A read's buffer filled to `filled` where `served` answers it, which an
-/// instrumented binary hears as a decode on the thread serving it
-/// (`pgdt_core::instrument`'s placement).
-#[cfg(feature = "introspect")]
-pub(super) fn heard_filled(out: &mut Option<PooledBuffer>, filled: usize, served: &Served) {
-    if matches!(served, Served::Full | Served::Ended)
-        && let Some(out) = out.as_mut()
-    {
-        out.wrote(filled, pgdt_core::internal::Wrote::Decode);
+impl CodecPass for Pass {
+    const CODEC: &'static str = GZIP;
+    const KEPT: &'static str = "a gzip first pass's frontier";
+    #[cfg(any(feature = "http", test))]
+    const INPUT_CHUNK: u64 = super::super::INPUT_CHUNK;
+
+    /// Which decode serves a read from `offset`: the frontier at or past it,
+    /// a decode behind it otherwise — the one kept from an earlier read where
+    /// it can continue there, or one begun at the last checkpoint at or
+    /// before `offset` once the kept one has been left. A kept forward decode
+    /// is left once the frontier has closed the unit it stands in, so every
+    /// byte a closed unit hands out is compared against the CRC-32 it
+    /// recorded.
+    ///
+    /// A read continuing the kept decode clears any mark to leave it: one
+    /// left by a read, or by the run's reads completing, that was dropped or
+    /// failed while it fetched for the drain is owed nothing now, and acting
+    /// on it would hand this read a later unit's bytes, or none. The kept
+    /// decode's check is still compared when it is next left or reaches its
+    /// unit's end.
+    fn route(&mut self, offset: u64) -> Result<Route> {
+        if offset >= self.frontier_position()? {
+            return Ok(Route::Frontier);
+        }
+        let index = self.index();
+        let checkpoints = index.checkpoints();
+        // Behind the frontier, an offset no closed unit holds is in the open
+        // one, which the last checkpoint begins.
+        let unit = index.unit_at(offset);
+        let closed = unit.is_some();
+        let at = unit.unwrap_or(checkpoints.len() - 1);
+        let begins = checkpoints[at].plaintext;
+        // Continuing is never dearer than restarting where the kept decode
+        // stands between the checkpoint and the offset, and is the same check
+        // where the unit it stands in is what it was begun as.
+        if self.behind.as_ref().is_some_and(|decode| {
+            let position = decode.decode.position();
+            position <= offset && position >= begins && decode.decode.serves_in(closed)
+        }) {
+            self.leaving = None;
+            return Ok(Route::Behind);
+        }
+        self.leaving = Some(Leaving::For(at));
+        Ok(Route::Behind)
     }
-}
 
-/// What a run over the pass does: answer a read, or leave the decode behind
-/// the frontier.
-#[derive(Clone, Copy)]
-pub(super) enum Job {
-    Read { offset: u64, len: usize },
-    Leave,
-}
+    /// Whether the decode behind sits inside a closed unit it has not been
+    /// decoded to the end of — the one thing the run's reads completing owes
+    /// a check — marking it to be left, to no decode after it, if so.
+    fn leave(&mut self) -> bool {
+        let owes = self.behind.as_ref().is_some_and(|decode| decode.decode.owes_check());
+        self.leaving = owes.then_some(Leaving::Done);
+        owes
+    }
 
-impl Job {
-    /// The buffer a read is answered in.
-    pub(super) fn obtain(self, pool: &Arc<BufferPool>) -> Option<PooledBuffer> {
-        match self {
-            Job::Read { len, .. } => Some(pool.obtain(len)),
-            Job::Leave => None,
+    /// Decode on into `out` for a read from `offset`, `filled` bytes of it
+    /// already there.
+    fn serve(
+        &mut self,
+        route: Route,
+        offset: u64,
+        out: &mut [u8],
+        filled: &mut usize,
+        stored_size: u64,
+    ) -> Result<Served> {
+        match route {
+            Route::Frontier => self.serve_frontier(offset, out, filled, stored_size),
+            Route::Behind => {
+                let served = self.serve_behind(offset, out, filled, stored_size);
+                if served.is_err() {
+                    self.behind = None;
+                    self.leaving = None;
+                }
+                served
+            }
         }
     }
 
-    /// The decode the job is routed to, or none where there is nothing to do.
-    pub(super) fn route(self, pass: &mut Pass) -> Result<Option<Route>> {
-        Ok(match self {
-            Job::Read { offset, .. } => Some(pass.route(offset)?),
-            Job::Leave => pass.leave().then_some(Route::Behind),
-        })
-    }
-
-    pub(super) fn offset(self) -> u64 {
-        match self {
-            Job::Read { offset, .. } => offset,
-            Job::Leave => 0,
+    /// The routed decode's input, pulled from `file` at `at`.
+    fn refill_from_file(
+        &mut self,
+        route: Route,
+        file: &DumpFile,
+        at: u64,
+        stored_size: u64,
+    ) -> Result<()> {
+        let read = |buf: &mut [u8]| Ok(Positioned::read_at(file, at, buf)?);
+        match route {
+            Route::Frontier => self.frontier_input().refill(at, stored_size, read),
+            Route::Behind => self.behind_input().refill(at, stored_size, read),
         }
     }
 
-    /// Where the job's plaintext goes: the read's buffer, or nowhere.
-    pub(super) fn buffer(self, out: &mut Option<PooledBuffer>) -> &mut [u8] {
-        match (self, out) {
-            (Job::Read { len, .. }, Some(out)) => &mut out.as_mut()[..len],
-            _ => &mut [],
+    /// The routed decode's input, `bytes` fetched from `at`.
+    #[cfg(any(feature = "http", test))]
+    fn supply(&mut self, route: Route, at: u64, bytes: &[u8]) {
+        match route {
+            Route::Frontier => self.frontier_input().supply(at, bytes),
+            Route::Behind => self.behind_input().supply(at, bytes),
         }
+    }
+
+    /// Let the frontier run tasks ahead of it as `lift` says, where it still
+    /// decodes.
+    fn lift(&mut self, lift: &Lift) {
+        if let Some(frontier) = &mut self.frontier {
+            frontier.decode.lift(lift);
+        }
+    }
+
+    /// Open at the frontier until it reaches the end, exact from then on.
+    fn extent(&self) -> Extent {
+        match (&self.ended, &self.frontier) {
+            (Some(index), _) => Extent::Exact(index.end().expect("complete").plaintext),
+            (None, Some(frontier)) => Extent::Open { at_least: frontier.decode.pass.position() },
+            (None, None) => Extent::Open { at_least: 0 },
+        }
+    }
+
+    fn compression_index(&self) -> CompressionIndex {
+        CompressionIndex::Gzip(self.gzip_index(self.index()))
+    }
+
+    fn complete(&self) -> Option<CompressionIndex> {
+        self.ended.clone().map(|index| CompressionIndex::Gzip(self.gzip_index(index)))
+    }
+
+    fn say_complete(&self, named: &str) {
+        let index = self.ended.as_ref().expect("the frontier reached the end");
+        let (units, members) = (index.unit_count(), index.member_count());
+        tracing::info!(
+            source = %named,
+            codec = %GZIP,
+            units,
+            members,
+            "first pass complete, the index built",
+        );
     }
 }
 

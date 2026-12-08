@@ -16,6 +16,7 @@ mod codec;
 mod deflate;
 mod fetched;
 mod file;
+mod first_pass;
 mod index;
 mod xz;
 
@@ -29,7 +30,8 @@ pub(crate) use self::index::{Format, RECOGNITION_BYTES};
 pub use self::xz::SeekTable;
 
 pub(crate) use self::codec::{Codec, DumpFile, Positioned, UnitRead, short_read};
-pub(crate) use self::deflate::{Feed, FirstPass, is_bgzf};
+pub(crate) use self::deflate::{GzipFirstPass, is_bgzf};
+pub(crate) use self::first_pass::Feed;
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::xz::walk_seek_table;
 

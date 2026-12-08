@@ -2,10 +2,11 @@
 //! fetched a piece at a time, each piece once, and held for the frontier and
 //! the tasks ahead of it until the frontier has passed it.
 //!
-//! **Each piece is fetched once.** A speculation reads its chunk, the engine's
-//! decode of the chunk reads it again, and the frontier reads every byte no
-//! decode it took covers (`pgdt_gzip_seek::ChunkTask::wants`); over a transport each
-//! of those reads would be a ranged GET of its own. Here each is a slice of
+//! **Each piece is fetched once.** A task ahead may read its chunk more than
+//! once — gzip's speculation reads it, the engine's decode of the chunk reads
+//! it again (`pgdt_gzip_seek::ChunkTask::wants`) — and the frontier reads
+//! every byte no decode it took covers; over a transport each of those reads
+//! would be a ranged GET of its own. Here each is a slice of
 //! the piece the first of them fetched, a second reader of a piece in flight
 //! waiting for that fetch rather than making its own.
 //!
@@ -32,7 +33,7 @@ use pgdt_core::Result;
 use crate::source::ByteRangeSource;
 
 /// The fetched object's pieces, fetched once each through the transport.
-pub(super) struct Download {
+pub(crate) struct Download {
     raw: Arc<dyn ByteRangeSource>,
     /// A piece's length: the chunk length, so each chunk is one piece.
     piece: u64,
@@ -53,7 +54,7 @@ struct Held {
 impl Download {
     /// The download of `raw`, `stored_size` bytes long, in pieces of `piece`
     /// bytes, with room for the frontier's two.
-    pub(super) fn new(raw: Arc<dyn ByteRangeSource>, piece: NonZeroU64, stored_size: u64) -> Self {
+    pub(crate) fn new(raw: Arc<dyn ByteRangeSource>, piece: NonZeroU64, stored_size: u64) -> Self {
         let held = Held { base: 0, room: 2, pieces: BTreeMap::new() };
         Download { raw, piece: piece.get(), stored_size, held: Mutex::new(held) }
     }
@@ -64,20 +65,20 @@ impl Download {
 
     /// Hold up to `pieces` from the frontier's on, at least its own two —
     /// the piece it stands in and the one its next read may begin.
-    pub(super) fn set_room(&self, pieces: u64) {
+    pub(crate) fn set_room(&self, pieces: u64) {
         self.lock().room = pieces.max(2);
     }
 
     /// The last chunk a speculation may be handed out on: one whose next
     /// chunk's piece, where its search stops, is still inside the room.
-    pub(super) fn last_chunk(&self) -> u64 {
+    pub(crate) fn last_chunk(&self) -> u64 {
         let held = self.lock();
         held.base.saturating_add(held.room).saturating_sub(2)
     }
 
     /// The frontier stands at compressed offset `offset`: drop every piece
     /// before the one it stands in.
-    pub(super) fn release_before(&self, offset: u64) {
+    pub(crate) fn release_before(&self, offset: u64) {
         let mut held = self.lock();
         let base = held.base.max(offset / self.piece);
         held.base = base;
@@ -85,7 +86,7 @@ impl Download {
     }
 
     /// Drop every piece and refuse every read: the pass has handed over.
-    pub(super) fn clear(&self) {
+    pub(crate) fn clear(&self) {
         let mut held = self.lock();
         held.pieces.clear();
         held.base = u64::MAX;
@@ -94,7 +95,7 @@ impl Download {
 
     /// A task's read: the bytes from `at` to its piece's end, empty at the
     /// object's end, or `None` where that piece lies outside the room.
-    pub(super) async fn read(&self, at: u64) -> Result<Option<Bytes>> {
+    pub(crate) async fn read(&self, at: u64) -> Result<Option<Bytes>> {
         let index = at / self.piece;
         let cell = {
             let mut held = self.lock();
@@ -109,7 +110,7 @@ impl Download {
     /// The frontier's read: [`Download::read`] from the piece it stands in,
     /// which is never refused — a read behind what is held being fetched
     /// without holding it.
-    pub(super) async fn read_frontier(&self, at: u64) -> Result<Bytes> {
+    pub(crate) async fn read_frontier(&self, at: u64) -> Result<Bytes> {
         self.release_before(at);
         match self.read(at).await? {
             Some(bytes) => Ok(bytes),
@@ -136,7 +137,7 @@ impl Download {
 
     /// How many pieces are held, fetched or being fetched.
     #[cfg(test)]
-    pub(super) fn held(&self) -> usize {
+    pub(crate) fn held(&self) -> usize {
         self.lock().pieces.len()
     }
 }

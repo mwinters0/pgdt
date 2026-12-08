@@ -405,7 +405,7 @@ than reading as a phase nobody has sliced.
   under the wider room is refused its pieces and its work is lost.
   **(c) unowned**; promoted by a fetched pass at a stated `--jobs` read short
   of a local one's. Detail:
-  `crates/pgdt-io/src/source/compressed/deflate/first_pass.rs`.
+  `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
 - **KD139** — a parallel first pass's guesses do not meet where a plain
   member runs past a chunk's end into BGZF members with a block the search
@@ -461,14 +461,14 @@ than reading as a phase nobody has sliced.
   but where it resumed and has placed none since, so a library caller saving
   or resuming from it is refused there. **(c)
   unowned**; promoted by a caller that saves after a failed read. Detail:
-  `crates/pgdt-io/src/source/compressed/deflate/first_pass.rs`.
+  `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
 - **KD157** — an open gzip first pass's one partition costs one decode and the
   skip scratch, where a pass read behind its frontier holds two, so a budget
   between the two is not said to be below one reader's floor. **(c)
   unowned**; promoted by a reading of a cold `.gz` query's resident under a
   tight `--memory`. Detail:
-  `crates/pgdt-io/src/source/compressed/deflate/first_pass.rs`.
+  `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
 - **KD158** — a `--load-via-partition-root` dump's partitions refuse under
   their own names, and every partitioned table below its root refuses read

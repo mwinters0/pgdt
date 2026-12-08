@@ -13,7 +13,7 @@ use pgdt_core::{Error, Result};
 
 use super::ByteRangeSource;
 use super::compressed::{
-    CompressedFileSource, CompressionIndex, Feed, FirstPass, Format, RECOGNITION_BYTES,
+    CompressedFileSource, CompressionIndex, Feed, Format, GzipFirstPass, RECOGNITION_BYTES,
     index_refused, is_bgzf,
 };
 use super::local::{LocalFileSource, OPEN_DUMP, READ_DUMP, dump_failure};
@@ -405,7 +405,7 @@ pub(crate) async fn open_local(
         // A gzip index a first pass stopped short of the end saved: the pass
         // resumes from its last checkpoint rather than from the file's start.
         Verdict::Known(CompressionIndex::Gzip(index)) if !index.is_complete() => {
-            over_known_index(FirstPass::resumed(
+            over_known_index(GzipFirstPass::resumed(
                 origin.to_string(),
                 Feed::file(path)?,
                 probe.stored_size(),
@@ -427,7 +427,7 @@ pub(crate) async fn open_local(
             {
                 return Ok(Recognized::Source(Arc::new(source)));
             }
-            Ok(Recognized::Source(Arc::new(FirstPass::fresh(
+            Ok(Recognized::Source(Arc::new(GzipFirstPass::fresh(
                 origin.to_string(),
                 Feed::file(path)?,
                 probe.stored_size(),
