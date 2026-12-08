@@ -34,15 +34,15 @@ lower ceiling entered unread; the ledger lending parked readers' room, taken bac
 Code: `interior/width.rs`. Evidence: `parallel-scan-throughput`, `width/tests.rs`, `tests/climb.rs`.
 
 ### D202 The probe's margin is read once off its window table, and judged by every sitting after
-`PROBE_MARGIN` is the widest later-over-earlier p90 at spans of `PROBE_SPAN`, over every probed column and width, that
-the figure's window table read in the sitting that set it. Each later sitting judges it: it stands while every column's
-p90 reads at or under it, and is re-read off the first sitting reading one over. Why: a margin deciding a split on an
+`PROBE_MARGIN` is the widest later-over-earlier p90 at spans of `PROBE_SPAN`, over its columns and widths, read off the
+figure's window table when set, and a climb's span reads what that table reads, a width's first window set aside
+as a block's opening one is. Each later sitting judges it; one with a column over it re-reads it. Why: a margin on an
 unnamed device is set against measured noise, never picked (D10), and one moving with each sitting's sampling moves the
-probe with it. The climb's rungs, paid once a pass for each shape, and a step gaining under it, the ceiling's included,
-are its price. Rejected: re-set to each sitting's p90; a bound picked over the p90; a margin scaled to a step's
-widening, the p90 bounding one width read twice whatever the step, and refusing the cold step to the ceiling still; a
-margin per width or read off the pass's own noise, the probe keeping one constant read off an instrument.
-Code: `interior/width.rs`'s `PROBE_MARGIN`. Evidence: `parallel-scan-throughput`.
+probe. Its price: the climb's rungs, once a pass a shape, and a step gaining under it, the ceiling's included.
+Rejected: re-set to each sitting's p90; a bound picked over the p90; a margin scaled to a step's widening, the p90
+bounding one width read twice whatever the step, and refusing the cold step to the ceiling still; a margin per width or
+read off the pass's own noise, not one read off an instrument; a step's first window counted, no stated row reading
+one. Code: `interior/width.rs`'s `PROBE_MARGIN`, `Climb`. Evidence: `parallel-scan-throughput`.
 
 ### D203 A provider's replay takes the session's `target_partitions` as stated, on any device
 The provider asks its budget for `target_partitions` readers, never the source's recommendation (D2), whatever set the

@@ -67,12 +67,12 @@ What the phase leaves the phases after it, and what it tried and refused. The sp
 ## Open past the phase
 
 - **`M357`**: the tree's join over `insert_held` reads slower past width 2, each held line's draw contending for the
-  ledger's lock across pieces, D173's first "Reopens" (STATUS, "Decisions worth another look"). **`M358`**: the climb counts a step's first window, which
-  still reads slow on a `COPY` block with its chunks hardly crossing.
+  ledger's lock across pieces, D173's first "Reopens" (STATUS, "Decisions worth another look").
 - **Unattributed, no decision waiting**: what the strict `INSERT` check spends beyond the `COPY` block's (about ten
-  times at one worker); `user` falling by three-quarters over `insert_held` at `--jobs 1` where the count falls a
-  third, caches refilled after each wake a candidate; two cores across two L3s reading slower than two in one at a
-  stated two with their chunks hardly crossing; the zlib-ng level 1 file reading faster than its published figure.
+  times at one worker); `user` falling by three-quarters over `insert_held` at `--jobs 1` where the count falls a third,
+  caches refilled after each wake a candidate; a climbing step's first window reading slow on a `COPY` block with its
+  chunks hardly crossing, which the climb sets aside (D202); two cores across two L3s reading slower than two in one at
+  a stated two with their chunks hardly crossing; the zlib-ng level 1 file reading faster than its published figure.
 
 ## Negative results
 

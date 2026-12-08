@@ -331,9 +331,11 @@ enum Phase {
 /// it take the one popped to, which beat the rung under it.
 ///
 /// **A rate is [`PROBE_SPAN`] windows' bytes over their summed time**, and
-/// the windows it reads are a block's steady ones: its opening window, which
-/// reads slow on a `COPY` block, its closing one, whose pieces read past its
-/// end, and one the file's end cut short are read and counted for nothing.
+/// the windows it reads are each width's steady ones: **the first window
+/// read at a width** — a block's opening one, which reads slow on a `COPY`
+/// block, or a step's, which reads slow climbing — its closing one, whose
+/// pieces read past its end, and one the file's end cut short are read and
+/// counted for nothing, so a span reads the windows the margin was read off.
 /// A block ending mid-step leaves the width kept to be carried. **The
 /// climb's rungs, paid once a pass for each shape, and a step gaining under
 /// the margin, the ceiling's included, are the margin's price**
@@ -350,6 +352,8 @@ pub(crate) struct Climb {
     /// The steady windows read at the current width so far: their count,
     /// bytes and time.
     span: (usize, u64, u128),
+    /// Whether the current width has read its first window, which is set
+    /// aside.
     opened: bool,
 }
 
@@ -384,19 +388,28 @@ impl Climb {
         &self.kept
     }
 
-    /// Take one window's measurement, and answer the next one's width.
+    /// Take one window's measurement, and answer the next one's width, whose
+    /// first window, where it is another, is set aside.
     pub(crate) fn window(&mut self, window: &Window) -> usize {
+        let read_at = self.width;
+        self.measure(window);
+        self.opened = self.width == read_at;
+        self.width
+    }
+
+    /// Count `window` toward the current width's span where it is steady,
+    /// stepping once the span is full.
+    fn measure(&mut self, window: &Window) {
         let steady = self.opened && !window.closes && window.pieces >= self.width;
-        self.opened = true;
         if !steady || self.phase == Phase::Settled || window.elapsed.is_zero() {
-            return self.width;
+            return;
         }
         let (windows, bytes, nanos) = &mut self.span;
         *windows += 1;
         *bytes = bytes.saturating_add(window.bytes);
         *nanos = nanos.saturating_add(window.elapsed.as_nanos());
         if *windows < PROBE_SPAN {
-            return self.width;
+            return;
         }
         let rate = *bytes as f64 / *nanos as f64;
         self.span = (0, 0, 0);
@@ -425,7 +438,6 @@ impl Climb {
             }
             Phase::Settled => {}
         }
-        self.width
     }
 
     /// A step wider than the width kept, or none past the ceiling.

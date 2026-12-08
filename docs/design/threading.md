@@ -156,9 +156,10 @@ window. A profile is read for proportions; none of it is a figure.
   paying several times its settled cycles a byte while every other frame
   stays put, in windows whose user samples span several L3 domains: at a
   pass's opening at every width, and after a width change. The stretch runs
-  to dozens of windows, past a span, so skipping a width's first windows does
-  not hide it; and a stated `--jobs 2`, which never changes width, opens slow
-  too.
+  to dozens of windows here, past a span, and a stated `--jobs 2`, which
+  never changes width, opens slow too. One thread reading and scanning a
+  chunk shortens it to a climbing step's first window, which the climb sets
+  aside ([`decisions.md`](decisions.md), "D281", "D202").
 - **Confined to one L3 domain's CPUs, none of it appears**, and `--jobs 1`
   reads alike confined or not.
 - **A window's fold is not the cost of a pass at one**: confined, windows at
@@ -283,10 +284,9 @@ nothing through eight workers, so the probe reads width, not placement
 - **Why does a climbing step's first window read slow?** On a `COPY` block
   it still does, its chunks hardly crossing, where a step back down does
   not. Unattributed: the new readers' first reads and their buffers' first
-  touch are candidates. The climb counts that window in the step's span, a
-  population `PROBE_MARGIN` was not read from; setting it aside as a block's
-  opening window is set aside is `M358`
-  ([`../status/out-of-band.md`](../status/out-of-band.md)).
+  touch are candidates. The climb sets it aside, as it does a block's
+  opening window, whatever its cause ([`decisions.md`](decisions.md),
+  "D202").
 - **What does the domain count cost besides the chunk?** Two cores across two
   domains still read slower than two in one at a stated two, their chunks
   hardly crossing; the pool's reuse, neighbour (g), is a candidate.

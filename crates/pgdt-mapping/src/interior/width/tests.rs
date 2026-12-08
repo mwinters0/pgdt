@@ -327,9 +327,10 @@ fn each_shape_enters_at_its_own_shapes_width() {
     assert_eq!(width.carried(Shape::Run), Ladder::new());
 }
 
-/// **A rate is read over [`PROBE_SPAN`] steady windows**: the opening
-/// window, a closing one and one the file's end cut short count for
-/// nothing, so the width changes only at the span's last steady window.
+/// **A rate is read over [`PROBE_SPAN`] steady windows**: the first window
+/// read at a width — the block's opening one or a step's — a closing one and
+/// one the file's end cut short count for nothing, so the width changes only
+/// at the span's last steady window.
 #[test]
 fn a_rate_is_read_over_the_steady_windows_alone() {
     let mut climb = Climb::entered(&doublings(2), 8);
@@ -341,12 +342,43 @@ fn a_rate_is_read_over_the_steady_windows_alone() {
     let short = Window { pieces: 1, ..steady(2, 1.0) };
     assert_eq!(climb.window(&short), 2, "cut short by the file's end");
     assert_eq!(climb.window(&steady(2, 100.0)), 4, "the span's last steady window");
+    // So does the step's first, read slow.
+    assert_eq!(climb.window(&steady(4, 1.0)), 4);
     for _ in 1..PROBE_SPAN {
         assert_eq!(climb.window(&steady(4, 1000.0)), 4);
     }
     let closing = Window { closes: true, ..steady(4, 1.0) };
     assert_eq!(climb.window(&closing), 4);
     assert_eq!(climb.kept().width(), 2, "the step wider read only three steady windows");
+}
+
+/// **A step is judged on the steady windows after its first**: a step wider
+/// and a step narrower each opening slow are kept on the rates after it, a
+/// pass's opening read alike.
+#[test]
+fn a_steps_slow_first_window_does_not_judge_it() {
+    let mut climb = Climb::entered(&doublings(2), 8);
+    assert_eq!(climb.window(&steady(2, 1.0)), 2);
+    for _ in 0..PROBE_SPAN {
+        climb.window(&steady(2, 100.0));
+    }
+    assert_eq!(climb.width(), 4);
+    assert_eq!(climb.window(&steady(4, 1.0)), 4, "the step's first window, slow");
+    for _ in 0..PROBE_SPAN {
+        climb.window(&steady(4, 200.0));
+    }
+    assert_eq!((climb.width(), climb.kept().width()), (8, 4), "four kept, past the margin");
+
+    let mut climb = Climb::entered(&doublings(4), 4);
+    for rate in std::iter::once(1.0).chain([100.0; PROBE_SPAN]) {
+        climb.window(&steady(4, rate));
+    }
+    assert_eq!(climb.width(), 2, "no wider step under the ceiling");
+    assert_eq!(climb.window(&steady(2, 1.0)), 2, "the step's first window, slow");
+    for _ in 0..PROBE_SPAN {
+        climb.window(&steady(2, 100.0));
+    }
+    assert_eq!((climb.width(), climb.kept()), (2, &doublings(2)), "two kept, as fast");
 }
 
 /// **A block ending mid-step carries the width kept**, not the step's: a

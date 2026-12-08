@@ -330,7 +330,7 @@ fn sata(millis: f64, width: usize) -> Duration {
 /// the slowest here, so a read's own work moves the step to two least.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn gaining_under_the_margin_at_two_and_past_it_at_four_settles_at_four() {
-    let windows = probed(3600, Jobs::Ceiling(8), |width| sata(10.0, width)).await;
+    let windows = probed(4800, Jobs::Ceiling(8), |width| sata(10.0, width)).await;
     let widths = widths(&windows);
     assert_eq!(widths[0], 1, "climbed from one");
     assert!(widths.contains(&2) && widths.contains(&8), "{windows:#?}");
@@ -340,7 +340,7 @@ async fn gaining_under_the_margin_at_two_and_past_it_at_four_settles_at_four() {
 /// **A device-bound read settles at one**: no width reads faster than one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_device_bound_read_settles_at_one() {
-    let windows = probed(1800, Jobs::Ceiling(8), |width| at(4.0, width, 1.0)).await;
+    let windows = probed(2400, Jobs::Ceiling(8), |width| at(4.0, width, 1.0)).await;
     assert_eq!(settled(&windows), 1, "{windows:#?}");
 }
 
@@ -369,7 +369,7 @@ async fn a_stated_count_reads_every_window_at_it() {
 /// shape's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_dump_mixing_the_shapes_enters_each_block_at_its_own_shapes_width() {
-    let file = mixed(3600, 400);
+    let file = mixed(4800, 400);
     let runs: Vec<Range<u64>> = file.match_indices("INSERT INTO").map(|(at, _)| at as u64).fold(
         Vec::<Range<u64>>::new(),
         |mut runs, at| {
