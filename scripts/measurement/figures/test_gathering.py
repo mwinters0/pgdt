@@ -157,7 +157,7 @@ class StatisticsFigures(unittest.TestCase):
             for leg in shapes.PRUNING_LEGS:
                 with self.subTest(filter=name, leg=leg):
                     script = shapes._script(f"{shapes.PRUNING_FAMILY}{name}-{leg}")
-                    builder, _, timed = script.partition(" && ")
+                    builder, timed = shapes.split_builder(script)
                     self.assertIn("/pgdt parse", builder)
                     self.assertIn(shapes.GATHER_STATISTICS, builder)
                     self.assertNotIn("time ", builder)

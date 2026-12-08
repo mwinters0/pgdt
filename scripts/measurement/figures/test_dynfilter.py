@@ -94,7 +94,7 @@ class DynamicFilterFigures(unittest.TestCase):
         # cache path; the builder gathers what the scan prunes by.
         for command in self.SHAPES:
             with self.subTest(command=command):
-                builder, _, timed = shapes._script(command).partition(" && ")
+                builder, timed = shapes.split_builder(shapes._script(command))
                 self.assertTrue(builder.startswith("/pgdt parse --source /dump.sql "))
                 self.assertIn("--cache /dump.sql.pgdt ", builder)
                 self.assertIn(shapes.GATHER_STATISTICS, builder)

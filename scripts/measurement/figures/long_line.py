@@ -161,9 +161,10 @@ def long_line_leg_problems(session: Session, figure: str, specs: Sequence[runspe
     """Why `figure`'s timed long-line legs (`LONG_RSS_FAMILY`) did not read
     the arrangement their rows name, one line each: a query or filter that
     did not answer its input's rows (`long_line_answer`), or a parse that
-    resolved another worker count than its row states. A query leg's
-    partition count is checked by nothing: the first `scan started` in its
-    log is the untimed builder's."""
+    resolved another worker count than its row states. A query or filter
+    leg's count is checked by nothing: over its builder's complete cache it
+    runs no mapping pass, so it prints no `scan started`, and what its builder
+    printed is not the leg's (`shapes.BUILDER_END`)."""
     problems = []
     for spec in specs:
         name, _, jobs = spec.command.removeprefix(shapes.LONG_RSS_FAMILY).rpartition("-")

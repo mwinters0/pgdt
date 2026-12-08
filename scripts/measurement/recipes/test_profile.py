@@ -305,7 +305,7 @@ class ProfileRecipe(unittest.TestCase):
                 if builder is None:
                     self.assertEqual(before, "")
                     continue
-                built = before.removesuffix(" && ").split()
+                built = shapes.split_builder(before)[0].split()
                 self.assertEqual(built[0], "/pgdt")
                 self.assertEqual(builder, [w for w in built[1:] if w != ">/dev/null"])
 
@@ -391,7 +391,7 @@ class ProfileRecipe(unittest.TestCase):
         for leg in shapes.BACKFILL_LEGS:
             command = f"{shapes.BACKFILL_FAMILY}{leg}"
             with self.subTest(shape=command):
-                built, _, timed = shapes._script(command).partition(" && ")
+                built, timed = shapes.split_builder(shapes._script(command))
                 timed = timed.split()
                 self.assertEqual(timed[:2], ["time", "/pgdt"])
                 self.assertEqual(
@@ -399,8 +399,7 @@ class ProfileRecipe(unittest.TestCase):
                     [w for w in timed[2:] if w != ">/dev/null"],
                 )
                 built = built.split()
-                self.assertEqual(built[:2], [shapes.BACKFILL_BUILDER_ENV, "/pgdt"])
-                built = built[1:]
+                self.assertEqual(built[0], "/pgdt")
                 self.assertEqual(
                     profile.profile_builder_argv(command, "/dump.sql", "/tmp/x.pgdt"),
                     [w for w in built[1:] if w != ">/dev/null"],

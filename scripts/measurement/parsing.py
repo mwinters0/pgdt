@@ -100,6 +100,30 @@ def parse_oom_kills(text: str) -> int | None:
         return None
     return max(int(m) for m in matches)
 
+#: The line an untimed builder ahead of a timed run writes to stderr once it
+#: has succeeded (`shapes.builder`), the boundary `timed_stderr` cuts at.
+BUILDER_DONE = "pgdt-measure-builder-done"
+
+#: The command writing it, which a script running a builder carries.
+BUILDER_DONE_ECHO = f"echo {BUILDER_DONE} >&2"
+
+_BUILDER_DONE_RE = re.compile(rf"^{re.escape(BUILDER_DONE)}\n", re.MULTILINE)
+
+
+def timed_stderr(script: str, text: str) -> str:
+    """What `script`'s timed run and the harness after it wrote to stderr: `text`
+    after its last `BUILDER_DONE` line, whole where the script runs no builder,
+    and nothing where it runs one that never finished.
+
+    **Every reading off stderr is taken from this**, since a builder prints the
+    status lines a timed run does (`scan started`, a probe's windows), and a
+    run printing none of its own would otherwise record the builder's. A
+    builder that failed left no timed run, so nothing of the text is one's."""
+    if BUILDER_DONE_ECHO not in script:
+        return text
+    marks = list(_BUILDER_DONE_RE.finditer(text))
+    return text[marks[-1].end():] if marks else ""
+
 #: A `key=value` line an instrument writes where the harness can read it: the
 #: decode example, on stdout, which has no other output; a shell's read-back
 #: after the timer (`shapes.DFCLI_ANSWER`, `shapes.TARGET_PARTITIONS_ANSWER`);

@@ -637,6 +637,28 @@ ROW_GROUP_SIZE = 1 << 20
 #: mebibyte, which a flagless `parse` coarsens where rows are wide.
 GATHER_STATISTICS = f"--statistics-level data --row-group-size {ROW_GROUP_SIZE}"
 
+#: **What ends every untimed builder ahead of a timed run** (`builder`): its
+#: stdout dropped, then, only once it has succeeded, `parsing.BUILDER_DONE` on
+#: stderr, then `&&` into what follows. A leg's readings are taken off the
+#: stderr after the last marker (`parsing.timed_stderr`), so a timed run
+#: printing no status line of its own records none rather than its builder's;
+#: the builder's log is kept whole, and one that fails stops the script before
+#: the marker with its error. Rejected: quieting each builder's log, which each
+#: must remember and which silences one level alone.
+BUILDER_END = f" >/dev/null && {parsing.BUILDER_DONE_ECHO} && "
+
+
+def builder(command: str) -> str:
+    """`command` as an untimed builder ahead of a timed run (`BUILDER_END`)."""
+    return f"{command}{BUILDER_END}"
+
+
+def split_builder(script: str) -> tuple[str, str]:
+    """`script`'s builders, the last one's command without `BUILDER_END`, and
+    what runs after them; `""` and `script` whole where it runs none."""
+    built, _, rest = script.rpartition(BUILDER_END)
+    return built, rest
+
 #: **The query figures query a data-level cache one untimed `parse` wrote in
 #: the same container**, as `statistics-pruning` does, stating `--statistics
 #: none` so no pruning enters the reading. A query over no cache
@@ -649,7 +671,7 @@ GATHER_STATISTICS = f"--statistics-level data --row-group-size {ROW_GROUP_SIZE}"
 #: **Every row of a figure reads one cache**: the builder states `SWEEP_JOBS`
 #: whatever its query states, as `PARALLEL_SCAN`'s does on every row of its
 #: axis. **Builder and query are joined by `&&`**, as every shape's untimed
-#: builder joins its timed command (`test_shapes.py`, `Scripts`): a builder
+#: builder joins its timed command (`BUILDER_END`; `test_shapes.py`, `Scripts`): a builder
 #: that failed would leave the query to map the table cold and save it inside
 #: the timer, published as a read over a cache. What the
 #: query reads carries decoding the whole cache, statistics included
@@ -664,9 +686,8 @@ DATA_LEVEL_QUERIES: tuple[str, ...] = (
 )
 
 #: That builder, ahead of the timer.
-DATA_LEVEL_BUILDER = (
-    f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {SWEEP_JOBS} "
-    f"{GATHER_STATISTICS} >/dev/null && "
+DATA_LEVEL_BUILDER = builder(
+    f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {SWEEP_JOBS} {GATHER_STATISTICS}"
 )
 
 #: What the timed query states: the builder's cache, and no use of its
@@ -733,17 +754,12 @@ BACKFILL_UNSTATED = f"{BACKFILL_FAMILY}unstated"
 BACKFILL_MEMORY = f"--memory {memory_model.stated_allowance(PARALLEL_BUDGET)}"
 
 #: That builder, ahead of the timer: the default request, at `SWEEP_JOBS`
-#: whichever leg follows, so every leg checks one cache. **Its status output
-#: is `WARN` and above** (`BACKFILL_BUILDER_ENV`): the timed strict parse
-#: prints no `scan started`, so the builder's would be the one
-#: `parsing.parse_resolution` reads, recording the builder's count and budget
-#: as a leg's; a builder that fails still says why. The recipes running it
-#: (`profile_builder_argv`, `callgrind_invocation`) state no such
-#: environment, reading nothing off its log.
-BACKFILL_BUILDER_ENV = "PGDT_LOG=warn"
-BACKFILL_BUILDER = (
-    f"{BACKFILL_BUILDER_ENV} /pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {SWEEP_JOBS} "
-    f"{BACKFILL_MEMORY} {GATHER_STATISTICS} >/dev/null && "
+#: whichever leg follows, so every leg checks one cache. The timed strict
+#: parse prints no `scan started`, so a leg records no arrangement
+#: (`BUILDER_END`).
+BACKFILL_BUILDER = builder(
+    f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {SWEEP_JOBS} "
+    f"{BACKFILL_MEMORY} {GATHER_STATISTICS}"
 )
 
 #: `statistics-pruning`'s shapes, `<family><filter>-<leg>`: a `pgdt query`
@@ -1003,9 +1019,8 @@ def typed_scan_invocation(dump: str) -> tuple[list[str], list[str]]:
 #: ahead of its query: the cache, written beside the dump where `--source`
 #: looks, at `SWEEP_JOBS` whatever partition count the query states, so every
 #: row of a figure reads one cache.
-PROVIDER_BUILDER = (
-    f"/pgdt parse --source /dump.sql --cache /dump.sql.pgdt --jobs {SWEEP_JOBS} "
-    f"{GATHER_STATISTICS} >/dev/null && "
+PROVIDER_BUILDER = builder(
+    f"/pgdt parse --source /dump.sql --cache /dump.sql.pgdt --jobs {SWEEP_JOBS} {GATHER_STATISTICS}"
 )
 
 #: `PARALLEL_SCAN_PREBUILT`'s builder (`Prebuilt`): `PROVIDER_BUILDER`'s
@@ -1037,9 +1052,8 @@ LONG_LINE_SQL = (
 
 #: The untimed builder of `long-line-resident`'s query legs: `PROVIDER_BUILDER`
 #: over the figure's cluster.
-LONG_LINE_BUILDER = (
-    f"/pgdt parse --source /dump.sql --cache /dump.sql.pgdt --jobs {SWEEP_JOBS} "
-    f"{GATHER_STATISTICS} >/dev/null && "
+LONG_LINE_BUILDER = builder(
+    f"/pgdt parse --source /dump.sql --cache /dump.sql.pgdt --jobs {SWEEP_JOBS} {GATHER_STATISTICS}"
 )
 
 
@@ -1386,9 +1400,8 @@ def _script(command: str) -> str:
         # none**: `info` takes no `--jobs` because it starts no workers, so
         # there is no default for it to inherit.
         return (
-            f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt {j} {ns} >/dev/null && "
-            f"time {parsing.PEAK_RSS} /pgdt info --cache /tmp/x.pgdt "
-            ">/dev/null"
+            builder(f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt {j} {ns}")
+            + f"time {parsing.PEAK_RSS} /pgdt info --cache /tmp/x.pgdt >/dev/null"
         )
     if command in ("query-nomatch-cached-rss", "query-nomatch-rss"):
         # The pair that isolates the un-throttled splice, one flag apart. A
@@ -1492,9 +1505,8 @@ def _script(command: str) -> str:
             raise ValueError(f"unknown command shape {command!r}")
         expr = PRUNING_FILTERS[name][0]
         return (
-            f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt {j} "
-            f"{GATHER_STATISTICS} >/dev/null && "
-            f"{q} query --source /dump.sql --table public.perf --cache /tmp/x.pgdt "
+            builder(f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt {j} {GATHER_STATISTICS}")
+            + f"{q} query --source /dump.sql --table public.perf --cache /tmp/x.pgdt "
             f"--schema-mode typed --where '{expr}' --statistics {leg} {j} >/dev/null"
         )
     if command == DYNFILTER_STARTUP:
@@ -1504,9 +1516,8 @@ def _script(command: str) -> str:
         env = [f"{DFCLI_PARTITIONS}={SWEEP_JOBS}"]
         argv = ["--source", f"{DFCLI_CATALOG}=/dump.sql", "--format", "csv", "-q", "-c", STARTUP_SQL]
         return (
-            f"/pgdt parse --source /dump.sql --cache /dump.sql.pgdt {j} "
-            f"{GATHER_STATISTICS} >/dev/null && "
-            f"time {dfcli_shell(env, SQL_SHELL, argv)} "
+            builder(f"/pgdt parse --source /dump.sql --cache /dump.sql.pgdt {j} {GATHER_STATISTICS}")
+            + f"time {dfcli_shell(env, SQL_SHELL, argv)} "
             ">/tmp/result.csv && "
             "echo startup_answer=$(sed -n 2p /tmp/result.csv)"
         )
@@ -1522,9 +1533,8 @@ def _script(command: str) -> str:
             raise ValueError(f"unknown command shape {command!r}")
         env, argv = dfcli_invocation(figure, name, leg, "/dump.sql")
         return (
-            f"/pgdt parse --source /dump.sql --cache /dump.sql.pgdt {j} "
-            f"{GATHER_STATISTICS} >/dev/null && "
-            f"time {dfcli_shell(env, SQL_SHELL, argv)} "
+            builder(f"/pgdt parse --source /dump.sql --cache /dump.sql.pgdt {j} {GATHER_STATISTICS}")
+            + f"time {dfcli_shell(env, SQL_SHELL, argv)} "
             f">/tmp/result.csv && {DFCLI_ANSWER}"
         )
     if command.startswith("parse-chunk-"):

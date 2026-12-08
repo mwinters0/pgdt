@@ -407,10 +407,10 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
                 self.assertEqual(script.count("time "), 1)
                 self.assertTrue(script.startswith("time "))
                 # The same timed query as the warm leg's, word for word.
-                self.assertEqual(warm.partition(" && ")[2], script)
+                self.assertEqual(shapes.split_builder(warm)[1], script)
 
     def test_the_builder_is_the_warm_legs_but_for_where_it_writes(self):
-        warm = shapes._script(f"{shapes.PARALLEL_SCAN}-jobs-1").partition(" && ")[0]
+        warm = shapes.split_builder(shapes._script(f"{shapes.PARALLEL_SCAN}-jobs-1"))[0] + " >/dev/null"
         prebuilt = register.FIGURES_BY_ID[self.FIGURE].prebuilt
         self.assertEqual(prebuilt.reads, (self.PREFIX, shapes.PARALLEL_SCAN_UNSTATED))
         built = prebuilt.builder.format(cache=f"{timing.PREBUILT_MOUNT}/dump.sql.pgdt")

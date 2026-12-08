@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 import unittest.mock
@@ -222,6 +223,41 @@ class Backfill(unittest.TestCase):
     def test_a_check_that_never_completed_says_nothing(self):
         started = self.STRICT.splitlines()[0]
         self.assertEqual(parsing.parse_backfill(started), {})
+
+
+class TimedStderr(unittest.TestCase):
+    """A leg's readings are taken off what follows its builders' marker."""
+
+    SAID = "INFO scan started jobs=8 memory_bytes=100\n"
+
+    def _bash(self, script: str) -> str:
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True).stderr
+
+    def test_a_script_running_no_builder_is_read_whole(self):
+        self.assertEqual(parsing.timed_stderr("time /pgdt parse >/dev/null", self.SAID), self.SAID)
+
+    def test_what_a_builder_said_is_cut_and_what_followed_it_kept(self):
+        script = shapes.builder("sh -c 'echo built >&2'") + "echo timed >&2"
+        self.assertEqual(parsing.timed_stderr(script, self._bash(script)), "timed\n")
+
+    def test_the_last_marker_bounds_it(self):
+        script = (
+            shapes.builder("sh -c 'echo first >&2'")
+            + shapes.builder("sh -c 'echo second >&2'")
+            + "echo timed >&2"
+        )
+        self.assertEqual(parsing.timed_stderr(script, self._bash(script)), "timed\n")
+
+    def test_a_builder_that_failed_leaves_nothing_the_timed_run_said(self):
+        script = shapes.builder("sh -c 'echo failed >&2; exit 1'") + "echo timed >&2"
+        text = self._bash(script)
+        self.assertEqual(text, "failed\n")
+        self.assertEqual(parsing.timed_stderr(script, text), "")
+
+    def test_a_marker_inside_a_line_is_no_boundary(self):
+        script = shapes.builder("/pgdt parse") + "time /pgdt info"
+        text = f"{parsing.BUILDER_DONE}\nsaid {parsing.BUILDER_DONE}\n{self.SAID}"
+        self.assertEqual(parsing.timed_stderr(script, text), f"said {parsing.BUILDER_DONE}\n{self.SAID}")
 
 
 class OomKillOracle(unittest.TestCase):

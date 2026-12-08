@@ -394,8 +394,8 @@ class ReleaseProfile(unittest.TestCase):
         self.assertNotIn("pgdump.memory", script)
         self.assertEqual(shapes._dfcli_partitions(script), {str(shapes.SWEEP_JOBS)})
         self.assertIn(shapes.PARALLEL_SCAN_SQL, script)
-        builder, _, timed = script.partition(" && ")
-        self.assertEqual(f"{builder} && ", shapes.PROVIDER_BUILDER)
+        builder, timed = shapes.split_builder(script)
+        self.assertEqual(shapes.builder(builder), shapes.PROVIDER_BUILDER)
         self.assertTrue(timed.startswith("time "))
         self.assertIsNone(register.FIGURES_BY_ID["release-profile"].memory)
 

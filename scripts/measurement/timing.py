@@ -725,8 +725,11 @@ class Session:
         before, mono_start = contention.Counters.read(), time.monotonic()
         proc = subprocess.run(argv, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         mono_end, after = time.monotonic(), contention.Counters.read()
+        # The container's count, a builder's kill included: the oracle reads
+        # the whole cgroup. Every other reading is the timed run's alone.
         oom = parsing.parse_oom_kills(proc.stderr)
         self._last_oom = oom
+        timed = parsing.timed_stderr(script, proc.stderr)
         if proc.returncode != 0:
             # What killed it, said in those words: an exit status of 137 is a
             # `SIGKILL`, and only the oracle says whether the reaper sent it.
@@ -746,7 +749,7 @@ class Session:
                 self._last_killed = True
                 self._last_rss = None
                 self._last_instructions = None
-                self._last_stdout = parsing.parse_resolution(proc.stderr)
+                self._last_stdout = parsing.parse_resolution(timed)
                 # The instrument reports at exit and this process never got
                 # there, so its absence is the kill rather than an apparatus
                 # fault — the one legitimate absence `RunSpec.instrument`
@@ -761,7 +764,7 @@ class Session:
                 # column that picked them up would describe a run that stopped.
                 def _bound(read: Callable[[str], float]) -> float | None:
                     try:
-                        return read(proc.stderr)
+                        return read(timed)
                     except ValueError:
                         return None
 
@@ -775,8 +778,8 @@ class Session:
                         "maxrss_bound_kib": _bound(parsing.parse_maxrss_kib),
                         "seconds_to_kill": _bound(parsing.parse_bash_time),
                         # What a probed pass said before it was killed.
-                        "windows": parsing.parse_windows(proc.stderr) if probed else None,
-                        "probe_status": parsing.parse_probe_status(proc.stderr) if probed else None,
+                        "windows": parsing.parse_windows(timed) if probed else None,
+                        "probe_status": parsing.parse_probe_status(timed) if probed else None,
                         "oom_kill": oom,
                         "exit": proc.returncode,
                         **self._arm_record(cpus),
@@ -802,9 +805,9 @@ class Session:
                 f"{spec.label} exited {proc.returncode}{why}{twin}"
                 f"\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
             )
-        seconds = parsing.parse_bash_time(proc.stderr)
-        self._last_rss = parsing.parse_maxrss_kib(proc.stderr) if "rss" in spec.command else None
-        self._last_instructions = parsing.parse_instructions(proc.stderr) if counted else None
+        seconds = parsing.parse_bash_time(timed)
+        self._last_rss = parsing.parse_maxrss_kib(timed) if "rss" in spec.command else None
+        self._last_instructions = parsing.parse_instructions(timed) if counted else None
         # What the run said about itself on its own streams: the decode
         # example's counts on stdout, and, for a scan, the arrangement its
         # `scan started` line names and the readers its leader ran short of
@@ -813,17 +816,17 @@ class Session:
         # it arrives in a file of its own (`_read_instrument`).
         self._last_stdout = {
             **parsing.parse_reported(proc.stdout),
-            **parsing.parse_resolution(proc.stderr),
-            **parsing.parse_arrangement(proc.stderr),
-            **parsing.parse_first_pass(proc.stderr),
-            **parsing.parse_backfill(proc.stderr),
-            **parsing.parse_query_notes(proc.stderr),
-            **(parsing.parse_bench_report(proc.stderr) if spec.binary.startswith("xzseek:") else {}),
+            **parsing.parse_resolution(timed),
+            **parsing.parse_arrangement(timed),
+            **parsing.parse_first_pass(timed),
+            **parsing.parse_backfill(timed),
+            **parsing.parse_query_notes(timed),
+            **(parsing.parse_bench_report(timed) if spec.binary.startswith("xzseek:") else {}),
         }
         if report_path is not None:
             self._last_instrument = self._read_instrument(spec, report_path)
-        self._last_windows = parsing.parse_windows(proc.stderr)
-        self._last_status = parsing.parse_probe_status(proc.stderr)
+        self._last_windows = parsing.parse_windows(timed)
+        self._last_status = parsing.parse_probe_status(timed)
         telemetry = contention.counter_delta(before, after)
         telemetry.update(self.sampler.window(mono_start, mono_end))
         self.records.append(
@@ -849,7 +852,7 @@ class Session:
                 # different answer and stays one (`parse_oom_kills`).
                 "oom_kill": oom,
                 # The CPU the timed command spent, beside its wall clock.
-                "cpu_seconds": parsing.parse_bash_cpu(proc.stderr),
+                "cpu_seconds": parsing.parse_bash_cpu(timed),
                 **self._arm_record(cpus),
                 "wall_including_container": round(time.time() - started, 3),
                 "telemetry": telemetry,

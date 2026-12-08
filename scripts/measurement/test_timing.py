@@ -169,6 +169,33 @@ class TimeRunHandlesAKill(unittest.TestCase):
         self.assertEqual(session.records[0]["probe_status"], {"ceiling": 24})
         self.assertEqual(session.records[0]["windows"], [])
 
+    BUILT = "INFO scan started jobs=8 memory_bytes=100\n"
+
+    def _built(self):
+        """A leg whose script runs an untimed builder ahead of its timer."""
+        return runspec.RunSpec("pgdt", "control", f"{shapes.BACKFILL_FAMILY}1", "warm", "")
+
+    def test_a_leg_records_what_its_timed_run_said_and_nothing_its_builder_did(self):
+        mark = f"{parsing.BUILDER_DONE}\n"
+        own = "INFO scan started jobs=1 memory_bytes=200\n"
+        for timed, want in (("", {}), (own, {"resolved_jobs": "1", "resolved_budget": "200"})):
+            with self.subTest(timed=timed):
+                session, seconds = self._run(self._built(), self.BUILT + mark + timed + self.TIMED, 0)
+                self.assertAlmostEqual(seconds, 0.012)
+                self.assertEqual(
+                    {k: v for k, v in session.records[0]["reported"].items() if k.startswith("resolved_")},
+                    want,
+                )
+
+    def test_a_killed_leg_whose_builder_never_finished_records_nothing_it_said(self):
+        with unittest.mock.patch.object(timing, "kill_tolerant", lambda _c: True):
+            session, _ = self._run(self._built(), self.BUILT + self.EVENTS, 137)
+        record = session.records[0]
+        self.assertTrue(record["killed"])
+        self.assertEqual(record["oom_kill"], 1)
+        self.assertEqual(record["reported"], {})
+        self.assertIsNone(record["seconds_to_kill"])
+
     def test_a_session_counting_every_leg_counts_a_figure_that_declares_none(self):
         session = self._session()
         shipped = runspec.RunSpec("pgdt", "control", "parse", "warm", "")

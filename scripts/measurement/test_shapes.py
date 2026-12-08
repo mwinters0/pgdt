@@ -56,29 +56,40 @@ class Scripts(unittest.TestCase):
                 self.assertEqual(len(self.TIMER.findall(shapes._script(command))), 1)
 
     def unjoined_builder(self, script: str) -> bool | None:
-        """Whether `script` runs a builder its timed command does not follow by
-        `&&`; `None` where nothing ahead of the timer runs `pgdt`, `rm -f`
-        being no builder."""
+        """Whether `script` runs a builder `shapes.builder` did not write, or
+        one its timed command does not follow at once; `None` where nothing
+        ahead of the timer runs `pgdt`, `rm -f` being no builder."""
         timer = self.TIMER.search(script)
-        ahead = script[: timer.start()]
-        if "/pgdt " not in ahead:
+        if "/pgdt " not in script[: timer.start()]:
             return None
-        return "; " in ahead or not script[timer.start():].startswith("&& time ")
+        built, rest = shapes.split_builder(script)
+        return "; " in built or not rest.startswith("time ")
 
-    def test_every_builder_joins_its_timed_command_by_and(self):
+    def test_every_builder_is_marked_and_joins_its_timed_command_by_and(self):
         # A `;` would run the timed command after a builder that failed, timing
         # whatever it does over no cache -- a cold map and its save, published
-        # as a read over the cache.
+        # as a read over the cache; a builder with no marker after it would
+        # leave its status lines in what the leg's readings are taken from
+        # (`parsing.timed_stderr`).
         verdicts = {c: self.unjoined_builder(shapes._script(c)) for c in shapes.command_shapes()}
         self.assertEqual([c for c, unjoined in verdicts.items() if unjoined], [])
         self.assertIn(False, verdicts.values())
 
-    def test_a_builder_joined_by_a_semicolon_is_caught(self):
+    def test_an_unmarked_builder_or_one_joined_by_a_semicolon_is_caught(self):
         self.assertTrue(self.unjoined_builder(
             "/pgdt parse --source /dump.sql >/dev/null; time /pgdt info >/dev/null"
         ))
         self.assertTrue(self.unjoined_builder(
             "/pgdt parse >/dev/null; rm -f /x && time /pgdt info >/dev/null"
+        ))
+        self.assertTrue(self.unjoined_builder(
+            "/pgdt parse --source /dump.sql >/dev/null && time /pgdt info >/dev/null"
+        ))
+        self.assertTrue(self.unjoined_builder(
+            f"{shapes.builder('/pgdt parse')}rm -f /x; time /pgdt info >/dev/null"
+        ))
+        self.assertFalse(self.unjoined_builder(
+            f"{shapes.builder('/pgdt parse')}time /pgdt info >/dev/null"
         ))
         self.assertIsNone(self.unjoined_builder("rm -f /x; time /pgdt parse >/dev/null"))
 
@@ -433,7 +444,7 @@ class DataLevelQueries(unittest.TestCase):
             script = shapes._script(command)
             with self.subTest(command=command):
                 self.assertTrue(script.startswith(shapes.DATA_LEVEL_BUILDER), script)
-                builder, _, timed = script.partition(" && ")
+                builder, timed = shapes.split_builder(script)
                 self.assertNotIn("time ", builder)
                 self.assertIn(shapes.GATHER_STATISTICS, builder)
                 self.assertIn(f"--jobs {shapes.SWEEP_JOBS} ", builder)
@@ -709,7 +720,7 @@ class ParallelScanThroughputProvider(unittest.TestCase):
         for jobs in shapes.PARALLEL_JOBS:
             script = shapes._script(f"{self.FAMILY}{jobs}")
             with self.subTest(jobs=jobs):
-                builder, _, rest = script.partition(" && ")
+                builder, rest = shapes.split_builder(script)
                 builders.add(builder)
                 self.assertNotIn("time ", builder)
                 self.assertIn(shapes.GATHER_STATISTICS, builder)
@@ -727,7 +738,7 @@ class ParallelScanThroughputProvider(unittest.TestCase):
 
     def test_the_answer_is_read_back_outside_the_timer(self):
         script = shapes._script(f"{self.FAMILY}1")
-        timed, _, after = script.partition(">/tmp/result.csv && ")
+        timed, _, after = shapes.split_builder(script)[1].partition(">/tmp/result.csv && ")
         self.assertEqual(after, shapes.DFCLI_ANSWER)
         self.assertNotIn("echo", timed)
 

@@ -150,8 +150,8 @@ class CountPair(unittest.TestCase):
         # outside the counter, as the figure times it.
         self.assertEqual(count_pair.BACKFILL_ROW, f"{shapes.BACKFILL_FAMILY}1")
         self.assertIn(count_pair.BACKFILL_ROW, [f"{shapes.BACKFILL_FAMILY}{leg}" for leg in shapes.BACKFILL_LEGS])
-        builder, _, timed = parsing.counted_script(shapes._script(count_pair.BACKFILL_ROW)).partition(" && ")
-        self.assertEqual(builder, shapes.BACKFILL_BUILDER.removesuffix(" && "))
+        builder, timed = shapes.split_builder(parsing.counted_script(shapes._script(count_pair.BACKFILL_ROW)))
+        self.assertEqual(shapes.builder(builder), shapes.BACKFILL_BUILDER)
         self.assertNotIn(parsing.COUNT_INSTRUCTIONS, builder)
         self.assertIn(f"{parsing.COUNT_INSTRUCTIONS} /pgdt parse", timed)
         self.assertIn("--jobs 1 ", timed)

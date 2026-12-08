@@ -87,9 +87,7 @@ class CallgrindRecipe(unittest.TestCase):
                     self.assertEqual(before, "")
                     continue
                 self.assertEqual(builder[-2:], stated)
-                # The figure's back-fill builder runs quiet, which is its log's
-                # business, not the counted run's (`shapes.BACKFILL_BUILDER_ENV`).
-                built = before.removesuffix(" && ").removeprefix(f"{shapes.BACKFILL_BUILDER_ENV} ").split()
+                built = shapes.split_builder(before)[0].split()
                 self.assertEqual(built[0], "/pgdt")
                 self.assertEqual(builder[:-2], [w for w in built[1:] if w != ">/dev/null"])
         with self.assertRaises(ValueError):

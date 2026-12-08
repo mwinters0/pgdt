@@ -679,7 +679,9 @@ class Arms(unittest.TestCase):
         return session
 
     def _argv(self, session, spec):
-        proc = subprocess.CompletedProcess([], 0, stdout="startup_answer=1\n", stderr=self.TIMED + self.EVENTS)
+        # The startup leg's builder finished, so its marker leads what the run wrote.
+        stderr = f"{parsing.BUILDER_DONE}\n{self.TIMED}{self.EVENTS}"
+        proc = subprocess.CompletedProcess([], 0, stdout="startup_answer=1\n", stderr=stderr)
         with unittest.mock.patch.object(subprocess, "run", return_value=proc) as ran:
             session.time_run(spec)
         return ran.call_args[0][0]
@@ -797,7 +799,7 @@ class Arms(unittest.TestCase):
 
     def test_the_startup_leg_answers_before_its_table_does(self):
         script = shapes._script(shapes.DYNFILTER_STARTUP)
-        builder, _, timed = script.partition(" && ")
+        builder, timed = shapes.split_builder(script)
         self.assertTrue(builder.startswith("/pgdt parse --source /dump.sql "))
         self.assertIn(shapes.GATHER_STATISTICS, builder)
         self.assertTrue(timed.startswith(f"time {shapes.DFCLI_PARTITIONS}={shapes.SWEEP_JOBS} "))

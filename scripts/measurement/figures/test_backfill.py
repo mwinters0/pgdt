@@ -46,15 +46,11 @@ class BackfillReread(unittest.TestCase):
         for command in self.LEGS:
             with self.subTest(command=command):
                 script = shapes._script(command)
-                builder, _, timed = script.partition(" && ")
+                builder, timed = shapes.split_builder(script)
                 builders.add(builder)
                 self.assertNotIn("time ", builder)
                 self.assertNotIn(shapes.STRICT_FLAG, builder)
-                # The builder's status lines are kept out of the leg's log, so
-                # a `scan started` there is the timed run's; the timed run's
-                # own, its closing count among them, are kept in it.
-                self.assertTrue(builder.startswith(f"{shapes.BACKFILL_BUILDER_ENV} /pgdt parse "), builder)
-                self.assertNotIn("PGDT_LOG", timed)
+                self.assertTrue(builder.startswith("/pgdt parse "), builder)
                 self.assertIn(f"--jobs {shapes.SWEEP_JOBS} ", builder)
                 self.assertTrue(timed.startswith("time /pgdt parse "), timed)
                 self.assertEqual(timed.count("time "), 1)
@@ -69,9 +65,9 @@ class BackfillReread(unittest.TestCase):
 
     def test_the_legs_differ_by_the_timed_count_alone(self):
         stated, unstated = (shapes._script(c) for c in self.LEGS)
-        builder, _, timed = stated.partition(" && ")
+        builder, timed = shapes.split_builder(stated)
         self.assertIn(" --jobs 1 ", timed)
-        self.assertEqual(unstated, f"{builder} && {timed.replace(' --jobs 1 ', ' ')}")
+        self.assertEqual(unstated, f"{shapes.builder(builder)}{timed.replace(' --jobs 1 ', ' ')}")
         self.assertEqual(shapes.stated_threads(self.LEGS[0]), 1)
         self.assertIsNone(shapes.stated_threads(shapes.BACKFILL_UNSTATED))
 
