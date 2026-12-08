@@ -157,8 +157,8 @@ Keep in mind that paths can be confusing this way!  Best to keep everything in o
 `cd` there, or write a less-quick bash script.
 
 ## Status
-⚠️ **Functional, with extensive tests, but still early development.**  No stability guarantees for
-our API, CLI, or data until we reach v1.0.
+⚠️ **In production, with extensive tests, but no stability guarantees for our API, CLI, or data
+formats until we reach v1.0.**
 
 - Input
     - `pg_dump` formats
