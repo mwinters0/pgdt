@@ -35,9 +35,7 @@ reason every register here numbers its entries: an entry gets cited, and a
 citation that renumbers is a citation that lies. Two letters rather than one is
 `docs/process.md`'s advice under "Known deficiencies", and here it is not
 merely advice — `R<n>` is already spoken for in this tree by `pgdt-xz-seek`'s
-requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)),
-which an inbox cites by number
-([`roadmap-P18-zstd-inbox.md`](roadmap-P18-zstd-inbox.md)).
+requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)).
 
 **`RT1`–`RT30` are allocated**, and nothing at or below `RT30` is reused.
 

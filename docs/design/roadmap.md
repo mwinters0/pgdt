@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P18 — zstd and lz4 input | Sketched; not grilled | this file, below; [inbox](roadmap-P18-zstd-inbox.md) — carved out of the gzip work |
+| P18 — zstd and lz4 input | Current | [spec](roadmap-P18-zstd.md) — evidence first |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
 | P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
 | P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below; [inbox](roadmap-P42-directory-tar-inbox.md) |
@@ -752,39 +752,10 @@ item; see below.
 
 ## P18 — zstd and lz4 input
 
-**Inbox:** [`roadmap-P18-zstd-inbox.md`](roadmap-P18-zstd-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
-
-The codecs `pg_dump` gained with PG 16, in the single-frame shape and in the
-seekable one (`t2sz`'s zstd seekable format, a skippable frame carrying the
-frame index). Same argument as gzip's — a `--compress=zstd` plain dump is
-ordinary `pg_dump` output this build cannot read — and the same length
-problem in its own form: zstd's frame content size is *optional* and a
-streaming writer omits it, so the number is unavailable for exactly the files
-this phase exists to read, whose extent is `Open` until a first pass ends
-([`decisions.md`](decisions.md), "D6").
-
-**Carved out of the gzip work rather than shipped with it**, because nothing
-the gzip work does is on this phase's critical path: a different decoder dependency, a
-different seekable container, a different index payload, and a codec that
-arrives with a PG version rather than predating everything. What the two share
-is the extent contract, settled once, by the gzip work (D6), rather than being a
-reason to run them together.
-
-**lz4 rides here**, for the reason it never belonged with gzip: it is the third
-arm of the same PG 16 method selector, with the same shape of problem and no
-gzip-specific anything. Whether it is worth reading at all is this phase's to
-decide, and the honest answer may be no — it earns its place from a real dump
-somebody has, not from the flag existing.
-
-**Scheduled before the archive phases, P41 and P42**, because an archive
-entry compressed with zstd or lz4 is read with the decoders this phase lands.
-Run first, it lets P41 design per-entry decompression against every codec
-`pg_dump` writes, as P41 settles its model against all three containers,
-rather than refuse such entries or take this phase's decoders in; and P42's
-`.zst` and `.lz4` directory entries, being whole files, read through them as
-they stand. So this phase's grilling settles its codecs knowing an archive
-entry will drive them as well as a file. After gzip for no reason beyond gzip being the older and
-more likely input.
+**Specified in [`roadmap-P18-zstd.md`](roadmap-P18-zstd.md)**: zstd and lz4,
+`pg_dump`'s and every other writer's, read as gzip is — a first pass building
+the checkpoint index, a seekable-format file indexed from its own table. It is
+current.
 
 ## P41 — Archive formats: the shared model, and `--format=custom`
 
@@ -832,7 +803,7 @@ P42 adapts directory and tar to it. The shared model is most of the cost:
   stream for a source below it to present. Every codec `pg_dump` writes has a
   decoder by then — gzip's, and zstd's and lz4's from P18, which runs before
   this phase — so the layer is designed against all three rather than gzip
-  alone, and an lz4 entry is refused only if P18 decided lz4 is not read.
+  alone.
 
 **Custom first** because it is the commonest non-plain format and exercises
 every hard part of the model, which is then not designed around the easy case.

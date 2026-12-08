@@ -85,13 +85,26 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P18 progress
+
+zstd and lz4 read as gzip is
+([`../design/roadmap-P18-zstd.md`](../design/roadmap-P18-zstd.md)). Its first
+slice is evidence: the resume the rest stands on.
+
+- [ ] **18.1** The zstd resume, proven: `pgdt-zstd-seek` begun with the synthetic-dictionary resume alone, held to a whole-frame decode across every table mode and the repeat offsets
+- [ ] **18.2** The first-pass shell drawn out of `deflate/` into `source/compressed/first_pass/`, changing no behaviour
+- [ ] **18.3** lz4 end to end: `pgdt-lz4-seek`, its adapter and serial pass through the shell, `Lz4Index`, the legacy frame, checksums, recognition behind skippable frames, the `pg_dump` lz4 fixtures, and the parity, determinism and remote tests
+- [ ] **18.4** `pgdt-zstd-seek` completed: the walker beside libzstd, checkpoint placement, the window-derived spacing, the index, a unit decoded from its checkpoint, a dictionary-naming frame refused, and its oracle
+- [ ] **18.5** zstd in `pgdt`: the adapter, its first pass, `ZstdIndex` in the cache, the wide-unit warning, the window's charge and refusal, concatenated frames, the `pg_dump` zstd fixtures, and the parity, determinism and remote tests
+- [ ] **18.6** The seekable format: its table read at open, frames coalesced into units, each checked by its table's checksum
+- [ ] **18.7** The figures: the first pass's, a thread ahead priced against the reader's own at more than one device and the slower removed, and `zstd-resident`
+- [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
+
 ## Not started
 
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
-- **No phase is current**: P18 is next in the roadmap table's order, grilled
-  before it is specified.
 - **A dump is readable over HTTP**, plain, `.xz` and gzip, with nothing about
   the network's speed priced (`KD35`, `KD36`). What statistics may hold resident is bounded and their
   coverage is not (`KD33`, `KD34`), both owned by P23, whose sketch in
@@ -101,7 +114,7 @@ commits the same way, as the account their pairs must sum to.
   source recommends, a memory limit discovered and filled under the reserve
   and the margin, and a `parse` saying what it delivered rather than what it
   was asked for — is in [`../design/decisions.md`](../design/decisions.md).
-  Seventeen phases remain sketched — P18, P41, P49, P42, P32, P34, P37, P22,
+  Sixteen phases remain sketched — P41, P49, P42, P32, P34, P37, P22,
   P21, P23, P26, P44, P24, P45, P39, P40, P46, in the roadmap table's schedule
   order; a `P<k>` is an identifier, so the numbers say nothing about the order
   they run in. Each gets its own full grilling when it
