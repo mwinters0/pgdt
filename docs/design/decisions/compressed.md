@@ -247,6 +247,15 @@ later frame's outgrows; `ZSTD_sizeof_DCtx`, an answer only once a frame has size
 first pass. Code: `pgdt_io`'s zstd adapter, `decoder_bytes`, `sizing`. Evidence:
 `a_pass_is_spaced_and_charged_by_its_first_frames_window`.
 
+### D288 A zstd window is refused only past libzstd's largest; a charge the allowance cannot hold is the arrangement's
+`WINDOW_MAX`, libzstd's 64-bit largest, is checked from our own header parse before any decoder, as D236 checks an
+`.xz` dictionary, and every decoder lifts libzstd's `windowLogMax` to it. A window under it is charged (D287), and the
+arrangement's floor takes that charge as one reader's, as for every source (D211). Why: D236's ceiling admits every
+preset its writer has, so a refusal means hostile input, and `zstd --long=31` writes `WINDOW_MAX`'s window; guarding
+memory is the allowance's. Rejected: libzstd's default `windowLogMax`, refusing a real `--long=28` file and above; the
+first pass's charge, which a valid concatenation whose later frame is wider outgrows (D287); a zstd check against the
+allowance beside the floor's. Code: `pgdt_zstd_seek::WINDOW_MAX`, `engine/decoder.rs`'s `context`.
+
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source
 contradicts) is almost always a wrong path or a changed file, so every open refuses it (`CacheMode::refusal`), before

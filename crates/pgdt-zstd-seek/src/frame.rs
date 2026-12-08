@@ -29,7 +29,8 @@ pub const HEADER_MAX: usize = 18;
 /// The bytes a header's length is read from: magic and descriptor.
 pub(crate) const HEADER_FIXED: usize = 5;
 
-/// The largest window this crate decodes: libzstd's on a 64-bit target.
+/// The largest window this crate decodes: libzstd's on a 64-bit target, and
+/// the only window refused for its size (`docs/design/decisions.md`, "D288").
 pub const WINDOW_MAX: u64 = 1 << WINDOW_LOG_MAX;
 
 /// The smallest window a resume declares, what a descriptor's least

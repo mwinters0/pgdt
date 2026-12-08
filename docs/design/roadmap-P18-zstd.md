@@ -157,8 +157,11 @@ every sequence's offset decoded, for a saving nobody has measured.
 **A unit wider than twice D113's spacing warns as D19 does**, naming a
 rewrite into the seekable format; the block budget (D15) already decides
 whether such units decode whole or stream. **A decode is charged its declared
-window**, and a window beyond what the budget holds is refused before any
-decoder is built, as D236 refuses an `.xz` dictionary.
+window. A window past libzstd's largest is refused from its header before
+any decoder is built**, as D236 refuses an `.xz` dictionary: a ceiling
+admitting every window its writer has, `zstd --long=31`'s included. **A
+charge the run's allowance cannot hold is the arrangement's to refuse**, its
+floor taking one reader's charge as for every source (D211, D288).
 
 ## What checks a unit
 
