@@ -1,0 +1,35 @@
+[package]
+name = "pgdt-lz4-seek"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+# Random access into lz4 files: the addressing layer `pgdt-io`'s lz4 adapter
+# will read a `.lz4` source through, as `pgdt-gzip-seek` is the `.gz` one's. A
+# leaf — it depends on no workspace crate and names nothing of `pg_dump` — so
+# that the split into its own repo is a move rather than a rewrite
+# (`docs/design/decisions.md`, "D127").
+
+[dependencies]
+# Every unit's CRC-32, recorded by a first pass and compared by a unit decode:
+# the one `flate2` already links.
+crc32fast = "1.5.1"
+# The block decoder, the one arrow's IPC reader already links. No features:
+# the block API needs none, and naming one would move arrow's decoder too —
+# `safe-decode` would swap it for the slower safe one. Its default decoder
+# bounds-checks every copy, so a malformed block is an error
+# (`docs/design/runtime-invariants.md`, "RT32"). Pinned exactly, so a build is
+# the decoder that claim was read against.
+lz4_flex = { version = "=0.14.0", default-features = false }
+# The frame format's own checks — the header's, a block's and the content's —
+# are XXH32, through the crate `lz4_flex`'s frame reader already links.
+twox-hash = { version = "2.1.4", default-features = false, features = ["xxhash32"] }
+
+[dev-dependencies]
+# The oracle: `lz4_flex`'s frame writer, every descriptor a frame states, and
+# its whole-stream reader beside the plaintext.
+lz4_flex = { version = "=0.14.0", default-features = false, features = ["frame"] }
+
+[lints]
+workspace = true

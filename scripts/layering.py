@@ -92,8 +92,8 @@ EMBEDDERS = ("datafusion-pgdump", "datafusion-cli-pgdump", "pgdt")
 #: (D26), which no library does; `pgdt-gzip-seek` is a gzip file's positioned read
 #: beneath io, a leaf depending on no member, and `pgdt-xz-seek` an `.xz` file's,
 #: whose harness may take it and its fixtures, and whose CLI it alone, no `pgdt`
-#: crate depending on either; `pgdt-zstd-seek` is a zstd file's, a leaf no
-#: member links; and `peak-rss`,
+#: crate depending on either; `pgdt-zstd-seek` is a zstd file's and
+#: `pgdt-lz4-seek` an lz4 file's, leaves no member links; and `peak-rss`,
 #: `count-instructions` and `gzip-inflate` are the harness's. `pgdt-fixtures`
 #: is the tests' vocabulary, which no row lists, so only a dev-dependency
 #: reaches it; its edges, behind its
@@ -122,6 +122,7 @@ GRAPH: dict[str, tuple[str, ...]] = {
     "pgdt-gzip-seek": (),
     "pgdt-xz-seek": (),
     "pgdt-zstd-seek": (),
+    "pgdt-lz4-seek": (),
     "pgdt-xz-seek-fixtures": (),
     "pgdt-xz-seek-harness": ("pgdt-xz-seek", "pgdt-xz-seek-fixtures"),
     "pgdt-xz-seek-cli": ("pgdt-xz-seek",),
@@ -155,6 +156,7 @@ CORE_NAMES_NO_DEPENDENCY = (
     "pgdt_xz_seek",
     "pgdt_gzip_seek",
     "pgdt_zstd_seek",
+    "pgdt_lz4_seek",
     "bincode",
     "tokio",
     "object_store",
@@ -170,6 +172,7 @@ NO_IO = (
     "pgdt_xz_seek",
     "pgdt_gzip_seek",
     "pgdt_zstd_seek",
+    "pgdt_lz4_seek",
 )
 
 #: The macros an embedder never invokes or imports.

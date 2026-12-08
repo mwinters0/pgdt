@@ -189,7 +189,8 @@ built.
 dictionary's ID — at open where its header is the first read, else where the
 pass reaches it; nothing supplies one and nothing will. **lz4's legacy frame
 is read** (`lz4 -l`, magic `0x184C2102`): its 8 MiB blocks are independent,
-each start a checkpoint with no window.
+each a place a checkpoint goes with no window, where the spacing owes one
+(D284).
 
 ## What the cache holds
 

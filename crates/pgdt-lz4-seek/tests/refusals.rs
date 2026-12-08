@@ -1,0 +1,147 @@
+//! What a pass and a unit decode refuse: every check a writer left, a unit's
+//! CRC-32, a frame naming a dictionary, a file that is not lz4, and a unit
+//! that ends elsewhere than its index says.
+
+mod support;
+
+use std::num::NonZeroU64;
+
+use lz4_flex::frame::{BlockMode, BlockSize, FrameInfo};
+use pgdt_lz4_seek::{Checkpoint, Error, Index, Start};
+use support::{check_units, frame, header, noise, pass, pg_dump_info, text};
+
+/// Independent stored blocks of noise: a byte flipped in one changes its
+/// plaintext and nothing else.
+fn stored(checks: u8) -> (Vec<u8>, Vec<u8>) {
+    let plaintext = noise(300_000, 9);
+    let info = FrameInfo::new()
+        .block_size(BlockSize::Max64KB)
+        .block_mode(BlockMode::Independent)
+        .block_checksums(checks & 1 != 0)
+        .content_checksum(checks & 2 != 0);
+    let file = frame(&plaintext, info);
+    (plaintext, file)
+}
+
+/// Flip the stored byte 100 bytes into the block holding plaintext offset
+/// `plaintext`, in a frame of 64 KiB stored blocks behind a seven-byte
+/// header, `block_checksums` saying whether each block carries a checksum.
+fn flip(file: &mut [u8], plaintext: usize, block_checksums: bool) -> usize {
+    let block = plaintext / (64 << 10);
+    let at = 7 + block * (4 + (64 << 10) + if block_checksums { 4 } else { 0 }) + 4 + 100;
+    file[at] ^= 0x40;
+    at
+}
+
+/// A block's checksum and a frame's content checksum are compared as the
+/// pass reads them, naming where.
+#[test]
+fn a_check_the_writer_left_is_compared() {
+    let (_, mut file) = stored(1);
+    let at = flip(&mut file, 70_000, true);
+    match pass(&file, 50_000, file.len(), 1 << 20).unwrap_err() {
+        Error::BlockCheck { offset, .. } => assert_eq!(offset, (at - 100 - 4) as u64),
+        other => panic!("{other:?}"),
+    }
+
+    let (_, mut file) = stored(2);
+    flip(&mut file, 70_000, false);
+    match pass(&file, 50_000, file.len(), 1 << 20).unwrap_err() {
+        Error::ContentCheck { offset, .. } => assert_eq!(offset, file.len() as u64 - 4),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A frame stating a size it does not hold is refused at its end mark.
+#[test]
+fn a_frame_holding_other_than_its_stated_size_is_refused() {
+    let plaintext = text(100_000, 10);
+    let file = frame(&plaintext, pg_dump_info());
+    let mut lying = header(0b0100_1000, 0x40, Some(plaintext.len() as u64 + 1), None);
+    lying.extend(&file[7..]);
+    assert_eq!(
+        pass(&lying, 50_000, lying.len(), 1 << 20).unwrap_err(),
+        Error::ContentSize {
+            offset: lying.len() as u64 - 4,
+            stated: plaintext.len() as u64 + 1,
+            decoded: plaintext.len() as u64,
+        }
+    );
+}
+
+/// A unit decode compares the CRC-32 its pass recorded, so a byte changed
+/// since the pass is refused though the file carries no check of its own.
+#[test]
+fn a_unit_changed_since_its_pass_fails_its_crc() {
+    let (_, file) = stored(0);
+    let whole = pass(&file, 50_000, file.len(), 1 << 20).unwrap();
+    check_units(&file, &whole, 7_000);
+    let mut changed = file.clone();
+    flip(&mut changed, 140_000, false);
+    let unit = whole.index.unit_at(140_000).unwrap();
+    let task = whole.index.unit(unit).unwrap();
+    let range = task.compressed_range();
+    let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
+    match task.decode(
+        &whole.windows[unit],
+        &changed[range.start as usize..range.end as usize],
+        &mut out,
+    ) {
+        Err(Error::UnitCheck { plaintext, .. }) => {
+            assert_eq!(plaintext, task.plaintext_range().start)
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A frame naming a dictionary is refused where the pass reaches it, with
+/// the dictionary's ID.
+#[test]
+fn a_frame_naming_a_dictionary_is_refused() {
+    let mut file = frame(&text(20_000, 11), pg_dump_info());
+    let at = file.len() as u64;
+    file.extend(header(0b0110_0001, 0x40, None, Some(0x0BAD_D1C7)));
+    file.extend(0u32.to_le_bytes());
+    assert_eq!(
+        pass(&file, 50_000, file.len(), 1 << 20).unwrap_err(),
+        Error::Dictionary { offset: at, id: 0x0BAD_D1C7 }
+    );
+}
+
+/// A file that is not lz4 is refused at its first byte, and one carrying
+/// something after its last frame where that begins.
+#[test]
+fn what_is_not_a_frame_is_refused() {
+    let plain = b"--\n-- PostgreSQL database dump\n--\n".to_vec();
+    assert_eq!(pass(&plain, 50_000, 100, 100).unwrap_err(), Error::NotLz4 { offset: 0 });
+    let mut trailing = frame(&text(1000, 12), pg_dump_info());
+    let at = trailing.len() as u64;
+    trailing.extend(&plain);
+    assert_eq!(pass(&trailing, 50_000, 100, 100).unwrap_err(), Error::NotLz4 { offset: at });
+}
+
+/// A unit ending elsewhere than its index says is refused, and a unit fed
+/// short of its end is truncated.
+#[test]
+fn a_unit_disagreeing_with_its_index_is_refused() {
+    let (_, file) = stored(0);
+    let whole = pass(&file, 50_000, file.len(), 1 << 20).unwrap();
+    let mut moved: Vec<Checkpoint> = whole.index.checkpoints().to_vec();
+    assert!(matches!(moved[2].start, Start::Block { window: 0, .. }));
+    moved[2].plaintext += 1;
+    let index =
+        Index::from_parts(NonZeroU64::new(50_000).unwrap(), moved, whole.index.end()).unwrap();
+    let task = index.unit(1).unwrap();
+    let range = task.compressed_range();
+    let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
+    let compressed = &file[range.start as usize..range.end as usize];
+    match task.decode(&[], compressed, &mut out) {
+        Err(Error::IndexMismatch { .. }) => {}
+        other => panic!("{other:?}"),
+    }
+    let task = whole.index.unit(1).unwrap();
+    let range = task.compressed_range();
+    let short = &file[range.start as usize..range.end as usize - 1];
+    let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
+    assert_eq!(task.decode(&[], short, &mut out), Err(Error::Truncated { offset: range.end - 1 }));
+}

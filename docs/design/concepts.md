@@ -80,6 +80,11 @@ the compressed file pulled or fetched, the remote object
   restated where it repeats an RLE table, the frame header a resume opens
   with, and the resume itself — a leaf naming no `pg_dump`, as the other two
   are, licensed apart (D127, D283).
+- **pgdt-lz4-seek** — `frame.rs`, `engine.rs`, `index.rs`, `forward.rs`,
+  `unit.rs`, `error.rs`: an lz4 file's positioned read — the framing and
+  what a header states, the decode under every read stopping where one could
+  begin, the checkpoint index, the first pass placing it, a unit decoded from
+  its checkpoint — a leaf naming no `pg_dump`, licensed apart (D127, D284).
 
 ## Memory and parallelism
 

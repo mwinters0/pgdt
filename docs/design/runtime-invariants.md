@@ -16,7 +16,7 @@ with its own entries: a **kernel major**, a **container-runtime upgrade**, a **R
 toolchain bump** (`RT7`, `RT11`, `RT12` and `RT24`'s `temp_dir`, whose behaviour is `std`'s), a **glibc
 release** — the host's or the figures' image's (`RT10` only) — a **bash
 release** (`RT20`), an **arrow or DataFusion upgrade** (`RT21`, `RT22`, `RT25`), a
-**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
+**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`), an **`lz4_flex` upgrade** (`RT32`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
 **`object_store` upgrade** (`RT13`–`RT18`, whose behaviour is that crate's and
 whose re-verification is a test run against the oracle rather than a container;
 `crates/pgdt/tests/http_conformance.rs` reads the same claims against a real origin
@@ -37,7 +37,7 @@ citation that renumbers is a citation that lies. Two letters rather than one is
 merely advice — `R<n>` is already spoken for in this tree by `pgdt-xz-seek`'s
 requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)).
 
-**`RT1`–`RT31` are allocated**, and nothing at or below `RT31` is reused.
+**`RT1`–`RT32` are allocated**, and nothing at or below `RT32` is reused.
 
 **The `Re-verify` field is a container invocation, not a citation.** Reading the
 kernel source proves what the kernel *does*; what a decision here rests on is
@@ -1597,3 +1597,42 @@ cargo nextest run -p pgdt-zstd-seek
 
 The suite passes only while every boundary resumes and the one-symbol table
 still misreads; the second failing means the restatement may be dropped.
+
+## RT32 — `lz4_flex`'s block decoder refuses a malformed block within the slices it is given, and reads a match reaching before its output from the dictionary
+
+**Claim.** `lz4_flex::block::decompress_into_with_dict(input, output, ext_dict)`,
+built without `safe-decode`, reads only `input` and `ext_dict` and writes only
+`output`, answering an error for a block whose literal or match runs past
+either end or whose match offset reaches before `ext_dict`; it answers how
+many bytes it wrote, and a match reaching before `output`'s start is copied
+from the end of `ext_dict`.
+
+**Proof.** Upstream source, `lz4_flex` 0.14.0: `src/block/decompress.rs`,
+`decompress_internal`, whose bounds checks on every literal, match and integer
+read are each marked "could be skipped with unchecked-decode", no feature
+skipping them since 0.11, whose migration note in the crate's README retires
+`checked-decode`, and
+`decompress_into_with_dict`, which passes `ext_dict` as the history behind
+`output`. Observed by `crates/pgdt-lz4-seek/tests/index.rs`:
+`a_linked_block_needs_its_window` decodes every unit of a linked frame from
+its window and fails one handed zeros instead.
+
+**Scope limit.** The block API alone; `lz4_flex`'s frame reader is not
+claimed, and nothing here builds with `safe-decode`, which arrow's IPC reader
+in the same binary would then take too.
+
+**Verified against:** `lz4_flex` 0.14.0.
+
+**Relied on by:** [`decisions.md`](decisions.md), "D284" — every lz4 block
+`pgdt-lz4-seek` decodes (`crates/pgdt-lz4-seek/src/engine.rs`), a malformed
+file being an error and never a read out of bounds.
+
+**Re-verify:**
+
+```sh
+cargo nextest run -p pgdt-lz4-seek
+rg -n 'could be skipped with unchecked-decode' "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "lz4_flex") | .manifest_path' | xargs dirname)/src/block/decompress.rs"
+```
+
+The second must still find the checks, and no feature named in its
+`Cargo.toml` may remove them.

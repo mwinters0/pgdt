@@ -1,0 +1,190 @@
+//! The forward pass, the units its index makes and a pass resumed from it,
+//! each held to the plaintext and to `lz4_flex`'s whole-stream read, over
+//! every descriptor a header states and every framing a file takes.
+
+mod support;
+
+use lz4_flex::frame::{BlockMode, BlockSize, FrameInfo};
+use pgdt_lz4_seek::{Error, LEGACY_BLOCK, Magic, Start};
+use support::{
+    check_resumes, check_units, frame, legacy, noise, pass, pg_dump_info, reference, skippable,
+    text,
+};
+
+/// Every descriptor a header can state: each block size, linked and
+/// independent blocks, with and without block checksums, a content checksum
+/// and a stated size. A pass is the plaintext and places checkpoints, every
+/// unit decodes alone, and a pass resumed at any checkpoint builds the index
+/// the whole pass built.
+#[test]
+fn every_descriptor_is_indexed_and_every_unit_decodes_alone() {
+    let plaintext = text(700_000, 1);
+    let sizes = [BlockSize::Max64KB, BlockSize::Max256KB, BlockSize::Max1MB, BlockSize::Max4MB];
+    for (case, size) in sizes.into_iter().enumerate() {
+        for mode in [BlockMode::Linked, BlockMode::Independent] {
+            for flags in 0..8u8 {
+                let info = FrameInfo::new()
+                    .block_size(size)
+                    .block_mode(mode)
+                    .block_checksums(flags & 1 != 0)
+                    .content_checksum(flags & 2 != 0)
+                    .content_size((flags & 4 != 0).then_some(plaintext.len() as u64));
+                let file = frame(&plaintext, info);
+                assert!(reference(&file) == plaintext);
+                let whole = pass(&file, 50_000, file.len(), 1 << 20).unwrap();
+                assert!(whole.plaintext == plaintext, "{case} {mode:?} {flags}");
+                let placed = whole.index.checkpoints().len();
+                let blocks = plaintext.len().div_ceil(64 << 10 << (2 * case));
+                assert_eq!(placed, blocks.min(plaintext.len().div_ceil(50_000)), "{case} {mode:?}");
+                check_units(&file, &whole, 9_000);
+                check_resumes(&file, &whole);
+            }
+        }
+    }
+}
+
+/// The index is the file's and the spacing's alone: the same however the
+/// pass's input and output are cut, down to a byte at a time.
+#[test]
+fn a_pass_builds_one_index_however_it_is_fed() {
+    let plaintext = text(300_000, 2);
+    let info = pg_dump_info().block_checksums(true).content_checksum(true);
+    let file = frame(&plaintext, info);
+    let whole = pass(&file, 40_000, file.len(), 1 << 20).unwrap();
+    assert_eq!(whole.plaintext, plaintext);
+    for (input, output) in [(1, 1), (3, 7), (7, 13), (65_539, 4096), (4, 1 << 20)] {
+        let cut = pass(&file, 40_000, input, output).unwrap();
+        assert_eq!(cut.index, whole.index, "fed {input}, room {output}");
+        assert_eq!(cut.windows, whole.windows);
+        assert!(cut.plaintext == plaintext);
+    }
+    check_units(&file, &whole, 1);
+}
+
+/// A linked block's checkpoint carries its frame's last 64 KiB, and the
+/// window is what its decode reads: the same unit handed a window of zeros
+/// fails its CRC-32 or its decode.
+#[test]
+fn a_linked_block_needs_its_window() {
+    let plaintext = text(600_000, 3);
+    let file = frame(&plaintext, pg_dump_info());
+    let whole = pass(&file, 100_000, file.len(), 1 << 20).unwrap();
+    let mut misread = 0;
+    for unit in 1..whole.index.unit_count() {
+        let task = whole.index.unit(unit).unwrap();
+        assert!(matches!(task.checkpoint().start, Start::Block { window: 65_536, .. }));
+        let start = task.checkpoint().plaintext as usize;
+        assert_eq!(whole.windows[unit], plaintext[start - 65_536..start]);
+        let range = task.compressed_range();
+        let mut out =
+            vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
+        let zeros = vec![0u8; 65_536];
+        if task.decode(&zeros, &file[range.start as usize..range.end as usize], &mut out).is_err() {
+            misread += 1;
+        }
+    }
+    assert!(misread > 0, "no unit reached into its window");
+}
+
+/// Frames of every kind in one file: skippable frames before, between and
+/// after, a legacy frame ended by the next frame's magic and one ended by a
+/// skippable frame's, an empty frame, independent and linked blocks. Frames
+/// shorter than the spacing coalesce into units, a frame's start being a
+/// checkpoint only where the spacing owes one, before the skippable frames
+/// ahead of it.
+#[test]
+fn concatenated_frames_of_every_kind_are_one_index() {
+    let parts = [text(9_000_000, 4), text(150_000, 5), noise(80_000, 6), text(200_000, 7)];
+    let mut file = skippable(0, 10);
+    file.extend(legacy(&parts[0]));
+    file.extend(frame(&parts[1], pg_dump_info().content_checksum(true)));
+    file.extend(skippable(15, 0));
+    file.extend(legacy(&parts[2]));
+    file.extend(skippable(3, 33));
+    file.extend(frame(&[], pg_dump_info()));
+    let independent = FrameInfo::new().block_mode(BlockMode::Independent).block_checksums(true);
+    file.extend(frame(&parts[3], independent));
+    file.extend(skippable(7, 5));
+    let plaintext = parts.concat();
+    let whole = pass(&file, 60_000, file.len(), 1 << 20).unwrap();
+    assert!(whole.plaintext == plaintext);
+    let checkpoints = whole.index.checkpoints();
+    let second_block = checkpoints.iter().find(|c| c.plaintext == u64::from(LEGACY_BLOCK)).unwrap();
+    assert!(
+        matches!(second_block.start, Start::Block { descriptor, window: 0, .. } if descriptor.legacy),
+        "a legacy block is a checkpoint with no window"
+    );
+    let before_skippable = checkpoints[1..].iter().filter(|c| c.start == Start::Frame).any(|c| {
+        let magic: [u8; 4] = file[c.offset as usize..][..4].try_into().unwrap();
+        Magic::of(magic) == Some(Magic::Skippable)
+    });
+    assert!(before_skippable, "a frame's checkpoint is where the skippable frames before it begin");
+    assert_eq!(whole.index.end().unwrap().compressed, file.len() as u64);
+    check_units(&file, &whole, 50_000);
+    check_resumes(&file, &whole);
+
+    let mut small = Vec::new();
+    let mut plaintext = Vec::new();
+    for i in 0..40 {
+        let part = text(10_000 + i * 100, 100 + i as u64);
+        if i % 5 == 0 {
+            small.extend(skippable(1, i));
+        }
+        small.extend(frame(&part, pg_dump_info()));
+        plaintext.extend(part);
+    }
+    let coalesced = pass(&small, 64 << 10, small.len(), 1 << 20).unwrap();
+    assert!(coalesced.plaintext == plaintext);
+    let checkpoints = coalesced.index.checkpoints();
+    assert!(checkpoints.iter().all(|c| c.start == Start::Frame));
+    assert!(checkpoints.len() < 10, "frames coalesce into units of the spacing");
+    check_units(&small, &coalesced, 4096);
+    check_resumes(&small, &coalesced);
+}
+
+/// A legacy frame ending at the file's end closes the file, as a frame's end
+/// mark does; any other frame ending there is a truncation.
+#[test]
+fn only_a_legacy_frame_ends_with_the_file() {
+    let plaintext = text(100_000, 8);
+    let file = legacy(&plaintext);
+    let whole = pass(&file, 10_000, file.len(), 1 << 20).unwrap();
+    assert!(whole.plaintext == plaintext);
+    check_units(&file, &whole, 1000);
+
+    let file = frame(&plaintext, pg_dump_info());
+    let cut = &file[..file.len() - 4];
+    assert_eq!(
+        pass(cut, 10_000, cut.len(), 1 << 20).unwrap_err(),
+        Error::Truncated { offset: cut.len() as u64 }
+    );
+    assert_eq!(pass(&[], 10_000, 1, 1).unwrap_err(), Error::Truncated { offset: 0 });
+    let only_skippable = skippable(0, 4);
+    assert_eq!(
+        pass(&only_skippable, 10_000, 100, 100).unwrap_err(),
+        Error::Truncated { offset: 12 }
+    );
+}
+
+/// Every framing fed a byte at a time, so each piece — a magic read again
+/// after a legacy frame, a skippable frame's length, a header, a block and
+/// its checksum, an end mark and a content checksum — is gathered across
+/// calls: the index of the whole file fed at once.
+#[test]
+fn every_framing_fed_a_byte_at_a_time_builds_one_index() {
+    let mut file = skippable(2, 3);
+    file.extend(legacy(&text(30_000, 13)));
+    file.extend(skippable(4, 1));
+    file.extend(legacy(&text(20_000, 14)));
+    let checked = pg_dump_info().block_checksums(true).content_checksum(true);
+    file.extend(frame(&text(90_000, 15), checked.content_size(Some(90_000))));
+    file.extend(legacy(&text(10_000, 16)));
+    let whole = pass(&file, 20_000, file.len(), 1 << 20).unwrap();
+    for (input, output) in [(1, 1), (2, 5), (5, 2)] {
+        let cut = pass(&file, 20_000, input, output).unwrap();
+        assert_eq!(cut.index, whole.index, "fed {input}, room {output}");
+        assert!(cut.plaintext == whole.plaintext);
+    }
+    check_units(&file, &whole, 1);
+    check_resumes(&file, &whole);
+}

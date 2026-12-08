@@ -8,9 +8,9 @@ members = ["crates/*"]
 # Every member is `Apache-2.0`, the licence DataFusion and Arrow carry and
 # `datafusion-cli-pgdump`'s copy of `datafusion-cli`'s `main.rs` inherits, its
 # text at the root's `LICENSE`. The exception is a leaf meant to be extractable,
-# `pgdt-gzip-seek`, `pgdt-zstd-seek`, and `pgdt-xz-seek` with its three sibling
-# packages, each licensed `MIT OR Apache-2.0` by its own manifest, as the
-# general-purpose crate it may become. Every member is
+# `pgdt-gzip-seek`, `pgdt-zstd-seek`, `pgdt-lz4-seek`, and `pgdt-xz-seek` with
+# its three sibling packages, each licensed `MIT OR Apache-2.0` by its own
+# manifest, as the general-purpose crate it may become. Every member is
 # unpublishable: a release is `pgdt`'s archives, never a crate
 # (`docs/design/decisions.md`, "D104").
 [workspace.package]

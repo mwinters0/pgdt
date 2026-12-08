@@ -1,0 +1,210 @@
+//! The forward pass: a whole lz4 file decoded in order, its index built as a
+//! by-product.
+//!
+//! # Where a checkpoint goes is a function of the file alone
+//!
+//! A checkpoint is placed at the file's start and at **the first place a
+//! decode can begin at or after each multiple of the spacing** in plaintext:
+//! a data block's header, or a frame's start — where the skippable frames
+//! before it begin, so a unit never ends holding one — so the same file and
+//! spacing give the same index however the caller cuts its buffers, and
+//! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
+//! "D284"). Frames shorter than the spacing coalesce into one unit, as BGZF
+//! members do. An end mark is no place a decode begins, a unit opening there
+//! holding nothing.
+//!
+//! # What a step hands out
+//!
+//! The plaintext, into the caller's buffer, and each checkpoint as it is
+//! placed, with its window readable from [`Forward::window`] until the next
+//! step. A step that places a checkpoint returns at it. Every check the
+//! writer left is compared as it is read, and each unit's CRC-32 recorded as
+//! it closes.
+
+use std::num::NonZeroU64;
+
+use crate::engine::{Engine, Event};
+use crate::error::{Error, Result};
+use crate::index::{Checkpoint, End, Index, Size, Start};
+use crate::unit::Progress;
+
+/// What a step of the forward pass did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ForwardStep {
+    /// Compressed bytes taken, and plaintext bytes written.
+    pub progress: Progress,
+    /// The checkpoint this step placed, its window at [`Forward::window`].
+    pub checkpoint: Option<Checkpoint>,
+}
+
+/// A forward pass over one lz4 file.
+pub struct Forward {
+    engine: Engine,
+    spacing: NonZeroU64,
+    /// The next multiple of the spacing a checkpoint is owed at.
+    next_mark: u64,
+    checkpoints: Vec<Checkpoint>,
+    window: Vec<u8>,
+    /// Whether the pass has read inside a frame, which a file must hold one
+    /// of.
+    framed: bool,
+}
+
+impl Forward {
+    /// A pass from the file's first byte, placing a checkpoint at the first
+    /// place a decode can begin at or after each multiple of `spacing`.
+    pub fn new(spacing: NonZeroU64) -> Forward {
+        Forward {
+            engine: Engine::between(0, 0),
+            spacing,
+            next_mark: spacing.get(),
+            checkpoints: vec![Checkpoint::frame(0, 0)],
+            window: Vec::new(),
+            framed: false,
+        }
+    }
+
+    /// A pass resumed at the last checkpoint of an incomplete `index`, whose
+    /// window is `window`; it extends that index, and builds the one an
+    /// uninterrupted pass builds.
+    ///
+    /// A pass resumed inside a frame cannot compare that frame's content
+    /// checksum, which covers plaintext an earlier pass decoded; each unit's
+    /// CRC-32 is recorded as before.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidIndex`] for a complete index; [`Error::WindowLength`]
+    /// for a window of another length.
+    pub fn resume(index: &Index, window: &[u8]) -> Result<Forward> {
+        if index.is_complete() {
+            return Err(Error::InvalidIndex { reason: "a complete index has nothing to resume" });
+        }
+        let checkpoints = index.checkpoints().to_vec();
+        let last = *checkpoints.last().expect("an index holds a checkpoint");
+        if window.len() != last.window_len() {
+            return Err(Error::WindowLength { expected: last.window_len(), given: window.len() });
+        }
+        let engine = match last.start {
+            Start::Frame => Engine::between(last.offset, last.plaintext),
+            Start::Block { descriptor, frame_plaintext, .. } => {
+                Engine::in_frame(last.offset, last.plaintext, descriptor, frame_plaintext, window)
+            }
+        };
+        Ok(Forward {
+            engine,
+            spacing: index.spacing(),
+            next_mark: mark_after(last.plaintext, index.spacing()),
+            checkpoints,
+            window: Vec::new(),
+            framed: matches!(last.start, Start::Block { .. }),
+        })
+    }
+
+    /// The plaintext offset of the next byte produced.
+    pub fn position(&self) -> u64 {
+        self.engine.plaintext()
+    }
+
+    /// The compressed offset of the next byte the pass takes.
+    pub fn compressed_position(&self) -> u64 {
+        self.engine.offset()
+    }
+
+    /// The plaintext's length so far: open until [`Forward::finish`].
+    pub fn size(&self) -> Size {
+        Size::Open { at_least: self.engine.plaintext() }
+    }
+
+    /// The window of the last checkpoint a step placed: empty between frames
+    /// and in a frame whose blocks are not linked.
+    pub fn window(&self) -> &[u8] {
+        &self.window
+    }
+
+    /// The index as far as the pass has got: its last checkpoint's unit open,
+    /// so that [`Forward::resume`] over it begins there.
+    pub fn index(&self) -> Index {
+        Index::built(self.spacing, self.checkpoints.clone(), None)
+    }
+
+    /// Take compressed bytes from `input`, which begins at
+    /// [`Forward::compressed_position`], and produce plaintext into `out`. A
+    /// step that makes no progress with room in `out` needs more input: the
+    /// caller supplies it or, having none, calls [`Forward::finish`].
+    ///
+    /// # Errors
+    ///
+    /// The framing's and the block decoder's refusals, a frame naming a
+    /// dictionary, and a check the writer left that does not match.
+    pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<ForwardStep> {
+        let mut progress = Progress::default();
+        loop {
+            let stepped =
+                self.engine.step(&input[progress.consumed..], &mut out[progress.produced..])?;
+            progress.consumed += stepped.consumed;
+            progress.produced += stepped.produced;
+            let checkpoint = match stepped.event {
+                Some(event) => self.place(event),
+                None => None,
+            };
+            if checkpoint.is_some() || !stepped.moved || progress.produced == out.len() {
+                return Ok(ForwardStep { progress, checkpoint });
+            }
+        }
+    }
+
+    /// Place a checkpoint at `event` where the spacing owes one.
+    fn place(&mut self, event: Event) -> Option<Checkpoint> {
+        let plaintext = self.engine.plaintext();
+        self.framed = true;
+        if plaintext < self.next_mark {
+            return None;
+        }
+        let checkpoint = match event {
+            Event::Frame { since } => {
+                self.window.clear();
+                Checkpoint::frame(plaintext, since)
+            }
+            Event::Block { at } => {
+                let (descriptor, frame_plaintext) = self.engine.frame().expect("in a frame");
+                self.window.clear();
+                self.window.extend_from_slice(self.engine.window());
+                let window = u32::try_from(self.window.len()).expect("at most 64 KiB");
+                let start = Start::Block { descriptor, frame_plaintext, window };
+                Checkpoint { plaintext, offset: at, start, crc: None }
+            }
+        };
+        self.close();
+        self.checkpoints.push(checkpoint);
+        self.next_mark = mark_after(plaintext, self.spacing);
+        Some(checkpoint)
+    }
+
+    /// Record the open unit's CRC-32 on the checkpoint beginning it.
+    fn close(&mut self) {
+        let crc = self.engine.cut();
+        self.checkpoints.last_mut().expect("a checkpoint").crc = Some(crc);
+    }
+
+    /// The input has ended: the complete index, its end where the last frame
+    /// did.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Truncated`] where the input ended inside a frame, or held
+    /// none.
+    pub fn finish(mut self) -> Result<Index> {
+        if !self.framed || !self.engine.may_end() {
+            return Err(Error::Truncated { offset: self.engine.offset() });
+        }
+        self.close();
+        let end = End { plaintext: self.engine.plaintext(), compressed: self.engine.offset() };
+        Ok(Index::built(self.spacing, self.checkpoints, Some(end)))
+    }
+}
+
+/// The first multiple of `spacing` past `plaintext`.
+fn mark_after(plaintext: u64, spacing: NonZeroU64) -> u64 {
+    (plaintext / spacing.get() + 1) * spacing.get()
+}

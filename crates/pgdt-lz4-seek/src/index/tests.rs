@@ -1,0 +1,107 @@
+use std::num::NonZeroU64;
+
+use super::{Checkpoint, End, Index, Start};
+use crate::error::Error;
+use crate::frame::Descriptor;
+
+const SPACING: NonZeroU64 = NonZeroU64::new(1000).unwrap();
+
+fn linked() -> Descriptor {
+    Descriptor {
+        legacy: false,
+        linked: true,
+        block_checksums: false,
+        content_checksum: false,
+        block_max: 64 << 10,
+        content_size: None,
+    }
+}
+
+fn block(plaintext: u64, offset: u64, descriptor: Descriptor, window: u32) -> Checkpoint {
+    let start = Start::Block { descriptor, frame_plaintext: 0, window };
+    Checkpoint { plaintext, offset, start, crc: Some(1) }
+}
+
+fn first() -> Checkpoint {
+    Checkpoint { crc: Some(0), ..Checkpoint::frame(0, 0) }
+}
+
+fn refusal(checkpoints: Vec<Checkpoint>, end: Option<End>) -> &'static str {
+    match Index::from_parts(SPACING, checkpoints, end) {
+        Err(Error::InvalidIndex { reason }) => reason,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// What an index this crate builds holds, a persisted one is held to.
+#[test]
+fn an_index_breaking_an_invariant_is_refused() {
+    let end = Some(End { plaintext: 5000, compressed: 900 });
+    assert_eq!(refusal(vec![], None), "no checkpoint");
+    assert_eq!(
+        refusal(vec![Checkpoint::frame(0, 4)], None),
+        "the first checkpoint is not between frames at the file's start"
+    );
+    assert_eq!(
+        refusal(
+            vec![first(), block(1500, 300, linked(), 1500), block(1400, 400, linked(), 1400)],
+            None
+        ),
+        "checkpoints are not in file order"
+    );
+    let unnamed = Descriptor { block_max: 1000, ..linked() };
+    assert_eq!(
+        refusal(vec![first(), block(1500, 300, unnamed, 1500)], None),
+        "a descriptor no frame header states"
+    );
+    let odd_legacy = Descriptor { linked: true, ..Descriptor::LEGACY };
+    assert_eq!(
+        refusal(vec![first(), block(1500, 300, odd_legacy, 1500)], None),
+        "a descriptor no frame header states"
+    );
+    assert_eq!(
+        refusal(vec![first(), block(1500, 300, linked(), 1499)], None),
+        "a window that is not its frame's last 64 KiB"
+    );
+    let independent = Descriptor { linked: false, ..linked() };
+    assert_eq!(
+        refusal(vec![first(), block(1500, 300, independent, 1500)], None),
+        "a window that is not its frame's last 64 KiB"
+    );
+    let mut late = block(1500, 300, linked(), 0);
+    late.start = Start::Block { descriptor: linked(), frame_plaintext: 1600, window: 0 };
+    assert_eq!(refusal(vec![first(), late], None), "a frame beginning after its checkpoint");
+    assert_eq!(
+        refusal(vec![first(), Checkpoint::frame(1500, 300)], end),
+        "a unit carries no CRC-32"
+    );
+    assert_eq!(
+        refusal(
+            vec![first(), block(1500, 300, linked(), 1500)],
+            Some(End { plaintext: 1600, compressed: 300 })
+        ),
+        "the end is before the last checkpoint"
+    );
+}
+
+/// An unfinished index's last unit is open, and every other is a task
+/// spanning one checkpoint to the next.
+#[test]
+fn an_index_s_units_run_checkpoint_to_checkpoint() {
+    let mut checkpoints =
+        vec![first(), Checkpoint::frame(1500, 300), block(70_000, 900, linked(), 65_536)];
+    checkpoints[1].crc = Some(2);
+    let index = Index::from_parts(SPACING, checkpoints.clone(), None).unwrap();
+    assert_eq!(index.unit_count(), 2);
+    assert_eq!(index.size(), super::Size::Open { at_least: 70_000 });
+    let unit = index.unit(1).unwrap();
+    assert_eq!((unit.plaintext_range(), unit.compressed_range()), (1500..70_000, 300..900));
+    assert_eq!(index.unit_at(69_999), Some(1));
+    assert_eq!(index.unit_at(70_000), None);
+    assert!(index.unit(2).is_none());
+    checkpoints[2].crc = None;
+    let complete =
+        Index::from_parts(SPACING, checkpoints, Some(End { plaintext: 80_000, compressed: 1000 }))
+            .unwrap_err();
+    assert_eq!(complete, Error::InvalidIndex { reason: "a unit carries no CRC-32" });
+}

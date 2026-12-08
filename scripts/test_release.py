@@ -777,6 +777,7 @@ class ThisRepo(unittest.TestCase):
             "pgdt-xz-seek-fixtures",
             "pgdt-xz-seek-harness",
             "pgdt-zstd-seek",
+            "pgdt-lz4-seek",
         }
         self.assertLessEqual(licensed_apart, names)
         for member in members:

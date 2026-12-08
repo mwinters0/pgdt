@@ -3827,6 +3827,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pgdt-lz4-seek"
+version = "0.5.0"
+dependencies = [
+ "crc32fast",
+ "lz4_flex",
+ "twox-hash",
+]
+
+[[package]]
 name = "pgdt-mapping"
 version = "0.5.0"
 dependencies = [

@@ -4,8 +4,8 @@ Part of the decision register, [`../decisions.md`](../decisions.md), whose rules
 register"; an entry is cited by its `D<k>` against that index. Reading a dump through a compression layer, and
 remembering what a scan found: recognition, the `.xz` and gzip sources and their seek structures, the first pass that
 gives a gzip file one, and the cache file — its identity checks, what it persists and when it is refused. `pgdt-io`'s
-`source/compressed` and its use of `pgdt-xz-seek`, `pgdt-gzip-seek`, `pgdt-zstd-seek`'s resume, and `pgdt-dump`'s
-`cache`.
+`source/compressed` and its use of `pgdt-xz-seek`, `pgdt-gzip-seek`, `pgdt-zstd-seek`'s resume, `pgdt-lz4-seek`'s index,
+and `pgdt-dump`'s `cache`.
 
 ### D14 Recognition sniffs content; the `.xz` layer is a leaf crate of ours, changed where it falls short
 Recognition compares a file's first bytes with each format's magic, never its name, outside the source trait, told them
@@ -202,6 +202,16 @@ sequences restates each repeat of it as RLE of its symbol; neither libzstd's enc
 (`approxSize`) repeats one, another writer may. Rejected: a forked pure-Rust decoder (the spec's); an RLE table as a
 one-symbol distribution, which misreads the block; no checkpoint before such a repeat, a unit as wide as a writer's run
 of them. Reopens: a libzstd API seeding a decode's entropy. Code: `pgdt_zstd_seek::Resume`. Evidence: `crates/pgdt-zstd-seek/tests/resume.rs`.
+
+### D284 An lz4 index is D128's checkpoint list over frames and blocks, every byte `lz4_flex`'s block decoder's
+An lz4 block needs only its frame's descriptor and, where linked, the window before it, so a checkpoint is a frame's
+start, before the skippable frames ahead of it, or a data block's header with descriptor and window, placed by D128's
+rule, each unit's CRC-32 recorded: `pg_dump` writes no check, and XXH32 of a part says nothing of the whole, so a content
+checksum binds only a decode reading its frame from the header. A legacy block is a checkpoint, with no window, where
+the spacing owes one. The decoder is built with no feature (RT32). Rejected: `lz4_flex`'s frame reader, stopping at no
+block and resuming nowhere; a checkpoint at every legacy block, units a third of the spacing D113 sets by what a unit
+shares with `.xz`, which no window's absence moves; trusting a frame's own checks where it carries them; `safe-decode`,
+which moves arrow's decoder too. Reopens: an lz4 seek table a writer ships. Code: `pgdt_lz4_seek::Forward`. Evidence: `crates/pgdt-lz4-seek/tests/index.rs`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source
