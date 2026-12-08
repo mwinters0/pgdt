@@ -262,11 +262,17 @@ pub struct MajorFloor(u32);
 
 impl MajorFloor {
     /// The oldest supported major: every supported one, so no floor at all.
+    // deficiency: KD224 — a read is over a set of majors, every supported one
+    // by default or those from a floor, where a dump is to be read as one
+    // major: its server's, the newest supported where that is unknown or
+    // newer, or one the reader names (D282). So a spelling the set reads
+    // otherwise than the dump's own major does is misread or refused, or read
+    // where that major refuses it, and no surface can name an exact major.
     pub const OLDEST: Self = Self(13);
     /// The newest supported major.
-    // deficiency: KD223 — a dump a newer `pg_dump` wrote, 19's today, is read
-    // as a supported major's is, under its floor (D282): its `*_in` changes
-    // are unread and no invariant has been walked at it.
+    // deficiency: KD223 — a dump from a newer server or `pg_dump`, 19's today,
+    // is read knowing nothing of that major (D282): its `*_in` changes are
+    // unread and no invariant has been walked at it.
     pub const NEWEST: Self = Self(18);
 
     /// The floor at `major`, which names a supported major.

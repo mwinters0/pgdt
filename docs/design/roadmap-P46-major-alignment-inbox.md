@@ -1,13 +1,55 @@
 # P46 inbox — facts filed for its grilling
 
-Evidence P46 (one reading of what majors read differently) will need. **This
+Evidence P46 (one major per dump) will need. **This
 is a queue, not a document**: when P46 is grilled, walk every entry, fold it
 into the spec or discard it as stale, and delete this file. See
 `docs/process.md`, "Inboxes: facts filed by destination".
 
 ---
 
-## The rule the floor states, which every instance below is to be read against
+## One major per dump, its server's by default: the intent every entry below moves toward
+
+**Fact.** A dump is read as a restore on its server's major reads it, the
+major of its header's `Dumped from database version`, unless the reader names
+another supported major: one major, never a set. A dump stating no server
+version, or from one past the newest supported major, is read as the newest
+supported major reads it ([`decisions.md`](decisions.md), "D282"). What is
+built reads over a set of majors, every supported one by default or those from
+a floor (D186), which `KD224` records. **Every entry below was written against
+that set**: read each as an instance the one major replaces, not a shape to
+align around. Built against the set when the intent was stated:
+
+- `MajorFloor`, its `OLDEST` default and `reading`
+  (`crates/pgdt-query/src/options.rs`), on D103's four surfaces as
+  `--restoring-major-floor` and its spellings, and `pgdt info`'s floor line.
+- The literal ceiling: the newest major's `*_in`, and `oid`, `line`, `xid`,
+  `xid8`, `cid`, `numeric`, the date and time types and `interval` each read
+  over every major ([`roadmap.md`](roadmap.md), "A literal is guaranteed in
+  `*_out`'s form and never read past `*_in`'s"; `KD84`, `KD184`).
+- `--postgres-invalid-values strict`, refusing where every major refuses
+  (an entry below).
+- The header's versions, recorded and gating nothing (`map/toc.rs`'s
+  `version_header_field`, `ddl/metadata.rs`), so a read does not know its
+  dump's major today.
+- The manual's account of the floor and of "Where PostgreSQL majors differ"
+  (`type-handling.md`, `pgdt-sql.md`, `dump-inspection.md`), true of what is
+  built.
+
+Left open by the intent, for the grilling: a server older than the oldest
+supported major; a dump whose databases' headers state different servers, as
+a concatenation of dumps can; whether one cache serves every major a reader
+may name, D186's "one cache serves every floor" resting on floors nesting (the
+entry on a run's kept census below); and the override's spelling.
+
+**Why P46 cares.** It is the phase's premise, and it replaces the set the
+entries below assume.
+
+**Origin.** The maintainer, 2026-12-08: D186's set and D282's earlier text
+were a long-standing misreading of this intent.
+
+---
+
+## The rule the floor states, which every instance below was written against
 
 **Fact.** Over a set of majors — every supported one, or those from a declared
 floor — a spelling is refused where every major in the set refuses it, read
@@ -21,8 +63,8 @@ dump is opened, and applies to an escape string's `\v` alone (I97)
 `IntervalStyle`) are read at their most permissive already, the same rule over
 another set.
 
-**Why P46 cares.** It is the shape every instance aligns around, and P46
-decides whether that holds for each one below.
+**Why P46 cares.** It is what each instance below is read under today, and
+what the one major replaces.
 
 **Origin.** The maintainer's review of the `\v` refusal, 2026-11-22.
 
@@ -83,11 +125,11 @@ for whom `010` is `10`, cannot say so. A range of majors (`13..15`, `17..`)
 says both, a floor being its open-ended case. The floor built has one use,
 `\v`'s v17 reading.
 
-**Why P46 cares.** `KD84`'s v13–v15 reading is reachable under a range and not
-under a floor; whether the option widens to one is P46's first question. Its
-spelling, `--restoring-major-floor MAJOR` on D186's four surfaces, names what is
-built and moves with any widening: the maintainer's review of it left a
-range's syntax to P46.
+**Why P46 cares.** `KD84`'s v13–v15 reading is reachable under neither a
+floor nor the newest major's default; under D282 it is a v13–v15 server's
+default reading and one a reader names, with no range. The spelling,
+`--restoring-major-floor MAJOR` on D186's four surfaces, names what is built
+and changes with the option.
 
 **Origin.** The same review, 2026-11-22; the spelling, 2026-11-24.
 

@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD223 -->
+rather than being deleted. <!-- deficiency-watermark: KD224 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -777,8 +777,15 @@ than reading as a phase nobody has sliced.
   unowned**; promoted by a sidecar that outlived its file's rewrite.
   Detail: `crates/pgdt-xz-seek-cli/src/main.rs`.
 
-- **KD223** — a dump a `pg_dump` newer than the newest supported major wrote
-  is read as a supported major's is, under the restoring-major floor, so a
-  spelling the newer one reads otherwise is read, or refused, as the supported
-  majors read it, and no invariant has been walked at it. **(b) owned by P49**. Detail:
+- **KD223** — a dump from a server or by a `pg_dump` newer than the newest
+  supported major is read knowing nothing of that major, so a spelling it
+  reads otherwise is read, or refused, as the supported majors read it, and no
+  invariant has been walked at it. **(b) owned by P49**. Detail:
   `crates/pgdt-query/src/options.rs`.
+
+- **KD224** — a read is over a set of majors, every supported one or those
+  from a floor (D186), where a dump is to be read as one major: its server's,
+  the newest supported where that is unknown or newer, or one the reader
+  names (D282). A spelling the set reads otherwise than the dump's own major
+  is misread, refused, or read where that major refuses it. **(b) owned by
+  P46**. Detail: `crates/pgdt-query/src/options.rs`.

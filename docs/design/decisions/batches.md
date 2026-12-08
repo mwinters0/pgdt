@@ -239,24 +239,25 @@ refusing such a cache (D20); `Strict` trusting the record. Defaults: `Null` (D38
 
 ### D186 The restoring-major floor is a supported major per dump, the oldest meaning none, settled per read
 `QueryOptions::restoring_major_floor` (`MajorFloor`) is the oldest major a dump is restored on, a supported major's
-number, `OLDEST` the default and no floor, stated on D103's surfaces and fixed where a dump is opened. The map is neutral
-to it, a read settling a table's refusals by its floor (`MajorFloor::reading`). Why: the restoring major is the
-reader's, one cache serves every floor (D177), and every supported major is the literal rule's own set. Rejected: an
-optional floor, a second spelling of the oldest major; a major past the newest, whose readings no build knows; the
-dump's `pg_dump` major as the default, which says nothing of a `\v` statement, one `pg_dump` never writes (I97); a
-`\v`-only switch; an exact major, which a newer restore outgrows; the floor in the resume fingerprint, a read under
-another refusing at its plan or reading the same rows.
+number, `OLDEST` the default and no floor, stated on D103's surfaces and fixed where a dump is opened. **It yields to
+D282** where they differ: a set of majors, its floor and its oldest default are `KD224`'s, which P46 replaces with one
+major. The map is neutral to it, a read settling a table's refusals by its floor (`MajorFloor::reading`). Why: the
+major is the reader's to name, and one cache serves every floor (D177). Rejected: an optional floor, a second spelling
+of the oldest major; a major past the newest, whose readings no build knows; a `\v`-only switch; the floor in the
+resume fingerprint, a read under another refusing at its plan or reading the same rows.
 Code: `options.rs` (`MajorFloor`), `dump/descendants.rs` (`Refusals`). Evidence:
 `a_vertical_tab_run_reads_under_a_floor_of_17`.
 
-### D282 A dump a newer `pg_dump` wrote is read as a supported major's is, under its floor
-The `pg_dump` and server versions a dump's header states are recorded and gate nothing: a dump written past
-`MajorFloor::NEWEST` is read as any dump is, under the restoring-major floor's readings (D186), the supported majors
-from it, with no refusal and no warning, failing or refused only where a supported major's dump would be. Why: a new
-major changes few spellings, and refusing its dumps would bar every one until a release learns it. Rejected: refusing a
-major past the newest; a warning on reading one. Reopens: a major whose dump parses and means otherwise, which walking
-the invariants at it finds (P49, `KD223`). Code: `map/toc.rs` (`version_header_field`), `options.rs`
-(`MajorFloor::NEWEST`).
+### D282 A dump is read as its server's major reads it, the newest supported where that is unknown or newer
+A dump is read as a restore on its server's major reads it, the major of its header's `Dumped from database version`,
+unless the reader names another supported major: one major, never a set. A dump stating no server version, or dumped
+from one past `MajorFloor::NEWEST`, is read as the newest supported major reads it, with no refusal and no warning.
+Why: a field is that server's `*_out`'s, so its own `*_in` is the reading that gives it its meaning; and a new major
+changes few spellings, so refusing its dumps would bar every one until a release learns it. Rejected: a set of majors,
+every supported one or those from a floor, a spelling read where they agree (D186, `KD224`); the `pg_dump` major, which
+wrote the statements and not the fields; refusing a major past the newest, or warning on one. Reopens: a major whose
+dump parses and means otherwise, which walking the invariants at it finds (P49, `KD223`). Code: `map/toc.rs`
+(`version_header_field`) records the versions; the rest is unbuilt (P46, `KD224`).
 
 ### D119 A projection is the request's names, each once, in its order; the CLI repeats `--column`
 A projection resolves each name against the table's columns, then its block's as a predicate's column does, emitting

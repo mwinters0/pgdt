@@ -32,7 +32,7 @@ reused, including a struck phase's.
 | P45 — one resolved PostgreSQL type | Sketched; not grilled | this file, below — before P39, which reads a type with no Arrow |
 | P39 — PostgreSQL as a front end | Sketched; not grilled | this file, below; [inbox](roadmap-P39-postgres-extension-inbox.md) |
 | P40 — every reader streams | Sketched; not grilled | this file, below; [inbox](roadmap-P40-every-reader-streams-inbox.md) — the maintainer sets its order |
-| P46 — one reading of what majors read differently | Sketched; not grilled | this file, below; [inbox](roadmap-P46-major-alignment-inbox.md) — the floor it aligns around is built (D186); the maintainer sets its order |
+| P46 — one major per dump | Sketched; not grilled | this file, below; [inbox](roadmap-P46-major-alignment-inbox.md) — the set of majors it replaces is built (D186, `KD224`); the maintainer sets its order |
 
 **A row's state is one of `Sketched`, `Specified`, `Current`, `Complete` or
 `Struck`**, and the prose after it is a caption. Two of them are set in the same
@@ -423,7 +423,10 @@ refused where every one of them refuses it, read where those reading it give
 it one meaning, and our shortfall where they disagree. An escape string's
 `\v` in an `INSERT` statement, which v17 reads as a vertical tab and
 v13–v16 as `v` (I97), is our shortfall under none and read from 17; every
-other spelling above keeps its own reading until P46 aligns it on the floor. **What
+other spelling above keeps its own reading. **That set of majors is what is
+built, not what is intended** (`KD224`): a dump is to be read as one major
+reads it, its server's by default (`decisions.md`, "D282"), its `*_in` in place
+of the newest's and of the exceptions above, which P46 builds. **What
 the restoring server's settings decide is read at its most permissive**: a
 date or time is refused only where no `DateStyle`, session zone or zone the
 server could hold reads it — any word no keyword names being a zone
@@ -847,7 +850,7 @@ reopening it.
 changes and the escapes of `COPY` text read against the codec and the manual's
 "Where PostgreSQL majors differ", the oracle and the fixtures' routine set
 extended, and `MajorFloor::NEWEST` moved, closing `KD223`. Until then a dump
-its `pg_dump` writes is read as a supported major's is, under its floor
+from a 19 server is read as the newest supported major reads it
 ([`decisions.md`](decisions.md), "D282"). Sketched to corner-avoidance depth.
 
 ## P42 — `--format=directory` and `--format=tar`
@@ -1247,15 +1250,19 @@ machine in place of the slice reader `field_key` and the batch's `append_typed` 
 measured to cost every short value. Sketched to corner-avoidance depth. The
 facts are in [its inbox](roadmap-P40-every-reader-streams-inbox.md).
 
-## P46 — One reading of what majors read differently
+## P46 — One major per dump
 
-**Every spelling two supported majors read differently is read by one rule,
-over a set of majors a reader may narrow.** The set's floor is built for an
-escape string's `\v` alone ([`decisions.md`](decisions.md), "D186"); every other instance was decided on its own, and a
-change of meaning three ways. This phase aligns each — the field inputs, the
-strict check, the manual's "Where PostgreSQL majors differ" — and settles
-whether a floor is the option's whole shape. Sketched to corner-avoidance depth.
-The instances are in [its inbox](roadmap-P46-major-alignment-inbox.md).
+**A dump is read as one major reads it**: its server's, the newest supported
+where that is unknown or newer, or one the reader names
+([`decisions.md`](decisions.md), "D282"). What is built reads over a set of
+majors instead, every supported one or those from a floor (D186), the floor
+deciding an escape string's `\v` alone and every other spelling two majors read
+differently decided on its own (`KD224`). This phase replaces the set with the
+one major — the option and its surfaces, the field inputs, the strict check,
+the literal ceiling, the manual's "Where PostgreSQL majors differ" — and settles
+what a map and its cache keep when two majors read one run differently.
+Sketched to corner-avoidance depth. The instances are in
+[its inbox](roadmap-P46-major-alignment-inbox.md).
 
 ## Out-of-band work
 
