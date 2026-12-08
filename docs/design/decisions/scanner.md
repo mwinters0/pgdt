@@ -69,15 +69,16 @@ run's lexer counting too (its code crossed twice). Reopens: `KD187`. Code: `inse
 `a_statement_ends_at_its_semicolon_before_a_comment_on_its_line`, `the_reader_ends_a_statement_where_the_scanner_does`.
 
 ### D173 A unit held across lines is carried with the lines after it, joined a line at a time past its chunk term
-The carry keeps a unit its scanner holds with the lines after it in one buffer, the unit copied back after its draw; a
-chunk joins it whole within the chunk term, else to its first LF. Why: a tuple's reader reads one buffer; a byte is
-scanned once; the bound and the draw measure the hold to its LF, so a run's longest hold predicts its carve (D160,
-D161). Rejected: a chunk joined whole past the term (held and drawn up to a chunk past the unit); D164 and D158 amended
-to "within a chunk and a line" (every run charged a chunk); the unit copied per line while the in-place pass scans on;
-copied back each chunk (quadratic); the reader joining pieces; a cheaper round per line (a ledger fast path, for a cost
-only a value past the term of many lines pays). Reopens: a parallel pass waiting on a held unit's serial join; a real
-dump many of whose bytes are such units. Code: `ChunkCarry::unit_join`, `Passes::kept`. Evidence:
-`a_unit_past_its_chunk_term_joins_a_read_a_line_at_a_time`, `a_unit_is_refused_exactly_past_the_bound`.
+A held unit is carried with its later lines in one buffer; a chunk joins it whole within the chunk term, else to its
+first LF. Why: a tuple's reader reads one buffer; a byte is scanned once; the bound and the draw measure the hold to its
+LF, so a run's longest hold predicts its carve (D160, D161). Rejected: a chunk joined whole past the term (held a chunk
+past the unit); D164 and D158 amended to "within a chunk and a line" (every run charged a chunk); the unit copied per
+line while the in-place pass scans on; copied back each chunk (quadratic); the reader joining pieces; a cheaper round
+per line (a ledger fast path; no rebalance on a held line's stand, halving the lock's contention), for a cost only
+many-line units past the term pay. Reopens: the probe settling such units past their fastest width; a real dump much of
+it such units. Code: `ChunkCarry::unit_join`, `Passes::kept`. Evidence:
+`a_unit_past_its_chunk_term_joins_a_read_a_line_at_a_time`, `a_unit_is_refused_exactly_past_the_bound`,
+`runs/m357-held-width/`.
 
 ### D174 A `TABLE DATA` entry no statement follows is a run of no rows, listed where the DDL declares its table
 The scanner reads a `TABLE DATA` entry's comment to its first blank line, a partition-root marker its own (I2), and an
