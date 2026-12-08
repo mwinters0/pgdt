@@ -99,9 +99,9 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.4** `pgdt-zstd-seek` completed: the walker beside libzstd, checkpoint placement, the window-derived spacing, the index, a unit decoded from its checkpoint, a dictionary-naming frame refused, and its oracle — [notes](roadmap-P18.4-zstd-seek-notes.md)
 - [x] **18.5** zstd in `pgdt-io`: the adapter, its first pass, `ZstdIndex` in the cache, the wide-unit warning, the window's charge, and concatenated frames by the pass — [notes](roadmap-P18.5-zstd-io-notes.md)
 - [ ] **18.5.1** zstd in `pgdt`: the `pg_dump` zstd fixtures, the `I` and `RT` entries the spec gives `18.5`, and the parity, determinism and remote tests
-- [ ] **18.5.2** A zstd window's refusals proven (D288): a header declaring past `WINDOW_MAX` refused at open, before any decoder; a `long` window under an allowance below its charge refused by the arrangement's floor, naming D211's least allowance, the floor fixed in the arrangement if it does not
+- [ ] **18.5.2** A zstd window's refusals proven (D288): a header declaring past `WINDOW_MAX` refused at open, before any decoder; a `long` window under an allowance below its charge refused by the arrangement's floor, naming D211's least allowance, the floor fixed in the arrangement if it does not; and D288's `zstd --long=31` clause settled from libzstd's `ZSTD_adjustCParams_internal` and the CLI's `programs/fileio.c`, or reworded to need neither
 - [ ] **18.6** The seekable format: its table read at open, frames coalesced into units, each checked by its table's checksum
-- [ ] **18.7** The figures: the first pass's, a thread ahead priced against the reader's own at more than one device and the slower removed, and `zstd-resident`
+- [ ] **18.7** The figures: the first pass's, a thread ahead priced against the reader's own at more than one device and the slower removed, and `zstd-resident`, reading `KD225`'s lz4 decode, `KD226`'s zstd decode and `KD227`'s first pass against their charges — `KD225` putting the spec's "lz4 is not taken apart" to the reading
 - [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
 
 ## Not started

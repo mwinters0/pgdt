@@ -50,7 +50,9 @@ them by where the deciding code lives**, not by which reader raised them — a
 module tree, the upstream engines (their source under `~/.cargo/registry/src/`
 at `Cargo.lock`'s versions, or the checkouts the `*_SOURCE_DIR` variables
 name — `CONTRIBUTING.md`, "Source checkouts"), the
-manual against the codec, the release environment.
+manual against the codec, the release environment. **A claim citing a
+document is given that document**: a `Why` citing `threading.md` or a figure
+is decided by the evidence it names before it is called undecidable.
 
 Dispatch fresh `general-purpose` subagents again, in parallel, never forks.
 Give each its claims by file and line, each quoted or found by its sentence,
@@ -65,9 +67,12 @@ its guess at the answer**: a reader handed a hypothesis returns it confirmed.
 > it. Report nothing else.
 
 Their findings go through step 4 as the first round's do. One undecidable
-without a run, a measurement or an outside service is listed in today's
-dated entry with the command that would decide it, never chased here; one
-decided by nothing but an absent test stays *untestable* for step 4.
+without a run, a measurement or an outside service is never chased here: it
+goes where the next session on its mechanism meets it — the open phase's slice
+row that takes the reading, a `KD<k>`'s stance and marker, or an `M<k>` row —
+and today's dated entry lists each with that pointer. A dated entry alone is
+read by nobody. One decided by nothing but an absent test stays *untestable*
+for step 4, which gives it a test (an `M<k>` row where none lands here).
 
 ## 4. Verify, then correct or strike
 

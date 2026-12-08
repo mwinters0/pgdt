@@ -792,20 +792,20 @@ than reading as a phase nobody has sliced.
 
 - **KD225** — an lz4 decode's gathered block and decoded plaintext grow by
   doubling and are kept, so their capacity reaches up to twice the lengths
-  `Descriptor::decoder_bytes`, D285's charge, counts. **(c) unowned**;
-  promoted by a reading of an lz4 unit decode's resident over its charge.
+  `Descriptor::decoder_bytes`, D285's charge, counts. **(b) owned by
+  P18**, 18.7's resident figure reading an lz4 unit decode against it.
   Detail: `crates/pgdt-lz4-seek/src/frame.rs`.
 
 - **KD226** — `pgdt_zstd_seek::decoder_bytes` counts three windows and three
   blocks, where a pass resumed inside a frame holds four windows and a unit
   decode watching a block five blocks, its gathered buffers growing by
-  doubling. **(c) unowned**; promoted by a reading of a zstd decode's
-  resident over its charge. Detail: `crates/pgdt-zstd-seek/src/frame.rs`.
+  doubling. **(b) owned by P18**, 18.7's `zstd-resident` reading a zstd
+  decode against its charge. Detail: `crates/pgdt-zstd-seek/src/frame.rs`.
 
 - **KD227** — a gzip, lz4 or zstd first pass is charged two decodes but builds
   its next decode behind the frontier before dropping the one it leaves,
-  holding three as a read moves between units. **(c) unowned**; promoted by
-  a reading of a first pass's resident over its charge. Detail:
+  holding three as a read moves between units. **(b) owned by P18**, 18.7's
+  `zstd-resident` reading a first pass against its charge. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass/codec_pass.rs`.
 
 - **KD228** — a remote probe sets the validators later reads pin to before it
