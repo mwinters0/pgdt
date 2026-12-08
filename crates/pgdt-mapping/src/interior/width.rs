@@ -14,7 +14,7 @@
 //! readers the budget affords where fewer: the probe measures and never
 //! steers. **A ceiling is probed**
 //! (`pgdt_io::Jobs::Ceiling`): each window's rate is read, and the width is
-//! the one [`Climb`] keeps, from one up to the readers the budget affords at
+//! the one [`Climb`] reads, from one up to the readers the budget affords at
 //! the ceiling, the readers above it parked (`docs/design/decisions.md`,
 //! "D162", "D201"). Either way each window is a `debug` event under
 //! [`PROBE_TARGET`], the instrument the probe's margin and window were read
@@ -147,8 +147,8 @@ pub(crate) struct Window {
 /// split reads takes its probe from (`Width::probe`).
 ///
 /// **What it carries is a shape's**: a `COPY` block is entered at what the
-/// last `COPY` block's probe kept, a run at what the last run's kept — one
-/// before any has kept one — each the ladder its climbs kept (`Ladder`), and
+/// last `COPY` block's probe kept, a run at what the last run's kept, under
+/// its ceiling — one before any has kept one — each the ladder its climbs kept (`Ladder`), and
 /// probed a step either way from its top (`Climb`). A width is read off one
 /// cost curve, and the shape decides it.
 #[derive(Debug)]
@@ -166,7 +166,8 @@ impl Width {
         Self { probes: false, carried: Mutex::new([None, None]) }
     }
 
-    /// A pass probing every block from one, as a ceiling makes it.
+    /// A pass probing, from one until a block keeps a width, as a ceiling
+    /// makes it.
     #[cfg(test)]
     pub(crate) const fn probed() -> Self {
         Self { probes: true, carried: Mutex::new([None, None]) }
@@ -266,7 +267,8 @@ impl Probe<'_> {
 
     /// **Take one window's measurement, and answer the next one's width**:
     /// the event this window is, at the width it was read at, then the width
-    /// the climb answers, which the pass carries, where it probes.
+    /// the climb answers, the pass carrying the ladder it keeps, where it
+    /// probes.
     pub(crate) fn window(&mut self, window: Window) -> usize {
         let Window { pieces, bytes, elapsed, closes } = window;
         tracing::debug!(
@@ -301,7 +303,7 @@ impl Probe<'_> {
 /// What a climb is reading its current width for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
-    /// The width it was entered at, whose rate every step is set against.
+    /// The width it was entered at, whose rate its first step is set against.
     Entered,
     /// A step wider than the width kept; `through` where it passed through
     /// the one before it.
@@ -337,8 +339,8 @@ enum Phase {
 /// pieces read past its end, and one the file's end cut short are read and
 /// counted for nothing, so a span reads the windows the margin was read off.
 /// A block ending mid-step leaves the width kept to be carried. **The
-/// climb's rungs, paid once a pass for each shape, and a step gaining under
-/// the margin, the ceiling's included, are the margin's price**
+/// climb's rungs, paid once a pass for each shape bar a rung a step down
+/// pops, and a step gaining under the margin, the ceiling's included, are the margin's price**
 /// (`docs/design/decisions.md`, "D202").
 #[derive(Debug, Clone)]
 pub(crate) struct Climb {
@@ -347,7 +349,8 @@ pub(crate) struct Climb {
     kept: Ladder,
     width: usize,
     phase: Phase,
-    /// The width kept's rate, in bytes a nanosecond, once read.
+    /// The width kept's rate, in bytes a nanosecond, once read; a step down
+    /// popping it settles the climb, which reads it no more.
     kept_rate: f64,
     /// The steady windows read at the current width so far: their count,
     /// bytes and time.
@@ -359,8 +362,8 @@ pub(crate) struct Climb {
 
 impl Climb {
     /// A climb entered at `carried`'s widest rung under `ceiling`, the
-    /// rungs above it dropped, so every width it keeps was read; the ceiling
-    /// is its step wider.
+    /// rungs above it dropped, so every width it keeps was read; its step
+    /// wider at most the ceiling.
     pub(crate) fn entered(carried: &Ladder, ceiling: usize) -> Self {
         let ceiling = ceiling.max(1);
         let mut kept = carried.clone();

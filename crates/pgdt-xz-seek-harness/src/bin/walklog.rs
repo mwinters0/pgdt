@@ -4,13 +4,15 @@
 //! ```sh
 //! (cd scripts && uv run release.py build --package pgdt-xz-seek-harness --bin walklog \
 //!     --features pgdt-xz-seek/default --target x86_64-unknown-linux-gnu)
-//! python3 scripts/contained.py -- target/release-image/target/x86_64-unknown-linux-gnu/release/walklog
+//! (cd scripts && uv run release.py run -- /state/target/x86_64-unknown-linux-gnu/release/walklog)
+//! mkdir -p runs/<dir>
 //! python3 scripts/contained.py -- target/release-image/target/x86_64-unknown-linux-gnu/release/walklog \
 //!     <the koji multistream sample> --log runs/<dir>/koji.requests   # CLAUDE.local.md names it
 //! ```
 //!
 //! With no file named it runs over the generated fixture corpus plus two
-//! many-stream files built in memory. `--log <path>` writes every request out,
+//! many-stream files built in memory, in the image, whose tree holds the
+//! corpus at the path the build compiled in. `--log <path>` writes every request out,
 //! one to a line; without it only the summary is printed, since the real corpus
 //! file's sequence is a hundred thousand lines.
 //!

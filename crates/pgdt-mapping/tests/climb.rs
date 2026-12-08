@@ -1,4 +1,4 @@
-//! **A probed pass reads each window at the width its rate keeps**
+//! **A probed pass settles at the width its rate keeps**
 //! (`interior/width.rs`, `docs/design/decisions.md`, "D201"): a mapping pass
 //! under a ceiling (`pgdt_io::Jobs::Ceiling`) over a source whose reads are
 //! delayed by how many of its readers read at once, so each width's rate is
@@ -19,8 +19,8 @@
 //! its slowest piece. So each delay is taken on its reader's own thread, as
 //! a local file is read, never on the runtime and back: a declined read
 //! crosses threads several times a read, each a wake a loaded host stretches.
-//! A failure prints every window's bytes and time, the step judged short
-//! among them.
+//! A settled width's failure prints every window's bytes and time, the step
+//! judged short among them.
 
 use std::future::Future;
 use std::ops::Range;

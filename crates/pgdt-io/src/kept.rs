@@ -19,7 +19,8 @@
 //! weak reference to it, so a runtime shutting down, which drops every task
 //! before its wait for its blocking threads ends
 //! (`docs/design/runtime-invariants.md`, "RT28"), closes the channel and the
-//! thread leaves rather than holding the shutdown up.
+//! thread leaves once the jobs already queued are run, rather than holding
+//! the shutdown up.
 
 use std::sync::{Arc, Mutex, Weak, mpsc};
 
@@ -44,9 +45,10 @@ struct Line {
 impl Line {
     /// Queue `work` on the line's thread, or hand it back where the channel
     /// is closed. A send that succeeds is received but where the runtime
-    /// shuts down before the thread has started, dropping its task and the
-    /// channel with it: once running, the thread leaves only once the sender
-    /// is gone and the channel is empty.
+    /// shuts down before the thread has started and its pool drops the
+    /// thread's task, the channel with it, rather than running it: once
+    /// running, the thread leaves only once the sender is gone and the
+    /// channel is empty.
     fn send(&self, work: Work) -> std::result::Result<(), Work> {
         let Some(slot) = self.slot.upgrade() else { return Err(work) };
         let sender = lock(&slot);
@@ -82,7 +84,8 @@ impl Kept {
         Kept { line: Mutex::new(None), whose }
     }
 
-    /// `work`'s answer, run on the kept thread after every job sent before it;
+    /// `work`'s answer, run on the kept thread after every job sent to that
+    /// thread before it, a thread retired or ended draining on beside it;
     /// a panic in it is an [`Error::Join`], as one in a `spawn_blocking` is,
     /// and leaves the thread kept.
     pub(crate) async fn run<T: Send + 'static>(
@@ -175,9 +178,9 @@ pub fn jobs_in_flight() -> usize {
 /// **`future`'s next poll, its jobs on kept threads waited out**: a reader
 /// reads and scans on a thread it keeps (`docs/design/decisions.md`,
 /// "D281"), so a poll is pending while a job runs there, which says nothing
-/// of what it waits on. Polled again each time one answers, it is pending
-/// only where the future waits on something else — a draw, a park or its
-/// source. Polled outside tokio's cooperative budget, which a test polling by
+/// of what it waits on. Polled again once no job is in flight, where that
+/// woke it, it is pending only where the future waits on something else — a
+/// draw, a park or its source. Polled outside tokio's cooperative budget, which a test polling by
 /// hand never yields to restore. A test's seam, never an embedder's.
 #[cfg(feature = "test-support")]
 pub fn settled_poll<F: std::future::Future + ?Sized>(

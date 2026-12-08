@@ -129,8 +129,8 @@ class Session:
         #: from the sitting's runs (`replay.figure_container`). `None` means
         #: the register's (`Config.memory`).
         self.memory: str | None = None
-        #: The key-value lines the last run carried, on stdout and from its
-        #: stderr's status lines (`parsing.REPORTED_RE`); a figure that wants one wants it
+        #: The key-value lines the last run carried on stdout
+        #: (`parsing.REPORTED_RE`), and what its stderr's status lines say; a figure that wants one wants it
         #: *beside* the wall clock rather than instead of it, which is why it
         #: is neither a second reading nor part of the RSS dict.
         self._last_stdout: dict[str, str] = {}

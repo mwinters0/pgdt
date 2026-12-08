@@ -237,7 +237,7 @@ are `docs/process.md`, "The decision register".
 - **D100** The untyped mode widens a column per table from the map's count, and compares it in each semantics
 - **D103** The value modes are one option each for every column, fixed where a dump is opened, apart from the schema mode
 - **D186** The restoring-major floor is a supported major per dump, the oldest meaning none, settled per read
-- **D282** A dump a newer `pg_dump` wrote is read as the newest supported major reads it, wherever it parses
+- **D282** A dump a newer `pg_dump` wrote is read as a supported major's is, under its floor
 - **D119** A projection is the request's names, each once, in its order; the CLI repeats `--column`
 
 ## Predicates

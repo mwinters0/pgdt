@@ -229,7 +229,7 @@ threads.** It is the hypothesis the open checks below test.
 ## Controlling placement
 
 - **(a) One thread reads and scans a chunk** ([`decisions.md`](decisions.md),
-  "D281"): a reader keeps one blocking thread for its life, every synchronous
+  "D281"): a reader keeps one blocking thread for its life on a runtime, every synchronous
   stretch of its reading and scanning a job on it, a draw that waits on nothing among them,
   and every await on the runtime between jobs. It is the shape the gzip
   frontier already takes ([`decisions.md`](decisions.md), "D126") and D52's fused worker carried

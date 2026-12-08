@@ -115,7 +115,7 @@ def timed_stderr(script: str, text: str) -> str:
     after its last `BUILDER_DONE` line, whole where the script runs no builder,
     and nothing where it runs one that never finished.
 
-    **Every reading off stderr is taken from this**, since a builder prints the
+    **Every reading off stderr but the OOM oracle's is taken from this**, since a builder prints the
     status lines a timed run does (`scan started`, a probe's windows), and a
     run printing none of its own would otherwise record the builder's. A
     builder that failed left no timed run, so nothing of the text is one's."""
@@ -127,7 +127,7 @@ def timed_stderr(script: str, text: str) -> str:
 #: A `key=value` line an instrument writes where the harness can read it: the
 #: decode example, on stdout, which has no other output; a shell's read-back
 #: after the timer (`shapes.DFCLI_ANSWER`, `shapes.TARGET_PARTITIONS_ANSWER`);
-#: a status line's fields on stderr; and `pgdt --features introspect`, into the
+#: and `pgdt --features introspect`, into the
 #: file `INSTRUMENT_OUT_VAR` names, a channel of its own.
 REPORTED_RE = re.compile(r"^([a-z_]+)=(\S+)$")
 

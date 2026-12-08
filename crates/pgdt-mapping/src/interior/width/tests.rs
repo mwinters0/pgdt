@@ -45,8 +45,8 @@ fn doublings(width: usize) -> Ladder {
 
 /// **The widths a climb entered at `entered` under `ceiling` reads one block
 /// at, in order, and what it keeps**, each window read at the rate `rate`
-/// answers for its width, the block's opening window first: each width once,
-/// however many windows it read.
+/// answers for its width, the block's opening window first: each width once
+/// a stretch, however many windows it read.
 fn climb(entered: &Ladder, ceiling: usize, rate: impl Fn(usize) -> f64) -> (Vec<usize>, Ladder) {
     let mut climb = Climb::entered(entered, ceiling);
     let mut widths = vec![climb.width()];
@@ -186,7 +186,7 @@ fn the_step_narrower_is_the_rung_under_the_width_entered_at() {
 /// reached, read narrower noisily**: on 1:100, 2:118, 4:140 under a ceiling
 /// of four, four is kept on one, which no read inside the margin's noise
 /// brings to no loss; standing on its half, as a width kept by a step past
-/// the margin does, a read of two a fifth fast keeps two.
+/// the margin does, a read of two a quarter fast keeps two.
 #[test]
 fn two_steps_under_the_margin_keep_their_width_through_a_noisy_step_down() {
     let curve = |width: usize| match width {
@@ -202,8 +202,8 @@ fn two_steps_under_the_margin_keep_their_width_through_a_noisy_step_down() {
 }
 
 /// **A ceiling under the ladder's top enters at its widest rung under it**,
-/// the rungs above dropped, so every width carried was read; the ceiling is
-/// its step wider.
+/// the rungs above dropped, so every width carried was read; its step wider
+/// at most the ceiling.
 #[test]
 fn a_ceiling_under_the_ladders_top_enters_at_the_widest_rung_under_it() {
     let carried = ladder(&[1, 2, 4, 8, 16]);

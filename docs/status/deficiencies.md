@@ -778,7 +778,7 @@ than reading as a phase nobody has sliced.
   Detail: `crates/pgdt-xz-seek-cli/src/main.rs`.
 
 - **KD223** — a dump a `pg_dump` newer than the newest supported major wrote
-  is read under that major's readings, so a spelling the newer one reads
-  otherwise is read, or refused, as the older reads it, and no invariant has
-  been walked at it. **(b) owned by P49**. Detail:
+  is read as a supported major's is, under the restoring-major floor, so a
+  spelling the newer one reads otherwise is read, or refused, as the supported
+  majors read it, and no invariant has been walked at it. **(b) owned by P49**. Detail:
   `crates/pgdt-query/src/options.rs`.

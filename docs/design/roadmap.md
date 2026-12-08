@@ -856,7 +856,7 @@ reopening it.
 changes and the escapes of `COPY` text read against the codec and the manual's
 "Where PostgreSQL majors differ", the oracle and the fixtures' routine set
 extended, and `MajorFloor::NEWEST` moved, closing `KD223`. Until then a dump
-its `pg_dump` writes is read as the newest supported major reads it
+its `pg_dump` writes is read as a supported major's is, under its floor
 ([`decisions.md`](decisions.md), "D282"). Sketched to corner-avoidance depth.
 
 ## P42 — `--format=directory` and `--format=tar`

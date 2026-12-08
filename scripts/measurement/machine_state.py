@@ -580,11 +580,9 @@ def llc_balancing(sudo: str = "sudo", root: Path = LLC_BALANCING) -> dict:
     scheduling, or debugfs unmounted -- or the elevation failed; a knob whose
     own read fails is recorded empty.
 
-    **Read in one elevation through `sudo`**, debugfs being root's: a sitting
-    already elevates for its `drop_caches` and its governor pin, so this asks
-    nothing a sitting did not. Read once, as `cpufreq_policy` is: a change
-    mid-sitting is not seen. P47's gate refuses a baseline taken under another
-    state (`docs/design/roadmap-P47-placement.md`, "The gate")."""
+    **Read in one elevation through `sudo`**, debugfs being root's, as a
+    sitting's `drop_caches` and any governor pin elevate. Read once, as
+    `cpufreq_policy` is: a change mid-sitting is not seen."""
     script = (
         f"cd {shlex.quote(str(root))} 2>/dev/null || exit {_LLC_ABSENT}; "
         'for f in *; do [ -f "$f" ] && printf \'%s=%s\\n\' "$f" "$(cat "$f")"; done; true'

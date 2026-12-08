@@ -10,8 +10,8 @@ on and the CPU its scan began and ended on, and the cache domains are said
 once beside them (`cache domains`, `l3=`). A chunk is **one L3** where all four
 CPUs share a domain, **crossed** where its write ended in one domain and its
 scan began in another, **moved** where neither holds -- a thread changed domain
-inside its own span -- and **unknown** where a CPU is `-1` or no write was
-heard. Its buffer's last release is read the same way against its write.
+inside its own span -- and **unknown** where a CPU is `-1` or in no domain
+said, or no write was heard. Its buffer's last release is read the same way against its write.
 
 **What a chunk is joined to.** The run's log stamps each event as it is
 emitted, a chunk's as its scan ends and a window's as its last piece is
@@ -239,7 +239,7 @@ def counts(chunks: Sequence[dict], domains: Sequence[frozenset[int]]) -> dict[st
 def report(log: Log) -> str:
     """The joined log: a line a window, then each reader's chunks outside any
     window, then each window width's median rate apart by whether every chunk
-    it held stayed in one L3."""
+    it held stayed in one L3, any crossed, or neither."""
     loose = join(log)
     lines = [
         f"cache domains: {' '.join(release.cpu_list(g) for g in log.domains) or 'none said'}",

@@ -7,8 +7,11 @@
 //! ```sh
 //! (cd scripts && uv run release.py build --package pgdt-xz-seek-harness --bin sweep \
 //!     --features pgdt-xz-seek/default --target x86_64-unknown-linux-gnu)
-//! python3 scripts/contained.py -- target/release-image/target/x86_64-unknown-linux-gnu/release/sweep
+//! (cd scripts && uv run release.py run -- /state/target/x86_64-unknown-linux-gnu/release/sweep)
 //! ```
+//!
+//! It runs in the image, the fixture corpus's path being the one the build
+//! compiled in, under the tree's mount there.
 //!
 //! The features name the backends: the harness resolves none of its own
 //! (`docs/design/decisions.md`, "D266"), so a build without them does not compile.

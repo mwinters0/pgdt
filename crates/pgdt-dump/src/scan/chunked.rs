@@ -123,9 +123,10 @@ pub enum ChunkPass {
 /// line in begins at the unit, and the unit's lines scanned already are not
 /// scanned again ([`Scanner::ahead`]). **While a carry pass leaves one,
 /// the read's rest is not scanned in place**: it is the next chunk
-/// (`Passes::kept`), and the next absorb copies the unit back into the
-/// line's buffer, after the draw for it, as what a carry pass left of its
-/// line is. The next chunk joins the line whole where the two fit the chunk
+/// (`Passes::kept`), and the next absorb copies the unit into the line's
+/// buffer, after the draw for it, where a pass over another line left it, as
+/// what a carry pass left of its line is; one left in the line's own buffer
+/// stays there, its consumed front dropped. The next chunk joins the line whole where the two fit the chunk
 /// term, and otherwise to its first LF, the rest of it kept again, the carry
 /// pass scanning the line where it grew; so each byte is scanned once, and
 /// copied a bounded number of times rather than once a chunk, however many

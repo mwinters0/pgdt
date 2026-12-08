@@ -23,26 +23,26 @@ logical count or one less, neither beating the physical. Reopens: `KD57` closing
 settles. Evidence: `scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
 
 ### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
-Under `Jobs::Ceiling` the split reads each window at the width its climb keeps (`Climb`): a step wider kept past
-`PROBE_MARGIN` over the width kept, one short of it and no loss passed through once; with none kept, the rung under the
-width entered at kept at no loss; each width kept a rung on the one it beat, a shape's ladder carried across the pass
-(`Ladder`), a block entered at its widest rung under the ceiling; the readers above the width parked with the source
-alone (D162). Why: a width is what it delivers on one shape's cost curve, never a device's name (D10); each rung beats
-its step down past the margin. Rejected: stopping at the first step under the margin; a step down of half, or the width
-a kept one beat, lost once a step down is kept; a popped-to width given no step down; one carry for both shapes; a
-lower ceiling entered unread; the ledger lending parked readers' room, taken back from lines it lent (D157).
-Code: `interior/width.rs`. Evidence: `parallel-scan-throughput`, `width/tests.rs`, `tests/climb.rs`.
+Under `Jobs::Ceiling` the split's climb sets each window's width (`Climb`): a step wider kept past `PROBE_MARGIN` over
+the width kept, one short of it and no loss passed through once; with none kept, the rung under the width entered at
+kept at no loss; each width kept a rung on the one it beat, a shape's ladder carried across the pass (`Ladder`), a block
+entered at its widest rung under the ceiling; the readers above the width parked with the source alone (D162). Why: a
+width is what it delivers on one shape's cost curve, never a device's name (D10); each rung beats its step down past the
+margin. Rejected: stopping at the first step under the margin; a step down of half, or the width a kept one beat, lost
+once a step down is kept; a popped-to width given no step down; one carry for both shapes; a lower ceiling entered
+unread; the ledger lending parked readers' room, taken back from lines it lent (D157). Code: `interior/width.rs`.
+Evidence: `parallel-scan-throughput`, `width/tests.rs`, `tests/climb.rs`.
 
 ### D202 The probe's margin is read once off its window table, and judged by every sitting after
 `PROBE_MARGIN` is the widest later-over-earlier p90 at spans of `PROBE_SPAN`, over its columns and widths, read off the
-figure's window table when set, and a climb's span reads what that table reads, a width's first window set aside
-as a block's opening one is. Each later sitting judges it; one with a column over it re-reads it. Why: a margin on an
-unnamed device is set against measured noise, never picked (D10), and one moving with each sitting's sampling moves the
-probe. Its price: the climb's rungs, once a pass a shape, and a step gaining under it, the ceiling's included.
-Rejected: re-set to each sitting's p90; a bound picked over the p90; a margin scaled to a step's widening, the p90
-bounding one width read twice whatever the step, and refusing the cold step to the ceiling still; a margin per width or
-read off the pass's own noise, not one read off an instrument; a step's first window counted, no stated row reading
-one. Code: `interior/width.rs`'s `PROBE_MARGIN`, `Climb`. Evidence: `parallel-scan-throughput`.
+figure's window table when set, and a climb's span reads what that table reads, a width's first window set aside as a
+block's opening one is. Each later sitting judges it; one with a column over it re-reads it. Why: a margin on an unnamed
+device is set against measured noise, never picked (D10), and one moving with each sitting's sampling moves the probe.
+Its price: the climb's rungs and a step gaining under it, the ceiling's included. Rejected: re-set to each sitting's
+p90; a bound picked over the p90; a margin scaled to a step's widening, the p90 bounding one width read twice whatever
+the step, and refusing the cold step to the ceiling still; a margin per width or read off the pass's own noise, not one
+read off an instrument; a step's first window counted, no stated row reading one. Code: `interior/width.rs`'s
+`PROBE_MARGIN`, `Climb`. Evidence: `parallel-scan-throughput`.
 
 ### D203 A provider's replay takes the session's `target_partitions` as stated, on any device
 The provider asks its budget for `target_partitions` readers, never the source's recommendation (D2), whatever set the
@@ -232,14 +232,14 @@ reader's crossing. Code: `ByteRangeSource::blocking_read`. Evidence:
 
 ### D281 One thread reads and scans a chunk: a reader's synchronous stretches are jobs on a thread it keeps
 A reader holds a `ReaderThread`, each synchronous stretch a job on it: a chunk's scan, then the next chunk's read (D280)
-and draw, scanning on where the draw waits on nothing. A draw that would wait, park or give up ends the job, handed to
-the runtime still registered, as is every other await (D157, D158, D163). Why: a chunk scanned in another cache domain
-than wrote it pays the crossing in its line search (`threading.md`); one thread places it on any topology. Rejected: a
-read job and a scan job a chunk (`chunk-size`); a job a chunk, a round each; a try-admission beside the draw; a pending
-draw dropped and drawn anew, a later line taking its room; affinity or a scheduler knob (D1, D12); a pool per domain; a
-`Holder` in `ChunkedRunPiece`. Reopens: a placement sitting reading a reader's chunks crossing domains on its kept
-thread as a pool's did. Code: `kept/reader.rs`, `read_here`, `draw_here`, `Holder::begin`, each reader's loop. Evidence:
-the readers' `…_on_one_thread` and `…_ends_on_a_draw_that_waits` tests.
+and draw, scanning on where the draw waits on nothing. A draw that would wait, park or give up ends the job, a pending
+one reaching the runtime registered, as every other await does (D157, D158, D163). Why: a chunk scanned in another cache
+domain than wrote it pays the crossing in its line search (`threading.md`); one thread places it on any topology.
+Rejected: a read job and a scan job a chunk (`chunk-size`); a job a chunk, a round each; a try-admission beside the
+draw; a pending draw dropped and redrawn, a later line taking its room; affinity or a scheduler knob (D1, D12); a pool
+per domain; a `Holder` in `ChunkedRunPiece`. Reopens: a placement sitting reading a reader's chunks crossing domains on
+its kept thread as a pool's did. Code: `kept/reader.rs`, `read_here`, `draw_here`, `Holder::begin`, the readers' loops.
+Evidence: the readers' `…_on_one_thread` and `…_ends_on_a_draw_that_waits` tests.
 
 ### D7 `partitions()` says where and at what cost, never whether
 The same file is worth cutting for extraction and not for discovery, so the caller decides. Past a region of open

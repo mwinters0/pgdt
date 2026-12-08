@@ -1008,7 +1008,7 @@ and an `--inserts` dump's number in it refuses the table's read.
 ## Where PostgreSQL majors differ
 
 A dump is read the same way whichever major wrote it, a `pg_dump` newer than
-18 included, whose dump is read as 18 reads it wherever it parses. Where a newer
+18 included, under the same restoring-major floor. Where a newer
 PostgreSQL accepts a value an older one refused, the newer reading applies to
 every dump, since an older server could not have written the value. `oid`,
 `line`, `xid`, `xid8`, `cid`, `numeric`, the date and time types and

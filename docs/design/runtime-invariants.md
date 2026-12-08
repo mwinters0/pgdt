@@ -39,7 +39,7 @@ requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)),
 which an inbox cites by number
 ([`roadmap-P18-zstd-inbox.md`](roadmap-P18-zstd-inbox.md)).
 
-**`RT1`–`RT28` are allocated**, and nothing at or below `RT28` is reused.
+**`RT1`–`RT30` are allocated**, and nothing at or below `RT30` is reused.
 
 **The `Re-verify` field is a container invocation, not a citation.** Reading the
 kernel source proves what the kernel *does*; what a decision here rests on is
@@ -1441,9 +1441,9 @@ on both flavours.
 
 **Verified against:** tokio 1.53.1.
 
-**Relied on by:** [`decisions.md`](decisions.md), "D126" — the gzip first
-pass's kept frontier thread, whose channel's one sender a parked task holds
-(`crates/pgdt-io/src/kept.rs`).
+**Relied on by:** [`decisions.md`](decisions.md), "D126" and "D281" — the
+gzip first pass's kept frontier thread and each reader's, whose channel's one
+sender a parked task holds (`crates/pgdt-io/src/kept.rs`).
 
 **Re-verify:**
 

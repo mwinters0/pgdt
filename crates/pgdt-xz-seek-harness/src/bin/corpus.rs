@@ -40,8 +40,8 @@
 //! the backend does. A backend is chosen on the command line, so any record of
 //! the invocation records it; the checks are chosen by a Cargo feature being
 //! *absent* from the build, which leaves no trace in the command at all. So on
-//! the delivered configuration's run — `--no-default-features --features
-//! xz4rust`, where `check::safe` computes a CRC64 over every decoded byte — the
+//! the delivered configuration's run — `pgdt-xz-seek` built with `xz4rust`
+//! alone, where `check::safe` computes a CRC64 over every decoded byte — the
 //! log is the only thing that can say what the figure is a figure of.
 //!
 //! # The oracle at 730 GiB

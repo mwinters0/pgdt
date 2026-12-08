@@ -3,15 +3,16 @@
 //! ```sh
 //! (cd scripts && uv run release.py build --package pgdt-xz-seek-harness --bin drivers \
 //!     --features pgdt-xz-seek/default --target x86_64-unknown-linux-gnu)
-//! python3 scripts/contained.py -- target/release-image/target/x86_64-unknown-linux-gnu/release/drivers
+//! (cd scripts && uv run release.py run -- /state/target/x86_64-unknown-linux-gnu/release/drivers)
 //! python3 scripts/contained.py -- target/release-image/target/x86_64-unknown-linux-gnu/release/drivers \
 //!     <the koji multistream sample>   # CLAUDE.local.md names it
 //! ```
 //!
 //! With no file named it runs over the generated fixture corpus plus two
-//! many-stream files built in memory, the shapes `tests/drivers.rs` gates at
-//! its own copy counts; this binary is the report over the same axis, and the
-//! place a file too big for a `#[test]` is named.
+//! many-stream files built in memory, in the image, whose tree holds the
+//! corpus at the path the build compiled in: the shapes `pgdt-xz-seek`'s
+//! `tests/drivers.rs` gates at its own copy counts; this binary is the report
+//! over the same axis, and the place a file too big for a `#[test]` is named.
 //!
 //! Nothing here decodes a byte, so the run says nothing about which backend the
 //! build resolved.
