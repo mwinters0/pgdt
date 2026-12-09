@@ -149,6 +149,11 @@ lz4_flex = { version = "=0.14.0", default-features = false, features = ["frame"]
 # dump written, or read back, by libzstd, the writer `pgdt-zstd-seek`'s oracle
 # pins.
 zstd = { version = "0.14.0", default-features = false }
+# The same three tests' seekable-format files, by the writer
+# `pgdt-zstd-seek`'s tests read, pinned as it pins it; and the compression
+# context it takes, through which a test's frames declare a wider window.
+zeekstd = "=0.6.2"
+zstd-safe-7 = { package = "zstd-safe", version = "=7.3.0", default-features = false }
 # `tests/help_text.rs` only. The workspace's version, as `pgdt-query`'s, so
 # one `cargo insta review` covers both crates' snapshots.
 insta = { workspace = true }

@@ -283,8 +283,11 @@ pub enum CompressedContainer {
     /// past it a decode resumes at: a unit wider than twice gzip's spacing is
     /// a writer's large window, or a run of blocks holding an RLE table that
     /// no resume enters, and a rewrite into the seekable format seeks at
-    /// every frame.
-    Zstd { spacing: u64 },
+    /// every frame. `seek_table` where the units are whole frames a seek
+    /// table lists, coalesced to `spacing`: a frame that wide, or a first
+    /// frame's window widening the spacing, which shorter frames under a
+    /// smaller window divide.
+    Zstd { spacing: u64, seek_table: bool },
 }
 
 /// One thing worth telling the caller about a file, with no `Result` to carry
@@ -342,7 +345,18 @@ impl Finding for Diagnostic {
                  start; recompress with `bgzip` or `gzip` for random access"
             ),
             DiagnosticKind::NonSeekableCompressedSource {
-                container: CompressedContainer::Zstd { spacing },
+                container: CompressedContainer::Zstd { spacing, seek_table: true },
+                block_count,
+                largest_unit,
+            } => format!(
+                "this zstd source's seek table is too coarse to seek by: its largest unit holds \
+                 {largest_unit} byte(s) of plaintext ({block_count} unit(s)), each of whole \
+                 frames its table lists, coalesced {spacing} bytes apart after its first \
+                 frame's window — every read inside a unit decodes it from its start; rewrite \
+                 it in smaller frames, under a smaller window, for random access"
+            ),
+            DiagnosticKind::NonSeekableCompressedSource {
+                container: CompressedContainer::Zstd { spacing, seek_table: false },
                 block_count,
                 largest_unit,
             } => format!(

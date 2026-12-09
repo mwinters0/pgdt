@@ -1,13 +1,14 @@
 //! `pgdt` against zstd input, end to end: what the binary does with the file
 //! `pg_dump -Fp --compress=zstd` writes, at its default level and in long
-//! mode.
+//! mode, and with the same plaintext in the seekable format, as `zeekstd`
+//! writes it.
 
 use std::path::{Path, PathBuf};
 
 mod common;
 use common::{
     COMPRESS_METHOD_VERSIONS, least_allowance, run, run_ok, stderr_of, zstd_fixture, zstd_frame,
-    zstd_plaintext,
+    zstd_plaintext, zstd_seekable, zstd_seekable_frames,
 };
 
 /// The flag sets `pg_dump` writes a zstd dump under: the default level, and
@@ -263,4 +264,131 @@ fn a_later_long_frame_past_the_runs_floor_is_refused_where_the_pass_reaches_it()
     assert_eq!(String::from_utf8(read.stdout).unwrap(), expected, "{later}");
     let _ = std::fs::remove_file(&cache);
     assert!(parse(&later).status.success(), "{later}");
+}
+
+/// The status lines naming a seek table's read in `stderr`: those saying it
+/// started, and those saying it completed.
+fn table_lines(stderr: &str) -> (Vec<&str>, Vec<&str>) {
+    let lines = |what: &str| stderr.lines().filter(|l| l.contains(what)).collect::<Vec<_>>();
+    (lines("zstd seek table read started"), lines("zstd seek table read complete"))
+}
+
+/// The non-seekable warning an `info --json` document's `diagnostics` carry,
+/// if any (`docs/design/decisions.md`, "D19").
+fn non_seekable_warning(info: &serde_json::Value) -> Option<serde_json::Value> {
+    let diagnostics = info["diagnostics"].as_array().expect("diagnostics is always an array");
+    diagnostics.iter().find_map(|d| d["kind"].get("NonSeekableCompressedSource").cloned())
+}
+
+/// **A seekable zstd dump is indexed from its seek table and reads as its
+/// plaintext**, at every major whose `pg_dump` writes zstd: its plaintext
+/// rewritten by `zeekstd` in 1 KiB frames answers a cold `query` as the
+/// decompressed file does; a cold `parse` says once that the table's read
+/// started and that it completed, naming the one unit and every frame
+/// `zeekstd`'s own reader lists, and runs no first pass; `info` describes
+/// what the plaintext's describes, in zstd's words with every frame counted
+/// and unwarned; and a `parse` and an `info` over its cache say nothing of
+/// the table, which a `query` through the cache answers the same again
+/// (`docs/design/decisions.md`, "D64", "D291").
+#[test]
+fn a_seekable_zstd_dump_is_indexed_from_its_table_and_reads_as_its_plaintext() {
+    for version in COMPRESS_METHOD_VERSIONS {
+        let dir = tempfile::tempdir().unwrap();
+        let fixture = std::fs::read(zstd_fixture(version, "edge_cases", "compress-zstd")).unwrap();
+        let plaintext = zstd_plaintext(&fixture);
+        let file = zstd_seekable(&plaintext, 1024, None);
+        let frames = zstd_seekable_frames(&file);
+        assert!(frames > 1, "{version}: {frames} frame(s)");
+        let (zst, plain) = (dir.path().join("dump.sql.zst"), dir.path().join("dump.sql"));
+        std::fs::write(&zst, &file).unwrap();
+        std::fs::write(&plain, &plaintext).unwrap();
+        let (zst_arg, plain_arg) = (zst.to_str().unwrap(), plain.to_str().unwrap());
+
+        for table in ["public.widgets", "logs.events", "public.escapes"] {
+            let expected = run_ok(&["query", "--source", plain_arg, "--table", table]);
+            let cold = ["query", "--source", zst_arg, "--table", table, "--cache", "none"];
+            assert_eq!(run_ok(&cold), expected, "{version}: {table}, cold");
+        }
+
+        let stderr = stderr_ok(&["parse", "--source", zst_arg]);
+        let (started, complete) = table_lines(&stderr);
+        assert_eq!((started.len(), complete.len()), (1, 1), "{version}: {stderr}");
+        assert!(started[0].contains("codec=zstd"), "{version}: {stderr}");
+        assert!(complete[0].contains(&format!("units=1 frames={frames}")), "{stderr}");
+        assert!(!stderr.contains("first pass"), "a seekable file is not passed: {stderr}");
+        for args in [["parse", "--source", zst_arg], ["info", "--source", zst_arg]] {
+            let stderr = stderr_ok(&args);
+            assert!(!stderr.contains("zstd seek table"), "{version} {args:?}: {stderr}");
+        }
+
+        run_ok(&["parse", "--source", plain_arg]);
+        let described = |source: &str| {
+            let info = run_ok(&["info", "--source", source, "--json"]);
+            let info: serde_json::Value = serde_json::from_str(&info).unwrap();
+            assert!(info["metadata"].is_object(), "{version}: {source} describes its tables");
+            (info["metadata"].clone(), info["scanned_through"].clone())
+        };
+        assert_eq!(described(zst_arg), described(plain_arg), "{version}: what info describes");
+        let info: serde_json::Value =
+            serde_json::from_str(&run_ok(&["info", "--source", zst_arg, "--json"])).unwrap();
+        assert!(non_seekable_warning(&info).is_none(), "{version}: {}", info["diagnostics"]);
+        assert_eq!(info["compression"]["container"], "zstd", "{}", info["compression"]);
+        let detail = run_ok(&["info", "--source", zst_arg, "--detail"]);
+        let shape = format!("compression: zstd — 1 unit(s) in {frames} frame(s), largest unit ");
+        assert!(detail.contains(&shape), "{version}: {detail}");
+
+        for table in ["public.widgets", "logs.events"] {
+            let expected = run_ok(&["query", "--source", plain_arg, "--table", table]);
+            let warm = run_ok(&["query", "--source", zst_arg, "--table", table]);
+            assert_eq!(warm, expected, "{version}: {table}, through the cache");
+        }
+    }
+}
+
+/// **A seekable zstd file whose units are too wide to seek inside is warned
+/// in its own words**, never told to become what it is: one 52 MiB frame,
+/// and 2 MiB frames under an 8 MiB window, which spaces the units its table's
+/// frames coalesce to twelve windows apart, are each one unit wider than
+/// twice gzip's spacing, and `parse` warns that the table is too coarse,
+/// naming smaller frames and a smaller window as the remedy and the seekable
+/// format nowhere (`docs/design/decisions.md`, "D19", "D290").
+#[test]
+fn a_seekable_zstd_file_too_coarse_to_seek_by_is_warned_in_its_own_words() {
+    let mut plain = String::from("SET client_encoding = 'UTF8';\n\n");
+    plain.push_str(
+        "CREATE TABLE public.t (\n    id integer,\n    name text\n);\n\n\
+         COPY public.t (id, name) FROM stdin;\n",
+    );
+    plain.push_str(&"7\tthe same row, over and over!!\n".repeat((52 << 20) / 32));
+    plain.push_str("\\.\n\n");
+
+    let cases = [("one wide frame", 64 << 20, None), ("a wide window", 2 << 20, Some(23))];
+    for (name, frame_len, window_log) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let zst = dir.path().join("coarse.sql.zst");
+        std::fs::write(&zst, zstd_seekable(plain.as_bytes(), frame_len, window_log)).unwrap();
+        let zst_arg = zst.to_str().unwrap();
+
+        let output = run(&["parse", "--source", zst_arg]);
+        let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), stderr_of(&output));
+        assert!(output.status.success(), "{name}: {stderr}");
+        assert_eq!(table_lines(&stderr).1.len(), 1, "{name}: read off its table: {stderr}");
+        assert!(
+            stdout.contains("[warning] this zstd source's seek table is too coarse to seek by"),
+            "{name}: {stdout}"
+        );
+        assert!(stdout.contains("smaller frames, under a smaller window"), "{name}: {stdout}");
+        assert!(!stdout.contains("seekable format"), "{name}: {stdout}");
+
+        let info: serde_json::Value =
+            serde_json::from_str(&run_ok(&["info", "--source", zst_arg, "--json"])).unwrap();
+        let warning = non_seekable_warning(&info)
+            .unwrap_or_else(|| panic!("{name}: {}", info["diagnostics"]));
+        let container = &warning["container"]["Zstd"];
+        assert_eq!(container["seek_table"], true, "{name}: {warning}");
+        let spacing = container["spacing"].as_u64().unwrap();
+        let expected = if window_log.is_some() { 12 * (8 << 20) } else { 24 << 20 };
+        assert_eq!(spacing, expected, "{name}: twelve of the first frame's windows, or gzip's");
+        assert!(warning["largest_unit"].as_u64().unwrap() > 48 << 20, "{name}: {warning}");
+    }
 }

@@ -32,12 +32,6 @@ D290; this records what those cannot.
 
 ## What `18.6.2` inherits
 
-- **`pgdt`'s D19 warning gives a seekable file the wrong advice**: a seekable
-  file whose frames are wider than twice `CHECKPOINT_SPACING` is a unit that
-  wide, so `ZstdIndex::is_seekable` is false and the diagnostic
-  (`pgdt-model`'s `diagnostic.rs`, `CompressedContainer::Zstd`) tells its user
-  to rewrite it in the seekable format. Nothing in the index says it was read
-  from a table but its checkpoints' `Start::Seekable`.
 - **`pgdt info --detail`'s unit and frame counts** are the table's: frames
   counted as the table lists zstd frames, skippable entries not.
 - **The status lines are new**: `zstd seek table read started` and

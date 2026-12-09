@@ -1503,3 +1503,51 @@ fn parse_and_query_over_a_remote_zstd_answer_what_the_local_file_answers() {
     assert!(report.contains("compression: zstd — 1 unit(s) in 1 frame(s)"), "{report}");
     assert_eq!(oracle.request_count() - after_parse, 1, "the origin probe, and nothing else");
 }
+
+// ---------------------------------------------------------------------------
+// A remote seekable zstd file, read by its first pass (D291)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_remote_seekable_zstd_file_is_passed_and_answers_what_its_table_read_answers() {
+    // A fetched source recommends one reader, so reading a seekable object's
+    // table and every frame's head at open buys parallelism the run does not
+    // take: its first pass reads the frames once, skipping the table as any
+    // skippable frame, and answers what the local file, indexed off its table,
+    // answers — one unit of the same frames either way at this size, though
+    // the two indexes need not agree where a spacing falls inside a frame.
+    let plaintext = common::zstd_plaintext(&zstd_dump_bytes("compress-zstd"));
+    let bytes = common::zstd_seekable(&plaintext, 1024, None);
+    let frames = common::zstd_seekable_frames(&bytes);
+    let oracle = Oracle::serving(bytes.clone()).start();
+    let url = oracle.url_for("dump.sql.zst");
+    let local_dir = tempfile::tempdir().unwrap();
+    let local = local_dir.path().join("dump.sql.zst");
+    std::fs::write(&local, &bytes).unwrap();
+    let local_arg = local.to_str().unwrap();
+    for table in ["public.widgets", "logs.events"] {
+        let query = |source: &str| {
+            run_ok(&["query", "--source", source, "--table", table, "--cache", "none"])
+        };
+        assert_eq!(query(&url), query(local_arg), "{table}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let out = run_in(&dir, &["parse", "--source", &url]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let said = stderr_of(&out);
+    let started: Vec<_> = said.lines().filter(|line| line.contains("first pass started")).collect();
+    assert_eq!(started.len(), 1, "{said}");
+    assert!(started[0].contains("codec=zstd") && started[0].contains("reading serially"));
+    assert!(!said.contains("zstd seek table"), "a fetched file's table is not read: {said}");
+    let out = run(&["parse", "--source", local_arg]);
+    let said = stderr_of(&out);
+    assert!(out.status.success() && said.contains("zstd seek table read complete"), "{said}");
+    assert!(!said.contains("first pass"), "{said}");
+
+    let shape = format!("compression: zstd — 1 unit(s) in {frames} frame(s)");
+    let remote = run_ok_in(&dir, &["info", "--source", &url, "--detail"]);
+    assert!(remote.contains(&shape), "{remote}");
+    let local = run_ok(&["info", "--source", local_arg, "--detail"]);
+    assert!(local.contains(&shape), "{local}");
+}

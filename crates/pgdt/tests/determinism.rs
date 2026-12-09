@@ -52,7 +52,9 @@
 //! [`a_zstd_dump_writes_one_cache_however_its_first_pass_ran`] over a zstd
 //! frame, and
 //! [`a_bgzf_dump_writes_the_serial_cache_at_every_stated_parallelism`] over
-//! BGZF, whose index is walked off its members' headers.
+//! BGZF, whose index is walked off its members' headers, and
+//! [`a_seekable_zstd_dump_writes_the_serial_cache_at_every_stated_parallelism`]
+//! over zstd's seekable format, whose index is read off its seek table.
 
 use std::future::Future;
 use std::io::Write;
@@ -76,7 +78,7 @@ use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
 
 mod common;
-use common::{all_fixtures, lz4_frame, refused_field, run, stderr_of, zstd_frame};
+use common::{all_fixtures, lz4_frame, refused_field, run, stderr_of, zstd_frame, zstd_seekable};
 
 /// `pgdt parse` under `extra`, writing its cache to `out`, and the bytes it
 /// wrote.
@@ -700,5 +702,39 @@ async fn a_bgzf_dump_writes_the_serial_cache_at_every_stated_parallelism() {
         assert_same_cache(&got, &reference, &dump, leg);
     }
     let starved = starved_cache_of(&dump, &dir.path().join("bgz-starved.pgdt")).await;
+    assert_same_cache(&starved, &reference, &dump, &["starved"]);
+}
+
+/// **A seekable zstd dump writes the serial cache at every stated
+/// parallelism**, byte for byte, as a BGZF one does: its index is read off
+/// its seek table at open, so the serial reference reads it forward unit by
+/// unit, the parallel legs decode whole units on several readers and cut at
+/// their boundaries, and the budget-starved leg, the library's
+/// ([`starved_cache_of`]), reads each unit in pieces through one live decode.
+///
+/// The cut is asserted rather than assumed: the table must give more units
+/// than one at the shipped spacing, each of whole frames, as `zeekstd` wrote
+/// them.
+#[tokio::test]
+async fn a_seekable_zstd_dump_writes_the_serial_cache_at_every_stated_parallelism() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("many_units.sql.zst");
+    std::fs::write(&dump, zstd_seekable(dump_text(6, 10 << 20).as_bytes(), 2 << 20, None)).unwrap();
+
+    let source = CompressedFileSource::open(&dump).unwrap();
+    let Some(CompressionIndex::Zstd(index)) = source.compression_index() else {
+        panic!("a seekable zstd file opens over the index its table gives");
+    };
+    assert!(index.is_from_seek_table(), "read off its table, not passed");
+    assert!(index.unit_count() > 2, "{} units", index.unit_count());
+    assert!(index.frame_count() > 4 * index.unit_count() as u64, "{} frames", index.frame_count());
+
+    let reference = cache_of(&dump, &dir.path().join("zst-serial.pgdt"), &["--jobs", "1"]);
+    let legs: [&[&str]; 2] = [&[], &["--jobs", "8"]];
+    for (l, leg) in legs.iter().enumerate() {
+        let got = cache_of(&dump, &dir.path().join(format!("zst-{l}.pgdt")), leg);
+        assert_same_cache(&got, &reference, &dump, leg);
+    }
+    let starved = starved_cache_of(&dump, &dir.path().join("zst-starved.pgdt")).await;
     assert_same_cache(&starved, &reference, &dump, &["starved"]);
 }

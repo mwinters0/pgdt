@@ -3726,7 +3726,9 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "zeekstd",
  "zstd 0.14.0",
+ "zstd-safe 7.3.0",
 ]
 
 [[package]]

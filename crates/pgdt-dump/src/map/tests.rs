@@ -1100,7 +1100,7 @@ fn a_zstd_unit_wider_than_twice_gzips_spacing_is_warned_in_zstd_words() {
     let DiagnosticKind::NonSeekableCompressedSource { container, .. } = warned.kind() else {
         panic!("{warned:?}");
     };
-    assert_eq!(*container, CompressedContainer::Zstd { spacing });
+    assert_eq!(*container, CompressedContainer::Zstd { spacing, seek_table: false });
     let message = warned.message();
     assert!(message.starts_with("this zstd source has no seek structure"), "{message}");
     assert!(message.contains(&format!("{spacing} bytes apart")), "{message}");

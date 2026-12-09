@@ -104,7 +104,7 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.5.4** A first pass refusing a later, wider frame where it reaches it, naming the least allowance for that window (D289): the run's floor handed to its source (`ByteRangeSource::hint_floor`) by a mapping pass, a cold query's settle and each replay stream, and a window ceiling `pgdt_zstd_seek`'s `Forward` applies at a frame's header, before its decoder and history ring allocate; tested by a narrow frame followed by a wide one, in `pgdt-io` and through `pgdt` — [notes](roadmap-P18.5.4-wider-frame-notes.md)
 - [x] **18.6** The seekable format in `pgdt-zstd-seek`: its footer and table read, each frame's header read for the charge, frames coalesced into units at a pass's spacing, a unit's window its entries and each frame held by its decode to its entry's lengths and checksum, over `zeekstd`'s files; the index persisted (`CACHE_FORMAT_VERSION` 114) — [notes](roadmap-P18.6-seek-table-notes.md)
 - [x] **18.6.1** The seekable format in `pgdt-io`: a local file's table and frame headers read at open, its index `Exact` and parallel with no pass, its windows served from the table and saved, a table that does not hold left to a first pass (D291) — [notes](roadmap-P18.6.1-seekable-io-notes.md)
-- [ ] **18.6.2** The seekable format in `pgdt`: `info`/`query` parity with the plaintext, one cache from every `--jobs`, and over HTTP, over `zeekstd`'s files
+- [x] **18.6.2** The seekable format in `pgdt`: `info`/`query` parity with the plaintext, one cache from every `--jobs`, and over HTTP, over `zeekstd`'s files; D19's warning for a table-read index in its table's words — [notes](roadmap-P18.6.2-seekable-pgdt-notes.md)
 - [ ] **18.6.3** A fetched seekable file's first pass checking each frame against its table's checksum, where the table lists one
 - [ ] **18.7** The figures: the first pass's, a thread ahead priced against the reader's own at more than one device and the slower removed, and `zstd-resident`, reading `KD225`'s lz4 decode, `KD226`'s zstd decode and `KD227`'s first pass against their charges — `KD225` putting the spec's "lz4 is not taken apart" to the reading
 - [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
@@ -139,3 +139,19 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
+- **18.6.2: a seekable file's units stay coalesced twelve first-frame windows
+  apart, and a coarse one is told to shorten its frames and its window.** The
+  call: D290's spacing left as it is, so a seekable file whose first frame
+  declares more than a 2 MiB window has units wider than its frames — 2 MiB
+  frames under an 8 MiB window read as 96 MiB units — and past twice gzip's
+  spacing is warned (D19), now in its table's words, naming smaller frames
+  under a smaller window
+  (`a_seekable_zstd_file_too_coarse_to_seek_by_is_warned_in_its_own_words`).
+  Why: the slice owed the warning's wording, not the spacing, which D290
+  settled. A table-read unit carries no window, so
+  the twelve-to-one ratio, set by a pass's window section (D286), buys a
+  seekable file nothing but coarser reads. Reconsidering — a table's frames
+  coalesced at D113's spacing alone — changes `SeekTable::index`'s
+  `frame::spacing` call in `pgdt-zstd-seek`'s `seekable.rs`, D290, and the
+  remedy's "under a smaller window", and moves no cache format, the spacing
+  being stored.

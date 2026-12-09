@@ -39,11 +39,11 @@ A budget decline is a `PlanNote`, a property of the file *and this run's budget*
 file alone. A file with no seek structure opens and is warned (`NonSeekableCompressedSource`), only its user being able
 to judge decoding a unit from its start: an `.xz` file of one block, a gzip file with a unit wider than twice the
 spacing, which only a writer coding more than a spacing in one dynamic block leaves (D118), or a false BGZF header, and
-a zstd file with one wider than twice gzip's, a first frame's window past its twelfth or a run of RLE-holding blocks
-(D286). A gzip first pass is a note, the pass making the file seekable. A statistics skip is noted at zero wherever
-statistics were consulted, a narrowed span (D84) wherever the plan charged less than stated. Rejected: omitting a zero;
-counting only believed filtered columns; warning gzip by unit count, which says nothing of the writer. Reopens: a
-puzzling zero.
+a zstd file with one wider than twice gzip's, a first frame's window past its twelfth, a run of RLE-holding blocks
+(D286) or a seek table's frame that wide (D290), told so in its table's words. A gzip first pass is a note, the pass
+making the file seekable. A statistics skip is noted at zero wherever statistics were consulted, a narrowed span (D84)
+wherever the plan charged less than stated. Rejected: omitting a zero; counting only believed filtered columns; warning
+gzip by unit count, which says nothing of the writer. Reopens: a puzzling zero.
 
 ### D112 `pgdt-gzip-seek` inflates through zlib-rs, by `libz-rs-sys`'s zlib C API
 Of the engines exporting what an index needs through the zlib API, zlib-rs is the fastest at both of `pgdt-gzip-seek`'s

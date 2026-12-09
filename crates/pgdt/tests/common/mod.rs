@@ -128,6 +128,35 @@ pub fn zstd_frame(bytes: &[u8]) -> Vec<u8> {
     zstd::stream::encode_all(bytes, 3).unwrap()
 }
 
+/// `bytes` in zstd's seekable format by `zeekstd`'s writer, not ours: frames
+/// of `frame_len` bytes of plaintext at level 3, carrying no checksum, each
+/// declaring a `2^window_log`-byte window where one is stated and the level's
+/// otherwise, and the seek table listing them after the last.
+pub fn zstd_seekable(bytes: &[u8], frame_len: u32, window_log: Option<u32>) -> Vec<u8> {
+    let mut cctx = zstd_safe_7::CCtx::create();
+    if let Some(log) = window_log {
+        cctx.set_parameter(zstd_safe_7::CParameter::WindowLog(log)).unwrap();
+    }
+    let mut out = Vec::new();
+    let mut encoder = zeekstd::EncodeOptions::with_cctx(cctx)
+        .compression_level(3)
+        .frame_size_policy(zeekstd::FrameSizePolicy::Uncompressed(frame_len))
+        .into_encoder(&mut out)
+        .unwrap();
+    let mut at = 0;
+    while at < bytes.len() {
+        at += encoder.compress(&bytes[at..]).unwrap();
+    }
+    encoder.finish().unwrap();
+    out
+}
+
+/// How many frames `zeekstd`'s own reader finds listed in `file`'s seek
+/// table.
+pub fn zstd_seekable_frames(file: &[u8]) -> u32 {
+    zeekstd::SeekTable::from_seekable(&mut zeekstd::BytesWrapper::new(file)).unwrap().num_frames()
+}
+
 /// The least allowance a memory refusal names as the one that reads it —
 /// *needs at least N available* — pulled back out of the sentence as the
 /// `--memory` value it is, because the number is the library's and this crate
