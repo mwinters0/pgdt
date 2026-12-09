@@ -104,7 +104,7 @@ the check is left out. The reading errs only toward running.
 every path whose content differs between `HEAD`'s tree and the stamped one.
 The scripts' `unittest`, `repoint.py` and `file_limits.py` always run, being
 cheap and the ones that read the docs and the tree's shape. A changed path runs the targets reading it, and what the
-first of the other three rules it meets gives it:
+first of the other rules it meets gives it:
 
 - **Read by a test target** -- a string literal in one of its sources, taken
   relative to its package and to its file, names the path or a directory
@@ -140,8 +140,16 @@ in one crate can name another's item.
   a data directory documenting it; the one Rust test reaching one does so
   through a package the scripts' `unittest` runs already, and the
   other scripts Rust tests run read none (`test_check` pins the first two).
-- **Anything else no test reads** -- the workspace manifest, the lockfile,
-  `vendor/`, a tool's config -- runs every check, as without the flag.
+- **The lockfile**, `Cargo.lock`, is read by what it resolves (`lock_reach`):
+  each member whose dependency closure, in `HEAD`'s lock or the tree's, holds
+  a package whose entry differs between them runs as a change to its own
+  sources would, and rustdoc runs, a doc link being able to name a dependency's item.
+  A dev-dependency's entries count, so a closure through a member's
+  dev-dependency errs toward running. A change no package entry states -- the
+  lock's format -- or a lock either side cannot read or resolve runs every
+  check.
+- **Anything else no test reads** -- the workspace manifest, `vendor/`, a
+  tool's config -- runs every check, as without the flag.
 
 A change touching only the third kind runs no cargo at all, not even
 `cargo metadata`. A phase wrap runs every check
@@ -168,6 +176,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Collection, Sequence, TextIO
@@ -850,6 +859,65 @@ def changed_paths(repo: Path, head_tree: str, tree: str) -> list[str]:
     return [line for line in out.splitlines() if line]
 
 
+#: The workspace's lockfile, read by what it resolves (`lock_reach`).
+LOCKFILE = "Cargo.lock"
+
+
+def _lock_graph(text: str) -> tuple[dict, dict, dict]:
+    """A lockfile's entries by `(name, version, source)`, each entry's
+    dependencies resolved to those keys, and the lock's other fields. A
+    dependency is written as its name, then its version and then its source
+    where the name alone does not pick one; one that picks none or several
+    raises `ValueError`."""
+    doc = tomllib.loads(text)
+    entries = {(p["name"], p["version"], p.get("source")): p for p in doc.get("package", [])}
+    named: dict[str, list[tuple]] = {}
+    for key in entries:
+        named.setdefault(key[0], []).append(key)
+
+    def resolve(dep: str) -> tuple:
+        name, _, rest = dep.partition(" ")
+        version, _, source = rest.partition(" ")
+        hits = [
+            k for k in named.get(name, [])
+            if (not version or k[1] == version) and (not source or f"({k[2]})" == source)
+        ]
+        if len(hits) != 1:
+            raise ValueError(f"{dep!r} resolves to {len(hits)} entries")
+        return hits[0]
+
+    edges = {key: {resolve(d) for d in p.get("dependencies", [])} for key, p in entries.items()}
+    return entries, edges, {k: v for k, v in doc.items() if k != "package"}
+
+
+def lock_reach(head: str, tree: str, members: Collection[str]) -> set[str] | None:
+    """The workspace members whose dependency closure, in either lock, holds
+    a package whose entry differs between `head` and `tree`, the member's own
+    included. `None` where the change is one no package entry states, or
+    either lock does not read or resolve: the caller runs every check."""
+    try:
+        graphs = [_lock_graph(text) for text in (head, tree)]
+    except (tomllib.TOMLDecodeError, KeyError, TypeError, ValueError):
+        return None
+    (old, _, old_rest), (new, _, new_rest) = graphs
+    if old_rest != new_rest:
+        return None
+    changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
+    reached = set()
+    for entries, edges, _ in graphs:
+        for key in entries:
+            if key[0] not in members or key[2] is not None or key[0] in reached:
+                continue
+            seen, pending = {key}, [key]
+            while pending:
+                for dep in edges[pending.pop()] - seen:
+                    seen.add(dep)
+                    pending.append(dep)
+            if seen & changed:
+                reached.add(key[0])
+    return reached
+
+
 def comment_only_paths(repo: Path, head_tree: str, tree: str, changed: Sequence[str]) -> set[str]:
     """The changed `.rs` files present in both trees whose `code_of` is equal."""
     out = set()
@@ -1130,7 +1198,14 @@ def plan_affected(
             "affected: no commit to compare with, so every check runs",
         )
     changed = changed_paths(repo, head_tree, tree)
-    return plan_changes(repo, changed, load, comment_only_paths(repo, head_tree, tree, changed))
+    locks = None
+    if LOCKFILE in changed:
+        try:
+            locks = tuple(_git(repo, "show", f"{t}:{LOCKFILE}") for t in (head_tree, tree))
+        except subprocess.CalledProcessError:
+            pass  # added or removed: every check runs
+    comment_only = comment_only_paths(repo, head_tree, tree, changed)
+    return plan_changes(repo, changed, load, comment_only, locks)
 
 
 def plan_changes(
@@ -1138,7 +1213,11 @@ def plan_changes(
     changed: Sequence[str],
     load: Callable[[Path], list[Package]] = workspace,
     comment_only: Collection[str] = (),
+    locks: tuple[str, str] | None = None,
 ) -> Plan:
+    """What `--affected` runs for `changed`. `locks` is `HEAD`'s lockfile and
+    the tree's, where `changed` holds it and both exist; without them a
+    changed lockfile runs every check."""
     always = tuple(c for c in CHECKS if c.name in ALWAYS)
     if not changed:
         return Plan(always, "affected: nothing changed since HEAD, so no cargo check runs")
@@ -1157,6 +1236,7 @@ def plan_changes(
     }
     whole, roots, local, linted = None, set(), set(), set()
     documented = False
+    locked = None
     reader_ids: set[tuple[str, str]] = set()
     for path in changed:
         found = {
@@ -1171,6 +1251,12 @@ def plan_changes(
         reader_ids |= found
         if UNTESTED_RE.search(path):
             continue
+        if path == LOCKFILE and locks is not None:
+            locked = lock_reach(*locks, by_name)
+            if locked is not None:
+                roots |= locked
+                documented |= bool(locked)
+                continue
         home = next((p for p in packages if path.startswith(p.dir + "/")), None)
         if home is not None:
             rest = path[len(home.dir) + 1 :]
@@ -1182,10 +1268,11 @@ def plan_changes(
         elif not found and whole is None:
             whole = path
     if whole is not None:
-        return Plan(
-            every_check(repo, load),
-            f"affected: {whole} is in no crate and read by no test, so every check runs",
+        why = (
+            "is not read by what it resolves" if whole == LOCKFILE
+            else "is in no crate and read by no test"
         )
+        return Plan(every_check(repo, load), f"affected: {whole} {why}, so every check runs")
     closure = set(roots)
     grew = True
     while grew:
@@ -1233,6 +1320,8 @@ def plan_changes(
     parts = [f"{_paths(len(changed))} changed since HEAD"]
     if whole_pkgs:
         parts.append(f"packages {', '.join(whole_pkgs)}")
+    if locked is not None:
+        parts.append(f"{LOCKFILE}'s changed entries reaching {', '.join(sorted(locked)) or 'no member'}")
     if lint_only:
         parts.append(f"linted only, their changes being comments, {', '.join(lint_only)}")
     if len(binaries) > NOTE_BINARIES:

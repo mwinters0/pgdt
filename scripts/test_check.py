@@ -760,6 +760,45 @@ WORKSPACE = {
 }
 
 
+#: `WORKSPACE`'s lockfile: `dep` at two versions, so each dependent names one.
+LOCK = """version = 4
+
+[[package]]
+name = "app"
+version = "0.1.0"
+dependencies = [
+ "base",
+ "dep 2.0.0",
+]
+
+[[package]]
+name = "base"
+version = "0.1.0"
+dependencies = [
+ "dep 1.0.0",
+ "leaf",
+]
+
+[[package]]
+name = "dep"
+version = "1.0.0"
+source = "registry+https://example.invalid/index"
+checksum = "aa"
+
+[[package]]
+name = "dep"
+version = "2.0.0"
+source = "registry+https://example.invalid/index"
+checksum = "bb"
+
+[[package]]
+name = "leaf"
+version = "1.0.0"
+source = "registry+https://example.invalid/index"
+checksum = "cc"
+"""
+
+
 def argv_of(plan: check.Plan) -> dict[str, list[str]]:
     return {c.name: list(c.argv) for c in plan.checks}
 
@@ -1054,13 +1093,75 @@ class Affected(unittest.TestCase):
         self.assertEqual(argv["clippy"][-2:], ["-p", "base"])
 
     def test_a_path_in_no_crate_and_read_by_nothing_runs_everything(self):
-        for path in ("Cargo.toml", "vendor/x/src/lib.rs"):
+        # A lockfile neither side's text is given for reads as nothing else.
+        for path in ("Cargo.toml", "vendor/x/src/lib.rs", "Cargo.lock"):
             plan = self.plan("base/src/lib.rs", path)
             self.assertEqual(plan.checks, check.every_check(self.repo, lambda _: self.packages))
             self.assertEqual(
                 argv_of(plan)["doctest"], ["cargo", "test", "--doc", "--no-fail-fast", "-p", "base"]
             )
             self.assertIn(path, plan.note)
+
+    def test_a_lockfile_reaches_each_member_whose_closure_holds_a_changed_entry(self):
+        members = {"app", "base"}
+        reach = lambda new: check.lock_reach(LOCK, new, members)  # noqa: E731
+        self.assertEqual(reach(LOCK), set())
+        # A version only `app` resolves to, by name and version.
+        self.assertEqual(reach(LOCK.replace('checksum = "bb"', 'checksum = "bd"')), {"app"})
+        # `base`'s dependency, and so `app`'s through it.
+        bumped = LOCK.replace('"leaf"\nversion = "1.0.0"', '"leaf"\nversion = "1.1.0"')
+        self.assertEqual(reach(bumped), {"app", "base"})
+        # A member's own entry: a dependency added to it.
+        self.assertEqual(reach(LOCK.replace(' "base",\n', ' "base",\n "leaf",\n')), {"app"})
+        # A package no member resolves to reaches none.
+        orphan = '\n[[package]]\nname = "orphan"\nversion = "1.0.0"\n'
+        self.assertEqual(reach(LOCK + orphan), set())
+        # A dependency dropped from the lock with its last dependent's edge.
+        dropped = LOCK.replace(' "leaf",\n', "").split('\n[[package]]\nname = "leaf"')[0]
+        self.assertEqual(reach(dropped), {"app", "base"})
+        for unread in (
+            LOCK.replace("version = 4", "version = 5"),  # the format, no entry's
+            LOCK.replace('"dep 1.0.0"', '"dep"'),  # resolves to two entries
+            LOCK.replace('"leaf",', '"gone",'),  # resolves to none
+            "[[package]\n",
+        ):
+            self.assertIsNone(reach(unread))
+
+    def test_a_lockfile_runs_the_members_it_reaches_and_rustdoc(self):
+        def plan(new: str) -> check.Plan:
+            load = lambda _: self.packages  # noqa: E731
+            return check.plan_changes(self.repo, ["Cargo.lock"], load, (), (LOCK, new))
+
+        app = plan(LOCK.replace('checksum = "bb"', 'checksum = "bd"'))
+        argv = argv_of(app)
+        self.assertEqual(argv["nextest"][4:], ["-p", "app"])
+        self.assertEqual(argv["clippy"][-2:], ["-p", "app"])
+        self.assertIn("rustdoc", argv)
+        self.assertIn("Cargo.lock's changed entries reaching app", app.note)
+        both = plan(LOCK.replace('"leaf"\nversion = "1.0.0"', '"leaf"\nversion = "1.1.0"'))
+        self.assertEqual(argv_of(both)["nextest"][4:], ["-p", "app", "-p", "base"])
+        none = plan(LOCK + '\n[[package]]\nname = "orphan"\nversion = "1.0.0"\n')
+        self.assertEqual([c.name for c in none.checks], ["unittest", "repoint", "seams"])
+        self.assertIn("reaching no member", none.note)
+        whole = plan(LOCK.replace("version = 4", "version = 5"))
+        self.assertEqual(whole.checks, check.every_check(self.repo, lambda _: self.packages))
+        self.assertIn("Cargo.lock is not read by what it resolves", whole.note)
+
+    def test_a_lockfile_is_read_from_head_and_the_stamped_tree(self):
+        load = lambda _: self.packages  # noqa: E731
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = repo_with_runs_ignored(tmp)
+            for rel, text in {**WORKSPACE, "Cargo.lock": LOCK}.items():
+                write(repo, rel, text)
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", "lock")
+            write(repo, "Cargo.lock", LOCK.replace('checksum = "bb"', 'checksum = "bd"'))
+            plan = check.plan_affected(repo, check.tree_stamp(repo), check.head_tree(repo)[1], load)
+            self.assertEqual(argv_of(plan)["nextest"][4:], ["-p", "app"])
+            # A lockfile one side lacks reads as nothing else.
+            (repo / "Cargo.lock").unlink()
+            plan = check.plan_affected(repo, check.tree_stamp(repo), check.head_tree(repo)[1], load)
+            self.assertEqual(plan.checks, check.every_check(repo, load))
 
     def test_the_change_is_the_stamped_tree_against_head(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1453,6 +1554,14 @@ class RealWorkspace(unittest.TestCase):
         self.assertEqual(
             [n for n, _ in check.tested_builds(self.packages)], ["pgdt-xz-seek/xz4rust"]
         )
+
+    def test_the_lockfile_resolves_and_a_dev_dependency_reaches_its_member_alone(self):
+        names = {p.name for p in self.packages}
+        lock = (check.REPO / check.LOCKFILE).read_text()
+        self.assertEqual(check.lock_reach(lock, lock, names), set())
+        # c58c67d1 added a dev-dependency to `pgdt`; every check ran for it.
+        head, tree = (git(check.REPO, "show", f"{c}:Cargo.lock") for c in ("c58c67d1^", "c58c67d1"))
+        self.assertEqual(check.lock_reach(head, tree, names), {"pgdt"})
 
     def test_the_commit_editing_only_doc_comments_runs_no_test(self):
         # 5c835d4b filed two deficiencies by marker comments in two library
