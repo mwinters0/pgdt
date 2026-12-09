@@ -296,15 +296,15 @@ Reopens: a fetched source recommending more than one reader (D2). Code: `pgdt_io
 `a_table_that_does_not_hold_is_left_to_a_first_pass`, `a_seekable_zstd_file_s_table_is_saved_as_its_windows`.
 
 ### D292 A fetched seekable zstd file's pass is held to its table, read at open where it lists checksums
-A fetched zstd file's open reads its last bytes for RT35's footer and, where the table lists checksums, the table,
-before the pass, which holds each frame to its entry: a frame failing its checksum a fault as the pass ends it, a place
-or length contradicted setting the table aside, warned, the pass reading on unchecked (D291's sort). A local pass, run
-only where its table does not hold, takes none. Why: a frame checked as it ends, not after every row; nothing the pass
-builds rests on the table. One more ranged read for every fetched zstd file. Rejected: meeting the table at the end,
-every frame's XXH64 kept until then; a table listing no checksum read for lengths alone; every head read, a round trip
-each. Reopens: a fetched source recommending more than one reader, D291's open then serving it. Code:
-`pgdt_zstd_seek::Forward::check_against`, `pgdt_io`'s `zstd/seekable.rs` (`fetch_table`). Evidence:
-`a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table_lists`.
+A fetched zstd file's open reads its last bytes for RT35's footer and, where it flags checksums, the table, before the
+pass, which holds each frame to its entry: a failed checksum a fault as the pass ends the frame, a place or length
+contradicted setting the table aside (D291's sort). A local pass, its table broken, takes none. Why: a frame checked as
+it ends, not after every row, a resumed pass alike; a round trip or two against a whole download. Rejected: meeting it
+at the end, the download reading it free: every check after the rows, a resumed pass's earlier frames none unless the
+cache kept their XXH64s; fetching it beside the pass, a pending state to save one round trip; a table listing no
+checksum read, its lengths able only to warn; every head read, a round trip each. Reopens: a fetched source recommending
+several readers, D291's open serving it. Code: `pgdt_zstd_seek::Forward::check_against`, `pgdt_io`'s `fetch_table`.
+Evidence: `a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table_lists`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source

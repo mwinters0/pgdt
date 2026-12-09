@@ -139,17 +139,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **18.6.3: a fetched zstd file's open reads its last nine bytes, and a table
-  listing checksums, before its first pass.** Where a fetched pass gets its
-  table was left open by 18.6.1's notes ("What `18.6.3` inherits"); the
-  2026-12-09 review settled only how a contradiction sorts. Made: read at open
-  (D292), so each frame is checked as the pass ends it — one more ranged read
-  for every uncached fetched zstd file, seekable or not, and a second where the
-  footer flags checksums; a table listing none is not read, there being nothing
-  but lengths to hold the pass to. Why: the spec's "What checks a unit" has a
-  first pass verify a table's checksums, and met at the end they check nothing
-  until every row is out. Reconsidering: meeting the table at the end drops
-  the read and keeps each frame's XXH64 until then, `Forward::check_against`
-  becoming a check at `finish`; holding lengths too costs the table's read for
-  a warning alone.
