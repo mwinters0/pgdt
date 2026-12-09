@@ -726,9 +726,11 @@ window its Debian pin must sit in ([`decisions.md`](decisions.md), "D104",
 "D109", "D110"; [`release-invariants.md`](release-invariants.md)).
 
 - **scripts** — `release.py`, `release_ci.py`, `release_container.py`,
-  `debian_window.py`: the image, the builds and the suite run in it; what the
-  two release workflows do with them; the container image the archives are
-  published as (D171); and the pin against the window.
+  `debian_window.py`, `memory_limits.py`: the image, the builds and the suite
+  run in it; what the two release workflows do with them; the container image
+  the archives are published as (D171); the pin against the window; and the
+  limit a build runs under and the host's memory, a leaf the check and the
+  apparatus read too.
 
 ## The apparatus
 

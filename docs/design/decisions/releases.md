@@ -2,8 +2,9 @@
 
 Part of the decision register, [`../decisions.md`](../decisions.md), whose rules are `docs/process.md`, "The decision
 register"; an entry is cited by its `D<k>` against that index. What a release is and how it is built, attested and
-tested: the pinned Debian image and the glibc floor, the fat-LTO profile, arm64's archive, the release suite, and
-CMake's place. `release/`, `scripts/release.py`, `scripts/release_ci.py`.
+tested: the pinned Debian image and the glibc floor, the fat-LTO profile, arm64's archive, the release suite, CMake's
+place, and the containers the round's suite is built and run in. `release/`, `scripts/release.py`,
+`scripts/release_ci.py`.
 
 ### D104 A release is `pgdt` for Linux, linked against one digest-pinned Debian-stable image that also builds what the register times
 Two targets, Linux on x86-64 and arm64; macOS waits on P34, Windows on an I/O layer that is `std::os::unix`. glibc, not
@@ -61,3 +62,13 @@ default; the manual passes `--user`. Rejected: a build from source (other bytes 
 impossible on CI); a push after the publication (a release out with no image); provenance on the index (vouching for
 arm64's binary as CI's); a fixed unprivileged user (no write into a mounted directory it does not own); BuildKit's own
 provenance (an `unknown/unknown` manifest per platform). Reopens: D109 reopening. Code: `release_container.py`.
+
+### D294 The round's suite is built and run in two containers, and the checks beside it fit what the host has available
+`check.py` builds the suite under the image's limit and runs it in a second container under `SUITE_MEMORY`, the checks
+beside it starting as the build exits, and only where their limits and the run's fit `MemAvailable` at the check's
+start less `HOST_MARGIN`. Why: linking takes far more than the run, so a container at the build's limit leaves nothing
+beside it; the host's own load (its tmpfs, other containers) is readable at the start. Rejected: lowering a live
+container's limit as its build ends (one runtime's feature); a reserve off `MemTotal` (blind to that load); `check.py`
+stating the build's limit (a copy of `memory_limits.MEMORY`, which `release.py suite` runs the suite under). Reopens:
+a run's `memory.peak` nearing `SUITE_MEMORY`. Code: `suite_check`, `beside_of`, `host_room`. Evidence: `test_check`'s
+`RunAndVerify`, its beside tests.

@@ -110,13 +110,6 @@ class Hook(unittest.TestCase):
 
 
 class Memory(unittest.TestCase):
-    def test_sizes(self):
-        self.assertEqual(contained.size_bytes("512m"), 512 * 1024**2)
-        self.assertEqual(contained.size_bytes("4g"), 4 * 1024**3)
-        self.assertEqual(contained.size_bytes("1073741824"), 1024**3)
-        with self.assertRaises(ValueError):
-            contained.size_bytes("lots")
-
     def test_a_limit_near_the_machine_s_is_refused(self):
         contained.check_memory("4g", 32 * 1024**3)
         with self.assertRaises(ValueError):

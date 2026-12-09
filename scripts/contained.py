@@ -45,6 +45,8 @@ import sys
 from pathlib import Path
 from typing import Iterable, Sequence
 
+from memory_limits import machine_bytes, size_bytes
+
 REPO = Path(__file__).resolve().parent.parent
 
 #: The limit a run is given unless it states one: above any reading's resident
@@ -69,25 +71,6 @@ UNMOUNTABLE = frozenset(
 #: exception, being where warm inputs are staged.
 VIRTUAL = (Path("/proc"), Path("/sys"), Path("/dev"))
 STAGED = Path("/dev/shm")
-
-_SIZE_RE = re.compile(r"^(\d+)([kmgt]?)b?$", re.IGNORECASE)
-
-
-def size_bytes(size: str) -> int:
-    """A container limit as bytes: `512m`, `4g`, `1073741824`."""
-    match = _SIZE_RE.match(size.strip())
-    if match is None:
-        raise ValueError(f"not a memory size: {size!r}")
-    number, unit = match.groups()
-    return int(number) * 1024 ** "_kmgt".index(unit.lower() or "_")
-
-
-def machine_bytes(meminfo: Path = Path("/proc/meminfo")) -> int:
-    """The machine's memory, off `MemTotal`."""
-    for line in meminfo.read_text().splitlines():
-        if line.startswith("MemTotal:"):
-            return int(line.split()[1]) * 1024
-    raise ValueError(f"no MemTotal in {meminfo}")
 
 
 def check_memory(size: str, machine: int, what: str = "--memory") -> None:

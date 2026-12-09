@@ -114,6 +114,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Mapping, Sequence
 
 import check
+from memory_limits import MEMORY
 
 REPO = Path(__file__).resolve().parent.parent
 DOCKERFILE = REPO / "release" / "Dockerfile"
@@ -148,15 +149,6 @@ CLOCK_VARIABLE = "SOURCE_DATE_EPOCH"
 CLOCK = 1792559464
 
 CONTAINER = os.environ.get("PGDT_RELEASE_CONTAINER", "docker")
-#: The memory limit of every container run that builds or tests: a
-#: whole-workspace test build links dozens of binaries at once, and this
-#: machine's rule is a limit on every such run. The smoke run alone has none
-#: (`release_ci.py`, `smoke_argv`).
-#: It is above an arm64 runner's memory, so running out there loses the runner
-#: rather than killing `ld`; nothing has read that job's time, memory or disk,
-#: and a runner that cannot hold the build wants a job cap or a lighter test
-#: profile, measured first.
-MEMORY = os.environ.get("PGDT_RELEASE_MEMORY", "20g")
 #: Physical cores a container run leaves the host, each with all its SMT
 #: siblings: a whole-workspace build or suite otherwise takes every CPU, and
 #: the machine stops answering until it ends. A timed run is the exception and

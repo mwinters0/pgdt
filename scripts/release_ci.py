@@ -329,7 +329,7 @@ def smoke_argv(
     """`pgdt <args>` run from the archive in a fresh image of the release's own
     base, as the invoking user: the binary mounted read-only, the data beside
     it writable for the cache `parse` leaves. **No memory limit**, unlike
-    `release.py`'s runs (`MEMORY`): under one `pgdt` carves the cgroup's limit,
+    `release.py`'s runs (`memory_limits.MEMORY`): under one `pgdt` carves the cgroup's limit,
     where an installed archive on an ordinary host carves half of what the
     machine reports available, and the run holds next to nothing over its
     five rows."""
