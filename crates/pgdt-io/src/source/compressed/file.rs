@@ -23,6 +23,7 @@ use crate::source::{
 use super::blocks::{BlockCache, Claim, DecodeBudget, DecodedBlock};
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
 use super::xz::XzCodec;
+use super::zstd::{Table, ZstdCodec, read_table};
 use super::{
     Codec, CompressionIndex, DumpFile, Format, LiveBlock, Positioned, RECOGNITION_BYTES, Skippable,
     codec_over, piece_of, short_read,
@@ -79,13 +80,16 @@ pub struct CompressedFileSource {
 impl CompressedFileSource {
     /// Open `path` as a compressed file of whichever format its first bytes
     /// name, building its index before this call returns — for `.xz`, walking
-    /// its stream footers, and for BGZF, its members' headers.
+    /// its stream footers, for BGZF, its members' headers, and for a zstd file
+    /// in the seekable format, reading its seek table.
     ///
     /// A file whose first bytes name no format this build reads is refused,
-    /// [`Error::SourceNotReadable`], and so is any other gzip one, and any lz4
-    /// or zstd one, whose index only a first pass builds — which [`open`](crate::open) runs — so it
-    /// opens here only through [`CompressedFileSource::with_index`]: one that
-    /// is not BGZF, and one opening with a BGZF member whose chain then breaks,
+    /// [`Error::SourceNotReadable`], and so is any other gzip or zstd one,
+    /// and any lz4 one, whose index only a first pass builds — which
+    /// [`open`](crate::open) runs — so it opens here only through
+    /// [`CompressedFileSource::with_index`]: a gzip one that is not BGZF and
+    /// one opening with a BGZF member whose chain then breaks, and a zstd one
+    /// not in the seekable format and one whose seek table does not hold,
     /// each refused by its own reason.
     /// Recognition that falls back to the plain source, and checks an index a
     /// cache hands in, is [`open`](crate::open).
@@ -124,11 +128,21 @@ impl CompressedFileSource {
                  which `pgdt_io::open` runs: this source opens one only over a complete index \
                  (`CompressedFileSource::with_index`)",
             )),
-            Some(Format::Zstd) => Err(refuse(
-                "it is zstd-compressed, and such a file's index is built by a first pass over \
-                 it, which `pgdt_io::open` runs: this source opens one only over a complete index \
-                 (`CompressedFileSource::with_index`)",
-            )),
+            Some(Format::Zstd) => match Self::read_seekable(file, &named)? {
+                Ok(source) => Ok(source),
+                Err(Table::Broken) => Err(refuse(
+                    "it ends in zstd's seekable-format footer and its seek table does not hold, \
+                     so its index is built by a first pass over it, which `pgdt_io::open` runs: \
+                     this source opens one only over a complete index \
+                     (`CompressedFileSource::with_index`)",
+                )),
+                Err(_) => Err(refuse(
+                    "it is zstd-compressed and not in the seekable format, and such a file's \
+                     index is built by a first pass over it, which `pgdt_io::open` runs: this \
+                     source opens one only over a complete index \
+                     (`CompressedFileSource::with_index`)",
+                )),
+            },
         }
     }
 
@@ -160,6 +174,25 @@ impl CompressedFileSource {
         };
         let codec = Arc::new(DeflateCodec::over(index, stored_size)?);
         Ok(Some(Self::over(Arc::new(file), codec)))
+    }
+
+    /// Open the local zstd file at `path` from its seek table, naming it
+    /// `named` as it says so: `None` where the file is not in the seekable
+    /// format or its table does not hold, the file then being a first pass's
+    /// to read ([`open`](crate::open); `docs/design/decisions.md`, "D291").
+    pub(crate) fn seekable_zstd(path: &Path, named: &str) -> Result<Option<Self>> {
+        Ok(Self::read_seekable(DumpFile::open(path)?, named)?.ok())
+    }
+
+    /// The source over `file`'s seek table, or what was found in its place.
+    fn read_seekable(file: DumpFile, named: &str) -> Result<std::result::Result<Self, Table>> {
+        let stored_size = file.metadata()?.len();
+        let index = match read_table(named, &file, stored_size)? {
+            Table::Read(index) => index,
+            other => return Ok(Err(other)),
+        };
+        let codec = Arc::new(ZstdCodec::over(index, stored_size)?);
+        Ok(Ok(Self::over(Arc::new(file), codec)))
     }
 
     /// Open `path` from an index a previous build of the *same* file

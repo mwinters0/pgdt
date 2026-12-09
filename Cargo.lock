@@ -3830,6 +3830,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "twox-hash",
  "url",
  "zstd 0.14.0",
 ]

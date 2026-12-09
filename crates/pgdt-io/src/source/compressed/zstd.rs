@@ -2,7 +2,8 @@
 //! decoded from its checkpoint with the window its provider reads, and the
 //! bridge from a [`Positioned`] read to the bytes a `pgdt_zstd_seek` decode is
 //! fed — with its submodules, the serial first pass that finds a file's
-//! checkpoints and the layout the index names, the only modules of the
+//! checkpoints, the seek table a local seekable-format file's index is read
+//! from instead, and the layout the index names, the only modules of the
 //! compressed layer naming `pgdt_zstd_seek`.
 
 use std::ops::Range;
@@ -15,10 +16,12 @@ mod checkpoints;
 mod first_pass;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) mod held;
+mod seekable;
 
 pub use self::checkpoints::ZstdIndex;
 pub(crate) use self::checkpoints::{FrameHead, ZSTD_HEADER_MAX, is_zstd};
 pub(crate) use self::first_pass::ZstdFirstPass;
+pub(crate) use self::seekable::{Table, read_table};
 
 /// The format's name, which the codec error and a message carry.
 const ZSTD: &str = "zstd";

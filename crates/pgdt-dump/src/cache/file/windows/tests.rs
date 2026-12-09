@@ -261,3 +261,62 @@ async fn a_zstd_cache_holds_each_window_after_the_encoded_file() {
     assert!(got[..] == plaintext[..], "the plaintext, its windows read from the section");
     source.complete_reads().await.unwrap();
 }
+
+/// **A seekable zstd file's windows are its table's entries**, read through
+/// the table `open` read the index from, saved after the encoded file as a
+/// pass's are, and read back out of the section, the table no longer held.
+#[tokio::test]
+async fn a_seekable_zstd_file_s_table_is_saved_as_its_windows() {
+    let plaintext: Vec<u8> = (0..60_000u32)
+        .flat_map(|i| format!("{i}\tvalue {}\n", i.wrapping_mul(7919) % 10_007).into_bytes())
+        .collect();
+    let (mut compressed, mut entries) = (Vec::new(), Vec::new());
+    for frame in plaintext.chunks(64 * 1024) {
+        let bytes = zstd::bulk::compress(frame, 3).unwrap();
+        compressed.extend_from_slice(&bytes);
+        entries.extend((bytes.len() as u32).to_le_bytes());
+        entries.extend((frame.len() as u32).to_le_bytes());
+    }
+    let frames = (entries.len() / 8) as u32;
+    compressed.extend(0x184D_2A5Eu32.to_le_bytes());
+    compressed.extend((entries.len() as u32 + 9).to_le_bytes());
+    compressed.extend(&entries);
+    compressed.extend(frames.to_le_bytes());
+    compressed.push(0);
+    compressed.extend(0x8F92_EAB1u32.to_le_bytes());
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("dump.sql.zst");
+    std::fs::write(&dump, &compressed).unwrap();
+    let origin = pgdt_io::Origin::local(&dump);
+    let Ok(pgdt_io::Recognized::Source(source)) =
+        pgdt_io::open(&origin, pgdt_io::KnownCompression::Unknown, dir.path()).await
+    else {
+        panic!("a seekable file opens");
+    };
+    let index = source.compression_index().unwrap();
+    let count = index.window_count().unwrap();
+    let windows: Vec<Vec<u8>> = (0..count)
+        .map(|c| {
+            let mut window = vec![0u8; index.window_len(c).unwrap()];
+            index.read_window(c, &mut window).unwrap();
+            window
+        })
+        .collect();
+    assert_eq!(windows.concat(), entries, "each unit's window its entries");
+    let (file, _) = cache_of(&dump, index.clone()).await;
+    let path = dir.path().join("dump.sql.zst.pgdt");
+    write(&path, &file);
+
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(bytes.ends_with(&entries), "the entries after the encoded file");
+    let Ok(Ok(read)) = read_cache_file(&path) else { panic!("the cache reads back") };
+    let Some(back @ CompressionIndex::Zstd(zstd)) = &read.compression else {
+        panic!("a zstd index")
+    };
+    assert_eq!(back, &index);
+    assert_eq!(zstd.frame_count(), u64::from(frames));
+    let source = CompressedFileSource::with_index(&dump, back.clone()).unwrap();
+    let got = source.read_range(0, plaintext.len()).await.unwrap();
+    assert!(got[..] == plaintext[..], "the plaintext, its windows read from the section");
+    source.complete_reads().await.unwrap();
+}

@@ -1,0 +1,234 @@
+use crate::source::compressed::CompressedFileSource;
+use crate::test_support::*;
+use crate::{
+    ByteRangeSource, CompressionIndex, Extent, KnownCompression, Origin, Recognized, Recommendation,
+};
+
+use super::*;
+
+/// The spacing the tests coalesce at: several frames a unit over the
+/// payload, and several units.
+const SPACING: NonZeroU64 = NonZeroU64::new(200 * 1024).unwrap();
+
+/// The plaintext a test's frames hold: a few dozen frames' worth.
+const FRAME: usize = 64 * 1024;
+
+/// `path`'s seek table read at `spacing`.
+fn read(path: &std::path::Path, spacing: NonZeroU64) -> Table {
+    let stored = std::fs::metadata(path).unwrap().len();
+    let named = path.display().to_string();
+    read_table_spaced(&named, &DumpFile::open(path).unwrap(), stored, spacing).unwrap()
+}
+
+/// `file` with the byte at `at` changed.
+fn flipped(file: &[u8], at: usize) -> tempfile::NamedTempFile {
+    let mut damaged = file.to_vec();
+    damaged[at] ^= 0x55;
+    written(&damaged)
+}
+
+/// **A seekable file's index is read off its table**, with and without each
+/// entry's checksum: complete, every unit beginning at a frame with the
+/// entries it spans as its window, read through the table, each unit but the
+/// last ending at the first frame past a multiple of the spacing, every frame
+/// counted, and every unit read back as
+/// its plaintext through the source the index opens — exact and parallel
+/// before any read, no pass run.
+#[tokio::test]
+async fn a_seekable_file_s_index_is_read_from_its_table() {
+    let payload = zstd_test_payload();
+    for checksums in [false, true] {
+        let file = written(&zstd_seekable(&payload, FRAME, checksums));
+        let Table::Read(index) = read(file.path(), SPACING) else { panic!("a table that holds") };
+
+        assert!(index.is_complete() && index.is_seekable(), "{checksums}");
+        assert!(index.has_windows(), "the table rides beside the index");
+        assert_eq!(index.uncompressed_size(), payload.len() as u64);
+        assert_eq!(index.frame_count(), payload.len().div_ceil(FRAME) as u64);
+        assert_eq!(index.largest_window(), Some(1024));
+        assert!(index.unit_count() > 2, "{} units", index.unit_count());
+        let entry = if checksums { 12 } else { 8 };
+        let units: Vec<_> = index.unit_ranges().collect();
+        for (unit, range) in units.iter().enumerate() {
+            let frames = (range.end - range.start).div_ceil(FRAME as u64) as usize;
+            assert_eq!(index.window_len(unit), Some(frames * entry), "unit {unit}");
+            let mut window = vec![0u8; frames * entry];
+            index.read_window(unit, &mut window).unwrap();
+            let lengths =
+                window.chunks(entry).map(|e| u32::from_le_bytes(e[4..8].try_into().unwrap()));
+            assert_eq!(lengths.map(u64::from).sum::<u64>(), range.end - range.start, "unit {unit}");
+            if unit + 1 < units.len() {
+                let mark = (range.start / SPACING.get() + 1) * SPACING.get();
+                assert!(range.end >= mark && range.end - mark < FRAME as u64, "{unit}: {range:?}");
+            }
+        }
+
+        let source =
+            CompressedFileSource::with_index(file.path(), CompressionIndex::Zstd(index.clone()))
+                .unwrap();
+        assert_eq!(source.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
+        let workers = num_cpus().min(units.len());
+        assert!(matches!(source.default_workers(), Recommendation::Workers(n) if n == workers));
+        for range in units {
+            let got =
+                source.read_range(range.start, (range.end - range.start) as usize).await.unwrap();
+            assert!(got[..] == payload[range.start as usize..range.end as usize], "{range:?}");
+        }
+        source.complete_reads().await.unwrap();
+    }
+}
+
+fn num_cpus() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
+}
+
+/// **Every head is its own frame's**, whether a read covers many — small
+/// frames, a chunk's worth read at once — or one alone, frames compressing
+/// to more than a chunk.
+#[test]
+fn every_head_read_is_its_own_frame_s() {
+    let mut noise = vec![0u8; 3 * HEAD_SPAN as usize];
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    for byte in &mut noise {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        *byte = (state >> 56) as u8;
+    }
+    let text = zstd_test_payload();
+    for (plaintext, frame) in [(&text, 4 * 1024), (&noise, HEAD_SPAN as usize + 4096)] {
+        let bytes = zstd_seekable(plaintext, frame, false);
+        let file = written(&bytes);
+        let footer = bytes[bytes.len() - pgdt_zstd_seek::FOOTER_LEN..].try_into().unwrap();
+        let footer = pgdt_zstd_seek::Footer::read(footer, bytes.len() as u64).unwrap().unwrap();
+        let range = footer.table_range();
+        let table = pgdt_zstd_seek::SeekTable::read(
+            footer,
+            &bytes[range.start as usize..range.end as usize],
+        )
+        .unwrap();
+        let heads = heads(&DumpFile::open(file.path()).unwrap(), &table).unwrap();
+        let expected: Vec<u8> = (0..table.entry_count())
+            .flat_map(|entry| {
+                let head = table.head(entry).unwrap();
+                bytes[head.start as usize..head.end as usize].to_vec()
+            })
+            .collect();
+        assert_eq!(heads, expected, "frames of {frame} bytes");
+    }
+}
+
+/// **`open` reads a seekable file's table and builds no first pass**: the
+/// source it hands back answers a complete index carrying its windows and an
+/// exact extent before any read, as does `CompressedFileSource::open`, which
+/// refuses a zstd file not in the seekable format by name.
+#[tokio::test]
+async fn open_reads_a_seekable_file_s_table() {
+    let payload = zstd_test_payload();
+    let file = written(&zstd_seekable(&payload, FRAME, true));
+    let Recognized::Source(source) =
+        crate::open(&Origin::local(file.path()), KnownCompression::Unknown, &std::env::temp_dir())
+            .await
+            .unwrap()
+    else {
+        panic!("claiming nothing is never a mismatch");
+    };
+    let Some(CompressionIndex::Zstd(index)) = source.compression_index() else {
+        panic!("a seekable file is opened over its zstd index");
+    };
+    assert!(index.is_complete() && index.has_windows());
+    assert_eq!(source.extent().await.unwrap().exact(), Some(payload.len() as u64));
+    let got = source.read_at_most(0, payload.len() + 1).await.unwrap();
+    assert!(got[..] == payload[..]);
+
+    let direct = CompressedFileSource::open(file.path()).unwrap();
+    assert_eq!(direct.compression_index(), Some(CompressionIndex::Zstd(index)));
+    let streamed = written(&zstd_frame(&payload));
+    let refused = CompressedFileSource::open(streamed.path()).err().unwrap().to_string();
+    assert!(refused.contains("not in the seekable format"), "{refused}");
+}
+
+/// **A table that does not hold leaves the file to a first pass**, which
+/// reads its frames and skips the table: one listing a frame at another
+/// length, and one whose footer sets a reserved bit; and
+/// `CompressedFileSource::open` refuses either by its table.
+#[tokio::test]
+async fn a_table_that_does_not_hold_is_left_to_a_first_pass() {
+    let payload = zstd_test_payload();
+    let bytes = zstd_seekable(&payload, FRAME, false);
+    let entries = pgdt_zstd_seek::FOOTER_LEN + payload.len().div_ceil(FRAME) * 8;
+    let first_entry = bytes.len() - entries;
+    let footer_descriptor = bytes.len() - 5;
+    for (at, what) in [(first_entry, "an entry's length"), (footer_descriptor, "a reserved bit")] {
+        let file = flipped(&bytes, at);
+        assert!(matches!(read(file.path(), SPACING), Table::Broken), "{what}");
+
+        let Recognized::Source(source) = crate::open(
+            &Origin::local(file.path()),
+            KnownCompression::Unknown,
+            &std::env::temp_dir(),
+        )
+        .await
+        .unwrap() else {
+            panic!("claiming nothing is never a mismatch");
+        };
+        assert!(source.extent().await.unwrap().exact().is_none(), "{what}: a first pass");
+        let got = source.read_at_most(0, payload.len() + 1).await.unwrap();
+        assert!(got[..] == payload[..], "{what}: the first pass reads every frame");
+
+        let refused = CompressedFileSource::open(file.path()).err().unwrap().to_string();
+        assert!(refused.contains("seek table does not hold"), "{what}: {refused}");
+    }
+}
+
+/// **A frame naming a dictionary is refused at open**, its header read with
+/// the table's, though it is not the file's first.
+#[test]
+fn a_frame_naming_a_dictionary_is_refused_at_open() {
+    let payload = zstd_test_payload();
+    let first = zstd_seekable(&payload[..FRAME], FRAME, false);
+    let footer = pgdt_zstd_seek::FOOTER_LEN;
+    let frame_len = first.len() - (8 + 8 + footer);
+    // The magic, a descriptor naming a one-byte dictionary ID and a window,
+    // the window, the ID, and a raw last block of one byte.
+    let named: [u8; 11] = [0x28, 0xB5, 0x2F, 0xFD, 0x01, 0x00, 0x07, 0x09, 0x00, 0x00, b'x'];
+    let mut bytes = first[..frame_len].to_vec();
+    bytes.extend_from_slice(&named);
+    bytes.extend(0x184D_2A5Eu32.to_le_bytes());
+    bytes.extend((2 * 8 + footer as u32).to_le_bytes());
+    for (compressed, plaintext) in [(frame_len, FRAME), (named.len(), 1)] {
+        bytes.extend((compressed as u32).to_le_bytes());
+        bytes.extend((plaintext as u32).to_le_bytes());
+    }
+    bytes.extend(2u32.to_le_bytes());
+    bytes.push(0);
+    bytes.extend(pgdt_zstd_seek::SEEKABLE_MAGIC.to_le_bytes());
+    let file = written(&bytes);
+
+    let stored = bytes.len() as u64;
+    let refused = read_table("named", &DumpFile::open(file.path()).unwrap(), stored)
+        .err()
+        .expect("a dictionary refused");
+    assert!(
+        matches!(refused.codec_cause(), Some(pgdt_zstd_seek::Error::Dictionary { id: 7, .. })),
+        "{refused}"
+    );
+}
+
+/// **Each frame is held to its table's checksum by the decode**: a table
+/// listing another checksum for a frame reads as an index, and the read
+/// reaching that frame is refused.
+#[tokio::test]
+async fn a_frame_is_held_to_its_table_s_checksum() {
+    let payload = zstd_test_payload();
+    let bytes = zstd_seekable(&payload, FRAME, true);
+    let entries = pgdt_zstd_seek::FOOTER_LEN + payload.len().div_ceil(FRAME) * 12;
+    let second_checksum = bytes.len() - entries + 12 + 8;
+    let file = flipped(&bytes, second_checksum);
+    let Table::Read(index) = read(file.path(), SPACING) else { panic!("a table that holds") };
+    let source =
+        CompressedFileSource::with_index(file.path(), CompressionIndex::Zstd(index)).unwrap();
+    let refused = source.read_range(0, payload.len()).await.expect_err("the frame's check");
+    assert!(
+        matches!(refused.codec_cause(), Some(pgdt_zstd_seek::Error::FrameCheck { .. })),
+        "{refused}"
+    );
+}

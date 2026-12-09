@@ -96,6 +96,9 @@ lz4_flex = { version = "=0.14.0", default-features = false, features = ["frame"]
 # The zstd writer the tests' zstd files are written with, the leaf crate's own
 # oracle, pinned as it pins it.
 zstd = { version = "0.14.0", default-features = false }
+# The low half of XXH64 a seekable-format file's table lists per frame, as
+# the leaf crate reads it.
+twox-hash = { version = "2.1.4", default-features = false, features = ["xxhash64"] }
 noodles-bgzf = { workspace = true }
 # Where `pg_dump`'s own compressed fixtures are.
 pgdt-fixtures = { path = "../pgdt-fixtures" }

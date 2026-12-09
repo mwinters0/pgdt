@@ -1,0 +1,197 @@
+//! A local seekable-format zstd file's index, read at open off its seek table
+//! and each frame's header with nothing decoded (`pgdt_zstd_seek::SeekTable`)
+//! — the place the BGZF walk has, and announced as it is, being the same wait
+//! before any scan (`docs/design/decisions.md`, "D64", "D290", "D291").
+//!
+//! **The table is how a seekable file's index is found, nothing else**: a
+//! unit of whole frames at least the spacing long, its window the entries it
+//! spans, each frame held to its entry by the decode. A file whose table does
+//! not hold — a footer stating a layout the format has not, frames ending
+//! elsewhere than it begins, an entry a frame's header contradicts — is left
+//! to a first pass, which reads its frames and skips the table as any
+//! skippable frame. A frame naming a dictionary is refused here, its header
+//! being read at open.
+
+use std::num::NonZeroU64;
+use std::sync::Arc;
+
+use pgdt_core::{Error, Result};
+
+use super::super::window::WindowProvider;
+use super::super::{CHECKPOINT_SPACING, DumpFile, INPUT_CHUNK, Positioned};
+use super::{ZSTD, ZstdIndex, zstd_error};
+
+/// How far one read of the frames' heads reaches: every head beginning
+/// within an input chunk of the first is read with it, so a file of small
+/// frames takes one read a chunk and one of large frames one read a frame.
+const HEAD_SPAN: u64 = INPUT_CHUNK;
+
+/// What reading a local zstd file's seek table found.
+pub(crate) enum Table {
+    /// The file ends in a seek table, read as its index, the table riding
+    /// beside it as the provider its units' windows are read through.
+    Read(ZstdIndex),
+    /// The file does not end in the seekable format's footer.
+    Absent,
+    /// It does, and the table does not hold, said where it was found.
+    Broken,
+}
+
+/// Read the seek table of the local zstd `file`, `stored_size` bytes, saying
+/// so before and after as `named`.
+///
+/// # Errors
+///
+/// A read of the file failing or ending short of its stated length, and a
+/// frame naming a dictionary, which nothing supplies.
+pub(crate) fn read_table(named: &str, file: &DumpFile, stored_size: u64) -> Result<Table> {
+    read_table_spaced(named, file, stored_size, CHECKPOINT_SPACING)
+}
+
+/// [`read_table`] coalescing frames into units of at least `base`, or twelve
+/// of the first frame's windows where wider.
+pub(super) fn read_table_spaced(
+    named: &str,
+    file: &DumpFile,
+    stored_size: u64,
+    base: NonZeroU64,
+) -> Result<Table> {
+    let Some(at) = stored_size.checked_sub(pgdt_zstd_seek::FOOTER_LEN as u64) else {
+        return Ok(Table::Absent);
+    };
+    let mut footer = [0u8; pgdt_zstd_seek::FOOTER_LEN];
+    read_exact(file, at, &mut footer)?;
+    let footer = match pgdt_zstd_seek::Footer::read(footer, stored_size) {
+        Ok(None) => return Ok(Table::Absent),
+        Ok(Some(footer)) => footer,
+        Err(cause) => return broken(named, cause),
+    };
+    tracing::info!(
+        source = %named,
+        codec = %ZSTD,
+        frames = footer.entries(),
+        "zstd seek table read started",
+    );
+    let range = footer.table_range();
+    let mut bytes = vec![0u8; usize::try_from(range.end - range.start).map_err(|_| too_long())?];
+    read_exact(file, range.start, &mut bytes)?;
+    let table = match pgdt_zstd_seek::SeekTable::read(footer, &bytes) {
+        Ok(table) => table,
+        Err(cause) => return broken(named, cause),
+    };
+    drop(bytes);
+    let heads = heads(file, &table)?;
+    let mut at = 0;
+    let each = (0..table.entry_count()).map(|entry| {
+        let range = table.head(entry).expect("an entry the table holds");
+        let from = at;
+        at += (range.end - range.start) as usize;
+        &heads[from..at]
+    });
+    let index = match table.index(base, each) {
+        Ok(index) => index,
+        Err(cause) => return broken(named, cause),
+    };
+    let windows = Arc::new(TableWindows { table, index: index.clone() });
+    let index = ZstdIndex { index, windows: Some(windows) };
+    tracing::info!(
+        source = %named,
+        codec = %ZSTD,
+        units = index.unit_count(),
+        frames = index.frame_count(),
+        "zstd seek table read complete",
+    );
+    Ok(Table::Read(index))
+}
+
+/// The table does not hold, `cause` saying why, so a first pass reads the
+/// file; but a frame naming a dictionary is refused as the pass would refuse
+/// it, its header read here.
+fn broken(named: &str, cause: pgdt_zstd_seek::Error) -> Result<Table> {
+    if matches!(cause, pgdt_zstd_seek::Error::Dictionary { .. }) {
+        return Err(zstd_error(cause));
+    }
+    tracing::warn!(
+        source = %named,
+        codec = %ZSTD,
+        %cause,
+        "zstd seek table read stopped: the file ends in the seekable format's footer and its \
+         table does not hold, so a first pass reads it as any zstd file",
+    );
+    Ok(Table::Broken)
+}
+
+/// Each entry's head, [`pgdt_zstd_seek::SeekTable::head`]'s bytes, one
+/// after another in entry order: one read for every head beginning within
+/// [`HEAD_SPAN`] of the first it covers.
+fn heads(file: &DumpFile, table: &pgdt_zstd_seek::SeekTable) -> Result<Vec<u8>> {
+    let count = table.entry_count();
+    let head = |entry: usize| table.head(entry).expect("an entry the table holds");
+    let (mut heads, mut span) = (Vec::new(), Vec::new());
+    let mut entry = 0;
+    while entry < count {
+        let first = head(entry).start;
+        let mut last = entry;
+        while last + 1 < count && head(last + 1).end - first <= HEAD_SPAN {
+            last += 1;
+        }
+        span.resize(usize::try_from(head(last).end - first).map_err(|_| too_long())?, 0);
+        read_exact(file, first, &mut span)?;
+        for covered in entry..=last {
+            let range = head(covered);
+            heads.extend_from_slice(
+                &span[(range.start - first) as usize..(range.end - first) as usize],
+            );
+        }
+        entry = last + 1;
+    }
+    Ok(heads)
+}
+
+/// Fill `buf` from `file` at `offset`, or refuse a file ending first.
+fn read_exact(file: &DumpFile, offset: u64, buf: &mut [u8]) -> Result<()> {
+    if Positioned::read_at(file, offset, buf)? < buf.len() {
+        return Err(Error::Io(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "the zstd file ended before the bytes its seek table names",
+        )));
+    }
+    Ok(())
+}
+
+fn too_long() -> Error {
+    Error::Io(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "a seek table longer than this target addresses",
+    ))
+}
+
+/// A seekable file's windows, read from its table: each unit's entries, as
+/// the file holds them. Held until a save writes them into the cache's
+/// section, beside an index nothing bills either (`KD26`).
+struct TableWindows {
+    table: pgdt_zstd_seek::SeekTable,
+    index: pgdt_zstd_seek::Index,
+}
+
+impl WindowProvider for TableWindows {
+    fn read_window(&self, checkpoint: usize, out: &mut [u8]) -> std::io::Result<()> {
+        let window = self
+            .index
+            .checkpoints()
+            .get(checkpoint)
+            .and_then(|checkpoint| self.table.window(checkpoint))
+            .filter(|window| window.len() == out.len())
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "no window of that length in the seek table for that checkpoint",
+                )
+            })?;
+        out.copy_from_slice(window);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

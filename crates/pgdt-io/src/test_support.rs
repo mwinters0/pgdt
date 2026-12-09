@@ -223,6 +223,37 @@ pub(crate) fn zstd_indexed(bytes: &[u8], spacing: u64) -> (tempfile::NamedTempFi
     (written(&frame), layout)
 }
 
+/// `plaintext` in zstd's seekable format: frames of `frame_len` plaintext
+/// bytes each, written by libzstd at level 3 declaring a 1 KiB window and
+/// stating its size, then the seek table listing them, each entry carrying
+/// the low half of its plaintext's XXH64 where `checksums` asks
+/// (`docs/design/runtime-invariants.md`, "RT35").
+pub(crate) fn zstd_seekable(plaintext: &[u8], frame_len: usize, checksums: bool) -> Vec<u8> {
+    use std::hash::Hasher;
+    let mut compressor = zstd::bulk::Compressor::new(3).unwrap();
+    compressor.set_parameter(zstd::zstd_safe::CParameter::WindowLog(10)).unwrap();
+    let (mut file, mut entries, mut frames) = (Vec::new(), Vec::new(), 0u32);
+    for chunk in plaintext.chunks(frame_len) {
+        let frame = compressor.compress(chunk).unwrap();
+        file.extend_from_slice(&frame);
+        entries.extend((frame.len() as u32).to_le_bytes());
+        entries.extend((chunk.len() as u32).to_le_bytes());
+        if checksums {
+            let mut hash = twox_hash::XxHash64::with_seed(0);
+            hash.write(chunk);
+            entries.extend((hash.finish() as u32).to_le_bytes());
+        }
+        frames += 1;
+    }
+    file.extend(0x184D_2A5Eu32.to_le_bytes());
+    file.extend(((entries.len() + 9) as u32).to_le_bytes());
+    file.extend(entries);
+    file.extend(frames.to_le_bytes());
+    file.push(if checksums { 0x80 } else { 0 });
+    file.extend(pgdt_zstd_seek::SEEKABLE_MAGIC.to_le_bytes());
+    file
+}
+
 pub(crate) fn written(bytes: &[u8]) -> tempfile::NamedTempFile {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     file.write_all(bytes).unwrap();

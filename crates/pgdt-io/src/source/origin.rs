@@ -402,10 +402,11 @@ pub async fn open(origin: &Origin, known: KnownCompression, spill: &Path) -> Res
 /// yields a source.
 ///
 /// **An uncached compressed file is opened on the calling task**, its index
-/// build included — an `.xz` file's footer walk, a BGZF file's member walk:
-/// only a first open reaches it, before anything else is scheduled, and it
-/// says it started and completed (`seek table build started`, `BGZF member
-/// walk started`, and each `… complete`;
+/// build included — an `.xz` file's footer walk, a BGZF file's member walk, a
+/// seekable zstd file's table read: only a first open reaches it, before
+/// anything else is scheduled, and it says it started and completed (`seek
+/// table build started`, `BGZF member walk started`, `zstd seek table read
+/// started`, and each `… complete`;
 /// `crates/pgdt/tests/status_output.rs`, `crates/pgdt/tests/gzip_source.rs`),
 /// so the wait does not read as a hang. An embedder opening one inside a busy
 /// runtime would want it on a blocking thread; the DataFusion provider builds
@@ -495,15 +496,23 @@ pub(crate) async fn open_local(
             probe.stored_size(),
             spill,
         )))),
-        // A zstd file's too, spaced and charged by its first frame's header,
-        // which the probe read: a frame naming a dictionary refused here.
-        Verdict::Unknown(Format::Zstd) => Ok(Recognized::Source(Arc::new(ZstdFirstPass::fresh(
-            origin.to_string(),
-            Feed::file(path)?,
-            probe.stored_size(),
-            probe.frame_head(),
-            spill,
-        )?))),
+        // A seekable-format zstd file's index is read off its seek table, as
+        // BGZF's is walked; any other's — one whose table does not hold
+        // included — is its first full pass's by-product, spaced and charged
+        // by its first frame's header, which the probe read: a frame naming a
+        // dictionary refused here.
+        Verdict::Unknown(Format::Zstd) => {
+            if let Some(source) = CompressedFileSource::seekable_zstd(path, &origin.to_string())? {
+                return Ok(Recognized::Source(Arc::new(source)));
+            }
+            Ok(Recognized::Source(Arc::new(ZstdFirstPass::fresh(
+                origin.to_string(),
+                Feed::file(path)?,
+                probe.stored_size(),
+                probe.frame_head(),
+                spill,
+            )?)))
+        }
         Verdict::Mismatch => Ok(Recognized::Mismatch),
         Verdict::Plain => Ok(Recognized::Source(Arc::new(LocalFileSource::open(path)?))),
     }

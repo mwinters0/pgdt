@@ -38,7 +38,9 @@ the compressed file pulled or fetched, the remote object
   the BGZF walk that reads a local BGZF file's index at open, and its first
   pass's decodes, which build any other's and run tasks ahead of the frontier
   on the caller's threads; lz4's and zstd's each with its serial first pass's
-  decodes, zstd's spaced and charged by the first frame's header; and
+  decodes, zstd's spaced and charged by the first frame's header, and zstd's
+  with the seek table read that indexes a local seekable-format file at open,
+  the table riding beside it as its windows' provider; and
   beside the adapters the provider a checkpoint's window is read through,
   whatever the codec, and the first pass's codec-neutral shell, the source a
   file no cache has indexed is read through until it hands over to the arms,
