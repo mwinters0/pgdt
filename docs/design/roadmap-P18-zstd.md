@@ -160,8 +160,15 @@ whether such units decode whole or stream. **A decode is charged its declared
 window. A window past libzstd's largest is refused from its header before
 any decoder is built**, as D236 refuses an `.xz` dictionary: a ceiling
 admitting every window its writer has, `zstd --long=31`'s included. **A
-charge the run's allowance cannot hold is the arrangement's to refuse**, its
-floor taking one reader's charge as for every source (D211, D288).
+decoder's charge is one the floors cannot shrink, and a run whose floor cannot
+hold it is refused**, naming D211's least allowance as a line held past its
+chunk is, for every codec alike: while the run is planned, the charge being
+known at open, and where a first pass reaches a later frame wider than the one
+it was charged. The charge is one decode; a line is then refused against what
+the decoder leaves. What the floors can shrink still runs below one reader, warned
+of with that reader's whole charge
+([2026-12-09](../status/history/2026-12-09.md), "Decisions reviewed: 18.5.3, a
+decoder's charge below the floor").
 
 ## What checks a unit
 

@@ -100,7 +100,7 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.5** zstd in `pgdt-io`: the adapter, its first pass, `ZstdIndex` in the cache, the wide-unit warning, the window's charge, and concatenated frames by the pass — [notes](roadmap-P18.5-zstd-io-notes.md)
 - [x] **18.5.1** zstd in `pgdt`: the `pg_dump` zstd fixtures, the `I` and `RT` entries the spec gives `18.5`, and the parity, determinism and remote tests — [notes](roadmap-P18.5.1-zstd-pgdt-notes.md)
 - [x] **18.5.2** A zstd window's ceiling proven (D288): a header declaring past `WINDOW_MAX` refused at open, before any decoder; and D288's `zstd --long=31` clause settled from libzstd's `ZSTD_adjustCParams_internal` and the CLI's `programs/fileio.c` — [notes](roadmap-P18.5.2-window-refusals-notes.md)
-- [ ] **18.5.3** A charge one reader's allowance cannot hold, which runs unrefused at the floors (`runs/p18.5.2-floor-probe/`): refused by the arrangement naming D211's least allowance, or left to the floors with the spec's clause reworded — the maintainer's call, under "Decisions worth another look"; its test a `long` window under an allowance below its charge
+- [ ] **18.5.3** A decoder's charge the floor cannot hold refused (the spec's "A window wider than the spacing"): a reader's one decode (a codec's `lending_footprint`, a first pass's frontier decode) split from what the floors can shrink, never clamped by `Parallelism::fit` and taken off the floor a line is refused against; `Arrangement::resolve` refusing a run whose floor cannot hold it, naming D211's least allowance, every codec alike; a first pass refusing a later, wider frame where it reaches it; the below-floor note naming one reader's whole charge; D288 rewritten; its tests a `long` window under an allowance below its charge and a narrow frame followed by a wide one
 - [ ] **18.6** The seekable format: its table read at open, frames coalesced into units, each checked by its table's checksum
 - [ ] **18.7** The figures: the first pass's, a thread ahead priced against the reader's own at more than one device and the slower removed, and `zstd-resident`, reading `KD225`'s lz4 decode, `KD226`'s zstd decode and `KD227`'s first pass against their charges — `KD225` putting the spec's "lz4 is not taken apart" to the reading
 - [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
@@ -134,25 +134,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **18.5.3: a charge one reader's allowance cannot hold runs, unrefused.** The spec
-  ("A window wider than the spacing") has the arrangement refuse a zstd charge
-  its allowance cannot hold, its floor taking one reader's charge (D211, D288),
-  and 18.5.2's row said to fix the floor if it did not. It does not: run, a
-  `long` fixture parses and queries under `--memory` below its charge, exit 0
-  at `memory_bytes=0` (`runs/p18.5.2-floor-probe/probe.log`), the floor
-  refusing only a line drawn past it. Running below one reader at the floors
-  is a standing call for every source
-  (`crates/pgdt-query/src/stream/note.rs`, `AllocationBelowFloor`: "Never a
-  reason to refuse anything"; `crates/pgdt/tests/parallelism.rs` reads a plain
-  file under `--memory 1048576`), so the fix the row allowed reverses that call
-  for every source rather than repairing the floor, and was not made
-  unattended; 18.5.2 landed the ceiling and the clause and stopped. The
-  choice: **(a)** the arrangement refuses any run whose one reader's charge
-  its allowance cannot hold, naming D211's least allowance — the below-floor
-  note becomes a refusal, every test under a small `--memory` re-stated;
-  **(b)** only a source stating a decoder's charge refuses so (xz, gzip, lz4,
-  zstd), D288's rejected "zstd check against the allowance" widened to every
-  codec; **(c)** the floors keep deciding, the spec's clause and D288 saying
-  so, and the warning naming the decoder's charge where today it names only
-  the read chunk. 18.5.3 is whichever is chosen.

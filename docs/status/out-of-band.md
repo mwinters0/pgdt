@@ -48,7 +48,7 @@ until a keystone, which strikes it along with the phase docs and leaves a
 watermark saying which numbers are spent (`../process.md`, "The out-of-band
 ledger is struck too").
 
-**M1–M366 are spent**, and nothing at or below `M366` is reused; those the
+**M1–M367 are spent**, and nothing at or below `M367` is reused; those the
 table below carries are outstanding, and the rest are struck. That is a
 high-water mark rather than a claim that every one of them landed: some were
 absorbed into a neighbour, folded into a phase slice or withdrawn, and their
@@ -80,3 +80,4 @@ table as a work queue.
 | M364 | | A cache checksums its encoded `CacheFile`, checked as a load decodes it, and records each window's CRC-32 beside its length, checked as the section is read; either failing refuses the cache as damaged (D20, D114 rewritten; `CACHE_FORMAT_VERSION` bumped) | | [2026-12-08](history/2026-12-08.md), "Decisions reviewed: the repoint at `42f3cf71`'s findings" |
 | M365 | | A give-up re-admitted at once drops its chunk before restoring the line, one pooled read per reader as D5 relies on; `KD231` struck, D5's exception dropped | | [2026-12-08](history/2026-12-08.md), "Decisions reviewed: the repoint at `42f3cf71`'s findings" |
 | M366 | | `pgdt-zstd-seek`'s resume test reads a frame written under `ZSTD_c_targetCBlockSize` (`zstd-safe`'s `TargetCBlockSize`), resumed at a checkpoint after a repeated RLE table, D283's Evidence | | [2026-12-08](history/2026-12-08.md), "Repoint at `42f3cf71`" |
+| M367 | | `pgdt parse` says when its arrangement runs below one reader's charge, as a query's `AllocationBelowFloor` note does, where today the mapping path is silent | | [2026-12-09](history/2026-12-09.md), "Decisions reviewed: 18.5.3, a decoder's charge below the floor" |
