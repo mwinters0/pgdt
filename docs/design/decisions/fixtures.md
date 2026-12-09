@@ -79,11 +79,11 @@ the two agree, which no user's `pg_dump` runs with; holding the refusal alone, t
 
 ### D293 An every-fixture test runs its fixtures on a pool inside the one test, its width declared to nextest
 A test asserting tallies over the corpus runs its fixtures on `per_fixture`'s pool, `POOL_WIDTH` threads taking them in
-path order, and `.config/nextest.toml` declares the width as its `threads-required`, which a pooled test refuses to run
-without; a test drawing at random seeds each fixture by its path. Why: a floor over the corpus needs one test holding
-every fixture's tally, and a test is as long as its longest thread; nextest reserves what is declared, so pools beside
-one another do not oversubscribe the run's threads. Rejected: a test a fixture (nothing holds the tallies); a thread a
-major (the major's sum is the test's length); a width from the machine (nextest reads it from its config and tells no
-test); a major's seed carried across its fixtures (draws depend on what ran before). Reopens: nextest telling a test
-its threads. Code: `per_fixture`, `per_fixture_sync`, `POOL_WIDTH`. Evidence: `pool.rs`'s tests; each pool's line in a
-check's `nextest.log`.
+path order, declared as its `threads-required` in `.config/nextest.toml` or it refuses to run; a test drawing at random
+seeds each fixture by its path. Why: one test must hold every fixture's tally, and a test is as long as its longest
+thread; the declaration counts the pool's threads, not a check's own workers, which share cores, adding no work.
+Rejected: a test a fixture (nothing holds the tallies); a thread a major (its sum the test's length); pooling a test the
+suite outlasts (it waits for its width, ending nothing); declaring the width times a check's `--jobs` (cores idle
+through its serial legs); a width from the machine (nextest tells no test); a major's seed carried across fixtures
+(draws depend on what ran before). Reopens: nextest telling a test its threads. Code: `per_fixture`, `per_fixture_sync`,
+`POOL_WIDTH`. Evidence: `pool.rs`'s tests; each pool's line in a check's `nextest.log`.
