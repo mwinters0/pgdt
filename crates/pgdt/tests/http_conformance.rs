@@ -11,7 +11,7 @@
 //! **Opt-in, and empty by default.** Nothing below runs unless
 //! `PGDT_HTTP_CONFORMANCE_URL` names an object, so `cargo test --workspace`
 //! passes in every checkout and in CI with no server standing anywhere. That
-//! is the opposite of `common::require_uv`'s rule and deliberately so: `uv` is
+//! is the opposite of `scripts::require_uv`'s rule and deliberately so: `uv` is
 //! pinned by `mise.toml`, so its absence is a machine that is not set up,
 //! while a static origin is something a person raises for one sitting and
 //! takes down again. What is **not** skipped is anything past a variable

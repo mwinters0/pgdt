@@ -1477,6 +1477,19 @@ class RealWorkspace(unittest.TestCase):
         plan = check.plan_changes(check.REPO, ["crates/pgdt/src/main.rs"], load)
         self.assertEqual(argv_of(plan)["nextest"][4:], ["-p", "pgdt"])
 
+    def test_a_script_change_runs_the_tests_running_a_script_alone(self):
+        # `scripts_dir()` sits in a module only those tests declare, not in
+        # `common`, which every `pgdt` test does.
+        load = lambda _: self.packages  # noqa: E731
+        plan = check.plan_changes(check.REPO, ["scripts/measure.py"], load)
+        self.assertEqual(
+            argv_of(plan)["nextest"][-1],
+            " | ".join(
+                f"binary_id(=pgdt::{t})"
+                for t in ("measure_harness", "perf_generator_fidelity", "query_projection", "query_where")
+            ),
+        )
+
     def test_a_library_reads_its_data_and_not_its_whole_package(self):
         # `copy.rs` holds the value "." and `cache.rs` the template
         # ".{}-{}.tmp", each of which read as the package directory once;

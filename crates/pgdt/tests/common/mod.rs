@@ -1,5 +1,6 @@
 //! What the CLI's integration tests need before they can assert anything:
-//! how to run the binary, where the fixtures are, and where `scripts/` is.
+//! how to run the binary and where the fixtures are. One running a script
+//! declares `scripts` beside it.
 //!
 //! Each `tests/*.rs` file is its own crate, so without a shared module each one
 //! carries its own copy. The fixture vocabulary is `pgdt-fixtures`'s,
@@ -8,7 +9,7 @@
 // Each test binary compiles the whole module and uses a subset of it.
 #![allow(dead_code)]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 /// The oracle: a misbehaving HTTP origin server, in-process. It sits here
@@ -68,25 +69,6 @@ pub fn stdout_of(output: &Output) -> String {
 
 pub fn stderr_of(output: &Output) -> String {
     String::from_utf8(output.stderr.clone()).expect("pgdt writes UTF-8")
-}
-
-/// `scripts/`, which is the working directory every `uv run` here needs.
-pub fn scripts_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts")
-}
-
-/// **Failed, not skipped, when `uv` is absent.** `uv` is the one tool
-/// `mise.toml` pins, and `mise install` is the remedy — which is the point of
-/// pinning tools at all (`docs/design/roadmap.md`, "A test may assume the
-/// tools `mise` pins"). A skip here is invisible in a green suite and takes
-/// the guarded thing's only drift guard with it.
-pub fn require_uv(guarding: &str) {
-    let ok = Command::new("uv").arg("--version").output().is_ok_and(|o| o.status.success());
-    assert!(
-        ok,
-        "`uv` is not runnable, so {guarding} cannot run. \
-         `mise.toml` pins it: run `mise install`."
-    );
 }
 
 /// A `parse` listing without the one line that names the cache path, which

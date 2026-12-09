@@ -13,14 +13,14 @@
 //! input, because everything that needs those fails loudly on the first real
 //! run anyway.
 //!
-//! **Failed, not skipped, when `uv` is absent** — see `common::require_uv`
+//! **Failed, not skipped, when `uv` is absent** — see `scripts::require_uv`
 //! for why: `mise.toml` pins `uv`, a skip is invisible in a green suite, and
 //! an invisible skip is how the thing being guarded rots.
 
 use std::process::Command;
 
-mod common;
-use common::{require_uv, scripts_dir};
+mod scripts;
+use scripts::{require_uv, scripts_dir};
 
 #[test]
 fn the_measurement_harness_passes_its_own_tests() {

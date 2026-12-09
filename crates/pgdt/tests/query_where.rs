@@ -13,7 +13,9 @@
 use std::process::{Command, Output};
 
 mod common;
-use common::{fixture, require_uv, run, scripts_dir, stderr_of, stdout_of};
+mod scripts;
+use common::{fixture, run, stderr_of, stdout_of};
+use scripts::{require_uv, scripts_dir};
 
 /// `public.widgets` from the real `pg_dump` edge-case fixture: five rows over
 /// `(id, name, description, is_active, created_at)`. Row 2 has a NULL
@@ -208,7 +210,7 @@ fn in_keeps_the_rows_its_disjunction_of_equalities_keeps() {
 /// The expressions come from `predicate_expr` rather than being transcribed,
 /// so a shape added to the harness is run here without anyone remembering to.
 ///
-/// **Failed, not skipped, when `uv` is absent** — see `common::require_uv`.
+/// **Failed, not skipped, when `uv` is absent** — see `scripts::require_uv`.
 #[test]
 fn the_registered_predicate_shapes_are_executable() {
     require_uv("the predicate figure's command shapes");

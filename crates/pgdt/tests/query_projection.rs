@@ -13,7 +13,9 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 mod common;
-use common::{fixture, require_uv, run, scripts_dir, stderr_of, stdout_of};
+mod scripts;
+use common::{fixture, run, stderr_of, stdout_of};
+use scripts::{require_uv, scripts_dir};
 
 /// `public.widgets` from the real `pg_dump` edge-case fixture: five rows over
 /// `(id, name, description, is_active, created_at)`, one of which has a NULL
@@ -154,7 +156,7 @@ fn projecting_a_column_away_escapes_its_decode_failure() {
 /// itself rather than being transcribed here, and every width is run against
 /// a real generated input.
 ///
-/// **Failed, not skipped, when `uv` is absent** — see `common::require_uv`.
+/// **Failed, not skipped, when `uv` is absent** — see `scripts::require_uv`.
 #[test]
 fn the_registered_projection_widths_are_executable() {
     require_uv("the projection figure's command shapes");

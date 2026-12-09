@@ -23,7 +23,9 @@ use std::path::Path;
 use std::process::Command;
 
 mod common;
-use common::{require_uv, run, run_ok as pgdt, scripts_dir, stderr_of};
+mod scripts;
+use common::{run, run_ok as pgdt, stderr_of};
+use scripts::{require_uv, scripts_dir};
 
 /// A ~2 MiB dump — a few hundred rows, which is enough for every value shape
 /// the generator draws from to appear many times over, and small enough that
