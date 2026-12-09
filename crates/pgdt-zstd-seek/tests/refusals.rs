@@ -4,7 +4,7 @@
 
 mod support;
 
-use pgdt_zstd_seek::{Descriptor, Entropy, Error, Resume, Start, Table};
+use pgdt_zstd_seek::{Descriptor, Entropy, Error, Resume, Start, Table, WINDOW_MAX};
 use support::{check_resumes, check_units, pass, reference, sized, streamed, text};
 
 /// A frame header naming dictionary `id` in four bytes, its window 1 KiB.
@@ -33,6 +33,38 @@ fn a_frame_naming_a_dictionary_is_refused() {
         pass(&later, 1000, later.len(), 4096).err(),
         Some(Error::Dictionary { offset: at, id: 0xBEEF })
     );
+}
+
+/// A frame declaring a window past [`WINDOW_MAX`] is refused from its header,
+/// whether a window descriptor states it or a single segment's content size
+/// does, at open of the header and where a pass reaches it after another
+/// frame; the largest window a descriptor states at it is read
+/// (`docs/design/decisions.md`, "D288").
+#[test]
+fn a_window_past_the_largest_libzstd_decodes_is_refused_from_its_header() {
+    let header = |descriptor: &[u8]| {
+        let mut bytes = pgdt_zstd_seek::FRAME_MAGIC.to_le_bytes().to_vec();
+        bytes.extend(descriptor);
+        bytes.extend([1, 0, 0]);
+        bytes
+    };
+    // Exponent 21, a log of 31: mantissa zero is `WINDOW_MAX`, one past it.
+    let largest = header(&[0, 21 << 3]);
+    assert!(matches!(Descriptor::read(&largest, 0), Ok(Descriptor { window: WINDOW_MAX, .. })));
+    let past = header(&[0, 21 << 3 | 1]);
+    let single_segment = header(&[&[0b1110_0000][..], &(WINDOW_MAX + 1).to_le_bytes()].concat());
+    for file in [past, single_segment] {
+        let refused =
+            Some(Error::Header { offset: 0, reason: "a window past the largest libzstd decodes" });
+        assert_eq!(Descriptor::read(&file, 0).err(), refused);
+        assert_eq!(pass(&file, 1000, file.len(), 4096).err(), refused);
+        let mut later = streamed(&text(10_000, 6), 3, false, false);
+        let at = later.len() as u64;
+        later.extend(&file);
+        assert!(
+            matches!(pass(&later, 1000, later.len(), 4096).err(), Some(Error::Header { offset, .. }) if offset == at)
+        );
+    }
 }
 
 /// A file that is not zstd, one carrying bytes after its last frame, and

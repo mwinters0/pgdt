@@ -253,13 +253,14 @@ once a frame has sized the context. Reopens: a parallel zstd first pass. Code: `
 
 ### D288 A zstd window is refused only past libzstd's largest; a charge the allowance cannot hold is the arrangement's
 `WINDOW_MAX`, libzstd's 64-bit largest, is checked from our own header parse before any decoder, as D236 checks an `.xz`
-dictionary, and every decoder admits it, a frame's lifting libzstd's `windowLogMax` to it, a resume's to its own. A
-window under it is charged (D287), and the arrangement's floor takes that charge as one reader's, as for every source
-(D211). Why: D236's ceiling admits every preset its writer has, so a refusal means hostile input, and `zstd --long=31`
-writes `WINDOW_MAX`'s window over input of unknown size or past what a single segment states; guarding memory is the
-allowance's. Rejected: libzstd's default `windowLogMax`, refusing a real `--long=28` file and above; the first pass's
-charge, which a valid concatenation whose later frame is wider outgrows (D287); a zstd check against the allowance
-beside the floor's. Code: `pgdt_zstd_seek::WINDOW_MAX`, `engine/decoder.rs`'s `context`.
+dictionary, and every decoder admits it. A window under it is charged (D287), and the arrangement's floor takes that
+charge as one reader's (D211), refusing a line past it, never the charge itself. Why: D236's ceiling admits every preset
+its writer has, so a refusal means hostile input: `zstd --long=31` pledges a file's size (`FIO_compressZstdFrame`) and
+libzstd shrinks the window to it only up to half `WINDOW_MAX` (`ZSTD_adjustCParams_internal`), so it declares
+`WINDOW_MAX` over a stream or a file past it. Rejected: libzstd's default `windowLogMax`, refusing real `--long=28..31`
+files; the first pass's charge, which a valid concatenation whose later frame is wider outgrows (D287); a zstd check
+against the allowance beside the floor's. Code: `pgdt_zstd_seek::WINDOW_MAX`, `engine/decoder.rs`'s `context`. Evidence:
+`a_window_past_the_largest_libzstd_decodes_is_refused_from_its_header`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source

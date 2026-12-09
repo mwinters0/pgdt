@@ -291,6 +291,38 @@ async fn recognition_reads_zstd_through_its_first_pass_behind_skippable_frames()
     );
 }
 
+/// **A first frame declaring a window past the largest libzstd decodes is
+/// refused at open**, from the header the probe brought back, behind
+/// skippable frames too, before any decoder is built or charged
+/// (`docs/design/decisions.md`, "D288"): whether its window descriptor
+/// states the window or a single segment's content size does.
+#[tokio::test]
+async fn a_first_frame_declaring_a_window_past_the_largest_is_refused_at_open() {
+    let past_descriptor = [0, 21 << 3 | 1];
+    let mut past_single_segment = vec![0b1110_0000];
+    past_single_segment.extend((pgdt_zstd_seek::WINDOW_MAX + 1).to_le_bytes());
+    for (leading, header) in [(0, &past_descriptor[..]), (2, &past_single_segment[..])] {
+        let mut file: Vec<u8> = (0..leading).flat_map(|magic| skippable(magic, 4)).collect();
+        let at = file.len() as u64;
+        file.extend(pgdt_zstd_seek::FRAME_MAGIC.to_le_bytes());
+        file.extend(header);
+        file.extend([1, 0, 0]);
+        let (_dir, path) = file_of(&file);
+        let opened =
+            crate::open(&Origin::local(&path), KnownCompression::Unknown, &std::env::temp_dir())
+                .await;
+        let error = opened.err().expect("a window past the largest is refused at open");
+        assert_eq!(
+            error.codec_cause::<pgdt_zstd_seek::Error>(),
+            Some(&pgdt_zstd_seek::Error::Header {
+                offset: at,
+                reason: "a window past the largest libzstd decodes"
+            }),
+            "{error}"
+        );
+    }
+}
+
 /// **Frames concatenated are read by the one pass**, skippable frames
 /// between them, each frame's start a checkpoint with no window: the index
 /// counts both, the shipped spacing kept from the first, and states the
