@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use pgdt_core::AllowanceFrom;
+use pgdt_core::{AllowanceFrom, Error, Holding, Result};
 
 use crate::ledger::{Floor, Ledger, Refusing, Terms};
 use crate::memory::{
@@ -337,7 +337,42 @@ impl Arrangement {
     /// pays it beside that ([`BatchSpan::derived`]), less what its batch keeps
     /// as it parks, up to its batch's term ([`Holder::park`](crate::Holder::park))
     /// (`docs/design/decisions.md`, "D84", "D162", "D163").
-    pub fn resolve(allowance: &Allowance, request: ArrangementRequest) -> Self {
+    ///
+    /// **One reader's decode comes off its floor first, and a floor that
+    /// cannot hold it refuses the run** ([`WorkerMemory::decoder`]): the
+    /// decode is sized by the file, so no floor shrinks it and nothing a later
+    /// read does would admit it. The refusal is a line's, D211's least
+    /// allowance and all, raised here before a byte is read, its holding
+    /// [`Holding::Decoder`](pgdt_core::Holding::Decoder); a line is then held
+    /// against what the decode leaves (`docs/design/decisions.md`, "D288").
+    ///
+    /// # Errors
+    ///
+    /// [`pgdt_core::Error::LineOutgrowsMemory`] where one reader's decode
+    /// passes what the allowance leaves one reader.
+    pub fn resolve(allowance: &Allowance, request: ArrangementRequest) -> Result<Self> {
+        Self::carve(allowance, request).map_err(|short| {
+            let least = least_admitting(allowance.clone(), request)(0);
+            let Floor { holds, beside, allowance: bytes } = short.floor;
+            Error::LineOutgrowsMemory {
+                offset: 0,
+                needs: short.decoder,
+                holds,
+                beside,
+                allowance: bytes,
+                holding: Holding::Decoder,
+                from: allowance.provenance().unwrap_or(AllowanceFrom::Stated),
+                least,
+            }
+        })
+    }
+
+    /// [`Self::resolve`] short of its refusal's wording: what its floor holds
+    /// before the decode, where that is short of the decode.
+    fn carve(
+        allowance: &Allowance,
+        request: ArrangementRequest,
+    ) -> std::result::Result<Self, Shortfall> {
         let ArrangementRequest {
             jobs,
             worker_memory,
@@ -391,13 +426,23 @@ impl Arrangement {
         let uncarved = matches!(allowance, Allowance::HalfAvailable(_)) && !carve_estimate;
         let ledger = match (room, allowance.bytes()) {
             (Some(room), Some(bytes)) => {
-                // The room is short of what the allocator retains already.
+                // The room is short of what the allocator retains already,
+                // and of the decodes the budget carries, of which one
+                // reader's comes off below ("D288").
                 let beside = request.beside_the_line();
+                let decoder = worker_memory.map_or(0, WorkerMemory::decoder);
+                let undecoded = parallelism.budget_bytes().saturating_sub(decoder);
+                let room_before =
+                    margin_room(bytes, undecoded).saturating_sub(drawn).saturating_sub(retained);
                 let leaves = one_reader_leaves(bytes, uncarved, worker_memory, drawn, span)
                     .saturating_sub(retained)
-                    .max(room);
-                let holds = leaves.saturating_sub(beside.saturating_sub(retained));
-                let floor = Floor { holds, beside, allowance: bytes };
+                    .max(room_before);
+                let before = leaves.saturating_sub(beside.saturating_sub(retained));
+                if decoder > before {
+                    let floor = Floor { holds: before, beside, allowance: bytes };
+                    return Err(Shortfall { floor, decoder });
+                }
+                let floor = Floor { holds: before - decoder, beside, allowance: bytes };
                 // A parked reader gives back its charge and its batch's span,
                 // less what its batch keeps (`Holder::park`, "D163").
                 let batch = worker_memory.map_or(0, |memory| span.derived(memory, parallelism));
@@ -412,14 +457,14 @@ impl Arrangement {
             }
             _ => Ledger::unlimited(),
         };
-        Self {
+        Ok(Self {
             parallelism,
             allowance: allowance.clone(),
             recommended_jobs,
             probes: matches!(jobs, Jobs::Ceiling(_)),
             statistics_allowance,
             ledger,
-        }
+        })
     }
 
     /// The arrangement the library's passes are handed.
@@ -464,6 +509,13 @@ impl Arrangement {
     }
 }
 
+/// **A floor short of one reader's decode** ([`Arrangement::carve`]): what it
+/// holds before the decode, and the decode.
+struct Shortfall {
+    floor: Floor,
+    decoder: u64,
+}
+
 /// **A ledger of `room` bytes beside an earlier line's one**, that line
 /// holding its byte at the file's start until the holder returned is dropped:
 /// a reader's draws of `room` or less are met beside it, and one of more
@@ -477,10 +529,10 @@ pub fn waiting_ledger(room: u64) -> (Ledger, crate::ledger::Holder) {
 
     let (allowance, request) =
         (Allowance::Stated(1 << 30), ArrangementRequest::recommended(1, None));
-    let whole = Arrangement::resolve(&allowance, request).ledger().capacity();
+    let resolved = |request| Arrangement::resolve(&allowance, request).expect("nothing decodes");
+    let whole = resolved(request).ledger().capacity();
     let drawn = whole.expect("a stated allowance carves a limit") - (1 + room);
-    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request });
-    let ledger = ledger.ledger().clone();
+    let ledger = resolved(ArrangementRequest { drawn, ..request }).ledger().clone();
     assert_eq!(ledger.capacity(), Some(1 + room));
     let mut earlier = ledger.holder();
     let mut draw = earlier.begin(0, std::num::NonZeroU64::MIN);
@@ -508,14 +560,16 @@ pub fn arrangement_of(parallelism: Parallelism) -> Arrangement {
     }
 }
 
-/// **What `allowance` bytes leave one reader for its line**, whatever the
-/// count it was resolved at (`docs/design/decisions.md`, "D161"): the cap —
+/// **What `allowance` bytes leave one reader for its line and its decode**,
+/// whatever the count it was resolved at (`docs/design/decisions.md`, "D161"): the cap —
 /// the allowance less [`MEMORY_RESERVE`], or the whole of an `uncarved`
 /// estimate — or the margin's ceiling where that is higher, as the ledger
 /// lends under it below their crossing, less what others drew and the budget
 /// one reader of a source recommending `memory` is carved
-/// ([`Parallelism::fit`]), its batch's `span` beside it. What stays beside
-/// the line comes off it after ([`Arrangement::resolve`]).
+/// ([`Parallelism::fit`]), its batch's `span` beside it, but for that
+/// reader's decode, which the budget carries unclamped. What stays beside
+/// the line, and the decode, come off it after ([`Arrangement::resolve`];
+/// "D288").
 fn one_reader_leaves(
     allowance: u64,
     uncarved: bool,
@@ -528,7 +582,8 @@ fn one_reader_leaves(
         false => allowance.saturating_sub(MEMORY_RESERVE),
     };
     let (_, one) = Parallelism::fit(1, memory, cap.saturating_sub(drawn), None, 0, span);
-    cap.max(margin_allowance(allowance)).saturating_sub(drawn).saturating_sub(one)
+    let shrinks = one.saturating_sub(memory.map_or(0, WorkerMemory::decoder));
+    cap.max(margin_allowance(allowance)).saturating_sub(drawn).saturating_sub(shrinks)
 }
 
 /// **The least allowance of `allowance`'s kind from which every larger one's
@@ -552,8 +607,8 @@ fn least_admitting(
     let ramp_end = ramp_end(uncarved, request);
     Arc::new(move |needs| {
         let admits = |bytes: u64| {
-            let floor = Arrangement::resolve(&allowance.of(bytes), request).ledger().floor();
-            floor.is_some_and(|floor| floor.holds >= needs)
+            let carved = Arrangement::carve(&allowance.of(bytes), request);
+            carved.is_ok_and(|carved| carved.ledger().floor().is_some_and(|f| f.holds >= needs))
         };
         let mut refused = allowance.bytes()?;
         if refused < ramp_end && !admits(ramp_end) {
@@ -583,10 +638,12 @@ fn least_admitting(
 
 /// **Where the floor's ramp ends**: the allowance whose cap, less what others
 /// drew, holds the budget one reader of `request`'s source is carved at any
-/// cap ([`least_admitting`], [`one_reader_leaves`]).
+/// cap, but for its decode, which no cap clamps ([`least_admitting`],
+/// [`one_reader_leaves`]).
 fn ramp_end(uncarved: bool, request: ArrangementRequest) -> u64 {
     let ArrangementRequest { worker_memory, drawn, span, .. } = request;
     let (_, one) = Parallelism::fit(1, worker_memory, u64::MAX / 4, None, 0, span);
+    let one = one.saturating_sub(worker_memory.map_or(0, WorkerMemory::decoder));
     let opens = if uncarved { 0 } else { MEMORY_RESERVE };
     opens.saturating_add(drawn).saturating_add(one)
 }

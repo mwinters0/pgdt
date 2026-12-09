@@ -146,6 +146,7 @@ impl FirstPass<Pass> {
 const SIZING: Sizing = Sizing {
     chunks: 1,
     pass_bytes: PASS_BYTES,
+    decoder_bytes: DECODE_BYTES,
     task_bytes: 0,
     reader_bytes: DECODE_BYTES + SKIP_SCRATCH as u64,
     #[cfg(any(feature = "http", test))]

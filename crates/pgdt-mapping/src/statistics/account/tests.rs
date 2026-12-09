@@ -9,7 +9,7 @@ use pgdt_io::{Allowance, Arrangement, ArrangementRequest};
 fn the_account_draws_its_total_on_its_ledger() {
     let request =
         ArrangementRequest { statistics: 300, ..ArrangementRequest::recommended(1, None) };
-    let arrangement = Arrangement::resolve(&Allowance::Stated(1 << 30), request);
+    let arrangement = Arrangement::resolve(&Allowance::Stated(1 << 30), request).unwrap();
     let ledger = arrangement.ledger();
     assert_eq!(ledger.statistics(), 300, "the draw opens at what is held");
     let allowance = arrangement.statistics_allowance();

@@ -251,16 +251,16 @@ decode; the first frame's window for a unit decode, which a later frame's outgro
 once a frame has sized the context. Reopens: a parallel zstd first pass. Code: `pgdt_io`'s zstd adapter,
 `decoder_bytes`, `sizing`. Evidence: `a_pass_is_spaced_and_charged_by_its_first_frames_window`.
 
-### D288 A zstd window is refused only past libzstd's largest; a charge the allowance cannot hold is the arrangement's
-`WINDOW_MAX`, libzstd's 64-bit largest, is checked from our own header parse before any decoder, as D236 checks an `.xz`
-dictionary, and every decoder admits it. A window under it is charged (D287), and the arrangement's floor takes that
-charge as one reader's (D211), refusing a line past it, never the charge itself. Why: D236's ceiling admits every preset
-its writer has, so a refusal means hostile input: `zstd --long=31` pledges a file's size (`FIO_compressZstdFrame`) and
-libzstd shrinks the window to it only up to half `WINDOW_MAX` (`ZSTD_adjustCParams_internal`), so it declares
-`WINDOW_MAX` over a stream or a file past it. Rejected: libzstd's default `windowLogMax`, refusing real `--long=28..31`
-files; the first pass's charge, which a valid concatenation whose later frame is wider outgrows (D287); a zstd check
-against the allowance beside the floor's. Code: `pgdt_zstd_seek::WINDOW_MAX`, `engine/decoder.rs`'s `context`. Evidence:
-`a_window_past_the_largest_libzstd_decodes_is_refused_from_its_header`.
+### D288 A zstd window is refused past libzstd's largest; a decode one reader's floor cannot hold refuses the run
+`WINDOW_MAX`, libzstd's largest, is checked from our header parse before any decoder, as D236 checks an `.xz`
+dictionary. Every codec's one decode, a `lending_footprint` or a first pass's frontier decode, is
+`WorkerMemory::decoder`: `Parallelism::fit` never clamps it, it comes off one reader's floor before a line (D161), and
+`Arrangement::resolve` refuses a run whose floor cannot hold it, naming `Holding::Decoder`, before a byte is read. Why:
+a decoder sizes itself from the file, so a clamp breaks `--memory` (D83) by what the file decides; `zstd --long=31`
+declares `WINDOW_MAX` (`FIO_compressZstdFrame`). Rejected: libzstd's default `windowLogMax`; refusing every run below
+one reader; refusing at a reader's first draw; `pgdt`'s retention billed off the decode's floor alone, a second floor
+beside D165's; the decode checked against the cap. Code: `Arrangement::resolve`. Evidence:
+`a_decode_one_reader_cannot_hold_refuses_the_run`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source

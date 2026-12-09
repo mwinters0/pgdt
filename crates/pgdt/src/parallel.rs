@@ -121,7 +121,7 @@ impl ParallelArgs {
     /// cannot use, a run having a line to print between them — billing no
     /// retention, as [`ParallelArgs::found`].
     #[cfg(test)]
-    fn resolve(&self, source: &dyn ByteRangeSource) -> Resolved {
+    fn resolve(&self, source: &dyn ByteRangeSource) -> pgdt_core::Result<Resolved> {
         self.found(Allowance::discover()).resolve(source, 0)
     }
 
@@ -130,7 +130,11 @@ impl ParallelArgs {
     /// the reserve at once, and what each finds is `pgdt_io`'s to pin
     /// (`crates/pgdt-io/tests/data/runtime/`).
     #[cfg(test)]
-    fn resolve_under(&self, found: Allowance, source: &dyn ByteRangeSource) -> Resolved {
+    fn resolve_under(
+        &self,
+        found: Allowance,
+        source: &dyn ByteRangeSource,
+    ) -> pgdt_core::Result<Resolved> {
         self.found(found).resolve(source, 0)
     }
 
@@ -254,7 +258,15 @@ impl Discovered<'_> {
     /// (`pgdt_io::ArrangementRequest::of`): a plain file's ceiling, which its
     /// interior split probes up to from one (`docs/design/decisions.md`,
     /// "D2", "D201").
-    pub(crate) fn resolve(&self, source: &dyn ByteRangeSource, held: u64) -> Resolved {
+    ///
+    /// **A source whose one decode the allowance cannot leave one reader is
+    /// refused here**, before a byte is read (`pgdt_io::Arrangement::resolve`;
+    /// `docs/design/decisions.md`, "D288").
+    pub(crate) fn resolve(
+        &self,
+        source: &dyn ByteRangeSource,
+        held: u64,
+    ) -> pgdt_core::Result<Resolved> {
         let request = ArrangementRequest::of(source, self.args.jobs);
         self.resolve_carving(request, held, Carve::default())
     }
@@ -263,7 +275,12 @@ impl Discovered<'_> {
     /// line a read over mapped blocks will hold, the rows each of its
     /// readers holds, and the span each one's batch pins — with the readers
     /// (`pgdt_io::ArrangementRequest::line_charge`, `reader_charge`, `span`).
-    fn resolve_carving(&self, request: ArrangementRequest, held: u64, carve: Carve) -> Resolved {
+    fn resolve_carving(
+        &self,
+        request: ArrangementRequest,
+        held: u64,
+        carve: Carve,
+    ) -> pgdt_core::Result<Resolved> {
         // A stated `--memory` replaces the discovered allowance rather than
         // bypassing the reserve and the margin: one carving, whichever end
         // the allowance came from. With neither, a machine that has said
@@ -280,12 +297,12 @@ impl Discovered<'_> {
             retained: self.retained,
             ..request
         };
-        let arrangement = Arrangement::resolve(&allowance, request);
+        let arrangement = Arrangement::resolve(&allowance, request)?;
         let asks = request.worker_memory.filter(|memory| !memory.is_zero()).map(|memory| {
             let jobs = arrangement.recommended_jobs().unwrap_or(arrangement.parallelism().jobs());
             memory.plus_per_worker(carve.span.ceiling).at(jobs)
         });
-        Resolved { arrangement, asks }
+        Ok(Resolved { arrangement, asks })
     }
 
     /// **`query`'s passes, each carved around what it holds**: the mapping
@@ -296,8 +313,12 @@ impl Discovered<'_> {
     /// Each from the one allowance with nothing drawn, since the two never
     /// run at once and the map is gone before a row is read
     /// (`docs/design/decisions.md`, "D85").
-    pub(crate) fn resolve_pass(&self, source: &dyn ByteRangeSource, held: u64) -> QueryPass {
-        QueryPass { resolved: self.resolve(source, held), held, carve: Carve::default() }
+    pub(crate) fn resolve_pass(
+        &self,
+        source: &dyn ByteRangeSource,
+        held: u64,
+    ) -> pgdt_core::Result<QueryPass> {
+        Ok(QueryPass { resolved: self.resolve(source, held)?, held, carve: Carve::default() })
     }
 
     /// **`query`'s replay**, carved as [`Discovered::resolve_pass`] carves a
@@ -316,9 +337,9 @@ impl Discovered<'_> {
         source: &dyn ByteRangeSource,
         held: u64,
         carve: Carve,
-    ) -> QueryPass {
+    ) -> pgdt_core::Result<QueryPass> {
         let request = ArrangementRequest::planned(source, self.args.jobs);
-        QueryPass { resolved: self.resolve_carving(request, held, carve), held, carve }
+        Ok(QueryPass { resolved: self.resolve_carving(request, held, carve)?, held, carve })
     }
 }
 
@@ -586,9 +607,11 @@ fn parse_jobs(text: &str) -> std::result::Result<usize, String> {
 /// zero. Zero is not an allowance a process can run inside at all.
 ///
 /// **Anything at or below `MEMORY_RESERVE` is accepted and carves to a budget
-/// of zero**, which the floors inside the mechanism turn into one reader on the
-/// streaming path — a refusal there would be this crate deciding how small an
-/// allocation may be (`docs/design/decisions.md`, "D83").
+/// of zero**, which the floors inside the mechanism turn into one reader at its
+/// floors — a refusal here would be this crate deciding how small an
+/// allocation may be (`docs/design/decisions.md`, "D83"). What the floors
+/// cannot shrink, a line or a compressed source's one decode, the arrangement
+/// refuses ("D211", "D288").
 fn parse_memory(text: &str) -> std::result::Result<u64, String> {
     match pgdt_core::parse_bytes(text, "--memory")? {
         0 => Err("a memory allowance of 0 leaves no room to run in".into()),

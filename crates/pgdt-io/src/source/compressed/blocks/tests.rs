@@ -262,7 +262,7 @@ fn decode_through(budget: &DecodeBudget, first: usize, count: usize) {
 #[test]
 fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
     let unit = 4096;
-    let budget = DecodeBudget::over(unit as u64, 0);
+    let budget = DecodeBudget::over(unit as u64, 0, 0);
     budget.hint_read_size(1024);
     budget.hint_parallelism(Parallelism::workers(8, 1 << 20));
     let cache = budget.blocks.as_ref().expect("a file with blocks");
@@ -297,7 +297,7 @@ fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
 /// rather than at the next decode; a resume past every park is no resume.
 #[test]
 fn a_parked_reader_under_the_pool_depth_gives_back_its_last_block() {
-    let budget = DecodeBudget::over(4096, 0);
+    let budget = DecodeBudget::over(4096, 0, 0);
     budget.hint_read_size(1024);
     budget.hint_parallelism(Parallelism::workers(2, 1 << 20));
     let cache = budget.blocks.as_ref().expect("a file with blocks");

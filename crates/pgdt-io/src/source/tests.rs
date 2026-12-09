@@ -98,7 +98,7 @@ fn a_plain_file_recommends_a_ceiling_a_replay_takes_at_one() {
     let replay = ArrangementRequest::planned(&source, None);
     assert_eq!(replay.jobs, Jobs::Recommended(1));
     assert_eq!(replay.worker_memory, pass.worker_memory, "the floor costs what a reader does");
-    let replay = Arrangement::resolve(&Allowance::NoneFound, replay);
+    let replay = Arrangement::resolve(&Allowance::NoneFound, replay).unwrap();
     assert!(!replay.probes() && replay.parallelism().is_serial(), "{replay:?}");
 
     // A stated count is the caller's at both, never probed.

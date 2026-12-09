@@ -37,6 +37,7 @@ fn the_count_note_says_whether_an_allowance_raises_its_budget() {
             ..pgdt_io::ArrangementRequest::recommended(8, memory)
         };
         pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::Stated(bytes), request)
+            .unwrap()
             .parallelism()
             .memory_bytes()
     };

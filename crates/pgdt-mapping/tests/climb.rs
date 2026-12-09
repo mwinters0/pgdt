@@ -301,7 +301,7 @@ async fn mapped(path: &Path, jobs: Jobs, delay: Delay) -> (String, Vec<Window>) 
     let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(64);
     let request = ArrangementRequest { jobs, ..ArrangementRequest::recommended(1, None) };
-    let arranged = Arrangement::resolve(&Allowance::NoneFound, request);
+    let arranged = Arrangement::resolve(&Allowance::NoneFound, request).unwrap();
     let (statistics, invalid) = (StatisticsRequest::DATA, PostgresInvalidValues::Default);
     let cancel = CancellationToken::new();
     let clock = Arc::clone(&pace);

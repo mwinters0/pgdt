@@ -214,15 +214,19 @@ pub(super) fn plan_partitions(
     // **Below one reader's worth the floors decide**, and say so in this note,
     // the count note below firing beside it only where `requested` exceeds the
     // one reader planned.
-    // Charged against the footprint alone rather than the whole charge: the
-    // span term puts an ordinary plain `query` at the default budget over the
-    // line (`docs/design/decisions.md`, "D3").
+    // Charged against one reader's whole charge as its source recommends it,
+    // its decode included ("D288"), or the footprint where it recommends none,
+    // rather than the whole charge: the span term puts an ordinary plain
+    // `query` at the default budget over the line (`docs/design/decisions.md`,
+    // "D3").
+    let one_reader =
+        recommended.filter(|memory| !memory.is_zero()).map_or(footprint, |memory| memory.at(1));
     if let Some(memory_bytes) = parallelism.memory_bytes()
-        && footprint > 0
-        && memory_bytes < footprint
+        && one_reader > 0
+        && memory_bytes < one_reader
     {
         notes.push(PlanNote::allocation_below_floor(
-            footprint,
+            one_reader,
             memory_bytes,
             raises(memory_bytes),
             chunk_sized,

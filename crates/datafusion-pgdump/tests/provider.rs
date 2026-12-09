@@ -450,7 +450,10 @@ async fn the_resident_statistics_are_billed_and_lower_a_budget_the_margin_cannot
             span: BatchSpan::new(1 << 20, 64 << 20),
             ..ArrangementRequest::recommended(4, source.default_worker_memory())
         };
-        Arrangement::resolve(&Allowance::Stated(allowance), request).parallelism().budget_bytes()
+        Arrangement::resolve(&Allowance::Stated(allowance), request)
+            .unwrap()
+            .parallelism()
+            .budget_bytes()
     };
     let ceiling = plain(statistics, pool);
     assert!(4 * (2 << 20) < ceiling && ceiling < plain(0, 0), "{ceiling} against {}", plain(0, 0));

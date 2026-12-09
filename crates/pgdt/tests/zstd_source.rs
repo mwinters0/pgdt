@@ -176,3 +176,36 @@ fn a_resumed_zstd_first_pass_names_its_checkpoint() {
     assert!(complete[0].contains("frames=1"), "{stderr}");
     assert_eq!(run_ok(&["query", "--source", zstd_arg, "--table", "public.small"]), cold);
 }
+
+/// **A long frame's decode one reader cannot hold under a stated allowance is
+/// refused before a byte is read**, by `parse` and by a cold `query` alike,
+/// naming the `--memory` that reads it and writing no cache; the default
+/// level's decode is read under the same allowance
+/// (`docs/design/decisions.md`, "D288").
+#[test]
+fn a_long_frame_s_decode_past_one_reader_s_allowance_is_refused() {
+    let version = COMPRESS_METHOD_VERSIONS[0];
+    for flag_set in FLAG_SETS {
+        let dir = tempfile::tempdir().unwrap();
+        let zstd = dir.path().join("dump.sql.zst");
+        std::fs::copy(zstd_fixture(version, "edge_cases", flag_set), &zstd).unwrap();
+        let zstd_arg = zstd.to_str().unwrap();
+        let parse = ["parse", "--source", zstd_arg, "--memory", "1g"];
+        let query = ["query", "--source", zstd_arg, "--memory", "1g", "--table", "public.widgets"];
+        if flag_set == "compress-zstd" {
+            run_ok(&parse);
+            continue;
+        }
+        for args in [&parse[..], &query[..]] {
+            let output = run(args);
+            let stderr = stderr_of(&output);
+            assert!(!output.status.success(), "{flag_set} {}: {stderr}", args[0]);
+            assert!(
+                stderr.contains("not enough memory to decode this compressed input"),
+                "{stderr}"
+            );
+            assert!(stderr.contains("--memory"), "{flag_set} {}: {stderr}", args[0]);
+            assert!(!dir.path().join("dump.sql.zst.pgdt").exists(), "{}: no cache", args[0]);
+        }
+    }
+}

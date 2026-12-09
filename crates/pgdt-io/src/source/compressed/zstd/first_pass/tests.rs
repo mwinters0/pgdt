@@ -325,3 +325,46 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
     let read = resumed.read_at_most(0, payload.len() + 1).await.unwrap();
     assert!(read[..] == payload[..], "resumed at the file's start");
 }
+
+/// **A pass whose frontier decode one reader's floor cannot hold refuses its
+/// run before a byte is read**: a `long` frame's decode, charged off its
+/// header, is the decode no floor shrinks, so an allowance a level-3 frame
+/// runs under refuses it, naming the least allowance that reads it, which
+/// resolves (`docs/design/decisions.md`, "D288").
+#[test]
+fn a_long_windows_pass_is_refused_under_an_allowance_below_its_decode() {
+    use crate::{Allowance, Arrangement, ArrangementRequest};
+
+    let payload = zstd_test_payload();
+    let mut long = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
+    long.long_distance_matching(true).unwrap();
+    std::io::Write::write_all(&mut long, &payload).unwrap();
+    let long = long.finish().unwrap();
+    let allowance = Allowance::Stated(600 << 20);
+    for (name, bytes, window) in
+        [("level 3", zstd_frame(&payload), WINDOW), ("long", long, 128 << 20)]
+    {
+        let file = written(&bytes);
+        let feed = Feed::file(file.path()).unwrap();
+        let stored = bytes.len() as u64;
+        let pass =
+            ZstdFirstPass::fresh(named(file.path()), feed, stored, head(&bytes), Path::new(""))
+                .unwrap();
+        let request = ArrangementRequest::of(&pass, None);
+        let memory = request.worker_memory.expect("a pass states its charge");
+        assert_eq!(memory.decoder(), sizing(window).decoder_bytes, "{name}: the frontier's decode");
+        let resolved = Arrangement::resolve(&allowance, request);
+        if window == WINDOW {
+            assert!(resolved.is_ok(), "{name}: {resolved:?}");
+            continue;
+        }
+        let refused = resolved.unwrap_err();
+        let pgdt_core::Error::LineOutgrowsMemory { needs, holding, least, .. } = &refused else {
+            panic!("{name}: {refused:?}");
+        };
+        assert_eq!((*needs, holding), (memory.decoder(), &pgdt_core::Holding::Decoder), "{name}");
+        let least = least.expect("an allowance reads it");
+        assert!(Arrangement::resolve(&Allowance::Stated(least), request).is_ok(), "{name}");
+        assert!(refused.to_string().contains("decode this compressed input"), "{refused}");
+    }
+}

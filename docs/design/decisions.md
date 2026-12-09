@@ -70,7 +70,7 @@ are `docs/process.md`, "The decision register".
 - **D285** An lz4 unit decode is charged the file's largest frame, its first pass the legacy frame's bound
 - **D286** A zstd index is D128's checkpoint list over frames and block boundaries, its state walked beside libzstd
 - **D287** A zstd decode is charged three declared windows, a first pass its first frame's at open, a unit decode the widest
-- **D288** A zstd window is refused only past libzstd's largest; a charge the allowance cannot hold is the arrangement's
+- **D288** A zstd window is refused past libzstd's largest; a decode one reader's floor cannot hold refuses the run
 - **D20** The library never replaces cache data automatically
 - **D21** Identity is `stored_size()` plus weak signals, in an opaque enum
 - **D87** A remote cache is named from the URL, and the origin it records is advisory

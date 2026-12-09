@@ -207,7 +207,8 @@ impl ScanBudget {
     /// charges opening its statistics' draw as the other holdings do, so it
     /// lends none of their bytes. Budget and line charges are held until the
     /// returned [`Draw`] drops, which keeps the arrangement and the
-    /// [`BudgetAccount`] of what it was carved from.
+    /// [`BudgetAccount`] of what it was carved from. A scan one reader's
+    /// decode refuses draws nothing (`docs/design/decisions.md`, "D288").
     ///
     /// Deficiency register: `deficiency: KD38` — first planned, first served:
     /// a join plans both its tables before either runs, so the first can take
@@ -230,7 +231,7 @@ impl ScanBudget {
         line_charge: u64,
         reader_charge: u64,
         span: BatchSpan,
-    ) -> Draw {
+    ) -> pgdt_core::Result<Draw> {
         let mut held = self.held.lock().unwrap();
         let allowance = stated.map_or_else(|| self.allowance.clone(), Allowance::Setting);
         let request = ArrangementRequest {
@@ -246,7 +247,7 @@ impl ScanBudget {
             reader_charge,
             span,
         };
-        let arrangement = Arrangement::resolve(&allowance, request);
+        let arrangement = Arrangement::resolve(&allowance, request)?;
         // Each reader but the line's draws its term beside the line.
         let others = arrangement.parallelism().jobs().saturating_sub(1) as u64;
         let line_charge = line_charge.saturating_add(reader_charge.saturating_mul(others));
@@ -263,7 +264,7 @@ impl ScanBudget {
         };
         held.scans += bytes;
         held.lines += line_charge;
-        Draw { budget: Arc::clone(self), bytes, line_charge, arrangement, account }
+        Ok(Draw { budget: Arc::clone(self), bytes, line_charge, arrangement, account })
     }
 
     /// The budget `state` carries, or the process's own where a session was
@@ -383,7 +384,7 @@ mod tests {
             reader_charge: u64,
         ) -> Draw {
             let span = BatchSpan::default();
-            self.draw(jobs, memory, pool, stated, line_charge, reader_charge, span)
+            self.draw(jobs, memory, pool, stated, line_charge, reader_charge, span).unwrap()
         }
     }
 

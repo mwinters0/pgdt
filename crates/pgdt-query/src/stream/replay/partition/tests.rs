@@ -200,7 +200,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     };
     let carved = |bytes| {
         let allowance = pgdt_io::Allowance::Stated(bytes);
-        pgdt_io::Arrangement::resolve(&allowance, request).parallelism().memory_bytes()
+        pgdt_io::Arrangement::resolve(&allowance, request).unwrap().parallelism().memory_bytes()
     };
     assert!(carved(1 << 30) < carved(64 << 30));
 

@@ -266,7 +266,8 @@ async fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
 
     // A ledger whose room an earlier line holds all of.
     let request = ArrangementRequest::recommended(1, None);
-    let ledger = Arrangement::resolve(&Allowance::Stated(1 << 30), request).ledger().clone();
+    let ledger =
+        Arrangement::resolve(&Allowance::Stated(1 << 30), request).unwrap().ledger().clone();
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let room = ledger.capacity().unwrap();
     assert_eq!(

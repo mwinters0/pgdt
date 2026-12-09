@@ -24,7 +24,7 @@ const READER: u64 = 58 << 20;
 /// flagless, inside the allowance the root `name` states.
 fn flagless(name: &str, jobs: usize, memory: Option<WorkerMemory>) -> Arrangement {
     let allowance = discover_allowance_in(&runtime_root(name));
-    Arrangement::resolve(&allowance, ArrangementRequest::recommended(jobs, memory))
+    Arrangement::resolve(&allowance, ArrangementRequest::recommended(jobs, memory)).unwrap()
 }
 
 /// **Each root states the allowance its README names, and says where it came
@@ -141,12 +141,13 @@ fn a_stated_count_is_kept_and_a_recommended_one_lowered() {
     let reader = Some(WorkerMemory::per_worker(READER));
     // 32 MiB past the reserve affords no whole reader: one, on 32 MiB.
     let allowance = Allowance::Stated(MEMORY_RESERVE + (32 << 20));
-    let lowered = Arrangement::resolve(&allowance, ArrangementRequest::recommended(24, reader));
+    let lowered =
+        Arrangement::resolve(&allowance, ArrangementRequest::recommended(24, reader)).unwrap();
     assert_eq!(lowered.parallelism(), Parallelism::Serial { memory_bytes: Some(32 << 20) });
     assert_eq!(lowered.recommended_jobs(), Some(24));
 
     let request = ArrangementRequest { jobs: Jobs::Stated(24), ..lowered_request(reader) };
-    let kept = Arrangement::resolve(&allowance, request);
+    let kept = Arrangement::resolve(&allowance, request).unwrap();
     assert_eq!(kept.parallelism(), Parallelism::workers(24, 32 << 20));
     assert_eq!(kept.recommended_jobs(), None);
 
@@ -155,10 +156,13 @@ fn a_stated_count_is_kept_and_a_recommended_one_lowered() {
     // budget.
     let unlimited = Allowance::HalfAvailable(8 << 30);
     let request = ArrangementRequest { jobs: Jobs::Stated(8), ..lowered_request(None) };
-    let typed = Arrangement::resolve(&unlimited, request);
+    let typed = Arrangement::resolve(&unlimited, request).unwrap();
     assert_eq!(typed.parallelism(), Parallelism::workers(8, DEFAULT_MEMORY_BUDGET));
     let request = ArrangementRequest { jobs: Jobs::Stated(1), ..lowered_request(None) };
-    assert_eq!(Arrangement::resolve(&unlimited, request).parallelism(), Parallelism::default());
+    assert_eq!(
+        Arrangement::resolve(&unlimited, request).unwrap().parallelism(),
+        Parallelism::default()
+    );
 }
 
 /// **A ceiling is carved and lowered as a recommendation is**, and is the
@@ -167,16 +171,16 @@ fn a_stated_count_is_kept_and_a_recommended_one_lowered() {
 fn a_ceiling_is_lowered_as_a_recommendation_and_probed() {
     let reader = Some(WorkerMemory::per_worker(READER));
     for allowance in [Allowance::Stated(MEMORY_RESERVE + (32 << 20)), Allowance::NoneFound] {
-        let recommended = Arrangement::resolve(&allowance, lowered_request(reader));
+        let recommended = Arrangement::resolve(&allowance, lowered_request(reader)).unwrap();
         let request = ArrangementRequest { jobs: Jobs::Ceiling(24), ..lowered_request(reader) };
-        let ceiling = Arrangement::resolve(&allowance, request);
+        let ceiling = Arrangement::resolve(&allowance, request).unwrap();
         assert_eq!(ceiling.parallelism(), recommended.parallelism(), "{allowance:?}");
         assert_eq!(ceiling.recommended_jobs(), Some(24));
         assert_eq!(ceiling.statistics_allowance(), recommended.statistics_allowance());
         assert!(ceiling.probes() && !recommended.probes(), "{allowance:?}");
     }
     let request = ArrangementRequest { jobs: Jobs::Stated(24), ..lowered_request(reader) };
-    assert!(!Arrangement::resolve(&Allowance::NoneFound, request).probes());
+    assert!(!Arrangement::resolve(&Allowance::NoneFound, request).unwrap().probes());
 }
 
 fn lowered_request(memory: Option<WorkerMemory>) -> ArrangementRequest {
@@ -207,6 +211,7 @@ fn a_holding_lowers_the_count_and_then_the_budget() {
             allowance,
             ArrangementRequest { statistics: held, ..ArrangementRequest::recommended(24, memory) },
         )
+        .unwrap()
     };
     assert_eq!(holding(&limit, reader, 0).parallelism().jobs(), 9);
     // Two readers' worth held: the ceiling less 116 MiB affords seven, and
@@ -222,7 +227,8 @@ fn a_holding_lowers_the_count_and_then_the_budget() {
     // account replaces with its own total: so it is never lent again.
     let request = ArrangementRequest::recommended(24, reader);
     let retaining =
-        Arrangement::resolve(&limit, ArrangementRequest { retained: 2 * READER, ..request });
+        Arrangement::resolve(&limit, ArrangementRequest { retained: 2 * READER, ..request })
+            .unwrap();
     assert_eq!(retaining.parallelism(), held.parallelism());
     let (kept, statistics) = (retaining.ledger(), held.ledger());
     assert_eq!(kept.statistics(), 0);
@@ -262,37 +268,37 @@ fn an_estimate_is_a_cap_unless_carved() {
     let reader = Some(WorkerMemory::per_worker(READER));
     let half = Allowance::HalfAvailable(1 << 30);
     let request = ArrangementRequest { statistics: 4 * READER, ..lowered_request(reader) };
-    let capped = Arrangement::resolve(&half, request);
+    let capped = Arrangement::resolve(&half, request).unwrap();
     assert_eq!(capped.parallelism(), Parallelism::workers(17, 17 * READER));
 
     let carved = ArrangementRequest { carve_estimate: true, ..request };
     assert_eq!(
-        Arrangement::resolve(&half, carved).parallelism(),
-        Arrangement::resolve(&Allowance::Stated(1 << 30), request).parallelism()
+        Arrangement::resolve(&half, carved).unwrap().parallelism(),
+        Arrangement::resolve(&Allowance::Stated(1 << 30), request).unwrap().parallelism()
     );
 
     let small = Some(WorkerMemory::per_worker(16 << 20));
     let shared = ArrangementRequest { drawn: 1 << 30, granted: 1 << 30, ..lowered_request(small) };
-    let blind = Arrangement::resolve(&Allowance::NoneFound, shared);
+    let blind = Arrangement::resolve(&Allowance::NoneFound, shared).unwrap();
     assert_eq!(blind.parallelism(), Parallelism::workers(4, DEFAULT_MEMORY_BUDGET));
     assert_eq!(blind.statistics_allowance(), None, "nothing found declines nothing");
 
     // A reader costing more than the default is the floor, at the default.
     let wide = Some(WorkerMemory::per_worker(2 * DEFAULT_MEMORY_BUDGET));
-    let one = Arrangement::resolve(&Allowance::NoneFound, lowered_request(wide));
+    let one = Arrangement::resolve(&Allowance::NoneFound, lowered_request(wide)).unwrap();
     assert_eq!(one.parallelism(), Parallelism::workers(1, DEFAULT_MEMORY_BUDGET));
 
     // Carved, what is drawn comes off it, and what is held does not.
     let drawn = 16 << 20;
     let carved = ArrangementRequest { carve_estimate: true, drawn, granted: 1 << 30, ..shared };
-    let rest = Arrangement::resolve(&Allowance::NoneFound, carved);
+    let rest = Arrangement::resolve(&Allowance::NoneFound, carved).unwrap();
     assert_eq!(rest.parallelism(), Parallelism::workers(3, DEFAULT_MEMORY_BUDGET - drawn));
     let spent = ArrangementRequest { drawn: DEFAULT_MEMORY_BUDGET, ..carved };
-    let floor = Arrangement::resolve(&Allowance::NoneFound, spent);
+    let floor = Arrangement::resolve(&Allowance::NoneFound, spent).unwrap();
     assert_eq!(floor.parallelism(), Parallelism::workers(1, 0));
 
     // A source recommending nothing keeps the library's own default.
-    let plain = Arrangement::resolve(&Allowance::NoneFound, lowered_request(None));
+    let plain = Arrangement::resolve(&Allowance::NoneFound, lowered_request(None)).unwrap();
     assert_eq!(plain.parallelism(), Parallelism::workers(24, DEFAULT_MEMORY_BUDGET));
 }
 
@@ -306,13 +312,14 @@ fn what_others_drew_comes_off_the_count_and_the_statistics() {
     let allowance = Allowance::Setting(10 << 30);
     assert_eq!(
         Arrangement::resolve(&allowance, ArrangementRequest::recommended(24, memory))
+            .unwrap()
             .parallelism()
             .jobs(),
         7
     );
     let drawn = 4 * per_worker;
     let request = ArrangementRequest { drawn, ..ArrangementRequest::recommended(24, memory) };
-    let second = Arrangement::resolve(&allowance, request);
+    let second = Arrangement::resolve(&allowance, request).unwrap();
     assert_eq!(second.parallelism(), Parallelism::workers(3, 3 * per_worker));
     assert_eq!(second.statistics_allowance(), Some(margin_room(10 << 30, 3 * per_worker) - drawn));
     assert_eq!(second.allowance(), &allowance);
@@ -328,7 +335,8 @@ fn the_ledger_is_what_the_ceiling_leaves_the_readers() {
     let memory = Some(WorkerMemory::per_worker(GIB));
     let allowance = Allowance::Stated(10 * GIB);
 
-    let alone = Arrangement::resolve(&allowance, ArrangementRequest::recommended(24, memory));
+    let alone =
+        Arrangement::resolve(&allowance, ArrangementRequest::recommended(24, memory)).unwrap();
     assert_eq!(alone.parallelism(), Parallelism::workers(7, 7 * GIB));
     assert_eq!(alone.ledger().capacity(), Some(margin_room(10 * GIB, 7 * GIB)));
     assert!(margin_room(10 * GIB, 7 * GIB) < 10 * GIB - MEMORY_RESERVE - 7 * GIB, "not the cap");
@@ -338,7 +346,7 @@ fn the_ledger_is_what_the_ceiling_leaves_the_readers() {
     // What is held lowers the count, and the statistics' draw holds it.
     let request =
         ArrangementRequest { statistics: GIB, ..ArrangementRequest::recommended(24, memory) };
-    let holding = Arrangement::resolve(&allowance, request);
+    let holding = Arrangement::resolve(&allowance, request).unwrap();
     assert_eq!(holding.parallelism(), Parallelism::workers(6, 6 * GIB));
     let capacity = margin_room(10 * GIB, 6 * GIB);
     assert_eq!(holding.ledger().capacity(), Some(capacity));
@@ -346,7 +354,7 @@ fn the_ledger_is_what_the_ceiling_leaves_the_readers() {
     assert_eq!(holding.statistics_allowance(), Some(capacity));
 
     let request = ArrangementRequest { drawn: GIB, ..ArrangementRequest::recommended(24, memory) };
-    let shared = Arrangement::resolve(&allowance, request);
+    let shared = Arrangement::resolve(&allowance, request).unwrap();
     assert_eq!(shared.parallelism(), Parallelism::workers(6, 6 * GIB));
     assert_eq!(shared.ledger().capacity(), Some(margin_room(10 * GIB, 6 * GIB) - GIB));
 
@@ -354,19 +362,19 @@ fn the_ledger_is_what_the_ceiling_leaves_the_readers() {
     // under the ceiling all the same, carved or not.
     let reader = Some(WorkerMemory::per_worker(READER));
     let request = ArrangementRequest { statistics: 4 * READER, ..lowered_request(reader) };
-    let estimate = Arrangement::resolve(&Allowance::HalfAvailable(8 * GIB), request);
+    let estimate = Arrangement::resolve(&Allowance::HalfAvailable(8 * GIB), request).unwrap();
     assert_eq!(estimate.parallelism(), Parallelism::workers(24, 24 * READER));
     assert_eq!(estimate.ledger().capacity(), Some(margin_room(8 * GIB, 24 * READER)));
     assert_eq!(estimate.ledger().statistics(), 4 * READER);
     let carved = ArrangementRequest { carve_estimate: true, ..request };
-    let carved = Arrangement::resolve(&Allowance::HalfAvailable(8 * GIB), carved);
+    let carved = Arrangement::resolve(&Allowance::HalfAvailable(8 * GIB), carved).unwrap();
     let budget = carved.parallelism().budget_bytes();
     assert_eq!(carved.ledger().capacity(), Some(margin_room(8 * GIB, budget)));
 
     for carve_estimate in [false, true] {
         let request =
             ArrangementRequest { carve_estimate, statistics: GIB, ..lowered_request(reader) };
-        let blind = Arrangement::resolve(&Allowance::NoneFound, request);
+        let blind = Arrangement::resolve(&Allowance::NoneFound, request).unwrap();
         assert_eq!(blind.ledger().capacity(), None, "nothing found carves no limit");
         assert_eq!(blind.ledger().drawn(), 0);
     }
@@ -384,7 +392,7 @@ fn a_line_charge_is_carved_into_the_ledger_off_the_ceiling() {
     let allowance = Allowance::Stated(10 * GIB);
     let line_charge = 2 * GIB;
     let request = ArrangementRequest { line_charge, ..ArrangementRequest::recommended(24, memory) };
-    let lined = Arrangement::resolve(&allowance, request);
+    let lined = Arrangement::resolve(&allowance, request).unwrap();
     assert_eq!(lined.parallelism(), Parallelism::workers(5, 5 * GIB));
     let capacity = lined.ledger().capacity().unwrap();
     assert_eq!(capacity, margin_room(10 * GIB, 5 * GIB));
@@ -397,16 +405,16 @@ fn a_line_charge_is_carved_into_the_ledger_off_the_ceiling() {
     let small = Allowance::Stated(512 << 20);
     let line_charge = 16 << 20;
     let request = ArrangementRequest { line_charge, ..lowered_request(reader) };
-    let lined = Arrangement::resolve(&small, request);
+    let lined = Arrangement::resolve(&small, request).unwrap();
     assert_eq!(lined.parallelism(), Parallelism::workers(2, 2 * READER));
     assert!(lined.ledger().capacity().unwrap() >= line_charge);
     let drawn = ArrangementRequest { drawn: line_charge, ..lowered_request(reader) };
-    assert_eq!(Arrangement::resolve(&small, drawn).parallelism().jobs(), 1);
+    assert_eq!(Arrangement::resolve(&small, drawn).unwrap().parallelism().jobs(), 1);
 
     // An estimate's readers are capped by what the line leaves of it, and
     // are not solved against the ceiling: its room is what they leave there.
     let request = ArrangementRequest { line_charge: 512 << 20, ..lowered_request(reader) };
-    let estimate = Arrangement::resolve(&Allowance::HalfAvailable(GIB), request);
+    let estimate = Arrangement::resolve(&Allowance::HalfAvailable(GIB), request).unwrap();
     assert_eq!(estimate.parallelism(), Parallelism::workers(8, 8 * READER));
     assert_eq!(estimate.ledger().capacity(), Some(margin_room(GIB, 8 * READER)));
 }
@@ -430,7 +438,7 @@ fn a_reader_charge_is_carved_for_every_reader_but_the_line_s() {
     };
     // Five readers and the line fit the ceiling alone; four, with three
     // readers' terms beside the line, are what fit with them.
-    let lined = Arrangement::resolve(&allowance, request);
+    let lined = Arrangement::resolve(&allowance, request).unwrap();
     assert_eq!(lined.parallelism(), Parallelism::workers(4, 4 * GIB));
     let capacity = lined.ledger().capacity().unwrap();
     assert_eq!(capacity, margin_room(10 * GIB, 4 * GIB));
@@ -440,7 +448,7 @@ fn a_reader_charge_is_carved_for_every_reader_but_the_line_s() {
 
     // One reader holds the line alone, its term in the line's charge.
     let one = ArrangementRequest { jobs: Jobs::Stated(1), ..request };
-    let one = Arrangement::resolve(&allowance, one);
+    let one = Arrangement::resolve(&allowance, one).unwrap();
     let capacity = one.ledger().capacity().unwrap();
     assert_eq!(one.statistics_allowance(), Some(capacity - line_charge));
 
@@ -450,7 +458,7 @@ fn a_reader_charge_is_carved_for_every_reader_but_the_line_s() {
         reader_charge: 32 << 20,
         ..lowered_request(reader)
     };
-    let estimate = Arrangement::resolve(&Allowance::HalfAvailable(GIB), request);
+    let estimate = Arrangement::resolve(&Allowance::HalfAvailable(GIB), request).unwrap();
     assert_eq!(estimate.parallelism(), Parallelism::workers(6, 6 * READER));
 }
 
@@ -465,7 +473,7 @@ fn the_floor_is_what_the_allowance_leaves_one_reader() {
     let memory = Some(WorkerMemory::per_worker(GIB));
     let allowance = Allowance::Stated(10 * GIB);
     let floor = |request: ArrangementRequest| {
-        Arrangement::resolve(&allowance, request).ledger().floor().unwrap()
+        Arrangement::resolve(&allowance, request).unwrap().ledger().floor().unwrap()
     };
     let cap = 10 * GIB - MEMORY_RESERVE;
     for jobs in [1, 4, 24] {
@@ -480,16 +488,16 @@ fn the_floor_is_what_the_allowance_leaves_one_reader() {
 
     // Below the crossover the ceiling lends past the cap, and the floor with it.
     let small = Allowance::Stated(448 << 20);
-    let below = Arrangement::resolve(&small, lowered_request(None));
+    let below = Arrangement::resolve(&small, lowered_request(None)).unwrap();
     let one = (448u64 << 20) - MEMORY_RESERVE;
     let holds = margin_allowance(448 << 20) - one;
     assert_eq!(below.ledger().floor().unwrap().holds, holds);
     assert!(holds >= below.ledger().capacity().unwrap(), "never less than the room");
 
     let request = lowered_request(Some(WorkerMemory::per_worker(READER)));
-    let estimate = Arrangement::resolve(&Allowance::HalfAvailable(GIB), request);
+    let estimate = Arrangement::resolve(&Allowance::HalfAvailable(GIB), request).unwrap();
     assert_eq!(estimate.ledger().floor().unwrap().holds, GIB - READER);
-    let blind = Arrangement::resolve(&Allowance::NoneFound, request);
+    let blind = Arrangement::resolve(&Allowance::NoneFound, request).unwrap();
     assert_eq!(blind.ledger().floor(), None, "nothing found refuses nothing");
 }
 
@@ -506,7 +514,7 @@ fn the_floor_takes_off_what_stays_beside_the_line() {
     const GIB: u64 = 1 << 30;
     let memory = Some(WorkerMemory::per_worker(GIB));
     let allowance = Allowance::Stated(10 * GIB);
-    let resolve = |request| Arrangement::resolve(&allowance, request);
+    let resolve = |request| Arrangement::resolve(&allowance, request).unwrap();
     let bare = resolve(lowered_request(memory)).ledger().floor().unwrap();
 
     let (statistics, lines, retained, granted) = (GIB, 512 << 20, 320 << 20, 2 * GIB);
@@ -540,15 +548,15 @@ fn the_floor_takes_off_what_stays_beside_the_line() {
         retained: READER,
         ..lowered_request(reader)
     };
-    let estimate = Arrangement::resolve(&half, request).ledger().floor().unwrap();
+    let estimate = Arrangement::resolve(&half, request).unwrap().ledger().floor().unwrap();
     assert_eq!(estimate, Floor { holds: GIB - 4 * READER, beside: 3 * READER, allowance: GIB });
 }
 
 /// The requests the refusal's tests carve: a plain reader alone, and under
 /// what the allocator retains and a cache's statistics, a mapped read's line
 /// and its readers' rows, a recommending-nothing source, another drawing
-/// beside it, and a stated count.
-fn refused_requests() -> [ArrangementRequest; 7] {
+/// beside it, a stated count, and a reader holding a decode.
+fn refused_requests() -> [ArrangementRequest; 8] {
     let reader = Some(WorkerMemory::per_worker(READER));
     let held =
         ArrangementRequest { retained: 320 << 20, statistics: 7 << 20, ..lowered_request(reader) };
@@ -560,6 +568,7 @@ fn refused_requests() -> [ArrangementRequest; 7] {
         ArrangementRequest { drawn: 100 << 20, ..lowered_request(None) },
         ArrangementRequest { jobs: Jobs::Stated(8), lines: 64 << 20, ..held },
         ArrangementRequest { jobs: Jobs::Stated(8), ..lowered_request(reader) },
+        lowered_request(Some(WorkerMemory::per_worker(READER).decoding(64 << 10))),
     ]
 }
 
@@ -578,8 +587,9 @@ fn a_floor_rises_with_its_allowance() {
                 let uncarved = matches!(kind, Allowance::HalfAvailable(_)) && !estimate;
                 let end = ramp_end(uncarved, request);
                 let holds = |bytes: u64| {
-                    let floor = Arrangement::resolve(&kind.of(bytes), request).ledger().floor();
-                    floor.map_or(0, |floor| floor.holds)
+                    // A floor short of the decode refuses, holding nothing.
+                    let carved = Arrangement::resolve(&kind.of(bytes), request).ok();
+                    carved.and_then(|carved| carved.ledger().floor()).map_or(0, |f| f.holds)
                 };
                 // Finely across the reserve and the margin's crossing, then coarsely.
                 let fine = (0..2048u64).map(|step| step << 18);
@@ -616,7 +626,7 @@ fn a_refusal_names_the_least_allowance_that_reads_it() {
         (Allowance::HalfAvailable(512 << 20), AllowanceFrom::HalfAvailable),
     ] {
         for request in refused_requests() {
-            let ledger = Arrangement::resolve(&allowance, request).ledger().clone();
+            let ledger = Arrangement::resolve(&allowance, request).unwrap().ledger().clone();
             let floor = ledger.floor().unwrap();
             let needs = floor.holds + (5 << 20);
             let refused = ledger.refusal(floor, 4096, needs, Holding::Line);
@@ -626,7 +636,7 @@ fn a_refusal_names_the_least_allowance_that_reads_it() {
             assert_eq!(named, from);
             let least = least.expect("an allowance admits it");
             let holds = |bytes| {
-                let resolved = Arrangement::resolve(&allowance.of(bytes), request);
+                let resolved = Arrangement::resolve(&allowance.of(bytes), request).unwrap();
                 resolved.ledger().floor().unwrap().holds
             };
             assert!(holds(least) >= needs, "{allowance:?} {request:?}: {least} admits");
@@ -637,18 +647,72 @@ fn a_refusal_names_the_least_allowance_that_reads_it() {
             assert!(ledger.check(4096, needs - 5 * (1 << 20), || Holding::Line).is_ok());
             assert!(ledger.check(4096, needs, || Holding::Line).is_err());
         }
-        let ledger = Arrangement::resolve(&allowance, refused_requests()[0]).ledger().clone();
+        let ledger =
+            Arrangement::resolve(&allowance, refused_requests()[0]).unwrap().ledger().clone();
         let floor = ledger.floor().unwrap();
         let refused = ledger.refusal(floor, 0, u64::MAX, Holding::Line);
         assert!(matches!(refused, pgdt_core::Error::LineOutgrowsMemory { least: None, .. }));
     }
 }
 
+/// **One reader's decode is carried whole and comes off its floor first, and
+/// a floor that cannot hold it refuses the run** before a byte is read,
+/// naming the least allowance of its kind from which every larger one
+/// admits it, every kind alike (`docs/design/decisions.md`, "D288"): below
+/// one reader the budget is the cap and the decode beside it, a line is held
+/// against what the decode leaves, and a source decoding nothing is never
+/// refused here.
+#[test]
+fn a_decode_one_reader_cannot_hold_refuses_the_run() {
+    const MIB: u64 = 1 << 20;
+    let decoder = 64 * MIB;
+    let decoding = WorkerMemory::per_worker(READER + decoder).decoding(decoder);
+    let decoding = lowered_request(Some(decoding));
+    let limit = MemoryLimit { bytes: 0, read_from: PathBuf::from("memory.max") };
+    for (kind, from) in [
+        (Allowance::Stated(0), AllowanceFrom::Stated),
+        (Allowance::Setting(0), AllowanceFrom::Setting),
+        (Allowance::Limit(limit), AllowanceFrom::Limit),
+        (Allowance::HalfAvailable(0), AllowanceFrom::HalfAvailable),
+    ] {
+        let refused = Arrangement::resolve(&kind.of(64 * MIB), decoding).unwrap_err();
+        let pgdt_core::Error::LineOutgrowsMemory {
+            needs, holds, holding, from: named, least, ..
+        } = refused
+        else {
+            panic!("{refused:?}");
+        };
+        assert_eq!((needs, holding, named), (decoder, Holding::Decoder, from), "{kind:?}");
+        assert!(holds < decoder, "{kind:?}: {holds}");
+        let least = least.expect("an allowance admits it");
+        let carved = |bytes| Arrangement::resolve(&kind.of(bytes), decoding);
+        assert!(carved(least - 1).is_err(), "{kind:?}: {least} is the least");
+        for above in (0..64u64).map(|step| least + (step << 21)) {
+            assert!(carved(above).is_ok(), "{kind:?}: {above} admits");
+        }
+        let plain = lowered_request(Some(WorkerMemory::per_worker(READER + decoder)));
+        assert!(Arrangement::resolve(&kind.of(64 * MIB), plain).is_ok(), "{kind:?}: no decode");
+    }
+
+    // Under the margin's crossing the cap is short of one reader: its budget
+    // is the cap with the decode beside it, and the floor what the margin's
+    // ceiling leaves past both.
+    let shrinks = 200 * MIB;
+    let memory = WorkerMemory::per_worker(shrinks + 16 * MIB).decoding(16 * MIB);
+    let allowance = Allowance::Stated(512 * MIB);
+    let one = Arrangement::resolve(&allowance, lowered_request(Some(memory))).unwrap();
+    let cap = 512 * MIB - MEMORY_RESERVE;
+    assert!(cap < shrinks, "the cap is short of what one reader can shrink");
+    assert_eq!(one.parallelism(), Parallelism::workers(1, cap + 16 * MIB), "the decode unclamped");
+    let floor = one.ledger().floor().unwrap();
+    assert_eq!(floor.holds, margin_allowance(512 * MIB) - cap - 16 * MIB, "the decode off it");
+}
+
 /// **Every clone of an arrangement shares its ledger**: one run's.
 #[test]
 fn a_clone_shares_its_ledger() {
     let allowance = Allowance::Stated(1 << 30);
-    let arrangement = Arrangement::resolve(&allowance, lowered_request(None));
+    let arrangement = Arrangement::resolve(&allowance, lowered_request(None)).unwrap();
     let clone = arrangement.clone();
     let mut holder = clone.ledger().holder();
     let admitted = futures::FutureExt::now_or_never(
@@ -673,7 +737,7 @@ fn a_replay_s_span_is_carved_at_its_floor_and_rises_toward_its_ceiling() {
     let memory = Some(WorkerMemory::per_worker(MIB));
     let span = BatchSpan::new(MIB, 64 * MIB);
     let replay = ArrangementRequest { span, ..ArrangementRequest::recommended(32, memory) };
-    let carve = |allowance: &Allowance, request| Arrangement::resolve(allowance, request);
+    let carve = |allowance: &Allowance, request| Arrangement::resolve(allowance, request).unwrap();
 
     let roomy = carve(&Allowance::Stated(64 * GIB), replay).parallelism();
     assert_eq!(roomy, Parallelism::workers(32, 32 * 65 * MIB), "every span whole");
@@ -711,19 +775,20 @@ fn a_park_is_credited_the_chunk_and_the_span_and_the_floor_holds_the_span() {
     let chunk = WorkerMemory::per_worker(MIB);
     let span = BatchSpan::new(MIB, 64 * MIB);
     let allowance = Allowance::Stated(GIB);
-    let mapping = Arrangement::resolve(&allowance, ArrangementRequest::recommended(8, Some(chunk)));
+    let mapping =
+        Arrangement::resolve(&allowance, ArrangementRequest::recommended(8, Some(chunk))).unwrap();
     assert_eq!(mapping.ledger().credit(1), MIB);
     assert_eq!(mapping.ledger().credit(3), 3 * MIB);
 
     let request = ArrangementRequest { span, ..ArrangementRequest::recommended(32, Some(chunk)) };
-    let replay = Arrangement::resolve(&allowance, request);
+    let replay = Arrangement::resolve(&allowance, request).unwrap();
     let narrowed = span.derived(chunk, replay.parallelism());
     assert_eq!(replay.ledger().credit(1), MIB + narrowed);
     assert_eq!(replay.ledger().credit(2), 2 * (MIB + narrowed));
 
     let one = |span| {
         let request = ArrangementRequest { span, ..lowered_request(Some(chunk)) };
-        Arrangement::resolve(&allowance, request).ledger().floor().unwrap().holds
+        Arrangement::resolve(&allowance, request).unwrap().ledger().floor().unwrap().holds
     };
     assert_eq!(one(span) + 64 * MIB, one(BatchSpan::default()), "one reader's span off its line");
 }

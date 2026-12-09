@@ -324,7 +324,7 @@ fn scan_started_names_the_default_memory_budget_when_none_was_stated() {
     let source = pgdt_io::LocalFileSource::open(plain_dump()).unwrap();
     let request = pgdt_io::ArrangementRequest::of(&source, None);
     let found = pgdt_io::Allowance::discover();
-    let parallelism = pgdt_io::Arrangement::resolve(&found, request).parallelism();
+    let parallelism = pgdt_io::Arrangement::resolve(&found, request).unwrap().parallelism();
     assert!(started.contains(&format!("jobs={}", parallelism.jobs())), "{started}");
     let budget = parallelism.budget_bytes();
     assert!(started.contains(&format!("memory_bytes={budget}")), "{started}");
@@ -440,7 +440,7 @@ fn the_stated_half_is_reported_before_the_seek_table_walk() {
         "--cache",
         cache.to_str().unwrap(),
         "--memory",
-        "268435456",
+        "1073741824",
     ]);
     assert!(out.status.success(), "{}", stderr_of(&out));
     let stderr = stderr_of(&out);
@@ -450,7 +450,7 @@ fn the_stated_half_is_reported_before_the_seek_table_walk() {
     assert!(stated < walk, "the flags are confirmed before the walk: {stderr}");
     assert!(walk < resolved, "the arrangement waits on the source: {stderr}");
     // And the typed value is there to be checked against what was meant.
-    assert!(stderr[stated..walk].contains("memory_flag=268435456"), "the flag as typed: {stderr}");
+    assert!(stderr[stated..walk].contains("memory_flag=1073741824"), "the flag as typed: {stderr}");
 }
 
 /// **A stated flag is reported as stated, on both numbers.** The provenance is
@@ -682,32 +682,27 @@ fn arrangement_lines(stderr: &str) -> Vec<&str> {
     stderr.lines().filter(|l| l.contains("scan arrangement")).collect()
 }
 
-/// **`parse` says what ran, not only what was asked for.** A compressed
-/// source whose one reader — a block with the pool's retention, a chunk and
-/// the decoder — the budget cannot hold
-/// reads through the streaming decoder and is therefore serial whatever
-/// `--jobs` says — a decline `query` announces on a plan note and `parse` has
-/// no plan notes to carry. The correction is on the status channel both
-/// commands already have, once per scan, naming the delivered count beside
-/// the announced one and the budget that would buy the path back
-/// (`docs/design/decisions.md`, "D64").
-///
-/// What only the binary can say is that the line reaches real stderr and that
-/// the two numbers on it actually disagree with `scan started`'s.
+/// **`parse` refuses a decode it cannot hold before it scans.** A compressed
+/// source whose one decode the allowance cannot leave one reader is refused
+/// while the pass is carved, so no `scan started` line, no `scan arrangement`
+/// correction and no cache follow the refusal. The correction a source
+/// declining its block path draws is `pgdt_mapping`'s to pin, this fixture's
+/// small blocks declining only in a sliver of allowances past the refusal
+/// (`docs/design/decisions.md`, "D64", "D288").
 #[test]
-fn a_parse_a_declined_source_runs_serially_says_so_once() {
+fn a_parse_refusing_its_decode_scans_nothing() {
     let (_xz_dir, compressed) = seekable_xz();
     let dir = tempfile::tempdir().unwrap();
 
-    // 400 bytes is below the reserve and carves to a budget of 0, below the
-    // fixture's 512-byte block unit, so the block path is declined and the source advises one partition over the whole file —
-    // the same arrangement `parallelism.rs` asserts the `query` decline in.
+    // 400 bytes is below the reserve, so it leaves one reader nothing to
+    // decode in.
+    let refused = dir.path().join("refused.pgdt");
     let out = run(&[
         "parse",
         "--source",
         compressed.to_str().unwrap(),
         "--cache",
-        dir.path().join("declined.pgdt").to_str().unwrap(),
+        refused.to_str().unwrap(),
         "--statistics-level",
         "metadata",
         "--jobs",
@@ -715,28 +710,13 @@ fn a_parse_a_declined_source_runs_serially_says_so_once() {
         "--memory",
         "400",
     ]);
-    assert!(out.status.success(), "{}", stderr_of(&out));
     let stderr = stderr_of(&out);
-    let started = main_scan_lines(&stderr)
-        .into_iter()
-        .find(|l| l.contains("started"))
-        .unwrap_or_else(|| panic!("no main \"scan started\" line: {stderr}"));
-    assert!(started.contains("jobs=2"), "the line that says what was asked for: {started}");
-
-    let corrections = arrangement_lines(&stderr);
-    assert_eq!(corrections.len(), 1, "said once for the scan, not once a block: {stderr}");
-    let line = corrections[0];
-    assert!(line.contains("jobs=1"), "the delivered count: {line}");
-    assert!(line.contains("asked=2"), "beside the announced one: {line}");
-    assert!(line.contains("source"), "the source is what refused, not the divisor: {line}");
-    // The recourse is the whole of what one reader of the declined path holds
-    // — four 512-byte block units with the pool's retention list, the chunk
-    // and the decoder's own retention — so it is past two blocks whatever the
-    // exact sum, and it is the source's own number, which is why nothing here
-    // restates it.
-    let (_, tail) = line.split_once("would_hold_bytes=").expect(line);
-    let bytes: u64 = tail.split_whitespace().next().expect(line).parse().expect(line);
-    assert!(bytes > 2 * 512, "{line}");
+    assert!(!out.status.success(), "{stderr}");
+    let refusal = "not enough memory to decode this compressed input";
+    assert_eq!(stderr.matches(refusal).count(), 1, "{stderr}");
+    assert!(main_scan_lines(&stderr).is_empty(), "refused before the scan: {stderr}");
+    assert!(arrangement_lines(&stderr).is_empty(), "{stderr}");
+    assert!(!refused.exists(), "a refused parse writes no cache");
 
     // A budget that affords a whole reader corrects nothing: the source would
     // be split, and this fixture's whole file being shorter than one reader's
@@ -758,8 +738,8 @@ fn a_parse_a_declined_source_runs_serially_says_so_once() {
     assert!(out.status.success(), "{}", stderr_of(&out));
     assert!(arrangement_lines(&stderr_of(&out)).is_empty(), "{}", stderr_of(&out));
 
-    // And a plain file, which has no container to decline, is corrected by the
-    // budget instead — the other of the two rules, reported by name.
+    // And a plain file, which decodes nothing, reads under the same allowance
+    // and is corrected by the budget, reported by name.
     let out = run(&[
         "parse",
         "--source",

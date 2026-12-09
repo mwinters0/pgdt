@@ -994,8 +994,8 @@ async fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
     // which admits the earliest line alone, under a floor refusing none here.
     let (allowance, request) =
         (Allowance::Stated(1 << 30), ArrangementRequest::recommended(1, None));
-    let drawn = Arrangement::resolve(&allowance, request).ledger().capacity().unwrap();
-    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request });
+    let drawn = Arrangement::resolve(&allowance, request).unwrap().ledger().capacity().unwrap();
+    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request }).unwrap();
     let ledger = ledger.ledger().clone();
     assert_eq!(ledger.capacity(), Some(0));
     assert!(ledger.floor().unwrap().holds > file.len() as u64);
@@ -1546,9 +1546,9 @@ async fn a_row_s_excess_is_drawn_at_its_tuple_and_a_draw_that_waits_reads_it_aga
     let rows = line_rows(chunk_size);
     let (allowance, request) =
         (Allowance::Stated(1 << 30), ArrangementRequest::recommended(1, None));
-    let room = Arrangement::resolve(&allowance, request).ledger().capacity().unwrap();
+    let room = Arrangement::resolve(&allowance, request).unwrap().ledger().capacity().unwrap();
     let drawn = room - (1 + rows);
-    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request });
+    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request }).unwrap();
     let ledger = ledger.ledger().clone();
     assert_eq!(ledger.capacity(), Some(1 + rows));
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
@@ -1687,7 +1687,7 @@ async fn a_run_s_reader_draws_its_line_s_rows_per_chunk() {
     };
     let (allowance, request) =
         (Allowance::Stated(1 << 30), ArrangementRequest::recommended(1, None));
-    let ledger = Arrangement::resolve(&allowance, request).ledger().clone();
+    let ledger = Arrangement::resolve(&allowance, request).unwrap().ledger().clone();
     let mut cx = Context::from_waker(Waker::noop());
     let tripled = |bytes: u64| 3 * bytes;
     let thread = ReaderThread::new(&source, "a test's reader");
@@ -1797,8 +1797,8 @@ fn no_room(source: &Counting) -> pgdt_io::Ledger {
     use pgdt_io::{Allowance, Arrangement, ArrangementRequest};
     let allowance = Allowance::Stated(1 << 30);
     let request = ArrangementRequest::recommended(2, source.default_worker_memory());
-    let drawn = Arrangement::resolve(&allowance, request).ledger().capacity().unwrap();
-    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request });
+    let drawn = Arrangement::resolve(&allowance, request).unwrap().ledger().capacity().unwrap();
+    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request }).unwrap();
     let ledger = ledger.ledger().clone();
     assert_eq!(ledger.capacity(), Some(0));
     ledger
@@ -1963,8 +1963,8 @@ async fn a_job_draws_where_nothing_waits_and_hands_on_a_draw_that_waits() {
     // A ledger of no room, which admits the earliest line alone.
     let (allowance, request) =
         (Allowance::Stated(1 << 30), ArrangementRequest::recommended(1, None));
-    let drawn = Arrangement::resolve(&allowance, request).ledger().capacity().unwrap();
-    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request });
+    let drawn = Arrangement::resolve(&allowance, request).unwrap().ledger().capacity().unwrap();
+    let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request }).unwrap();
     let ledger = ledger.ledger().clone();
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let mut cx = Context::from_waker(Waker::noop());

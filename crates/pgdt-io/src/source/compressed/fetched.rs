@@ -113,7 +113,8 @@ impl FetchedCompressedSource {
         // is the falsification of [`MEMORY_UNPOOLED_BOUND`] rather than an
         // instance of it (`docs/design/decisions.md`, "D15").
         let decode_bytes = codec.lending_footprint().saturating_add(codec.widest_compressed());
-        let budget = DecodeBudget::over(codec.largest_unit(), decode_bytes);
+        let budget =
+            DecodeBudget::over(codec.largest_unit(), decode_bytes, codec.lending_footprint());
         Self { source, codec, held: Mutex::new(None), decodes: DecodeCounter::default(), budget }
     }
 

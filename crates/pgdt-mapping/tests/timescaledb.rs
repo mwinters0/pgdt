@@ -332,7 +332,7 @@ async fn a_parallel_pass_records_the_catalog_and_its_cache_keeps_it() {
     let run = map_file(
         mode.open_source(Arc::clone(&source)).await.unwrap(),
         ReadOptions::default().with_chunk_size(64),
-        &Arrangement::resolve(&Allowance::NoneFound, request),
+        &Arrangement::resolve(&Allowance::NoneFound, request).unwrap(),
         PostgresInvalidValues::Default,
         &StatisticsRequest::DATA,
         &CancellationToken::new(),

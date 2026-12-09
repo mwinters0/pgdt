@@ -519,7 +519,10 @@ fn the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge() {
     source.hint_read_size(crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES);
     source.hint_parallelism(parallelism);
     let advice = source.partitions(0..payload.len() as u64);
-    assert_eq!(advice.worker_memory(), memory, "the recommendation and the charge are one shape");
+    // The advice states no decode of its own: what no floor shrinks is the
+    // carve's to know, not the cut's ("D288").
+    let shape = memory.decoding(0);
+    assert_eq!(advice.worker_memory(), shape, "the recommendation and the charge are one shape");
     assert_eq!(
         worker_count(parallelism, advice.worker_memory()),
         jobs,

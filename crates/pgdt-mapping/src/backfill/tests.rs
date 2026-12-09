@@ -30,7 +30,8 @@ async fn mapped(source: Arc<dyn ByteRangeSource>, request: &StatisticsRequest) -
     let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let cancel = CancellationToken::new();
     let serial =
-        Arrangement::resolve(&Allowance::NoneFound, ArrangementRequest::recommended(1, None));
+        Arrangement::resolve(&Allowance::NoneFound, ArrangementRequest::recommended(1, None))
+            .unwrap();
     let invalid = PostgresInvalidValues::Default;
     map_file(opened, ReadOptions::default(), &serial, invalid, request, &cancel)
         .await
@@ -348,11 +349,13 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
     let mode = CacheMode::enabled(colocated_path(&dump));
     let invalid = PostgresInvalidValues::Default;
     let serial =
-        Arrangement::resolve(&Allowance::NoneFound, ArrangementRequest::recommended(1, None));
+        Arrangement::resolve(&Allowance::NoneFound, ArrangementRequest::recommended(1, None))
+            .unwrap();
     let parallel = Arrangement::resolve(
         &Allowance::NoneFound,
         ArrangementRequest { jobs: Jobs::Stated(4), ..ArrangementRequest::recommended(4, None) },
-    );
+    )
+    .unwrap();
     let (read, never) = (ReadOptions::default(), CancellationToken::new());
     let opened = mode.open_source(Arc::clone(&source)).await.unwrap();
     let bare = map_file(opened, read, &serial, invalid, &StatisticsRequest::METADATA, &never)

@@ -269,12 +269,14 @@ statistics' sizing at `112a7d4a` and the dump's block layout.
 floor (D165) on top of `MEMORY_RESERVE`, whose `MEMORY_UNPOOLED_BOUND` was read
 with allocator retention and a decoder's unbilled state inside it
 (`crates/pgdt-io/src/memory.rs`). So `one_reader_leaves` holds nothing until the
-allowance passes one reader's whole charge by `MEMORY_RESERVE + RETAINED_BOUND`:
-arithmetic between the constants. Below that, a line held past its chunk is
-refused (D161), and once 18.5.3 lands every compressed input is too, a decode
-being a charge the floor holds; a small container reads no gzip dump at all.
-The refusals at 18.5.3's build name least allowances of that size
-(`runs/p18.5.3-decoder-floor/refused-tests.log`).
+allowance passes one reader's whole charge by `MEMORY_RESERVE + RETAINED_BOUND`,
+and the margin's room nothing until `margin_allowance` passes `RETAINED_BOUND`:
+arithmetic between the constants. Below both, a line held past its chunk is
+refused (D161), and so, since 18.5.3, is every compressed input, a decode being
+a charge the floor holds; a small container reads no gzip dump at all. The
+lower of the two sets the refusal's least allowance, near 720 MiB whatever the
+blocks; past it a large-block file reads, its block path declined
+(`runs/p18.5.3-decoder-floor/refused-tests.log`, `band-probe.txt`).
 
 **Why P23 cares.** D165's reopen already names P23 re-fitting
 `MEMORY_UNPOOLED_BOUND` and `MEMORY_RESERVE` net of `RETAINED_BOUND`; that
@@ -283,6 +285,6 @@ admitted at, not only the margin, so the band is a figure P23 should report.
 
 **Origin.** 2026-12-09
 ([`../status/history/2026-12-09.md`](../status/history/2026-12-09.md),
-"Decisions reviewed: 18.5.3 under `pgdt`'s retained bound"). *Contingent on*
-D165 billing retention off the floor, and the reserve and the unpooled bound at
-`867c5535`.
+"Decisions reviewed: 18.5.3 under `pgdt`'s retained bound"); the margin's
+route, 18.5.3's landing. *Contingent on* D165 billing retention off the floor,
+and the reserve, the margin and the unpooled bound at `867c5535`.

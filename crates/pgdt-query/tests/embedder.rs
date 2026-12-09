@@ -66,7 +66,7 @@ async fn map(path: &Path, jobs: usize) -> Dump {
     let origin = Origin::local(path);
     let opened = CacheMode::resolve(&origin, None).open(&origin).await.unwrap();
     let request = ArrangementRequest::of(opened.source.as_ref(), Some(jobs));
-    let arrangement = Arrangement::resolve(&Allowance::Stated(ALLOWANCE), request);
+    let arrangement = Arrangement::resolve(&Allowance::Stated(ALLOWANCE), request).unwrap();
     let run = map_file(
         opened,
         ReadOptions::default(),
@@ -226,7 +226,7 @@ async fn a_projection_and_a_filter_stream_four_ways() {
     let arranged = |jobs| {
         let request = ArrangementRequest::of(dump.source().as_ref(), Some(jobs));
         let request = ArrangementRequest { line_charge, reader_charge, ..request };
-        Arrangement::resolve(&Allowance::Stated(ALLOWANCE), request)
+        Arrangement::resolve(&Allowance::Stated(ALLOWANCE), request).unwrap()
     };
     let serial = table.plan(read, blue_past_900(), &arranged(1)).unwrap();
     assert_eq!(serial.len(), 1);

@@ -109,7 +109,7 @@ async fn mapped(path: &Path, jobs: usize) -> (Vec<Window>, Vec<(RowSyntax, u64, 
         jobs: pgdt_io::Jobs::Stated(jobs),
         ..pgdt_io::ArrangementRequest::recommended(jobs, None)
     };
-    let arranged = pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::NoneFound, request);
+    let arranged = pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::NoneFound, request).unwrap();
     let (statistics, invalid) = (StatisticsRequest::METADATA, PostgresInvalidValues::Default);
     let cancel = CancellationToken::new();
     let run = map_file(opened, read, &arranged, invalid, &statistics, &cancel).await.unwrap();

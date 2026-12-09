@@ -120,9 +120,10 @@ impl std::fmt::Debug for Refusing {
 /// **The most one line may hold**: what the allowance leaves one reader,
 /// whatever the worker count — the earliest line admitted alone up to it,
 /// later lines given up and later readers parked, and any line past it
-/// refused at once — once what stays beside the line is
-/// off it, and the allowance that was carved from, both of which a refusal
-/// names ([`Ledger::refusal`], `docs/design/decisions.md`, "D161").
+/// refused at once — once what stays beside the line and one reader's
+/// decode are off it, and the allowance that was carved from, both of which a
+/// refusal names ([`Ledger::refusal`], `docs/design/decisions.md`, "D161",
+/// "D288").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Floor {
     /// The bytes one line may hold at most.

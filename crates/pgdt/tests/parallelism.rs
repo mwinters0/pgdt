@@ -10,9 +10,9 @@
 //! change an answer.
 //!
 //! **`.xz` is where the budget actually decides something**, so the parity
-//! assertion here runs against a compressed source as well as a plain one: a
-//! budget below the file's block unit sends every read through the streaming
-//! decoder instead of the block path, and the rows must not notice.
+//! assertion here runs against a compressed source as well as a plain one,
+//! and an allowance whose floor cannot hold the file's decode is refused
+//! before a byte is read (`docs/design/decisions.md`, "D288").
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -79,12 +79,14 @@ fn a_query_reads_the_same_rows_at_any_stated_parallelism() {
     }
 }
 
-/// **The budget decides a compressed source's read path, and never its
-/// answer.** Below the file's block unit `CompressedFileSource` falls back to the
-/// streaming decoder; above it the same read is a slice of a decoded block.
-/// Both must produce the plain file's rows byte for byte.
+/// **No allowance that reads a compressed file changes its answer.** Each
+/// answers the plain file's rows byte for byte. Which read path a budget sends
+/// it down, a whole block or the streaming decoder, is the library's to pin
+/// at the budgets that reach each (`crates/pgdt-query/tests/partitioned_replay.rs`),
+/// this fixture's small blocks declining only in a sliver of allowances past
+/// the one that refuses its decode (below; `docs/design/decisions.md`, "D288").
 #[test]
-fn a_compressed_query_agrees_across_the_budget_that_changes_its_read_path() {
+fn a_compressed_query_agrees_at_every_allowance_that_reads_it() {
     let (_xz_dir, compressed) = seekable_xz();
     let plain_dir = tempfile::tempdir().unwrap();
     let plain = plain_dir.path().join("edge_cases.sql");
@@ -93,72 +95,60 @@ fn a_compressed_query_agrees_across_the_budget_that_changes_its_read_path() {
     // As above: the serial path is the oracle, named rather than defaulted to.
     let reference = query(&plain, "public.widgets", &["--jobs", "1"]);
     assert!(reference.status.success(), "{}", stderr_of(&reference));
-    for extra in [
-        vec![],
-        // Below this fixture's 512-byte block unit, so no whole block can be
-        // held: the piecewise arm, on a file that has boundaries to seek
-        // by. `--jobs 2` beside it is incidental: a stated budget reaches the
-        // source at `--jobs 1` too.
-        vec!["--jobs", "2", "--memory", "400"],
-        vec!["--memory", "65536"],
-        vec!["--jobs", "8", "--memory", "536870912"],
-    ] {
+    for extra in [vec![], vec!["--memory", "1g"], vec!["--jobs", "8", "--memory", "2g"]] {
         let out = query(&compressed, "public.widgets", &extra);
         assert!(out.status.success(), "{extra:?}: {}", stderr_of(&out));
         assert_eq!(stdout_of(&out), stdout_of(&reference), "{extra:?} changed the rows");
     }
 }
 
-/// The byte count a decline's message names as the recourse — *raise the
-/// memory budget to N byte(s) or more* — pulled back out of the sentence,
-/// because the number is the source's and this crate has no second copy of it.
-fn recourse_bytes(stderr: &str) -> u64 {
-    let (_, tail) = stderr.split_once("raise the memory budget to ").expect(stderr);
-    let (number, _) = tail.split_once(" byte(s) or more").expect(stderr);
-    number.parse().expect(number)
+/// The least allowance a memory refusal names as the one that reads it —
+/// *needs at least N available* — pulled back out of the sentence as the
+/// `--memory` value it is, because the number is the library's and this crate
+/// has no second copy of it.
+fn least_allowance(stderr: &str) -> String {
+    let (_, tail) = stderr.split_once("needs at least ").expect(stderr);
+    let (amount, _) = tail.split_once(" available").expect(stderr);
+    amount.to_string()
 }
 
-/// The budget at the CLI: the one that sent a compressed read down the
-/// streaming path says so on stderr, once, naming the file's largest block and
-/// what one reader of it would have held — a block slot, the chunk buffer, the
-/// decoder's own retention and the pool's own slots — so the flag that says
-/// *raise it* also
-/// says what to raise it to. The rows go to stdout and are untouched by it.
+/// The refusal a decode one reader cannot hold raises (`pgdt_core::Holding::Decoder`).
+const DECODE_REFUSED: &str = "not enough memory to decode this compressed input";
+
+/// **A compressed file whose one decode the allowance cannot leave one reader
+/// is refused before a byte is read**, once, naming the `--memory` that reads
+/// it, and that allowance does read it: the decode is sized by the file's
+/// header, so no floor shrinks it (`docs/design/decisions.md`, "D288"). A
+/// plain file decodes nothing, so the same allowance reads it at its floors.
 #[test]
-fn a_declined_block_path_is_announced_once_on_stderr() {
+fn a_decode_one_reader_cannot_hold_is_refused_naming_the_allowance_that_reads_it() {
     let (_xz_dir, compressed) = seekable_xz();
 
-    // A 400-byte allowance is swallowed whole by the reserve, so what reaches
-    // the buffers is nothing at all — and the message names the carved budget
-    // with the allowance behind it (`docs/design/decisions.md`, "D83").
-    let out = query(&compressed, "public.widgets", &["--jobs", "2", "--memory", "400"]);
-    assert!(out.status.success(), "{}", stderr_of(&out));
-    let err = stderr_of(&out);
-    assert_eq!(err.matches("streaming decoder").count(), 1, "said once, not per sub-stream: {err}");
-    assert!(err.contains("memory budget of 0"), "the budget that declined it is named: {err}");
-    assert!(
-        err.contains("--memory allows 400 resident byte(s)"),
-        "and the allowance it was carved from: {err}"
-    );
-    // The recourse is the whole of what a reader costs the rule, so it is past
-    // the four 512-byte blocks the pool keeps by the decoder's own dictionary —
-    // read out of the sentence rather than restated, this being the CLI's view
-    // of a number the library owns.
-    assert!(recourse_bytes(&err) > 4 * 512, "{err}");
+    // A 400-byte allowance is swallowed whole by the reserve, so it leaves one
+    // reader nothing to decode in.
+    let refused = query(&compressed, "public.widgets", &["--jobs", "2", "--memory", "400"]);
+    let err = stderr_of(&refused);
+    assert!(!refused.status.success(), "{err}");
+    assert_eq!(err.matches(DECODE_REFUSED).count(), 1, "refused once, at planning: {err}");
+    assert!(err.contains("the 400 B allowance stated"), "the allowance it refused: {err}");
+    assert!(err.contains("(`--memory`)"), "named in this front end's flag: {err}");
+    assert!(stdout_of(&refused).is_empty(), "nothing is read: {}", stdout_of(&refused));
 
-    // A budget that affords a whole block says nothing at all about the read
-    // path.
-    let quiet = query(&compressed, "public.widgets", &["--jobs", "2", "--memory", "1073741824"]);
-    assert!(quiet.status.success(), "{}", stderr_of(&quiet));
-    assert!(!stderr_of(&quiet).contains("streaming decoder"), "{}", stderr_of(&quiet));
+    // The allowance it names reads the file, with the rows a larger one reads.
+    let least = least_allowance(&err);
+    let read = query(&compressed, "public.widgets", &["--jobs", "2", "--memory", &least]);
+    assert!(read.status.success(), "{least}: {}", stderr_of(&read));
+    let roomy = query(&compressed, "public.widgets", &["--jobs", "2", "--memory", "1g"]);
+    assert!(roomy.status.success(), "{}", stderr_of(&roomy));
+    assert_eq!(stdout_of(&read), stdout_of(&roomy), "{least} changed the rows");
 
-    // Neither does a plain file, which has no container to decline.
+    // A plain file has no decode to refuse.
     let plain_dir = tempfile::tempdir().unwrap();
     let plain = plain_dir.path().join("edge_cases.sql");
     std::fs::copy(edge_cases_sql(), &plain).unwrap();
     let plain_out = query(&plain, "public.widgets", &["--jobs", "2", "--memory", "400"]);
     assert!(plain_out.status.success(), "{}", stderr_of(&plain_out));
-    assert!(!stderr_of(&plain_out).contains("streaming decoder"), "{}", stderr_of(&plain_out));
+    assert!(!stderr_of(&plain_out).contains(DECODE_REFUSED), "{}", stderr_of(&plain_out));
 }
 
 /// **The origin clause follows the budget a note quotes, not the severity it
@@ -195,36 +185,32 @@ fn a_narrowed_span_is_a_note_and_still_says_where_its_budget_came_from() {
     }
 }
 
-/// **The budget is stated with no `--jobs` beside it**, which is the whole of
-/// what a caller who does not want to think about workers can ask for: the
+/// **The budget is stated with no `--jobs` beside it**, which is the whole
+/// of what a caller who does not want to think about workers can ask for: the
 /// worker count is filled in from the source and the stated bytes ride through
-/// whatever it comes back as — so the same decline and the same silence follow
-/// from `--memory` alone, with no `--jobs 2` typed
+/// whatever it comes back as, so the same refusal and the same reading
+/// follow from `--memory` alone, with no `--jobs` typed
 /// (`docs/design/decisions.md`, "I/O, memory and parallelism").
 ///
 /// Driven through the CLI rather than through the value, because what this
-/// pins is that the flag reaches `ScanOptions`/`QueryOptions` and then the
-/// source: a budget carried in the value and dropped on the way down would
-/// leave the unit tests passing.
+/// pins is that the flag reaches `ScanOptions`/`QueryOptions` and the
+/// arrangement carved for the source: a budget carried in the value and
+/// dropped on the way down would leave the unit tests passing.
 #[test]
-fn a_stated_budget_decides_the_read_path_with_no_jobs_flag() {
+fn a_stated_budget_reaches_the_source_with_no_jobs_flag() {
     let (_xz_dir, compressed) = seekable_xz();
 
-    let declined = query(&compressed, "public.widgets", &["--memory", "400"]);
-    assert!(declined.status.success(), "{}", stderr_of(&declined));
-    let err = stderr_of(&declined);
-    assert!(err.contains("memory budget of 0"), "the stated allowance declined it: {err}");
-    assert!(recourse_bytes(&err) > 2 * 512, "{err}");
+    let refused = query(&compressed, "public.widgets", &["--memory", "400"]);
+    let err = stderr_of(&refused);
+    assert!(!refused.status.success(), "{err}");
+    assert!(err.contains(DECODE_REFUSED), "the stated allowance refused it: {err}");
+    assert!(err.contains("the 400 B allowance stated"), "{err}");
 
-    // And raising it alone takes the block path back — the recourse the
-    // message names, with nothing else stated beside it.
-    let quiet = query(&compressed, "public.widgets", &["--memory", "1073741824"]);
+    // And raising it alone reads the file a block at a time, with nothing
+    // else stated beside it.
+    let quiet = query(&compressed, "public.widgets", &["--memory", "1g"]);
     assert!(quiet.status.success(), "{}", stderr_of(&quiet));
     assert!(!stderr_of(&quiet).contains("streaming decoder"), "{}", stderr_of(&quiet));
-
-    // The rows are the same either way, which is the standing promise: the
-    // budget decides a read path and never an answer.
-    assert_eq!(stdout_of(&declined), stdout_of(&quiet));
 }
 
 /// **The merge prints file order, not arrival order.** `pgdt query` holds one

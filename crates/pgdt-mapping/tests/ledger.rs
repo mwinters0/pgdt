@@ -31,7 +31,7 @@ fn arranged(jobs: usize) -> Arrangement {
         jobs: Jobs::Stated(jobs),
         ..ArrangementRequest::recommended(jobs, None)
     };
-    Arrangement::resolve(&Allowance::NoneFound, request)
+    Arrangement::resolve(&Allowance::NoneFound, request).unwrap()
 }
 
 /// [`arranged`]'s workers and budget under a stated gibibyte whose room
@@ -44,9 +44,9 @@ fn no_room(jobs: usize) -> Arrangement {
         jobs: Jobs::Stated(jobs),
         ..ArrangementRequest::recommended(jobs, None)
     };
-    let room = Arrangement::resolve(&allowance, stated).ledger().capacity().unwrap();
+    let room = Arrangement::resolve(&allowance, stated).unwrap().ledger().capacity().unwrap();
     let arrangement =
-        Arrangement::resolve(&allowance, ArrangementRequest { drawn: room, ..stated });
+        Arrangement::resolve(&allowance, ArrangementRequest { drawn: room, ..stated }).unwrap();
     assert_eq!(arrangement.ledger().capacity(), Some(0));
     let (parallelism, unbounded) = (arrangement.parallelism(), arranged(jobs).parallelism());
     assert_eq!(
@@ -63,9 +63,10 @@ fn floored(holds: u64) -> Arrangement {
     let allowance = Allowance::Stated(1 << 30);
     let stated =
         ArrangementRequest { jobs: Jobs::Stated(1), ..ArrangementRequest::recommended(1, None) };
-    let alone = Arrangement::resolve(&allowance, stated).ledger().floor().unwrap().holds;
+    let alone = Arrangement::resolve(&allowance, stated).unwrap().ledger().floor().unwrap().holds;
     let drawn = alone - holds;
-    let arrangement = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..stated });
+    let arrangement =
+        Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..stated }).unwrap();
     assert_eq!(arrangement.ledger().floor().map(|floor| floor.holds), Some(holds));
     arrangement
 }
@@ -304,9 +305,9 @@ impl ByteRangeSource for Parks {
 fn parking(source: &dyn ByteRangeSource, jobs: usize) -> Arrangement {
     let allowance = Allowance::Stated(1 << 30);
     let stated = ArrangementRequest::of(source, Some(jobs));
-    let room = Arrangement::resolve(&allowance, stated).ledger().capacity().unwrap();
+    let room = Arrangement::resolve(&allowance, stated).unwrap().ledger().capacity().unwrap();
     let arrangement =
-        Arrangement::resolve(&allowance, ArrangementRequest { drawn: room, ..stated });
+        Arrangement::resolve(&allowance, ArrangementRequest { drawn: room, ..stated }).unwrap();
     assert_eq!(arrangement.ledger().capacity(), Some(0));
     assert_eq!(arrangement.parallelism().jobs(), jobs);
     arrangement

@@ -144,16 +144,20 @@ pub enum PlanNoteKind {
     ///
     /// **It is the arrangement below the reserve, named rather than left to
     /// emerge** (`docs/design/decisions.md`, "D3"): a memory limit at or under
-    /// `pgdt_io::internal::MEMORY_RESERVE` leaves the budget at zero, and
+    /// `pgdt_io::internal::MEMORY_RESERVE` leaves the budget at one reader's
+    /// decode, zero for a source decoding nothing ("D288"), and
     /// [`PlanNoteKind::ParallelismBudgetLimited`] fires beside it only where
     /// `requested` exceeds the one worker planned, which where one was asked
     /// for is never.
     ///
-    /// `unit_bytes` is `pgdt_io::Partitioning::partition_bytes` and
-    /// `memory_bytes` the budget it was compared against. The **span** term is
+    /// `unit_bytes` is one reader's whole charge as its source recommends it
+    /// (`pgdt_io::WorkerMemory::at`), its decode included, or
+    /// `pgdt_io::Partitioning::partition_bytes` where the source recommends
+    /// none, and `memory_bytes` the budget it was compared against. The **span** term is
     /// deliberately not added: a plain `query` at the default budget already
     /// exceeds it once a batch's pin is counted. Never a reason to refuse
-    /// anything.
+    /// anything: what no floor shrinks, one reader's decode, is refused as
+    /// the arrangement is resolved (`pgdt_io::Arrangement::resolve`, "D288").
     ///
     /// **It names its levers as its siblings do**: a larger memory budget
     /// always, saying whether a larger allowance raises it, which it does not

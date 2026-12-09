@@ -66,9 +66,10 @@ fn beside_the_line(holds: u64, statistics: u64) -> Arrangement {
         statistics,
         ..ArrangementRequest::recommended(1, None)
     };
-    let alone = Arrangement::resolve(&allowance, stated).ledger().floor().unwrap().holds;
+    let alone = Arrangement::resolve(&allowance, stated).unwrap().ledger().floor().unwrap().holds;
     let drawn = alone - holds;
-    let arrangement = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..stated });
+    let arrangement =
+        Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..stated }).unwrap();
     let floor = arrangement.ledger().floor().unwrap();
     assert_eq!((floor.holds, floor.beside), (holds, statistics));
     arrangement
@@ -86,9 +87,10 @@ fn lending(jobs: usize, capacity: u64) -> Arrangement {
         jobs: Jobs::Stated(jobs),
         ..ArrangementRequest::recommended(jobs, None)
     };
-    let room = Arrangement::resolve(&allowance, stated).ledger().capacity().unwrap();
+    let room = Arrangement::resolve(&allowance, stated).unwrap().ledger().capacity().unwrap();
     let drawn = room - capacity;
-    let arrangement = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..stated });
+    let arrangement =
+        Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..stated }).unwrap();
     assert_eq!(arrangement.ledger().capacity(), Some(capacity));
     let (parallelism, unbounded) = (arrangement.parallelism(), arranged(jobs).parallelism());
     assert_eq!(
@@ -288,9 +290,9 @@ async fn a_read_over_mapped_blocks_carves_its_longest_line() {
             ..ArrangementRequest::recommended(1 << 20, reader)
         };
         let allowance = Allowance::Stated(1 << 30);
-        let bare = Arrangement::resolve(&allowance, request(0));
+        let bare = Arrangement::resolve(&allowance, request(0)).unwrap();
         assert!(bare.ledger().capacity().unwrap() < charge, "{declared}: the readers fill it");
-        let arrangement = Arrangement::resolve(&allowance, request(charge));
+        let arrangement = Arrangement::resolve(&allowance, request(charge)).unwrap();
         let ledger = arrangement.ledger();
         let rest = ledger.capacity().unwrap() - ledger.drawn() - charge;
         let mut earlier = ledger.holder();
@@ -823,9 +825,9 @@ const PARKED_TERM: u64 = 64 << 20;
 fn parking(source: &dyn ByteRangeSource, jobs: usize, span: BatchSpan) -> Arrangement {
     let allowance = Allowance::Stated(1 << 30);
     let stated = ArrangementRequest { span, ..ArrangementRequest::of(source, Some(jobs)) };
-    let room = Arrangement::resolve(&allowance, stated).ledger().capacity().unwrap();
+    let room = Arrangement::resolve(&allowance, stated).unwrap().ledger().capacity().unwrap();
     let arrangement =
-        Arrangement::resolve(&allowance, ArrangementRequest { drawn: room, ..stated });
+        Arrangement::resolve(&allowance, ArrangementRequest { drawn: room, ..stated }).unwrap();
     assert_eq!(arrangement.ledger().capacity(), Some(0));
     assert_eq!(arrangement.parallelism().jobs(), jobs);
     arrangement

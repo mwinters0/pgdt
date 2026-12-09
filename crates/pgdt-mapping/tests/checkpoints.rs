@@ -33,7 +33,7 @@ fn arranged(jobs: usize) -> pgdt_io::Arrangement {
         jobs: pgdt_io::Jobs::Stated(jobs),
         ..pgdt_io::ArrangementRequest::recommended(jobs, None)
     };
-    pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::NoneFound, request)
+    pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::NoneFound, request).unwrap()
 }
 
 /// A tuple a run's statement holds: its `(`, the line it is on, its

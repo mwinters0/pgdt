@@ -14,7 +14,9 @@ use super::*;
 /// arrangement ([`Arrangement::resolve`]).
 fn discover_in(root: &Path, jobs: usize, memory: Option<WorkerMemory>) -> Parallelism {
     let allowance = discover_allowance_in(root);
-    Arrangement::resolve(&allowance, ArrangementRequest::recommended(jobs, memory)).parallelism()
+    Arrangement::resolve(&allowance, ArrangementRequest::recommended(jobs, memory))
+        .unwrap()
+        .parallelism()
 }
 
 /// One worker **is** the serial path, so it is spelled that way rather

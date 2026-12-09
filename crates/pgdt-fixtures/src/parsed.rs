@@ -28,7 +28,7 @@ pub fn arranged(jobs: usize) -> Arrangement {
         jobs: Jobs::Stated(jobs),
         ..ArrangementRequest::recommended(jobs, None)
     };
-    Arrangement::resolve(&Allowance::NoneFound, request)
+    Arrangement::resolve(&Allowance::NoneFound, request).expect("nothing found refuses nothing")
 }
 
 /// One reader stated under a gibibyte other scans drew enough of: **a ledger
@@ -41,9 +41,10 @@ pub fn floored(holds: u64) -> Arrangement {
     let allowance = Allowance::Stated(1 << 30);
     let stated =
         ArrangementRequest { jobs: Jobs::Stated(1), ..ArrangementRequest::recommended(1, None) };
-    let alone = Arrangement::resolve(&allowance, stated).ledger().floor().unwrap().holds;
+    let resolved = |request| Arrangement::resolve(&allowance, request).expect("nothing decodes");
+    let alone = resolved(stated).ledger().floor().unwrap().holds;
     let drawn = alone - holds;
-    let arrangement = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..stated });
+    let arrangement = resolved(ArrangementRequest { drawn, ..stated });
     assert_eq!(arrangement.ledger().floor().map(|floor| floor.holds), Some(holds));
     arrangement
 }

@@ -4,10 +4,12 @@
 
 use crate::amount::{at_least, nearest};
 
-/// **What one reader could not be given room for**: a line, or the rows an
+/// **What one reader could not be given room for**: a line, the rows an
 /// `INSERT` run's statements write while their reader reads them — the term
 /// every reader of a run draws, which a `COPY` dump's never does
-/// (`docs/design/decisions.md`, "D190", "D191").
+/// (`docs/design/decisions.md`, "D190", "D191") — or the one decode a
+/// compressed source's reader holds whatever its allowance, which no floor
+/// shrinks (`docs/design/decisions.md`, "D288").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Holding {
     /// A line, or the field of a streamed row held whole.
@@ -15,6 +17,9 @@ pub enum Holding {
     /// The rows a run's statements write, `table` theirs where the reader
     /// knows it.
     Rows { table: Option<String> },
+    /// One decode of the source, refused while its run is planned, before a
+    /// byte is read; the error's `offset` is then meaningless.
+    Decoder,
 }
 
 /// **Where a refused allowance came from**, which decides what a refusal
@@ -85,6 +90,10 @@ impl Outgrows<'_> {
                      its `COPY` form"
                 )
             }
+            Holding::Decoder => format!(
+                "not enough memory to decode this compressed input: one decode of it takes \
+                 {needs}, whatever the allowance, and {allowance} leaves one reader {holds}{aside}"
+            ),
         };
         let guidance = match (least, from) {
             (None, _) => "read it under a larger allowance".to_string(),

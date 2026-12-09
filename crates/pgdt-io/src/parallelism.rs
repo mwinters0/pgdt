@@ -44,9 +44,15 @@ use crate::memory::{DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, margin_allowance};
 ///
 /// **A budget is solved against this, never divided by it**
 /// ([`WorkerMemory::affords`]).
+///
+/// **Part of the per-worker term may be one decode** ([`WorkerMemory::decoder`]):
+/// what a compressed source's reader holds to decode at all, sized by the file
+/// rather than the budget, so no floor shrinks it and a carve never clamps it
+/// (`docs/design/decisions.md`, "D288").
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WorkerMemory {
     per_worker: u64,
+    decoder: u64,
     pool_unit: u64,
     pool_depth: usize,
 }
@@ -55,7 +61,22 @@ impl WorkerMemory {
     /// A cost that is `per_worker` bytes a worker and nothing else — every
     /// source's shape but the block-decoding one's.
     pub const fn per_worker(per_worker: u64) -> Self {
-        Self { per_worker, pool_unit: 0, pool_depth: 0 }
+        Self { per_worker, decoder: 0, pool_unit: 0, pool_depth: 0 }
+    }
+
+    /// State that `decoder` bytes of the per-worker term are one decode, which
+    /// the floors cannot shrink — at most the per-worker term itself
+    /// (`docs/design/decisions.md`, "D288").
+    pub const fn decoding(mut self, decoder: u64) -> Self {
+        self.decoder = if decoder < self.per_worker { decoder } else { self.per_worker };
+        self
+    }
+
+    /// **The one decode each reader holds whatever its budget**, inside
+    /// [`WorkerMemory::bytes_per_worker`]: zero for a source decoding nothing
+    /// (`docs/design/decisions.md`, "D288").
+    pub const fn decoder(self) -> u64 {
+        self.decoder
     }
 
     /// State that a pool retains `unit` bytes for every slot but the one the
@@ -325,7 +346,8 @@ impl Parallelism {
     /// ceiling bounds, or one worker, the floor — the predicted resident still
     /// stays under the margin, or where one worker alone overruns it, no
     /// further over it than with nothing held, unless what is held is more
-    /// than the budget can give up, and a budget pushed below a
+    /// than the budget can give up — its decodes it never gives up ("D288") —
+    /// and a budget pushed below a
     /// unit declines it (`docs/design/decisions.md`, "D4"). The cap is
     /// untouched, and with nothing held the budget is [`Parallelism::fit`]'s.
     ///
@@ -352,13 +374,17 @@ impl Parallelism {
             span,
         );
         let unabsorbed = held.saturating_sub(ceiling.saturating_sub(budget));
-        Self::workers(jobs, budget.saturating_sub(unabsorbed))
+        // What is held never takes a decode off the budget ("D288").
+        let decoders = recommended(memory).map_or(0, |memory| memory.decoder() * jobs as u64);
+        let gives = budget.saturating_sub(decoders);
+        Self::workers(jobs, budget - unabsorbed.min(gives))
     }
 
     /// The largest pair `(count, budget)` that fits inside `cap`: as many of
     /// `jobs` workers as `cap` affords at `per_worker` each, and what that
-    /// many of them spend, never more than `cap` — so at the one-worker floor
-    /// a worker costing more than `cap` is budgeted `cap`.
+    /// many of them spend, never more than `cap` but by their decodes (below) —
+    /// so at the one-worker floor a worker costing more than `cap` is budgeted
+    /// `cap`, and its decode beside it.
     ///
     /// **The floor is one worker at whatever `cap` is**, not one worker's
     /// worth of bytes: a cgroup at or under [`MEMORY_RESERVE`] resolves to a
@@ -388,6 +414,12 @@ impl Parallelism {
     /// what `charge_ceiling` leaves beside their `reader` terms
     /// (`docs/design/decisions.md`, "D84"). A source recommending no cost
     /// carves no span, its budget no count's.
+    ///
+    /// **Each worker's decode is never clamped** ([`WorkerMemory::decoder`]):
+    /// the cap bounds what the floors can shrink, and the budget carries every
+    /// decode beside it whole, so at the one-worker floor it may pass `cap` by
+    /// that decode, which the arrangement's floor then holds or refuses
+    /// (`docs/design/decisions.md`, "D288").
     pub(crate) fn fit(
         jobs: usize,
         memory: Option<WorkerMemory>,
@@ -412,7 +444,9 @@ impl Parallelism {
         let others = reader.saturating_mul(affords as u64 - 1);
         let room = charge_ceiling.map_or(cap, |ceiling| ceiling.saturating_sub(others).min(cap));
         let toward = memory.plus_per_worker(span.ceiling).at(affords).min(room);
-        (affords, cap.min(floor.at(affords)).max(toward))
+        let decoders = memory.decoder().saturating_mul(affords as u64);
+        let shrinks = floor.at(affords).saturating_sub(decoders);
+        (affords, cap.min(shrinks).saturating_add(decoders).max(toward))
     }
 
     /// Whether a larger allowance, carved as `Parallelism::within_shared`

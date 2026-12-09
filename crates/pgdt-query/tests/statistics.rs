@@ -125,9 +125,9 @@ fn holding(jobs: usize, statistics: u64) -> Arrangement {
         jobs: Jobs::Stated(jobs),
         ..ArrangementRequest::recommended(jobs, None)
     };
-    let share = Arrangement::resolve(&allowance, stated).statistics_allowance().unwrap();
+    let share = Arrangement::resolve(&allowance, stated).unwrap().statistics_allowance().unwrap();
     let drawn = share.checked_sub(statistics).expect("a gibibyte's share holds it");
-    let held = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..stated });
+    let held = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..stated }).unwrap();
     let (parallelism, unbounded) = (held.parallelism(), arranged(jobs).parallelism());
     assert_eq!(
         (parallelism.jobs(), parallelism.budget_bytes()),
@@ -2891,7 +2891,7 @@ async fn one_block_backfilled_past_its_allowance_declines_until_a_larger_one() {
     let tight = (1..1 << 20)
         .map(|kib| {
             let request = ArrangementRequest::recommended(1, None);
-            Arrangement::resolve(&Allowance::Stated(kib << 10), request)
+            Arrangement::resolve(&Allowance::Stated(kib << 10), request).unwrap()
         })
         .find(|a| a.statistics_allowance().is_some_and(|bytes| bytes > 0 && bytes <= quarter))
         .expect("some allowance leaves statistics under a quarter of the peak");

@@ -95,7 +95,7 @@ async fn every_chunk_scanned_names_its_reader_and_the_read_that_filled_it() {
         jobs: pgdt_io::Jobs::Stated(2),
         ..pgdt_io::ArrangementRequest::recommended(2, None)
     };
-    let arranged = pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::NoneFound, request);
+    let arranged = pgdt_io::Arrangement::resolve(&pgdt_io::Allowance::NoneFound, request).unwrap();
     let (statistics, invalid) = (StatisticsRequest::METADATA, PostgresInvalidValues::Default);
     let cancel = CancellationToken::new();
     map_file(opened, read, &arranged, invalid, &statistics, &cancel).await.unwrap();

@@ -325,18 +325,55 @@ fn xz_beside(dump: &Path, args: &[&str]) -> PathBuf {
     path
 }
 
+/// The budget the starved legs state, below one block reader of either
+/// compressed dump here: [`starved_cache_of`] asserts it.
+const STARVED_BUDGET: u64 = 1 << 20;
+
+/// **`dump` mapped by the library at eight readers on [`STARVED_BUDGET`]**,
+/// below what one reader of its blocks holds, so each block is read in pieces
+/// through one live decode, writing its cache to `out` at the metadata level,
+/// and the bytes it wrote. Through the library, at a budget stated outright:
+/// in `pgdt` the allowances that decline blocks this small without refusing
+/// their decode are a sliver past the refusal (`docs/design/decisions.md`,
+/// "D288").
+async fn starved_cache_of(dump: &Path, out: &Path) -> Vec<u8> {
+    let Recognized::Source(source) =
+        pgdt_io::open(&Origin::local(dump), KnownCompression::Unknown, &std::env::temp_dir())
+            .await
+            .unwrap()
+    else {
+        unreachable!("claiming nothing is never a mismatch");
+    };
+    source.hint_read_size(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
+    let reader = source.block_decode_bytes().expect("a compressed source states its block path");
+    assert!(reader > STARVED_BUDGET, "one block reader fits the starved budget: {reader}");
+    let run = map_file(
+        CacheMode::enabled(out).open_source(source).await.unwrap(),
+        ReadOptions::default(),
+        &pgdt_fixtures::arranged_as(Parallelism::workers(8, STARVED_BUDGET)),
+        PostgresInvalidValues::Default,
+        &StatisticsRequest::METADATA,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(!run.interrupted, "{}: the starved pass ran to the end", dump.display());
+    std::fs::read(out).expect("map_file saves its cache at the path it was given")
+}
+
 /// **A compressed dump writes one cache at every stated parallelism**, byte
 /// for byte: the serial reference decodes forward, the parallel legs decode
 /// whole blocks on several readers and cut at their boundaries, and the
-/// budget-starved leg reads every block in pieces through one live decode —
-/// three ways of reaching the plaintext, one cache. The gathering legs
+/// budget-starved leg, the library's ([`starved_cache_of`]), reads every block
+/// in pieces through one live decode — three ways of reaching the plaintext,
+/// one cache. The gathering legs
 /// check the statistics a cut joins across a block boundary.
 ///
 /// The cut is asserted rather than assumed: the file must hold more blocks
 /// than any leg's workers and clear the leader's floor at the source's own
 /// partition, or every leg would be the serial path compared to itself.
-#[test]
-fn an_xz_dump_writes_the_serial_cache_at_every_stated_parallelism() {
+#[tokio::test]
+async fn an_xz_dump_writes_the_serial_cache_at_every_stated_parallelism() {
     let dir = tempfile::tempdir().unwrap();
     let partition = plain_piece_bytes(dir.path());
     let (dump, data_offset) = dump_past_the_chunk_size(dir.path(), partition);
@@ -356,18 +393,14 @@ fn an_xz_dump_writes_the_serial_cache_at_every_stated_parallelism() {
     );
 
     let reference = cache_of(&xz, &dir.path().join("xz-serial.pgdt"), &["--jobs", "1"]);
-    let legs: [&[&str]; 4] = [
-        // The recommendation: the cores, capped at the block count.
-        &[],
-        &["--jobs", "4"],
-        &["--jobs", "8"],
-        // A budget below one block: the piecewise arm, one partition.
-        &["--jobs", "8", "--memory", "1048576"],
-    ];
+    // The recommendation, the cores capped at the block count, first.
+    let legs: [&[&str]; 3] = [&[], &["--jobs", "4"], &["--jobs", "8"]];
     for (l, leg) in legs.iter().enumerate() {
         let got = cache_of(&xz, &dir.path().join(format!("xz-{l}.pgdt")), leg);
         assert_same_cache(&got, &reference, &xz, leg);
     }
+    let starved = starved_cache_of(&xz, &dir.path().join("xz-starved.pgdt")).await;
+    assert_same_cache(&starved, &reference, &xz, &["starved"]);
 
     let reference = gathered_cache_of(&xz, &dir.path().join("xz-gathered.pgdt"), &["--jobs", "1"]);
     let got = gathered_cache_of(&xz, &dir.path().join("xz-gathered-8.pgdt"), &["--jobs", "8"]);
@@ -640,12 +673,13 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
 /// for byte, as an `.xz` one does: its index is walked at open, so the
 /// serial reference reads it forward unit by unit, the parallel legs decode
 /// whole units on several readers and cut at their boundaries, and the
-/// budget-starved leg reads each unit in pieces through one live decode.
+/// budget-starved leg, the library's ([`starved_cache_of`]), reads each unit
+/// in pieces through one live decode.
 ///
 /// The cut is asserted rather than assumed: the walk must find more units than
 /// one at the shipped spacing, each of whole members.
-#[test]
-fn a_bgzf_dump_writes_the_serial_cache_at_every_stated_parallelism() {
+#[tokio::test]
+async fn a_bgzf_dump_writes_the_serial_cache_at_every_stated_parallelism() {
     let dir = tempfile::tempdir().unwrap();
     let mut writer = noodles_bgzf::io::Writer::new(Vec::new());
     writer.write_all(dump_text(6, 10 << 20).as_bytes()).unwrap();
@@ -660,14 +694,11 @@ fn a_bgzf_dump_writes_the_serial_cache_at_every_stated_parallelism() {
     assert!(index.member_count() > 100 * index.unit_count(), "{} members", index.member_count());
 
     let reference = cache_of(&dump, &dir.path().join("bgz-serial.pgdt"), &["--jobs", "1"]);
-    let legs: [&[&str]; 3] = [
-        &[],
-        &["--jobs", "8"],
-        // A budget below one unit: the piecewise arm, one partition.
-        &["--jobs", "8", "--memory", "1048576"],
-    ];
+    let legs: [&[&str]; 2] = [&[], &["--jobs", "8"]];
     for (l, leg) in legs.iter().enumerate() {
         let got = cache_of(&dump, &dir.path().join(format!("bgz-{l}.pgdt")), leg);
         assert_same_cache(&got, &reference, &dump, leg);
     }
+    let starved = starved_cache_of(&dump, &dir.path().join("bgz-starved.pgdt")).await;
+    assert_same_cache(&starved, &reference, &dump, &["starved"]);
 }

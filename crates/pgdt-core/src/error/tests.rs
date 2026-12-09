@@ -60,7 +60,7 @@ fn a_cause_is_displayed_and_never_chained() {
 }
 
 /// **An insufficient-memory refusal reads as one**, in binary units: a
-/// line apart from a run's rows, the run's by its statements' table, the
+/// line apart from a run's rows and a decode, the run's by its statements' table, the
 /// allowance by where it came from, and ending in the least that reads it,
 /// rounded up — half of what is available doubled back to what the machine
 /// must have (`docs/design/decisions.md`, "D211").
@@ -105,6 +105,13 @@ fn an_insufficient_memory_refusal_reads_as_one() {
     ));
     let unknown = refused(Holding::Line, AllowanceFrom::Setting, 0, None);
     assert!(unknown.to_string().ends_with(" — read it under a larger allowance"));
+    let decode = refused(Holding::Decoder, AllowanceFrom::Stated, 0, Some(1 << 30));
+    assert_eq!(
+        decode.to_string(),
+        "not enough memory to decode this compressed input: one decode of it takes 2 MiB, \
+         whatever the allowance, and the 512 MiB allowance stated leaves one reader 0 B — this \
+         workload needs at least 1 GiB available, stated as its allowance"
+    );
 }
 
 /// **A run's refusal its reader knew no table of takes the run's**, and any

@@ -280,15 +280,19 @@ impl TableProvider for PgDumpTable {
         // where the plain path stops"). **(a) deliberate tradeoff**: the count
         // is taken as stated (`docs/design/decisions.md`, "D203"), and a person
         // reading off a rotational device states a lower one.
-        let draw = Arc::new(budget.draw(
-            state.config().target_partitions(),
-            source.default_worker_memory(),
-            pool_limit(state),
-            settings.memory,
-            line_charge,
-            reader_charge,
-            span,
-        ));
+        let draw = Arc::new(
+            budget
+                .draw(
+                    state.config().target_partitions(),
+                    source.default_worker_memory(),
+                    pool_limit(state),
+                    settings.memory,
+                    line_charge,
+                    reader_charge,
+                    span,
+                )
+                .map_err(refused)?,
+        );
         let partitions =
             self.table.plan(read, query_options, draw.arrangement()).map_err(refused)?;
         self.report_plan(partitions.plan_notes(), draw.account());

@@ -277,7 +277,9 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
     // The read chunk is announced before the pass is carved, a source
     // pricing its readers by the chunk it will be read in (D4).
     opened.source.hint_read_size(read.options().chunk());
-    let mapping = stated.resolve_pass(opened.source.as_ref(), cached_statistics);
+    let mapping = stated
+        .resolve_pass(opened.source.as_ref(), cached_statistics)
+        .map_err(|e| refusal(e, &origin))?;
     // The refusals a query can raise that want more than the
     // library's own words: those about the source gain its name, and
     // a column name not found gains a note. Which wants the name is
@@ -331,7 +333,7 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
     let span = settled.span_charge(read.options(), &query_options).map_err(&report)?;
     let held = statistics_held(&settled);
     let carve = Carve { line, reader, span };
-    let replay = stated.resolve_replay(settled.source().as_ref(), held, carve);
+    let replay = stated.resolve_replay(settled.source().as_ref(), held, carve).map_err(&report)?;
     replay.announce_replay();
     let replay = replay.resolved;
     // Partitioned, not serial: `Parallelism::Serial` — `--jobs 1` — is

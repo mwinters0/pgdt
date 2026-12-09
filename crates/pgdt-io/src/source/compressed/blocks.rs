@@ -459,6 +459,10 @@ pub(crate) struct DecodeBudget {
     /// **Read once, at construction**: it is a property of the file and of the
     /// backend, not of a range.
     pub(super) decode_bytes: u64,
+    /// **The part of `decode_bytes` one decode holds whatever the budget**: the
+    /// codec's [`lending_footprint`](super::Codec::lending_footprint), which no
+    /// floor shrinks (`docs/design/decisions.md`, "D288").
+    decoder_bytes: u64,
     /// What the caller stated it may hold, in bytes, across **both** pools —
     /// [`DEFAULT_MEMORY_BUDGET`] until one is announced.
     ///
@@ -479,17 +483,18 @@ pub(crate) struct DecodeBudget {
 impl DecodeBudget {
     /// The policy for a file whose largest unit is `largest_unit` plaintext
     /// bytes, over the `decode_bytes` its
-    /// provider states.
+    /// provider states, `decoder_bytes` of them one decode's alone.
     ///
     /// The block unit is sized from that unit or refused
     /// ([`BlockCache::for_unit`]), and the budget is divided before this
     /// returns: a source is readable before anything is announced to it, so
     /// the two pools are split at construction rather than at the first hint.
-    pub(super) fn over(largest_unit: u64, decode_bytes: u64) -> Self {
+    pub(super) fn over(largest_unit: u64, decode_bytes: u64, decoder_bytes: u64) -> Self {
         let budget = Self {
             pool: Arc::new(BufferPool::default()),
             blocks: BlockCache::for_unit(largest_unit).map(Arc::new),
             decode_bytes,
+            decoder_bytes,
             budget: AtomicUsize::new(DEFAULT_MEMORY_BUDGET as usize),
             seats: Seats::default(),
         };
@@ -580,7 +585,8 @@ impl DecodeBudget {
     /// or not the budget admits one: [`BlockCache::worker_memory`] over this
     /// source's own chunk size ([`DecodeBudget::charged_chunk_bytes`]) and decoder
     /// charge — the per-reader charge and the retention list shared beside
-    /// it, as one shape.
+    /// it, as one shape, the decoder's own footprint stated as the decode no
+    /// floor shrinks (`docs/design/decisions.md`, "D288").
     ///
     /// It composes the recommendation's shape
     /// ([`ByteRangeSource::default_worker_memory`](crate::ByteRangeSource::default_worker_memory)); the gate
@@ -591,7 +597,8 @@ impl DecodeBudget {
     /// holds alike.
     pub(super) fn block_worker_memory(&self) -> Option<WorkerMemory> {
         let cache = self.blocks.as_ref()?;
-        Some(cache.worker_memory(self.charged_chunk_bytes(), self.decode_bytes))
+        let memory = cache.worker_memory(self.charged_chunk_bytes(), self.decode_bytes);
+        Some(memory.decoding(self.decoder_bytes))
     }
 
     /// The block-decode path, or `None` where a read goes through the

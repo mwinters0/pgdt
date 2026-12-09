@@ -951,7 +951,9 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// where a task can run at all, every worker the larger of that and a
     /// task's charge, what one holds running and waiting for the frontier,
     /// the pass's own inside the first's. A fetched file's download adds its
-    /// pieces to every worker ([`Sizing::download_bytes`]).
+    /// pieces to every worker ([`Sizing::download_bytes`]). The frontier's
+    /// decode alone is the one no floor shrinks ([`Sizing::decoder_bytes`];
+    /// `docs/design/decisions.md`, "D288").
     fn default_worker_memory(&self) -> Option<WorkerMemory> {
         if let Some(done) = self.done.get() {
             return done.default_worker_memory();
@@ -959,7 +961,7 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
         let (pass, task) = self.charges();
         let ahead = self.sizing.chunks > 1;
         let per_worker = if ahead { pass.max(task) } else { pass };
-        Some(WorkerMemory::per_worker(per_worker))
+        Some(WorkerMemory::per_worker(per_worker).decoding(self.sizing.decoder_bytes))
     }
 
     /// Leave the decode behind the frontier, comparing the check of a closed

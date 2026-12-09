@@ -206,7 +206,8 @@ impl CompressedFileSource {
     // buys accuracy and no protection, the build having already happened; a
     // first pass's grows while the run reads.
     fn over(file: Arc<DumpFile>, codec: Arc<dyn Codec>) -> Self {
-        let budget = Arc::new(DecodeBudget::over(codec.largest_unit(), codec.pulling_footprint()));
+        let (unit, decoder) = (codec.largest_unit(), codec.lending_footprint());
+        let budget = Arc::new(DecodeBudget::over(unit, codec.pulling_footprint(), decoder));
         Self { file, codec, live: Arc::new(Mutex::new(None)), budget }
     }
 

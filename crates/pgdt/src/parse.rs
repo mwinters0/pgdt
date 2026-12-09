@@ -227,7 +227,8 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
     // The read chunk is announced before the pass is carved, a source
     // pricing its readers by the chunk it will be read in (D4).
     source.hint_read_size(read.options().chunk());
-    let parallel = stated.resolve(source.as_ref(), cached_statistics);
+    let parallel =
+        stated.resolve(source.as_ref(), cached_statistics).map_err(|e| refusal(e, &origin))?;
     parallel.announce();
     if preamble_only_flag {
         let (metadata, diagnostics) = preamble_only(opened, &scan_options(read, &parallel))

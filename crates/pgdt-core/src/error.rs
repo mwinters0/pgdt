@@ -74,17 +74,19 @@ pub enum Error {
     /// [`Error::in_copy_of`]). An invalid dump, never a matter of memory.
     #[error("{}", too_long(*offset, table.as_ref(), *bound))]
     LineTooLong { offset: u64, table: Option<LineOf>, bound: usize },
-    /// **A line, or a run's rows, one reader could not hold**: its charge
-    /// passes what the allowance leaves one reader, whatever the worker
-    /// count, so no wait and no other line giving its room up would admit it
-    /// (`pgdt_io::Floor`, `docs/design/decisions.md`, "D161"). Raised by a
-    /// reader's draw on its run's ledger, `offset` where what it holds
-    /// begins — the line, the field of a streamed row it holds whole, or the
-    /// `INSERT` statement whose rows it draws for ([`Holding`]) — and by a
+    /// **A line, a run's rows, or a decode, one reader could not hold**: its
+    /// charge passes what the allowance leaves one reader, whatever the
+    /// worker count, so no wait and no other line giving its room up would
+    /// admit it (`pgdt_io::Floor`, `docs/design/decisions.md`, "D161").
+    /// Raised by a reader's draw on its run's ledger, `offset` where what it
+    /// holds begins — the line, the field of a streamed row it holds whole,
+    /// or the `INSERT` statement whose rows it draws for ([`Holding`]) — by a
     /// read over mapped blocks before it reads a byte, `offset` where its
-    /// dearest line or run is. `beside` is what came off `holds` as staying
-    /// beside the line: the statistics the run keeps, other live scans' line
-    /// charges and what the allocator retains.
+    /// dearest line or run is, and by `pgdt_io::Arrangement::resolve` where
+    /// one decode of the source passes what the allowance leaves one reader
+    /// ([`Holding::Decoder`], "D288"). `beside` is what came off `holds` as
+    /// staying beside the line: the statistics the run keeps, other live
+    /// scans' line charges and what the allocator retains.
     ///
     /// **It ends in the least allowance that reads it**, `least`, carved as
     /// this one was with the run's other holdings fixed, `None` where none

@@ -103,6 +103,10 @@ pub(crate) struct Sizing {
     /// `zstd-resident` reading a first pass against its charge as reads move
     /// between units behind its frontier.
     pub(crate) pass_bytes: u64,
+    /// **The frontier's one decode**, inside `pass_bytes`: what the pass
+    /// holds whatever its budget, which no floor shrinks
+    /// (`docs/design/decisions.md`, "D288").
+    pub(crate) decoder_bytes: u64,
     /// What one task ahead of the frontier holds.
     pub(crate) task_bytes: u64,
     /// What the pass's one partition costs while it is open.

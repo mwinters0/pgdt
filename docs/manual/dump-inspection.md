@@ -864,7 +864,11 @@ an operator can size a container from.
 allowance stops the run — a `query` before it reads a byte, a `parse` where it
 reaches them — naming where they start, the statements by their table: a dump
 written with `pg_dump --inserts` needs more memory than its `COPY` form, every
-reader of a run holding the rows a line writes. The message ends in the least
+reader of a run holding the rows a line writes. So does a compressed file one
+reader cannot decode: the decompressor's working memory, which the file's own
+header sizes and no smaller budget shrinks, comes off what one reader may hold
+first, and a file whose decode does not fit is refused before a byte is read.
+The message ends in the least
 allowance that reads it, rounded up, every other holding as it was: the
 `--memory` to state where you stated one, and otherwise the memory limit, or the
 memory available on the machine, that it would take.
@@ -956,12 +960,14 @@ force, so raising the number raises both.
 
 Two things follow, and both are deliberate. **A very small allowance gets a
 very small budget rather than a floor**: at 384 MiB or less there is nothing
-left after the reserve, and pgdt reads compressed input through the streaming decoder and
-plain input a chunk at a time, which is correct and slower, short of a row
-longer than a read chunk (above). `query` says so on
+left after the reserve, and pgdt reads plain input a chunk at a time, which is
+correct and slower, short of a row longer than a read chunk (above). `query` says so on
 stderr when it happens, naming the budget in force beside what one reader of
 that file holds and what would lift it, so a slow run inside a tight container is never silent about
-why it is slow. And **where no limit is set at all**, pgdt does not size itself
+why it is slow. Compressed input it refuses there instead, naming the allowance
+that reads it: its decompressor's working memory is what one reader cannot do
+without, and nothing is left for it until the allowance clears what is set
+aside for the allocator too (above). And **where no limit is set at all**, pgdt does not size itself
 from the machine's RAM: it takes what the file asks for exactly as above, held
 under half of what the machine reports as available — half rather than all
 because that figure is an estimate two processes reading at once would each see
