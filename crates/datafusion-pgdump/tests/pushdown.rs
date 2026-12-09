@@ -36,7 +36,7 @@ use pgdt_codec::{
 };
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
-use pgdt_fixtures::{all_fixtures, arranged, fixtures_root, parsed_copy};
+use pgdt_fixtures::{all_fixtures, arranged, fixtures_root, parsed_copy, per_fixture};
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -156,12 +156,12 @@ struct Tally {
 /// own values the literals, both sides of the operator, typed and as text;
 /// and every scalar column type the fixtures hold has filters answered
 /// `Exact`, where no nested one does.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_pushed_filter_keeps_the_rows_datafusion_keeps() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut tally: BTreeMap<(String, bool), Tally> = BTreeMap::new();
-    let mut compared = 0;
-    for fixture in default_fixtures() {
+#[test]
+fn a_pushed_filter_keeps_the_rows_datafusion_keeps() {
+    let checked = per_fixture(default_fixtures(), |fixture| async move {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tally: BTreeMap<(String, bool), Tally> = BTreeMap::new();
+        let mut compared = 0;
         let copy = parsed_copy(&fixture, dir.path(), &StatisticsRequest::DATA).await;
         // As text, every column is `Utf8View` and compared bytewise; one
         // major's fixtures say as much as six.
@@ -263,6 +263,17 @@ async fn a_pushed_filter_keeps_the_rows_datafusion_keeps() {
                 }
             }
         }
+        (tally, compared)
+    });
+    let mut tally: BTreeMap<(String, bool), Tally> = BTreeMap::new();
+    let mut compared = 0;
+    for (seen, count) in checked {
+        for (key, counts) in seen {
+            let entry = tally.entry(key).or_default();
+            entry.exact += counts.exact;
+            entry.tried += counts.tried;
+        }
+        compared += count;
     }
     for ((data_type, scalar), counts) in &tally {
         if *scalar {

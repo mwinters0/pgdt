@@ -3797,6 +3797,7 @@ dependencies = [
  "pgdt-mapping",
  "pgdt-model",
  "tempfile",
+ "tokio",
  "tokio-util",
 ]
 

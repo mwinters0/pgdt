@@ -28,7 +28,10 @@ use pgdt_query::{
 };
 
 mod common;
-use common::{Cold, VERSIONS, all_fixtures, parsed_copy, statistics_fixture, types_fixture};
+use common::{
+    Cold, VERSIONS, all_fixtures, fixture_seed, parsed_copy, per_fixture, statistics_fixture,
+    types_fixture,
+};
 use pgdt_fixtures::{arranged, arranged_as};
 use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
@@ -462,8 +465,8 @@ async fn check(
 /// bytes; for every table, terms under every operator over each column
 /// carrying statistics, and seeded random `And`/`Or`/`Not` trees over them —
 /// in PostgreSQL's semantics, and again over the terms that resolve in
-/// DataFusion's, where statistics are read only as far as they hold there. One
-/// thread per major, each with its own seed.
+/// DataFusion's, where statistics are read only as far as they hold there. The
+/// fixtures run on the fixture pool, each with its own seed.
 ///
 /// **It runs whole, in the default suite**, though no other test here costs
 /// as much: its floors are what make it the check, and every later change to
@@ -474,34 +477,18 @@ async fn check(
 /// not the code under test (`runs/m153-bisect-20260925/summary.txt`).
 #[test]
 fn every_fixture_prunes_to_the_rows_it_returns_unpruned() {
-    let mut fixtures = all_fixtures();
-    fixtures.sort();
-    let tallies: Vec<(Tally, Tally)> = std::thread::scope(|scope| {
-        let workers: Vec<_> = VERSIONS
-            .iter()
-            .map(|&version| {
-                let mine: Vec<PathBuf> = fixtures
-                    .iter()
-                    .filter(|f| {
-                        f.parent().unwrap().parent().unwrap().ends_with(version.to_string())
-                    })
-                    .cloned()
-                    .collect();
-                scope.spawn(move || {
-                    let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
-                    runtime.block_on(async {
-                        let oracle = oracle_literals(&version.to_string());
-                        let mut rng = Rng(0x5eed_1008 + u64::from(version));
-                        let mut tallies = (Tally::default(), Tally::default());
-                        for fixture in mine {
-                            check_fixture(&fixture, &oracle, &mut rng, &mut tallies).await;
-                        }
-                        tallies
-                    })
-                })
-            })
-            .collect();
-        workers.into_iter().map(|worker| worker.join().unwrap()).collect()
+    let oracles: BTreeMap<u32, BTreeMap<String, Vec<String>>> =
+        VERSIONS.iter().map(|&version| (version, oracle_literals(&version.to_string()))).collect();
+    let tallies: Vec<(Tally, Tally)> = per_fixture(all_fixtures(), |fixture| {
+        let oracles = &oracles;
+        async move {
+            let major = fixture.parent().and_then(Path::parent).and_then(Path::file_name);
+            let major: u32 = major.unwrap().to_str().unwrap().parse().unwrap();
+            let mut rng = Rng(0x5eed_1008 ^ fixture_seed(&fixture));
+            let mut tallies = (Tally::default(), Tally::default());
+            check_fixture(&fixture, &oracles[&major], &mut rng, &mut tallies).await;
+            tallies
+        }
     });
     let sum = |tallies: &mut dyn Iterator<Item = Tally>| {
         tallies.fold(Tally::default(), |mut sum, t| {

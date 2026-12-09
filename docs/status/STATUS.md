@@ -140,3 +140,10 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
+- **M373: the pool's width is eight, and a pooled test now starts late.** `POOL_WIDTH` (`pgdt-fixtures`' `pool.rs`)
+  was not named by the row; eight lets three pooled tests run at once in the image's test threads. At
+  `runs/check/20261209-182818-fcdb8cd8f8de/`, `pruning`'s test ran in proportion to its pool but still ended the suite,
+  having waited for eight free threads, so the suite took as long as before (history 2026-12-09, "M373: the
+  every-fixture tests on a pool"). Reconsidering: a narrower width starts sooner and runs longer; a priority on the
+  pooled tests, which M372 struck while `pruning` was serial, would now reserve their threads first. M374 widens the
+  same pool to the remaining every-fixture tests, so the call binds them too.

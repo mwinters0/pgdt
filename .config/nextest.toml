@@ -7,3 +7,18 @@ line-bound = { max-threads = 1 }
 [[profile.default.overrides]]
 filter = 'package(pgdt) & binary(line_bound)'
 test-group = 'line-bound'
+
+# The tests that run their fixtures on `pgdt-fixtures`' pool, each declaring
+# its width, `POOL_WIDTH`, which a pooled test run here refuses to run
+# without; each prints what its pool did (`docs/design/decisions.md`, "D293").
+[[profile.default.overrides]]
+filter = '''
+(binary_id(pgdt-query::pruning) & test(=every_fixture_prunes_to_the_rows_it_returns_unpruned))
+| (binary_id(datafusion-pgdump::pushdown) & test(=a_pushed_filter_keeps_the_rows_datafusion_keeps))
+| (binary_id(datafusion-pgdump::statistics) & test(=statistics_never_change_an_answer))
+| (binary_id(datafusion-pgdump::statistics) & test(=an_estimate_is_never_below_what_the_scan_emits))
+| (binary_id(datafusion-pgdump::statistics) & test(=a_declared_ordering_holds_in_every_partition_and_drops_the_sort))
+| (binary_id(datafusion-pgdump::statistics) & test(=a_run_s_table_states_its_copy_block_s_statistics))
+'''
+threads-required = 8
+success-output = "immediate"

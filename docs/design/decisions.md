@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D292 -->
+<!-- decision-watermark: D293 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -308,6 +308,7 @@ are `docs/process.md`, "The decision register".
 - **D155** A run of landed commits is counted as an account by a flag of its own, never priced
 - **D130** A table read with its descendants is checked against the server's answers over a restore of its dump
 - **D210** An `INSERT` dump reads identically to its `COPY` dump, but where a restore answers otherwise
+- **D293** An every-fixture test runs its fixtures on a pool inside the one test, its width declared to nextest
 
 ## Releases (`release/`, `scripts/release.py`, `scripts/release_ci.py`, `scripts/debian_window.py`)
 [`decisions/releases.md`](decisions/releases.md)

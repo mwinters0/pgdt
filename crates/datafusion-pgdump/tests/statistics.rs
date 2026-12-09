@@ -50,7 +50,8 @@ use datafusion_pgdump::{PgDump, PgDumpOptions, PgDumpTable, register_dump};
 use futures::StreamExt;
 use pgdt_codec::{SchemaMode, UnrepresentableMode};
 use pgdt_fixtures::{
-    all_fixtures, fixtures_root, holds_inserts, parsed_copy, past_refused, sweep_request,
+    all_fixtures, fixture_seed, fixtures_root, holds_inserts, parsed_copy, past_refused,
+    per_fixture, sweep_request,
 };
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
@@ -310,36 +311,6 @@ impl Seen {
     }
 }
 
-/// `fixtures` grouped by major, each group checked by `check` on a thread of
-/// its own, so a sweep over six majors takes about one major's time. Each
-/// thread runs one current-thread runtime, as `#[tokio::test]` does.
-fn per_major<T, F, Fut>(fixtures: Vec<PathBuf>, check: F) -> Vec<T>
-where
-    F: Fn(Vec<PathBuf>) -> Fut + Sync,
-    Fut: Future<Output = T>,
-    T: Send,
-{
-    let mut majors: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-    for fixture in fixtures {
-        let major = fixture.parent().and_then(Path::parent).unwrap().to_path_buf();
-        majors.entry(major).or_default().push(fixture);
-    }
-    let check = &check;
-    std::thread::scope(|scope| {
-        let workers: Vec<_> = majors
-            .into_values()
-            .map(|group| {
-                scope.spawn(move || {
-                    let runtime =
-                        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-                    runtime.block_on(check(group))
-                })
-            })
-            .collect();
-        workers.into_iter().map(|worker| worker.join().unwrap()).collect()
-    })
-}
-
 /// `dump` opened in `schema_mode` and registered in a reading and a blind
 /// session.
 async fn opened(
@@ -446,26 +417,23 @@ async fn every_aggregate(
 /// nothing (D98).
 #[test]
 fn statistics_never_change_an_answer() {
-    let seen = per_major(all_fixtures(), |fixtures| async move {
+    let seen = per_fixture(all_fixtures(), |fixture| async move {
         let scratch = tempfile::tempdir().unwrap();
         let (mut typed, mut refusing, mut untyped, mut strings) =
             (Seen::default(), Seen::default(), Seen::default(), Seen::default());
-        for fixture in fixtures {
-            let copy = parsed_copy(&fixture, scratch.path(), &sweep_request(&fixture)).await;
-            let (text_dump, text_reading, text_blind, text_catalogs) =
-                opened(&copy, SchemaMode::Strings).await;
-            let (dump, reading, blind, catalogs) = opened(&copy, SchemaMode::Typed).await;
-            every_aggregate(&dump, (&reading, &blind), &catalogs, &mut typed).await;
-            let refuse = UnrepresentableMode::Refuse;
-            let (dump, reading, blind, catalogs) =
-                opened_in(&copy, SchemaMode::Typed, refuse).await;
-            every_aggregate(&dump, (&reading, &blind), &catalogs, &mut refusing).await;
-            let text = UnrepresentableMode::Text;
-            let (dump, reading, blind, catalogs) = opened_in(&copy, SchemaMode::Typed, text).await;
-            every_aggregate(&dump, (&reading, &blind), &catalogs, &mut untyped).await;
-            every_aggregate(&text_dump, (&text_reading, &text_blind), &text_catalogs, &mut strings)
-                .await;
-        }
+        let copy = parsed_copy(&fixture, scratch.path(), &sweep_request(&fixture)).await;
+        let (text_dump, text_reading, text_blind, text_catalogs) =
+            opened(&copy, SchemaMode::Strings).await;
+        let (dump, reading, blind, catalogs) = opened(&copy, SchemaMode::Typed).await;
+        every_aggregate(&dump, (&reading, &blind), &catalogs, &mut typed).await;
+        let refuse = UnrepresentableMode::Refuse;
+        let (dump, reading, blind, catalogs) = opened_in(&copy, SchemaMode::Typed, refuse).await;
+        every_aggregate(&dump, (&reading, &blind), &catalogs, &mut refusing).await;
+        let text = UnrepresentableMode::Text;
+        let (dump, reading, blind, catalogs) = opened_in(&copy, SchemaMode::Typed, text).await;
+        every_aggregate(&dump, (&reading, &blind), &catalogs, &mut untyped).await;
+        every_aggregate(&text_dump, (&text_reading, &text_blind), &text_catalogs, &mut strings)
+            .await;
         (typed, strings, refusing.refused, untyped.refused)
     });
     let (typed, strings, refused, untyped_refused) = seen.into_iter().fold(
@@ -1059,7 +1027,7 @@ fn which_are_sized(
 /// their bytes at all is [`which_are_sized`]'s.
 #[test]
 fn an_estimate_is_never_below_what_the_scan_emits() {
-    let seen = per_major(planned_fixtures(), estimates_over).into_iter().fold(
+    let seen = per_fixture(planned_fixtures(), estimates_over).into_iter().fold(
         Estimates::default(),
         |sum, seen| Estimates {
             filtered: sum.filtered + seen.filtered,
@@ -1082,153 +1050,140 @@ fn an_estimate_is_never_below_what_the_scan_emits() {
     assert!(seen.text_sized > 0, "{seen:?}");
 }
 
-/// [`an_estimate_is_never_below_what_the_scan_emits`] over one major's
-/// `fixtures`, its seed the major's own.
-async fn estimates_over(fixtures: Vec<PathBuf>) -> Estimates {
+/// [`an_estimate_is_never_below_what_the_scan_emits`] over one `fixture`,
+/// its seed the fixture's own.
+async fn estimates_over(fixture: PathBuf) -> Estimates {
     let scratch = tempfile::tempdir().unwrap();
-    let major = fixtures[0].parent().and_then(Path::parent).and_then(Path::file_name);
-    let major: u64 = major.unwrap().to_str().unwrap().parse().unwrap();
-    let mut rng = Rng(0x5eed_2501 + major);
+    let mut rng = Rng(0x5eed_2501 ^ fixture_seed(&fixture));
     let mut seen = Estimates::default();
-    for fixture in fixtures {
-        let copy = parsed_copy(&fixture, scratch.path(), &in_small_groups(&fixture)).await;
-        for schema_mode in [SchemaMode::Typed, SchemaMode::Strings] {
-            let options = PgDumpOptions { schema_mode, ..PgDumpOptions::default() };
-            let dump = PgDump::open(copy.to_str().unwrap(), options).await.unwrap();
-            let (ctx, _blind) = sessions_at(3);
-            let state = ctx.state();
-            for name in dump.tables() {
-                let Ok(table) =
-                    dump.table(&TableSelector::from(name), &name.table, Arc::new(ignore))
-                else {
+    let copy = parsed_copy(&fixture, scratch.path(), &in_small_groups(&fixture)).await;
+    for schema_mode in [SchemaMode::Typed, SchemaMode::Strings] {
+        let options = PgDumpOptions { schema_mode, ..PgDumpOptions::default() };
+        let dump = PgDump::open(copy.to_str().unwrap(), options).await.unwrap();
+        let (ctx, _blind) = sessions_at(3);
+        let state = ctx.state();
+        for name in dump.tables() {
+            let Ok(table) = dump.table(&TableSelector::from(name), &name.table, Arc::new(ignore))
+            else {
+                continue;
+            };
+            let what =
+                format!("{} in {} ({schema_mode:?})", name.qualified_name(), fixture.display());
+            let projection = readable_columns(&ctx, &table).await;
+            if projection.is_empty() {
+                continue;
+            }
+            let unfiltered = table.scan(&state, Some(&projection), &[], None).await.unwrap();
+            let whole = partitions_of(&ctx, Arc::clone(&unfiltered)).await.unwrap();
+            let all: Vec<RecordBatch> = whole.iter().flatten().cloned().collect();
+            let table_rows = all.iter().map(RecordBatch::num_rows).sum::<usize>();
+            let schema = unfiltered.schema();
+            let resolved = table.resolved_schema();
+            let mut terms = Vec::new();
+            for (at, &index) in projection.iter().enumerate() {
+                let field = schema.field(at);
+                terms.push(column(field.name()).is_null());
+                terms.push(column(field.name()).is_not_null());
+                if !resolved.columns()[index].plan().is_scalar() {
+                    continue;
+                }
+                let values =
+                    all.iter().map(|batch| Arc::clone(batch.column(at))).collect::<Vec<_>>();
+                let Some(values) = (!values.is_empty()).then(|| {
+                    arrow::compute::concat(&values.iter().map(AsRef::as_ref).collect::<Vec<_>>())
+                        .unwrap()
+                }) else {
                     continue;
                 };
-                let what =
-                    format!("{} in {} ({schema_mode:?})", name.qualified_name(), fixture.display());
-                let projection = readable_columns(&ctx, &table).await;
-                if projection.is_empty() {
-                    continue;
-                }
-                let unfiltered = table.scan(&state, Some(&projection), &[], None).await.unwrap();
-                let whole = partitions_of(&ctx, Arc::clone(&unfiltered)).await.unwrap();
-                let all: Vec<RecordBatch> = whole.iter().flatten().cloned().collect();
-                let table_rows = all.iter().map(RecordBatch::num_rows).sum::<usize>();
-                let schema = unfiltered.schema();
-                let resolved = table.resolved_schema();
-                let mut terms = Vec::new();
-                for (at, &index) in projection.iter().enumerate() {
-                    let field = schema.field(at);
-                    terms.push(column(field.name()).is_null());
-                    terms.push(column(field.name()).is_not_null());
-                    if !resolved.columns()[index].plan().is_scalar() {
-                        continue;
+                for value in literals(&values) {
+                    for op in OPERATORS {
+                        terms.push(binary(
+                            column(field.name()),
+                            op,
+                            Expr::Literal(value.clone(), None),
+                        ));
                     }
-                    let values =
-                        all.iter().map(|batch| Arc::clone(batch.column(at))).collect::<Vec<_>>();
-                    let Some(values) = (!values.is_empty()).then(|| {
-                        arrow::compute::concat(
-                            &values.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
-                        )
-                        .unwrap()
-                    }) else {
-                        continue;
+                }
+            }
+            terms.retain(|term| {
+                table.supports_filters_pushdown(&[term]).unwrap()[0]
+                    == TableProviderFilterPushDown::Exact
+            });
+            let mut filters: Vec<Option<Expr>> = vec![None];
+            let mut whole_bytes = None;
+            filters.extend(terms.iter().cloned().map(Some));
+            if !terms.is_empty() {
+                filters
+                    .extend((0..TREES_PER_TABLE).map(|_| Some(random_tree(&mut rng, &terms, 3))));
+            }
+            for filter in filters {
+                let pushed = filter.iter().cloned().collect::<Vec<_>>();
+                for limit in [None, Some(7)] {
+                    let what = match &filter {
+                        Some(filter) => format!("{what} under {filter}, fetch {limit:?}"),
+                        None => format!("{what}, fetch {limit:?}"),
                     };
-                    for value in literals(&values) {
-                        for op in OPERATORS {
-                            terms.push(binary(
-                                column(field.name()),
-                                op,
-                                Expr::Literal(value.clone(), None),
-                            ));
+                    let plan = table.scan(&state, Some(&projection), &pushed, limit).await.unwrap();
+                    let partitions = partitions_of(&ctx, Arc::clone(&plan)).await.unwrap();
+                    let statistics = StatisticsContext::new()
+                        .compute(plan.as_ref(), &StatisticsArgs::new())
+                        .unwrap();
+                    match limit {
+                        // A fetch is applied above the partitions, which may
+                        // emit more than it keeps.
+                        Some(limit) => {
+                            let rows = partitions.iter().flatten().map(RecordBatch::num_rows);
+                            let kept = rows.sum::<usize>().min(limit);
+                            bounds(&format!("{what}: rows"), &statistics.num_rows, Some(kept));
+                        }
+                        None => {
+                            let batches: Vec<RecordBatch> =
+                                partitions.iter().flatten().cloned().collect();
+                            check_estimates(&what, &statistics, &batches);
+                            for (i, partition) in partitions.iter().enumerate() {
+                                let args = StatisticsArgs::new().with_partition(Some(i));
+                                let statistics =
+                                    StatisticsContext::new().compute(plan.as_ref(), &args).unwrap();
+                                let what = format!("{what}, partition {i}");
+                                check_estimates(&what, &statistics, partition);
+                            }
                         }
                     }
-                }
-                terms.retain(|term| {
-                    table.supports_filters_pushdown(&[term]).unwrap()[0]
-                        == TableProviderFilterPushDown::Exact
-                });
-                let mut filters: Vec<Option<Expr>> = vec![None];
-                let mut whole_bytes = None;
-                filters.extend(terms.iter().cloned().map(Some));
-                if !terms.is_empty() {
-                    filters.extend(
-                        (0..TREES_PER_TABLE).map(|_| Some(random_tree(&mut rng, &terms, 3))),
-                    );
-                }
-                for filter in filters {
-                    let pushed = filter.iter().cloned().collect::<Vec<_>>();
-                    for limit in [None, Some(7)] {
-                        let what = match &filter {
-                            Some(filter) => format!("{what} under {filter}, fetch {limit:?}"),
-                            None => format!("{what}, fetch {limit:?}"),
-                        };
-                        let plan =
-                            table.scan(&state, Some(&projection), &pushed, limit).await.unwrap();
-                        let partitions = partitions_of(&ctx, Arc::clone(&plan)).await.unwrap();
-                        let statistics = StatisticsContext::new()
-                            .compute(plan.as_ref(), &StatisticsArgs::new())
-                            .unwrap();
-                        match limit {
-                            // A fetch is applied above the partitions, which may
-                            // emit more than it keeps.
-                            Some(limit) => {
-                                let rows = partitions.iter().flatten().map(RecordBatch::num_rows);
-                                let kept = rows.sum::<usize>().min(limit);
-                                bounds(&format!("{what}: rows"), &statistics.num_rows, Some(kept));
-                            }
-                            None => {
-                                let batches: Vec<RecordBatch> =
-                                    partitions.iter().flatten().cloned().collect();
-                                check_estimates(&what, &statistics, &batches);
-                                for (i, partition) in partitions.iter().enumerate() {
-                                    let args = StatisticsArgs::new().with_partition(Some(i));
-                                    let statistics = StatisticsContext::new()
-                                        .compute(plan.as_ref(), &args)
-                                        .unwrap();
-                                    let what = format!("{what}, partition {i}");
-                                    check_estimates(&what, &statistics, partition);
-                                }
-                            }
+                    // A fetch the table's rows fit under takes nothing out.
+                    let fetch_cuts = limit.is_some_and(|limit| table_rows > limit);
+                    if filter.is_some() || fetch_cuts {
+                        nothing_exact_per_column(&what, &statistics);
+                    }
+                    if filter.is_some() && limit.is_none() {
+                        seen.filtered += 1;
+                        let metrics = plan.metrics().unwrap_or_default().aggregate_by_name();
+                        let pruned = metrics.iter().any(|metric| {
+                            matches!(
+                                metric.value(),
+                                MetricValue::PruningMetrics { name, pruning_metrics }
+                                    if name == "row_groups_pruned_statistics"
+                                        && pruning_metrics.pruned() > 0
+                            )
+                        });
+                        seen.pruning += usize::from(pruned);
+                        let bound = statistics.num_rows.get_value().copied();
+                        if bound.is_some_and(|bound| bound < table_rows) {
+                            assert!(pruned, "{what}: a bound below the table's with no pruning");
+                            seen.tightened += 1;
                         }
-                        // A fetch the table's rows fit under takes nothing out.
-                        let fetch_cuts = limit.is_some_and(|limit| table_rows > limit);
-                        if filter.is_some() || fetch_cuts {
-                            nothing_exact_per_column(&what, &statistics);
+                        let bytes = statistics.total_byte_size.get_value().copied();
+                        seen.sized += usize::from(bytes.is_some());
+                        if bytes.zip(whole_bytes).is_some_and(|(bytes, whole)| bytes < whole) {
+                            assert!(
+                                pruned,
+                                "{what}: a byte bound below the table's with no pruning"
+                            );
+                            seen.shrunk += 1;
                         }
-                        if filter.is_some() && limit.is_none() {
-                            seen.filtered += 1;
-                            let metrics = plan.metrics().unwrap_or_default().aggregate_by_name();
-                            let pruned = metrics.iter().any(|metric| {
-                                matches!(
-                                    metric.value(),
-                                    MetricValue::PruningMetrics { name, pruning_metrics }
-                                        if name == "row_groups_pruned_statistics"
-                                            && pruning_metrics.pruned() > 0
-                                )
-                            });
-                            seen.pruning += usize::from(pruned);
-                            let bound = statistics.num_rows.get_value().copied();
-                            if bound.is_some_and(|bound| bound < table_rows) {
-                                assert!(
-                                    pruned,
-                                    "{what}: a bound below the table's with no pruning"
-                                );
-                                seen.tightened += 1;
-                            }
-                            let bytes = statistics.total_byte_size.get_value().copied();
-                            seen.sized += usize::from(bytes.is_some());
-                            if bytes.zip(whole_bytes).is_some_and(|(bytes, whole)| bytes < whole) {
-                                assert!(
-                                    pruned,
-                                    "{what}: a byte bound below the table's with no pruning"
-                                );
-                                seen.shrunk += 1;
-                            }
-                        }
-                        if filter.is_none() && limit.is_none() {
-                            whole_bytes = statistics.total_byte_size.get_value().copied();
-                            which_are_sized(&what, schema_mode, &schema, &statistics, &mut seen);
-                        }
+                    }
+                    if filter.is_none() && limit.is_none() {
+                        whole_bytes = statistics.total_byte_size.get_value().copied();
+                        which_are_sized(&what, schema_mode, &schema, &statistics, &mut seen);
                     }
                 }
             }
@@ -1263,7 +1218,7 @@ fn sorts(plan: &Arc<dyn ExecutionPlan>) -> bool {
 #[test]
 fn a_declared_ordering_holds_in_every_partition_and_drops_the_sort() {
     let mut crossings: BTreeMap<usize, bool> = BTreeMap::new();
-    for crossed in per_major(planned_fixtures(), orderings_over) {
+    for crossed in per_fixture(planned_fixtures(), orderings_over) {
         for (partitions, crossed) in crossed {
             *crossings.entry(partitions).or_default() |= crossed;
         }
@@ -1276,143 +1231,135 @@ fn a_declared_ordering_holds_in_every_partition_and_drops_the_sort() {
 }
 
 /// [`a_declared_ordering_holds_in_every_partition_and_drops_the_sort`] over one
-/// major's `fixtures`: at each partition count, whether a partition of
-/// `public.spans` crossed a block boundary.
-async fn orderings_over(fixtures: Vec<PathBuf>) -> BTreeMap<usize, bool> {
+/// `fixture`: at each partition count, whether a partition of `public.spans`
+/// crossed a block boundary.
+async fn orderings_over(fixture: PathBuf) -> BTreeMap<usize, bool> {
     let scratch = tempfile::tempdir().unwrap();
     let mut crossings = BTreeMap::new();
-    for fixture in fixtures {
-        let copy = parsed_copy(&fixture, scratch.path(), &sweep_request(&fixture)).await;
-        let dump = PgDump::open(copy.to_str().unwrap(), PgDumpOptions::default()).await.unwrap();
-        for partitions in ORDERING_PARTITIONS {
-            let (ctx, blind) = sessions_at(partitions);
-            let catalogs = register_in((&ctx, &blind), &dump);
-            let state = ctx.state();
-            for name in dump.tables() {
-                let Ok(table) =
-                    dump.table(&TableSelector::from(name), &name.table, Arc::new(ignore))
-                else {
-                    continue;
-                };
-                let what =
-                    format!("{} in {} at {partitions}", name.qualified_name(), fixture.display());
-                let projection = readable_columns(&ctx, &table).await;
-                if projection.is_empty() {
-                    continue;
+    let copy = parsed_copy(&fixture, scratch.path(), &sweep_request(&fixture)).await;
+    let dump = PgDump::open(copy.to_str().unwrap(), PgDumpOptions::default()).await.unwrap();
+    for partitions in ORDERING_PARTITIONS {
+        let (ctx, blind) = sessions_at(partitions);
+        let catalogs = register_in((&ctx, &blind), &dump);
+        let state = ctx.state();
+        for name in dump.tables() {
+            let Ok(table) = dump.table(&TableSelector::from(name), &name.table, Arc::new(ignore))
+            else {
+                continue;
+            };
+            let what =
+                format!("{} in {} at {partitions}", name.qualified_name(), fixture.display());
+            let projection = readable_columns(&ctx, &table).await;
+            if projection.is_empty() {
+                continue;
+            }
+            let plan = table.scan(&state, Some(&projection), &[], None).await.unwrap();
+            let schema = plan.schema();
+            let read = partitions_of(&ctx, Arc::clone(&plan)).await.unwrap();
+            let equivalences = plan.properties().equivalence_properties();
+            if name.table == "moods" {
+                enum_proved(&what, equivalences.oeq_class().iter());
+            }
+            if name.table == "specials" {
+                floats_proved(&what, equivalences.oeq_class().iter());
+            }
+            if let Ok(part) = schema.index_of("part")
+                && fixture.file_stem().is_some_and(|stem| stem == "load-via-partition-root")
+                && name.table == "spans"
+            {
+                let crossed = read.iter().any(|batches| {
+                    let parts: BTreeSet<String> = batches
+                        .iter()
+                        .flat_map(|batch| {
+                            let formatter = ArrayFormatter::try_new(
+                                batch.column(part).as_ref(),
+                                &FormatOptions::default(),
+                            )
+                            .unwrap();
+                            (0..batch.num_rows())
+                                .map(|row| formatter.value(row).to_string())
+                                .collect::<Vec<_>>()
+                        })
+                        .collect();
+                    parts.len() > 1
+                });
+                *crossings.entry(partitions).or_insert(false) |= crossed;
+                if crossed {
+                    crossing_proved(&what, equivalences.oeq_class().iter());
                 }
-                let plan = table.scan(&state, Some(&projection), &[], None).await.unwrap();
-                let schema = plan.schema();
-                let read = partitions_of(&ctx, Arc::clone(&plan)).await.unwrap();
-                let equivalences = plan.properties().equivalence_properties();
-                if name.table == "moods" {
-                    enum_proved(&what, equivalences.oeq_class().iter());
-                }
-                if name.table == "specials" {
-                    floats_proved(&what, equivalences.oeq_class().iter());
-                }
-                if let Ok(part) = schema.index_of("part")
-                    && fixture.file_stem().is_some_and(|stem| stem == "load-via-partition-root")
-                    && name.table == "spans"
-                {
-                    let crossed = read.iter().any(|batches| {
-                        let parts: BTreeSet<String> = batches
-                            .iter()
-                            .flat_map(|batch| {
-                                let formatter = ArrayFormatter::try_new(
-                                    batch.column(part).as_ref(),
-                                    &FormatOptions::default(),
-                                )
-                                .unwrap();
-                                (0..batch.num_rows())
-                                    .map(|row| formatter.value(row).to_string())
-                                    .collect::<Vec<_>>()
-                            })
-                            .collect();
-                        parts.len() > 1
-                    });
-                    *crossings.entry(partitions).or_insert(false) |= crossed;
-                    if crossed {
-                        crossing_proved(&what, equivalences.oeq_class().iter());
-                    }
-                }
-                for ordering in equivalences.oeq_class().iter() {
-                    for (i, batches) in read.iter().enumerate() {
-                        let fields = ordering
+            }
+            for ordering in equivalences.oeq_class().iter() {
+                for (i, batches) in read.iter().enumerate() {
+                    let fields = ordering
+                        .iter()
+                        .map(|sort| {
+                            SortField::new_with_options(
+                                sort.expr.data_type(&schema).unwrap(),
+                                sort.options,
+                            )
+                        })
+                        .collect();
+                    let converter = RowConverter::new(fields).unwrap();
+                    let mut previous = None;
+                    for batch in batches {
+                        let columns = ordering
                             .iter()
                             .map(|sort| {
-                                SortField::new_with_options(
-                                    sort.expr.data_type(&schema).unwrap(),
-                                    sort.options,
-                                )
+                                sort.expr
+                                    .evaluate(batch)
+                                    .unwrap()
+                                    .into_array(batch.num_rows())
+                                    .unwrap()
                             })
-                            .collect();
-                        let converter = RowConverter::new(fields).unwrap();
-                        let mut previous = None;
-                        for batch in batches {
-                            let columns = ordering
-                                .iter()
-                                .map(|sort| {
-                                    sort.expr
-                                        .evaluate(batch)
-                                        .unwrap()
-                                        .into_array(batch.num_rows())
-                                        .unwrap()
-                                })
-                                .collect::<Vec<_>>();
-                            let rows = converter.convert_columns(&columns).unwrap();
-                            for row in rows.iter() {
-                                if let Some(previous) = &previous {
-                                    assert!(
-                                        *previous <= row.owned(),
-                                        "{what}: partition {i} is out of the declared {ordering}"
-                                    );
-                                }
-                                previous = Some(row.owned());
+                            .collect::<Vec<_>>();
+                        let rows = converter.convert_columns(&columns).unwrap();
+                        for row in rows.iter() {
+                            if let Some(previous) = &previous {
+                                assert!(
+                                    *previous <= row.owned(),
+                                    "{what}: partition {i} is out of the declared {ordering}"
+                                );
                             }
+                            previous = Some(row.owned());
                         }
                     }
                 }
-                let catalog = catalogs
-                    .iter()
-                    .find(|(database, _)| *database == name.database)
-                    .unwrap()
-                    .1
-                    .clone();
-                let from = from(&catalog, name);
-                let resolved = table.resolved_schema();
-                for (at, &index) in projection.iter().enumerate() {
-                    if !resolved.columns()[index].plan().is_scalar() {
-                        continue;
-                    }
-                    let field = schema.field(at);
-                    let quoted_column = quoted(field.name());
-                    for (direction, descending, nulls_first) in [
-                        ("ASC", false, false),
-                        ("DESC", true, true),
-                        ("ASC NULLS FIRST", false, true),
-                        ("DESC NULLS LAST", true, false),
-                    ] {
-                        let sql = format!(
-                            "SELECT {quoted_column} FROM {from} ORDER BY {quoted_column} {direction}"
-                        );
-                        let sorted =
-                            ctx.sql(&sql).await.unwrap().create_physical_plan().await.unwrap();
-                        let declared = equivalences.oeq_class().iter().any(|ordering| {
-                            let first = ordering.first();
-                            first.options.descending == descending
-                                && first.options.nulls_first == nulls_first
-                                && first
-                                    .expr
-                                    .downcast_ref::<ColumnExpr>()
-                                    .is_some_and(|c| c.name() == field.name())
-                        });
-                        assert_eq!(
-                            !sorts(&sorted),
-                            declared,
-                            "{what}: `{sql}` sorts where the scan declares {:?}",
-                            equivalences.oeq_class()
-                        );
-                    }
+            }
+            let catalog =
+                catalogs.iter().find(|(database, _)| *database == name.database).unwrap().1.clone();
+            let from = from(&catalog, name);
+            let resolved = table.resolved_schema();
+            for (at, &index) in projection.iter().enumerate() {
+                if !resolved.columns()[index].plan().is_scalar() {
+                    continue;
+                }
+                let field = schema.field(at);
+                let quoted_column = quoted(field.name());
+                for (direction, descending, nulls_first) in [
+                    ("ASC", false, false),
+                    ("DESC", true, true),
+                    ("ASC NULLS FIRST", false, true),
+                    ("DESC NULLS LAST", true, false),
+                ] {
+                    let sql = format!(
+                        "SELECT {quoted_column} FROM {from} ORDER BY {quoted_column} {direction}"
+                    );
+                    let sorted = ctx.sql(&sql).await.unwrap().create_physical_plan().await.unwrap();
+                    let declared = equivalences.oeq_class().iter().any(|ordering| {
+                        let first = ordering.first();
+                        first.options.descending == descending
+                            && first.options.nulls_first == nulls_first
+                            && first
+                                .expr
+                                .downcast_ref::<ColumnExpr>()
+                                .is_some_and(|c| c.name() == field.name())
+                    });
+                    assert_eq!(
+                        !sorts(&sorted),
+                        declared,
+                        "{what}: `{sql}` sorts where the scan declares {:?}",
+                        equivalences.oeq_class()
+                    );
                 }
             }
         }
@@ -1618,54 +1565,49 @@ async fn stated(
 #[test]
 fn a_run_s_table_states_its_copy_block_s_statistics() {
     let sets: Vec<PathBuf> = all_fixtures().into_iter().filter(|p| holds_inserts(p)).collect();
-    let compared = per_major(sets, |sets| async move {
+    let compared = per_fixture(sets, |set| async move {
         let scratch = tempfile::tempdir().unwrap();
         let (ctx, _) = sessions();
         let open = async |fixture: &Path| {
             let copy = parsed_copy(fixture, scratch.path(), &sweep_request(fixture)).await;
             PgDump::open(copy.to_str().unwrap(), PgDumpOptions::default()).await.unwrap()
         };
-        let (mut references, mut compared) = (BTreeMap::new(), 0);
-        for set in sets {
-            let reference = set.with_file_name("default.sql");
-            if !references.contains_key(&reference) {
-                references.insert(reference.clone(), open(&reference).await);
-            }
-            let (reference_dump, inserts) = (&references[&reference], open(&set).await);
-            // A plain run written through its root in another column order
-            // reads in the root's, held to its restore instead (I101).
-            let reordered: BTreeSet<&str> = inserts
-                .diagnostics()
-                .iter()
-                .filter_map(|diagnostic| match diagnostic.kind() {
-                    DiagnosticKind::PartitionColumnsReordered { root, partition, .. } => {
-                        Some([root.as_str(), partition.as_str()])
-                    }
-                    _ => None,
-                })
-                .flatten()
-                .collect();
-            for name in inserts.tables() {
-                if reordered.contains(name.qualified_name().as_str()) {
-                    continue;
+        let mut compared = 0;
+        let reference = open(&set.with_file_name("default.sql")).await;
+        let (reference_dump, inserts) = (&reference, open(&set).await);
+        // A plain run written through its root in another column order
+        // reads in the root's, held to its restore instead (I101).
+        let reordered: BTreeSet<&str> = inserts
+            .diagnostics()
+            .iter()
+            .filter_map(|diagnostic| match diagnostic.kind() {
+                DiagnosticKind::PartitionColumnsReordered { root, partition, .. } => {
+                    Some([root.as_str(), partition.as_str()])
                 }
-                // timescaledb: TS5 — a `hypercore` chunk's run holds rows its block lacks.
-                // timescaledb: TS8 — a root's run from 2.28 holds none of its block's rows.
-                let otherwise = matches!(
-                    name.qualified_name().as_str(),
-                    "_timescaledb_internal._hyper_6_20_chunk" | "public.metrics"
-                ) && set.to_string_lossy().contains("timescaledb");
-                if otherwise {
-                    continue;
-                }
-                let (Some(found), Some(expected)) =
-                    (stated(&inserts, name, &ctx).await, stated(reference_dump, name, &ctx).await)
-                else {
-                    continue;
-                };
-                assert_eq!(found, expected, "{} {}", set.display(), name.qualified_name());
-                compared += 1;
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        for name in inserts.tables() {
+            if reordered.contains(name.qualified_name().as_str()) {
+                continue;
             }
+            // timescaledb: TS5 — a `hypercore` chunk's run holds rows its block lacks.
+            // timescaledb: TS8 — a root's run from 2.28 holds none of its block's rows.
+            let otherwise = matches!(
+                name.qualified_name().as_str(),
+                "_timescaledb_internal._hyper_6_20_chunk" | "public.metrics"
+            ) && set.to_string_lossy().contains("timescaledb");
+            if otherwise {
+                continue;
+            }
+            let (Some(found), Some(expected)) =
+                (stated(&inserts, name, &ctx).await, stated(reference_dump, name, &ctx).await)
+            else {
+                continue;
+            };
+            assert_eq!(found, expected, "{} {}", set.display(), name.qualified_name());
+            compared += 1;
         }
         compared
     });

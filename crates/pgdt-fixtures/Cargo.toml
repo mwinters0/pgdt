@@ -34,6 +34,8 @@ pgdt-io = { path = "../pgdt-io", optional = true, features = ["test-support"] }
 pgdt-mapping = { path = "../pgdt-mapping", optional = true }
 pgdt-model = { path = "../pgdt-model", optional = true }
 tempfile = { workspace = true }
+# Each pooled thread's current-thread runtime (`per_fixture`).
+tokio = { workspace = true, features = ["rt"] }
 tokio-util = { workspace = true, optional = true }
 
 [lints]

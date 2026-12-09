@@ -76,3 +76,14 @@ fixtures hold each form past the floor and each refusal. Rejected: the `INSERT` 
 the two agree, which no user's `pg_dump` runs with; holding the refusal alone, the fitting case untested. Code:
 `generate_fixtures.py`. Evidence: `every_fixture_run_reads_its_copy_block_s_rows`,
 `every_fixture_run_records_its_rows_as_its_copy_block_does`.
+
+### D293 An every-fixture test runs its fixtures on a pool inside the one test, its width declared to nextest
+A test asserting tallies over the corpus runs its fixtures on `per_fixture`'s pool, `POOL_WIDTH` threads taking them in
+path order, and `.config/nextest.toml` declares the width as its `threads-required`, which a pooled test refuses to run
+without; a test drawing at random seeds each fixture by its path. Why: a floor over the corpus needs one test holding
+every fixture's tally, and a test is as long as its longest thread; nextest reserves what is declared, so pools beside
+one another do not oversubscribe the run's threads. Rejected: a test a fixture (nothing holds the tallies); a thread a
+major (the major's sum is the test's length); a width from the machine (nextest reads it from its config and tells no
+test); a major's seed carried across its fixtures (draws depend on what ran before). Reopens: nextest telling a test
+its threads. Code: `per_fixture`, `POOL_WIDTH`. Evidence: `pool.rs`'s tests; each pool's line in a check's
+`nextest.log`.
