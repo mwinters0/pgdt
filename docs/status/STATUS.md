@@ -139,12 +139,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **M376: outside nextest a pooled test reads its width by its thread's name.** `declared_width`
-  (`crates/pgdt-fixtures/src/pool.rs`) names the test as nextest's `NEXTEST_BINARY_ID` and `NEXTEST_TEST_NAME` give it,
-  and under `cargo test` as `test(=<name>)` alone, the name libtest gives the thread it runs the test on
-  (`library/test/src/lib.rs`, `run_test`). So a pooled test runs at its declared width under either runner, and one no
-  override declares, or two binaries' tests of one name declared at different widths, refuses under `cargo test` too,
-  where before M376 it ran at `POOL_WIDTH` unchecked. Made so because the row puts the width in the config alone,
-  leaving `cargo test` no other source but a constant the row removes. Reconsidering means a fallback width outside
-  nextest — a constant again, or the machine's, which D293 rejects under nextest only — and changes nothing nextest runs.

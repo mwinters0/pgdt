@@ -137,7 +137,8 @@ impl Drop for StopOnPanic<'_> {
 /// uses the threads nextest counts and no more. Under nextest the test is
 /// named as the file names it, `binary_id(<binary>) & test(=<name>)`; outside
 /// it, by `test(=<name>)` alone, libtest naming the test's thread after the
-/// test. A pooled test no override declares at one width refuses to run.
+/// test (`library/test/src/lib.rs`, `run_test`). A pooled test no override
+/// declares at one width refuses to run.
 fn declared_width() -> usize {
     let named = match (std::env::var("NEXTEST_BINARY_ID"), std::env::var("NEXTEST_TEST_NAME")) {
         (Ok(binary), Ok(test)) => format!("binary_id({binary}) & test(={test})"),
