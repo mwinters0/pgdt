@@ -1,10 +1,14 @@
-//! A unit read from a seek table, each frame held to its entry: where it
+//! A decode held to a seek table's entries, each frame to its own: where it
 //! begins, its compressed and plaintext lengths, and its checksum where the
-//! table carries one (`docs/design/decisions.md`, "D290").
+//! table carries one — a unit read from a seek table's (`docs/design/decisions.md`,
+//! "D290"), and a forward pass told its file's table ("D292").
 //!
-//! A skippable frame past the unit's entries is the seek table itself, which
-//! the file's last unit reads through; a zstd frame there is one the table
-//! does not list.
+//! A skippable frame past the entries is the seek table itself, which the
+//! file's last unit and a pass read through; a zstd frame there is one the
+//! table does not list. **A pass is not resting on the table**, so where it
+//! finds an entry's place or lengths contradicted it sets the table aside
+//! rather than failing ([`Listed::sets_aside`]); a frame failing its listed
+//! checksum fails either.
 
 use std::hash::Hasher;
 
@@ -22,17 +26,32 @@ pub(super) struct Listed {
     at: u64,
     /// The XXH64 of the open frame's plaintext, where its entry lists one.
     hash: Option<XxHash64>,
+    /// Whether a frame held to its entry is open: a pass resumed inside a
+    /// frame begins with none, that frame's entry not among those held.
+    open: bool,
+    /// Whether a contradiction sets the table aside, as a pass's does,
+    /// rather than failing the decode.
+    sets_aside: bool,
 }
 
 impl Listed {
-    /// The entries `window` holds, the first frame's at compressed `offset`.
-    pub(super) fn new(window: &[u8], checksums: bool, offset: u64) -> Listed {
+    /// The entries `window` holds, the first frame's at compressed `offset`,
+    /// a contradiction failing the decode where not `sets_aside`.
+    pub(super) fn new(window: &[u8], checksums: bool, offset: u64, sets_aside: bool) -> Listed {
         Listed {
             entries: entries::parse(window, checksums).collect(),
             next: 0,
             at: offset,
             hash: None,
+            open: false,
+            sets_aside,
         }
+    }
+
+    /// Whether a contradiction of an entry's place or lengths
+    /// ([`Error::IndexMismatch`]) sets the table aside rather than failing.
+    pub(super) fn sets_aside(&self) -> bool {
+        self.sets_aside
     }
 
     /// Whether every listed frame has been read.
@@ -67,6 +86,7 @@ impl Listed {
         }
         let entry = self.entry(at, plaintext)?;
         self.hash = entry.checksum.map(|_| XxHash64::with_seed(0));
+        self.open = true;
         Ok(())
     }
 
@@ -78,8 +98,12 @@ impl Listed {
     }
 
     /// The open frame ended at compressed `end`, `decoded` bytes of
-    /// plaintext long, the decode at `plaintext`.
+    /// plaintext long, the decode at `plaintext`; nothing, for a frame a pass
+    /// was resumed inside, which no entry was held to.
     pub(super) fn frame_ends(&mut self, end: u64, decoded: u64, plaintext: u64) -> Result<()> {
+        if !std::mem::take(&mut self.open) {
+            return Ok(());
+        }
         let entry = self.entries[self.next];
         if end - self.at != entry.compressed || decoded != entry.plaintext {
             return Err(mismatch(plaintext, "a frame of other lengths than its seek table lists"));

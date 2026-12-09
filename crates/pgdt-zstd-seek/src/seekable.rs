@@ -26,6 +26,13 @@
 //! table holds them, read back from [`SeekTable::window`], and a decode holds
 //! each frame to its entry: a table a decode contradicts is refused, never
 //! re-walked.
+//!
+//! **A pass may be held to a table too** ([`Forward::check_against`]), where
+//! its file is read by a pass rather than indexed from the table: each frame
+//! checked against its entry's checksum as it ends, a table whose places or
+//! lengths the pass contradicts set aside rather than refused.
+//!
+//! [`Forward::check_against`]: crate::Forward::check_against
 
 use std::num::NonZeroU64;
 use std::ops::Range;
@@ -252,6 +259,15 @@ impl SeekTable {
         let first = self.starts.binary_search_by_key(&checkpoint.offset, |s| s.0).ok()?;
         let step = entry_len(checksums);
         self.entries.get(first * step..(first + entries as usize) * step)
+    }
+
+    /// The entries of the frames beginning at or after compressed `offset`,
+    /// as the table holds them, where the first of them begins, and whether
+    /// each carries a checksum: what a pass from `offset` is held to.
+    pub(crate) fn entries_from(&self, offset: u64) -> (u64, &[u8], bool) {
+        let first = self.starts[..self.entry_count()].partition_point(|s| s.0 < offset);
+        let checksums = self.footer.checksums;
+        (self.starts[first].0, &self.entries[first * entry_len(checksums)..], checksums)
     }
 
     /// What entry `entry`'s head, `range`'s bytes, says its frame is: a

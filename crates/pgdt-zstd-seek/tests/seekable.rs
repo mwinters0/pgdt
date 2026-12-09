@@ -11,7 +11,7 @@ mod support;
 use std::hash::Hasher;
 use std::num::NonZeroU64;
 
-use pgdt_zstd_seek::{Error, FOOTER_LEN, Footer, Index, SeekTable, Start};
+use pgdt_zstd_seek::{Error, FOOTER_LEN, Footer, Forward, Index, Progress, SeekTable, Start};
 use support::{pass, reference, skippable, streamed, text};
 
 /// What a seekable file is made of: a frame, its plaintext's length and
@@ -266,6 +266,159 @@ fn a_frame_contradicting_its_entry_is_refused_by_its_decode() {
             ..
         })
     ));
+}
+
+/// `forward` held to `table` and driven over `file` to its end: the plaintext
+/// it decoded, and why it set the table aside where it did — or its refusal,
+/// with the plaintext decoded before it.
+fn held(
+    file: &[u8],
+    table: &SeekTable,
+    mut forward: Forward,
+) -> (Vec<u8>, Result<Option<Error>, Error>) {
+    forward.check_against(table);
+    let (mut plaintext, mut out) = (Vec::new(), vec![0u8; 1 << 16]);
+    loop {
+        let at = forward.compressed_position() as usize;
+        let fed = &file[at..file.len().min(at + 5_003)];
+        let step = match forward.read(fed, &mut out) {
+            Ok(step) => step,
+            Err(e) => return (plaintext, Err(e)),
+        };
+        plaintext.extend_from_slice(&out[..step.progress.produced]);
+        if step.progress == Progress::default() && step.checkpoint.is_none() {
+            break;
+        }
+    }
+    let set_aside = forward.set_aside().cloned();
+    (plaintext, forward.finish().map(|_| set_aside))
+}
+
+/// The pieces' compressed offset of piece `i`.
+fn offset_of(pieces: &[Piece], i: usize) -> u64 {
+    pieces[..i].iter().map(|p| p.bytes().len() as u64).sum()
+}
+
+/// **A pass held to its file's table checks each frame against its entry's
+/// checksum as it ends**: one that holds reads through, the table kept and
+/// the index the one an unheld pass builds; a frame failing its checksum is
+/// refused at its end, every frame before it handed out. A table carrying no
+/// checksum holds the pass to its lengths alone.
+#[test]
+fn a_pass_held_to_its_table_refuses_a_frame_failing_its_checksum() {
+    let plaintext = text(400_000, 11);
+    let frames = pieces(&zeekstd_file(&plaintext, 50_000, false), &plaintext);
+    for checksums in [false, true] {
+        let file = assemble(&frames, checksums);
+        let (table, _) = read(&file, 1).unwrap();
+        let (decoded, ended) = held(&file, &table, Forward::new(NonZeroU64::new(70_000).unwrap()));
+        assert_eq!(ended, Ok(None), "{checksums}");
+        assert!(decoded == plaintext, "{checksums}");
+    }
+
+    let mut flipped = frames.clone();
+    let Piece::Frame(_, _, sum) = &mut flipped[5] else { unreachable!() };
+    *sum ^= 1;
+    let file = assemble(&flipped, true);
+    let (table, _) = read(&file, 1).unwrap();
+    let (decoded, ended) = held(&file, &table, Forward::new(NonZeroU64::new(70_000).unwrap()));
+    assert!(
+        matches!(ended, Err(Error::FrameCheck { offset, .. }) if offset == offset_of(&flipped, 5))
+    );
+    assert!(decoded.len() >= 250_000 && decoded[..] == plaintext[..decoded.len()]);
+    assert!(pass(&file, 70_000, 1 << 16, 1 << 16).is_ok(), "an unheld pass checks nothing");
+}
+
+/// **A table whose places or lengths a pass contradicts is set aside**, the
+/// pass reading on unchecked to the plaintext: a frame's lengths swapped with
+/// its neighbour's, the table still ending where its frames do, and a later
+/// frame's checksum, which the table set aside no longer applies; a skippable
+/// frame of another length than listed; and a frame the table does not list.
+#[test]
+fn a_pass_sets_aside_a_table_it_contradicts_and_reads_on() {
+    let plaintext = text(400_000, 12);
+    let frames = pieces(&zeekstd_file(&plaintext, 50_000, false), &plaintext);
+    let mismatch = |reason| Ok(Some(Error::IndexMismatch { plaintext: 0, reason }));
+    let at_zero = |ended: Result<Option<Error>, Error>| match ended {
+        Ok(Some(Error::IndexMismatch { reason, .. })) => mismatch(reason),
+        other => other,
+    };
+
+    let mut lengths = frames.clone();
+    if let Piece::Frame(_, len, _) = &mut lengths[2] {
+        *len += 1;
+    }
+    if let Piece::Frame(_, len, _) = &mut lengths[3] {
+        *len -= 1;
+    }
+    let Piece::Frame(_, _, sum) = &mut lengths[6] else { unreachable!() };
+    *sum ^= 1;
+    let file = assemble(&lengths, true);
+    let (table, _) = read(&file, 1).unwrap();
+    let (decoded, ended) = held(&file, &table, Forward::new(NonZeroU64::new(70_000).unwrap()));
+    assert_eq!(at_zero(ended), mismatch("a frame of other lengths than its seek table lists"));
+    assert!(decoded == plaintext);
+
+    let mut skipped = frames.clone();
+    skipped.insert(4, Piece::Skippable(skippable(2, 40)));
+    let file = assemble(&skipped, true);
+    let (table, _) = read(&file, 1).unwrap();
+    let mut short = skipped.clone();
+    short[4] = Piece::Skippable(skippable(2, 30));
+    let shorter = assemble(&short, true);
+    let (decoded, ended) = held(&shorter, &table, Forward::new(NonZeroU64::new(70_000).unwrap()));
+    assert_eq!(at_zero(ended), mismatch("a skippable frame its seek table lists otherwise"));
+    assert!(decoded == plaintext);
+
+    let (table, _) = read(&assemble(&frames[..7], true), 1).unwrap();
+    let file = assemble(&frames, true);
+    let (decoded, ended) = held(&file, &table, Forward::new(NonZeroU64::new(70_000).unwrap()));
+    assert!(matches!(at_zero(ended), Ok(Some(Error::IndexMismatch { .. }))));
+    assert!(decoded == plaintext);
+}
+
+/// **A resumed pass held to its table checks every frame after the one it
+/// resumed inside**, that frame's plaintext before the checkpoint being an
+/// earlier pass's: a checksum flipped there passes, one flipped on a later
+/// frame is refused; a pass resumed at a frame's start checks that frame.
+#[test]
+fn a_resumed_pass_held_to_its_table_checks_the_frames_after_its_checkpoint() {
+    let plaintext = text(400_000, 13);
+    let frames = pieces(&zeekstd_file(&plaintext, 50_000, false), &plaintext);
+    let frame_of = |plain: u64| (plain / 50_000) as usize;
+    let flip = |frame: usize| {
+        let mut flipped = frames.clone();
+        let Piece::Frame(_, _, sum) = &mut flipped[frame] else { unreachable!() };
+        *sum ^= 1;
+        (assemble(&flipped, true), offset_of(&flipped, frame))
+    };
+    // Resumed at the second checkpoint of a pass at `spacing`, over `file`:
+    // that checkpoint, and how the pass ended.
+    let resumed = |spacing: u64, file: &[u8]| {
+        let whole = pass(&assemble(&frames, true), spacing, 1 << 16, 1 << 16).unwrap();
+        let checkpoint = whole.index.checkpoints()[1];
+        let (table, _) = read(file, 1).unwrap();
+        let forward = Forward::resume(&whole.snapshots[1], &whole.windows[1]).unwrap();
+        let (decoded, ended) = held(file, &table, forward);
+        if ended.is_ok() {
+            assert!(decoded[..] == plaintext[checkpoint.plaintext as usize..]);
+        }
+        (checkpoint, ended)
+    };
+
+    let (inside, _) = resumed(70_000, &assemble(&frames, true));
+    assert!(matches!(inside.start, Start::Block { .. }), "{inside:?}");
+    let (_, ended) = resumed(70_000, &flip(frame_of(inside.plaintext)).0);
+    assert_eq!(ended, Ok(None));
+    let (file, at) = flip(frame_of(inside.plaintext) + 1);
+    let (_, ended) = resumed(70_000, &file);
+    assert!(matches!(ended, Err(Error::FrameCheck { offset, .. }) if offset == at));
+
+    let (between, _) = resumed(100_000, &assemble(&frames, true));
+    assert_eq!((between.start, between.plaintext), (Start::Frame, 100_000));
+    let (file, at) = flip(frame_of(between.plaintext));
+    let (_, ended) = resumed(100_000, &file);
+    assert!(matches!(ended, Err(Error::FrameCheck { offset, .. }) if offset == at));
 }
 
 /// A file ending in anything but the seekable magic is no seekable file,

@@ -48,6 +48,8 @@ pub(crate) use self::lz4::Lz4FirstPass;
 use self::spacing::CHECKPOINT_SPACING;
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::xz::walk_seek_table;
+#[cfg(feature = "http")]
+pub(crate) use self::zstd::fetch_table as fetch_zstd_table;
 pub(crate) use self::zstd::{FrameHead, ZstdFirstPass};
 
 /// The live piecewise decode: one [`UnitRead`] and the unit it sits in, kept

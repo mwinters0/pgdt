@@ -16,7 +16,8 @@
 //! inside it by a [`Resume`], which reads no checksum. Each block decodes to
 //! the plaintext its walk read, or the decode is refused as disagreeing with
 //! it. The CRC-32 of the plaintext since the last [`Engine::cut`] is kept
-//! beside, and a unit read from a seek table holds each frame to its entry.
+//! beside, and a unit read from a seek table, or a pass told its file's
+//! table, holds each frame to its entry.
 
 mod decoder;
 mod listed;
@@ -114,8 +115,11 @@ pub(crate) struct Engine {
     /// frames.
     context: Option<zstd_safe::DCtx<'static>>,
     crc: Crc,
-    /// The entries a unit read from a seek table holds its frames to.
+    /// The entries a unit read from a seek table, or a pass told its file's
+    /// table, holds its frames to.
     listed: Option<Listed>,
+    /// Why a pass set its table aside, where it did.
+    set_aside: Option<Error>,
 }
 
 impl Engine {
@@ -163,13 +167,43 @@ impl Engine {
             context: None,
             crc: Crc::new(),
             listed: None,
+            set_aside: None,
         }
     }
 
     /// Hold each frame from here on to the seek table's entries `window`
     /// holds, as a unit read from a seek table is.
     pub(crate) fn list(&mut self, window: &[u8], checksums: bool) {
-        self.listed = Some(Listed::new(window, checksums, self.offset));
+        self.listed = Some(Listed::new(window, checksums, self.offset, false));
+    }
+
+    /// Hold each frame from here on to the seek table's `entries`, the first
+    /// beginning at compressed `at`, as a pass told its file's table does: a
+    /// contradiction of an entry's place or lengths sets them aside
+    /// ([`Engine::set_aside`]), a frame failing its listed checksum fails.
+    pub(crate) fn hold_to(&mut self, at: u64, entries: &[u8], checksums: bool) {
+        self.listed = Some(Listed::new(entries, checksums, at, true));
+        self.set_aside = None;
+    }
+
+    /// Why the entries a pass was held to were set aside, where they were.
+    pub(crate) fn set_aside(&self) -> Option<&Error> {
+        self.set_aside.as_ref()
+    }
+
+    /// Hold the decode to its entries by `check`, where it is held to any:
+    /// a pass's contradiction setting them aside, every other failure the
+    /// decode's.
+    fn hold(&mut self, check: impl FnOnce(&mut Listed) -> Result<()>) -> Result<()> {
+        let Some(listed) = &mut self.listed else { return Ok(()) };
+        match check(listed) {
+            Err(cause @ Error::IndexMismatch { .. }) if listed.sets_aside() => {
+                self.listed = None;
+                self.set_aside = Some(cause);
+                Ok(())
+            }
+            checked => checked,
+        }
     }
 
     /// Whether every frame the decode was held to has been read.
@@ -307,9 +341,8 @@ impl Engine {
                     return Ok(stepped);
                 }
                 let left = u32::from_le_bytes(self.gathered[4..8].try_into().expect("four"));
-                if let Some(listed) = &mut self.listed {
-                    listed.skippable(at, 8 + u64::from(left), self.plaintext)?;
-                }
+                let plaintext = self.plaintext;
+                self.hold(|listed| listed.skippable(at, 8 + u64::from(left), plaintext))?;
                 self.gathered.clear();
                 self.state = if left == 0 {
                     State::Between { since }
@@ -332,9 +365,8 @@ impl Engine {
             let (window, ceiling) = (descriptor.window, self.window_ceiling);
             return Err(Error::WindowCeiling { offset: at, window, ceiling });
         }
-        if let Some(listed) = &mut self.listed {
-            listed.frame(at, self.plaintext)?;
-        }
+        let plaintext = self.plaintext;
+        self.hold(|listed| listed.frame(at, plaintext))?;
         let context = self.context.take().unwrap_or_else(decoder::context);
         let decoder = Decoder::whole(context, &self.gathered, at)?;
         self.gathered.clear();
@@ -467,9 +499,8 @@ impl Engine {
         {
             return Err(Error::ContentSize { offset: self.offset, stated, decoded });
         }
-        if let Some(listed) = &mut self.listed {
-            listed.frame_ends(self.offset, decoded, self.plaintext)?;
-        }
+        let (end, plaintext) = (self.offset, self.plaintext);
+        self.hold(|listed| listed.frame_ends(end, decoded, plaintext))?;
         if let Some(context) = frame.decoder.finish(checksum, self.offset)? {
             self.context = Some(context);
         }

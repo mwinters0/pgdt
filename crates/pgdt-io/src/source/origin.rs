@@ -461,6 +461,7 @@ pub(crate) async fn open_local(
                 probe.stored_size(),
                 index,
                 probe.frame_head(),
+                None,
                 spill,
             ))
         }
@@ -510,6 +511,7 @@ pub(crate) async fn open_local(
                 Feed::file(path)?,
                 probe.stored_size(),
                 probe.frame_head(),
+                None,
                 spill,
             )?)))
         }

@@ -9,7 +9,10 @@
 //! the larger — a function of the file alone, so a pass resumed from a saved
 //! index, which persists its spacing, builds the one an uninterrupted pass
 //! builds. Concatenated frames, skippable frames between them, are read by
-//! the one pass, a frame's start a checkpoint with no window.
+//! the one pass, a frame's start a checkpoint with no window. A fetched
+//! seekable-format file's pass is held to its seek table where the table
+//! lists checksums, each frame checked against its own as it ends
+//! (`docs/design/decisions.md`, "D292").
 //!
 //! **The frontier is serial**: one `pgdt_zstd_seek::Forward` stepped under the
 //! pass's lock, nothing run ahead of it, so its started line says it reads
@@ -20,6 +23,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
+use pgdt_zstd_seek::SeekTable;
 
 use super::super::CHECKPOINT_SPACING;
 #[cfg(any(feature = "http", test))]
@@ -55,7 +59,8 @@ const PIECE: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();
 /// to the plaintext its walk read; each unit's CRC-32 is recorded from the
 /// plaintext this pass decodes. A frame
 /// carrying no check — every one `pg_dump` writes — has its first pass
-/// trusted. **A read behind the frontier inside a closed unit is compared
+/// trusted, but where it is held to a seek table listing its checksum.
+/// **A read behind the frontier inside a closed unit is compared
 /// against that unit's recorded CRC-32** as the decode leaves the unit, or as
 /// the run's reads complete; one inside the open unit decodes the frontier's
 /// own bytes and is the frontier's to check (`pass.rs`).
@@ -64,8 +69,9 @@ pub(crate) type ZstdFirstPass = FirstPass<Pass>;
 impl FirstPass<Pass> {
     /// A pass from the file's first byte, whose first frame's header `head`
     /// holds, placing checkpoints at [`CHECKPOINT_SPACING`] or twelve of that
-    /// frame's windows, the larger, and spilling their windows into `spill`,
-    /// its status lines naming the file `named`.
+    /// frame's windows, the larger, held to `table` where one is given, and
+    /// spilling their windows into `spill`, its status lines naming the file
+    /// `named`.
     ///
     /// # Errors
     ///
@@ -76,38 +82,42 @@ impl FirstPass<Pass> {
         feed: Feed,
         stored_size: u64,
         head: FrameHead<'_>,
+        table: Option<&SeekTable>,
         spill: &Path,
     ) -> Result<ZstdFirstPass> {
         let first = head.descriptor()?;
         let spacing = pgdt_zstd_seek::spacing(CHECKPOINT_SPACING, first.window);
-        Ok(Self::spaced(named, feed, stored_size, spacing, first.window, spill))
+        Ok(Self::spaced(named, feed, stored_size, spacing, first.window, table, spill))
     }
 
     /// A pass named `named` from the file's first byte, placing checkpoints
-    /// at `spacing`, charged frames declaring `window`, and spilling their
-    /// windows into `spill`, its first read saying it has started.
+    /// at `spacing`, charged frames declaring `window`, held to `table` where
+    /// one is given, and spilling their windows into `spill`, its first read
+    /// saying it has started.
     pub(crate) fn spaced(
         named: String,
         feed: Feed,
         stored_size: u64,
         spacing: NonZeroU64,
         window: u64,
+        table: Option<&SeekTable>,
         spill: &Path,
     ) -> ZstdFirstPass {
-        let frontier = Feeding::new(pgdt_zstd_seek::Forward::new(spacing));
+        let frontier = Feeding::new(held(pgdt_zstd_seek::Forward::new(spacing), table));
         // The file's start, a pass's first checkpoint, is placed with no
         // window and never read through a provider, so the spill holds those
         // after it.
         let windows = PassWindows::after(None, 1, spill, &SPILLING);
-        let pass = Pass::new(frontier, 1, Arc::new(windows), window);
+        let pass = Pass::new(&named, frontier, 1, Arc::new(windows), window);
         FirstPass::over(named, feed, stored_size, pass, sizing(window), Started::Fresh)
     }
 
     /// A pass named `named` resumed at the last checkpoint of `index`, an
     /// incomplete index a previous pass over the *same* file saved, whose
-    /// first frame's header `head` holds, its windows read through the
-    /// provider riding on it and those it places spilled into `spill`, its
-    /// first read saying it has started and from which checkpoint.
+    /// first frame's header `head` holds, held to `table` where one is given
+    /// from the first frame it begins, its windows read through the provider
+    /// riding on it and those it places spilled into `spill`, its first read
+    /// saying it has started and from which checkpoint.
     ///
     /// **Checked against the file, reading no bytes of it**: an index whose
     /// last checkpoint lies at or past the file's end, or that
@@ -120,6 +130,7 @@ impl FirstPass<Pass> {
         stored_size: u64,
         index: ZstdIndex,
         head: FrameHead<'_>,
+        table: Option<&SeekTable>,
         spill: &Path,
     ) -> Result<ZstdFirstPass> {
         let first = head.descriptor()?;
@@ -142,13 +153,25 @@ impl FirstPass<Pass> {
             provider.read_window(checkpoints.len() - 1, &mut window)?;
         }
         let forward = pgdt_zstd_seek::Forward::resume(&index, &window).map_err(zstd_error)?;
+        let forward = held(forward, table);
         let base = checkpoints.len();
         let pass_windows = PassWindows::after(windows, base, spill, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let window = index.largest_window().map_or(first.window, |w| w.max(first.window));
-        let pass = Pass::new(Feeding::new(forward), base, Arc::new(pass_windows), window);
+        let pass = Pass::new(&named, Feeding::new(forward), base, Arc::new(pass_windows), window);
         Ok(FirstPass::over(named, feed, stored_size, pass, sizing(window), started))
     }
+}
+
+/// `forward` held to `table`, where one is given.
+fn held(
+    mut forward: pgdt_zstd_seek::Forward,
+    table: Option<&SeekTable>,
+) -> pgdt_zstd_seek::Forward {
+    if let Some(table) = table {
+        forward.check_against(table);
+    }
+    forward
 }
 
 /// What the pass holds inside frames declaring `window`, running nothing

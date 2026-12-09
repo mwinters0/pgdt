@@ -232,3 +232,37 @@ async fn a_frame_is_held_to_its_table_s_checksum() {
         "{refused}"
     );
 }
+
+/// What [`fetch_table`] makes of `bytes`, fetched through a source.
+async fn fetched(bytes: &[u8]) -> Option<pgdt_zstd_seek::SeekTable> {
+    let file = written(bytes);
+    let source = crate::LocalFileSource::open(file.path()).unwrap();
+    fetch_table("fetched", &source, bytes.len() as u64).await.unwrap()
+}
+
+/// **A fetched file's table is read for its first pass where it lists
+/// checksums**, there being nothing else to hold the pass to: one listing
+/// them is read, every frame its entry; one listing none, a file in no
+/// seekable format and one too short for a footer are not; and a table that
+/// does not hold — a reserved footer bit, its frame's length misstated — is
+/// set aside.
+#[tokio::test]
+async fn a_fetched_file_s_table_is_read_where_it_lists_checksums() {
+    let payload = zstd_test_payload();
+    let frames = payload.len().div_ceil(FRAME);
+    let listed = zstd_seekable(&payload, FRAME, true);
+    let table = fetched(&listed).await.expect("a table listing checksums");
+    assert_eq!(table.entry_count(), frames);
+
+    assert!(fetched(&zstd_seekable(&payload, FRAME, false)).await.is_none(), "no checksum");
+    assert!(fetched(&zstd_frame(&payload)).await.is_none(), "not seekable");
+    assert!(fetched(&zstd_frame(&payload)[..4]).await.is_none(), "shorter than a footer");
+    let table_len = 8 + frames * 12 + pgdt_zstd_seek::FOOTER_LEN;
+    for (at, what) in
+        [(listed.len() - 5, "a reserved bit"), (listed.len() - table_len + 4, "length")]
+    {
+        let mut damaged = listed.clone();
+        damaged[at] ^= 0x04;
+        assert!(fetched(&damaged).await.is_none(), "{what}");
+    }
+}

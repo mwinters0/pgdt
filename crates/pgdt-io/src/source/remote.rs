@@ -21,7 +21,7 @@ use pgdt_core::{Error, Result};
 
 use super::compressed::{
     CompressionIndex, Feed, FetchedCompressedSource, Format, GzipFirstPass, Lz4FirstPass,
-    Skippable, ZstdFirstPass, walk_seek_table,
+    Skippable, ZstdFirstPass, fetch_zstd_table, walk_seek_table,
 };
 use super::origin::{
     KnownCompression, Location, ORIGIN_LEADING_BYTES, Origin, OriginProbe, Recognized, Verdict,
@@ -504,13 +504,19 @@ pub(crate) async fn open_remote(
                 spill,
             ))
         }
+        // A zstd pass is held to the object's seek table where one lists
+        // checksums, read before the pass (`docs/design/decisions.md`, "D292").
         Verdict::Known(CompressionIndex::Zstd(index)) if !index.is_complete() => {
+            let source = fetched();
+            let table =
+                fetch_zstd_table(&origin.to_string(), &*source, probe.stored_size()).await?;
             over_known_index(ZstdFirstPass::resumed(
                 origin.to_string(),
-                Feed::Fetched(fetched()),
+                Feed::Fetched(source),
                 probe.stored_size(),
                 index,
                 probe.frame_head(),
+                table.as_ref(),
                 spill,
             ))
         }
@@ -558,14 +564,23 @@ pub(crate) async fn open_remote(
             spill,
         )))),
         // And a zstd file's, spaced and charged by the first frame's header
-        // the probe read.
-        Verdict::Unknown(Format::Zstd) => Ok(Recognized::Source(Arc::new(ZstdFirstPass::fresh(
-            origin.to_string(),
-            Feed::Fetched(fetched()),
-            probe.stored_size(),
-            probe.frame_head(),
-            spill,
-        )?))),
+        // the probe read, and held to its seek table where one lists
+        // checksums: the footer read, and the table where it does, before
+        // the pass, so each frame is checked as the pass ends it
+        // (`docs/design/decisions.md`, "D292").
+        Verdict::Unknown(Format::Zstd) => {
+            let source = fetched();
+            let table =
+                fetch_zstd_table(&origin.to_string(), &*source, probe.stored_size()).await?;
+            Ok(Recognized::Source(Arc::new(ZstdFirstPass::fresh(
+                origin.to_string(),
+                Feed::Fetched(source),
+                probe.stored_size(),
+                probe.frame_head(),
+                table.as_ref(),
+                spill,
+            )?)))
+        }
         Verdict::Mismatch => Ok(Recognized::Mismatch),
         Verdict::Plain => Ok(Recognized::Source(fetched())),
     }

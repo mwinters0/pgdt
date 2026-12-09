@@ -40,7 +40,8 @@ the compressed file pulled or fetched, the remote object
   on the caller's threads; lz4's and zstd's each with its serial first pass's
   decodes, zstd's spaced and charged by the first frame's header, and zstd's
   with the seek table read that indexes a local seekable-format file at open,
-  the table riding beside it as its windows' provider; and
+  the table riding beside it as its windows' provider, and the table a
+  fetched one's first pass is held to; and
   beside the adapters the provider a checkpoint's window is read through,
   whatever the codec, and the first pass's codec-neutral shell, the source a
   file no cache has indexed is read through until it hands over to the arms,
@@ -91,9 +92,9 @@ the compressed file pulled or fetched, the remote object
   the history a pass keeps, the decode under every read and what feeds it
   libzstd, the checkpoint index, the first pass placing it, the seekable
   format's seek table read as an index and its entries each frame is held
-  to, a unit decoded from its checkpoint, the resume itself and what a decode
+  to by a unit decode or a pass, a unit decoded from its checkpoint, the resume itself and what a decode
   holds — a leaf beneath io naming no `pg_dump`, as the other two are,
-  licensed apart (D127, D283, D286, D287, D290).
+  licensed apart (D127, D283, D286, D287, D290, D292).
 - **pgdt-lz4-seek** — `frame.rs`, `engine.rs`, `index.rs`, `forward.rs`,
   `unit.rs`, `error.rs`: an lz4 file's positioned read — the framing and
   what a header states, the decode under every read stopping where one could

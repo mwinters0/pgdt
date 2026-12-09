@@ -295,6 +295,17 @@ whose table does not hold, which its frames read correctly without, two seekable
 Reopens: a fetched source recommending more than one reader (D2). Code: `pgdt_io`'s `zstd/seekable.rs`. Evidence:
 `a_table_that_does_not_hold_is_left_to_a_first_pass`, `a_seekable_zstd_file_s_table_is_saved_as_its_windows`.
 
+### D292 A fetched seekable zstd file's pass is held to its table, read at open where it lists checksums
+A fetched zstd file's open reads its last bytes for RT35's footer and, where the table lists checksums, the table,
+before the pass, which holds each frame to its entry: a frame failing its checksum a fault as the pass ends it, a place
+or length contradicted setting the table aside, warned, the pass reading on unchecked (D291's sort). A local pass, run
+only where its table does not hold, takes none. Why: a frame checked as it ends, not after every row; nothing the pass
+builds rests on the table. One more ranged read for every fetched zstd file. Rejected: meeting the table at the end,
+every frame's XXH64 kept until then; a table listing no checksum read for lengths alone; every head read, a round trip
+each. Reopens: a fetched source recommending more than one reader, D291's open then serving it. Code:
+`pgdt_zstd_seek::Forward::check_against`, `pgdt_io`'s `zstd/seekable.rs` (`fetch_table`). Evidence:
+`a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table_lists`.
+
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source
 contradicts) is almost always a wrong path or a changed file, so every open refuses it (`CacheMode::refusal`), before

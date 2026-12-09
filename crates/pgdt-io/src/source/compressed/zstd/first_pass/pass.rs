@@ -69,6 +69,10 @@ pub(crate) struct Pass {
     /// The run's floor, where the run that reads has a limit: what a frame
     /// wider than `charged` is checked against.
     bound: Option<RunFloor>,
+    /// What the pass's warnings name the file.
+    named: String,
+    /// Whether the pass has said the frontier set its seek table aside.
+    said_set_aside: bool,
 }
 
 /// A decode behind the frontier.
@@ -90,9 +94,11 @@ enum Leaving {
 }
 
 impl Pass {
-    /// The pass with `frontier` its decode, `placed` checkpoints held, its
-    /// windows kept by `windows`, and charged frames declaring `charged`.
+    /// The pass over the file `named` with `frontier` its decode, `placed`
+    /// checkpoints held, its windows kept by `windows`, and charged frames
+    /// declaring `charged`.
     pub(super) fn new(
+        named: &str,
         frontier: Feeding<pgdt_zstd_seek::Forward>,
         placed: usize,
         windows: Arc<PassWindows>,
@@ -109,6 +115,8 @@ impl Pass {
             windows,
             charged,
             bound: None,
+            named: named.to_string(),
+            said_set_aside: false,
         }
     }
 
@@ -197,13 +205,25 @@ impl Pass {
         filled: &mut usize,
         stored_size: u64,
     ) -> Result<Served> {
-        let Pass { frontier, scratch, placed, ended, stopped, windows, .. } = self;
+        let Pass {
+            frontier, scratch, placed, ended, stopped, windows, named, said_set_aside, ..
+        } = self;
         let decode = frontier.as_mut().expect("a frontier read has its decode");
         let served = decode.fill(offset, out, filled, stored_size, scratch, |forward| {
             windows.place(*placed, forward.window())?;
             *placed += 1;
             Ok(())
         });
+        if !*said_set_aside && let Some(cause) = decode.decode.set_aside() {
+            *said_set_aside = true;
+            tracing::warn!(
+                source = %named,
+                codec = %ZSTD,
+                %cause,
+                "zstd seek table set aside: the first pass contradicts it, so its checksums are \
+                 not applied and the pass reads on unchecked",
+            );
+        }
         match served {
             Ok(Filled::Ended) => {
                 let decode = frontier.take().expect("the frontier was decoding");

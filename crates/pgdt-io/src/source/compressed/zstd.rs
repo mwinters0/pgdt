@@ -21,6 +21,8 @@ mod seekable;
 pub use self::checkpoints::ZstdIndex;
 pub(crate) use self::checkpoints::{FrameHead, ZSTD_HEADER_MAX, is_zstd};
 pub(crate) use self::first_pass::ZstdFirstPass;
+#[cfg(feature = "http")]
+pub(crate) use self::seekable::fetch_table;
 pub(crate) use self::seekable::{Table, read_table};
 
 /// The format's name, which the codec error and a message carry.

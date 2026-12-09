@@ -1428,11 +1428,13 @@ async fn a_remote_zstd_frame_reads_by_its_first_pass_and_then_by_its_index() {
     // index a cache would hold — at the default level and in long mode, and
     // behind a leading skippable frame, which the probe reads past, reading
     // the longest zstd header behind it, and the pass reads again from the
-    // object's start (`docs/design/decisions.md`, "D15").
+    // object's start (`docs/design/decisions.md`, "D15") — once the open has
+    // read the object's last bytes for a seek table's footer ("D292").
     let mut skippable = 0x184D_2A5Eu32.to_le_bytes().to_vec();
     skippable.extend(5u32.to_le_bytes());
     skippable.extend(b"hello");
-    // The probe's reads: its first, and one a skippable frame's head.
+    // The probe's reads: its first, and one a skippable frame's head; the
+    // footer's follows them.
     let cases = [
         ("framed", "compress-zstd", &[][..], 1),
         ("long", "compress-zstd-long", &[][..], 1),
@@ -1455,12 +1457,14 @@ async fn a_remote_zstd_frame_reads_by_its_first_pass_and_then_by_its_index() {
         }
         assert!(plaintext == expected, "{name}");
         let requests = oracle.requests();
-        let passed = &requests[probe_reads..];
         let range = |r: &common::oracle::Request| {
             let range = r.range().expect("every read after the probe is ranged");
             let (from, to) = range.trim_start_matches("bytes=").split_once('-').unwrap();
             (from.parse::<u64>().unwrap(), to.parse::<u64>().unwrap() + 1)
         };
+        let footer = (bytes.len() as u64 - 9, bytes.len() as u64);
+        assert_eq!(range(&requests[probe_reads]), footer, "{name}: the footer: {requests:?}");
+        let passed = &requests[probe_reads + 1..];
         let fetched: u64 = passed.iter().map(|r| range(r).1 - range(r).0).sum();
         assert_eq!(fetched, bytes.len() as u64, "{name}: the pass downloads it once: {requests:?}");
         assert_eq!(source.extent().await.unwrap(), Extent::Exact(expected.len() as u64));
@@ -1505,7 +1509,8 @@ fn parse_and_query_over_a_remote_zstd_answer_what_the_local_file_answers() {
 }
 
 // ---------------------------------------------------------------------------
-// A remote seekable zstd file, read by its first pass (D291)
+// A remote seekable zstd file, read by its first pass (D291), held to its
+// table where it lists checksums (D292)
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -1513,7 +1518,8 @@ fn a_remote_seekable_zstd_file_is_passed_and_answers_what_its_table_read_answers
     // A fetched source recommends one reader, so reading a seekable object's
     // table and every frame's head at open buys parallelism the run does not
     // take: its first pass reads the frames once, skipping the table as any
-    // skippable frame, and answers what the local file, indexed off its table,
+    // skippable frame — `zeekstd`'s lists no checksum to hold the pass to, so
+    // only its footer is read before — and answers what the local file, indexed off its table,
     // answers — one unit of the same frames either way at this size, though
     // the two indexes need not agree where a spacing falls inside a frame.
     let plaintext = common::zstd_plaintext(&zstd_dump_bytes("compress-zstd"));
@@ -1539,7 +1545,7 @@ fn a_remote_seekable_zstd_file_is_passed_and_answers_what_its_table_read_answers
     let started: Vec<_> = said.lines().filter(|line| line.contains("first pass started")).collect();
     assert_eq!(started.len(), 1, "{said}");
     assert!(started[0].contains("codec=zstd") && started[0].contains("reading serially"));
-    assert!(!said.contains("zstd seek table"), "a fetched file's table is not read: {said}");
+    assert!(!said.contains("zstd seek table"), "a table listing no checksum is not read: {said}");
     let out = run(&["parse", "--source", local_arg]);
     let said = stderr_of(&out);
     assert!(out.status.success() && said.contains("zstd seek table read complete"), "{said}");
@@ -1550,4 +1556,56 @@ fn a_remote_seekable_zstd_file_is_passed_and_answers_what_its_table_read_answers
     assert!(remote.contains(&shape), "{remote}");
     let local = run_ok(&["info", "--source", local_arg, "--detail"]);
     assert!(local.contains(&shape), "{local}");
+}
+
+#[test]
+fn a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table_lists() {
+    // A table listing checksums is read before the pass, which says so and
+    // checks each frame as it ends: the run answers what the local file
+    // answers; a frame failing its listed checksum fails the parse, naming
+    // it; and a table whose lengths the pass contradicts is set aside,
+    // warned, the parse reading every frame unchecked.
+    let plaintext = common::zstd_plaintext(&zstd_dump_bytes("compress-zstd"));
+    let bytes =
+        common::zstd_seekable_listing(&common::zstd_seekable(&plaintext, 1024, None), &plaintext);
+    let frames = common::zstd_seekable_frames(&bytes) as usize;
+    let entry = |k: usize, field: usize| bytes.len() - 9 - (frames - k) * 12 + field;
+    let parse = |bytes: Vec<u8>| {
+        let oracle = Oracle::serving(bytes).start();
+        let dir = tempfile::tempdir().unwrap();
+        run_in(&dir, &["parse", "--source", &oracle.url_for("dump.sql.zst")])
+    };
+
+    let oracle = Oracle::serving(bytes.clone()).start();
+    let url = oracle.url_for("dump.sql.zst");
+    let local_dir = tempfile::tempdir().unwrap();
+    let local = local_dir.path().join("dump.sql.zst");
+    std::fs::write(&local, &bytes).unwrap();
+    let query = |source: &str| {
+        run_ok(&["query", "--source", source, "--table", "public.widgets", "--cache", "none"])
+    };
+    assert_eq!(query(&url), query(local.to_str().unwrap()));
+    let out = parse(bytes.clone());
+    let said = stderr_of(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("its first pass holds each frame to its listed checksum"), "{said}");
+    assert!(!said.contains("set aside"), "{said}");
+
+    let mut flipped = bytes.clone();
+    flipped[entry(frames / 2, 8)] ^= 1;
+    let out = parse(flipped);
+    let said = stderr_of(&out);
+    assert!(!out.status.success() && said.contains("fails its seek table's checksum"), "{said}");
+
+    let mut moved = bytes.clone();
+    for (k, by) in [(1, 1i64), (2, -1)] {
+        let at = entry(k, 4);
+        let length = u32::from_le_bytes(moved[at..at + 4].try_into().unwrap());
+        moved[at..at + 4].copy_from_slice(&((i64::from(length) + by) as u32).to_le_bytes());
+    }
+    moved[entry(frames / 2, 8)] ^= 1;
+    let out = parse(moved);
+    let said = stderr_of(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("zstd seek table set aside: the first pass contradicts it"), "{said}");
 }

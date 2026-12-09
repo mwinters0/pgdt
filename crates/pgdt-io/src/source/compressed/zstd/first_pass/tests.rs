@@ -37,7 +37,7 @@ fn named(path: &Path) -> String {
 fn spaced(feed_name: &str, path: &Path) -> ZstdFirstPass {
     let stored = std::fs::metadata(path).unwrap().len();
     let feed = feed(feed_name, path);
-    ZstdFirstPass::spaced(named(path), feed, stored, SPACING, WINDOW, &std::env::temp_dir())
+    ZstdFirstPass::spaced(named(path), feed, stored, SPACING, WINDOW, None, &std::env::temp_dir())
 }
 
 /// `source` read forward from `from` to its end in `chunk`-byte reads, as a
@@ -168,6 +168,7 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
             stored,
             saved.clone(),
             head(&bytes),
+            None,
             &std::env::temp_dir(),
         )
         .unwrap();
@@ -195,6 +196,7 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
         short,
         saved.clone(),
         head(&bytes),
+        None,
         Path::new(""),
     )
     .err()
@@ -225,6 +227,7 @@ async fn a_first_pass_spills_its_windows_where_it_is_told() {
             stored,
             SPACING,
             WINDOW,
+            None,
             dir.path(),
         );
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
@@ -292,9 +295,15 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
         let file = written(&bytes);
         let stored = bytes.len() as u64;
         let feed = Feed::file(file.path()).unwrap();
-        let fresh =
-            ZstdFirstPass::fresh(named(file.path()), feed, stored, head(&bytes), Path::new(""))
-                .unwrap();
+        let fresh = ZstdFirstPass::fresh(
+            named(file.path()),
+            feed,
+            stored,
+            head(&bytes),
+            None,
+            Path::new(""),
+        )
+        .unwrap();
         let charged = fresh.partitions(0..payload.len() as u64).partition_bytes();
         assert_eq!(charged, sizing(window).reader_bytes, "{name}");
         assert!(charged > 3 * window, "{name}: three windows a decode");
@@ -317,6 +326,7 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
         stored,
         saved,
         head(&small),
+        None,
         Path::new(""),
     )
     .unwrap();
@@ -347,9 +357,15 @@ fn a_long_windows_pass_is_refused_under_an_allowance_below_its_decode() {
         let file = written(&bytes);
         let feed = Feed::file(file.path()).unwrap();
         let stored = bytes.len() as u64;
-        let pass =
-            ZstdFirstPass::fresh(named(file.path()), feed, stored, head(&bytes), Path::new(""))
-                .unwrap();
+        let pass = ZstdFirstPass::fresh(
+            named(file.path()),
+            feed,
+            stored,
+            head(&bytes),
+            None,
+            Path::new(""),
+        )
+        .unwrap();
         let request = ArrangementRequest::of(&pass, None);
         let memory = request.worker_memory.expect("a pass states its charge");
         assert_eq!(memory.decoder(), sizing(window).decoder_bytes, "{name}: the frontier's decode");
@@ -399,8 +415,15 @@ async fn a_later_wider_frame_past_the_runs_floor_is_refused_at_its_header() {
     for name in FEEDS {
         let pass = || {
             let feed = feed(name, file.path());
-            ZstdFirstPass::fresh(named(file.path()), feed, stored, head(&bytes), Path::new(""))
-                .unwrap()
+            ZstdFirstPass::fresh(
+                named(file.path()),
+                feed,
+                stored,
+                head(&bytes),
+                None,
+                Path::new(""),
+            )
+            .unwrap()
         };
         let request = ArrangementRequest::of(&pass(), None);
         assert_eq!(request.worker_memory.map(|memory| memory.decoder()), Some(charged), "{name}");
@@ -449,4 +472,116 @@ async fn a_later_wider_frame_past_the_runs_floor_is_refused_at_its_header() {
             assert!(read[..] == payload[..], "{name}: {:?}", ledger.floor());
         }
     }
+}
+
+/// `bytes`, a seekable file listing each frame's checksum, with entry
+/// `entry`'s checksum flipped where `checksum` names one, and entries `swap`
+/// and the next listing one plaintext byte moved from the second to the first
+/// where `swap` names them — the table still ending where its frames do.
+fn listing(bytes: &[u8], frames: usize, checksum: Option<usize>, swap: Option<usize>) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    let entries = bytes.len() - pgdt_zstd_seek::FOOTER_LEN - frames * 12;
+    let field = |entry: usize, at: usize| entries + entry * 12 + at;
+    let mut add = |at: usize, by: i64| {
+        let value = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        bytes[at..at + 4].copy_from_slice(&((i64::from(value) + by) as u32).to_le_bytes());
+    };
+    if let Some(entry) = checksum {
+        add(field(entry, 8), 1);
+    }
+    if let Some(entry) = swap {
+        add(field(entry, 4), 1);
+        add(field(entry + 1, 4), -1);
+    }
+    bytes
+}
+
+/// A pass over `bytes`, written to a file, on the feed `feed_name` names, at
+/// the tests' spacing and held to the table its fetch reads.
+async fn held_pass(feed_name: &str, bytes: &[u8]) -> (tempfile::NamedTempFile, ZstdFirstPass) {
+    let file = written(bytes);
+    let source = LocalFileSource::open(file.path()).unwrap();
+    let table = super::super::seekable::fetch_table("held", &source, bytes.len() as u64).await;
+    let table = table.unwrap().expect("a table listing checksums");
+    let feed = feed(feed_name, file.path());
+    let stored = bytes.len() as u64;
+    let pass = ZstdFirstPass::spaced(
+        named(file.path()),
+        feed,
+        stored,
+        SPACING,
+        WINDOW,
+        Some(&table),
+        &std::env::temp_dir(),
+    );
+    (file, pass)
+}
+
+/// **A pass held to its seek table checks each frame against its listed
+/// checksum**, on both feeds: a table that holds reads through to the index
+/// an unheld pass builds; a frame failing its checksum fails the read that
+/// reaches its end, the frames before it read; and a table whose lengths
+/// the pass contradicts is set aside, the pass reading every frame to the
+/// plaintext, a later frame's flipped checksum no longer applied.
+#[tokio::test]
+async fn a_pass_held_to_its_seek_table_checks_each_frame_s_checksum() {
+    const FRAME: usize = 64 * 1024;
+    let payload = zstd_test_payload();
+    let frames = payload.len().div_ceil(FRAME);
+    let bytes = zstd_seekable(&payload, FRAME, true);
+    let expected = indexed_in_memory(&bytes, SPACING.get());
+    for feed_name in FEEDS {
+        let (_file, pass) = held_pass(feed_name, &bytes).await;
+        let got = pass.read_at_most(0, payload.len() + 1).await.unwrap();
+        assert!(got[..] == payload[..], "{feed_name}");
+        assert_eq!(zstd_index_of(&pass), expected, "{feed_name}");
+
+        let (_file, pass) = held_pass(feed_name, &listing(&bytes, frames, Some(3), None)).await;
+        let before = pass.read_range(0, 3 * FRAME).await.unwrap();
+        assert!(before[..] == payload[..3 * FRAME], "{feed_name}");
+        let refused = pass.read_range(3 * FRAME as u64, FRAME).await.err().unwrap().to_string();
+        assert!(refused.contains("fails its seek table's checksum"), "{feed_name}: {refused}");
+
+        let damaged = listing(&listing(&bytes, frames, Some(5), None), frames, None, Some(2));
+        let (_file, pass) = held_pass(feed_name, &damaged).await;
+        let got = pass.read_at_most(0, payload.len() + 1).await.unwrap();
+        assert!(got[..] == payload[..], "{feed_name}: the table set aside");
+    }
+}
+
+/// **A resumed pass held to its seek table checks the frames after its
+/// checkpoint**: a frame past it failing its listed checksum fails the read
+/// reaching its end.
+#[tokio::test]
+async fn a_resumed_pass_held_to_its_seek_table_checks_the_frames_after_it() {
+    const FRAME: usize = 64 * 1024;
+    let payload = zstd_test_payload();
+    let frames = payload.len().div_ceil(FRAME);
+    let bytes = zstd_seekable(&payload, FRAME, true);
+    let (_file, interrupted) = held_pass("pulled", &bytes).await;
+    interrupted.read_range(0, payload.len() / 2).await.unwrap();
+    let saved = zstd_index_of(&interrupted);
+    let resumed_at = saved.unit_ranges().last().unwrap().end;
+    assert!(resumed_at > 0 && (resumed_at as usize) < (frames - 1) * FRAME);
+
+    let damaged = listing(&bytes, frames, Some(frames - 1), None);
+    let file = written(&damaged);
+    let source = LocalFileSource::open(file.path()).unwrap();
+    let table = super::super::seekable::fetch_table("held", &source, damaged.len() as u64).await;
+    let table = table.unwrap().expect("a table listing checksums");
+    let pass = ZstdFirstPass::resumed(
+        named(file.path()),
+        feed("fetched", file.path()),
+        damaged.len() as u64,
+        saved,
+        head(&damaged),
+        Some(&table),
+        &std::env::temp_dir(),
+    )
+    .unwrap();
+    let last = ((frames - 1) * FRAME) as u64;
+    let before = pass.read_range(resumed_at, (last - resumed_at) as usize).await.unwrap();
+    assert!(before[..] == payload[resumed_at as usize..last as usize]);
+    let refused = pass.read_at_most(last, payload.len()).await.err().unwrap().to_string();
+    assert!(refused.contains("fails its seek table's checksum"), "{refused}");
 }

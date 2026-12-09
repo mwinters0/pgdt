@@ -11,6 +11,11 @@
 //! to a first pass, which reads its frames and skips the table as any
 //! skippable frame. A frame naming a dictionary is refused here, its header
 //! being read at open.
+//!
+//! **A fetched file is read by its first pass, held to its table** (D292):
+//! [`fetch_table`] reads its footer and, where the table lists checksums,
+//! the table, two ranged reads before the pass, so the pass checks each
+//! frame as it ends rather than after the last.
 
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -127,6 +132,69 @@ fn broken(named: &str, cause: pgdt_zstd_seek::Error) -> Result<Table> {
          table does not hold, so a first pass reads it as any zstd file",
     );
     Ok(Table::Broken)
+}
+
+/// The seek table of the fetched zstd `source`, `stored_size` bytes, that
+/// its first pass is held to (`pgdt_zstd_seek::Forward::check_against`):
+/// `None` where it ends in no footer, where its table lists no checksum, so
+/// that holding the pass to it would check nothing, and where the table does
+/// not hold, warned as `named` and set aside — the pass reading the file as
+/// any zstd file, its checksums not applied (`docs/design/decisions.md`,
+/// "D292").
+///
+/// Read with no frame's head: a pass reads every frame's header itself,
+/// and a head a read would cost a round trip apiece. The table is held
+/// beside the pass, unbilled as its index is (`KD26`).
+///
+/// # Errors
+///
+/// A read of the source failing.
+#[cfg(any(feature = "http", test))]
+pub(crate) async fn fetch_table(
+    named: &str,
+    source: &dyn crate::ByteRangeSource,
+    stored_size: u64,
+) -> Result<Option<pgdt_zstd_seek::SeekTable>> {
+    let Some(at) = stored_size.checked_sub(pgdt_zstd_seek::FOOTER_LEN as u64) else {
+        return Ok(None);
+    };
+    let footer = source.read_range(at, pgdt_zstd_seek::FOOTER_LEN).await?;
+    let footer = footer[..].try_into().expect("a ranged read is never short");
+    let footer = match pgdt_zstd_seek::Footer::read(footer, stored_size) {
+        Ok(Some(footer)) if footer.checksums() => footer,
+        Ok(_) => return Ok(None),
+        Err(cause) => return Ok(set_aside(named, &cause)),
+    };
+    let range = footer.table_range();
+    let len = usize::try_from(range.end - range.start).map_err(|_| too_long())?;
+    let bytes = source.read_range(range.start, len).await?;
+    match pgdt_zstd_seek::SeekTable::read(footer, &bytes) {
+        Ok(table) => {
+            tracing::info!(
+                source = %named,
+                codec = %ZSTD,
+                frames = table.entry_count(),
+                "zstd seek table read: its first pass holds each frame to its listed checksum",
+            );
+            Ok(Some(table))
+        }
+        Err(cause) => Ok(set_aside(named, &cause)),
+    }
+}
+
+/// A fetched file's table that does not hold, `cause` saying why: warned of
+/// as `named`, and set aside.
+#[cfg(any(feature = "http", test))]
+fn set_aside(named: &str, cause: &pgdt_zstd_seek::Error) -> Option<pgdt_zstd_seek::SeekTable> {
+    tracing::warn!(
+        source = %named,
+        codec = %ZSTD,
+        %cause,
+        "zstd seek table set aside: the file ends in the seekable format's footer and its table \
+         does not hold, so its checksums are not applied and a first pass reads it as any zstd \
+         file",
+    );
+    None
 }
 
 /// Each entry's head, [`pgdt_zstd_seek::SeekTable::head`]'s bytes, one

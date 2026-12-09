@@ -151,6 +151,34 @@ pub fn zstd_seekable(bytes: &[u8], frame_len: u32, window_log: Option<u32>) -> V
     out
 }
 
+/// `file`, a `zeekstd` file of `plaintext`, its seek table rewritten to list
+/// each frame's checksum, the low half of its plaintext's XXH64, which
+/// `zeekstd` writes none of.
+pub fn zstd_seekable_listing(file: &[u8], plaintext: &[u8]) -> Vec<u8> {
+    use std::hash::Hasher;
+    let table = zeekstd::SeekTable::from_seekable(&mut zeekstd::BytesWrapper::new(file)).unwrap();
+    let frames = table.num_frames();
+    let mut out = file[..table.frame_end_comp(frames - 1).unwrap() as usize].to_vec();
+    let mut entries = Vec::new();
+    for i in 0..frames {
+        let packed = table.frame_end_comp(i).unwrap() - table.frame_start_comp(i).unwrap();
+        let plain = table.frame_start_decomp(i).unwrap() as usize
+            ..table.frame_end_decomp(i).unwrap() as usize;
+        let mut hash = twox_hash::XxHash64::with_seed(0);
+        hash.write(&plaintext[plain.clone()]);
+        entries.extend((packed as u32).to_le_bytes());
+        entries.extend((plain.len() as u32).to_le_bytes());
+        entries.extend((hash.finish() as u32).to_le_bytes());
+    }
+    out.extend(0x184D_2A5Eu32.to_le_bytes());
+    out.extend(((entries.len() + 9) as u32).to_le_bytes());
+    out.extend(entries);
+    out.extend(frames.to_le_bytes());
+    out.push(0x80);
+    out.extend(0x8F92_EAB1u32.to_le_bytes());
+    out
+}
+
 /// How many frames `zeekstd`'s own reader finds listed in `file`'s seek
 /// table.
 pub fn zstd_seekable_frames(file: &[u8]) -> u32 {

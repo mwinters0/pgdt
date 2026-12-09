@@ -154,6 +154,9 @@ zstd = { version = "0.14.0", default-features = false }
 # context it takes, through which a test's frames declare a wider window.
 zeekstd = "=0.6.2"
 zstd-safe-7 = { package = "zstd-safe", version = "=7.3.0", default-features = false }
+# `tests/remote.rs`: the low half of XXH64 a seekable-format file's table
+# lists per frame, which `zeekstd` writes none of, as the leaf crate reads it.
+twox-hash = { version = "2.1.4", default-features = false, features = ["xxhash64"] }
 # `tests/help_text.rs` only. The workspace's version, as `pgdt-query`'s, so
 # one `cargo insta review` covers both crates' snapshots.
 insta = { workspace = true }

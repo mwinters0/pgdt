@@ -40,6 +40,7 @@ use crate::error::{Error, Result};
 use crate::frame::{self, mark_after};
 use crate::index::{Checkpoint, End, Index, Size, Start};
 use crate::resume::Progress;
+use crate::seekable::SeekTable;
 
 /// What a step of the forward pass did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +131,28 @@ impl Forward {
     /// `None` admits every window a frame can declare.
     pub fn limit_window(&mut self, ceiling: Option<u64>) {
         self.engine.limit_window(ceiling.unwrap_or(frame::WINDOW_MAX));
+    }
+
+    /// **Hold each frame the pass reads from here on to `table`, its file's
+    /// seek table**, as a unit read from the table is: where it begins, its
+    /// lengths, and its plaintext's checksum where the table lists one, the
+    /// frame failing that checksum refused ([`Error::FrameCheck`]) as its
+    /// pass reaches its end. A place or a length the pass contradicts sets
+    /// the table aside instead ([`Forward::set_aside`]), the pass reading on
+    /// unchecked, since nothing it builds rests on the table
+    /// (`docs/design/decisions.md`, "D292"). A frame a resumed pass begins
+    /// inside is not held, its plaintext before the checkpoint an earlier
+    /// pass's.
+    pub fn check_against(&mut self, table: &SeekTable) {
+        let (at, entries, checksums) = table.entries_from(self.engine.offset());
+        self.engine.hold_to(at, entries, checksums);
+    }
+
+    /// Why the table [`Forward::check_against`] held the pass to was set
+    /// aside, the pass contradicting an entry's place or lengths: `None`
+    /// while it holds, or where the pass was held to none.
+    pub fn set_aside(&self) -> Option<&Error> {
+        self.engine.set_aside()
     }
 
     /// The plaintext offset of the next byte produced.

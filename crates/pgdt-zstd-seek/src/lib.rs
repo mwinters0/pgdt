@@ -36,7 +36,8 @@
 //! size and checksum where it reads the frame from its header; each block
 //! decodes to the plaintext its walk read; the forward pass records each
 //! unit's CRC-32 and a unit decode compares it, or a unit read from a seek
-//! table holds each frame to its entry's lengths and checksum; and a unit
+//! table holds each frame to its entry's lengths and checksum, as a pass told
+//! its file's table does; and a unit
 //! that ends anywhere but where its index says is refused. A frame naming a
 //! dictionary is refused, nothing supplying one.
 //!

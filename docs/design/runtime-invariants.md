@@ -1749,7 +1749,9 @@ against our own writer and the C source alone.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D290" — the index read from
 the table (`crates/pgdt-zstd-seek/src/seekable.rs`) and each frame held to its
-entry (`crates/pgdt-zstd-seek/src/entries.rs`, `engine/listed.rs`).
+entry (`crates/pgdt-zstd-seek/src/entries.rs`, `engine/listed.rs`); "D292" — a
+fetched file's footer and table read before its first pass, which is held to
+them (`crates/pgdt-io/src/source/compressed/zstd/seekable.rs`, `fetch_table`).
 
 **Re-verify:**
 
