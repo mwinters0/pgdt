@@ -207,6 +207,11 @@ built.
 
 **Frames coalesce into units of at least the spacing**, as BGZF members do
 (D116), each frame still checked by its own table checksum where one exists.
+**A seek table's frames coalesce at D113's spacing**, the window entering only
+a decode's charge: a table-read unit begins at a frame and stores no history,
+so twelve windows would widen it for nothing
+([2026-12-09](../status/history/2026-12-09.md), "Decisions reviewed: 18.6.2, a
+seek table's units").
 **A frame naming a dictionary is refused**, zstd's or lz4's, naming the
 dictionary's ID — at open where its header is the first read, else where the
 pass reaches it; nothing supplies one and nothing will. **lz4's legacy frame

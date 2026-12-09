@@ -34,5 +34,5 @@ shape, one layout", "Fixtures and oracle"). The open is D291, the index D290.
 - **`zeekstd` at a level declaring more than a 2 MiB window coalesces its
   frames twelve windows apart** (D290's spacing), so such a file is one
   coarse unit per 96 MiB at an 8 MiB window and warned, its 2 MiB frames
-  notwithstanding; under "Decisions worth another look". `18.7`'s readings
-  and `18.8`'s manual section describe whichever the review settles.
+  notwithstanding. `18.6.4` coalesces a table's frames at D113's spacing,
+  and `18.7`'s readings and `18.8`'s manual section describe that.
