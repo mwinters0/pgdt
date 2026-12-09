@@ -8,9 +8,10 @@ line-bound = { max-threads = 1 }
 filter = 'package(pgdt) & binary(line_bound)'
 test-group = 'line-bound'
 
-# The tests that run their fixtures on `pgdt-fixtures`' pool, each declaring
-# its width, `POOL_WIDTH`, which a pooled test run here refuses to run
-# without; each prints what its pool did (`docs/design/decisions.md`, "D293").
+# The tests that run their fixtures on `pgdt-fixtures`' pool, each at the
+# width its override declares as `threads-required`, which the pool reads
+# from here, a test no override declares at one width refusing to run; each
+# prints what its pool did (`docs/design/decisions.md`, "D293").
 [[profile.default.overrides]]
 filter = '''
 (binary_id(pgdt-query::pruning) & test(=every_fixture_prunes_to_the_rows_it_returns_unpruned))

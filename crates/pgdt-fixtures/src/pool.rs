@@ -10,16 +10,12 @@ use std::time::{Duration, Instant};
 
 use crate::fixtures_root;
 
-/// The threads [`per_fixture`] runs on, which `.config/nextest.toml` declares
-/// as each pooled test's `threads-required`; a pooled test run by nextest
-/// fails unless that file declares it at this width.
-pub const POOL_WIDTH: usize = 8;
-
-/// `check` run once for each of `fixtures`, on [`POOL_WIDTH`] threads at most,
-/// each pulling the next fixture in the order given and running it on one
-/// current-thread runtime of its own, as `#[tokio::test]` would; the results
-/// in the order given. A fixture panicking stops the others taking more, and
-/// the panic is the test's.
+/// `check` run once for each of `fixtures`, on as many threads as
+/// `.config/nextest.toml` declares the running test's `threads-required`
+/// (`declared_width`), each pulling the next fixture in the order given and
+/// running it on one current-thread runtime of its own, as `#[tokio::test]`
+/// would; the results in the order given. A fixture panicking stops the
+/// others taking more, and the panic is the test's.
 ///
 /// Says on stderr what the pool did — its wall time, the fixtures' summed
 /// time and the longest — which nextest prints for a pooled test that passes
@@ -33,8 +29,7 @@ where
     Fut: Future<Output = R>,
     R: Send,
 {
-    declared();
-    pool(fixtures, check)
+    pool(declared_width(), fixtures, check)
 }
 
 /// [`per_fixture`] for a test whose check is not `async`, as `#[test]`
@@ -45,29 +40,34 @@ where
     F: Fn(PathBuf) -> R + Sync,
     R: Send,
 {
-    declared();
-    pooled(fixtures, || (), |(), fixture| check(fixture))
+    pooled(declared_width(), fixtures, || (), |(), fixture| check(fixture))
 }
 
-/// [`per_fixture`] without the declaration, which a unit test here has none of.
-fn pool<R, F, Fut>(fixtures: Vec<PathBuf>, check: F) -> Vec<R>
+/// [`per_fixture`] at `width`, which a unit test here states, having no
+/// declaration.
+fn pool<R, F, Fut>(width: usize, fixtures: Vec<PathBuf>, check: F) -> Vec<R>
 where
     F: Fn(PathBuf) -> Fut + Sync,
     Fut: Future<Output = R>,
     R: Send,
 {
     let runtime = || tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    pooled(fixtures, runtime, |runtime, fixture| runtime.block_on(check(fixture)))
+    pooled(width, fixtures, runtime, |runtime, fixture| runtime.block_on(check(fixture)))
 }
 
-/// `run` called once for each of `fixtures` on the pool, each thread holding
-/// what `start` makes it, and the pool's line said.
-fn pooled<R, S, F>(fixtures: Vec<PathBuf>, start: impl Fn() -> S + Sync, run: F) -> Vec<R>
+/// `run` called once for each of `fixtures` on a pool of `width` threads, each
+/// holding what `start` makes it, and the pool's line said.
+fn pooled<R, S, F>(
+    width: usize,
+    fixtures: Vec<PathBuf>,
+    start: impl Fn() -> S + Sync,
+    run: F,
+) -> Vec<R>
 where
     F: Fn(&S, PathBuf) -> R + Sync,
     R: Send,
 {
-    let width = POOL_WIDTH.min(fixtures.len()).max(1);
+    let width = width.min(fixtures.len()).max(1);
     let next = AtomicUsize::new(0);
     let failed = AtomicBool::new(false);
     let done: Mutex<Vec<(usize, R, Duration)>> = Mutex::new(Vec::new());
@@ -132,25 +132,52 @@ impl Drop for StopOnPanic<'_> {
     }
 }
 
-/// Under nextest, refuses a pooled test `.config/nextest.toml` does not
-/// declare at [`POOL_WIDTH`]: an override whose `filter` names it as
-/// `binary_id(<binary>) & test(=<name>)` and whose `threads-required` is the
-/// width. Outside nextest there is nothing to declare it to.
-fn declared() {
-    let (Ok(binary), Ok(test)) =
-        (std::env::var("NEXTEST_BINARY_ID"), std::env::var("NEXTEST_TEST_NAME"))
-    else {
-        return;
+/// The running test's width: the `threads-required` of the override in
+/// `.config/nextest.toml` naming it, which nextest reserves it, so the pool
+/// uses the threads nextest counts and no more. Under nextest the test is
+/// named as the file names it, `binary_id(<binary>) & test(=<name>)`; outside
+/// it, by `test(=<name>)` alone, libtest naming the test's thread after the
+/// test. A pooled test no override declares at one width refuses to run.
+fn declared_width() -> usize {
+    let named = match (std::env::var("NEXTEST_BINARY_ID"), std::env::var("NEXTEST_TEST_NAME")) {
+        (Ok(binary), Ok(test)) => format!("binary_id({binary}) & test(={test})"),
+        _ => {
+            let thread = std::thread::current();
+            let test = thread.name().filter(|name| *name != "main");
+            format!(
+                "test(={})",
+                test.expect("a pooled test runs on libtest's thread, named for it")
+            )
+        }
     };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.config/nextest.toml");
     let config = std::fs::read_to_string(&path).unwrap();
-    let named = format!("binary_id({binary}) & test(={test})");
-    let width = format!("threads-required = {POOL_WIDTH}");
-    assert!(
-        overrides(&config).any(|block| block.contains(&named) && block.contains(&width)),
-        "{}: no override names `{named}` with `{width}`",
-        path.display()
-    );
+    width_in(&config, &named).unwrap_or_else(|why| panic!("{}: {why}", path.display()))
+}
+
+/// The one width `config`'s overrides naming `named` declare, or why there is
+/// not one.
+fn width_in(config: &str, named: &str) -> Result<usize, String> {
+    let mut widths: Vec<usize> = Vec::new();
+    for block in overrides(config).filter(|block| block.contains(named)) {
+        let Some(value) = block.lines().find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            (key.trim() == "threads-required").then(|| value.trim())
+        }) else {
+            continue;
+        };
+        let width = value
+            .parse()
+            .map_err(|_| format!("`{named}` declares `threads-required = {value}`, not a count"))?;
+        if !widths.contains(&width) {
+            widths.push(width);
+        }
+    }
+    match widths[..] {
+        [width] => Ok(width),
+        [] => Err(format!("no override names `{named}` with a `threads-required`")),
+        _ => Err(format!("the overrides naming `{named}` declare widths {widths:?}")),
+    }
 }
 
 /// Each `[[profile.default.overrides]]` table of a nextest config, as its text.
@@ -165,19 +192,20 @@ fn overrides(config: &str) -> impl Iterator<Item = &str> {
 mod tests {
     use super::*;
 
+    const WIDTH: usize = 4;
+
     #[test]
     fn a_pool_returns_each_fixture_s_result_in_the_order_given() {
-        let fixtures: Vec<PathBuf> =
-            (0..3 * POOL_WIDTH).map(|i| PathBuf::from(i.to_string())).collect();
-        let got = pool(fixtures.clone(), |fixture| async move { fixture });
+        let fixtures: Vec<PathBuf> = (0..3 * WIDTH).map(|i| PathBuf::from(i.to_string())).collect();
+        let got = pool(WIDTH, fixtures.clone(), |fixture| async move { fixture });
         assert_eq!(got, fixtures);
     }
 
     #[test]
     fn a_pool_runs_a_check_that_is_not_async_on_its_own_thread_under_no_runtime() {
-        let fixtures: Vec<PathBuf> =
-            (0..3 * POOL_WIDTH).map(|i| PathBuf::from(i.to_string())).collect();
+        let fixtures: Vec<PathBuf> = (0..3 * WIDTH).map(|i| PathBuf::from(i.to_string())).collect();
         let got = pooled(
+            WIDTH,
             fixtures.clone(),
             || (),
             |(), fixture| {
@@ -192,7 +220,7 @@ mod tests {
     fn a_pool_s_panic_is_the_test_s() {
         let fixtures: Vec<PathBuf> = (0..3).map(|i| PathBuf::from(i.to_string())).collect();
         let outcome = std::panic::catch_unwind(|| {
-            pool(fixtures, |fixture| async move { assert_ne!(fixture, Path::new("1")) })
+            pool(WIDTH, fixtures, |fixture| async move { assert_ne!(fixture, Path::new("1")) })
         });
         assert!(outcome.is_err());
     }
@@ -213,5 +241,73 @@ mod tests {
         assert_eq!(blocks.len(), 2);
         assert!(blocks[0].contains("'a'") && blocks[0].contains("threads-required = 8"));
         assert!(blocks[1].contains("'b'") && !blocks[1].contains("threads-required"));
+    }
+
+    #[test]
+    fn a_pool_runs_on_as_many_threads_as_it_is_given() {
+        let fixtures: Vec<PathBuf> = (0..3 * WIDTH).map(|i| PathBuf::from(i.to_string())).collect();
+        let threads = Mutex::new(std::collections::HashSet::new());
+        let barrier = std::sync::Barrier::new(WIDTH);
+        pooled(
+            WIDTH,
+            fixtures[..WIDTH].to_vec(),
+            || (),
+            |(), _| {
+                // Each fixture waits for the others, so no thread takes two.
+                barrier.wait();
+                threads.lock().unwrap().insert(std::thread::current().id());
+            },
+        );
+        assert_eq!(threads.into_inner().unwrap().len(), WIDTH);
+    }
+
+    const CONFIG: &str = "[[profile.default.overrides]]\n\
+                          filter = '(binary_id(a::x) & test(=wide)) | (binary_id(b) & test(=both))'\n\
+                          threads-required = 12\n\n\
+                          [[profile.default.overrides]]\n\
+                          filter = '(binary_id(a::x) & test(=narrow)) | (binary_id(c) & test(=both))'\n\
+                          threads-required = 8\n\n\
+                          [[profile.default.overrides]]\n\
+                          filter = 'binary_id(a::x) & test(=narrow_too)'\n\
+                          threads-required = 'num-cpus'\n\n\
+                          [[profile.default.overrides]]\n\
+                          filter = 'binary_id(a::x) & test(=grouped)'\n\
+                          test-group = 'g'\n";
+
+    #[test]
+    fn each_test_reads_the_width_its_own_override_declares() {
+        assert_eq!(width_in(CONFIG, "binary_id(a::x) & test(=wide)"), Ok(12));
+        assert_eq!(width_in(CONFIG, "binary_id(a::x) & test(=narrow)"), Ok(8));
+        assert_eq!(width_in(CONFIG, "test(=wide)"), Ok(12));
+        assert_eq!(width_in(CONFIG, "binary_id(c) & test(=both)"), Ok(8));
+    }
+
+    #[test]
+    fn a_test_declared_at_no_one_count_has_no_width() {
+        // Undeclared, declared without a width, declared not as a count, and
+        // two binaries' tests of one name declared apart, read by name alone.
+        assert!(width_in(CONFIG, "binary_id(a::x) & test(=other)").is_err());
+        assert!(width_in(CONFIG, "binary_id(a::x) & test(=grouped)").is_err());
+        assert!(width_in(CONFIG, "binary_id(a::x) & test(=narrow_too)").is_err());
+        assert!(width_in(CONFIG, "test(=both)").is_err());
+    }
+
+    #[test]
+    fn every_test_the_suite_s_config_declares_reads_one_width() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.config/nextest.toml");
+        let config = std::fs::read_to_string(path).unwrap();
+        let mut read = 0;
+        for block in overrides(&config).filter(|block| block.contains("threads-required")) {
+            let mut rest = block;
+            while let Some(at) = rest.find("binary_id(") {
+                rest = &rest[at..];
+                let test = rest.find("test(=").expect("a declaration names its test");
+                let end = test + rest[test..].find(')').unwrap() + 1;
+                assert!(width_in(&config, &rest[..end]).is_ok(), "{}", &rest[..end]);
+                read += 1;
+                rest = &rest[end..];
+            }
+        }
+        assert!(read > 0);
     }
 }
