@@ -137,16 +137,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **18.6: a seekable file's index reads every frame's header at open.** The
-  spec says the index is "read from its seek table at open", and D287 charges a
-  unit decode the widest window a complete index states, which a table does not
-  hold: an entry lists lengths, and a frame stating no content size declares a
-  window its plaintext need not fill. **The call**: `SeekTable::index` takes
-  each entry's head, one read of at most 18 bytes a frame, as a local BGZF walk
-  reads each member's header (D290), so opening an uncached seekable file costs
-  a read per frame, which a cache then saves. Reconsidering: charge the first
-  frame's window and refuse a later, wider frame at its header in the unit
-  decode, as D289 refuses one in a first pass, opening on two reads; that
-  refuses a valid file whose writer varies the window, which `zeekstd` and
-  zstd's own seekable writer, every frame under one set of parameters, do not.

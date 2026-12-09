@@ -276,12 +276,13 @@ at the wider window. Code: `Pass::bound` in `pgdt_io`'s zstd first pass. Evidenc
 ### D290 A seekable zstd file's index is read from its seek table, every frame's header read for its window
 A file ending in the seekable format's footer (RT35) is indexed from its table: frames coalesced into units at the first
 frame start at or after each multiple of a pass's spacing (D286), a unit's window its entries, each frame held to its
-entry by the decode reading it — its lengths, and the table's checksum where it lists one. Every frame's header is read
-too, one short read an entry, for the widest window a unit decode is charged (D287). Why: a table states no window, and
-a declared window may outgrow the plaintext an entry lists. Rejected: the first frame's window, which a later frame's
-outgrows; libzstd's largest; checkpoints inside a frame, which only a pass's walk places; the entries in the index,
-which no charge bills (`KD26`); a CRC-32 a unit, which only a decode records. Reopens: a writer whose frames outgrow the
-spacing. Code: `pgdt_zstd_seek::SeekTable`. Evidence: `crates/pgdt-zstd-seek/tests/seekable.rs`; RT35.
+entry by its decode — its lengths, and the table's checksum where listed. Every frame's header is read too, one short
+read an entry, persisted as D18's walks are, for the widest window a unit decode is charged (D287). Why: a table states
+no window, and libzstd sizes a sizeless frame's decode by its window, not the entry's plaintext; the reads run once a
+file (D216). Rejected: the first frame's window, a wider frame then refusing a valid file; libzstd's largest;
+checkpoints inside a frame, which only a pass places; the entries in the index, which no charge bills (`KD26`); a CRC-32
+a unit, which only a decode records. Reopens: a writer whose frames outgrow the spacing. Code:
+`pgdt_zstd_seek::SeekTable`. Evidence: `crates/pgdt-zstd-seek/tests/seekable.rs`; RT35.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source
