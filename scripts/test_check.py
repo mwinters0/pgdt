@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Collection, Sequence
 
 import check
+import contained
+import release
 import repoint
 from test_repoint import git, make_repo, write
 
@@ -601,10 +603,17 @@ class RunAndVerify(unittest.TestCase):
         argv, cwd = graph.command()
         self.assertEqual(
             list(argv),
-            ["python3", "scripts/release.py", "run", "--cwd=scripts", "--", "uv", "run", "module_graph.py"],
-        )
+            [
+                "python3", "scripts/release.py", "run", "--cwd=scripts", "--memory=7g", "--",
+                "uv", "run", "module_graph.py",
+            ],
+        )  # fmt: skip
         self.assertEqual(cwd, ".")
         self.assertTrue((check.REPO / argv[1]).is_file())
+        self.assertEqual(release.build_parser().parse_args(argv[2:]).memory, "7g")
+        rustdoc = next(c for c in check.CHECKS if c.name == "rustdoc")
+        stated = release.build_parser().parse_args(rustdoc.command()[0][2:])
+        self.assertEqual(stated.memory, release.MEMORY)
         self.assertEqual(graph.key(), ["graph", list(argv), "."])
         on_host = next(c for c in check.CHECKS if c.name == "unittest")
         self.assertEqual(on_host.command(), (on_host.argv, "scripts"))
@@ -618,6 +627,95 @@ class RunAndVerify(unittest.TestCase):
             record = check.runs_of(repo, check.tree_stamp(repo))[-1]
             self.assertEqual(record["checks"][0]["argv"], ran)
             self.assertEqual(ran[:3], list(stub))
+
+    def test_the_beside_checks_start_once_the_suite_s_build_is_done_and_keep_their_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = repo_with_runs_ignored(tmp)
+            flag = repo / "runs" / "beside"
+            # The suite ends only once a check beside it has run.
+            suite = stand_in(
+                check.SUITE,
+                "import pathlib,sys,time\n"
+                "print('    Starting 1 test across 1 binary', flush=True)\n"
+                f"f = pathlib.Path({str(flag)!r})\n"
+                "end = time.monotonic() + 30\n"
+                "while not f.exists() and time.monotonic() < end: time.sleep(0.05)\n"
+                "sys.exit(0 if f.exists() else 1)",
+            )
+            between = stand_in("doctest", f"import pathlib,sys; sys.exit(not pathlib.Path({str(flag)!r}).exists())")
+            beside = stand_in(
+                check.BESIDE[0], f"import pathlib; pathlib.Path({str(flag)!r}).touch(); print('beside')"
+            )
+            checks = (PASSING[0], suite, between, beside, PASSING[1])
+            out = io.StringIO()
+            self.assertEqual(check.run(repo, checks, out, machine=1), 0)
+            (run_dir,) = (repo / check.RUNS).iterdir()
+            record = json.loads((run_dir / "record.json").read_text())
+            self.assertEqual([c["name"] for c in record["checks"]], [c.name for c in checks])
+            self.assertEqual(record["beside"], [check.BESIDE[0]])
+            self.assertEqual((run_dir / "summary.txt").read_text(), out.getvalue())
+
+    def test_a_check_beside_a_suite_that_never_builds_starts_when_it_ends(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = repo_with_runs_ignored(tmp)
+            flag = repo / "runs" / "beside"
+            suite = stand_in(check.SUITE, f"import pathlib,sys; sys.exit(pathlib.Path({str(flag)!r}).exists())")
+            beside = stand_in(check.BESIDE[0], f"import pathlib; pathlib.Path({str(flag)!r}).touch()")
+            self.assertEqual(check.run(repo, (suite, beside), io.StringIO(), machine=1), 0)
+            self.assertTrue(flag.exists())
+
+    def test_checks_whose_limits_overrun_the_host_run_after_the_suite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = repo_with_runs_ignored(tmp)
+            flag = repo / "runs" / "beside"
+            suite = replace(
+                stand_in(
+                    check.SUITE,
+                    "import pathlib,sys,time\n"
+                    "print('    Starting 1 test across 1 binary', flush=True)\n"
+                    "time.sleep(1)\n"
+                    f"sys.exit(pathlib.Path({str(flag)!r}).exists())",
+                ),
+                image=True,
+            )
+            beside = replace(
+                stand_in(check.BESIDE[0], f"import pathlib; pathlib.Path({str(flag)!r}).touch()"),
+                image=True,
+                memory="1g",
+            )
+            # `release.py run` stood in for: what follows its `--` runs here.
+            exec_rest = (
+                sys.executable, "-c",
+                "import os,sys; a = sys.argv[sys.argv.index('--') + 1:]; os.execvp(a[0], a)",
+            )  # fmt: skip
+            out = io.StringIO()
+            machine = suite.limit() + beside.limit() - 1
+            with unittest.mock.patch.object(check, "IMAGE_RUN", exec_rest):
+                self.assertEqual(check.run(repo, (suite, beside), out, machine=machine), 0)
+            self.assertIn(f"check: {check.BESIDE[0]} run after the suite", out.getvalue().splitlines()[1])
+            self.assertTrue(flag.exists())
+
+    def test_the_beside_checks_and_the_suite_fit_the_host_or_none_runs_beside(self):
+        names = [c.name for c in check.CHECKS]
+        group = [names.index(n) for n in (check.SUITE, *check.BESIDE)]
+        total = sum(check.CHECKS[i].limit() for i in group)
+        self.assertEqual(check.beside_of(check.CHECKS, total), (group[1:], None))
+        beside, why = check.beside_of(check.CHECKS, total - 1)
+        self.assertEqual(beside, [])
+        self.assertTrue(why.startswith("check: tested, graph, unittest run after the suite"), why)
+        self.assertEqual(check.beside_of(PASSING, 0), ([], None))
+        self.assertEqual(
+            {c.name: c.memory for c in check.CHECKS if c.memory}, check.BESIDE_MEMORY
+        )
+        self.assertEqual(check.tested_check(()).memory, check.BESIDE_MEMORY["tested"])
+
+    def test_the_limits_read_as_contained_and_release_read_them(self):
+        self.assertEqual(check.IMAGE_MEMORY, release.MEMORY)
+        for size in ("512m", "4g", "20G", "1073741824", "3gb", "1t", "64k"):
+            self.assertEqual(check.size_bytes(size), contained.size_bytes(size), size)
+        with self.assertRaises(ValueError):
+            check.size_bytes("lots")
+        self.assertEqual(check.host_bytes(), contained.machine_bytes())
 
     def test_a_note_is_printed_and_kept_in_the_summary(self):
         with tempfile.TemporaryDirectory() as tmp:

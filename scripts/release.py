@@ -69,7 +69,8 @@ and glibc, criterion's output landing in the release state's target directory.
 
 **So does the round's check, its cargo side** (`scripts/check.py`, "The cargo
 checks run in the release image"): `run` runs one command, from the directory
-it names, under the same limit and in the same state as `suite`.
+it names, in the same state as `suite` and under the same limit, or the one it
+states (`--memory`).
 
 **Each archive's `THIRD-PARTY-NOTICES` is made here too** (`step_notices`):
 `cargo-about`, pinned in `mise.toml`, reads every crate's licence under
@@ -250,7 +251,11 @@ def git_view(state: Path = STATE, repo: Path = REPO) -> Path | None:
     commit checks), and a checkout carrying an extension newer than the image's
     git fails every such question. The copy drops the extension and nothing
     else, so it names the same commits, refs and index; the original is never
-    touched."""
+    touched.
+
+    **Each run has a copy of its own**, under `state`, which the caller removes
+    once its container exits (`main`): runs at once -- `check.py`'s beside the
+    suite -- never share one, nor remove the one another has mounted."""
     config = repo / ".git" / "config"
     present = [
         key for key in UNREADABLE_EXTENSIONS
@@ -260,9 +265,9 @@ def git_view(state: Path = STATE, repo: Path = REPO) -> Path | None:
     ]  # fmt: skip
     if not present:
         return None
-    view = state / "git"
-    shutil.rmtree(view, ignore_errors=True)
-    shutil.copytree(repo / ".git", view, symlinks=True)
+    state.mkdir(parents=True, exist_ok=True)
+    view = Path(tempfile.mkdtemp(prefix="git-", dir=state))
+    shutil.copytree(repo / ".git", view, symlinks=True, dirs_exist_ok=True)
     for key in present:
         subprocess.run(["git", "config", "--file", str(view / "config"), "--unset", key], check=True)
     return view
@@ -1340,6 +1345,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--inside", action="store_true", help="run here: this is the image")
     u = sub.add_parser("run", help="one command in the image: a check of check.py's")
     u.add_argument("--cwd", default=".", help="where it runs, under the tree (default: its root)")
+    u.add_argument("--memory", default=MEMORY, help=f"its container's memory limit (default: {MEMORY})")
     u.add_argument("--inside", action="store_true", help="run here: this is the image")
     u.add_argument("command", nargs=argparse.REMAINDER, help="the command, after --")
     f = sub.add_parser("floor", help="hold one binary to a glibc floor")
@@ -1415,8 +1421,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 env[RELEASE_VARIABLE] = workspace_version()
         # A bench is timed, so it takes every core.
         reserve = 0 if bench is not None else RESERVE_CORES
-        argv = run_in_image(container, tag, step, target=target, git=git, env=env, reserve=reserve)
-        return subprocess.run(argv).returncode
+        memory = args.memory if args.cmd == "run" else MEMORY
+        argv = run_in_image(
+            container, tag, step, target=target, memory=memory, git=git, env=env, reserve=reserve
+        )
+        try:
+            return subprocess.run(argv).returncode
+        finally:
+            if git is not None:
+                shutil.rmtree(git, ignore_errors=True)
     except ReleaseError as e:
         print(f"release.py: {e}", file=sys.stderr)
         return 2

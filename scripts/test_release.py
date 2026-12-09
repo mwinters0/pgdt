@@ -299,7 +299,12 @@ class Image(unittest.TestCase):
             )
             before = config.read_text()
             view = release.git_view(state, repo)
-            self.assertEqual(view, state / "git")
+            self.assertEqual(view.parent, state)
+            self.assertTrue(view.name.startswith("git-"))
+            # Each run has its own: one started beside another removes nothing of its.
+            other = release.git_view(state, repo)
+            self.assertNotEqual(other, view)
+            self.assertTrue((view / "config").is_file())
             self.assertEqual(config.read_text(), before, "the original is never touched")
             got = lambda key, f: subprocess.run(
                 ["git", "config", "--file", str(f), "--get", key], capture_output=True, text=True

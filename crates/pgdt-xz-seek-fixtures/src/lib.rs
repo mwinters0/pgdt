@@ -37,6 +37,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use rng::{noise, synth};
 
@@ -761,9 +762,13 @@ pub(crate) fn xz(dir: &Path, args: &[&str], input: &[u8]) -> io::Result<Vec<u8>>
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// A name no other writer of the directory holds: two containers sharing the
+/// tree have a process id each namespace may also give, so the clock's
+/// nanoseconds stand beside it (`scripts/check.py` runs two suites at once).
 fn unique_name(prefix: &str) -> String {
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("{prefix}-{}-{n}", std::process::id())
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    format!("{prefix}-{}-{nanos}-{n}", std::process::id())
 }
 
 /// Write through a uniquely named temporary and rename into place, so a reader

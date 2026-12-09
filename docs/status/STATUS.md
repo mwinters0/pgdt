@@ -140,3 +140,9 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
+- **M375: `check.py` mirrors `release.py`'s `MEMORY` and `contained.py`'s `size_bytes`.** Whether the checks
+  beside the suite fit the host needs the suite's limit and a limit's bytes, but `release.py` imports `check.py`, and
+  `contained.py` imports `release.py`, so importing either from `check.py` is a cycle `module_graph.py` refuses.
+  `check.py` carries its own `IMAGE_MEMORY` and `size_bytes`, `test_check` holding each equal to the original: two
+  copies of a fact, pinned rather than single. Reconsidering moves the image's limit and the size reading into a
+  module all three import, `contained.py`'s users following.

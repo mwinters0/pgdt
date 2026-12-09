@@ -95,6 +95,19 @@ checks stay on the host, building nothing. `PGDT_RELEASE_CONTAINER` and
 `PGDT_RELEASE_MEMORY` name the runtime and the limit, and
 `PGDT_RELEASE_RESERVE_CORES` how many cores it leaves (`release.py`).
 
+**`tested`, `graph` and `unittest` run beside the suite once its build is
+done** (`BESIDE`, `run`): started together when nextest's log opens its tests,
+or when it ends without doing so. The suite's tail is a few long tests holding
+a few cores, and each of these holds a few at most, so run after it they add
+their whole length to the round. Each image check runs in a container of its
+own, whose limit is its own, so `tested` and `graph` state theirs
+(`BESIDE_MEMORY`), and they run beside only where those and the suite's
+together fit the host's memory (`beside_of`); elsewhere they run after it, as
+the summary's opening says. A cargo build beside the suite's tests waits on
+nothing: nextest releases the target directory's lock when its build ends. The
+summary and the record keep the listed order, whatever order the checks end
+in.
+
 **The doctests run only for a library holding one** (`has_doctest`, by
 rustdoc's own reading of a code block), because `cargo test --doc` compiles
 every library it is given once more just to find nothing to run; with none,
@@ -175,6 +188,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 from dataclasses import dataclass
@@ -201,6 +215,11 @@ class Outcome:
 #: repository root, naming the directory the command runs from there.
 IMAGE_RUN = ("python3", "scripts/release.py", "run")
 
+#: The limit an image check states none of runs under: `release.py`'s
+#: `MEMORY`, which it cannot hand this script, importing it; `test_check`
+#: holds the two equal.
+IMAGE_MEMORY = os.environ.get("PGDT_RELEASE_MEMORY", "20g")
+
 
 @dataclass(frozen=True)
 class Check:
@@ -211,16 +230,43 @@ class Check:
     summarize: Callable[[str, int], Outcome]
     #: Whether it runs in the release image rather than on the host.
     image: bool = False
+    #: An image check's own memory limit (`release.py run --memory`), in
+    #: place of `IMAGE_MEMORY`.
+    memory: str | None = None
 
     def command(self) -> tuple[tuple[str, ...], str]:
         """The argv the host runs, and the directory it runs it from."""
         if not self.image:
             return self.argv, self.cwd
-        return (*IMAGE_RUN, f"--cwd={self.cwd}", "--", *self.argv), "."
+        limit = (f"--memory={self.memory}",) if self.memory else ()
+        return (*IMAGE_RUN, f"--cwd={self.cwd}", *limit, "--", *self.argv), "."
+
+    def limit(self) -> int:
+        """The bytes its container may hold; none on the host."""
+        return size_bytes(self.memory or IMAGE_MEMORY) if self.image else 0
 
     def key(self) -> list:
         argv, cwd = self.command()
         return [self.name, list(argv), cwd]
+
+
+_SIZE_RE = re.compile(r"^(\d+)([kmgt]?)b?$", re.IGNORECASE)
+
+
+def size_bytes(size: str) -> int:
+    """A container limit as bytes: `512m`, `4g`, `1073741824`. `contained.py`'s
+    reading, which this script cannot import, `contained.py` importing
+    `release.py`; `test_check` holds the two equal."""
+    match = _SIZE_RE.match(size.strip())
+    if match is None:
+        raise ValueError(f"not a memory size: {size!r}")
+    number, unit = match.groups()
+    return int(number) * 1024 ** "_kmgt".index(unit.lower() or "_")
+
+
+def host_bytes() -> int:
+    """The host's memory, as `MemTotal` states it."""
+    return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
 
 
 def _tail(text: str, n: int = 5) -> tuple[str, ...]:
@@ -487,6 +533,19 @@ RUSTDOC = (
     "env", "RUSTDOCFLAGS=-D warnings", "cargo", "doc", "--workspace", "--no-deps",
 )  # fmt: skip
 
+#: The suite, which the checks in `BESIDE` run beside once its build is done
+#: (`run`).
+SUITE = "nextest"
+#: The checks run beside the suite, past its build, while its tail leaves
+#: most cores idle; each a few cores at most.
+BESIDE = ("tested", "graph", "unittest")
+#: The limit of each image check in `BESIDE`, so that theirs and the suite's
+#: together fit the host (`beside_fits`). Each is its container's
+#: `memory.peak` with room: the tested set's suite built cold
+#: (`runs/m375-side-memory/`), and the module graph's rust-analyzer
+#: (`runs/check-trace-20261209/`).
+BESIDE_MEMORY = {"tested": "3g", "graph": "7g"}
+
 #: The round's eleven commands. `every_check` is what a run without
 #: `--affected` runs: these, the doctests narrowed to the libraries holding one.
 CHECKS: tuple[Check, ...] = (
@@ -506,7 +565,14 @@ CHECKS: tuple[Check, ...] = (
         summarize_nextest,
         image=True,
     ),
-    Check("tested", ("uv", "run", "check.py", "--tested"), "scripts", summarize_tested, image=True),
+    Check(
+        "tested",
+        ("uv", "run", "check.py", "--tested"),
+        "scripts",
+        summarize_tested,
+        image=True,
+        memory=BESIDE_MEMORY["tested"],
+    ),
     Check(
         "doctest",
         ("cargo", "test", "--workspace", "--doc", "--no-fail-fast"),
@@ -516,7 +582,12 @@ CHECKS: tuple[Check, ...] = (
     ),
     Check("rustdoc", RUSTDOC, ".", summarize_rustdoc, image=True),
     Check(
-        "graph", ("uv", "run", "module_graph.py"), "scripts", summarize_module_graph, image=True
+        "graph",
+        ("uv", "run", "module_graph.py"),
+        "scripts",
+        summarize_module_graph,
+        image=True,
+        memory=BESIDE_MEMORY["graph"],
     ),
     Check("unittest", ("uv", "run", "python", "-m", "unittest"), "scripts", summarize_unittest),
     Check("repoint", ("uv", "run", "repoint.py"), "scripts", summarize_repoint),
@@ -1173,7 +1244,9 @@ def run_tested(
 
 def tested_check(names: Collection[str]) -> Check:
     argv = ("uv", "run", "check.py", "--tested", *sorted(names))
-    return Check("tested", argv, "scripts", summarize_tested, image=True)
+    return Check(
+        "tested", argv, "scripts", summarize_tested, image=True, memory=BESIDE_MEMORY["tested"]
+    )
 
 
 def every_check(repo: Path, load: Callable[[Path], list[Package]] = workspace) -> tuple[Check, ...]:
@@ -1368,15 +1441,83 @@ def render_footer(record: dict) -> str:
     return "; ".join(parts)
 
 
+#: nextest's line opening the tests, printed once their build is done.
+SUITE_BUILT_RE = re.compile(r"^\s*Starting \d+ tests? across ")
+#: How often the suite's log is read for that line.
+SUITE_POLL_SECONDS = 0.5
+
+
+def beside_of(checks: Sequence[Check], machine: int) -> tuple[list[int], str | None]:
+    """The positions in `checks` of those run beside the suite (`BESIDE`, listed
+    after it), and a line saying why none is where they would be: their
+    containers' limits and the suite's past `machine` bytes."""
+    at = next((i for i, c in enumerate(checks) if c.name == SUITE), None)
+    if at is None:
+        return [], None
+    beside = [i for i in range(at + 1, len(checks)) if checks[i].name in BESIDE]
+    total = sum(checks[i].limit() for i in (at, *beside))
+    if not beside or total <= machine:
+        return beside, None
+    names = ", ".join(checks[i].name for i in beside)
+    return [], (
+        f"check: {names} run after the suite: its limit and theirs, {total / 1024**3:.1f} GiB, "
+        f"are past this host's {machine / 1024**3:.1f} GiB"
+    )
+
+
+def _start(repo: Path, check: Check, log: Path, env: dict[str, str]) -> subprocess.Popen | int:
+    """`check`'s command, writing to `log`; 127 where its program is missing."""
+    argv, cwd = check.command()
+    with open(repo / log, "w", encoding="utf-8") as sink:
+        try:
+            return subprocess.Popen(
+                argv,
+                cwd=repo / cwd,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=sink,
+                stderr=subprocess.STDOUT,
+            )
+        except FileNotFoundError as exc:
+            print(exc, file=sink)
+            return 127
+
+
+def _built(repo: Path, log: Path) -> bool:
+    with open(repo / log, encoding="utf-8", errors="replace") as text:
+        return any(SUITE_BUILT_RE.match(line) for line in text)
+
+
+def _entry(repo: Path, check: Check, log: Path, code: int, seconds: float) -> dict:
+    argv, cwd = check.command()
+    text = (repo / log).read_text(encoding="utf-8", errors="replace")
+    outcome = check.summarize(text, code)
+    return {
+        "name": check.name,
+        "argv": list(argv),
+        "cwd": cwd,
+        "exit": code,
+        "seconds": seconds,
+        "status": outcome.status,
+        "headline": outcome.headline,
+        "details": list(outcome.details),
+        "log": str(log),
+    }
+
+
 def run(
     repo: Path,
     checks: Sequence[Check] = CHECKS,
     out: TextIO = sys.stdout,
     note: str | None = None,
     tree: str | None = None,
+    machine: int | None = None,
 ) -> int:
     """Run `checks`, stamped with `tree` (by default the tree as it is now), and
-    print `note` beneath the header."""
+    print `note` beneath the header. Each runs in turn but those `beside_of`
+    names, started together once the suite's log says its build is done, or
+    once it ends, where it never does; `machine` is the host's memory
+    (`host_bytes`). Each check is recorded and printed in the order listed."""
     started = time.time()
     tree = tree or tree_stamp(repo)
     head, htree = head_tree(repo)
@@ -1390,6 +1531,7 @@ def run(
         except FileExistsError:
             rel = RUNS / f"{stem}-{n}"
     run_dir = repo / rel
+    beside, why = beside_of(checks, host_bytes() if machine is None else machine)
     record: dict = {
         "dir": str(rel),
         "tree": tree,
@@ -1398,43 +1540,47 @@ def run(
         "started": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(started)),
         "epoch": started,
         "note": note,
+        "beside": [checks[i].name for i in beside],
         "checks": [],
     }
-    preface = [render_header(record), *([note] if note else [])]
+    preface = [render_header(record), *([note] if note else []), *([why] if why else [])]
     print("\n".join(preface), file=out, flush=True)
     env = dict(os.environ, CARGO_TERM_COLOR="never", NO_COLOR="1")
-    for check in checks:
-        log = rel / f"{check.name}.log"
-        argv, cwd = check.command()
+    entries: dict[int, dict] = {}
+    waiting: list[threading.Thread] = []
+    shown = 0
+
+    def execute(i: int, then: Callable[[subprocess.Popen | int], None] = lambda _: None) -> None:
+        log = rel / f"{checks[i].name}.log"
         t0 = time.monotonic()
-        with open(repo / log, "w", encoding="utf-8") as sink:
-            try:
-                code = subprocess.run(
-                    argv,
-                    cwd=repo / cwd,
-                    env=env,
-                    stdin=subprocess.DEVNULL,
-                    stdout=sink,
-                    stderr=subprocess.STDOUT,
-                ).returncode
-            except FileNotFoundError as exc:
-                print(exc, file=sink)
-                code = 127
-        text = (repo / log).read_text(encoding="utf-8", errors="replace")
-        outcome = check.summarize(text, code)
-        entry = {
-            "name": check.name,
-            "argv": list(argv),
-            "cwd": cwd,
-            "exit": code,
-            "seconds": time.monotonic() - t0,
-            "status": outcome.status,
-            "headline": outcome.headline,
-            "details": list(outcome.details),
-            "log": str(log),
-        }
-        record["checks"].append(entry)
-        print(render_check(entry), file=out, flush=True)
+        proc = _start(repo, checks[i], log, env)
+        then(proc)
+        code = proc if isinstance(proc, int) else proc.wait()
+        entries[i] = _entry(repo, checks[i], log, code, time.monotonic() - t0)
+
+    def start_beside(suite: subprocess.Popen | int) -> None:
+        log = rel / f"{SUITE}.log"
+        while not isinstance(suite, int) and suite.poll() is None and not _built(repo, log):
+            time.sleep(SUITE_POLL_SECONDS)
+        for j in beside:
+            waiting.append(threading.Thread(target=execute, args=(j,)))
+            waiting[-1].start()
+
+    def show() -> None:
+        nonlocal shown
+        while shown in entries:
+            print(render_check(entries[shown]), file=out, flush=True)
+            shown += 1
+
+    for i, check in enumerate(checks):
+        if i in beside:
+            continue
+        execute(i, start_beside if check.name == SUITE else lambda _: None)
+        show()
+    for t in waiting:
+        t.join()
+    show()
+    record["checks"] = [entries[i] for i in range(len(checks))]
     record["tree_after"] = tree_stamp(repo)
     record["seconds"] = time.time() - started
     record["passed"] = record["tree_after"] == tree and all(
