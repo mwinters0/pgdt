@@ -54,8 +54,9 @@ wider than the spacing").
 
 ## Negative results
 
-- **The refusal ends near 720 MiB in `pgdt`, whatever the blocks**, not past
-  one reader's whole charge by `MEMORY_RESERVE + RETAINED_BOUND`: the floor
+- **The refusal ends near 720 MiB in `pgdt` for a large-block file**, not past
+  one reader's whole charge by `MEMORY_RESERVE + RETAINED_BOUND`, and below it
+  for a reader charging less, whose cap's route opens first: the floor
   before the decode is the larger of what the cap and what the margin leave
   one reader, and where `within_shared` lowers the budget to the margin, the
   margin's room before the decode is the decode itself. So past that line a

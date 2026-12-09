@@ -274,8 +274,10 @@ and the margin's room nothing until `margin_allowance` passes `RETAINED_BOUND`:
 arithmetic between the constants. Below both, a line held past its chunk is
 refused (D161), and so, since 18.5.3, is every compressed input, a decode being
 a charge the floor holds; a small container reads no gzip dump at all. The
-lower of the two sets the refusal's least allowance, near 720 MiB whatever the
-blocks; past it a large-block file reads, its block path declined
+lower of the two sets the refusal's least allowance: the cap's near
+`MEMORY_RESERVE + RETAINED_BOUND` past one reader's charge, the margin's near
+720 MiB, so a large-block file's refusal ends near 720 MiB and a small-block
+one's below it; past it a large-block file reads, its block path declined
 (`runs/p18.5.3-decoder-floor/refused-tests.log`, `band-probe.txt`).
 
 **Why P23 cares.** D165's reopen already names P23 re-fitting

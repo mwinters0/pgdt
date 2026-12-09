@@ -135,19 +135,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **18.5.3: `pgdt`'s decode refusal ends near 720 MiB, not where the spec's
-  band ends.** The spec's "A window wider than the spacing" says the floor
-  holds nothing until one reader's whole charge plus `MEMORY_RESERVE +
-  RETAINED_BOUND`, "so `pgdt` refuses every compressed input there". The code
-  landed as reviewed refuses only where neither the cap's route nor the
-  margin's leaves the decode room: once `margin_allowance` passes
-  `RETAINED_BOUND`, `within_shared` holds the budget, decode included, inside
-  the margin, and the room before the decode is the decode
-  (`runs/p18.5.3-decoder-floor/band-probe.txt`: a 16 MiB-block `.xz` refused at
-  720 MiB, read at 725–790 MiB with its block path declined, the floor holding
-  nothing beside the decode). **The call**: the code kept, the P23 inbox's
-  fact corrected to it, the spec's sentence left as written. Reconsidering:
-  amend that sentence to the margin's line; or rule the margin's route a
-  defect, which refuses every large-block file in a container up to its whole
-  charge past 704 MiB.

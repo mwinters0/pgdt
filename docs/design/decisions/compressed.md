@@ -259,8 +259,8 @@ dictionary. Every codec's one decode, a `lending_footprint` or a first pass's fr
 a decoder sizes itself from the file, so a clamp breaks `--memory` (D83) by what the file decides; `zstd --long=31`
 declares `WINDOW_MAX` (`FIO_compressZstdFrame`). Rejected: libzstd's default `windowLogMax`; refusing every run below
 one reader; refusing at a reader's first draw; `pgdt`'s retention billed off the decode's floor alone, a second floor
-beside D165's; the decode checked against the cap. Code: `Arrangement::resolve`. Evidence:
-`a_decode_one_reader_cannot_hold_refuses_the_run`.
+beside D165's; the decode checked against the cap; its floor the cap's route alone, under what the ledger lends (D161).
+Code: `Arrangement::resolve`. Evidence: `a_decode_one_reader_cannot_hold_refuses_the_run`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source

@@ -169,10 +169,14 @@ the decoder leaves. What the floors can shrink still runs below one reader, warn
 of with that reader's whole charge
 ([2026-12-09](../status/history/2026-12-09.md), "Decisions reviewed: 18.5.3, a
 decoder's charge below the floor"). Under `pgdt`'s retained bound the floor holds
-nothing until past one reader by `MEMORY_RESERVE + RETAINED_BOUND`, so `pgdt`
-refuses every compressed input there, as it refuses a line held past its chunk
-([2026-12-09](../status/history/2026-12-09.md), "Decisions reviewed: 18.5.3
-under `pgdt`'s retained bound").
+nothing until the cap's route or the margin's leaves one reader's decode room
+(D161), so `pgdt` refuses every compressed input below that, as it refuses a
+line held past its chunk; where the band ends is P23's
+([`roadmap-P23-resident-reserve-inbox.md`](roadmap-P23-resident-reserve-inbox.md),
+"Retention billed twice empties `pgdt`'s floor, refusing compressed input";
+[2026-12-09](../status/history/2026-12-09.md), "Decisions reviewed: 18.5.3
+under `pgdt`'s retained bound", "Decisions reviewed: 18.5.3, where the decode
+refusal ends").
 
 ## What checks a unit
 
