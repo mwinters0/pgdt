@@ -140,3 +140,11 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
+- **M374: which every-fixture tests run on the pool.** The call: the thirteen of `pgdt`'s `determinism`,
+  `pgdt-mapping`'s and `pgdt-dump`'s every-fixture tests that ran past 10 s in M373's check, four under 6 s left
+  serial. Why: a test declaring eight threads waits in nextest's in-order queue until eight are free and holds back
+  those after it, which a test of a few seconds does not repay. Also: `determinism`'s pool runs eight `pgdt`
+  processes at once, several at `--jobs 8`, under one declaration of eight threads. Reconsidering changes which tests
+  `.config/nextest.toml` lists; M377's reading is where either shows (history 2026-12-09, "M374: the crates'
+  every-fixture tests on the pool").
+

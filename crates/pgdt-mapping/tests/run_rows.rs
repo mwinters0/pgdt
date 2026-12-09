@@ -16,7 +16,9 @@ use pgdt_core::Error;
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::internal::with_checkpoint_spacing;
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_fixtures::{INSERT_FLAG_SETS, VERSIONS, arranged, build_index, fixture, fixtures_root};
+use pgdt_fixtures::{
+    INSERT_FLAG_SETS, VERSIONS, arranged, build_index, fixture, fixtures_root, per_fixture,
+};
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::internal::groups_start_on;
 use pgdt_mapping::map_file;
@@ -160,13 +162,14 @@ async fn every_fixture_run_records_its_rows_as_its_copy_block_does() {
 /// size finer than the spacing, one coarser, and the default, under a
 /// spacing narrower than every fixture's longest run, so most are cut and
 /// some merged.
-#[tokio::test]
-async fn every_fixture_run_s_groups_start_at_a_checkpoint() {
+#[test]
+fn every_fixture_run_s_groups_start_at_a_checkpoint() {
     let read = with_checkpoint_spacing(ReadOptions::default(), 256);
-    let requests = [stated(32), stated(1024), StatisticsRequest::DATA];
-    let mut cut = 0;
-    for (_, _, dump) in insert_sets() {
-        for request in &requests {
+    let requests = &[stated(32), stated(1024), StatisticsRequest::DATA];
+    let dumps = insert_sets().into_iter().map(|(_, _, dump)| dump).collect();
+    let each = per_fixture(dumps, |dump| async move {
+        let mut cut = 0;
+        for request in requests {
             let index = mapped(&dump, read, request, PostgresInvalidValues::Ignore).await.unwrap();
             for run in blocks(&index, true) {
                 let Some(statistics) = &run.record.statistics else { continue };
@@ -182,7 +185,9 @@ async fn every_fixture_run_s_groups_start_at_a_checkpoint() {
                 cut += usize::from(statistics.groups.iter().filter(|g| g.rows > 0).count() > 1);
             }
         }
-    }
+        cut
+    });
+    let cut: usize = each.into_iter().sum();
     assert!(cut > 500, "{cut} runs gathered in more than one group");
 }
 

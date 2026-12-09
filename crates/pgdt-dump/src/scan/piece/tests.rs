@@ -4,13 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use pgdt_fixtures::{
-    HAND_WRITTEN_INSERTS, INSERT_FLAG_SETS, VERSIONS, fixture, fixtures_root, inserts,
-};
+use pgdt_fixtures::per_fixture_sync;
 
 use super::*;
 use crate::insert::tests::declared_of;
 use crate::insert::tests::fixtures::declared;
+pub(in crate::scan) use crate::insert::tests::fixtures::insert_dumps;
 use crate::lex::Entry;
 use crate::scan::{At, RUN_CHECKPOINT_SPACING, RunExit, RunStart};
 
@@ -211,6 +210,18 @@ pub(in crate::scan) struct Settled {
     pub(in crate::scan) empty: usize,
 }
 
+impl Settled {
+    /// The cuts each fixture's pieces held, summed, and how they settled,
+    /// summed.
+    pub(in crate::scan) fn summed(each: Vec<(usize, Settled)>) -> (usize, Settled) {
+        each.into_iter().fold((0, Settled::default()), |(held, sum), (cuts, met)| {
+            let settled = sum.settled + met.settled;
+            let (refuted, empty) = (sum.refuted + met.refuted, sum.empty + met.empty);
+            (held + cuts, Settled { settled, refuted, empty })
+        })
+    }
+}
+
 /// **How a chain of pieces cut anywhere reads each**: out of one buffer
 /// ([`Buffer`]), or a chunk at a time from a source.
 pub(in crate::scan) trait Pieces {
@@ -336,22 +347,6 @@ fn cuts(text: &[u8], serial: &Serial, every: usize) -> Vec<u64> {
         .filter(|&cut| cut < end as u64)
         .step_by(every)
         .collect()
-}
-
-/// Every dump holding `INSERT` runs: the hand-written ones, and each
-/// generated schema's `INSERT` sets at every major.
-pub(in crate::scan) fn insert_dumps() -> Vec<std::path::PathBuf> {
-    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
-    for version in VERSIONS {
-        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
-            let schema = entry.unwrap().file_name().into_string().unwrap();
-            for set in INSERT_FLAG_SETS {
-                dumps.push(fixture(version, &schema, set));
-            }
-        }
-    }
-    dumps.retain(|dump| dump.exists());
-    dumps
 }
 
 /// Each read a run is held at, and the lines it is cut at: every line,
@@ -500,10 +495,19 @@ fn a_tuple_straddling_a_limit_is_the_piece_s_before() {
 /// literal, hand-written ones included.
 #[test]
 fn every_fixture_run_read_in_pieces_reads_as_it_reads_whole() {
+    let checked = per_fixture_sync(insert_dumps(), |dump| {
+        let (text, mut met) = (std::fs::read(&dump).unwrap(), Seen::default());
+        (hold_runs(&dump.display().to_string(), &text, &mut met), met)
+    });
     let (mut held, mut met) = (0, Seen::default());
-    for dump in insert_dumps() {
-        let text = std::fs::read(&dump).unwrap();
-        held += hold_runs(&dump.display().to_string(), &text, &mut met);
+    for (cuts, seen) in checked {
+        held += cuts;
+        for (name, count) in seen.entered {
+            *met.entered.entry(name).or_default() += count;
+        }
+        for (lexer, count) in seen.lexers {
+            *met.lexers.entry(lexer).or_default() += count;
+        }
     }
     assert!(held > 50_000, "{held} cuts");
     assert_eq!(met.lexers.get("None"), None, "{met:?}");
@@ -589,11 +593,11 @@ fn a_cut_line_inside_a_literal_is_refuted() {
 /// pieces guessed at a cut line settle.
 #[test]
 fn every_fixture_run_cut_anywhere_reads_as_it_reads_whole() {
-    let (mut held, mut met) = (0, Settled::default());
-    for dump in insert_dumps() {
-        let text = std::fs::read(&dump).unwrap();
-        held += hold_cut_runs(&dump.display().to_string(), &text, &mut met);
-    }
+    let checked = per_fixture_sync(insert_dumps(), |dump| {
+        let (text, mut met) = (std::fs::read(&dump).unwrap(), Settled::default());
+        (hold_cut_runs(&dump.display().to_string(), &text, &mut met), met)
+    });
+    let (held, met) = Settled::summed(checked);
     assert!(held > 10_000, "{held} cuts");
     assert!(met.settled > met.refuted, "{met:?}");
 }

@@ -37,11 +37,34 @@ where
     pool(fixtures, check)
 }
 
+/// [`per_fixture`] for a test whose check is not `async`, as `#[test]`
+/// runs one: `check` called on the pool's thread itself, under no runtime,
+/// so a check may start one of its own.
+pub fn per_fixture_sync<R, F>(fixtures: Vec<PathBuf>, check: F) -> Vec<R>
+where
+    F: Fn(PathBuf) -> R + Sync,
+    R: Send,
+{
+    declared();
+    pooled(fixtures, || (), |(), fixture| check(fixture))
+}
+
 /// [`per_fixture`] without the declaration, which a unit test here has none of.
 fn pool<R, F, Fut>(fixtures: Vec<PathBuf>, check: F) -> Vec<R>
 where
     F: Fn(PathBuf) -> Fut + Sync,
     Fut: Future<Output = R>,
+    R: Send,
+{
+    let runtime = || tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    pooled(fixtures, runtime, |runtime, fixture| runtime.block_on(check(fixture)))
+}
+
+/// `run` called once for each of `fixtures` on the pool, each thread holding
+/// what `start` makes it, and the pool's line said.
+fn pooled<R, S, F>(fixtures: Vec<PathBuf>, start: impl Fn() -> S + Sync, run: F) -> Vec<R>
+where
+    F: Fn(&S, PathBuf) -> R + Sync,
     R: Send,
 {
     let width = POOL_WIDTH.min(fixtures.len()).max(1);
@@ -53,13 +76,12 @@ where
         for _ in 0..width {
             scope.spawn(|| {
                 let _stop = StopOnPanic(&failed);
-                let runtime =
-                    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+                let held = start();
                 while !failed.load(Ordering::Relaxed) {
                     let at = next.fetch_add(1, Ordering::Relaxed);
                     let Some(fixture) = fixtures.get(at) else { break };
                     let began = Instant::now();
-                    let result = runtime.block_on(check(fixture.clone()));
+                    let result = run(&held, fixture.clone());
                     done.lock().unwrap().push((at, result, began.elapsed()));
                 }
             });
@@ -148,6 +170,21 @@ mod tests {
         let fixtures: Vec<PathBuf> =
             (0..3 * POOL_WIDTH).map(|i| PathBuf::from(i.to_string())).collect();
         let got = pool(fixtures.clone(), |fixture| async move { fixture });
+        assert_eq!(got, fixtures);
+    }
+
+    #[test]
+    fn a_pool_runs_a_check_that_is_not_async_on_its_own_thread_under_no_runtime() {
+        let fixtures: Vec<PathBuf> =
+            (0..3 * POOL_WIDTH).map(|i| PathBuf::from(i.to_string())).collect();
+        let got = pooled(
+            fixtures.clone(),
+            || (),
+            |(), fixture| {
+                assert!(tokio::runtime::Handle::try_current().is_err(), "{}", fixture.display());
+                fixture
+            },
+        );
         assert_eq!(got, fixtures);
     }
 

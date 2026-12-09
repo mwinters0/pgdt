@@ -85,5 +85,5 @@ every fixture's tally, and a test is as long as its longest thread; nextest rese
 one another do not oversubscribe the run's threads. Rejected: a test a fixture (nothing holds the tallies); a thread a
 major (the major's sum is the test's length); a width from the machine (nextest reads it from its config and tells no
 test); a major's seed carried across its fixtures (draws depend on what ran before). Reopens: nextest telling a test
-its threads. Code: `per_fixture`, `POOL_WIDTH`. Evidence: `pool.rs`'s tests; each pool's line in a check's
-`nextest.log`.
+its threads. Code: `per_fixture`, `per_fixture_sync`, `POOL_WIDTH`. Evidence: `pool.rs`'s tests; each pool's line in a
+check's `nextest.log`.

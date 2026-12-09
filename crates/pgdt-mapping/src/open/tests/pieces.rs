@@ -13,7 +13,9 @@ use pgdt_dump::internal::{Builder, PieceEnd, RunEntry, RunExit, RunFold, RunPiec
 use pgdt_dump::{
     ChunkedScanner, Event, ReadOptions, RunEnd, RunStart, Scanner, dump_metadata_from_spans,
 };
-use pgdt_fixtures::{HAND_WRITTEN_INSERTS, INSERT_FLAG_SETS, VERSIONS, fixture, fixtures_root};
+use pgdt_fixtures::{
+    HAND_WRITTEN_INSERTS, INSERT_FLAG_SETS, VERSIONS, fixture, fixtures_root, per_fixture,
+};
 use pgdt_model::{BlockRecord, DumpMetadata, FileLine, PostgresInvalidValues};
 
 use super::*;
@@ -323,6 +325,24 @@ struct Held {
     settled: Settled,
 }
 
+impl Held {
+    /// What `self` and `other` met, together.
+    fn and(self, other: Held) -> Held {
+        let (a, b) = (self.settled, other.settled);
+        Held {
+            runs: self.runs + other.runs,
+            failed: self.failed + other.failed,
+            gone_past: self.gone_past + other.gone_past,
+            vertical_tab: self.vertical_tab + other.vertical_tab,
+            settled: Settled {
+                settled: a.settled + b.settled,
+                refuted: a.refuted + b.refuted,
+                serial: a.serial + b.serial,
+            },
+        }
+    }
+}
+
 /// **Each run of the file at `path` recorded in pieces cut every `strides`
 /// bytes and read `windows` pieces at a time records what its serial read
 /// does**, under each of [`MODES`].
@@ -423,8 +443,8 @@ async fn a_hand_written_run_recorded_in_pieces_records_as_it_reads_whole() {
 /// valid data, holding a refused field only by accident, so a piece's places
 /// and lines moved wrong pass here and fail
 /// [`a_hand_written_run_recorded_in_pieces_records_as_it_reads_whole`].
-#[tokio::test]
-async fn every_fixture_run_recorded_in_pieces_records_as_it_reads_whole() {
+#[test]
+fn every_fixture_run_recorded_in_pieces_records_as_it_reads_whole() {
     let mut dumps: Vec<_> =
         HAND_WRITTEN_INSERTS.iter().map(|name| pgdt_fixtures::inserts(name).0).collect();
     for version in VERSIONS {
@@ -435,10 +455,13 @@ async fn every_fixture_run_recorded_in_pieces_records_as_it_reads_whole() {
             }
         }
     }
-    let mut held = Held::default();
-    for dump in dumps.iter().filter(|dump| dump.exists()) {
-        hold_runs(dump, &[251, 4099], &[3], &mut held).await;
-    }
+    dumps.retain(|dump| dump.exists());
+    let each = per_fixture(dumps, |dump| async move {
+        let mut held = Held::default();
+        hold_runs(&dump, &[251, 4099], &[3], &mut held).await;
+        held
+    });
+    let held = each.into_iter().fold(Held::default(), Held::and);
     assert!(held.runs > 1_000, "{held:?}");
     assert!(held.failed > 0 && held.gone_past > 0, "{held:?}");
     assert!(held.settled.settled > held.settled.refuted, "{held:?}");

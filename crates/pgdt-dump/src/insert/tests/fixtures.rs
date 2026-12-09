@@ -15,6 +15,7 @@ use std::path::Path;
 use pgdt_core::parse_copy_header;
 use pgdt_fixtures::{
     HAND_WRITTEN_INSERTS, INSERT_FLAG_SETS, VERSIONS, fixture, fixtures_root, inserts,
+    per_fixture_sync,
 };
 use pgdt_model::{BlockRecord, DumpMetadata};
 
@@ -585,6 +586,22 @@ fn listed_by(run: &Run, metadata: &DumpMetadata) -> Vec<String> {
     declared.as_deref().map(listed).unwrap_or_default()
 }
 
+/// Every dump holding `INSERT` runs: the hand-written ones, and each
+/// generated schema's `INSERT` sets at every major.
+pub(crate) fn insert_dumps() -> Vec<std::path::PathBuf> {
+    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
+    for version in VERSIONS {
+        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
+            let schema = entry.unwrap().file_name().into_string().unwrap();
+            for set in INSERT_FLAG_SETS {
+                dumps.push(fixture(version, &schema, set));
+            }
+        }
+    }
+    dumps.retain(|dump| dump.exists());
+    dumps
+}
+
 /// **The scanner reads every fixture's runs as the reader reads them**: a
 /// run for each entry holding a statement, each tuple at the bounds the
 /// reader gives it, wherever the chunks fall — a tuple across lines held
@@ -595,18 +612,8 @@ fn listed_by(run: &Run, metadata: &DumpMetadata) -> Vec<String> {
 /// that reader's is (`docs/design/decisions.md`, "D33", "D173", "D175").
 #[test]
 fn the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them() {
-    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
-    for version in VERSIONS {
-        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
-            let schema = entry.unwrap().file_name().into_string().unwrap();
-            for set in INSERT_FLAG_SETS {
-                dumps.push(fixture(version, &schema, set));
-            }
-        }
-    }
-    let mut tuples = 0;
-    for dump in dumps.iter().filter(|dump| dump.exists()) {
-        let text = std::fs::read(dump).unwrap();
+    let tuples: usize = per_fixture_sync(insert_dumps(), |dump| {
+        let text = std::fs::read(&dump).unwrap();
         let metadata = declared(&text);
         let runs = insert_runs(&text);
         let mut want: Vec<Written> = runs
@@ -625,8 +632,10 @@ fn the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them() {
             assert_eq!(got, want, "{shown}: its tuples");
             assert_eq!(columns, listed, "{shown}: its runs' columns and findings");
         }
-        tuples += want.len();
-    }
+        want.len()
+    })
+    .into_iter()
+    .sum();
     assert!(tuples > 50_000, "{tuples} tuples");
 }
 
@@ -722,18 +731,9 @@ fn read_runs(
 /// first tuple laid them, in the run's order.
 #[test]
 fn every_fixture_run_resumes_at_each_checkpoint_as_it_was_read() {
-    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
-    for version in VERSIONS {
-        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
-            let schema = entry.unwrap().file_name().into_string().unwrap();
-            for set in INSERT_FLAG_SETS {
-                dumps.push(fixture(version, &schema, set));
-            }
-        }
-    }
-    let mut resumed = 0;
-    for dump in dumps.iter().filter(|dump| dump.exists()) {
-        let text = std::fs::read(dump).unwrap();
+    let resumed: usize = per_fixture_sync(insert_dumps(), |dump| {
+        let mut resumed = 0;
+        let text = std::fs::read(&dump).unwrap();
         let metadata = declared(&text);
         for (spacing, chunk_size) in [(1u64, 4096), (512, 64)] {
             let shown = format!("{} at spacing {spacing}", dump.display());
@@ -794,7 +794,10 @@ fn every_fixture_run_resumes_at_each_checkpoint_as_it_was_read() {
                 }
             }
         }
-    }
+        resumed
+    })
+    .into_iter()
+    .sum();
     assert!(resumed > 50_000, "{resumed} checkpoints resumed at");
 }
 
@@ -873,18 +876,9 @@ fn checked(
 /// `a_run_whose_reader_reads_no_row_is_checked_as_it_would_be_written` holds.
 #[test]
 fn every_fixture_run_is_checked_as_it_is_written() {
-    let mut dumps: Vec<_> = HAND_WRITTEN_INSERTS.iter().map(|name| inserts(name).0).collect();
-    for version in VERSIONS {
-        for entry in std::fs::read_dir(fixtures_root().join(version.to_string())).unwrap() {
-            let schema = entry.unwrap().file_name().into_string().unwrap();
-            for set in INSERT_FLAG_SETS {
-                dumps.push(fixture(version, &schema, set));
-            }
-        }
-    }
-    let (mut tuples, mut unread) = (0, 0);
-    for dump in dumps.iter().filter(|dump| dump.exists()) {
-        let text = std::fs::read(dump).unwrap();
+    let each = per_fixture_sync(insert_dumps(), |dump| {
+        let (mut tuples, mut unread) = (0, 0);
+        let text = std::fs::read(&dump).unwrap();
         let metadata = declared(&text);
         for chunk_size in [64, 1 << 16] {
             let shown = format!("{} in {chunk_size}-byte chunks", dump.display());
@@ -898,7 +892,10 @@ fn every_fixture_run_is_checked_as_it_is_written() {
                 unread += written.iter().filter(|(_, end)| end.unread.is_some()).count();
             }
         }
-    }
+        (tuples, unread)
+    });
+    let (tuples, unread) =
+        each.into_iter().fold((0, 0), |(t, u), (tuples, unread)| (t + tuples, u + unread));
     assert!(tuples > 50_000, "{tuples} tuples");
     assert!(unread > 0, "{unread} runs holding an unread statement");
 }

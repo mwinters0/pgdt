@@ -2,7 +2,7 @@ use super::*;
 
 use pgdt_dump::cache::{CacheMode, colocated_path};
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_fixtures::{all_fixtures, refused_field, statistics_fixture};
+use pgdt_fixtures::{all_fixtures, per_fixture, refused_field, statistics_fixture};
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, ByteRangeSource, DEFAULT_MEMORY_BUDGET, Extent,
     Jobs, Ledger, LocalFileSource, Parallelism,
@@ -74,6 +74,11 @@ async fn gathered_at(
     Arc::unwrap_or_clone(record.statistics.expect("an unbounded allowance declines nothing"))
 }
 
+/// Each fixture's blocks and those its check counted, summed.
+fn summed(each: Vec<(usize, usize)>) -> (usize, usize) {
+    each.into_iter().fold((0, 0), |(blocks, counted), (b, c)| (blocks + b, counted + c))
+}
+
 /// A scan reading 64 bytes at a time, serially.
 fn serial() -> ScanOptions {
     ScanOptions { read: ReadOptions::default().with_chunk_size(64), ..ScanOptions::default() }
@@ -87,14 +92,13 @@ fn serial() -> ScanOptions {
 /// leader cuts inside a group. What reaches the cap
 /// under a request is [`StatisticsRequest::backfill`]'s answer, asserted
 /// first.
-#[tokio::test]
-async fn every_fixture_block_past_its_cap_gathers_what_its_final_size_gathers() {
+#[test]
+fn every_fixture_block_past_its_cap_gathers_what_its_final_size_gathers() {
     const BASE: u64 = 8;
     const CAP: usize = 2;
-    let unstated = StatisticsRequest::DATA;
-    let stated = stated(BASE);
-    let (mut blocks, mut merged) = (0, 0);
-    for fixture in all_fixtures() {
+    let (unstated, stated) = (&StatisticsRequest::DATA, &stated(BASE));
+    let each = per_fixture(all_fixtures(), |fixture| async move {
+        let (mut blocks, mut merged) = (0, 0);
         let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&fixture).unwrap());
         let index = mapped(source.clone(), &StatisticsRequest::METADATA).await;
         let held = index.metadata.as_ref();
@@ -140,7 +144,9 @@ async fn every_fixture_block_past_its_cap_gathers_what_its_final_size_gathers() 
             blocks += 1;
             merged += usize::from(reference.group_size > BASE);
         }
-    }
+        (blocks, merged)
+    });
+    let (blocks, merged) = summed(each);
     assert!(merged * 2 > blocks, "only {merged} of {blocks} blocks merged");
 }
 
@@ -169,14 +175,13 @@ fn chosen_merges(rows: &[u64], min_rows: u64) -> u32 {
 /// re-read at a group size of a few bytes under a
 /// minimum of a few rows, so most blocks coarsen. What sizes a block under a
 /// request is [`StatisticsRequest::backfill`]'s answer, asserted first.
-#[tokio::test]
-async fn every_fixture_block_sized_by_its_minimum_gathers_what_its_final_size_gathers() {
+#[test]
+fn every_fixture_block_sized_by_its_minimum_gathers_what_its_final_size_gathers() {
     const BASE: u64 = 8;
     const MIN_ROWS: u64 = 3;
-    let unstated = StatisticsRequest::DATA;
-    let stated = stated(BASE);
-    let (mut blocks, mut coarsened) = (0, 0);
-    for fixture in all_fixtures() {
+    let (unstated, stated) = (&StatisticsRequest::DATA, &stated(BASE));
+    let each = per_fixture(all_fixtures(), |fixture| async move {
+        let (mut blocks, mut coarsened) = (0, 0);
         let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&fixture).unwrap());
         let index = mapped(source.clone(), &StatisticsRequest::METADATA).await;
         let held = index.metadata.as_ref();
@@ -227,7 +232,9 @@ async fn every_fixture_block_sized_by_its_minimum_gathers_what_its_final_size_ga
             blocks += 1;
             coarsened += usize::from(merges > 0);
         }
-    }
+        (blocks, coarsened)
+    });
+    let (blocks, coarsened) = summed(each);
     assert!(coarsened * 2 > blocks, "only {coarsened} of {blocks} blocks coarsened");
 }
 

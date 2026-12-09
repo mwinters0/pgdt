@@ -19,6 +19,7 @@ use crate::scan::{
     with_line_bound,
 };
 use pgdt_core::{Error, LineOf};
+use pgdt_fixtures::per_fixture_sync;
 use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Holder, Ledger};
 
 /// `future`, which an in-memory source and a ledger with room answer at
@@ -220,12 +221,13 @@ fn a_hand_written_run_cut_anywhere_reads_a_chunk_at_a_time_as_whole() {
 /// a fixture's long values and statements past their chunk, and of 4 KiB.
 #[test]
 fn every_fixture_run_cut_anywhere_reads_a_chunk_at_a_time_as_whole() {
-    let (mut held, mut met) = (0, Settled::default());
-    for dump in insert_dumps() {
-        let text = std::fs::read(&dump).unwrap();
+    let checked = per_fixture_sync(insert_dumps(), |dump| {
+        let (text, mut met) = (std::fs::read(&dump).unwrap(), Settled::default());
         let shown = dump.display().to_string();
-        held += hold_chunked_runs(&shown, &text, &[64, 4096], Some(&[251, 4099]), &mut met);
-    }
+        let held = hold_chunked_runs(&shown, &text, &[64, 4096], Some(&[251, 4099]), &mut met);
+        (held, met)
+    });
+    let (held, met) = Settled::summed(checked);
     assert!(held > 1_000, "{held} cuts");
     assert!(met.settled > met.refuted, "{met:?}");
 }

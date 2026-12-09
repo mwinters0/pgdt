@@ -78,7 +78,10 @@ use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
 
 mod common;
-use common::{all_fixtures, lz4_frame, refused_field, run, stderr_of, zstd_frame, zstd_seekable};
+use common::{
+    all_fixtures, lz4_frame, per_fixture_sync, refused_field, run, stderr_of, zstd_frame,
+    zstd_seekable,
+};
 
 /// `pgdt parse` under `extra`, writing its cache to `out`, and the bytes it
 /// wrote.
@@ -157,7 +160,6 @@ fn assert_same_cache(got: &[u8], reference: &[u8], dump: &Path, leg: &[&str]) {
 /// agree with the serial path.
 #[test]
 fn every_fixture_parses_to_the_same_cache_at_every_stated_parallelism() {
-    let dir = tempfile::tempdir().unwrap();
     let legs: [&[&str]; 5] = [
         // What a person who states nothing gets.
         &[],
@@ -174,14 +176,14 @@ fn every_fixture_parses_to_the_same_cache_at_every_stated_parallelism() {
         &["--jobs", "8", "--chunk-size", "512"],
     ];
 
-    for (n, fixture) in all_fixtures().iter().enumerate() {
-        let reference =
-            cache_of(fixture, &dir.path().join(format!("{n}-serial.pgdt")), &["--jobs", "1"]);
+    per_fixture_sync(all_fixtures(), |fixture| {
+        let dir = tempfile::tempdir().unwrap();
+        let reference = cache_of(&fixture, &dir.path().join("serial.pgdt"), &["--jobs", "1"]);
         for (l, leg) in legs.iter().enumerate() {
-            let got = cache_of(fixture, &dir.path().join(format!("{n}-{l}.pgdt")), leg);
-            assert_same_cache(&got, &reference, fixture, leg);
+            let got = cache_of(&fixture, &dir.path().join(format!("{l}.pgdt")), leg);
+            assert_same_cache(&got, &reference, &fixture, leg);
         }
-    }
+    });
 }
 
 /// **Statistics gathered by workers are the serial pass's, byte for byte.**
@@ -190,24 +192,21 @@ fn every_fixture_parses_to_the_same_cache_at_every_stated_parallelism() {
 /// dictionaries and row order, and a mistake there is a different cache.
 #[test]
 fn every_fixture_gathers_the_same_statistics_at_every_stated_parallelism() {
-    let dir = tempfile::tempdir().unwrap();
     let legs: [&[&str]; 4] = [
         &["--jobs", "1", "--chunk-size", "64"],
         &["--jobs", "8", "--chunk-size", "64"],
         &["--jobs", "3", "--chunk-size", "64"],
         &["--jobs", "8", "--chunk-size", "512"],
     ];
-    for (n, fixture) in all_fixtures().iter().enumerate() {
-        let reference = gathered_cache_of(
-            fixture,
-            &dir.path().join(format!("{n}-serial.pgdt")),
-            &["--jobs", "1"],
-        );
+    per_fixture_sync(all_fixtures(), |fixture| {
+        let dir = tempfile::tempdir().unwrap();
+        let serial = dir.path().join("serial.pgdt");
+        let reference = gathered_cache_of(&fixture, &serial, &["--jobs", "1"]);
         for (l, leg) in legs.iter().enumerate() {
-            let got = gathered_cache_of(fixture, &dir.path().join(format!("{n}-{l}.pgdt")), leg);
-            assert_same_cache(&got, &reference, fixture, leg);
+            let got = gathered_cache_of(&fixture, &dir.path().join(format!("{l}.pgdt")), leg);
+            assert_same_cache(&got, &reference, &fixture, leg);
         }
-    }
+    });
 }
 
 /// **A cache back-filled with statistics is the cache one gathering `parse`
@@ -219,21 +218,21 @@ fn every_fixture_gathers_the_same_statistics_at_every_stated_parallelism() {
 /// (`docs/design/decisions.md`, "D181").
 #[test]
 fn every_fixture_backfills_to_the_cache_one_gathering_parse_writes() {
-    let dir = tempfile::tempdir().unwrap();
     let legs: [(&[&str], &[&str]); 2] = [
         (&["--statistics-level", "metadata"], &["--jobs", "1"]),
         (&[], &["--jobs", "8", "--chunk-size", "64"]),
     ];
-    for (n, fixture) in all_fixtures().iter().enumerate() {
-        let gathered = dir.path().join(format!("{n}-gathered.pgdt"));
-        let reference = gathered_cache_of(fixture, &gathered, &["--jobs", "1"]);
+    per_fixture_sync(all_fixtures(), |fixture| {
+        let dir = tempfile::tempdir().unwrap();
+        let gathered = dir.path().join("gathered.pgdt");
+        let reference = gathered_cache_of(&fixture, &gathered, &["--jobs", "1"]);
         for (l, (first, second)) in legs.iter().enumerate() {
-            let out = dir.path().join(format!("{n}-{l}-backfilled.pgdt"));
-            parse_cache(fixture, &out, first, &["--jobs", "1"]);
-            let got = gathered_cache_of(fixture, &out, second);
-            assert_same_cache(&got, &reference, fixture, second);
+            let out = dir.path().join(format!("{l}-backfilled.pgdt"));
+            parse_cache(&fixture, &out, first, &["--jobs", "1"]);
+            let got = gathered_cache_of(&fixture, &out, second);
+            assert_same_cache(&got, &reference, &fixture, second);
         }
-    }
+    });
 }
 
 /// How wide one piece of a plain source's window is at the shipped chunk
