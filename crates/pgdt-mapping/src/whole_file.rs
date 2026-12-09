@@ -244,6 +244,9 @@ pub async fn map_file(
     // Before the first read, the prepass's included: it polls nothing, so a
     // source told of the token is what stops a read it has in flight.
     source.hint_cancellation(cancel.clone());
+    // Before the first read too: a source whose decode the file sizes as it
+    // reads checks it against the run's floor (`docs/design/decisions.md`, "D289").
+    source.hint_floor(arrangement.ledger().run_floor());
     let extent = watch.attribute(source.as_ref(), source.extent().await).await?;
     let width = Width::of(arrangement);
     let ctx = PassContext {

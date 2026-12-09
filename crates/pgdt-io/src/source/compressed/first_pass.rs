@@ -49,6 +49,7 @@ use pgdt_core::{Error, Result};
 
 use crate::cores::physical_cores;
 use crate::kept::Kept;
+use crate::ledger::RunFloor;
 use crate::parallelism::{Parallelism, WorkerMemory, worker_count};
 use crate::partition::Partitioning;
 use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer, budget_bytes};
@@ -837,6 +838,12 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
             |hints| hints.parallelism = Some(parallelism),
             |done| done.hint_parallelism(parallelism),
         );
+    }
+
+    /// **The codec's pass hears it, and the indexed source never does**: once
+    /// the pass has ended, every decode is charged its widest at open.
+    fn hint_floor(&self, floor: Option<RunFloor>) {
+        self.lock().bound(floor);
     }
 
     fn hint_wait_policy(&self, policy: WaitPolicy) {

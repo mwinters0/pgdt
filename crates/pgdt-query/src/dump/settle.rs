@@ -84,6 +84,9 @@ impl Table {
     ) -> Result<Option<Table>> {
         let Opened { source, watch, cache, mode, .. } = opened;
         watch.require_checkable(source.as_ref())?;
+        // Before the first read: a source whose decode the file sizes as it
+        // reads checks it against the pass's floor (`docs/design/decisions.md`, "D289").
+        source.hint_floor(arrangement.ledger().run_floor());
         let scan = ScanOptions { read, parallelism: arrangement.parallelism() };
         let ledger = arrangement.ledger().clone();
         let width = Width::of(arrangement);

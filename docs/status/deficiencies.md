@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD232 -->
+rather than being deleted. <!-- deficiency-watermark: KD233 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -835,3 +835,10 @@ than reading as a phase nobody has sliced.
   refused at its resume, its repeat offset past the window. **(c) unowned**;
   promoted by such a frame from a real writer. Detail:
   `crates/pgdt-zstd-seek/src/dictionary.rs`.
+
+- **KD233** — a zstd first pass admitting a later, wider frame checks only its
+  frontier's decode against the floor, while the decode behind the frontier,
+  charged at the first frame's window, holds the wider one's too, unbilled.
+  **(c) unowned**; promoted by a concatenated zstd file whose later frames
+  declare wider windows than its first, met in use. Detail:
+  `crates/pgdt-io/src/source/compressed/zstd/first_pass/pass.rs`.

@@ -17,6 +17,17 @@ pub enum Error {
         /// The size asked for.
         size: u64,
     },
+    /// A frame declares a window past the ceiling its pass was given
+    /// ([`Forward::limit_window`](crate::Forward::limit_window)), refused at
+    /// its header, before any decoder or history is built for it.
+    WindowCeiling {
+        /// Compressed offset of the frame.
+        offset: u64,
+        /// The window its header declares.
+        window: u64,
+        /// The widest the pass admits.
+        ceiling: u64,
+    },
     /// A repeat offset a resume was given is zero or reaches past the frame's
     /// window, which no conforming frame's decode leaves.
     RepeatOffset {
@@ -141,6 +152,11 @@ impl fmt::Display for Error {
             Error::Window { size } => {
                 write!(f, "a zstd window of {size} bytes is not one a frame can declare")
             }
+            Error::WindowCeiling { offset, window, ceiling } => write!(
+                f,
+                "the zstd frame at byte {offset} declares a window of {window} bytes, past the \
+                 {ceiling} this pass admits"
+            ),
             Error::RepeatOffset { offset } => {
                 write!(f, "repeat offset {offset} is zero or reaches past the frame's window")
             }

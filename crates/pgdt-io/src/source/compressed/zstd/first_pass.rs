@@ -21,15 +21,17 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
+use super::super::CHECKPOINT_SPACING;
+#[cfg(any(feature = "http", test))]
+use super::super::INPUT_CHUNK;
 use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Spilling, Started};
-use super::super::{CHECKPOINT_SPACING, INPUT_CHUNK};
 use super::{FrameHead, ZstdIndex, zstd_error};
 
 mod feeding;
 mod pass;
 
 use self::feeding::Feeding;
-use self::pass::{Pass, SKIP_SCRATCH};
+use self::pass::{Pass, SKIP_SCRATCH, decode_bytes};
 
 /// What a failure of a zstd pass's spill file says it was doing.
 const SPILLING: Spilling = Spilling {
@@ -37,16 +39,6 @@ const SPILLING: Spilling = Spilling {
     write: "write the file a zstd first pass holds its windows in, in",
     read: "read back the file a zstd first pass holds its windows in, in",
 };
-
-/// What one forward decode of the pass holds besides the plaintext it hands
-/// out, inside frames declaring `window`: the decode itself, the window read
-/// as a decode behind the frontier begins, and the compressed input chunk.
-/// **Charged the widest window the pass knows at open** — its first frame's,
-/// or a resumed index's widest — a later frame declaring a wider one being
-/// decoded past its charge (`docs/design/decisions.md`, "D287").
-fn decode_bytes(window: u64) -> u64 {
-    pgdt_zstd_seek::decoder_bytes(window) + pgdt_zstd_seek::window_bytes(window) + INPUT_CHUNK
-}
 
 /// A fetched download's piece: the input chunk, so the frontier's refill is
 /// one piece's rest.
@@ -107,7 +99,7 @@ impl FirstPass<Pass> {
         // window and never read through a provider, so the spill holds those
         // after it.
         let windows = PassWindows::after(None, 1, spill, &SPILLING);
-        let pass = Pass::new(frontier, 1, Arc::new(windows));
+        let pass = Pass::new(frontier, 1, Arc::new(windows), window);
         FirstPass::over(named, feed, stored_size, pass, sizing(window), Started::Fresh)
     }
 
@@ -154,7 +146,7 @@ impl FirstPass<Pass> {
         let pass_windows = PassWindows::after(windows, base, spill, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let window = index.largest_window().map_or(first.window, |w| w.max(first.window));
-        let pass = Pass::new(Feeding::new(forward), base, Arc::new(pass_windows));
+        let pass = Pass::new(Feeding::new(forward), base, Arc::new(pass_windows), window);
         Ok(FirstPass::over(named, feed, stored_size, pass, sizing(window), started))
     }
 }

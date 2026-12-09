@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 mod common;
 use common::{
-    COMPRESS_METHOD_VERSIONS, run, run_ok, stderr_of, zstd_fixture, zstd_frame, zstd_plaintext,
+    COMPRESS_METHOD_VERSIONS, least_allowance, run, run_ok, stderr_of, zstd_fixture, zstd_frame,
+    zstd_plaintext,
 };
 
 /// The flag sets `pg_dump` writes a zstd dump under: the default level, and
@@ -208,4 +209,58 @@ fn a_long_frame_s_decode_past_one_reader_s_allowance_is_refused() {
             assert!(!dir.path().join("dump.sql.zst.pgdt").exists(), "{}: no cache", args[0]);
         }
     }
+}
+
+/// **A later frame whose decode the run's floor cannot hold beside the first
+/// frame's is refused where the first pass reaches it**, by `parse` and by a
+/// cold `query` alike: a dump whose first frame is `pg_dump`'s default level
+/// and whose rest is one `long` frame is planned under the first frame's
+/// charge, so the least `--memory` its planning names starts the pass, which
+/// refuses the long frame naming a larger one, and that reads the dump as
+/// its plaintext reads (`docs/design/decisions.md`, "D288", "D289").
+#[test]
+fn a_later_long_frame_past_the_runs_floor_is_refused_where_the_pass_reaches_it() {
+    let version = COMPRESS_METHOD_VERSIONS[0];
+    let fixture = std::fs::read(zstd_fixture(version, "edge_cases", "compress-zstd")).unwrap();
+    let plaintext = zstd_plaintext(&fixture);
+    let mut long = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
+    long.long_distance_matching(true).unwrap();
+    std::io::Write::write_all(&mut long, &plaintext[100..]).unwrap();
+    let mut bytes = zstd_frame(&plaintext[..100]);
+    bytes.extend(long.finish().unwrap());
+
+    let dir = tempfile::tempdir().unwrap();
+    let zstd = dir.path().join("dump.sql.zst");
+    std::fs::write(&zstd, &bytes).unwrap();
+    let plain = dir.path().join("dump.sql");
+    std::fs::write(&plain, &plaintext).unwrap();
+    let (zstd_arg, plain_arg) = (zstd.to_str().unwrap(), plain.to_str().unwrap());
+    let cache = dir.path().join("dump.sql.zst.pgdt");
+    let table = "public.widgets";
+    let parse = |memory: &str| run(&["parse", "--source", zstd_arg, "--memory", memory]);
+    let query =
+        |memory: &str| run(&["query", "--source", zstd_arg, "--memory", memory, "--table", table]);
+    const REFUSED: &str = "not enough memory to decode this compressed input";
+
+    let planned = stderr_of(&parse("400"));
+    assert!(planned.contains(REFUSED) && !planned.contains("first pass started"), "{planned}");
+    let first = least_allowance(&planned);
+    let mut later = None;
+    for cold in [false, true] {
+        let _ = std::fs::remove_file(&cache);
+        let output = if cold { query(&first) } else { parse(&first) };
+        let stderr = stderr_of(&output);
+        assert!(!output.status.success(), "{first}: {stderr}");
+        assert!(stderr.contains("first pass started"), "{first}: planned, {stderr}");
+        assert!(stderr.contains(REFUSED) && stderr.contains("(`--memory`)"), "{stderr}");
+        later = Some(least_allowance(&stderr));
+    }
+    let later = later.unwrap();
+    let _ = std::fs::remove_file(&cache);
+    let read = query(&later);
+    assert!(read.status.success(), "{later}: {}", stderr_of(&read));
+    let expected = run_ok(&["query", "--source", plain_arg, "--table", table]);
+    assert_eq!(String::from_utf8(read.stdout).unwrap(), expected, "{later}");
+    let _ = std::fs::remove_file(&cache);
+    assert!(parse(&later).status.success(), "{later}");
 }

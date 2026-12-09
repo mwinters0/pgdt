@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 mod common;
-use common::{fixture, run, stderr_of, stdout_of};
+use common::{fixture, least_allowance, run, stderr_of, stdout_of};
 
 /// The same hand-written dump `xz_source.rs` builds its fixtures from — no
 /// `CREATE TABLE` DDL, so every column resolves `Utf8View` and a byte-for-byte
@@ -100,16 +100,6 @@ fn a_compressed_query_agrees_at_every_allowance_that_reads_it() {
         assert!(out.status.success(), "{extra:?}: {}", stderr_of(&out));
         assert_eq!(stdout_of(&out), stdout_of(&reference), "{extra:?} changed the rows");
     }
-}
-
-/// The least allowance a memory refusal names as the one that reads it —
-/// *needs at least N available* — pulled back out of the sentence as the
-/// `--memory` value it is, because the number is the library's and this crate
-/// has no second copy of it.
-fn least_allowance(stderr: &str) -> String {
-    let (_, tail) = stderr.split_once("needs at least ").expect(stderr);
-    let (amount, _) = tail.split_once(" available").expect(stderr);
-    amount.to_string()
 }
 
 /// The refusal a decode one reader cannot hold raises (`pgdt_core::Holding::Decoder`).

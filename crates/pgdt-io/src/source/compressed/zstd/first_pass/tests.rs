@@ -368,3 +368,85 @@ fn a_long_windows_pass_is_refused_under_an_allowance_below_its_decode() {
         assert!(refused.to_string().contains("decode this compressed input"), "{refused}");
     }
 }
+
+/// **A later frame wider than the one a pass was charged is refused where the
+/// pass reaches its header**, under a run whose floor holds the first frame's
+/// decode and not what the wider one adds: the frame before it reads, and the
+/// refusal is worded as the arrangement's, the wider frame's whole decode
+/// beside what the floor holds before the charged one, naming the least
+/// allowance whose floor holds the difference — which reads the file, as a run
+/// with no limit does, on either feed (`docs/design/decisions.md`, "D289").
+#[tokio::test]
+async fn a_later_wider_frame_past_the_runs_floor_is_refused_at_its_header() {
+    use crate::{Allowance, Arrangement, ArrangementRequest, Ledger};
+
+    let payload = zstd_test_payload();
+    let framed = |log: u32, bytes: &[u8]| {
+        let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
+        encoder.window_log(log).unwrap();
+        std::io::Write::write_all(&mut encoder, bytes).unwrap();
+        encoder.finish().unwrap()
+    };
+    let mut bytes = framed(23, &payload[..100_000]);
+    let at = bytes.len() as u64;
+    bytes.extend(framed(25, &payload[100_000..]));
+    let window =
+        |at: u64| pgdt_zstd_seek::Descriptor::read(&bytes[at as usize..], at).unwrap().window;
+    assert_eq!((window(0), window(at)), (8 << 20, 32 << 20), "the frames' declared windows");
+    let (charged, decode) = (sizing(8 << 20).decoder_bytes, sizing(32 << 20).decoder_bytes);
+    let file = written(&bytes);
+    let stored = bytes.len() as u64;
+    for name in FEEDS {
+        let pass = || {
+            let feed = feed(name, file.path());
+            ZstdFirstPass::fresh(named(file.path()), feed, stored, head(&bytes), Path::new(""))
+                .unwrap()
+        };
+        let request = ArrangementRequest::of(&pass(), None);
+        assert_eq!(request.worker_memory.map(|memory| memory.decoder()), Some(charged), "{name}");
+        // The least allowance whose floor holds the first frame's decode.
+        let starved = Arrangement::resolve(&Allowance::Stated(1 << 20), request).unwrap_err();
+        let pgdt_core::Error::LineOutgrowsMemory { least: Some(least), .. } = starved else {
+            panic!("{name}: {starved:?}");
+        };
+        let tight = Arrangement::resolve(&Allowance::Stated(least), request).unwrap();
+        let floor = tight.ledger().floor().expect("a stated allowance carves a floor");
+        assert!(floor.holds < decode - charged, "{name}: {floor:?}");
+
+        // Reached by the frontier, and by a decode behind it reading on past
+        // it from the open unit.
+        let mut least = None;
+        for behind in [false, true] {
+            let refusing = pass();
+            refusing.hint_floor(tight.ledger().run_floor());
+            if behind {
+                let first = refusing.read_at_most(0, 50_000).await.unwrap();
+                assert!(first[..] == payload[..50_000], "{name}: the narrow frame reads");
+            }
+            let refused = refusing.read_at_most(0, payload.len() + 1).await.unwrap_err();
+            let pgdt_core::Error::LineOutgrowsMemory { offset, needs, holds, holding, .. } =
+                &refused
+            else {
+                panic!("{name}, {behind}: {refused:?}");
+            };
+            assert_eq!(*holding, pgdt_core::Holding::Decoder, "{name}");
+            let said = (*offset, *needs, *holds);
+            assert_eq!(said, (at, decode, floor.holds + charged), "{name}, {behind}");
+            assert!(refused.to_string().contains("decode this compressed input"), "{refused}");
+            let pgdt_core::Error::LineOutgrowsMemory { least: named, .. } = refused else {
+                unreachable!()
+            };
+            least = named;
+        }
+
+        let least = least.expect("an allowance reads it");
+        let roomy = Arrangement::resolve(&Allowance::Stated(least), request).unwrap();
+        assert!(roomy.ledger().floor().unwrap().holds >= decode - charged, "{name}");
+        for ledger in [roomy.ledger(), &Ledger::unlimited()] {
+            let reading = pass();
+            reading.hint_floor(ledger.run_floor());
+            let read = reading.read_at_most(0, payload.len() + 1).await.unwrap();
+            assert!(read[..] == payload[..], "{name}: {:?}", ledger.floor());
+        }
+    }
+}

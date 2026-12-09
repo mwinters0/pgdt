@@ -18,7 +18,9 @@ pub enum Holding {
     /// knows it.
     Rows { table: Option<String> },
     /// One decode of the source, refused while its run is planned, before a
-    /// byte is read; the error's `offset` is then meaningless.
+    /// byte is read, the error's `offset` then meaningless; or where a first
+    /// pass reaches a frame whose decode is wider than the one it was charged,
+    /// `offset` that frame's (`docs/design/decisions.md`, "D289").
     Decoder,
 }
 

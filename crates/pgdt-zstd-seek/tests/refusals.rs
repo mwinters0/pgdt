@@ -5,7 +5,7 @@
 mod support;
 
 use pgdt_zstd_seek::{Descriptor, Entropy, Error, Resume, Start, Table, WINDOW_MAX};
-use support::{check_resumes, check_units, pass, reference, sized, streamed, text};
+use support::{check_resumes, check_units, pass, reference, run, sized, streamed, text};
 
 /// A frame header naming dictionary `id` in four bytes, its window 1 KiB.
 fn naming(id: u32) -> Vec<u8> {
@@ -64,6 +64,36 @@ fn a_window_past_the_largest_libzstd_decodes_is_refused_from_its_header() {
         assert!(
             matches!(pass(&later, 1000, later.len(), 4096).err(), Some(Error::Header { offset, .. }) if offset == at)
         );
+    }
+}
+
+/// **A pass refuses a frame declaring a window past its ceiling at that
+/// frame's header**, a narrow frame before it read whole and checkpointed: the
+/// window a caller charged for the frames before sets where a wider one stops
+/// the pass. A ceiling at the wide frame's window, and none, read the file
+/// (`docs/design/decisions.md`, "D289").
+#[test]
+fn a_frame_wider_than_the_passs_ceiling_is_refused_at_its_header() {
+    let plaintext = text(300_000, 7);
+    let mut file = streamed(&plaintext[..100_000], 3, false, false);
+    let at = file.len() as u64;
+    file.extend(streamed(&plaintext[100_000..], 3, false, true));
+    let narrow = Descriptor::read(&file, 0).unwrap().window;
+    let wide = Descriptor::read(&file[at as usize..], at).unwrap().window;
+    assert!(wide > narrow, "a long frame declares the wider window");
+    let limited = |ceiling| {
+        let mut forward = pgdt_zstd_seek::Forward::new(std::num::NonZeroU64::new(50_000).unwrap());
+        forward.limit_window(ceiling);
+        let snapshots = vec![forward.index()];
+        run(forward, &file, vec![Vec::new()], snapshots, Vec::new(), 4096, 4096)
+    };
+    assert_eq!(
+        limited(Some(wide - 1)).err(),
+        Some(Error::WindowCeiling { offset: at, window: wide, ceiling: wide - 1 })
+    );
+    for ceiling in [Some(wide), None] {
+        let read = limited(ceiling).unwrap();
+        assert_eq!(read.plaintext, reference(&file), "{ceiling:?}");
     }
 }
 

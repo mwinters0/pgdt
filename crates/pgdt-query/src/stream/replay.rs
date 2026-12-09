@@ -132,6 +132,9 @@ pub(super) fn replay<'a>(
         // default, so whatever the mapping pass granted is un-stated on the
         // same source.
         announce_read_loop(source, read, plan.parallelism);
+        // And the replay's ledger, whose floor a source sizing its decode as
+        // it reads checks it against (`docs/design/decisions.md`, "D289").
+        source.hint_floor(ledger.run_floor());
 
         let mut emits =
             Emits::new(&shared, resume.as_ref().map_or(0, |t| t.rows_emitted), fingerprint);

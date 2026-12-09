@@ -262,6 +262,17 @@ one reader; refusing at a reader's first draw; `pgdt`'s retention billed off the
 beside D165's; the decode checked against the cap; its floor the cap's route alone, under what the ledger lends (D161).
 Code: `Arrangement::resolve`. Evidence: `a_decode_one_reader_cannot_hold_refuses_the_run`.
 
+### D289 A zstd first pass refuses a later frame whose decode its run's floor cannot hold, at that frame's header
+A source hears its run's floor before the first read (`ByteRangeSource::hint_floor`, a `RunFloor`: `map_file`, a cold
+query's settle, each replay stream). A zstd first pass, charged at open (D287), limits its forward decodes
+(`Forward::limit_window`) to the widest window whose decode adds to the charged one no more than the floor holds; a
+frame past it is refused at its header, before libzstd's context or the history ring grows, as `Holding::Decoder`: the
+frame's whole decode, the floor before the charged one, and the least allowance whose floor holds the difference. Why: a
+later frame's decode is sized by the file as the first's is, and nothing re-plans a serial pass (D287), so the floor is
+the one check left. Rejected: decoding it past its charge, the file then breaking `--memory` (D83); re-planning the run
+at the wider window. Code: `Pass::bound` in `pgdt_io`'s zstd first pass. Evidence:
+`a_later_wider_frame_past_the_runs_floor_is_refused_at_its_header`.
+
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source
 contradicts) is almost always a wrong path or a changed file, so every open refuses it (`CacheMode::refusal`), before

@@ -128,6 +128,16 @@ pub fn zstd_frame(bytes: &[u8]) -> Vec<u8> {
     zstd::stream::encode_all(bytes, 3).unwrap()
 }
 
+/// The least allowance a memory refusal names as the one that reads it —
+/// *needs at least N available* — pulled back out of the sentence as the
+/// `--memory` value it is, because the number is the library's and this crate
+/// has no second copy of it.
+pub fn least_allowance(stderr: &str) -> String {
+    let (_, tail) = stderr.split_once("needs at least ").expect(stderr);
+    let (amount, _) = tail.split_once(" available").expect(stderr);
+    amount.to_string()
+}
+
 /// A zstd file's plaintext, by libzstd's whole-stream decode.
 pub fn zstd_plaintext(file: &[u8]) -> Vec<u8> {
     zstd::stream::decode_all(file).unwrap()

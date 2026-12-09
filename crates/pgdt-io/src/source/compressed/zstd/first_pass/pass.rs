@@ -19,15 +19,27 @@ use pgdt_core::{Error, Result};
 
 use super::super::super::WindowProvider;
 use super::super::super::first_pass::{CodecPass, Lift, PassWindows, Route, Served};
-use super::super::super::{CompressionIndex, DumpFile, Positioned};
+use super::super::super::{CompressionIndex, DumpFile, INPUT_CHUNK, Positioned};
 use super::super::{ZSTD, ZstdIndex, zstd_error};
 use super::feeding::{Decode, Feeding, Filled, Step};
+use crate::ledger::RunFloor;
 use crate::source::Extent;
 
 /// How many plaintext bytes a read skipping forward to its first wanted byte
 /// throws away per decoder call: the pass's one scratch buffer, which its
 /// charge names.
 pub(super) const SKIP_SCRATCH: usize = 64 * 1024;
+
+/// What one forward decode of the pass holds besides the plaintext it hands
+/// out, inside frames declaring `window`: the decode itself, the window read
+/// as a decode behind the frontier begins, and the compressed input chunk.
+/// **Charged the widest window the pass knows at open** — its first frame's,
+/// or a resumed index's widest (`docs/design/decisions.md`, "D287") — a later
+/// frame declaring a wider one refused where its decode passes what the
+/// run's floor leaves ("D289").
+pub(super) fn decode_bytes(window: u64) -> u64 {
+    pgdt_zstd_seek::decoder_bytes(window) + pgdt_zstd_seek::window_bytes(window) + INPUT_CHUNK
+}
 
 /// The decodes and what the pass has learnt.
 pub(crate) struct Pass {
@@ -52,6 +64,11 @@ pub(crate) struct Pass {
     /// Every window the pass has placed, and those of the index it resumed
     /// over.
     windows: Arc<PassWindows>,
+    /// The window the pass was charged at open ([`super::sizing`]).
+    charged: u64,
+    /// The run's floor, where the run that reads has a limit: what a frame
+    /// wider than `charged` is checked against.
+    bound: Option<RunFloor>,
 }
 
 /// A decode behind the frontier.
@@ -73,12 +90,13 @@ enum Leaving {
 }
 
 impl Pass {
-    /// The pass with `frontier` its decode, `placed` checkpoints held, and
-    /// its windows kept by `windows`.
+    /// The pass with `frontier` its decode, `placed` checkpoints held, its
+    /// windows kept by `windows`, and charged frames declaring `charged`.
     pub(super) fn new(
         frontier: Feeding<pgdt_zstd_seek::Forward>,
         placed: usize,
         windows: Arc<PassWindows>,
+        charged: u64,
     ) -> Pass {
         Pass {
             frontier: Some(frontier),
@@ -89,6 +107,61 @@ impl Pass {
             leaving: None,
             scratch: vec![0u8; SKIP_SCRATCH],
             windows,
+            charged,
+            bound: None,
+        }
+    }
+
+    /// The widest window a forward decode of the pass admits, `None` without
+    /// a floor: the frontier's, and a decode behind it resumed in the open
+    /// unit, which reads on past the frontier where a read asks it to.
+    fn window_ceiling(&self) -> Option<u64> {
+        self.bound.as_ref().map(|floor| self.ceiling(floor.holds()))
+    }
+
+    /// **The widest window whose decode `holds` holds beside the one the
+    /// pass was charged**: what the decode of a wider frame adds to the
+    /// charged one, which the floor is net of already, is all it may add
+    /// (`docs/design/decisions.md`, "D289").
+    ///
+    /// Deficiency register: `deficiency: KD233` — the ceiling counts one
+    /// decode's growth, the frontier's, while a read behind the frontier
+    /// inside the wider frame decodes it too (`begin_behind`), at the wider
+    /// window, against the pass's charge of a second decode at the first
+    /// frame's (`super::sizing`). So the band of allowances a lone wide frame
+    /// is refused in at open is wider than the band the same frame is refused
+    /// in after a narrower one, the difference running past its charge.
+    /// **(c) unowned**; promoted by a concatenated zstd file whose later
+    /// frames declare wider windows than its first, met in use.
+    fn ceiling(&self, holds: u64) -> u64 {
+        let charged = decode_bytes(self.charged);
+        let admits = |window: u64| decode_bytes(window) - charged <= holds;
+        if admits(pgdt_zstd_seek::WINDOW_MAX) {
+            return pgdt_zstd_seek::WINDOW_MAX;
+        }
+        let (mut admitted, mut refused) = (self.charged, pgdt_zstd_seek::WINDOW_MAX);
+        while refused - admitted > 1 {
+            let mid = admitted + (refused - admitted) / 2;
+            match admits(mid) {
+                true => admitted = mid,
+                false => refused = mid,
+            }
+        }
+        admitted
+    }
+
+    /// `error` as the run's refusal where it is a forward decode meeting a
+    /// frame wider than its ceiling: the frame's whole decode, past what the
+    /// floor holds before the charged one, naming the least allowance whose
+    /// floor holds the difference (`docs/design/decisions.md`, "D289").
+    fn refused(&self, error: Error) -> Error {
+        let cause = error.codec_cause::<pgdt_zstd_seek::Error>();
+        match (cause, &self.bound) {
+            (Some(&pgdt_zstd_seek::Error::WindowCeiling { offset, window, .. }), Some(floor)) => {
+                let (decode, charged) = (decode_bytes(window), decode_bytes(self.charged));
+                floor.wider_decode_refusal(offset, decode, charged)
+            }
+            _ => error,
         }
     }
 
@@ -152,7 +225,7 @@ impl Pass {
             Err(e) => {
                 let decode = frontier.take().expect("the frontier was decoding");
                 *stopped = Some(decode.decode.index());
-                Err(e)
+                Err(self.refused(e))
             }
         }
     }
@@ -229,7 +302,10 @@ impl Pass {
         let decode = match index.unit(at) {
             Some(task) => Behind::Closed(task.begin(&window).map_err(zstd_error)?),
             None => {
-                Behind::Open(pgdt_zstd_seek::Forward::resume(&index, &window).map_err(zstd_error)?)
+                let mut forward =
+                    pgdt_zstd_seek::Forward::resume(&index, &window).map_err(zstd_error)?;
+                forward.limit_window(self.window_ceiling());
+                Behind::Open(forward)
             }
         };
         Ok(Feeding::new(decode))
@@ -318,7 +394,7 @@ impl CodecPass for Pass {
                     self.behind = None;
                     self.leaving = None;
                 }
-                served
+                served.map_err(|e| self.refused(e))
             }
         }
     }
@@ -346,6 +422,21 @@ impl CodecPass for Pass {
         match route {
             Route::Frontier => self.frontier_input().supply(at, bytes),
             Route::Behind => self.behind_input().supply(at, bytes),
+        }
+    }
+
+    /// **The frontier refuses a frame whose decode the run's floor cannot
+    /// hold beside its charge**, at that frame's header, before a decoder or
+    /// history is built for it; a run without limit lifts the ceiling
+    /// (`docs/design/decisions.md`, "D289").
+    fn bound(&mut self, floor: Option<RunFloor>) {
+        self.bound = floor;
+        let ceiling = self.window_ceiling();
+        if let Some(frontier) = &mut self.frontier {
+            frontier.decode.limit_window(ceiling);
+        }
+        if let Some(Feeding { decode: Behind::Open(forward), .. }) = &mut self.behind {
+            forward.limit_window(ceiling);
         }
     }
 

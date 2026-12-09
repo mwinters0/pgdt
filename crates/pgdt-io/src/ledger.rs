@@ -62,10 +62,13 @@ use std::ops::Bound;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 
-use pgdt_core::{AllowanceFrom, Error, Holding, Result};
+use pgdt_core::{Error, Holding, Result};
 
+mod floor;
 mod park;
 
+pub(crate) use self::floor::Refusing;
+pub use self::floor::{Floor, RunFloor};
 use self::park::Readers;
 pub(crate) use self::park::Terms;
 use crate::source::{ByteRangeSource, ParkedReader};
@@ -95,45 +98,6 @@ struct Limits {
     terms: Terms,
     /// What its refusals say of the allowance.
     refusing: Refusing,
-}
-
-/// **What a ledger's refusal says of the allowance it was carved from**:
-/// where it came from, and the least allowance of that kind whose floor holds
-/// a charge — the carve run again with the run's other holdings fixed,
-/// handed in by [`Arrangement::resolve`](crate::Arrangement::resolve), which
-/// owns it (`docs/design/decisions.md`, "D211").
-#[derive(Clone, Default)]
-pub(crate) struct Refusing {
-    pub(crate) from: Option<AllowanceFrom>,
-    pub(crate) least: Option<Arc<dyn Fn(u64) -> Option<u64> + Send + Sync>>,
-}
-
-impl std::fmt::Debug for Refusing {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Refusing")
-            .field("from", &self.from)
-            .field("least", &self.least.is_some())
-            .finish()
-    }
-}
-
-/// **The most one line may hold**: what the allowance leaves one reader,
-/// whatever the worker count — the earliest line admitted alone up to it,
-/// later lines given up and later readers parked, and any line past it
-/// refused at once — once what stays beside the line and one reader's
-/// decode are off it, and the allowance that was carved from, both of which a
-/// refusal names ([`Ledger::refusal`], `docs/design/decisions.md`, "D161",
-/// "D288").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Floor {
-    /// The bytes one line may hold at most.
-    pub holds: u64,
-    /// The bytes that came off it as staying beside the line: the statistics
-    /// the run keeps, other live scans' line charges and what the allocator
-    /// retains.
-    pub beside: u64,
-    /// The resident allowance the floor was carved from, in bytes.
-    pub allowance: u64,
 }
 
 #[derive(Debug, Default)]
@@ -204,11 +168,21 @@ impl Ledger {
     /// where it came from, and the least of that kind whose floor holds
     /// `needs` (`docs/design/decisions.md`, "D161", "D211").
     pub fn refusal(&self, floor: Floor, offset: u64, needs: u64, holding: Holding) -> Error {
-        let refusing = self.shared.as_ref().map(|shared| &shared.limits.refusing);
-        let from = refusing.and_then(|refusing| refusing.from).unwrap_or(AllowanceFrom::Stated);
-        let least = refusing.and_then(|refusing| refusing.least.as_ref()?(needs));
+        let (from, least) = match &self.shared {
+            Some(shared) => shared.limits.refusing.said(needs),
+            None => Refusing::default().said(needs),
+        };
         let Floor { holds, beside, allowance } = floor;
         Error::LineOutgrowsMemory { offset, needs, holds, beside, allowance, holding, from, least }
+    }
+
+    /// **What a source sizing a decode as it reads checks it against**: the
+    /// floor and how a refusal past it names the allowance, `None` without
+    /// limit ([`ByteRangeSource::hint_floor`]; `docs/design/decisions.md`,
+    /// "D289").
+    pub fn run_floor(&self) -> Option<RunFloor> {
+        let limits = &self.shared.as_ref()?.limits;
+        Some(RunFloor { floor: limits.floor, refusing: limits.refusing.clone() })
     }
 
     /// [`Self::refusal`] where `needs` passes its floor: what a read over

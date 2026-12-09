@@ -25,7 +25,7 @@ use crc32fast::Hasher as Crc;
 use crate::block::{self, HEADER_LEN};
 use crate::entropy::Entropy;
 use crate::error::{Error, Result};
-use crate::frame::{BLOCK_SIZE_MAX, Descriptor, HEADER_FIXED, Magic};
+use crate::frame::{BLOCK_SIZE_MAX, Descriptor, HEADER_FIXED, Magic, WINDOW_MAX};
 use crate::ring::Ring;
 use crate::walk::{self, Fault, Scratch, Walked};
 
@@ -105,6 +105,8 @@ pub(crate) struct Engine {
     /// checkpoints; a unit decode keeps none.
     history: Ring,
     keeps_history: bool,
+    /// The widest window a frame read from its header may declare.
+    window_ceiling: u64,
     scratch: Scratch,
     /// The context a frame read from its header is decoded by, kept across
     /// frames.
@@ -152,10 +154,18 @@ impl Engine {
             gathered: Vec::new(),
             history: Ring::default(),
             keeps_history,
+            window_ceiling: WINDOW_MAX,
             scratch: Scratch::default(),
             context: None,
             crc: Crc::new(),
         }
+    }
+
+    /// Refuse a frame read from its header from here on whose window passes
+    /// `ceiling`, before its decoder or history is built
+    /// ([`Error::WindowCeiling`]).
+    pub(crate) fn limit_window(&mut self, ceiling: u64) {
+        self.window_ceiling = ceiling;
     }
 
     /// The compressed offset of the next byte the decode takes.
@@ -299,6 +309,10 @@ impl Engine {
             return Ok(stepped);
         }
         let descriptor = Descriptor::read(&self.gathered, at)?;
+        if descriptor.window > self.window_ceiling {
+            let (window, ceiling) = (descriptor.window, self.window_ceiling);
+            return Err(Error::WindowCeiling { offset: at, window, ceiling });
+        }
         let context = self.context.take().unwrap_or_else(decoder::context);
         let decoder = Decoder::whole(context, &self.gathered, at)?;
         self.gathered.clear();

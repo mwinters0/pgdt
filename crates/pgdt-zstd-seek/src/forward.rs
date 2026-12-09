@@ -123,6 +123,15 @@ impl Forward {
         })
     }
 
+    /// **Refuse every frame the pass reads from here on whose header declares
+    /// a window past `ceiling`**, at that header, before a decoder or the
+    /// history it keeps is built: what a caller charged for narrower frames
+    /// sets where a wider one stops the pass ([`Error::WindowCeiling`]).
+    /// `None` admits every window a frame can declare.
+    pub fn limit_window(&mut self, ceiling: Option<u64>) {
+        self.engine.limit_window(ceiling.unwrap_or(frame::WINDOW_MAX));
+    }
+
     /// The plaintext offset of the next byte produced.
     pub fn position(&self) -> u64 {
         self.engine.plaintext()
@@ -160,7 +169,8 @@ impl Forward {
     /// # Errors
     ///
     /// The framing's refusals, libzstd's, a block decoding to other than its
-    /// walk read, a frame naming a dictionary, and a check the writer left
+    /// walk read, a frame naming a dictionary or declaring a window past the
+    /// pass's ceiling ([`Forward::limit_window`]), and a check the writer left
     /// that does not match.
     pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<ForwardStep> {
         let mut progress = Progress::default();

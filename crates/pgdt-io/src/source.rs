@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use pgdt_core::Result;
 
+use crate::ledger::RunFloor;
 use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
 
@@ -269,6 +270,20 @@ pub trait ByteRangeSource: Send + Sync {
     /// a whole unit at all. A [`Parallelism`] that states no byte count leaves a source on
     /// [`DEFAULT_MEMORY_BUDGET`](crate::DEFAULT_MEMORY_BUDGET).
     fn hint_parallelism(&self, _parallelism: Parallelism) {}
+    /// **The floor of the run about to read**, announced once before its
+    /// first read, beside [`ByteRangeSource::hint_parallelism`]: what the
+    /// run's ledger leaves one reader past the decode it was carved with, and
+    /// how a refusal past it names the allowance, `None` without limit
+    /// ([`Ledger::run_floor`](crate::Ledger::run_floor)).
+    ///
+    /// **Advisory, and it defaults to doing nothing**, which is right for
+    /// every source whose decode is sized before the run is planned
+    /// ([`WorkerMemory::decoder`]). A zstd first pass, charged the window its
+    /// first frame declares, checks a later frame's wider window against the
+    /// floor where it reaches that frame's header, and refuses the read past
+    /// it (`docs/design/decisions.md`, "D289"). The latest run's floor
+    /// replaces an earlier's.
+    fn hint_floor(&self, _floor: Option<RunFloor>) {}
     /// How long the read loop about to start will hold the bytes it gets back
     /// — announced once, beside the other two hints, and only for a holder
     /// that drops each read before it takes the next

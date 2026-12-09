@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D288 -->
+<!-- decision-watermark: D289 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -71,6 +71,7 @@ are `docs/process.md`, "The decision register".
 - **D286** A zstd index is D128's checkpoint list over frames and block boundaries, its state walked beside libzstd
 - **D287** A zstd decode is charged three declared windows, a first pass its first frame's at open, a unit decode the widest
 - **D288** A zstd window is refused past libzstd's largest; a decode one reader's floor cannot hold refuses the run
+- **D289** A zstd first pass refuses a later frame whose decode its run's floor cannot hold, at that frame's header
 - **D20** The library never replaces cache data automatically
 - **D21** Identity is `stored_size()` plus weak signals, in an opaque enum
 - **D87** A remote cache is named from the URL, and the origin it records is advisory

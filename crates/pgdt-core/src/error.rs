@@ -84,7 +84,8 @@ pub enum Error {
     /// read over mapped blocks before it reads a byte, `offset` where its
     /// dearest line or run is, and by `pgdt_io::Arrangement::resolve` where
     /// one decode of the source passes what the allowance leaves one reader
-    /// ([`Holding::Decoder`], "D288"). `beside` is what came off `holds` as
+    /// ([`Holding::Decoder`], "D288"), or by a zstd first pass reaching a
+    /// frame whose decode passes it, `offset` that frame's ("D289"). `beside` is what came off `holds` as
     /// staying beside the line: the statistics the run keeps, other live
     /// scans' line charges and what the allocator retains.
     ///

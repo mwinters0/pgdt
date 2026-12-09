@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 #[cfg(any(feature = "http", test))]
 use super::Download;
+use crate::ledger::RunFloor;
 use crate::source::Extent;
 use crate::source::compressed::{CompressionIndex, DumpFile};
 
@@ -68,6 +69,13 @@ pub(crate) trait CodecPass: Send + 'static {
     /// Let the frontier run tasks ahead of it as `lift` says, where it still
     /// decodes, and size a fetched download's room to them.
     fn lift(&mut self, lift: &Lift);
+
+    /// Hear the floor of the run about to read
+    /// ([`ByteRangeSource::hint_floor`](crate::ByteRangeSource::hint_floor)):
+    /// a pass whose frontier meets decodes its charge did not size checks
+    /// them against its floor. Nothing, for a pass charged its widest decode
+    /// at open.
+    fn bound(&mut self, _floor: Option<RunFloor>) {}
 
     /// Open at the frontier until it reaches the end, exact from then on.
     fn extent(&self) -> Extent;
