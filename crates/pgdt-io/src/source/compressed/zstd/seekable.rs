@@ -107,6 +107,14 @@ pub(super) fn read_table_spaced(
 /// The table does not hold, `cause` saying why, so a first pass reads the
 /// file; but a frame naming a dictionary is refused as the pass would refuse
 /// it, its header read here.
+///
+/// Deficiency register: `deficiency: KD234` — seekable files `cat` together
+/// end in the last one's table, whose frames end elsewhere than it begins
+/// (`Error::SeekTable`), so the whole file comes here and is read by a serial
+/// pass; the bytes before those frames end in the previous file's footer, and
+/// a walk back table by table would index it at open, as D216 walks a
+/// multistream `.xz`'s footers. **(c) unowned**; promoted by a producer
+/// concatenating seekable files.
 fn broken(named: &str, cause: pgdt_zstd_seek::Error) -> Result<Table> {
     if matches!(cause, pgdt_zstd_seek::Error::Dictionary { .. }) {
         return Err(zstd_error(cause));

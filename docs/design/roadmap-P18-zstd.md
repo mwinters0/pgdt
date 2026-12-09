@@ -116,8 +116,12 @@ state. **A seekable-format file's index is read from its seek table at open**
 and every other shape's comes from its first pass: concatenated frames
 (`pzstd`, `cat`), one frame stating its content size, which answers `Exact` at
 open (`decisions.md`, "D6") but still needs its pass for checkpoints, and a
-streamed frame. A seek table a decode contradicts is a fault, never a reason
-to re-walk.
+streamed frame. A seek table a unit decode contradicts is a fault, never a
+reason to re-walk; one the open or a first pass contradicts is set aside, the
+frames read without it and its checksums unapplied; a frame its listed
+checksum contradicts is a fault wherever it is found
+([2026-12-09](../status/history/2026-12-09.md), "Decisions reviewed: 18.6.1, a
+seek table that does not hold").
 
 ## Where it lives
 

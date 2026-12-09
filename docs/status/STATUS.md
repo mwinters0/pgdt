@@ -139,15 +139,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **18.6.1: a seek table that does not hold leaves a local file to a first
-  pass, not refused.** The call: a footer, table or entry the frames'
-  headers contradict is warned of and the file read by its first pass, which
-  skips the table as any skippable frame; a frame naming a dictionary, found
-  while reading the heads, is refused at open (D291,
-  `a_table_that_does_not_hold_is_left_to_a_first_pass`). Why: the BGZF walk's
-  precedent for a broken chain (D116), and the frames read correctly without
-  their table. The spec's "A seek table a decode contradicts is a fault, never
-  a reason to re-walk" was read as a decode's contradiction, not an open's.
-  Reconsidering — refusing the file, as damaged — changes `broken` in
-  `pgdt-io`'s `zstd/seekable.rs` and D291's `Rejected` line, and 18.6.3's
-  pass then meets no table it cannot trust.

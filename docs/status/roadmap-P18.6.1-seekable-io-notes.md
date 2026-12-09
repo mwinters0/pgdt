@@ -56,5 +56,8 @@ D290; this records what those cannot.
   frame cannot hash plaintext an earlier pass decoded, as it cannot compare a
   content checksum (`Forward::resume`).
 - **A table that does not hold** is warned of and left to the pass locally
-  (D291); a fetched pass reading the table needs an answer for it too.
+  (D291); a fetched pass sets one aside alike where an entry's lengths
+  contradict its frame, and faults where a frame fails its listed checksum
+  ([`../design/roadmap-P18-zstd.md`](../design/roadmap-P18-zstd.md), "Every
+  shape, one layout").
 
