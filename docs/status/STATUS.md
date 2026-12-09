@@ -140,8 +140,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **M372: a test ranking landed that bought no wall time.** `.config/nextest.toml` ranks the sixteen longest tests by
-  `priority`, and they start first, but the suite took as long as before, `pruning`'s test ending when it did starting
-  late ([2026-12-09](history/2026-12-09.md), "M372: the suite's longest tests start first"). Kept because the row was a
-  commitment to build and the ordering may pay once M373 reshapes the tail; it costs a re-ranking whenever the
-  longest tests change. Reconsidering strikes the ranking, the line-bound group alone remaining.
