@@ -168,7 +168,11 @@ it was charged. The charge is one decode; a line is then refused against what
 the decoder leaves. What the floors can shrink still runs below one reader, warned
 of with that reader's whole charge
 ([2026-12-09](../status/history/2026-12-09.md), "Decisions reviewed: 18.5.3, a
-decoder's charge below the floor").
+decoder's charge below the floor"). Under `pgdt`'s retained bound the floor holds
+nothing until past one reader by `MEMORY_RESERVE + RETAINED_BOUND`, so `pgdt`
+refuses every compressed input there, as it refuses a line held past its chunk
+([2026-12-09](../status/history/2026-12-09.md), "Decisions reviewed: 18.5.3
+under `pgdt`'s retained bound").
 
 ## What checks a unit
 
