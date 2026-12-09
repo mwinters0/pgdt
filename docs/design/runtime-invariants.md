@@ -16,7 +16,7 @@ with its own entries: a **kernel major**, a **container-runtime upgrade**, a **R
 toolchain bump** (`RT7`, `RT11`, `RT12` and `RT24`'s `temp_dir`, whose behaviour is `std`'s), a **glibc
 release** — the host's or the figures' image's (`RT10` only) — a **bash
 release** (`RT20`), an **arrow or DataFusion upgrade** (`RT21`, `RT22`, `RT25`), a
-**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`, `RT33`, `RT34`), an **`lz4_flex` upgrade** (`RT32`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
+**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`, `RT33`, `RT34`), a **`zeekstd` upgrade** or a new seekable-format version (`RT35`), an **`lz4_flex` upgrade** (`RT32`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
 **`object_store` upgrade** (`RT13`–`RT18`, whose behaviour is that crate's and
 whose re-verification is a test run against the oracle rather than a container;
 `crates/pgdt/tests/http_conformance.rs` reads the same claims against a real origin
@@ -37,7 +37,7 @@ citation that renumbers is a citation that lies. Two letters rather than one is
 merely advice — `R<n>` is already spoken for in this tree by `pgdt-xz-seek`'s
 requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)).
 
-**`RT1`–`RT34` are allocated**, and nothing at or below `RT34` is reused.
+**`RT1`–`RT35` are allocated**, and nothing at or below `RT35` is reused.
 
 **The `Re-verify` field is a container invocation, not a citation.** Reading the
 kernel source proves what the kernel *does*; what a decision here rests on is
@@ -1715,4 +1715,48 @@ grep -n 'enableLdm == ZSTD_ps_enable) cParams.windowLog' "$z/compress/zstd_compr
 grep -n 'define ZSTD_LDM_DEFAULT_WINDOW_LOG' "$z/compress/zstd_ldm.h"
 grep -n 'define ZSTD_WINDOWLOG_LIMIT_DEFAULT' "$z/zstd.h"
 cargo nextest run -p pgdt-io pg_dump_s_zstd
+```
+
+## RT35 — the seekable format's seek table ends the file, lists every frame before it, and checks each by its plaintext's XXH64
+
+**Claim.** A file in zstd's seekable format ends with a skippable frame of
+magic `0x184D2A5E` whose length field counts its entries and its footer; the
+footer, the file's last nine bytes, is a little-endian entry count, a
+descriptor byte whose bit 7 says each entry carries a checksum and whose bits
+2–6 are reserved and zero, and the magic `0x8F92EAB1`. Each entry is a
+little-endian compressed length, plaintext length and, where flagged, the low
+32 bits of the XXH64, seed zero, of the frame's plaintext; the compressed
+lengths' running sum is each next frame's offset from the file's start, and an
+entry may list a skippable frame, its plaintext length zero.
+
+**Proof.** Upstream source, zstd 1.5.7 (not in `zstd-sys`, which vendors
+`lib/` alone): `contrib/seekable_format/zstd_seekable_compression_format.md`,
+version 0.1.0; `contrib/seekable_format/zstdseek_compress.c`,
+`ZSTD_seekable_writeSeekTable` (`ZSTD_MAGIC_SKIPPABLE_START | 0xE`) and
+`ZSTD_seekable_endFrame` (`XXH64_digest(...) & 0xFFFFFFFFU`, the state reset
+at seed 0); `zstdseek_decompress.c`, `ZSTD_seekable_loadSeekTable` (the
+reserved bits refused, `cOffset` summed from zero). Observed by
+`crates/pgdt-zstd-seek/tests/seekable.rs`: `zeekstd` 0.6.2's files read as
+the claim lays them out, and a table rewritten with checksums computed by
+`twox-hash`'s XXH64 checks every frame `zeekstd` wrote.
+
+**Scope limit.** The table at the file's end, the format's own placement:
+`zeekstd`'s `Format::Head`, a table at a stand-alone file's start, is not
+read. `zeekstd` writes no entry checksum, so the checksum half is observed
+against our own writer and the C source alone.
+
+**Verified against:** zstd's `v1.5.7` tag; `zeekstd` 0.6.2.
+
+**Relied on by:** [`decisions.md`](decisions.md), "D290" — the index read from
+the table (`crates/pgdt-zstd-seek/src/seekable.rs`) and each frame held to its
+entry (`crates/pgdt-zstd-seek/src/entries.rs`, `engine/listed.rs`).
+
+**Re-verify:**
+
+```sh
+u=https://raw.githubusercontent.com/facebook/zstd/v1.5.7/contrib/seekable_format
+curl -s "$u/zstd_seekable_compression_format.md" | grep -n -e 0x184D2A5E -e 0x8F92EAB1 -e 'least significant 32 bits'
+curl -s "$u/zstdseek_compress.c" | grep -n -e 'XXH64_digest' -e 'MAGIC_SKIPPABLE_START | 0xE'
+curl -s "$u/zstdseek_decompress.c" | grep -n -e 'check reserved bits' -e 'cOffset += '
+cargo nextest run -p pgdt-zstd-seek --test seekable
 ```

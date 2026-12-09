@@ -21,11 +21,22 @@ crc32fast = "1.5.1"
 # (`docs/design/runtime-invariants.md`, "RT31"). No default features: nothing
 # here trains a dictionary or reads a legacy frame.
 zstd-safe = { version = "=8.0.0", default-features = false }
+# A seek table's per-frame check is the low half of XXH64, through the crate
+# `pgdt-lz4-seek`'s XXH32 and DataFusion's Parquet already link.
+twox-hash = { version = "2.1.4", default-features = false, features = ["xxhash64"] }
 
 [dev-dependencies]
 # The oracle: libzstd's own whole-frame decode and its encoder, the frames a
 # resume is held to.
 zstd = { version = "0.14.0", default-features = false }
+# The seekable format's writer, `tests/seekable.rs`'s files. 0.6.2 is the last
+# over the `zstd-safe` 7 the workspace already locks; 0.6.3 asks for a
+# `zstd-safe` past the pin above. It writes no per-frame checksum, so a table
+# carrying them is rewritten by hand over its frames.
+zeekstd = "=0.6.2"
+# The compression context `zeekstd` takes, through which its frames declare a
+# window small enough that a few MiB coalesce into several units.
+zstd-safe-7 = { package = "zstd-safe", version = "=7.3.0", default-features = false }
 
 [lints]
 workspace = true

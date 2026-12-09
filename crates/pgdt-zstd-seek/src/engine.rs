@@ -16,9 +16,10 @@
 //! inside it by a [`Resume`], which reads no checksum. Each block decodes to
 //! the plaintext its walk read, or the decode is refused as disagreeing with
 //! it. The CRC-32 of the plaintext since the last [`Engine::cut`] is kept
-//! beside.
+//! beside, and a unit read from a seek table holds each frame to its entry.
 
 mod decoder;
+mod listed;
 
 use crc32fast::Hasher as Crc;
 
@@ -30,6 +31,7 @@ use crate::ring::Ring;
 use crate::walk::{self, Fault, Scratch, Walked};
 
 use decoder::Decoder;
+use listed::Listed;
 
 /// A place a decode could begin, reported as the step reading it ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +114,8 @@ pub(crate) struct Engine {
     /// frames.
     context: Option<zstd_safe::DCtx<'static>>,
     crc: Crc,
+    /// The entries a unit read from a seek table holds its frames to.
+    listed: Option<Listed>,
 }
 
 impl Engine {
@@ -158,7 +162,19 @@ impl Engine {
             scratch: Scratch::default(),
             context: None,
             crc: Crc::new(),
+            listed: None,
         }
+    }
+
+    /// Hold each frame from here on to the seek table's entries `window`
+    /// holds, as a unit read from a seek table is.
+    pub(crate) fn list(&mut self, window: &[u8], checksums: bool) {
+        self.listed = Some(Listed::new(window, checksums, self.offset));
+    }
+
+    /// Whether every frame the decode was held to has been read.
+    pub(crate) fn is_listed_done(&self) -> bool {
+        self.listed.as_ref().is_none_or(Listed::is_done)
     }
 
     /// Refuse a frame read from its header from here on whose window passes
@@ -291,6 +307,9 @@ impl Engine {
                     return Ok(stepped);
                 }
                 let left = u32::from_le_bytes(self.gathered[4..8].try_into().expect("four"));
+                if let Some(listed) = &mut self.listed {
+                    listed.skippable(at, 8 + u64::from(left), self.plaintext)?;
+                }
                 self.gathered.clear();
                 self.state = if left == 0 {
                     State::Between { since }
@@ -312,6 +331,9 @@ impl Engine {
         if descriptor.window > self.window_ceiling {
             let (window, ceiling) = (descriptor.window, self.window_ceiling);
             return Err(Error::WindowCeiling { offset: at, window, ceiling });
+        }
+        if let Some(listed) = &mut self.listed {
+            listed.frame(at, self.plaintext)?;
         }
         let context = self.context.take().unwrap_or_else(decoder::context);
         let decoder = Decoder::whole(context, &self.gathered, at)?;
@@ -397,6 +419,9 @@ impl Engine {
         *owed -= produced as u64;
         let plaintext = &out[..produced];
         self.crc.update(plaintext);
+        if let Some(listed) = &mut self.listed {
+            listed.update(plaintext);
+        }
         self.history.push(plaintext);
         self.plaintext += produced as u64;
         stepped.produced = produced;
@@ -441,6 +466,9 @@ impl Engine {
             && stated != decoded
         {
             return Err(Error::ContentSize { offset: self.offset, stated, decoded });
+        }
+        if let Some(listed) = &mut self.listed {
+            listed.frame_ends(self.offset, decoded, self.plaintext)?;
         }
         if let Some(context) = frame.decoder.finish(checksum, self.offset)? {
             self.context = Some(context);

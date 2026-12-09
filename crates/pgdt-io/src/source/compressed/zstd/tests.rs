@@ -400,6 +400,36 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_zstd_seek_would
     assert!(refused.contains("fewer frames than its checkpoints show"), "{refused}");
 }
 
+/// **A seek table's index persists as its checkpoints too**: each unit's
+/// entry count and whether its entries carry checksums, read back as the
+/// same index (`docs/design/decisions.md`, "D290").
+#[cfg(feature = "serde")]
+#[test]
+fn a_seek_table_s_index_reads_back_as_its_checkpoints() {
+    let config = bincode::config::standard();
+    let listed = |plaintext, offset, entries| pgdt_zstd_seek::Checkpoint {
+        plaintext,
+        offset,
+        start: pgdt_zstd_seek::Start::Seekable { entries, checksums: true },
+        crc: None,
+    };
+    let index = pgdt_zstd_seek::Index::from_parts(
+        NonZeroU64::new(SPACING).unwrap(),
+        vec![listed(0, 0, 3), listed(300_000, 9_000, 2)],
+        5,
+        Some(1 << 20),
+        Some(pgdt_zstd_seek::End { plaintext: 500_000, compressed: 16_000 }),
+    )
+    .unwrap();
+    let persisted = CompressionIndex::Zstd(ZstdIndex { index, windows: None });
+    let bytes = bincode::serde::encode_to_vec(&persisted, config).unwrap();
+    let (back, _): (CompressionIndex, _) =
+        bincode::serde::decode_from_slice(&bytes, config).unwrap();
+    assert_eq!(back, persisted);
+    let CompressionIndex::Zstd(back) = back else { panic!("a zstd index") };
+    assert_eq!((back.window_len(0), back.window_len(1)), (Some(36), Some(24)));
+}
+
 /// **A unit decode is charged what the widest window any frame declares
 /// makes one hold**, which a complete index states: `pg_dump`'s 2 MiB, three
 /// windows and the one read as it begins.

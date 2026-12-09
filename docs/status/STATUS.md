@@ -102,7 +102,9 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.5.2** A zstd window's ceiling proven (D288): a header declaring past `WINDOW_MAX` refused at open, before any decoder; and D288's `zstd --long=31` clause settled from libzstd's `ZSTD_adjustCParams_internal` and the CLI's `programs/fileio.c` — [notes](roadmap-P18.5.2-window-refusals-notes.md)
 - [x] **18.5.3** A decoder's charge the floor cannot hold refused at planning (the spec's "A window wider than the spacing"): a reader's one decode (a codec's `lending_footprint`, a first pass's frontier decode) split from what the floors can shrink, never clamped by `Parallelism::fit` and taken off the floor a line is refused against; `Arrangement::resolve` refusing a run whose floor cannot hold it, naming D211's least allowance, every codec alike; the below-floor note naming one reader's whole charge; D288 rewritten; a `long` window under an allowance below its charge refused, and `pgdt`'s below-floor tests restated as refusals — [notes](roadmap-P18.5.3-decoder-floor-notes.md)
 - [x] **18.5.4** A first pass refusing a later, wider frame where it reaches it, naming the least allowance for that window (D289): the run's floor handed to its source (`ByteRangeSource::hint_floor`) by a mapping pass, a cold query's settle and each replay stream, and a window ceiling `pgdt_zstd_seek`'s `Forward` applies at a frame's header, before its decoder and history ring allocate; tested by a narrow frame followed by a wide one, in `pgdt-io` and through `pgdt` — [notes](roadmap-P18.5.4-wider-frame-notes.md)
-- [ ] **18.6** The seekable format: its table read at open, frames coalesced into units, each checked by its table's checksum
+- [x] **18.6** The seekable format in `pgdt-zstd-seek`: its footer and table read, each frame's header read for the charge, frames coalesced into units at a pass's spacing, a unit's window its entries and each frame held by its decode to its entry's lengths and checksum, over `zeekstd`'s files; the index persisted (`CACHE_FORMAT_VERSION` 114) — [notes](roadmap-P18.6-seek-table-notes.md)
+- [ ] **18.6.1** The seekable format in `pgdt-io`: a local file's table and frame headers read at open, its index `Exact` and parallel with no pass, its windows served from the table and saved, and a fetched file's first pass checking each frame against its table's checksum
+- [ ] **18.6.2** The seekable format in `pgdt`: `info`/`query` parity with the plaintext, one cache from every `--jobs`, and over HTTP, over `zeekstd`'s files
 - [ ] **18.7** The figures: the first pass's, a thread ahead priced against the reader's own at more than one device and the slower removed, and `zstd-resident`, reading `KD225`'s lz4 decode, `KD226`'s zstd decode and `KD227`'s first pass against their charges — `KD225` putting the spec's "lz4 is not taken apart" to the reading
 - [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
 
@@ -135,3 +137,16 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **18.6: a seekable file's index reads every frame's header at open.** The
+  spec says the index is "read from its seek table at open", and D287 charges a
+  unit decode the widest window a complete index states, which a table does not
+  hold: an entry lists lengths, and a frame stating no content size declares a
+  window its plaintext need not fill. **The call**: `SeekTable::index` takes
+  each entry's head, one read of at most 18 bytes a frame, as a local BGZF walk
+  reads each member's header (D290), so opening an uncached seekable file costs
+  a read per frame, which a cache then saves. Reconsidering: charge the first
+  frame's window and refuse a later, wider frame at its header in the unit
+  decode, as D289 refuses one in a first pass, opening on two reads; that
+  refuses a valid file whose writer varies the window, which `zeekstd` and
+  zstd's own seekable writer, every frame under one set of parameters, do not.

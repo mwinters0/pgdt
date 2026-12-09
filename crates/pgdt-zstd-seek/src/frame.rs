@@ -176,6 +176,12 @@ pub fn spacing(base: std::num::NonZeroU64, window: u64) -> std::num::NonZeroU64 
     base.max(std::num::NonZeroU64::new(window.saturating_mul(WINDOWS_A_UNIT)).unwrap_or(base))
 }
 
+/// The first multiple of `spacing` past `plaintext`: where the next
+/// checkpoint is owed after one placed there.
+pub(crate) fn mark_after(plaintext: u64, spacing: std::num::NonZeroU64) -> u64 {
+    (plaintext / spacing.get() + 1) * spacing.get()
+}
+
 /// The most a checkpoint's window holds inside a frame declaring `window`:
 /// the entropy's longest encoding, then the history, up to the window.
 pub fn window_bytes(window: u64) -> u64 {

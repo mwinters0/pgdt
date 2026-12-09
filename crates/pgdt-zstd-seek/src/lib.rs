@@ -28,12 +28,17 @@
 //! start no thread and hold no borrow across calls, so a caller decodes on
 //! whatever thread and over whatever transport it has.
 //!
+//! **A seekable-format file states its interior**: its last frame is a seek
+//! table listing every frame, so [`SeekTable`] reads its index without a
+//! pass, its frames coalesced into units at the spacing a pass would use.
+//!
 //! **Every byte handed out is checked.** libzstd compares a frame's content
 //! size and checksum where it reads the frame from its header; each block
 //! decodes to the plaintext its walk read; the forward pass records each
-//! unit's CRC-32 and a unit decode compares it; and a unit that ends anywhere
-//! but where its index says is refused. A frame naming a dictionary is
-//! refused, nothing supplying one.
+//! unit's CRC-32 and a unit decode compares it, or a unit read from a seek
+//! table holds each frame to its entry's lengths and checksum; and a unit
+//! that ends anywhere but where its index says is refused. A frame naming a
+//! dictionary is refused, nothing supplying one.
 //!
 //! ```
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -74,6 +79,7 @@ mod block;
 mod carried;
 mod dictionary;
 mod engine;
+mod entries;
 mod entropy;
 mod error;
 mod forward;
@@ -82,6 +88,7 @@ mod index;
 mod ncount;
 mod resume;
 mod ring;
+mod seekable;
 mod unit;
 mod walk;
 
@@ -94,4 +101,5 @@ pub use frame::{
 };
 pub use index::{Checkpoint, End, Index, Size, Start, UnitTask};
 pub use resume::{Progress, Resume};
+pub use seekable::{FOOTER_LEN, Footer, SEEKABLE_MAGIC, SeekTable};
 pub use unit::UnitRead;

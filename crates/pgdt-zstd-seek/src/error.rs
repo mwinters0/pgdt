@@ -93,6 +93,24 @@ pub enum Error {
         /// What was decoded.
         decoded: u64,
     },
+    /// A seekable-format file's seek table is not one the format lays out,
+    /// or contradicts the file it ends: reserved bits set, a length other
+    /// than its entries', frames ending elsewhere than it begins, or an entry
+    /// a frame's header disagrees with.
+    SeekTable {
+        /// What is wrong with it.
+        reason: &'static str,
+    },
+    /// A frame's plaintext does not match the checksum its seek table lists
+    /// for it: the low 32 bits of its XXH64.
+    FrameCheck {
+        /// Compressed offset of the frame.
+        offset: u64,
+        /// The seek table's value.
+        stored: u32,
+        /// What the decode gives.
+        computed: u32,
+    },
     /// A unit's plaintext does not match the CRC-32 the index recorded for it.
     UnitCheck {
         /// Plaintext offset of the unit.
@@ -182,6 +200,12 @@ impl fmt::Display for Error {
             Error::ContentSize { offset, stated, decoded } => write!(
                 f,
                 "the zstd frame ending at byte {offset} states {stated} bytes and holds {decoded}"
+            ),
+            Error::SeekTable { reason } => write!(f, "invalid zstd seek table: {reason}"),
+            Error::FrameCheck { offset, stored, computed } => write!(
+                f,
+                "the zstd frame at byte {offset} fails its seek table's checksum: \
+                 listed {stored:#010x}, computed {computed:#010x}"
             ),
             Error::UnitCheck { plaintext, stored, computed } => write!(
                 f,

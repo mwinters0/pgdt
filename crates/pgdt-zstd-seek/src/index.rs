@@ -7,7 +7,9 @@
 //! one the frame's descriptor and the state the frame carries across the
 //! block boundary: its entropy and its last plaintext, up to its window. The
 //! span from one checkpoint to the next is a **unit**, the thing a caller
-//! decodes independently.
+//! decodes independently. A seekable-format file's index, read from its seek
+//! table rather than a pass, places its checkpoints between frames alone, and
+//! what each carries is the table's entries for the frames of its unit.
 //!
 //! **No carried state is held here.** A checkpoint states the length of what
 //! it carries; the bytes themselves are the forward pass's output, kept
@@ -33,6 +35,18 @@ pub enum Start {
     /// Between frames, with no history: at a frame's magic, or at the
     /// skippable frames before it.
     Frame,
+    /// Between frames in a seekable-format file, an index read from its seek
+    /// table: the unit is `entries` of the table's entries, each a frame or
+    /// a skippable frame, and its window those entries as the table holds
+    /// them, so a decode holds each frame to its entry — its lengths, and its
+    /// checksum where the table carries them (`docs/design/decisions.md`,
+    /// "D290").
+    Seekable {
+        /// How many of the table's entries the unit spans.
+        entries: u32,
+        /// Whether each entry carries its frame's checksum.
+        checksums: bool,
+    },
     /// At a block's header inside a frame.
     Block {
         /// What the frame's header states.
@@ -58,16 +72,21 @@ pub struct Checkpoint {
     pub start: Start,
     /// The CRC-32 of the unit this checkpoint begins: a forward pass records
     /// every unit's, but the last unit's of an unfinished pass, which has
-    /// none yet.
+    /// none yet; a seek table's index none, its frames checked by their
+    /// entries.
     pub crc: Option<u32>,
 }
 
 impl Checkpoint {
     /// The window a decode from here needs, in bytes: the state the frame
-    /// carries across the boundary, its entropy then its history.
+    /// carries across the boundary, its entropy then its history; or the seek
+    /// table's entries for the unit's frames.
     pub fn window_len(&self) -> usize {
         match self.start {
             Start::Frame => 0,
+            Start::Seekable { entries, checksums } => {
+                entries as usize * crate::entries::entry_len(checksums)
+            }
             Start::Block { entropy, history, .. } => usize::from(entropy) + history as usize,
         }
     }
@@ -136,7 +155,9 @@ impl Index {
     /// entropy no encoding is the length of, a decodable unit with no CRC-32,
     /// fewer frames than its checkpoints show, or an end before the last
     /// checkpoint; a largest window where it counts no frame, none where it
-    /// counts one, or one smaller than a block checkpoint's frame's.
+    /// counts one, or one smaller than a block checkpoint's frame's; a seek
+    /// table's checkpoint beside one of another kind, spanning no entry or
+    /// carrying a CRC-32, or in an incomplete index.
     pub fn from_parts(
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
@@ -146,8 +167,12 @@ impl Index {
     ) -> Result<Index> {
         let invalid = |reason| Error::InvalidIndex { reason };
         let first = checkpoints.first().ok_or(invalid("no checkpoint"))?;
-        if (first.plaintext, first.offset, first.start) != (0, 0, Start::Frame) {
+        let between = matches!(first.start, Start::Frame | Start::Seekable { .. });
+        if (first.plaintext, first.offset) != (0, 0) || !between {
             return Err(invalid("the first checkpoint is not between frames at the file's start"));
+        }
+        if checkpoints.iter().any(|c| matches!(c.start, Start::Seekable { .. })) {
+            check_seekable(&checkpoints, end.is_some())?;
         }
         for (i, c) in checkpoints.iter().enumerate() {
             if i > 0 {
@@ -174,7 +199,8 @@ impl Index {
                 }
             }
             let decodable = i + 1 < checkpoints.len() || end.is_some();
-            if decodable && c.crc.is_none() {
+            let listed = matches!(c.start, Start::Seekable { .. });
+            if decodable && c.crc.is_none() && !listed {
                 return Err(invalid("a unit carries no CRC-32"));
             }
         }
@@ -291,13 +317,35 @@ impl Index {
     }
 }
 
+/// What a seek table's index holds that no other does: every checkpoint a
+/// seek table's, each spanning an entry and carrying no CRC-32, and an end.
+fn check_seekable(checkpoints: &[Checkpoint], complete: bool) -> Result<()> {
+    let invalid = |reason| Err(Error::InvalidIndex { reason });
+    if !complete {
+        return invalid("a seek table's index that stops short of the file's end");
+    }
+    for c in checkpoints {
+        match c.start {
+            Start::Seekable { entries: 0, .. } => return invalid("a unit of no seek table entry"),
+            Start::Seekable { .. } if c.crc.is_some() => {
+                return invalid("a seek table's unit carrying a CRC-32");
+            }
+            Start::Seekable { .. } => {}
+            _ => return invalid("a seek table's checkpoint beside one of another kind"),
+        }
+    }
+    Ok(())
+}
+
 /// The fewest frames `checkpoints` show: one beginning at each checkpoint
 /// between frames, but an incomplete index's last, whose magic may not have
 /// been read, and the frame a block checkpoint sits inside where no such
 /// checkpoint precedes it.
 fn frames_shown(checkpoints: &[Checkpoint], complete: bool) -> u64 {
     let counted = if complete { checkpoints } else { &checkpoints[..checkpoints.len() - 1] };
-    let between = counted.iter().filter(|c| c.start == Start::Frame).count() as u64;
+    let between =
+        counted.iter().filter(|c| matches!(c.start, Start::Frame | Start::Seekable { .. })).count()
+            as u64;
     let inside = checkpoints.iter().any(|c| matches!(c.start, Start::Block { .. }));
     between.max(u64::from(inside))
 }

@@ -37,7 +37,7 @@ use crate::carried;
 use crate::engine::{Engine, Event};
 use crate::entropy::{Entropy, Table};
 use crate::error::{Error, Result};
-use crate::frame;
+use crate::frame::{self, mark_after};
 use crate::index::{Checkpoint, End, Index, Size, Start};
 use crate::resume::Progress;
 
@@ -276,6 +276,12 @@ pub(crate) fn begin(checkpoint: &Checkpoint, window: &[u8], keeps_history: bool)
     }
     match checkpoint.start {
         Start::Frame => Ok(Engine::between(checkpoint.offset, checkpoint.plaintext, keeps_history)),
+        Start::Seekable { checksums, .. } => {
+            let mut engine =
+                Engine::between(checkpoint.offset, checkpoint.plaintext, keeps_history);
+            engine.list(window, checksums);
+            Ok(engine)
+        }
         Start::Block { descriptor, frame_plaintext, entropy, .. } => {
             let (encoded, history) = window.split_at(usize::from(entropy));
             let entropy = carried::decode(encoded).ok_or(Error::InvalidIndex {
@@ -299,9 +305,4 @@ fn holds_rle(entropy: &Entropy) -> bool {
     [&entropy.literal_lengths, &entropy.offsets, &entropy.match_lengths]
         .iter()
         .any(|table| matches!(table, Table::Rle(_)))
-}
-
-/// The first multiple of `spacing` past `plaintext`.
-fn mark_after(plaintext: u64, spacing: NonZeroU64) -> u64 {
-    (plaintext / spacing.get() + 1) * spacing.get()
 }

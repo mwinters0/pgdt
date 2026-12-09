@@ -3,10 +3,11 @@
 //! A unit is decoded with no other unit's help: from between frames with no
 //! history, or from a block boundary inside a frame with the state its
 //! checkpoint's window carries. It is checked before the decode reports it
-//! finished, by the CRC-32 its index recorded, besides every check its
-//! writer left that libzstd reads whole; and it must end exactly where its
-//! index says, in plaintext and in the compressed file alike, or the decode is
-//! refused as disagreeing with the index.
+//! finished, by the CRC-32 its index recorded — or, read from a seek table,
+//! each frame by its entry — besides every check its writer left that
+//! libzstd reads whole; and it must end exactly where its index says, in
+//! plaintext and in the compressed file alike, or the decode is refused as
+//! disagreeing with the index.
 
 use crate::engine::{Engine, Event};
 use crate::error::{Error, Result};
@@ -148,9 +149,14 @@ impl UnitRead {
         {
             return Err(self.mismatch("the unit ends elsewhere than its index says"));
         }
-        let stored = self.task.start.crc.expect("a decodable unit carries its CRC-32");
+        if !self.engine.is_listed_done() {
+            return Err(self.mismatch("the unit ends before every frame its seek table lists"));
+        }
         let computed = self.engine.cut();
-        if computed != stored {
+        // A unit read from a seek table carries none, its frames checked.
+        if let Some(stored) = self.task.start.crc
+            && computed != stored
+        {
             return Err(Error::UnitCheck {
                 plaintext: self.task.start.plaintext,
                 stored,

@@ -3951,7 +3951,10 @@ name = "pgdt-zstd-seek"
 version = "0.5.0"
 dependencies = [
  "crc32fast",
+ "twox-hash",
+ "zeekstd",
  "zstd 0.14.0",
+ "zstd-safe 7.3.0",
  "zstd-safe 8.0.0",
 ]
 
@@ -5700,6 +5703,15 @@ dependencies = [
  "quote",
  "syn 3.0.3",
  "synstructure",
+]
+
+[[package]]
+name = "zeekstd"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5f1379c45a7b52ed4aa3442da2cf5cc39abf1d8d178a5c02797be29c072ede2"
+dependencies = [
+ "zstd-safe 7.3.0",
 ]
 
 [[package]]

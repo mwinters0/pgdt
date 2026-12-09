@@ -118,3 +118,48 @@ fn a_single_segment_s_window_is_its_size() {
     );
     assert!(index.is_ok());
 }
+
+/// A seek table's index is its own checkpoints alone, each spanning an entry
+/// and carrying no CRC-32, and complete; its units' windows are entries.
+#[test]
+fn a_seek_table_s_index_holds_its_own_checkpoints_alone() {
+    let listed = |plaintext, offset, entries| Checkpoint {
+        plaintext,
+        offset,
+        start: Start::Seekable { entries, checksums: true },
+        crc: None,
+    };
+    let end = Some(End { plaintext: 5000, compressed: 900 });
+    let parts = |checkpoints: Vec<Checkpoint>, end| {
+        Index::from_parts(SPACING, checkpoints, 2, Some(WINDOW), end)
+    };
+    let index = parts(vec![listed(0, 0, 3), listed(1500, 300, 1)], end).unwrap();
+    assert_eq!(index.unit(1).unwrap().window_len(), 12);
+    let refused = |reason| Err(Error::InvalidIndex { reason });
+    assert_eq!(
+        parts(vec![listed(0, 0, 3), listed(1500, 300, 1)], None),
+        refused("a seek table's index that stops short of the file's end")
+    );
+    assert_eq!(
+        parts(vec![listed(0, 0, 3), listed(1500, 300, 0)], end),
+        refused("a unit of no seek table entry")
+    );
+    assert_eq!(
+        parts(vec![listed(0, 0, 3), Checkpoint { crc: Some(1), ..listed(1500, 300, 1) }], end),
+        refused("a seek table's unit carrying a CRC-32")
+    );
+    assert_eq!(
+        parts(vec![first(), listed(1500, 300, 1)], end),
+        refused("a seek table's checkpoint beside one of another kind")
+    );
+    assert_eq!(
+        Index::from_parts(
+            SPACING,
+            vec![listed(0, 0, 3), listed(1500, 300, 1)],
+            1,
+            Some(WINDOW),
+            end
+        ),
+        refused("fewer frames than its checkpoints show")
+    );
+}

@@ -215,6 +215,7 @@ impl std::fmt::Debug for ZstdIndex {
 mod persisted {
     use std::num::NonZeroU64;
 
+    use serde::de::Error as _;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     use super::ZstdIndex;
@@ -229,13 +230,23 @@ mod persisted {
     }
 
     /// A checkpoint: `block`, at a block boundary, what its frame states and
-    /// what it carries there, `None` between frames.
+    /// what it carries there, `None` between frames; `listed`, in an index
+    /// read from a seek table, the entries its unit spans.
     #[derive(Serialize, Deserialize)]
     struct Point {
         plaintext: u64,
         offset: u64,
         block: Option<Block>,
+        listed: Option<Listed>,
         crc: Option<u32>,
+    }
+
+    /// How many of a seek table's entries a unit spans, and whether each
+    /// carries its frame's checksum.
+    #[derive(Serialize, Deserialize)]
+    struct Listed {
+        entries: u32,
+        checksums: bool,
     }
 
     /// What a block boundary's checkpoint carries of its frame: what its
@@ -286,8 +297,16 @@ mod persisted {
                 .checkpoints()
                 .iter()
                 .map(|c| {
+                    let listed = match c.start {
+                        pgdt_zstd_seek::Start::Seekable { entries, checksums } => {
+                            Some(Listed { entries, checksums })
+                        }
+                        _ => None,
+                    };
                     let block = match c.start {
-                        pgdt_zstd_seek::Start::Frame => None,
+                        pgdt_zstd_seek::Start::Frame | pgdt_zstd_seek::Start::Seekable { .. } => {
+                            None
+                        }
                         pgdt_zstd_seek::Start::Block {
                             descriptor,
                             frame_plaintext,
@@ -300,7 +319,7 @@ mod persisted {
                             history,
                         }),
                     };
-                    Point { plaintext: c.plaintext, offset: c.offset, block, crc: c.crc }
+                    Point { plaintext: c.plaintext, offset: c.offset, block, listed, crc: c.crc }
                 })
                 .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
@@ -322,23 +341,32 @@ mod persisted {
                 .checkpoints
                 .into_iter()
                 .map(|p| {
-                    let start = match p.block {
-                        None => pgdt_zstd_seek::Start::Frame,
-                        Some(b) => pgdt_zstd_seek::Start::Block {
+                    let start = match (p.block, p.listed) {
+                        (None, None) => pgdt_zstd_seek::Start::Frame,
+                        (None, Some(l)) => pgdt_zstd_seek::Start::Seekable {
+                            entries: l.entries,
+                            checksums: l.checksums,
+                        },
+                        (Some(_), Some(_)) => {
+                            return Err(D::Error::custom(
+                                "a zstd checkpoint both inside a frame and a seek table's",
+                            ));
+                        }
+                        (Some(b), None) => pgdt_zstd_seek::Start::Block {
                             descriptor: b.stated.into(),
                             frame_plaintext: b.frame_plaintext,
                             entropy: b.entropy,
                             history: b.history,
                         },
                     };
-                    pgdt_zstd_seek::Checkpoint {
+                    Ok(pgdt_zstd_seek::Checkpoint {
                         plaintext: p.plaintext,
                         offset: p.offset,
                         start,
                         crc: p.crc,
-                    }
+                    })
                 })
-                .collect();
+                .collect::<Result<_, D::Error>>()?;
             let end = parts
                 .end
                 .map(|e| pgdt_zstd_seek::End { plaintext: e.plaintext, compressed: e.compressed });
