@@ -142,3 +142,30 @@ or refuses them; the reader needs only the entry's bytes and its table's DDL
 
 **Origin.** The `INSERT` reader's specification, carried at its keystone,
 2026-12-02. *Contingent on* `crates/pgdt-dump/src/insert.rs` reading a slice.
+
+---
+
+## The fold's input is a seam P32 reshapes, and an archive TOC is the whole schema at the head
+
+**Fact.** `WriteToc` (`pg_backup_archiver.c`, 18.7) writes every entry's
+`tag`, `desc`, `section` and `defn` into the TOC, which custom format writes
+ahead of the data, so a post-data constraint's or index's DDL is readable
+without reading past a `COPY` entry. The fold, `dump_metadata_from_spans`
+(`crates/pgdt-dump/src/ddl/metadata.rs`), takes only spans and ends its state
+at `preamble_complete`. [P32's inbox](roadmap-P32-schema-model-inbox.md)
+asks, in its entry on the fold's per-arm guard, for that cut-off as a
+parameter of the fold and for `SpanBody`'s statement IR apart from its tiling
+kinds and markers; and names as P32's first decision whether a metadata-level
+read reaches post-data DDL (its "A primary key, unique, exclusion or
+foreign-key constraint follows the data").
+
+**Why P41 cares.** Taking DDL from each entry's `defn` decides the fold's
+input. Synthesized spans build on the mixed `SpanBody` P32 means to split;
+a statement stream apart from tiling is half of that split. In an archive the
+cut-off is a TOC `section`, not a byte position, and the end-of-file state
+costs nothing, so whatever cut-off P41 sets is the one P32 inherits. Settle
+the seam with P32's two entries in view.
+
+**Origin.** A comparison of the P41 and P32 sketches and inboxes, 2026-12-10,
+checked against Postgres's source at `release-v18.7`. *Contingent on*
+`dump_metadata_from_spans` taking spans and on P32's inbox entries standing.

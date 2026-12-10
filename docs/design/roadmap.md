@@ -18,8 +18,8 @@ reused, including a struck phase's.
 | P1–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P18 — zstd and lz4 input | Current | [spec](roadmap-P18-zstd.md) — evidence first |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
-| P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
 | P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below; [inbox](roadmap-P42-directory-tar-inbox.md) |
+| P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
 | P34 — macOS | Sketched; not grilled | this file, below; [inbox](roadmap-P34-macos-inbox.md) — the maintainer sets its order |
 | P37 — Parquet export as a Parquet-native writer leaves it | Sketched; not grilled | this file, below; [inbox](roadmap-P37-parquet-export-inbox.md) — the maintainer sets its order |
@@ -815,15 +815,6 @@ offset is unset when the archive was written to a pipe
 model against all three formats**, so that P42 inherits it rather than
 reopening it.
 
-## P49 — PostgreSQL 19
-
-**19 joins the supported majors.** Every invariant walked at it, its `*_in`
-changes and the escapes of `COPY` text read against the codec and the manual's
-"Where PostgreSQL majors differ", the oracle and the fixtures' routine set
-extended, and `MajorFloor::NEWEST` moved, closing `KD223`. Until then a dump
-from a 19 server is read as the newest supported major reads it
-([`decisions.md`](decisions.md), "D282"). Sketched to corner-avoidance depth.
-
 ## P42 — `--format=directory` and `--format=tar`
 
 **Inbox:** [`roadmap-P42-directory-tar-inbox.md`](roadmap-P42-directory-tar-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
@@ -838,6 +829,15 @@ splits and resume apply.
 What this phase owns that P41 does not is directory's **multi-file input**: the
 source's identity (`decisions.md`, "D21", is of one file's size and weak
 signals), where the cache lives, and a source layer presenting many files.
+
+## P49 — PostgreSQL 19
+
+**19 joins the supported majors.** Every invariant walked at it, its `*_in`
+changes and the escapes of `COPY` text read against the codec and the manual's
+"Where PostgreSQL majors differ", the oracle and the fixtures' routine set
+extended, and `MajorFloor::NEWEST` moved, closing `KD223`. Until then a dump
+from a 19 server is read as the newest supported major reads it
+([`decisions.md`](decisions.md), "D282"). Sketched to corner-avoidance depth.
 
 ## P32 — The schema model: every object and property a dump declares
 
