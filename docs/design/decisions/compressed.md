@@ -40,7 +40,7 @@ file alone. A file with no seek structure opens and is warned (`NonSeekableCompr
 to judge decoding a unit from its start: an `.xz` file of one block, a gzip file with a unit wider than twice the
 spacing, which only a writer coding more than a spacing in one dynamic block leaves (D118), or a false BGZF header, and
 a zstd file with one wider than twice gzip's, a first frame's window past its twelfth, a run of RLE-holding blocks
-(D286) or a seek table's frame that wide (D290), told so in its table's words. A gzip first pass is a note, the pass
+(D286) or a seek table's frame near a spacing wide (D290), in its table's words. A gzip first pass is a note, the pass
 making the file seekable. A statistics skip is noted at zero wherever statistics were consulted, a narrowed span (D84)
 wherever the plan charged less than stated. Rejected: omitting a zero; counting only believed filtered columns; warning
 gzip by unit count, which says nothing of the writer. Reopens: a puzzling zero.
@@ -275,13 +275,13 @@ at the wider window. Code: `Pass::bound` in `pgdt_io`'s zstd first pass. Evidenc
 
 ### D290 A seekable zstd file's index is read from its seek table, every frame's header read for its window
 A file ending in the seekable format's footer (RT35) is indexed from its table: frames coalesced into units at the first
-frame start at or after each multiple of a pass's spacing (D286), a unit's window its entries, each frame held to its
-entry by its decode — its lengths, and the table's checksum where listed. Every frame's header is read too, one short
-read an entry, persisted as D18's walks are, for the widest window a unit decode is charged (D287). Why: a table states
-no window, and libzstd sizes a sizeless frame's decode by its window, not the entry's plaintext; the reads run once a
-file (D216). Rejected: the first frame's window, a wider frame then refusing a valid file; libzstd's largest;
-checkpoints inside a frame, which only a pass places; the entries in the index, which no charge bills (`KD26`); a CRC-32
-a unit, which only a decode records. Reopens: a writer whose frames outgrow the spacing. Code:
+frame start at or after each multiple of D113's spacing, a unit's window its entries, each frame held to its entry by
+its decode, lengths and any listed checksum. Every frame's header is read too, one short read an entry, persisted as
+D18's walks are, for the widest window a unit decode is charged (D287). Why: a table states no window, and libzstd sizes
+a sizeless frame's decode by its window; a unit begins at a frame, storing no history; the reads run once a file (D216).
+Rejected: twelve windows apart, a pass's (D286), its ratio bounding nothing here but the unit's width; the first frame's
+window, a wider frame then refusing a valid file; a unit a frame, or the entries in the index, unbilled (`KD26`); a
+CRC-32 a unit, which only a decode records. Reopens: a writer whose frames outgrow the spacing. Code:
 `pgdt_zstd_seek::SeekTable`. Evidence: `crates/pgdt-zstd-seek/tests/seekable.rs`; RT35.
 
 ### D291 A local seekable zstd file opens from its table, heads read by the chunk; a table not holding leaves a pass

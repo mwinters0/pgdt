@@ -30,7 +30,8 @@
 //!
 //! **A seekable-format file states its interior**: its last frame is a seek
 //! table listing every frame, so [`SeekTable`] reads its index without a
-//! pass, its frames coalesced into units at the spacing a pass would use.
+//! pass, its frames coalesced into units at the caller's spacing, which no
+//! window widens as it does a pass's.
 //!
 //! **Every byte handed out is checked.** libzstd compares a frame's content
 //! size and checksum where it reads the frame from its header; each block

@@ -16,13 +16,15 @@
 //! bytes, [`SeekTable::head`]'s, which a decode's charge needs: the windows
 //! the frames declare (`docs/design/decisions.md`, "D287", "D290").
 //!
-//! **Frames coalesce into units** at the spacing a pass derives from the
-//! first frame's window, a unit beginning at the first frame's start at or
-//! after each multiple of it — at the skippable frames before that frame, as
-//! a pass's does. A pass begins one at the first block boundary instead, so
-//! the two place the same checkpoints only where each multiple falls on a
-//! frame's start; and a frame is a unit's least, so one wider than the
-//! spacing is a unit wider than it. A unit's window is its entries as the
+//! **Frames coalesce into units** at the caller's spacing, a unit beginning
+//! at the first frame's start at or after each multiple of it — at the
+//! skippable frames before that frame, as a pass's does. No window widens
+//! that spacing, as it does a pass's ([`spacing`](crate::spacing)): a unit begins at
+//! a frame and stores no history (`docs/design/decisions.md`, "D290"). A pass
+//! begins one at the first block boundary instead, so the two place the same
+//! checkpoints only where each multiple falls on a frame's start and no
+//! window widens the pass's; and a frame is a unit's least, so one wider than
+//! the spacing is a unit wider than it. A unit's window is its entries as the
 //! table holds them, read back from [`SeekTable::window`], and a decode holds
 //! each frame to its entry: a table a decode contradicts is refused, never
 //! re-walked.
@@ -39,7 +41,7 @@ use std::ops::Range;
 
 use crate::entries::{self, entry_len};
 use crate::error::{Error, Result};
-use crate::frame::{self, Descriptor, HEADER_MAX, Magic, mark_after};
+use crate::frame::{Descriptor, HEADER_MAX, Magic, mark_after};
 use crate::index::{Checkpoint, End, Index, Start};
 
 /// The magic a seekable file's last four bytes hold.
@@ -180,8 +182,8 @@ impl SeekTable {
 
     /// The file's index: its frames coalesced into units, `heads` the bytes
     /// [`SeekTable::head`] names for each entry, in order, from which each
-    /// frame's window is read. Its spacing is `base`, or the first frame's
-    /// windows where [`frame::spacing`] says, as a pass's is.
+    /// frame's window is read. Its spacing is `base`, whatever the windows:
+    /// they enter only the charge ([`Index::largest_window`]).
     ///
     /// # Errors
     ///
@@ -199,18 +201,19 @@ impl SeekTable {
     ) -> Result<Index> {
         let table = |reason| Error::SeekTable { reason };
         let mut framed = Vec::with_capacity(self.entry_count());
-        let (mut first, mut largest) = (None, None);
+        let mut largest = None;
         for (entry, head) in heads.into_iter().enumerate() {
             let range = self.head(entry).ok_or(table("more heads than entries"))?;
             let window = self.frame(entry, range, head.as_ref())?.map(|d| d.window);
             framed.push(window.is_some());
-            first = first.or(window);
             largest = largest.max(window);
         }
         if framed.len() != self.entry_count() {
             return Err(table("fewer heads than entries"));
         }
-        let spacing = frame::spacing(base, first.ok_or(table("a table listing no zstd frame"))?);
+        if largest.is_none() {
+            return Err(table("a table listing no zstd frame"));
+        }
         let count = framed.iter().filter(|&&f| f).count() as u64;
 
         let mut firsts: Vec<usize> = Vec::new();
@@ -224,7 +227,7 @@ impl SeekTable {
             let plaintext = self.starts[from].1;
             if firsts.is_empty() || plaintext >= next_mark {
                 firsts.push(from);
-                next_mark = mark_after(plaintext, spacing);
+                next_mark = mark_after(plaintext, base);
             }
         }
         let checksums = self.footer.checksums;
@@ -245,7 +248,7 @@ impl SeekTable {
             .collect();
         let plaintext = self.starts.last().expect("the table's own").1;
         let end = End { plaintext, compressed: self.footer.file_len };
-        Ok(Index::built(spacing, checkpoints, count, largest, Some(end)))
+        Ok(Index::built(base, checkpoints, count, largest, Some(end)))
     }
 
     /// The window a decode of the unit `checkpoint` begins needs: its

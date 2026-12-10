@@ -284,9 +284,8 @@ pub enum CompressedContainer {
     /// a writer's large window, or a run of blocks holding an RLE table that
     /// no resume enters, and a rewrite into the seekable format seeks at
     /// every frame. `seek_table` where the units are whole frames a seek
-    /// table lists, coalesced to `spacing`: a frame that wide, or a first
-    /// frame's window widening the spacing, which shorter frames under a
-    /// smaller window divide.
+    /// table lists, coalesced to `spacing`, which no window widens: a frame
+    /// near a spacing wide, which shorter frames divide.
     Zstd { spacing: u64, seek_table: bool },
 }
 
@@ -351,9 +350,8 @@ impl Finding for Diagnostic {
             } => format!(
                 "this zstd source's seek table is too coarse to seek by: its largest unit holds \
                  {largest_unit} byte(s) of plaintext ({block_count} unit(s)), each of whole \
-                 frames its table lists, coalesced {spacing} bytes apart after its first \
-                 frame's window — every read inside a unit decodes it from its start; rewrite \
-                 it in smaller frames, under a smaller window, for random access"
+                 frames its table lists, coalesced {spacing} bytes apart — every read inside a \
+                 unit decodes it from its start; rewrite it in smaller frames for random access"
             ),
             DiagnosticKind::NonSeekableCompressedSource {
                 container: CompressedContainer::Zstd { spacing, seek_table: false },

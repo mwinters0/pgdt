@@ -53,8 +53,7 @@ pub(crate) fn read_table(named: &str, file: &DumpFile, stored_size: u64) -> Resu
     read_table_spaced(named, file, stored_size, CHECKPOINT_SPACING)
 }
 
-/// [`read_table`] coalescing frames into units of at least `base`, or twelve
-/// of the first frame's windows where wider.
+/// [`read_table`] coalescing frames into units of at least `base`.
 pub(super) fn read_table_spaced(
     named: &str,
     file: &DumpFile,

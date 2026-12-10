@@ -346,12 +346,12 @@ fn a_seekable_zstd_dump_is_indexed_from_its_table_and_reads_as_its_plaintext() {
 }
 
 /// **A seekable zstd file whose units are too wide to seek inside is warned
-/// in its own words**, never told to become what it is: one 52 MiB frame,
-/// and 2 MiB frames under an 8 MiB window, which spaces the units its table's
-/// frames coalesce to twelve windows apart, are each one unit wider than
-/// twice gzip's spacing, and `parse` warns that the table is too coarse,
-/// naming smaller frames and a smaller window as the remedy and the seekable
-/// format nowhere (`docs/design/decisions.md`, "D19", "D290").
+/// in its own words**, never told to become what it is: one 52 MiB frame is
+/// one unit wider than twice gzip's spacing, and `parse` warns that the table
+/// is too coarse, naming smaller frames as the remedy and the seekable format
+/// nowhere. 2 MiB frames under an 8 MiB window are coalesced at gzip's spacing
+/// as any table's frames are, no window widening it, and are not warned
+/// (`docs/design/decisions.md`, "D19", "D290").
 #[test]
 fn a_seekable_zstd_file_too_coarse_to_seek_by_is_warned_in_its_own_words() {
     let mut plain = String::from("SET client_encoding = 'UTF8';\n\n");
@@ -361,6 +361,7 @@ fn a_seekable_zstd_file_too_coarse_to_seek_by_is_warned_in_its_own_words() {
     );
     plain.push_str(&"7\tthe same row, over and over!!\n".repeat((52 << 20) / 32));
     plain.push_str("\\.\n\n");
+    let gzip_spacing = 24 << 20;
 
     let cases = [("one wide frame", 64 << 20, None), ("a wide window", 2 << 20, Some(23))];
     for (name, frame_len, window_log) in cases {
@@ -368,27 +369,31 @@ fn a_seekable_zstd_file_too_coarse_to_seek_by_is_warned_in_its_own_words() {
         let zst = dir.path().join("coarse.sql.zst");
         std::fs::write(&zst, zstd_seekable(plain.as_bytes(), frame_len, window_log)).unwrap();
         let zst_arg = zst.to_str().unwrap();
+        let coarse = window_log.is_none();
 
         let output = run(&["parse", "--source", zst_arg]);
         let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), stderr_of(&output));
         assert!(output.status.success(), "{name}: {stderr}");
         assert_eq!(table_lines(&stderr).1.len(), 1, "{name}: read off its table: {stderr}");
-        assert!(
-            stdout.contains("[warning] this zstd source's seek table is too coarse to seek by"),
-            "{name}: {stdout}"
-        );
-        assert!(stdout.contains("smaller frames, under a smaller window"), "{name}: {stdout}");
+        let warned =
+            stdout.contains("[warning] this zstd source's seek table is too coarse to seek by");
+        assert_eq!(warned, coarse, "{name}: {stdout}");
         assert!(!stdout.contains("seekable format"), "{name}: {stdout}");
 
         let info: serde_json::Value =
             serde_json::from_str(&run_ok(&["info", "--source", zst_arg, "--json"])).unwrap();
-        let warning = non_seekable_warning(&info)
-            .unwrap_or_else(|| panic!("{name}: {}", info["diagnostics"]));
+        let Some(warning) = non_seekable_warning(&info) else {
+            assert!(!coarse, "{name}: {}", info["diagnostics"]);
+            let detail = run_ok(&["info", "--source", zst_arg, "--detail"]);
+            let units = "compression: zstd — 3 unit(s) in 27 frame(s), largest unit ";
+            assert!(detail.contains(units), "{name}: coalesced at gzip's spacing: {detail}");
+            continue;
+        };
+        assert!(coarse, "{name}: {warning}");
+        assert!(stdout.contains("rewrite it in smaller frames for random access"), "{stdout}");
         let container = &warning["container"]["Zstd"];
         assert_eq!(container["seek_table"], true, "{name}: {warning}");
-        let spacing = container["spacing"].as_u64().unwrap();
-        let expected = if window_log.is_some() { 12 * (8 << 20) } else { 24 << 20 };
-        assert_eq!(spacing, expected, "{name}: twelve of the first frame's windows, or gzip's");
+        assert_eq!(container["spacing"], gzip_spacing, "{name}: gzip's: {warning}");
         assert!(warning["largest_unit"].as_u64().unwrap() > 48 << 20, "{name}: {warning}");
     }
 }

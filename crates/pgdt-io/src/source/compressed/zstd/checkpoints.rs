@@ -93,8 +93,7 @@ impl ZstdIndex {
     /// Whether the index was read from the file's seek table, each unit whole
     /// frames the table lists (`docs/design/decisions.md`, "D290"), rather
     /// than placed by a first pass: a unit wider than twice the spacing is
-    /// then a frame that wide, or its first frame's window widening the
-    /// spacing frames are coalesced to, and never wants the seekable format.
+    /// then a frame near a spacing wide, and never wants the seekable format.
     pub fn is_from_seek_table(&self) -> bool {
         self.index
             .checkpoints()
