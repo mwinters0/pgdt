@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import shlex
+import subprocess
+import time
 import unittest
 import unittest.mock
 
@@ -35,13 +38,17 @@ class ZstdResident(unittest.TestCase):
     #: `scan started` and a strict parse's `resolved the arrangement`, every
     #: run resolving its row's count. Each file is `control` written as its
     #: frame, the `long` one too, so its units are the generated input's;
-    #: every unit solved to its spacing exactly.
+    #: every unit solved to its spacing exactly. The resumed pass's is
+    #: `runs/p18.7.5-probe/trial.txt`'s, `shapes.ZRSS_RESUMED`'s own script
+    #: run over `control` written as a `long` frame, which resumed at
+    #: checkpoint 1.
     STATED_BILLS: dict[tuple[str, str, int], int] = {
         ("control_zst", "pass", 1): 20_780_530,
         ("control_zst", "block", 1): 112_069_369,
         ("control_zst", "block", 4): 221_785_060,
         ("control_zst", "block", 24): 1_456_539_480,
         ("control_zst_long", "pass", 1): 1_077_745_138,
+        ("control_zst_long", "resumed", 1): 1_077_745_138,
         ("control_zst_long", "block", 1): 6_982_339_321,
         ("control_zst_long", "block", 3): 11_283_341_547,
         ("control_lz4_cli", "pass", 1): 36_176_168,
@@ -139,8 +146,12 @@ class ZstdResident(unittest.TestCase):
         specs = zstd_resident.zstd_rss_specs()
         self.assertEqual(
             len(specs),
-            len(shapes.ZRSS_FILES) * 1 + 2 * len(shapes.ZRSS_BLOCK_JOBS) + len(shapes.ZRSS_LONG_JOBS),
+            len(shapes.ZRSS_FILES) * 1 + 1 + 2 * len(shapes.ZRSS_BLOCK_JOBS) + len(shapes.ZRSS_LONG_JOBS),
         )
+        resumed = [s for s in specs if s.command == shapes.ZRSS_RESUMED]
+        self.assertEqual([s.input for s in resumed], [zstd_resident.LONG_INPUT])
+        self.assertEqual(resumed[0].memory, None)
+        self.assertEqual(zstd_resident.jobs_of(resumed[0]), shapes.SWEEP_JOBS)
         self.assertEqual(len({s.label for s in specs}), len(specs))
         self.assertEqual({s.regime for s in specs}, {zstd_resident.REGIME})
         self.assertEqual({s.binary for s in specs}, {"pgdt"})
@@ -148,7 +159,10 @@ class ZstdResident(unittest.TestCase):
             with self.subTest(spec=spec.label):
                 self.assertIn(spec.command, shapes.command_shapes())
                 long_cell = spec.command.startswith(shapes.ZRSS_LONG)
-                self.assertEqual(long_cell, spec.input == zstd_resident.LONG_INPUT and spec.command != shapes.ZRSS_PASS)
+                self.assertEqual(
+                    long_cell,
+                    spec.input == zstd_resident.LONG_INPUT and spec.command not in zstd_resident.PASS_LEGS,
+                )
                 self.assertEqual(spec.memory, shapes.ZRSS_LONG_MEMORY if long_cell else None)
 
     def test_a_first_pass_is_a_parse_with_no_cache_before_it(self):
@@ -157,6 +171,55 @@ class ZstdResident(unittest.TestCase):
         self.assertIn(f"/peak-rss /pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {shapes.SWEEP_JOBS} ", script)
         self.assertIn(f"--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)} ", script)
         self.assertNotIn(shapes.STRICT_FLAG, script)
+
+    def test_a_resumed_pass_is_the_first_pass_over_the_cache_its_stopped_builder_saved(self):
+        script = shapes._script(shapes.ZRSS_RESUMED)
+        built, timed = shapes.split_builder(script)
+        parse = (
+            f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {shapes.SWEEP_JOBS} "
+            f"--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)} {shapes.NO_STATISTICS}"
+        )
+        # The builder is the timed pass unwrapped, backgrounded, waited on
+        # past its first window, sent `SIGTERM`, and admitted only by the
+        # status a run the signal stopped exits with.
+        self.assertEqual(built, f"{{ {parse} >/dev/null & p=$!; {shapes.SPILLED}{shapes.STOPPED_GATE}; }}")
+        self.assertIn("kill -TERM $p", shapes.STOPPED_GATE)
+        self.assertIn("[ $s -eq 143 ] || {", shapes.STOPPED_GATE)
+        self.assertEqual(timed, f"time {parsing.PEAK_RSS} {parse} >/dev/null")
+        self.assertNotIn(shapes.STRICT_FLAG, script)
+        self.assertEqual(parsing.timed_stderr(script, f"builder\n{parsing.BUILDER_DONE}\ntimed\n"), "timed\n")
+
+    def _spill_wait(self, writer: str) -> tuple[str, float]:
+        """What the stopped builder's wait and gate say of `writer`, a Python
+        program run as the builder, and how long they waited."""
+        script = (
+            f"python3 -c {shlex.quote(writer)} & p=$!; {shapes.SPILLED}{shapes.STOPPED_GATE} "
+            "&& echo stopped"
+        )
+        start = time.monotonic()
+        out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+        return out.stdout.strip(), time.monotonic() - start
+
+    def test_the_builder_is_stopped_once_its_spill_file_holds_bytes(self):
+        # A file with no name in `/tmp`, empty at first and written after a
+        # pause: the wait outlasts the pause, then stops the builder.
+        writer = (
+            "import tempfile, time\n"
+            "f = tempfile.TemporaryFile(dir='/tmp')\n"
+            "time.sleep(0.5)\n"
+            "f.write(b'window'); f.flush()\n"
+            "time.sleep(60)\n"
+        )
+        status, waited = self._spill_wait(writer)
+        self.assertEqual(status, "stopped")
+        self.assertGreaterEqual(waited, 0.5)
+        self.assertLess(waited, 30)
+
+    def test_a_builder_that_ends_first_ends_the_wait_with_its_own_status(self):
+        # Its exit leaves a zombie `kill -0` would still answer; the wait
+        # reads its state instead, and the gate refuses the builder's status.
+        status, _ = self._spill_wait("import time; time.sleep(0.2)")
+        self.assertEqual(status, "")
 
     def test_a_block_cell_is_a_strict_parse_over_its_builders_cache(self):
         for family, counts, budget in (
@@ -273,7 +336,7 @@ class ZstdResident(unittest.TestCase):
         for (name, kind, jobs), stated in self.STATED_BILLS.items():
             terms = frame_charge.frame_terms(zstd_resident.frame_of(name))
             with self.subTest(input=name, kind=kind, jobs=jobs):
-                if kind == "pass":
+                if kind in ("pass", "resumed"):
                     self.assertEqual(frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes), stated)
                 else:
                     solved.setdefault(name, {})[jobs] = frame_charge.solved_unit(stated, jobs, terms.unit_decode)
@@ -334,8 +397,13 @@ class ZstdResident(unittest.TestCase):
     def test_each_fault_a_run_can_report_refuses_its_leg(self):
         specs = zstd_resident.zstd_rss_specs()
         first = next(s for s in specs if s.command == shapes.ZRSS_PASS)
+        resumed = next(s for s in specs if s.command == shapes.ZRSS_RESUMED)
         block = next(s for s in specs if s.command.startswith(shapes.ZRSS_BLOCK))
         for spec, change, words in (
+            (first, {"first_pass_checkpoint": "2"}, "resumed a pass at checkpoint 2"),
+            (resumed, {"first_pass_checkpoint": None}, "resumed no first pass"),
+            (resumed, {"first_pass_checkpoint": "0"}, "its builder was stopped before it placed a window"),
+            (resumed, {"resolved_budget": "1"}, "the mirror is not the library's charge"),
             (first, {"resolved_jobs": "2"}, "resolved 2 worker(s)"),
             (first, {"resolved_budget": "1"}, "the mirror is not the library's charge"),
             (first, {"first_pass_workers": None}, "opened no serial first pass"),
@@ -360,7 +428,7 @@ class ZstdResident(unittest.TestCase):
         for spec, report in self._good().items():
             with self.subTest(spec=spec.label):
                 billed, pool = zstd_resident.leg_bill(spec, report)
-                if spec.command == shapes.ZRSS_PASS:
+                if spec.command in zstd_resident.PASS_LEGS:
                     self.assertEqual(pool, 0)
                     self.assertEqual(billed, int(report["resolved_budget"]))
                 else:
@@ -383,6 +451,21 @@ class ZstdResident(unittest.TestCase):
         )
         self.assertEqual(parsing.parse_resolution(log), {})
         self.assertEqual(parsing.parse_cli_resolution("real 0m1.000s\n"), {})
+
+    def test_a_resumed_pass_names_its_checkpoint_on_its_started_line(self):
+        # `runs/p18.7.5-probe/trial.txt`'s timed run.
+        log = (
+            "2026-12-10T22:25:08.174627218Z  INFO first pass started, resuming from a saved "
+            "checkpoint and reading serially while it builds the index source=/dump.sql "
+            "codec=zstd checkpoint=1 plaintext=1610612736\n"
+        )
+        self.assertEqual(
+            parsing.parse_first_pass(log), {"first_pass_workers": "1", "first_pass_checkpoint": "1"}
+        )
+        fresh = log.replace("resuming from a saved checkpoint and ", "").replace(
+            " checkpoint=1 plaintext=1610612736", ""
+        )
+        self.assertEqual(parsing.parse_first_pass(fresh), {"first_pass_workers": "1"})
 
     def test_the_line_it_reads_still_carries_that_pair_in_that_order(self):
         src = (config.REPO / "crates/pgdt/src/parallel.rs").read_text()

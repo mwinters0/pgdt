@@ -58,11 +58,15 @@ class Scripts(unittest.TestCase):
     def unjoined_builder(self, script: str) -> bool | None:
         """Whether `script` runs a builder `shapes.builder` did not write, or
         one its timed command does not follow at once; `None` where nothing
-        ahead of the timer runs `pgdt`, `rm -f` being no builder."""
+        ahead of the timer runs `pgdt`, `rm -f` being no builder. A stopped
+        builder (`shapes.stopped_builder`) is one `{ …; }` group whose status
+        is its gate's, so the `;` inside it runs nothing past a failure."""
         timer = self.TIMER.search(script)
         if "/pgdt " not in script[: timer.start()]:
             return None
         built, rest = shapes.split_builder(script)
+        if built.startswith("{ /pgdt ") and built.endswith(f"{shapes.STOPPED_GATE}; }}"):
+            built = built[2:].partition(" ")[0]
         return "; " in built or not rest.startswith("time ")
 
     def test_every_builder_is_marked_and_joins_its_timed_command_by_and(self):
@@ -92,6 +96,15 @@ class Scripts(unittest.TestCase):
             f"{shapes.builder('/pgdt parse')}time /pgdt info >/dev/null"
         ))
         self.assertIsNone(self.unjoined_builder("rm -f /x; time /pgdt parse >/dev/null"))
+        self.assertFalse(self.unjoined_builder(
+            f"{shapes.stopped_builder('/pgdt parse')}time /pgdt parse >/dev/null"
+        ))
+        # Its gate dropped, or a builder ahead of it joined by `;`.
+        ungated = shapes.stopped_builder("/pgdt parse").replace(shapes.STOPPED_GATE, "wait $p")
+        self.assertTrue(self.unjoined_builder(f"{ungated}time /pgdt parse >/dev/null"))
+        self.assertTrue(self.unjoined_builder(
+            f"/pgdt info; {shapes.stopped_builder('/pgdt parse')}time /pgdt parse >/dev/null"
+        ))
 
     def test_no_command_redirects_stderr_inside_the_timer(self):
         # Some shells route `time`'s own report through the timed command's

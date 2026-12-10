@@ -218,15 +218,19 @@ def gzip_resident(spec: RunSpec, digest: bytes) -> StandIn:
 def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
     """A resolution and its bill: the resident table refuses a first pass
     whose run resolved another count, billed other than the mirror's pass or
-    opened no serial pass, and a block cell whose run resolved another count,
+    opened no serial pass, a resumed pass resuming at no checkpoint or the
+    frame's start, and a block cell whose run resolved another count,
     opened a pass, checked no block or billed a charge its file's counts
-    solve to different units for. A block cell bills the mirror's charge over
-    a unit at its file's spacing, one block checked."""
-    if not spec.command.startswith((shapes.ZRSS_PASS, shapes.ZRSS_BLOCK, shapes.ZRSS_LONG)):
+    solve to different units for. A resumed pass resumes at the first
+    checkpoint past the start; a block cell bills the mirror's charge over a
+    unit at its file's spacing, one block checked."""
+    if not spec.command.startswith(
+        (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED, shapes.ZRSS_BLOCK, shapes.ZRSS_LONG)
+    ):
         return NOTHING
     args = inputs.INPUTS[spec.input].args
     terms = frame_charge.frame_terms(args[args.index("--codec") + 1])
-    if spec.command == shapes.ZRSS_PASS:
+    if spec.command in (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED):
         return StandIn(
             {
                 "resolved_jobs": str(shapes.SWEEP_JOBS),
@@ -234,6 +238,7 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
                     frame_charge.frame_first_pass_charge(shapes.SWEEP_JOBS, terms.pass_bytes)
                 ),
                 "first_pass_workers": "1",
+                **({"first_pass_checkpoint": "1"} if spec.command == shapes.ZRSS_RESUMED else {}),
             }
         )
     jobs = int(spec.command.rpartition("-")[2])

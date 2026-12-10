@@ -27,8 +27,13 @@ FIGURE = "zstd-resident"
 #: The regime every leg reads in: a resident reading is no device's.
 REGIME = "warm-parallel"
 
-#: The `long` frame's input, whose block cells run in their own container.
+#: The `long` frame's input, whose block cells run in their own container
+#: and whose first pass alone is also read resumed.
 LONG_INPUT = "control_zst_long"
+
+#: The legs billed a first pass at one worker: a pass from the frame's start,
+#: and one resumed inside it.
+PASS_LEGS = (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED)
 
 #: Reps a leg, as `gzip-resident` takes: a peak is a maximum, steady across
 #: reps, and the reps are there to catch an outlier.
@@ -55,11 +60,15 @@ def block_cells(name: str) -> tuple[str, tuple[int, ...], str | None]:
 
 
 def zstd_rss_specs() -> list[runspec.RunSpec]:
-    """Every leg, file by file: its first pass, then its block path at each
-    count."""
+    """Every leg, file by file: its first pass, the `long` frame's resumed
+    too, then its block path at each count."""
     specs = []
     for name, label in shapes.ZRSS_FILES:
         specs.append(runspec.RunSpec("pgdt", name, shapes.ZRSS_PASS, REGIME, f"{label}, first pass"))
+        if name == LONG_INPUT:
+            specs.append(
+                runspec.RunSpec("pgdt", name, shapes.ZRSS_RESUMED, REGIME, f"{label}, resumed pass")
+            )
         family, counts, memory = block_cells(name)
         specs.extend(
             runspec.RunSpec(
@@ -71,9 +80,9 @@ def zstd_rss_specs() -> list[runspec.RunSpec]:
 
 
 def jobs_of(spec: runspec.RunSpec) -> int:
-    """The count a leg states: one for a first pass, its family's suffix for
-    a block cell."""
-    if spec.command == shapes.ZRSS_PASS:
+    """The count a leg states: one for a first pass, resumed or not, its
+    family's suffix for a block cell."""
+    if spec.command in PASS_LEGS:
         return shapes.SWEEP_JOBS
     return int(spec.command.rpartition("-")[2])
 
@@ -139,7 +148,9 @@ def cell_problems(
     by spec (each leg's `Session.reported`).
 
     A first pass must resolve one worker and bill the mirror's pass, and say
-    it opened a serial pass. A block cell must state its count, open no first
+    it opened a serial pass; a resumed one must also say it resumed, and
+    from a checkpoint past the frame's start, whose decode resumes with a
+    window. A block cell must state its count, open no first
     pass, check at least one block, run every reader it was billed
     (`scan arrangement`'s silence), and bill a charge whose unit each count
     of its file solves to alike (`frame_charge.unit_problem`).
@@ -154,7 +165,7 @@ def cell_problems(
         report = reported.get(spec, {})
         jobs = jobs_of(spec)
         terms = frame_charge.frame_terms(frame_of(spec.input))
-        if spec.command == shapes.ZRSS_PASS:
+        if spec.command in PASS_LEGS:
             billed = frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes)
             if report.get("resolved_jobs") != str(jobs):
                 problems.append(
@@ -169,6 +180,16 @@ def cell_problems(
                 )
             if report.get("first_pass_workers") != "1":
                 problems.append(f"{spec.label}: the run opened no serial first pass")
+            resumed_at = report.get("first_pass_checkpoint")
+            if spec.command == shapes.ZRSS_PASS and resumed_at is not None:
+                problems.append(f"{spec.label}: the run resumed a pass at checkpoint {resumed_at}")
+            if spec.command == shapes.ZRSS_RESUMED and resumed_at is None:
+                problems.append(f"{spec.label}: the run resumed no first pass")
+            if spec.command == shapes.ZRSS_RESUMED and resumed_at == "0":
+                problems.append(
+                    f"{spec.label}: the run resumed at checkpoint 0, the frame's start, so its "
+                    "builder was stopped before it placed a window"
+                )
             continue
         if report.get("cli_resolved_jobs") != str(jobs):
             problems.append(
@@ -206,7 +227,7 @@ def leg_bill(spec: runspec.RunSpec, report: Mapping[str, str]) -> tuple[int, int
     solves to."""
     jobs = jobs_of(spec)
     terms = frame_charge.frame_terms(frame_of(spec.input))
-    if spec.command == shapes.ZRSS_PASS:
+    if spec.command in PASS_LEGS:
         return frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes), 0
     billed = int(report["cli_resolved_budget"])
     unit = int(frame_charge.solved_unit(billed, jobs, terms.unit_decode))
@@ -224,8 +245,9 @@ def gate_limit(spec: runspec.RunSpec) -> int:
 def run_zstd_resident(session: Session) -> str:
     """Peak resident set of `pgdt parse` over a zstd or lz4 file, each cell's
     worst rep read against the charge the budget rule billed it: each file's
-    first pass at one worker, and its block path, a strict parse over the
-    cache an untimed default parse wrote, at each count its file is read at.
+    first pass at one worker, the `long` frame's resumed inside it besides,
+    and its block path, a strict parse over the cache an untimed default
+    parse wrote, at each count its file is read at.
 
     **What is under test is `MEMORY_UNPOOLED_BOUND`, read off `.xz` alone**
     (`docs/design/decisions.md`, "D3"), and each decoder's charge: libzstd's
@@ -251,7 +273,9 @@ def run_zstd_resident(session: Session) -> str:
     rather than reading a remainder off a stale bill. The `long` input is
     refused before any leg is read unless it holds a whole unit for every one
     its widest pool is billed (`long_units_problem`), and a `--jobs 3` that
-    resolves lower refuses it at the sitting (`cell_problems`). A `--dry-run` writes no such
+    resolves lower refuses it at the sitting (`cell_problems`), as does a
+    resumed pass whose started line names checkpoint 0, its builder stopped
+    before a window was placed (`shapes.ZRSS_RESUMED`). A `--dry-run` writes no such
     line, so its stand-in reports the mirror's bill over a unit at the
     spacing (`stand_ins.zstd_resident`).
 
@@ -305,7 +329,7 @@ def run_zstd_resident(session: Session) -> str:
 
     secants = []
     for name, label in shapes.ZRSS_FILES:
-        cells = [s for s in specs if s.input == name and s.command != shapes.ZRSS_PASS]
+        cells = [s for s in specs if s.input == name and s.command not in PASS_LEGS]
         low, high = cells[-2], cells[-1]
         added = jobs_of(high) - jobs_of(low)
         held_each = (held[high] - held[low]) / added
@@ -328,6 +352,9 @@ def run_zstd_resident(session: Session) -> str:
         for name, label in shapes.ZRSS_FILES
     )
     long_name = inputs.INPUTS[LONG_INPUT].derives_from
+    resumed_at = next(
+        reported[spec]["first_pass_checkpoint"] for spec in specs if spec.command == shapes.ZRSS_RESUMED
+    )
     return (
         table
         + "\n\nEach cell is the leg's peak resident set and its worst rep against the charge "
@@ -340,7 +367,10 @@ def run_zstd_resident(session: Session) -> str:
         "billed the pass with no pool; **a block cell** is a strict `parse` over the complete "
         "cache an untimed default `parse` wrote in the same container, every block re-read "
         "through the block cache, billed a reader its unit, the scan's chunk and its decode, and "
-        "the readers together the pool's retention list. Every leg states "
+        "the readers together the pool's retention list. **The resumed pass** is the `long` frame's "
+        "first pass again, over the cache an untimed builder of it saved when it was sent "
+        f"`SIGTERM` once it had placed a window, resuming at checkpoint {resumed_at}, billed as a "
+        "first pass is. Every leg states "
         f"`--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)}` in "
         f"{prose.container(session, 'which the stated allowance alone outgrows')}, but the "
         f"`long` frame's block cells, which state "

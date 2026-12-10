@@ -236,6 +236,14 @@ GZRSS_FAMILY = "parse-gzrss-jobs-"
 #: `SWEEP_JOBS` as `GZRSS_FAMILY` is.
 ZRSS_PASS = "parse-zrss-pass"
 
+#: `zstd-resident`'s resumed pass: `ZRSS_PASS` timed over the cache an
+#: untimed builder of the same `parse` saved when it was stopped past its
+#: first window (`stopped_builder`), so the timed run resumes a first pass
+#: inside the frame (spec, "What a resident reading must show"). One stopped
+#: before a window was placed resumes at checkpoint 0, which the figure
+#: refuses.
+ZRSS_RESUMED = "parse-zrss-resumed"
+
 ZRSS_BLOCK = "parse-zrss-block-"
 
 ZRSS_LONG = "parse-zrss-long-"
@@ -674,6 +682,39 @@ BUILDER_END = f" >/dev/null && {parsing.BUILDER_DONE_ECHO} && "
 def builder(command: str) -> str:
     """`command` as an untimed builder ahead of a timed run (`BUILDER_END`)."""
     return f"{command}{BUILDER_END}"
+
+
+#: The wait for a builder backgrounded as `$p` to place a first pass's window:
+#: until a file in the cache's directory with no name, open in it, holds
+#: bytes — the spill file a first pass makes at its first window holding any
+#: (`first_pass/spill.rs`, `Spill`), which only a checkpoint past a frame's
+#: start carries. It ends too where the builder has exited, `kill -0`
+#: answering a zombie, so its state is read instead.
+SPILLED = (
+    "alive() { local s; read -r _ _ s _ < /proc/$p/stat 2>/dev/null && [ \"$s\" != Z ]; }; "
+    "spilled() { local f; for f in /proc/$p/fd/*; do "
+    "case \"$(readlink \"$f\" 2>/dev/null)\" in '/tmp/'*' (deleted)') [ -s \"$f\" ] && return 0;; esac; "
+    "done; return 1; }; "
+    "while alive && ! spilled; do sleep 0.05; done; "
+)
+
+#: What ends a stopped builder's group, and so is its status: the builder sent
+#: `SIGTERM` and waited on, and true only where it exited `128 + 15`, as `pgdt`
+#: does once it has saved what the signal interrupted
+#: (`crates/pgdt/src/interrupt.rs`) — so a builder that finished first, or
+#: failed, stops the script before the timed run.
+STOPPED_GATE = (
+    "kill -TERM $p 2>/dev/null; wait $p; s=$?; "
+    f"[ $s -eq {128 + 15} ] || {{ echo \"the builder exited $s, not stopped by SIGTERM past a "
+    "window\" >&2; false; }"
+)
+
+
+def stopped_builder(command: str) -> str:
+    """`command` as an untimed builder stopped once its first pass has placed
+    a window (`SPILLED`, `STOPPED_GATE`): one `{ …; }` group, whose status is
+    the gate's, ended as `builder` ends one."""
+    return builder(f"{{ {command} >/dev/null & p=$!; {SPILLED}{STOPPED_GATE}; }}")
 
 
 def split_builder(script: str) -> tuple[str, str]:
@@ -1673,6 +1714,14 @@ def _script(command: str) -> str:
             f"time {parsing.PEAK_RSS} /pgdt parse --source /dump.sql --cache /tmp/x.pgdt "
             f"{j} --memory {memory_model.stated_allowance(GZPASS_BUDGET)} {ns} >/dev/null"
         )
+    if command == ZRSS_RESUMED:
+        # The same pass, its builder stopped past its first window and the
+        # timed run resuming it.
+        parse = (
+            f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt {j} "
+            f"--memory {memory_model.stated_allowance(GZPASS_BUDGET)} {ns}"
+        )
+        return stopped_builder(parse) + f"time {parsing.PEAK_RSS} {parse} >/dev/null"
     if command.startswith((ZRSS_BLOCK, ZRSS_LONG)):
         # `zstd-resident`'s block path: the strict parse over its builder's
         # cache at the leg's count, the builder at the apparatus's, both under
@@ -1895,6 +1944,7 @@ def command_shapes() -> tuple[str, ...]:
         FRAME_PASS,
         *(f"{GZRSS_FAMILY}{n}" for n in GZIP_RSS_JOBS),
         ZRSS_PASS,
+        ZRSS_RESUMED,
         *(f"{ZRSS_BLOCK}{n}" for n in ZRSS_BLOCK_JOBS),
         *(f"{ZRSS_LONG}{n}" for n in ZRSS_LONG_JOBS),
         *(f"{LONG_RSS_FAMILY}{name}-{n}" for name, _ in LONG_LINE_PASSES for n in LONG_LINE_JOBS),

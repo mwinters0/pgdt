@@ -478,7 +478,10 @@ class GzipResident(unittest.TestCase):
         )
         self.assertEqual(parsing.parse_first_pass(serial), {"first_pass_workers": "1"})
         self.assertEqual(parsing.parse_first_pass(parallel), {"first_pass_workers": "24"})
-        self.assertEqual(parsing.parse_first_pass(resumed), {"first_pass_workers": "4"})
+        self.assertEqual(
+            parsing.parse_first_pass(resumed),
+            {"first_pass_workers": "4", "first_pass_checkpoint": "3"},
+        )
         # A `workers=` elsewhere in the log is not the pass's.
         self.assertEqual(
             parsing.parse_first_pass("INFO scan arrangement workers=7\n" + serial),

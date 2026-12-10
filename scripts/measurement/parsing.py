@@ -312,11 +312,16 @@ FIRST_PASS_STARTED_RE = re.compile(r"\bfirst pass started\b([^\n]*)")
 
 FIRST_PASS_WORKERS_RE = re.compile(r"\bworkers=(\d+)\b")
 
+#: The checkpoint a resumed first pass's started line names, which a fresh
+#: pass's does not.
+FIRST_PASS_CHECKPOINT_RE = re.compile(r"\bresuming from a saved checkpoint\b.*?\bcheckpoint=(\d+)\b")
+
 
 def parse_first_pass(text: str) -> dict[str, str]:
     """How many workers a gzip first pass inflated on — the frontier and the
     tasks run ahead of it — read off its own started line: `workers=` where it
-    names one, one where it reads serially.
+    names one, one where it reads serially; and, where the pass resumed, the
+    checkpoint it resumed from, `first_pass_checkpoint`.
 
     `{}` where the run opened no first pass, which is every source but a gzip
     file no complete index covers. **The resolved count is not this number**:
@@ -328,7 +333,11 @@ def parse_first_pass(text: str) -> dict[str, str]:
     if not match:
         return {}
     workers = FIRST_PASS_WORKERS_RE.search(match.group(1))
-    return {"first_pass_workers": workers.group(1) if workers else "1"}
+    resumed = FIRST_PASS_CHECKPOINT_RE.search(match.group(1))
+    return {
+        "first_pass_workers": workers.group(1) if workers else "1",
+        **({"first_pass_checkpoint": resumed.group(1)} if resumed else {}),
+    }
 
 #: A back-fill's closing lines (`pgdt_mapping`'s `backfill.rs`,
 #: `backfill_statistics`): the blocks a strict parse checked that no strict

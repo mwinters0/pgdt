@@ -48,11 +48,8 @@ reading.
   holds three readers and not four, inside a `ZRSS_LONG_MEMORY` container under
   `MAX_FRACTION`. A resumed pass and a cold `query` over the `long` frame can
   run under it.
-- **No shape interrupts a run today.** `18.7.5`'s builder must be stopped past
-  its first checkpoint inside the leg's own script, and its resumed run's
-  `first pass started, resuming from a saved checkpoint` line read for the
-  checkpoint (`first_pass.rs`, `announce`). `parse_first_pass` reads that
-  line's worker count only.
+- **The resumed pass** is `18.7.5`'s
+  ([notes](roadmap-P18.7.5-zstd-resumed-pass-notes.md)).
 - **The readings** are `cd scripts && uv run measure.py --figure zstd-resident`,
   from a commit carrying `18.7.6`. They generate `control_long` first, and run
   past half an hour, so they are handed off
