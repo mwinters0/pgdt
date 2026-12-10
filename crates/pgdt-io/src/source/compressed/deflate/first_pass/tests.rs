@@ -287,6 +287,43 @@ async fn a_read_behind_the_frontier_reads_from_its_checkpoint() {
     }
 }
 
+/// **An instrumented pass counts each decode it begins behind its frontier,
+/// those begun still holding the decode they leave apart** (`KD227`): the
+/// first read behind begins one holding none, a read moving to the second
+/// unit begins one holding the decode it leaves, and one running on past
+/// that unit's end begins the next unit's holding the second's. Counted as
+/// differences, the reading being the process's.
+#[cfg(feature = "introspect")]
+#[tokio::test]
+async fn an_instrumented_pass_counts_the_decodes_it_begins_behind_its_frontier() {
+    use pgdt_core::instrument::behind_reading;
+    let payload = gzip_test_payload();
+    let (compressed, _) = gzip_indexed(&payload, SPACING.get());
+    let stored = std::fs::metadata(compressed.path()).unwrap().len();
+    let pass = GzipFirstPass::spaced(
+        named(compressed.path()),
+        feed("pulled", compressed.path()),
+        stored,
+        SPACING,
+        &std::env::temp_dir(),
+    )
+    .unwrap();
+    pass.read_range(0, payload.len() * 2 / 3).await.unwrap();
+    let second = gzip_index_of(&pass).unit_ranges().nth(1).unwrap();
+    let before = behind_reading();
+    for (from, len) in
+        [(10, 5000), (second.start as usize + 3, 10), (second.end as usize - 50, 100)]
+    {
+        let read = pass.read_range(from as u64, len).await.unwrap();
+        assert_eq!(&read[..], &payload[from..from + len], "{from}+{len}");
+    }
+    let after = behind_reading();
+    pass.complete_reads().await.unwrap();
+    assert!(after.holding >= before.holding + 2, "{before:?} then {after:?}");
+    let held_none = |r: pgdt_core::instrument::BehindReading| r.begun - r.holding;
+    assert!(held_none(after) > held_none(before), "{before:?} then {after:?}");
+}
+
 /// **A forward decode kept behind the frontier serves only while its unit is
 /// the open one**: a read inside the open unit keeps a forward decode, and
 /// once the frontier has closed that unit, the next read there, past where

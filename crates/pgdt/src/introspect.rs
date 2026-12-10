@@ -73,6 +73,12 @@
 //!   the pool seated, and the span from its first charge to its last, over
 //!   which the time waited is how many stood idle on average
 //!   (`pgdt_core::instrument::SlotReading`).
+//! * **`first_pass_behind_begun` / `first_pass_behind_begun_holding`** —
+//!   how many decodes a compressed first pass began behind its frontier, and
+//!   of those how many it began still holding the decode it left, three
+//!   decodes then alive (`pgdt_core::instrument::BehindReading`). Written at
+//!   zero too, so a report that counts none is told apart from a build that
+//!   cannot count.
 //! * **`blocks_*`** — where `PGDT_INTROSPECT_BLOCKS_FROM` states a size: each
 //!   Rust heap block at least that size, live or freed, whose pages are resident at each
 //!   moment a held line's draw is first admitted or returned, named by the
@@ -364,9 +370,9 @@ mod enabled {
 
     /// The whole report, as text, so the formatting is testable without a
     /// process to run. Every memory reading carries its scope —
-    /// `planned_factor`, a plan's ratio rather than a heap's bytes, carries
-    /// none — and [`SCOPE_NOTE`] follows the counter's lines; the note's
-    /// lines carry no `=`, so
+    /// `planned_factor`, a plan's ratio rather than a heap's bytes, and the
+    /// `first_pass_behind_*` counts carry none — and [`SCOPE_NOTE`] follows
+    /// the counter's lines; the note's lines carry no `=`, so
     /// `measurement.parsing.parse_reported` ignores them as it ignores the XML below.
     pub fn report_text() -> String {
         let mut out = String::from("instrument=counting-allocator\n");
@@ -378,6 +384,7 @@ mod enabled {
         for pool in pgdt_core::instrument::SlotPool::ALL {
             out.push_str(&slot_lines(pool, pgdt_core::instrument::slot_reading(pool)));
         }
+        out.push_str(&behind_lines(pgdt_core::instrument::behind_reading()));
         out.push_str(SCOPE_NOTE);
         out.push_str("mimalloc_scope=rust-heap\n");
         push_mimalloc(&mut out);
@@ -399,6 +406,14 @@ mod enabled {
             Some(None) => "planned_factor=none\n".to_string(),
             Some(Some((held, per))) => format!("planned_factor={held}/{per}\n"),
         }
+    }
+
+    /// The `first_pass_behind_*` lines, a zero among them.
+    pub(super) fn behind_lines(reading: pgdt_core::instrument::BehindReading) -> String {
+        format!(
+            "first_pass_behind_begun={}\nfirst_pass_behind_begun_holding={}\n",
+            reading.begun, reading.holding
+        )
     }
 
     /// `pool`'s `slots_*` lines: nothing where it handed out no buffer.
@@ -695,6 +710,22 @@ mod instrumented_tests {
         assert_eq!(planned_factor_line(None), "");
         assert_eq!(planned_factor_line(Some(None)), "planned_factor=none\n");
         assert_eq!(planned_factor_line(Some(Some((161, 16)))), "planned_factor=161/16\n");
+    }
+
+    /// What first passes began behind their frontiers is two `key=value`
+    /// lines, written where none was begun too.
+    #[test]
+    fn the_decodes_begun_behind_a_frontier_are_two_readings() {
+        use super::enabled::behind_lines;
+        use pgdt_core::instrument::BehindReading;
+        assert_eq!(
+            behind_lines(BehindReading::default()),
+            "first_pass_behind_begun=0\nfirst_pass_behind_begun_holding=0\n"
+        );
+        assert_eq!(
+            behind_lines(BehindReading { begun: 7, holding: 5 }),
+            "first_pass_behind_begun=7\nfirst_pass_behind_begun_holding=5\n"
+        );
     }
 
     /// A pool's slot reading is one `key=value` line a term, and none where

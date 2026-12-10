@@ -1,5 +1,6 @@
 //! What the library can tell an instrumented binary about its own work: which
-//! allocations are statistics, how often a read began decoding a block,
+//! allocations are statistics, how often a read began decoding a block, how
+//! many decodes a compressed first pass began behind its frontier,
 //! where a dynamic filter's row evaluation spends its time, the factor a
 //! query's plan settled, when a held line's draw is admitted and returned,
 //! how a pooled read waited for its slot, and where each chunk a reader
@@ -22,6 +23,7 @@
 //! than a binary, among them — but `allocated` and `freed`, which this module
 //! re-exports for the binary's allocator.
 
+pub(crate) mod behind;
 pub(crate) mod decode;
 pub(crate) mod evaluation;
 pub(crate) mod factor;
@@ -30,6 +32,8 @@ pub(crate) mod placement;
 pub(crate) mod slots;
 pub(crate) mod statistics;
 
+#[cfg(feature = "introspect")]
+pub use behind::{BehindReading, behind_reading};
 pub use evaluation::EvaluationPart;
 #[cfg(feature = "introspect")]
 pub use evaluation::{EvaluationReading, evaluation_reading};

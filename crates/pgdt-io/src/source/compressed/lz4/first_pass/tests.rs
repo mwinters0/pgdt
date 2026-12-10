@@ -137,6 +137,34 @@ async fn reads_behind_the_frontier_are_the_plaintext() {
     }
 }
 
+/// **An instrumented pass counts each decode it begins behind its frontier,
+/// those begun still holding the decode they leave apart** (`KD227`): the
+/// first read behind begins one holding none, a read moving to another
+/// closed unit begins one holding the decode it leaves, and that read's
+/// decode run on past its unit's end into the open one begins the open
+/// unit's holding the closed one's. Counted as differences, the reading
+/// being the process's.
+#[cfg(feature = "introspect")]
+#[tokio::test]
+async fn an_instrumented_pass_counts_the_decodes_it_begins_behind_its_frontier() {
+    use pgdt_core::instrument::behind_reading;
+    let payload = lz4_test_payload();
+    let (compressed, _) = lz4_indexed(&payload, SPACING.get());
+    let pass = spaced("pulled", compressed.path());
+    pass.read_range(0, payload.len() * 3 / 5).await.unwrap();
+    let open = lz4_index_of(&pass).unit_ranges().last().unwrap().end;
+    let before = behind_reading();
+    for (at, len) in [(10_000u64, 20_000), (open - 50_000, 20_000), (open - 5, 20_000)] {
+        let got = pass.read_range(at, len).await.unwrap();
+        assert!(got[..] == payload[at as usize..at as usize + len], "at {at}");
+    }
+    let after = behind_reading();
+    pass.complete_reads().await.unwrap();
+    assert!(after.holding >= before.holding + 2, "{before:?} then {after:?}");
+    let held_none = |r: pgdt_core::instrument::BehindReading| r.begun - r.holding;
+    assert!(held_none(after) > held_none(before), "{before:?} then {after:?}");
+}
+
 /// **A pass resumed from the index an interrupted one saved builds the index
 /// an uninterrupted one builds**, on both feeds, reading what lies before its
 /// checkpoint through the saved index's windows and what lies after through

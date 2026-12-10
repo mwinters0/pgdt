@@ -233,6 +233,7 @@ impl Pass {
     /// through the pass's provider: the unit alone where the frontier has
     /// closed it, a forward decode resumed there where it is the open one.
     fn begin_behind(&self, at: usize) -> Result<Inflating<Behind>> {
+        pgdt_core::internal::behind_begun(self.behind.is_some());
         let index = self.index();
         let checkpoints = index.checkpoints();
         let mut window = vec![0u8; checkpoints[at].window_len()];

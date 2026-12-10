@@ -39,6 +39,7 @@ pub mod internal {
     };
     pub use crate::error::{OVERWRITE_WAYS_OUT, catalog_fault, chunk_list};
     pub use crate::identifier::{Cursor, canonical_type_name, parse_type_name};
+    pub use crate::instrument::behind::behind_begun;
     pub use crate::instrument::decode::DecodeCounter;
     #[cfg(feature = "introspect")]
     pub use crate::instrument::evaluation::{evaluated_row, timed_span};

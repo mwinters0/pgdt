@@ -178,12 +178,15 @@ the gate is blind").
 
 - **pgdt-core** — `instrument/`: the hooks every crate calls, one child a
   concern — statistics attribution, evaluation timing, block decodes, the
-  factor a query planned, the moments a held line's draw is admitted and
-  returned, a buffer pool's waits for a slot, where each chunk was written
-  and scanned — with what an instrumented binary reads of it.
+  decodes a first pass begins behind its frontier, the factor a query
+  planned, the moments a held line's draw is admitted and returned, a buffer
+  pool's waits for a slot, where each chunk was written and scanned — with
+  what an instrumented binary reads of it.
 - **pgdt** — `introspect.rs`: what the process says about its memory, the
-  factor its query planned and its pools' slot waits, in an `introspect` build alone; `introspect/blocks.rs`
-  its block tracker, the large blocks resident at each of those moments.
+  factor its query planned, its pools' slot waits and the decodes its first
+  passes began behind their frontiers, in an `introspect` build alone;
+  `introspect/blocks.rs` its block tracker, the large blocks resident at each
+  of those moments.
 - **peak-rss** — `main.rs`: the peak resident set the measurement harness reads.
 - **count-instructions** — `main.rs`: the user-space instructions
   the harness's `release-profile` figure reads beside its wall clock.

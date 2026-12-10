@@ -314,6 +314,7 @@ impl Pass {
     /// the index's last checkpoint, so the index as far as the pass has got
     /// is the one it resumes over.
     fn begin_behind(&self, at: usize) -> Result<Feeding<Behind>> {
+        pgdt_core::internal::behind_begun(self.behind.is_some());
         let index = self.index();
         let mut window = vec![0u8; index.checkpoints()[at].window_len()];
         if !window.is_empty() {
