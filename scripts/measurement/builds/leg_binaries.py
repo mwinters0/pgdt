@@ -385,7 +385,8 @@ def ensure_lead_binary(cfg: Config, leg: str, log: Callable[[str], None]) -> Pat
     **`--version` read back**, naming the lead, the shipped allocator and
     `release`, or the leg is refused, and **once per process**. Its layout
     differs from the shipped build's as the chunk leg's does, which the
-    figure's one-worker rows read (`first_pass_thread`)."""
+    figure's one-worker rows read beside the lead's unspent charge
+    (`first_pass_thread`)."""
     if leg != LEAD_LEG:
         raise ValueError(f"unknown lead leg {leg!r}")
     out = cfg.out_dir / f"pgdt-{leg}"

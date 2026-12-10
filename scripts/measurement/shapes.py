@@ -366,12 +366,13 @@ GZPASS_PHYSICAL = 12
 #: process runs no more threads than there are CPUs.
 GZPASS_JOBS: tuple[int, ...] = (1, 4, GZPASS_PHYSICAL, GZPASS_LOGICAL - 1, GZPASS_LOGICAL)
 
-#: The `--jobs` `first-pass-thread` is taken at: one, where neither build's
-#: pass leads, so a difference there is the two builds' layout alone; and the
-#: optimization baseline (`roadmap.md`, "Four workers is the optimization
-#: baseline; twenty-four is the guard"), which affords the lead's thread, a
-#: zstd or lz4 pass running no task ahead past it.
-FIRST_PASS_JOBS: tuple[int, ...] = (1, 4)
+#: The `--jobs` `first-pass-thread` is taken at: one, the control, where
+#: neither build's pass leads; two, the lead's own default, a frame's pass
+#: recommending one worker on the shipped build and two on the lead's; and
+#: the optimization baseline (`roadmap.md`, "Four workers is the optimization
+#: baseline; twenty-four is the guard"), a zstd or lz4 pass running no more
+#: than one task ahead past two, so four re-carves memory alone.
+FIRST_PASS_JOBS: tuple[int, ...] = (1, 2, 4)
 
 #: The read-buffer budget every leg of `gzip-first-pass` and of
 #: `gzip-resident` states (`stated_allowance`), and so a first pass's

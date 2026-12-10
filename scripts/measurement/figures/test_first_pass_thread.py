@@ -88,15 +88,17 @@ class FirstPassThread(unittest.TestCase):
                 codecs.append(codec)
         self.assertEqual(sorted(codecs), ["lz4", "zstd"])
 
-    def test_the_counts_are_one_and_the_baseline(self):
-        # One, where neither build's pass leads, and the optimization baseline.
-        self.assertEqual(shapes.FIRST_PASS_JOBS, (1, 4))
-        self.assertEqual(fpt.LEAD_JOBS, 4)
+    def test_the_counts_are_the_control_the_lead_s_default_and_the_baseline(self):
+        # One, where neither build's pass leads; two, the lead's own
+        # default; four, the optimization baseline.
+        self.assertEqual(shapes.FIRST_PASS_JOBS, (1, 2, 4))
+        self.assertEqual(fpt.CONTROL_JOBS, 1)
+        self.assertEqual(fpt.CELL_JOBS, (2, 4))
         for jobs in shapes.FIRST_PASS_JOBS:
             script = shapes._script(f"{shapes.FIRST_PASS_FAMILY}{jobs}")
             self.assertIn(f"--jobs {jobs} ", script)
         with self.assertRaises(ValueError):
-            shapes._script(f"{shapes.FIRST_PASS_FAMILY}2")
+            shapes._script(f"{shapes.FIRST_PASS_FAMILY}3")
 
     # -- the leg -----------------------------------------------------------
 
@@ -218,27 +220,35 @@ class FirstPassThread(unittest.TestCase):
         self.assertEqual(o(self.FAST, self.SLOW, self.FAST, self.FAST), "layout")
         self.assertEqual(set(fpt.LEAD_OUTCOMES), {"layout", "ahead", "reader", "level"})
 
-    def test_the_thread_ahead_ships_only_where_it_wins_everywhere(self):
+    def test_the_thread_ahead_ships_where_it_wins_somewhere_and_loses_nowhere(self):
         v = fpt.lead_verdict
         self.assertIn("**The thread ahead ships**", v({"a": "ahead", "b": "ahead"}))
+        # A level cell does not keep it from shipping.
+        got = v({"a": "ahead", "b": "level"})
+        self.assertIn("**The thread ahead ships**", got)
+        self.assertIn("at a and is beaten nowhere", got)
         # Nowhere: removed, whether level or beaten.
         for rest in ("level", "reader"):
             self.assertIn("**The reader's thread stands**", v({"a": rest, "b": "reader"}))
-        got = v({"a": "ahead", "b": "level"})
+            self.assertIn("**The reader's thread stands**", v({"a": rest, "b": "level"}))
+        # A cell each wins is the maintainer's.
+        got = v({"a": "ahead", "b": "reader", "c": "level"})
         self.assertIn("settles nothing", got)
-        self.assertIn("on a and not on b", got)
+        self.assertIn("at a and is beaten at b", got)
+        self.assertIn("the maintainer's", got)
         # A confounded cell settles nothing, however the rest read.
         got = v({"a": "ahead", "b": "layout"})
         self.assertIn("settles nothing", got)
-        self.assertIn("not level at one worker on b", got)
+        self.assertIn("not level at one worker for b", got)
         self.assertNotIn("ships", got)
 
     # -- the renderer ------------------------------------------------------
 
-    def _raw(self, ahead=1.0, reader=2.0, one=(3.0, 3.0), reported=None):
-        """A sitting whose lead's leg reads `ahead` at its count and the
-        shipped leg `reader`, `one` the two at one worker, every rep alike,
-        each run reporting what its leg should."""
+    def _raw(self, ahead=1.0, reader=2.0, one=(3.0, 3.0), reported=None, at_jobs=None):
+        """A sitting whose lead's leg reads `ahead` past one worker and the
+        shipped leg `reader`, or `at_jobs[jobs]`'s `(reader, ahead)` at a
+        count it names, `one` the two at one worker, every rep alike, each
+        run reporting what its leg should, its budget a worker's apiece."""
         readings, reports = {}, {}
         for spec in fpt.first_pass_specs():
             key = spec.key(self.FIGURE)
@@ -248,10 +258,12 @@ class FirstPassThread(unittest.TestCase):
                 value = 0.5
             elif jobs == 1:
                 value = one[lead]
+            elif jobs in (at_jobs or {}):
+                value = at_jobs[jobs][lead]
             else:
                 value = ahead if lead else reader
             readings[key] = [value] * self.N
-            report = {"resolved_jobs": str(jobs)}
+            report = {"resolved_jobs": str(jobs), "resolved_budget": str(jobs * ((3 if lead else 2) << 20))}
             if spec.input != "control":
                 report["first_pass_workers"] = "1"
                 if lead and jobs != 1:
@@ -281,6 +293,24 @@ class FirstPassThread(unittest.TestCase):
         self.assertEqual(len(rows), 2 * len(self.FRAMES) * len(fpt.DEVICES))
         self.assertIn("**beats** · faster in 7/7 · -1.000 s, -100.0%", body)
         self.assertIn("plain `parse`", body)
+        # Each leg's budget beside its entry: the lead's at four, the
+        # shipped build's at one.
+        self.assertIn("· 12.0 MiB |", body)
+        self.assertIn("· 2.0 MiB |", body)
+        # The pairs: the control and both cells, then each cell's outcome.
+        self.assertIn("| ahead against reader's, `1` | ahead against reader's, `2` |", body)
+        self.assertIn("| Outcome, `2` | Outcome, `4` |", body)
+
+    def test_a_lead_winning_at_one_count_and_level_at_the_other_ships(self):
+        body = self._render(self._raw(at_jobs={4: (2.0, 2.0)}))
+        self.assertIn("**The thread ahead ships**", body)
+        self.assertIn("**level**", body)
+
+    def test_a_lead_winning_at_one_count_and_beaten_at_the_other_is_the_maintainer_s(self):
+        body = self._render(self._raw(at_jobs={4: (1.0, 2.0)}))
+        self.assertIn("**The figure settles nothing**", body)
+        self.assertIn("the maintainer's", body)
+        self.assertIn("zstd, the HDD, `2`", body)
 
     def test_a_lead_winning_nowhere_is_removed(self):
         self.assertIn("**The reader's thread stands**", self._render(self._raw(ahead=2.0)))
@@ -303,6 +333,7 @@ class FirstPassThread(unittest.TestCase):
             ("pgdt", 4, {"first_pass_leads": "1"}, "led its reader"),
             (leg_binaries.LEAD_BINARY, 1, {"first_pass_leads": "1"}, "led its reader"),
             (leg_binaries.LEAD_BINARY, 4, {"first_pass_leads": None}, "did not lead"),
+            (leg_binaries.LEAD_BINARY, 2, {"first_pass_leads": None}, "did not lead"),
         ):
             with self.subTest(binary=binary, jobs=jobs):
                 raw = self._raw(reported={("control_zst", binary, jobs, "cold-parallel"): report})
