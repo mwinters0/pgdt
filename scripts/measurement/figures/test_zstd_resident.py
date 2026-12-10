@@ -41,7 +41,10 @@ class ZstdResident(unittest.TestCase):
     #: every unit solved to its spacing exactly. The resumed pass's is
     #: `runs/p18.7.5-probe/trial.txt`'s, `shapes.ZRSS_RESUMED`'s own script
     #: run over `control` written as a `long` frame, which resumed at
-    #: checkpoint 1.
+    #: checkpoint 1. The cold query's are `runs/p18.7.6-probe/`'s
+    #: `trial-control_zst_long_tail.txt`, its settle's `scan started` and its
+    #: replay's `resolved the arrangement`, over `COLD_INPUT` as its generator
+    #: writes it.
     STATED_BILLS: dict[tuple[str, str, int], int] = {
         ("control_zst", "pass", 1): 20_780_530,
         ("control_zst", "block", 1): 112_069_369,
@@ -55,6 +58,8 @@ class ZstdResident(unittest.TestCase):
         ("control_lz4_cli", "block", 1): 111_280_132,
         ("control_lz4_cli", "block", 4): 218_628_112,
         ("control_lz4_cli", "block", 24): 1_437_597_792,
+        ("control_zst_long_tail", "settle", 1): 1_077_745_138,
+        ("control_zst_long_tail", "cold", 1): 1_144_854_002,
     }
 
     def test_it_is_untaken_and_borrows_nothing(self):
@@ -67,7 +72,9 @@ class ZstdResident(unittest.TestCase):
         self.assertEqual(fig.shares, ())
         self.assertEqual(fig.subtracts, ())
         self.assertEqual(fig.stage, "warm-parallel")
-        self.assertEqual(fig.warm_inputs, ("control_zst", "control_zst_long", "control_lz4_cli"))
+        self.assertEqual(
+            fig.warm_inputs, ("control_zst", "control_zst_long", "control_lz4_cli", zstd_resident.COLD_INPUT)
+        )
         self.assertEqual(fig.warm_groups, tuple((name,) for name in fig.warm_inputs))
         self.assertEqual(fig.memory, shapes.GZPASS_MEMORY)
         self.assertEqual(fig.leg_memory, (shapes.ZRSS_LONG_MEMORY,))
@@ -78,6 +85,8 @@ class ZstdResident(unittest.TestCase):
             *register.FIRST_PASS_SHELL,
             *register.FRAME_READ,
             *declaration.READ,
+            *declaration.STREAM,
+            "crates/pgdt-core/src/instrument/behind.rs",
             *declaration.RSS_INSTRUMENT,
             "crates/pgdt-mapping/src/backfill/run.rs",
             "scripts/generate_frame_input.py",
@@ -104,6 +113,27 @@ class ZstdResident(unittest.TestCase):
                 self.assertEqual(zstd_resident.frame_of(name), frame)
                 self.assertEqual(inputs.input_file(name), name + generate_frame_input.SUFFIXES[frame])
         self.assertEqual(inputs.INPUTS["control_long"].args[:2], inputs.INPUTS["control"].args[:2])
+
+    def test_the_cold_querys_file_is_controls_long_frame_with_a_table_behind(self):
+        spec = inputs.INPUTS[zstd_resident.COLD_INPUT]
+        self.assertEqual(spec.generator, "generate_frame_input.py")
+        self.assertEqual(
+            spec.args,
+            ("--from-dump", "@SOURCE@", "--codec", "zstd-long", "--trailing-table", str(inputs.COLD_TRAILING_MIB)),
+        )
+        self.assertEqual(spec.derives_from, "control")
+        self.assertEqual(zstd_resident.frame_of(zstd_resident.COLD_INPUT), "zstd-long")
+        # Past the one read chunk a settled pass may have decoded beyond its
+        # table's end.
+        self.assertGreater(inputs.COLD_TRAILING_MIB * config.MIB, memory_model.LIBRARY_CHUNK_BYTES)
+        self.assertNotIn(zstd_resident.COLD_INPUT, dict(shapes.ZRSS_FILES))
+
+    def test_the_cold_querys_table_holds_two_whole_units(self):
+        spacing = frame_charge.frame_terms("zstd-long").spacing
+        # `control` at the register's default size holds two and a part.
+        self.assertIsNone(zstd_resident.cold_units_problem(3 * config.GIB))
+        self.assertIsNone(zstd_resident.cold_units_problem(2 * spacing))
+        self.assertIn("state a larger register size", zstd_resident.cold_units_problem(2 * spacing - 1))
 
     def test_the_long_plaintext_holds_a_unit_for_every_one_the_widest_pool_bills(self):
         spacing = frame_charge.frame_terms("zstd-long").spacing
@@ -146,8 +176,12 @@ class ZstdResident(unittest.TestCase):
         specs = zstd_resident.zstd_rss_specs()
         self.assertEqual(
             len(specs),
-            len(shapes.ZRSS_FILES) * 1 + 1 + 2 * len(shapes.ZRSS_BLOCK_JOBS) + len(shapes.ZRSS_LONG_JOBS),
+            len(shapes.ZRSS_FILES) * 1 + 1 + 2 * len(shapes.ZRSS_BLOCK_JOBS) + len(shapes.ZRSS_LONG_JOBS) + 1,
         )
+        cold = [s for s in specs if s.command == shapes.ZRSS_COLD]
+        self.assertEqual(cold, [zstd_resident.cold_spec()])
+        self.assertEqual(cold[0].input, zstd_resident.COLD_INPUT)
+        self.assertEqual(zstd_resident.jobs_of(cold[0]), shapes.SWEEP_JOBS)
         resumed = [s for s in specs if s.command == shapes.ZRSS_RESUMED]
         self.assertEqual([s.input for s in resumed], [zstd_resident.LONG_INPUT])
         self.assertEqual(resumed[0].memory, None)
@@ -164,6 +198,45 @@ class ZstdResident(unittest.TestCase):
                     spec.input == zstd_resident.LONG_INPUT and spec.command not in zstd_resident.PASS_LEGS,
                 )
                 self.assertEqual(spec.memory, shapes.ZRSS_LONG_MEMORY if long_cell else None)
+
+    def test_the_cold_query_is_a_query_with_no_cache_before_it_reading_no_field(self):
+        script = shapes._script(shapes.ZRSS_COLD)
+        self.assertNotIn(parsing.BUILDER_DONE_ECHO, script)
+        self.assertEqual(
+            script,
+            f"time {parsing.PEAK_RSS} /pgdt query --source /dump.sql --cache /tmp/x.pgdt "
+            f"--table public.perf --jobs {shapes.SWEEP_JOBS} "
+            f"--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)} --no-columns >/dev/null",
+        )
+        # The generator's table behind is another table than the one queried.
+        self.assertNotEqual(generate_frame_input.TRAILING_TABLE, b"public.perf")
+
+    def test_the_count_is_the_cold_query_on_the_introspection_build(self):
+        timed, counted = zstd_resident.cold_spec(), zstd_resident.cold_instrument_spec()
+        self.assertEqual((counted.binary, counted.instrument), ("introspect", True))
+        self.assertEqual(timed.binary, "pgdt")
+        self.assertEqual(
+            (counted.input, counted.command, counted.regime, counted.memory),
+            (timed.input, timed.command, timed.regime, timed.memory),
+        )
+        self.assertNotEqual(counted.key(self.FIGURE), timed.key(self.FIGURE))
+        self.assertNotIn(counted, zstd_resident.zstd_rss_specs())
+
+    def test_the_count_refuses_a_cold_query_reading_nothing_between_units(self):
+        holding = zstd_resident.HOLDING_KEY
+        # `runs/p18.7.6-probe/`: three over the table behind, and none over
+        # `control_zst_long`'s shape, whose pass completed in the settle and
+        # whose only decode behind was the preamble's.
+        self.assertIsNone(zstd_resident.holding_problem([{"first_pass_behind_begun": "4", holding: "3"}]))
+        self.assertIn(
+            "read no unit `KD227` names",
+            zstd_resident.holding_problem([{"first_pass_behind_begun": "1", holding: "0"}]),
+        )
+        self.assertIn("names no", zstd_resident.holding_problem([{"first_pass_behind_begun": "1"}]))
+        self.assertIn("reported nothing", zstd_resident.holding_problem([]))
+        # The key the build writes.
+        report = (config.REPO / "crates/pgdt/src/introspect.rs").read_text()
+        self.assertIn(holding, report)
 
     def test_a_first_pass_is_a_parse_with_no_cache_before_it(self):
         script = shapes._script(shapes.ZRSS_PASS)
@@ -312,6 +385,10 @@ class ZstdResident(unittest.TestCase):
                 f"pub(super) const SKIP_SCRATCH: usize = {frame_charge.FRAME_SKIP_SCRATCH >> 10} * 1024;",
                 (compressed / f"{codec}/first_pass/pass.rs").read_text(),
             )
+        self.assertIn(
+            f"max_source_span: Some({frame_charge.QUERY_SOURCE_SPAN >> 20} << 20),",
+            (repo / "crates/pgdt-query/src/options.rs").read_text(),
+        )
         shell = (compressed / "first_pass.rs").read_text()
         self.assertIn("let per_worker = if ahead { pass.max(task) } else { pass };", shell)
         self.assertEqual(frame_charge.FRAME_SKIP_SCRATCH, gzip_charge.GZIP_SKIP_SCRATCH)
@@ -336,8 +413,10 @@ class ZstdResident(unittest.TestCase):
         for (name, kind, jobs), stated in self.STATED_BILLS.items():
             terms = frame_charge.frame_terms(zstd_resident.frame_of(name))
             with self.subTest(input=name, kind=kind, jobs=jobs):
-                if kind in ("pass", "resumed"):
+                if kind in ("pass", "resumed", "settle"):
                     self.assertEqual(frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes), stated)
+                elif kind == "cold":
+                    self.assertEqual(frame_charge.frame_cold_query_charge(terms.pass_bytes), stated)
                 else:
                     solved.setdefault(name, {})[jobs] = frame_charge.solved_unit(stated, jobs, terms.unit_decode)
         for name, by_jobs in solved.items():
@@ -393,12 +472,17 @@ class ZstdResident(unittest.TestCase):
     def test_the_stand_ins_reports_pass_every_check(self):
         specs = zstd_resident.zstd_rss_specs()
         self.assertEqual(zstd_resident.cell_problems(specs, self._good()), [])
+        counted = stand_ins.zstd_resident(zstd_resident.cold_instrument_spec(), b"\0" * 8).instrument
+        self.assertIsNone(zstd_resident.holding_problem([counted]))
 
     def test_each_fault_a_run_can_report_refuses_its_leg(self):
         specs = zstd_resident.zstd_rss_specs()
         first = next(s for s in specs if s.command == shapes.ZRSS_PASS)
         resumed = next(s for s in specs if s.command == shapes.ZRSS_RESUMED)
         block = next(s for s in specs if s.command.startswith(shapes.ZRSS_BLOCK))
+        cold = zstd_resident.cold_spec()
+        long_terms = frame_charge.frame_terms("zstd-long")
+        through_index = frame_charge.frame_block_charge(long_terms.spacing, long_terms.unit_decode, 1)
         for spec, change, words in (
             (first, {"first_pass_checkpoint": "2"}, "resumed a pass at checkpoint 2"),
             (resumed, {"first_pass_checkpoint": None}, "resumed no first pass"),
@@ -413,6 +497,12 @@ class ZstdResident(unittest.TestCase):
             (block, {"arranged_jobs": "2", "arranged_asked": "1"}, "the pool it was billed went unheld"),
             (block, {"cli_resolved_budget": None}, "stated no budget"),
             (block, {"cli_resolved_budget": "1"}, "not the library's"),
+            (cold, {"resolved_budget": "1"}, "the settle billed 1 byte(s)"),
+            (cold, {"first_pass_workers": None}, "opened no serial first pass"),
+            (cold, {"first_pass_checkpoint": "1"}, "opened no serial first pass from the frame's start"),
+            # A pass completed inside the settle: the replay is the block path.
+            (cold, {"cli_resolved_budget": str(through_index)}, "read no table behind the frontier"),
+            (cold, {"cli_resolved_jobs": "2"}, "at 2 reader(s)"),
         ):
             with self.subTest(spec=spec.label, change=change):
                 reported = self._good()
@@ -431,6 +521,9 @@ class ZstdResident(unittest.TestCase):
                 if spec.command in zstd_resident.PASS_LEGS:
                     self.assertEqual(pool, 0)
                     self.assertEqual(billed, int(report["resolved_budget"]))
+                elif spec.command == shapes.ZRSS_COLD:
+                    self.assertEqual(pool, 0)
+                    self.assertEqual(billed, int(report["cli_resolved_budget"]))
                 else:
                     spacing = frame_charge.frame_terms(zstd_resident.frame_of(spec.input)).spacing
                     self.assertEqual(billed, int(report["cli_resolved_budget"]))

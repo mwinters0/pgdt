@@ -46,8 +46,9 @@ reading.
   gathers statistics and none joins `GATHERING_FAMILIES`.
 - **The `long` cells' allowance** (`ZRSS_LONG_BUDGET`, `long_allowance_problem`)
   holds three readers and not four, inside a `ZRSS_LONG_MEMORY` container under
-  `MAX_FRACTION`. A resumed pass and a cold `query` over the `long` frame can
-  run under it.
+  `MAX_FRACTION`. A resumed pass over the `long` frame can run under it. The
+  cold `query` reads a file of its own under the figure's allowance
+  ([18.7.6's notes](roadmap-P18.7.6-zstd-cold-query-notes.md)).
 - **The resumed pass** is `18.7.5`'s
   ([notes](roadmap-P18.7.5-zstd-resumed-pass-notes.md)).
 - **The readings** are `cd scripts && uv run measure.py --figure zstd-resident`,

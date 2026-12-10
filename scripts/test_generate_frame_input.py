@@ -96,6 +96,48 @@ class FrameInput(unittest.TestCase):
             # Independent blocks.
             gen.check_header("lz4", bytes.fromhex("04224d18" "60" "40" "82"))
 
+    #: A plain dump of `generate_perf_data`'s shape: a table's DDL, then its
+    #: one `COPY` block, ending the file.
+    DUMP = (
+        b"SET client_encoding = 'UTF8';\n\nCREATE TABLE public.perf (\n    id integer,\n"
+        b"    v_text text\n);\n\nCOPY public.perf (id, v_text) FROM stdin;\n"
+        + b"".join(b"%d\trow %d of public.perf\n" % (i, i) for i in range(20_000))
+        + b"\\.\n"
+    )
+
+    def test_a_table_behind_is_the_first_tables_leading_rows_renamed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "plain.sql"
+            source.write_bytes(self.DUMP)
+            tail = gen.trailing_table(source, 4096)
+            create, copy = tail.split(b"\n\n")[0], tail.split(b"\n\n")[1]
+            self.assertEqual(
+                create, b"\nCREATE TABLE public.trailing (\n    id integer,\n    v_text text\n);"
+            )
+            self.assertTrue(copy.startswith(b"COPY public.trailing (id, v_text) FROM stdin;\n0\trow 0 of"))
+            rows = copy.split(b"\n", 1)[1]
+            # Whole rows, at least the size asked, and the block's end.
+            self.assertTrue(rows.endswith(b" of public.perf\n\\.\n"))
+            self.assertGreaterEqual(len(rows) - len(b"\\.\n"), 4096)
+            self.assertLess(len(rows) - len(b"\\.\n"), 4096 + 40)
+            self.assertTrue(self.DUMP.split(b"FROM stdin;\n")[1].startswith(rows[: -len(b"\\.\n")]))
+            # Written behind the source in one frame.
+            out = Path(tmp) / "out.zst"
+            gen.compress(source, out, "zstd-long", tail)
+            decoder = zstandard.ZstdDecompressor().decompressobj()
+            self.assertEqual(decoder.decompress(out.read_bytes()), self.DUMP + tail)
+            self.assertTrue(decoder.eof)
+
+    def test_a_table_behind_longer_than_the_first_block_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "plain.sql"
+            source.write_bytes(self.DUMP)
+            with self.assertRaises(SystemExit):
+                gen.trailing_table(source, len(self.DUMP))
+            source.write_bytes(b"CREATE TABLE public.t (\n    a int\n);\n")
+            with self.assertRaises(SystemExit):
+                gen.trailing_table(source, 1)
+
     def test_a_codec_is_required(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             gen.main(["--from-dump", "x.sql", "out.zst"])

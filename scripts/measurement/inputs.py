@@ -327,6 +327,29 @@ for _name, _codec, _source in RESIDENT_FRAME_INPUTS:
         nominal_bytes={"zstd-long": 3584, "lz4-cli": 1536}[_codec] * config.MIB,
     )
 
+#: The plaintext, in MiB, of the table `zstd-resident`'s cold query reads
+#: with a table behind it (`generate_frame_input.py`'s `--trailing-table`):
+#: past the one read chunk the settled pass's frontier may have decoded beyond
+#: its table's end, so the pass is still open when the replay reads behind it.
+COLD_TRAILING_MIB = 64
+
+#: `zstd-resident`'s cold query's input: `control` as the one frame
+#: `pg_dump --compress=zstd:long` writes, a table behind it. **Not
+#: `control_zst_long`**, whose one table ends the file: a cold query of it
+#: settles that table at the file's end, its first pass completing inside the
+#: settle, so its replay reads through the complete index and never behind a
+#: frontier (`runs/p18.7.6-probe/`). Two whole `long` units and a part, so the
+#: replay crosses a unit's end twice. Its nominal is `control_zst`'s.
+INPUTS["control_zst_long_tail"] = InputSpec(
+    "control_zst_long_tail",
+    "generate_frame_input.py",
+    ("--from-dump", "@SOURCE@", "--codec", "zstd-long", "--trailing-table", str(COLD_TRAILING_MIB)),
+    scales=False,
+    suffix=".zst",
+    derives_from="control",
+    nominal_bytes=1024 * config.MIB,
+)
+
 #: `gzip-resident`'s limit leg: `control`'s rows repeated in runs and deflated
 #: into one member as `control_gz` is (`generate_repeated_rows.py`), so it
 #: packs past the speculation limit's ratio and every chunk's plaintext reaches

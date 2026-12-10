@@ -114,7 +114,7 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.7.4** `zstd-resident`'s harness for the first pass and the block path: each file's first pass at one worker, and a strict `parse` over an untimed builder's cache at 1, 4 and 24 readers over a default-level zstd frame and the `lz4` CLI's 4 MiB frame and at one and three over a `long` frame, its input asserted to hold a unit for every one the pool bills, each bill held to the run's own; built and untaken — [notes](roadmap-P18.7.4-zstd-resident-harness-notes.md)
 - [x] **18.9** `KD225` removed: an lz4 decode's gathered block and plaintext each reserved at a frame's header to its descriptor's lengths, so neither grows inside a frame and each capacity is the length `Descriptor::decoder_bytes` counts; ahead of 18.7.7's readings — [notes](roadmap-P18.9-lz4-buffers-notes.md)
 - [x] **18.7.5** `zstd-resident`'s resumed pass: a `long` frame's builder sent `SIGTERM` past its first checkpoint, the resumed first pass read against its charge, the figure refusing where the resumed start line names checkpoint 0; built and untaken — [notes](roadmap-P18.7.5-zstd-resumed-pass-notes.md)
-- [ ] **18.7.6** `zstd-resident`'s cold `query` over a `long` frame, beside an untimed `introspect` run of it counting `first_pass_behind_begun_holding`, the figure refusing on none
+- [x] **18.7.6** `zstd-resident`'s cold `query` over a `long` frame, beside an untimed `introspect` run of it counting `first_pass_behind_begun_holding`, the figure refusing on none; built and untaken — [notes](roadmap-P18.7.6-zstd-cold-query-notes.md)
 - [ ] **18.7.7** `zstd-resident`'s readings, taken from a commit: the lz4 block path's readers, `KD226`'s resumed pass and `KD227`'s first pass against their charges, `MEMORY_UNPOOLED_BOUND` carried over or re-derived
 - [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
 
@@ -147,3 +147,16 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **18.7.6: the cold query reads a file of its own, and no field.** The call:
+  the leg reads `control_zst_long_tail`, which is `control` as a `long` frame
+  with a 64 MiB table behind it, rather than the figure's `control_zst_long`.
+  Its plan reads no field (`--no-columns`). Why: `control_zst_long`'s one
+  table ends the file. A cold query of it completes its first pass inside the
+  settle, so its replay reads through the complete index and never behind the
+  frontier. Its count was 0 (`runs/p18.7.6-probe/trial-control_long3.txt`),
+  so the spec's falsifier would refuse every sitting. With no field read, the
+  cell's terms are the source's decodes and the billed span. Reconsidering
+  changes the input or the query: a table behind `control_long` puts six
+  units behind the frontier, but regenerates the block cells' input; reading
+  every field adds the batches' decode to the cell's unnamed remainder.

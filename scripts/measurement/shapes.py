@@ -244,6 +244,16 @@ ZRSS_PASS = "parse-zrss-pass"
 #: refuses.
 ZRSS_RESUMED = "parse-zrss-resumed"
 
+#: `zstd-resident`'s cold query: `pgdt query` of the `long` frame's first
+#: table with no cache before it, at `SWEEP_JOBS`, under `GZPASS_BUDGET`, its
+#: plan reading no field. The settle stops at the table's end with a table
+#: still ahead, so the replay reads the table's units behind the pass's
+#: frontier, the one leg moving between units there (spec, "What a resident
+#: reading must show"). **No field read**, so a row's batch decodes nothing
+#: and the reading holds the source's decodes beside the span its reader is
+#: billed, and no line (`docs/design/decisions.md`, "D160").
+ZRSS_COLD = "query-zrss-cold"
+
 ZRSS_BLOCK = "parse-zrss-block-"
 
 ZRSS_LONG = "parse-zrss-long-"
@@ -1722,6 +1732,14 @@ def _script(command: str) -> str:
             f"--memory {memory_model.stated_allowance(GZPASS_BUDGET)} {ns}"
         )
         return stopped_builder(parse) + f"time {parsing.PEAK_RSS} {parse} >/dev/null"
+    if command == ZRSS_COLD:
+        # A query with no cache before it: the settle is the first pass, and
+        # the replay reads behind its frontier.
+        return (
+            f"time {parsing.PEAK_RSS} /pgdt query --source /dump.sql --cache /tmp/x.pgdt "
+            f"--table public.perf {j} --memory {memory_model.stated_allowance(GZPASS_BUDGET)} "
+            "--no-columns >/dev/null"
+        )
     if command.startswith((ZRSS_BLOCK, ZRSS_LONG)):
         # `zstd-resident`'s block path: the strict parse over its builder's
         # cache at the leg's count, the builder at the apparatus's, both under
@@ -1945,6 +1963,7 @@ def command_shapes() -> tuple[str, ...]:
         *(f"{GZRSS_FAMILY}{n}" for n in GZIP_RSS_JOBS),
         ZRSS_PASS,
         ZRSS_RESUMED,
+        ZRSS_COLD,
         *(f"{ZRSS_BLOCK}{n}" for n in ZRSS_BLOCK_JOBS),
         *(f"{ZRSS_LONG}{n}" for n in ZRSS_LONG_JOBS),
         *(f"{LONG_RSS_FAMILY}{name}-{n}" for name, _ in LONG_LINE_PASSES for n in LONG_LINE_JOBS),

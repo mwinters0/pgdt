@@ -37,6 +37,14 @@ written: for `pg_dump`'s three, the bytes the `compress-zstd`,
 `compress-zstd-long` and `compress-lz4` fixtures every major from 16 writes
 open with, which a test reads back off each.
 
+**A table behind the source** (`--trailing-table MIB`) is written after it into
+the same frame: its first `COPY` block's table again under another name
+(`TRAILING_TABLE`), holding that block's leading rows to at least `MIB` MiB. A
+cold `pgdt query` of the source's table then settles it with plaintext still
+ahead of the first pass, so its replay reads that table's units behind the
+pass's frontier, which no file ending at that table's end gives
+(`zstd-resident`'s cold query).
+
 Generated, never committed. `scripts/measure.py` owns the paths; this script
 owns the bytes.
 
@@ -45,11 +53,13 @@ owns the bytes.
     uv run generate_frame_input.py --from-dump control.sql --codec lz4 out.lz4
     uv run generate_frame_input.py --from-dump control_long.sql --codec zstd-long out.zst
     uv run generate_frame_input.py --from-dump control.sql --codec lz4-cli out.lz4
+    uv run generate_frame_input.py --from-dump control.sql --codec zstd-long --trailing-table 64 out.zst
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import sys
 from pathlib import Path
 
@@ -98,6 +108,60 @@ SUFFIXES: dict[str, str] = {"zstd": ".zst", "zstd-long": ".zst", "lz4": ".lz4", 
 #: on it: each buffers a block before compressing it, and neither is flushed
 #: before the end.
 CHUNK = 8 * 1024 * 1024
+
+
+#: The table `--trailing-table` writes behind the source: its first `COPY`
+#: block's, renamed.
+TRAILING_TABLE = b"public.trailing"
+
+
+def trailing_table(source: Path, size: int) -> bytes:
+    """The table written behind `source`: the `CREATE TABLE` of its first
+    `COPY` block's table and that block's header, both naming
+    `TRAILING_TABLE`, then the block's leading rows, whole, to at least `size`
+    bytes, and its end. Refused where the source has no such block, or one
+    whose rows fall short of `size`."""
+    with source.open("rb") as src:
+        head = b""
+        while (at := head.find(b"\nCOPY ")) < 0 or head.find(b"\n", at + 1) < 0:
+            chunk = src.read(CHUNK)
+            if not chunk:
+                raise SystemExit(f"{source} holds no COPY block to write a table behind it from")
+            head += chunk
+        line_end = head.index(b"\n", at + 1) + 1
+        copy = head[at + 1 : line_end]
+        name = copy.split(b" ")[1]
+        create_at = head.find(b"CREATE TABLE " + name + b" (")
+        create_end = head.find(b"\n);\n", create_at)
+        if create_at < 0 or create_end < 0 or create_at > at:
+            raise SystemExit(f"{source} declares no table {name.decode()} ahead of its COPY block")
+        create = head[create_at : create_end + len(b"\n);\n")]
+        rows = head[line_end:]
+        while len(rows) < size and (chunk := src.read(CHUNK)):
+            rows += chunk
+    cut = rows.find(b"\n", size - 1) if size else -1
+    if cut < 0 or rows[: cut + 1].find(b"\n\\.\n") >= 0 or rows.startswith(b"\\.\n"):
+        raise SystemExit(f"{source}'s first COPY block holds fewer than {size} bytes of rows")
+    create, copy = (text.replace(name, TRAILING_TABLE, 1) for text in (create, copy))
+    return b"\n" + create + b"\n" + copy + rows[: cut + 1] + b"\\.\n"
+
+
+class Behind(io.RawIOBase):
+    """`source`'s bytes, then `tail`'s, read as one stream."""
+
+    def __init__(self, source, tail: bytes) -> None:
+        self.parts = [source, io.BytesIO(tail)]
+
+    def readable(self) -> bool:
+        return True
+
+    def read(self, n: int = -1) -> bytes:
+        while self.parts:
+            chunk = self.parts[0].read(n)
+            if chunk:
+                return chunk
+            self.parts.pop(0)
+        return b""
 
 
 def check_zstd(version: tuple[int, ...]) -> None:
@@ -175,14 +239,14 @@ WRITERS = {
 }
 
 
-def compress(source: Path, out: Path, codec: str) -> None:
-    """`source` written as one `codec` frame at `out`, beside it first and
-    moved into place once whole and its header checked."""
+def compress(source: Path, out: Path, codec: str, tail: bytes = b"") -> None:
+    """`source`, then `tail`, written as one `codec` frame at `out`, beside it
+    first and moved into place once whole and its header checked."""
     write = WRITERS[codec]
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".partial")
     with source.open("rb") as src, tmp.open("wb") as dst:
-        write(src, dst)
+        write(Behind(src, tail), dst)
     with tmp.open("rb") as written:
         check_header(codec, written.read(len(HEADERS[codec])))
     tmp.replace(out)
@@ -204,10 +268,19 @@ def main(argv: list[str] | None = None) -> int:
         help="which frame: pg_dump --compress's zstd, zstd:long or lz4 at its default level, "
         "or the lz4 CLI's default (lz4-cli)",
     )
+    parser.add_argument(
+        "--trailing-table",
+        type=int,
+        default=0,
+        metavar="MIB",
+        help="write a second table behind the source, its first COPY block's table renamed, "
+        "holding at least MIB MiB of that block's leading rows",
+    )
     parser.add_argument("out", type=Path, help="where the frame goes")
     args = parser.parse_args(argv)
-    compress(args.from_dump, args.out, args.codec)
-    plain = args.from_dump.stat().st_size
+    tail = trailing_table(args.from_dump, args.trailing_table << 20) if args.trailing_table else b""
+    compress(args.from_dump, args.out, args.codec, tail)
+    plain = args.from_dump.stat().st_size + len(tail)
     packed = args.out.stat().st_size
     print(f"{args.out}: {packed} bytes, {plain} of plaintext, {plain / packed:.2f}x")
     return 0

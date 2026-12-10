@@ -1,5 +1,6 @@
 """`zstd-resident`: a zstd or lz4 parse's peak resident set, its first pass at one worker and its
-block path by reader count, each against the charge the budget rule billed it."""
+block path by reader count, and a cold query reading behind a `long` frame's first pass, each
+against the charge the budget rule billed it."""
 
 from __future__ import annotations
 
@@ -31,9 +32,27 @@ REGIME = "warm-parallel"
 #: and whose first pass alone is also read resumed.
 LONG_INPUT = "control_zst_long"
 
+#: The cold query's input: `control` as a `long` frame with a table behind
+#: it, so its first pass is still open when the replay reads the table behind
+#: its frontier (`inputs.INPUTS`' entry says why it is not `LONG_INPUT`).
+COLD_INPUT = "control_zst_long_tail"
+
+#: What the table calls the cold query.
+COLD_LABEL = "zstd, level 3 `long`, a table behind, cold query"
+
+#: How many whole units the cold query's table holds at least: two, so its
+#: replay crosses from one closed unit's end into another's behind the
+#: frontier (`cold_units_problem`).
+COLD_UNITS = 2
+
 #: The legs billed a first pass at one worker: a pass from the frame's start,
 #: and one resumed inside it.
 PASS_LEGS = (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED)
+
+#: The count `pgdt`'s introspection build reports of decodes a first pass
+#: began behind its frontier while still holding the one it left, `KD227`'s
+#: third decode (`pgdt_core::internal::behind_begun`).
+HOLDING_KEY = "first_pass_behind_begun_holding"
 
 #: Reps a leg, as `gzip-resident` takes: a peak is a maximum, steady across
 #: reps, and the reps are there to catch an outlier.
@@ -59,9 +78,22 @@ def block_cells(name: str) -> tuple[str, tuple[int, ...], str | None]:
     return shapes.ZRSS_BLOCK, shapes.ZRSS_BLOCK_JOBS, None
 
 
+def cold_spec() -> runspec.RunSpec:
+    """The cold query, timed."""
+    return runspec.RunSpec("pgdt", COLD_INPUT, shapes.ZRSS_COLD, REGIME, COLD_LABEL)
+
+
+def cold_instrument_spec() -> runspec.RunSpec:
+    """The cold query on the introspection build, untimed: the same command,
+    differing by `RunSpec.binary` alone, read for `HOLDING_KEY`."""
+    return runspec.RunSpec(
+        "introspect", COLD_INPUT, shapes.ZRSS_COLD, REGIME, f"{COLD_LABEL}, counted", instrument=True
+    )
+
+
 def zstd_rss_specs() -> list[runspec.RunSpec]:
-    """Every leg, file by file: its first pass, the `long` frame's resumed
-    too, then its block path at each count."""
+    """Every timed leg, file by file: its first pass, the `long` frame's
+    resumed too, then its block path at each count; and the cold query."""
     specs = []
     for name, label in shapes.ZRSS_FILES:
         specs.append(runspec.RunSpec("pgdt", name, shapes.ZRSS_PASS, REGIME, f"{label}, first pass"))
@@ -76,13 +108,14 @@ def zstd_rss_specs() -> list[runspec.RunSpec]:
             )
             for jobs in counts
         )
+    specs.append(cold_spec())
     return specs
 
 
 def jobs_of(spec: runspec.RunSpec) -> int:
-    """The count a leg states: one for a first pass, resumed or not, its
-    family's suffix for a block cell."""
-    if spec.command in PASS_LEGS:
+    """The count a leg states: one for a first pass, resumed or not, and for
+    the cold query; its family's suffix for a block cell."""
+    if spec.command in (*PASS_LEGS, shapes.ZRSS_COLD):
         return shapes.SWEEP_JOBS
     return int(spec.command.rpartition("-")[2])
 
@@ -102,6 +135,75 @@ def long_units_problem(plaintext: int) -> str | None:
             f"`{inputs.INPUTS[LONG_INPUT].derives_from}` holds {whole} whole unit(s) of "
             f"{spacing} bytes, where `--jobs {max(shapes.ZRSS_LONG_JOBS)}`'s pool bills {need}: "
             "move `inputs.ZSTD_LONG_UNITS`"
+        )
+    return None
+
+
+def cold_units_problem(plaintext: int) -> str | None:
+    """Why the cold query's table, `control`'s `plaintext` bytes, does not
+    hold `COLD_UNITS` whole units at its `long` frame's spacing, or `None`:
+    short of them, its replay crosses no closed unit's end behind the
+    frontier, and a nonzero `HOLDING_KEY` could be its leaving the
+    preamble's decode alone (`runs/p18.7.6-probe/`)."""
+    spacing = frame_charge.frame_terms(frame_of(COLD_INPUT)).spacing
+    whole = plaintext // spacing
+    if whole < COLD_UNITS:
+        return (
+            f"`{inputs.INPUTS[COLD_INPUT].derives_from}` holds {whole} whole unit(s) of {spacing} "
+            f"bytes, where the cold query's replay must cross {COLD_UNITS}: state a larger "
+            "register size"
+        )
+    return None
+
+
+def cold_problems(spec: runspec.RunSpec, report: Mapping[str, str]) -> list[str]:
+    """Why the cold query's run is not the one the figure names: its settle
+    must open a serial first pass from the frame's start, billed the
+    mirror's pass at one worker; its replay must resolve one reader billed
+    the mirror's charge through that pass still open
+    (`frame_charge.frame_cold_query_charge`). **A pass completing inside the
+    settle is refused by the second**: its replay is the block path, billed a
+    unit, or refused below it, the trial's `control_zst_long` shape
+    (`runs/p18.7.6-probe/trial-control_long3.txt`)."""
+    terms = frame_charge.frame_terms(frame_of(spec.input))
+    problems = []
+    settle = frame_charge.frame_first_pass_charge(1, terms.pass_bytes)
+    if report.get("resolved_budget") != str(settle) or report.get("resolved_jobs") != "1":
+        problems.append(
+            f"{spec.label}: the settle billed {report.get('resolved_budget', 'nothing')} byte(s) "
+            f"at {report.get('resolved_jobs', 'no')} worker(s) where the mirror's pass is "
+            f"{settle} at one"
+        )
+    if report.get("first_pass_workers") != "1" or "first_pass_checkpoint" in report:
+        problems.append(f"{spec.label}: the settle opened no serial first pass from the frame's start")
+    replay = frame_charge.frame_cold_query_charge(terms.pass_bytes)
+    if report.get("cli_resolved_jobs") != "1" or report.get("cli_resolved_budget") != str(replay):
+        problems.append(
+            f"{spec.label}: the replay billed {report.get('cli_resolved_budget', 'nothing')} "
+            f"byte(s) at {report.get('cli_resolved_jobs', 'no')} reader(s) where one reader "
+            f"through the open pass is charged {replay}, so it read no table behind the "
+            "frontier, or the mirror is not the library's charge"
+        )
+    return problems
+
+
+def holding_problem(reports: list[Mapping[str, str]]) -> str | None:
+    """Why the cold query's introspection runs do not show it reading
+    between units behind the frontier, or `None`: every report must count a
+    decode begun there while another was held (`HOLDING_KEY`), the third
+    decode `KD227` names, which nothing else in the figure builds (spec,
+    "What a resident reading must show"). **Not the count of decodes begun
+    behind** (`first_pass_behind_begun`): a settle's preamble begins one
+    holding nothing whatever the replay does."""
+    if not reports:
+        return "the cold query's introspection build reported nothing"
+    counts = [report.get(HOLDING_KEY) for report in reports]
+    if any(count is None or not count.isdigit() for count in counts):
+        return f"the cold query's introspection report names no `{HOLDING_KEY}`"
+    if any(int(count) == 0 for count in counts):
+        return (
+            f"the cold query's introspection build counted {', '.join(counts)} decode(s) begun "
+            "behind its frontier while one was held: it read no unit `KD227` names"
         )
     return None
 
@@ -163,6 +265,9 @@ def cell_problems(
     solved: dict[str, dict[int, float]] = {}
     for spec in specs:
         report = reported.get(spec, {})
+        if spec.command == shapes.ZRSS_COLD:
+            problems.extend(cold_problems(spec, report))
+            continue
         jobs = jobs_of(spec)
         terms = frame_charge.frame_terms(frame_of(spec.input))
         if spec.command in PASS_LEGS:
@@ -223,10 +328,12 @@ def cell_problems(
 
 def leg_bill(spec: runspec.RunSpec, report: Mapping[str, str]) -> tuple[int, int]:
     """`(billed, pool)` for one checked leg: a first pass's mirrored bill and
-    no pool, or a block cell's stated bill and the pool over the unit it
-    solves to."""
+    no pool, the cold query's replay's, the larger of its two, and no pool,
+    or a block cell's stated bill and the pool over the unit it solves to."""
     jobs = jobs_of(spec)
     terms = frame_charge.frame_terms(frame_of(spec.input))
+    if spec.command == shapes.ZRSS_COLD:
+        return frame_charge.frame_cold_query_charge(terms.pass_bytes), 0
     if spec.command in PASS_LEGS:
         return frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes), 0
     billed = int(report["cli_resolved_budget"])
@@ -279,14 +386,38 @@ def run_zstd_resident(session: Session) -> str:
     line, so its stand-in reports the mirror's bill over a unit at the
     spacing (`stand_ins.zstd_resident`).
 
-    **Every leg is read on the gate's build too** (`gating.gate_twin`), as
+    **The cold query** is the one leg whose read moves between units behind
+    a first pass's frontier, so the one building the third decode `KD227`
+    names: an untimed run of it on the introspection build, one rep, counts
+    those decodes (`HOLDING_KEY`), and the figure refuses where it counts none
+    (`holding_problem`). Its table must hold `COLD_UNITS` whole units
+    (`cold_units_problem`), and its replay's bill is held to one reader
+    through the open pass, so a pass completing inside the settle refuses it
+    (`cold_problems`).
+
+    **Every timed leg is read on the gate's build too** (`gating.gate_twin`), as
     `gzip-resident`'s are, its container the contract under test."""
     # Generated here rather than by its group's staging, so a short file is
     # refused before the first leg rather than after the first group's.
     plaintext = session.generated_size(inputs.INPUTS[LONG_INPUT].derives_from)
-    for problem in (long_units_problem(plaintext), long_allowance_problem()):
+    cold_plaintext = session.generated_size(inputs.INPUTS[COLD_INPUT].derives_from)
+    for problem in (
+        long_units_problem(plaintext),
+        long_allowance_problem(),
+        cold_units_problem(cold_plaintext),
+    ):
         if problem:
             raise RuntimeError(f"{FIGURE} cannot read its `long` cells: {problem}")
+    # The count first, one rep: a cold query reading nothing behind its
+    # frontier refuses the figure before any timed leg is swept.
+    counted = cold_instrument_spec()
+    if not session.has(FIGURE, counted):
+        session.build_before_sweep([counted])
+        session.sweep(FIGURE, [counted], session.cfg.reps(1))
+    holding = session.instrument_reports(FIGURE, counted)
+    problem = holding_problem(holding)
+    if problem:
+        raise RuntimeError(f"{FIGURE} cannot read its cold query: {problem}")
     specs = zstd_rss_specs()
     gate = [gating.gate_twin(spec) for spec in specs]
     paired = [leg for pair in zip(specs, gate) for leg in pair]
@@ -370,7 +501,15 @@ def run_zstd_resident(session: Session) -> str:
         "the readers together the pool's retention list. **The resumed pass** is the `long` frame's "
         "first pass again, over the cache an untimed builder of it saved when it was sent "
         f"`SIGTERM` once it had placed a window, resuming at checkpoint {resumed_at}, billed as a "
-        "first pass is. Every leg states "
+        "first pass is. **The cold query** is a `query` of the first table of a `long` frame "
+        "with a table behind it, with no cache before it and its plan reading no field: its "
+        "settle is the frame's first pass, stopping at the table's end with the pass still "
+        "open, and its replay reads the table again behind the pass's frontier, crossing "
+        "units there, billed one reader through the pass and the span its batch pins. An "
+        "untimed run of it on the introspection build counted "
+        + ", ".join(report[HOLDING_KEY] for report in holding)
+        + " decode(s) begun behind the frontier while the one it left was still held, the "
+        "third decode `KD227` names. Every leg states "
         f"`--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)}` in "
         f"{prose.container(session, 'which the stated allowance alone outgrows')}, but the "
         f"`long` frame's block cells, which state "
@@ -378,6 +517,8 @@ def run_zstd_resident(session: Session) -> str:
         f"{shapes.ZRSS_LONG_MEMORY} container of their own. Each bill is the one its run "
         "states, and every count is one the allowance affords.\n\n"
         + files
+        + f"\n- {COLD_LABEL}: `{COLD_INPUT}`, "
+        f"{formatting._fmt_bytes(session.input_size(COLD_INPUT, REGIME))} compressed"
         + f"\n\nThe `long` frame's plaintext is `{long_name}`, "
         f"{formatting._fmt_bytes(plaintext)}, at least {inputs.ZSTD_LONG_UNITS} whole units, so "
         "every unit its widest cell's pool is billed is held.\n\n"

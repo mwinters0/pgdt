@@ -1388,15 +1388,17 @@ UNTAKEN: list[declaration.Figure] = [
             *declaration.INTERIOR,
             "crates/pgdt-mapping/src/backfill/run.rs",
             "crates/pgdt-mapping/src/open.rs",
+            # The cold query's count, on the introspection build.
+            "crates/pgdt-core/src/instrument/behind.rs",
             "scripts/generate_frame_input.py",
             *declaration.GEN_PERF,
             # The gate's twins are the `system` build, which these features
             # select (`GATE_LEG`).
             "crates/pgdt/Cargo.toml",
         ),
-        warm_inputs=tuple(name for name, _ in shapes.ZRSS_FILES),
+        warm_inputs=(*(name for name, _ in shapes.ZRSS_FILES), "control_zst_long_tail"),
         # Each file alone on tmpfs: the `long` frame is most of the budget.
-        warm_groups=tuple((name,) for name, _ in shapes.ZRSS_FILES),
+        warm_groups=(*((name,) for name, _ in shapes.ZRSS_FILES), ("control_zst_long_tail",)),
         memory=shapes.GZPASS_MEMORY,
         leg_memory=(shapes.ZRSS_LONG_MEMORY,),
     ),

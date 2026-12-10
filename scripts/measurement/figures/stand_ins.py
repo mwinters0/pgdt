@@ -221,15 +221,29 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
     opened no serial pass, a resumed pass resuming at no checkpoint or the
     frame's start, and a block cell whose run resolved another count,
     opened a pass, checked no block or billed a charge its file's counts
-    solve to different units for. A resumed pass resumes at the first
-    checkpoint past the start; a block cell bills the mirror's charge over a
-    unit at its file's spacing, one block checked."""
+    solve to different units for; and a cold query whose settle or replay
+    billed other than the mirror's, or whose introspection run counted no
+    decode begun behind its frontier while another was held. A resumed pass
+    resumes at the first checkpoint past the start; a block cell bills the
+    mirror's charge over a unit at its file's spacing, one block checked; the
+    cold query counts the trial's (`runs/p18.7.6-probe/`)."""
     if not spec.command.startswith(
-        (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED, shapes.ZRSS_BLOCK, shapes.ZRSS_LONG)
+        (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED, shapes.ZRSS_COLD, shapes.ZRSS_BLOCK, shapes.ZRSS_LONG)
     ):
         return NOTHING
     args = inputs.INPUTS[spec.input].args
     terms = frame_charge.frame_terms(args[args.index("--codec") + 1])
+    if spec.command == shapes.ZRSS_COLD:
+        return StandIn(
+            {
+                "resolved_jobs": "1",
+                "resolved_budget": str(frame_charge.frame_first_pass_charge(1, terms.pass_bytes)),
+                "first_pass_workers": "1",
+                "cli_resolved_jobs": "1",
+                "cli_resolved_budget": str(frame_charge.frame_cold_query_charge(terms.pass_bytes)),
+            },
+            instrument={"first_pass_behind_begun": "4", "first_pass_behind_begun_holding": "3"},
+        )
     if spec.command in (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED):
         return StandIn(
             {

@@ -204,6 +204,22 @@ def frame_first_pass_charge(jobs: int, pass_bytes: int) -> int:
     return jobs * pass_bytes
 
 
+#: `QueryOptions::default`'s `max_source_span` (`pgdt-query`'s `options.rs`),
+#: mirrored: the span a query's reader holds through its batch, charged in
+#: full beside one reader of a source retaining by the read chunk, as a first
+#: pass does (`span_term`; `docs/design/decisions.md`, "D84").
+QUERY_SOURCE_SPAN = 64 << 20
+
+
+def frame_cold_query_charge(pass_bytes: int) -> int:
+    """What a cold `query`'s replay is billed through a frame's first pass
+    still open: one reader, the pass's charge (`frame_first_pass_charge`),
+    and the span its batch pins (`QUERY_SOURCE_SPAN`). Its settle is billed
+    the pass alone; the replay's is the larger bill, carved once the settle is
+    done (`docs/design/decisions.md`, "D85")."""
+    return frame_first_pass_charge(1, pass_bytes) + QUERY_SOURCE_SPAN
+
+
 def frame_block_reader_bytes(unit: int, decode: int) -> int:
     """What one block-decoding reader of a local zstd or lz4 file holds: its
     `unit`-sized slot, the scan's chunk, and the decode's pulling footprint —

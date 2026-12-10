@@ -195,7 +195,12 @@ class WarmBound(unittest.TestCase):
                 "backfill-reread": (("control",), ("insert_run",)),
                 # One file a sweep, the `long` frame most of the tmpfs, and
                 # no cell read across files.
-                "zstd-resident": (("control_zst",), ("control_zst_long",), ("control_lz4_cli",)),
+                "zstd-resident": (
+                    ("control_zst",),
+                    ("control_zst_long",),
+                    ("control_lz4_cli",),
+                    ("control_zst_long_tail",),
+                ),
             },
         )
 
