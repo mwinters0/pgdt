@@ -21,8 +21,9 @@ a zstd or lz4 first pass decodes on").
 - **The harness's half**: `LEAD_*` and `ensure_lead_binary` in `leg_binaries.py`,
   `timing.py`'s `lead:` binary, `parsing.py`'s `first_pass_leads`, and the
   figure's leg, `lead_outcome` and `lead_verdict`. The figure now takes the
-  shipped build alone, its family renamed `parse-frame-jobs-`; whether it should
-  stay registered at all is STATUS's "Decisions worth another look".
+  shipped build alone, its family renamed `parse-frame-jobs-`, until `M380`
+  splits it into the sitting's record and a figure of the shipped pass
+  ([`out-of-band.md`](out-of-band.md)).
 
 ## What `18.7.2` inherits
 

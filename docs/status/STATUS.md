@@ -141,17 +141,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`first-pass-thread` outlives the lead it was taken to judge (18.7.1).**
-  Removing the lead took its leg and its rule out of the harness, and the
-  figure stays registered and swept, reshaped to the shipped build alone: a
-  zstd and an lz4 frame's first pass at four devices and at one, two and four
-  workers. Its section in `measurements.md` is the two-build sitting at
-  `448015db` until a re-take replaces it with one build's table and no
-  comparison, D295's evidence then living only in git. Why: the 18.7.1 notes
-  named the leg and the rule for removal and not the figure, and it is the
-  only figure timing a zstd or lz4 `parse`. Reconsidering either retires it —
-  the section kept as a dated record outside the register (`Outside`), never
-  overwritten — or reshapes it: a frame's pass runs nothing ahead of its
-  frontier, so past one worker a count re-carves memory alone, and the three
-  counts read one decode three times a sweep.
