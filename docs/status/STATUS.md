@@ -111,7 +111,10 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.7.1** The first-pass figure: a `pg_dump` zstd and lz4 file's first pass, decoding on the reader's own thread against `first-pass-lead`'s thread ahead, at more than one device; shipped or removed by the spec's rule, its `D<k>` written — `first-pass-thread` taken at `448015db`, the thread ahead winning no cell and beaten at one, so removed with its feature, its leg and its rule, the sitting a record outside the register (D295) — [notes](roadmap-P18.7.1-first-pass-figure-notes.md)
 - [x] **18.7.2** `KD226`'s blocks charged as the code holds them: `pgdt_zstd_seek::decoder_bytes` counts this side's three — the engine's gathered block, a resume's watched one and the block restated from it, each reserved to its own length — beside libzstd's two and their overlength, its input buffer, which a whole-block feed never writes, left out (RT36) — [notes](roadmap-P18.7.2-zstd-blocks-notes.md)
 - [x] **18.7.3** The decodes a zstd or lz4 first pass begins behind its frontier counted by an `introspect` build, the cold-`query` leg's falsifier (spec, "What a resident reading must show"): `first_pass_behind_begun` and, of those begun still holding the decode left, `first_pass_behind_begun_holding`, gzip's pass counted too — [notes](roadmap-P18.7.3-behind-count-notes.md)
-- [ ] **18.7.4** `zstd-resident`, reading `KD225`'s lz4 decode, `KD226`'s resumed pass and `KD227`'s first pass against their charges — lz4 read at 4 MiB blocks; its harness, then its readings
+- [x] **18.7.4** `zstd-resident`'s harness for the first pass and the block path: each file's first pass at one worker, and a strict `parse` over an untimed builder's cache at 1, 4 and 24 readers over a default-level zstd frame and the `lz4` CLI's 4 MiB frame and at one and three over a `long` frame, its input asserted to hold a unit for every one the pool bills, each bill held to the run's own; built and untaken — [notes](roadmap-P18.7.4-zstd-resident-harness-notes.md)
+- [ ] **18.7.5** `zstd-resident`'s resumed pass: a `long` frame's builder sent `SIGTERM` past its first checkpoint, the resumed first pass read against its charge, the figure refusing where the resumed start line names checkpoint 0
+- [ ] **18.7.6** `zstd-resident`'s cold `query` over a `long` frame, beside an untimed `introspect` run of it counting `first_pass_behind_begun_holding`, the figure refusing on none
+- [ ] **18.7.7** `zstd-resident`'s readings, taken from a commit: `KD225`'s lz4 decode, `KD226`'s resumed pass and `KD227`'s first pass against their charges, `MEMORY_UNPOOLED_BOUND` carried over or re-derived
 - [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
 
 ## Not started
@@ -143,3 +146,16 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`zstd-resident`'s lz4 file is the `lz4` CLI's whole default frame, its
+  block path read at 1, 4 and 24 readers (18.7.4).** The call: the spec reads
+  lz4 "at 4 MiB blocks, the `lz4` CLI's default", and the harness writes that
+  CLI's frame, with independent blocks, a content checksum and level 1, not
+  `pg_dump`'s flags at 4 MiB. It reads that file's block path at the
+  default-level zstd frame's counts. Why: the file is one a user makes
+  (`pg_dump | lz4`). The counts follow `gzip-resident`'s BGZF leg, and the
+  secant from 4 to 24 is where `KD225`'s doubling shows a reader at a time.
+  Neither choice moves a charge: a decode is charged the window whether or
+  not its blocks link (`Descriptor::decoder_bytes`). Reconsidering changes
+  `generate_frame_input.py`'s `lz4-cli` frame or `shapes.ZRSS_BLOCK_JOBS`,
+  before 18.7.7 takes the readings.

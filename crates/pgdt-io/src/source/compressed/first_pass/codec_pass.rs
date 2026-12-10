@@ -108,7 +108,7 @@ pub(crate) struct Sizing {
     /// (`self.behind = Some(self.begin_behind(..)?)` in each `pass.rs`), so
     /// as a read moves to another unit it holds three, the new one's window
     /// and engine beside the old one's, which an `introspect` build counts
-    /// (`first_pass_behind_begun_holding`). **(b) owned by P18**, 18.7.4's
+    /// (`first_pass_behind_begun_holding`). **(b) owned by P18**, 18.7.7's
     /// `zstd-resident` reading a first pass against its charge as reads move
     /// between units behind its frontier.
     pub(crate) pass_bytes: u64,

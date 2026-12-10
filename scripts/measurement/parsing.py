@@ -230,6 +230,28 @@ def parse_resolution(text: str) -> dict[str, str]:
         return {}
     return {"resolved_jobs": match.group(1), "resolved_budget": match.group(2)}
 
+#: The worker count and byte budget the CLI says it resolved, off its own
+#: `resolved the arrangement` line (`pgdt`'s `parallel.rs`, `announce`): each
+#: number followed by the words naming where it came from. The one statement
+#: of a run's arrangement a `parse` over a complete cache makes, its strict
+#: check re-reading blocks with no `scan started` (`SCAN_RESOLVED_RE`).
+CLI_RESOLVED_RE = re.compile(
+    r"\bresolved the arrangement\b[^\n]*?\bjobs=(\d+)\b[^\n]*?\bmemory_bytes=(\d+)\b"
+)
+
+
+def parse_cli_resolution(text: str) -> dict[str, str]:
+    """What the CLI resolved for a run, read back off its own log:
+    `cli_resolved_jobs` and `cli_resolved_budget`, `{}` where it said no such
+    line. Its own keys rather than `parse_resolution`'s, which a figure
+    reading a scan holds to the library's line: a strict parse over a
+    complete cache states its arrangement here alone, where `scan started`'s
+    silence is what `parse_resolution` reports (`backfill-reread`)."""
+    match = CLI_RESOLVED_RE.search(text)
+    if not match:
+        return {}
+    return {"cli_resolved_jobs": match.group(1), "cli_resolved_budget": match.group(2)}
+
 #: The interior split's shortfall, off its `scan arrangement` line
 #: (`pgdt_mapping`'s `interior.rs`, `report_arrangement`): the readers the
 #: leader runs and the count asked for, printed once a pass and only where

@@ -403,6 +403,13 @@ class Session:
             return staging.file_size(self.cfg, self.cfg.cache_dir / inputs.input_file(name), name)
         return staging.file_size(self.cfg, self.input_path(name, regime), name)
 
+    def generated_size(self, name: str) -> int:
+        """That input's size, generating it first where its stamp is stale:
+        what a figure asserts of a file before the sweep that would stage it,
+        a split figure's later group's input included, or the plaintext it
+        derives from."""
+        return staging.file_size(self.cfg, self.stager.ensure_generated(name), name)
+
     def stage(self, figure: str, group: int) -> None:
         """Move to that figure's group's step and stage the group, evicting
         what no later step wants first."""
@@ -810,13 +817,15 @@ class Session:
         self._last_instructions = parsing.parse_instructions(timed) if counted else None
         # What the run said about itself on its own streams: the decode
         # example's counts on stdout, and, for a scan, the arrangement its
-        # `scan started` line names and the readers its leader ran short of
-        # it (`scan arrangement`). One dict, all of it identical across reps.
+        # `scan started` line and the CLI's name and the readers its leader
+        # ran short of it (`scan arrangement`). One dict, all of it identical
+        # across reps.
         # The introspection build's report is **not** here — it is per-rep, and
         # it arrives in a file of its own (`_read_instrument`).
         self._last_stdout = {
             **parsing.parse_reported(proc.stdout),
             **parsing.parse_resolution(timed),
+            **parsing.parse_cli_resolution(timed),
             **parsing.parse_arrangement(timed),
             **parsing.parse_first_pass(timed),
             **parsing.parse_backfill(timed),

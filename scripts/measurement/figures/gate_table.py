@@ -26,8 +26,9 @@ if TYPE_CHECKING:
 #: shipped build alone is `KD34`'s, which re-sets the reserve under the
 #: shipped allocator.
 #:
-#: **`parallel-peak-rss` and `gzip-resident` are absent**: their container,
-#: `budget + PARALLEL_HEADROOM`, *is* the contract under test, so the head
+#: **`parallel-peak-rss`, `gzip-resident` and `zstd-resident` are absent**:
+#: their container, `budget + PARALLEL_HEADROOM` or `zstd-resident`'s `long`
+#: cells' own, *is* the contract under test, so the head
 #: their cells print is context. Overrunning `MEMORY_UNPOOLED_BOUND` fails nothing either,
 #: by the same section: it is `charge_model_problem`'s finding about the bound.
 REPORTED_MARGIN_PERCENT: dict[str, int] = {"reserve": memory_model.LIBRARY_MEMORY_MARGIN_PERCENT}

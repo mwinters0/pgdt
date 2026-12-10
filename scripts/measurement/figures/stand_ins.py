@@ -10,6 +10,7 @@ import hashlib
 from typing import TYPE_CHECKING
 
 from measurement import config
+from measurement import frame_charge
 from measurement import gzip_charge
 from measurement import inputs
 from measurement import memory_model
@@ -213,6 +214,34 @@ def gzip_resident(spec: RunSpec, digest: bytes) -> StandIn:
             **({"first_pass_workers": jobs} if kind == "pass" else {}),
         }
     )
+
+def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
+    """A resolution and its bill: the resident table refuses a first pass
+    whose run resolved another count, billed other than the mirror's pass or
+    opened no serial pass, and a block cell whose run resolved another count,
+    opened a pass, checked no block or billed a charge its file's counts
+    solve to different units for. A block cell bills the mirror's charge over
+    a unit at its file's spacing, one block checked."""
+    if not spec.command.startswith((shapes.ZRSS_PASS, shapes.ZRSS_BLOCK, shapes.ZRSS_LONG)):
+        return NOTHING
+    args = inputs.INPUTS[spec.input].args
+    terms = frame_charge.frame_terms(args[args.index("--codec") + 1])
+    if spec.command == shapes.ZRSS_PASS:
+        return StandIn(
+            {
+                "resolved_jobs": str(shapes.SWEEP_JOBS),
+                "resolved_budget": str(
+                    frame_charge.frame_first_pass_charge(shapes.SWEEP_JOBS, terms.pass_bytes)
+                ),
+                "first_pass_workers": "1",
+            }
+        )
+    jobs = int(spec.command.rpartition("-")[2])
+    billed = frame_charge.frame_block_charge(terms.spacing, terms.unit_decode, jobs)
+    return StandIn(
+        {"cli_resolved_jobs": str(jobs), "cli_resolved_budget": str(billed), "checked_blocks": "1"}
+    )
+
 
 def long_line(spec: RunSpec, digest: bytes) -> StandIn:
     """An answer or a resolution: the figure refuses a query or filter leg

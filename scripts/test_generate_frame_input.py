@@ -1,5 +1,5 @@
 """Tests for generate_frame_input.py: `control` written as the one zstd or lz4
-frame `pg_dump --compress` writes."""
+frame `pg_dump --compress` writes, or the `lz4` CLI's."""
 
 from __future__ import annotations
 
@@ -21,7 +21,11 @@ class FrameInput(unittest.TestCase):
     def test_the_header_is_pg_dump_s_at_every_major_writing_one(self):
         # Every major's fixture of the default level opens with the bytes the
         # generator holds its frame to.
-        for codec, name in (("zstd", "compress-zstd.sql.zst"), ("lz4", "compress-lz4.sql.lz4")):
+        for codec, name in (
+            ("zstd", "compress-zstd.sql.zst"),
+            ("zstd-long", "compress-zstd-long.sql.zst"),
+            ("lz4", "compress-lz4.sql.lz4"),
+        ):
             fixtures = sorted(REPO.glob(f"fixtures/*/edge_cases/{name}"))
             self.assertGreaterEqual(len(fixtures), 3, f"pg_dump 16 to 18 write {name}")
             for fixture in fixtures:
@@ -36,17 +40,18 @@ class FrameInput(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "plain.sql"
             source.write_bytes(plain)
-            for codec in gen.PG_DUMP_HEADERS:
+            for codec in gen.HEADERS:
                 with self.subTest(codec=codec):
-                    out = Path(tmp) / f"out{gen.SUFFIXES[codec]}"
+                    out = Path(tmp) / f"out-{codec}{gen.SUFFIXES[codec]}"
                     gen.compress(source, out, codec)
                     data = out.read_bytes()
-                    self.assertEqual(data[: len(gen.PG_DUMP_HEADERS[codec])], gen.PG_DUMP_HEADERS[codec])
-                    if codec == "zstd":
+                    self.assertEqual(data[: len(gen.HEADERS[codec])], gen.HEADERS[codec])
+                    if codec.startswith("zstd"):
                         params = zstandard.get_frame_parameters(data)
                         self.assertEqual(params.content_size, zstandard.CONTENTSIZE_UNKNOWN)
                         self.assertFalse(params.has_checksum)
-                        self.assertEqual(params.window_size, 2 << 20)
+                        window = 128 << 20 if codec == "zstd-long" else 2 << 20
+                        self.assertEqual(params.window_size, window)
                         decoder = zstandard.ZstdDecompressor().decompressobj()
                         self.assertEqual(decoder.decompress(data), plain)
                         # One frame, ended, and nothing behind it.
@@ -57,8 +62,10 @@ class FrameInput(unittest.TestCase):
                         self.assertEqual(decoder.decompress(data), plain)
                         self.assertTrue(decoder.eof)
                         self.assertFalse(decoder.unused_data)
-                        # The end mark, and no content checksum after it.
-                        self.assertEqual(data[-4:], b"\0\0\0\0")
+                        # The end mark, and the CLI's content checksum after
+                        # it, `pg_dump`'s frame carrying none.
+                        end = data[-8:-4] if codec == "lz4-cli" else data[-4:]
+                        self.assertEqual(end, b"\0\0\0\0")
             self.assertFalse(list(Path(tmp).glob("*.partial")))
 
     def test_another_library_is_refused(self):
@@ -71,6 +78,14 @@ class FrameInput(unittest.TestCase):
         # The bundled libraries are the named ones, so the generator runs.
         self.assertEqual(tuple(zstandard.ZSTD_VERSION), gen.ZSTD_VERSION)
         self.assertEqual(lz4.library_version_string(), gen.LZ4_VERSION)
+
+    def test_the_cli_frame_is_read_at_4_mib_independent_blocks(self):
+        # The descriptor's flag byte names version 01, independent blocks and
+        # a content checksum, and its block byte the 4 MiB maximum: the
+        # shape `pg_dump | lz4` writes.
+        flg, bd = gen.HEADERS["lz4-cli"][4], gen.HEADERS["lz4-cli"][5]
+        self.assertEqual(flg, 0b0110_0100)
+        self.assertEqual(bd >> 4, 7)
 
     def test_another_header_is_refused(self):
         gen.check_header("zstd", gen.PG_DUMP_HEADERS["zstd"])

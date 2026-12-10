@@ -222,5 +222,9 @@ class ReplaySession(timing.Session):
         """The recorded size, whatever the regime: nothing is staged here."""
         return staging.file_size(self.cfg, self.input_path(name, regime), name)
 
+    def generated_size(self, name: str) -> int:
+        """The recorded size: nothing is generated here."""
+        return self.input_size(name, "warm-parallel")
+
     def stage(self, figure: str, group: int) -> None:
         """A no-op: nothing is staged to serve a past sitting's readings."""

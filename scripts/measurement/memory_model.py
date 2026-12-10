@@ -534,7 +534,8 @@ def charge_verdict(
     `model_faults` pairs each fault with its cell's line, `model_unnamed` is
     every evaluated cell's remainder, faulting or not, and `evaluated` is how
     many cells there were. One function for every figure that runs the check
-    (`reserve`, `gzip-resident`), so a band's reading cannot differ by figure.
+    (`reserve`, `gzip-resident`, `zstd-resident`), so a band's reading cannot
+    differ by figure.
     """
     if model_faults:
         refuting = [line for fault, line in model_faults if fault.refutes]

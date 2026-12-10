@@ -1363,7 +1363,44 @@ FIGURES_BY_ID = {f.id: f for f in FIGURES}
 #: two ways over byte-identical rows — `projection-widths` makes the same
 #: isolation a subtraction between two adjacent rows of one table over one
 #: file.
-UNTAKEN: list[declaration.Figure] = []
+UNTAKEN: list[declaration.Figure] = [
+    # zstd's and lz4's resident against its charge: each file's first pass at
+    # one worker, and its block path, a strict parse over its builder's cache,
+    # at each count its file is read at. `depends` is `gzip-resident`'s with
+    # zstd's and lz4's read path in gzip's place, plus `backfill-reread`'s
+    # strict check, which the block cells' reads are.
+    declaration.Figure(
+        id="zstd-resident",
+        stand_in=stand_ins.zstd_resident,
+        section="What a zstd or lz4 scan holds against its charge",
+        stage="warm-parallel",
+        depends=declaration._declare(
+            *declaration.RSS_INSTRUMENT,
+            *declaration.SCAN,
+            *declaration.MAP,
+            *declaration.READ,
+            *FIRST_PASS_SHELL,
+            *FRAME_READ,
+            *declaration.CACHE,
+            *declaration.STATISTICS,
+            *declaration.UNREPRESENTABLE,
+            *declaration.QUERY_CLI,
+            *declaration.INTERIOR,
+            "crates/pgdt-mapping/src/backfill/run.rs",
+            "crates/pgdt-mapping/src/open.rs",
+            "scripts/generate_frame_input.py",
+            *declaration.GEN_PERF,
+            # The gate's twins are the `system` build, which these features
+            # select (`GATE_LEG`).
+            "crates/pgdt/Cargo.toml",
+        ),
+        warm_inputs=tuple(name for name, _ in shapes.ZRSS_FILES),
+        # Each file alone on tmpfs: the `long` frame is most of the budget.
+        warm_groups=tuple((name,) for name, _ in shapes.ZRSS_FILES),
+        memory=shapes.GZPASS_MEMORY,
+        leg_memory=(shapes.ZRSS_LONG_MEMORY,),
+    ),
+]
 
 #: A figure that no sweep produces, because it is computed *across* two of
 #: them. It still gets a section, a marker and both declared edges — it is one

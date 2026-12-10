@@ -645,7 +645,7 @@ and says in those words that the kernel did it.
 
 **A gate's resident sets are read on the `system` build too, in the same
 sitting** (`measurement.gating.GATE_LEG`): `reserve`'s flagless legs and
-`parallel-peak-rss`'s and `gzip-resident`'s legs each sweep a twin differing by
+`parallel-peak-rss`'s, `gzip-resident`'s and `zstd-resident`'s legs each sweep a twin differing by
 the allocator alone, beside it in the interleave, and each figure prints the
 pair and a verdict per leg; a kill of a shipped binary's leg anywhere else,
 outside the tolerant families and a baseline's arm, runs it once on that build before the error is

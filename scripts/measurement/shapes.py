@@ -226,6 +226,20 @@ FRAME_PASS = "parse-frame"
 #: prefix, as `GZPASS_FAMILY` is.
 GZRSS_FAMILY = "parse-gzrss-jobs-"
 
+#: The `zstd-resident` figure's command families, under the peak-resident
+#: wrapper: `ZRSS_PASS`, a frame's first pass at one worker, what a frame's
+#: `parse` is with no cache; `ZRSS_BLOCK`, `<family><jobs>`, a strict parse
+#: over the cache an untimed default parse wrote ahead of it, the block path
+#: (`backfill-reread`'s shape), at `ZRSS_BLOCK_JOBS` under `GZPASS_BUDGET`;
+#: and `ZRSS_LONG`, the same at `ZRSS_LONG_JOBS` under `ZRSS_LONG_BUDGET`, a
+#: `long` frame's units being 1.5 GiB. Each its own prefix, exempted from
+#: `SWEEP_JOBS` as `GZRSS_FAMILY` is.
+ZRSS_PASS = "parse-zrss-pass"
+
+ZRSS_BLOCK = "parse-zrss-block-"
+
+ZRSS_LONG = "parse-zrss-long-"
+
 #: The `long-line-resident` figure's command family, `<family><pass>-<jobs>`:
 #: one pass over a cluster of long lines under the peak-resident wrapper, at a
 #: count of `LONG_LINE_JOBS`, under `long_line_allowance`. Its own
@@ -581,7 +595,9 @@ GZPASS_MEMORY = f"{(GZPASS_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 #: (`parallel-scan-throughput`, `parallel-peak-rss`, `gzip-resident`,
 #: `gzip-first-pass`, `xz-decode-scaling`) **and
 #: `reserve`**, whose stated legs hold `RESERVE_JOBS` and whose flagless legs
-#: state nothing, **and `long-line-resident`'s** legs at `LONG_LINE_JOBS`.
+#: state nothing, **and `long-line-resident`'s** legs at `LONG_LINE_JOBS`,
+#: **and `zstd-resident`'s block cells** at `ZRSS_BLOCK_JOBS` and
+#: `ZRSS_LONG_JOBS`.
 #:
 #: **The exemption is by axis, and it is what `JOBS_AXIS` names.** A figure
 #: measuring what the second worker buys cannot state one count for every row —
@@ -1650,6 +1666,32 @@ def _script(command: str) -> str:
             f"time {parsing.PEAK_RSS} /pgdt parse --source /dump.sql --cache /tmp/x.pgdt "
             f"--jobs {jobs} --memory {memory_model.stated_allowance(GZPASS_BUDGET)} {ns} >/dev/null"
         )
+    if command == ZRSS_PASS:
+        # `zstd-resident`'s first pass: no cache precedes it, so the `parse` is
+        # the pass, at the one worker a frame recommends.
+        return (
+            f"time {parsing.PEAK_RSS} /pgdt parse --source /dump.sql --cache /tmp/x.pgdt "
+            f"{j} --memory {memory_model.stated_allowance(GZPASS_BUDGET)} {ns} >/dev/null"
+        )
+    if command.startswith((ZRSS_BLOCK, ZRSS_LONG)):
+        # `zstd-resident`'s block path: the strict parse over its builder's
+        # cache at the leg's count, the builder at the apparatus's, both under
+        # the family's allowance. A complete index opens the file indexed, so
+        # the strict parse re-reads every block through the block cache.
+        family, counts, budget = (
+            (ZRSS_BLOCK, ZRSS_BLOCK_JOBS, GZPASS_BUDGET)
+            if command.startswith(ZRSS_BLOCK)
+            else (ZRSS_LONG, ZRSS_LONG_JOBS, ZRSS_LONG_BUDGET)
+        )
+        jobs = command.removeprefix(family)
+        if not jobs.isdigit() or int(jobs) not in counts:
+            raise ValueError(f"{command!r} names a job count the figure does not carry")
+        memory = f"--memory {memory_model.stated_allowance(budget)}"
+        return (
+            builder(f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt {j} {memory} {ns}")
+            + f"time {parsing.PEAK_RSS} /pgdt parse --source /dump.sql --cache /tmp/x.pgdt "
+            f"--jobs {jobs} {memory} {ns} {STRICT_FLAG} >/dev/null"
+        )
     if command.startswith(LONG_RSS_FAMILY):
         # `long-line-resident`: one pass at one count under the wrapper, every
         # leg stating its sitting's allowance (`ALLOWANCE_SLOT`). A query's or filter's builder is outside the
@@ -1852,6 +1894,9 @@ def command_shapes() -> tuple[str, ...]:
         *(f"{GZPASS_FAMILY}{n}" for n in GZPASS_JOBS),
         FRAME_PASS,
         *(f"{GZRSS_FAMILY}{n}" for n in GZIP_RSS_JOBS),
+        ZRSS_PASS,
+        *(f"{ZRSS_BLOCK}{n}" for n in ZRSS_BLOCK_JOBS),
+        *(f"{ZRSS_LONG}{n}" for n in ZRSS_LONG_JOBS),
         *(f"{LONG_RSS_FAMILY}{name}-{n}" for name, _ in LONG_LINE_PASSES for n in LONG_LINE_JOBS),
         *(f"{LONG_FACTOR_FAMILY}{name}" for name in LONG_LINE_PLANNED),
         *(
@@ -2115,16 +2160,16 @@ def pinned_count_problems() -> list[str]:
 
     The decode instrument states `--workers`, not `--jobs`, and its counts are
     its own figure's axis; it is exempt for the same reason, by prefix, and so
-    are `gzip-first-pass`'s, `gzip-resident`'s and
-    `long-line-resident`'s families (`GZPASS_FAMILY`, `GZRSS_FAMILY`,
-    `LONG_RSS_FAMILY`). So are the reserve figure's two stated families, whose
+    are `gzip-first-pass`'s, `gzip-resident`'s, `zstd-resident`'s block
+    paths' and `long-line-resident`'s families (`GZPASS_FAMILY`,
+    `GZRSS_FAMILY`, `ZRSS_BLOCK`, `ZRSS_LONG`, `LONG_RSS_FAMILY`). So are the reserve figure's two stated families, whose
     count is the figure's own constant (`RESERVE_JOBS`), and its flagless one,
     which states nothing and is held to that by `flagless_flag_problems`.
     """
     bad = []
     for command in command_shapes():
         if command in (*_NO_WORKERS, *_UNSTATED_JOBS) or command.startswith(
-            ("decode-", GZPASS_FAMILY, GZRSS_FAMILY, LONG_RSS_FAMILY, RESERVE_FAMILY,
+            ("decode-", GZPASS_FAMILY, GZRSS_FAMILY, ZRSS_BLOCK, ZRSS_LONG, LONG_RSS_FAMILY, RESERVE_FAMILY,
              RESERVE_STEP_FAMILY, *_NO_FLAGS, *JOBS_AXIS)
         ):
             continue
@@ -2171,3 +2216,38 @@ GZIP_RSS_LEGS: tuple[tuple[str, str, str], ...] = (
     ("repeated_gz", "single member at the limit, first pass", "pass"),
     ("control_bgzf", "BGZF, block path", "block"),
 )
+
+#: `zstd-resident`'s block-path counts over a default-level frame and over the
+#: lz4 CLI's: the serial path, `POOL_DEPTH` and the guard, either side of the
+#: pool's bend, as `GZIP_RSS_JOBS` reads a BGZF file's (spec, "What a
+#: resident reading must show").
+ZRSS_BLOCK_JOBS: tuple[int, ...] = (1, 4, 24)
+
+#: Its counts over a `long` frame: one and three readers, the widest charge's
+#: secant. **Three is the most a `long` unit affords** under the register's
+#: ceiling once the margin lowers a stated count, so a sitting whose
+#: `--jobs 3` resolves lower is refused rather than read.
+ZRSS_LONG_JOBS: tuple[int, ...] = (1, 3)
+
+#: The read-buffer budget the `long` cells state (`stated_allowance`): one
+#: whose margin ceiling holds three readers of a 1.5 GiB unit, the pool's three
+#: units and the margin's unpooled bound, with the cap route's room besides,
+#: which `zstd_resident.long_allowance_problem` holds the mirror to.
+ZRSS_LONG_BUDGET = 14 << 30
+
+#: The `long` cells' container: their allowance and a little more, under
+#: `contained.MAX_FRACTION` of the machine (`memory_preflight`), where
+#: `PARALLEL_HEADROOM` past the budget would not be.
+ZRSS_LONG_MEMORY = "15g"
+
+#: `zstd-resident`'s files, in its tables' order: the registered input and
+#: what the table calls it. A default-level zstd frame and the lz4 CLI's are
+#: each read by their first pass and by their block path at
+#: `ZRSS_BLOCK_JOBS`; the `long` frame by its first pass and at
+#: `ZRSS_LONG_JOBS`.
+ZRSS_FILES: tuple[tuple[str, str], ...] = (
+    ("control_zst", "zstd, level 3"),
+    ("control_zst_long", "zstd, level 3 `long`"),
+    ("control_lz4_cli", "lz4 CLI, 4 MiB blocks"),
+)
+

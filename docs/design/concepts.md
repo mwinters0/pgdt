@@ -778,11 +778,12 @@ it, and compared across two revisions when a generator changes
 ## The memory model
 
 The library's memory charge, modelled from its constants: what a budget
-affords, what each reader, pool, block and gzip first pass holds, and the bands
-a reading refutes it by ([`decisions.md`](decisions.md), "I/O, memory and
-parallelism").
+affords, what each reader, pool, block and gzip, zstd or lz4 first pass holds,
+and the bands a reading refutes it by ([`decisions.md`](decisions.md), "I/O,
+memory and parallelism").
 
-- **scripts** — `measurement/memory_model.py`, `measurement/gzip_charge.py`.
+- **scripts** — `measurement/memory_model.py`, `measurement/gzip_charge.py`,
+  `measurement/frame_charge.py`.
 
 ## The harness's builds
 

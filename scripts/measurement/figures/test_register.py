@@ -73,12 +73,17 @@ class Register(unittest.TestCase):
         behind, and a pair's counts are never a quoted number, so none can go
         stale. No input is a count's alone today: `insert_held`, the per-line
         join's, is `held-unit-join`'s too, its cost being wakes a count does
-        not see."""
+        not see.
+
+        **So is the plaintext a taken input derives from**: its stamp folds
+        into the derivation's, so it is regenerated whenever the file a figure
+        reads is, as `zstd-resident`'s `long` frame's `control_long` is."""
         used = {
             n
             for f in register.SELECTABLE
             for n in f.read_inputs
         } | {name for *_, name in count_pair.COUNT_PAIR_SHAPES}
+        used |= {inputs.INPUTS[n].derives_from for n in used if inputs.INPUTS[n].derives_from}
         self.assertEqual(sorted(set(inputs.INPUTS) - used), [])
 
     def test_the_quadratic_carries_its_one_block_control(self):

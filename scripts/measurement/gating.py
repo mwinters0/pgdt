@@ -15,8 +15,9 @@ if TYPE_CHECKING:
 #: limit, each failing on a kill alone: `reserve`'s flagless legs, a kill
 #: being a censored reading (`KILL_TOLERANT`), the margin each leaves
 #: reported beside the verdict (`REPORTED_MARGIN_PERCENT`);
-#: `parallel-peak-rss`'s legs in `PARALLEL_MEMORY` and `gzip-resident`'s in
-#: `GZPASS_MEMORY`, each the library's own `budget + PARALLEL_HEADROOM`; and a
+#: `parallel-peak-rss`'s legs in `PARALLEL_MEMORY`, `gzip-resident`'s in
+#: `GZPASS_MEMORY`, each the library's own `budget + PARALLEL_HEADROOM`, and
+#: `zstd-resident`'s in that and its `long` cells' `ZRSS_LONG_MEMORY`; and a
 #: kill anywhere else, which raises
 #: (`Session.time_run`). Each is read on this
 #: build too, at the same commit in the same sitting, so the two legs differ by

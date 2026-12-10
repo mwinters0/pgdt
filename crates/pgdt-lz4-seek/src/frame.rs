@@ -205,7 +205,7 @@ impl Descriptor {
     /// piece at a time, the plaintext by `resize` to each block's room, both
     /// kept for the decode's life, so either's capacity reaches up to twice
     /// its term (a checksummed 4 MiB block gathered in 64 KiB pieces holds
-    /// 8 MiB). **(b) owned by P18**, 18.7.4's `zstd-resident` reading an lz4
+    /// 8 MiB). **(b) owned by P18**, 18.7.7's `zstd-resident` reading an lz4
     /// unit decode against its charge.
     pub fn decoder_bytes(&self) -> u64 {
         u64::from(self.stored_max()) + 4 + u64::from(self.block_max) + WINDOW_SIZE as u64

@@ -32,6 +32,7 @@ from measurement.figures import reserve
 from measurement.figures import throughput
 from measurement.figures import xz_decode
 from measurement.figures import xzseek
+from measurement.figures import zstd_resident
 
 if TYPE_CHECKING:
     from measurement.timing import Session
@@ -74,6 +75,7 @@ RUNS: dict[str, Callable[[Session], str]] = {
     "gzip-resident": gzip_resident.run_gzip_resident,
     "gzip-first-pass": gzip_first_pass.run_gzip_first_pass,
     "frame-first-pass": frame_first_pass.run_frame_first_pass,
+    "zstd-resident": zstd_resident.run_zstd_resident,
     "long-line-resident": long_line.run_long_line_resident,
     "backfill-reread": backfill.run_backfill_reread,
     "held-unit-join": held.run_held_unit_join,

@@ -1,0 +1,394 @@
+"""Tests of `measurement.figures.zstd_resident` and the charge it mirrors, `measurement.frame_charge`."""
+
+from __future__ import annotations
+
+import unittest
+import unittest.mock
+
+import contained
+import generate_frame_input
+
+from measurement import config
+from measurement import frame_charge
+from measurement import gzip_charge
+from measurement import inputs
+from measurement import memory_model
+from measurement import parsing
+from measurement import runspec
+from measurement import shapes
+from measurement.figures import declaration
+from measurement.figures import register
+from measurement.figures import stand_ins
+from measurement.figures import zstd_resident
+
+
+class ZstdResident(unittest.TestCase):
+    """zstd's and lz4's resident against its charge: each file's first pass
+    at one worker, and its block path, a strict parse over its builder's
+    cache, at each count its file is read at."""
+
+    FIGURE = "zstd-resident"
+
+    #: What each leg's run said it billed, read by hand off trial runs of
+    #: `pgdt parse` built at `c1dd5634` on 2026-12-10
+    #: (`runs/p18.7.4-probe/trial.sh`, its output beside it): a first pass's
+    #: `scan started` and a strict parse's `resolved the arrangement`, every
+    #: run resolving its row's count. Each file is `control` written as its
+    #: frame, the `long` one too, so its units are the generated input's;
+    #: every unit solved to its spacing exactly.
+    STATED_BILLS: dict[tuple[str, str, int], int] = {
+        ("control_zst", "pass", 1): 20_780_530,
+        ("control_zst", "block", 1): 112_069_369,
+        ("control_zst", "block", 4): 221_785_060,
+        ("control_zst", "block", 24): 1_456_539_480,
+        ("control_zst_long", "pass", 1): 1_077_745_138,
+        ("control_zst_long", "block", 1): 6_982_339_321,
+        ("control_zst_long", "block", 3): 11_283_341_547,
+        ("control_lz4_cli", "pass", 1): 36_176_168,
+        ("control_lz4_cli", "block", 1): 111_280_132,
+        ("control_lz4_cli", "block", 4): 218_628_112,
+        ("control_lz4_cli", "block", 24): 1_437_597_792,
+    }
+
+    def test_it_is_untaken_and_borrows_nothing(self):
+        # Built ahead of the commit its readings are owed to, so it waits in
+        # `UNTAKEN` (`measurements.md`, "A figure may be published outside the
+        # sweep").
+        fig = register.SELECTABLE_BY_ID[self.FIGURE]
+        self.assertIn(fig, register.UNTAKEN)
+        self.assertNotIn(fig, register.FIGURES)
+        self.assertEqual(fig.shares, ())
+        self.assertEqual(fig.subtracts, ())
+        self.assertEqual(fig.stage, "warm-parallel")
+        self.assertEqual(fig.warm_inputs, ("control_zst", "control_zst_long", "control_lz4_cli"))
+        self.assertEqual(fig.warm_groups, tuple((name,) for name in fig.warm_inputs))
+        self.assertEqual(fig.memory, shapes.GZPASS_MEMORY)
+        self.assertEqual(fig.leg_memory, (shapes.ZRSS_LONG_MEMORY,))
+
+    def test_what_can_move_it_is_declared_and_exists(self):
+        fig = register.SELECTABLE_BY_ID[self.FIGURE]
+        for path in (
+            *register.FIRST_PASS_SHELL,
+            *register.FRAME_READ,
+            *declaration.READ,
+            *declaration.RSS_INSTRUMENT,
+            "crates/pgdt-mapping/src/backfill/run.rs",
+            "scripts/generate_frame_input.py",
+            *declaration.GEN_PERF,
+            "crates/pgdt/Cargo.toml",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(path, fig.depends)
+                self.assertTrue((config.REPO / path).exists(), path)
+
+    # -- the inputs -----------------------------------------------------------
+
+    def test_each_file_is_a_frame_of_a_plaintext_the_register_generates(self):
+        for name, frame, source in (
+            ("control_zst", "zstd", "control"),
+            ("control_zst_long", "zstd-long", "control_long"),
+            ("control_lz4_cli", "lz4-cli", "control"),
+        ):
+            with self.subTest(input=name):
+                spec = inputs.INPUTS[name]
+                self.assertEqual(spec.generator, "generate_frame_input.py")
+                self.assertEqual(spec.args, ("--from-dump", "@SOURCE@", "--codec", frame))
+                self.assertEqual(spec.derives_from, source)
+                self.assertEqual(zstd_resident.frame_of(name), frame)
+                self.assertEqual(inputs.input_file(name), name + generate_frame_input.SUFFIXES[frame])
+        self.assertEqual(inputs.INPUTS["control_long"].args[:2], inputs.INPUTS["control"].args[:2])
+
+    def test_the_long_plaintext_holds_a_unit_for_every_one_the_widest_pool_bills(self):
+        spacing = frame_charge.frame_terms("zstd-long").spacing
+        self.assertEqual(spacing, inputs.ZSTD_LONG_UNIT_MIB * config.MIB)
+        self.assertEqual(
+            inputs.ZSTD_LONG_UNITS,
+            max(shapes.ZRSS_LONG_JOBS) + memory_model.LIBRARY_POOL_DEPTH - 1,
+        )
+        nominal = inputs.INPUTS["control_long"].nominal_bytes
+        self.assertEqual(nominal, inputs.ZSTD_LONG_MIB * config.MIB)
+        self.assertIsNone(zstd_resident.long_units_problem(nominal))
+        # The generator's length past the last whole unit is its slack: a
+        # sixth of a unit short still holds every one.
+        self.assertIsNone(zstd_resident.long_units_problem(nominal - spacing // 6))
+        self.assertIn(
+            "move `inputs.ZSTD_LONG_UNITS`",
+            zstd_resident.long_units_problem(inputs.ZSTD_LONG_UNITS * spacing - 1),
+        )
+
+    def test_the_long_allowance_holds_three_readers_and_not_four(self):
+        self.assertIsNone(zstd_resident.long_allowance_problem())
+        with unittest.mock.patch.object(shapes, "ZRSS_LONG_MEMORY", "14g"):
+            self.assertIn("container", zstd_resident.long_allowance_problem())
+        with unittest.mock.patch.object(shapes, "ZRSS_LONG_BUDGET", 12 << 30):
+            self.assertIn("ZRSS_LONG_BUDGET", zstd_resident.long_allowance_problem())
+        # The container is under the ceiling on this machine's 32 GiB class,
+        # which `memory_preflight` holds at the sitting.
+        self.assertLessEqual(
+            contained.size_bytes(shapes.ZRSS_LONG_MEMORY), 31 * config.GIB * contained.MAX_FRACTION
+        )
+        terms = frame_charge.frame_terms("zstd-long")
+        allowance = memory_model.stated_allowance(shapes.ZRSS_LONG_BUDGET)
+        margin = allowance // 100 * 80 - memory_model.LIBRARY_MEMORY_UNPOOLED_BOUND
+        four = frame_charge.frame_block_charge(terms.spacing, terms.unit_decode, 4)
+        self.assertGreater(four, margin, "a fourth reader would make three not the widest count")
+
+    # -- the legs -------------------------------------------------------------
+
+    def test_every_leg_is_a_first_pass_or_a_block_cell(self):
+        specs = zstd_resident.zstd_rss_specs()
+        self.assertEqual(
+            len(specs),
+            len(shapes.ZRSS_FILES) * 1 + 2 * len(shapes.ZRSS_BLOCK_JOBS) + len(shapes.ZRSS_LONG_JOBS),
+        )
+        self.assertEqual(len({s.label for s in specs}), len(specs))
+        self.assertEqual({s.regime for s in specs}, {zstd_resident.REGIME})
+        self.assertEqual({s.binary for s in specs}, {"pgdt"})
+        for spec in specs:
+            with self.subTest(spec=spec.label):
+                self.assertIn(spec.command, shapes.command_shapes())
+                long_cell = spec.command.startswith(shapes.ZRSS_LONG)
+                self.assertEqual(long_cell, spec.input == zstd_resident.LONG_INPUT and spec.command != shapes.ZRSS_PASS)
+                self.assertEqual(spec.memory, shapes.ZRSS_LONG_MEMORY if long_cell else None)
+
+    def test_a_first_pass_is_a_parse_with_no_cache_before_it(self):
+        script = shapes._script(shapes.ZRSS_PASS)
+        self.assertNotIn(parsing.BUILDER_DONE_ECHO, script)
+        self.assertIn(f"/peak-rss /pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {shapes.SWEEP_JOBS} ", script)
+        self.assertIn(f"--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)} ", script)
+        self.assertNotIn(shapes.STRICT_FLAG, script)
+
+    def test_a_block_cell_is_a_strict_parse_over_its_builders_cache(self):
+        for family, counts, budget in (
+            (shapes.ZRSS_BLOCK, shapes.ZRSS_BLOCK_JOBS, shapes.GZPASS_BUDGET),
+            (shapes.ZRSS_LONG, shapes.ZRSS_LONG_JOBS, shapes.ZRSS_LONG_BUDGET),
+        ):
+            for jobs in counts:
+                with self.subTest(command=f"{family}{jobs}"):
+                    built, timed = shapes.split_builder(shapes._script(f"{family}{jobs}"))
+                    memory = f"--memory {memory_model.stated_allowance(budget)}"
+                    self.assertNotIn(shapes.BUILDER_END, built)
+                    self.assertIn(f"--jobs {shapes.SWEEP_JOBS} {memory} ", built)
+                    self.assertNotIn("peak-rss", built)
+                    self.assertNotIn(shapes.STRICT_FLAG, built)
+                    self.assertIn("/peak-rss /pgdt parse", timed)
+                    self.assertIn(f"--jobs {jobs} {memory} ", timed)
+                    self.assertIn(shapes.STRICT_FLAG, timed)
+            for command in (f"{family}2", family, f"{family}all"):
+                with self.subTest(command=command), self.assertRaises(ValueError):
+                    shapes._script(command)
+
+    def test_the_counts_straddle_the_pools_depth(self):
+        jobs = shapes.ZRSS_BLOCK_JOBS
+        self.assertEqual(jobs, shapes.GZIP_RSS_JOBS)
+        self.assertLessEqual(jobs[1], memory_model.LIBRARY_POOL_DEPTH)
+        self.assertGreater(jobs[-1], memory_model.LIBRARY_POOL_DEPTH)
+        self.assertEqual(shapes.ZRSS_LONG_JOBS, (1, 3))
+
+    # -- the charge -------------------------------------------------------------
+
+    def test_the_mirrored_constants_are_the_librarys_own(self):
+        # Hand-copied on `QUERY_SUBSTREAM_CAP`'s argument, so checked here: a
+        # term that moved in the library and not here bills a cell wrongly,
+        # which the run's own stated bill then refuses at the sitting.
+        repo = config.REPO
+        zstd_seek = repo / "crates/pgdt-zstd-seek/src"
+        frame = (zstd_seek / "frame.rs").read_text()
+        for line in (
+            "pub(crate) const BLOCK_SIZE_MAX: u64 = 128 * 1024;",
+            "pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;",
+            "const BLOCK_HELD: u64 = BLOCK_SIZE_MAX + HEADER_LEN as u64;",
+            "const LIBZSTD_PAST_WINDOW: u64 = 2 * BLOCK_SIZE_MAX + 2 * 32;",
+            "pub const WINDOWS_A_UNIT: u64 = 12;",
+            "        .saturating_mul(3)\n"
+            "        .saturating_add(3 * BLOCK_HELD)\n"
+            "        .saturating_add(LIBZSTD_PAST_WINDOW)\n"
+            "        .saturating_add(2 * ENTROPY_MAX as u64)\n"
+            "        .saturating_add(CONTEXT_BYTES)",
+            "    window.saturating_add(ENTROPY_MAX as u64)",
+        ):
+            self.assertIn(line, frame)
+        self.assertIn("pub(crate) const HEADER_LEN: usize = 3;", (zstd_seek / "block.rs").read_text())
+        self.assertIn(
+            "pub(crate) const ENTROPY_MAX: usize = 12 + 1 + 128 + 3 * (2 + 255);",
+            (zstd_seek / "carried.rs").read_text(),
+        )
+        compressed = repo / "crates/pgdt-io/src/source/compressed"
+        zstd = (compressed / "zstd.rs").read_text()
+        self.assertIn(
+            "pgdt_zstd_seek::decoder_bytes(window) + pgdt_zstd_seek::window_bytes(window)", zstd
+        )
+        self.assertIn("self.lending_footprint() + self.input_chunk()", zstd)
+        zstd_pass = (compressed / "zstd/first_pass/pass.rs").read_text()
+        self.assertIn(
+            "pgdt_zstd_seek::decoder_bytes(window) + pgdt_zstd_seek::window_bytes(window) + INPUT_CHUNK",
+            zstd_pass,
+        )
+        self.assertIn("pass_bytes: 2 * decode + SKIP_SCRATCH as u64,", (compressed / "zstd/first_pass.rs").read_text())
+        lz4_seek = (repo / "crates/pgdt-lz4-seek/src/frame.rs").read_text()
+        for line in (
+            "pub const LEGACY_BLOCK: u32 = 8 << 20;",
+            "pub(crate) const LEGACY_BOUND: u32 = LEGACY_BLOCK + LEGACY_BLOCK / 255 + 16;",
+            "pub const WINDOW_SIZE: usize = 64 * 1024;",
+            "u64::from(self.stored_max()) + 4 + u64::from(self.block_max) + WINDOW_SIZE as u64",
+            "LEGACY_BOUND as u64 + 4 + LEGACY_BLOCK as u64 + WINDOW_SIZE as u64;",
+        ):
+            self.assertIn(line, lz4_seek)
+        lz4 = (compressed / "lz4.rs").read_text()
+        self.assertIn("largest.decoder_bytes() + pgdt_lz4_seek::WINDOW_SIZE as u64", lz4)
+        self.assertIn("self.lending_footprint() + self.input_chunk()", lz4)
+        lz4_first = (compressed / "lz4/first_pass.rs").read_text()
+        self.assertIn(
+            "pgdt_lz4_seek::DECODER_BYTES_MAX + 2 * pgdt_lz4_seek::WINDOW_SIZE as u64 + INPUT_CHUNK;",
+            lz4_first,
+        )
+        self.assertIn("const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;", lz4_first)
+        for codec in ("zstd", "lz4"):
+            self.assertIn(
+                f"pub(super) const SKIP_SCRATCH: usize = {frame_charge.FRAME_SKIP_SCRATCH >> 10} * 1024;",
+                (compressed / f"{codec}/first_pass/pass.rs").read_text(),
+            )
+        shell = (compressed / "first_pass.rs").read_text()
+        self.assertIn("let per_worker = if ahead { pass.max(task) } else { pass };", shell)
+        self.assertEqual(frame_charge.FRAME_SKIP_SCRATCH, gzip_charge.GZIP_SKIP_SCRATCH)
+
+    def test_the_headers_state_the_windows_and_blocks_the_spec_names(self):
+        self.assertEqual(frame_charge.zstd_header_window(generate_frame_input.HEADERS["zstd"]), 2 << 20)
+        self.assertEqual(frame_charge.zstd_header_window(generate_frame_input.HEADERS["zstd-long"]), 128 << 20)
+        self.assertEqual(frame_charge.lz4_header_block_max(generate_frame_input.HEADERS["lz4"]), 64 << 10)
+        self.assertEqual(frame_charge.lz4_header_block_max(generate_frame_input.HEADERS["lz4-cli"]), 4 << 20)
+        # A default-level frame keeps D113's units; a `long` one's are twelve
+        # of its windows, 1.5 GiB.
+        self.assertEqual(frame_charge.frame_terms("zstd").spacing, gzip_charge.LIBRARY_GZIP_SPACING)
+        self.assertEqual(frame_charge.frame_terms("zstd-long").spacing, 1536 << 20)
+        with self.assertRaises(ValueError):
+            frame_charge.zstd_header_window(generate_frame_input.HEADERS["lz4"])
+        with self.assertRaises(ValueError):
+            frame_charge.frame_terms("gzip")
+
+    def test_the_charges_are_the_bills_a_run_stated(self):
+        self.assertTrue(self.STATED_BILLS)
+        solved: dict[str, dict[int, float]] = {}
+        for (name, kind, jobs), stated in self.STATED_BILLS.items():
+            terms = frame_charge.frame_terms(zstd_resident.frame_of(name))
+            with self.subTest(input=name, kind=kind, jobs=jobs):
+                if kind == "pass":
+                    self.assertEqual(frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes), stated)
+                else:
+                    solved.setdefault(name, {})[jobs] = frame_charge.solved_unit(stated, jobs, terms.unit_decode)
+        for name, by_jobs in solved.items():
+            with self.subTest(input=name):
+                spacing = frame_charge.frame_terms(zstd_resident.frame_of(name)).spacing
+                self.assertIsNone(frame_charge.unit_problem(by_jobs, spacing, zstd_resident.codec_of(name)))
+                self.assertEqual(set(by_jobs.values()), {spacing})
+
+    def test_a_long_count_the_allowance_lowers_is_refused(self):
+        # `--jobs 4` over the `long` trial file resolved three readers: the
+        # CLI's line names the stated count beside three readers' bill, and
+        # the leader says it ran three (`runs/p18.7.4-probe/trial-long.txt`).
+        # A `--jobs 3` lowered to two reads the same way, and either half
+        # refuses it.
+        spec = runspec.RunSpec(
+            "pgdt", zstd_resident.LONG_INPUT, f"{shapes.ZRSS_LONG}3", zstd_resident.REGIME, "long, 3j"
+        )
+        terms = frame_charge.frame_terms("zstd-long")
+        two = frame_charge.frame_block_charge(terms.spacing, terms.unit_decode, 2)
+        lowered = {"cli_resolved_jobs": "3", "cli_resolved_budget": str(two), "checked_blocks": "1"}
+        problems = zstd_resident.cell_problems([spec], {spec: lowered})
+        self.assertTrue(any("`control_zst_long`'s block path" in p for p in problems), problems)
+        problems = zstd_resident.cell_problems(
+            [spec],
+            {spec: {**lowered, "arranged_jobs": "2", "arranged_asked": "3"}},
+        )
+        self.assertTrue(any("the pool it was billed went unheld" in p for p in problems), problems)
+        # Its own bill at three passes.
+        good = {**lowered, "cli_resolved_budget": str(self.STATED_BILLS[("control_zst_long", "block", 3)])}
+        self.assertEqual(zstd_resident.cell_problems([spec], {spec: good}), [])
+
+    def test_a_drifted_decode_term_solves_to_different_units(self):
+        terms = frame_charge.frame_terms("zstd")
+        unit = terms.spacing + 3 * frame_charge.ZSTD_BLOCK_SIZE_MAX
+        bills = {j: frame_charge.frame_block_charge(unit, terms.unit_decode, j) for j in (1, 4, 24)}
+        right = {j: frame_charge.solved_unit(b, j, terms.unit_decode) for j, b in bills.items()}
+        self.assertEqual(set(right.values()), {unit})
+        self.assertIsNone(frame_charge.unit_problem(right, terms.spacing, "zstd"))
+        for drift in (1, 64 << 10, -(1 << 20)):
+            with self.subTest(drift=drift):
+                wrong = {j: frame_charge.solved_unit(b, j, terms.unit_decode + drift) for j, b in bills.items()}
+                self.assertIn("not the library's", frame_charge.unit_problem(wrong, terms.spacing, "zstd"))
+        # A unit short of the spacing, or far past it, is no checkpoint's.
+        for off in (terms.spacing - 1, terms.spacing + frame_charge.UNIT_PAST_SPACING["zstd"] + 1):
+            with self.subTest(unit=off):
+                self.assertIn("outside", frame_charge.unit_problem({1: float(off)}, terms.spacing, "zstd"))
+
+    # -- the refusals -------------------------------------------------------------
+
+    def _good(self) -> dict[runspec.RunSpec, dict[str, str]]:
+        return {spec: dict(stand_ins.zstd_resident(spec, b"\0" * 8).reported) for spec in zstd_resident.zstd_rss_specs()}
+
+    def test_the_stand_ins_reports_pass_every_check(self):
+        specs = zstd_resident.zstd_rss_specs()
+        self.assertEqual(zstd_resident.cell_problems(specs, self._good()), [])
+
+    def test_each_fault_a_run_can_report_refuses_its_leg(self):
+        specs = zstd_resident.zstd_rss_specs()
+        first = next(s for s in specs if s.command == shapes.ZRSS_PASS)
+        block = next(s for s in specs if s.command.startswith(shapes.ZRSS_BLOCK))
+        for spec, change, words in (
+            (first, {"resolved_jobs": "2"}, "resolved 2 worker(s)"),
+            (first, {"resolved_budget": "1"}, "the mirror is not the library's charge"),
+            (first, {"first_pass_workers": None}, "opened no serial first pass"),
+            (block, {"cli_resolved_jobs": "3"}, "resolved 3 reader(s)"),
+            (block, {"first_pass_workers": "1"}, "opened a first pass"),
+            (block, {"checked_blocks": None}, "checked no block"),
+            (block, {"arranged_jobs": "2", "arranged_asked": "1"}, "the pool it was billed went unheld"),
+            (block, {"cli_resolved_budget": None}, "stated no budget"),
+            (block, {"cli_resolved_budget": "1"}, "not the library's"),
+        ):
+            with self.subTest(spec=spec.label, change=change):
+                reported = self._good()
+                for key, value in change.items():
+                    if value is None:
+                        reported[spec].pop(key, None)
+                    else:
+                        reported[spec][key] = value
+                problems = zstd_resident.cell_problems(specs, reported)
+                self.assertTrue(any(words in p for p in problems), problems)
+
+    def test_a_bill_names_the_pool_its_unit_solves_to(self):
+        for spec, report in self._good().items():
+            with self.subTest(spec=spec.label):
+                billed, pool = zstd_resident.leg_bill(spec, report)
+                if spec.command == shapes.ZRSS_PASS:
+                    self.assertEqual(pool, 0)
+                    self.assertEqual(billed, int(report["resolved_budget"]))
+                else:
+                    spacing = frame_charge.frame_terms(zstd_resident.frame_of(spec.input)).spacing
+                    self.assertEqual(billed, int(report["cli_resolved_budget"]))
+                    self.assertEqual(pool, memory_model.pool_bytes(spacing, zstd_resident.jobs_of(spec)))
+
+    # -- the CLI's line ------------------------------------------------------------
+
+    def test_a_strict_parse_states_its_arrangement_on_the_clis_line(self):
+        log = (
+            "2026-12-10T21:00:00Z  INFO resolved the arrangement jobs=4 (stated) "
+            "memory_bytes=221785060 (stated: --memory allows 4697620480 resident byte(s)) "
+            "statistics_bytes=1\n"
+            "2026-12-10T21:00:00Z  INFO check of blocks no strict parse checked started blocks=1\n"
+        )
+        self.assertEqual(
+            parsing.parse_cli_resolution(log),
+            {"cli_resolved_jobs": "4", "cli_resolved_budget": "221785060"},
+        )
+        self.assertEqual(parsing.parse_resolution(log), {})
+        self.assertEqual(parsing.parse_cli_resolution("real 0m1.000s\n"), {})
+
+    def test_the_line_it_reads_still_carries_that_pair_in_that_order(self):
+        src = (config.REPO / "crates/pgdt/src/parallel.rs").read_text()
+        event = src[: src.index('"resolved the arrangement"')]
+        event = event[event.rindex("tracing::info!(") :]
+        self.assertLess(event.index("%jobs"), event.index("%memory_bytes"))
+
+
+if __name__ == "__main__":
+    unittest.main()

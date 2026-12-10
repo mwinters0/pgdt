@@ -280,6 +280,53 @@ for _name, _codec in FRAME_INPUTS:
         nominal_bytes={"zstd": 1024, "lz4": 1536}[_codec] * config.MIB,
     )
 
+#: How many whole units of a `long` frame `zstd-resident`'s `long` input holds
+#: at least: its widest cell's readers and `POOL_DEPTH` − 1, so every unit
+#: the pool is billed is held (spec, "What a resident reading must show"),
+#: which `zstd_resident.long_units_problem` asserts of the generated file.
+ZSTD_LONG_UNITS = 6
+
+#: A `long` frame's units, `pgdt_zstd_seek::WINDOWS_A_UNIT` of its 128 MiB
+#: windows, in MiB: what `control_long`'s length is counted in.
+ZSTD_LONG_UNIT_MIB = 12 * 128
+
+#: `zstd-resident`'s `long` plaintext: `control`'s rows at `ZSTD_LONG_UNITS`
+#: units and a sixth of one past them, so a generator a little short of its
+#: length still holds every whole unit. **Not scaled**: its length is the
+#: unit count the figure's widest cell needs, whatever the register's size,
+#: and its nominal that length, which a dry run's count reads.
+ZSTD_LONG_MIB = ZSTD_LONG_UNITS * ZSTD_LONG_UNIT_MIB + ZSTD_LONG_UNIT_MIB // 6
+
+INPUTS["control_long"] = InputSpec(
+    "control_long",
+    "generate_perf_data.py",
+    ("--seed", "42", "--size-mb", str(ZSTD_LONG_MIB)),
+    scales=False,
+    nominal_bytes=ZSTD_LONG_MIB * config.MIB,
+)
+
+#: `zstd-resident`'s other frames (`generate_frame_input.py`): `control_long`
+#: as the one frame `pg_dump --compress=zstd:long` writes, its 128 MiB window
+#: giving 1.5 GiB units, and `control` as the `lz4` CLI's default frame, 4 MiB
+#: independent blocks, where a decode's doubling buffers are past a peak's
+#: resolution. Nominals a little over what each packs to: level 3 a third of
+#: the text, as `control_zst`'s, and 4 MiB blocks a half.
+RESIDENT_FRAME_INPUTS: tuple[tuple[str, str, str], ...] = (
+    ("control_zst_long", "zstd-long", "control_long"),
+    ("control_lz4_cli", "lz4-cli", "control"),
+)
+
+for _name, _codec, _source in RESIDENT_FRAME_INPUTS:
+    INPUTS[_name] = InputSpec(
+        _name,
+        "generate_frame_input.py",
+        ("--from-dump", "@SOURCE@", "--codec", _codec),
+        scales=False,
+        suffix={"zstd-long": ".zst", "lz4-cli": ".lz4"}[_codec],
+        derives_from=_source,
+        nominal_bytes={"zstd-long": 3584, "lz4-cli": 1536}[_codec] * config.MIB,
+    )
+
 #: `gzip-resident`'s limit leg: `control`'s rows repeated in runs and deflated
 #: into one member as `control_gz` is (`generate_repeated_rows.py`), so it
 #: packs past the speculation limit's ratio and every chunk's plaintext reaches
