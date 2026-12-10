@@ -61,11 +61,12 @@ filter = 'binary_id(pgdt-query::pruning) & test(=every_fixture_prunes_to_the_row
 threads-required = 12
 success-output = "immediate"
 
-# The pooled tests that can end the suite, each summing near or past the
-# suite's floor in a whole check's thread-seconds, start first, the largest
-# sum highest: nextest starts tests in its order and waits at the first that
-# does not fit, so ranking a test the suite outlasts idles the threads it
-# waits for (D293).
+# The tests that can end the suite start first: the pooled ones summing near
+# or past the suite's floor in a whole check's thread-seconds, the largest sum
+# highest, and the longest one-thread ones between the two leading pools and
+# the next, into the threads those pools leave. nextest starts tests in its
+# order and waits at the first that does not fit, so ranking a test the suite
+# outlasts idles the threads it waits for (D293).
 [[profile.default.overrides]]
 filter = 'binary_id(pgdt-query::pruning) & test(=every_fixture_prunes_to_the_rows_it_returns_unpruned)'
 priority = 100
@@ -73,6 +74,22 @@ priority = 100
 [[profile.default.overrides]]
 filter = 'binary_id(datafusion-pgdump::statistics) & test(=an_estimate_is_never_below_what_the_scan_emits)'
 priority = 90
+
+[[profile.default.overrides]]
+filter = 'binary_id(datafusion-pgdump::provider) & test(=every_fixture_table_reads_as_the_library_reads_it)'
+priority = 89
+
+[[profile.default.overrides]]
+filter = 'binary_id(datafusion-pgdump) & test(=filter::dynamic::tests::a_translated_dynamic_filter_keeps_every_row_datafusion_keeps)'
+priority = 88
+
+[[profile.default.overrides]]
+filter = 'binary_id(pgdt-xz-seek::sweep) & test(=the_differential_sweep_agrees_with_xz_over_the_whole_corpus)'
+priority = 87
+
+[[profile.default.overrides]]
+filter = 'binary_id(pgdt-query::membership) & test(=a_membership_answers_as_the_disjunction_of_equalities_it_replaces)'
+priority = 86
 
 [[profile.default.overrides]]
 filter = 'binary_id(datafusion-pgdump::statistics) & test(=statistics_never_change_an_answer)'

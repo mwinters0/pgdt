@@ -79,11 +79,11 @@ the two agree, which no user's `pg_dump` runs with; holding the refusal alone, t
 
 ### D293 An every-fixture test runs its fixtures on a pool inside the one test, its width declared to nextest
 A test tallying over the corpus runs its fixtures on `per_fixture`'s pool, on the `threads-required`
-`.config/nextest.toml` declares for it, or refuses to run; one drawing at random seeds each fixture by its path. Those
-that can end the suite start first, by `priority`; one the suite outlasts takes one thread. Why: one test holds every
-fixture's tally, and is as long as its longest thread; the width, stated where nextest reserves it, counts the pool's
-threads. Rejected: a test a fixture (nothing holds the tallies); a thread a major (its sum the test's length); widening
-a test the suite outlasts, or ranking every pool (nextest's queue waits at a wide one); a width from the machine
-(nextest tells none); one width every pool (tests differ; the widest's extra threads idle behind the next); a fallback
-off nextest (undeclared tests pass); a major's seed carried over (draws hang on order). Reopens: nextest telling a test
-its threads. Code: `per_fixture`, `declared_width`. Evidence: `pool.rs`'s tests; a check's `junit.xml`.
+`.config/nextest.toml` declares for it, or refuses to run; one drawing at random seeds each fixture by its path. A test
+that can end the suite starts first, by `priority`, a one-thread one beside the leading pools; a pool the suite outlasts
+takes one thread. Why: one test holds every fixture's tally, as long as its longest thread; the width, stated where
+nextest reserves it, counts its threads. Rejected: a test a fixture (nothing holds the tallies); a thread a major (its
+sum the test's length); widening a test the suite outlasts, or ranking every pool (nextest's queue waits at a wide one);
+a width from the machine (nextest tells none); one width every pool (a wider one's threads idle); a fallback off nextest
+(undeclared tests pass); a major's seed carried over (draws hang on order). Reopens: nextest telling a test its threads.
+Code: `per_fixture`, `declared_width`. Evidence: `pool.rs`'s tests; a check's `junit.xml`.
