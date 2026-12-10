@@ -230,7 +230,8 @@ class ZstdResident(unittest.TestCase):
             "pub const LEGACY_BLOCK: u32 = 8 << 20;",
             "pub(crate) const LEGACY_BOUND: u32 = LEGACY_BLOCK + LEGACY_BLOCK / 255 + 16;",
             "pub const WINDOW_SIZE: usize = 64 * 1024;",
-            "u64::from(self.stored_max()) + 4 + u64::from(self.block_max) + WINDOW_SIZE as u64",
+            "self.stored_max() as usize + 4\n",
+            "self.gathered_max() as u64 + u64::from(self.block_max) + WINDOW_SIZE as u64",
             "LEGACY_BOUND as u64 + 4 + LEGACY_BLOCK as u64 + WINDOW_SIZE as u64;",
         ):
             self.assertIn(line, lz4_seek)

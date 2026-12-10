@@ -790,12 +790,6 @@ than reading as a phase nobody has sliced.
   is misread, refused, or read where that major refuses it. **(b) owned by
   P46**. Detail: `crates/pgdt-query/src/options.rs`.
 
-- **KD225** — an lz4 decode's gathered block and decoded plaintext grow by
-  doubling and are kept, so their capacity reaches up to twice the lengths
-  `Descriptor::decoder_bytes`, D285's charge, counts. **(b) owned by
-  P18**, 18.9 reserving each to the length the charge counts.
-  Detail: `crates/pgdt-lz4-seek/src/frame.rs`.
-
 - **KD226** — `pgdt_zstd_seek::decoder_bytes` counts three windows, where a
   pass resumed inside a frame holds four until the frame ends. **(b) owned by
   P18**, 18.7.7's `zstd-resident` reading a resumed pass against its charge.

@@ -85,9 +85,11 @@ pub(crate) struct Engine {
     plaintext: u64,
     state: State,
     /// The bytes of a piece gathered across calls; taken from the input, so
-    /// counted in `offset`.
+    /// counted in `offset`. Inside a frame, its capacity is its descriptor's
+    /// [`Descriptor::gathered_max`].
     gathered: Vec<u8>,
-    /// A block's plaintext, `decoded[handed..]` not yet handed out.
+    /// A block's plaintext, `decoded[handed..]` not yet handed out. Inside a
+    /// frame, its capacity is its descriptor's `block_max`.
     decoded: Vec<u8>,
     handed: usize,
     /// The frame's last plaintext, up to 64 KiB, where its blocks are linked.
@@ -115,6 +117,7 @@ impl Engine {
         let mut engine =
             Engine::new(offset, plaintext, State::Frame { frame, piece: Piece::Header });
         engine.history.extend_from_slice(window);
+        engine.fit(&descriptor);
         engine
     }
 
@@ -129,6 +132,15 @@ impl Engine {
             history: Vec::with_capacity(WINDOW_SIZE),
             crc: Crc::new(),
         }
+    }
+
+    /// Size the gathered piece and the plaintext to the two terms
+    /// `descriptor`'s [`Descriptor::decoder_bytes`] counts for them, where a
+    /// frame begins, so neither grows inside it: grown by its writes, either
+    /// would reach twice its term. Both are empty here.
+    fn fit(&mut self, descriptor: &Descriptor) {
+        fit(&mut self.gathered, descriptor.gathered_max());
+        fit(&mut self.decoded, descriptor.block_max as usize);
     }
 
     /// The compressed offset of the next byte the decode takes.
@@ -276,7 +288,9 @@ impl Engine {
             }
         };
         self.gathered.clear();
+        self.decoded.clear();
         self.history.clear();
+        self.fit(&descriptor);
         let content = descriptor.content_checksum.then(|| XxHash32::with_seed(0));
         let frame = Frame { descriptor, plaintext: self.plaintext, content };
         self.state = State::Frame { frame, piece: Piece::Header };
@@ -448,6 +462,15 @@ impl Engine {
         }
         self.state = State::Between { since: self.offset };
         Ok(stepped)
+    }
+}
+
+/// Give `buffer`, empty, a capacity of `len`, reallocating only where it
+/// has another.
+fn fit(buffer: &mut Vec<u8>, len: usize) {
+    debug_assert!(buffer.is_empty());
+    if buffer.capacity() != len {
+        *buffer = Vec::with_capacity(len);
     }
 }
 

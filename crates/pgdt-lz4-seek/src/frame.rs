@@ -196,19 +196,18 @@ impl Descriptor {
         if self.legacy { LEGACY_BOUND } else { self.block_max }
     }
 
+    /// The most a decode gathers of one piece of this frame: its longest
+    /// stored block and a checksum after it.
+    pub(crate) fn gathered_max(&self) -> usize {
+        self.stored_max() as usize + 4
+    }
+
     /// What one decode holds while it reads a frame of this descriptor: a
     /// block's stored bytes gathered across calls, its plaintext awaiting
-    /// room, and the window.
-    ///
-    /// Deficiency register: `deficiency: KD225` — the sum is of lengths, and
-    /// the two buffers grow: the gathered block by `extend_from_slice` a call's
-    /// piece at a time, the plaintext by `resize` to each block's room, both
-    /// kept for the decode's life, so either's capacity reaches up to twice
-    /// its term (a checksummed 4 MiB block gathered in 64 KiB pieces holds
-    /// 8 MiB). **(b) owned by P18**, 18.9 reserving each to the length this
-    /// sum counts.
+    /// room, and the window. Each buffer is reserved to its term at the
+    /// frame's header and never grows inside the frame.
     pub fn decoder_bytes(&self) -> u64 {
-        u64::from(self.stored_max()) + 4 + u64::from(self.block_max) + WINDOW_SIZE as u64
+        self.gathered_max() as u64 + u64::from(self.block_max) + WINDOW_SIZE as u64
     }
 }
 
