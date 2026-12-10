@@ -1308,6 +1308,34 @@ FIGURES: list[declaration.Figure] = [
         warm_inputs=(inputs.INSERT_RUN_INPUTS[1],),
         memory=shapes.PARALLEL_MEMORY,
     ),
+    # A zstd or lz4 first pass decoding on its reader's own thread
+    # (`docs/design/decisions.md`, "D295"), at four devices.
+    # `depends` is `gzip-first-pass`'s read path with zstd's and lz4's in
+    # gzip's place.
+    declaration.Figure(
+        id="first-pass-thread",
+        stand_in=stand_ins.first_pass_thread,
+        section="Which thread a zstd or lz4 first pass decodes on",
+        stage="warm-parallel+cold-nvme-parallel+cold-parallel+cold-hdd-parallel",
+        depends=declaration._declare(
+            *declaration.SCAN,
+            *declaration.MAP,
+            *declaration.READ,
+            *FIRST_PASS_SHELL,
+            *FRAME_READ,
+            *declaration.CACHE,
+            *declaration.QUERY_CLI,
+            *declaration.INTERIOR,
+            "scripts/generate_frame_input.py",
+            *declaration.GEN_PERF,
+        ),
+        warm_inputs=("control", *(name for name, _ in inputs.FRAME_INPUTS)),
+        # The SATA SSD's cold legs read the input cache in place.
+        cold_inputs=tuple(name for name, _ in inputs.FRAME_INPUTS),
+        nvme_inputs=tuple(name for name, _ in inputs.FRAME_INPUTS),
+        hdd_inputs=tuple(name for name, _ in inputs.FRAME_INPUTS),
+        memory=shapes.GZPASS_MEMORY,
+    ),
 ]
 
 FIGURES_BY_ID = {f.id: f for f in FIGURES}
@@ -1335,38 +1363,7 @@ FIGURES_BY_ID = {f.id: f for f in FIGURES}
 #: two ways over byte-identical rows — `projection-widths` makes the same
 #: isolation a subtraction between two adjacent rows of one table over one
 #: file.
-UNTAKEN: list[declaration.Figure] = [
-    # Which thread a zstd or lz4 first pass decodes on, the shipped build's
-    # reader's against `first-pass-lead`'s thread ahead, at four devices.
-    # `depends` is `gzip-first-pass`'s read path with zstd's and lz4's in
-    # gzip's place, plus the leg's feature, declared in both manifests.
-    declaration.Figure(
-        id="first-pass-thread",
-        stand_in=stand_ins.first_pass_thread,
-        section="Which thread a zstd or lz4 first pass decodes on",
-        stage="warm-parallel+cold-nvme-parallel+cold-parallel+cold-hdd-parallel",
-        depends=declaration._declare(
-            *declaration.SCAN,
-            *declaration.MAP,
-            *declaration.READ,
-            *FIRST_PASS_SHELL,
-            *FRAME_READ,
-            *declaration.CACHE,
-            *declaration.QUERY_CLI,
-            *declaration.INTERIOR,
-            "scripts/generate_frame_input.py",
-            *declaration.GEN_PERF,
-            "crates/pgdt/Cargo.toml",
-            "crates/pgdt-io/Cargo.toml",
-        ),
-        warm_inputs=("control", *(name for name, _ in inputs.FRAME_INPUTS)),
-        # The SATA SSD's cold legs read the input cache in place.
-        cold_inputs=tuple(name for name, _ in inputs.FRAME_INPUTS),
-        nvme_inputs=tuple(name for name, _ in inputs.FRAME_INPUTS),
-        hdd_inputs=tuple(name for name, _ in inputs.FRAME_INPUTS),
-        memory=shapes.GZPASS_MEMORY,
-    ),
-]
+UNTAKEN: list[declaration.Figure] = []
 
 #: A figure that no sweep produces, because it is computed *across* two of
 #: them. It still gets a section, a marker and both declared edges — it is one

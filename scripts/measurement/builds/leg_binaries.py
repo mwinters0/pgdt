@@ -355,67 +355,6 @@ def ensure_chunk_binary(cfg: Config, leg: str, log: Callable[[str], None]) -> Pa
     log(f"  {out.name}: {chunk >> 20} MiB chunks, {allocator}, {profile}")
     return out
 
-#: The `first-pass-thread` figure's leg: `pgdt`'s feature whose zstd and lz4
-#: first passes decode ahead of their reader on a thread of their own, against
-#: the shipped build decoding on the reader's thread inside its read
-#: (`docs/design/decisions.md`, "D280"); and the binary a `RunSpec` names it by.
-LEAD_LEG = "first-pass-lead"
-
-LEAD_BINARY = f"lead:{LEAD_LEG}"
-
-#: What `pgdt --version` appends on that leg (`crates/pgdt/src/version.rs`,
-#: `LEAD_MARKER`), and nothing on every other build.
-LEAD_RE = re.compile(r"\(first pass: lead\)")
-
-
-def binary_leads(binary: Path) -> bool:
-    """Whether a built `pgdt`'s zstd and lz4 first passes lead their reader,
-    read out of the binary for `binary_chunk`'s reason."""
-    return LEAD_RE.search(host.run([str(binary), "--version"], capture=True)) is not None
-
-_LEAD_BUILT: set[str] = set()
-
-_LEAD_ANNOUNCED: set[str] = set()
-
-
-def ensure_lead_binary(cfg: Config, leg: str, log: Callable[[str], None]) -> Path:
-    """`first-pass-thread`'s leg, built and then interrogated:
-    `ensure_chunk_binary`'s details, with the lead in the chunk's place —
-    **the default features plus the leg's**, **its own target dir**,
-    **`--version` read back**, naming the lead, the shipped allocator and
-    `release`, or the leg is refused, and **once per process**. Its layout
-    differs from the shipped build's as the chunk leg's does, which the
-    figure's one-worker rows read beside the lead's unspent charge
-    (`first_pass_thread`)."""
-    if leg != LEAD_LEG:
-        raise ValueError(f"unknown lead leg {leg!r}")
-    out = cfg.out_dir / f"pgdt-{leg}"
-    if leg in _LEAD_BUILT:
-        return out
-    target = image.image_target_dir(cfg, leg)
-    if cfg.dry_run:
-        if leg not in _LEAD_ANNOUNCED:
-            _LEAD_ANNOUNCED.add(leg)
-            log(f"  [dry-run] would build the {leg} leg into {target}")
-        return out
-    log(f"  building the {leg} leg into {target}")
-    cfg.out_dir.mkdir(parents=True, exist_ok=True)
-    built = image.build_in_image(cfg, release.Build(features=(leg,)), target_dir=target)
-    shutil.copyfile(built, out)
-    out.chmod(0o755)
-    _LEAD_BUILT.add(leg)
-    leads, allocator, profile = binary_leads(out), binary_allocator(out), binary_profile(out)
-    if (leads, allocator, profile) != (True, ALLOCATOR_LEGS[0], "release"):
-        out.unlink()
-        _LEAD_BUILT.discard(leg)
-        raise RuntimeError(
-            f"the {leg} leg reports {'a' if leads else 'no'} lead, allocator `{allocator}` and "
-            f"profile `{profile}`: a leg is the shipped build but for the lead, or timing it "
-            "publishes a comparison of something else"
-        )
-    log(f"  {out.name}: first pass leads, {allocator}, {profile}")
-    return out
-
 #: Whether the instrument build has already been made by this process, for
 #: `_ALLOC_BUILT`'s reason: a binary left in `runs/` by an earlier session was
 #: built from whatever the source said then, and reading it beside this

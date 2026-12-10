@@ -370,8 +370,6 @@ class Session:
             return leg_binaries.ensure_profile_binary(self.cfg, which.removeprefix("profile:"), self.log)
         if which.startswith("chunk:"):
             return leg_binaries.ensure_chunk_binary(self.cfg, which.removeprefix("chunk:"), self.log)
-        if which.startswith("lead:"):
-            return leg_binaries.ensure_lead_binary(self.cfg, which.removeprefix("lead:"), self.log)
         if which == "introspect":
             return leg_binaries.ensure_instrument_binary(self.cfg, self.log)
         raise ValueError(f"unknown binary {which!r}")

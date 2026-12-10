@@ -215,7 +215,7 @@ GZPASS_FAMILY = "parse-gzpass-jobs-"
 #: lz4 frame, its first pass, at a count its own axis carries
 #: (`FIRST_PASS_JOBS`) under `GZPASS_BUDGET`. Exempted from `SWEEP_JOBS` by its
 #: own prefix, as `GZPASS_FAMILY` is.
-FIRST_PASS_FAMILY = "parse-lead-jobs-"
+FIRST_PASS_FAMILY = "parse-frame-jobs-"
 
 #: The `gzip-resident` figure's command family: `pgdt parse` of a gzip file
 #: under the peak-resident wrapper, at a count its own axis carries
@@ -366,12 +366,11 @@ GZPASS_PHYSICAL = 12
 #: process runs no more threads than there are CPUs.
 GZPASS_JOBS: tuple[int, ...] = (1, 4, GZPASS_PHYSICAL, GZPASS_LOGICAL - 1, GZPASS_LOGICAL)
 
-#: The `--jobs` `first-pass-thread` is taken at: one, the control, where
-#: neither build's pass leads; two, the lead's own default, a frame's pass
-#: recommending one worker on the shipped build and two on the lead's; and
-#: the optimization baseline (`roadmap.md`, "Four workers is the optimization
-#: baseline; twenty-four is the guard"), a zstd or lz4 pass running no more
-#: than one task ahead past two, so four re-carves memory alone.
+#: The `--jobs` `first-pass-thread` is taken at: one, a frame's pass's own
+#: default; two; and the optimization baseline (`roadmap.md`, "Four workers
+#: is the optimization baseline; twenty-four is the guard"). A zstd or lz4
+#: pass runs no task ahead of its frontier (`docs/design/decisions.md`,
+#: "D295"), so past one a count re-carves memory alone.
 FIRST_PASS_JOBS: tuple[int, ...] = (1, 2, 4)
 
 #: The read-buffer budget every leg of `gzip-first-pass` and of
@@ -1642,7 +1641,7 @@ def _script(command: str) -> str:
         )
     if command.startswith(FIRST_PASS_FAMILY):
         # A zstd or lz4 first pass at a count `first-pass-thread` carries,
-        # `GZPASS_FAMILY`'s shape, its budget affording the lead's unit.
+        # `GZPASS_FAMILY`'s shape and budget.
         jobs = command.removeprefix(FIRST_PASS_FAMILY)
         if not jobs.isdigit() or int(jobs) not in FIRST_PASS_JOBS:
             raise ValueError(f"{command!r} names a job count the figure does not carry")

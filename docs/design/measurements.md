@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 39 figures below come from that sitting.** The other 16 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 40 figures below come from that sitting.** The other 17 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `first-pass-thread` (`448015db`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -5005,6 +5005,139 @@ takes (D118), which covers this member whole (a profile of its serial pass,
 
 **No figure reads a fetched first pass**: its time, its resident, and what its
 download adds to a task's charge are unmeasured.
+
+## Which thread a zstd or lz4 first pass decodes on
+
+<!-- figure: first-pass-thread — taken at `448015db` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure first-pass-thread` -->
+
+| File, device | the reader's thread, `1` | a thread ahead, `1` | the reader's thread, `2` | a thread ahead, `2` | the reader's thread, `4` | a thread ahead, `4` |
+|---|---|---|---|---|---|---|
+| zstd, tmpfs | **8.52 s** (8.28–8.66) · ~378 MB/s · 19.3 MiB | **8.46 s** (8.41–8.79) · ~381 MB/s · 24.0 MiB | **8.56 s** (8.21–8.63) · ~376 MB/s · 38.6 MiB | **8.44 s** (8.22–8.62) · ~382 MB/s · 48.0 MiB | **8.53 s** (8.28–8.66) · ~378 MB/s · 77.3 MiB | **8.47 s** (8.28–8.87) · ~380 MB/s · 96.0 MiB |
+| zstd, the NVMe | **8.47 s** (8.33–8.84) · ~380 MB/s · 19.3 MiB | **8.73 s** (8.48–8.99) · ~369 MB/s · 24.0 MiB | **8.66 s** (8.62–8.80) · ~372 MB/s · 38.6 MiB | **8.74 s** (8.57–9.72) · ~369 MB/s · 48.0 MiB | **8.56 s** (8.41–8.99) · ~376 MB/s · 77.3 MiB | **8.73 s** (8.48–9.65) · ~369 MB/s · 96.0 MiB |
+| zstd, the SATA SSD | **8.72 s** (8.62–9.41) · ~369 MB/s · 19.3 MiB | **8.72 s** (8.56–9.15) · ~369 MB/s · 24.0 MiB | **8.75 s** (8.50–9.12) · ~368 MB/s · 38.6 MiB | **8.83 s** (8.47–8.97) · ~365 MB/s · 48.0 MiB | **8.67 s** (8.37–8.87) · ~371 MB/s · 77.3 MiB | **8.87 s** (8.48–9.05) · ~363 MB/s · 96.0 MiB |
+| zstd, the HDD | **8.70 s** (8.48–8.75) · ~370 MB/s · 19.3 MiB | **8.69 s** (8.51–8.99) · ~371 MB/s · 24.0 MiB | **8.58 s** (8.47–8.88) · ~375 MB/s · 38.6 MiB | **8.92 s** (8.59–9.04) · ~361 MB/s · 48.0 MiB | **8.76 s** (8.51–8.84) · ~368 MB/s · 77.3 MiB | **8.79 s** (8.54–9.05) · ~366 MB/s · 96.0 MiB |
+| lz4, tmpfs | **1.815 s** (1.785–1.824) · ~1775 MB/s · 34.5 MiB | **1.802 s** (1.782–1.813) · ~1788 MB/s · 34.5 MiB | **1.818 s** (1.805–1.837) · ~1772 MB/s · 69.0 MiB | **1.772 s** (1.703–1.794) · ~1818 MB/s · 69.0 MiB | **1.816 s** (1.757–1.826) · ~1774 MB/s · 138.0 MiB | **1.763 s** (1.758–1.775) · ~1827 MB/s · 138.0 MiB |
+| lz4, the NVMe | **1.878 s** (1.829–1.898) · ~1715 MB/s · 34.5 MiB | **1.864 s** (1.824–1.908) · ~1728 MB/s · 34.5 MiB | **1.880 s** (1.836–1.892) · ~1713 MB/s · 69.0 MiB | **1.896 s** (1.868–1.992) · ~1699 MB/s · 69.0 MiB | **1.884 s** (1.859–1.908) · ~1710 MB/s · 138.0 MiB | **1.897 s** (1.840–2.04) · ~1698 MB/s · 138.0 MiB |
+| lz4, the SATA SSD | **2.57 s** (2.57–2.58) · ~1252 MB/s · 34.5 MiB | **2.57 s** (2.57–2.65) · ~1252 MB/s · 34.5 MiB | **2.57 s** (2.57–2.58) · ~1252 MB/s · 69.0 MiB | **2.58 s** (2.57–2.58) · ~1250 MB/s · 69.0 MiB | **2.58 s** (2.57–2.58) · ~1251 MB/s · 138.0 MiB | **2.58 s** (2.58–2.58) · ~1250 MB/s · 138.0 MiB |
+| lz4, the HDD | **6.17 s** (6.12–6.22) · ~522 MB/s · 34.5 MiB | **6.24 s** (6.09–6.30) · ~516 MB/s · 34.5 MiB | **6.16 s** (6.09–6.24) · ~523 MB/s · 69.0 MiB | **6.13 s** (6.09–6.30) · ~525 MB/s · 69.0 MiB | **6.17 s** (6.08–6.28) · ~522 MB/s · 138.0 MiB | **6.22 s** (6.09–6.23) · ~518 MB/s · 138.0 MiB |
+
+Each entry is wall clock, the rate it implies per byte of `control`'s plaintext, and the budget the run resolved, the lead's build charging each worker a unit at every count, one included, where the shipped build charges a pass. Every leg is `pgdt parse` stating `--jobs` and `--memory 4697620480`, which affords the lead its unit, its first pass, no cache preceding it, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows. The thread-ahead columns are a build of their own, the shipped build but for the lead (`pgdt --version` names it), so its layout differs too; at one worker neither pass leads, the control. The plain `parse` of `control` on tmpfs at one worker, the floor a pass falls toward, read in the same sweep: **0.419 s** (0.412–0.422) · ~7688 MB/s.
+
+- zstd: `control_zst`, 801.1 MiB compressed, 3.83 : 1
+- lz4: `control_lz4`, 1.33 GiB compressed, 2.26 : 1
+
+**Paired by rep.** Every leg runs in each rep, the order reversed in the second half. A cell is a file at a device at a count past one. Each pair says whether the thread ahead beats the reader's thread — faster in at least 6 of 7 pairs, by a median paired difference over 3% of its own median, `gzip-first-pass`'s rule — is beaten, or is level, in how many pairs it was faster, and the median paired difference in seconds and as a share of the faster leg's median, negative where the thread ahead is faster (`lead_outcome`):
+
+| File, device | ahead against reader's, `1` | ahead against reader's, `2` | ahead against reader's, `4` | Outcome, `2` | Outcome, `4` |
+|---|---|---|---|---|---|
+| zstd, tmpfs | level · faster in 3/7 · +0.080 s, +0.9% | level · faster in 5/7 · -0.060 s, -0.7% | level · faster in 4/7 · -0.021 s, -0.2% | **level** | **level** |
+| zstd, the NVMe | level · faster in 1/7 · +0.251 s, +3.0% | level · faster in 2/7 · +0.121 s, +1.4% | level · faster in 1/7 · +0.141 s, +1.6% | **level** | **level** |
+| zstd, the SATA SSD | level · faster in 4/7 · -0.015 s, -0.2% | level · faster in 3/7 · +0.065 s, +0.7% | level · faster in 2/7 · +0.257 s, +3.0% | **level** | **level** |
+| zstd, the HDD | level · faster in 4/7 · -0.040 s, -0.5% | beaten · faster in 1/7 · +0.305 s, +3.6% | level · faster in 2/7 · +0.032 s, +0.4% | **reader** | **level** |
+| lz4, tmpfs | level · faster in 6/7 · -0.014 s, -0.8% | level · faster in 7/7 · -0.045 s, -2.5% | level · faster in 6/7 · -0.052 s, -2.9% | **level** | **level** |
+| lz4, the NVMe | level · faster in 3/7 · +0.010 s, +0.5% | level · faster in 2/7 · +0.016 s, +0.9% | level · faster in 3/7 · +0.009 s, +0.5% | **level** | **level** |
+| lz4, the SATA SSD | level · faster in 5/7 · -0.001 s, -0.0% | level · faster in 2/7 · +0.004 s, +0.2% | level · faster in 0/7 · +0.002 s, +0.1% | **level** | **level** |
+| lz4, the HDD | level · faster in 1/7 · +0.071 s, +1.2% | level · faster in 3/7 · +0.002 s, +0.0% | level · faster in 3/7 · +0.002 s, +0.0% | **level** | **level** |
+
+**The reader's thread stands**: the thread ahead beats it nowhere, so it is removed and is the entry's `Rejected` line.
+
+Per-rep readings (s):
+- plain `parse`, the scan's floor: 0.412, 0.415, 0.422, 0.417, 0.422, 0.419, 0.419
+- zstd, tmpfs, the reader's thread, 1j: 8.47, 8.63, 8.66, 8.64, 8.28, 8.30, 8.52
+- zstd, tmpfs, a thread ahead, 1j: 8.41, 8.71, 8.79, 8.63, 8.46, 8.45, 8.43
+- zstd, tmpfs, the reader's thread, 2j: 8.50, 8.51, 8.60, 8.62, 8.21, 8.56, 8.63
+- zstd, tmpfs, a thread ahead, 2j: 8.44, 8.22, 8.62, 8.31, 8.48, 8.39, 8.60
+- zstd, tmpfs, the reader's thread, 4j: 8.28, 8.56, 8.45, 8.60, 8.53, 8.66, 8.31
+- zstd, tmpfs, a thread ahead, 4j: 8.87, 8.47, 8.66, 8.28, 8.44, 8.64, 8.42
+- zstd, the NVMe, the reader's thread, 1j: 8.47, 8.33, 8.63, 8.84, 8.47, 8.68, 8.41
+- zstd, the NVMe, a thread ahead, 1j: 8.90, 8.62, 8.48, 8.99, 8.73, 8.75, 8.66
+- zstd, the NVMe, the reader's thread, 2j: 8.71, 8.62, 8.66, 8.62, 8.73, 8.63, 8.80
+- zstd, the NVMe, a thread ahead, 2j: 8.87, 9.72, 8.69, 8.74, 8.57, 8.82, 8.74
+- zstd, the NVMe, the reader's thread, 4j: 8.56, 8.99, 8.53, 8.56, 8.64, 8.41, 8.64
+- zstd, the NVMe, a thread ahead, 4j: 8.78, 9.65, 8.48, 8.70, 8.71, 8.96, 8.73
+- zstd, the SATA SSD, the reader's thread, 1j: 8.88, 9.41, 8.72, 8.86, 8.63, 8.62, 8.69
+- zstd, the SATA SSD, a thread ahead, 1j: 8.56, 9.15, 8.72, 8.86, 8.62, 8.82, 8.65
+- zstd, the SATA SSD, the reader's thread, 2j: 8.75, 9.12, 8.50, 8.76, 8.67, 8.56, 8.88
+- zstd, the SATA SSD, a thread ahead, 2j: 8.81, 8.97, 8.85, 8.84, 8.47, 8.83, 8.70
+- zstd, the SATA SSD, the reader's thread, 4j: 8.77, 8.37, 8.70, 8.87, 8.58, 8.61, 8.67
+- zstd, the SATA SSD, a thread ahead, 4j: 9.05, 9.02, 8.69, 9.00, 8.84, 8.87, 8.48
+- zstd, the HDD, the reader's thread, 1j: 8.75, 8.65, 8.61, 8.48, 8.73, 8.74, 8.70
+- zstd, the HDD, a thread ahead, 1j: 8.62, 8.73, 8.54, 8.72, 8.69, 8.51, 8.99
+- zstd, the HDD, the reader's thread, 2j: 8.55, 8.58, 8.61, 8.88, 8.47, 8.47, 8.71
+- zstd, the HDD, a thread ahead, 2j: 9.02, 8.92, 9.04, 8.61, 8.77, 8.59, 9.01
+- zstd, the HDD, the reader's thread, 4j: 8.84, 8.76, 8.51, 8.76, 8.79, 8.65, 8.59
+- zstd, the HDD, a thread ahead, 4j: 8.62, 8.77, 9.05, 8.79, 8.85, 8.82, 8.54
+- lz4, tmpfs, the reader's thread, 1j: 1.807, 1.785, 1.824, 1.815, 1.810, 1.819, 1.821
+- lz4, tmpfs, a thread ahead, 1j: 1.791, 1.803, 1.813, 1.783, 1.802, 1.805, 1.782
+- lz4, tmpfs, the reader's thread, 2j: 1.805, 1.819, 1.837, 1.832, 1.811, 1.818, 1.816
+- lz4, tmpfs, a thread ahead, 2j: 1.794, 1.739, 1.792, 1.740, 1.784, 1.703, 1.772
+- lz4, tmpfs, the reader's thread, 4j: 1.826, 1.757, 1.819, 1.772, 1.816, 1.817, 1.816
+- lz4, tmpfs, a thread ahead, 4j: 1.763, 1.772, 1.760, 1.763, 1.775, 1.758, 1.764
+- lz4, the NVMe, the reader's thread, 1j: 1.889, 1.896, 1.878, 1.898, 1.870, 1.829, 1.852
+- lz4, the NVMe, a thread ahead, 1j: 1.908, 1.851, 1.888, 1.852, 1.884, 1.864, 1.824
+- lz4, the NVMe, the reader's thread, 2j: 1.883, 1.883, 1.892, 1.880, 1.877, 1.878, 1.836
+- lz4, the NVMe, a thread ahead, 2j: 1.871, 1.901, 1.923, 1.896, 1.868, 1.889, 1.992
+- lz4, the NVMe, the reader's thread, 4j: 1.859, 1.908, 1.889, 1.884, 1.874, 1.896, 1.883
+- lz4, the NVMe, a thread ahead, 4j: 1.868, 1.897, 1.936, 1.872, 1.936, 2.04, 1.840
+- lz4, the SATA SSD, the reader's thread, 1j: 2.58, 2.58, 2.57, 2.57, 2.57, 2.57, 2.58
+- lz4, the SATA SSD, a thread ahead, 1j: 2.65, 2.57, 2.57, 2.57, 2.57, 2.57, 2.57
+- lz4, the SATA SSD, the reader's thread, 2j: 2.57, 2.57, 2.57, 2.58, 2.58, 2.57, 2.57
+- lz4, the SATA SSD, a thread ahead, 2j: 2.58, 2.58, 2.57, 2.58, 2.57, 2.58, 2.57
+- lz4, the SATA SSD, the reader's thread, 4j: 2.58, 2.58, 2.58, 2.58, 2.57, 2.57, 2.58
+- lz4, the SATA SSD, a thread ahead, 4j: 2.58, 2.58, 2.58, 2.58, 2.58, 2.58, 2.58
+- lz4, the HDD, the reader's thread, 1j: 6.17, 6.16, 6.16, 6.22, 6.19, 6.12, 6.17
+- lz4, the HDD, a thread ahead, 1j: 6.24, 6.24, 6.30, 6.09, 6.23, 6.29, 6.22
+- lz4, the HDD, the reader's thread, 2j: 6.15, 6.09, 6.24, 6.12, 6.17, 6.16, 6.17
+- lz4, the HDD, a thread ahead, 2j: 6.24, 6.13, 6.30, 6.09, 6.17, 6.13, 6.13
+- lz4, the HDD, the reader's thread, 4j: 6.17, 6.11, 6.13, 6.08, 6.17, 6.22, 6.28
+- lz4, the HDD, a thread ahead, 4j: 6.17, 6.09, 6.22, 6.23, 6.17, 6.22, 6.23
+
+Apparatus over every run in this table: CPU stall ≤0.23%, I/O stall ≤50.54%, machine ≤9% busy, steal ≤0.00%, busiest core ≥3.41 GHz, ≤70°C.
+
+**The reader's thread stands, and the thread ahead is removed**
+([`decisions.md`](decisions.md), "D295"), by the rule fixed before the
+sitting (`docs/design/roadmap-P18-zstd.md`, "Which thread a serial pass
+decodes on"): every control is level, the thread ahead beats the reader's
+thread at none of the sixteen cells, and is beaten at one, zstd off the HDD at
+two workers, in six pairs of seven by 3.6%. **The harness now takes this
+figure on the shipped build alone**, the lead's leg and its rule gone with
+the lead, so a re-take reads each pass on the reader's thread and no
+comparison.
+
+**One control came within the bar of voiding the figure**: zstd off the NVMe
+at one worker, where neither build leads, the shipped build faster in six
+pairs of seven by a median 0.25 s, 2.95% of its own median against the 3%
+that would have made it a `layout` cell. Read the other columns too:
+
+- **lz4 on tmpfs is the one place the thread ahead leans faster**, in seven
+  pairs of seven at two workers and six at four, by 2.5% and 2.9%, under the
+  bar; at one worker, where it does not lead, it is faster in six pairs by
+  0.8%, so part of that lean is the two builds' layout.
+- **The account says why a thread ahead has little to hide.** The floor's
+  plain `parse` of the same plaintext spends 0.08 s of user CPU, the scan's
+  own work, its system time being the plaintext's read, which a frame's
+  decode stands in for; that is all a thread ahead could take off the
+  reader's thread. The rest of each pass is its decode and its read: on the
+  shipped build a zstd leg's, and an lz4 leg's on tmpfs and the NVMe, user
+  and system CPU seconds sum to within 2.6% of its wall clock, and an lz4 leg
+  off the SATA SSD and the HDD waits on the device, its CPU under three
+  quarters and a third of its wall clock, which a thread ahead, reading the
+  same device in the same order, does not shorten. Past one worker the lead's
+  legs spend more CPU than the shipped build's, by 0.15–0.25 s on lz4 and
+  0.14–0.63 s on zstd, as much as the most the lead could save or more
+  (`runs/measure-20261210T054219/raw.json`, each run's `cpu_seconds`, by
+  median).
+- **The budgets differ at every count**, the lead's build charging each
+  worker a unit; nothing here reads them, every leg's allowance affording
+  both.
+- **The apparatus line's I/O stall is the HDD's own reads**: every run past
+  20% is an HDD leg, the lz4 ones reading at the device's rate, their wall
+  clock several times their CPU.
+- **Unattributed: what a zstd pass's CPU is spent on.** It decodes `control`
+  at under 400 MB/s on every device, about a fifth of the lz4 pass's rate on
+  tmpfs;
+  no figure reads libzstd's own decode of this frame, so nothing here
+  divides the pass between the decode and the walk beside it (D286).
 
 ## What a held line holds resident
 

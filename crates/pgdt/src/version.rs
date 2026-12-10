@@ -6,22 +6,20 @@ use crate::{alloc, profile};
 /// this is a release's build ([`RELEASED`]), the allocator's markers
 /// ([`alloc::MARKERS`]), the purge delay mimalloc runs under where it is the
 /// allocator ([`alloc::purge_delay_marker`]), the Cargo profile ([`profile::MARKER`]), a measured
-/// leg's gzip chunk where it is one ([`CHUNK_MARKER`]), a zstd or lz4 first
-/// pass's lead where it is one ([`LEAD_MARKER`]), and the
+/// leg's gzip chunk where it is one ([`CHUNK_MARKER`]), and the
 /// DataFusion release `sql` is, which `sql`'s
 /// help also closes on, `sql` carrying no `--version` of its own. Formatted
 /// once at run time: `DATAFUSION_VERSION` is a path, which `concat!` refuses.
 pub(crate) fn version() -> &'static str {
     static VERSION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         format!(
-            "{}{} {}{} {}{}{} (datafusion: {})",
+            "{}{} {}{} {}{} (datafusion: {})",
             env!("CARGO_PKG_VERSION"),
             if RELEASED { "" } else { " (unreleased)" },
             alloc::MARKERS,
             alloc::purge_delay_marker(),
             profile::MARKER,
             CHUNK_MARKER,
-            LEAD_MARKER,
             datafusion_cli_pgdump::DATAFUSION_VERSION
         )
     });
@@ -35,13 +33,6 @@ pub(crate) fn version() -> &'static str {
 /// (`scripts/measurement/builds/leg_binaries.py`, `binary_chunk`).
 const CHUNK_MARKER: &str =
     if cfg!(feature = "gzip-1mib-chunks") { " (gzip chunk: 1 MiB)" } else { "" };
-
-/// ` (first pass: lead)` on the first-pass figure's leg whose zstd and lz4
-/// first passes decode ahead of their reader on a thread of their own, and
-/// nothing on every other build, read from outside the process as
-/// [`CHUNK_MARKER`] is.
-const LEAD_MARKER: &str =
-    if cfg!(feature = "first-pass-lead") { " (first pass: lead)" } else { "" };
 
 /// The variable the release workflow builds with, naming the version it
 /// releases, so a release says it is one and every other build says it is

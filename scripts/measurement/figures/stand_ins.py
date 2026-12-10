@@ -183,24 +183,15 @@ def gzip_first_pass(spec: RunSpec, digest: bytes) -> StandIn:
 def first_pass_thread(spec: RunSpec, digest: bytes) -> StandIn:
     """A resolution, its budget and a started line: the first-pass table
     refuses a leg whose run resolved another count, a frame's leg that opened
-    no serial first pass, the floor opening one, and a pass leading where
-    only the lead's build past one worker leads, and shows each leg's budget.
-    The budget is nominal, a worker's apiece, the lead's build charging each
-    one more, as it charges a unit beside the pass."""
+    no serial first pass and the floor opening one, and shows each leg's
+    budget, a nominal worker's apiece."""
     if not spec.command.startswith(shapes.FIRST_PASS_FAMILY):
         return NOTHING
     jobs = spec.command.removeprefix(shapes.FIRST_PASS_FAMILY)
-    lead = spec.binary.startswith("lead:")
-    resolved = {"resolved_jobs": jobs, "resolved_budget": str(int(jobs) * ((96 if lead else 64) << 20))}
+    resolved = {"resolved_jobs": jobs, "resolved_budget": str(int(jobs) * (64 << 20))}
     if spec.input == "control":
         return StandIn(resolved)
-    return StandIn(
-        {
-            **resolved,
-            "first_pass_workers": "1",
-            **({"first_pass_leads": "1"} if lead and jobs != "1" else {}),
-        }
-    )
+    return StandIn({**resolved, "first_pass_workers": "1"})
 
 
 def gzip_resident(spec: RunSpec, digest: bytes) -> StandIn:

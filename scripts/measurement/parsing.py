@@ -290,18 +290,11 @@ FIRST_PASS_STARTED_RE = re.compile(r"\bfirst pass started\b([^\n]*)")
 
 FIRST_PASS_WORKERS_RE = re.compile(r"\bworkers=(\d+)\b")
 
-#: What a zstd or lz4 first pass's started line says where its frontier
-#: decodes ahead of its reader on a thread of its own (`first_pass/lead.rs`,
-#: `say_started`).
-FIRST_PASS_LEADS_RE = re.compile(r"\bdecoding ahead of its scan on one thread\b")
-
 
 def parse_first_pass(text: str) -> dict[str, str]:
     """How many workers a gzip first pass inflated on — the frontier and the
     tasks run ahead of it — read off its own started line: `workers=` where it
-    names one, one where it reads serially. **A pass whose frontier leads its
-    reader is one worker too**, its thread no task ahead, and says so
-    besides: `first_pass_leads` is `"1"` there and absent otherwise.
+    names one, one where it reads serially.
 
     `{}` where the run opened no first pass, which is every source but a gzip
     file no complete index covers. **The resolved count is not this number**:
@@ -313,8 +306,7 @@ def parse_first_pass(text: str) -> dict[str, str]:
     if not match:
         return {}
     workers = FIRST_PASS_WORKERS_RE.search(match.group(1))
-    leads = {"first_pass_leads": "1"} if FIRST_PASS_LEADS_RE.search(match.group(1)) else {}
-    return {"first_pass_workers": workers.group(1) if workers else "1", **leads}
+    return {"first_pass_workers": workers.group(1) if workers else "1"}
 
 #: A back-fill's closing lines (`pgdt_mapping`'s `backfill.rs`,
 #: `backfill_statistics`): the blocks a strict parse checked that no strict

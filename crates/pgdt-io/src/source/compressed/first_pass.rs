@@ -64,15 +64,12 @@ use super::{CompressedFileSource, CompressionIndex, DumpFile, short_read};
 mod codec_pass;
 #[cfg(any(feature = "http", test))]
 mod download;
-mod lead;
 mod spill;
 mod windows;
 
 pub(crate) use self::codec_pass::{CodecPass, Lift, Reads, Route, Served, Sizing};
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::download::Download;
-pub(crate) use self::lead::LEADS;
-pub(crate) use self::lead::Lead;
 pub(crate) use self::spill::{Spill, Spilling};
 pub(crate) use self::windows::PassWindows;
 
@@ -129,28 +126,9 @@ pub(crate) struct Shared<P: CodecPass> {
     landed: Arc<Notify>,
     /// The thread a pulled pass's every async read runs on.
     kept: Kept,
-    /// The frontier decoding ahead of the reader, once a read has started it
-    /// ([`Sizing::leads`]).
-    lead: OnceLock<Arc<Lead>>,
     /// Every thread a pulled read's job has run on.
     #[cfg(test)]
     served_on: Mutex<std::collections::HashSet<std::thread::ThreadId>>,
-}
-
-#[cfg(test)]
-impl<P: CodecPass> FirstPass<P> {
-    /// The pass with its frontier leading its reader once a read affords it a
-    /// second worker, whatever the build ([`LEADS`]); before any read.
-    pub(crate) fn leading(mut self) -> FirstPass<P> {
-        let shared = Arc::get_mut(&mut self.shared).expect("no read has shared the pass");
-        shared.sizing.leads = true;
-        self
-    }
-
-    /// The pass's lead, once a read has started it.
-    pub(crate) fn lead(&self) -> Option<Arc<Lead>> {
-        self.shared.lead.get().cloned()
-    }
 }
 
 impl<P: CodecPass> std::ops::Deref for FirstPass<P> {
@@ -221,7 +199,6 @@ impl<P: CodecPass> FirstPass<P> {
             download,
             landed: Arc::new(Notify::new()),
             kept: Kept::new(P::KEPT),
-            lead: OnceLock::new(),
             #[cfg(test)]
             served_on: Mutex::default(),
         };
@@ -232,9 +209,7 @@ impl<P: CodecPass> FirstPass<P> {
     /// file's on the pass's kept thread, a fetched one's stepped between the
     /// runtime and a blocking thread.
     async fn read_up_to(&self, offset: u64, len: usize, strict: bool) -> Result<Bytes> {
-        // A lead's queue outlives the hand-over, and is read on the kept
-        // thread, a read of it waiting for the thread where it must.
-        if let (None, Some(done)) = (self.lead.get(), self.done.get()) {
+        if let Some(done) = self.done.get() {
             return delegated(done, offset, len, strict).await;
         }
         match &self.feed {
@@ -294,7 +269,7 @@ impl<P: CodecPass> Shared<P> {
     /// thread each runs on, and no read finds the frontier gone before the
     /// indexed source is there to answer it.
     fn read_pulled(
-        self: &Arc<Self>,
+        &self,
         file: &Arc<DumpFile>,
         offset: u64,
         len: usize,
@@ -303,9 +278,6 @@ impl<P: CodecPass> Shared<P> {
     ) -> Result<Bytes> {
         if len == 0 {
             return Ok(Bytes::new());
-        }
-        if let Some(answer) = self.lead.get().and_then(|lead| lead.read(offset, len, strict)) {
-            return answer;
         }
         if let Some(done) = self.done.get() {
             return delegated_here(done, offset, len, strict);
@@ -320,71 +292,12 @@ impl<P: CodecPass> Shared<P> {
         }
         let tasks = runtime.map_or(0, |_| self.ahead_tasks());
         self.announce(tasks);
-        let leads = self.leads() && tasks > 0;
-        let given = if leads { 0 } else { tasks };
-        let (out, filled, ended) = self.pull(&mut pass, file, job, out, given, runtime)?;
+        let (out, filled, ended) = self.pull(&mut pass, file, job, out, tasks, runtime)?;
         if ended {
             self.hand_over(&pass)?;
-        } else if let (true, Some(runtime)) = (leads, runtime) {
-            self.lead_from(&pass, file, runtime);
         }
         drop(pass);
         answered(out.expect("a read is answered in a buffer"), filled, len, strict)
-    }
-
-    /// Start the frontier of the locked `pass` decoding ahead of the reader
-    /// on a thread of its own, on `runtime`, where none has started.
-    fn lead_from(
-        self: &Arc<Self>,
-        pass: &P,
-        file: &Arc<DumpFile>,
-        runtime: &tokio::runtime::Handle,
-    ) {
-        if self.lead.get().is_some() {
-            return;
-        }
-        let Extent::Open { at_least: next } = pass.extent() else { return };
-        let chunk = self.hints.lock().unwrap_or_else(|e| e.into_inner()).read_size;
-        let chunk = chunk.unwrap_or(crate::source::SCAN_CHUNK_DEFAULT_SIZE_BYTES);
-        // The thread holds the pass only while it decodes a chunk, so the last
-        // holder's drop stops it.
-        let (weak, file) = (Arc::downgrade(self), Arc::clone(file));
-        let step = move |at, chunk: &mut [u8]| {
-            let shared = weak.upgrade()?;
-            (!shared.cancelled()).then(|| shared.lead_step(&file, at, chunk))
-        };
-        let lead = Lead::start(next, self.sizing.task_bytes, chunk, runtime, step);
-        let _ = self.lead.set(lead);
-    }
-
-    /// One chunk of the lead's: the frontier's decode from `at` into `chunk`,
-    /// under the pass's lock, handing over where it meets the end — how many
-    /// bytes, and whether it did.
-    fn lead_step(&self, file: &DumpFile, at: u64, chunk: &mut [u8]) -> Result<(usize, bool)> {
-        #[cfg(test)]
-        self.served_on
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(std::thread::current().id());
-        let mut pass = self.lock();
-        let route = pass.route(at)?;
-        let (filled, ended) = self.decode_into(&mut pass, file, route, at, chunk)?;
-        if ended {
-            self.hand_over(&pass)?;
-        }
-        Ok((filled, ended))
-    }
-
-    /// Whether the frontier leads its reader ([`Sizing::leads`]): a local
-    /// file's pass alone, a fetched one's frontier stepping between fetches.
-    fn leads(&self) -> bool {
-        self.sizing.leads && matches!(self.feed, Feed::File(_))
-    }
-
-    /// Whether the run reading the pass has been cancelled.
-    fn cancelled(&self) -> bool {
-        let hints = self.hints.lock().unwrap_or_else(|e| e.into_inner());
-        hints.cancel.as_ref().is_some_and(CancellationToken::is_cancelled)
     }
 
     /// `job` over the locked `pass`, its decode pulling its compressed bytes
@@ -419,29 +332,15 @@ impl<P: CodecPass> Shared<P> {
         let Some(route) = job.route(pass)? else {
             return Ok((None, 0, false));
         };
-        let buffer = job.buffer(&mut out);
-        let (filled, ended) = self.decode_into(pass, file, route, job.offset(), buffer)?;
-        #[cfg(feature = "introspect")]
-        heard_filled(&mut out, filled);
-        Ok((out, filled, ended))
-    }
-
-    /// The decode `route` names of the locked `pass`, from `offset` into
-    /// `buffer`, pulling its compressed bytes from `file`: how many bytes it
-    /// filled, and whether the frontier met the file's end.
-    fn decode_into(
-        &self,
-        pass: &mut P,
-        file: &DumpFile,
-        route: Route,
-        offset: u64,
-        buffer: &mut [u8],
-    ) -> Result<(usize, bool)> {
         let mut filled = 0usize;
         loop {
-            match pass.serve(route, offset, buffer, &mut filled, self.stored_size)? {
-                Served::Full => return Ok((filled, false)),
-                Served::Ended => return Ok((filled, matches!(route, Route::Frontier))),
+            let buffer = job.buffer(&mut out);
+            let served = pass.serve(route, job.offset(), buffer, &mut filled, self.stored_size)?;
+            #[cfg(feature = "introspect")]
+            heard_filled(&mut out, filled, &served);
+            match served {
+                Served::Full => return Ok((out, filled, false)),
+                Served::Ended => return Ok((out, filled, matches!(route, Route::Frontier))),
                 Served::Needs(at) => pass.refill_from_file(route, file, at, self.stored_size)?,
                 Served::Waits => unreachable!("a pulled frontier waits where it stands"),
             }
@@ -451,12 +350,11 @@ impl<P: CodecPass> Shared<P> {
     /// How many tasks may run ahead of the frontier: every worker the
     /// announced parallelism affords at a task's charge but the one the
     /// frontier is, none before any is announced, and no more than there are
-    /// chunks past the first — or, where the frontier leads its reader, the
-    /// one lead.
+    /// chunks past the first.
     pub(crate) fn ahead_tasks(&self) -> usize {
         let parallelism = self.hints.lock().unwrap_or_else(|e| e.into_inner()).parallelism;
         let task = WorkerMemory::per_worker(self.charges().1);
-        let ahead = if self.leads() { 1 } else { self.sizing.chunks - 1 };
+        let ahead = self.sizing.chunks - 1;
         let afforded = worker_count(parallelism.unwrap_or_default(), task).saturating_sub(1);
         afforded.min(usize::try_from(ahead).unwrap_or(usize::MAX))
     }
@@ -481,13 +379,6 @@ impl<P: CodecPass> Shared<P> {
             return;
         };
         let (source, codec, workers) = (&self.named, P::CODEC, tasks + 1);
-        if self.leads() && tasks > 0 {
-            let resumed = match started {
-                Started::Fresh => None,
-                Started::Resumed { checkpoint, plaintext } => Some((checkpoint, plaintext)),
-            };
-            return lead::say_started(resumed, source, codec);
-        }
         match (started, tasks) {
             (Started::Fresh, 0) => tracing::info!(
                 %source,
@@ -605,9 +496,7 @@ impl<P: CodecPass> Shared<P> {
                 )?;
                 // The last step's thread, which may not be the first's.
                 #[cfg(feature = "introspect")]
-                if matches!(served, Served::Full | Served::Ended) {
-                    heard_filled(&mut out, filled);
-                }
+                heard_filled(&mut out, filled, &served);
                 Ok::<_, Error>(Some((out, filled, route, served)))
             })
             .await
@@ -705,22 +594,14 @@ impl<P: CodecPass> Shared<P> {
     }
 }
 
-impl<P: CodecPass> Drop for Shared<P> {
-    /// Stop the lead's thread, which holds the pass only while it decodes a
-    /// chunk.
-    fn drop(&mut self) {
-        if let Some(lead) = self.lead.get() {
-            lead.stop();
-        }
-    }
-}
-
-/// A read's buffer filled to `filled`, which an instrumented binary hears as
-/// a decode on the thread serving it (`pgdt_core::instrument`'s placement).
-/// A lead's chunks are not pooled, so its decodes go unheard.
+/// A read's buffer filled to `filled` where `served` answers it, which an
+/// instrumented binary hears as a decode on the thread serving it
+/// (`pgdt_core::instrument`'s placement).
 #[cfg(feature = "introspect")]
-fn heard_filled(out: &mut Option<PooledBuffer>, filled: usize) {
-    if let Some(out) = out.as_mut() {
+fn heard_filled(out: &mut Option<PooledBuffer>, filled: usize, served: &Served) {
+    if matches!(served, Served::Full | Served::Ended)
+        && let Some(out) = out.as_mut()
+    {
         out.wrote(filled, pgdt_core::internal::Wrote::Decode);
     }
 }
@@ -1064,7 +945,7 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
             Feed::File(_) => {
                 let cores = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
                 let cores = physical_cores().map_or(cores, |physical| cores.min(physical));
-                let chunks = if self.leads() { 2 } else { self.sizing.chunks };
+                let chunks = self.sizing.chunks;
                 Recommendation::Workers(cores.min(usize::try_from(chunks).unwrap_or(usize::MAX)))
             }
             #[cfg(any(feature = "http", test))]
@@ -1085,7 +966,7 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
             return done.default_worker_memory();
         }
         let (pass, task) = self.charges();
-        let ahead = self.sizing.chunks > 1 || self.leads();
+        let ahead = self.sizing.chunks > 1;
         let per_worker = if ahead { pass.max(task) } else { pass };
         Some(WorkerMemory::per_worker(per_worker).decoding(self.sizing.decoder_bytes))
     }

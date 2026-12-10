@@ -115,14 +115,8 @@ pub(crate) struct Sizing {
     /// holds whatever its budget, which no floor shrinks
     /// (`docs/design/decisions.md`, "D288").
     pub(crate) decoder_bytes: u64,
-    /// What one task ahead of the frontier holds: for a pass whose frontier
-    /// leads its reader ([`leads`](Self::leads)), that lead's plaintext.
+    /// What one task ahead of the frontier holds.
     pub(crate) task_bytes: u64,
-    /// **Whether the frontier decodes ahead of the pass's one reader**, on
-    /// one thread of the pass's own, its lead one unit and charged as a task
-    /// ([`Lead`](super::Lead)) — a serial codec's, never gzip's, whose tasks
-    /// run ahead in its place.
-    pub(crate) leads: bool,
     /// What the pass's one partition costs while it is open.
     pub(crate) reader_bytes: u64,
     /// A fetched download's piece.

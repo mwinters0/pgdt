@@ -306,6 +306,15 @@ checksum read, its lengths able only to warn; every head read, a round trip each
 several readers, D291's open serving it. Code: `pgdt_zstd_seek::Forward::check_against`, `pgdt_io`'s `fetch_table`.
 Evidence: `a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table_lists`.
 
+### D295 A zstd or lz4 first pass decodes on its reader's own thread, no thread decoding ahead of it
+A frame's pass has one frontier, decoded inside its reader's read under the pass's lock (D280), so a chunk is read and
+scanned on one thread (D281) and the pass charges a worker its decodes alone. Why: all a thread ahead could take off the
+reader is the scan, a small share of a pass that is its decode or its device's read. Rejected: the frontier decoding
+ahead on a thread of the pass's own, its lead one unit charged as a task (D124) — it won no cell of `first-pass-thread`
+and lost one, its queue costing about as much CPU as it could save, and its unit charged at every count. Reopens: a
+pass whose scan is no longer a small share of it: a zstd decode made much cheaper (D286's walk), or a scan made
+dearer. Code: `pgdt_io`'s `zstd/first_pass.rs` and `lz4/first_pass.rs`. Evidence: `first-pass-thread`.
+
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source
 contradicts) is almost always a wrong path or a changed file, so every open refuses it (`CacheMode::refusal`), before

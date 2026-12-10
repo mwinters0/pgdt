@@ -198,7 +198,6 @@ fn sizing(chunking: Chunking, stored_size: u64) -> Sizing {
         pass_bytes: PASS_BYTES,
         decoder_bytes: DECODE_BYTES,
         task_bytes: chunking.task_bytes(),
-        leads: false,
         reader_bytes: DECODE_BYTES + SKIP_SCRATCH as u64,
         #[cfg(any(feature = "http", test))]
         piece: chunking.bytes,

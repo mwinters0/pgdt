@@ -26,13 +26,6 @@ serde = ["dep:serde", "pgdt-xz-seek/serde"]
 # feature of the same name, which `pgdt --version` names. A measured leg,
 # never shipped.
 gzip-1mib-chunks = []
-# A zstd or lz4 first pass whose frontier decodes ahead of its reader on one
-# thread of the pass's own, its lead one unit, in place of the shipped
-# decode on the reader's own thread: the first-pass figure's leg, built by
-# `scripts/measure.py` through `pgdt`'s feature of the same name, which
-# `pgdt --version` names. A measured leg; whichever the figure finds faster
-# ships, and the other is removed.
-first-pass-lead = []
 # What a crate above's tests reach that nothing else may: a gzip, lz4 or zstd
 # file's index built in memory at a spacing the test states
 # (`internal::gzip_indexed_in_memory`, `internal::lz4_indexed_in_memory`,

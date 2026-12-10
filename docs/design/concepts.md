@@ -46,10 +46,8 @@ the compressed file pulled or fetched, the remote object
   whatever the codec, and the first pass's codec-neutral shell, the source a
   file no cache has indexed is read through until it hands over to the arms,
   over a trait each codec's pass implements, with the one download a fetched
-  file's frontier and tasks read, the file its windows spill to, in the
-  directory `open`'s caller names, read back beside a resumed index's, and a
-  serial pass's frontier decoding ahead of its reader on a thread of its own,
-  the first-pass figure's leg.
+  file's frontier and tasks read, and the file its windows spill to, in the
+  directory `open`'s caller names, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic
   behind them.
 - **pgdt-gzip-seek** — `index.rs`, `forward.rs`, `placement.rs`, `parallel/`,
