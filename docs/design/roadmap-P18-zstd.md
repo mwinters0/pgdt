@@ -199,9 +199,15 @@ read as wrong rows.
 **Decided by the phase's first-pass figure**, taken at more than one device:
 decoding ahead on one thread of the pass's own, its lead one unit and charged
 as D124 charges a task, against decoding on the reader's own thread inside
-its synchronous read (D280). The faster at every device ships and the other
-is the entry's `Rejected` line; where the thread ahead wins nowhere it is not
-built.
+its synchronous read (D280). **Its cells are each file at each device at two
+and at four workers** — the lead's own default and the optimization baseline —
+beside a one-worker control, which reads the two builds' layout and the
+lead's unspent charge, and a cell whose builds are not level there settles
+nothing. **The thread ahead ships where it beats the reader's thread at a cell
+and is beaten at none**, the other being the entry's `Rejected` line; where it
+wins nowhere it is removed; a cell each wins is the maintainer's
+([2026-12-10](../status/history/2026-12-10.md), "Decisions reviewed: 18.7.1,
+the first-pass figure's rule").
 
 ## Units of many frames, and what is refused
 

@@ -108,7 +108,7 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.6.3** A fetched seekable file's first pass checking each frame against its table's checksum, where the table lists one — [notes](roadmap-P18.6.3-fetched-table-notes.md)
 - [x] **18.6.4** A seek table's frames coalesced at D113's spacing, the window entering only a decode's charge: `SeekTable::index` spaced by its base, D290 and D19's remedy rewritten, the warning test re-pointed, `CACHE_FORMAT_VERSION` bumped — [notes](roadmap-P18.6.4-table-spacing-notes.md)
 - [x] **18.7** The thread ahead, built as the first-pass figure's leg: a zstd or lz4 first pass's frontier decoding ahead of its one reader on a thread of the pass's own, its lead one unit and charged as a task, where a second worker is afforded (`first-pass-lead`, named by `pgdt --version`; tested on every build) — [notes](roadmap-P18.7-lead-notes.md)
-- [ ] **18.7.1** The first-pass figure: a `pg_dump` zstd and lz4 file's first pass, decoding on the reader's own thread against `first-pass-lead`'s thread ahead, at more than one device; the faster at every device shipped, the other removed, its `D<k>` written — the instrument landed, `first-pass-thread` built and untaken; its readings, the ship and removal and the `D<k>` remain — [notes](roadmap-P18.7.1-first-pass-figure-notes.md)
+- [ ] **18.7.1** The first-pass figure: a `pg_dump` zstd and lz4 file's first pass, decoding on the reader's own thread against `first-pass-lead`'s thread ahead, at more than one device; shipped or removed by the spec's rule, its `D<k>` written — the instrument landed, `first-pass-thread` built and untaken; its rule brought to the spec's (two and four workers beside the control, each leg's budget shown), its readings, the ship and removal and the `D<k>` remain — [notes](roadmap-P18.7.1-first-pass-figure-notes.md)
 - [ ] **18.7.2** `zstd-resident`, reading `KD225`'s lz4 decode, `KD226`'s zstd decode and `KD227`'s first pass against their charges — `KD225` putting the spec's "lz4 is not taken apart" to the reading
 - [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
 
@@ -141,17 +141,4 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`first-pass-thread`'s rule, written before its readings (18.7.1).** The
-  figure reads the thread ahead against the reader's thread at `--jobs 4`
-  alone, each build stating it, rather than at each build's own default (the
-  shipped pass recommends one worker, the lead's two); holds each pair to
-  `gzip-first-pass`'s bar (`gzpass_beats`); reads a one-worker control, a cell
-  whose builds are not level there settling nothing as layout; and settles
-  nothing where the lead wins some cells and not all. Why: four is the
-  optimization baseline and gives both builds one arrangement, so a pair
-  differs by the decode's thread; the bar is one the register holds; the
-  control is the only reading of the two builds' layout. Reconsidering moves
-  `LEAD_JOBS`, `lead_outcome` or `lead_verdict` in `first_pass_thread.py`,
-  and is cheapest before the sitting, which applies whatever rule it finds.
 
