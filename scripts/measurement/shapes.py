@@ -2220,7 +2220,9 @@ GZIP_RSS_LEGS: tuple[tuple[str, str, str], ...] = (
 #: `zstd-resident`'s block-path counts over a default-level frame and over the
 #: lz4 CLI's: the serial path, `POOL_DEPTH` and the guard, either side of the
 #: pool's bend, as `GZIP_RSS_JOBS` reads a BGZF file's (spec, "What a
-#: resident reading must show").
+#: resident reading must show"). The lz4 file's at the same counts: its secant
+#: from 4 to 24 holds twenty readers' charges, each a 4 MiB block's stored
+#: bytes and plaintext, well past a peak's resolution.
 ZRSS_BLOCK_JOBS: tuple[int, ...] = (1, 4, 24)
 
 #: Its counts over a `long` frame: one and three readers, the widest charge's

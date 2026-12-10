@@ -274,10 +274,14 @@ refuses where it counts none. Inside `MEMORY_UNPOOLED_BOUND`, the bound
 carries over with the figure its evidence; overrunning it, the bound is
 re-derived from the phase's own readings, `memory_model.py`'s
 `charge_model_problem` reporting it. **lz4 is read at 4 MiB blocks**, the
-`lz4` CLI's default, first pass and block path, where `KD225`'s doubling is
-past a peak's resolution as it is not at `pg_dump`'s 64 KiB; its decoder
-otherwise holds a strict subset of zstd's state, and is not taken apart
-further. Both
+`lz4` CLI's default frame, first pass and block path, where a reader's charge
+is past a peak's resolution as it is not at `pg_dump`'s 64 KiB; its decoder
+holds a strict subset of zstd's state, and is not taken apart further.
+**`KD225`'s doubling is removed rather than read**: a peak sees only the bytes
+a buffer has written, and text stores a 4 MiB block in about half that, so no
+cell would show it; each buffer is reserved to the length its charge counts
+([`history/2026-12-10.md`](../status/history/2026-12-10.md), "Decisions
+reviewed: 18.7.4, the lz4 file"). Both
 constants were read off `.xz` alone, and nothing obliges a source stating its
 own charge to look at the bound its resident is predicted against, so a
 decoder retaining more than `liblzma` would pass its charge and die by the

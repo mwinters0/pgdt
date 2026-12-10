@@ -793,7 +793,7 @@ than reading as a phase nobody has sliced.
 - **KD225** — an lz4 decode's gathered block and decoded plaintext grow by
   doubling and are kept, so their capacity reaches up to twice the lengths
   `Descriptor::decoder_bytes`, D285's charge, counts. **(b) owned by
-  P18**, 18.7.7's `zstd-resident` reading an lz4 unit decode against it.
+  P18**, 18.9 reserving each to the length the charge counts.
   Detail: `crates/pgdt-lz4-seek/src/frame.rs`.
 
 - **KD226** — `pgdt_zstd_seek::decoder_bytes` counts three windows, where a

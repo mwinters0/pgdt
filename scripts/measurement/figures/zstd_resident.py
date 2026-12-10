@@ -240,8 +240,8 @@ def run_zstd_resident(session: Session) -> str:
     rule does not hold for them); or an over-bill, a cell holding less than
     it was charged. The secant between a file's two upper counts states what
     each added reader held against its charge: on the lz4 CLI's 4 MiB blocks
-    a reader past it by up to a block and its plaintext is `KD225`'s
-    doubling; on the `long` frame the widest charge's.
+    what `lz4_flex` and this side's buffers retain past a block's stored
+    bytes and plaintext; on the `long` frame the widest charge's.
 
     **The bill is held to the run's own.** A first pass's `scan started`
     states the budget its count spends, the mirror's pass a worker, and a

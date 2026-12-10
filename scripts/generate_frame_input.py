@@ -19,8 +19,11 @@ Three are what `pg_dump --format=plain --compress=zstd|zstd:long|lz4` writes
 
 The fourth is the `lz4` CLI's default frame, `pg_dump | lz4`: 4 MiB
 independent blocks at level 1 with a content checksum and no content size
-(`lz4-cli`), the block size at which a decode's doubling buffers show in a
-resident reading (spec, "What a resident reading must show").
+(`lz4-cli`), the block size at which a reader's lz4 charge shows in a resident
+reading (spec, "What a resident reading must show"). **The CLI's whole frame,
+not `pg_dump`'s flags at 4 MiB**, which no writer produces: linking moves only
+the 64 KiB window, charged either way (`Descriptor::decoder_bytes`), and the
+content checksum only a hash state, so neither moves a reading.
 
 **Through the library each package bundles, and refused unless it is the one
 this script names** (`ZSTD_VERSION`, `LZ4_VERSION`), for
