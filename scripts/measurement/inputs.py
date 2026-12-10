@@ -263,7 +263,7 @@ INPUTS["control_gz_quick"] = InputSpec(
     nominal_bytes=1536 * config.MIB,
 )
 
-#: `first-pass-thread`'s files: `control` written as the one zstd or lz4 frame
+#: `frame-first-pass`'s files: `control` written as the one zstd or lz4 frame
 #: `pg_dump --compress` writes at its default level (`generate_frame_input.py`),
 #: so both legs' plaintext is `control`'s exactly. Nominals a little over what
 #: level 3 and lz4's fast mode pack text to, a third and a half of it.

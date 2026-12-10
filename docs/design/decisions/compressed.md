@@ -313,7 +313,8 @@ reader is the scan, a small share of a pass that is its decode or its device's r
 ahead on a thread of the pass's own, its lead one unit charged as a task (D124) — it won no cell of `first-pass-thread`
 and lost one, its queue costing about as much CPU as it could save, and its unit charged at every count. Reopens: a
 pass whose scan is no longer a small share of it: a zstd decode made much cheaper (D286's walk), or a scan made
-dearer. Code: `pgdt_io`'s `zstd/first_pass.rs` and `lz4/first_pass.rs`. Evidence: `first-pass-thread`.
+dearer. Code: `pgdt_io`'s `zstd/first_pass.rs` and `lz4/first_pass.rs`. Evidence: `first-pass-thread`, a record
+outside the register; `frame-first-pass` reads the scan's share.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source

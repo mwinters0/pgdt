@@ -211,11 +211,12 @@ XZSEEK_SHAPES: tuple[str, ...] = tuple(f"{XZSEEK_FAMILY}{b}" for b in XZSEEK_BAC
 #: count.
 GZPASS_FAMILY = "parse-gzpass-jobs-"
 
-#: The `first-pass-thread` figure's command family: `pgdt parse` of a zstd or
-#: lz4 frame, its first pass, at a count its own axis carries
-#: (`FIRST_PASS_JOBS`) under `GZPASS_BUDGET`. Exempted from `SWEEP_JOBS` by its
-#: own prefix, as `GZPASS_FAMILY` is.
-FIRST_PASS_FAMILY = "parse-frame-jobs-"
+#: The `frame-first-pass` figure's command: `pgdt parse` of a zstd or lz4
+#: frame, its first pass, at `SWEEP_JOBS`, the one worker a frame recommends,
+#: under `GZPASS_BUDGET`. That allowance is the `first-pass-thread` record's,
+#: so each cell is that record's reader's-thread leg at one worker; a count past
+#: one times the same serial pass (`docs/design/decisions.md`, "D295").
+FRAME_PASS = "parse-frame"
 
 #: The `gzip-resident` figure's command family: `pgdt parse` of a gzip file
 #: under the peak-resident wrapper, at a count its own axis carries
@@ -365,13 +366,6 @@ GZPASS_PHYSICAL = 12
 #: frontier and not the scan's thread, so at the logical count less one the
 #: process runs no more threads than there are CPUs.
 GZPASS_JOBS: tuple[int, ...] = (1, 4, GZPASS_PHYSICAL, GZPASS_LOGICAL - 1, GZPASS_LOGICAL)
-
-#: The `--jobs` `first-pass-thread` is taken at: one, a frame's pass's own
-#: default; two; and the optimization baseline (`roadmap.md`, "Four workers
-#: is the optimization baseline; twenty-four is the guard"). A zstd or lz4
-#: pass runs no task ahead of its frontier (`docs/design/decisions.md`,
-#: "D295"), so past one a count re-carves memory alone.
-FIRST_PASS_JOBS: tuple[int, ...] = (1, 2, 4)
 
 #: The read-buffer budget every leg of `gzip-first-pass` and of
 #: `gzip-resident` states (`stated_allowance`), and so a first pass's
@@ -583,9 +577,9 @@ PARALLEL_MEMORY = f"{(PARALLEL_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 GZPASS_MEMORY = f"{(GZPASS_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 
 #: The worker count every `pgdt` invocation this harness makes states, and the
-#: one every registered figure is taken at **except the six whose axis it is**
+#: one every registered figure is taken at **except the five whose axis it is**
 #: (`parallel-scan-throughput`, `parallel-peak-rss`, `gzip-resident`,
-#: `gzip-first-pass`, `first-pass-thread`, `xz-decode-scaling`) **and
+#: `gzip-first-pass`, `xz-decode-scaling`) **and
 #: `reserve`**, whose stated legs hold `RESERVE_JOBS` and whose flagless legs
 #: state nothing, **and `long-line-resident`'s** legs at `LONG_LINE_JOBS`.
 #:
@@ -1639,14 +1633,11 @@ def _script(command: str) -> str:
             f"{q} parse --source /dump.sql --cache /tmp/x.pgdt --jobs {jobs} "
             f"--memory {memory_model.stated_allowance(GZPASS_BUDGET)} {ns} >/dev/null"
         )
-    if command.startswith(FIRST_PASS_FAMILY):
-        # A zstd or lz4 first pass at a count `first-pass-thread` carries,
-        # `GZPASS_FAMILY`'s shape and budget.
-        jobs = command.removeprefix(FIRST_PASS_FAMILY)
-        if not jobs.isdigit() or int(jobs) not in FIRST_PASS_JOBS:
-            raise ValueError(f"{command!r} names a job count the figure does not carry")
+    if command == FRAME_PASS:
+        # A zstd or lz4 first pass, and the plain `parse` it falls toward,
+        # `GZPASS_FAMILY`'s shape and budget at the apparatus's count.
         return (
-            f"{q} parse --source /dump.sql --cache /tmp/x.pgdt --jobs {jobs} "
+            f"{q} parse --source /dump.sql --cache /tmp/x.pgdt --jobs {SWEEP_JOBS} "
             f"--memory {memory_model.stated_allowance(GZPASS_BUDGET)} {ns} >/dev/null"
         )
     if command.startswith(GZRSS_FAMILY):
@@ -1859,7 +1850,7 @@ def command_shapes() -> tuple[str, ...]:
         PARALLEL_UNSTATED,
         PARALLEL_SCAN_UNSTATED,
         *(f"{GZPASS_FAMILY}{n}" for n in GZPASS_JOBS),
-        *(f"{FIRST_PASS_FAMILY}{n}" for n in FIRST_PASS_JOBS),
+        FRAME_PASS,
         *(f"{GZRSS_FAMILY}{n}" for n in GZIP_RSS_JOBS),
         *(f"{LONG_RSS_FAMILY}{name}-{n}" for name, _ in LONG_LINE_PASSES for n in LONG_LINE_JOBS),
         *(f"{LONG_FACTOR_FAMILY}{name}" for name in LONG_LINE_PLANNED),
@@ -2124,16 +2115,16 @@ def pinned_count_problems() -> list[str]:
 
     The decode instrument states `--workers`, not `--jobs`, and its counts are
     its own figure's axis; it is exempt for the same reason, by prefix, and so
-    are `gzip-first-pass`'s, `first-pass-thread`'s, `gzip-resident`'s and
-    `long-line-resident`'s families (`GZPASS_FAMILY`, `FIRST_PASS_FAMILY`,
-    `GZRSS_FAMILY`, `LONG_RSS_FAMILY`). So are the reserve figure's two stated families, whose
+    are `gzip-first-pass`'s, `gzip-resident`'s and
+    `long-line-resident`'s families (`GZPASS_FAMILY`, `GZRSS_FAMILY`,
+    `LONG_RSS_FAMILY`). So are the reserve figure's two stated families, whose
     count is the figure's own constant (`RESERVE_JOBS`), and its flagless one,
     which states nothing and is held to that by `flagless_flag_problems`.
     """
     bad = []
     for command in command_shapes():
         if command in (*_NO_WORKERS, *_UNSTATED_JOBS) or command.startswith(
-            ("decode-", GZPASS_FAMILY, FIRST_PASS_FAMILY, GZRSS_FAMILY, LONG_RSS_FAMILY, RESERVE_FAMILY,
+            ("decode-", GZPASS_FAMILY, GZRSS_FAMILY, LONG_RSS_FAMILY, RESERVE_FAMILY,
              RESERVE_STEP_FAMILY, *_NO_FLAGS, *JOBS_AXIS)
         ):
             continue

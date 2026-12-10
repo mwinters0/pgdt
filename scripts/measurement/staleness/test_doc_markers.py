@@ -467,7 +467,7 @@ class OutsideInvalidation(unittest.TestCase):
         # the same sentence that puts it outside the register: it quotes no
         # number in the doc, so there is nothing a diff could falsify.
         publishing = {oid for oid, o in outside_sections.NOT_OURS.items() if o.depends}
-        self.assertEqual(publishing, {"koji"})
+        self.assertEqual(publishing, {"koji", "first-pass-thread"})
         self.assertEqual(outside_sections.NOT_OURS["benches"].depends, ())
 
     def test_koji_s_edge_covers_what_a_koji_run_concludes(self):
@@ -553,7 +553,9 @@ class OutsideInvalidation(unittest.TestCase):
         problems = doc_markers.outside_sitting_problems(
             self.DOC.read_text(), resolve=lambda rev: None
         )
-        self.assertEqual(len(problems), 1)
+        # One for each declared section carrying a reading: koji and the
+        # `first-pass-thread` record.
+        self.assertEqual(len(problems), 2)
         for line in problems:
             self.assertIn("not a commit in this repository", line)
 
@@ -570,8 +572,9 @@ class OutsideInvalidation(unittest.TestCase):
         # Never from the session stamp, which is scoped to the register and
         # says nothing about a section outside it.
         bases = doc_markers.outside_bases(self.DOC.read_text())
-        self.assertEqual(set(bases), {"koji"})
-        self.assertNotEqual(bases["koji"], doc_markers.stamp_in(self.DOC.read_text()))
+        self.assertEqual(set(bases), {"koji", "first-pass-thread"})
+        for oid, base in bases.items():
+            self.assertNotEqual(base, doc_markers.stamp_in(self.DOC.read_text()), oid)
 
     def test_since_asks_one_question_of_every_section(self):
         bases = doc_markers.outside_bases(self.DOC.read_text(), "deadbee")

@@ -9,9 +9,9 @@ a zstd or lz4 first pass decodes on").
 
 ## What landed
 
-- **`first-pass-thread`, taken at `448015db`** and moved into
-  `register.FIGURES`, its section the sitting's tables and what they say
-  (`runs/measure-20261210T054219/`, `raw.json` beside `tables.md`).
+- **`first-pass-thread`, taken at `448015db`**, its section the sitting's
+  tables and what they say (`runs/measure-20261210T054219/`, `raw.json` beside
+  `tables.md`), now a record outside the register (`M380`).
 - **The lead removed**: `first_pass/lead.rs` and its tests, `Sizing::leads`, the
   shell's arms and `default_workers`'s and `default_worker_memory`'s, the
   `first-pass-lead` feature in both manifests, `pgdt --version`'s marker and
@@ -20,10 +20,9 @@ a zstd or lz4 first pass decodes on").
   codec's pass cites D295 at "The frontier is serial".
 - **The harness's half**: `LEAD_*` and `ensure_lead_binary` in `leg_binaries.py`,
   `timing.py`'s `lead:` binary, `parsing.py`'s `first_pass_leads`, and the
-  figure's leg, `lead_outcome` and `lead_verdict`. The figure now takes the
-  shipped build alone, its family renamed `parse-frame-jobs-`, until `M380`
-  splits it into the sitting's record and a figure of the shipped pass
-  ([`out-of-band.md`](out-of-band.md)).
+  figure's leg, `lead_outcome` and `lead_verdict`. The shipped pass is
+  `frame-first-pass`'s, at one worker (`M380`,
+  [`out-of-band.md`](out-of-band.md)).
 
 ## What `18.7.2` inherits
 

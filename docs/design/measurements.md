@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 40 figures below come from that sitting.** The other 17 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `first-pass-thread` (`448015db`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 39 figures below come from that sitting.** The other 16 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -24,7 +24,8 @@ hand, and `--check` fails a document carrying any other.
 
 **Not everything printed below is a figure, and the ones that are not say so.**
 A section outside the register carries an `<!-- outside-register: <id> -->`
-marker under its heading — koji and the `cargo bench` tripwires are the two —
+marker under its heading — koji, the `cargo bench` tripwires and the
+`first-pass-thread` record —
 and the stamp above makes no claim about its readings. `uv run measure.py
 --check` reconciles those declarations against the harness's own list of what it
 does not own, both ways, and fails if a declared section also carries a figure
@@ -776,7 +777,7 @@ cure it. `scripts/measurement/figures/test_blocks.py` holds the two halves toget
 
 **The register's boundary is declared, not inferred.** A section this harness
 does not own carries an `<!-- outside-register: <id> -->` marker of its own —
-`koji` and `benches` — and `--check` resolves each one against
+`koji`, `benches` and `first-pass-thread` — and `--check` resolves each one against
 `measurement.staleness.outside_sections.NOT_OURS` in both directions, so a declaration naming nothing and a
 disowned section declaring nothing both fail. A declared section carrying a
 figure marker fails too: a section is one or the other, and the figure's
@@ -5008,7 +5009,7 @@ download adds to a task's charge are unmeasured.
 
 ## Which thread a zstd or lz4 first pass decodes on
 
-<!-- figure: first-pass-thread — taken at `448015db` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure first-pass-thread` -->
+<!-- outside-register: first-pass-thread — taken at `448015db` — under glibc 2.41 — a two-build sitting nothing re-takes, D295's evidence; see "The apparatus" -->
 
 | File, device | the reader's thread, `1` | a thread ahead, `1` | the reader's thread, `2` | a thread ahead, `2` | the reader's thread, `4` | a thread ahead, `4` |
 |---|---|---|---|---|---|---|
@@ -5099,10 +5100,15 @@ Apparatus over every run in this table: CPU stall ≤0.23%, I/O stall ≤50.54%,
 sitting (`docs/design/roadmap-P18-zstd.md`, "Which thread a serial pass
 decodes on"): every control is level, the thread ahead beats the reader's
 thread at none of the sixteen cells, and is beaten at one, zstd off the HDD at
-two workers, in six pairs of seven by 3.6%. **The harness now takes this
-figure on the shipped build alone**, the lead's leg and its rule gone with
-the lead, so a re-take reads each pass on the reader's thread and no
-comparison.
+two workers, in six pairs of seven by 3.6%.
+
+**This section is a record, not a figure**: the lead's build went with the
+decision, so no sitting can re-take the comparison, and its marker declares it
+outside the register under the sitting's commit. `--stale` reads it red from
+the change to the code it compares — each codec's first pass, and the zstd walk
+whose cost reopens D295 — and the removal itself is the first such change.
+What a re-take would read of the shipped build is "What a zstd or lz4 first
+pass costs, by device", once taken.
 
 **One control came within the bar of voiding the figure**: zstd off the NVMe
 at one worker, where neither build leads, the shipped build faster in six

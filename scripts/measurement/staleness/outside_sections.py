@@ -96,6 +96,25 @@ NOT_OURS = {
             ),
         ),
         Outside(
+            "first-pass-thread",
+            "Which thread a zstd or lz4 first pass decodes on",
+            "A two-build sitting at `448015db`, the shipped build against `first-pass-lead`'s "
+            "thread ahead, and the evidence D295 was decided on. The lead's build went with that "
+            "decision, so nothing re-takes it; `frame-first-pass` times the shipped pass.",
+            # What the record compares is the decode the two builds ran: each
+            # codec's first pass, whose frontier the lead ran ahead of, and
+            # zstd's walk beside libzstd, a cheaper one being what reopens
+            # D295. A dearer scan, its other reopener, is no path set: the
+            # live figure's floor reads it.
+            depends=(
+                "crates/pgdt-io/src/source/compressed/zstd/first_pass.rs",
+                "crates/pgdt-io/src/source/compressed/zstd/first_pass/",
+                "crates/pgdt-io/src/source/compressed/lz4/first_pass.rs",
+                "crates/pgdt-io/src/source/compressed/lz4/first_pass/",
+                "crates/pgdt-zstd-seek/src/",
+            ),
+        ),
+        Outside(
             "benches",
             "benches/decoders.rs per-type pairs, benches/whole_file.rs",
             "Tripwires, not figures: they quote no number in the doc, so there is no table to "

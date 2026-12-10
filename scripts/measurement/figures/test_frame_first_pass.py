@@ -1,4 +1,4 @@
-"""Tests of `measurement.figures.first_pass_thread`."""
+"""Tests of `measurement.figures.frame_first_pass`."""
 
 from __future__ import annotations
 
@@ -8,37 +8,38 @@ from pathlib import Path
 
 from measurement import config
 from measurement import inputs
+from measurement import memory_model
 from measurement import replay
 from measurement import shapes
 from measurement import staging
 from measurement.figures import declaration
-from measurement.figures import first_pass_thread as fpt
+from measurement.figures import frame_first_pass as ffp
 from measurement.figures import register
+from measurement.staleness import outside_sections
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
-class FirstPassThread(unittest.TestCase):
-    """A zstd and an lz4 frame's first pass on its reader's own thread, at
-    four devices."""
+class FrameFirstPass(unittest.TestCase):
+    """A zstd and an lz4 frame's first pass at four devices, beside the plain
+    floor."""
 
-    FIGURE = fpt.FIGURE
+    FIGURE = ffp.FIGURE
     FRAMES = tuple(name for name, _ in inputs.FRAME_INPUTS)
 
-    def test_it_is_taken_and_borrows_nothing(self):
+    def test_it_is_built_and_borrows_nothing(self):
         fig = register.SELECTABLE_BY_ID[self.FIGURE]
-        self.assertIn(fig, register.FIGURES)
-        self.assertNotIn(fig, register.UNTAKEN)
+        self.assertIn(fig, register.UNTAKEN)
         self.assertEqual(fig.shares, ())
         self.assertEqual(fig.subtracts, ())
         self.assertEqual(fig.memory, shapes.GZPASS_MEMORY)
-        self.assertEqual(fig.stage, "+".join(regime for regime, _ in fpt.DEVICES))
+        self.assertEqual(fig.stage, "+".join(regime for regime, _ in ffp.DEVICES))
         self.assertEqual(fig.warm_inputs, ("control", *self.FRAMES))
         # Every device but tmpfs reads both frames cold, and nothing else.
         for read in (fig.cold_inputs, fig.nvme_inputs, fig.hdd_inputs):
             self.assertEqual(read, self.FRAMES)
         from measurement.figures import runners
 
-        self.assertIs(runners.RUNS[self.FIGURE], fpt.run_first_pass_thread)
+        self.assertIs(runners.RUNS[self.FIGURE], ffp.run_frame_first_pass)
 
     def test_its_sweep_fits_the_tmpfs_budget(self):
         cfg = config.Config()
@@ -79,25 +80,27 @@ class FirstPassThread(unittest.TestCase):
                 codecs.append(codec)
         self.assertEqual(sorted(codecs), ["lz4", "zstd"])
 
-    def test_the_counts_are_the_default_two_and_the_baseline(self):
-        self.assertEqual(shapes.FIRST_PASS_JOBS, (1, 2, 4))
-        for jobs in shapes.FIRST_PASS_JOBS:
-            script = shapes._script(f"{shapes.FIRST_PASS_FAMILY}{jobs}")
-            self.assertIn(f"--jobs {jobs} ", script)
-        with self.assertRaises(ValueError):
-            shapes._script(f"{shapes.FIRST_PASS_FAMILY}3")
+    def test_it_states_the_apparatus_s_count_under_the_record_s_allowance(self):
+        # One worker, what a frame recommends; a count past one times the same
+        # serial pass, which the determinism tests hold.
+        script = shapes._script(shapes.FRAME_PASS)
+        self.assertIn(f"--jobs {shapes.SWEEP_JOBS} ", script)
+        self.assertEqual(shapes.SWEEP_JOBS, 1)
+        self.assertIn(f"--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)} ", script)
+        self.assertIn(shapes.FRAME_PASS, shapes.command_shapes())
 
     # -- the legs ------------------------------------------------------------
 
-    def test_every_file_device_and_count_is_read_once(self):
-        specs = fpt.first_pass_specs()
-        self.assertEqual(specs[0], fpt.FLOOR)
+    def test_every_file_and_device_is_read_once(self):
+        specs = ffp.frame_pass_specs()
+        self.assertEqual(specs[0], ffp.FLOOR)
         frames = specs[1:]
-        self.assertEqual(len(frames), len(self.FRAMES) * len(fpt.DEVICES) * len(shapes.FIRST_PASS_JOBS))
+        self.assertEqual(len(frames), len(self.FRAMES) * len(ffp.DEVICES))
         self.assertEqual({s.input for s in frames}, set(self.FRAMES))
-        self.assertEqual({s.regime for s in frames}, {regime for regime, _ in fpt.DEVICES})
+        self.assertEqual({s.regime for s in frames}, {regime for regime, _ in ffp.DEVICES})
         self.assertEqual({s.binary for s in specs}, {"pgdt"})
-        self.assertEqual(fpt.FLOOR.regime, "warm-parallel")
+        self.assertEqual({s.command for s in specs}, {shapes.FRAME_PASS})
+        self.assertEqual(ffp.FLOOR.regime, "warm-parallel")
         self.assertEqual(len({s.key(self.FIGURE) for s in specs}), len(specs))
         self.assertEqual(len({s.label for s in specs}), len(specs))
 
@@ -107,17 +110,15 @@ class FirstPassThread(unittest.TestCase):
 
     def _raw(self, reported=None):
         """A sitting whose every frame's leg reads two seconds and the floor
-        half one, every rep alike, each run reporting what its leg should,
-        its budget a worker's apiece."""
+        half one, every rep alike, each run reporting what its leg should."""
         readings, reports = {}, {}
-        for spec in fpt.first_pass_specs():
+        for spec in ffp.frame_pass_specs():
             key = spec.key(self.FIGURE)
-            jobs = int(spec.command.removeprefix(shapes.FIRST_PASS_FAMILY))
             readings[key] = [0.5 if spec.input == "control" else 2.0] * self.N
-            report = {"resolved_jobs": str(jobs), "resolved_budget": str(jobs * (2 << 20))}
+            report = {"resolved_jobs": "1"}
             if spec.input != "control":
                 report["first_pass_workers"] = "1"
-            report.update((reported or {}).get((spec.input, jobs, spec.regime), {}))
+            report.update((reported or {}).get((spec.input, spec.regime), {}))
             reports[key] = {k: v for k, v in report.items() if v is not None}
         return {
             "readings": readings,
@@ -132,37 +133,50 @@ class FirstPassThread(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
-            return fpt.run_first_pass_thread(session)
+            return ffp.run_frame_first_pass(session)
 
-    def test_a_row_a_file_and_device_and_a_column_a_count(self):
+    def test_a_row_a_file_and_device_and_the_floor_s_share_beside_it(self):
         body = self._render(self._raw())
         rows = [ln for ln in body.splitlines() if ln.startswith("| zstd") or ln.startswith("| lz4")]
-        self.assertEqual(len(rows), len(self.FRAMES) * len(fpt.DEVICES))
-        self.assertIn("| File, device | `1` | `2` | `4` |", body)
+        self.assertEqual(len(rows), len(self.FRAMES) * len(ffp.DEVICES))
+        self.assertIn("| File, device | First pass | The floor's share |", body)
         self.assertIn("plain `parse`", body)
-        # Each leg's budget beside its entry, at four and at one.
-        self.assertIn("· 8.0 MiB |", body)
-        self.assertIn("· 2.0 MiB |", body)
+        # Half a second's floor under a two-second pass.
+        for row in rows:
+            self.assertTrue(row.endswith("| 25.0% |"), row)
 
-    def test_a_count_other_than_the_row_s_refuses_the_figure(self):
-        raw = self._raw(
-            reported={("control_lz4", 4, "cold-hdd-parallel"): {"resolved_jobs": "3"}}
-        )
+    def test_a_count_other_than_one_refuses_the_figure(self):
+        raw = self._raw(reported={("control_lz4", "cold-hdd-parallel"): {"resolved_jobs": "3"}})
         with self.assertRaisesRegex(RuntimeError, "resolved 3 worker"):
             self._render(raw)
 
     def test_a_frame_without_its_first_pass_refuses_the_figure(self):
-        raw = self._raw(
-            reported={("control_zst", 1, "warm-parallel"): {"first_pass_workers": None}}
-        )
+        raw = self._raw(reported={("control_zst", "warm-parallel"): {"first_pass_workers": None}})
         with self.assertRaisesRegex(RuntimeError, "opened no serial first pass"):
             self._render(raw)
 
     def test_a_floor_that_opened_a_first_pass_refuses_the_figure(self):
-        raw = self._raw(reported={("control", 1, "warm-parallel"): {"first_pass_workers": "1"}})
+        raw = self._raw(reported={("control", "warm-parallel"): {"first_pass_workers": "1"}})
         with self.assertRaisesRegex(RuntimeError, "a plain dump opened a first pass"):
             self._render(raw)
 
+
+class FirstPassThreadRecord(unittest.TestCase):
+    """The two-build sitting D295 was decided on, outside the register."""
+
+    def test_it_is_a_declared_section_and_no_figure(self):
+        self.assertIn("first-pass-thread", outside_sections.NOT_OURS)
+        self.assertNotIn("first-pass-thread", register.EVERY_BY_ID)
+
+    def test_its_edge_is_the_frame_passes_and_the_zstd_walk(self):
+        record = outside_sections.NOT_OURS["first-pass-thread"]
+        for codec in ("zstd", "lz4"):
+            for path in (f"{codec}/first_pass.rs", f"{codec}/first_pass/"):
+                self.assertIn(f"crates/pgdt-io/src/source/compressed/{path}", record.depends)
+        self.assertIn("crates/pgdt-zstd-seek/src/", record.depends)
+        for path in record.depends:
+            with self.subTest(path=path):
+                self.assertTrue((config.REPO / path).exists(), path)
 
 
 if __name__ == "__main__":

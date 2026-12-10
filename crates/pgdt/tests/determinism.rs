@@ -112,6 +112,11 @@ const TINY_GROUP: &str = "32";
 /// column at the metadata level, a data-level parse failing on it
 /// (`pgdt_fixtures::sweep_request`).
 fn parse_cache(dump: &Path, out: &Path, statistics: &[&str], extra: &[&str]) -> Vec<u8> {
+    parse_said(dump, out, statistics, extra).0
+}
+
+/// [`parse_cache`]'s run, its cache and what it wrote to stderr.
+fn parse_said(dump: &Path, out: &Path, statistics: &[&str], extra: &[&str]) -> (Vec<u8>, String) {
     let mut args = vec!["parse", "--source", dump.to_str().unwrap(), "--cache"];
     args.push(out.to_str().unwrap());
     args.extend_from_slice(statistics);
@@ -131,6 +136,20 @@ fn parse_cache(dump: &Path, out: &Path, statistics: &[&str], extra: &[&str]) -> 
     );
     let bytes = std::fs::read(out).expect("parse writes a cache at the path it was given");
     assert!(!bytes.is_empty(), "{}: {extra:?} wrote an empty cache", dump.display());
+    (bytes, stderr_of(&output))
+}
+
+/// [`cache_of`] over a zstd or lz4 frame, its first pass held serial: the
+/// one `first pass started` line the leg writes says it reads serially,
+/// however many workers it states (`docs/design/decisions.md`, "D295").
+fn serial_frame_cache_of(dump: &Path, out: &Path, extra: &[&str]) -> Vec<u8> {
+    let (bytes, stderr) = parse_said(dump, out, &["--statistics-level", "metadata"], extra);
+    let started: Vec<_> = stderr.lines().filter(|l| l.contains("first pass started")).collect();
+    assert!(
+        started.len() == 1 && started[0].contains("reading serially"),
+        "{}: {extra:?} ran its first pass other than serially: {stderr}",
+        dump.display()
+    );
     bytes
 }
 
@@ -582,18 +601,20 @@ async fn a_gzip_dump_writes_one_cache_however_its_first_pass_ran() {
 
 /// **An lz4 dump writes one cache however its first pass ran**, byte for
 /// byte, as a gzip member does: serially under the one worker it
-/// recommends and under a stated `--jobs`, its pass serial and its scan one
-/// partition either way, at a chunk that ends nowhere in particular, and
-/// resumed by `pgdt parse` from a pass interrupted after its first
-/// checkpoint past the start — before the interrupted map's watermark and
-/// after it. Checkpoints are placed by the file alone, so the index, its
-/// windows and the map are the uninterrupted pass's.
+/// recommends and under a stated `--jobs`, its pass serial — every leg's
+/// started line says so — and its scan one partition either way, at a chunk
+/// that ends nowhere in particular, and resumed by `pgdt parse` from a pass
+/// interrupted after its first checkpoint past the start — before the
+/// interrupted map's watermark and after it. Checkpoints are placed by the
+/// file alone, so the index, its windows and the map are the uninterrupted
+/// pass's.
 #[tokio::test]
 async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("many_units.sql.lz4");
     std::fs::write(&dump, lz4_frame(dump_text(6, 10 << 20).as_bytes())).unwrap();
-    let reference = cache_of(&dump, &dir.path().join("lz4-serial.pgdt"), &["--jobs", "1"]);
+    let reference =
+        serial_frame_cache_of(&dump, &dir.path().join("lz4-serial.pgdt"), &["--jobs", "1"]);
     let saved = pgdt_dump::cache::OfflineCache::new(dir.path().join("lz4-serial.pgdt"));
     let pgdt_dump::cache::CacheStatus::Loaded(saved) = saved.load().await.unwrap() else {
         panic!("a parse saves a cache");
@@ -608,7 +629,7 @@ async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
 
     let legs: [&[&str]; 3] = [&[], &["--jobs", "8"], &["--jobs", "1", "--chunk-size", "4099"]];
     for (l, leg) in legs.iter().enumerate() {
-        let got = cache_of(&dump, &dir.path().join(format!("lz4-{l}.pgdt")), leg);
+        let got = serial_frame_cache_of(&dump, &dir.path().join(format!("lz4-{l}.pgdt")), leg);
         assert_same_cache(&got, &reference, &dump, leg);
     }
 
@@ -618,7 +639,7 @@ async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
             let partial = interrupted_at(&dump, &cache, after).await;
             assert!(matches!(partial, CompressionIndex::Lz4(_)), "{partial:?}");
             assert!(!partial.is_complete() && partial.unit_count() >= 1, "stopped at {after}");
-            let got = cache_of(&dump, &cache, &["--jobs", jobs]);
+            let got = serial_frame_cache_of(&dump, &cache, &["--jobs", jobs]);
             let leg = ["resumed", &after.to_string(), "--jobs", jobs];
             assert_same_cache(&got, &reference, &dump, &leg);
         }
@@ -627,18 +648,20 @@ async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
 
 /// **A zstd dump writes one cache however its first pass ran**, byte for
 /// byte, as an lz4 frame does: serially under the one worker it
-/// recommends and under a stated `--jobs`, its pass serial and its scan one
-/// partition either way, at a chunk that ends nowhere in particular, and
-/// resumed by `pgdt parse` from a pass interrupted after its first
-/// checkpoint past the start — before the interrupted map's watermark and
-/// after it. Checkpoints are placed by the file alone, so the index, its
-/// windows and the map are the uninterrupted pass's.
+/// recommends and under a stated `--jobs`, its pass serial — every leg's
+/// started line says so — and its scan one partition either way, at a chunk
+/// that ends nowhere in particular, and resumed by `pgdt parse` from a pass
+/// interrupted after its first checkpoint past the start — before the
+/// interrupted map's watermark and after it. Checkpoints are placed by the
+/// file alone, so the index, its windows and the map are the uninterrupted
+/// pass's.
 #[tokio::test]
 async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("many_units.sql.zst");
     std::fs::write(&dump, zstd_frame(dump_text(6, 10 << 20).as_bytes())).unwrap();
-    let reference = cache_of(&dump, &dir.path().join("zstd-serial.pgdt"), &["--jobs", "1"]);
+    let reference =
+        serial_frame_cache_of(&dump, &dir.path().join("zstd-serial.pgdt"), &["--jobs", "1"]);
     let saved = pgdt_dump::cache::OfflineCache::new(dir.path().join("zstd-serial.pgdt"));
     let pgdt_dump::cache::CacheStatus::Loaded(saved) = saved.load().await.unwrap() else {
         panic!("a parse saves a cache");
@@ -653,7 +676,7 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
 
     let legs: [&[&str]; 3] = [&[], &["--jobs", "8"], &["--jobs", "1", "--chunk-size", "4099"]];
     for (l, leg) in legs.iter().enumerate() {
-        let got = cache_of(&dump, &dir.path().join(format!("zstd-{l}.pgdt")), leg);
+        let got = serial_frame_cache_of(&dump, &dir.path().join(format!("zstd-{l}.pgdt")), leg);
         assert_same_cache(&got, &reference, &dump, leg);
     }
 
@@ -663,7 +686,7 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
             let partial = interrupted_at(&dump, &cache, after).await;
             assert!(matches!(partial, CompressionIndex::Zstd(_)), "{partial:?}");
             assert!(!partial.is_complete() && partial.unit_count() >= 1, "stopped at {after}");
-            let got = cache_of(&dump, &cache, &["--jobs", jobs]);
+            let got = serial_frame_cache_of(&dump, &cache, &["--jobs", jobs]);
             let leg = ["resumed", &after.to_string(), "--jobs", jobs];
             assert_same_cache(&got, &reference, &dump, &leg);
         }

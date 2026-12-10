@@ -13,7 +13,7 @@ from measurement.figures import allocator
 from measurement.figures import backfill
 from measurement.figures import blocks
 from measurement.figures import dynfilter
-from measurement.figures import first_pass_thread
+from measurement.figures import frame_first_pass
 from measurement.figures import gathering
 from measurement.figures import gzip_first_pass
 from measurement.figures import gzip_resident
@@ -73,7 +73,7 @@ RUNS: dict[str, Callable[[Session], str]] = {
     "dynamic-filter-topk": dynfilter.run_dynamic_filter_topk,
     "gzip-resident": gzip_resident.run_gzip_resident,
     "gzip-first-pass": gzip_first_pass.run_gzip_first_pass,
-    "first-pass-thread": first_pass_thread.run_first_pass_thread,
+    "frame-first-pass": frame_first_pass.run_frame_first_pass,
     "long-line-resident": long_line.run_long_line_resident,
     "backfill-reread": backfill.run_backfill_reread,
     "held-unit-join": held.run_held_unit_join,
