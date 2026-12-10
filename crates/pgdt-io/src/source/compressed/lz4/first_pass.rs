@@ -9,8 +9,9 @@
 //! from a saved index builds the one an uninterrupted pass builds.
 //!
 //! **The frontier is serial**: one `pgdt_lz4_seek::Forward` stepped under the
-//! pass's lock, nothing run ahead of it, so its started line says it reads
-//! serially.
+//! pass's lock, no task run ahead of it, so its started line says it reads
+//! serially — but where it leads its reader on a thread of its own
+//! ([`LEADS`]).
 
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -18,7 +19,7 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Spilling, Started};
+use super::super::first_pass::{Feed, FirstPass, LEADS, PassWindows, Sizing, Spilling, Started};
 use super::super::{CHECKPOINT_SPACING, INPUT_CHUNK};
 use super::{Lz4Index, lz4_error};
 
@@ -93,7 +94,7 @@ impl FirstPass<Pass> {
         // after it.
         let windows = PassWindows::after(None, 1, spill, &SPILLING);
         let pass = Pass::new(frontier, 1, Arc::new(windows));
-        FirstPass::over(named, feed, stored_size, pass, SIZING, Started::Fresh)
+        FirstPass::over(named, feed, stored_size, pass, sizing(spacing), Started::Fresh)
     }
 
     /// A pass named `named` resumed at the last checkpoint of `index`, an
@@ -136,24 +137,29 @@ impl FirstPass<Pass> {
         let base = checkpoints.len();
         let pass_windows = PassWindows::after(windows, base, spill, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
+        let spacing = index.spacing();
         let pass = Pass::new(Feeding::new(forward), base, Arc::new(pass_windows));
-        Ok(FirstPass::over(named, feed, stored_size, pass, SIZING, started))
+        Ok(FirstPass::over(named, feed, stored_size, pass, sizing(spacing), started))
     }
 }
 
-/// What the pass holds, running nothing ahead of its frontier: one chunk,
-/// and no task.
-const SIZING: Sizing = Sizing {
-    chunks: 1,
-    pass_bytes: PASS_BYTES,
-    decoder_bytes: DECODE_BYTES,
-    task_bytes: 0,
-    reader_bytes: DECODE_BYTES + SKIP_SCRATCH as u64,
-    #[cfg(any(feature = "http", test))]
-    piece: PIECE,
-    #[cfg(any(feature = "http", test))]
-    download_bytes: 2 * PIECE.get(),
-};
+/// What the pass holds, its units `spacing` apart: one chunk — its two
+/// decodes and the skip scratch — and, where its frontier leads its reader
+/// ([`LEADS`]), that lead, one unit, as its one task.
+fn sizing(spacing: NonZeroU64) -> Sizing {
+    Sizing {
+        chunks: 1,
+        pass_bytes: PASS_BYTES,
+        decoder_bytes: DECODE_BYTES,
+        task_bytes: spacing.get(),
+        leads: LEADS,
+        reader_bytes: DECODE_BYTES + SKIP_SCRATCH as u64,
+        #[cfg(any(feature = "http", test))]
+        piece: PIECE,
+        #[cfg(any(feature = "http", test))]
+        download_bytes: 2 * PIECE.get(),
+    }
+}
 
 #[cfg(test)]
 mod tests;

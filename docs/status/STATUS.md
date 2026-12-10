@@ -107,7 +107,9 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.6.2** The seekable format in `pgdt`: `info`/`query` parity with the plaintext, one cache from every `--jobs`, and over HTTP, over `zeekstd`'s files; D19's warning for a table-read index in its table's words — [notes](roadmap-P18.6.2-seekable-pgdt-notes.md)
 - [x] **18.6.3** A fetched seekable file's first pass checking each frame against its table's checksum, where the table lists one — [notes](roadmap-P18.6.3-fetched-table-notes.md)
 - [x] **18.6.4** A seek table's frames coalesced at D113's spacing, the window entering only a decode's charge: `SeekTable::index` spaced by its base, D290 and D19's remedy rewritten, the warning test re-pointed, `CACHE_FORMAT_VERSION` bumped — [notes](roadmap-P18.6.4-table-spacing-notes.md)
-- [ ] **18.7** The figures: the first pass's, a thread ahead priced against the reader's own at more than one device and the slower removed, and `zstd-resident`, reading `KD225`'s lz4 decode, `KD226`'s zstd decode and `KD227`'s first pass against their charges — `KD225` putting the spec's "lz4 is not taken apart" to the reading
+- [x] **18.7** The thread ahead, built as the first-pass figure's leg: a zstd or lz4 first pass's frontier decoding ahead of its one reader on a thread of the pass's own, its lead one unit and charged as a task, where a second worker is afforded (`first-pass-lead`, named by `pgdt --version`; tested on every build) — [notes](roadmap-P18.7-lead-notes.md)
+- [ ] **18.7.1** The first-pass figure: a `pg_dump` zstd and lz4 file's first pass, decoding on the reader's own thread against `first-pass-lead`'s thread ahead, at more than one device; the faster at every device shipped, the other removed, its `D<k>` written
+- [ ] **18.7.2** `zstd-resident`, reading `KD225`'s lz4 decode, `KD226`'s zstd decode and `KD227`'s first pass against their charges — `KD225` putting the spec's "lz4 is not taken apart" to the reading
 - [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
 
 ## Not started

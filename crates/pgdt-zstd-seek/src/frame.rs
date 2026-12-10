@@ -216,7 +216,7 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 /// the gathered buffers grow by `extend_from_slice`, keeping up to twice
 /// what they hold; the window a caller reads, dropped once the decode holds
 /// its copy, is the slack `pgdt_io` charges beside this. **(b) owned by
-/// P18**, 18.7's `zstd-resident` reading a zstd decode against its charge.
+/// P18**, 18.7.2's `zstd-resident` reading a zstd decode against its charge.
 pub fn decoder_bytes(window: u64) -> u64 {
     window
         .saturating_mul(3)

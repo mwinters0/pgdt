@@ -15,8 +15,9 @@
 //! (`docs/design/decisions.md`, "D292").
 //!
 //! **The frontier is serial**: one `pgdt_zstd_seek::Forward` stepped under the
-//! pass's lock, nothing run ahead of it, so its started line says it reads
-//! serially.
+//! pass's lock, no task run ahead of it, so its started line says it reads
+//! serially — but where it leads its reader on a thread of its own
+//! ([`LEADS`]).
 
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -28,7 +29,7 @@ use pgdt_zstd_seek::SeekTable;
 use super::super::CHECKPOINT_SPACING;
 #[cfg(any(feature = "http", test))]
 use super::super::INPUT_CHUNK;
-use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Spilling, Started};
+use super::super::first_pass::{Feed, FirstPass, LEADS, PassWindows, Sizing, Spilling, Started};
 use super::{FrameHead, ZstdIndex, zstd_error};
 
 mod feeding;
@@ -109,7 +110,7 @@ impl FirstPass<Pass> {
         // after it.
         let windows = PassWindows::after(None, 1, spill, &SPILLING);
         let pass = Pass::new(&named, frontier, 1, Arc::new(windows), window);
-        FirstPass::over(named, feed, stored_size, pass, sizing(window), Started::Fresh)
+        FirstPass::over(named, feed, stored_size, pass, sizing(window, spacing), Started::Fresh)
     }
 
     /// A pass named `named` resumed at the last checkpoint of `index`, an
@@ -158,8 +159,9 @@ impl FirstPass<Pass> {
         let pass_windows = PassWindows::after(windows, base, spill, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let window = index.largest_window().map_or(first.window, |w| w.max(first.window));
+        let spacing = index.spacing();
         let pass = Pass::new(&named, Feeding::new(forward), base, Arc::new(pass_windows), window);
-        Ok(FirstPass::over(named, feed, stored_size, pass, sizing(window), started))
+        Ok(FirstPass::over(named, feed, stored_size, pass, sizing(window, spacing), started))
     }
 }
 
@@ -174,17 +176,19 @@ fn held(
     forward
 }
 
-/// What the pass holds inside frames declaring `window`, running nothing
-/// ahead of its frontier: one chunk, and no task — its two decodes, the
-/// frontier and one behind it, and the scratch a read skipping to its first
-/// wanted byte decodes into.
-fn sizing(window: u64) -> Sizing {
+/// What the pass holds inside frames declaring `window`, its units `spacing`
+/// apart: one chunk — its two decodes, the frontier and one behind it, and
+/// the scratch a read skipping to its first wanted byte decodes into — and,
+/// where its frontier leads its reader ([`LEADS`]), that lead, one unit, as
+/// its one task.
+fn sizing(window: u64, spacing: NonZeroU64) -> Sizing {
     let decode = decode_bytes(window);
     Sizing {
         chunks: 1,
         pass_bytes: 2 * decode + SKIP_SCRATCH as u64,
         decoder_bytes: decode,
-        task_bytes: 0,
+        task_bytes: spacing.get(),
+        leads: LEADS,
         reader_bytes: decode + SKIP_SCRATCH as u64,
         #[cfg(any(feature = "http", test))]
         piece: PIECE,

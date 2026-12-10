@@ -45,6 +45,12 @@ introspect = [
 # 4 MiB (`pgdt-io`'s feature of the same name). `pgdt --version` names it, so
 # the harness asks the leg what it is before timing it. Never shipped.
 gzip-1mib-chunks = ["pgdt-io/gzip-1mib-chunks"]
+# The first-pass figure's leg: the shipped build but for a zstd or lz4 first
+# pass, whose frontier decodes ahead of its reader on one thread of its own
+# (`pgdt-io`'s feature of the same name). `pgdt --version` names it, so the
+# harness asks the leg what it is before timing it. Never shipped as a
+# feature: the figure ships one of the two and removes the other.
+first-pass-lead = ["pgdt-io/first-pass-lead"]
 
 [dependencies]
 anyhow = "1.0.104"

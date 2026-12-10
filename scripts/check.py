@@ -1146,6 +1146,7 @@ FEATURE_BUILDS: tuple[FeatureBuild, ...] = (
     FeatureBuild("pgdt", ("jemalloc",), default_features=False),
     FeatureBuild("pgdt", ("system",), default_features=False),
     FeatureBuild("pgdt", ("gzip-1mib-chunks",)),
+    FeatureBuild("pgdt", ("first-pass-lead",)),
     FeatureBuild("pgdt-gzip-seek", ("zlib-ng",), default_features=False),
     FeatureBuild("pgdt-gzip-seek", ("zlib",), default_features=False),
     FeatureBuild("pgdt-xz-seek", ("xz4rust",), default_features=False, tested=True),
