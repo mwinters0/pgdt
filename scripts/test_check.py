@@ -664,6 +664,22 @@ class RunAndVerify(unittest.TestCase):
             self.assertEqual((run_dir / f"{check.SUITE}.log").read_text().split(), ["built", "ran"])
             self.assertEqual((run_dir / "summary.txt").read_text(), out.getvalue())
 
+    def test_the_suite_s_junit_report_is_kept_in_its_run_and_a_stale_one_is_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = repo_with_runs_ignored(tmp)
+            report = repo / check.SUITE_JUNIT
+            report.parent.mkdir(parents=True)
+            report.write_text("stale")
+            writes = f"import pathlib; pathlib.Path({str(report)!r}).write_text('this run')"
+            check.run(repo, (stand_in(check.SUITE, writes),), io.StringIO())
+            (run_dir,) = (repo / check.RUNS).iterdir()
+            self.assertEqual((run_dir / "junit.xml").read_text(), "this run")
+            self.assertFalse(report.exists())
+            report.write_text("stale")
+            check.run(repo, (stand_in(check.SUITE, "print('no report')"),), io.StringIO())
+            self.assertEqual(sorted(p.name for p in (repo / check.RUNS).glob("*/junit.xml")), ["junit.xml"])
+            self.assertFalse(report.exists())
+
     def test_a_suite_whose_build_fails_is_not_run_and_the_checks_beside_still_start(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = repo_with_runs_ignored(tmp)
@@ -738,7 +754,10 @@ class RunAndVerify(unittest.TestCase):
 
     def test_the_suite_is_built_under_the_image_s_limit_and_run_under_its_own(self):
         suite = next(c for c in check.CHECKS if c.name == check.SUITE)
-        self.assertEqual(suite.build, ("cargo", "nextest", "run", "--workspace", "--no-run"))
+        self.assertEqual(
+            suite.build,
+            ("cargo", "nextest", "run", "--profile", check.SUITE_PROFILE, "--workspace", "--no-run"),
+        )
         built, cwd = suite.build_command()
         self.assertEqual(cwd, ".")
         parsed = release.build_parser().parse_args(built[2:])
@@ -749,7 +768,7 @@ class RunAndVerify(unittest.TestCase):
         self.assertEqual(parsed.command[1:], list(suite.argv))
         self.assertIsNone(PASSING[0].build_command())
         filtered = check.suite_check(("cargo", "nextest", "run", "--no-fail-fast", "-p", "a", "-E", "x"))
-        self.assertEqual(filtered.build, ("cargo", "nextest", "run", "--no-run", "-p", "a", "-E", "x"))
+        self.assertEqual(filtered.build[5:], ("--no-run", "-p", "a", "-E", "x"))
 
     def test_a_note_is_printed_and_kept_in_the_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -931,6 +950,9 @@ checksum = "cc"
 """
 
 
+SUITE_RUN = ["cargo", "nextest", "run", "--profile", check.SUITE_PROFILE]
+
+
 def argv_of(plan: check.Plan) -> dict[str, list[str]]:
     return {c.name: list(c.argv) for c in plan.checks}
 
@@ -991,7 +1013,7 @@ class Affected(unittest.TestCase):
 
     def test_a_library_change_runs_its_dependents(self):
         argv = argv_of(self.plan("base/src/lib.rs"))
-        self.assertEqual(argv["nextest"][4:], ["-p", "app", "-p", "base"])
+        self.assertEqual(argv["nextest"][6:], ["-p", "app", "-p", "base"])
         self.assertEqual(argv["clippy"], ["cargo", "clippy", "--all-targets", "-p", "app", "-p", "base"])
         # `app` has no library, so no doctests.
         self.assertEqual(argv["doctest"], ["cargo", "test", "--doc", "--no-fail-fast", "-p", "base"])
@@ -1181,7 +1203,7 @@ class Affected(unittest.TestCase):
     def test_a_comment_beside_a_code_change_to_its_package_changes_nothing(self):
         changed = ["base/src/lib.rs", "base/src/other.rs"]
         plan = check.plan_changes(self.repo, changed, lambda _: self.packages, {"base/src/other.rs"})
-        self.assertEqual(argv_of(plan)["nextest"][4:], ["-p", "app", "-p", "base"])
+        self.assertEqual(argv_of(plan)["nextest"][6:], ["-p", "app", "-p", "base"])
         self.assertNotIn("linted only", plan.note)
 
     def test_comment_only_paths_compares_the_two_trees(self):
@@ -1202,7 +1224,7 @@ class Affected(unittest.TestCase):
 
     def test_a_test_change_runs_its_own_package_only(self):
         argv = argv_of(self.plan("base/tests/t.rs"))
-        self.assertEqual(argv["nextest"], ["cargo", "nextest", "run", "--no-fail-fast", "-p", "base"])
+        self.assertEqual(argv["nextest"], [*SUITE_RUN, "--no-fail-fast", "-p", "base"])
         # `cargo doc` reads no test's source.
         self.assertNotIn("rustdoc", argv)
 
@@ -1214,7 +1236,7 @@ class Affected(unittest.TestCase):
         self.assertEqual([c.name for c in plan.checks], ["nextest", "unittest", "repoint", "seams"])
         self.assertEqual(
             argv_of(plan)["nextest"],
-            ["cargo", "nextest", "run", "--no-fail-fast", "-p", "base", "-E", "binary_id(=base::t)"],
+            [*SUITE_RUN, "--no-fail-fast", "-p", "base", "-E", "binary_id(=base::t)"],
         )
 
     def test_another_package_reading_a_path_runs_beside_it(self):
@@ -1266,12 +1288,12 @@ class Affected(unittest.TestCase):
 
         app = plan(LOCK.replace('checksum = "bb"', 'checksum = "bd"'))
         argv = argv_of(app)
-        self.assertEqual(argv["nextest"][4:], ["-p", "app"])
+        self.assertEqual(argv["nextest"][6:], ["-p", "app"])
         self.assertEqual(argv["clippy"][-2:], ["-p", "app"])
         self.assertIn("rustdoc", argv)
         self.assertIn("Cargo.lock's changed entries reaching app", app.note)
         both = plan(LOCK.replace('"leaf"\nversion = "1.0.0"', '"leaf"\nversion = "1.1.0"'))
-        self.assertEqual(argv_of(both)["nextest"][4:], ["-p", "app", "-p", "base"])
+        self.assertEqual(argv_of(both)["nextest"][6:], ["-p", "app", "-p", "base"])
         none = plan(LOCK + '\n[[package]]\nname = "orphan"\nversion = "1.0.0"\n')
         self.assertEqual([c.name for c in none.checks], ["unittest", "repoint", "seams"])
         self.assertIn("reaching no member", none.note)
@@ -1289,7 +1311,7 @@ class Affected(unittest.TestCase):
             git(repo, "commit", "-q", "-m", "lock")
             write(repo, "Cargo.lock", LOCK.replace('checksum = "bb"', 'checksum = "bd"'))
             plan = check.plan_affected(repo, check.tree_stamp(repo), check.head_tree(repo)[1], load)
-            self.assertEqual(argv_of(plan)["nextest"][4:], ["-p", "app"])
+            self.assertEqual(argv_of(plan)["nextest"][6:], ["-p", "app"])
             # A lockfile one side lacks reads as nothing else.
             (repo / "Cargo.lock").unlink()
             plan = check.plan_affected(repo, check.tree_stamp(repo), check.head_tree(repo)[1], load)
@@ -1607,7 +1629,7 @@ class RealWorkspace(unittest.TestCase):
         self.assertIn("binary_id(=pgdt-query::pruning)", nextest[-1])
         self.assertIn("binary_id(=datafusion-pgdump::pushdown)", nextest[-1])
         plan = check.plan_changes(check.REPO, ["crates/pgdt/src/main.rs"], load)
-        self.assertEqual(argv_of(plan)["nextest"][4:], ["-p", "pgdt"])
+        self.assertEqual(argv_of(plan)["nextest"][6:], ["-p", "pgdt"])
 
     def test_a_script_change_runs_the_tests_running_a_script_alone(self):
         # `scripts_dir()` sits in a module only those tests declare, not in

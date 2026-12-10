@@ -545,10 +545,19 @@ BESIDE_MEMORY = {"tested": "3g", "graph": "7g"}
 HOST_MARGIN = "2g"
 
 
+#: The nextest profile the suite runs under, which writes its JUnit report,
+#: each test's start beside its length (`.config/nextest.toml`); `run` keeps
+#: it in the run's directory as `junit.xml`.
+SUITE_PROFILE = "check"
+#: Where that profile's report lands, nextest's store being `runs/nextest`.
+SUITE_JUNIT = Path("runs/nextest") / SUITE_PROFILE / "junit.xml"
+
+
 def suite_check(argv: tuple[str, ...]) -> Check:
-    """The suite as `argv` runs it, under `SUITE_MEMORY`, built first by the
-    same selection with `--no-run`, which nextest refuses beside
-    `--no-fail-fast`."""
+    """The suite as `argv` runs it under `SUITE_PROFILE`, under `SUITE_MEMORY`,
+    built first by the same selection with `--no-run`, which nextest refuses
+    beside `--no-fail-fast`."""
+    argv = (*argv[:3], "--profile", SUITE_PROFILE, *argv[3:])
     build = tuple("--no-run" if a == "--no-fail-fast" else a for a in argv)
     return Check(
         SUITE, argv, ".", summarize_nextest, image=True, memory=SUITE_MEMORY, build=build
@@ -1557,11 +1566,16 @@ def run(
         log = rel / f"{checks[i].name}.log"
         (repo / log).write_text("", encoding="utf-8")
         t0 = time.monotonic()
+        suite = checks[i].name == SUITE
+        if suite:
+            (repo / SUITE_JUNIT).unlink(missing_ok=True)
         build = checks[i].build_command()
         code = 0 if build is None else _execute(repo, build, log, env)
         built()
         if code == 0:
             code = _execute(repo, checks[i].command(), log, env)
+        if suite and (repo / SUITE_JUNIT).is_file():
+            shutil.move(repo / SUITE_JUNIT, run_dir / "junit.xml")
         entries[i] = _entry(repo, checks[i], log, code, time.monotonic() - t0)
 
     def start_beside() -> None:
