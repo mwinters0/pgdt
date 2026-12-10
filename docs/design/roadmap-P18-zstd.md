@@ -249,13 +249,29 @@ arm exists for both codecs as it does for gzip (D15), over one `DecodeBudget`.
 
 ## What a resident reading must show
 
-**A `zstd-resident` figure, shaped as `gzip-resident`**: the block path and
-the first pass, each under its own charge, at three reader counts, `long`
-frames' 1.5 GiB units included. Inside `MEMORY_UNPOOLED_BOUND`, the bound
+**A `zstd-resident` figure, shaped as `gzip-resident`**: the block path at
+1, 4 and 24 readers and the first pass at one worker, each under its own
+charge, `long` frames' 1.5 GiB units included. A frame's pass is serial at
+any count, so a cell past one worker re-reads how its charge is built
+(`KD235`) and is not taken. **The block path is a strict `parse` over an
+untimed builder's cache**, as `backfill-reread`'s is, under an allowance
+affording twenty-four readers of a `long` unit: the guard count is the
+widest charge's secant. **A pass resumed inside a `long` frame** reads
+`KD226`'s fourth window: its builder interrupted past its first checkpoint,
+the figure refusing where the resumed run's start line names checkpoint 0.
+`KD226`'s blocks are below a peak's resolution, so `decoder_bytes` is
+corrected to the blocks the code holds rather than read. **A cold `query` over a `long` frame** is the
+one leg whose read moves between units behind the frontier, building the
+third decode `KD227` names, which a `parse` never does; an untimed
+`introspect` run of the same command counts those decodes, and the figure
+refuses where it counts none. Inside `MEMORY_UNPOOLED_BOUND`, the bound
 carries over with the figure its evidence; overrunning it, the bound is
 re-derived from the phase's own readings, `memory_model.py`'s
-`charge_model_problem` reporting it. lz4 is not taken apart, its decoder
-holding a strict subset of zstd's state; the figure's notes say so. Both
+`charge_model_problem` reporting it. **lz4 is read at 4 MiB blocks**, the
+`lz4` CLI's default, first pass and block path, where `KD225`'s doubling is
+past a peak's resolution as it is not at `pg_dump`'s 64 KiB; its decoder
+otherwise holds a strict subset of zstd's state, and is not taken apart
+further. Both
 constants were read off `.xz` alone, and nothing obliges a source stating its
 own charge to look at the bound its resident is predicted against, so a
 decoder retaining more than `liblzma` would pass its charge and die by the

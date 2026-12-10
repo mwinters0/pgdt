@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD234 -->
+rather than being deleted. <!-- deficiency-watermark: KD235 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -849,3 +849,10 @@ than reading as a phase nobody has sliced.
   as a multistream `.xz` is by its footers. **(c) unowned**; promoted by a
   producer concatenating seekable files. Detail:
   `crates/pgdt-io/src/source/compressed/zstd/seekable.rs`.
+
+- **KD235** — a zstd or lz4 first pass bills every worker a stated `--jobs`
+  names a whole pass, two decodes and its scratch, where one serial pass runs,
+  so each worker past the first is an over-bill and a `long` frame's pass
+  admits fewer readers than an allowance affords. **(c) unowned**; promoted
+  by a phase reworking how a serial pass is charged. Detail:
+  `crates/pgdt-io/src/source/compressed/first_pass.rs`.

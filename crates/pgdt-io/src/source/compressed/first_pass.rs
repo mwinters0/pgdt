@@ -961,6 +961,15 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// pieces to every worker ([`Sizing::download_bytes`]). The frontier's
     /// decode alone is the one no floor shrinks ([`Sizing::decoder_bytes`];
     /// `docs/design/decisions.md`, "D288").
+    ///
+    /// Deficiency register: `deficiency: KD235` — a file of one chunk, as
+    /// every zstd and lz4 file is, bills each worker a stated count names the
+    /// whole pass though one serial pass runs and nothing decodes beside it:
+    /// at `N` workers, `N - 1` passes nothing holds, and after the hand-over a
+    /// reader holds one decode of the two its worker was billed. At a `long`
+    /// frame's window the over-bill decides how many readers an allowance
+    /// admits. **(c) unowned**; promoted by a phase
+    /// reworking how a serial pass is charged.
     fn default_worker_memory(&self) -> Option<WorkerMemory> {
         if let Some(done) = self.done.get() {
             return done.default_worker_memory();
