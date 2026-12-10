@@ -263,6 +263,23 @@ INPUTS["control_gz_quick"] = InputSpec(
     nominal_bytes=1536 * config.MIB,
 )
 
+#: `first-pass-thread`'s files: `control` written as the one zstd or lz4 frame
+#: `pg_dump --compress` writes at its default level (`generate_frame_input.py`),
+#: so both legs' plaintext is `control`'s exactly. Nominals a little over what
+#: level 3 and lz4's fast mode pack text to, a third and a half of it.
+FRAME_INPUTS: tuple[tuple[str, str], ...] = (("control_zst", "zstd"), ("control_lz4", "lz4"))
+
+for _name, _codec in FRAME_INPUTS:
+    INPUTS[_name] = InputSpec(
+        _name,
+        "generate_frame_input.py",
+        ("--from-dump", "@SOURCE@", "--codec", _codec),
+        scales=False,
+        suffix={"zstd": ".zst", "lz4": ".lz4"}[_codec],
+        derives_from="control",
+        nominal_bytes={"zstd": 1024, "lz4": 1536}[_codec] * config.MIB,
+    )
+
 #: `gzip-resident`'s limit leg: `control`'s rows repeated in runs and deflated
 #: into one member as `control_gz` is (`generate_repeated_rows.py`), so it
 #: packs past the speculation limit's ratio and every chunk's plaintext reaches

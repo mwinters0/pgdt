@@ -768,7 +768,8 @@ it, and compared across two revisions when a generator changes
   `generate_insert_run_bench.py`, `generate_large_object_bench.py`,
   `generate_long_lines.py`, `generate_pruning_bench.py`,
   `generate_repeated_rows.py`, `generate_xz_input.py`,
-  `generate_gzip_input.py`, `generate_xzseek_bench.py`: the generators
+  `generate_gzip_input.py`, `generate_frame_input.py`,
+  `generate_xzseek_bench.py`: the generators
   top-level scripts, a hand run and a crate's tests running them as the
   harness does, the last copying a fixture out of `pgdt-xz-seek`'s bench
   corpus, whose recipe is the fixtures crate's.

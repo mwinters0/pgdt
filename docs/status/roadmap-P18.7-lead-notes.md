@@ -36,8 +36,8 @@ one of the two decodes and removes the other, and writes the `D<k>`.
 - **The leg is built and named**:
   `release.py build --features first-pass-lead`, its own target dir under
   `PGDT_MEASURE_ALLOC_BUILD_ROOT/image/first-pass-lead`, as `gzip-1mib-chunks`'
-  leg is; `leg_binaries.py` has no entry for it yet, nor `measure.py` a figure,
-  nor the harness a zstd or lz4 input of `control`.
+  leg is; `ensure_lead_binary` builds it for `first-pass-thread`
+  ([`roadmap-P18.7.1-first-pass-figure-notes.md`](roadmap-P18.7.1-first-pass-figure-notes.md)).
 - **The comparison holds at two or more workers only**: at one the lead never
   starts, so a `--jobs 1` row reads the same decode on both builds.
 - **A `long` frame's lead is its unit, about 1.5 GiB**, so under an allowance

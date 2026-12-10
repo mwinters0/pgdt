@@ -165,6 +165,8 @@ class XzDecodeScaling(unittest.TestCase):
         # Its own allowance, affording twenty-four first pass workers a task
         # each at either chunk length (`GZPASS_BUDGET`).
         "gzip-first-pass",
+        # That budget, affording a zstd or lz4 pass's lead its unit.
+        "first-pass-thread",
         # Four workers each holding a long line and its copies, which no
         # allowance charges (`LONG_LINE_MEMORY`).
         "long-line-resident",

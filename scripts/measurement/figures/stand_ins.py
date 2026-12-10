@@ -180,6 +180,26 @@ def gzip_first_pass(spec: RunSpec, digest: bytes) -> StandIn:
     )
 
 
+def first_pass_thread(spec: RunSpec, digest: bytes) -> StandIn:
+    """A resolution and a started line: the first-pass table refuses a leg
+    whose run resolved another count, a frame's leg that opened no serial
+    first pass, the floor opening one, and a pass leading where only the
+    lead's build at its count leads."""
+    if not spec.command.startswith(shapes.FIRST_PASS_FAMILY):
+        return NOTHING
+    jobs = spec.command.removeprefix(shapes.FIRST_PASS_FAMILY)
+    if spec.input == "control":
+        return StandIn({"resolved_jobs": jobs})
+    leads = spec.binary.startswith("lead:") and jobs != "1"
+    return StandIn(
+        {
+            "resolved_jobs": jobs,
+            "first_pass_workers": "1",
+            **({"first_pass_leads": "1"} if leads else {}),
+        }
+    )
+
+
 def gzip_resident(spec: RunSpec, digest: bytes) -> StandIn:
     """A resolution and its bill: the resident table refuses a leg whose run
     resolved another count or billed other than the mirror charges

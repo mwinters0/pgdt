@@ -22,9 +22,14 @@ requires-python = ">=3.13"
 # committed one: `generate_gzip_input.py --writer zlib-ng` deflates through
 # the zlib-ng this package bundles, and refuses any other than the version it
 # names (`ZLIBNG_VERSION`), so moving the pin without that constant stops the
-# generator rather than rewriting an input under a figure.
+# generator rather than rewriting an input under a figure. `zstandard` and
+# `lz4` are pinned for the same reason: `generate_frame_input.py` writes through
+# the libzstd and liblz4 each bundles, and refuses any other
+# (`ZSTD_VERSION`, `LZ4_VERSION`).
 dependencies = [
     "adbc-driver-postgresql==1.12.0",
+    "lz4==4.4.5",
     "pyarrow==25.0.1",
     "zlib-ng==1.0.0",
+    "zstandard==0.25.0",
 ]

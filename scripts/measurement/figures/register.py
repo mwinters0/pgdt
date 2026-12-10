@@ -188,14 +188,36 @@ ALLOCATOR_SHARES: tuple[runspec.Shared, ...] = tuple(
 #: largest budget at.
 _RESERVE_BASELINE = runspec.RunSpec("pgdt", "control", "parse-rss", "warm", "plain, serial default")
 
+#: The first pass every codec's serial or speculating pass runs through: the
+#: shell drawn out of `deflate/`, which a gzip, zstd or lz4 first pass reads by.
+FIRST_PASS_SHELL = (
+    "crates/pgdt-io/src/source/compressed/first_pass.rs",
+    "crates/pgdt-io/src/source/compressed/first_pass/",
+)
+
 #: The read path a gzip `parse` adds to `READ`: the deflate adapter, its first
 #: pass and walk, and the crate beneath them. Kept apart from `READ` so a
 #: change here leaves the `.xz` and plain figures current.
 GZIP_READ = (
+    *FIRST_PASS_SHELL,
     "crates/pgdt-io/src/source/compressed/deflate.rs",
     "crates/pgdt-io/src/source/compressed/deflate/",
     "crates/pgdt-gzip-seek/src/",
     "crates/pgdt-gzip-seek/Cargo.toml",
+)
+
+#: The read path a zstd or lz4 `parse` adds to `READ`, the shell aside: each
+#: adapter and its pass, the window and spacing they size units by, and the
+#: crates beneath them.
+FRAME_READ = (
+    *(
+        f"crates/pgdt-io/src/source/compressed/{name}"
+        for name in ("zstd.rs", "zstd/", "lz4.rs", "lz4/", "codec.rs", "spacing.rs", "window.rs")
+    ),
+    "crates/pgdt-zstd-seek/src/",
+    "crates/pgdt-zstd-seek/Cargo.toml",
+    "crates/pgdt-lz4-seek/src/",
+    "crates/pgdt-lz4-seek/Cargo.toml",
 )
 
 # -- what a parallel gzip first pass buys -----------------------------------
@@ -1313,7 +1335,38 @@ FIGURES_BY_ID = {f.id: f for f in FIGURES}
 #: two ways over byte-identical rows — `projection-widths` makes the same
 #: isolation a subtraction between two adjacent rows of one table over one
 #: file.
-UNTAKEN: list[declaration.Figure] = []
+UNTAKEN: list[declaration.Figure] = [
+    # Which thread a zstd or lz4 first pass decodes on, the shipped build's
+    # reader's against `first-pass-lead`'s thread ahead, at four devices.
+    # `depends` is `gzip-first-pass`'s read path with zstd's and lz4's in
+    # gzip's place, plus the leg's feature, declared in both manifests.
+    declaration.Figure(
+        id="first-pass-thread",
+        stand_in=stand_ins.first_pass_thread,
+        section="Which thread a zstd or lz4 first pass decodes on",
+        stage="warm-parallel+cold-nvme-parallel+cold-parallel+cold-hdd-parallel",
+        depends=declaration._declare(
+            *declaration.SCAN,
+            *declaration.MAP,
+            *declaration.READ,
+            *FIRST_PASS_SHELL,
+            *FRAME_READ,
+            *declaration.CACHE,
+            *declaration.QUERY_CLI,
+            *declaration.INTERIOR,
+            "scripts/generate_frame_input.py",
+            *declaration.GEN_PERF,
+            "crates/pgdt/Cargo.toml",
+            "crates/pgdt-io/Cargo.toml",
+        ),
+        warm_inputs=("control", *(name for name, _ in inputs.FRAME_INPUTS)),
+        # The SATA SSD's cold legs read the input cache in place.
+        cold_inputs=tuple(name for name, _ in inputs.FRAME_INPUTS),
+        nvme_inputs=tuple(name for name, _ in inputs.FRAME_INPUTS),
+        hdd_inputs=tuple(name for name, _ in inputs.FRAME_INPUTS),
+        memory=shapes.GZPASS_MEMORY,
+    ),
+]
 
 #: A figure that no sweep produces, because it is computed *across* two of
 #: them. It still gets a section, a marker and both declared edges — it is one
