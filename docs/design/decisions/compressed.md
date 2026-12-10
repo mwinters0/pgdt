@@ -240,15 +240,15 @@ window per spacing it spans, writer-sized and stated by no charge at open; holdi
 narrower; a spacing per frame. Reopens: a libzstd API handing back a decode's entropy. Code: `pgdt_zstd_seek::Forward`.
 Evidence: `crates/pgdt-zstd-seek/tests/index.rs`; I105, RT34.
 
-### D287 A zstd decode is charged three declared windows, a first pass its first frame's at open, a unit decode the widest
-`pgdt_zstd_seek::decoder_bytes` states what one decode holds: libzstd's context buffering a window, and a pass's history
-ring and handed-out window or a resume's dictionary and libzstd's copy, three windows (four in a pass resumed inside a
-frame, `KD226`), besides the window its caller reads. A first pass is charged its first frame's window, read off the
-header the probe brought back before any decoder, or a resumed index's widest where larger, fixed at open; a unit decode
-the widest a complete index states. Why: a pass is serial, so re-charging it as wider frames appear moves a number
-nothing re-plans (D285), and libzstd's largest window would dominate every charge. Rejected: that bound for every
-decode; the first frame's window for a unit decode, which a later frame's outgrows; `ZSTD_sizeof_DCtx`, an answer only
-once a frame has sized the context. Reopens: a parallel zstd first pass. Code: `pgdt_io`'s zstd adapter,
+### D287 A zstd decode is charged the three declared windows it writes, a first pass its first frame's at open, a unit decode the widest
+`pgdt_zstd_seek::decoder_bytes` charges what one decode writes, as D124 does: three windows (four in a pass resumed
+inside a frame, `KD226`) and its blocks, besides the window its caller reads. A first pass is charged its first frame's
+window, or a resumed index's widest where larger, fixed at open; a unit decode the widest a complete index states. Why:
+a pass is serial, so re-charging it as wider frames appear moves a number nothing re-plans (D285), and libzstd's
+largest window would dominate every charge. Rejected: that bound for every decode; the first frame's window for a unit
+decode, which a later frame's outgrows; `ZSTD_sizeof_DCtx`, an answer only once a frame has sized the context;
+charging libzstd's input buffer, which a whole-block feed never writes (RT36), or a buffer's capacity past its window.
+Reopens: a parallel zstd first pass; a caller feeding libzstd a block in pieces. Code: `pgdt_io`'s zstd adapter,
 `decoder_bytes`, `sizing`. Evidence: `a_pass_is_spaced_and_charged_by_its_first_frames_window`.
 
 ### D288 A zstd window is refused past libzstd's largest; a decode one reader's floor cannot hold refuses the run

@@ -69,7 +69,7 @@ are `docs/process.md`, "The decision register".
 - **D284** An lz4 index is D128's checkpoint list over frames and blocks, every compressed block `lz4_flex`'s
 - **D285** An lz4 unit decode is charged the file's largest frame, its first pass the legacy frame's bound
 - **D286** A zstd index is D128's checkpoint list over frames and block boundaries, its state walked beside libzstd
-- **D287** A zstd decode is charged three declared windows, a first pass its first frame's at open, a unit decode the widest
+- **D287** A zstd decode is charged the three declared windows it writes, a first pass its first frame's at open, a unit decode the widest
 - **D288** A zstd window is refused past libzstd's largest; a decode one reader's floor cannot hold refuses the run
 - **D289** A zstd first pass refuses a later frame whose decode its run's floor cannot hold, at that frame's header
 - **D290** A seekable zstd file's index is read from its seek table, every frame's header read for its window

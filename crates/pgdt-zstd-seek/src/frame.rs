@@ -214,9 +214,9 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 /// It counts three windows and the context, this side's three blocks, each
 /// held at its own length (`block::gather`), and libzstd's two and
 /// the room it copies past each. **libzstd's input buffer, a block more, is
-/// not counted**: fed a block whole, as every decode here is, libzstd
-/// decodes it from the caller's bytes and never writes that buffer
-/// (`docs/design/runtime-invariants.md`, "RT36"), and no test reads it.
+/// not counted**, nor a buffer's capacity past its window: a decode is
+/// charged what it writes (`docs/design/decisions.md`, "D287";
+/// `docs/design/runtime-invariants.md`, "RT36").
 ///
 /// Deficiency register: `deficiency: KD226` — a pass resumed inside a frame
 /// holds four windows until the frame ends; the window a caller reads,

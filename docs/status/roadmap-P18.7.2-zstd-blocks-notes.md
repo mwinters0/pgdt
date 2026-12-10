@@ -19,8 +19,8 @@ readings being the two rows after it.
   largest block it held, never the doubling of `extend_from_slice`; tested in
   `block/tests.rs`. A watched block stating more than its frame's largest is
   refused before its body is gathered.
-- **libzstd's input buffer is not charged**, a call under STATUS's "Decisions
-  worth another look", resting on RT36.
+- **libzstd's input buffer is not charged**, a decode being charged what it
+  writes ([`../design/decisions.md`](../design/decisions.md), "D287"; RT36).
 - **`KD226` rewritten** to the fourth window alone; `KD225`, `KD226` and
   `KD227` now name `18.7.4`.
 
@@ -33,9 +33,8 @@ readings being the two rows after it.
   (`ring.rs`, filled by `extend_from_slice` up to the window) and a pass's
   handed-out window (`Forward::window`, cleared and refilled at each
   checkpoint). Neither writes past the window, so the capacity past it is
-  touched only where the allocator reuses written memory. Nothing charges or
-  reads it; a resident reading of a frame whose window is not a power of two
-  is where it would show.
+  uncharged by D287; a resident reading of a frame whose window is not a power
+  of two is where it would show.
 
 ## Negative results
 

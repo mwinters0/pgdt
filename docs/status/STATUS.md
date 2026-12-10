@@ -143,12 +143,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **libzstd's input buffer, a block it allocates beside its window, is left
-  out of `pgdt_zstd_seek::decoder_bytes` (18.7.2).** The call: charge the five
-  blocks the 2026-12-10 review settled, not six. Why: every decode feeds
-  libzstd a block whole, which it decodes from the caller's bytes, so that
-  buffer is never written (RT36), its pages resident only where the
-  allocator hands back memory written before. Reconsidering: a sixth block,
-  128 KiB, in every zstd decode's charge, which also holds were a later
-  caller to feed a block in pieces, outside RT36's scope.

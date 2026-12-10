@@ -1791,9 +1791,10 @@ the input buffer.
 
 **Relied on by:** `crates/pgdt-zstd-seek/src/frame.rs`, `decoder_bytes` —
 libzstd's two blocks and their overlength charged, its input buffer not
-(`engine.rs` feeds every block whole); a libzstd writing that buffer would
-hold a block past the charge, which a decode's resident reading names
-(`KD226`'s figure).
+([`decisions.md`](decisions.md), "D287"; `engine.rs` feeds every block whole).
+A libzstd writing that buffer would hold a block past the charge, which no
+resident reading resolves, a block being below a peak's resolution: this
+proof, re-verified at each `zstd-sys` upgrade, is the only check.
 
 **Re-verify:**
 
