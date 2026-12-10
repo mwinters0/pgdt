@@ -249,14 +249,20 @@ arm exists for both codecs as it does for gzip (D15), over one `DecodeBudget`.
 
 ## What a resident reading must show
 
-**A `zstd-resident` figure, shaped as `gzip-resident`**: the block path at
-1, 4 and 24 readers and the first pass at one worker, each under its own
-charge, `long` frames' 1.5 GiB units included. A frame's pass is serial at
+**A `zstd-resident` figure, shaped as `gzip-resident`**: the block path and
+the first pass at one worker, each under its own charge, `long` frames' 1.5 GiB
+units included. A frame's pass is serial at
 any count, so a cell past one worker re-reads how its charge is built
 (`KD235`) and is not taken. **The block path is a strict `parse` over an
-untimed builder's cache**, as `backfill-reread`'s is, under an allowance
-affording twenty-four readers of a `long` unit: the guard count is the
-widest charge's secant. **A pass resumed inside a `long` frame** reads
+untimed builder's cache**, as `backfill-reread`'s is: at 1, 4 and 24 readers
+over a default-level frame, where the pool's bend past `POOL_DEPTH` is read,
+and at one and three over a `long` frame, the widest charge's secant. Three
+is the most a `long` unit affords under the register's ceiling (`contained.py`'s
+`MAX_FRACTION`) once the margin lowers a stated count, so the figure refuses
+where its `--jobs 3` resolves lower. **Each `long` cell reads an input of at
+least its readers plus `POOL_DEPTH` − 1 units**, so every unit the pool is
+billed is held, the harness asserting the count from the frame's window and the
+plaintext's length before the sitting. **A pass resumed inside a `long` frame** reads
 `KD226`'s fourth window: its builder interrupted past its first checkpoint,
 the figure refusing where the resumed run's start line names checkpoint 0.
 `KD226`'s blocks are below a peak's resolution, so `decoder_bytes` is
