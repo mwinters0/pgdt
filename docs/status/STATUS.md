@@ -140,11 +140,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **M377: `pruning`'s width stays 12, which the reading did not show buys anything over 8.** At
-  `runs/check/20261209-234840-de6467ac60c4/` its test, ranked first at 12, ended at 525 s of a 947 s suite, no longer
-  the tail; its pool summed 5855 s, against 4159 s at 8 the check before, and ran 12 s shorter, under a different load
-  (history 2026-12-10, "M377: the pooled tests ranked, the suite's schedule read"). Kept because the four threads it
-  holds past 8 would idle anyway while the queue waits at `statistics_never_change_an_answer`, and no reading at 8
-  exists under the ranking. Reconsidering: 8 returns every pool to one width and frees four threads only once a narrow
-  test can reach them; what keeps narrow tests out of the suite's first half is nextest's queue waiting at a wide test,
-  which no width this side of the cpuset changes.
