@@ -107,7 +107,7 @@ pub(crate) struct Sizing {
     /// behind before dropping the one it leaves
     /// (`self.behind = Some(self.begin_behind(..)?)` in each `pass.rs`), so
     /// as a read moves to another unit it holds three, the new one's window
-    /// and engine beside the old one's. **(b) owned by P18**, 18.7.2's
+    /// and engine beside the old one's. **(b) owned by P18**, 18.7.4's
     /// `zstd-resident` reading a first pass against its charge as reads move
     /// between units behind its frontier.
     pub(crate) pass_bytes: u64,

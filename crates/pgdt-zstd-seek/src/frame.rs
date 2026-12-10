@@ -14,6 +14,7 @@
 
 use std::ops::RangeInclusive;
 
+use crate::block::HEADER_LEN;
 use crate::carried::ENTROPY_MAX;
 use crate::error::{Error, Result};
 
@@ -203,27 +204,43 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 ///   window a checkpoint hands out;
 /// - a unit decode at a block checkpoint, the context and its buffer, the
 ///   block gathered, and libzstd's copy of the dictionary built from the
-///   checkpoint's window, that dictionary dropped once loaded;
+///   checkpoint's window, that dictionary dropped once loaded; at a
+///   checkpoint holding an RLE table, the block also gathered by the
+///   resume's watch and the block restated from it ([`crate::Resume`]), until
+///   one settles the table;
 /// - a pass resumed inside a frame, both, libzstd's copy held until the
 ///   frame ends.
 ///
-/// It counts three windows and three blocks, and the context.
+/// It counts three windows and the context, this side's three blocks, each
+/// held at its own length (`block::gather`), and libzstd's two and
+/// the room it copies past each. **libzstd's input buffer, a block more, is
+/// not counted**: fed a block whole, as every decode here is, libzstd
+/// decodes it from the caller's bytes and never writes that buffer
+/// (`docs/design/runtime-invariants.md`, "RT36"), and no test reads it.
 ///
 /// Deficiency register: `deficiency: KD226` — a pass resumed inside a frame
-/// holds four windows until the frame ends, a unit decode watching a block
-/// for its resume holds that block three times on this side (the engine's
-/// gathered copy, the watch's, the restated one) beside libzstd's two, and
-/// the gathered buffers grow by `extend_from_slice`, keeping up to twice
-/// what they hold; the window a caller reads, dropped once the decode holds
-/// its copy, is the slack `pgdt_io` charges beside this. **(b) owned by
-/// P18**, 18.7.2's `zstd-resident` reading a zstd decode against its charge.
+/// holds four windows until the frame ends; the window a caller reads,
+/// dropped once the decode holds its copy, is the slack `pgdt_io` charges
+/// beside this. **(b) owned by P18**, 18.7.4's `zstd-resident` reading a
+/// resumed pass against its charge.
 pub fn decoder_bytes(window: u64) -> u64 {
     window
         .saturating_mul(3)
-        .saturating_add(3 * BLOCK_SIZE_MAX)
+        .saturating_add(3 * BLOCK_HELD)
+        .saturating_add(LIBZSTD_PAST_WINDOW)
         .saturating_add(2 * ENTROPY_MAX as u64)
         .saturating_add(CONTEXT_BYTES)
 }
+
+/// The most a block held whole on this side holds: its header and the
+/// largest body.
+const BLOCK_HELD: u64 = BLOCK_SIZE_MAX + HEADER_LEN as u64;
+
+/// What libzstd's buffer holds past the window: two blocks and
+/// `WILDCOPY_OVERLENGTH`, 32 bytes, past each
+/// (`ZSTD_decodingBufferSize_internal`, `docs/design/runtime-invariants.md`,
+/// "RT36").
+const LIBZSTD_PAST_WINDOW: u64 = 2 * BLOCK_SIZE_MAX + 2 * 32;
 
 /// The largest block the format admits, whatever the window.
 pub(crate) const BLOCK_SIZE_MAX: u64 = 128 * 1024;

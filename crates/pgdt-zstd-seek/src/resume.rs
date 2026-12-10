@@ -153,19 +153,24 @@ impl Resume {
 }
 
 impl Watch {
-    /// Takes what the block being gathered still lacks of `input`.
+    /// Takes what the block being gathered still lacks of `input`. A block
+    /// stating more than its frame admits is refused before its body is
+    /// gathered, so none held outgrows the frame's largest.
     fn gather(&mut self, input: &[u8]) -> Result<usize> {
-        let mut taken = (HEADER_LEN.saturating_sub(self.block.len())).min(input.len());
-        self.block.extend_from_slice(&input[..taken]);
+        let mut taken = block::gather(&mut self.block, input, HEADER_LEN);
         if self.block.len() < HEADER_LEN {
             return Ok(taken);
         }
         let header = self
             .header()
             .ok_or(Error::Block { offset: self.block_at, reason: "the reserved block type" })?;
-        let more = (HEADER_LEN + header.body_len() - self.block.len()).min(input.len() - taken);
-        self.block.extend_from_slice(&input[taken..taken + more]);
-        taken += more;
+        if header.size() > self.block_max {
+            return Err(Error::Block {
+                offset: self.block_at,
+                reason: "a block past its frame's largest",
+            });
+        }
+        taken += block::gather(&mut self.block, &input[taken..], HEADER_LEN + header.body_len());
         Ok(taken)
     }
 

@@ -1,4 +1,4 @@
-use super::{Fault, HEADER_LEN, Header, restate};
+use super::{Fault, HEADER_LEN, Header, gather, restate};
 use crate::entropy::OFFSETS;
 use crate::ncount::describe;
 
@@ -92,4 +92,42 @@ fn a_restatement_past_the_block_limit_or_a_malformed_block_is_refused() {
         Err(Fault::Malformed(_))
     ));
     assert_eq!(Header::parse([3 << 1, 0, 0]), None);
+}
+
+/// **A block gathered a piece at a time is held at its own length**, never
+/// the doubling `extend_from_slice` grows by, and a buffer gathering a
+/// smaller block after it keeps what it has: what `decoder_bytes` charges
+/// each block on this side.
+#[test]
+fn a_gathered_block_is_held_at_its_own_length() {
+    let input: Vec<u8> = (0..HEADER_LEN + 100_000).map(|i| i as u8).collect();
+    let mut gathered = Vec::new();
+    let need = input.len();
+    let mut at = 0;
+    for piece in [1, 2, 7_000, 30_000, 60_000, 10_000] {
+        let end = (at + piece).min(input.len());
+        at += gather(&mut gathered, &input[at..end], need);
+        assert!(gathered.capacity() <= need, "{} past {need}", gathered.capacity());
+    }
+    assert_eq!((at, gathered.len(), gathered.capacity()), (need, need, need));
+    assert_eq!(gathered, input);
+
+    gathered.clear();
+    assert_eq!(gather(&mut gathered, &input[..500], 500), 500);
+    assert_eq!(gathered.capacity(), need, "a smaller block reallocates nothing");
+}
+
+/// A restated block, and one appended unchanged, is held at its own length.
+#[test]
+fn a_restated_block_is_held_at_its_own_length() {
+    let offsets = describe(OFFSETS.predefined, OFFSETS.predefined_log);
+    let (header, body) = block(3 << 6 | 2 << 4 | 1 << 2, &offsets);
+    let mut out = Vec::new();
+    assert_eq!(restate(header, &body, [Some(7), None, None], 1 << 17, &mut out), Ok(true));
+    assert_eq!(out.capacity(), out.len());
+
+    let (header, body) = block(0, &[]);
+    let mut out = Vec::new();
+    assert_eq!(restate(header, &body, [Some(7), None, None], 1 << 17, &mut out), Ok(true));
+    assert_eq!(out.capacity(), out.len());
 }

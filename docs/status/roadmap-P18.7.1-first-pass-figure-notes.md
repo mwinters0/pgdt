@@ -1,6 +1,6 @@
 # P18.7.1 — the first-pass figure: notes
 
-What `18.7.2` and a reader of D295 inherit. The figure was taken and the spec's
+What `18.7.4` and a reader of D295 inherit. The figure was taken and the spec's
 rule applied ([`../design/roadmap-P18-zstd.md`](../design/roadmap-P18-zstd.md),
 "Which thread a serial pass decodes on"): the reader's thread stands and the
 thread ahead is removed ([`../design/decisions.md`](../design/decisions.md),
@@ -24,7 +24,7 @@ a zstd or lz4 first pass decodes on").
   `frame-first-pass`'s, at one worker (`M380`,
   [`out-of-band.md`](out-of-band.md)).
 
-## What `18.7.2` inherits
+## What `18.7.4` inherits
 
 - **The frames and their stand-in are the register's**: `inputs.FRAME_INPUTS`
   and `generate_frame_input.py` write `control` as `pg_dump`'s one default-level

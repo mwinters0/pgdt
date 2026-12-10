@@ -76,6 +76,21 @@ impl Header {
     }
 }
 
+/// Appends to `gathered` what it still lacks of a piece's first `need` bytes,
+/// taken from `input`'s start, and answers how many it took.
+///
+/// **It reserves exactly what `need` asks**, never the doubling
+/// `extend_from_slice` grows by, so a buffer gathering a block at a time
+/// holds no more than the largest piece it gathered, the length
+/// [`crate::decoder_bytes`] charges each block at.
+pub(crate) fn gather(gathered: &mut Vec<u8>, input: &[u8], need: usize) -> usize {
+    let lacks = need.saturating_sub(gathered.len());
+    let take = lacks.min(input.len());
+    gathered.reserve_exact(lacks);
+    gathered.extend_from_slice(&input[..take]);
+    take
+}
+
 /// Why a block cannot be restated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fault {
@@ -95,7 +110,8 @@ const TABLES: [(u32, Kind); 3] = [(6, LITERAL_LENGTHS), (4, OFFSETS), (2, MATCH_
 
 /// Appends the block `header` and `body` make to `out`, restating each repeat
 /// of a table `rle` names as that table, and says whether the block carried
-/// sequences: past the first that does, nothing is restated.
+/// sequences: past the first that does, nothing is restated. It reserves
+/// exactly the block it appends, as [`gather`] does.
 pub(crate) fn restate(
     header: Header,
     body: &[u8],
@@ -104,6 +120,7 @@ pub(crate) fn restate(
     out: &mut Vec<u8>,
 ) -> Result<bool, Fault> {
     let unchanged = |out: &mut Vec<u8>| {
+        out.reserve_exact(HEADER_LEN + body.len());
         out.extend_from_slice(&header.bytes());
         out.extend_from_slice(body);
     };
@@ -159,6 +176,7 @@ pub(crate) fn restate(
     if size > block_max {
         return Err(Fault::TooLarge);
     }
+    out.reserve_exact(HEADER_LEN + size);
     out.extend_from_slice(&Header { size, ..header }.bytes());
     out.extend_from_slice(&body[..modes_at]);
     out.push(restated);

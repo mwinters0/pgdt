@@ -313,13 +313,9 @@ impl Engine {
 
     /// Gather the piece's first `need` bytes, answering whether all are here.
     fn gather(&mut self, input: &[u8], need: usize, stepped: &mut Stepped) -> bool {
-        let have = self.gathered.len();
-        if have < need {
-            let take = (need - have).min(input.len() - stepped.consumed);
-            self.gathered.extend_from_slice(&input[stepped.consumed..stepped.consumed + take]);
-            stepped.consumed += take;
-            self.offset += take as u64;
-        }
+        let take = block::gather(&mut self.gathered, &input[stepped.consumed..], need);
+        stepped.consumed += take;
+        self.offset += take as u64;
         self.gathered.len() >= need
     }
 

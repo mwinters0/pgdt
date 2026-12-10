@@ -16,7 +16,7 @@ with its own entries: a **kernel major**, a **container-runtime upgrade**, a **R
 toolchain bump** (`RT7`, `RT11`, `RT12` and `RT24`'s `temp_dir`, whose behaviour is `std`'s), a **glibc
 release** — the host's or the figures' image's (`RT10` only) — a **bash
 release** (`RT20`), an **arrow or DataFusion upgrade** (`RT21`, `RT22`, `RT25`), a
-**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`, `RT33`, `RT34`), a **`zeekstd` upgrade** or a new seekable-format version (`RT35`), an **`lz4_flex` upgrade** (`RT32`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
+**zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`, `RT33`, `RT34`, `RT36`), a **`zeekstd` upgrade** or a new seekable-format version (`RT35`), an **`lz4_flex` upgrade** (`RT32`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
 **`object_store` upgrade** (`RT13`–`RT18`, whose behaviour is that crate's and
 whose re-verification is a test run against the oracle rather than a container;
 `crates/pgdt/tests/http_conformance.rs` reads the same claims against a real origin
@@ -37,7 +37,7 @@ citation that renumbers is a citation that lies. Two letters rather than one is
 merely advice — `R<n>` is already spoken for in this tree by `pgdt-xz-seek`'s
 requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)).
 
-**`RT1`–`RT35` are allocated**, and nothing at or below `RT35` is reused.
+**`RT1`–`RT36` are allocated**, and nothing at or below `RT36` is reused.
 
 **The `Re-verify` field is a container invocation, not a citation.** Reading the
 kernel source proves what the kernel *does*; what a decision here rests on is
@@ -1761,4 +1761,46 @@ curl -s "$u/zstd_seekable_compression_format.md" | grep -n -e 0x184D2A5E -e 0x8F
 curl -s "$u/zstdseek_compress.c" | grep -n -e 'XXH64_digest' -e 'MAGIC_SKIPPABLE_START | 0xE'
 curl -s "$u/zstdseek_decompress.c" | grep -n -e 'check reserved bits' -e 'cOffset += '
 cargo nextest run -p pgdt-zstd-seek --test seekable
+```
+
+## RT36 — libzstd's streaming decode, fed a block whole, decodes it from the caller's bytes, buffering past the window two blocks and their overlength
+
+**Claim.** `ZSTD_decompressStream`, in its default buffered-output mode, sizes
+one allocation for a frame: an input buffer of the frame's largest block, and
+an output buffer of the window, two blocks and `WILDCOPY_OVERLENGTH` (32
+bytes) twice. Fed a block's header and body whole in one call, it decodes each
+from the caller's bytes and never writes the input buffer, which only a piece
+arriving across calls is copied into.
+
+**Proof.** Upstream source, zstd 1.5.7 as `zstd-sys` 2.1.0+zstd.1.5.7 vendors
+it: `lib/decompress/zstd_decompress.c`, `ZSTD_decodingBufferSize_internal`
+(`neededRBSize = windowSize + (blockSize * 2) + (WILDCOPY_OVERLENGTH * 2)`);
+`ZSTD_decompressStream`'s `zdss_loadHeader` arm, sizing `inBuff` at
+`fParams.blockSizeMax` and `outBuff` beside it in one `ZSTD_customMalloc`;
+its `zdss_read` arm, `/* decode directly from src */` where the input holds
+the bytes `ZSTD_nextSrcSizeToDecompressWithInputSize` asks, `zdss_load`
+copying into `inBuff` only otherwise; `lib/common/zstd_internal.h`,
+`WILDCOPY_OVERLENGTH`. Not observed: no test reads what libzstd's buffers
+hold.
+
+**Scope limit.** A context with `ZSTD_d_stableOutBuffer` off, the default, fed
+whole blocks as RT33's scope says; a caller feeding a block in pieces fills
+the input buffer.
+
+**Verified against:** `zstd-sys` 2.1.0+zstd.1.5.7.
+
+**Relied on by:** `crates/pgdt-zstd-seek/src/frame.rs`, `decoder_bytes` —
+libzstd's two blocks and their overlength charged, its input buffer not
+(`engine.rs` feeds every block whole); a libzstd writing that buffer would
+hold a block past the charge, which a decode's resident reading names
+(`KD226`'s figure).
+
+**Re-verify:**
+
+```sh
+z="$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "zstd-sys") | .manifest_path' | xargs dirname)/zstd/lib"
+grep -n 'neededRBSize = windowSize' "$z/decompress/zstd_decompress.c"
+grep -n 'decode directly from src' "$z/decompress/zstd_decompress.c"
+grep -n 'neededInBuffSize = MAX(zds->fParams.blockSizeMax' "$z/decompress/zstd_decompress.c"
+grep -n 'define WILDCOPY_OVERLENGTH' "$z/common/zstd_internal.h"
 ```

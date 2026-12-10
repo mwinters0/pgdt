@@ -109,7 +109,9 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.6.4** A seek table's frames coalesced at D113's spacing, the window entering only a decode's charge: `SeekTable::index` spaced by its base, D290 and D19's remedy rewritten, the warning test re-pointed, `CACHE_FORMAT_VERSION` bumped — [notes](roadmap-P18.6.4-table-spacing-notes.md)
 - [x] **18.7** The thread ahead, built as the first-pass figure's leg: a zstd or lz4 first pass's frontier decoding ahead of its one reader on a thread of the pass's own, its lead one unit and charged as a task, where a second worker is afforded (`first-pass-lead`, named by `pgdt --version`; tested on every build) — [notes](roadmap-P18.7-lead-notes.md)
 - [x] **18.7.1** The first-pass figure: a `pg_dump` zstd and lz4 file's first pass, decoding on the reader's own thread against `first-pass-lead`'s thread ahead, at more than one device; shipped or removed by the spec's rule, its `D<k>` written — `first-pass-thread` taken at `448015db`, the thread ahead winning no cell and beaten at one, so removed with its feature, its leg and its rule, the sitting a record outside the register (D295) — [notes](roadmap-P18.7.1-first-pass-figure-notes.md)
-- [ ] **18.7.2** `zstd-resident`, reading `KD225`'s lz4 decode, `KD226`'s zstd decode and `KD227`'s first pass against their charges — lz4 read at 4 MiB blocks, `KD226`'s blocks charged as the code holds them
+- [x] **18.7.2** `KD226`'s blocks charged as the code holds them: `pgdt_zstd_seek::decoder_bytes` counts this side's three — the engine's gathered block, a resume's watched one and the block restated from it, each reserved to its own length — beside libzstd's two and their overlength, its input buffer, which a whole-block feed never writes, left out (RT36) — [notes](roadmap-P18.7.2-zstd-blocks-notes.md)
+- [ ] **18.7.3** The decodes a zstd or lz4 first pass begins behind its frontier counted by an `introspect` build, the cold-`query` leg's falsifier (spec, "What a resident reading must show")
+- [ ] **18.7.4** `zstd-resident`, reading `KD225`'s lz4 decode, `KD226`'s resumed pass and `KD227`'s first pass against their charges — lz4 read at 4 MiB blocks; its harness, then its readings
 - [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
 
 ## Not started
@@ -141,3 +143,12 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **libzstd's input buffer, a block it allocates beside its window, is left
+  out of `pgdt_zstd_seek::decoder_bytes` (18.7.2).** The call: charge the five
+  blocks the 2026-12-10 review settled, not six. Why: every decode feeds
+  libzstd a block whole, which it decodes from the caller's bytes, so that
+  buffer is never written (RT36), its pages resident only where the
+  allocator hands back memory written before. Reconsidering: a sixth block,
+  128 KiB, in every zstd decode's charge, which also holds were a later
+  caller to feed a block in pieces, outside RT36's scope.
