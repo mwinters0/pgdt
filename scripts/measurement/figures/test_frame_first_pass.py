@@ -26,9 +26,12 @@ class FrameFirstPass(unittest.TestCase):
     FIGURE = ffp.FIGURE
     FRAMES = tuple(name for name, _ in inputs.FRAME_INPUTS)
 
-    def test_it_is_built_and_borrows_nothing(self):
+    def test_it_is_taken_and_borrows_nothing(self):
+        # Sharing nothing is what lets it be published outside the sweep, its
+        # marker naming its own commit (`measurements.md`, "A figure may be
+        # published outside the sweep").
         fig = register.SELECTABLE_BY_ID[self.FIGURE]
-        self.assertIn(fig, register.UNTAKEN)
+        self.assertIn(fig, register.FIGURES)
         self.assertEqual(fig.shares, ())
         self.assertEqual(fig.subtracts, ())
         self.assertEqual(fig.memory, shapes.GZPASS_MEMORY)

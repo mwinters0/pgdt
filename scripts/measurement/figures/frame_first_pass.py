@@ -31,7 +31,8 @@ DEVICES: tuple[tuple[str, str], ...] = (
 )
 
 #: The floor the passes fall toward: the plain `parse` of `control`, read on
-#: tmpfs. Its share of a pass is the scan's, which D295's `Reopens` watches.
+#: tmpfs. Its share of a pass bounds the scan's, which D295's `Reopens` watches,
+#: from above: its wall clock holds its own read of the plaintext too.
 FLOOR = runspec.RunSpec(
     "pgdt", "control", shapes.FRAME_PASS, "warm-parallel", "plain `parse`, the scan's floor",
 )  # fmt: skip
@@ -113,8 +114,10 @@ def run_frame_first_pass(session: Session) -> str:
     return (
         table
         + "\n\nEach entry is wall clock and the rate it implies per byte of `control`'s plaintext; "
-        "the floor's share is the plain `parse`'s median over the pass's, the part of the pass "
-        "a thread ahead could take off its reader. Every leg is `pgdt parse` stating "
+        "the floor's share is the plain `parse`'s median over the pass's, the most of the pass "
+        "a thread ahead could take off its reader: the floor's wall clock holds its own read of "
+        "the plaintext beside the scan, and a frame's decode stands in for that read. "
+        "Every leg is `pgdt parse` stating "
         f"`--jobs {shapes.SWEEP_JOBS}` and "
         f"`--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)}`, its first pass, no "
         f"cache preceding it, in {prose.container(session, _DEPARTURE)}. "

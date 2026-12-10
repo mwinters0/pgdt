@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 39 figures below come from that sitting.** The other 16 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 40 figures below come from that sitting.** The other 17 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `frame-first-pass` (`e5d02cd8`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -5108,7 +5108,7 @@ outside the register under the sitting's commit. `--stale` reads it red from
 the change to the code it compares — each codec's first pass, and the zstd walk
 whose cost reopens D295 — and the removal itself is the first such change.
 What a re-take would read of the shipped build is "What a zstd or lz4 first
-pass costs, by device", once taken.
+pass costs, by device".
 
 **One control came within the bar of voiding the figure**: zstd off the NVMe
 at one worker, where neither build leads, the shipped build faster in six
@@ -5144,6 +5144,60 @@ that would have made it a `layout` cell. Read the other columns too:
   tmpfs;
   no figure reads libzstd's own decode of this frame, so nothing here
   divides the pass between the decode and the walk beside it (D286).
+
+## What a zstd or lz4 first pass costs, by device
+
+<!-- figure: frame-first-pass — taken at `e5d02cd8` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure frame-first-pass` -->
+
+| File, device | First pass | The floor's share |
+|---|---|---|
+| zstd, tmpfs | **8.40 s** (8.16–8.76) · ~383 MB/s | 5.1% |
+| zstd, the NVMe | **8.79 s** (8.37–8.93) · ~366 MB/s | 4.8% |
+| zstd, the SATA SSD | **8.61 s** (8.52–8.82) · ~374 MB/s | 4.9% |
+| zstd, the HDD | **8.68 s** (8.32–8.82) · ~371 MB/s | 4.9% |
+| lz4, tmpfs | **1.838 s** (1.790–1.855) · ~1753 MB/s | 23.1% |
+| lz4, the NVMe | **1.883 s** (1.849–1.890) · ~1711 MB/s | 22.6% |
+| lz4, the SATA SSD | **2.57 s** (2.57–2.58) · ~1251 MB/s | 16.5% |
+| lz4, the HDD | **6.16 s** (6.12–6.30) · ~523 MB/s | 6.9% |
+
+Each entry is wall clock and the rate it implies per byte of `control`'s plaintext; the floor's share is the plain `parse`'s median over the pass's, the most of the pass a thread ahead could take off its reader: the floor's wall clock holds its own read of the plaintext beside the scan, and a frame's decode stands in for that read. Every leg is `pgdt parse` stating `--jobs 1` and `--memory 4697620480`, its first pass, no cache preceding it, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows, the `first-pass-thread` record's. The plain `parse` of `control` on tmpfs, the floor a pass falls toward, read in the same sweep: **0.425 s** (0.425–0.521) · ~7579 MB/s.
+
+- zstd: `control_zst`, 801.1 MiB compressed, 3.83 : 1
+- lz4: `control_lz4`, 1.33 GiB compressed, 2.26 : 1
+
+Per-rep readings (s):
+- plain `parse`, the scan's floor: 0.521, 0.425, 0.426, 0.425, 0.425, 0.425, 0.425
+- zstd, tmpfs: 8.31, 8.76, 8.40, 8.35, 8.16, 8.63, 8.59
+- zstd, the NVMe: 8.37, 8.79, 8.64, 8.93, 8.84, 8.67, 8.87
+- zstd, the SATA SSD: 8.78, 8.72, 8.56, 8.52, 8.53, 8.61, 8.82
+- zstd, the HDD: 8.79, 8.79, 8.68, 8.82, 8.62, 8.32, 8.58
+- lz4, tmpfs: 1.855, 1.838, 1.842, 1.790, 1.817, 1.840, 1.838
+- lz4, the NVMe: 1.875, 1.890, 1.887, 1.885, 1.849, 1.883, 1.878
+- lz4, the SATA SSD: 2.57, 2.57, 2.58, 2.58, 2.57, 2.57, 2.57
+- lz4, the HDD: 6.16, 6.30, 6.17, 6.16, 6.12, 6.15, 6.29
+
+Apparatus over every run in this table: CPU stall ≤0.25%, I/O stall ≤37.92%, machine ≤7% busy, steal ≤0.00%, busiest core ≥3.36 GHz, ≤70°C.
+
+**The scan is a small share of every pass, smaller than the column says.** The
+floor's median is 0.08 s of user CPU, the scan's own work, and 0.35 s of system
+time, its read of the plaintext off tmpfs, which a frame's decode stands in for
+(`runs/measure-20261210T154924/raw.json`, each run's `cpu_seconds`, by median).
+So a thread ahead could take about 1% off a zstd pass and 4% off an lz4 pass on
+tmpfs, against the column's 5% and 23%; D295's `Reopens` is not met
+([`decisions.md`](decisions.md), "D295"). The other columns:
+
+- **A zstd pass is its CPU on every device**: user and system CPU sum to within
+  2.1% of its wall clock, so the device moves it by under 5%.
+- **An lz4 pass is its CPU on tmpfs and the NVMe**, within 1.4%, and **waits on
+  the device off the SATA SSD and the HDD**, its CPU 73% and 30% of its wall
+  clock; there the floor's share falls with the device's rate, not the scan's.
+- **The floor's first rep, 0.521 s, is the sitting's first run**, against six
+  at 0.425–0.426 s; the median is the six's.
+- **Every leg resolved one worker**, each frame's opening a serial first pass,
+  the floor none, which the figure refuses to render otherwise; a zstd leg's
+  budget 19.3 MiB, an lz4 leg's 34.5 MiB, the floor's 1 MiB.
+- **What a zstd pass's CPU is spent on stays unattributed**, as in the record
+  above.
 
 ## What a held line holds resident
 
