@@ -71,8 +71,10 @@ fn zstd_error(cause: pgdt_zstd_seek::Error) -> Error {
 /// a saved window whose entropy will not load, as `Error::RepeatOffset`,
 /// `Error::Table` or `Error::Zstd` (a block checkpoint's window with its
 /// first repeat offset zeroed), which this does not match, so `open` answers
-/// that damaged cache with the error rather than `Recognized::Mismatch`.
-/// **(c) unowned**; promoted by a damaged zstd cache met in use.
+/// that cache with the error rather than `Recognized::Mismatch`. A cache
+/// damaged since its save never reaches here, its window's CRC-32 refusing
+/// it first (`docs/design/decisions.md`, "D114"), so only a window saved so
+/// does. **(c) unowned**; promoted by such a cache met in use.
 pub(super) fn refuses_index(error: &Error) -> bool {
     matches!(error.codec_cause(), Some(pgdt_zstd_seek::Error::InvalidIndex { .. }))
 }

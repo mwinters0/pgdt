@@ -1773,7 +1773,7 @@ are seven different messages because they mean seven different things:
 |---|---|
 | `no cache at …` | You have not parsed this file yet. |
 | `… is not a pgdt cache` | Something else is at that path. Check `--cache`. |
-| `… is cut short or damaged` | A pgdt cache, but not all of it is there. |
+| `… is cut short or damaged` | A pgdt cache, but not all of it is there, or not as it was saved. |
 | `… was written by a different pgdt build` | The cache's format version is not this build's. Pre-1.0 this happens after an upgrade; nothing is migrated. |
 | `… was written for a source of …` | The dump file's size no longer matches. Every offset in the cache could be wrong. |
 | `… records compression details this source contradicts` | The cache says this file is compressed and it is not, or the other way round, or the seek table or index it recorded does not fit the file. |
@@ -1787,7 +1787,11 @@ changed, and a cache that does not describe this file is a valid index for
 *some* file. So the last five name three ways out — **remove it, name a
 different cache path, or have a scan replace it**, the last two spelled
 `--cache <path>` and `--overwrite-unusable-cache` after the sentence — and
-`parse` builds a fresh one once you have taken any of them.
+`parse` builds a fresh one once you have taken any of them. One check comes
+later: the windows a gzip, lz4 or zstd dump's cache keeps are each checked as
+a read needs one, so a damaged window can stop a `parse` or `query` partway
+with the same message, and only removing the cache or naming another gets
+past it there.
 
 `--overwrite-unusable-cache`, on `parse` and `query`, starts cold over such a
 cache and replaces it. It is for a dump whose file is replaced under the same

@@ -19,6 +19,9 @@ introspect = ["pgdt-core/introspect", "pgdt-io/introspect"]
 [dependencies]
 bincode = { workspace = true, features = ["serde"] }
 bytes = { workspace = true }
+# The CRC-32 a cache takes of its encoded file and of each window
+# (`docs/design/decisions.md`, "D20").
+crc32fast = "1.5.1"
 futures = { workspace = true }
 memchr = { workspace = true }
 pgdt-core = { path = "../pgdt-core" }

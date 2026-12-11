@@ -11,7 +11,7 @@ use super::file::{CacheFile, CacheStatus, LoadedCache, read_cache_file};
 use super::identity::SourceWatch;
 use super::mode::CacheMode;
 use super::store::{against_source, drop_attributed, settled_by};
-use pgdt_core::{Result, Unusable};
+use pgdt_core::{Error, Result, Unusable};
 use pgdt_io::{ByteRangeSource, KnownCompression, Origin, Recognized};
 
 /// A source opened through its cache: the source, the watch its run keeps on
@@ -95,7 +95,9 @@ impl CacheMode {
     ///    walks its stream footers to reach a refusal the cache alone settles.
     /// 2. **The source, opened on that layer**, a contradiction between the
     ///    two refused as [`Unusable::CompressionContradicted`]
-    ///    (`docs/design/decisions.md`, "D18").
+    ///    (`docs/design/decisions.md`, "D18"), and a window the cache holds
+    ///    damaged, read as the open resumes a first pass on it, as
+    ///    [`Unusable::Unreadable`] (`docs/design/decisions.md`, "D114").
     /// 3. **The watch** ([`SourceWatch::open`]), taken before the cache is
     ///    believed, so a source that changes from here on is caught. A source
     ///    nothing can check during a run opens all the same, and is refused
@@ -130,22 +132,39 @@ impl CacheMode {
                 Err(_) => Claimed::Nothing(Held::Missing),
             },
         };
-        let (source, file) = match claimed {
-            Claimed::File(file, known) => match pgdt_io::open(origin, known, &spill).await? {
-                Recognized::Source(source) => (source, Ok(file)),
-                Recognized::Mismatch => {
-                    drop_attributed(file.index);
-                    let held = self.replacing(Unusable::CompressionContradicted)?;
-                    (open_claiming_nothing(origin, &spill).await?, Err(held))
-                }
-            },
-            Claimed::Nothing(held) => (open_claiming_nothing(origin, &spill).await?, Err(held)),
+        let (source, cache) = match claimed {
+            Claimed::File(file, known) => {
+                let why = match pgdt_io::open(origin, known, &spill).await {
+                    Ok(Recognized::Source(source)) => {
+                        return self.settle(origin, &spill, source, file).await;
+                    }
+                    Ok(Recognized::Mismatch) => Unusable::CompressionContradicted,
+                    // Only the cache's window section names a cache inside
+                    // `pgdt-io`, so this is a window it holds, damaged.
+                    Err(Error::CacheUnusable { unusable, .. }) => unusable,
+                    Err(e) => return Err(e),
+                };
+                drop_attributed(file.index);
+                let held = self.replacing(why)?;
+                (open_claiming_nothing(origin, &spill).await?, held)
+            }
+            Claimed::Nothing(held) => (open_claiming_nothing(origin, &spill).await?, held),
         };
         let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
-        let file = match file {
-            Ok(file) => file,
-            Err(cache) => return Ok(self.opened(source, watch, cache)),
-        };
+        Ok(self.opened(source, watch, cache))
+    }
+
+    /// Steps 3 and 4 of [`CacheMode::open`]: the watch over `source`, built on
+    /// the layer `file` settled, then `file` judged against it, `origin` opened
+    /// again claiming nothing, spilling to `spill`, where it is unusable.
+    async fn settle(
+        &self,
+        origin: &Origin,
+        spill: &Path,
+        source: Arc<dyn ByteRangeSource>,
+        file: CacheFile,
+    ) -> Result<Opened> {
+        let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
         match against_source(file, source.as_ref()).await? {
             CacheStatus::Loaded(loaded) => {
                 Ok(self.opened(source, watch, Held::Loaded(self.judged(loaded)?)))
@@ -156,7 +175,7 @@ impl CacheMode {
             // opened again on none.
             CacheStatus::Unusable(why) => {
                 let cache = self.replacing(why)?;
-                let source = open_claiming_nothing(origin, &spill).await?;
+                let source = open_claiming_nothing(origin, spill).await?;
                 let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
                 Ok(self.opened(source, watch, cache))
             }

@@ -796,9 +796,10 @@ than reading as a phase nobody has sliced.
   unowned**; promoted by a retried probe of a remote lz4 or zstd file.
   Detail: `crates/pgdt-io/src/source/remote.rs`.
 
-- **KD229** — a saved zstd index whose last window's entropy will not load is
-  answered by `open` as an error, not as a cache that does not describe the
-  file. **(c) unowned**; promoted by a damaged zstd cache met in use.
+- **KD229** — a saved zstd index whose last window's entropy will not load,
+  its CRC-32 intact, is answered by `open` as an error, not as a cache that
+  does not describe the file. **(c) unowned**; promoted by such a cache met
+  in use.
   Detail: `crates/pgdt-io/src/source/compressed/zstd.rs`.
 
 - **KD230** — after a local first pass hands over, its next `complete_reads`

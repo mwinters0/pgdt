@@ -34,8 +34,9 @@ const WRITE_BESIDE: &str = "write the cache's new copy at";
 const REPLACE_CACHE: &str = "rename the cache's new copy over the cache at";
 
 /// The bytes every cache file opens with, ahead of [`CACHE_FORMAT_VERSION`] as
-/// a little-endian `u32`, then the encoded [`CacheFile`] and, for a gzip,
-/// lz4 or zstd source, its window section ([`windows`]). **Both are read
+/// a little-endian `u32`, then the encoded [`CacheFile`], the CRC-32 of its
+/// encoding ([`Checksummed`]) and, for a gzip, lz4 or zstd source, its window
+/// section ([`windows`]). **Both are read
 /// before the rest is decoded, and neither is ever reshaped**, so any build
 /// tells a file that is not a pgdt cache ([`Unusable::NotACache`]) from another
 /// build's ([`Unusable::UnsupportedVersion`]) — the difference between a file
@@ -237,7 +238,9 @@ impl LoadedCache {
 /// rest is decoded through a buffered reader, never read whole first
 /// (`docs/design/decisions.md`, "D78"). A file ending before its magic
 /// ends is not a pgdt cache; one ending after it is [`Unusable::Unreadable`],
-/// as any other undecodable content is; an I/O failure reading it is still an
+/// as any other undecodable content is, and so is one whose encoding is not
+/// the bytes its CRC-32 was taken over, checked before the calendar is
+/// (`docs/design/decisions.md`, "D20"); an I/O failure reading it is still an
 /// error.
 pub fn read_cache_file(path: &Path) -> Result<std::result::Result<CacheFile, CacheStatus>> {
     let unusable = |why| Ok(Err(CacheStatus::Unusable(why)));
@@ -266,42 +269,58 @@ pub fn read_cache_file(path: &Path) -> Result<std::result::Result<CacheFile, Cac
     if found != CACHE_FORMAT_VERSION {
         return unusable(Unusable::UnsupportedVersion { found });
     }
-    let decoded = bincode::serde::decode_from_reader::<CacheFile, _, _>(
-        &mut reader,
+    let mut hashed = Checksummed::new(&mut reader);
+    // Read through `std::io::Read`, whose bincode reader asks only for
+    // exactly the bytes it decodes, so the CRC-32 is taken over the encoding
+    // alone and the reader stops at its end.
+    let decoded = bincode::serde::decode_from_std_read::<CacheFile, _, _>(
+        &mut hashed,
         bincode::config::standard(),
     );
-    match decoded {
-        // Counts taken under another calendar are not this build's, and a
-        // cache holding none has nothing to be wrong about.
-        Ok(file)
-            if file.calendar_end != calendar_end()
-                && file.index.blocks().any(|block| block.record.census.is_some()) =>
-        {
-            unusable(Unusable::CalendarChanged {
-                counted_under: file.calendar_end,
-                build: calendar_end(),
-            })
-        }
-        Ok(file) => with_windows(file, reader, path),
+    let computed = hashed.finish();
+    let file = match decoded {
+        Ok(file) => file,
         Err(DecodeError::Io { inner, .. }) if inner.kind() != ErrorKind::UnexpectedEof => {
-            Err(read(inner))
+            return Err(read(inner));
         }
-        Err(_) => unusable(Unusable::Unreadable),
+        Err(_) => return unusable(Unusable::Unreadable),
+    };
+    let mut stated = [0u8; 4];
+    match reader.read_exact(&mut stated) {
+        Ok(()) if u32::from_le_bytes(stated) == computed => {}
+        Ok(()) => return unusable(Unusable::Unreadable),
+        Err(e) if e.kind() == ErrorKind::UnexpectedEof => return unusable(Unusable::Unreadable),
+        Err(e) => return Err(read(e)),
     }
+    // Counts taken under another calendar are not this build's, and a cache
+    // holding none has nothing to be wrong about.
+    if file.calendar_end != calendar_end()
+        && file.index.blocks().any(|block| block.record.census.is_some())
+    {
+        return unusable(Unusable::CalendarChanged {
+            counted_under: file.calendar_end,
+            build: calendar_end(),
+        });
+    }
+    with_windows(file, reader, path)
 }
 
 /// `file` with its gzip, lz4 or zstd index's provider attached, reading the window section
-/// that begins where `reader`, over the cache at `path`, stopped decoding —
-/// the encoded file's end, bincode reading no byte past what it decodes.
+/// that begins where `reader`, over the cache at `path`, stopped reading —
+/// past the encoded file's CRC-32, bincode reading no byte past what it decodes.
 fn with_windows(
     mut file: CacheFile,
     mut reader: BufReader<File>,
     path: &Path,
 ) -> Result<std::result::Result<CacheFile, CacheStatus>> {
-    let path = path.to_path_buf();
-    let read = move |cause| Error::file(READ_CACHE, &path, cause);
-    let base = reader.stream_position().map_err(&read)?;
-    match windows::attach_section(file.compression.take(), reader.into_inner(), base, read)? {
+    let base = reader.stream_position().map_err(|e| Error::file(READ_CACHE, path, e))?;
+    match windows::attach_section(
+        file.compression.take(),
+        reader.into_inner(),
+        base,
+        path,
+        READ_CACHE,
+    )? {
         Ok(compression) => Ok(Ok(CacheFile { compression, ..file })),
         Err(why) => Ok(Err(CacheStatus::Unusable(why))),
     }
@@ -322,22 +341,65 @@ pub struct CacheFileRef<'a> {
 }
 
 /// Write `file` to `path` as [`read_cache_file`] reads it back — [`CACHE_MAGIC`],
-/// [`CACHE_FORMAT_VERSION`] as a little-endian `u32`, the encoded file, then a
-/// gzip, lz4 or zstd index's window section — streamed into a file beside `path` and
-/// renamed over it ([`write_beside`]).
+/// [`CACHE_FORMAT_VERSION`] as a little-endian `u32`, the encoded file and its
+/// CRC-32, then a gzip, lz4 or zstd index's window section — streamed into a
+/// file beside `path` and renamed over it ([`write_beside`]).
 pub fn write_cache_file(path: &Path, file: &CacheFileRef<'_>) -> Result<()> {
     write_beside(path, |writer, beside| {
         let write = |cause| Error::file(WRITE_BESIDE, beside, cause);
         writer.write_all(&CACHE_MAGIC).map_err(write)?;
         writer.write_all(&CACHE_FORMAT_VERSION.to_le_bytes()).map_err(write)?;
-        bincode::serde::encode_into_std_write(file, writer, bincode::config::standard()).map_err(
-            |e| match e {
+        let mut hashed = Checksummed::new(&mut *writer);
+        bincode::serde::encode_into_std_write(file, &mut hashed, bincode::config::standard())
+            .map_err(|e| match e {
                 EncodeError::Io { inner, .. } => write(inner),
                 other => Error::cache_encode(other),
-            },
-        )?;
+            })?;
+        let checksum = hashed.finish();
+        writer.write_all(&checksum.to_le_bytes()).map_err(write)?;
         windows::write_section(writer, write, file.compression.as_ref())
     })
+}
+
+/// A reader or writer passing its bytes through to `inner` and taking their
+/// CRC-32 as they pass: what a save encodes the [`CacheFile`] through, and a
+/// load decodes it through, so the checksum is taken over exactly the
+/// encoding and neither side holds the encoding whole
+/// (`docs/design/decisions.md`, "D20", "D78").
+struct Checksummed<T> {
+    inner: T,
+    hasher: crc32fast::Hasher,
+}
+
+impl<T> Checksummed<T> {
+    fn new(inner: T) -> Self {
+        Self { inner, hasher: crc32fast::Hasher::new() }
+    }
+
+    /// The CRC-32 of every byte that passed.
+    fn finish(self) -> u32 {
+        self.hasher.finalize()
+    }
+}
+
+impl<R: Read> Read for Checksummed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buf)?;
+        self.hasher.update(&buf[..read]);
+        Ok(read)
+    }
+}
+
+impl<W: Write> Write for Checksummed<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let written = self.inner.write(buf)?;
+        self.hasher.update(&buf[..written]);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
 }
 
 /// Run `encode` into a new file [`beside`] `path`, handed that file's path to

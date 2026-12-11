@@ -35,6 +35,9 @@ tracing = { workspace = true }
 [dev-dependencies]
 bincode = { workspace = true, features = ["serde"] }
 criterion = { workspace = true, features = ["async_tokio"] }
+# The CRC-32 a cache saves after its encoded file, which the encoding's
+# test holds a save's bytes to.
+crc32fast = "1.5.1"
 # A gzip file to cache, its index built in memory under pgdt-io's
 # `test-support` at a spacing the test states.
 flate2 = { workspace = true }

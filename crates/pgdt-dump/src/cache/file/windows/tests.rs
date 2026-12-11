@@ -57,6 +57,16 @@ async fn cache_of(dump: &Path, compression: CompressionIndex) -> (CacheFile, Ext
     (file, extent)
 }
 
+/// `encoded` as a save follows it: its CRC-32 after it.
+fn checksummed(encoded: &[u8]) -> Vec<u8> {
+    [encoded, &crc32fast::hash(encoded).to_le_bytes()[..]].concat()
+}
+
+/// The window section a save writes for `windows`: each window, then its CRC-32.
+fn section(windows: &[Vec<u8>]) -> Vec<u8> {
+    windows.iter().flat_map(|window| checksummed(window)).collect()
+}
+
 fn write(path: &Path, file: &CacheFile) {
     let file = CacheFileRef {
         container_kind: file.container_kind,
@@ -69,8 +79,9 @@ fn write(path: &Path, file: &CacheFile) {
     write_cache_file(path, &file).unwrap();
 }
 
-/// **A gzip cache is the encoded file, then each checkpoint's window in
-/// checkpoint order**, read through the provider its index carried; it reads
+/// **A gzip cache is the encoded file and its CRC-32, then each checkpoint's
+/// window and its CRC-32 in checkpoint order**, read through the provider its
+/// index carried; it reads
 /// back as the same index carrying a provider of its own, which reads each
 /// window back out of the section. A file cut inside the section, or run on
 /// past it, is unreadable — ours, so overwritable — never an index whose
@@ -88,7 +99,11 @@ async fn a_gzip_cache_holds_each_window_after_the_encoded_file() {
     let bytes = std::fs::read(&path).unwrap();
     let header = [&CACHE_MAGIC[..], &CACHE_FORMAT_VERSION.to_le_bytes()].concat();
     let encoded = bincode::serde::encode_to_vec(&file, bincode::config::standard()).unwrap();
-    assert_eq!(bytes, [header, encoded, windows.concat()].concat(), "the saved bytes");
+    assert_eq!(
+        bytes,
+        [header, checksummed(&encoded), section(&windows)].concat(),
+        "the saved bytes"
+    );
 
     let Ok(Ok(read)) = read_cache_file(&path) else { panic!("the cache reads back") };
     let Some(CompressionIndex::Gzip(back)) = &read.compression else { panic!("a gzip index") };
@@ -154,13 +169,40 @@ async fn a_failing_window_read_names_the_cache() {
         .write(true)
         .open(&path)
         .unwrap()
-        .set_len((header + encoded.len()) as u64)
+        .set_len((header + encoded.len() + 4) as u64)
         .unwrap();
 
     let source = CompressedFileSource::with_index(&dump, loaded.compression.unwrap()).unwrap();
     let error = source.read_range(0, plaintext.len()).await.expect_err("no window to read");
     let Error::File { doing, path: named, .. } = &error else { panic!("not named: {error:?}") };
     assert_eq!((*doing, named.as_path()), ("read the cache at", path.as_path()));
+}
+
+/// **A window whose bytes are not those its CRC-32 was taken over is the
+/// cache's damage**: the section the right length, so the load attaches it,
+/// one byte of a window inside the member flipped, and the decode needing it
+/// refuses the cache as unreadable, naming it, rather than resuming from the
+/// window and naming the dump's check (`docs/design/decisions.md`, "D20").
+#[tokio::test]
+async fn a_damaged_window_refuses_the_cache() {
+    let (dir, dump, plaintext, index) = gzip_file();
+    let windows = windows_of(&index);
+    let (file, _) = cache_of(&dump, CompressionIndex::Gzip(index)).await;
+    let path = dir.path().join("dump.sql.gz.pgdt");
+    write(&path, &file);
+    let mut bytes = std::fs::read(&path).unwrap();
+    let last = windows.last().unwrap();
+    let at = bytes.len() - 4 - last.len() / 2;
+    bytes[at] ^= 0x01;
+    std::fs::write(&path, &bytes).unwrap();
+
+    let Ok(Ok(loaded)) = read_cache_file(&path) else { panic!("the length still holds") };
+    let source = CompressedFileSource::with_index(&dump, loaded.compression.unwrap()).unwrap();
+    let error = source.read_range(0, plaintext.len()).await.expect_err("a damaged window");
+    let Error::CacheUnusable { path: named, unusable: Unusable::Unreadable } = &error else {
+        panic!("not the cache's damage: {error:?}")
+    };
+    assert_eq!(named, &path);
 }
 
 /// **An lz4 cache holds its windows as a gzip one does**: the encoded file,
@@ -199,7 +241,11 @@ async fn an_lz4_cache_holds_each_window_after_the_encoded_file() {
     let bytes = std::fs::read(&path).unwrap();
     let header = [&CACHE_MAGIC[..], &CACHE_FORMAT_VERSION.to_le_bytes()].concat();
     let encoded = bincode::serde::encode_to_vec(&file, bincode::config::standard()).unwrap();
-    assert_eq!(bytes, [header, encoded, windows.concat()].concat(), "the saved bytes");
+    assert_eq!(
+        bytes,
+        [header, checksummed(&encoded), section(&windows)].concat(),
+        "the saved bytes"
+    );
 
     let Ok(Ok(read)) = read_cache_file(&path) else { panic!("the cache reads back") };
     let Some(back @ CompressionIndex::Lz4(lz4)) = &read.compression else { panic!("an lz4 index") };
@@ -248,7 +294,11 @@ async fn a_zstd_cache_holds_each_window_after_the_encoded_file() {
     let bytes = std::fs::read(&path).unwrap();
     let header = [&CACHE_MAGIC[..], &CACHE_FORMAT_VERSION.to_le_bytes()].concat();
     let encoded = bincode::serde::encode_to_vec(&file, bincode::config::standard()).unwrap();
-    assert_eq!(bytes, [header, encoded, windows.concat()].concat(), "the saved bytes");
+    assert_eq!(
+        bytes,
+        [header, checksummed(&encoded), section(&windows)].concat(),
+        "the saved bytes"
+    );
 
     let Ok(Ok(read)) = read_cache_file(&path) else { panic!("the cache reads back") };
     let Some(back @ CompressionIndex::Zstd(zstd)) = &read.compression else {
@@ -308,7 +358,7 @@ async fn a_seekable_zstd_file_s_table_is_saved_as_its_windows() {
     write(&path, &file);
 
     let bytes = std::fs::read(&path).unwrap();
-    assert!(bytes.ends_with(&entries), "the entries after the encoded file");
+    assert!(bytes.ends_with(&section(&windows)), "the entries after the encoded file");
     let Ok(Ok(read)) = read_cache_file(&path) else { panic!("the cache reads back") };
     let Some(back @ CompressionIndex::Zstd(zstd)) = &read.compression else {
         panic!("a zstd index")

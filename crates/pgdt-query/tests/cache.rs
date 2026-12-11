@@ -1404,7 +1404,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
 /// The persisted format version and the digest of every fixture's persisted
 /// index it was pinned beside, re-pinned together
 /// (`persisted_index_is_pinned_to_the_format_version`).
-const PERSISTED_INDEX: (u32, u64) = (115, 14_380_727_946_441_704_530);
+const PERSISTED_INDEX: (u32, u64) = (116, 14_380_727_946_441_704_530);
 
 /// **Every fixture's persisted [`DumpIndex`](pgdt_model::DumpIndex)
 /// digests to the value pinned beside `CACHE_FORMAT_VERSION`.** A cache saved
@@ -1511,7 +1511,8 @@ mod encoding {
     }
 
     /// Streaming changed where the bytes go, not what they are: a save writes
-    /// exactly what the owned [`CacheFile`] encodes to in one buffer, for a
+    /// exactly what the owned [`CacheFile`] encodes to in one buffer, and its
+    /// CRC-32, for a
     /// plain source and for a compressed one carrying its seek table, with
     /// statistics gathered — and reads back through the reader as the index it
     /// wrote. The same file cut short reads as [`Unusable::Unreadable`] —
@@ -1570,13 +1571,14 @@ mod encoding {
             };
             let bytes = std::fs::read(&path).unwrap();
             let header = [&CACHE_MAGIC[..], &CACHE_FORMAT_VERSION.to_le_bytes()].concat();
+            let checksummed = |file: &CacheFile| {
+                let encoded = bincode::serde::encode_to_vec(file, bincode::config::standard());
+                let encoded = encoded.unwrap();
+                [&encoded[..], &crc32fast::hash(&encoded).to_le_bytes()[..]].concat()
+            };
             assert_eq!(
                 bytes,
-                [
-                    header.clone(),
-                    bincode::serde::encode_to_vec(&whole, bincode::config::standard()).unwrap()
-                ]
-                .concat(),
+                [header.clone(), checksummed(&whole)].concat(),
                 "{name}: the streamed save's bytes"
             );
             let Ok(Ok(read)) = read_cache_file(&path) else {
@@ -1584,15 +1586,7 @@ mod encoding {
             };
             // Diagnostics are not persisted, so the index is compared by its
             // encoding: what reads back encodes to what was written.
-            assert_eq!(
-                [
-                    header,
-                    bincode::serde::encode_to_vec(&read, bincode::config::standard()).unwrap()
-                ]
-                .concat(),
-                bytes,
-                "{name}: the file read back"
-            );
+            assert_eq!([header, checksummed(&read)].concat(), bytes, "{name}: the file read back");
 
             std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
             assert!(

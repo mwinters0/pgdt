@@ -64,13 +64,15 @@ boundary. Reopens: a resume's fixed cost not small at it; a gzip resident readin
 Code: `CHECKPOINT_SPACING`. Evidence: `gzseek-spacing`, `gzip-resident`, `reserve`.
 
 ### D114 A cache's checkpoint windows follow its encoded file, and every save writes them all
-Each gzip, lz4 or zstd checkpoint's window follows the encoded `CacheFile` in the one cache file, so a load holds none and
-D20's and D21's checks and D78's rename cover them with the map; every save rewrites the whole section through the
+Each gzip, lz4 or zstd checkpoint's window, its CRC-32 after it, follows the encoded `CacheFile` in the one cache file,
+so a load holds none and D20's and D21's checks and D78's rename cover them with the map; a window's CRC-32 is checked
+as it is read, so its damage is the cache's (D20), not the dump's. Every save rewrites the whole section through the
 provider the saved index carries, its cost under D62's ratio. Rejected: windows inside the envelope, resident at open
 before any budget exists; a file beside the cache, which no identity check covers, as D78 refused one for statistics;
-appending in place, which leaves a killed save no whole previous cache. Reopens: a save's copy of the section, not the
-index's, setting a save's duration. Code: `pgdt_dump::cache::file::windows`. Evidence:
-`a_cache_saved_over_itself_keeps_its_windows_and_reads_its_file`.
+appending in place, which leaves a killed save no whole previous cache; one checksum over the file, reading the section
+at open; checking a resume's window alone, a closed unit's blamed on the dump. Reopens: a save's copy of the section,
+not the index's, setting a save's duration. Code: `pgdt_dump::cache::file::windows`. Evidence:
+`a_cache_saved_over_itself_keeps_its_windows_and_reads_its_file`, `a_damaged_window_refuses_the_cache`.
 
 ### D115 A first pass spills its windows to a file with no name, beside the cache or in the temp directory
 Each window is written as it is placed to a file with no name (RT24), each save copying the section out of it: none is
@@ -340,13 +342,15 @@ not tell them. Reopens: a user needing a file's checks before reading it. Code: 
 `pgdt_lz4_seek::Forward`. Evidence: each leaf's `tests/refusals.rs`.
 
 ### D20 The library never replaces cache data automatically
-A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source
-contradicts) is almost always a wrong path or a changed file, so every open refuses it (`CacheMode::refusal`), before
-the dump is read past its magic wherever the origin's probe answers. `--overwrite-unusable-cache`
-(`with_overwrite_unusable`) starts cold over one recognisably ours, for a file replaced under a stable name; foreign
-bytes never. Rejected: a cold start (a silent re-scan after a typo or an upgrade); the guard in `CacheMode::save`
-(policy an embedder cannot override); keeping a damaged one of ours from the flag (nothing readable lost, an unbumped
-version its likely cause); `load` checking size alone (a claimless open gets another file's map).
+A cache not ours, damaged (its encoding's CRC-32), another build's or another file's (stored size, or a compression
+layer the source contradicts) is almost always a wrong path or a changed file, so every open refuses it
+(`CacheMode::refusal`), before the dump is read past its magic wherever the origin's probe answers; a damaged window is
+refused as a decode reads it (D114). `--overwrite-unusable-cache` (`with_overwrite_unusable`) starts cold over one
+recognisably ours, for a file replaced under a stable name; foreign bytes never. Rejected: a cold start (a silent
+re-scan after a typo or an upgrade); the guard in `CacheMode::save` (policy an embedder cannot override); keeping a
+damaged one of ours from the flag (nothing readable lost, an unbumped version its likely cause); `load` checking size
+alone (a claimless open gets another file's map); damage as only what fails to decode (a window's resumes a pass into
+wrong rows).
 
 ### D21 Identity is `stored_size()` plus weak signals, in an opaque enum
 `stored_size()` keeps the staleness check a `stat` where `extent()` needs a decompressing source opened first.
