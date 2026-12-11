@@ -270,7 +270,12 @@ corrected to the blocks the code holds rather than read. **A cold `query` over a
 one leg whose read moves between units behind the frontier, building the
 third decode `KD227` names, which a `parse` never does; an untimed
 `introspect` run of the same command counts those decodes, and the figure
-refuses where it counts none. Inside `MEMORY_UNPOOLED_BOUND`, the bound
+refuses where it counts fewer than the unit ends its table crosses behind the
+frontier, at least one by its geometry, beside the one its replay begins
+leaving the settle's decode. Its plan reads one narrow field, so its reader
+holds lines against the span it is billed
+([`history/2026-12-11.md`](../status/history/2026-12-11.md), "Decisions
+reviewed: 18.7.6, the cold query"). Inside `MEMORY_UNPOOLED_BOUND`, the bound
 carries over with the figure its evidence; overrunning it, the bound is
 re-derived from the phase's own readings, `memory_model.py`'s
 `charge_model_problem` reporting it. **lz4 is read at 4 MiB blocks**, the

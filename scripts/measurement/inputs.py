@@ -338,8 +338,14 @@ COLD_TRAILING_MIB = 64
 #: `control_zst_long`**, whose one table ends the file: a cold query of it
 #: settles that table at the file's end, its first pass completing inside the
 #: settle, so its replay reads through the complete index and never behind a
-#: frontier (`runs/p18.7.6-probe/`). Two whole `long` units and a part, so the
-#: replay crosses a unit's end twice. Its nominal is `control_zst`'s.
+#: frontier (`runs/p18.7.6-probe/`). **Nor a table behind `control_long`**:
+#: the block cells' input answers to their unit count (`long_units_problem`)
+#: and this one to a crossing behind an open frontier, so one file would be
+#: regenerated for either leg's needs, and its six crossings repeat the one
+#: event this reads. A table with rows behind it is every dump's shape; one
+#: ending the file is the corner the trial's block path refused. Two whole
+#: `long` units and a part, so the replay crosses a unit's end twice. Its
+#: nominal is `control_zst`'s.
 INPUTS["control_zst_long_tail"] = InputSpec(
     "control_zst_long_tail",
     "generate_frame_input.py",
