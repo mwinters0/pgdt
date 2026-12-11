@@ -845,8 +845,8 @@ BACKFILL_BUILDER = builder(
 PRUNING_FAMILY = "query-pruning-"
 
 #: The filters, in the table's row order: the `--where` each states and what
-#: the row calls it. **The range is the one the spec names**, a selective range
-#: on a sorted column, which statistics answer twice over — groups wholly
+#: the row calls it. **The range is a selective range on a sorted column**,
+#: which statistics answer twice over — groups wholly
 #: outside it are skipped by their bounds, and the block's ascending order stops
 #: the read at the first row past its upper bound. **The equality is answered by
 #: a dictionary alone**, `v_category` being text under no stated collation, so
@@ -2256,7 +2256,7 @@ def pinned_count_problems() -> list[str]:
     return bad
 
 #: The worker counts each leg is read at: the serial path, `POOL_DEPTH`, and
-#: the machine's hardware threads. **Three, where the spec asks two**: the
+#: the machine's hardware threads. **Three counts, not two**: the
 #: block leg's pool is a constant below `POOL_DEPTH` and grows a unit a reader
 #: above it, so a reading either side of the depth is what separates the two
 #: regimes, and the top count is where a first pass runs the most tasks
