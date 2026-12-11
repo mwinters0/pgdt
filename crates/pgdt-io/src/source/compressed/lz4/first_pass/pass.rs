@@ -191,7 +191,10 @@ impl Pass {
                 }
                 self.leaving = None;
                 match leaving {
-                    Leaving::For(at) => self.behind = Some(self.begin_behind(at)?),
+                    Leaving::For(at) => {
+                        self.behind = None;
+                        self.behind = Some(self.begin_behind(at)?);
+                    }
                     Leaving::Done => {
                         self.behind = None;
                         return Ok(Served::Full);
@@ -209,6 +212,7 @@ impl Pass {
                         unreachable!("only a closed unit's decode ends at its unit's end")
                     };
                     let next = read.task().unit() + 1;
+                    self.behind = None;
                     self.behind = Some(self.begin_behind(next)?);
                 }
             }
@@ -220,6 +224,10 @@ impl Pass {
     /// closed it, a forward decode resumed there where it is the open one —
     /// the index's last checkpoint, so the index as far as the pass has got
     /// is the one it resumes over.
+    ///
+    /// **Begun with no decode behind held**: its caller drops the one it
+    /// leaves first, the pass being charged two decodes, the frontier's and
+    /// this one (`Sizing::pass_bytes`).
     fn begin_behind(&self, at: usize) -> Result<Feeding<Behind>> {
         pgdt_core::internal::behind_begun(self.behind.is_some());
         let index = self.index();

@@ -222,13 +222,14 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
     frame's start, and a block cell whose run resolved another count,
     opened a pass, checked no block or billed a charge its file's counts
     solve to different units for; and a cold query whose settle or replay
-    billed other than the mirror's, or whose introspection run counted fewer
-    decodes begun behind its frontier while another was held than one beside
-    the unit ends its table crosses. A resumed pass
-    resumes at the first checkpoint past the start; a block cell bills the
+    billed other than the mirror's; and a cold query or resumed pass whose
+    introspection run began a decode behind its frontier holding the one it
+    left, or fewer than its leg names. A resumed pass resumes at the first
+    checkpoint past the start and begins its two; a block cell bills the
     mirror's charge over a unit at its file's spacing, one block checked; the
-    cold query counts the trial's three, one beside the two crossings of
-    `control` at the register's default size (`runs/p18.7.6-probe/`)."""
+    cold query begins the trial's four, its settle's preamble's and three, one
+    beside the two crossings of `control` at the register's default size
+    (`runs/p18.7.6-probe/`), none holding another."""
     if not spec.command.startswith(
         (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED, shapes.ZRSS_COLD, shapes.ZRSS_BLOCK, shapes.ZRSS_LONG)
     ):
@@ -244,7 +245,7 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
                 "cli_resolved_jobs": "1",
                 "cli_resolved_budget": str(frame_charge.frame_cold_query_charge(terms.pass_bytes)),
             },
-            instrument={"first_pass_behind_begun": "4", "first_pass_behind_begun_holding": "3"},
+            instrument={"first_pass_behind_begun": "4", "first_pass_behind_begun_holding": "0"},
         )
     if spec.command in (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED):
         return StandIn(
@@ -255,7 +256,12 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
                 ),
                 "first_pass_workers": "1",
                 **({"first_pass_checkpoint": "1"} if spec.command == shapes.ZRSS_RESUMED else {}),
-            }
+            },
+            instrument=(
+                {"first_pass_behind_begun": "2", "first_pass_behind_begun_holding": "0"}
+                if spec.command == shapes.ZRSS_RESUMED
+                else {}
+            ),
         )
     jobs = int(spec.command.rpartition("-")[2])
     billed = frame_charge.frame_block_charge(terms.spacing, terms.unit_decode, jobs)

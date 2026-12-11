@@ -218,12 +218,15 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 /// charged what it writes (`docs/design/decisions.md`, "D287";
 /// `docs/design/runtime-invariants.md`, "RT36").
 ///
-/// Deficiency register: `deficiency: KD226` — a pass resumed inside a frame
-/// holds four windows until the frame ends; the window a caller reads,
-/// dropped once the decode holds its copy, is the slack `pgdt_io` charges
-/// beside this, which a pass's third decode behind its frontier (`KD227`)
-/// also draws on. **(b) owned by P18**, slice 18.11: closed into a property
-/// once no third decode is built.
+/// **A pass resumed inside a frame holds four windows until the frame ends,
+/// inside its charge**: libzstd's copy stands in place of the window its
+/// caller reads, which [`window_bytes`] bills beside this. The caller's
+/// window is a local of the call that resumes the decode (in `pgdt_io`, the
+/// zstd pass's `resumed` and `begin_behind`), dropped as it returns, before
+/// any feed decodes into the buffer or the window handed out. No test reads
+/// that order; `zstd-resident`'s resumed pass is the reading of a decode
+/// resumed so, its introspection twin refusing a sitting whose scan begins
+/// fewer than two decodes behind the frontier.
 pub fn decoder_bytes(window: u64) -> u64 {
     window
         .saturating_mul(3)

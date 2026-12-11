@@ -5320,13 +5320,14 @@ that base.
   unheld, which is the over-bill.
 - **The resumed pass holds 6.97 `W` shipped and 5.97 `W` on `system`**, inside
   the eight it is billed. Its frontier resumes inside the frame holding
-  `KD226`'s four windows. Its read of unit 0 behind the frontier begins a
-  second decode beside it. This reading does not split the windows between
-  the two decodes.
+  four windows, libzstd's copy of the one it resumed from among them. Its
+  read of unit 0 behind the frontier begins a second decode beside it. This
+  reading does not split the windows between the two decodes.
 - **The cold query holds eight windows on either build**: 8.01 `W` and
-  7.98 `W`. Its count shows `KD227`'s third decode begun at each crossing, and
-  its peak sits at the eight windows its two decodes are billed, with none to
-  spare. Its over-bill is the span. The introspection run's Rust heap peaked
+  7.98 `W`. Its count shows a third decode begun at each crossing, as
+  `baecdc87`'s pass built the next decode before dropping the one it left,
+  and its peak sits at the eight windows its two decodes are billed, with
+  none to spare. Its over-bill is the span. The introspection run's Rust heap peaked
   at 540,341,480 bytes, four windows and 3.3 MiB. So at that peak the batch's
   lines held a few MiB of `QUERY_SOURCE_SPAN`'s 64 MiB. Its process peaked at
   1,116,901,376 bytes (`runs/measure-20261211T005006/instrument/`). The

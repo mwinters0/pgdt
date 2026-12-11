@@ -227,30 +227,49 @@ class ZstdResident(unittest.TestCase):
         self.assertNotEqual(counted.key(self.FIGURE), timed.key(self.FIGURE))
         self.assertNotIn(counted, zstd_resident.zstd_rss_specs())
 
-    def test_the_count_refuses_a_cold_query_short_of_its_crossings(self):
-        holding = zstd_resident.HOLDING_KEY
-        # `runs/p18.7.6-probe/`: three over the table behind, one leaving the
-        # settle's decode and one at each of two crossings, and none over
-        # `control_zst_long`'s shape, whose pass completed in the settle and
-        # whose only decode behind was the preamble's.
-        trial = {"first_pass_behind_begun": "4", holding: "3"}
-        self.assertIsNone(zstd_resident.holding_problem([trial], 2))
-        self.assertIsNone(zstd_resident.holding_problem([trial], 1))
-        for count, crossings in (("0", 2), ("2", 2), ("1", 1), ("3", 3)):
-            with self.subTest(count=count, crossings=crossings):
-                self.assertIn(
-                    f"crossing its table's {crossings} unit end(s) begin {1 + crossings}",
-                    zstd_resident.holding_problem(
-                        [{"first_pass_behind_begun": "4", holding: count}], crossings
-                    ),
-                )
-        # A count above zero but short of the crossings is an open pass read
-        # no further than leaving the settle's decode: refused in any rep.
-        self.assertIsNotNone(zstd_resident.holding_problem([trial, {holding: "1"}], 2))
-        self.assertIn("names no", zstd_resident.holding_problem([{"first_pass_behind_begun": "1"}], 2))
-        self.assertIn("reported nothing", zstd_resident.holding_problem([], 2))
-        # The key the build writes.
+    def test_the_resumed_count_is_the_resumed_pass_on_the_introspection_build(self):
+        timed, counted = zstd_resident.resumed_spec(), zstd_resident.resumed_instrument_spec()
+        self.assertEqual((counted.binary, counted.instrument), ("introspect", True))
+        self.assertEqual(timed.binary, "pgdt")
+        self.assertEqual(
+            (counted.input, counted.command, counted.regime, counted.memory),
+            (timed.input, timed.command, timed.regime, timed.memory),
+        )
+        self.assertNotEqual(counted.key(self.FIGURE), timed.key(self.FIGURE))
+        self.assertIn(timed, zstd_resident.zstd_rss_specs())
+        self.assertNotIn(counted, zstd_resident.zstd_rss_specs())
+
+    def test_the_counts_refuse_a_third_decode_or_too_few_begun(self):
+        begun, holding = zstd_resident.BEGUN_KEY, zstd_resident.HOLDING_KEY
+        count = lambda b, h: {begun: b, holding: h}  # noqa: E731
+        # `runs/p18.7.6-probe/` began four over the table behind: the
+        # settle's preamble's, its leaving, and two crossings, three of them
+        # holding the decode they left, which a pass now drops first.
+        self.assertIsNone(zstd_resident.cold_count_problem([count("4", "0")], 2))
+        self.assertIsNone(zstd_resident.cold_count_problem([count("3", "0")], 2))
+        self.assertIsNone(zstd_resident.resumed_count_problem([count("2", "0")]))
+        for problem in (
+            zstd_resident.cold_count_problem([count("4", "3")], 2),
+            zstd_resident.resumed_count_problem([count("2", "1")]),
+            zstd_resident.cold_count_problem([count("4", "0"), count("4", "1")], 2),
+        ):
+            with self.subTest(problem=problem):
+                self.assertIn("while the one it left was held", problem)
+        for problem, need in (
+            (zstd_resident.cold_count_problem([count("2", "0")], 2), "unit end(s) begin 3"),
+            (zstd_resident.cold_count_problem([count("3", "0")], 3), "unit end(s) begin 4"),
+            (zstd_resident.resumed_count_problem([count("1", "0")]), "crosses into begin 2"),
+            (zstd_resident.resumed_count_problem([count("2", "0"), count("1", "0")]), "begin 2"),
+        ):
+            with self.subTest(problem=problem):
+                self.assertIn(need, problem)
+        self.assertIn(f"names no `{holding}`", zstd_resident.cold_count_problem([{begun: "4"}], 2))
+        self.assertIn(f"names no `{begun}`", zstd_resident.resumed_count_problem([{holding: "0"}]))
+        self.assertIn("reported nothing", zstd_resident.cold_count_problem([], 2))
+        self.assertIn("reported nothing", zstd_resident.resumed_count_problem([]))
+        # The keys the build writes.
         report = (config.REPO / "crates/pgdt/src/introspect.rs").read_text()
+        self.assertIn(f"{begun}={{}}", report)
         self.assertIn(holding, report)
 
     def test_a_first_pass_is_a_parse_with_no_cache_before_it(self):
@@ -487,9 +506,12 @@ class ZstdResident(unittest.TestCase):
     def test_the_stand_ins_reports_pass_every_check(self):
         specs = zstd_resident.zstd_rss_specs()
         self.assertEqual(zstd_resident.cell_problems(specs, self._good()), [])
-        counted = stand_ins.zstd_resident(zstd_resident.cold_instrument_spec(), b"\0" * 8).instrument
+        cold = stand_ins.zstd_resident(zstd_resident.cold_instrument_spec(), b"\0" * 8).instrument
         # At the register's default size, as a dry run's nominal `control`.
-        self.assertIsNone(zstd_resident.holding_problem([counted], zstd_resident.cold_crossings(3 * config.GIB)))
+        crossings = zstd_resident.cold_crossings(3 * config.GIB)
+        self.assertIsNone(zstd_resident.cold_count_problem([cold], crossings))
+        resumed = stand_ins.zstd_resident(zstd_resident.resumed_instrument_spec(), b"\0" * 8).instrument
+        self.assertIsNone(zstd_resident.resumed_count_problem([resumed]))
 
     def test_each_fault_a_run_can_report_refuses_its_leg(self):
         specs = zstd_resident.zstd_rss_specs()

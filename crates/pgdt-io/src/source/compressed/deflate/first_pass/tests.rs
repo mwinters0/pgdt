@@ -287,15 +287,15 @@ async fn a_read_behind_the_frontier_reads_from_its_checkpoint() {
     }
 }
 
-/// **An instrumented pass counts each decode it begins behind its frontier,
-/// those begun still holding the decode they leave apart** (`KD227`): the
-/// first read behind begins one holding none, a read moving to the second
-/// unit begins one holding the decode it leaves, and one running on past
-/// that unit's end begins the next unit's holding the second's. Counted as
-/// differences, the reading being the process's.
+/// **An instrumented pass begins each decode behind its frontier holding
+/// none**, the decode it leaves dropped first (`Sizing::pass_bytes`): the
+/// first read behind begins one, a read moving to the second unit begins
+/// one, and one running on past that unit's end begins the next unit's,
+/// three begun and none holding another. Counted as differences, the
+/// reading being the process's.
 #[cfg(feature = "introspect")]
 #[tokio::test]
-async fn an_instrumented_pass_counts_the_decodes_it_begins_behind_its_frontier() {
+async fn an_instrumented_pass_begins_each_decode_behind_its_frontier_holding_none() {
     use pgdt_core::instrument::behind_reading;
     let payload = gzip_test_payload();
     let (compressed, _) = gzip_indexed(&payload, SPACING.get());
@@ -319,9 +319,8 @@ async fn an_instrumented_pass_counts_the_decodes_it_begins_behind_its_frontier()
     }
     let after = behind_reading();
     pass.complete_reads().await.unwrap();
-    assert!(after.holding >= before.holding + 2, "{before:?} then {after:?}");
-    let held_none = |r: pgdt_core::instrument::BehindReading| r.begun - r.holding;
-    assert!(held_none(after) > held_none(before), "{before:?} then {after:?}");
+    assert_eq!(after.holding, before.holding, "{before:?} then {after:?}");
+    assert!(after.begun >= before.begun + 3, "{before:?} then {after:?}");
 }
 
 /// **A forward decode kept behind the frontier serves only while its unit is

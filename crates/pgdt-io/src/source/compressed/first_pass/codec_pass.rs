@@ -102,15 +102,11 @@ pub(crate) struct Sizing {
     /// What the pass holds besides its tasks: its decodes, and what a read
     /// skipping to its first wanted byte decodes into.
     ///
-    /// Deficiency register: `deficiency: KD227` — each codec's pass charges two
-    /// decodes, the frontier and one behind it, but builds the next decode
-    /// behind before dropping the one it leaves
-    /// (`self.behind = Some(self.begin_behind(..)?)` in each `pass.rs`), so
-    /// as a read moves to another unit it holds three, the new one's window
-    /// and engine beside the old one's, which an `introspect` build counts
-    /// (`first_pass_behind_begun_holding`). Nothing reads the decode left
-    /// while the next is built. **(b) owned by P18**, slice 18.11: the decode
-    /// left dropped first.
+    /// **Two decodes, the frontier and one behind it**: a read moving to
+    /// another unit drops the decode it leaves before the next is begun
+    /// (each `pass.rs`'s `begin_behind`), which an `introspect` build holds
+    /// it to (`first_pass_behind_begun_holding`, counted zero by each codec's
+    /// tests).
     pub(crate) pass_bytes: u64,
     /// **The frontier's one decode**, inside `pass_bytes`: what the pass
     /// holds whatever its budget, which no floor shrinks

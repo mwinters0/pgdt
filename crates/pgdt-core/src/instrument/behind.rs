@@ -1,14 +1,13 @@
 //! How many decodes a compressed first pass began behind its frontier, and
 //! how many of those it began while still holding the decode it left.
 //!
-//! What it answers is whether a run ever built the third decode a pass's
-//! charge leaves out (`KD227`, its detail at `pgdt-io`'s `Sizing`): a pass
-//! is charged its frontier and one decode behind it, but begins the next one
-//! behind before dropping the one it leaves, so a read moving between units
-//! behind the frontier holds three while the new one is built. A resident
-//! reading meant to show that third decode is refused where this counts none
-//! held (`docs/design/roadmap-P18-zstd.md`, "What a resident reading must
-//! show").
+//! What it answers is whether a run ever built a third decode a pass's
+//! charge leaves out: a pass is charged its frontier and one decode behind
+//! it, and drops the one it leaves before beginning the next (`pgdt-io`'s
+//! `Sizing::pass_bytes`), so the second count is zero. Each codec's tests,
+//! and a resident reading of decodes behind the frontier, fail where it is
+//! not, or where too few are begun (`docs/design/roadmap-P18-zstd.md`, "What
+//! a resident reading must show").
 //!
 //! **One hook, called where a codec's pass begins a decode behind its
 //! frontier, before anything of the decode is built**, so one that then
@@ -17,7 +16,7 @@
 //! compiles to nothing, and the reading is absent.
 
 /// A first pass is about to begin a decode behind its frontier, `holding`
-/// the one it leaves until the new one is built. Nothing without the
+/// whether a decode behind is still held as it does. Nothing without the
 /// instrument.
 #[inline]
 pub fn behind_begun(holding: bool) {
