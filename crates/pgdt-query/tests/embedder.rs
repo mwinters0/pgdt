@@ -77,7 +77,7 @@ async fn map(path: &Path, jobs: usize) -> Dump {
     )
     .await
     .unwrap();
-    assert!(!run.interrupted, "a token never fired stops nothing");
+    assert!(run.interrupted.is_none(), "a token never fired stops nothing");
     Dump::mapped(run).await.unwrap()
 }
 

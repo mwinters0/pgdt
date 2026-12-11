@@ -127,7 +127,7 @@ async fn mapped(
     )
     .await
     .unwrap();
-    assert!(!run.interrupted);
+    assert!(run.interrupted.is_none());
     run.index
 }
 

@@ -17,7 +17,7 @@ mod whole_file;
 pub use statistics::gather::strict::{
     StrictUnchecked, UncheckedBound, UncheckedCheck, UncheckedColumn, strict_unchecked,
 };
-pub use whole_file::{MapRun, map_file};
+pub use whole_file::{MapRun, StoppedIn, map_file};
 
 /// What a crate above reaches that is not this crate's API: public only
 /// because a crate boundary forced it, and named here so a caller reaching

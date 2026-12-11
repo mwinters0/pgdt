@@ -29,8 +29,8 @@ use pgdt_dump::{ReadOptions, ScanOptions, cache, preamble_only};
 use pgdt_fixtures::build_index;
 use pgdt_fixtures::{INSERT_FLAG_SETS, arranged};
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
-use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
+use pgdt_mapping::{StoppedIn, map_file};
 use pgdt_model::PostgresInvalidValues;
 use pgdt_model::{DataBlock, DumpIndex, SpanBody, StandardStrings};
 use pgdt_query::QueryOptions;
@@ -119,7 +119,7 @@ async fn a_cold_map_file_matches_build_index() {
             .await
             .unwrap();
             assert_eq!(run.resumed_from, 0, "{schema_dir}/{flag_set}: nothing to resume from");
-            assert!(!run.interrupted);
+            assert!(run.interrupted.is_none());
             let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
             assert_matches_eager(&run.index, &eager, &format!("{schema_dir}/{flag_set}"));
         }
@@ -172,7 +172,7 @@ async fn a_parallel_mapping_pass_builds_the_index_a_serial_one_does() {
                     )
                     .await
                     .unwrap();
-                    assert!(!run.interrupted, "{label}");
+                    assert!(run.interrupted.is_none(), "{label}");
                     assert_matches_eager(&run.index, &eager, &label);
                 }
             }
@@ -804,7 +804,7 @@ async fn a_cancelled_parallel_region_banks_nothing_and_stays_resumable() {
     )
     .await
     .unwrap();
-    assert!(run.interrupted, "a cancelled region interrupts the scan");
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "a cancelled region interrupts the scan");
     assert_eq!(run.index.scanned_through, 0, "the abandoned block banks nothing");
     assert_eq!(run.index.blocks().count(), 0);
 
@@ -820,7 +820,7 @@ async fn a_cancelled_parallel_region_banks_nothing_and_stays_resumable() {
     )
     .await
     .unwrap();
-    assert!(!resumed.interrupted);
+    assert!(resumed.interrupted.is_none());
     assert_matches_eager(&resumed.index, &eager, "resumed from a cancelled parallel region");
 }
 
@@ -982,7 +982,7 @@ async fn a_cancelled_map_file_reports_it_and_banks_what_it_scanned() {
     )
     .await
     .unwrap();
-    assert!(run.interrupted, "a cancelled scan says so");
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "a cancelled scan says so");
     assert_eq!(run.index.scanned_through, first_block_end, "banked the first spliced watermark");
     assert!(!run.index.is_complete(size), "and does not claim the whole file");
 
@@ -1008,7 +1008,7 @@ async fn a_cancelled_map_file_reports_it_and_banks_what_it_scanned() {
     )
     .await
     .unwrap();
-    assert!(!resumed.interrupted);
+    assert!(resumed.interrupted.is_none());
     assert_eq!(resumed.resumed_from, first_block_end);
     assert_matches_eager(&resumed.index, &eager, "resumed from a cancelled scan");
 }
@@ -1047,7 +1047,7 @@ async fn a_dropped_read_is_the_same_interrupt_as_the_flag() {
     )
     .await
     .expect("a dropped read is an interrupted run, not an error");
-    assert!(run.interrupted, "a dropped read says so");
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "a dropped read says so");
     assert_eq!(run.index.scanned_through, first_block_end, "banked the first spliced watermark");
     assert!(!run.index.is_complete(size), "and does not claim the whole file");
 
@@ -1071,7 +1071,7 @@ async fn a_dropped_read_is_the_same_interrupt_as_the_flag() {
     )
     .await
     .unwrap();
-    assert!(!resumed.interrupted);
+    assert!(resumed.interrupted.is_none());
     assert_eq!(resumed.resumed_from, first_block_end);
     assert_matches_eager(&resumed.index, &eager, "resumed from a dropped read");
 }
@@ -1108,7 +1108,7 @@ async fn a_dropped_read_inside_the_prepass_banks_and_writes_nothing() {
     )
     .await
     .expect("a dropped read is an interrupted run, not an error");
-    assert!(run.interrupted, "a dropped prepass read says so");
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "a dropped prepass read says so");
     assert_eq!(run.index.scanned_through, 0, "nothing was banked");
     assert!(run.index.metadata.is_none(), "and no half-read preamble came back");
     assert!(!cache_path.exists(), "with nothing to bank, no cache is written at all");
@@ -1124,7 +1124,7 @@ async fn a_dropped_read_inside_the_prepass_banks_and_writes_nothing() {
     )
     .await
     .unwrap();
-    assert!(!resumed.interrupted);
+    assert!(resumed.interrupted.is_none());
     assert_eq!(resumed.resumed_from, 0);
     assert_matches_eager(&resumed.index, &eager, "scanned cold after a dropped prepass read");
 }
@@ -1165,8 +1165,60 @@ async fn a_dropped_read_inside_the_backfill_reports_the_backfills_counts() {
     )
     .await
     .expect("a dropped read is an interrupted run, not an error");
-    assert!(run.interrupted, "a cancelled back-fill says so");
+    assert_eq!(run.interrupted, Some(StoppedIn::Backfill), "a cancelled back-fill says so");
     assert_eq!((run.lacking_statistics, run.backfilled), (blocks, 1));
+}
+
+/// **An interrupt at the close of a block ending the file stops the mapping
+/// with the map whole** (`KD178`), and the run names the mapping, not the
+/// back-fill, as the pass it stopped: the back-fill never ran, so its counts are
+/// zero and describe nothing, whatever the mode — which is what keeps `pgdt
+/// parse` from reporting a strict check of no blocks. The flag trips on the
+/// read delivering the block's terminating LF, so the block's own close hears
+/// it (`assert_an_interrupt_inside`). A re-run finishes the run.
+#[tokio::test]
+async fn an_interrupt_as_the_map_reaches_the_end_names_the_mapping() {
+    let file = b"COPY public.t (a) FROM stdin;\n1\n2\n\\.\n".to_vec();
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("dump.sql");
+    std::fs::write(&dump, &file).unwrap();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let size = file.len() as u64;
+    for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
+        let mode = CacheMode::enabled(cache::colocated_path(&dump));
+        let _ = std::fs::remove_file(mode.path().unwrap());
+        let cancel = CancellationToken::new();
+        let tripping =
+            CancelsPast { inner: Arc::clone(&source), trip: size - 1, cancel: cancel.clone() };
+        let run = map_file(
+            mode.open_source(Arc::new(tripping)).await.unwrap(),
+            ReadOptions::default().with_chunk_size(1),
+            &arranged(1),
+            invalid,
+            &StatisticsRequest::DATA,
+            &cancel,
+        )
+        .await
+        .unwrap();
+        assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "{invalid}");
+        assert!(run.index.is_complete(size), "{invalid}: the map reached the end");
+        assert_eq!((run.lacking_statistics, run.backfilled, run.checked), (0, 0, 0), "{invalid}");
+        let saved = saved(&mode, source.as_ref()).await.expect("the close banked the map");
+        assert!(saved.is_complete(size), "{invalid}: the cache holds the whole map");
+
+        let resumed = map_file(
+            mode.open_source(Arc::clone(&source)).await.unwrap(),
+            ReadOptions::default(),
+            &arranged(1),
+            invalid,
+            &StatisticsRequest::DATA,
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert!(resumed.interrupted.is_none(), "{invalid}");
+        assert!(resumed.index.is_complete(size), "{invalid}");
+    }
 }
 
 /// **An interrupted back-fill banks the blocks it re-read and resumes into
@@ -1209,7 +1261,7 @@ async fn an_interrupted_backfill_banks_the_blocks_it_reread() {
     )
     .await
     .unwrap();
-    assert!(run.interrupted, "a cancelled back-fill says so");
+    assert_eq!(run.interrupted, Some(StoppedIn::Backfill), "a cancelled back-fill says so");
     assert_eq!((run.lacking_statistics, run.backfilled), (blocks, 1));
 
     let status = pgdt_dump::internal::load(&cache_path, source.as_ref()).await.unwrap();
@@ -1234,7 +1286,7 @@ async fn an_interrupted_backfill_banks_the_blocks_it_reread() {
     )
     .await
     .unwrap();
-    assert!(!resumed.interrupted);
+    assert!(resumed.interrupted.is_none());
     assert_eq!((resumed.lacking_statistics, resumed.backfilled), (blocks - 1, blocks - 1));
     let straight = map_file(
         CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
@@ -1280,7 +1332,7 @@ async fn a_scan_cancelled_before_it_starts_maps_only_the_preamble() {
     .await
     .unwrap();
 
-    assert!(run.interrupted);
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping));
     assert_eq!(run.resumed_from, 0, "the prepass is this run's work, not a resume point");
     assert!(run.index.blocks().next().is_none(), "no block was mapped");
     assert!(run.index.scanned_through > 0, "the preamble was read");
@@ -1367,7 +1419,7 @@ async fn an_interrupted_scans_banked_blocks_resolve_against_real_ddl() {
     .await
     .unwrap();
 
-    assert!(run.interrupted);
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping));
     assert!(!run.index.is_complete(source.extent().await.unwrap().exact().unwrap()));
     let checked = outcomes(&run.index);
     assert!(!checked.is_empty(), "the scan banked blocks with column lists to check");
@@ -1425,7 +1477,7 @@ async fn assert_an_interrupt_inside(dump: &Path, second: &str, label: &str) {
     )
     .await
     .unwrap();
-    assert!(run.interrupted, "{label}");
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "{label}");
     assert_eq!(run.index.scanned_through, end, "{label}: the interrupt banked its own block");
 
     // Every database that banked a block has that database's own DDL — not

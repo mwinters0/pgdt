@@ -1463,7 +1463,7 @@ async fn persisted_index_is_pinned_to_the_format_version() {
         )
         .await
         .unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert!(!run.interrupted, "{name}");
+        assert!(run.interrupted.is_none(), "{name}");
         let bytes = bincode::serde::encode_to_vec(&run.index, bincode::config::standard()).unwrap();
         fnv(&mut digest, name.as_bytes());
         fnv(&mut digest, &(bytes.len() as u64).to_le_bytes());
@@ -1644,7 +1644,7 @@ mod encoding {
         )
         .await
         .unwrap();
-        assert!(!run.interrupted);
+        assert!(run.interrupted.is_none());
 
         let opened = mode.open(&Origin::local(&dump)).await.unwrap();
         assert!(matches!(&opened.cache, Held::Loaded(loaded) if loaded.is_complete()));
@@ -1662,7 +1662,7 @@ mod encoding {
         )
         .await
         .unwrap();
-        assert!(!run.interrupted);
+        assert!(run.interrupted.is_none());
         assert!(
             run.index.blocks().any(|block| block.record.statistics.is_some()),
             "re-read at data"

@@ -773,7 +773,11 @@ async fn a_cancelled_remote_read_is_an_interrupted_run_rather_than_an_error() {
     .expect("a cancelled read is not an error");
     asker.await.unwrap();
 
-    assert!(run.interrupted, "the run says it stopped short");
+    assert_eq!(
+        run.interrupted,
+        Some(pgdt_mapping::StoppedIn::Mapping),
+        "the run says it stopped short"
+    );
     assert!(!run.index.is_complete(dump_bytes().len() as u64), "the map is short of the file");
     assert!(started.elapsed() < STALL, "the request was waited out rather than dropped");
 }

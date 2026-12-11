@@ -77,7 +77,7 @@ pub async fn parsed_copy(fixture: &Path, dir: &Path, request: &StatisticsRequest
     )
     .await
     .unwrap();
-    assert!(!run.interrupted);
+    assert!(run.interrupted.is_none());
     copy
 }
 

@@ -87,7 +87,7 @@ async fn parse(
     )
     .await
     .unwrap();
-    assert!(!run.interrupted);
+    assert!(run.interrupted.is_none());
     run
 }
 

@@ -644,12 +644,6 @@ than reading as a phase nobody has sliced.
   hand-written dump reaching a user with one. Detail:
   `crates/pgdt-dump/src/insert/statement.rs`.
 
-- **KD200** — `pgdt parse` interrupted in its forward pass once the map is
-  complete — in a block or run ending the file, or a fetched gzip first
-  pass's end-of-file finish — says it was interrupted after checking 0
-  blocks no strict parse had checked, whatever its mode. **(c) unowned**;
-  promoted by a user misled by it. Detail: `crates/pgdt/src/parse.rs`.
-
 - **KD201** — a pass whose recorder reads no row of an `INSERT` run still
   draws for the rows it checks and writes none of: a held tuple's row, a
   line's rows and a row's excess. **(c) unowned**;

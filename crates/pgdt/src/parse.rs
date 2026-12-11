@@ -9,6 +9,7 @@ use namespace_init::InitShutdown;
 use pgdt_dump::cache::Held;
 use pgdt_dump::preamble_only;
 use pgdt_io::Origin;
+use pgdt_mapping::StoppedIn;
 use pgdt_mapping::statistics::{
     ROW_GROUP_DEFAULT_MIN_ROWS, RowGroupSize, StatisticsLevel, StatisticsRequest,
     StatisticsSelection, StatisticsSizing, StatisticsTarget,
@@ -261,57 +262,65 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
     // known at the start where it is.
     let extent = source.extent().await?;
     let complete = extent.reached_by(run.index.scanned_through);
-    if run.interrupted {
+    if let Some(stopped) = run.interrupted {
         // No listing: `pgdt info` is the command that reports. Both
         // lines go to stderr, so a caller redirecting stdout gets an
         // empty report rather than a truncated one.
         // A stop inside the statistics back-fill leaves the map
         // whole, and only the same statistics flags pick it up again.
-        // deficiency: KD200 — an interrupt `map_file` returns from its
-        // forward pass with the map already complete (`KD178`'s paths: in a
-        // block or run ending the file, or in a fetched gzip first pass's
-        // end-of-file finish) reports no back-fill, `checked` zero, so this
-        // arm tells any parse, a non-strict one included, it was
-        // "interrupted after checking 0 block(s) no strict parse had
-        // checked". **(c) unowned**; promoted by a user misled by it. The
-        // fix is `Mapped` saying which pass the interrupt stopped.
-        if complete && run.lacking_statistics == 0 {
-            eprintln!(
-                "interrupted after checking {} block(s) no strict parse had checked — the \
-                 cache at {} holds those checked so far",
-                run.checked,
-                path.display()
-            );
-            eprintln!("re-run `pgdt parse --source {origin}` with the same flags to continue");
-        } else if complete {
-            eprintln!(
-                "interrupted after re-reading {} of the {} block(s) lacking the requested \
-                 statistics — the cache at {} holds those re-read so far",
-                run.backfilled,
-                run.lacking_statistics,
-                path.display()
-            );
-            eprintln!(
-                "re-run `pgdt parse --source {origin}` with the same statistics flags to \
-                 continue"
-            );
-        } else if run.index.scanned_through == 0 {
-            // Nothing was banked, so there is no file to name and
-            // nothing to continue from: the interrupt landed before
-            // the first watermark, and the preamble prepass holds its
-            // spans aside until they are whole, so no cache was
-            // written (`docs/design/decisions.md`, "D26"). Naming one
-            // here would send a reader to a file that may not exist,
-            // and "continue" would promise a resume from byte 0.
-            eprintln!("interrupted at byte 0 of {extent} — nothing was scanned or written");
-            eprintln!("re-run `pgdt parse --source {origin}` to scan from the start");
-        } else {
-            eprintln!(
-                "interrupted at byte {} of {extent} — the cache at {} holds the scan so far",
-                run.index.scanned_through,
-                path.display()
-            );
-            eprintln!("re-run `pgdt parse --source {origin}` to continue");
+        match stopped {
+            StoppedIn::Backfill if run.lacking_statistics == 0 => {
+                eprintln!(
+                    "interrupted after checking {} block(s) no strict parse had checked — the \
+                     cache at {} holds those checked so far",
+                    run.checked,
+                    path.display()
+                );
+                eprintln!("re-run `pgdt parse --source {origin}` with the same flags to continue");
+            }
+            StoppedIn::Backfill => {
+                eprintln!(
+                    "interrupted after re-reading {} of the {} block(s) lacking the requested \
+                     statistics — the cache at {} holds those re-read so far",
+                    run.backfilled,
+                    run.lacking_statistics,
+                    path.display()
+                );
+                eprintln!(
+                    "re-run `pgdt parse --source {origin}` with the same statistics flags to \
+                     continue"
+                );
+            }
+            // The mapping's last save holds the whole map (`KD178`): what
+            // is left is the watch's finish and the mode's back-fill, both
+            // the re-run's.
+            StoppedIn::Mapping if complete => {
+                eprintln!(
+                    "interrupted as the map reached the end of the file — the cache at {} holds \
+                     the whole map",
+                    path.display()
+                );
+                eprintln!("re-run `pgdt parse --source {origin}` with the same flags to continue");
+            }
+            StoppedIn::Mapping if run.index.scanned_through == 0 => {
+                // Nothing was banked, so there is no file to name and
+                // nothing to continue from: the interrupt landed before
+                // the first watermark, and the preamble prepass holds its
+                // spans aside until they are whole, so no cache was
+                // written (`docs/design/decisions.md`, "D26"). Naming one
+                // here would send a reader to a file that may not exist,
+                // and "continue" would promise a resume from byte 0.
+                eprintln!("interrupted at byte 0 of {extent} — nothing was scanned or written");
+                eprintln!("re-run `pgdt parse --source {origin}` to scan from the start");
+            }
+            StoppedIn::Mapping => {
+                eprintln!(
+                    "interrupted at byte {} of {extent} — the cache at {} holds the scan so far",
+                    run.index.scanned_through,
+                    path.display()
+                );
+                eprintln!("re-run `pgdt parse --source {origin}` to continue");
+            }
         }
         guard.die_interrupted();
     }

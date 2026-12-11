@@ -84,7 +84,8 @@ impl Dump {
     /// The dump `run` mapped, over the map it built — refused,
     /// [`Error::MapIncomplete`], where it stopped short of the file's end
     /// ([`MapRun::interrupted`]). An interrupt inside the back-fill leaves the
-    /// map whole, and so builds one.
+    /// map whole, as does one the mapping heard as it reached the end
+    /// ([`pgdt_mapping::StoppedIn::Mapping`]), and so builds one.
     pub async fn mapped(run: MapRun) -> Result<Self> {
         let extent = run.source.extent().await?;
         if !extent.reached_by(run.index.scanned_through) {

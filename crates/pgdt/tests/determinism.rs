@@ -72,8 +72,8 @@ use pgdt_io::{
     ByteRangeSource, CompressedFileSource, CompressionIndex, Extent, KnownCompression,
     LocalFileSource, Origin, Parallelism, Recognized, SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
 };
-use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
+use pgdt_mapping::{StoppedIn, map_file};
 use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
 
@@ -377,7 +377,7 @@ async fn starved_cache_of(dump: &Path, out: &Path) -> Vec<u8> {
     )
     .await
     .unwrap();
-    assert!(!run.interrupted, "{}: the starved pass ran to the end", dump.display());
+    assert!(run.interrupted.is_none(), "{}: the starved pass ran to the end", dump.display());
     std::fs::read(out).expect("map_file saves its cache at the path it was given")
 }
 
@@ -551,7 +551,7 @@ async fn interrupted_at(dump: &Path, cache: &Path, after: u64) -> CompressionInd
     )
     .await
     .unwrap();
-    assert!(run.interrupted, "the pass stops where it was asked to");
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "the pass stops where it was asked to");
     stopping.compression_index().expect("a first pass answers its index")
 }
 

@@ -25,7 +25,7 @@ use pgdt_mapping::statistics::{
     BLOCK_MAX_ROW_GROUPS, ROW_GROUP_DEFAULT_MIN_ROWS, ROW_GROUP_DEFAULT_SIZE_BYTES, RowGroupSize,
     StatisticsLevel, StatisticsRequest, StatisticsSelection, StatisticsSizing, StatisticsTarget,
 };
-use pgdt_mapping::{MapRun, map_file};
+use pgdt_mapping::{MapRun, StoppedIn, map_file};
 use pgdt_model::internal::{ColumnStatisticsExt, ColumnStatisticsParts};
 use pgdt_model::{
     Block, BlockStatistics, ColumnRefusals, ColumnStatistics, DICTIONARY_ENTRY_MAX_BYTES,
@@ -89,7 +89,7 @@ async fn gathered_with(
     )
     .await
     .unwrap();
-    assert!(!run.interrupted);
+    assert!(run.interrupted.is_none());
     run.index
 }
 
@@ -837,7 +837,7 @@ async fn mapped_into_cache(
     )
     .await
     .unwrap();
-    assert!(!run.interrupted);
+    assert!(run.interrupted.is_none());
     run
 }
 
@@ -902,7 +902,7 @@ async fn mapped_recording(
     )
     .await
     .unwrap();
-    assert!(!run.interrupted);
+    assert!(run.interrupted.is_none());
     (run, source)
 }
 
@@ -2468,7 +2468,7 @@ async fn a_strict_parse_resuming_checks_what_the_cache_holds_first() {
         )
         .await
         .unwrap();
-        assert!(run.interrupted, "{first_bad}");
+        assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "{first_bad}");
         assert_eq!(run.index.blocks().count(), 1, "{first_bad}: the cache holds t1 alone");
 
         let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
@@ -2817,7 +2817,7 @@ async fn a_block_past_the_allowance_declines_and_is_re_read_only_under_a_larger_
         )
         .await
         .unwrap();
-        assert!(!run.interrupted, "{at}");
+        assert!(run.interrupted.is_none(), "{at}");
         assert_eq!(run.declined_statistics, 1, "{at}");
         let declined = block(&run.index, "public.t");
         assert_eq!(declined.record.statistics_declined, Some(allowance), "{at}");

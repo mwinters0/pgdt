@@ -46,25 +46,25 @@ pub struct MapRun {
     /// against the baseline this run started from.
     pub watch: SourceWatch,
     /// The map as it stands after the run: whole-file when `interrupted` is
-    /// false, or the interrupt came during the back-fill or the end-of-file
-    /// finish's read (`KD178`), and otherwise
-    /// everything up to the last *spliced* watermark, which is also the last
-    /// save (`SaveThrottle`).
+    /// `None` or [`StoppedIn::Backfill`], and otherwise everything up to the
+    /// last *spliced* watermark, which is also the last save
+    /// (`SaveThrottle`) — the whole file where that watermark is its end
+    /// (`KD178`).
     pub index: DumpIndex,
     /// The frontier this run started from.
     pub resumed_from: u64,
-    /// Whether the run's cancellation stopped it short of EOF, or short
-    /// of re-reading every block that lacked the requested statistics or, in
-    /// a strict run, that no strict parse checked. The
-    /// index and the cache agree either way, but after an interrupt inside the
-    /// preamble prepass, which writes nothing; what differs is whether the
-    /// index describes the whole file, which [`DumpIndex::is_complete`] tells
-    /// apart from a stop inside the back-fill.
-    pub interrupted: bool,
+    /// **Which pass the run's cancellation stopped, if it stopped one**:
+    /// short of EOF, or short of re-reading every block that lacked the
+    /// requested statistics or, in a strict run, that no strict parse
+    /// checked. The index and the cache agree either way, but after an
+    /// interrupt inside the preamble prepass, which writes nothing; whether
+    /// the index describes the whole file is [`DumpIndex::is_complete`]'s to
+    /// say, a stop in the mapping able to land as its map reached the end.
+    pub interrupted: Option<StoppedIn>,
     /// How many blocks the scan had already mapped lacked the statistics this
     /// run asked for ([`backfill_one`](crate::internal::backfill_one)) — zero for a run
-    /// interrupted before its map reached EOF, which is where the count is
-    /// taken.
+    /// stopped in its mapping ([`StoppedIn::Mapping`]), the count being taken
+    /// after it.
     pub lacking_statistics: usize,
     /// How many of those were re-read — including a re-read that declined,
     /// which leaves the block lacking still.
@@ -73,8 +73,8 @@ pub struct MapRun {
     /// checked were re-read to check them**, under
     /// [`PostgresInvalidValues::Strict`]
     /// ([`BlockRecord::checked_in_full`](pgdt_model::BlockRecord::checked_in_full))
-    /// — zero under every other mode, and for a run interrupted before the map
-    /// reached EOF, whatever it checked and banked before the interrupt.
+    /// — zero under every other mode, and for a run stopped in its mapping,
+    /// whatever it checked and banked before the interrupt.
     pub checked: usize,
     /// **How many blocks of the finished map declined to gather statistics**,
     /// under this run's allowance or an earlier, larger one, or under an
@@ -89,6 +89,26 @@ pub struct MapRun {
     /// What the run's statistics held when it returned, by term, and the most
     /// they held (`docs/design/decisions.md`, "D81").
     pub statistics: StatisticsHeld,
+}
+
+/// **Which of [`map_file`]'s passes an interrupt stopped**
+/// ([`MapRun::interrupted`]), which is what says whether the back-fill's
+/// counts describe anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoppedIn {
+    /// The mapping of the file from the cache's frontier: the preamble's
+    /// prepass, a strict run's check of the blocks a map short of EOF holds,
+    /// or the forward pass. The map is the file's up to the last save, and
+    /// is whole where the forward pass reached the file's end before the
+    /// interrupt landed — at the close of a block or run ending the file, or
+    /// in a fetched gzip first pass's end-of-file finish (`KD178`) — when a
+    /// re-run finishes the watch and the back-fill. No back-fill ran, so its
+    /// counts are zero.
+    Mapping,
+    /// The back-fill over a map that reached EOF: the map is whole, and
+    /// [`MapRun::lacking_statistics`], [`MapRun::backfilled`] and
+    /// [`MapRun::checked`] say how far it got.
+    Backfill,
 }
 
 impl std::fmt::Debug for MapRun {
@@ -113,7 +133,7 @@ impl std::fmt::Debug for MapRun {
 struct Mapped {
     index: DumpIndex,
     resumed_from: u64,
-    interrupted: bool,
+    interrupted: Option<StoppedIn>,
     lacking_statistics: usize,
     backfilled: usize,
     checked: usize,
@@ -199,8 +219,8 @@ impl Mapped {
 /// - The cache is saved once more at the end, persisting the finished index,
 ///   unless the back-fill was interrupted.
 ///
-/// **A run interrupted before EOF states none of the three**, and returns
-/// [`MapRun::interrupted`]: a span list cut at a `CopyEnd` watermark is not a
+/// **A run stopped in its mapping states none of the three**, and returns
+/// [`StoppedIn::Mapping`]: a span list cut at a `CopyEnd` watermark is not a
 /// boundary `dump_metadata_from_spans` may be called at.
 ///
 /// **The arrangement is the run's, taken whole**, so its two halves are one
@@ -423,7 +443,7 @@ async fn map_file_watched(
     Ok(Mapped {
         index,
         resumed_from,
-        interrupted: backfill.interrupted,
+        interrupted: backfill.interrupted.then_some(StoppedIn::Backfill),
         lacking_statistics: backfill.lacking,
         backfilled: backfill.reread,
         checked,
@@ -432,8 +452,9 @@ async fn map_file_watched(
     })
 }
 
-/// **[`map_file`]'s one exit for a run that stopped before EOF**: the source
-/// checked, and the map as far as it is consistent, with **none of the three
+/// **[`map_file`]'s one exit for a run stopped in its mapping**
+/// ([`StoppedIn::Mapping`]): the source checked, and the map as far as it is
+/// consistent, with **none of the three
 /// counts a back-fill states** — a strict parse's check of a map short of EOF
 /// may have re-read and banked blocks before the interrupt, and the caller is
 /// told the map is short rather than what was re-read.
@@ -454,7 +475,7 @@ async fn interrupted(
     Ok(Mapped {
         index,
         resumed_from,
-        interrupted: true,
+        interrupted: Some(StoppedIn::Mapping),
         lacking_statistics: 0,
         backfilled: 0,
         checked: 0,

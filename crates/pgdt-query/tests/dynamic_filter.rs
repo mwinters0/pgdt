@@ -115,7 +115,7 @@ async fn mapped(dump: &Path, group_size: u64) -> DumpIndex {
     )
     .await
     .unwrap();
-    assert!(!run.interrupted);
+    assert!(run.interrupted.is_none());
     run.index
 }
 

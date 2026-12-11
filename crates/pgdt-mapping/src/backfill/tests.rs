@@ -368,7 +368,7 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
     let bare = map_file(opened, read, &serial, invalid, &StatisticsRequest::METADATA, &never)
         .await
         .unwrap();
-    assert!(!bare.interrupted && bare.index.is_complete(file.len() as u64));
+    assert!(bare.interrupted.is_none() && bare.index.is_complete(file.len() as u64));
 
     let cancel = CancellationToken::new();
     let dropping =
@@ -378,14 +378,14 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
     let run = map_file(opened, chunked, &parallel, invalid, &StatisticsRequest::DATA, &cancel)
         .await
         .expect("a dropped read is an interrupted run, not an error");
-    assert!(run.interrupted, "a cancelled back-fill says so");
+    assert_eq!(run.interrupted, Some(crate::StoppedIn::Backfill), "a cancelled back-fill says so");
     assert_eq!((run.lacking_statistics, run.backfilled), (1, 0));
     assert!(run.index.is_complete(file.len() as u64), "the map is whole; the re-read is not");
 
     let opened = mode.open_source(Arc::clone(&source)).await.unwrap();
     let resumed =
         map_file(opened, read, &serial, invalid, &StatisticsRequest::DATA, &never).await.unwrap();
-    assert!(!resumed.interrupted);
+    assert!(resumed.interrupted.is_none());
     assert_eq!((resumed.resumed_from, resumed.backfilled), (file.len() as u64, 1));
     assert!(resumed.index.blocks().all(|block| block.record.statistics.is_some()));
 }
