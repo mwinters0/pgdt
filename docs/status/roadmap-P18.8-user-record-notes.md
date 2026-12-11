@@ -22,8 +22,11 @@ What the wrap inherits from writing P18 into what a user reads
 
 ## What the wrap inherits
 
-- **`pgdt info` saying a file is unchecked is not built**, and the manual says
-  what is true instead; STATUS's "Decisions worth another look" carries it.
+- **`pgdt info` says nothing of a file's checks, for any codec**: the spec's
+  clause naming a zstd or lz4 file unchecked is struck, and the manual says
+  what each codec checks, xz's and gzip's included
+  ([2026-12-11](history/2026-12-11.md), "Decisions reviewed: 18.8, a frame
+  with no check").
 - **Every example is a run's output**, at `c36e1b2e`'s check build
   (`target/release-image/target/debug/pgdt`) in `contained.py`, the paths
   shortened: the `long` refusal over the `compress-zstd-long` fixture, the

@@ -189,10 +189,14 @@ a zstd frame's content checksum, lz4's content and block checksums, a seek
 table's per-frame checksums — and records each unit's CRC-32 besides, which
 every later decode of the unit compares. A frame carrying no check, which is
 every `pg_dump` frame, has its first pass trusted, there being nothing to
-compare it with, and `pgdt info` says the file is unchecked. A seekable file
+compare it with, as a plain dump's is. A seekable file
 read with no pass checks each frame against its table's checksum where it
 has one. *Rejected:* trusting units after a checked pass, D128's flipped bit
-read as wrong rows.
+read as wrong rows; `pgdt info` saying such a file is unchecked, a plain dump's
+state and xz `--check=none`'s worse one unremarked, and "unchecked" already
+`info`'s word for a strict parse
+([2026-12-11](../status/history/2026-12-11.md), "Decisions reviewed: 18.8, a
+frame with no check").
 
 ## Which thread a serial pass decodes on
 

@@ -151,15 +151,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **18.8: P18's boxes are all ticked with `pgdt info`'s "unchecked" unbuilt.**
-  The spec's "What checks a unit" has `pgdt info` say a file whose frames carry
-  no check is unchecked — every `pg_dump` zstd and lz4 file — and no slice row
-  names it (18.3.2's and 18.5.1's notes; [2026-12-09](history/2026-12-09.md),
-  "Decisions reviewed: 18.6.1, a seek table that does not hold"). 18.8 ticked
-  its row, documentation alone, and the manual's "zstd and lz4 files" says what
-  is true instead: such a file's first pass has nothing to check against, each
-  unit's checksum recorded from what it decodes. Building it unspecified would
-  have widened a documentation slice. The next round is the wrap; reconsidering
-  means a slice admitted for it before the wrap (the line in `info`'s text and
-  `--json`, held over a `pg_dump` fixture), or the clause struck from the spec
-  with its reasoning in a history entry.

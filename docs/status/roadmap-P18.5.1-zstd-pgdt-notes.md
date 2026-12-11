@@ -32,10 +32,6 @@ zstd output ([`../design/roadmap-P18-zstd.md`](../design/roadmap-P18-zstd.md),
   unit's warning is reached by `pgdt-io`'s 8 MiB-window frame alone, and a
   long frame's interior resume by `pgdt-zstd-seek`'s own; `18.7`'s
   `zstd-resident` is the first to read a long frame at size.
-- **Still unbuilt, and no row names it**: `pgdt info` saying a file whose
-  frames carry no check is unchecked (the spec's "What checks a unit"),
-  handed on by 18.3.2's notes. Every `pg_dump` zstd and lz4 frame is such a
-  file.
 
 ## Negative results
 

@@ -29,9 +29,6 @@ and oracle").
 - **A zstd flag set is a `COMPRESSION_METHODS` entry** (`.sql.zst`, its
   magic) beside the two sets; until then `--compress=zstd` is refused by the
   generator. `COMPRESS_METHOD_VERSIONS` is its majors too.
-- **Not built, and no row names it**: `pgdt info` saying a file whose frames
-  carry no check is unchecked (the spec's "What checks a unit"). Every
-  `pg_dump` lz4 frame is such a file; zstd's are too.
 - **The determinism legs' many units come from `lz4_flex`, not `pg_dump`**:
   each fixture is one frame of one block, so one unit. The shape test
   above is what makes the substitution sound.

@@ -182,6 +182,11 @@ explicit `--block-size` produces a file pgdt can seek into. Files that
 `xz` produced with threads, or that were made by concatenating several `.xz`
 files, are already seekable and earn no warning.
 
+**What is checked is what the file carries.** Each block is checked against
+the check its stream declares — `xz` writes CRC64 by default — as its last
+byte decodes, and a mismatch stops the run. A stream written with
+`xz --check=none` carries none, and nothing in it is checked.
+
 You can also ask a file what shape it is in, at any time and without reading
 it: `pgdt info --detail` prints one line naming the container's blocks,
 streams and largest block. It comes out of the cache, so it costs nothing and
@@ -334,6 +339,11 @@ A file that opens as BGZF but whose chain of members does not hold — damaged,
 or with a member after the first that is not BGZF's — is said at
 `WARN` (`BGZF member walk stopped: …`) and read by a first pass like any gzip
 file. A BGZF file read over HTTP is read by a first pass too (below).
+
+**Every gzip member carries a check, and it is checked.** The first pass holds
+each member to its CRC-32 and length as it decodes it, and records a checksum
+of each unit besides; every later read of a unit is held to that, or in a BGZF
+file to its members' own. A mismatch stops the run.
 
 `info --detail`'s compression line names a gzip file's units and members:
 
