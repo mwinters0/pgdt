@@ -39,10 +39,12 @@ still waits in `register.UNTAKEN`, and the slice takes no reading.
 - **The cell's peak covers both arrangements**: the settle, a first pass at
   the frontier, and then the replay, which keeps the frontier's decode and
   reads behind it.
-- **The span is billed, and may not be held.** A plan that reads no field
-  holds no line, and the batches it pins are row counts. `QUERY_SOURCE_SPAN`
-  is still billed in full. An over-bill on this cell must be accounted for
-  against the span before it is read as anything about the decoders.
+- **The span is billed, and only partly held.** The plan reads `v_smallint`
+  ([18.10](roadmap-P18.10-cold-crossings-notes.md)), so its reader holds a
+  batch's lines, and two bytes a row of arrays beside them. How much of
+  `QUERY_SOURCE_SPAN` that is, nothing has measured; the span is billed in
+  full either way. An over-bill on this cell must be accounted for against
+  the span before it is read as anything about the decoders.
 - **The readings** are `cd scripts && uv run measure.py --figure zstd-resident`,
   from a commit carrying this slice. They now generate `control_zst_long_tail`
   as well as `control_long`. They run past half an hour, so they are handed

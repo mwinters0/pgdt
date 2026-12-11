@@ -128,12 +128,17 @@ class ZstdResident(unittest.TestCase):
         self.assertGreater(inputs.COLD_TRAILING_MIB * config.MIB, memory_model.LIBRARY_CHUNK_BYTES)
         self.assertNotIn(zstd_resident.COLD_INPUT, dict(shapes.ZRSS_FILES))
 
-    def test_the_cold_querys_table_holds_two_whole_units(self):
+    def test_the_cold_querys_table_holds_a_whole_unit(self):
         spacing = frame_charge.frame_terms("zstd-long").spacing
         # `control` at the register's default size holds two and a part.
         self.assertIsNone(zstd_resident.cold_units_problem(3 * config.GIB))
-        self.assertIsNone(zstd_resident.cold_units_problem(2 * spacing))
-        self.assertIn("state a larger register size", zstd_resident.cold_units_problem(2 * spacing - 1))
+        self.assertEqual(zstd_resident.cold_crossings(3 * config.GIB), 2)
+        self.assertIsNone(zstd_resident.cold_units_problem(spacing))
+        self.assertEqual(zstd_resident.cold_crossings(spacing), 1)
+        self.assertIn("state a larger register size", zstd_resident.cold_units_problem(spacing - 1))
+        self.assertEqual(zstd_resident.cold_crossings(spacing - 1), 0)
+        # The trial's `control.sql`, 2,318 bytes past two units, crossed two.
+        self.assertEqual(zstd_resident.cold_crossings(3_221_227_790), 2)
 
     def test_the_long_plaintext_holds_a_unit_for_every_one_the_widest_pool_bills(self):
         spacing = frame_charge.frame_terms("zstd-long").spacing
@@ -199,14 +204,14 @@ class ZstdResident(unittest.TestCase):
                 )
                 self.assertEqual(spec.memory, shapes.ZRSS_LONG_MEMORY if long_cell else None)
 
-    def test_the_cold_query_is_a_query_with_no_cache_before_it_reading_no_field(self):
+    def test_the_cold_query_is_a_query_with_no_cache_before_it_reading_one_narrow_field(self):
         script = shapes._script(shapes.ZRSS_COLD)
         self.assertNotIn(parsing.BUILDER_DONE_ECHO, script)
         self.assertEqual(
             script,
             f"time {parsing.PEAK_RSS} /pgdt query --source /dump.sql --cache /tmp/x.pgdt "
             f"--table public.perf --jobs {shapes.SWEEP_JOBS} "
-            f"--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)} --no-columns >/dev/null",
+            f"--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)} --column v_smallint >/dev/null",
         )
         # The generator's table behind is another table than the one queried.
         self.assertNotEqual(generate_frame_input.TRAILING_TABLE, b"public.perf")
@@ -222,18 +227,28 @@ class ZstdResident(unittest.TestCase):
         self.assertNotEqual(counted.key(self.FIGURE), timed.key(self.FIGURE))
         self.assertNotIn(counted, zstd_resident.zstd_rss_specs())
 
-    def test_the_count_refuses_a_cold_query_reading_nothing_between_units(self):
+    def test_the_count_refuses_a_cold_query_short_of_its_crossings(self):
         holding = zstd_resident.HOLDING_KEY
-        # `runs/p18.7.6-probe/`: three over the table behind, and none over
+        # `runs/p18.7.6-probe/`: three over the table behind, one leaving the
+        # settle's decode and one at each of two crossings, and none over
         # `control_zst_long`'s shape, whose pass completed in the settle and
         # whose only decode behind was the preamble's.
-        self.assertIsNone(zstd_resident.holding_problem([{"first_pass_behind_begun": "4", holding: "3"}]))
-        self.assertIn(
-            "read no unit `KD227` names",
-            zstd_resident.holding_problem([{"first_pass_behind_begun": "1", holding: "0"}]),
-        )
-        self.assertIn("names no", zstd_resident.holding_problem([{"first_pass_behind_begun": "1"}]))
-        self.assertIn("reported nothing", zstd_resident.holding_problem([]))
+        trial = {"first_pass_behind_begun": "4", holding: "3"}
+        self.assertIsNone(zstd_resident.holding_problem([trial], 2))
+        self.assertIsNone(zstd_resident.holding_problem([trial], 1))
+        for count, crossings in (("0", 2), ("2", 2), ("1", 1), ("3", 3)):
+            with self.subTest(count=count, crossings=crossings):
+                self.assertIn(
+                    f"crossing its table's {crossings} unit end(s) begin {1 + crossings}",
+                    zstd_resident.holding_problem(
+                        [{"first_pass_behind_begun": "4", holding: count}], crossings
+                    ),
+                )
+        # A count above zero but short of the crossings is an open pass read
+        # no further than leaving the settle's decode: refused in any rep.
+        self.assertIsNotNone(zstd_resident.holding_problem([trial, {holding: "1"}], 2))
+        self.assertIn("names no", zstd_resident.holding_problem([{"first_pass_behind_begun": "1"}], 2))
+        self.assertIn("reported nothing", zstd_resident.holding_problem([], 2))
         # The key the build writes.
         report = (config.REPO / "crates/pgdt/src/introspect.rs").read_text()
         self.assertIn(holding, report)
@@ -473,7 +488,8 @@ class ZstdResident(unittest.TestCase):
         specs = zstd_resident.zstd_rss_specs()
         self.assertEqual(zstd_resident.cell_problems(specs, self._good()), [])
         counted = stand_ins.zstd_resident(zstd_resident.cold_instrument_spec(), b"\0" * 8).instrument
-        self.assertIsNone(zstd_resident.holding_problem([counted]))
+        # At the register's default size, as a dry run's nominal `control`.
+        self.assertIsNone(zstd_resident.holding_problem([counted], zstd_resident.cold_crossings(3 * config.GIB)))
 
     def test_each_fault_a_run_can_report_refuses_its_leg(self):
         specs = zstd_resident.zstd_rss_specs()

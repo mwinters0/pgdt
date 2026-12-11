@@ -246,12 +246,13 @@ ZRSS_RESUMED = "parse-zrss-resumed"
 
 #: `zstd-resident`'s cold query: `pgdt query` of the `long` frame's first
 #: table with no cache before it, at `SWEEP_JOBS`, under `GZPASS_BUDGET`, its
-#: plan reading no field. The settle stops at the table's end with a table
-#: still ahead, so the replay reads the table's units behind the pass's
-#: frontier, the one leg moving between units there (spec, "What a resident
-#: reading must show"). **No field read**, so a row's batch decodes nothing
-#: and the reading holds the source's decodes beside the span its reader is
-#: billed, and no line (`docs/design/decisions.md`, "D160").
+#: plan reading one narrow field (`projection_flags(1)`). The settle stops at
+#: the table's end with a table still ahead, so the replay reads the table's
+#: units behind the pass's frontier, the one leg moving between units there
+#: (spec, "What a resident reading must show"). **One field read**, so its
+#: reader holds a batch's lines against the span it is billed
+#: (`docs/design/decisions.md`, "D84"), which a plan reading none never holds;
+#: every row fits its chunk, so no line is billed past it ("D160").
 ZRSS_COLD = "query-zrss-cold"
 
 ZRSS_BLOCK = "parse-zrss-block-"
@@ -1738,7 +1739,7 @@ def _script(command: str) -> str:
         return (
             f"time {parsing.PEAK_RSS} /pgdt query --source /dump.sql --cache /tmp/x.pgdt "
             f"--table public.perf {j} --memory {memory_model.stated_allowance(GZPASS_BUDGET)} "
-            "--no-columns >/dev/null"
+            f"{projection_flags(1)} >/dev/null"
         )
     if command.startswith((ZRSS_BLOCK, ZRSS_LONG)):
         # `zstd-resident`'s block path: the strict parse over its builder's

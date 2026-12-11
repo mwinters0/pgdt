@@ -222,11 +222,13 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
     frame's start, and a block cell whose run resolved another count,
     opened a pass, checked no block or billed a charge its file's counts
     solve to different units for; and a cold query whose settle or replay
-    billed other than the mirror's, or whose introspection run counted no
-    decode begun behind its frontier while another was held. A resumed pass
+    billed other than the mirror's, or whose introspection run counted fewer
+    decodes begun behind its frontier while another was held than one beside
+    the unit ends its table crosses. A resumed pass
     resumes at the first checkpoint past the start; a block cell bills the
     mirror's charge over a unit at its file's spacing, one block checked; the
-    cold query counts the trial's (`runs/p18.7.6-probe/`)."""
+    cold query counts the trial's three, one beside the two crossings of
+    `control` at the register's default size (`runs/p18.7.6-probe/`)."""
     if not spec.command.startswith(
         (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED, shapes.ZRSS_COLD, shapes.ZRSS_BLOCK, shapes.ZRSS_LONG)
     ):
