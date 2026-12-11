@@ -150,3 +150,16 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **18.8's `/gosub` round, stopped by its watchdog (2026-12-11).** The round's
+  subagent was dispatched at `c36e1b2e` to land 18.8, the user's record, and
+  had neither reported nor changed the tree when `/gosub`'s watchdog fired a
+  third time ("The third fire stops the loop"), about 2h40m in; it may still be
+  running and may yet write to the tree. Nothing of 18.8 is in the tree or
+  committed, and its box is unticked; the only trace is five lz4 and zstd
+  fixture copies in that session's scratchpad. What remains is the whole slice:
+  the manual's compressed-input section, the compatibility matrix's rows, the
+  README. The decision is the maintainer's: discard whatever a still-running
+  subagent leaves and re-run 18.8 in a fresh round, or keep and finish it. I
+  would discard and re-run: an unreported round's partial edits to user-facing
+  docs carry no verification.
