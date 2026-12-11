@@ -265,10 +265,13 @@ billed is held, the harness asserting the count from the frame's window and the
 plaintext's length before the sitting. **A pass resumed inside a `long` frame** reads
 `KD226`'s fourth window: its builder interrupted past its first checkpoint,
 the figure refusing where the resumed run's start line names checkpoint 0. An
-untimed `introspect` run of it counts the decodes it begins behind its
-frontier, the figure refusing where it counts fewer than two, unit 0's and the
-open unit's its scan crosses into, so the leg reads a resumed frontier beside a
-decode moving between units behind it. That is the reading `KD226`'s property
+untimed `introspect` run of it counts the unit ends its decodes behind the
+frontier cross, the figure refusing where it counts none, unit 0's end into the
+open unit, so the leg reads a resumed frontier beside a decode moving between
+units behind it; a count of decodes begun is no floor, including as it does
+whatever the scan's restart begins
+([`history/2026-12-11.md`](../status/history/2026-12-11.md), "Decisions
+reviewed: 18.11, the count floors"). That is the reading `KD226`'s property
 rests on once 18.11 strikes the entry: a decode resumed inside a frame holds
 libzstd's copy of its window in place of the caller's window it is billed.
 `KD226`'s blocks are below a peak's resolution, so `decoder_bytes` is
@@ -282,10 +285,10 @@ frontier (`runs/p18.7.5-probe/trial.txt`, `resumed_from=425` beside
 than read**, by 18.11 ([`history/2026-12-11.md`](../status/history/2026-12-11.md),
 "Decisions reviewed: 18.7.7, `KD226` and `KD227`"). An untimed
 `introspect` run of the same command counts the decodes it begins behind the
-frontier, and the figure refuses where any is begun holding the one it leaves,
-or where fewer are begun than one, its replay leaving the settle's decode,
-beside the unit ends its table crosses behind the frontier, at least one by its
-geometry. Its plan reads one narrow field, so its reader
+frontier and the unit ends they cross, and the figure refuses where any is
+begun holding the one it leaves, or where fewer ends are crossed than its
+table's geometry gives, at least one. **Each counted run is taken by hand before
+the floor reading it lands**, a floor no count has met being a guess. Its plan reads one narrow field, so its reader
 holds lines against the span it is billed
 ([`history/2026-12-11.md`](../status/history/2026-12-11.md), "Decisions
 reviewed: 18.7.6, the cold query"). Inside `MEMORY_UNPOOLED_BOUND`, the bound

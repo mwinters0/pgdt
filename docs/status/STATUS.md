@@ -118,6 +118,7 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.10** `zstd-resident`'s cold query held to its crossings: the figure refusing where the introspection count falls short of one beside the unit ends the table crosses behind the frontier, its geometry asserting at least one rather than two whole units, and its plan reading `v_smallint` rather than no field; ahead of 18.7.7's readings — [notes](roadmap-P18.10-cold-crossings-notes.md)
 - [x] **18.7.7** `zstd-resident`'s readings, taken from a commit: the lz4 block path's readers, `KD226`'s resumed pass and `KD227`'s first pass against their charges, `MEMORY_UNPOOLED_BOUND` carried over or re-derived — taken at `baecdc87`, every cell inside the bound, so it carries over; `KD226` and `KD227` read inside their charges, now `(c) unowned` — [notes](roadmap-P18.7.7-zstd-resident-readings-notes.md)
 - [x] **18.11** `KD227` removed and `KD226` closed into a property: a gzip, lz4 or zstd first pass drops the decode it leaves behind its frontier before beginning the next, the codec tests and `zstd-resident`'s cold leg refusing any decode begun holding one; a decode resumed inside a zstd frame stated beside `decoder_bytes` as holding libzstd's copy of its window in place of the caller's window it is billed, D287 rewritten to match, its reading the resumed leg's new `introspect` twin, the figure refusing where that counts fewer than two decodes begun behind the frontier; no re-take owed — [notes](roadmap-P18.11-left-decode-notes.md)
+- [ ] **18.12** `zstd-resident`'s count floors read crossings: an `introspect` count of the unit ends a first pass's decode behind its frontier crosses, the cold query refusing where it falls short of its table's geometric crossings and the resumed pass where it counts none, decodes begun rendered beside it; both counted runs taken by hand before the floors land
 - [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
 
 ## Not started
@@ -149,19 +150,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`zstd-resident`'s count floors count a decode the holding count used to
-  leave out** (18.11). A pass now drops the decode it leaves before it begins
-  the next, so the holding count is always zero. The floors therefore read
-  `first_pass_behind_begun`, which also counts the decode the settle's
-  preamble begins while holding nothing. 18.10's trial began four: the
-  preamble's, the replay leaving it, and two crossings
-  (`runs/p18.10-probe/`). The call was to keep the spec's floors
-  ("What a resident reading must show"): one plus the crossings for the cold
-  query, and two for the resumed pass. Each therefore proves one decode less
-  than its docstring names. A cold query that crosses only one of its two
-  unit ends passes, and so does a resumed pass that begins a second decode
-  in unit 0 without crossing into the open unit, if its prepass begins one;
-  nobody has counted whether it does. Reconsidering raises each floor by one,
-  to two plus the crossings and to three, which amends the spec. The cold
-  trial meets that higher floor; the resumed count has never been run.

@@ -36,9 +36,10 @@ for a figure (`CLAUDE.md`'s `measurements.md` trigger).
 - **The begun count includes a decode that holds nothing.** The holding
   count used to leave out the decode that the settle's preamble begins
   (18.10's trial counted 3 holding of 4 begun, `runs/p18.10-probe/`). The
-  begun count includes it. So each floor proves one decode less than its
-  docstring names. This is open under STATUS's "Decisions worth another
-  look".
+  begun count includes it, so the cold floor proves one decode less than its
+  docstring names. 18.12 moves both floors onto a count of crossings
+  ([`history/2026-12-11.md`](history/2026-12-11.md), "Decisions reviewed:
+  18.11, the count floors").
 - **The resumed twin's count has never been run.** Its floor comes from the
   spec's reading of `runs/p18.7.5-probe/trial.txt`. If the twin counts fewer
   decodes than the floor, the figure refuses before any timed leg.
