@@ -40,9 +40,9 @@ for a figure (`CLAUDE.md`'s `measurements.md` trigger).
   docstring names. 18.12 moves both floors onto a count of crossings
   ([`history/2026-12-11.md`](history/2026-12-11.md), "Decisions reviewed:
   18.11, the count floors").
-- **The resumed twin's count has never been run.** Its floor comes from the
-  spec's reading of `runs/p18.7.5-probe/trial.txt`. If the twin counts fewer
-  decodes than the floor, the figure refuses before any timed leg.
+- **The resumed twin's count was first run by 18.12**, before its floor
+  moved onto crossings ([18.12 notes](roadmap-P18.12-count-floors-notes.md),
+  "The counted runs").
 - **Nothing tests the property's ordering.** The caller's window is a local
   of `resumed` and `begin_behind`, and is dropped before any feed. No unit
   test checks that order, and `frame.rs` says so.

@@ -42,25 +42,30 @@ COLD_LABEL = "zstd, level 3 `long`, a table behind, cold query"
 
 #: How many whole units the cold query's table holds at least: one, so its
 #: replay crosses at least one closed unit's end behind the frontier
-#: (`cold_units_problem`), each crossing a decode `behind_problem` counts.
+#: (`cold_units_problem`), each crossing one `behind_problem` counts.
 COLD_UNITS = 1
 
-#: How many decodes the resumed pass's scan begins behind its frontier at
-#: least: unit 0's, where it restarts at the map's watermark, and the open
-#: unit's it crosses into at the checkpoint it resumed from (spec, "What a
-#: resident reading must show"; `runs/p18.7.5-probe/trial.txt`).
-RESUMED_BEGUN = 2
+#: How many unit ends the resumed pass's scan crosses behind its frontier at
+#: least: unit 0's, where it restarts at the map's watermark, into the open
+#: unit at the checkpoint it resumed from (spec, "What a resident reading
+#: must show"; `runs/p18.12-probe/`).
+RESUMED_CROSSED = 1
 
 #: The legs billed a first pass at one worker: a pass from the frame's start,
 #: and one resumed inside it.
 PASS_LEGS = (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED)
 
 #: The counts `pgdt`'s introspection build reports of decodes a first pass
-#: began behind its frontier, and of those begun while still holding the one
-#: it left, a third decode its charge leaves out
-#: (`pgdt_core::internal::behind_begun`).
+#: began behind its frontier, of those begun while still holding the one it
+#: left, a third decode its charge leaves out, and of the unit ends a read
+#: behind its frontier crossed (`pgdt_core::internal::behind_begun`,
+#: `behind_crossed`). **The floor is on the crossings**: the decodes begun
+#: count whatever the scan's restart and a read landing elsewhere begin, so a
+#: floor on them passes a run missing a crossing, and they are rendered
+#: beside it.
 BEGUN_KEY = "first_pass_behind_begun"
 HOLDING_KEY = "first_pass_behind_begun_holding"
+CROSSED_KEY = "first_pass_behind_crossed"
 
 #: Reps a leg, as `gzip-resident` takes: a peak is a maximum, steady across
 #: reps, and the reps are there to catch an outlier.
@@ -93,7 +98,8 @@ def cold_spec() -> runspec.RunSpec:
 
 def cold_instrument_spec() -> runspec.RunSpec:
     """The cold query on the introspection build, untimed: the same command,
-    differing by `RunSpec.binary` alone, read for `HOLDING_KEY`."""
+    differing by `RunSpec.binary` alone, read for `CROSSED_KEY`, `BEGUN_KEY`
+    and `HOLDING_KEY`."""
     return runspec.RunSpec(
         "introspect", COLD_INPUT, shapes.ZRSS_COLD, REGIME, f"{COLD_LABEL}, counted", instrument=True
     )
@@ -108,8 +114,8 @@ def resumed_spec() -> runspec.RunSpec:
 def resumed_instrument_spec() -> runspec.RunSpec:
     """The resumed pass on the introspection build, untimed: the same
     command, its stopped builder included, differing by `RunSpec.binary`
-    alone, read for `BEGUN_KEY` and `HOLDING_KEY`. The builder's report is
-    overwritten by the timed run's, the last writer's."""
+    alone, read for `CROSSED_KEY`, `BEGUN_KEY` and `HOLDING_KEY`. The
+    builder's report is overwritten by the timed run's, the last writer's."""
     timed = resumed_spec()
     return runspec.RunSpec(
         "introspect", timed.input, timed.command, REGIME, f"{timed.label}, counted", instrument=True
@@ -174,8 +180,7 @@ def cold_units_problem(plaintext: int) -> str | None:
     """Why the cold query's table, `control`'s `plaintext` bytes, does not
     hold `COLD_UNITS` whole units at its `long` frame's spacing, or `None`:
     short of them, its replay crosses no closed unit's end behind the
-    frontier, and the decodes it begins there are the settle's preamble's
-    and its leaving it (`behind_problem`)."""
+    frontier, and `behind_problem` has no crossing to hold it to."""
     spacing = frame_charge.frame_terms(frame_of(COLD_INPUT)).spacing
     whole = cold_crossings(plaintext)
     if whole < COLD_UNITS:
@@ -221,14 +226,15 @@ def cold_problems(spec: runspec.RunSpec, report: Mapping[str, str]) -> list[str]
 def behind_problem(reports: list[Mapping[str, str]], leg: str, need: int, why: str) -> str | None:
     """Why `leg`'s introspection runs do not show it reading between units
     behind a first pass's frontier inside the pass's charge, or `None`:
-    every report must count at least `need` decodes begun there
-    (`BEGUN_KEY`), `why` being what begins them, **and none begun while the
-    one it left was held** (`HOLDING_KEY`), a third decode beside the
+    every report must count at least `need` unit ends crossed there
+    (`CROSSED_KEY`), `why` being what it crosses, **and no decode begun while
+    the one it left was held** (`HOLDING_KEY`), a third decode beside the
     frontier's and the one behind it, which a pass drops first (`pgdt-io`'s
-    `Sizing::pass_bytes`)."""
+    `Sizing::pass_bytes`). The decodes begun (`BEGUN_KEY`) must be reported,
+    and are no floor."""
     if not reports:
         return f"{leg}'s introspection build reported nothing"
-    for key in (BEGUN_KEY, HOLDING_KEY):
+    for key in (BEGUN_KEY, HOLDING_KEY, CROSSED_KEY):
         if any(not str(report.get(key, "")).isdigit() for report in reports):
             return f"{leg}'s introspection report names no `{key}`"
     held = [report[HOLDING_KEY] for report in reports]
@@ -237,40 +243,40 @@ def behind_problem(reports: list[Mapping[str, str]], leg: str, need: int, why: s
             f"{leg}'s introspection build counted {', '.join(held)} decode(s) begun behind its "
             "frontier while the one it left was held, a third decode its pass is not charged"
         )
-    begun = [report[BEGUN_KEY] for report in reports]
-    if any(int(count) < need for count in begun):
+    crossed = [report[CROSSED_KEY] for report in reports]
+    if any(int(count) < need for count in crossed):
         return (
-            f"{leg}'s introspection build counted {', '.join(begun)} decode(s) begun behind its "
-            f"frontier, where {why} begin {need}: it read fewer units there than the leg names"
+            f"{leg}'s introspection build counted {', '.join(crossed)} unit end(s) crossed behind "
+            f"its frontier, where {why} {need}: it read between fewer units there than the leg "
+            "names"
         )
     return None
 
 
 def cold_count_problem(reports: list[Mapping[str, str]], crossings: int) -> str | None:
-    """`behind_problem` for the cold query: one decode, its replay's first
-    read leaving the one the settle's preamble began, beside each of the
-    `crossings` unit ends its table crosses (`cold_crossings`), the third
-    decode's guard being the zero count beside them (spec, "What a resident
-    reading must show")."""
-    return behind_problem(
-        reports,
-        "the cold query",
-        1 + crossings,
-        f"leaving the settle's decode and crossing its table's {crossings} unit end(s)",
-    )
+    """`behind_problem` for the cold query: the `crossings` unit ends its
+    table crosses (`cold_crossings`), the third decode's guard being the zero
+    count beside them (spec, "What a resident reading must show")."""
+    return behind_problem(reports, "the cold query", crossings, "its table's geometry crosses")
 
 
 def resumed_count_problem(reports: list[Mapping[str, str]]) -> str | None:
-    """`behind_problem` for the resumed pass: unit 0's decode and the open
-    unit's (`RESUMED_BEGUN`), so the leg reads a decode resumed inside the
+    """`behind_problem` for the resumed pass: unit 0's end, into the open
+    unit (`RESUMED_CROSSED`), so the leg reads a decode resumed inside the
     frame behind a resumed frontier, the reading `decoder_bytes`' property
     rests on (`pgdt_zstd_seek`'s `frame.rs`)."""
     return behind_problem(
         reports,
         "the resumed pass",
-        RESUMED_BEGUN,
-        "unit 0's decode and the open unit's its scan crosses into",
+        RESUMED_CROSSED,
+        "its scan from unit 0 into the open unit crosses",
     )
+
+
+def counts_text(reports: list[Mapping[str, str]]) -> str:
+    """What `reports` counted behind the frontier, run by run: the unit ends
+    crossed, with the decodes begun beside them."""
+    return ", ".join(f"{report[CROSSED_KEY]} (of {report[BEGUN_KEY]} begun)" for report in reports)
 
 
 def long_allowance_problem() -> str | None:
@@ -455,11 +461,11 @@ def run_zstd_resident(session: Session) -> str:
     a fresh first pass's frontier, and **the resumed pass** one whose scan
     crosses from unit 0 into the open unit there, its decode resumed inside
     the frame: an untimed run of each on the introspection build, one rep,
-    counts the decodes begun behind the frontier, and the figure refuses
-    where either begins one while holding the one it left, a third decode
-    its pass is not charged, or begins fewer than its leg names
-    (`behind_problem`): one beside the unit ends the cold query's table
-    crosses (`cold_crossings`), and `RESUMED_BEGUN`. The cold query's table
+    counts the decodes begun behind the frontier and the unit ends crossed
+    there, and the figure refuses where either begins one while holding the
+    one it left, a third decode its pass is not charged, or crosses fewer
+    ends than its leg names (`behind_problem`): the cold query's table's
+    (`cold_crossings`), and `RESUMED_CROSSED`. The cold query's table
     must hold `COLD_UNITS` whole units (`cold_units_problem`), and its
     replay's bill is held to one reader through the open pass, so a pass
     completing inside the settle refuses it (`cold_problems`).
@@ -574,10 +580,10 @@ def run_zstd_resident(session: Session) -> str:
         "first pass again, over the cache an untimed builder of it saved when it was sent "
         f"`SIGTERM` once it had placed a window, resuming at checkpoint {resumed_at}, billed as a "
         "first pass is. An untimed run of it on the introspection build counted "
-        + ", ".join(report[BEGUN_KEY] for report in resumed_counts)
-        + " decode(s) begun behind its frontier, none while the one it left was held, of at "
-        f"least the {RESUMED_BEGUN} its scan begins from the map's watermark in unit 0 into "
-        "the open unit. "
+        + counts_text(resumed_counts)
+        + " unit end(s) crossed behind its frontier, no decode begun while the one it left was "
+        f"held, of at least the {RESUMED_CROSSED} its scan crosses from the map's watermark in "
+        "unit 0 into the open unit. "
         "**The cold query** is a `query` of the first table of a `long` frame "
         "with a table behind it, with no cache before it and its plan reading one narrow field, "
         "`v_smallint`, so its reader holds a batch's lines: its "
@@ -585,9 +591,9 @@ def run_zstd_resident(session: Session) -> str:
         "open, and its replay reads the table again behind the pass's frontier, crossing "
         f"{crossings} unit end(s) there, billed one reader through the pass and the span its "
         "batch pins. An untimed run of it on the introspection build counted "
-        + ", ".join(report[BEGUN_KEY] for report in cold_counts)
-        + " decode(s) begun behind the frontier, none while the one it left was held, of at "
-        f"least the {1 + crossings} its crossings and its leaving the settle's decode begin. "
+        + counts_text(cold_counts)
+        + " unit end(s) crossed behind the frontier, no decode begun while the one it left was "
+        f"held, of at least the {crossings} its table's geometry crosses. "
         "Every leg states "
         f"`--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)}` in "
         f"{prose.container(session, 'which the stated allowance alone outgrows')}, but the "

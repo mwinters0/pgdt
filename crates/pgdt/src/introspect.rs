@@ -73,12 +73,13 @@
 //!   the pool seated, and the span from its first charge to its last, over
 //!   which the time waited is how many stood idle on average
 //!   (`pgdt_core::instrument::SlotReading`).
-//! * **`first_pass_behind_begun` / `first_pass_behind_begun_holding`** —
-//!   how many decodes a compressed first pass began behind its frontier, and
-//!   of those how many it began still holding the decode it left, three
-//!   decodes then alive (`pgdt_core::instrument::BehindReading`). Written at
-//!   zero too, so a report that counts none is told apart from a build that
-//!   cannot count.
+//! * **`first_pass_behind_begun` / `first_pass_behind_begun_holding` /
+//!   `first_pass_behind_crossed`** — how many decodes a compressed first
+//!   pass began behind its frontier, of those how many it began still
+//!   holding the decode it left, three decodes then alive, and how many unit
+//!   ends a read behind its frontier crossed from a closed unit into the next
+//!   (`pgdt_core::instrument::BehindReading`). Written at zero too, so a
+//!   report that counts none is told apart from a build that cannot count.
 //! * **`blocks_*`** — where `PGDT_INTROSPECT_BLOCKS_FROM` states a size: each
 //!   Rust heap block at least that size, live or freed, whose pages are resident at each
 //!   moment a held line's draw is first admitted or returned, named by the
@@ -411,8 +412,9 @@ mod enabled {
     /// The `first_pass_behind_*` lines, a zero among them.
     pub(super) fn behind_lines(reading: pgdt_core::instrument::BehindReading) -> String {
         format!(
-            "first_pass_behind_begun={}\nfirst_pass_behind_begun_holding={}\n",
-            reading.begun, reading.holding
+            "first_pass_behind_begun={}\nfirst_pass_behind_begun_holding={}\n\
+             first_pass_behind_crossed={}\n",
+            reading.begun, reading.holding, reading.crossed
         )
     }
 
@@ -712,19 +714,21 @@ mod instrumented_tests {
         assert_eq!(planned_factor_line(Some(Some((161, 16)))), "planned_factor=161/16\n");
     }
 
-    /// What first passes began behind their frontiers is two `key=value`
-    /// lines, written where none was begun too.
+    /// What first passes began and crossed behind their frontiers is three
+    /// `key=value` lines, written where none was begun too.
     #[test]
-    fn the_decodes_begun_behind_a_frontier_are_two_readings() {
+    fn the_decodes_begun_and_crossings_behind_a_frontier_are_three_readings() {
         use super::enabled::behind_lines;
         use pgdt_core::instrument::BehindReading;
         assert_eq!(
             behind_lines(BehindReading::default()),
-            "first_pass_behind_begun=0\nfirst_pass_behind_begun_holding=0\n"
+            "first_pass_behind_begun=0\nfirst_pass_behind_begun_holding=0\n\
+             first_pass_behind_crossed=0\n"
         );
         assert_eq!(
-            behind_lines(BehindReading { begun: 7, holding: 5 }),
-            "first_pass_behind_begun=7\nfirst_pass_behind_begun_holding=5\n"
+            behind_lines(BehindReading { begun: 7, holding: 5, crossed: 2 }),
+            "first_pass_behind_begun=7\nfirst_pass_behind_begun_holding=5\n\
+             first_pass_behind_crossed=2\n"
         );
     }
 

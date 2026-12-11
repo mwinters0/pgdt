@@ -291,8 +291,8 @@ async fn a_read_behind_the_frontier_reads_from_its_checkpoint() {
 /// none**, the decode it leaves dropped first (`Sizing::pass_bytes`): the
 /// first read behind begins one, a read moving to the second unit begins
 /// one, and one running on past that unit's end begins the next unit's,
-/// three begun and none holding another. Counted as differences, the
-/// reading being the process's.
+/// three begun and none holding another, the last a crossing. Counted as
+/// differences, the reading being the process's.
 #[cfg(feature = "introspect")]
 #[tokio::test]
 async fn an_instrumented_pass_begins_each_decode_behind_its_frontier_holding_none() {
@@ -321,6 +321,7 @@ async fn an_instrumented_pass_begins_each_decode_behind_its_frontier_holding_non
     pass.complete_reads().await.unwrap();
     assert_eq!(after.holding, before.holding, "{before:?} then {after:?}");
     assert!(after.begun >= before.begun + 3, "{before:?} then {after:?}");
+    assert!(after.crossed > before.crossed, "{before:?} then {after:?}");
 }
 
 /// **A forward decode kept behind the frontier serves only while its unit is

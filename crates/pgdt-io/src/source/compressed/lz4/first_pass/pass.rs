@@ -212,6 +212,7 @@ impl Pass {
                         unreachable!("only a closed unit's decode ends at its unit's end")
                     };
                     let next = read.task().unit() + 1;
+                    pgdt_core::internal::behind_crossed();
                     self.behind = None;
                     self.behind = Some(self.begin_behind(next)?);
                 }

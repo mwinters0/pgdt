@@ -149,8 +149,9 @@ async fn reads_behind_the_frontier_are_the_plaintext() {
 /// none**, the decode it leaves dropped first (`Sizing::pass_bytes`): the
 /// first read behind begins one, a read moving to another closed unit
 /// begins one, and that read's decode run on past its unit's end into the
-/// open one begins the open unit's, three begun and none holding another.
-/// Counted as differences, the reading being the process's.
+/// open one begins the open unit's, three begun and none holding another,
+/// the last a crossing. Counted as differences, the reading being the
+/// process's.
 #[cfg(feature = "introspect")]
 #[tokio::test]
 async fn an_instrumented_pass_begins_each_decode_behind_its_frontier_holding_none() {
@@ -169,6 +170,7 @@ async fn an_instrumented_pass_begins_each_decode_behind_its_frontier_holding_non
     pass.complete_reads().await.unwrap();
     assert_eq!(after.holding, before.holding, "{before:?} then {after:?}");
     assert!(after.begun >= before.begun + 3, "{before:?} then {after:?}");
+    assert!(after.crossed > before.crossed, "{before:?} then {after:?}");
 }
 
 /// **A pass resumed from the index an interrupted one saved builds the index
