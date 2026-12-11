@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P18 — zstd and lz4 input | Current | [spec](roadmap-P18-zstd.md) — evidence first |
+| P18 — zstd and lz4 input | Complete | [spec](roadmap-P18-zstd.md), [notes](../status/roadmap-P18-zstd-notes.md) |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
 | P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below; [inbox](roadmap-P42-directory-tar-inbox.md) |
 | P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
@@ -752,10 +752,11 @@ item; see below.
 
 ## P18 — zstd and lz4 input
 
-**Specified in [`roadmap-P18-zstd.md`](roadmap-P18-zstd.md)**: zstd and lz4,
-`pg_dump`'s and every other writer's, read as gzip is — a first pass building
-the checkpoint index, a seekable-format file indexed from its own table. It is
-current.
+**Specified in [`roadmap-P18-zstd.md`](roadmap-P18-zstd.md)**, and complete,
+its notes [`../status/roadmap-P18-zstd-notes.md`](../status/roadmap-P18-zstd-notes.md):
+zstd and lz4, `pg_dump`'s and every other writer's but a frame naming a
+dictionary, read as gzip is — a first pass building the checkpoint index, a
+local seekable-format file indexed from its own table.
 
 ## P41 — Archive formats: the shared model, and `--format=custom`
 
