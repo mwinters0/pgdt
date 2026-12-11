@@ -47,8 +47,7 @@ COLD_UNITS = 1
 
 #: How many unit ends the resumed pass's scan crosses behind its frontier at
 #: least: unit 0's, where it restarts at the map's watermark, into the open
-#: unit at the checkpoint it resumed from (spec, "What a resident reading
-#: must show"; `runs/p18.12-probe/`).
+#: unit at the checkpoint it resumed from (`runs/p18.12-probe/`).
 RESUMED_CROSSED = 1
 
 #: The legs billed a first pass at one worker: a pass from the frame's start,
@@ -154,8 +153,7 @@ def long_units_problem(plaintext: int) -> str | None:
     for every unit its widest cell's pool is billed, or `None`: its whole
     units, at the spacing its frame's declared window gives, must be at least
     `ZRSS_LONG_JOBS`' widest count plus `POOL_DEPTH` − 1, so no billed unit
-    goes unheld and reads as an over-bill (spec, "What a resident reading
-    must show")."""
+    goes unheld and reads as an over-bill."""
     spacing = frame_charge.frame_terms(frame_of(LONG_INPUT)).spacing
     need = max(shapes.ZRSS_LONG_JOBS) + memory_model.LIBRARY_POOL_DEPTH - 1
     whole = plaintext // spacing
@@ -256,7 +254,7 @@ def behind_problem(reports: list[Mapping[str, str]], leg: str, need: int, why: s
 def cold_count_problem(reports: list[Mapping[str, str]], crossings: int) -> str | None:
     """`behind_problem` for the cold query: the `crossings` unit ends its
     table crosses (`cold_crossings`), the third decode's guard being the zero
-    count beside them (spec, "What a resident reading must show")."""
+    count beside them."""
     return behind_problem(reports, "the cold query", crossings, "its table's geometry crosses")
 
 

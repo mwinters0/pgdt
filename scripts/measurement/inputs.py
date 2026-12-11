@@ -282,8 +282,8 @@ for _name, _codec in FRAME_INPUTS:
 
 #: How many whole units of a `long` frame `zstd-resident`'s `long` input holds
 #: at least: its widest cell's readers and `POOL_DEPTH` − 1, so every unit
-#: the pool is billed is held (spec, "What a resident reading must show"),
-#: which `zstd_resident.long_units_problem` asserts of the generated file.
+#: the pool is billed is held, which `zstd_resident.long_units_problem`
+#: asserts of the generated file.
 ZSTD_LONG_UNITS = 6
 
 #: A `long` frame's units, `pgdt_zstd_seek::WINDOWS_A_UNIT` of its 128 MiB

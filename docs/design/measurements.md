@@ -5097,8 +5097,10 @@ Apparatus over every run in this table: CPU stall ≤0.23%, I/O stall ≤50.54%,
 
 **The reader's thread stands, and the thread ahead is removed**
 ([`decisions.md`](decisions.md), "D295"), by the rule fixed before the
-sitting (`docs/design/roadmap-P18-zstd.md`, "Which thread a serial pass
-decodes on"): every control is level, the thread ahead beats the reader's
+sitting — the thread ahead ships where it beats the reader's thread at a cell
+and is beaten at none, and is removed where it wins none, a cell each wins
+being the maintainer's and a cell whose one-worker control is not level
+settling nothing: every control is level, the thread ahead beats the reader's
 thread at none of the sixteen cells, and is beaten at one, zstd off the HDD at
 two workers, in six pairs of seven by 3.6%.
 

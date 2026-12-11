@@ -15,8 +15,7 @@ reused, including a struck phase's.
 
 | Phase | State | Where it is |
 |---|---|---|
-| P1–P17, P19, P20, P25, P27–P31, P33, P35, P36, P38, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P18 — zstd and lz4 input | Complete | [spec](roadmap-P18-zstd.md), [notes](../status/roadmap-P18-zstd-notes.md) |
+| P1–P20, P25, P27–P31, P33, P35, P36, P38, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
 | P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below; [inbox](roadmap-P42-directory-tar-inbox.md) |
 | P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
@@ -60,7 +59,7 @@ Two standing-constraint docs cut across everything below.
 [`decisions.md`](decisions.md), "D68" and "D74", assign each module to one of
 seven crates, fix the direction dependencies may point, and pre-answer the
 cross-crate phases below: what statistics may persist and how they parse a
-value is settled there, and the remote source, as the gzip one and P18's are, is io's. [`postgres-invariants.md`](postgres-invariants.md)
+value is settled there, and the remote source, as the gzip, zstd and lz4 ones are, is io's. [`postgres-invariants.md`](postgres-invariants.md)
 is the evidence layer: every `pg_dump` behaviour a decision treats as
 guaranteed, with its proof and its re-verification command.
 
@@ -750,14 +749,6 @@ and "I/O, memory and parallelism").
 Note that CSV-format `COPY` blocks are **not** on this list. They are a Future
 item; see below.
 
-## P18 — zstd and lz4 input
-
-**Specified in [`roadmap-P18-zstd.md`](roadmap-P18-zstd.md)**, and complete,
-its notes [`../status/roadmap-P18-zstd-notes.md`](../status/roadmap-P18-zstd-notes.md):
-zstd and lz4, `pg_dump`'s and every other writer's but a frame naming a
-dictionary, read as gzip is — a first pass building the checkpoint index, a
-local seekable-format file indexed from its own table.
-
 ## P41 — Archive formats: the shared model, and `--format=custom`
 
 **Inbox:** [`roadmap-P41-archive-formats-inbox.md`](roadmap-P41-archive-formats-inbox.md) — facts earlier
@@ -802,9 +793,9 @@ P42 adapts directory and tar to it. The shared model is most of the cost:
 - **Per-entry decompression.** An archive compresses internally, so the layer
   decompresses an entry rather than a file, and there is no whole-file byte
   stream for a source below it to present. Every codec `pg_dump` writes has a
-  decoder by then — gzip's, and zstd's and lz4's from P18, which runs before
-  this phase — so the layer is designed against all three rather than gzip
-  alone.
+  decoder already — gzip's, zstd's and lz4's, each a leaf crate fed the bytes
+  it decodes (`decisions.md`, "D296") — so the layer is designed against all
+  three rather than gzip alone.
 
 **Custom first** because it is the commonest non-plain format and exercises
 every hard part of the model, which is then not designed around the easy case.

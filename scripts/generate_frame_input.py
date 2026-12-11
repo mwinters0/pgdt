@@ -4,7 +4,7 @@
 `--from-dump` compresses an input `scripts/measure.py` already generates (the
 brace-free `control`) into **one frame**, of one of four shapes (`--codec`).
 Three are what `pg_dump --format=plain --compress=zstd|zstd:long|lz4` writes
-(`docs/design/roadmap-P18-zstd.md`, "What the inputs are"):
+(`docs/design/postgres-invariants.md`, "I105"):
 
 - **zstd**: level 3, no content size, no content checksum, no dictionary, so a
   2 MiB window, every write `ZSTD_e_continue` and the frame ended once
@@ -20,7 +20,7 @@ Three are what `pg_dump --format=plain --compress=zstd|zstd:long|lz4` writes
 The fourth is the `lz4` CLI's default frame, `pg_dump | lz4`: 4 MiB
 independent blocks at level 1 with a content checksum and no content size
 (`lz4-cli`), the block size at which a reader's lz4 charge shows in a resident
-reading (spec, "What a resident reading must show"). **The CLI's whole frame,
+reading (`zstd-resident`). **The CLI's whole frame,
 not `pg_dump`'s flags at 4 MiB**, which no writer produces: linking moves only
 the 64 KiB window, charged either way (`Descriptor::decoder_bytes`), and the
 content checksum only a hash state, so neither moves a reading.

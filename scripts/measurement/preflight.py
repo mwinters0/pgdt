@@ -161,7 +161,8 @@ def mount_preflight(cfg: Config, dirs: Sequence[Path]) -> list[str]:
     every container reads the runtime's — inputs an earlier sitting left, and
     a cache an earlier build wrote, found twenty minutes in or never. A nonce
     written from here and read there is the one test of that, and it costs one
-    container start."""
+    container start. A session under a `PrivateTmp` unit sits in PID 1's mount
+    namespace instead (`sudo nsenter -t 1 -m`, `setpriv` back to the user)."""
     if cfg.dry_run:
         return []
     nonce = f"{os.getpid()}-{time.time_ns()}"

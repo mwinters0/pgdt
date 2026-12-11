@@ -10,7 +10,11 @@
 //! too whatever a scan's restart or a read landing elsewhere begins. Each
 //! codec's tests, and a resident reading of decodes behind the frontier,
 //! fail where the second is not zero, or where too few ends are crossed
-//! (`docs/design/roadmap-P18-zstd.md`, "What a resident reading must show").
+//! (`zstd-resident`). `mise run check` lints this build and runs none of
+//! those tests: `release.py run -- cargo nextest run -p pgdt-io -p pgdt-core
+//! --features pgdt-io/introspect,pgdt-core/introspect -E 'test(behind) |
+//! test(an_instrumented_pass)'` does, and `pgdt`'s with `--features
+//! introspect --bin pgdt`.
 //!
 //! **Two hooks**: one called where a codec's pass begins a decode behind its
 //! frontier, before anything of the decode is built, so one that then fails

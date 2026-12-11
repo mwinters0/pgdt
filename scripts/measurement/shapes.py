@@ -239,7 +239,7 @@ ZRSS_PASS = "parse-zrss-pass"
 #: `zstd-resident`'s resumed pass: `ZRSS_PASS` timed over the cache an
 #: untimed builder of the same `parse` saved when it was stopped past its
 #: first window (`stopped_builder`), so the timed run resumes a first pass
-#: inside the frame (spec, "What a resident reading must show"). One stopped
+#: inside the frame. One stopped
 #: before a window was placed resumes at checkpoint 0, which the figure
 #: refuses.
 ZRSS_RESUMED = "parse-zrss-resumed"
@@ -248,8 +248,8 @@ ZRSS_RESUMED = "parse-zrss-resumed"
 #: table with no cache before it, at `SWEEP_JOBS`, under `GZPASS_BUDGET`, its
 #: plan reading one narrow field (`projection_flags(1)`). The settle stops at
 #: the table's end with a table still ahead, so the replay reads the table's
-#: units behind the pass's frontier, the one leg moving between units there
-#: (spec, "What a resident reading must show"). **One field read**, so its
+#: units behind the pass's frontier, the one leg moving between units there.
+#: **One field read**, so its
 #: reader holds a batch's lines against the span it is billed
 #: (`docs/design/decisions.md`, "D84"), which a plan reading none never holds;
 #: every row fits its chunk, so no line is billed past it ("D160").
@@ -2290,10 +2290,9 @@ GZIP_RSS_LEGS: tuple[tuple[str, str, str], ...] = (
 
 #: `zstd-resident`'s block-path counts over a default-level frame and over the
 #: lz4 CLI's: the serial path, `POOL_DEPTH` and the guard, either side of the
-#: pool's bend, as `GZIP_RSS_JOBS` reads a BGZF file's (spec, "What a
-#: resident reading must show"). The lz4 file's at the same counts: its secant
-#: from 4 to 24 holds twenty readers' charges, each a 4 MiB block's stored
-#: bytes and plaintext, well past a peak's resolution.
+#: pool's bend, as `GZIP_RSS_JOBS` reads a BGZF file's. The lz4 file's at the
+#: same counts: its secant from 4 to 24 holds twenty readers' charges, each a
+#: 4 MiB block's stored bytes and plaintext, well past a peak's resolution.
 ZRSS_BLOCK_JOBS: tuple[int, ...] = (1, 4, 24)
 
 #: Its counts over a `long` frame: one and three readers, the widest charge's

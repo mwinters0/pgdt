@@ -783,7 +783,9 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     }
 
     /// Open at the frontier until the pass reaches the end, the indexed
-    /// source's exact extent from then on.
+    /// source's exact extent from then on. A zstd frame stating its content
+    /// size answers no sooner: nothing short of the pass says no frame
+    /// follows it.
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         Box::pin(async move {
             if let Some(done) = self.done.get() {

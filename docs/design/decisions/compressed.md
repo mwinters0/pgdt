@@ -202,10 +202,10 @@ libzstd loads (RT31), the blocks after it fed behind a frame header of our own, 
 libzstd API seeds or hands back a decode's tables or offsets. An RLE table reads its state with no bits, a dictionary's
 with five or more, so one is written as the predefined table and the first block after the checkpoint carrying sequences
 restates each repeat of it as RLE of its symbol; libzstd's encoder repeats one only in the sub-blocks
-`ZSTD_c_targetCBlockSize` cuts, klauspost/compress's (`approxSize`) never. Rejected: a forked pure-Rust decoder (the
-spec's); an RLE table as a one-symbol distribution, which misreads the block; no checkpoint before such a repeat, a unit
-as wide as a writer's run of them. Reopens: a libzstd API seeding a decode's entropy. Code: `pgdt_zstd_seek::Resume`.
-Evidence: `crates/pgdt-zstd-seek/tests/resume.rs`.
+`ZSTD_c_targetCBlockSize` cuts, klauspost/compress's (`approxSize`) never. Rejected: a forked pure-Rust decoder, slower
+at every decode; the frame warned non-seekable (D19), every read decoded from its start; a one-symbol distribution; no
+checkpoint before such a repeat, a unit as wide as a writer's run of them. Reopens: a libzstd API seeding a decode's
+entropy. Code: `pgdt_zstd_seek::Resume`. Evidence: `crates/pgdt-zstd-seek/tests/resume.rs`.
 
 ### D284 An lz4 index is D128's checkpoint list over frames and blocks, every compressed block `lz4_flex`'s
 An lz4 block needs only its frame's descriptor and, where linked, the window before it, so a checkpoint is a frame's
@@ -231,14 +231,14 @@ checkpoint sits inside. Reopens: a parallel lz4 first pass. Code: `pgdt_io`'s lz
 
 ### D286 A zstd index is D128's checkpoint list over frames and block boundaries, its state walked beside libzstd
 A checkpoint is a frame's start, before the skippable frames ahead of it, or a block boundary with its frame's
-descriptor and the state it carries; placed by D128's rule at the larger of the caller's spacing and twelve declared
+descriptor and the state it carries, placed by D128's rule at the larger of the caller's spacing and twelve declared
 windows, level 3's ratio to D113's, each unit's CRC-32 recorded. Our walker reads each block's tables and sequences for
 that state and its length, never a plaintext byte; libzstd is fed a block at a time (RT33). A boundary holding an RLE
 table is one only where the next block settles its resume (D283): carrying sequences that fit restated, or its frame's
-last. Rejected: holding a run of blocks carrying no sequences until the block settling it, one verdict for the run, a
-window per spacing it spans, writer-sized and stated by no charge at open; holding one per run, a long run's unit no
-narrower; a spacing per frame. Reopens: a libzstd API handing back a decode's entropy. Code: `pgdt_zstd_seek::Forward`.
-Evidence: `crates/pgdt-zstd-seek/tests/index.rs`; I105, RT34.
+last. Rejected: D113's spacing at any window, a `long` checkpoint five units of window; holding a run of blocks carrying
+no sequences until the block settling it, a window per spacing it spans, stated by no charge at open; holding one per
+run, a long run's unit no narrower; a spacing per frame. Reopens: a libzstd API handing back a decode's entropy. Code:
+`pgdt_zstd_seek::Forward`. Evidence: `crates/pgdt-zstd-seek/tests/index.rs`; I105, RT34.
 
 ### D287 A zstd decode is charged the three declared windows it writes, a first pass its first frame's at open, a unit decode the widest
 `pgdt_zstd_seek::decoder_bytes` charges what one decode writes, as D124 does: three windows and its blocks, besides the
@@ -309,12 +309,35 @@ Evidence: `a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table
 ### D295 A zstd or lz4 first pass decodes inside its reader's read, no thread decoding ahead of it
 A frame's pass has one frontier, decoded inside its reader's read under the pass's lock (D280), so a chunk is read and
 scanned on one thread (D281) and the pass charges a worker no task, its decodes and scratch alone. Why: all a thread
-ahead could take off the reader is the scan, a small share of a pass that is its decode or its device's read.
-Rejected: the frontier decoding ahead on a thread of the pass's own, its lead one unit charged as a task (D124) — it
-won no cell of `first-pass-thread` and lost one, its queue costing about as much CPU as it could save, and its unit
-charged at every count. Reopens: a pass whose scan is no longer a small share of it: a zstd decode made much cheaper
-(D286's walk), or a scan made dearer. Code: `pgdt_io`'s `zstd/first_pass.rs` and `lz4/first_pass.rs`. Evidence:
-`first-pass-thread`, a record outside the register; `frame-first-pass` bounds the scan's share.
+ahead could take off the reader is the scan, a small share of a pass that is its decode or its device's read. Rejected:
+the frontier decoding ahead on a thread of the pass's own, its lead one unit charged as a task (D124) — it won no cell
+of `first-pass-thread` and lost one, its queue costing about as much CPU as it could save, and its unit charged at every
+count; a parallel pass speculating as gzip's does (D125), failing at the first block reusing its predecessor's tables.
+Reopens: a pass whose scan is no longer a small share of it: a zstd decode made much cheaper (D286's walk), or a scan
+made dearer. Code: `pgdt_io`'s `zstd/first_pass.rs` and `lz4/first_pass.rs`. Evidence: `first-pass-thread`, a record
+outside the register; `frame-first-pass` bounds the scan's share.
+
+### D296 Each codec's positioned read is a leaf crate of its own, its adapter the one `pgdt-io` module naming it
+`pgdt-zstd-seek` and `pgdt-lz4-seek` sit beside `pgdt-gzip-seek` and `pgdt-xz-seek` beneath `pgdt-io`, by D127's rule,
+each with its own index, walk and oracle, and each decoding the bytes it is fed and reading no file, so an archive
+entry's de-framed bytes feed it as a file's do. What the codecs share is a shape, a checkpoint being two offsets and a
+state, and the state is the part each owns. The first pass's codec-neutral shell is `pgdt-io`'s, over a trait each
+codec's pass implements, and the openers dispatch on the recognised format, never on a codec's name. Rejected: one crate
+for zstd and lz4, an extraction nobody would want; gzip's checkpoint list drawn into a crate every codec builds on,
+generic over the one part each owns; a module of `pgdt-io` (D127); the shell left in `deflate/`, a new codec's pass
+reaching into gzip's. Reopens: two codecs whose checkpoint state is one. Code: `crates/pgdt-zstd-seek/`,
+`crates/pgdt-lz4-seek/`, `pgdt_io`'s `first_pass.rs` (`CodecPass`). Evidence: `scripts/layering.py`.
+
+### D297 A writer's checks are verified where a decode reads them whole, and `pgdt info` names no file's checks
+A first pass verifies every check its writer left, a zstd frame's content checksum, lz4's content and block checksums
+and a seek table's per-frame ones, and records each unit's CRC-32 besides, which every later decode of the unit compares
+(D128). A frame carrying none, as every `pg_dump` frame does, has its first pass trusted, as a plain dump's is, and no
+codec's checks are a line of `pgdt info`; the manual says what each codec checks. Why: no persisted fact says whether a
+one-unit file's frame carried a check, a frame-start checkpoint holding no descriptor, and a line flagging zstd or lz4
+alone would leave xz's `--check=none`, which verifies nothing, unremarked. Rejected: `info` calling such a file
+unchecked, its word for a strict parse; a line naming every codec's check, nothing a user acts on that the manual does
+not tell them. Reopens: a user needing a file's checks before reading it. Code: `pgdt_zstd_seek::Forward`,
+`pgdt_lz4_seek::Forward`. Evidence: each leaf's `tests/refusals.rs`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged, another build's or another file's (stored size, or a compression layer the source

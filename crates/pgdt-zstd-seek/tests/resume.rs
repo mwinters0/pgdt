@@ -172,8 +172,8 @@ fn random_frames_resume_at_every_boundary() {
     }
 }
 
-/// The resume through a dictionary is what the spec first proposed for an
-/// RLE table — its one symbol as a distribution — refuted: a block repeating
+/// An RLE table seeded through a dictionary as its one symbol's distribution
+/// does not resume (`docs/design/decisions.md`, "D283"): a block repeating
 /// an RLE table reads its state with no bits, and a dictionary's table with
 /// five or more, so without the restatement the bitstream is misread.
 #[test]

@@ -87,9 +87,8 @@ commits the same way, as the account their pairs must sum to.
 
 ## Not started
 
-- **No phase is current**: P18 is complete
-  ([`roadmap-P18-zstd-notes.md`](roadmap-P18-zstd-notes.md)), and P41 is
-  next in the roadmap table's order, grilled before it is specified.
+- **No phase is current**: P41 is next in the roadmap table's order,
+  grilled before it is specified.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
