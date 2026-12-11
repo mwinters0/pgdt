@@ -10,7 +10,7 @@
 //!
 //! **The frontier is serial**: one `pgdt_lz4_seek::Forward` stepped under the
 //! pass's lock, nothing run ahead of it, so its started line says it reads
-//! serially; it decodes on its reader's own thread, no thread ahead of it
+//! serially; it decodes inside its reader's read, no thread ahead of it
 //! (`docs/design/decisions.md`, "D295").
 
 use std::num::NonZeroU64;

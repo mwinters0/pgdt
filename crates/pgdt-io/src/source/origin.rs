@@ -346,7 +346,8 @@ pub enum Recognized {
     /// The [`KnownCompression`] handed in does not describe this file: its
     /// compression layer disagrees with the file's own first bytes, or its
     /// index was refused by the codec's validation. Nothing beyond the magic
-    /// was read — a transport built but no request made past the probe — so
+    /// was read but a fetched zstd file's seek table, read before its pass
+    /// (`docs/design/decisions.md`, "D292") — a transport built — so
     /// the caller still has both choices
     /// — pay the build with [`KnownCompression::Unknown`], or report the
     /// cache it came from as unusable

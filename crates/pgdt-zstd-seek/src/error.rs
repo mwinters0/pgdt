@@ -142,7 +142,8 @@ pub enum Error {
         reason: &'static str,
     },
     /// A checkpoint's window is not the length its checkpoint states; one of
-    /// that length that is not what it carries is [`Error::InvalidIndex`].
+    /// that length whose entropy does not decode is [`Error::InvalidIndex`],
+    /// and one otherwise wrong fails as its resume or its decode does.
     WindowLength {
         /// The checkpoint's length.
         expected: usize,

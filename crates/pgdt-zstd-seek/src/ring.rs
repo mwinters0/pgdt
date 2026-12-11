@@ -2,8 +2,10 @@
 //! hands a resume as history.
 //!
 //! A ring, so a block's plaintext is copied in once however large the
-//! window — 128 MiB for `long` — and grown only as far as the frame's
-//! plaintext reaches.
+//! window — 128 MiB for `long` — and filled only as far as the frame's
+//! plaintext reaches. Its capacity grows by doubling and is kept across
+//! frames, so it passes a window that is no power of two, uncharged
+//! (`docs/design/decisions.md`, "D287").
 
 /// The last `cap` bytes pushed, oldest first.
 #[derive(Debug, Default)]

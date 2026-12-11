@@ -1,6 +1,6 @@
 //! What a pass and a unit decode refuse, each by the error that names it,
-//! and the one boundary a checkpoint is never placed at: where a resume
-//! would be refused.
+//! and the one boundary a checkpoint is never placed at: where a resume's
+//! restated RLE table would outgrow its block.
 
 mod support;
 

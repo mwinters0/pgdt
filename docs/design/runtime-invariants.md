@@ -1561,8 +1561,10 @@ frame stating no dictionary ID is not checked against the dictionary's. A
 sequence table a block states as RLE is built with a table log of zero, so a
 block repeating it reads its state with no bits, while every FSE description
 states an accuracy log of at least five, so no dictionary seeds what a repeat
-of an RLE table reads. libzstd's encoder repeats only a table it described,
-never one it chose as RLE or predefined.
+of an RLE table reads. libzstd's encoder repeats a table it chose as RLE or
+predefined only in the sub-blocks `ZSTD_c_targetCBlockSize` cuts a block
+into, every one after the first repeating all three; a whole block repeats
+only a table it described.
 
 **Proof.** Upstream source, zstd 1.5.7 as `zstd-sys` 2.1.0+zstd.1.5.7 vendors
 it: `lib/decompress/zstd_decompress.c`, `ZSTD_loadDEntropy` (the order, and
@@ -1574,7 +1576,9 @@ ID; `lib/decompress/zstd_decompress_block.c`, `ZSTD_buildSeqTable_rle`
 `lib/common/entropy_common.c`, `FSE_readNCount` (`(bitStream & 0xF) +
 FSE_MIN_TABLELOG`); `lib/compress/zstd_compress_sequences.c`,
 `ZSTD_selectEncodingType`, which sets `FSE_repeat_none` on choosing `set_rle`
-or `set_basic`. Observed by `crates/pgdt-zstd-seek/tests/resume.rs`: every
+or `set_basic`, and `lib/compress/zstd_compress_superblock.c`,
+`ZSTD_compressSubBlock_sequences`, writing `set_repeat` for every table once
+`writeSeqEntropy` is cleared after the first sub-block. Observed by `crates/pgdt-zstd-seek/tests/resume.rs`: every
 boundary of frames written in every table mode resumes to libzstd's whole
 decode, and `an_rle_table_as_a_one_symbol_distribution_does_not_resume`
 refuses the block a dictionary's one-symbol table misreads.
@@ -1614,8 +1618,9 @@ skipping them since 0.11, whose migration note in the crate's README retires
 `checked-decode`, and
 `decompress_into_with_dict`, which passes `ext_dict` as the history behind
 `output`. Observed by `crates/pgdt-lz4-seek/tests/index.rs`:
-`a_linked_block_needs_its_window` decodes every unit of a linked frame from
-its window and fails one handed zeros instead.
+`a_linked_block_needs_its_window` holds every unit's window of a linked frame
+to the plaintext before it, and fails a unit handed zeros instead; the
+units decoded from their windows are its other tests' (`check_units`).
 
 **Scope limit.** The block API alone; `lz4_flex`'s frame reader is not
 claimed, and nothing here builds with `safe-decode`, which arrow's IPC reader
@@ -1640,13 +1645,13 @@ The second must still find the checks, and no feature named in its
 ## RT33 — libzstd's streaming decode, fed a frame a block at a time, writes each block whole before the next and answers zero at the frame's end
 
 **Claim.** `ZSTD_decompressStream`, fed a frame's header and then each block's
-header and body and nothing past them, decodes the block once its last byte is
-in and writes all of its plaintext, given room, before it takes another byte;
-holding back the frame's last input byte while plaintext of the last block is
-unwritten, released once it is written. It answers zero once the frame's last
-block, and the content checksum where the header states one, is taken and
-every byte written, and compares that checksum and a stated content size
-there.
+header and body whole and nothing past them, decodes the block and writes all
+of its plaintext, given room, before it takes another byte; holding back the
+frame's last input byte while plaintext of the last block is unwritten,
+released once it is written. It answers zero once the frame's last block, and
+the content checksum where the header states one, is taken and every byte
+written, and compares that checksum there, and a stated content size where
+the last block is not empty.
 
 **Proof.** Upstream source, zstd 1.5.7 as `zstd-sys` 2.1.0+zstd.1.5.7 vendors
 it: `lib/decompress/zstd_decompress.c`, `ZSTD_decompressStream` — `zdss_read`
@@ -1654,13 +1659,17 @@ and `zdss_load` take `ZSTD_nextSrcSizeToDecompress` bytes, a block's header
 then its body, and decode it whole (`ZSTD_decompressContinueStream`), then
 `zdss_flush` writes it before `zdss_read` asks again; the result's
 `nextSrcSizeHint == 0` arm returns zero once output is flushed and keeps the
-hostage byte otherwise; `ZSTD_decompressContinue`'s `ZSTDds_checkChecksum`
-and its `frameContentSize` comparison. Observed by
+hostage byte otherwise; `ZSTD_decompressContinue`'s `ZSTDds_checkChecksum`,
+and its `frameContentSize` comparison in `ZSTDds_decompressLastBlock` alone,
+which an empty last block ends the frame without reaching. Observed by
 `crates/pgdt-zstd-seek/tests/index.rs`, whose passes feed every frame down to
 a byte of input and of room at a time.
 
 **Scope limit.** A context with `ZSTD_d_stableOutBuffer` off, the default;
-skippable and legacy frames are not fed to it.
+skippable and legacy frames are not fed to it. A raw block fed in pieces is
+written as each arrives (`ZSTD_nextSrcSizeToDecompressWithInputSize`), and a
+stated size beside an empty last block is not compared, which
+`pgdt_zstd_seek` compares itself (`Engine::end_frame`).
 
 **Verified against:** `zstd-sys` 2.1.0+zstd.1.5.7, through `zstd-safe` 8.0.0.
 
@@ -1765,16 +1774,18 @@ cargo nextest run -p pgdt-zstd-seek --test seekable
 
 ## RT36 — libzstd's streaming decode, fed a block whole, decodes it from the caller's bytes, buffering past the window two blocks and their overlength
 
-**Claim.** `ZSTD_decompressStream`, in its default buffered-output mode, sizes
-one allocation for a frame: an input buffer of the frame's largest block, and
-an output buffer of the window, two blocks and `WILDCOPY_OVERLENGTH` (32
-bytes) twice. Fed a block's header and body whole in one call, it decodes each
+**Claim.** `ZSTD_decompressStream`, in its default buffered-output mode, holds
+one allocation for a frame, sized afresh only where it is too small or has
+long been too large: an input buffer of the frame's largest block, and an
+output buffer of the window, two blocks and `WILDCOPY_OVERLENGTH` (32 bytes)
+twice, or of a stated content size where that is smaller. Fed a block's header and body whole in one call, it decodes each
 from the caller's bytes and never writes the input buffer, which only a piece
 arriving across calls is copied into.
 
 **Proof.** Upstream source, zstd 1.5.7 as `zstd-sys` 2.1.0+zstd.1.5.7 vendors
 it: `lib/decompress/zstd_decompress.c`, `ZSTD_decodingBufferSize_internal`
-(`neededRBSize = windowSize + (blockSize * 2) + (WILDCOPY_OVERLENGTH * 2)`);
+(`neededRBSize = windowSize + (blockSize * 2) + (WILDCOPY_OVERLENGTH * 2)`,
+then `MIN(frameContentSize, neededRBSize)`); `ZSTD_DCtx_isOversizedTooLong`;
 `ZSTD_decompressStream`'s `zdss_loadHeader` arm, sizing `inBuff` at
 `fParams.blockSizeMax` and `outBuff` beside it in one `ZSTD_customMalloc`;
 its `zdss_read` arm, `/* decode directly from src */` where the input holds

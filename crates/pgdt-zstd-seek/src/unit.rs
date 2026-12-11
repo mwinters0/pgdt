@@ -44,8 +44,8 @@ impl UnitTask {
     /// # Errors
     ///
     /// [`Error::WindowLength`] where `window` is not the length the
-    /// checkpoint states; [`Error::InvalidIndex`] where it is not what a
-    /// checkpoint carries; what a resume refuses.
+    /// checkpoint states; [`Error::InvalidIndex`] where its entropy does not
+    /// decode as a checkpoint's; what a resume refuses.
     pub fn begin(&self, window: &[u8]) -> Result<UnitRead> {
         let engine = forward::begin(&self.start, window, false)?;
         let mut read = UnitRead { task: *self, engine, finished: false };

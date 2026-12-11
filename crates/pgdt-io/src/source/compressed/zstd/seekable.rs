@@ -4,8 +4,8 @@
 //! before any scan (`docs/design/decisions.md`, "D64", "D290", "D291").
 //!
 //! **The table is how a seekable file's index is found, nothing else**: a
-//! unit of whole frames at least the spacing long, its window the entries it
-//! spans, each frame held to its entry by the decode. A file whose table does
+//! unit of whole frames ending at the first frame end at or past a multiple
+//! of the spacing, its window the entries it spans, each frame held to its entry by the decode. A file whose table does
 //! not hold — a footer stating a layout the format has not, frames ending
 //! elsewhere than it begins, an entry a frame's header contradicts — is left
 //! to a first pass, which reads its frames and skips the table as any
@@ -26,8 +26,8 @@ use super::super::window::WindowProvider;
 use super::super::{CHECKPOINT_SPACING, DumpFile, INPUT_CHUNK, Positioned};
 use super::{ZSTD, ZstdIndex, zstd_error};
 
-/// How far one read of the frames' heads reaches: every head beginning
-/// within an input chunk of the first is read with it, so a file of small
+/// How far one read of the frames' heads reaches: every head ending within
+/// an input chunk of the first's start is read with it, so a file of small
 /// frames takes one read a chunk and one of large frames one read a frame.
 const HEAD_SPAN: u64 = INPUT_CHUNK;
 
@@ -53,7 +53,7 @@ pub(crate) fn read_table(named: &str, file: &DumpFile, stored_size: u64) -> Resu
     read_table_spaced(named, file, stored_size, CHECKPOINT_SPACING)
 }
 
-/// [`read_table`] coalescing frames into units of at least `base`.
+/// [`read_table`] coalescing frames into units at the multiples of `base`.
 pub(super) fn read_table_spaced(
     named: &str,
     file: &DumpFile,
@@ -197,8 +197,8 @@ fn set_aside(named: &str, cause: &pgdt_zstd_seek::Error) -> Option<pgdt_zstd_see
 }
 
 /// Each entry's head, [`pgdt_zstd_seek::SeekTable::head`]'s bytes, one
-/// after another in entry order: one read for every head beginning within
-/// [`HEAD_SPAN`] of the first it covers.
+/// after another in entry order: one read for every head ending within
+/// [`HEAD_SPAN`] of the start of the first it covers.
 fn heads(file: &DumpFile, table: &pgdt_zstd_seek::SeekTable) -> Result<Vec<u8>> {
     let count = table.entry_count();
     let head = |entry: usize| table.head(entry).expect("an entry the table holds");

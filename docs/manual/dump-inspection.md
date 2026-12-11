@@ -156,8 +156,8 @@ not need (below, "gzip files: the first pass builds the index").
 **zstd and lz4 are read as gzip is** — what `pg_dump -Fp --compress=zstd`,
 `zstd:long` or `lz4` writes, what the `zstd` and `lz4` tools write, files
 concatenated, and zstd's seekable format — the first command to read one
-paying for the same first pass, but for a seekable file (below, "zstd and lz4
-files").
+paying for the same first pass, but for a seekable file on local disk (below,
+"zstd and lz4 files").
 
 **One `.xz` file in three is slow to seek into, and pgdt says so when it is.**
 An `.xz` file made of a single compressed block has nothing to seek by, so
@@ -1430,8 +1430,8 @@ says — is refused for memory, naming where it starts, the bytes it needs and
 what the statistics took: by `query` before it reads a byte where the map
 records it, and by any pass as it meets it. Two
 things can still cut the count: a compressed dump whose largest block the
-budget cannot hold is read through the streaming decoder, and a gzip dump with
-no complete index through its first pass, each **serial whatever `--jobs`
+budget cannot hold is read through the streaming decoder, and a gzip, lz4 or
+zstd dump with no complete index through its first pass, each **serial whatever `--jobs`
 said**; and a budget too small for the readers asked for buys fewer of them.
 Either prints one line, once per scan:
 

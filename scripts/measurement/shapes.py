@@ -232,8 +232,8 @@ GZRSS_FAMILY = "parse-gzrss-jobs-"
 #: over the cache an untimed default parse wrote ahead of it, the block path
 #: (`backfill-reread`'s shape), at `ZRSS_BLOCK_JOBS` under `GZPASS_BUDGET`;
 #: and `ZRSS_LONG`, the same at `ZRSS_LONG_JOBS` under `ZRSS_LONG_BUDGET`, a
-#: `long` frame's units being 1.5 GiB. Each its own prefix, exempted from
-#: `SWEEP_JOBS` as `GZRSS_FAMILY` is.
+#: `long` frame's units being 1.5 GiB. Each its own prefix, the last two
+#: exempted from `SWEEP_JOBS` as `GZRSS_FAMILY` is.
 ZRSS_PASS = "parse-zrss-pass"
 
 #: `zstd-resident`'s resumed pass: `ZRSS_PASS` timed over the cache an
@@ -645,7 +645,8 @@ GZPASS_MEMORY = f"{(GZPASS_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 #: not because serial is preferred: every published shape outside the declared
 #: exemptions — the `JOBS_AXIS` families, the decode instrument's `decode-`
 #: shapes, the reserve's two stated families at `RESERVE_JOBS` and its flagless
-#: legs, the gzip figures' families, `LONG_LINE_JOBS`'s and the unstated rows
+#: legs, the gzip figures' families, `zstd-resident`'s block families,
+#: `LONG_LINE_JOBS`'s and the unstated rows
 #: (`_UNSTATED_JOBS`) — states `--jobs 1`, so a re-take at this value reproduces that
 #: apparatus rather than replacing it. Raising it is an apparatus change
 #: and obliges a re-sweep, exactly as changing the allocator would.

@@ -350,8 +350,9 @@ impl UnitRead for ZstdRead {
         self.produce(source, out)
     }
 
-    /// Every zstd unit carries its own CRC-32, compared once it is decoded to
-    /// its end, so leaving one always decodes its rest.
+    /// Every zstd unit is checked once it is decoded to its end — a pass's
+    /// by its CRC-32, a seek table's by its frames' entries — so leaving one
+    /// always decodes its rest.
     fn complete(mut self: Box<Self>, source: &dyn Positioned) -> Result<()> {
         self.drain(source)
     }

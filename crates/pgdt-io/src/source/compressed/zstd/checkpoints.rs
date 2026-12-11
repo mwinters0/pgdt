@@ -159,8 +159,10 @@ impl ZstdIndex {
     }
 
     /// The length of checkpoint `checkpoint`'s window, which a decode of the
-    /// unit it begins reads: zero between frames, and at a block boundary
-    /// the frame's entropy and its plaintext before it, up to its window.
+    /// unit it begins reads: zero between frames in a pass's index, the
+    /// table entries of the frames its unit spans in a seek table's, and at a
+    /// block boundary the frame's entropy and its plaintext before it, up to
+    /// its window.
     pub fn window_len(&self, checkpoint: usize) -> Option<usize> {
         self.index.checkpoints().get(checkpoint).map(pgdt_zstd_seek::Checkpoint::window_len)
     }

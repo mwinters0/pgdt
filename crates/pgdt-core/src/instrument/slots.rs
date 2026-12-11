@@ -10,9 +10,10 @@
 //!
 //! **Only with the instrument**: a shipped build neither reads a clock nor
 //! keeps a count, the pool's calls being behind the same feature. **The counts
-//! are the process's, per kind of pool**, not a reader's: a plain source's
-//! read takes its slot on a blocking-pool thread no reader owns, so a reader's
-//! share is the pool's count over the readers the run reported.
+//! are the process's, per kind of pool**, not a reader's: a slot is counted
+//! on whichever thread takes it — a reader's own, a kept thread, the blocking
+//! pool's — with no reader named, so a reader's share is the pool's count over
+//! the readers the run reported.
 
 #[cfg(feature = "introspect")]
 pub use enabled::{

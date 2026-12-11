@@ -9,8 +9,8 @@ use crate::frame::{Descriptor, WINDOW_LOG_MAX};
 use crate::resume::Resume;
 
 pub(super) enum Decoder {
-    /// Fed the frame's own header, so libzstd compares its content size and
-    /// checksum; `hint` is its last answer, zero once the frame has ended.
+    /// Fed the frame's own header, so libzstd compares its checksum, and its
+    /// content size but beside an empty last block; `hint` is its last answer, zero once the frame has ended.
     Whole { context: DCtx<'static>, hint: usize },
     /// Entered inside the frame, its checksum unread.
     Resumed(Resume),

@@ -545,9 +545,10 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// **Ignored: this source never takes a wait**, and the reason is where its
     /// chunk buffer is obtained rather than what the loop promises.
     ///
-    /// Every other source takes its buffer inside a `spawn_blocking` closure,
-    /// so a `WaitPolicy::MayWait` holder blocks a blocking-pool thread while a
-    /// sibling releases. Here the fetch has to `await`, so the buffer is
+    /// Every other source takes its buffer off the runtime's tasks — on a
+    /// reader's own thread, a kept thread or a blocking-pool thread — so a
+    /// `WaitPolicy::MayWait` holder blocks that thread while a sibling
+    /// releases. Here the fetch has to `await`, so the buffer is
     /// obtained on the runtime's own task — and `BufferPool::obtain` waits on a
     /// `Condvar`, which on a `current_thread` runtime — `pgdt parse`, `info`
     /// and `query`'s own, the library imposing no flavour (`docs/design/decisions.md`, "D12") — would block the very thread the

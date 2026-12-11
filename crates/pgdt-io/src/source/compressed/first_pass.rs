@@ -684,9 +684,9 @@ fn delegated_here(
 struct PassRead<P: CodecPass> {
     shared: Arc<Shared<P>>,
     file: Arc<DumpFile>,
-    /// The runtime the tasks ahead of the frontier run on: the one the read
-    /// was asked for on, or where it was asked outside one, whichever an
-    /// earlier read lifted a gzip pass's tasks on, if any did.
+    /// The runtime a lift of a gzip pass's tasks is handed: the one the read
+    /// was asked for on, if any. The tasks run on the first lift's with any
+    /// (`deflate/first_pass/ahead.rs`).
     runtime: Option<tokio::runtime::Handle>,
 }
 
@@ -767,8 +767,7 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// **A local file's from the first read**, the frontier's job on the
     /// calling thread until the pass reaches the end and the indexed source's
     /// read from then on, its open-end read beside the exact one; tasks ahead
-    /// run on the runtime this is asked on, or asked outside one, on whichever
-    /// an earlier read lifted them on, if any did.
+    /// run on the runtime of the first read that lifted any.
     /// **A fetched file declines**, before the end and after it, as the
     /// fetched source does (`docs/design/decisions.md`, "D126", "D280").
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
@@ -985,8 +984,8 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     ///
     /// Deficiency register: `deficiency: KD230` — over a local file it sends
     /// the leaving to the kept thread whether or not the pass has handed over,
-    /// and `hand_over` retired that thread, so each call after the end starts
-    /// another, idle in the blocking pool until the pass drops. **(c)
+    /// and `hand_over` retired that thread, so the first call after the end
+    /// starts another, idle in the blocking pool until the pass drops. **(c)
     /// unowned**; promoted by a blocking pool short of threads after a first
     /// pass's end.
     /// Nothing else: a pass stopped short of the end has not reached the

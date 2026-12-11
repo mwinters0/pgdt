@@ -33,7 +33,8 @@ pub const HEADER_MAX: usize = 18;
 pub(crate) const HEADER_FIXED: usize = 5;
 
 /// The largest window this crate decodes: libzstd's on a 64-bit target, and
-/// the only window refused for its size (`docs/design/decisions.md`, "D288").
+/// the only window always refused for its size, a pass refusing a narrower
+/// one only past the ceiling it is given (`Forward::limit_window`) (`docs/design/decisions.md`, "D288").
 pub const WINDOW_MAX: u64 = 1 << WINDOW_LOG_MAX;
 
 /// The smallest window a resume declares, what a descriptor's least
@@ -206,8 +207,8 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 ///   block gathered, and libzstd's copy of the dictionary built from the
 ///   checkpoint's window, that dictionary dropped once loaded; at a
 ///   checkpoint holding an RLE table, the block also gathered by the
-///   resume's watch and the block restated from it ([`crate::Resume`]), until
-///   one settles the table;
+///   resume's watch until one settles the table, and the block restated
+///   from it, its buffer kept until the decode ends ([`crate::Resume`]);
 /// - a pass resumed inside a frame, both, libzstd's copy held until the
 ///   frame ends.
 ///

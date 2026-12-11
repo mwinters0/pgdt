@@ -158,7 +158,8 @@ pub(super) enum Claim<'a> {
 /// the error unshared and the block never half-landed.
 ///
 /// **Two ways to wait, because the two sources wait differently**: the local
-/// one blocks the `spawn_blocking` thread its read already runs on
+/// one blocks the thread its read already runs on, a reader's own or a
+/// blocking-pool thread
 /// ([`Flight::wait`]), the fetched one awaits ([`Flight::landed`]). A landing
 /// wakes both.
 pub(super) struct Flight {

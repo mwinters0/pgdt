@@ -458,8 +458,8 @@ than reading as a phase nobody has sliced.
 
 - **KD156** — a gzip, lz4 or zstd first pass stopped by its spill file refusing a write
   answers an index holding the checkpoint whose window it could not keep,
-  but where it resumed and has placed none since, so a library caller saving
-  or resuming from it is refused there. **(c)
+  but a gzip pass where it resumed and has placed none since, so a library
+  caller saving or resuming from it is refused there. **(c)
   unowned**; promoted by a caller that saves after a failed read. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
@@ -801,8 +801,8 @@ than reading as a phase nobody has sliced.
   file. **(c) unowned**; promoted by a damaged zstd cache met in use.
   Detail: `crates/pgdt-io/src/source/compressed/zstd.rs`.
 
-- **KD230** — after a local first pass hands over, each `complete_reads`
-  starts a kept thread that idles until the pass drops. **(c) unowned**;
+- **KD230** — after a local first pass hands over, its next `complete_reads`
+  starts a kept thread, which idles until the pass drops. **(c) unowned**;
   promoted by a blocking pool short of threads after a first pass's end.
   Detail: `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
@@ -818,9 +818,10 @@ than reading as a phase nobody has sliced.
   promoted by such a frame from a real writer. Detail:
   `crates/pgdt-zstd-seek/src/dictionary.rs`.
 
-- **KD233** — a zstd first pass admitting a later, wider frame checks only its
-  frontier's decode against the floor, while the decode behind the frontier,
-  charged at the first frame's window, holds the wider one's too, unbilled.
+- **KD233** — a zstd first pass admitting a later, wider frame holds its
+  decodes to a ceiling counting one decode's growth, while a decode behind
+  the frontier, charged at the first frame's window, holds the wider one's
+  too, unbilled.
   **(c) unowned**; promoted by a concatenated zstd file whose later frames
   declare wider windows than its first, met in use. Detail:
   `crates/pgdt-io/src/source/compressed/zstd/first_pass/pass.rs`.

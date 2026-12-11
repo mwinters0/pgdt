@@ -75,7 +75,7 @@ are `docs/process.md`, "The decision register".
 - **D290** A seekable zstd file's index is read from its seek table, every frame's header read for its window
 - **D291** A local seekable zstd file opens from its table, heads read by the chunk; a table not holding leaves a pass
 - **D292** A fetched seekable zstd file's pass is held to its table, read at open where it lists checksums
-- **D295** A zstd or lz4 first pass decodes on its reader's own thread, no thread decoding ahead of it
+- **D295** A zstd or lz4 first pass decodes inside its reader's read, no thread decoding ahead of it
 - **D20** The library never replaces cache data automatically
 - **D21** Identity is `stored_size()` plus weak signals, in an opaque enum
 - **D87** A remote cache is named from the URL, and the origin it records is advisory

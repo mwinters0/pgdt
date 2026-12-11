@@ -320,8 +320,9 @@ impl Parallelism {
     /// arrangements run inside it, while every byte another arrangement holds
     /// is a byte of the cap and of [`margin_allowance`]'s ceiling this one
     /// cannot spend. An allowance already drawn to nothing leaves a source
-    /// recommending a per-worker cost one worker on a budget of zero, the
-    /// floor an allowance under the reserve has too, and one recommending none
+    /// recommending a per-worker cost one worker on a budget of its decode,
+    /// zero for a source decoding nothing, the floor an allowance under the
+    /// reserve has too, and one recommending none
     /// its count on that zero.
     ///
     /// **What is `held` comes off the ceiling alone**, as
@@ -383,12 +384,12 @@ impl Parallelism {
     /// The largest pair `(count, budget)` that fits inside `cap`: as many of
     /// `jobs` workers as `cap` affords at `per_worker` each, and what that
     /// many of them spend, never more than `cap` but by their decodes (below) —
-    /// so at the one-worker floor a worker costing more than `cap` is budgeted
-    /// `cap`, and its decode beside it.
+    /// so at the one-worker floor a worker whose cost but its decode passes
+    /// `cap` is budgeted `cap`, and its decode beside it.
     ///
     /// **The floor is one worker at whatever `cap` is**, not one worker's
     /// worth of bytes: a cgroup at or under [`MEMORY_RESERVE`] resolves to a
-    /// budget of zero, and the floors already in the mechanism turn that into
+    /// budget of one reader's decode, zero for a source decoding nothing, and the floors already in the mechanism turn that into
     /// one reader on the streaming path. A caller recommending nothing is
     /// capped at [`DEFAULT_MEMORY_BUDGET`] and keeps its count.
     ///

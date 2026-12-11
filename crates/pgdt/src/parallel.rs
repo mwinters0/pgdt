@@ -608,7 +608,7 @@ fn parse_jobs(text: &str) -> std::result::Result<usize, String> {
 /// zero. Zero is not an allowance a process can run inside at all.
 ///
 /// **Anything at or below `MEMORY_RESERVE` is accepted and carves to a budget
-/// of zero**, which the floors inside the mechanism turn into one reader at its
+/// of nothing but a source's one decode**, which the floors inside the mechanism turn into one reader at its
 /// floors — a refusal here would be this crate deciding how small an
 /// allocation may be (`docs/design/decisions.md`, "D83"). What the floors
 /// cannot shrink, a line or a compressed source's one decode, the arrangement

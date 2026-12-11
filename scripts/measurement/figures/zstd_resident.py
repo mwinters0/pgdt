@@ -97,8 +97,8 @@ def cold_spec() -> runspec.RunSpec:
 
 
 def cold_instrument_spec() -> runspec.RunSpec:
-    """The cold query on the introspection build, untimed: the same command,
-    differing by `RunSpec.binary` alone, read for `CROSSED_KEY`, `BEGUN_KEY`
+    """The cold query on the introspection build, untimed: the same command
+    and input on the instrument's binary, read for `CROSSED_KEY`, `BEGUN_KEY`
     and `HOLDING_KEY`."""
     return runspec.RunSpec(
         "introspect", COLD_INPUT, shapes.ZRSS_COLD, REGIME, f"{COLD_LABEL}, counted", instrument=True
@@ -113,8 +113,8 @@ def resumed_spec() -> runspec.RunSpec:
 
 def resumed_instrument_spec() -> runspec.RunSpec:
     """The resumed pass on the introspection build, untimed: the same
-    command, its stopped builder included, differing by `RunSpec.binary`
-    alone, read for `CROSSED_KEY`, `BEGUN_KEY` and `HOLDING_KEY`. The
+    command and input, its stopped builder included, on the instrument's
+    binary, read for `CROSSED_KEY`, `BEGUN_KEY` and `HOLDING_KEY`. The
     builder's report is overwritten by the timed run's, the last writer's."""
     timed = resumed_spec()
     return runspec.RunSpec(
@@ -460,7 +460,8 @@ def run_zstd_resident(session: Session) -> str:
     **The cold query** is the one leg whose read moves between units behind
     a fresh first pass's frontier, and **the resumed pass** one whose scan
     crosses from unit 0 into the open unit there, its decode resumed inside
-    the frame: an untimed run of each on the introspection build, one rep,
+    the frame: an untimed run of each on the introspection build, one rep
+    unless the sitting overrides its reps,
     counts the decodes begun behind the frontier and the unit ends crossed
     there, and the figure refuses where either begins one while holding the
     one it left, a third decode its pass is not charged, or crosses fewer
@@ -483,7 +484,7 @@ def run_zstd_resident(session: Session) -> str:
     ):
         if problem:
             raise RuntimeError(f"{FIGURE} cannot read its `long` cells: {problem}")
-    # The counts first, one rep each: a leg reading nothing behind its
+    # The counts first, one rep each but under an override: a leg reading nothing behind its
     # frontier, or a third decode there, refuses the figure before any timed
     # leg is swept.
     counted = [cold_instrument_spec(), resumed_instrument_spec()]

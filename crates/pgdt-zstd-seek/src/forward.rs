@@ -5,7 +5,7 @@
 //!
 //! A checkpoint is placed at the file's start and at **the first place a
 //! decode can begin at or after each multiple of the spacing** in plaintext,
-//! **whose resume is accepted**: a frame's start — where the skippable frames
+//! **whose restated RLE table fits** (below): a frame's start — where the skippable frames
 //! before it begin — or a block boundary inside one. So the same file and
 //! spacing give the same index however the caller cuts its buffers, and
 //! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
@@ -100,9 +100,9 @@ impl Forward {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidIndex`] for a complete index, or a window that is not
-    /// what a checkpoint carries; [`Error::WindowLength`] for a window of
-    /// another length; what a resume refuses.
+    /// [`Error::InvalidIndex`] for a complete index, or a window whose
+    /// entropy does not decode as a checkpoint's; [`Error::WindowLength`] for
+    /// a window of another length; what a resume refuses.
     pub fn resume(index: &Index, window: &[u8]) -> Result<Forward> {
         if index.is_complete() {
             return Err(Error::InvalidIndex { reason: "a complete index has nothing to resume" });

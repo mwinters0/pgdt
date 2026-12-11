@@ -6,7 +6,7 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 # Random access into lz4 files: the addressing layer `pgdt-io`'s lz4 adapter
-# will read a `.lz4` source through, as `pgdt-gzip-seek` is the `.gz` one's. A
+# reads a `.lz4` source through, as `pgdt-gzip-seek` is the `.gz` one's. A
 # leaf — it depends on no workspace crate and names nothing of `pg_dump` — so
 # that the split into its own repo is a move rather than a rewrite
 # (`docs/design/decisions.md`, "D127").

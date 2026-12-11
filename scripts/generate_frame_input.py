@@ -200,8 +200,9 @@ def _write_zstd(src, dst, long: bool = False) -> None:
     import zstandard
 
     check_zstd(zstandard.ZSTD_VERSION)
-    # Level and long-distance matching alone, as `compress_zstd.c` sets them:
-    # the window is libzstd's choice for each.
+    # Level and long-distance matching alone, as `compress_zstd.c` sets them,
+    # the checksum and the content size off as a stream of unknown size
+    # writes them: the window is libzstd's choice for each.
     params = zstandard.ZstdCompressionParameters(
         compression_level=ZSTD_LEVEL, enable_ldm=long, write_checksum=0, write_content_size=0
     )

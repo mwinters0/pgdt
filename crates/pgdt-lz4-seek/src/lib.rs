@@ -21,9 +21,9 @@
 //! and over whatever transport it has.
 //!
 //! **Every check there is, is compared.** The forward pass compares every
-//! check the writer left — a header's, each block's, and each frame's content
-//! checksum and stated content size where it read the frame from its header
-//! — and records each unit's own CRC-32
+//! check the writer left — a header's, each block's, each frame's stated
+//! content size, and its content checksum where it read the frame from its
+//! header — and records each unit's own CRC-32
 //! as it goes; a unit decode compares the CRC-32 its index recorded, and the
 //! writer's checks it reads whole, before it reports itself finished; and a
 //! unit that ends anywhere but where its index says is refused. A frame

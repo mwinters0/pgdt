@@ -10,10 +10,10 @@
 //!
 //! **libzstd is fed one whole block at a time**, so each block boundary is a
 //! place its output stops (`docs/design/runtime-invariants.md`, "RT33"): a
-//! frame read from its header by a context fed
-//! that header, so libzstd compares everything the frame states — its
-//! content size and checksum included; a frame entered at a checkpoint
-//! inside it by a [`Resume`], which reads no checksum. Each block decodes to
+//! frame read from its header by a context fed that header, so libzstd
+//! compares its checksum, and this crate every frame's stated size at its end
+//! (`Engine::end_frame`); a frame entered at a checkpoint inside it by a
+//! [`Resume`], which reads no checksum. Each block decodes to
 //! the plaintext its walk read, or the decode is refused as disagreeing with
 //! it. The CRC-32 of the plaintext since the last [`Engine::cut`] is kept
 //! beside, and a unit read from a seek table, or a pass told its file's

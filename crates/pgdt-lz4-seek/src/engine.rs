@@ -8,8 +8,9 @@
 //! the caller sees each place a checkpoint could go with the window before it
 //! intact. Bytes a piece needs that a call does not supply are gathered
 //! across calls; a block whose stored bytes arrive whole is decoded from the
-//! caller's input, and into the caller's room where its frame's largest
-//! block fits there, so the common read copies nothing twice.
+//! caller's input, and into the caller's room where the most the block can
+//! decode to fits there — its frame's largest, or a stored block's own
+//! length — so the common read copies nothing twice.
 //!
 //! **Every check the writer left is compared as it is read**: a block's
 //! checksum before the block is decoded, a frame's content checksum and

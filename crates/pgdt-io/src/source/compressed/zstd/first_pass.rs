@@ -16,7 +16,7 @@
 //!
 //! **The frontier is serial**: one `pgdt_zstd_seek::Forward` stepped under the
 //! pass's lock, nothing run ahead of it, so its started line says it reads
-//! serially; it decodes on its reader's own thread, no thread ahead of it
+//! serially; it decodes inside its reader's read, no thread ahead of it
 //! (`docs/design/decisions.md`, "D295").
 
 use std::num::NonZeroU64;
@@ -54,9 +54,10 @@ const PIECE: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();
 /// decode reaches each checkpoint.
 ///
 /// **What the frontier hands out is checked as the writer's checks are
-/// read**: libzstd compares a frame's content checksum and stated size at
-/// its end, where the frame carries them — of a frame a resumed pass began
-/// inside, `pgdt_zstd_seek` its stated size alone — and each block decodes
+/// read**: libzstd compares a frame's content checksum and
+/// `pgdt_zstd_seek` its stated size at its end, where the frame carries
+/// them — of a frame a resumed pass began inside, its stated size alone —
+/// and each block decodes
 /// to the plaintext its walk read; each unit's CRC-32 is recorded from the
 /// plaintext this pass decodes. A frame
 /// carrying no check — every one `pg_dump` writes — has its first pass
@@ -121,8 +122,9 @@ impl FirstPass<Pass> {
     /// saying it has started and from which checkpoint.
     ///
     /// **Checked against the file, reading no bytes of it**: an index whose
-    /// last checkpoint lies at or past the file's end, or that
-    /// `pgdt_zstd_seek` cannot resume, does not describe this file, which
+    /// last checkpoint lies at or past the file's end, or whose window
+    /// `pgdt_zstd_seek` refuses as no checkpoint's (`InvalidIndex`; one whose
+    /// entropy will not load is `KD229`'s), does not describe this file, which
     /// [`open`](crate::open) turns into
     /// [`Recognized::Mismatch`](crate::Recognized::Mismatch).
     pub(crate) fn resumed(
