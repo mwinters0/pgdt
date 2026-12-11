@@ -287,14 +287,14 @@ CRC-32 a unit, which only a decode records. Reopens: a writer whose frames outgr
 `pgdt_zstd_seek::SeekTable`. Evidence: `crates/pgdt-zstd-seek/tests/seekable.rs`; RT35.
 
 ### D291 A local seekable zstd file opens from its table, heads read by the chunk; a table not holding leaves a pass
-A local zstd file ending in RT35's footer is indexed at open by D290, no pass run, its table serving the windows (D114);
-one read takes every head within an input chunk of the first. A table not holding is set aside, warned, its checksums
-with it, for a first pass; a whole frame header the pass would refuse is refused at open. A fetched file is read by its
-pass (D116). Why: D216's floor of one read a boundary; a table is believed or set aside at open, where nothing rests on
-it yet, a decode's contradiction a fault; the pass's certain refusals made before a row. Rejected: a read a head; a
-chunk read from each head; refusing a file whose table does not hold, which its frames read without; a dictionary alone,
-the rest refused after rows; a head its entry cuts short refused, the entry likelier wrong. Reopens: a fetched source
-recommending readers (D2). Code: `pgdt_io`'s `zstd/seekable.rs`. Evidence:
+A local zstd file ending in RT35's footer is indexed at open by D290, no pass run, its table serving windows (D114), its
+heads read a chunk at a time. A table not holding is set aside, warned, checksums and all, for a first pass; a whole
+frame header the pass would refuse is refused at open. A fetched file is read by its pass (D116). Why: D216's floor of
+one read a boundary; a table is believed or set aside at open, nothing resting on it yet, a decode's contradiction a
+fault; the pass's certain refusals made before a row. Rejected: a read a head; a chunk read from each head; refusing a
+file whose table fails, its frames readable; a dictionary alone, the rest met after rows; a head its entry cuts short
+refused, the entry likelier wrong; reading heads past a contradiction, at a refuted table's offsets. Reopens: a fetched
+source recommending readers (D2). Code: `pgdt_io`'s `zstd/seekable.rs`. Evidence:
 `a_table_that_does_not_hold_is_left_to_a_first_pass`, `a_frame_header_a_pass_would_refuse_is_refused_at_open`.
 
 ### D292 A fetched seekable zstd file's pass is held to its table, read at open where it lists checksums

@@ -117,12 +117,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **M369: a frame listed shorter than its header leaves a pass, not refused.** The 2026-12-09 review settled that
-  every error `Descriptor::read` raises at a head is refused at open, naming "a short header" among those a pass is
-  certain to refuse. A head is cut short only where its entry ends inside its frame's header (`SeekTable::head` stops
-  at the next entry's start), and a pass reads the file's own bytes past that point, so it is not certain to refuse:
-  the entry or the frame is wrong, and only the pass can say which. So `SeekTable::frame` raises `SeekTable` ("a frame
-  listed shorter than its header"), as it already did for a skippable head cut short, and the file goes to a pass;
-  `Header` is refused only from a whole header (a reserved bit, a window past the largest). Reconsidering means
-  refusing at open a file whose frames are whole but whose table states a frame shorter than its header: delete the
-  check in `frame` and its two test cases in `a_head_contradicting_its_entry_is_refused`.
