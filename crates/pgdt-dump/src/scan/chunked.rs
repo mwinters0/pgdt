@@ -343,10 +343,10 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 /// read before it go first, so a reader waiting on an earlier line never
 /// keeps a pooled buffer that line's reader needs (`docs/design/decisions.md`,
 /// "D5"). **A reader told to give up drops what it holds of the line**
-/// ([`ChunkCarry::give_up`]), waits to be admitted again — holding nothing, no
-/// later line can ask it — and reads those bytes again from the source, a
-/// chunk at a time, before it absorbs `chunk`; a re-read costs time, never
-/// an answer. **A draw past the ledger's floor fails the read**
+/// ([`ChunkCarry::give_up`]) **and `chunk`**, waits to be admitted again —
+/// holding nothing, no later line can ask it — and reads those bytes again
+/// from the source, a chunk at a time, then `chunk`; a re-read costs time,
+/// never an answer. **A draw past the ledger's floor fails the read**
 /// ([`Error::LineOutgrowsMemory`]), naming where what it holds begins
 /// (`docs/design/decisions.md`, "D161").
 ///
@@ -408,13 +408,10 @@ pub async fn draw_absorbed(
             }
             return Ok(());
         }
-        // Deficiency register: `deficiency: KD231` — `admitted` drops `chunk`
-        // only where a poll waits, and the ledger forgets a line it had give
-        // up, so a re-draw it admits at once leaves `chunk` held while the
-        // reads below restore the line: two pooled reads alive in one reader,
-        // against D5's one. **(c) unowned**; promoted by a give-up re-admitted
-        // at once under a pool that cannot lend a second read.
+        // Dropped whether or not the draw anew waits: one admitted at once
+        // would hold it beside each read restoring the line ("D5").
         let given = carry.give_up();
+        *chunk = Bytes::new();
         while admitted(holder, &charge, chunk, None).await? == Admission::GiveUp {}
         let range = given.range(read_pos);
         let step = carry.line.outgrows().max(1) as u64;

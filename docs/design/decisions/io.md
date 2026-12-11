@@ -207,7 +207,7 @@ ceiling in. Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
 ### D5 A wait is a permission the read loop grants
 `NeverWait` is the default and allocates past the budget. Only the interior split grants `MayWait` (`granting_wait`,
 around a `COPY` region and an `INSERT` run), restoring it on exit, and each top-level loop announces `NeverWait`
-(`announce_read_loop`), a dropped region's included: each leader worker holds one read (but `KD231`), so a blocked one
+(`announce_read_loop`), a dropped region's included: each leader worker holds one read, so a blocked one
 waits on a sibling that finishes. A loop retaining into a batch holds the buffers it would wait on, and the block pool
 never waits whatever the loop said. Rejected: gating on `Parallelism`.
 

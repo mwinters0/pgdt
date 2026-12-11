@@ -1741,21 +1741,53 @@ impl Drop for Live {
     }
 }
 
-/// A file held in memory, counting the reads of it still held anywhere, and
-/// stating that each of its workers holds a mebibyte, so a ledger carved for
-/// it credits a park.
+/// A file held in memory, counting the reads of it still held anywhere and
+/// the most held at once since [`watch`](Self::watch), and stating that each
+/// of its workers holds a mebibyte, so a ledger carved for it credits a park.
 struct Counting {
     file: Bytes,
     live: Arc<std::sync::atomic::AtomicIsize>,
+    peak: std::sync::atomic::AtomicIsize,
 }
 
 impl Counting {
     fn of(file: &[u8]) -> Self {
-        Self { file: Bytes::copy_from_slice(file), live: Arc::default() }
+        let peak = std::sync::atomic::AtomicIsize::new(0);
+        Self { file: Bytes::copy_from_slice(file), live: Arc::default(), peak }
     }
 
     fn live(&self) -> isize {
         self.live.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Count the most reads held at once from now on, those held now first.
+    fn watch(&self) {
+        self.peak.store(self.live(), std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The most reads held at once since [`watch`](Self::watch).
+    fn peak(&self) -> isize {
+        self.peak.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// `len` bytes at `offset`, counted live until dropped.
+    fn counted(&self, offset: u64, len: usize) -> Bytes {
+        let live = self.live.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        self.peak.fetch_max(live, std::sync::atomic::Ordering::SeqCst);
+        let at = offset as usize;
+        Bytes::from_owner(Live(self.file.slice(at..at + len), Arc::clone(&self.live)))
+    }
+}
+
+/// A [`Counting`] file read synchronously, as a reader's job reads it
+/// ([`ChunkedScanner::read_here`]).
+impl BlockingRead for Counting {
+    fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
+        Ok(self.counted(offset, len))
+    }
+    fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
+        let len = len.min(self.file.len().saturating_sub(offset as usize));
+        Ok(self.counted(offset, len))
     }
 }
 
@@ -1765,12 +1797,7 @@ impl ByteRangeSource for Counting {
         offset: u64,
         len: usize,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Bytes>> + Send + '_>> {
-        let at = offset as usize;
-        Box::pin(async move {
-            self.live.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let read = Live(self.file.slice(at..at + len), Arc::clone(&self.live));
-            Ok(Bytes::from_owner(read))
-        })
+        Box::pin(async move { Ok(self.counted(offset, len)) })
     }
     fn extent(
         &self,
@@ -1921,6 +1948,83 @@ async fn a_parked_reader_holds_no_read() {
     }
     assert!(parked, "the reader parked");
     assert_eq!(ledger.parked(), 0);
+    assert_eq!(events, reference);
+}
+
+/// **A reader re-admitted at once after giving its line up holds one read at
+/// a time** (`docs/design/decisions.md`, "D5"): on a ledger with no room, a
+/// reader's job holding a line past its chunk is told to give it up by an
+/// earlier line, which is admitted and done with before the runtime takes
+/// the give-up up, so the reader's draw anew is admitted at once; it drops
+/// its chunk before reading its line back, and reads what a loop drawing on
+/// no ledger reads.
+#[tokio::test]
+async fn a_reader_re_admitted_at_once_after_giving_up_holds_one_read() {
+    use pgdt_io::Admission;
+
+    let mut file = b"SET x = 1;\nCOPY public.t (a) FROM stdin;\n".to_vec();
+    file.extend_from_slice("x".repeat(300).as_bytes());
+    file.extend_from_slice(b"\n1\n\\.\n");
+    let chunk_size = 16;
+    let reference = drive(&file, chunk_size).events;
+    let source = Counting::of(&file);
+    let ledger = no_room(&source);
+    let mut reader = ledger.holder();
+    let mut cx = Context::from_waker(Waker::noop());
+
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
+    let thread = ReaderThread::new(&source, "a test's reader");
+    let (read_back, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
+    chunked = read_back;
+    chunked.draw_on(Drawing::held(&mut reader), &thread, &mut bytes, absorbing).await.unwrap();
+    let (mut events, mut gave_up) = (Vec::new(), false);
+    loop {
+        let mut chunk = chunked.feed(bytes, None);
+        while let Some(event) = chunk.next_event().unwrap() {
+            events.push(format!("{event:?}"));
+        }
+        if chunked.at_end() {
+            break;
+        }
+        // Once the reader holds its line, an earlier one asks for room.
+        let mut asking = (!gave_up && reader.held() > 0).then(|| {
+            let mut asker = ledger.holder();
+            let mut draw = Box::pin(async move { (asker.draw(0, NonZeroU64::MIN).await, asker) });
+            assert!(draw.as_mut().poll(&mut cx).is_pending(), "the reader holds the room");
+            draw
+        });
+        let mut alone = Alone(chunked);
+        ChunkedScanner::read_here(&mut alone, Some(&source), true);
+        chunked = alone.0;
+        if let Some(drawn) = chunked.draw_here(Drawing::held(&mut reader)) {
+            assert!(asking.is_none(), "the job meets no draw an earlier line asked of");
+            bytes = drawn;
+            continue;
+        }
+        // The job was told to give its line up; the earlier line is admitted
+        // and done with before the runtime takes the give-up up.
+        let Poll::Ready((admitted, asker)) = asking.take().expect("asked").as_mut().poll(&mut cx)
+        else {
+            panic!("the earlier line is admitted once the reader gives its own up");
+        };
+        assert_eq!(admitted, Admission::Held);
+        drop(asker);
+        gave_up = true;
+        let (read_back, mut next, absorbing) = read_drawing(chunked, &thread).await;
+        chunked = read_back;
+        source.watch();
+        let drawing = Drawing::held(&mut reader);
+        let mut drawing = Box::pin(chunked.draw_on(drawing, &thread, &mut next, absorbing));
+        let Poll::Ready(drawn) = drawing.as_mut().poll(&mut cx) else {
+            panic!("the line alone is admitted anew at once");
+        };
+        drop(drawing);
+        drawn.unwrap();
+        assert!(reader.held() > 0, "the reader holds its line again");
+        assert_eq!(source.peak(), 1, "it reads its line back holding no chunk");
+        bytes = next;
+    }
+    assert!(gave_up, "the reader gave its line up");
     assert_eq!(events, reference);
 }
 

@@ -807,12 +807,6 @@ than reading as a phase nobody has sliced.
   promoted by a blocking pool short of threads after a first pass's end.
   Detail: `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
-- **KD231** — a reader re-admitted at once after giving a line up restores the
-  line while still holding its chunk, two pooled reads alive where D5 relies
-  on one. **(c) unowned**; promoted by a give-up re-admitted at once under a
-  pool that cannot lend a second read. Detail:
-  `crates/pgdt-dump/src/scan/chunked.rs`.
-
 - **KD232** — a zstd frame matching past its declared window but inside
   libzstd's buffer decodes whole, yet a checkpoint placed after the match is
   refused at its resume, its repeat offset past the window. **(c) unowned**;
