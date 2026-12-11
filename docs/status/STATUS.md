@@ -117,15 +117,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **M364: a window damaged mid-run names a way out that does not work.** A
-  cache's window is checked as a decode reads it (D114), so damage to any
-  window but the one an open resumes an unfinished pass on surfaces after the
-  open accepted the cache. Its refusal is `Unusable::Unreadable`'s, ending with
-  `OVERWRITE_WAYS_OUT`, but `--overwrite-unusable-cache` governs only the
-  cache an open finds, so a rerun with it fails the same way; the manual says
-  only removing or renaming the cache gets past it
-  ([`../manual/dump-inspection.md`](../manual/dump-inspection.md), "When
-  `info` says it cannot answer"). Made so because the row named `Unreadable`
-  and D114 keeps the section lazy. Reconsidering means a mid-run refusal
-  worded apart (another `Unusable`, or the error naming where it was found),
-  or an open checking every window, which D114 rejects.
