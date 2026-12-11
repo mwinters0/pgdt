@@ -108,11 +108,9 @@ pub(crate) struct Sizing {
     /// (`self.behind = Some(self.begin_behind(..)?)` in each `pass.rs`), so
     /// as a read moves to another unit it holds three, the new one's window
     /// and engine beside the old one's, which an `introspect` build counts
-    /// (`first_pass_behind_begun_holding`). `zstd-resident`'s cold query holds
-    /// it inside the window a fresh frontier is charged and does not read; a
-    /// resumed frontier holds that window (`KD226`). **(c) unowned**; promoted
-    /// by a reading of a pass resumed inside a frame reading behind its
-    /// frontier.
+    /// (`first_pass_behind_begun_holding`). Nothing reads the decode left
+    /// while the next is built. **(b) owned by P18**, slice 18.11: the decode
+    /// left dropped first.
     pub(crate) pass_bytes: u64,
     /// **The frontier's one decode**, inside `pass_bytes`: what the pass
     /// holds whatever its budget, which no floor shrinks

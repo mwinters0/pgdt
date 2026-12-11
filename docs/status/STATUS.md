@@ -117,6 +117,7 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.7.6** `zstd-resident`'s cold `query` over a `long` frame, beside an untimed `introspect` run of it counting `first_pass_behind_begun_holding`, the figure refusing on none; built and untaken — [notes](roadmap-P18.7.6-zstd-cold-query-notes.md)
 - [x] **18.10** `zstd-resident`'s cold query held to its crossings: the figure refusing where the introspection count falls short of one beside the unit ends the table crosses behind the frontier, its geometry asserting at least one rather than two whole units, and its plan reading `v_smallint` rather than no field; ahead of 18.7.7's readings — [notes](roadmap-P18.10-cold-crossings-notes.md)
 - [x] **18.7.7** `zstd-resident`'s readings, taken from a commit: the lz4 block path's readers, `KD226`'s resumed pass and `KD227`'s first pass against their charges, `MEMORY_UNPOOLED_BOUND` carried over or re-derived — taken at `baecdc87`, every cell inside the bound, so it carries over; `KD226` and `KD227` read inside their charges, now `(c) unowned` — [notes](roadmap-P18.7.7-zstd-resident-readings-notes.md)
+- [ ] **18.11** `KD227` removed and `KD226` closed into a property: a gzip, lz4 or zstd first pass drops the decode it leaves behind its frontier before beginning the next, the codec tests and `zstd-resident`'s cold leg refusing any decode begun holding one; a decode resumed inside a zstd frame stated beside `decoder_bytes` as holding libzstd's copy of its window in place of the caller's window it is billed, D287 rewritten to match, its reading the resumed leg's new `introspect` twin, the figure refusing where that counts fewer than two decodes begun behind the frontier; no re-take owed
 - [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
 
 ## Not started
@@ -148,16 +149,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **18.7.7: `KD226` and `KD227` left standing as `(c) unowned`, not struck.**
-  `zstd-resident` read each inside its charge, and each still describes the
-  code: a resumed decode's fourth window and a pass's third decode are not
-  counted where they are built, and fit only by slack in another term (the
-  window a caller reads; the window a fresh frontier is charged and never
-  reads). Kept because that slack is the same window. By the cold query's
-  account, a pass resumed inside a frame that then reads behind its frontier
-  holds one window past its charge, a window as wide as the frame declares,
-  and no figure reads that arrangement. Reconsidering means striking both on
-  the readings, or owning the arrangement: a cold-query leg over a resumed
-  `long` pass, or a charge counting the fourth window
-  ([18.7.7 notes](roadmap-P18.7.7-zstd-resident-readings-notes.md)).

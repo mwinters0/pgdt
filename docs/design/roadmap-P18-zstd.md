@@ -264,15 +264,28 @@ least its readers plus `POOL_DEPTH` − 1 units**, so every unit the pool is
 billed is held, the harness asserting the count from the frame's window and the
 plaintext's length before the sitting. **A pass resumed inside a `long` frame** reads
 `KD226`'s fourth window: its builder interrupted past its first checkpoint,
-the figure refusing where the resumed run's start line names checkpoint 0.
+the figure refusing where the resumed run's start line names checkpoint 0. An
+untimed `introspect` run of it counts the decodes it begins behind its
+frontier, the figure refusing where it counts fewer than two, unit 0's and the
+open unit's its scan crosses into, so the leg reads a resumed frontier beside a
+decode moving between units behind it. That is the reading `KD226`'s property
+rests on once 18.11 strikes the entry: a decode resumed inside a frame holds
+libzstd's copy of its window in place of the caller's window it is billed.
 `KD226`'s blocks are below a peak's resolution, so `decoder_bytes` is
 corrected to the blocks the code holds rather than read. **A cold `query` over a `long` frame** is the
-one leg whose read moves between units behind the frontier, building the
-third decode `KD227` names, which a `parse` never does; an untimed
-`introspect` run of the same command counts those decodes, and the figure
-refuses where it counts fewer than the unit ends its table crosses behind the
-frontier, at least one by its geometry, beside the one its replay begins
-leaving the settle's decode. Its plan reads one narrow field, so its reader
+leg whose read moves between units behind a fresh pass's frontier, building the
+third decode `KD227` names, which a fresh `parse` never does. A resumed
+`parse` does: its scan restarts at the map's watermark, which can lie units
+behind its checkpoint, and crosses each unit end between them behind the
+frontier (`runs/p18.7.5-probe/trial.txt`, `resumed_from=425` beside
+`checkpoint=1 plaintext=1610612736`). **The third decode is removed rather
+than read**, by 18.11 ([`history/2026-12-11.md`](../status/history/2026-12-11.md),
+"Decisions reviewed: 18.7.7, `KD226` and `KD227`"). An untimed
+`introspect` run of the same command counts the decodes it begins behind the
+frontier, and the figure refuses where any is begun holding the one it leaves,
+or where fewer are begun than one, its replay leaving the settle's decode,
+beside the unit ends its table crosses behind the frontier, at least one by its
+geometry. Its plan reads one narrow field, so its reader
 holds lines against the span it is billed
 ([`history/2026-12-11.md`](../status/history/2026-12-11.md), "Decisions
 reviewed: 18.7.6, the cold query"). Inside `MEMORY_UNPOOLED_BOUND`, the bound

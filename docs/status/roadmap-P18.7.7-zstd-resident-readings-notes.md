@@ -23,13 +23,13 @@ The numbers below are all in that section.
 
 ## What later work inherits
 
-- **A pass resumed inside a frame that then reads behind its frontier is the
-  arrangement no figure reads.** The cold query's two decodes behind the
-  frontier fit because a fresh frontier never reads the window it is charged
-  beside `decoder_bytes`. A resumed frontier holds that window (`KD226`), so
-  the same reads would hold one window past the charge. One window scales
-  with the declared window, up to D288's `WINDOW_MAX`. This is `KD227`'s
-  promotion.
+- **A pass resumed inside a frame that then reads between units behind its
+  frontier is a resumed `parse`'s ordinary arrangement**, its scan restarting
+  at the map's watermark. Beside a resumed frontier, which holds the window a
+  fresh one is charged and never reads (`KD226`), `KD227`'s third decode would
+  hold one window past the charge. 18.11 removes that decode and counts the
+  resumed leg's crossings ([2026-12-11](history/2026-12-11.md), "Decisions
+  reviewed: 18.7.7, `KD226` and `KD227`").
 - **A `long` input of at least the readers plus `POOL_DEPTH` − 1 units does not
   make every billed slot full at once.** At three readers the peak is short of
   the six billed units. A slot fills as its unit decodes, and the readers'
