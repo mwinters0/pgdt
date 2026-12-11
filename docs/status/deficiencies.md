@@ -791,14 +791,16 @@ than reading as a phase nobody has sliced.
   P46**. Detail: `crates/pgdt-query/src/options.rs`.
 
 - **KD226** — `pgdt_zstd_seek::decoder_bytes` counts three windows, where a
-  pass resumed inside a frame holds four until the frame ends. **(b) owned by
-  P18**, 18.7.7's `zstd-resident` reading a resumed pass against its charge.
-  Detail: `crates/pgdt-zstd-seek/src/frame.rs`.
+  pass resumed inside a frame holds four until the frame ends, the fourth
+  inside its decode's charge as the window its caller reads. **(c)
+  unowned**; promoted by a resident reading putting a resumed pass over its
+  charge. Detail: `crates/pgdt-zstd-seek/src/frame.rs`.
 
 - **KD227** — a gzip, lz4 or zstd first pass is charged two decodes but builds
   its next decode behind the frontier before dropping the one it leaves,
-  holding three as a read moves between units. **(b) owned by P18**, 18.7.7's
-  `zstd-resident` reading a first pass against its charge. Detail:
+  holding three as a read moves between units. **(c) unowned**; promoted by a
+  reading of a pass resumed inside a frame reading behind its frontier, where
+  `KD226`'s fourth window takes the slack a fresh frontier leaves. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass/codec_pass.rs`.
 
 - **KD228** — a remote probe sets the validators later reads pin to before it

@@ -221,8 +221,9 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 /// Deficiency register: `deficiency: KD226` — a pass resumed inside a frame
 /// holds four windows until the frame ends; the window a caller reads,
 /// dropped once the decode holds its copy, is the slack `pgdt_io` charges
-/// beside this. **(b) owned by P18**, 18.7.7's `zstd-resident` reading a
-/// resumed pass against its charge.
+/// beside this, inside which `zstd-resident`'s resumed pass holds.
+/// **(c) unowned**; promoted by a resident reading putting a resumed pass
+/// over its charge.
 pub fn decoder_bytes(window: u64) -> u64 {
     window
         .saturating_mul(3)

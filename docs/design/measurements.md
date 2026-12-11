@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 40 figures below come from that sitting.** The other 17 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `frame-first-pass` (`e5d02cd8`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 41 figures below come from that sitting.** The other 18 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `frame-first-pass` (`e5d02cd8`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`baecdc87`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -5198,6 +5198,166 @@ tmpfs, against the column's 5% and 23%; D295's `Reopens` is not met
   budget 19.3 MiB, an lz4 leg's 34.5 MiB, the floor's 1 MiB.
 - **What a zstd pass's CPU is spent on stays unattributed**, as in the record
   above.
+
+## What a zstd or lz4 scan holds against its charge
+
+<!-- figure: zstd-resident — taken at `baecdc87` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure zstd-resident` -->
+
+| Leg | Peak resident | Billed | of which pool list | Worst rep held | Unnamed | Criterion |
+|---|---|---|---|---|---|---|
+| zstd, level 3, first pass | **47.06 MiB** (46.93–49.64) | 19.8 MiB | — | 49.64 MiB | 29.8 MiB | met |
+| zstd, level 3, block path, 1j | **134.98 MiB** (134.75–136.21) | 106.9 MiB | 72.0 MiB | 136.21 MiB | 29.3 MiB | met |
+| zstd, level 3, block path, 4j | **208.49 MiB** (205.87–226.35) | 211.5 MiB | 72.0 MiB | 226.35 MiB | 14.8 MiB | met |
+| zstd, level 3, block path, 24j | **1340.71 MiB** (1332.74–1355.91) | 1389.1 MiB | 552.0 MiB | 1355.91 MiB | -33.2 MiB | **over-bill** |
+| zstd, level 3 `long`, first pass | **422.64 MiB** (422.43–434.40) | 1027.8 MiB | — | 434.40 MiB | -593.4 MiB | **over-bill** |
+| zstd, level 3 `long`, resumed pass | **935.52 MiB** (932.03–935.80) | 1027.8 MiB | — | 935.80 MiB | -92.0 MiB | **over-bill** |
+| zstd, level 3 `long`, block path, 1j | **6696.71 MiB** (6696.70–6697.28) | 6658.9 MiB | 4608.0 MiB | 6697.28 MiB | 38.4 MiB | met |
+| zstd, level 3 `long`, block path, 3j | **8245.66 MiB** (8243.19–8247.70) | 10760.6 MiB | 4608.0 MiB | 8247.70 MiB | -2512.9 MiB | **over-bill** |
+| lz4 CLI, 4 MiB blocks, first pass | **46.26 MiB** (45.83–49.58) | 34.5 MiB | — | 49.58 MiB | 15.1 MiB | met |
+| lz4 CLI, 4 MiB blocks, block path, 1j | **136.02 MiB** (135.71–136.30) | 106.1 MiB | 72.0 MiB | 136.30 MiB | 30.2 MiB | met |
+| lz4 CLI, 4 MiB blocks, block path, 4j | **212.53 MiB** (212.10–214.46) | 208.5 MiB | 72.0 MiB | 214.46 MiB | 6.0 MiB | met |
+| lz4 CLI, 4 MiB blocks, block path, 24j | **1288.25 MiB** (1285.25–1299.88) | 1371.0 MiB | 552.0 MiB | 1299.88 MiB | -71.1 MiB | **over-bill** |
+| zstd, level 3 `long`, a table behind, cold query | **1068.61 MiB** (1067.91–1069.21) | 1091.8 MiB | — | 1069.21 MiB | -22.6 MiB | **over-bill** |
+
+Each cell is the leg's peak resident set and its worst rep against the charge its run billed, read against `reserve`'s three lines: the unnamed remainder must be **non-negative** — a negative one is an over-bill — and is read against **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), above which the **bound** is wrong for these decoders, and **`MEMORY_RESERVE`** (384.0 MiB), above which the **rule** is. **A first pass** is a `parse` with no cache before it, at one worker, billed the pass with no pool; **a block cell** is a strict `parse` over the complete cache an untimed default `parse` wrote in the same container, every block re-read through the block cache, billed a reader its unit, the scan's chunk and its decode, and the readers together the pool's retention list. **The resumed pass** is the `long` frame's first pass again, over the cache an untimed builder of it saved when it was sent `SIGTERM` once it had placed a window, resuming at checkpoint 1, billed as a first pass is. **The cold query** is a `query` of the first table of a `long` frame with a table behind it, with no cache before it and its plan reading one narrow field, `v_smallint`, so its reader holds a batch's lines: its settle is the frame's first pass, stopping at the table's end with the pass still open, and its replay reads the table again behind the pass's frontier, crossing 2 unit end(s) there, billed one reader through the pass and the span its batch pins. An untimed run of it on the introspection build counted 3 decode(s) begun behind the frontier while the one it left was still held, the third decode `KD227` names, of the 3 its crossings and its leaving the settle's decode begin. Every leg states `--memory 4697620480` in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows, but the `long` frame's block cells, which state `--memory 15435038720` in a 15g container of their own. Each bill is the one its run states, and every count is one the allowance affords.
+
+- zstd, level 3: `control_zst`, 801.1 MiB compressed
+- zstd, level 3 `long`: `control_zst_long`, 2.42 GiB compressed
+- lz4 CLI, 4 MiB blocks: `control_lz4_cli`, 1.33 GiB compressed
+- zstd, level 3 `long`, a table behind, cold query: `control_zst_long_tail`, 821.6 MiB compressed
+
+The `long` frame's plaintext is `control_long`, 9.25 GiB, at least 6 whole units, so every unit its widest cell's pool is billed is held.
+
+**The model is refuted, and by these cells:**
+
+- **zstd, level 3, block path, 24j**: **over-billed by 33.2 MiB** — 24 reader(s) were charged 1389.1 MiB, of which 552.0 MiB is the pool's retention list, and the whole process held 1355.9 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, first pass**: **over-billed by 593.4 MiB** — 1 reader(s) were charged 1027.8 MiB, and the whole process held 434.4 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, resumed pass**: **over-billed by 92.0 MiB** — 1 reader(s) were charged 1027.8 MiB, and the whole process held 935.8 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, block path, 3j**: **over-billed by 2512.9 MiB** — 3 reader(s) were charged 10760.6 MiB, of which 4608.0 MiB is the pool's retention list, and the whole process held 8247.7 MiB. The rule admitted fewer readers than the allocation affords.
+- **lz4 CLI, 4 MiB blocks, block path, 24j**: **over-billed by 71.1 MiB** — 24 reader(s) were charged 1371.0 MiB, of which 552.0 MiB is the pool's retention list, and the whole process held 1299.9 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, a table behind, cold query**: **over-billed by 22.6 MiB** — 1 reader(s) were charged 1091.8 MiB, and the whole process held 1069.2 MiB. The rule admitted fewer readers than the allocation affords.
+
+The `bound` band is the one a sitting discharges itself, and each cell above is in a band it is not: `over-bill`, where an over-bill is bytes the rule charged that nothing holds, so it admitted fewer readers than the allocation afforded. The table publishes all the same: a refutation is a reading of the library, and only a killed leg keeps a figure out of the document.
+
+**What each added reader held, against what it was charged**, the secant between each file's two upper counts over the worst reps: two counts, so a difference the axis measured and not a fit.
+
+| File | Held a reader | Charged a reader | Against the charge |
+|---|---|---|---|
+| zstd, level 3, `--jobs 4` → `24` | 56.5 MiB | 58.9 MiB | within it |
+| zstd, level 3 `long`, `--jobs 1` → `3` | 775.2 MiB | 2050.9 MiB | within it |
+| lz4 CLI, 4 MiB blocks, `--jobs 4` → `24` | 54.3 MiB | 58.1 MiB | within it |
+
+Per-rep readings (peak RSS):
+- zstd, level 3, first pass: 47.06 MiB, 49.64 MiB, 46.93 MiB
+- zstd, level 3, block path, 1j: 136.21 MiB, 134.98 MiB, 134.75 MiB
+- zstd, level 3, block path, 4j: 208.49 MiB, 205.87 MiB, 226.35 MiB
+- zstd, level 3, block path, 24j: 1332.74 MiB, 1340.71 MiB, 1355.91 MiB
+- zstd, level 3 `long`, first pass: 422.64 MiB, 422.43 MiB, 434.40 MiB
+- zstd, level 3 `long`, resumed pass: 935.80 MiB, 935.52 MiB, 932.03 MiB
+- zstd, level 3 `long`, block path, 1j: 6697.28 MiB, 6696.71 MiB, 6696.70 MiB
+- zstd, level 3 `long`, block path, 3j: 8247.70 MiB, 8243.19 MiB, 8245.66 MiB
+- lz4 CLI, 4 MiB blocks, first pass: 46.26 MiB, 49.58 MiB, 45.83 MiB
+- lz4 CLI, 4 MiB blocks, block path, 1j: 136.30 MiB, 136.02 MiB, 135.71 MiB
+- lz4 CLI, 4 MiB blocks, block path, 4j: 212.53 MiB, 212.10 MiB, 214.46 MiB
+- lz4 CLI, 4 MiB blocks, block path, 24j: 1285.25 MiB, 1288.25 MiB, 1299.88 MiB
+- zstd, level 3 `long`, a table behind, cold query: 1068.61 MiB, 1067.91 MiB, 1069.21 MiB
+- zstd, level 3, first pass, system: 28.26 MiB, 29.56 MiB, 30.38 MiB
+- zstd, level 3, block path, 1j, system: 119.06 MiB, 120.06 MiB, 119.15 MiB
+- zstd, level 3, block path, 4j, system: 252.81 MiB, 264.05 MiB, 277.50 MiB
+- zstd, level 3, block path, 24j, system: 1342.97 MiB, 1329.88 MiB, 1327.23 MiB
+- zstd, level 3 `long`, first pass, system: 406.76 MiB, 406.62 MiB, 406.39 MiB
+- zstd, level 3 `long`, resumed pass, system: 787.52 MiB, 788.94 MiB, 787.00 MiB
+- zstd, level 3 `long`, block path, 1j, system: 6546.82 MiB, 6546.62 MiB, 6546.62 MiB
+- zstd, level 3 `long`, block path, 3j, system: 8100.31 MiB, 8166.12 MiB, 8069.59 MiB
+- lz4 CLI, 4 MiB blocks, first pass, system: 31.56 MiB, 32.53 MiB, 32.35 MiB
+- lz4 CLI, 4 MiB blocks, block path, 1j, system: 120.48 MiB, 120.16 MiB, 120.28 MiB
+- lz4 CLI, 4 MiB blocks, block path, 4j, system: 269.71 MiB, 291.94 MiB, 269.41 MiB
+- lz4 CLI, 4 MiB blocks, block path, 24j, system: 1208.49 MiB, 1188.22 MiB, 1215.04 MiB
+- zstd, level 3 `long`, a table behind, cold query, system: 1045.12 MiB, 1045.43 MiB, 1045.81 MiB
+
+**The gate.** Each leg is read again on the `system` build in the same sitting, the two differing by the allocator alone, and each cell is the worst surviving rep and what it left of the limit, or the kill. A leg fails where it is killed, its container being the contract under test.
+
+| Leg | Shipped build | `system` | Gate |
+|---|---|---|---|
+| zstd, level 3, first pass | 49.64 MiB · head 99.2% | 30.38 MiB · head 99.5% | passes |
+| zstd, level 3, block path, 1j | 136.21 MiB · head 97.8% | 120.06 MiB · head 98.0% | passes |
+| zstd, level 3, block path, 4j | 226.35 MiB · head 96.3% | 277.50 MiB · head 95.5% | passes |
+| zstd, level 3, block path, 24j | 1355.91 MiB · head 77.9% | 1342.97 MiB · head 78.1% | passes |
+| zstd, level 3 `long`, first pass | 434.40 MiB · head 92.9% | 406.76 MiB · head 93.4% | passes |
+| zstd, level 3 `long`, resumed pass | 935.80 MiB · head 84.8% | 788.94 MiB · head 87.2% | passes |
+| zstd, level 3 `long`, block path, 1j | 6697.28 MiB · head 56.4% | 6546.82 MiB · head 57.4% | passes |
+| zstd, level 3 `long`, block path, 3j | 8247.70 MiB · head 46.3% | 8166.12 MiB · head 46.8% | passes |
+| lz4 CLI, 4 MiB blocks, first pass | 49.58 MiB · head 99.2% | 32.53 MiB · head 99.5% | passes |
+| lz4 CLI, 4 MiB blocks, block path, 1j | 136.30 MiB · head 97.8% | 120.48 MiB · head 98.0% | passes |
+| lz4 CLI, 4 MiB blocks, block path, 4j | 214.46 MiB · head 96.5% | 291.94 MiB · head 95.2% | passes |
+| lz4 CLI, 4 MiB blocks, block path, 24j | 1299.88 MiB · head 78.8% | 1215.04 MiB · head 80.2% | passes |
+| zstd, level 3 `long`, a table behind, cold query | 1069.21 MiB · head 82.6% | 1045.81 MiB · head 83.0% | passes |
+
+**The gate passes**: no leg failed on the shipped build alone.
+
+Apparatus over every run in this table: CPU stall ≤0.52%, I/O stall ≤3.12%, machine ≤18% busy, steal ≤0.00%, busiest core ≥3.41 GHz, ≤72°C.
+
+**`MEMORY_UNPOOLED_BOUND` carries over to zstd and lz4**
+([`decisions.md`](decisions.md), "D3"), the hypothesis
+`measurement.figures.zstd_resident.run_zstd_resident`'s docstring names: no
+cell's remainder is past it. The largest is 38.4 MiB, the `long` frame's block
+path at one reader. The bound needs no re-derivation for these decoders.
+
+**Every over-bill is a term billed at its most and held in part.** Below, `W`
+is the `long` frame's declared window, 128 MiB. A decode is billed four:
+`decoder_bytes`' three and the window its caller reads
+(`frame_charge.zstd_unit_decode_bytes`). A first pass is billed two decodes,
+eight `W`. The process outside its decodes is the default-level first pass
+less its three 2 MiB windows: 43.64 MiB on the shipped build and 24.38 MiB on
+`system`, over the worst reps. Each multiple of `W` below is a worst rep less
+that base.
+
+- **The fresh `long` first pass holds its frontier's three windows**: 3.05 `W`
+  shipped, 2.99 `W` on `system`. A `parse` reads behind its frontier only in
+  its prepass over the preamble, and its peak holds no decode beside the
+  frontier's. A frontier opening at the frame's start reads no window. So the
+  second decode and that window, five of the eight billed windows, are
+  unheld, which is the over-bill.
+- **The resumed pass holds 6.97 `W` shipped and 5.97 `W` on `system`**, inside
+  the eight it is billed. Its frontier resumes inside the frame holding
+  `KD226`'s four windows. Its read of unit 0 behind the frontier begins a
+  second decode beside it. This reading does not split the windows between
+  the two decodes.
+- **The cold query holds eight windows on either build**: 8.01 `W` and
+  7.98 `W`. Its count shows `KD227`'s third decode begun at each crossing, and
+  its peak sits at the eight windows its two decodes are billed, with none to
+  spare. Its over-bill is the span. The introspection run's Rust heap peaked
+  at 540,341,480 bytes, four windows and 3.3 MiB. So at that peak the batch's
+  lines held a few MiB of `QUERY_SOURCE_SPAN`'s 64 MiB. Its process peaked at
+  1,116,901,376 bytes (`runs/measure-20261211T005006/instrument/`). The
+  difference, about four windows more, is libzstd's, which allocates through
+  C `malloc` and the counter does not see.
+- **The shipped build holds one window more than `system`** on the resumed pass
+  and on the `long` block path at one reader, and not on the fresh pass or the
+  cold query. This is unattributed: nothing here names which allocation it is.
+- **The `long` block path at one reader holds four units and its decode**. The
+  four units are its own and the three the pool retains, 6,144 MiB, and the
+  decode is 3.98 `W` shipped and 2.96 `W` on `system`, inside the four billed.
+  Its remainder is about the process outside its decodes.
+- **At three readers, at least one billed slot is not full at the peak.** The
+  leg is billed six units, three in flight and three retained. It held
+  8,204 MiB above the base, short of six units alone (9,216 MiB). A slot fills
+  as its unit decodes, and the readers' units finish apart. How the remainder
+  splits between units and windows is unattributed; a recording of the leg
+  would name it. Each reader added between one and three held about half a
+  unit.
+- **At twenty-four readers the decode's terms outrun the base**, at the default
+  level and on the lz4 CLI's blocks alike. Each added reader held 2.4 MiB
+  (zstd) and 3.8 MiB (lz4) less than it was charged. Both cells are met at four
+  readers. The candidates are the terms billed at their most. A zstd unit
+  decode is billed four windows, but once begun it holds libzstd's buffer and
+  context ([`decisions.md`](decisions.md), "D287"). An lz4 decode is billed
+  its 4 MiB stored block, which `control` stores in less. This reading names
+  neither share.
+
+**The lz4 block path's readers hold within their charge.** Each reader added
+between four and twenty-four held 54.3 MiB against the 58.1 MiB it was
+charged: its 4 MiB blocks' decode, and the unit its pool grows by.
 
 ## What a held line holds resident
 

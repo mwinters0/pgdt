@@ -62,13 +62,13 @@ class ZstdResident(unittest.TestCase):
         ("control_zst_long_tail", "cold", 1): 1_144_854_002,
     }
 
-    def test_it_is_untaken_and_borrows_nothing(self):
-        # Built ahead of the commit its readings are owed to, so it waits in
-        # `UNTAKEN` (`measurements.md`, "A figure may be published outside the
-        # sweep").
+    def test_it_is_taken_and_borrows_nothing(self):
+        # Standing in no sharing edge is what lets it publish from its own
+        # commit, outside a sweep; taken, it is in `FIGURES`, where the
+        # doc-side checks apply.
         fig = register.SELECTABLE_BY_ID[self.FIGURE]
-        self.assertIn(fig, register.UNTAKEN)
-        self.assertNotIn(fig, register.FIGURES)
+        self.assertIn(fig, register.FIGURES)
+        self.assertNotIn(fig, register.UNTAKEN)
         self.assertEqual(fig.shares, ())
         self.assertEqual(fig.subtracts, ())
         self.assertEqual(fig.stage, "warm-parallel")
