@@ -74,7 +74,7 @@ table as a work queue.
 
 | Item | Date | What changed | Blocks | Why |
 |---|---|---|---|---|
-| M361 | | `contained.py` keeps a top-level link such as `/bin`, `/sbin` or `/lib` unmounted, as it keeps `/usr`: a command naming `/bin/perf` mounts `/bin`'s target, the host's `/usr/bin`, over the image's | | [2026-12-08](history/2026-12-08.md), "Keystone: P47 struck" |
+| M361 | 2026-12-11 | `contained.py` keeps a top-level link such as `/bin`, `/sbin` or `/lib` unmounted, as it keeps `/usr`: a command naming `/bin/perf` mounts `/bin`'s target, the host's `/usr/bin`, over the image's | | [2026-12-11](history/2026-12-11.md), "M361: a top-level link is never mounted" |
 | M364 | | A cache checksums its encoded `CacheFile`, checked as a load decodes it, and records each window's CRC-32 beside its length, checked as the section is read; either failing refuses the cache as damaged (D20, D114 rewritten; `CACHE_FORMAT_VERSION` bumped) | | [2026-12-08](history/2026-12-08.md), "Decisions reviewed: the repoint at `42f3cf71`'s findings" |
 | M365 | | A give-up re-admitted at once drops its chunk before restoring the line, one pooled read per reader as D5 relies on; `KD231` struck, D5's exception dropped | | [2026-12-08](history/2026-12-08.md), "Decisions reviewed: the repoint at `42f3cf71`'s findings" |
 | M366 | | `pgdt-zstd-seek`'s resume test reads a frame written under `ZSTD_c_targetCBlockSize` (`zstd-safe`'s `TargetCBlockSize`), resumed at a checkpoint after a repeated RLE table, D283's Evidence | | [2026-12-08](history/2026-12-08.md), "Repoint at `42f3cf71`" |

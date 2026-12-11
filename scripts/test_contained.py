@@ -170,6 +170,18 @@ class Argv(unittest.TestCase):
         binds = contained.mounts(["/dump.sql", "/tmp/result.csv"], contained.REPO)
         self.assertFalse([b for b in binds if b[1] in contained.UNMOUNTABLE])
 
+    def test_a_top_level_link_is_never_mounted(self):
+        # `/bin -> usr/bin`, as on a merged system: the host's `/usr/bin`
+        # mounted at either path would cover the image's.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "usr/bin").mkdir(parents=True)
+            (root / "usr/bin/perf").write_text("")
+            (root / "bin").symlink_to("usr/bin")
+            with unittest.mock.patch.object(contained, "ROOT", root):
+                binds = contained.mounts([f"{root}/bin/perf"], Path("/nonexistent"))
+        self.assertFalse([b for b in binds if root / "usr" in b[0].parents or b[1] == root / "bin"], binds)
+
     def test_nothing_under_proc_sys_or_dev_is_mounted_but_staging(self):
         binds = contained.mounts(
             ["cat /proc/self/status /sys/fs/cgroup/memory.max /dev/null", "/dev/shm/pgdt/x"],

@@ -62,10 +62,12 @@ MAX_FRACTION = 0.5
 #: The container runtime, as `release.py` names it.
 CONTAINER = os.environ.get("PGDT_RELEASE_CONTAINER", "docker")
 
-#: Each path never mounted whole, however a command names it.
+#: Each path never mounted whole, however a command names it, beside a link
+#: directly under `ROOT` (`_unmountable`).
 UNMOUNTABLE = frozenset(
     Path(p) for p in ("/", "/dev", "/etc", "/home", "/mnt", "/proc", "/sys", "/tmp", "/usr", "/var")
 )
+ROOT = Path("/")
 
 #: Trees nothing under is mounted: the container has its own. `/dev/shm` is the
 #: exception, being where warm inputs are staged.
@@ -84,6 +86,14 @@ def check_memory(size: str, machine: int, what: str = "--memory") -> None:
         )
 
 
+def _unmountable(directory: Path) -> bool:
+    """Whether `directory` is never mounted whole: one `UNMOUNTABLE` names, or
+    a link directly under `/`. `/bin`, `/sbin` and `/lib` lead into `/usr` on a
+    merged system, so mounting one would put the host's copy over the image's,
+    at its target and where named alike."""
+    return directory in UNMOUNTABLE or (directory.parent == ROOT and directory.is_symlink())
+
+
 def _existing(path: Path) -> Path | None:
     """The directory a mount carries `path` in: `path` if it is one, the
     directory of a file or of a path not yet written, `None` where that is one
@@ -92,7 +102,7 @@ def _existing(path: Path) -> Path | None:
         return None
     for candidate in (path, *path.parents):
         if candidate.is_dir():
-            return None if candidate in UNMOUNTABLE else candidate
+            return None if _unmountable(candidate) else candidate
         if candidate.exists():
             # A file is carried by its directory: a cache is saved by a rename
             # over it, which a file's own bind refuses.
