@@ -313,6 +313,30 @@ fn a_parse_reports_the_same_listing_at_any_stated_parallelism() {
     }
 }
 
+/// **A `parse` under a budget below one reader says so, once, before the
+/// pass**, as a query's replay does, naming the allowance stated; one that
+/// holds a reader says nothing. A plain file's reader is a read chunk, which a
+/// 1 MiB allowance, under the reserve, leaves no budget for.
+#[test]
+fn a_parse_below_one_reader_says_so() {
+    for (memory, warned) in [("1048576", true), ("1g", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let dump = dir.path().join("below.sql");
+        std::fs::copy(fixture(16, "edge_cases", "default"), &dump).unwrap();
+        let out = run(&["parse", "--source", dump.to_str().unwrap(), "--memory", memory]);
+        let err = stderr_of(&out);
+        assert!(out.status.success(), "--memory {memory}: {err}");
+        let below: Vec<&str> = err.lines().filter(|line| line.contains("one-slot floor")).collect();
+        if warned {
+            assert_eq!(below.len(), 1, "said once: {err}");
+            assert!(below[0].starts_with("warning: a memory budget of 0 byte(s)"), "{err}");
+            assert!(below[0].contains("--memory allows 1048576 resident byte(s)"), "{err}");
+        } else {
+            assert!(below.is_empty(), "--memory {memory}: {err}");
+        }
+    }
+}
+
 /// Zero is refused for both, before the file is opened: `--jobs 0` would read
 /// as the serial path through `Parallelism::workers`, which is a surprise
 /// rather than an answer, and an allowance of zero is not one a process can run

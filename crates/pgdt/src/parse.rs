@@ -230,6 +230,10 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
     let parallel =
         stated.resolve(source.as_ref(), cached_statistics).map_err(|e| refusal(e, &origin))?;
     parallel.announce();
+    // Once, before the pass starts, as `query` says its replay's.
+    if let Some(below) = parallel.below_one_reader() {
+        eprintln!("warning: {below}");
+    }
     if preamble_only_flag {
         let (metadata, diagnostics) = preamble_only(opened, &scan_options(read, &parallel))
             .await

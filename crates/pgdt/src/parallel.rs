@@ -299,11 +299,13 @@ impl Discovered<'_> {
             ..request
         };
         let arrangement = Arrangement::resolve(&allowance, request)?;
-        let asks = request.worker_memory.filter(|memory| !memory.is_zero()).map(|memory| {
+        let charged = request.worker_memory.filter(|memory| !memory.is_zero());
+        let asks = charged.map(|memory| {
             let jobs = arrangement.recommended_jobs().unwrap_or(arrangement.parallelism().jobs());
             memory.plus_per_worker(carve.span.ceiling).at(jobs)
         });
-        Ok(Resolved { arrangement, asks })
+        let one_reader = charged.map(|memory| memory.at(1));
+        Ok(Resolved { arrangement, asks, one_reader })
     }
 
     /// **`query`'s passes, each carved around what it holds**: the mapping
@@ -418,6 +420,10 @@ pub(crate) struct Resolved {
     /// recommends no charge: a budget below it is one the allowance or the
     /// estimate bound rather than the source.
     asks: Option<u64>,
+    /// One reader's whole charge as the source recommends it, its decode
+    /// included, or `None` where it recommends none
+    /// ([`Resolved::below_one_reader`]).
+    one_reader: Option<u64>,
 }
 
 impl Resolved {
@@ -524,6 +530,31 @@ impl Resolved {
     /// two (`docs/design/decisions.md`, "D83").
     pub(crate) fn plan_note_origin(&self) -> String {
         format!(" — the budget in force is {}", self.budget_display())
+    }
+
+    /// **A mapping pass's budget below one reader's whole charge**, said as
+    /// a query's replay says it (`pgdt_query::PlanNoteKind::AllocationBelowFloor`)
+    /// in that note's sentence, with [`Resolved::plan_note_origin`] beside it,
+    /// or `None` where the budget holds one reader or the source recommends no
+    /// charge. The floors still run it, so it is never a refusal; what no floor
+    /// shrinks, one decode, was already refused as this was resolved
+    /// (`pgdt_io::Arrangement::resolve`; `docs/design/decisions.md`, "D288").
+    ///
+    /// **It names the allowance alone**: a recommended charge is one a larger
+    /// allowance raises the budget toward (`Parallelism::allowance_raises_budget`),
+    /// and whether a smaller read chunk lowers this source's reader is the
+    /// partitioning advice a pass asks per region
+    /// (`pgdt_io::Partitioning::sized_by_read_chunk`), which no resolution reads.
+    pub(crate) fn below_one_reader(&self) -> Option<String> {
+        let memory_bytes = self.parallelism().memory_bytes()?;
+        let unit_bytes = self.one_reader.filter(|&one| memory_bytes < one)?;
+        Some(format!(
+            "a memory budget of {memory_bytes} byte(s) is less than the {unit_bytes} byte(s) one \
+             reader of this source holds, so this runs at its one-slot floor whatever \
+             concurrency is asked for — what lifts it off the floor is a larger memory budget, \
+             which a larger allowance raises{}",
+            self.plan_note_origin()
+        ))
     }
 
     /// **What this run's statistics may hold**, carved from the allowance in

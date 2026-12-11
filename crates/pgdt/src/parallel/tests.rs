@@ -259,6 +259,28 @@ fn an_allocation_under_the_reserve_resolves_to_one_reader_and_no_bytes() {
     assert_eq!(resolved.parallelism().memory_bytes(), Some(6 * READER));
 }
 
+/// **A budget below one reader's whole charge is said, with where the budget
+/// came from**, as a query's replay says it; a budget holding one reader, or
+/// a source recommending no charge, says nothing.
+#[test]
+fn a_budget_below_one_reader_is_said_with_its_origin() {
+    let flagless = ParallelArgs { jobs: None, memory: None };
+    let below = flagless.resolve_under(below_reserve(), &Recommends::reader(24, READER)).unwrap();
+    let line = below.below_one_reader().expect("a budget of nothing is below one reader");
+    assert!(
+        line.starts_with(&format!(
+            "a memory budget of 0 byte(s) is less than the {READER} byte(s) one reader"
+        )),
+        "{line}"
+    );
+    assert!(line.ends_with(&below.plan_note_origin()), "where the budget came from: {line}");
+
+    let roomy = flagless.resolve_under(no_limit(), &Recommends::reader(24, READER)).unwrap();
+    assert_eq!(roomy.below_one_reader(), None, "one reader fits");
+    let uncharged = flagless.resolve_under(below_reserve(), &Recommends::jobs(1)).unwrap();
+    assert_eq!(uncharged.below_one_reader(), None, "no charge recommended, none to fall below");
+}
+
 /// **A recommended count answers to the allowance however it arrived**,
 /// the rule being scoped to the absence of `--jobs`
 /// (`docs/design/roadmap.md`, "A default runs as fast as the allocation

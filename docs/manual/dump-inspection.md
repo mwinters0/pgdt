@@ -1066,7 +1066,7 @@ force, so raising the number raises both.
 Two things follow, and both are deliberate. **A very small allowance gets a
 very small budget rather than a floor**: at 384 MiB or less there is nothing
 left after the reserve, and pgdt reads plain input a chunk at a time, which is
-correct and slower, short of a row longer than a read chunk (above). `query` says so on
+correct and slower, short of a row longer than a read chunk (above). `parse` and `query` say so on
 stderr when it happens, naming the budget in force beside what one reader of
 that file holds and what would lift it, so a slow run inside a tight container is never silent about
 why it is slow. Compressed input it refuses there instead, naming the allowance
