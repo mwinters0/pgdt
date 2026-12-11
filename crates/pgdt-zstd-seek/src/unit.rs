@@ -6,8 +6,9 @@
 //! finished, by the CRC-32 its index recorded — or, read from a seek table,
 //! each frame by its entry — besides every check its writer left that
 //! libzstd reads whole; and it must end exactly where its index says, in
-//! plaintext and in the compressed file alike, or the decode is refused as
-//! disagreeing with the index.
+//! plaintext and in the compressed file alike, and hold no frame wider than
+//! its index's largest window, or the decode is refused as disagreeing with
+//! the index.
 
 use crate::engine::{Engine, Event};
 use crate::error::{Error, Result};
@@ -47,7 +48,9 @@ impl UnitTask {
     /// checkpoint states; [`Error::InvalidIndex`] where its entropy does not
     /// decode as a checkpoint's; what a resume refuses.
     pub fn begin(&self, window: &[u8]) -> Result<UnitRead> {
-        let engine = forward::begin(&self.start, window, false)?;
+        let mut engine = forward::begin(&self.start, window, false)?;
+        // The window it is charged (`docs/design/decisions.md`, "D287").
+        engine.limit_window(self.largest);
         let mut read = UnitRead { task: *self, engine, finished: false };
         read.settle()?;
         Ok(read)
@@ -96,7 +99,9 @@ impl UnitRead {
     /// [`Error::Truncated`] where `input` is empty and the decode cannot go on
     /// without more; [`Error::BufferSize`] for an empty `out` while plaintext
     /// remains; [`Error::IndexMismatch`] where the unit runs past or stops
-    /// short of where its index says it ends; [`Error::UnitCheck`] where its
+    /// short of where its index says it ends, or reaches a frame declaring a
+    /// window wider than its index's largest, at that frame's header, before
+    /// a decoder or history is built for it; [`Error::UnitCheck`] where its
     /// CRC-32 does not match; and the framing's, libzstd's and the writer's
     /// checks' refusals.
     pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<Progress> {
@@ -111,10 +116,17 @@ impl UnitRead {
             }
             let room =
                 (out.len() - progress.produced).min(usize::try_from(left).unwrap_or(usize::MAX));
-            let step = self.engine.step(
-                &input[progress.consumed..],
-                &mut out[progress.produced..progress.produced + room],
-            )?;
+            let step =
+                self.engine
+                    .step(
+                        &input[progress.consumed..],
+                        &mut out[progress.produced..progress.produced + room],
+                    )
+                    .map_err(|e| match e {
+                        Error::WindowCeiling { .. } => self
+                            .mismatch("a frame declares a window wider than the index's largest"),
+                        e => e,
+                    })?;
             progress.consumed += step.consumed;
             progress.produced += step.produced;
             if let Some(Event::Block { walked, .. }) = step.event

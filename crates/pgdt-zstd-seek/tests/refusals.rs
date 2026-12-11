@@ -97,6 +97,58 @@ fn a_frame_wider_than_the_passs_ceiling_is_refused_at_its_header() {
     }
 }
 
+/// **A unit decode refuses a frame declaring a window wider than its index's
+/// largest as the index's contradiction**, at that frame's header, the frame
+/// before it decoded: the largest is the window the decode is charged
+/// (`docs/design/decisions.md`, "D287"). The index stating the wide window
+/// reads the unit.
+#[test]
+fn a_frame_wider_than_its_indexs_largest_is_refused_at_its_header() {
+    let plaintext = text(300_000, 8);
+    let mut file = streamed(&plaintext[..100_000], 3, false, false);
+    let at = file.len();
+    file.extend(streamed(&plaintext[100_000..], 3, false, true));
+    let narrow = Descriptor::read(&file, 0).unwrap().window;
+    let wide = Descriptor::read(&file[at..], at as u64).unwrap().window;
+    assert!(wide > narrow, "a long frame declares the wider window");
+    let whole = pass(&file, 1 << 30, file.len(), 4096).unwrap();
+    let index = &whole.index;
+    assert_eq!((index.unit_count(), index.largest_window()), (1, Some(wide)));
+    let stating = |largest| {
+        let (spacing, checkpoints) = (index.spacing(), index.checkpoints().to_vec());
+        pgdt_zstd_seek::Index::from_parts(
+            spacing,
+            checkpoints,
+            index.frame_count(),
+            Some(largest),
+            index.end(),
+        )
+        .unwrap()
+    };
+    let decode = |index: pgdt_zstd_seek::Index, piece: usize| {
+        let mut read = index.unit(0).unwrap().begin(&[]).unwrap();
+        let (mut decoded, mut out) = (Vec::new(), vec![0u8; piece]);
+        while !read.is_finished() {
+            let at = read.compressed_position() as usize;
+            let step = read.read(&file[at..file.len().min(at + piece)], &mut out)?;
+            decoded.extend_from_slice(&out[..step.produced]);
+        }
+        Ok::<_, Error>(decoded)
+    };
+    for piece in [4096, 1 << 20] {
+        let refused = decode(stating(wide - 1), piece).err();
+        assert_eq!(
+            refused,
+            Some(Error::IndexMismatch {
+                plaintext: 100_000,
+                reason: "a frame declares a window wider than the index's largest",
+            }),
+            "{piece}"
+        );
+        assert_eq!(decode(stating(wide), piece).unwrap(), plaintext, "{piece}");
+    }
+}
+
 /// A file that is not zstd, one carrying bytes after its last frame, and
 /// one ending inside a frame or holding none are refused, each where it
 /// goes wrong.

@@ -256,8 +256,9 @@ impl Index {
     }
 
     /// The largest window of the frames [`Index::frame_count`] counts: what
-    /// any unit decode of a complete index's file reaches back into at most;
-    /// `None` where the index counts no frame.
+    /// any unit decode of a complete index's file reaches back into at most,
+    /// a wider frame refused as the index's contradiction; `None` where the
+    /// index counts no frame.
     pub fn largest_window(&self) -> Option<u64> {
         self.inner.largest
     }
@@ -313,7 +314,9 @@ impl Index {
                 (end.plaintext, end.compressed, true)
             }
         };
-        Some(UnitTask { unit, start: checkpoints[unit], end_plaintext, end_offset, last })
+        // Every frame a decodable unit holds is one the index counts.
+        let largest = self.inner.largest.expect("an index with a decodable unit counts a frame");
+        Some(UnitTask { unit, start: checkpoints[unit], end_plaintext, end_offset, last, largest })
     }
 }
 
@@ -359,6 +362,8 @@ pub struct UnitTask {
     pub(crate) end_offset: u64,
     /// The unit ends where the file does.
     pub(crate) last: bool,
+    /// Its index's [`Index::largest_window`], past which a frame contradicts it.
+    pub(crate) largest: u64,
 }
 
 impl UnitTask {

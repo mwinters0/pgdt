@@ -127,8 +127,9 @@ pub enum Error {
         offset: u64,
     },
     /// A unit decoded to something other than what its index says, or a block
-    /// to another length than its walk read: a different length, or an end
-    /// at a different place in the file.
+    /// to another length than its walk read: a different length, an end at a
+    /// different place in the file, or a frame wider than the index's
+    /// largest window.
     IndexMismatch {
         /// Plaintext offset the disagreement was found at.
         plaintext: u64,
