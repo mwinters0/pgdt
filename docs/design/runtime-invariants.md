@@ -1580,8 +1580,10 @@ or `set_basic`, and `lib/compress/zstd_compress_superblock.c`,
 `ZSTD_compressSubBlock_sequences`, writing `set_repeat` for every table once
 `writeSeqEntropy` is cleared after the first sub-block. Observed by `crates/pgdt-zstd-seek/tests/resume.rs`: every
 boundary of frames written in every table mode resumes to libzstd's whole
-decode, and `an_rle_table_as_a_one_symbol_distribution_does_not_resume`
-refuses the block a dictionary's one-symbol table misreads.
+decode, `an_rle_table_as_a_one_symbol_distribution_does_not_resume`
+refuses the block a dictionary's one-symbol table misreads, and
+`libzstd_s_sub_blocks_resume_after_a_repeated_rle_table` finds libzstd's own
+sub-blocks repeating an RLE table and resumes before each.
 
 **Scope limit.** Decoding through the streaming API, a dictionary loaded by
 copy; a dictionary referenced, a prefix, or one of several selected by ID is

@@ -3,6 +3,7 @@
 //! libzstd's whole-frame decode does.
 
 mod frame;
+mod support;
 
 use frame::fse::Dist;
 use frame::huffman::Huffman;
@@ -223,6 +224,113 @@ fn libzstd_s_streamed_frames_resume_at_their_first_block() {
         let rest = resume(&frame, window, &boundary, &boundary.entropy, &plaintext, 4096, 1 << 16)
             .unwrap();
         assert!(rest == plaintext, "level {level}, long {long}");
+    }
+}
+
+/// libzstd's own frames cut into sub-blocks by `ZSTD_c_targetCBlockSize`,
+/// the one place its encoder repeats an RLE table (`docs/design/decisions.md`,
+/// "D283"), resume at every checkpoint a pass places before a block repeating
+/// a table the checkpoint holds as RLE, and every unit decodes alone.
+#[test]
+fn libzstd_s_sub_blocks_resume_after_a_repeated_rle_table() {
+    let plaintext = records(1_000_000);
+    for level in [1, 3, 19] {
+        let frame = sub_blocked(&plaintext, level);
+        let whole = support::pass(&frame, 1, frame.len(), 1 << 20).unwrap();
+        assert!(whole.plaintext == plaintext, "level {level}");
+        let window = whole.index.largest_window().unwrap();
+        let mut repeated = 0;
+        for (at, checkpoint) in whole.index.checkpoints().iter().enumerate() {
+            let Some(entropy) = checkpoint.entropy(&whole.windows[at]) else { continue };
+            if !repeats_an_rle_table(&frame[checkpoint.offset as usize..], &entropy) {
+                continue;
+            }
+            let (step, room) = [(usize::MAX, 1 << 20), (7, 1000), (1, 64)][repeated % 3];
+            repeated += 1;
+            let boundary = Boundary {
+                at: checkpoint.offset as usize,
+                plaintext: checkpoint.plaintext as usize,
+                entropy,
+            };
+            let rest = resume(&frame, window, &boundary, &boundary.entropy, &plaintext, step, room)
+                .unwrap_or_else(|e| panic!("level {level}, checkpoint {at}: {e}"));
+            assert!(rest == plaintext[boundary.plaintext..], "level {level}, checkpoint {at}");
+        }
+        assert!(repeated > 0, "level {level}: no checkpoint before a repeated RLE table");
+        support::check_units(&frame, &whole, 997);
+    }
+}
+
+/// Lines alike but for one letter, so a block's sequences share a code in
+/// a table and libzstd states it as RLE.
+fn records(len: usize) -> Vec<u8> {
+    let mut rng = support::Rng::new(5);
+    let mut out = Vec::with_capacity(len + 32);
+    while out.len() < len {
+        out.extend_from_slice(b"koji\tbuild\t2026-07-23\t");
+        out.push(b'a' + rng.below(26) as u8);
+        out.push(b'\n');
+    }
+    out.truncate(len);
+    out
+}
+
+/// One frame of `plaintext` streamed at `level`, its blocks cut into
+/// sub-blocks at libzstd's smallest `ZSTD_c_targetCBlockSize`, each repeating
+/// the tables of the sub-block before it.
+fn sub_blocked(plaintext: &[u8], level: i32) -> Vec<u8> {
+    let mut encoder = zstd::stream::Encoder::new(Vec::new(), level).unwrap();
+    encoder.include_checksum(false).unwrap();
+    encoder.include_contentsize(false).unwrap();
+    encoder.set_parameter(zstd::stream::raw::CParameter::TargetCBlockSize(1340)).unwrap();
+    std::io::copy(&mut &plaintext[..], &mut encoder).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// Whether the first block in `blocks` to carry sequences repeats a table
+/// `entropy` holds as RLE, read from the format (RFC 8878, §3.1.1.3) rather
+/// than by the crate's own parser.
+fn repeats_an_rle_table(blocks: &[u8], entropy: &Entropy) -> bool {
+    let rle = [&entropy.literal_lengths, &entropy.offsets, &entropy.match_lengths]
+        .map(|table| matches!(table, Table::Rle(_)));
+    let le = |bytes: &[u8]| bytes.iter().rev().fold(0u64, |word, &b| word << 8 | u64::from(b));
+    let mut at = 0;
+    loop {
+        let header = le(&blocks[at..at + 3]);
+        let (last, kind, size) = (header & 1 == 1, (header >> 1) & 3, (header >> 3) as usize);
+        let body = &blocks[at + 3..];
+        at += 3 + if kind == 1 { 1 } else { size };
+        if kind == 2 {
+            // The literals section's length, header included: raw, RLE, then
+            // compressed or treeless, by its size format.
+            let literals = match (body[0] & 3, (body[0] >> 2) & 3) {
+                (0, 1) => 2 + (le(&body[..2]) >> 4) as usize,
+                (0, 3) => 3 + (le(&body[..3]) >> 4) as usize,
+                (0, _) => 1 + usize::from(body[0] >> 3),
+                (1, 1) => 3,
+                (1, 3) => 4,
+                (1, _) => 2,
+                (_, 2) => 4 + ((le(&body[..4]) >> 18) & 0x3FFF) as usize,
+                (_, 3) => 5 + ((le(&body[..5]) >> 22) & 0x3_FFFF) as usize,
+                _ => 3 + ((le(&body[..3]) >> 14) & 0x3FF) as usize,
+            };
+            let count_len = match body[literals] {
+                0 => 0,
+                1..=127 => 1,
+                255 => 3,
+                _ => 2,
+            };
+            if count_len > 0 {
+                let modes = body[literals + count_len];
+                return [6, 4, 2]
+                    .into_iter()
+                    .zip(rle)
+                    .any(|(shift, rle)| rle && (modes >> shift) & 3 == 3);
+            }
+        }
+        if last {
+            return false;
+        }
     }
 }
 
