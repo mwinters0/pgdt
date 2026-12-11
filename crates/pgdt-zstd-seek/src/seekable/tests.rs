@@ -177,6 +177,26 @@ fn a_head_contradicting_its_entry_is_refused() {
         seek.index(base, [sized, skippable_head(12, 18)]),
         refused("a frame stating another size than its entry")
     );
+    let mut reserved = frame_head(12, 18);
+    reserved[4] |= 0b1000;
+    assert_eq!(
+        seek.index(base, [reserved, skippable_head(12, 18)]),
+        Err(Error::Header { offset: 0, reason: "the reserved bit is set" })
+    );
+    // An entry ending inside its frame's header: before the descriptor's
+    // byte, and before the content size the descriptor states.
+    let tiny = read(25, &table(&[(5, 200, None), (20, 0, None)], 0)).unwrap();
+    assert_eq!(
+        tiny.index(base, [frame_head(12, 5), skippable_head(12, 18)]),
+        refused("a frame listed shorter than its header")
+    );
+    let short = read(30, &table(&[(10, 200, None), (20, 0, None)], 0)).unwrap();
+    let mut sized = frame_head(12, 10);
+    sized[4] = 0b1100_0000;
+    assert_eq!(
+        short.index(base, [sized, skippable_head(12, 18)]),
+        refused("a frame listed shorter than its header")
+    );
     let skips = read(40, &table(&[(20, 0, None), (20, 0, None)], 0)).unwrap();
     assert_eq!(
         skips.index(base, [skippable_head(12, 18), skippable_head(12, 18)]),

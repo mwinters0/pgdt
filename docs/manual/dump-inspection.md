@@ -425,8 +425,10 @@ BGZF walk is:
 A table whose frames are too large to seek by — near 24 MiB each or more — is
 warned (`this zstd source's seek table is too coarse to seek by`), naming
 smaller frames as the remedy. A table that does not hold is said at `WARN`
-(`zstd seek table read stopped: …`), and the file read by a first pass like
-any zstd file.
+(`zstd seek table set aside: …`), and the file read by a first pass like any
+zstd file, its checksums unapplied; but a frame header that pass would refuse —
+a reserved bit set, a window past the largest, a dictionary — is refused at
+open, before any row.
 
 **What is checked is what the file carries.** A frame's own checksum — which
 the `zstd` and `lz4` tools write by default — is checked as the first pass

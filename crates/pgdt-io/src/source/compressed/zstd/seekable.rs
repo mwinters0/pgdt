@@ -9,8 +9,9 @@
 //! not hold — a footer stating a layout the format has not, frames ending
 //! elsewhere than it begins, an entry a frame's header contradicts — is left
 //! to a first pass, which reads its frames and skips the table as any
-//! skippable frame. A frame naming a dictionary is refused here, its header
-//! being read at open.
+//! skippable frame, the table set aside and its checksums with it. A frame
+//! header the pass would refuse — a reserved bit, a window past the largest,
+//! a dictionary named — is refused here, its header being read at open.
 //!
 //! **A fetched file is read by its first pass, held to its table** (D292):
 //! [`fetch_table`] reads its footer and, where the table lists checksums,
@@ -48,7 +49,7 @@ pub(crate) enum Table {
 /// # Errors
 ///
 /// A read of the file failing or ending short of its stated length, and a
-/// frame naming a dictionary, which nothing supplies.
+/// frame header a first pass would refuse ([`broken`]).
 pub(crate) fn read_table(named: &str, file: &DumpFile, stored_size: u64) -> Result<Table> {
     read_table_spaced(named, file, stored_size, CHECKPOINT_SPACING)
 }
@@ -109,8 +110,10 @@ pub(super) fn read_table_spaced(
 }
 
 /// The table does not hold, `cause` saying why, so a first pass reads the
-/// file; but a frame naming a dictionary is refused as the pass would refuse
-/// it, its header read here.
+/// file; but a frame header the pass would refuse at the same bytes —
+/// [`pgdt_zstd_seek::Error::Header`] of a whole header, or a dictionary
+/// named — is refused here, before any row (`docs/design/decisions.md`,
+/// "D291").
 ///
 /// Deficiency register: `deficiency: KD234` — seekable files `cat` together
 /// end in the last one's table, whose frames end elsewhere than it begins
@@ -120,16 +123,11 @@ pub(super) fn read_table_spaced(
 /// multistream `.xz`'s footers. **(c) unowned**; promoted by a producer
 /// concatenating seekable files.
 fn broken(named: &str, cause: pgdt_zstd_seek::Error) -> Result<Table> {
-    if matches!(cause, pgdt_zstd_seek::Error::Dictionary { .. }) {
+    use pgdt_zstd_seek::Error::{Dictionary, Header};
+    if matches!(cause, Header { .. } | Dictionary { .. }) {
         return Err(zstd_error(cause));
     }
-    tracing::warn!(
-        source = %named,
-        codec = %ZSTD,
-        %cause,
-        "zstd seek table read stopped: the file ends in the seekable format's footer and its \
-         table does not hold, so a first pass reads it as any zstd file",
-    );
+    warn_set_aside(named, &cause);
     Ok(Table::Broken)
 }
 
@@ -185,6 +183,14 @@ pub(crate) async fn fetch_table(
 /// as `named`, and set aside.
 #[cfg(any(feature = "http", test))]
 fn set_aside(named: &str, cause: &pgdt_zstd_seek::Error) -> Option<pgdt_zstd_seek::SeekTable> {
+    warn_set_aside(named, cause);
+    None
+}
+
+/// Say that `named`'s table does not hold, `cause` saying why, so that a
+/// first pass reads the file without it: a local file's and a fetched
+/// file's alike.
+fn warn_set_aside(named: &str, cause: &pgdt_zstd_seek::Error) {
     tracing::warn!(
         source = %named,
         codec = %ZSTD,
@@ -193,7 +199,6 @@ fn set_aside(named: &str, cause: &pgdt_zstd_seek::Error) -> Option<pgdt_zstd_see
          does not hold, so its checksums are not applied and a first pass reads it as any zstd \
          file",
     );
-    None
 }
 
 /// Each entry's head, [`pgdt_zstd_seek::SeekTable::head`]'s bytes, one

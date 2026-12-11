@@ -189,11 +189,12 @@ impl SeekTable {
     ///
     /// [`Error::BufferSize`] for a head of another length than its range;
     /// [`Error::NotZstd`] where one is no frame's; what [`Descriptor::read`]
-    /// refuses, a frame naming a dictionary or declaring a window past the
-    /// largest included; [`Error::SeekTable`] for an entry its head
-    /// contradicts — a skippable frame of another length or listed with
-    /// plaintext, a frame stating another size — for heads other than one an
-    /// entry, or for a table listing no frame.
+    /// refuses of a whole header — a reserved bit, a window past the
+    /// largest, a dictionary named — which a pass reading the frame refuses
+    /// alike; [`Error::SeekTable`] for an entry its head contradicts — a
+    /// skippable frame of another length or listed with plaintext, a frame
+    /// listed shorter than its header or stating another size — for heads
+    /// other than one an entry, or for a table listing no frame.
     pub fn index<H: AsRef<[u8]>>(
         &self,
         base: NonZeroU64,
@@ -298,6 +299,12 @@ impl SeekTable {
                 Ok(None)
             }
             Some(Magic::Frame) => {
+                // A head is cut short only where its entry ends first, so
+                // the entry, not the frame, is what a short header indicts.
+                let whole = head.get(4).is_some_and(|&d| head.len() >= Descriptor::header_len(d));
+                if !whole {
+                    return Err(table("a frame listed shorter than its header"));
+                }
                 let descriptor = Descriptor::read(head, at)?;
                 if descriptor.content_size.is_some_and(|size| size != plaintext) {
                     return Err(table("a frame stating another size than its entry"));

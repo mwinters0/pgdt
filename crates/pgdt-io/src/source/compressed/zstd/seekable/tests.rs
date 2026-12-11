@@ -179,38 +179,45 @@ async fn a_table_that_does_not_hold_is_left_to_a_first_pass() {
     }
 }
 
-/// **A frame naming a dictionary is refused at open**, its header read with
-/// the table's, though it is not the file's first.
+/// **A frame header a first pass would refuse is refused at open**, read
+/// with the table's though it is not the file's first: one naming a
+/// dictionary, and one setting the reserved bit.
 #[test]
-fn a_frame_naming_a_dictionary_is_refused_at_open() {
+fn a_frame_header_a_pass_would_refuse_is_refused_at_open() {
     let payload = zstd_test_payload();
     let first = zstd_seekable(&payload[..FRAME], FRAME, false);
     let footer = pgdt_zstd_seek::FOOTER_LEN;
     let frame_len = first.len() - (8 + 8 + footer);
-    // The magic, a descriptor naming a one-byte dictionary ID and a window,
-    // the window, the ID, and a raw last block of one byte.
-    let named: [u8; 11] = [0x28, 0xB5, 0x2F, 0xFD, 0x01, 0x00, 0x07, 0x09, 0x00, 0x00, b'x'];
-    let mut bytes = first[..frame_len].to_vec();
-    bytes.extend_from_slice(&named);
-    bytes.extend(0x184D_2A5Eu32.to_le_bytes());
-    bytes.extend((2 * 8 + footer as u32).to_le_bytes());
-    for (compressed, plaintext) in [(frame_len, FRAME), (named.len(), 1)] {
-        bytes.extend((compressed as u32).to_le_bytes());
-        bytes.extend((plaintext as u32).to_le_bytes());
-    }
-    bytes.extend(2u32.to_le_bytes());
-    bytes.push(0);
-    bytes.extend(pgdt_zstd_seek::SEEKABLE_MAGIC.to_le_bytes());
-    let file = written(&bytes);
+    // The magic, a descriptor, a window, any dictionary ID, and a raw last
+    // block of one byte.
+    let named: &[u8] = &[0x28, 0xB5, 0x2F, 0xFD, 0x01, 0x00, 0x07, 0x09, 0x00, 0x00, b'x'];
+    let reserved: &[u8] = &[0x28, 0xB5, 0x2F, 0xFD, 0x08, 0x00, 0x09, 0x00, 0x00, b'x'];
+    for (second, what) in [(named, "a dictionary"), (reserved, "a reserved bit")] {
+        let mut bytes = first[..frame_len].to_vec();
+        bytes.extend_from_slice(second);
+        bytes.extend(0x184D_2A5Eu32.to_le_bytes());
+        bytes.extend((2 * 8 + footer as u32).to_le_bytes());
+        for (compressed, plaintext) in [(frame_len, FRAME), (second.len(), 1)] {
+            bytes.extend((compressed as u32).to_le_bytes());
+            bytes.extend((plaintext as u32).to_le_bytes());
+        }
+        bytes.extend(2u32.to_le_bytes());
+        bytes.push(0);
+        bytes.extend(pgdt_zstd_seek::SEEKABLE_MAGIC.to_le_bytes());
+        let file = written(&bytes);
 
-    let stored = bytes.len() as u64;
-    let refused = read_table("named", &DumpFile::open(file.path()).unwrap(), stored)
-        .err()
-        .expect("a dictionary refused");
-    assert!(
-        matches!(refused.codec_cause(), Some(pgdt_zstd_seek::Error::Dictionary { id: 7, .. })),
-        "{refused}"
-    );
+        let stored = bytes.len() as u64;
+        let refused = read_table("named", &DumpFile::open(file.path()).unwrap(), stored)
+            .err()
+            .unwrap_or_else(|| panic!("{what} refused"));
+        let at = frame_len as u64;
+        let expected = if second == named {
+            pgdt_zstd_seek::Error::Dictionary { offset: at, id: 7 }
+        } else {
+            pgdt_zstd_seek::Error::Header { offset: at, reason: "the reserved bit is set" }
+        };
+        assert_eq!(refused.codec_cause(), Some(&expected), "{what}: {refused}");
+    }
 }
 
 /// **Each frame is held to its table's checksum by the decode**: a table
