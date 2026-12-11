@@ -84,8 +84,8 @@ which is left out and named on stderr with why
   is read in any case, as `pgdt query`'s flags and the `pgdump.` options read
   it; `:postgres-invalid-values=strict`, a `pgdt parse` mode alone, is
   refused.
-- **SOURCE is anything `pgdt parse --source` takes**: a path, an `.xz` or gzip
-  file, or an `http(s)://` URL. A path containing `=` is written `./a=b.sql`; a URL's
+- **SOURCE is anything `pgdt parse --source` takes**: a path, an `.xz`, gzip,
+  zstd or lz4 file, or an `http(s)://` URL. A path containing `=` is written `./a=b.sql`; a URL's
   `=` is never read as a name.
 
 ## `CREATE EXTERNAL TABLE … STORED AS PGDUMP`: one table

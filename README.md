@@ -174,8 +174,8 @@ formats until we reach v1.0.**
     - Compression
         - [x] xz (seekable)
         - [x] gzip (seekable once a first pass has indexed it) / bgzip (seekable)
-        - [ ] zstd (non-seekable and seekable)
-        - [x] lz4
+        - [x] zstd (seekable once a first pass has indexed it, or from its own seek table)
+        - [x] lz4 (seekable once a first pass has indexed it)
     - File locations
         - [x] local
         - [x] http / https ranged requests (unauthenticated)

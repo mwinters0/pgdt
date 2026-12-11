@@ -119,7 +119,7 @@ slice is evidence: the resume the rest stands on.
 - [x] **18.7.7** `zstd-resident`'s readings, taken from a commit: the lz4 block path's readers, `KD226`'s resumed pass and `KD227`'s first pass against their charges, `MEMORY_UNPOOLED_BOUND` carried over or re-derived — taken at `baecdc87`, every cell inside the bound, so it carries over; `KD226` and `KD227` read inside their charges, now `(c) unowned` — [notes](roadmap-P18.7.7-zstd-resident-readings-notes.md)
 - [x] **18.11** `KD227` removed and `KD226` closed into a property: a gzip, lz4 or zstd first pass drops the decode it leaves behind its frontier before beginning the next, the codec tests and `zstd-resident`'s cold leg refusing any decode begun holding one; a decode resumed inside a zstd frame stated beside `decoder_bytes` as holding libzstd's copy of its window in place of the caller's window it is billed, D287 rewritten to match, its reading the resumed leg's new `introspect` twin, the figure refusing where that counts fewer than two decodes begun behind the frontier; no re-take owed — [notes](roadmap-P18.11-left-decode-notes.md)
 - [x] **18.12** `zstd-resident`'s count floors read crossings: an `introspect` count of the unit ends a first pass's decode behind its frontier crosses, the cold query refusing where it falls short of its table's geometric crossings and the resumed pass where it counts none, decodes begun rendered beside it; both counted runs taken by hand before the floors land, each meeting its floor exactly — [notes](roadmap-P18.12-count-floors-notes.md)
-- [ ] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README
+- [x] **18.8** The user's record: the manual's compressed-input section, the compatibility matrix's rows, the README — [notes](roadmap-P18.8-user-record-notes.md)
 
 ## Not started
 
@@ -151,15 +151,15 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **18.8's `/gosub` round, stopped by its watchdog (2026-12-11).** The round's
-  subagent was dispatched at `c36e1b2e` to land 18.8, the user's record, and
-  had neither reported nor changed the tree when `/gosub`'s watchdog fired a
-  third time ("The third fire stops the loop"), about 2h40m in; it may still be
-  running and may yet write to the tree. Nothing of 18.8 is in the tree or
-  committed, and its box is unticked; the only trace is five lz4 and zstd
-  fixture copies in that session's scratchpad. What remains is the whole slice:
-  the manual's compressed-input section, the compatibility matrix's rows, the
-  README. The decision is the maintainer's: discard whatever a still-running
-  subagent leaves and re-run 18.8 in a fresh round, or keep and finish it. I
-  would discard and re-run: an unreported round's partial edits to user-facing
-  docs carry no verification.
+- **18.8: P18's boxes are all ticked with `pgdt info`'s "unchecked" unbuilt.**
+  The spec's "What checks a unit" has `pgdt info` say a file whose frames carry
+  no check is unchecked — every `pg_dump` zstd and lz4 file — and no slice row
+  names it (18.3.2's and 18.5.1's notes; [2026-12-09](history/2026-12-09.md),
+  "Decisions reviewed: 18.6.1, a seek table that does not hold"). 18.8 ticked
+  its row, documentation alone, and the manual's "zstd and lz4 files" says what
+  is true instead: such a file's first pass has nothing to check against, each
+  unit's checksum recorded from what it decodes. Building it unspecified would
+  have widened a documentation slice. The next round is the wrap; reconsidering
+  means a slice admitted for it before the wrap (the line in `info`'s text and
+  `--json`, held over a `pg_dump` fixture), or the clause struck from the spec
+  with its reasoning in a history entry.

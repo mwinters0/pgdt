@@ -124,12 +124,13 @@ Options:
                                         decides: a local plain dump's `parse` starts on one worker
                                         and reads wider only where that is measurably faster, up to
                                         the CPUs this process was given, and `query` reads its rows
-                                        serially; a local `.xz` or indexed gzip one takes the CPUs
-                                        this process was given, or its own block count where that is
-                                        smaller, a gzip one's first pass its physical cores at most;
-                                        and a fetched one of any kind a single worker — lowered
-                                        again to the number of readers the memory allowance can pay
-                                        for, where that is fewer, whether that allowance was
+                                        serially; a local `.xz`, seekable zstd or indexed gzip, zstd
+                                        or lz4 one takes the CPUs this process was given, or its own
+                                        block count where that is smaller, a gzip one's first pass
+                                        its physical cores at most and a zstd or lz4 one's first
+                                        pass one; and a fetched one of any kind a single worker —
+                                        lowered again to the number of readers the memory allowance
+                                        can pay for, where that is fewer, whether that allowance was
                                         discovered or stated with `--memory`, or is the library's
                                         default where no available memory can be read. A count
                                         stated here is never lowered that way. A `parse` that reads
