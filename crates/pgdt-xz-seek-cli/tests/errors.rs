@@ -1,7 +1,7 @@
-//! What the tool says when it cannot: the exit codes, the unsupported-check
-//! warning and its `2`, `-Q`/`-q`/`-v`, and `Error`'s `Display` reaching
-//! stderr — a process-boundary check, since the exit code and stderr are
-//! only observable across one.
+//! What the tool says when it cannot: the exit codes, a command line
+//! refused, the unsupported-check warning and its `2`, `-Q`/`-q`/`-v`, and
+//! `Error`'s `Display` reaching stderr — a process-boundary check, since the
+//! exit code and stderr are only observable across one.
 //!
 //! The terminal refusal is **not** here: it needs stdout to actually be a
 //! terminal, which a test harness's piped output never is. `report::refuses_terminal`
@@ -158,4 +158,30 @@ fn no_warn_does_not_touch_an_actual_error() {
     let path = fixture("not-xz.bin");
     let out = run(&[path.to_str().unwrap(), "0", "-Q"]);
     assert_eq!(out.status.code(), Some(1));
+}
+
+/// A command line `clap` refuses exits `1`, as `xz`'s bad usage does
+/// (`docs/design/xz-invariants.md`, XZ21), never `2`, the warning's status;
+/// so does one `Cli::validate` refuses, and help and version exit `0`.
+#[test]
+fn a_command_line_that_does_not_parse_exits_1() {
+    let path = fixture("one-block.xz");
+    let path = path.to_str().unwrap();
+    for args in [
+        &[path, "0", "--no-such-flag"][..],
+        &[],
+        &[path, "not-a-size"],
+        &[path, "0", "--verify", "bogus"],
+        &[path, "0", "--robot"],
+    ] {
+        let out = run(args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {}", stderr(&out));
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert!(!stderr(&out).is_empty(), "{args:?}");
+    }
+    for flag in ["--help", "--version"] {
+        let out = run(&[flag]);
+        assert_eq!(out.status.code(), Some(0), "{flag}: {}", stderr(&out));
+        assert!(!out.stdout.is_empty(), "{flag}");
+    }
 }

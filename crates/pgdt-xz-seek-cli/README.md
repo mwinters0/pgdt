@@ -127,7 +127,7 @@ xz-seek: refusing to write to a terminal; use -f to force, or -o to write to a f
 
 `-f`/`--force` writes anyway. Neither the refusal nor `-f` has anything to
 do with `--index` or `--dry-run`, which print nothing but plan text or
-nothing at all — see below.
+nothing at all, so `-f` beside either is refused — see below.
 
 ## Verification: `--verify full|streaming|off`
 
@@ -153,10 +153,16 @@ any byte of that block is produced.
 ## Warnings, errors, and exit status
 
 Three exit codes, matching `xz`'s own convention: `0` success, `1` error,
-`2` warning — a warning only, never on top of an error. One exception: a
-command line that does not parse — an unknown flag, no `FILE`, a malformed
-size — exits `2` with a usage message, so a script telling a warning from an
-error by status alone reads a mistyped flag as a warning.
+`2` warning — a warning only, never on top of an error. A command line that
+does not parse — an unknown flag, no `FILE`, a malformed size — is an error
+too, exit `1` with a usage message; `--help` and `--version` exit `0`.
+
+A flag the rest of the command line would leave doing nothing is refused,
+exit `1`, rather than silently ignored: `--robot` without `--dry-run`, `-f`
+beside `-o`, `-o`, `-f`, `-Q`, `--verify` or `--ignore-check` under
+`--dry-run`, and those, `-M`, `-T` or `--budget` under `--index`. Only a flag
+you typed counts — `--verify streaming` under `--dry-run` is refused, though
+it is the default.
 
 **Errors** (exit `1`) are one line naming what went wrong and, on a file
 problem, where in the compressed file it happened:
@@ -244,8 +250,8 @@ follows the same admitted count, not the requested one.
 
 **`--robot`** renders the plan as one line of tab-separated `key=value`
 fields, the block count among them, for a script to parse instead of a
-sentence to read. It has no effect
-without `--dry-run`:
+sentence to read. Without `--dry-run` it is
+refused:
 
 ```sh
 $ xz-seek dump.xz 0 1048576 --dry-run --robot

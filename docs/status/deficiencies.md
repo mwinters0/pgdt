@@ -733,19 +733,6 @@ than reading as a phase nobody has sliced.
   meaning resident. Promoted by such a caller for whom the windows are
   memory that matters. Detail: `crates/pgdt-xz-seek/src/task.rs`.
 
-- **KD216** — the `xz-seek` binary accepts flags that do nothing in the
-  combination given (`--robot` without `--dry-run`, `-f` beside `-o`; `-o`,
-  `-f`, `-Q`, `--verify` or `--ignore-check` under `--dry-run`; and those, `-M`,
-  `-T` or `--budget` under `--index`), where D259 refuses one. **(c)
-  unowned**; promoted by a caller who relied on one of them. Detail:
-  `crates/pgdt-xz-seek-cli/src/cli.rs`.
-
-- **KD217** — a command line `clap` refuses exits 2, the status D260
-  reserves for the unsupported-check warning, where the binary's own
-  refusals exit 1, so a caller following `xz` reads a mistyped flag as
-  delivered bytes. **(c) unowned**; promoted by a script branching on the
-  status. Detail: `crates/pgdt-xz-seek-cli/src/cli.rs`.
-
 - **KD218** — the walk's release-build refusal of a range past the file's
   end, which stands where a debug build asserts, is pinned by a test only a
   release test build compiles, and no standing command builds one. **(c)

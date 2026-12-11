@@ -484,17 +484,19 @@ head -2`.
 **Claim.** `E_SUCCESS 0`, `E_ERROR 1`, `E_WARNING 2` (`enum exit_status_type`, `src/xz/main.h`), "the same as used by
 gzip and bzip2". `set_exit_status()` is `if (exit_status != E_ERROR) exit_status = new_status;`, so a warning never
 downgrades an error. `--no-warn` (`set_exit_no_warn`) and `-q` (`message_verbosity_decrease`) are independent: one
-governs the status, the other the message.
+governs the status, the other the message. A command line it cannot parse exits `E_ERROR` (`message_try_help()` then
+`tuklib_exit(E_ERROR, …)`), and `--help` and `--version` exit `E_SUCCESS`.
 
-**Proof.** `src/xz/main.h`, `src/xz/main.c`, `src/xz/args.c` (431, 435); 5.8.4 identical in each cited region.
+**Proof.** `src/xz/main.h`, `src/xz/main.c`, `src/xz/args.c` (431, 435; `parse_real`'s `default:` arm),
+`src/xz/message.c` (`message_help`, `message_version`); 5.8.4 identical in each cited region.
 
 **Scope limit.** Signals exit by the shell's convention; which conditions are warnings is per condition.
 
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D260" — three codes with their meanings and the monotonicity, `-q` and `-Q` on
-separate axes; `report::fail`; `report::warn`.
+separate axes; `report::fail`; `report::warn`; `Cli::parse_or_exit`, bad usage `1` and help and version `0`.
 **Re-verify:** `sed -n '/enum exit_status_type/,/};/p' $X/src/xz/main.h; sed -n '/^set_exit_status/,/^}/p'
-$X/src/xz/main.c`.
+$X/src/xz/main.c; grep -n 'tuklib_exit' $X/src/xz/args.c $X/src/xz/message.c`.
 
 ---
 

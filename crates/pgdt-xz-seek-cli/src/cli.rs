@@ -5,7 +5,9 @@
 //! (`Cli::resolved_budget`) and `--dry-run`, with `--index --dry-run` refused
 //! for the same reason as `--index START`: there is no range to plan. The
 //! sidecar's own I/O and the plan's rendering are `src/sidecar.rs`'s and
-//! `src/plan.rs`'s. `docs/design/decisions.md`, "D259".
+//! `src/plan.rs`'s. Every typed flag the combination leaves unread is refused
+//! too (`Cli::validate`), and a command line `clap` refuses exits `1`
+//! (`Cli::parse_or_exit`). `docs/design/decisions.md`, "D259" and "D260".
 
 use std::path::PathBuf;
 
@@ -177,7 +179,7 @@ pub struct Cli {
     #[arg(long = "ignore-check", conflicts_with = "verify")]
     pub ignore_check: bool,
 
-    /// Machine-parsable messages. Has no effect without `--dry-run`.
+    /// Machine-parsable messages. Only with `--dry-run`, refused without it.
     #[arg(long = "robot")]
     pub robot: bool,
 
@@ -205,35 +207,83 @@ pub struct Cli {
     /// literal `none` means neither read nor write one.
     #[arg(long = "seektable", value_name = "PATH")]
     pub seektable: Option<String>,
+
+    /// The [`CONDITIONAL`] ids the command line typed, defaults excluded;
+    /// filled by [`Cli::try_parse_args`] and read by [`Cli::validate`].
+    #[arg(skip)]
+    typed: Vec<&'static str>,
+}
+
+/// Every flag some combination leaves doing nothing: its `clap` id, and the
+/// long spelling a refusal names it by, as `clap`'s own errors do.
+const CONDITIONAL: &[(&str, &str)] = &[
+    ("output", "--output"),
+    ("force", "--force"),
+    ("no_warn", "--no-warn"),
+    ("verify", "--verify"),
+    ("ignore_check", "--ignore-check"),
+    ("memlimit", "--memlimit"),
+    ("threads", "--threads"),
+    ("budget", "--budget"),
+    ("robot", "--robot"),
+];
+
+/// What `--dry-run` reads nothing of: it writes no bytes, decodes nothing and
+/// so warns of nothing. `-M`, `-T` and `--budget` shape the plan it prints.
+const UNREAD_UNDER_DRY_RUN: &[&str] = &["output", "force", "no_warn", "verify", "ignore_check"];
+
+/// What `--index` reads nothing of: it walks the footers and writes the
+/// sidecar, decoding nothing and planning nothing.
+const UNREAD_UNDER_INDEX: &[&str] =
+    &["output", "force", "no_warn", "verify", "ignore_check", "memlimit", "threads", "budget"];
+
+/// `id`'s long spelling in [`CONDITIONAL`].
+fn long(id: &str) -> &'static str {
+    CONDITIONAL.iter().find(|&&(i, _)| i == id).map(|&(_, l)| l).expect("a CONDITIONAL id")
 }
 
 impl Cli {
     /// Parse from the process's own arguments, exiting the process on
-    /// `--help`, `--version`, or a malformed command line — `clap`'s own
-    /// behaviour, with the version string overridden to carry the build's own
-    /// backends and check implementation.
+    /// `--help`, `--version`, or a malformed command line, with the version
+    /// string overridden to carry the build's own backends and check
+    /// implementation.
     ///
-    /// Deficiency register: `deficiency: KD217` — a command line `clap`
-    /// refuses — an unknown flag, no `FILE`, a bad size — exits through
-    /// `clap::Error::exit` with status 2, the code `docs/design/decisions.md`,
-    /// "D260" reserves for the unsupported-check warning, while `validate`'s
-    /// refusals exit 1; a caller following `xz`, as `pgdt_xz_seek_harness::oracle`
-    /// does, reads 2 as bytes delivered with a warning. **(c) unowned** — the
-    /// fix is `try_get_matches` and status 1 for every error printed to
-    /// stderr, 0 for help and version, `xz`'s own `E_ERROR` on bad usage
-    /// (`docs/design/xz-invariants.md`, XZ21). Promoted by a script branching
-    /// on the status.
+    /// `clap` prints what it would; the status is `xz`'s, not `clap`'s: `0`
+    /// for help and version, `1` for every error, where `clap` exits `2`, the
+    /// status `docs/design/decisions.md`, "D260" keeps for the
+    /// unsupported-check warning (`docs/design/xz-invariants.md`, XZ21).
     pub fn parse_or_exit() -> Cli {
-        use clap::{CommandFactory, FromArgMatches};
+        Cli::try_parse_args(std::env::args_os()).unwrap_or_else(|err| {
+            // A failed print leaves nothing better to say, and the status is
+            // the same either way.
+            let _ = err.print();
+            // xz: XZ21 — `xz` exits `E_ERROR` on bad usage, `E_SUCCESS` on help and version.
+            std::process::exit(if err.use_stderr() { 1 } else { 0 })
+        })
+    }
+
+    /// Parse `args`, its first item the program name, recording which of
+    /// [`CONDITIONAL`]'s flags were typed rather than defaulted.
+    pub fn try_parse_args<I, T>(args: I) -> Result<Cli, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        use clap::{CommandFactory, FromArgMatches, parser::ValueSource};
 
         // `Command::version` wants a `'static str`. This process runs once
         // and exits, so leaking the small, one-time version string costs
         // nothing real and avoids threading a lifetime through `Cli` for a
         // value computed once at startup.
         let version: &'static str = Box::leak(version_string().into_boxed_str());
-        let command = Cli::command().version(version);
-        let matches = command.get_matches();
-        Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit())
+        let matches = Cli::command().version(version).try_get_matches_from(args)?;
+        let mut cli = Cli::from_arg_matches(&matches)?;
+        cli.typed = CONDITIONAL
+            .iter()
+            .map(|&(id, _)| id)
+            .filter(|id| matches.value_source(id) == Some(ValueSource::CommandLine))
+            .collect();
+        Ok(cli)
     }
 
     /// The arity check: `START` is required unless `--index`,
@@ -244,20 +294,16 @@ impl Cli {
     /// rather than silently doing nothing.
     ///
     /// `--index --dry-run` is refused the same way: `--index` has no range,
-    /// so there is nothing for `--dry-run` to plan, and a flag that would
-    /// otherwise silently do nothing is refused rather than accepted.
+    /// so there is nothing for `--dry-run` to plan.
     ///
-    /// Deficiency register: `deficiency: KD216` — beyond `--index`'s own
-    /// refusals, a combination that does nothing is accepted: `--robot`
-    /// without `--dry-run`, `-f` beside `-o`; `-o`, `-f`, `-Q`, `--verify` or
-    /// `--ignore-check` under `--dry-run`; and those, `-M`, `-T` or `--budget`
-    /// under `--index` are read by no branch of `run`, so a misremembered
-    /// grammar is a silent no-op where `--index START` is refused
-    /// (`docs/design/decisions.md`, "D259"). **(c) unowned** — the fix is an
-    /// arm a pairing here, telling a typed flag from a defaulted one, since
-    /// `-M`, `-T`, `--budget` and `--verify` carry a `default_value`. Promoted
-    /// by a caller who relied on one taking effect.
+    /// Then every typed flag no branch of `main::run` reads in the
+    /// combination given (`docs/design/decisions.md`, "D259"): `--robot`
+    /// without `--dry-run`, `-f` beside `-o`, and those `--dry-run` and
+    /// `--index` each leave unread. A flag is judged typed by `clap`'s value
+    /// source, so a default never trips it while `--verify streaming`, the
+    /// default typed, does.
     pub fn validate(&self) -> Result<(), String> {
+        let typed = |id: &'static str| self.typed.contains(&id);
         if self.index {
             if self.start.is_some() || self.stop.is_some() {
                 return Err("--index takes no range".to_string());
@@ -276,6 +322,22 @@ impl Cli {
             return Err(
                 "the following required arguments were not provided:\n  <START>".to_string()
             );
+        }
+        let (mode, unread): (&str, &[&str]) = if self.index {
+            ("under --index", UNREAD_UNDER_INDEX)
+        } else if self.dry_run {
+            ("under --dry-run", UNREAD_UNDER_DRY_RUN)
+        } else {
+            ("", &[])
+        };
+        if let Some(&id) = unread.iter().find(|&&id| typed(id)) {
+            return Err(format!("{} has no effect {mode}", long(id)));
+        }
+        if typed("robot") && !self.dry_run {
+            return Err("--robot has no effect without --dry-run".to_string());
+        }
+        if typed("force") && typed("output") {
+            return Err("--force has no effect beside --output".to_string());
         }
         Ok(())
     }
@@ -343,10 +405,9 @@ mod tests {
     }
 
     fn parse(args: &[&str]) -> Cli {
-        use clap::Parser;
         let mut full = vec!["xz-seek", "f.xz", "0"];
         full.extend_from_slice(args);
-        Cli::parse_from(full)
+        Cli::try_parse_args(full).unwrap()
     }
 
     /// The default budget, parsed the same way `Cli`'s own `default_value` is.
@@ -381,8 +442,7 @@ mod tests {
 
     /// A command line `clap` accepts, before `validate` has looked at it.
     fn parse_whole(args: &[&str]) -> Cli {
-        use clap::Parser;
-        Cli::parse_from(std::iter::once("xz-seek").chain(args.iter().copied()))
+        Cli::try_parse_args(std::iter::once("xz-seek").chain(args.iter().copied())).unwrap()
     }
 
     /// `--index` refuses a range, `START` alone or with `STOP`, rather than
@@ -405,6 +465,51 @@ mod tests {
         let refusal =
             parse_whole(&["f.xz", "--index", "--seektable", "none"]).validate().unwrap_err();
         assert!(refusal.contains("--seektable none"), "{refusal}");
+    }
+
+    /// A flag the combination leaves unread is refused once typed, and never
+    /// for its default: `--verify streaming` typed is refused under
+    /// `--dry-run`, while `--dry-run` alone, carrying it by default, is not.
+    #[test]
+    fn a_typed_flag_the_combination_leaves_unread_is_refused() {
+        let refused = |args: &[&str], said: &str| {
+            let refusal = parse_whole(args).validate().unwrap_err();
+            assert!(refusal.contains(said), "{args:?}: {refusal}");
+        };
+        let table = ["--seektable", "t.json"];
+        for (flag, value) in [
+            ("-o", Some("out")),
+            ("-f", None),
+            ("-Q", None),
+            ("--verify", Some("streaming")),
+            ("--ignore-check", None),
+            ("-M", Some("64MiB")),
+            ("-T", Some("0")),
+            ("--budget", Some("1400MiB")),
+        ] {
+            let mut args = vec!["f.xz", "--index", flag];
+            args.extend(value);
+            args.extend(table);
+            refused(&args, "has no effect under --index");
+            if !matches!(flag, "-M" | "-T" | "--budget") {
+                let mut args = vec!["f.xz", "0", "--dry-run", flag];
+                args.extend(value);
+                refused(&args, "has no effect under --dry-run");
+            }
+        }
+        refused(&["f.xz", "0", "--robot"], "--robot has no effect without --dry-run");
+        refused(&["f.xz", "--index", "--robot", "--seektable", "t.json"], "--robot");
+        refused(&["f.xz", "0", "-f", "-o", "out"], "--force has no effect beside --output");
+
+        for args in [
+            &["f.xz", "0", "--dry-run"][..],
+            &["f.xz", "0", "--dry-run", "--robot", "-M", "1MiB", "-T", "2", "--budget", "1"],
+            &["f.xz", "0", "-o", "out", "-Q", "--verify", "full", "-M", "1MiB", "-T", "2"],
+            &["f.xz", "0", "-f", "--ignore-check"],
+            &["f.xz", "--index", "-q", "-v", "--seektable", "t.json"],
+        ] {
+            assert_eq!(parse_whole(args).validate(), Ok(()), "{args:?}");
+        }
     }
 
     /// `-M 0` is the default and `-M max` no limit, as `xz`'s `--memlimit`

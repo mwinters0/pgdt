@@ -369,17 +369,19 @@ reorder buffer into the caller, who has `BlockTask` (D247) for that. Code: `rang
 ### D259 The command line follows `xz` first: flags, arity, and the size grammar
 Flags mean what `xz` means; wording does not. `-M` diverges: it bounds the dictionary a *block* declares. It takes
 `xz`'s special values (XZ27): `0` resets it to its own default, `max` lifts it. `-t` and `-l` are spent, so the tool's
-own flags are long but `-o`, which `xz` lacks. A flag that would do nothing is refused, but those KD216 lists. The
-suffix grammar strictly supersets `xz`'s, which stops at `G` (XZ20); `1kB` is 1024 as there. Rejected: `--backend`,
-backends the sweep holds identical and `--version` naming the build; `-c`; subcommands; `-M 0` lifting the limit, as
-`xz`'s does only for its default being none, which would turn D236's guard off by a value meaning the default; `-M 0`
-refused. Code: `cli.rs`, `size.rs`.
+own flags are long but `-o`, which `xz` lacks. A flag the combination leaves unread is refused once typed, `clap`'s
+value source telling it from a default, so `--verify streaming` under `--dry-run` is refused. The suffix grammar
+strictly supersets `xz`'s, which stops at `G` (XZ20); `1kB` is 1024 as there. Rejected: `--backend`, backends the sweep
+holds identical and `--version` naming the build; `-c`; subcommands; `-M 0` lifting the limit, as `xz`'s does only for
+its default being none, which would turn D236's guard off by a value meaning the default; `-M 0` refused. Code:
+`cli.rs`, `size.rs`.
 
 ### D260 Three exit codes, and `-q` and `-Q` independent
-`xz`'s `0`/`1`/`2` with its monotonicity (XZ21): every library error is `1`, `2` the unsupported check alone
-(KD217). Rejected: a code per failure class — a caller that branches is a program, and `Error`'s coordinates beat
+`xz`'s `0`/`1`/`2` with its monotonicity (XZ21): every library error and every command line `clap` refuses is `1`, help
+and version `0`, `2` the unsupported check alone. Rejected: `clap`'s `2` for bad usage, which a caller following `xz`
+reads as bytes delivered; a code per failure class — a caller that branches is a program, and `Error`'s coordinates beat
 an integer. `-q` governs what prints, `-Q` only whether a warning reaches the status, as in `xz`; the ladder folds once
-rather than stepping. A command line that never parsed reports regardless of either. Code: `report.rs`.
+rather than stepping. A command line that never parsed reports regardless of either. Code: `report.rs`, `cli.rs`.
 
 ### D261 The binary reads through `read_range`, and finds the unsupported check itself
 So the one binary exercises `read_range`, `plan_range`, `Bulk` and the pool end to end; hence `Reader<Arc<File>>`.
