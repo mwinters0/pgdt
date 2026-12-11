@@ -152,6 +152,76 @@ fn render_refuses_an_int2vector_holding_a_null_element() {
     );
 }
 
+/// A two-dimensional `integer[]` value over `elements`, its sub-lists
+/// `lengths` long and NULL where `nulls` says, as a caller might assemble one.
+fn two_dimensional(elements: Vec<i32>, lengths: &[usize], nulls: Option<Vec<bool>>) -> ListArray {
+    let inner = ListArray::new(
+        Arc::new(Field::new("item", DataType::Int32, true)),
+        OffsetBuffer::from_lengths(lengths.iter().copied()),
+        Arc::new(Int32Array::from(elements)) as ArrayRef,
+        nulls.map(NullBuffer::from),
+    );
+    list_holding(Arc::new(inner))
+}
+
+/// The shapes no PostgreSQL array has — sub-arrays of one dimension whose
+/// lengths differ, and a NULL sub-array — are refused rather than rendered,
+/// and the rectangular value beside them reads back. Built by hand for the
+/// reason the `interval` refusal above is: `append_typed` refuses both.
+#[test]
+fn render_refuses_a_ragged_or_null_sub_array() {
+    let plan = NestedPlan::array(NestedPlan::array(NestedPlan::Scalar));
+    let render = |list: &ListArray| render_plan(list, 0, &plan);
+
+    let rectangular = two_dimensional(vec![1, 2, 3, 4], &[2, 2], None);
+    assert_eq!(render(&rectangular).unwrap().as_deref(), Some("{{1,2},{3,4}}"));
+
+    let ragged = two_dimensional(vec![1, 2, 3], &[2, 1], None);
+    let err = render(&ragged).unwrap_err();
+    assert!(
+        matches!(&err, Error::FieldRender { declared_type: "array", reason }
+                if reason.contains("hold 2 and 1 elements")),
+        "{err}"
+    );
+
+    // The NULL sub-list keeps its slice's length, so it is the NULL that is
+    // refused and not a ragged shape; alone, it would have collapsed to `{}`.
+    for list in [
+        two_dimensional(vec![1, 2, 3, 4], &[2, 2], Some(vec![true, false])),
+        two_dimensional(vec![], &[0], Some(vec![false])),
+    ] {
+        let err = render(&list).unwrap_err();
+        assert!(
+            matches!(&err, Error::FieldRender { declared_type: "array", reason }
+                    if reason.contains("NULL sub-array")),
+            "{err}"
+        );
+    }
+}
+
+/// A multirange holding a NULL member has no `multirange_out` text, each of
+/// its members being a range; the member beside it reads back alone.
+#[test]
+fn render_refuses_a_multirange_holding_a_null_member() {
+    let bound = Box::new(NestedPlan::Scalar);
+    let ranges = build(
+        &range_struct(DataType::Int32),
+        &NestedPlan::Range(bound.clone()),
+        &[Some("[1,10)"), None],
+    )
+    .unwrap();
+    let plan = NestedPlan::Multirange(bound);
+    let whole = list_holding(ranges.clone());
+    let err = render_plan(&whole, 0, &plan).unwrap_err();
+    assert!(
+        matches!(&err, Error::FieldRender { declared_type: "multirange", reason }
+                if reason.contains("NULL member")),
+        "{err}"
+    );
+    let first = list_holding(ranges.slice(0, 1));
+    assert_eq!(render_plan(&first, 0, &plan).unwrap().as_deref(), Some("{[1,10)}"));
+}
+
 /// A one-row list holding every value of `values`, as a caller might
 /// assemble one.
 fn list_holding(values: ArrayRef) -> ListArray {

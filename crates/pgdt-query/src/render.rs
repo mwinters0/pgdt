@@ -35,15 +35,10 @@ use crate::batch::{append_typed, finish_column, new_column_builder};
 /// outcome and not a NULL: [`Error::FieldRender`] says which, and a value is
 /// never rounded into range (`docs/design/decisions.md`, "D45"). Nothing this
 /// crate builds can reach it, so it is a statement about arrays a caller
-/// assembled itself.
-///
-/// deficiency: KD181 — not every such array reaches it: a `List<List<…>>`
-/// whose sub-lists differ in length at one depth fails `render_list_level`'s
-/// assertion, a NULL multirange member `render_plan_into`'s `expect`, and a
-/// NULL sub-list below the top is read as its empty slice, rendering `{}`
-/// for it or collapsing the value to `{}` where nothing else at that depth
-/// holds an element. **(c) unowned**; promoted by an embedder rendering
-/// arrays it built.
+/// assembled itself: besides a scalar its type's input never reads, a
+/// `List<List<…>>` whose sub-lists differ in length at one depth or holding a
+/// NULL sub-list, a multirange holding a NULL member and an `int2vector`
+/// holding a NULL element, none of which PostgreSQL holds.
 ///
 /// `column` is needed for the same reason
 /// `ColumnBuilder` needs it: the Arrow type
@@ -143,8 +138,10 @@ pub(crate) fn render_plan_into(
             let range = NestedPlan::Range(bound.clone());
             let rendered: Vec<String> = (0..members.len())
                 .map(|i| {
-                    Ok(render_plan(members.as_ref(), i, &range)?
-                        .expect("a multirange's members are never SQL NULL"))
+                    render_plan(members.as_ref(), i, &range)?.ok_or_else(|| Error::FieldRender {
+                        declared_type: "multirange",
+                        reason: "a multirange has no encoding for a NULL member".to_string(),
+                    })
                 })
                 .collect::<Result<_>>()?;
             out.push('{');
@@ -152,12 +149,12 @@ pub(crate) fn render_plan_into(
             out.push('}');
             return Ok(true);
         }
-        // The second nested form whose elements cannot be NULL — a
-        // multirange's members are the other, and panic above rather than
-        // faulting. `int2vector` has no encoding for one, so a `List<Int16>`
-        // holding a null element is an Arrow value with no PostgreSQL text
-        // form — `Error::FieldRender`, exactly as a sub-microsecond
-        // `interval` is, and reachable only from an array a caller assembled.
+        // The second nested form whose elements cannot be NULL, a
+        // multirange's members being the other: `int2vector` has no encoding
+        // for one, so a `List<Int16>` holding a null element is an Arrow value
+        // with no PostgreSQL text form — `Error::FieldRender`, exactly as a
+        // sub-microsecond `interval` is, and reachable only from an array a
+        // caller assembled.
         NestedPlan::Int2Vector => {
             let list = column.as_any().downcast_ref::<ListArray>().unwrap();
             let values = list.value(row);
@@ -346,9 +343,10 @@ fn render_array_into(
 /// a recursion or the leaf elements.
 ///
 /// `dims` records the length of the first list seen at each depth **below the
-/// outermost**, which every later list at that depth is asserted against —
-/// the rectangularity guard. It is untouched for a one-dimensional array, so
-/// the common case allocates nothing.
+/// outermost**, which every later list at that depth is held to — the
+/// rectangularity guard, a ragged value and a NULL sub-list being Arrow values
+/// no PostgreSQL array is, so [`Error::FieldRender`]. It is untouched for a
+/// one-dimensional array, so the common case allocates nothing.
 #[allow(clippy::too_many_arguments)]
 fn render_list_level(
     column: &dyn Array,
@@ -364,13 +362,16 @@ fn render_list_level(
     if let Some(d) = depth.checked_sub(1) {
         if dims.len() == d {
             dims.push(values.len());
-        } else {
-            assert_eq!(
-                dims[d],
-                values.len(),
-                "a List column's sub-lists must all be the same length at one depth; \
-                 append_typed rejects a value whose shape does not fit"
-            );
+        } else if dims[d] != values.len() {
+            return Err(Error::FieldRender {
+                declared_type: "array",
+                reason: format!(
+                    "two of its sub-arrays at one depth hold {} and {} elements, where a \
+                     multidimensional array's are all one length",
+                    dims[d],
+                    values.len()
+                ),
+            });
         }
     }
     out.push('{');
@@ -379,6 +380,13 @@ fn render_list_level(
             out.push(',');
         }
         if let NestedPlan::Array(inner) = child_plan {
+            if values.is_null(i) {
+                return Err(Error::FieldRender {
+                    declared_type: "array",
+                    reason: "a multidimensional array has no encoding for a NULL sub-array"
+                        .to_string(),
+                });
+            }
             let inner = &inner.plan;
             render_list_level(values.as_ref(), i, inner, depth + 1, dims, out, scratch, leaves)?;
             continue;

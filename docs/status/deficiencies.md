@@ -558,12 +558,6 @@ than reading as a phase nobody has sliced.
   exact, so a field holding the label is refused as undeclared. **(c)
   unowned**; promoted by such a dump. Detail: `crates/pgdt-dump/src/ddl/types.rs`.
 
-- **KD181** — `render_field` over an array a caller assembled panics on a
-  ragged multi-dimensional `List` or a NULL multirange member, and renders a
-  NULL sub-list as an empty one, where a value with no text form is meant to
-  fail as `FieldRender`. **(c) unowned**; promoted by an embedder rendering
-  arrays it built. Detail: `crates/pgdt-query/src/render.rs`.
-
 - **KD182** — a nested value's text elements go into Arrow's view blocks,
   allocated on its doubling schedule up to 2 MiB with each block's unfilled
   tail kept, where the decode factor counts a text's bytes one for one: a
