@@ -176,6 +176,40 @@ async fn a_probe_reads_past_leading_skippable_frames_a_round_trip_each() {
     assert!(requests[1..].iter().all(|r| r.header("if-match") == Some(etag)), "{requests:?}");
 }
 
+/// **A probe refused behind a leading skippable frame keeps nothing**, so its
+/// retry, across a rewrite between the two, pins its own reads to its own
+/// response and the source names the version it read, not the failed probe's.
+#[tokio::test]
+async fn a_retried_probe_pins_its_skippable_reads_to_its_own_validators() {
+    let mut body = (0x184D_2A50u32).to_le_bytes().to_vec();
+    body.extend(40u32.to_le_bytes());
+    body.extend([0u8; 40]);
+    body.extend(0x184D_2204u32.to_le_bytes());
+    body.extend(b"not a whole frame, which the probe never reads");
+    // The first probe's leading GET sees one version; its read behind the
+    // frame, pinned to it, meets the rewrite and is refused.
+    let oracle = Oracle::serving(body.clone()).etag_changing_after(1).start();
+    let origin = Origin::resolve(&oracle.url()).unwrap();
+    origin.probe().await.expect_err("the read behind the frame is refused");
+
+    let probe = origin.probe().await.expect("the retry pins its read to what it saw");
+    assert_eq!(probe.behind_skippable(), &body[48..66], "the head behind the frame");
+    let requests = oracle.requests();
+    assert_eq!(requests.len(), 4, "{requests:?}");
+    assert_eq!(requests[1].header("if-match"), Some(oracle.etag()), "{requests:?}");
+    assert_eq!(requests[3].header("if-match"), Some(oracle.changed_etag()), "{requests:?}");
+
+    let source = match open(&origin, KnownCompression::Unknown, &std::env::temp_dir()).await {
+        Ok(Recognized::Source(source)) => source,
+        _ => panic!("the origin opens as an lz4 file's first pass"),
+    };
+    assert_eq!(
+        source.remote_identity().unwrap().etag(),
+        Some(oracle.changed_etag()),
+        "the identity is the retry's"
+    );
+}
+
 #[tokio::test]
 async fn a_server_sending_no_modification_time_reads_as_silence() {
     // The backend cannot say "absent" for a `Last-Modified`: it substitutes

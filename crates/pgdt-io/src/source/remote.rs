@@ -58,8 +58,9 @@ pub(super) struct RemoteObject {
     /// built from the validators **as the server stated them**
     /// (`docs/design/decisions.md`, "D21"), and a date
     /// round-tripped through a [`SystemTime`] is a second spelling of one of
-    /// them. Set by [`RemoteObject::probe`], which [`Origin::probe`] runs
-    /// until it first succeeds.
+    /// them. Set by [`RemoteObject::probe`] only once it succeeds, which
+    /// [`Origin::probe`] retries until one does, so a failed probe leaves
+    /// nothing for a retried one's requests to pin against.
     meta: std::sync::OnceLock<object_store::ObjectMeta>,
 }
 
@@ -106,21 +107,7 @@ impl RemoteObject {
     /// which a run binding the in-flight identity refuses before it reads
     /// ([`RemoteObject::unpinned`]).
     fn precondition(&self) -> object_store::GetOptions {
-        let mut options = object_store::GetOptions::default();
-        let Some(meta) = self.meta.get() else { return options };
-        match meta.e_tag.as_deref().filter(|tag| !is_weak_tag(tag)) {
-            Some(tag) => options.if_match = Some(tag.to_string()),
-            None => {
-                let stated = weak_identity(
-                    meta.last_modified.timestamp(),
-                    meta.last_modified.timestamp_subsec_nanos(),
-                );
-                if stated.is_some() {
-                    options.if_unmodified_since = Some(meta.last_modified);
-                }
-            }
-        }
-        options
+        self.meta.get().map(pinned_to).unwrap_or_default()
     }
 
     /// Why [`RemoteObject::precondition`] pins nothing, or `None` where it
@@ -169,37 +156,35 @@ impl RemoteObject {
             .get_opts(&self.object(), options)
             .await
             .map_err(|e| remote_failure(&self.url, &e))?;
-        let stored_size = got.meta.size;
-        let modified = weak_identity(
-            got.meta.last_modified.timestamp(),
-            got.meta.last_modified.timestamp_subsec_nanos(),
-        );
-        // Kept before the body is drained, so a probe that fails to read its
-        // own bytes leaves no validators for a later request to pin against.
-        //
-        // Deficiency register: `deficiency: KD228` — set before the reads
-        // behind leading skippable frames, which pin to it, so a probe failing
-        // there leaves it set, and a retried probe, setting nothing, answers
-        // its own size and time beside the failed one's validators: across a
-        // rewrite between the two, the run's identity names two versions and
-        // its pinned reads are refused. **(c) unowned**; promoted by a retried
-        // probe of a remote lz4 or zstd file.
         let meta = got.meta.clone();
+        let stored_size = meta.size;
+        let modified = weak_identity(
+            meta.last_modified.timestamp(),
+            meta.last_modified.timestamp_subsec_nanos(),
+        );
+        // Kept only once the whole probe has succeeded, so a probe failing
+        // anywhere, behind a leading skippable frame included, leaves no
+        // validators: a retried probe pins its own reads to its own response.
         let leading = got.bytes().await.map_err(|e| remote_failure(&self.url, &e))?;
+        let (behind_at, behind) = self.behind_skippable(&meta, &leading, stored_size).await?;
         let _ = self.meta.set(meta);
-        let (behind_at, behind) = self.behind_skippable(&leading, stored_size).await?;
         Ok(OriginProbe { stored_size, modified, leading: leading.to_vec(), behind, behind_at })
     }
 
     /// The head of the first frame behind the skippable frames `leading`
     /// opens with, and where it begins, one ranged GET a frame's head, each
-    /// pinned to the version the probe saw.
-    async fn behind_skippable(&self, leading: &[u8], stored_size: u64) -> Result<(u64, Vec<u8>)> {
+    /// pinned to `meta`, the version the probe's first request saw.
+    async fn behind_skippable(
+        &self,
+        meta: &object_store::ObjectMeta,
+        leading: &[u8],
+        stored_size: u64,
+    ) -> Result<(u64, Vec<u8>)> {
         let Some(mut walk) = Skippable::after(leading) else {
             return Ok((0, Vec::new()));
         };
         while let Some(at) = walk.next(stored_size) {
-            let mut options = self.precondition();
+            let mut options = pinned_to(meta);
             let end = stored_size.min(at + Skippable::HEAD as u64);
             options.range = Some(object_store::GetRange::Bounded(at..end));
             let got = self
@@ -214,6 +199,26 @@ impl RemoteObject {
         }
         Ok((0, Vec::new()))
     }
+}
+
+/// The precondition [`RemoteObject::precondition`] states, built from one
+/// response's `meta`: what a probe pins its own reads behind leading skippable
+/// frames to before it keeps that `meta` for every later read.
+fn pinned_to(meta: &object_store::ObjectMeta) -> object_store::GetOptions {
+    let mut options = object_store::GetOptions::default();
+    match meta.e_tag.as_deref().filter(|tag| !is_weak_tag(tag)) {
+        Some(tag) => options.if_match = Some(tag.to_string()),
+        None => {
+            let stated = weak_identity(
+                meta.last_modified.timestamp(),
+                meta.last_modified.timestamp_subsec_nanos(),
+            );
+            if stated.is_some() {
+                options.if_unmodified_since = Some(meta.last_modified);
+            }
+        }
+    }
+    options
 }
 
 /// What a server's `Last-Modified` is worth as a weak identity: the time it

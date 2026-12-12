@@ -765,12 +765,6 @@ than reading as a phase nobody has sliced.
   is misread, refused, or read where that major refuses it. **(b) owned by
   P46**. Detail: `crates/pgdt-query/src/options.rs`.
 
-- **KD228** — a remote probe sets the validators later reads pin to before it
-  reads behind leading skippable frames, so a probe failing there and then
-  retried answers one version's size beside another's validators. **(c)
-  unowned**; promoted by a retried probe of a remote lz4 or zstd file.
-  Detail: `crates/pgdt-io/src/source/remote.rs`.
-
 - **KD229** — a saved zstd index whose last window's entropy will not load,
   its CRC-32 intact, is answered by `open` as an error, not as a cache that
   does not describe the file. **(c) unowned**; promoted by such a cache met
