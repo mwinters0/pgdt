@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict OQRIgbglurcYbFKIpp6mJUkifuyTCRuWDy1Ik5qAJcPNoNxeg05HDohFysO8fM5
+\restrict BNasFKdn37D3rEeG6Y2lM3Q6nDu9NRwAM1Q0oP05F8qfjbB4aN4dRlHVFesVIwe
 
 -- Dumped from database version 16.16 (Debian 16.16-1.pgdg13+1)
 -- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
@@ -524,8 +524,8 @@ INSERT INTO objects."price$$list" (id, note) VALUES (2, 'costs $x$ here');
 -- Data for Name: widgets; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
 
-INSERT INTO objects.widgets (id, label, created_at) VALUES (1, 'alpha', '2026-12-03 23:00:30.855856+00');
-INSERT INTO objects.widgets (id, label, created_at) VALUES (2, 'beta', '2026-12-03 23:00:30.855856+00');
+INSERT INTO objects.widgets (id, label, created_at) VALUES (1, 'alpha', '2026-12-12 17:57:54.982925+00');
+INSERT INTO objects.widgets (id, label, created_at) VALUES (2, 'beta', '2026-12-12 17:57:54.982925+00');
 
 
 --
@@ -665,5 +665,5 @@ REFRESH MATERIALIZED VIEW objects.widget_totals;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict OQRIgbglurcYbFKIpp6mJUkifuyTCRuWDy1Ik5qAJcPNoNxeg05HDohFysO8fM5
+\unrestrict BNasFKdn37D3rEeG6Y2lM3Q6nDu9NRwAM1Q0oP05F8qfjbB4aN4dRlHVFesVIwe
 

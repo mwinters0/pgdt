@@ -61,7 +61,9 @@ pub fn inserts(name: &str) -> (PathBuf, PathBuf) {
 /// The root of the generated fixture tree, laid out as
 /// `fixtures/<version>/<schema>/<flag-set>.sql`, or `<flag-set>.sql.gz`,
 /// `<flag-set>.sql.lz4` or `<flag-set>.sql.zst` for a flag set that
-/// compresses ([`gzip_fixture`], [`lz4_fixture`], [`zstd_fixture`]).
+/// compresses ([`gzip_fixture`], [`lz4_fixture`], [`zstd_fixture`]), or
+/// `<flag-set>.dump` for an archive, `pg_restore`'s listing of it beside it
+/// as `<flag-set>.list`.
 pub fn fixtures_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
 }

@@ -519,7 +519,10 @@ async fn every_typed_value_is_the_one_the_server_reads() {
     let tree: BTreeSet<String> =
         std::fs::read_dir(types_fixture(VERSIONS[0], "default").parent().unwrap())
             .unwrap()
-            .map(|e| e.unwrap().path().file_stem().unwrap().to_string_lossy().into_owned())
+            .map(|e| e.unwrap().path())
+            // An archive and its listing are no plain dump this reads.
+            .filter(|path| path.extension().is_some_and(|e| e == "sql"))
+            .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
     let named: BTreeSet<String> = FLAG_SETS
         .iter()

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict sNeobxt2pls7IBb9B9iKqFcCOGGQ6qfRUavMgnb19BhpiFdO7eo3g6d4FDEzZ6Z
+\restrict eWsS6gJwyPF0KCNeZdJFNMBxEvomcytH7hGdbDUHa4x5X4IL6EEGPqDGQz9dFM1
 
 -- Dumped from database version 16.16 (Debian 16.16-1.pgdg13+1)
 -- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
@@ -380,6 +380,7 @@ INSERT INTO public.evt_z VALUES (3, 'z') ON CONFLICT DO NOTHING;
 -- load via partition root public.feel
 
 INSERT INTO public.feel VALUES (1, 'sad') ON CONFLICT DO NOTHING;
+INSERT INTO public.feel VALUES (2, 'ok') ON CONFLICT DO NOTHING;
 
 
 --
@@ -395,7 +396,6 @@ INSERT INTO public.feel_m VALUES ('unrelated') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel VALUES (2, 'ok') ON CONFLICT DO NOTHING;
 INSERT INTO public.feel VALUES (3, 'happy') ON CONFLICT DO NOTHING;
 
 
@@ -415,6 +415,7 @@ INSERT INTO public.hollow DEFAULT VALUES;
 -- load via partition root public.shuffle
 
 INSERT INTO public.shuffle VALUES (1, 'sad', 'one') ON CONFLICT DO NOTHING;
+INSERT INTO public.shuffle VALUES (2, 'ok', 'two') ON CONFLICT DO NOTHING;
 
 
 --
@@ -423,7 +424,6 @@ INSERT INTO public.shuffle VALUES (1, 'sad', 'one') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle VALUES ('two', 'ok', 2) ON CONFLICT DO NOTHING;
 INSERT INTO public.shuffle VALUES ('three', 'happy', 3) ON CONFLICT DO NOTHING;
 
 
@@ -451,6 +451,7 @@ INSERT INTO public.spread VALUES (1, 'sad') ON CONFLICT DO NOTHING;
 -- load via partition root public.swap
 
 INSERT INTO public.swap VALUES (1, 'sad', 'b1', 'a1') ON CONFLICT DO NOTHING;
+INSERT INTO public.swap VALUES (2, 'ok', 'b2', 'a2') ON CONFLICT DO NOTHING;
 
 
 --
@@ -459,7 +460,6 @@ INSERT INTO public.swap VALUES (1, 'sad', 'b1', 'a1') ON CONFLICT DO NOTHING;
 
 -- load via partition root public.swap
 
-INSERT INTO public.swap VALUES (2, 'ok', 'b2', 'a2') ON CONFLICT DO NOTHING;
 INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3') ON CONFLICT DO NOTHING;
 
 
@@ -467,5 +467,5 @@ INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3') ON CONFLICT DO NOTHING;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict sNeobxt2pls7IBb9B9iKqFcCOGGQ6qfRUavMgnb19BhpiFdO7eo3g6d4FDEzZ6Z
+\unrestrict eWsS6gJwyPF0KCNeZdJFNMBxEvomcytH7hGdbDUHa4x5X4IL6EEGPqDGQz9dFM1
 

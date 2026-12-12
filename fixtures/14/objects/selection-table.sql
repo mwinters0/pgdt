@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict srHuS4QazpqHjZt1OVC0ImEJsBKGfOYNPJr2PbUrJuHO9E24BsOdHrJMaIR9bHX
+\restrict JE2OgfnIDZyPKDFj0qSpTj0bqiPhctRZ4DdNUjH4NsRe33WhmB6Hf6OpOXHksxP
 
 -- Dumped from database version 14.25 (Debian 14.25-1.pgdg13+1)
 -- Dumped by pg_dump version 14.25 (Debian 14.25-1.pgdg13+1)
@@ -107,8 +107,8 @@ COPY objects.orders (id, widget_id, quantity) FROM stdin;
 --
 
 COPY objects.widgets (id, label, created_at) FROM stdin;
-1	alpha	2026-12-03 22:56:57.139451+00
-2	beta	2026-12-03 22:56:57.139451+00
+1	alpha	2026-12-12 17:56:08.397757+00
+2	beta	2026-12-12 17:56:08.397757+00
 \.
 
 
@@ -178,5 +178,5 @@ GRANT SELECT ON TABLE objects.widgets TO PUBLIC;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict srHuS4QazpqHjZt1OVC0ImEJsBKGfOYNPJr2PbUrJuHO9E24BsOdHrJMaIR9bHX
+\unrestrict JE2OgfnIDZyPKDFj0qSpTj0bqiPhctRZ4DdNUjH4NsRe33WhmB6Hf6OpOXHksxP
 

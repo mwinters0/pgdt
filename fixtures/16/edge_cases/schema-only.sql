@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict aLVwfGtY12aoMuqm5JYdlOczXFrfApdXvDhSme57shdcVfUXmrCUMbqtDllBadM
+\restrict WtVlznyvFQqDUd1rbF6hQgLP33rZRRpPItS1BF9h7AObg2jkY0TM1bJCsfeolmf
 
 -- Dumped from database version 16.16 (Debian 16.16-1.pgdg13+1)
 -- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
@@ -204,5 +204,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict aLVwfGtY12aoMuqm5JYdlOczXFrfApdXvDhSme57shdcVfUXmrCUMbqtDllBadM
+\unrestrict WtVlznyvFQqDUd1rbF6hQgLP33rZRRpPItS1BF9h7AObg2jkY0TM1bJCsfeolmf
 

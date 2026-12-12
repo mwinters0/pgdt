@@ -1,0 +1,65 @@
+;
+; Archive created at 2026-12-12 17:53:48 UTC
+;     dbname: pgdt_fixture
+;     TOC Entries: 29
+;     Compression: -1
+;     Dump Version: 1.14-0
+;     Format: CUSTOM
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 13.23 (Debian 13.23-1.pgdg13+1)
+;     Dumped by pg_dump version: 13.23 (Debian 13.23-1.pgdg13+1)
+;
+;
+; Selected TOC Entries:
+;
+3141; 0 0 ENCODING - ENCODING 
+3142; 0 0 STDSTRINGS - STDSTRINGS 
+3143; 0 0 SEARCHPATH - SEARCHPATH 
+3144; 1262 16384 DATABASE - pgdt_fixture postgres
+4; 2615 16403 SCHEMA - kennel postgres
+201; 1259 16385 TABLE public animal postgres
+202; 1259 16391 TABLE public mammal postgres
+;	depends on: 201
+203; 1259 16397 TABLE public dog postgres
+;	depends on: 202
+204; 1259 16404 TABLE kennel puppy postgres
+;	depends on: 4 203
+208; 1259 16428 TABLE public bird postgres
+;	depends on: 201
+206; 1259 16416 TABLE public pet postgres
+207; 1259 16422 TABLE public cat postgres
+;	depends on: 206 202
+205; 1259 16410 TABLE public fossil postgres
+;	depends on: 201
+209; 1259 16434 TABLE public reading postgres
+210; 1259 16437 TABLE public reading_2020 postgres
+;	depends on: 209
+211; 1259 16440 TABLE public reading_2020_north postgres
+;	depends on: 210
+212; 1259 16446 TABLE public reading_2020_south postgres
+;	depends on: 210
+213; 1259 16452 TABLE public reading_2021 postgres
+;	depends on: 209
+3131; 0 16404 TABLE DATA kennel puppy postgres
+;	depends on: 204
+3128; 0 16385 TABLE DATA public animal postgres
+;	depends on: 201
+3135; 0 16428 TABLE DATA public bird postgres
+;	depends on: 208
+3134; 0 16422 TABLE DATA public cat postgres
+;	depends on: 207
+3130; 0 16397 TABLE DATA public dog postgres
+;	depends on: 203
+3132; 0 16410 TABLE DATA public fossil postgres
+;	depends on: 205
+3129; 0 16391 TABLE DATA public mammal postgres
+;	depends on: 202
+3133; 0 16416 TABLE DATA public pet postgres
+;	depends on: 206
+3136; 0 16440 TABLE DATA public reading_2020_north postgres
+;	depends on: 211
+3137; 0 16446 TABLE DATA public reading_2020_south postgres
+;	depends on: 212
+3138; 0 16452 TABLE DATA public reading_2021 postgres
+;	depends on: 213

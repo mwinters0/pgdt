@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict kYoPhL3SHgd939S26ngBdiuATPKbaG668QY9MyX3qduVbmJeijtnCxj6qlGD3Lr
+\restrict enAyDvvUHhgtUUQtRb93ARk7ms9J8GoCZHg9LpXntLSfz6wVsdGIYTCh0DsRc0J
 
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
 -- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -205,5 +205,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict kYoPhL3SHgd939S26ngBdiuATPKbaG668QY9MyX3qduVbmJeijtnCxj6qlGD3Lr
+\unrestrict enAyDvvUHhgtUUQtRb93ARk7ms9J8GoCZHg9LpXntLSfz6wVsdGIYTCh0DsRc0J
 

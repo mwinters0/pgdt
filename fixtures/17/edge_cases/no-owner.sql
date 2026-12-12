@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict SKP2VHHwKltIvgiH9gsPvRMd8LtBM0D3sTDFhjlsteMUsHtHpeeWlEzCqixWw9o
+\restrict GKTSB1GIvJpgSwzIKCnatRA0ngkHgMlgBVQ3rPz8icTSjSdbeJsZCiIqrEbnSaK
 
 -- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
@@ -132,9 +132,9 @@ CREATE TABLE public.widgets (
 --
 
 COPY logs.events (event_id, widget_id, message, logged_at) FROM stdin;
-100	1	created	2026-12-03 23:03:48.323102+00
-101	2	\N	2026-12-03 23:03:48.323102+00
-102	3	updated\twith a tab char	2026-12-03 23:03:48.323102+00
+100	1	created	2026-12-12 17:51:08.611764+00
+101	2	\N	2026-12-12 17:51:08.611764+00
+102	3	updated\twith a tab char	2026-12-12 17:51:08.611764+00
 \.
 
 
@@ -379,5 +379,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict SKP2VHHwKltIvgiH9gsPvRMd8LtBM0D3sTDFhjlsteMUsHtHpeeWlEzCqixWw9o
+\unrestrict GKTSB1GIvJpgSwzIKCnatRA0ngkHgMlgBVQ3rPz8icTSjSdbeJsZCiIqrEbnSaK
 

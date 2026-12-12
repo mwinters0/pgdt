@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict zcpu9wup9pd623tIsmbL48Drce3jA4jHidGtLRWplXx2p2QIkyCwDYROtnF9jPM
+\restrict On9Jw7kP9vHLfNwugcrd1HVXq2iaRJd6ZJOCKE1Ty0eFkNTnzg5bIvt1rjKafab
 
 -- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
@@ -45,9 +45,9 @@ ALTER TABLE public.widgets ENABLE TRIGGER ALL;
 ALTER TABLE logs.events DISABLE TRIGGER ALL;
 
 COPY logs.events (event_id, widget_id, message, logged_at) FROM stdin;
-100	1	created	2026-12-03 23:03:48.323102+00
-101	2	\N	2026-12-03 23:03:48.323102+00
-102	3	updated\twith a tab char	2026-12-03 23:03:48.323102+00
+100	1	created	2026-12-12 17:51:08.611764+00
+101	2	\N	2026-12-12 17:51:08.611764+00
+102	3	updated\twith a tab char	2026-12-12 17:51:08.611764+00
 \.
 
 
@@ -241,5 +241,5 @@ ALTER TABLE public.generated_column ENABLE TRIGGER ALL;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict zcpu9wup9pd623tIsmbL48Drce3jA4jHidGtLRWplXx2p2QIkyCwDYROtnF9jPM
+\unrestrict On9Jw7kP9vHLfNwugcrd1HVXq2iaRJd6ZJOCKE1Ty0eFkNTnzg5bIvt1rjKafab
 

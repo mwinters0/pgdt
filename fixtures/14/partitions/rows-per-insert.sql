@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict rWIML8cnzqFBS4saBcMt2GWIIKpKFMKkdvTzcXSURLuaCO5tPvxqRBhxvBCttsr
+\restrict fLREqqfhWURlFsnUbjLCSsPs4QzrYOnztWcH3fwimXZQO3bkf3qq1MLraSfYidR
 
 -- Dumped from database version 14.25 (Debian 14.25-1.pgdg13+1)
 -- Dumped by pg_dump version 14.25 (Debian 14.25-1.pgdg13+1)
@@ -383,6 +383,9 @@ INSERT INTO public.evt_z VALUES
 
 -- load via partition root public.feel
 
+INSERT INTO public.feel VALUES
+	(1, 'sad'),
+	(2, 'ok');
 
 
 --
@@ -399,9 +402,6 @@ INSERT INTO public.feel_m VALUES
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel VALUES
-	(1, 'sad'),
-	(2, 'ok');
 INSERT INTO public.feel VALUES
 	(3, 'happy');
 
@@ -421,6 +421,9 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 -- load via partition root public.shuffle
 
+INSERT INTO public.shuffle VALUES
+	(1, 'sad', 'one'),
+	(2, 'ok', 'two');
 
 
 --
@@ -429,9 +432,6 @@ INSERT INTO public.hollow DEFAULT VALUES;
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle VALUES
-	('one', 'sad', 1),
-	('two', 'ok', 2);
 INSERT INTO public.shuffle VALUES
 	('three', 'happy', 3);
 
@@ -442,6 +442,8 @@ INSERT INTO public.shuffle VALUES
 
 -- load via partition root public.spread
 
+INSERT INTO public.spread VALUES
+	(1, 'sad');
 
 
 --
@@ -450,8 +452,6 @@ INSERT INTO public.shuffle VALUES
 
 -- load via partition root public.spread
 
-INSERT INTO public.spread VALUES
-	(1, 'sad');
 
 
 --
@@ -460,6 +460,9 @@ INSERT INTO public.spread VALUES
 
 -- load via partition root public.swap
 
+INSERT INTO public.swap VALUES
+	(1, 'sad', 'b1', 'a1'),
+	(2, 'ok', 'b2', 'a2');
 
 
 --
@@ -469,9 +472,6 @@ INSERT INTO public.spread VALUES
 -- load via partition root public.swap
 
 INSERT INTO public.swap VALUES
-	(1, 'sad', 'b1', 'a1'),
-	(2, 'ok', 'b2', 'a2');
-INSERT INTO public.swap VALUES
 	(3, 'happy', 'b3', 'a3');
 
 
@@ -479,5 +479,5 @@ INSERT INTO public.swap VALUES
 -- PostgreSQL database dump complete
 --
 
-\unrestrict rWIML8cnzqFBS4saBcMt2GWIIKpKFMKkdvTzcXSURLuaCO5tPvxqRBhxvBCttsr
+\unrestrict fLREqqfhWURlFsnUbjLCSsPs4QzrYOnztWcH3fwimXZQO3bkf3qq1MLraSfYidR
 

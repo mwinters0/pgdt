@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict aLeanTsarLofJkmmfgIYXT6rG0Cx2dOdTcAW3xJtTXs76T3FudWDur5B4Ngvw0W
+\restrict NnHXrgjhz5cff4RbsImOLo6DyKMEHE8oOEsY1RMruda4SOpMrbj5x5feHDDzB6R
 
 -- Dumped from database version 15.14 (Ubuntu 15.14-1.pgdg22.04+1)
 -- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
@@ -519,25 +519,25 @@ INSERT INTO _timescaledb_catalog.hypertable VALUES (6, 'public', 'columnar', '_t
 -- Data for Name: chunk; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: postgres
 --
 
-INSERT INTO _timescaledb_catalog.chunk VALUES (4, 1, '_timescaledb_internal', '_hyper_1_4_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.653033+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (8, 1, '_timescaledb_internal', '_hyper_1_8_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.677382+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (9, 2, '_timescaledb_internal', '_hyper_2_9_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.709531+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (10, 2, '_timescaledb_internal', '_hyper_2_10_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.715659+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (11, 3, '_timescaledb_internal', '_hyper_3_11_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.728683+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (12, 3, '_timescaledb_internal', '_hyper_3_12_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.731887+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (13, 4, '_timescaledb_internal', 'compress_hyper_4_13_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.745468+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (2, 1, '_timescaledb_internal', '_hyper_1_2_chunk', 13, false, 1, false, '2026-12-03 22:59:17.640566+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (14, 4, '_timescaledb_internal', 'compress_hyper_4_14_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.757554+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (15, 4, '_timescaledb_internal', 'compress_hyper_4_15_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.769594+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (6, 1, '_timescaledb_internal', '_hyper_1_6_chunk', 15, false, 1, false, '2026-12-03 22:59:17.665266+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (16, 4, '_timescaledb_internal', 'compress_hyper_4_16_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.781552+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (3, 1, '_timescaledb_internal', '_hyper_1_3_chunk', 14, false, 9, false, '2026-12-03 22:59:17.646774+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (7, 1, '_timescaledb_internal', '_hyper_1_7_chunk', 16, false, 9, false, '2026-12-03 22:59:17.671327+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (17, 5, '_timescaledb_internal', '_hyper_5_17_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.808876+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (18, 5, '_timescaledb_internal', '_hyper_5_18_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.812165+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (19, 5, '_timescaledb_internal', '_hyper_5_19_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.815249+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (21, 7, '_timescaledb_internal', 'compress_hyper_7_21_chunk', NULL, false, 0, false, '2026-12-03 22:59:17.905655+00') ON CONFLICT DO NOTHING;
-INSERT INTO _timescaledb_catalog.chunk VALUES (20, 6, '_timescaledb_internal', '_hyper_6_20_chunk', 21, false, 1, false, '2026-12-03 22:59:17.896031+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (4, 1, '_timescaledb_internal', '_hyper_1_4_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.501645+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (8, 1, '_timescaledb_internal', '_hyper_1_8_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.528932+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (9, 2, '_timescaledb_internal', '_hyper_2_9_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.579761+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (10, 2, '_timescaledb_internal', '_hyper_2_10_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.58759+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (11, 3, '_timescaledb_internal', '_hyper_3_11_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.603941+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (12, 3, '_timescaledb_internal', '_hyper_3_12_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.607855+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (13, 4, '_timescaledb_internal', 'compress_hyper_4_13_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.625+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (2, 1, '_timescaledb_internal', '_hyper_1_2_chunk', 13, false, 1, false, '2026-12-12 17:57:12.482411+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (14, 4, '_timescaledb_internal', 'compress_hyper_4_14_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.638255+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (15, 4, '_timescaledb_internal', 'compress_hyper_4_15_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.650509+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (6, 1, '_timescaledb_internal', '_hyper_1_6_chunk', 15, false, 1, false, '2026-12-12 17:57:12.514111+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (16, 4, '_timescaledb_internal', 'compress_hyper_4_16_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.662414+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (3, 1, '_timescaledb_internal', '_hyper_1_3_chunk', 14, false, 9, false, '2026-12-12 17:57:12.49378+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (7, 1, '_timescaledb_internal', '_hyper_1_7_chunk', 16, false, 9, false, '2026-12-12 17:57:12.520437+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (17, 5, '_timescaledb_internal', '_hyper_5_17_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.689531+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (18, 5, '_timescaledb_internal', '_hyper_5_18_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.692709+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (19, 5, '_timescaledb_internal', '_hyper_5_19_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.695824+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (21, 7, '_timescaledb_internal', 'compress_hyper_7_21_chunk', NULL, false, 0, false, '2026-12-12 17:57:12.789764+00') ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.chunk VALUES (20, 6, '_timescaledb_internal', '_hyper_6_20_chunk', 21, false, 1, false, '2026-12-12 17:57:12.780146+00') ON CONFLICT DO NOTHING;
 
 
 --
@@ -721,8 +721,9 @@ INSERT INTO _timescaledb_catalog.continuous_aggs_watermark VALUES (3, 1706486400
 -- Data for Name: metadata; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: postgres
 --
 
-INSERT INTO _timescaledb_catalog.metadata VALUES ('install_timestamp', '2026-12-03 22:59:15.902264+00', true) ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.metadata VALUES ('install_timestamp', '2026-12-12 17:57:11.177644+00', true) ON CONFLICT DO NOTHING;
 INSERT INTO _timescaledb_catalog.metadata VALUES ('timescaledb_version', '2.21.4', false) ON CONFLICT DO NOTHING;
+INSERT INTO _timescaledb_catalog.metadata VALUES ('exported_uuid', '304386d7-3dfc-42a3-a4c4-cbe7f39f175c', true) ON CONFLICT DO NOTHING;
 
 
 --
@@ -1477,5 +1478,5 @@ CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON public.metrics FOR EACH ROW EX
 -- PostgreSQL database dump complete
 --
 
-\unrestrict aLeanTsarLofJkmmfgIYXT6rG0Cx2dOdTcAW3xJtTXs76T3FudWDur5B4Ngvw0W
+\unrestrict NnHXrgjhz5cff4RbsImOLo6DyKMEHE8oOEsY1RMruda4SOpMrbj5x5feHDDzB6R
 

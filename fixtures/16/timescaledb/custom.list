@@ -1,0 +1,234 @@
+;
+; Archive created at 2026-12-12 17:58:35 UTC
+;     dbname: pgdt_fixture
+;     TOC Entries: 113
+;     Compression: gzip
+;     Dump Version: 1.15-0
+;     Format: CUSTOM
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 16.14 (Ubuntu 16.14-1.pgdg22.04+1)
+;     Dumped by pg_dump version: 16.16 (Debian 16.16-1.pgdg13+1)
+;
+;
+; Selected TOC Entries:
+;
+4130; 0 0 ENCODING - ENCODING 
+4131; 0 0 STDSTRINGS - STDSTRINGS 
+4132; 0 0 SEARCHPATH - SEARCHPATH 
+4133; 1262 20790 DATABASE - pgdt_fixture postgres
+2; 3079 17083 EXTENSION - timescaledb 
+4134; 0 0 COMMENT - EXTENSION timescaledb 
+;	depends on: 2
+296; 1259 20908 TABLE _timescaledb_internal _compressed_hypertable_4 postgres
+;	depends on: 2
+277; 1259 20791 TABLE public metrics postgres
+287; 1259 20865 VIEW _timescaledb_internal _direct_view_2 postgres
+;	depends on: 2 277 277 277 2
+291; 1259 20882 VIEW _timescaledb_internal _direct_view_3 postgres
+;	depends on: 2 277 2
+278; 1259 20803 TABLE _timescaledb_internal _hyper_1_2_chunk postgres
+;	depends on: 2 2 2 277
+279; 1259 20810 TABLE _timescaledb_internal _hyper_1_3_chunk postgres
+;	depends on: 2 2 277 2
+280; 1259 20817 TABLE _timescaledb_internal _hyper_1_4_chunk postgres
+;	depends on: 2 2 277 2
+281; 1259 20831 TABLE _timescaledb_internal _hyper_1_6_chunk postgres
+;	depends on: 2 2 2 277
+282; 1259 20838 TABLE _timescaledb_internal _hyper_1_7_chunk postgres
+;	depends on: 2 2 2 277
+283; 1259 20845 TABLE _timescaledb_internal _hyper_1_8_chunk postgres
+;	depends on: 2 2 277 2
+284; 1259 20852 TABLE _timescaledb_internal _materialized_hypertable_2 postgres
+;	depends on: 2
+293; 1259 20892 TABLE _timescaledb_internal _hyper_2_10_chunk postgres
+;	depends on: 284 2
+292; 1259 20886 TABLE _timescaledb_internal _hyper_2_9_chunk postgres
+;	depends on: 284 2
+288; 1259 20869 TABLE _timescaledb_internal _materialized_hypertable_3 postgres
+;	depends on: 2
+294; 1259 20898 TABLE _timescaledb_internal _hyper_3_11_chunk postgres
+;	depends on: 2 288
+295; 1259 20903 TABLE _timescaledb_internal _hyper_3_12_chunk postgres
+;	depends on: 288 2
+301; 1259 20947 TABLE public counters postgres
+302; 1259 20951 TABLE _timescaledb_internal _hyper_5_17_chunk postgres
+;	depends on: 301 2
+303; 1259 20956 TABLE _timescaledb_internal _hyper_5_18_chunk postgres
+;	depends on: 301 2
+304; 1259 20961 TABLE _timescaledb_internal _hyper_5_19_chunk postgres
+;	depends on: 301 2
+286; 1259 20861 VIEW _timescaledb_internal _partial_view_2 postgres
+;	depends on: 277 277 2 277 2
+290; 1259 20878 VIEW _timescaledb_internal _partial_view_3 postgres
+;	depends on: 2 277 2
+297; 1259 20911 TABLE _timescaledb_internal compress_hyper_4_13_chunk postgres
+;	depends on: 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
+298; 1259 20920 TABLE _timescaledb_internal compress_hyper_4_14_chunk postgres
+;	depends on: 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
+299; 1259 20929 TABLE _timescaledb_internal compress_hyper_4_15_chunk postgres
+;	depends on: 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
+300; 1259 20938 TABLE _timescaledb_internal compress_hyper_4_16_chunk postgres
+;	depends on: 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
+285; 1259 20857 VIEW public metrics_daily postgres
+;	depends on: 284 284 284 284
+289; 1259 20873 VIEW public metrics_weekly postgres
+;	depends on: 2 2 277 288 2 2 2 288
+3768; 0 17108 TABLE DATA _timescaledb_catalog hypertable postgres
+;	depends on: 224
+3781; 0 17230 TABLE DATA _timescaledb_catalog bgw_job postgres
+;	depends on: 238
+3774; 0 17173 TABLE DATA _timescaledb_catalog chunk postgres
+;	depends on: 232
+3778; 0 17210 TABLE DATA _timescaledb_catalog chunk_column_stats postgres
+;	depends on: 236
+3770; 0 17139 TABLE DATA _timescaledb_catalog dimension postgres
+;	depends on: 228
+3772; 0 17158 TABLE DATA _timescaledb_catalog dimension_slice postgres
+;	depends on: 230
+3776; 0 17192 TABLE DATA _timescaledb_catalog chunk_constraint postgres
+;	depends on: 233
+3792; 0 17407 TABLE DATA _timescaledb_catalog compression_chunk_size postgres
+;	depends on: 255
+3791; 0 17396 TABLE DATA _timescaledb_catalog compression_settings postgres
+;	depends on: 254
+3783; 0 17299 TABLE DATA _timescaledb_catalog continuous_agg postgres
+;	depends on: 245
+3784; 0 17325 TABLE DATA _timescaledb_catalog continuous_aggs_bucket_function postgres
+;	depends on: 246
+3787; 0 17358 TABLE DATA _timescaledb_catalog continuous_aggs_hypertable_invalidation_log postgres
+;	depends on: 249
+3785; 0 17338 TABLE DATA _timescaledb_catalog continuous_aggs_invalidation_threshold postgres
+;	depends on: 247
+3790; 0 17380 TABLE DATA _timescaledb_catalog continuous_aggs_jobs_refresh_ranges postgres
+;	depends on: 252
+3788; 0 17362 TABLE DATA _timescaledb_catalog continuous_aggs_materialization_invalidation_log postgres
+;	depends on: 250
+3789; 0 17371 TABLE DATA _timescaledb_catalog continuous_aggs_materialization_ranges postgres
+;	depends on: 251
+3786; 0 17348 TABLE DATA _timescaledb_catalog continuous_aggs_watermark postgres
+;	depends on: 248
+3782; 0 17286 TABLE DATA _timescaledb_catalog metadata postgres
+;	depends on: 243
+3769; 0 17125 TABLE DATA _timescaledb_catalog tablespace postgres
+;	depends on: 226
+4119; 0 20908 TABLE DATA _timescaledb_internal _compressed_hypertable_4 postgres
+;	depends on: 296
+4107; 0 20803 TABLE DATA _timescaledb_internal _hyper_1_2_chunk postgres
+;	depends on: 278
+4108; 0 20810 TABLE DATA _timescaledb_internal _hyper_1_3_chunk postgres
+;	depends on: 279
+4109; 0 20817 TABLE DATA _timescaledb_internal _hyper_1_4_chunk postgres
+;	depends on: 280
+4110; 0 20831 TABLE DATA _timescaledb_internal _hyper_1_6_chunk postgres
+;	depends on: 281
+4111; 0 20838 TABLE DATA _timescaledb_internal _hyper_1_7_chunk postgres
+;	depends on: 282
+4112; 0 20845 TABLE DATA _timescaledb_internal _hyper_1_8_chunk postgres
+;	depends on: 283
+4116; 0 20892 TABLE DATA _timescaledb_internal _hyper_2_10_chunk postgres
+;	depends on: 293
+4115; 0 20886 TABLE DATA _timescaledb_internal _hyper_2_9_chunk postgres
+;	depends on: 292
+4117; 0 20898 TABLE DATA _timescaledb_internal _hyper_3_11_chunk postgres
+;	depends on: 294
+4118; 0 20903 TABLE DATA _timescaledb_internal _hyper_3_12_chunk postgres
+;	depends on: 295
+4125; 0 20951 TABLE DATA _timescaledb_internal _hyper_5_17_chunk postgres
+;	depends on: 302
+4126; 0 20956 TABLE DATA _timescaledb_internal _hyper_5_18_chunk postgres
+;	depends on: 303
+4127; 0 20961 TABLE DATA _timescaledb_internal _hyper_5_19_chunk postgres
+;	depends on: 304
+4113; 0 20852 TABLE DATA _timescaledb_internal _materialized_hypertable_2 postgres
+;	depends on: 284
+4114; 0 20869 TABLE DATA _timescaledb_internal _materialized_hypertable_3 postgres
+;	depends on: 288
+4120; 0 20911 TABLE DATA _timescaledb_internal compress_hyper_4_13_chunk postgres
+;	depends on: 297
+4121; 0 20920 TABLE DATA _timescaledb_internal compress_hyper_4_14_chunk postgres
+;	depends on: 298
+4122; 0 20929 TABLE DATA _timescaledb_internal compress_hyper_4_15_chunk postgres
+;	depends on: 299
+4123; 0 20938 TABLE DATA _timescaledb_internal compress_hyper_4_16_chunk postgres
+;	depends on: 300
+4124; 0 20947 TABLE DATA public counters postgres
+;	depends on: 301
+4106; 0 20791 TABLE DATA public metrics postgres
+;	depends on: 277
+4135; 0 0 SEQUENCE SET _timescaledb_catalog bgw_job_id_seq postgres
+;	depends on: 237
+4136; 0 0 SEQUENCE SET _timescaledb_catalog chunk_column_stats_id_seq postgres
+;	depends on: 235
+4137; 0 0 SEQUENCE SET _timescaledb_catalog chunk_constraint_name postgres
+;	depends on: 234
+4138; 0 0 SEQUENCE SET _timescaledb_catalog chunk_id_seq postgres
+;	depends on: 231
+4139; 0 0 SEQUENCE SET _timescaledb_catalog dimension_id_seq postgres
+;	depends on: 227
+4140; 0 0 SEQUENCE SET _timescaledb_catalog dimension_slice_id_seq postgres
+;	depends on: 229
+4141; 0 0 SEQUENCE SET _timescaledb_catalog hypertable_id_seq postgres
+;	depends on: 223
+3911; 1259 20809 INDEX _timescaledb_internal _hyper_1_2_chunk_metrics_device_time_idx postgres
+;	depends on: 278 278
+3912; 1259 20808 INDEX _timescaledb_internal _hyper_1_2_chunk_metrics_time_idx postgres
+;	depends on: 278
+3913; 1259 20816 INDEX _timescaledb_internal _hyper_1_3_chunk_metrics_device_time_idx postgres
+;	depends on: 279 279
+3914; 1259 20815 INDEX _timescaledb_internal _hyper_1_3_chunk_metrics_time_idx postgres
+;	depends on: 279
+3915; 1259 20823 INDEX _timescaledb_internal _hyper_1_4_chunk_metrics_device_time_idx postgres
+;	depends on: 280 280
+3916; 1259 20822 INDEX _timescaledb_internal _hyper_1_4_chunk_metrics_time_idx postgres
+;	depends on: 280
+3917; 1259 20837 INDEX _timescaledb_internal _hyper_1_6_chunk_metrics_device_time_idx postgres
+;	depends on: 281 281
+3918; 1259 20836 INDEX _timescaledb_internal _hyper_1_6_chunk_metrics_time_idx postgres
+;	depends on: 281
+3919; 1259 20844 INDEX _timescaledb_internal _hyper_1_7_chunk_metrics_device_time_idx postgres
+;	depends on: 282 282
+3920; 1259 20843 INDEX _timescaledb_internal _hyper_1_7_chunk_metrics_time_idx postgres
+;	depends on: 282
+3921; 1259 20851 INDEX _timescaledb_internal _hyper_1_8_chunk_metrics_device_time_idx postgres
+;	depends on: 283 283
+3922; 1259 20850 INDEX _timescaledb_internal _hyper_1_8_chunk_metrics_time_idx postgres
+;	depends on: 283
+3928; 1259 20896 INDEX _timescaledb_internal _hyper_2_10_chunk__materialized_hypertable_2_day_idx postgres
+;	depends on: 293
+3929; 1259 20897 INDEX _timescaledb_internal _hyper_2_10_chunk__materialized_hypertable_2_device_day_idx postgres
+;	depends on: 293 293
+3926; 1259 20890 INDEX _timescaledb_internal _hyper_2_9_chunk__materialized_hypertable_2_day_idx postgres
+;	depends on: 292
+3927; 1259 20891 INDEX _timescaledb_internal _hyper_2_9_chunk__materialized_hypertable_2_device_day_idx postgres
+;	depends on: 292 292
+3930; 1259 20902 INDEX _timescaledb_internal _hyper_3_11_chunk__materialized_hypertable_3_week_idx postgres
+;	depends on: 294
+3931; 1259 20907 INDEX _timescaledb_internal _hyper_3_12_chunk__materialized_hypertable_3_week_idx postgres
+;	depends on: 295
+3937; 1259 20955 INDEX _timescaledb_internal _hyper_5_17_chunk_counters_tick_idx postgres
+;	depends on: 302
+3938; 1259 20960 INDEX _timescaledb_internal _hyper_5_18_chunk_counters_tick_idx postgres
+;	depends on: 303
+3939; 1259 20965 INDEX _timescaledb_internal _hyper_5_19_chunk_counters_tick_idx postgres
+;	depends on: 304
+3923; 1259 20855 INDEX _timescaledb_internal _materialized_hypertable_2_day_idx postgres
+;	depends on: 284
+3924; 1259 20856 INDEX _timescaledb_internal _materialized_hypertable_2_device_day_idx postgres
+;	depends on: 284 284
+3925; 1259 20872 INDEX _timescaledb_internal _materialized_hypertable_3_week_idx postgres
+;	depends on: 288
+3932; 1259 20916 INDEX _timescaledb_internal compress_hyper_4_13_chunk_device__ts_meta_min_1__ts_meta_ma_idx postgres
+;	depends on: 297 297 297
+3933; 1259 20925 INDEX _timescaledb_internal compress_hyper_4_14_chunk_device__ts_meta_min_1__ts_meta_ma_idx postgres
+;	depends on: 298 298 298
+3934; 1259 20934 INDEX _timescaledb_internal compress_hyper_4_15_chunk_device__ts_meta_min_1__ts_meta_ma_idx postgres
+;	depends on: 299 299 299
+3935; 1259 20943 INDEX _timescaledb_internal compress_hyper_4_16_chunk_device__ts_meta_min_1__ts_meta_ma_idx postgres
+;	depends on: 300 300 300
+3936; 1259 20950 INDEX public counters_tick_idx postgres
+;	depends on: 301
+3909; 1259 20795 INDEX public metrics_device_time_idx postgres
+;	depends on: 277 277
+3910; 1259 20794 INDEX public metrics_time_idx postgres
+;	depends on: 277

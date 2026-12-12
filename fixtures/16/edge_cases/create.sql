@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict l72cyu6YdC2qI5jyGXB5vcXFdzNkPjexRJU2Kf8YKxuDG1z8lQNKJhSAPm7nxWe
+\restrict 3rPhfAVdBma84Gu0IAU7evcEnmksY7OYTbdHzb6XaiPkDxofcMeDVprFd8WRNKF
 
 -- Dumped from database version 16.16 (Debian 16.16-1.pgdg13+1)
 -- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
@@ -27,9 +27,9 @@ CREATE DATABASE pgdt_fixture WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE_
 
 ALTER DATABASE pgdt_fixture OWNER TO postgres;
 
-\unrestrict l72cyu6YdC2qI5jyGXB5vcXFdzNkPjexRJU2Kf8YKxuDG1z8lQNKJhSAPm7nxWe
+\unrestrict 3rPhfAVdBma84Gu0IAU7evcEnmksY7OYTbdHzb6XaiPkDxofcMeDVprFd8WRNKF
 \connect pgdt_fixture
-\restrict l72cyu6YdC2qI5jyGXB5vcXFdzNkPjexRJU2Kf8YKxuDG1z8lQNKJhSAPm7nxWe
+\restrict 3rPhfAVdBma84Gu0IAU7evcEnmksY7OYTbdHzb6XaiPkDxofcMeDVprFd8WRNKF
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -173,9 +173,9 @@ ALTER TABLE public.widgets OWNER TO postgres;
 --
 
 COPY logs.events (event_id, widget_id, message, logged_at) FROM stdin;
-100	1	created	2026-12-03 22:59:56.594127+00
-101	2	\N	2026-12-03 22:59:56.594127+00
-102	3	updated\twith a tab char	2026-12-03 22:59:56.594127+00
+100	1	created	2026-12-12 17:50:58.419501+00
+101	2	\N	2026-12-12 17:50:58.419501+00
+102	3	updated\twith a tab char	2026-12-12 17:50:58.419501+00
 \.
 
 
@@ -420,5 +420,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict l72cyu6YdC2qI5jyGXB5vcXFdzNkPjexRJU2Kf8YKxuDG1z8lQNKJhSAPm7nxWe
+\unrestrict 3rPhfAVdBma84Gu0IAU7evcEnmksY7OYTbdHzb6XaiPkDxofcMeDVprFd8WRNKF
 

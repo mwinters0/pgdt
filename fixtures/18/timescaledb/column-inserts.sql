@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict IJbpgw4DYOMhQfDW3DuUxkKOcGfyrlPZTc93wqN6b5nvlbU9tV0FeqDMCONvBkp
+\restrict 1ZvFcbswMzu3YYuSfeOHhxmv6gZTE1qaCGgPqpP8atU4dNh7yvh1hMxwBYpKWvz
 
 -- Dumped from database version 18.6 (Ubuntu 18.6-1.pgdg22.04+2)
 -- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -467,19 +467,19 @@ INSERT INTO _timescaledb_catalog.hypertable (id, schema_name, table_name, associ
 -- Data for Name: chunk; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: postgres
 --
 
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (4, '_timescaledb_internal._hyper_1_4_chunk', 1, 0, false, '2026-12-03 23:07:40.170125+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (8, '_timescaledb_internal._hyper_1_8_chunk', 1, 0, false, '2026-12-03 23:07:40.175172+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (9, '_timescaledb_internal._hyper_2_9_chunk', 2, 0, false, '2026-12-03 23:07:40.212158+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (10, '_timescaledb_internal._hyper_2_10_chunk', 2, 0, false, '2026-12-03 23:07:40.213925+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (11, '_timescaledb_internal._hyper_3_11_chunk', 3, 0, false, '2026-12-03 23:07:40.276471+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (12, '_timescaledb_internal._hyper_3_12_chunk', 3, 0, false, '2026-12-03 23:07:40.277731+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (2, '_timescaledb_internal._hyper_1_2_chunk', 1, 1, false, '2026-12-03 23:07:40.167622+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (6, '_timescaledb_internal._hyper_1_6_chunk', 1, 1, false, '2026-12-03 23:07:40.172546+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (3, '_timescaledb_internal._hyper_1_3_chunk', 1, 9, false, '2026-12-03 23:07:40.168921+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (7, '_timescaledb_internal._hyper_1_7_chunk', 1, 9, false, '2026-12-03 23:07:40.173781+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (13, '_timescaledb_internal._hyper_4_13_chunk', 4, 0, false, '2026-12-03 23:07:40.320559+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (14, '_timescaledb_internal._hyper_4_14_chunk', 4, 0, false, '2026-12-03 23:07:40.321467+00');
-INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (15, '_timescaledb_internal._hyper_4_15_chunk', 4, 0, false, '2026-12-03 23:07:40.321979+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (4, '_timescaledb_internal._hyper_1_4_chunk', 1, 0, false, '2026-12-12 18:00:23.772203+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (8, '_timescaledb_internal._hyper_1_8_chunk', 1, 0, false, '2026-12-12 18:00:23.775664+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (9, '_timescaledb_internal._hyper_2_9_chunk', 2, 0, false, '2026-12-12 18:00:23.800944+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (10, '_timescaledb_internal._hyper_2_10_chunk', 2, 0, false, '2026-12-12 18:00:23.801677+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (11, '_timescaledb_internal._hyper_3_11_chunk', 3, 0, false, '2026-12-12 18:00:23.83771+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (12, '_timescaledb_internal._hyper_3_12_chunk', 3, 0, false, '2026-12-12 18:00:23.83831+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (2, '_timescaledb_internal._hyper_1_2_chunk', 1, 1, false, '2026-12-12 18:00:23.770588+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (6, '_timescaledb_internal._hyper_1_6_chunk', 1, 1, false, '2026-12-12 18:00:23.773826+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (3, '_timescaledb_internal._hyper_1_3_chunk', 1, 9, false, '2026-12-12 18:00:23.771435+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (7, '_timescaledb_internal._hyper_1_7_chunk', 1, 9, false, '2026-12-12 18:00:23.774713+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (13, '_timescaledb_internal._hyper_4_13_chunk', 4, 0, false, '2026-12-12 18:00:23.867396+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (14, '_timescaledb_internal._hyper_4_14_chunk', 4, 0, false, '2026-12-12 18:00:23.867991+00');
+INSERT INTO _timescaledb_catalog.chunk (id, relid, hypertable_id, status, osm_chunk, creation_time) VALUES (15, '_timescaledb_internal._hyper_4_15_chunk', 4, 0, false, '2026-12-12 18:00:23.868467+00');
 
 
 --
@@ -624,9 +624,9 @@ INSERT INTO _timescaledb_catalog.dimension_slice (id, chunk_id, dimension_id, ra
 -- Data for Name: metadata; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: postgres
 --
 
-INSERT INTO _timescaledb_catalog.metadata (key, value, include_in_telemetry) VALUES ('install_timestamp', '2026-12-03 23:07:37.256231+00', true);
+INSERT INTO _timescaledb_catalog.metadata (key, value, include_in_telemetry) VALUES ('install_timestamp', '2026-12-12 18:00:21.964256+00', true);
 INSERT INTO _timescaledb_catalog.metadata (key, value, include_in_telemetry) VALUES ('timescaledb_version', '2.31.0', false);
-INSERT INTO _timescaledb_catalog.metadata (key, value, include_in_telemetry) VALUES ('exported_uuid', 'e29be7ff-c048-4a15-877e-c4405742d305', true);
+INSERT INTO _timescaledb_catalog.metadata (key, value, include_in_telemetry) VALUES ('exported_uuid', '1c45f364-40c9-4baf-99f3-7912143048ca', true);
 
 
 --
@@ -1190,5 +1190,5 @@ CREATE INDEX metrics_time_idx ON public.metrics USING btree ("time" DESC);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict IJbpgw4DYOMhQfDW3DuUxkKOcGfyrlPZTc93wqN6b5nvlbU9tV0FeqDMCONvBkp
+\unrestrict 1ZvFcbswMzu3YYuSfeOHhxmv6gZTE1qaCGgPqpP8atU4dNh7yvh1hMxwBYpKWvz
 

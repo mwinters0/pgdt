@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict jqdEscV9UPQxCIuy5L6mjtyPrKm98T2Osk6OuFJVmkt5g3UtJM6BT6wrWVo2KAC
+\restrict rhbtKhHHy2bKkQxU6e17kH7LlEtTSg7DhX5lCmYKdrAXZNr6EUO0VK6rdothDaj
 
 -- Dumped from database version 15.14 (Ubuntu 15.14-1.pgdg22.04+1)
 -- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
@@ -522,25 +522,25 @@ COPY _timescaledb_catalog.hypertable (id, schema_name, table_name, associated_sc
 --
 
 COPY _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, dropped, status, osm_chunk, creation_time) FROM stdin;
-4	1	_timescaledb_internal	_hyper_1_4_chunk	\N	f	0	f	2026-12-03 22:59:17.653033+00
-8	1	_timescaledb_internal	_hyper_1_8_chunk	\N	f	0	f	2026-12-03 22:59:17.677382+00
-9	2	_timescaledb_internal	_hyper_2_9_chunk	\N	f	0	f	2026-12-03 22:59:17.709531+00
-10	2	_timescaledb_internal	_hyper_2_10_chunk	\N	f	0	f	2026-12-03 22:59:17.715659+00
-11	3	_timescaledb_internal	_hyper_3_11_chunk	\N	f	0	f	2026-12-03 22:59:17.728683+00
-12	3	_timescaledb_internal	_hyper_3_12_chunk	\N	f	0	f	2026-12-03 22:59:17.731887+00
-13	4	_timescaledb_internal	compress_hyper_4_13_chunk	\N	f	0	f	2026-12-03 22:59:17.745468+00
-2	1	_timescaledb_internal	_hyper_1_2_chunk	13	f	1	f	2026-12-03 22:59:17.640566+00
-14	4	_timescaledb_internal	compress_hyper_4_14_chunk	\N	f	0	f	2026-12-03 22:59:17.757554+00
-15	4	_timescaledb_internal	compress_hyper_4_15_chunk	\N	f	0	f	2026-12-03 22:59:17.769594+00
-6	1	_timescaledb_internal	_hyper_1_6_chunk	15	f	1	f	2026-12-03 22:59:17.665266+00
-16	4	_timescaledb_internal	compress_hyper_4_16_chunk	\N	f	0	f	2026-12-03 22:59:17.781552+00
-3	1	_timescaledb_internal	_hyper_1_3_chunk	14	f	9	f	2026-12-03 22:59:17.646774+00
-7	1	_timescaledb_internal	_hyper_1_7_chunk	16	f	9	f	2026-12-03 22:59:17.671327+00
-17	5	_timescaledb_internal	_hyper_5_17_chunk	\N	f	0	f	2026-12-03 22:59:17.808876+00
-18	5	_timescaledb_internal	_hyper_5_18_chunk	\N	f	0	f	2026-12-03 22:59:17.812165+00
-19	5	_timescaledb_internal	_hyper_5_19_chunk	\N	f	0	f	2026-12-03 22:59:17.815249+00
-21	7	_timescaledb_internal	compress_hyper_7_21_chunk	\N	f	0	f	2026-12-03 22:59:17.905655+00
-20	6	_timescaledb_internal	_hyper_6_20_chunk	21	f	1	f	2026-12-03 22:59:17.896031+00
+4	1	_timescaledb_internal	_hyper_1_4_chunk	\N	f	0	f	2026-12-12 17:57:12.501645+00
+8	1	_timescaledb_internal	_hyper_1_8_chunk	\N	f	0	f	2026-12-12 17:57:12.528932+00
+9	2	_timescaledb_internal	_hyper_2_9_chunk	\N	f	0	f	2026-12-12 17:57:12.579761+00
+10	2	_timescaledb_internal	_hyper_2_10_chunk	\N	f	0	f	2026-12-12 17:57:12.58759+00
+11	3	_timescaledb_internal	_hyper_3_11_chunk	\N	f	0	f	2026-12-12 17:57:12.603941+00
+12	3	_timescaledb_internal	_hyper_3_12_chunk	\N	f	0	f	2026-12-12 17:57:12.607855+00
+13	4	_timescaledb_internal	compress_hyper_4_13_chunk	\N	f	0	f	2026-12-12 17:57:12.625+00
+2	1	_timescaledb_internal	_hyper_1_2_chunk	13	f	1	f	2026-12-12 17:57:12.482411+00
+14	4	_timescaledb_internal	compress_hyper_4_14_chunk	\N	f	0	f	2026-12-12 17:57:12.638255+00
+15	4	_timescaledb_internal	compress_hyper_4_15_chunk	\N	f	0	f	2026-12-12 17:57:12.650509+00
+6	1	_timescaledb_internal	_hyper_1_6_chunk	15	f	1	f	2026-12-12 17:57:12.514111+00
+16	4	_timescaledb_internal	compress_hyper_4_16_chunk	\N	f	0	f	2026-12-12 17:57:12.662414+00
+3	1	_timescaledb_internal	_hyper_1_3_chunk	14	f	9	f	2026-12-12 17:57:12.49378+00
+7	1	_timescaledb_internal	_hyper_1_7_chunk	16	f	9	f	2026-12-12 17:57:12.520437+00
+17	5	_timescaledb_internal	_hyper_5_17_chunk	\N	f	0	f	2026-12-12 17:57:12.689531+00
+18	5	_timescaledb_internal	_hyper_5_18_chunk	\N	f	0	f	2026-12-12 17:57:12.692709+00
+19	5	_timescaledb_internal	_hyper_5_19_chunk	\N	f	0	f	2026-12-12 17:57:12.695824+00
+21	7	_timescaledb_internal	compress_hyper_7_21_chunk	\N	f	0	f	2026-12-12 17:57:12.789764+00
+20	6	_timescaledb_internal	_hyper_6_20_chunk	21	f	1	f	2026-12-12 17:57:12.780146+00
 \.
 
 
@@ -756,8 +756,9 @@ COPY _timescaledb_catalog.continuous_aggs_watermark (mat_hypertable_id, watermar
 --
 
 COPY _timescaledb_catalog.metadata (key, value, include_in_telemetry) FROM stdin;
-install_timestamp	2026-12-03 22:59:15.902264+00	t
+install_timestamp	2026-12-12 17:57:11.177644+00	t
 timescaledb_version	2.21.4	f
+exported_uuid	304386d7-3dfc-42a3-a4c4-cbe7f39f175c	t
 \.
 
 
@@ -1562,5 +1563,5 @@ CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON public.metrics FOR EACH ROW EX
 -- PostgreSQL database dump complete
 --
 
-\unrestrict jqdEscV9UPQxCIuy5L6mjtyPrKm98T2Osk6OuFJVmkt5g3UtJM6BT6wrWVo2KAC
+\unrestrict rhbtKhHHy2bKkQxU6e17kH7LlEtTSg7DhX5lCmYKdrAXZNr6EUO0VK6rdothDaj
 

@@ -9,6 +9,16 @@ fixture schema at a time, runs pg_dump across each schema's own flag matrix, and
 writes the output under fixtures/<major-version>/<schema>/<flag-set>.sql
 (`.sql.gz`, `.sql.lz4` or `.sql.zst` for a set that compresses).
 
+Every schema is also dumped `--format=custom`, as `custom.dump`, and `edge_cases`
+in the container's variants besides ([`Archive`]), each with what `pg_restore
+--list --verbose` says it holds beside it as `<flag-set>.list`. Each names the
+plain set holding the same dump, its **twin**, and is refused unless every
+table's statement and data in it are in that file byte for byte
+(`twin_problems`). So a set regenerated alone is held to a twin an earlier run
+committed, and is refused where the load's clock or its OIDs reach the data
+(`edge_cases`, `objects`, `partitions`, `timescaledb`): those are regenerated
+whole, every set of a schema being of one load there.
+
 It also generates the **comparison oracle** -- what the server itself answers
 for a table of typed comparisons, written under
 fixtures/<major-version>/oracle/ (docs/design/decisions.md, "D71"). That pass lives here rather than in its own script because it runs
@@ -77,6 +87,7 @@ from pathlib import Path
 import adbc_floor
 import floor_mapping
 import comparison_oracle
+import custom_archive
 import oracle_differences
 import oracle_register
 import value_oracle
@@ -154,6 +165,9 @@ TABLESPACE_DIR = "/var/lib/postgresql/fixture_tablespace"
 # Not `lc_monetary`, `money` staying text (`KD13`), nor `client_encoding`, an
 # `Unsupported` row of `pg-dump-compatibility.md`. The value oracle's readings
 # are server-side, so every variant is held to the same `values.tsv`.
+#
+# A fourth is an **archive**, [`Archive`]: the dump a plain set of the schema
+# holds, written `--format=custom`.
 
 
 @dataclass(frozen=True)
@@ -173,7 +187,29 @@ class Dumpall:
     flags: tuple[str, ...] = ()
 
 
-FlagSet = list[str] | Dumpall | Setting
+@dataclass(frozen=True)
+class Archive:
+    """A flag set written `--format=custom`, as `<flag-set>.dump`.
+
+    `twin` is the schema's plain flag set holding the same dump, and `flags`
+    what the run passes besides the format: the twin's, and the container's
+    own. `piped` writes it to a pipe, which `pg_dump` cannot seek in, so that
+    its table of contents says no entry's offset; `cut` then ends it inside an
+    entry (`custom_archive.cut_inside_an_entry`), as an interrupted `pg_dump`
+    leaves a file. Cut here rather than by an interrupt, which would land
+    where a race put it.
+    """
+
+    twin: str
+    flags: tuple[str, ...] = ()
+    piped: bool = False
+    cut: bool = False
+
+    def argv(self) -> list[str]:
+        return ["--format=custom", *self.flags]
+
+
+FlagSet = list[str] | Dumpall | Setting | Archive
 
 # The `INSERT` shapes `pg_dump` writes a table's data in, run by every schema
 # a `COPY` dump of which is the reference its runs read against: one row a
@@ -190,9 +226,26 @@ INSERT_FLAG_SETS: dict[str, list[str]] = {
     "on-conflict-do-nothing": ["--inserts", "--on-conflict-do-nothing"],
 }
 
+# The archive every schema is dumped as beside its plain sets, gzip at
+# `pg_dump`'s default level. The container's variants are `edge_cases`' alone:
+# what they vary is the container, not what the schema puts in it.
+ARCHIVE_FLAG_SETS: dict[str, Archive] = {"custom": Archive("default")}
+CONTAINER_FLAG_SETS: dict[str, Archive | tuple[str, Archive]] = {
+    "custom-uncompressed": Archive("default", ("--compress=0",)),
+    "custom-lz4": ("16", Archive("default", ("--compress=lz4",))),
+    "custom-zstd": ("16", Archive("default", ("--compress=zstd",))),
+    "custom-pipe": Archive("default", piped=True),
+    "custom-cut": Archive("default", piped=True, cut=True),
+    "custom-inserts": Archive("inserts", ("--inserts",)),
+    "custom-data-only": Archive("data-only", ("--data-only",)),
+    "custom-schema-only": Archive("schema-only", ("--schema-only",)),
+}
+
 SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     "edge_cases": {
         "default": [],
+        **ARCHIVE_FLAG_SETS,
+        **CONTAINER_FLAG_SETS,
         "data-only": ["--data-only"],
         "schema-only": ["--schema-only"],
         "no-owner": ["--no-owner", "--no-privileges"],
@@ -219,6 +272,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     },
     "types": {
         "default": [],
+        **ARCHIVE_FLAG_SETS,
         "data-only": ["--data-only"],
         "binary-upgrade": ["--binary-upgrade"],
         "quote-all-identifiers": ["--quote-all-identifiers"],
@@ -232,6 +286,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     # and `-- Dependencies: ...` above the `Name:` line only under it.
     "objects": {
         "default": [],
+        **ARCHIVE_FLAG_SETS,
         "verbose": ["--verbose"],
         "stats": ("18", ["--statistics"]),
         # The foreign table's rows, which no other flag set dumps.
@@ -288,6 +343,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     # set here.
     "emitters": {
         "default": [],
+        **ARCHIVE_FLAG_SETS,
         "binary-upgrade": ["--binary-upgrade"],
         "clean": ["--clean", "--if-exists"],
         "data-only": ["--data-only", "--disable-triggers", "--superuser=postgres"],
@@ -356,6 +412,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     # `--inserts` only the forced route is reached: no set passes both flags.
     "partitions": {
         "default": [],
+        **ARCHIVE_FLAG_SETS,
         "load-via-partition-root": ["--load-via-partition-root"],
         **INSERT_FLAG_SETS,
     },
@@ -367,6 +424,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     # combined across (I2).
     "statistics": {
         "default": [],
+        **ARCHIVE_FLAG_SETS,
         "load-via-partition-root": ["--load-via-partition-root"],
         **INSERT_FLAG_SETS,
     },
@@ -375,12 +433,13 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
     # `--load-via-partition-root` writes through the top root.
     "inheritance": {
         "default": [],
+        **ARCHIVE_FLAG_SETS,
         "load-via-partition-root": ["--load-via-partition-root"],
         **INSERT_FLAG_SETS,
     },
 }
 
-# The schemas whose every flag set's restore is answered by the server, table
+# The schemas whose every plain flag set's restore is answered by the server, table
 # by table, read through and `ONLY` ([`write_answers`]): what a table read with
 # its descendants is checked against (docs/design/decisions.md, "D130").
 ANSWERED_SCHEMAS = ("inheritance", "partitions")
@@ -445,8 +504,9 @@ TIMESCALEDB_PINS = {
 # slices"), and `pg_dump` reads a table's rows for an `INSERT` by one, so it
 # writes no such dump there; `COPY` is unaffected.
 INSERT_PINS = tuple(major for major in TIMESCALEDB_PINS if major != "17")
-TIMESCALEDB_FLAG_SETS: dict[str, tuple[tuple[str, ...], list[str]]] = {
+TIMESCALEDB_FLAG_SETS: dict[str, tuple[tuple[str, ...], list[str] | Archive]] = {
     "default": (tuple(TIMESCALEDB_PINS), []),
+    **{name: (tuple(TIMESCALEDB_PINS), archive) for name, archive in ARCHIVE_FLAG_SETS.items()},
     **{name: (INSERT_PINS, flags) for name, flags in INSERT_FLAG_SETS.items()},
     "schema-public": (("13", "18"), ["--schema=public"]),
     "exclude-chunks": (("13", "18"), ["--exclude-schema=_timescaledb_internal"]),
@@ -731,9 +791,62 @@ def output_suffix(flags: FlagSet) -> str:
     """The suffix a flag set's output is written under: its method's, `.sql.gz`,
     `.sql.lz4` or `.sql.zst`, for one that compresses ([`compression_method`]), the file being compressed
     rather than text, so that nothing sweeping `*.sql` reads it as a dump;
-    `.sql` otherwise."""
+    `.dump` for an [`Archive`], for the same reason; `.sql` otherwise."""
+    if isinstance(flags, Archive):
+        return ".dump"
     method = compression_method(flags)
     return COMPRESSION_METHODS[method][0] if method else ".sql"
+
+
+def listing_path(archive: Path) -> Path:
+    """Where what `pg_restore --list` says of an archive is committed: under
+    `--verbose`, which lists every entry and its dependencies, where the plain
+    listing leaves out the four every archive opens with (I107)."""
+    return archive.with_suffix(".list")
+
+
+def twin_problems(archive: custom_archive.Archive, twin: bytes) -> list[str]:
+    """What of `archive`'s tables its plain twin does not hold: each whole
+    `TABLE DATA` entry's `COPY` statement, where it has one, and its data,
+    which `pg_dump` writes one after the other in a plain dump. Its rows being
+    there byte for byte is what says the two came off one load."""
+    problems = []
+    for block in archive.blocks:
+        entry = archive.entry(block.dump_id)
+        if entry.desc != "TABLE DATA" or not block.complete:
+            continue
+        if (entry.copy or b"") + archive.plaintext(block.streams[0]) not in twin:
+            problems.append(f"entry {entry.dump_id}, {entry.namespace}.{entry.tag}: not in its plain twin")
+    return problems
+
+
+# Writes the archive to a file and then to stdout, a file being what `pg_dump`
+# can seek back in to set each entry's offset.
+_SEEKABLE = 'pg_dump "$@" --file=/tmp/fixture.dump && cat /tmp/fixture.dump && rm /tmp/fixture.dump'
+
+
+def dump_archive(client: list[str], connection: list[str], flags: Archive, out_path: Path) -> Path:
+    """Dump one [`Archive`] and what `pg_restore --list` says of it, checked
+    against its plain twin beside it. `client` is the command line a program of
+    the routine image's is run under, its stdin open, and `connection` what
+    reaches the server."""
+    argv = [*connection, *PG_DUMP_ARGS, *flags.argv(), DB_NAME]
+    program = ["pg_dump"] if flags.piped else ["sh", "-c", _SEEKABLE, "pg_dump"]
+    data = run(client + program + argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+    if flags.cut:
+        data = custom_archive.cut_inside_an_entry(data)
+    twin = out_path.with_name(f"{flags.twin}.sql")
+    if problems := twin_problems(custom_archive.parse(data), twin.read_bytes()):
+        raise ValueError(
+            f"{out_path.relative_to(REPO_ROOT)} and {twin.name} are not off one load: {problems[0]}; "
+            "regenerate the schema whole"
+        )
+    out_path.write_bytes(data)
+    listing = run(
+        client + ["pg_restore", "--list", "--verbose"], input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    ).stdout
+    listing_path(out_path).write_bytes(listing)
+    return out_path
 
 
 def dump_flag_set(
@@ -742,6 +855,8 @@ def dump_flag_set(
     out_dir = FIXTURES_DIR / version / schema
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{flag_name}{output_suffix(flags)}"
+    if isinstance(flags, Archive):
+        return dump_archive(DOCKER + ["exec", "-i", name], [], flags, out_path)
     if method := compression_method(flags):
         cmd = DOCKER + ["exec", name, "pg_dump", *PG_DUMP_ARGS, *flags, DB_NAME]
         result = run(cmd, stdout=subprocess.PIPE)
@@ -1039,7 +1154,12 @@ def generate_timescaledb(
         for flag_name, (majors, flags) in TIMESCALEDB_FLAG_SETS.items():
             if version not in majors or (only is not None and flag_name not in only):
                 continue
-            out_path = out_dir / f"{flag_name}.sql"
+            out_path = out_dir / f"{flag_name}{output_suffix(flags)}"
+            if isinstance(flags, Archive):
+                if dumps:
+                    dump_archive(client, remote, flags, out_path)
+                    print(f"  {TIMESCALEDB_SCHEMA}/{flag_name}: {out_path.relative_to(REPO_ROOT)} ({out_path.stat().st_size} bytes)")
+                continue
             if dumps:
                 dump = run(
                     client + ["pg_dump", *remote, *PG_DUMP_ARGS, *flags, DB_NAME],
@@ -1063,7 +1183,9 @@ def flag_sets(
     schema: str, version: str, only: frozenset[str] | None = None
 ) -> list[tuple[str, FlagSet]]:
     """The flag sets `schema` runs at `version`, each by name: every one but
-    those whose minimum major is above it, and with `only`, those it names."""
+    those whose minimum major is above it, and with `only`, those it names.
+    The archives come last, each being held to its twin as it is written
+    ([`dump_archive`])."""
     sets = []
     for flag_name, flag_spec in SCHEMAS[schema].items():
         if only is not None and flag_name not in only:
@@ -1075,7 +1197,7 @@ def flag_sets(
         else:
             flags = flag_spec
         sets.append((flag_name, flags))
-    return sets
+    return sorted(sets, key=lambda named: isinstance(named[1], Archive))
 
 
 def run_flag_sets(schema: str, version: str, only: frozenset[str] | None = None) -> list[str]:
@@ -1121,6 +1243,8 @@ def generate_for_version(
                 if schema not in ANSWERED_SCHEMAS:
                     continue
                 for flag_name, flags in flag_sets(schema, version, only):
+                    if isinstance(flags, Archive):
+                        continue
                     out_path = FIXTURES_DIR / version / schema / f"{flag_name}{output_suffix(flags)}"
                     write_answers(psql, psql, out_path, answers_path(version, schema, flag_name))
         elif dumps:
@@ -1135,7 +1259,7 @@ def generate_for_version(
                         f"  {schema}/{flag_name}: "
                         f"{out_path.relative_to(REPO_ROOT)} ({size} bytes)"
                     )
-                    if schema in ANSWERED_SCHEMAS:
+                    if schema in ANSWERED_SCHEMAS and not isinstance(flags, Archive):
                         psql = DOCKER + ["exec", "-i", name, "psql", "-U", DB_USER, "-X", "-q"]
                         write_answers(psql, psql, out_path, answers_path(version, schema, flag_name))
                 drop_fixture_db(name)

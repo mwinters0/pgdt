@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict urDD753feSwtw4YvNmAnP1TKaI8E0iW3cOyhaUzxNuzxYFWBkqHfajIXRtYiGGe
+\restrict z9mZNATvOzUh4xlURbj7bFFLL0JiIL9DVMNHh7xfSZ3imhfAisUTrzPyaDctTk2
 
 -- Dumped from database version 16.16 (Debian 16.16-1.pgdg13+1)
 -- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
@@ -384,7 +384,8 @@ INSERT INTO public.evt_z VALUES
 -- load via partition root public.feel
 
 INSERT INTO public.feel VALUES
-	(1, 'sad');
+	(1, 'sad'),
+	(2, 'ok');
 
 
 --
@@ -402,7 +403,6 @@ INSERT INTO public.feel_m VALUES
 -- load via partition root public.feel
 
 INSERT INTO public.feel VALUES
-	(2, 'ok'),
 	(3, 'happy');
 
 
@@ -422,7 +422,8 @@ INSERT INTO public.hollow DEFAULT VALUES;
 -- load via partition root public.shuffle
 
 INSERT INTO public.shuffle VALUES
-	(1, 'sad', 'one');
+	(1, 'sad', 'one'),
+	(2, 'ok', 'two');
 
 
 --
@@ -432,7 +433,6 @@ INSERT INTO public.shuffle VALUES
 -- load via partition root public.shuffle
 
 INSERT INTO public.shuffle VALUES
-	('two', 'ok', 2),
 	('three', 'happy', 3);
 
 
@@ -461,7 +461,8 @@ INSERT INTO public.spread VALUES
 -- load via partition root public.swap
 
 INSERT INTO public.swap VALUES
-	(1, 'sad', 'b1', 'a1');
+	(1, 'sad', 'b1', 'a1'),
+	(2, 'ok', 'b2', 'a2');
 
 
 --
@@ -471,7 +472,6 @@ INSERT INTO public.swap VALUES
 -- load via partition root public.swap
 
 INSERT INTO public.swap VALUES
-	(2, 'ok', 'b2', 'a2'),
 	(3, 'happy', 'b3', 'a3');
 
 
@@ -479,5 +479,5 @@ INSERT INTO public.swap VALUES
 -- PostgreSQL database dump complete
 --
 
-\unrestrict urDD753feSwtw4YvNmAnP1TKaI8E0iW3cOyhaUzxNuzxYFWBkqHfajIXRtYiGGe
+\unrestrict z9mZNATvOzUh4xlURbj7bFFLL0JiIL9DVMNHh7xfSZ3imhfAisUTrzPyaDctTk2
 

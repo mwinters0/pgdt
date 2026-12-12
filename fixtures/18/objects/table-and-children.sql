@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 94GaXrfSMtxgtryi3bESNFW1fZCbnnOa23GkVxy5whpYcNCGEWtyWeKlaoqe1it
+\restrict wKWtQd8mOroUFAVBZ5HXffHsjPkhpHiL6zDE5dZ8fiIW5VkPO27Dgeppxtyt4Fj
 
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
 -- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -106,5 +106,5 @@ GRANT SELECT ON TABLE objects.events_2024 TO fixture_reader;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 94GaXrfSMtxgtryi3bESNFW1fZCbnnOa23GkVxy5whpYcNCGEWtyWeKlaoqe1it
+\unrestrict wKWtQd8mOroUFAVBZ5HXffHsjPkhpHiL6zDE5dZ8fiIW5VkPO27Dgeppxtyt4Fj
 

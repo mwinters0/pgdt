@@ -1665,7 +1665,6 @@ EXEMPTIONS: tuple[Exemption, ...] = (
         "SELECT pg_catalog.binary_upgrade_set_record_init_privs(false);\n",
         Invariant("I89"),
     ),
-    Exemption("option", "pg_dump", "format", Unsupported("`--format=custom`")),
     Exemption("option", "pg_dump", "encoding", Unsupported("Non-UTF8 `client_encoding`")),
     Exemption("option", "pg_dumpall", "encoding", Unsupported("Non-UTF8 `client_encoding`")),
     _no_output("pg_dump", "dbname", "dopt.cparams.dbname = pg_strdup(optarg);"),
@@ -1788,6 +1787,8 @@ def flags_at(major: str) -> dict[str, list[str]]:
                 out["pg_dump"].extend(flags)
             elif isinstance(flags, gf.Dumpall):
                 out["pg_dumpall"].extend(flags.flags)
+            elif isinstance(flags, gf.Archive):
+                out["pg_dump"].extend(flags.argv())
     return out
 
 

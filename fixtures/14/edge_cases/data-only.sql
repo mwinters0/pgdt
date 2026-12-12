@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict YTcAYR8xAdM5knkNxxNvmE8tdhZmebb0JOZ0GTfiQK8OqpVkUG7rurT6n23xSLd
+\restrict nodYNIP0nnLh6Qr1qbkJbdvsVhdMtdMCayJZ9aULAcE7qXpJCJbMtmjKLdkH5Kg
 
 -- Dumped from database version 14.25 (Debian 14.25-1.pgdg13+1)
 -- Dumped by pg_dump version 14.25 (Debian 14.25-1.pgdg13+1)
@@ -36,9 +36,9 @@ COPY public.widgets (id, name, description, is_active, created_at) FROM stdin;
 --
 
 COPY logs.events (event_id, widget_id, message, logged_at) FROM stdin;
-100	1	created	2026-12-03 22:56:23.029719+00
-101	2	\N	2026-12-03 22:56:23.029719+00
-102	3	updated\twith a tab char	2026-12-03 22:56:23.029719+00
+100	1	created	2026-12-12 17:50:38.507761+00
+101	2	\N	2026-12-12 17:50:38.507761+00
+102	3	updated\twith a tab char	2026-12-12 17:50:38.507761+00
 \.
 
 
@@ -214,5 +214,5 @@ COPY public.generated_column (id, a, b) FROM stdin;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict YTcAYR8xAdM5knkNxxNvmE8tdhZmebb0JOZ0GTfiQK8OqpVkUG7rurT6n23xSLd
+\unrestrict nodYNIP0nnLh6Qr1qbkJbdvsVhdMtdMCayJZ9aULAcE7qXpJCJbMtmjKLdkH5Kg
 

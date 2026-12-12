@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 8lVwkta3erjz3x3usd3UfLCtb5GsTbVh8JIYvrCzxdDnoeQu02gsoFl6dBpLs49
+\restrict 1KnNgvhnpvpcoIOyxPJHrQO0p4pFqGdUqIOtEdOoGzhQOyrfWeRC5Oyg73C7Bge
 
 -- Dumped from database version 16.16 (Debian 16.16-1.pgdg13+1)
 -- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
@@ -380,6 +380,7 @@ INSERT INTO public.evt_z (id, region) VALUES (3, 'z');
 -- load via partition root public.feel
 
 INSERT INTO public.feel (id, m) VALUES (1, 'sad');
+INSERT INTO public.feel (id, m) VALUES (2, 'ok');
 
 
 --
@@ -395,7 +396,6 @@ INSERT INTO public.feel_m (note) VALUES ('unrelated');
 
 -- load via partition root public.feel
 
-INSERT INTO public.feel (id, m) VALUES (2, 'ok');
 INSERT INTO public.feel (id, m) VALUES (3, 'happy');
 
 
@@ -415,6 +415,7 @@ INSERT INTO public.hollow DEFAULT VALUES;
 -- load via partition root public.shuffle
 
 INSERT INTO public.shuffle (id, m, note) VALUES (1, 'sad', 'one');
+INSERT INTO public.shuffle (id, m, note) VALUES (2, 'ok', 'two');
 
 
 --
@@ -423,7 +424,6 @@ INSERT INTO public.shuffle (id, m, note) VALUES (1, 'sad', 'one');
 
 -- load via partition root public.shuffle
 
-INSERT INTO public.shuffle (note, m, id) VALUES ('two', 'ok', 2);
 INSERT INTO public.shuffle (note, m, id) VALUES ('three', 'happy', 3);
 
 
@@ -451,6 +451,7 @@ INSERT INTO public.spread (id, m) VALUES (1, 'sad');
 -- load via partition root public.swap
 
 INSERT INTO public.swap (id, m, b, a) VALUES (1, 'sad', 'b1', 'a1');
+INSERT INTO public.swap (id, m, b, a) VALUES (2, 'ok', 'b2', 'a2');
 
 
 --
@@ -459,7 +460,6 @@ INSERT INTO public.swap (id, m, b, a) VALUES (1, 'sad', 'b1', 'a1');
 
 -- load via partition root public.swap
 
-INSERT INTO public.swap (id, m, b, a) VALUES (2, 'ok', 'b2', 'a2');
 INSERT INTO public.swap (id, m, b, a) VALUES (3, 'happy', 'b3', 'a3');
 
 
@@ -467,5 +467,5 @@ INSERT INTO public.swap (id, m, b, a) VALUES (3, 'happy', 'b3', 'a3');
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 8lVwkta3erjz3x3usd3UfLCtb5GsTbVh8JIYvrCzxdDnoeQu02gsoFl6dBpLs49
+\unrestrict 1KnNgvhnpvpcoIOyxPJHrQO0p4pFqGdUqIOtEdOoGzhQOyrfWeRC5Oyg73C7Bge
 

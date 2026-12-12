@@ -160,6 +160,42 @@ class CommittedSchemas(unittest.TestCase):
                 self.assertEqual(dict(gf.flag_sets("edge_cases", "16"))[name], flags)
 
 
+class Archives(unittest.TestCase):
+    def sets(self, schema: str, version: str) -> list[tuple[str, gf.FlagSet]]:
+        if schema != gf.TIMESCALEDB_SCHEMA:
+            return gf.flag_sets(schema, version)
+        return [(name, flags) for name, (majors, flags) in gf.TIMESCALEDB_FLAG_SETS.items() if version in majors]
+
+    def test_every_schema_is_dumped_custom_at_every_major_after_its_twins(self):
+        # Last, because each is held to its twin as it is written.
+        for version in gf.ROUTINE_VERSIONS:
+            for schema in gf.SCHEMAS:
+                with self.subTest(version=version, schema=schema):
+                    kinds = [isinstance(flags, gf.Archive) for _, flags in gf.flag_sets(schema, version)]
+                    self.assertTrue(any(kinds))
+                    self.assertEqual(kinds, sorted(kinds))
+
+    def test_an_archive_passes_its_twin_s_flags_and_the_container_s_alone(self):
+        for version in gf.ROUTINE_VERSIONS:
+            for schema in (*gf.SCHEMAS, gf.TIMESCALEDB_SCHEMA):
+                sets = dict(self.sets(schema, version))
+                for name, flags in sets.items():
+                    if not isinstance(flags, gf.Archive):
+                        continue
+                    with self.subTest(version=version, schema=schema, flag_set=name):
+                        shared = [f for f in flags.flags if not f.startswith("--compress=")]
+                        self.assertEqual(shared, sets[flags.twin])
+                        self.assertEqual(flags.argv()[0], "--format=custom")
+                        self.assertEqual(gf.output_suffix(flags), ".dump")
+
+    def test_only_an_archive_whose_offsets_are_unset_is_cut(self):
+        # An interrupted `pg_dump` never rewrote its table of contents.
+        for name, spec in gf.CONTAINER_FLAG_SETS.items():
+            archive = spec[1] if isinstance(spec, tuple) else spec
+            with self.subTest(flag_set=name):
+                self.assertTrue(archive.piped or not archive.cut)
+
+
 class OneFlagSet(unittest.TestCase):
     def test_only_narrows_a_schema_to_the_sets_it_names_at_their_majors(self):
         only = frozenset({"stats", "verbose"})

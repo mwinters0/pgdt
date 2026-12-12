@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict zXHxrJoBbh9HcIvTpdlDERbSnFwMZBSnJrWMNxUY84dODlj2wch8wUBB694tV9f
+\restrict objXkkF0tzm4N4FJqaLeSHUoedzPdx13SsRuEku7Qu3xG9HGLFPd0eau6WrFQ14
 
 -- Dumped from database version 14.25 (Debian 14.25-1.pgdg13+1)
 -- Dumped by pg_dump version 14.25 (Debian 14.25-1.pgdg13+1)
@@ -148,9 +148,9 @@ ALTER TABLE public.widgets OWNER TO postgres;
 -- Data for Name: events; Type: TABLE DATA; Schema: logs; Owner: postgres
 --
 
-INSERT INTO logs.events VALUES (100, 1, 'created', '2026-12-03 22:56:23.029719+00');
-INSERT INTO logs.events VALUES (101, 2, NULL, '2026-12-03 22:56:23.029719+00');
-INSERT INTO logs.events VALUES (102, 3, 'updated	with a tab char', '2026-12-03 22:56:23.029719+00');
+INSERT INTO logs.events VALUES (100, 1, 'created', '2026-12-12 17:50:38.507761+00');
+INSERT INTO logs.events VALUES (101, 2, NULL, '2026-12-12 17:50:38.507761+00');
+INSERT INTO logs.events VALUES (102, 3, 'updated	with a tab char', '2026-12-12 17:50:38.507761+00');
 
 
 --
@@ -386,5 +386,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict zXHxrJoBbh9HcIvTpdlDERbSnFwMZBSnJrWMNxUY84dODlj2wch8wUBB694tV9f
+\unrestrict objXkkF0tzm4N4FJqaLeSHUoedzPdx13SsRuEku7Qu3xG9HGLFPd0eau6WrFQ14
 

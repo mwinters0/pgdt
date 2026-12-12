@@ -660,13 +660,15 @@ routine version matrix (13-18) spans both shapes — confirmed by
 | Data entry | **one `BLOBS` entry for every large object in the dump**, one shared `BEGIN;`/`COMMIT;` wrapping every object's `lo_open`/`lowrite*`/`lo_close` run back to back | **one `BLOBS` entry per object**, each with its own `BEGIN;`/`COMMIT;` |
 | `lo_create` call | inside the `BLOB` definition entry | inside the `BLOB METADATA` definition entry, in the same position |
 
-Large-object *definitions* (ownership, ACL, comments) are separate entries
-that sort ahead of the pre-data boundary on both shapes.
+Large-object *definitions* (ownership, ACL, comments) are separate entries,
+ahead of the pre-data boundary on v13-16 and from v17 in the data section,
+between the sequences' values and the first `BLOBS` entry.
 
 **Proof.** `dbObjectTypePriorities` (`pg_dump_sort.c`) places
 `PRIO_LARGE_OBJECT_DATA` between `PRIO_TABLE_DATA` and
 `PRIO_POST_DATA_BOUNDARY`, and `PRIO_LARGE_OBJECT` (the definition entries)
-before `PRIO_PRE_DATA_BOUNDARY` — so the data region sits in a fixed position
+before `PRIO_PRE_DATA_BOUNDARY` to v16 and directly before
+`PRIO_LARGE_OBJECT_DATA` from v17 — so the data region sits in a fixed position
 either way, never interleaved with table data. On v13-16, `pg_dump.c`
 creates exactly one archive entry named `BLOBS` (`.description = "BLOBS"`)
 covering every large object in the database; on v17+ (`pg_dump.c`, "Create a
@@ -697,7 +699,7 @@ one (`decisions.md`, "D33").
 On v17+, `crate::map::Builder` merges the several `BEGIN;`/`COMMIT;` regions
 the scanner reports into one `Data(LargeObjects)` span, on the priority-band
 fact above: `BLOB METADATA`/`ACL`/`COMMENT` definition entries sort entirely
-*before* the pre-data boundary and every `BLOBS` data entry sorts together in
+*before* the first `BLOBS` data entry and every one of those sorts together in
 its own contiguous band, so nothing else can legitimately arrive between two
 of a v17+ file's `BLOBS` entries and a second `BEGIN;` arriving before any
 span push is the same region continuing. An input violating this ordering
@@ -6552,3 +6554,340 @@ cargo nextest run -p pgdt-io pg_dump_s_
 
 It prints `0 1 0 1 1 state->prefs.compressionLevel =` at every major, and the
 two shape tests pass.
+
+## I106 — A custom archive opens with its version, its method, its database and both versions
+
+**Claim.** A `--format=custom` file opens `PGDMP`, then a byte each of the archive
+version's major, minor and revision, an integer's width (4), an offset's (8) and the
+format (1). 1.15 and later then state the compression method in a byte, 0 none, 1
+gzip, 2 lz4, 3 zstd; 1.14 states zlib's level as an integer in its place, 0 for none
+and -1 for the default. The creation time follows as `struct tm`'s seven fields from
+`tm_sec` to `tm_isdst`, in the writer's own time zone, which nothing names; then the
+database's name, the server's version and `pg_dump`'s. v13 to v15 write 1.14, v16
+1.15, v17 to v19 1.16. An integer is a sign byte and a magnitude, least byte first; a
+string is an integer length and its bytes, -1 for a null.
+
+**Proof.** `src/bin/pg_dump/pg_backup_archiver.c`, `WriteHead`, `WriteInt`,
+`WriteStr`; `pg_backup_archiver.h`, `K_VERS_MINOR`; `src/include/common/compression.h`,
+`pg_compress_algorithm`. `ReadHead` says in its own comment that the time is rebuilt
+wrongly under another time zone.
+
+**Scope limit.** The widths are the writer's `sizeof(int)` and `sizeof(pgoff_t)`,
+observed as 4 and 8 alone. The server's version is the dumped server's, which may be another major's.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); every archive of 13 to 18 under `fixtures/`
+(`scripts/test_custom_archive.py`, `test_i106_…`).
+
+**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
+"What is refused, and what a damaged archive answers" and "The database an archive
+states".
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v 1.$(sed -n 's/^#define K_VERS_MINOR //p' $d/pg_backup_archiver.h)" \
+    $(sed -n '/^WriteHead(/,/^}/p' $d/pg_backup_archiver.c | grep -oE '(AH|crtm|PQdb|PG_VERSION)[^ ]*\)' )
+done
+(cd scripts && uv run python -m unittest test_custom_archive)
+```
+
+It prints each major's version as claimed, then one list of fields throughout but for
+`AH->compression)`, which `AH->compression_spec.algorithm)` replaces from v16; the
+tests pass.
+
+## I107 — An archive's table of contents holds every entry's fields in one order, four entries first
+
+**Claim.** After the header comes a count, then each entry: its dump ID, whether it
+has data, its catalog's OID and its own as strings, its tag, its kind, its section (1
+none, 2 pre-data, 3 data, 4 post-data), its `defn`, its drop statement, its `COPY`
+statement, its schema, tablespace and access method, from 1.16 its `relkind`, its
+owner, the string `false`, its dependencies' dump IDs as strings to a null, and its
+data's offset (I110). Nothing in it is compressed. `ENCODING`, `STDSTRINGS`,
+`SEARCHPATH` and `DATABASE` come first, in that order, under `--data-only` and
+`--schema-only` too; `STDSTRINGS`' `defn` quotes its value, `'on'`, where a plain dump
+writes it bare; `DATABASE`'s is the `CREATE DATABASE` a plain dump holds only under
+`--create`.
+
+The sections run in order, but **an entry's own may be `none`**: an `ACL`, a
+`COMMENT` and a `SECURITY LABEL` state none, and belong to the last section stated
+before them. `MATERIALIZED VIEW DATA` is post-data, and `SEQUENCE SET` and v17's
+`BLOB METADATA` are data with no data of their own.
+
+**Proof.** `pg_backup_archiver.c`, `WriteToc`; `_tocEntryRequired`'s callers, which
+carry `curSection` past an entry of `SECTION_NONE`. `pg_dump.c`, `main`, which sets
+`outputCreateDB` for every format but plain and calls `dumpEncoding`,
+`dumpStdStrings`, `dumpSearchPath` and `dumpDatabase` before any object.
+
+**Scope limit.** `pg_restore --list` leaves the first four out, and lists every entry
+with its dependencies under `--verbose`.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); every archive of 13 to 18 under `fixtures/`, each held to `pg_restore
+--list --verbose` beside it (`scripts/test_custom_archive.py`, `test_i107_…`,
+`test_pg_restore_lists_the_entries_read`). No fixture holds a `SECURITY LABEL`.
+
+**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
+"The map is whole at open" and "The schema fold takes statements, and its cut-off is
+stated".
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v" $(sed -n '/^WriteToc(/,/^}/p' $d/pg_backup_archiver.c |
+    grep -oE 'Write(Str|Int)\(AH, (te->[a-zA-Z]+|"false")' | sed -E 's/.*\(AH, (te->)?//') \
+    "|" $(sed -n '/dumpEncoding(fout);/,/dumpDatabase(fout)/p' $d/pg_dump.c | grep -oE 'dump[A-Za-z]+') \
+    "|" $(grep -B12 'section = SECTION_NONE' $d/pg_dump.c | grep -oE '\.description = "[^"]*' | cut -d'"' -f2 | sort -u) \
+    "|" $(grep -A1 'if (!plainText)' $d/pg_dump.c | grep -c 'outputCreateDB = 1')
+done
+(cd scripts && uv run python -m unittest test_custom_archive)
+```
+
+It prints one line throughout but for `relkind` from v17: the claim's fields, the four
+functions, `ACL COMMENT SECURITY LABEL` and 1. The tests pass.
+
+## I108 — A table's archive entry states its `COPY` apart from its rows, and its data ends as a plain dump's does
+
+**Claim.** A `TABLE DATA` entry's `COPY` statement is a field of the entry, `COPY
+<name> (<columns>) FROM stdin;` and a newline, and its data is the rows, the `\.` line
+and two newlines: the one after the other is what the plain dump of the same load
+writes, byte for byte. Under `--inserts` and its variants the statement is null and
+the data is the `INSERT` statements and two newlines, those two alone for a table of
+no rows (I100). Where a partition's rows go through its root (I2) the entry's `defn`
+is the marker, `-- load via partition root <root>` with no newline, the statement
+names the root, and the tag the partition; any other such entry's `defn` is empty.
+
+**Proof.** `pg_dump.c`, `dumpTableData` (`tdDefn`, `copyStmt`), `dumpTableData_copy`
+(`archprintf(fout, "\\.\n\n\n")`), `dumpTableData_insert` (`archputs("\n\n", fout)`).
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); every archive of 13 to 18 under `fixtures/`, each table's statement and data
+found whole in its plain twin (`scripts/test_custom_archive.py`, `test_i108_…`,
+`test_each_table_is_its_plain_twin_s_byte_for_byte`).
+
+**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
+"The map is whole at open"; `scripts/generate_fixtures.py`, `twin_problems`.
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  f=$v/src/bin/pg_dump/pg_dump.c
+  echo "$v $(sed -n '/^dumpTableData(/,/^}/p' $f | grep -c 'copyStmt = NULL;')" \
+    "$(sed -n '/^dumpTableData(/,/^}/p' $f | grep -c '"-- load via partition root %s"')" \
+    "$(sed -n '/^dumpTableData_copy(/,/^}/p' $f | grep -cF 'archprintf(fout, "\\.\n\n\n")')" \
+    "$(sed -n '/^dumpTableData_insert(/,/^}/p' $f | grep -cF 'archputs("\n\n", fout)')"
+done
+(cd scripts && uv run python -m unittest test_custom_archive)
+```
+
+It prints `1 1 1 1` at every major, and the tests pass.
+
+## I109 — An archive's data blocks tile the file after its table of contents, in that table's order
+
+**Claim.** From the table of contents' last byte to the file's, one block follows
+another with nothing between them, one for each entry that has data and in the
+entries' order: a type byte, the entry's dump ID, and chunks, each an integer length
+and that many bytes, ended by a length of 0. No chunk inside an entry is empty. A
+block of type 1 holds one run of chunks; one of type 3, a `BLOBS` entry's, a run an
+object, each behind its OID, ended by an OID of 0. v13 to v16 write one `BLOBS` entry
+for every large object, v17 and later one a group of them (I12).
+
+**Proof.** `pg_backup_custom.c`, `_StartData`, `_EndData`, `_StartBlobs` and
+`_StartBlob` (`_StartLOs`, `_StartLO` from v16), `_CustomWriteFunc`, which skips a
+write of no bytes. `pg_backup_archiver.c`, `WriteDataChunks`: the parallel branch,
+which reorders, is the directory format's, `main` refusing `--jobs` for any other.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); every archive of 13 to 18 under `fixtures/`
+(`scripts/test_custom_archive.py`, `test_i109_…`).
+
+**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
+"The map is whole at open" and "Unset offsets are walked lazily, once".
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v" $(grep -oE 'define BLK_(DATA|BLOBS) [0-9]' $d/pg_backup_archiver.h | cut -d' ' -f2-) \
+    "$(sed -n '/^_CustomWriteFunc(/,/^}/p' $d/pg_backup_custom.c | grep -c 'if (len > 0)')" \
+    "$(grep -c 'parallel backup only supported by the directory format' $d/pg_dump.c)"
+done
+(cd scripts && uv run python -m unittest test_custom_archive)
+```
+
+It prints `BLK_DATA 1 BLK_BLOBS 3 1 1` at every major, and the tests pass.
+
+## I110 — An entry's data offset is set only where `pg_dump` finished and could seek back
+
+**Claim.** An entry ends with a byte, 1 where its data's offset is not set, 2 where
+it is and 3 where it has no data, then the offset, the block's type byte counted from
+the file's start. `pg_dump` writes the table of contents with every offset unset, then
+the data, then the table again in place with each set. So an archive written to a pipe
+states none, nor does one whose dump was interrupted inside its data, whose table of
+contents is otherwise whole, its last block cut and the later ones missing.
+
+**Proof.** `pg_backup_custom.c`, `_ArchiveEntry`, `_StartData` and `_CloseArchive`,
+whose second `WriteToc` is under `ctx->hasSeek`; `checkSeek` in
+`pg_backup_archiver.c`. From v18 the rewrite is skipped for a dump of no data, which
+has no offset to set.
+
+**Scope limit.** `fixtures/<13–18>/edge_cases/custom-cut.dump` is `custom-pipe`'s
+kind of file ended by the generator, not an interrupted run's: the two differ only in
+where the last write stopped.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); every archive of 13 to 18 under `fixtures/`, `custom-pipe` and `custom-cut`
+the unset ones (`scripts/test_custom_archive.py`, `test_i110_…`).
+
+**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
+"Unset offsets are walked lazily, once" and "What is refused, and what a damaged
+archive answers".
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v" $(grep -oE 'define K_OFFSET_[A-Z_]+ [0-9]' $d/pg_backup_archiver.h | cut -d' ' -f2-) \
+    $(sed -n '/^_CloseArchive(/,/^}/p' $d/pg_backup_custom.c | grep -E 'WriteToc|WriteDataChunks|hasSeek &&')
+done
+(cd scripts && uv run python -m unittest test_custom_archive)
+```
+
+It prints states 1, 2 and 3 and `WriteToc`, `WriteDataChunks`, the `hasSeek` test,
+`WriteToc` at every major, `dumpData` joining the test from v18; the tests pass.
+
+## I111 — A chunk's size is its method's and its major's, and an uncompressed one is a write's before v19
+
+**Claim.** Through v18 a gzip entry's chunks are 4,096 bytes but the last; an lz4
+entry's first is its frame header alone and each later one what one write made the
+encoder give out, as a zstd entry's is, up to libzstd's own output buffer; and an
+uncompressed entry's are the writer's own writes, one a `COPY` row and one for the
+end, and under `--inserts` several a row, a value and a separator each its own. v19
+fills a buffer of about 128 KiB for every method before it writes one. So no reader
+may take a chunk for a row or a row for a chunk, nor bound how many a block holds by
+its size.
+
+**Proof.** `compress_io.h`, `ZLIB_OUT_SIZE` (to v15) and `DEFAULT_IO_BUFFER_SIZE`
+(v16 on: 4,096, and 128 KiB in v19). `DeflateCompressorZlib`
+(`DeflateCompressorCommon` from v16) writes where its output is full or at the end;
+`WriteDataToArchiveNone` writes what it is given, v19's through `NoneCompressorState`;
+`WriteDataToArchiveLZ4` and `_ZstdWriteCommon` write each call's output, v19's as
+their buffers fill.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); the gzip and uncompressed archives of 13 to 18 under `fixtures/`
+(`scripts/test_custom_archive.py`, `test_i111_…`), v19's unobserved.
+
+**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
+"Unset offsets are walked lazily, once".
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v" "$(sed -nE 's/^#define (ZLIB_OUT_SIZE|DEFAULT_IO_BUFFER_SIZE)\s*//p' $d/compress_io.h)" \
+    "$(cat $d/compress_*.c | sed -n '/^WriteDataToArchiveNone(/,/^}/p' | grep -c bufdata)"
+done
+(cd scripts && uv run python -m unittest test_custom_archive)
+```
+
+It prints `4096 0` to v18 and `(128 * 1024) 6` at v19, and the tests pass.
+
+## I112 — An entry's data is one compressed stream of its own, a zlib one for gzip
+
+**Claim.** Each entry's chunks, put together, are one whole stream of the archive's
+method and nothing after it, and each large object's are one of its own. gzip's is a
+**zlib** stream, RFC 1950: a two-byte header, deflate, and an Adler-32 trailer, not
+the gzip member a compressed plain dump is. lz4's is a frame of 64 KiB linked blocks
+and zstd's a frame, neither stating a size or a check, as I105's are. A table of no
+rows has a stream too, its `\.` and newlines being data.
+
+**Proof.** `pg_backup_custom.c`, `_StartData` and `_StartBlob` (`_StartLO`), each
+calling `AllocateCompressor`, and `_EndData` and `_EndBlob`, each ending it.
+`deflateInit`, whose streams are zlib's, in `compress_io.c` (`compress_gzip.c` from
+v16); `LZ4State_compression_init` and `_ZstdCStreamParams`, the functions I105 reads.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); every entry of every compressed archive of 13 to 18 under `fixtures/`,
+decompressed whole with its check compared (`scripts/test_custom_archive.py`,
+`test_i112_…`).
+
+**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
+"What is refused, and what a damaged archive answers" and "Placement"
+(`pgdt-gzip-seek`'s zlib framing).
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v" $(cat $d/compress_io.c $d/compress_gzip.c 2>/dev/null | grep -oE 'deflateInit2?\([a-z]+, [^)]*\)') \
+    "$(sed -n '/^_StartData(/,/^}/p;/^_StartBlob(/,/^}/p;/^_StartLO(/,/^}/p' $d/pg_backup_custom.c |
+       grep -c AllocateCompressor)"
+done
+(cd scripts && uv run python -m unittest test_custom_archive)
+```
+
+It prints one `deflateInit`, of a level and nothing else, and 2 at every major; the
+tests pass.
+
+## I113 — What a restore runs beside an archive's statements is made from its entries' fields
+
+**Claim.** Less each entry's `defn`, `COPY` statement and data, a plain dump holds
+its comments, its opening settings, `\restrict` and `\unrestrict`, and statements
+`pg_restore` makes from an entry's fields alone: `ALTER … OWNER TO`, `SET
+default_tablespace`, `SET default_table_access_method`, a partitioned table's `SET
+ACCESS METHOD`, and for large objects the `lo_` calls, between `BEGIN` and `COMMIT`
+where they write contents. So an archive's text holds no owner, tablespace or access
+method as SQL; each is the entry's field (I107).
+
+**Proof.** `pg_backup_archiver.c`, `_printTocEntry`, `_becomeOwner`,
+`_selectTablespace`, `_selectTableAccessMethod`, `_printTableAccessMethodNoStorage`
+(from v17), `_doSetFixedOutputState`; `_selectOutputSchema` writes nothing (I88), the
+`SEARCHPATH` entry having set the path once.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); every archive of 13 to 18 under `fixtures/` taken out of its plain twin, the
+rest matching the claim's list line by line (`scripts/test_custom_archive.py`,
+`test_i113_…`).
+
+**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
+"The map is whole at open": attribution read from an entry's fields.
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  echo "$v" $(sed -n '/^_printTocEntry(/,/^}/p' $v/src/bin/pg_dump/pg_backup_archiver.c |
+    grep -oE '_(becomeOwner|select[A-Za-z]+|printTableAccessMethodNoStorage)|OWNER TO' | sort -u)
+done
+(cd scripts && uv run python -m unittest test_custom_archive)
+```
+
+It prints `OWNER TO`, `_becomeOwner`, `_selectOutputSchema`,
+`_selectTableAccessMethod` and `_selectTablespace` at every major, and
+`_printTableAccessMethodNoStorage` from v17; the tests pass.

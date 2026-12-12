@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 1qsrelAnq71jkt2Ozja3lIhddoIKx6rItXOkVUTf1kDc5qZNCGUq4Xf0v09gC4z
+\restrict JpmpYDUZuXTGd73haXL4xer7U2g5t7wRUh06MWSNzqTo2niu3YqSkfzccKhu594
 
 -- Dumped from database version 14.25 (Debian 14.25-1.pgdg13+1)
 -- Dumped by pg_dump version 14.25 (Debian 14.25-1.pgdg13+1)
@@ -148,9 +148,9 @@ ALTER TABLE public.widgets OWNER TO postgres;
 -- Data for Name: events; Type: TABLE DATA; Schema: logs; Owner: postgres
 --
 
-INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (100, 1, 'created', '2026-12-03 22:56:23.029719+00');
-INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (101, 2, NULL, '2026-12-03 22:56:23.029719+00');
-INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (102, 3, 'updated	with a tab char', '2026-12-03 22:56:23.029719+00');
+INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (100, 1, 'created', '2026-12-12 17:50:38.507761+00');
+INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (101, 2, NULL, '2026-12-12 17:50:38.507761+00');
+INSERT INTO logs.events (event_id, widget_id, message, logged_at) VALUES (102, 3, 'updated	with a tab char', '2026-12-12 17:50:38.507761+00');
 
 
 --
@@ -386,5 +386,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 1qsrelAnq71jkt2Ozja3lIhddoIKx6rItXOkVUTf1kDc5qZNCGUq4Xf0v09gC4z
+\unrestrict JpmpYDUZuXTGd73haXL4xer7U2g5t7wRUh06MWSNzqTo2niu3YqSkfzccKhu594
 

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict jh0kJTqJxwYpMzz20HuollIpJg9GKTMNoY3ffmmGLWyHMHjWXmKna1kEa1Thu0x
+\restrict IbJJ22683p2MjV9yb39PBCDePe07gw6hehahA9p4wroUz9rPsq1m2QsbTcUoa5p
 
 -- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
 -- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
@@ -392,6 +392,7 @@ COPY public.evt (id, region) FROM stdin;
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
+1	sad
 2	ok
 \.
 
@@ -412,7 +413,6 @@ unrelated
 -- load via partition root public.feel
 
 COPY public.feel (id, m) FROM stdin;
-1	sad
 3	happy
 \.
 
@@ -435,6 +435,7 @@ COPY public.hollow  FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (id, m, note) FROM stdin;
+1	sad	one
 2	ok	two
 \.
 
@@ -446,7 +447,6 @@ COPY public.shuffle (id, m, note) FROM stdin;
 -- load via partition root public.shuffle
 
 COPY public.shuffle (note, m, id) FROM stdin;
-one	sad	1
 three	happy	3
 \.
 
@@ -458,6 +458,7 @@ three	happy	3
 -- load via partition root public.spread
 
 COPY public.spread (id, m) FROM stdin;
+1	sad
 \.
 
 
@@ -468,7 +469,6 @@ COPY public.spread (id, m) FROM stdin;
 -- load via partition root public.spread
 
 COPY public.spread (id, m) FROM stdin;
-1	sad
 \.
 
 
@@ -479,6 +479,7 @@ COPY public.spread (id, m) FROM stdin;
 -- load via partition root public.swap
 
 COPY public.swap (id, m, b, a) FROM stdin;
+1	sad	b1	a1
 2	ok	b2	a2
 \.
 
@@ -490,7 +491,6 @@ COPY public.swap (id, m, b, a) FROM stdin;
 -- load via partition root public.swap
 
 COPY public.swap (id, m, b, a) FROM stdin;
-1	sad	b1	a1
 3	happy	b3	a3
 \.
 
@@ -499,5 +499,5 @@ COPY public.swap (id, m, b, a) FROM stdin;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict jh0kJTqJxwYpMzz20HuollIpJg9GKTMNoY3ffmmGLWyHMHjWXmKna1kEa1Thu0x
+\unrestrict IbJJ22683p2MjV9yb39PBCDePe07gw6hehahA9p4wroUz9rPsq1m2QsbTcUoa5p
 

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict S64QMDYJcFELHrZu19VbJhkkmuKrK7er7hhw21zj6dGmeWPi0xeoz1Jj1PYbOUk
+\restrict kacajz4g1pUURG4UrKcnqua8xFmbDwR8S90KPDmq0OziRzVlmsvDRndFowhUlJi
 
 -- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
 -- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
@@ -148,9 +148,9 @@ ALTER TABLE public.widgets OWNER TO postgres;
 -- Data for Name: events; Type: TABLE DATA; Schema: logs; Owner: postgres
 --
 
-INSERT INTO logs.events VALUES (100, 1, 'created', '2026-12-03 22:57:57.107037+00') ON CONFLICT DO NOTHING;
-INSERT INTO logs.events VALUES (101, 2, NULL, '2026-12-03 22:57:57.107037+00') ON CONFLICT DO NOTHING;
-INSERT INTO logs.events VALUES (102, 3, 'updated	with a tab char', '2026-12-03 22:57:57.107037+00') ON CONFLICT DO NOTHING;
+INSERT INTO logs.events VALUES (100, 1, 'created', '2026-12-12 17:50:48.894524+00') ON CONFLICT DO NOTHING;
+INSERT INTO logs.events VALUES (101, 2, NULL, '2026-12-12 17:50:48.894524+00') ON CONFLICT DO NOTHING;
+INSERT INTO logs.events VALUES (102, 3, 'updated	with a tab char', '2026-12-12 17:50:48.894524+00') ON CONFLICT DO NOTHING;
 
 
 --
@@ -386,5 +386,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict S64QMDYJcFELHrZu19VbJhkkmuKrK7er7hhw21zj6dGmeWPi0xeoz1Jj1PYbOUk
+\unrestrict kacajz4g1pUURG4UrKcnqua8xFmbDwR8S90KPDmq0OziRzVlmsvDRndFowhUlJi
 

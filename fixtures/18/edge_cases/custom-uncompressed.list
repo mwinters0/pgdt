@@ -1,0 +1,55 @@
+;
+; Archive created at 2026-12-12 17:51:21 UTC
+;     dbname: pgdt_fixture
+;     TOC Entries: 26
+;     Compression: none
+;     Dump Version: 1.16-0
+;     Format: CUSTOM
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 18.7 (Debian 18.7-1.pgdg13+5)
+;     Dumped by pg_dump version: 18.7 (Debian 18.7-1.pgdg13+5)
+;
+;
+; Selected TOC Entries:
+;
+3481; 0 0 ENCODING - ENCODING 
+3482; 0 0 STDSTRINGS - STDSTRINGS 
+3483; 0 0 SEARCHPATH - SEARCHPATH 
+3484; 1262 16384 DATABASE - pgdt_fixture postgres
+6; 2615 16385 SCHEMA - logs postgres
+226; 1255 16440 FUNCTION public sample_fn() postgres
+227; 1255 16441 FUNCTION public tagged_fn() postgres
+222; 1259 16402 TABLE logs events postgres
+;	depends on: 6
+224; 1259 16425 TABLE public dropped_column postgres
+221; 1259 16394 TABLE public empty_table postgres
+223; 1259 16416 TABLE public escapes postgres
+225; 1259 16433 TABLE public generated_column postgres
+220; 1259 16386 TABLE public widgets postgres
+3475; 0 16402 TABLE DATA logs events postgres
+;	depends on: 222
+3477; 0 16425 TABLE DATA public dropped_column postgres
+;	depends on: 224
+3474; 0 16394 TABLE DATA public empty_table postgres
+;	depends on: 221
+3476; 0 16416 TABLE DATA public escapes postgres
+;	depends on: 223
+3478; 0 16433 TABLE DATA public generated_column postgres
+;	depends on: 225
+3473; 0 16386 TABLE DATA public widgets postgres
+;	depends on: 220
+3318; 2606 16410 CONSTRAINT logs events events_pkey postgres
+;	depends on: 222
+3322; 2606 16432 CONSTRAINT public dropped_column dropped_column_pkey postgres
+;	depends on: 224
+3316; 2606 16401 CONSTRAINT public empty_table empty_table_pkey postgres
+;	depends on: 221
+3320; 2606 16424 CONSTRAINT public escapes escapes_pkey postgres
+;	depends on: 223
+3324; 2606 16439 CONSTRAINT public generated_column generated_column_pkey postgres
+;	depends on: 225
+3314; 2606 16393 CONSTRAINT public widgets widgets_pkey postgres
+;	depends on: 220
+3325; 2606 16411 FK CONSTRAINT logs events events_widget_id_fkey postgres
+;	depends on: 3314 220 222
