@@ -121,7 +121,8 @@ pub enum Error {
     /// of the container's self-contradictions too, the offset saying which it
     /// was (`docs/design/decisions.md`, "D217"): a footer, index or
     /// stream-header CRC32 that fails, reserved stream-flag bits, a non-minimal
-    /// variable-length integer, an unpadded size below the format's floor,
+    /// variable-length integer, a record count the index's bytes cannot hold,
+    /// an unpadded size below the format's floor,
     /// index padding that is not null, a derived offset outside the file, a
     /// stream header whose flags differ from its footer's copy, and a stream
     /// that does not end where an earlier stream's header said it would.

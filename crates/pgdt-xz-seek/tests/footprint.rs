@@ -113,6 +113,12 @@ fn rss_bytes() -> u64 {
 /// footprint is what is retained at one moment, and a freed allocation may or
 /// may not leave the process's resident set.
 ///
+/// **Each backend's decodes outlive the loop**, so the next one's are measured
+/// on pages nothing freed: decoders freed by the first leave their pages
+/// resident, and a group built on those adds next to nothing to the figure.
+/// How many it reuses turns on the heap's layout, so on any allocation the
+/// walk makes.
+///
 /// **The readers share one `Arc<File>`**, so the groups cost one file
 /// descriptor rather than 256.
 ///
@@ -135,6 +141,7 @@ fn the_published_footprint_bounds_a_live_decode_and_is_not_fiction() {
     let _alone = alone();
     let path = fixture("bulk-blocks.xz");
     let file = Arc::new(File::open(&path).expect("the fixture opens"));
+    let mut held = Vec::new();
 
     for backend in compiled_backends() {
         let open =
@@ -176,7 +183,7 @@ fn the_published_footprint_bounds_a_live_decode_and_is_not_fiction() {
 
         // Everything measured is still alive here, which is the whole point.
         assert_eq!(readers.len(), (DELTAS + 1) * GROUP);
-        drop(warm);
+        held.push((readers, warm));
 
         let measured = samples
             .windows(2)

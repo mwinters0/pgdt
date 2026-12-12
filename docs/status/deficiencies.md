@@ -716,10 +716,9 @@ than reading as a phase nobody has sliced.
   memory that matters. Detail: `crates/pgdt-xz-seek/src/task.rs`.
 
 - **KD219** — the walk holds each stream's index records beside the table it
-  assembles, both grown by doubling from empty, so a file of many small
-  blocks peaks at several times the table KD208 prices. **(c) unowned**;
-  promoted by a walk of such a file under a memory limit. Detail:
-  `crates/pgdt-xz-seek/src/walk.rs`.
+  assembles, so a file of many small blocks peaks at over half again the
+  table KD208 prices. **(c) unowned**; promoted by a walk of such a file
+  under a memory limit. Detail: `crates/pgdt-xz-seek/src/walk.rs`.
 
 - **KD220** — a serial replay's batch span is the ceiling whatever its
   budget: one reader is always afforded, so a single reader at the ceiling

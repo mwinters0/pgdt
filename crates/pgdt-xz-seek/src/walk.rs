@@ -127,6 +127,9 @@ const WINDOW: u64 = 4096;
 const HEADER_MAGIC: [u8; 6] = [0xfd, b'7', b'z', b'X', b'Z', 0x00];
 const FOOTER_MAGIC: [u8; 2] = *b"YZ";
 
+/// The fewest bytes an index record takes: two variable-length integers.
+const RECORD_SIZE_MIN: usize = 2;
+
 /// One range of the compressed file the walk needs before it can go on.
 ///
 /// Handed out by [`Walk::begin`] and by [`Walk::supply`], and handed back with
@@ -739,6 +742,9 @@ fn stream_flags(flags: [u8; 2], at: u64) -> Result<Check> {
 ///
 /// Parsed whole, out of the bytes the index request asked for:
 /// `docs/design/decisions.md`, "D216".
+///
+/// The records are reserved at the count the index states, so a count its bytes
+/// cannot hold is refused first: a crafted one would size the allocation.
 // xz: XZ15 — an unpadded size has a floor, which a record below is refused
 // against
 fn index(idx: &[u8], start: u64) -> Result<Vec<(u64, u64)>> {
@@ -752,7 +758,10 @@ fn index(idx: &[u8], start: u64) -> Result<Vec<(u64, u64)>> {
 
     let mut p = 1;
     let count = vli(&idx[..crc_at], &mut p, start)?;
-    let mut records = Vec::new();
+    if count > ((crc_at - p) / RECORD_SIZE_MIN) as u64 {
+        return inconsistent(start + p as u64);
+    }
+    let mut records = Vec::with_capacity(count as usize);
     for _ in 0..count {
         let unpadded = vli(&idx[..crc_at], &mut p, start)?;
         let uncompressed = vli(&idx[..crc_at], &mut p, start)?;
@@ -777,14 +786,12 @@ fn index(idx: &[u8], start: u64) -> Result<Vec<(u64, u64)>> {
 fn assemble(size: u64, walked: Vec<Walked>) -> Result<SeekTable> {
     let mut streams = Vec::with_capacity(walked.len());
     // deficiency: KD219 — the walk keeps every stream's index records, 16 bytes
-    // a block, until the table is assembled, and grows both those and the
-    // table's blocks by doubling from empty, so a file of many small blocks
-    // peaks during the walk at several times the table KD208 prices, past a
-    // cgroup the table alone fits. **(c) unowned**: the fix reserves each from
-    // the index's record count, which the walk has read before it builds
-    // either, and stops holding every stream's records until `assemble` starts.
-    // Promoted by a walk of such a file under a memory limit.
-    let mut blocks = Vec::new();
+    // a block, until the table is assembled, so a file of many small blocks
+    // peaks during the walk at over half again the table KD208 prices, past a
+    // cgroup the table alone fits. **(c) unowned**: the fix stops holding every
+    // stream's records until `assemble` starts. Promoted by a walk of such a
+    // file under a memory limit.
+    let mut blocks = Vec::with_capacity(walked.iter().map(|s| s.records.len()).sum());
     let mut uncompressed_offset = 0u64;
 
     for s in walked.into_iter().rev() {
@@ -1075,6 +1082,21 @@ mod tests {
         out.push(v as u8);
     }
 
+    /// An index stating `count` records and holding `held` of them, its padding
+    /// and CRC32 its own.
+    fn synthetic_index(count: u64, held: u64, unpadded: u64, uncompressed: u64) -> Vec<u8> {
+        let mut index = vec![0x00];
+        put_vli(&mut index, count);
+        for _ in 0..held {
+            put_vli(&mut index, unpadded);
+            put_vli(&mut index, uncompressed);
+        }
+        index.resize(round4(index.len() as u64 + 4) as usize - 4, 0x00);
+        let crc = crate::check::crc32(&index);
+        index.extend_from_slice(&crc.to_le_bytes());
+        index
+    }
+
     /// One synthetic stream: a real header, index and footer around filler.
     ///
     /// The walk never looks inside a block, so the blocks can be filler — which
@@ -1089,15 +1111,7 @@ mod tests {
         out.extend_from_slice(&crate::check::crc32(&flags).to_le_bytes());
         out.resize(out.len() + (blocks * round4(unpadded)) as usize, 0xaa);
 
-        let mut index = vec![0x00];
-        put_vli(&mut index, blocks);
-        for _ in 0..blocks {
-            put_vli(&mut index, unpadded);
-            put_vli(&mut index, uncompressed);
-        }
-        index.resize(round4(index.len() as u64 + 4) as usize - 4, 0x00);
-        let crc = crate::check::crc32(&index);
-        index.extend_from_slice(&crc.to_le_bytes());
+        let index = synthetic_index(blocks, blocks, unpadded, uncompressed);
         let backward = (index.len() / 4 - 1) as u32;
         out.extend_from_slice(&index);
 
@@ -1154,6 +1168,42 @@ mod tests {
         // declare.
         assert_eq!(t.streams[0].first_block_dict_size, None);
         assert_eq!(t.streams[1].first_block_dict_size, None);
+    }
+
+    /// A count the index's bytes cannot hold is refused where the count ends,
+    /// before it sizes an allocation: the largest one would otherwise panic on
+    /// the reservation.
+    #[test]
+    fn a_record_count_the_index_cannot_hold_is_refused_before_it_is_reserved() {
+        // Five two-byte records: indicator, count and records are eleven bytes,
+        // padded by one, so five is the most this index can state.
+        let full = synthetic_index(5, 5, 100, 100);
+        assert_eq!(index(&full, 40).expect("five records fit").len(), 5);
+
+        let one_over = synthetic_index(6, 5, 100, 100);
+        assert!(matches!(
+            index(&one_over, 40),
+            Err(Error::IndexInconsistent { compressed_offset: 42 })
+        ));
+
+        let largest = synthetic_index(u64::MAX >> 1, 5, 100, 100);
+        assert!(matches!(
+            index(&largest, 40),
+            Err(Error::IndexInconsistent { compressed_offset: 50 })
+        ));
+    }
+
+    /// Neither the records nor the table's blocks are grown into: a doubled
+    /// vector holds up to twice its length, and the table is kept.
+    #[test]
+    fn the_records_and_the_table_s_blocks_are_reserved_exactly() {
+        let records = index(&synthetic_index(1_500, 1_500, 100, 4_096), 0).expect("it parses");
+        assert_eq!((records.len(), records.capacity()), (1_500, 1_500));
+
+        let mut bytes = synthetic_stream(1_500, 100, 4_096);
+        bytes.extend_from_slice(&synthetic_stream(7, 100, 4_096));
+        let table = walk_bytes(bytes).expect("the synthetic file walks");
+        assert_eq!((table.blocks.len(), table.blocks.capacity()), (1_507, 1_507));
     }
 
     fn walk_bytes(bytes: Vec<u8>) -> Result<SeekTable> {
