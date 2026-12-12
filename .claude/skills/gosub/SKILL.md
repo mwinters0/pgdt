@@ -82,19 +82,19 @@ Stop, or start the next round from step 1.
 
 ## The watchdog
 
-A subagent that ends its turn waiting on a `Monitor` is never woken by its
-event — a Claude Code defect; a background `Bash` completion does wake it — so
-the interim *waiting on its own background work* notification promises a resume
-that never comes. So every subagent this skill dispatches runs under a watchdog:
-**arm** it with the dispatch, a one-shot `CronCreate` pinned from `date -d '+50
-min' '+%M %H %d %m'`, prompt *Watchdog for gosub's subagent on `<slice or
-M<k>>`; follow `.claude/skills/gosub/SKILL.md`, "The watchdog".* **Disarm** it
-(`CronDelete`) on that subagent's final report, never the interim one. **A
-fire** `SendMessage`s it — *A notification you were waiting on may not have
-reached you. Check what you were waiting on directly — the job, its log, its
-exit file — and carry on from there.* — and re-arms 50 minutes on. **The third
-fire stops the loop**: file step 4's entry for an uncommitted round, saying its
-subagent may still be running.
+A subagent that ends its turn waiting on a `Monitor` is never woken by its event, a
+Claude Code defect (a background `Bash` completion does wake it), so the interim
+*waiting on its own background work* notification promises a resume that never comes.
+So each subagent runs under a watchdog: **arm** it with the dispatch, a one-shot
+`CronCreate` pinned from `date -d '+50 min' '+%M %H %d %m'`, prompt *Watchdog for
+gosub's subagent on `<slice or M<k>>`; follow `.claude/skills/gosub/SKILL.md`, "The
+watchdog".* **Disarm** it (`CronDelete`) on the final report, never the interim one.
+**A fire** looks for progress since the last — files changed, a log grown, a build
+running — then `SendMessage`s it — *A notification you were waiting on may not have
+reached you. Check what you were waiting on directly — the job, its log, its exit
+file — and carry on from there.* — and re-arms 50 minutes on, however many have fired.
+**Two fires running without progress stop the loop**, the subagent soft-locked: file
+step 4's entry for an uncommitted round, saying its subagent may still be running.
 
 ## Scheduling and labelling are yours
 
@@ -132,7 +132,7 @@ Any one ends the loop. Report it plainly; do not work around it.
   boundary is always a stop — or, with none open, no row whose Date is empty.
 - **The tree did not change**, or the round ticked nothing and filled no Date.
 - **The round cap is reached.**
-- **The watchdog fires a third time** on one subagent.
+- **The watchdog finds its subagent soft-locked**: two fires running without progress.
 - **The subagent reports it stopped at a boundary** or needs the maintainer.
 - **`repoint.py`'s meter is red.** The live record has outgrown its last blind
   read; a repoint is a round of its own (`.claude/skills/repoint/SKILL.md`),
