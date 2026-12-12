@@ -98,8 +98,8 @@ fn offsets(index: &CompressionIndex, count: usize, base: u64) -> Vec<u64> {
 /// [`WindowProvider`] stays `io::Result` and the decode reading a window
 /// changes nothing; its `?` hands the [`Error::File`] back. **A window whose
 /// CRC-32 disagrees is the cache's damage**, handed back the same way as
-/// [`Error::CacheUnusable`] naming it [`Unusable::Unreadable`], never decoded
-/// from (`docs/design/decisions.md`, "D20").
+/// [`Error::CacheWindowDamaged`], never decoded from
+/// (`docs/design/decisions.md`, "D20").
 ///
 /// **Its offsets are resident beside the checkpoints**, one per checkpoint,
 /// the index's own term, which no charge bills (`KD26`).
@@ -128,9 +128,7 @@ impl WindowProvider for SectionWindows {
         self.file.read_exact_at(out, offset).map_err(failed)?;
         self.file.read_exact_at(&mut stated, crc_at).map_err(failed)?;
         if u32::from_le_bytes(stated) != crc32fast::hash(out) {
-            let damaged =
-                Error::CacheUnusable { path: self.path.clone(), unusable: Unusable::Unreadable };
-            return Err(damaged.into_io());
+            return Err(Error::CacheWindowDamaged { path: self.path.clone() }.into_io());
         }
         Ok(())
     }

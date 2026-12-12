@@ -139,9 +139,9 @@ impl CacheMode {
                         return self.settle(origin, &spill, source, file).await;
                     }
                     Ok(Recognized::Mismatch) => Unusable::CompressionContradicted,
-                    // Only the cache's window section names a cache inside
-                    // `pgdt-io`, so this is a window it holds, damaged.
-                    Err(Error::CacheUnusable { unusable, .. }) => unusable,
+                    // Read as the open resumes a first pass on it, so the
+                    // open's own refusal, which a mode may replace.
+                    Err(Error::CacheWindowDamaged { .. }) => Unusable::Unreadable,
                     Err(e) => return Err(e),
                 };
                 drop_attributed(file.index);

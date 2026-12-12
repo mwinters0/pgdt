@@ -9,6 +9,7 @@ use super::super::{
 };
 use super::*;
 use crate::cache::identity::SourceIdentity;
+use crate::cache::{CacheMode, Held};
 
 /// The spacing the tests index at: several checkpoints over the payload,
 /// most inside the member, so most carry a window.
@@ -181,8 +182,10 @@ async fn a_failing_window_read_names_the_cache() {
 /// **A window whose bytes are not those its CRC-32 was taken over is the
 /// cache's damage**: the section the right length, so the load attaches it,
 /// one byte of a window inside the member flipped, and the decode needing it
-/// refuses the cache as unreadable, naming it, rather than resuming from the
-/// window and naming the dump's check (`docs/design/decisions.md`, "D20").
+/// refuses the cache as damaged, naming it, rather than resuming from the
+/// window and naming the dump's check. **An open asked to replace an unusable
+/// cache accepts this one**, which is why the refusal offers no scan
+/// replacing it (`docs/design/decisions.md`, "D20").
 #[tokio::test]
 async fn a_damaged_window_refuses_the_cache() {
     let (dir, dump, plaintext, index) = gzip_file();
@@ -199,10 +202,16 @@ async fn a_damaged_window_refuses_the_cache() {
     let Ok(Ok(loaded)) = read_cache_file(&path) else { panic!("the length still holds") };
     let source = CompressedFileSource::with_index(&dump, loaded.compression.unwrap()).unwrap();
     let error = source.read_range(0, plaintext.len()).await.expect_err("a damaged window");
-    let Error::CacheUnusable { path: named, unusable: Unusable::Unreadable } = &error else {
+    let Error::CacheWindowDamaged { path: named } = &error else {
         panic!("not the cache's damage: {error:?}")
     };
     assert_eq!(named, &path);
+
+    let replacing = CacheMode::enabled(&path).with_overwrite_unusable(true);
+    let opened = replacing.open(&pgdt_io::Origin::local(&dump)).await.unwrap();
+    assert!(matches!(opened.cache, Held::Loaded(_)), "{:?}", opened.cache);
+    let again = opened.source.read_range(0, plaintext.len()).await.expect_err("still damaged");
+    assert!(matches!(again, Error::CacheWindowDamaged { .. }), "{again:?}");
 }
 
 /// **An lz4 cache holds its windows as a gzip one does**: the encoded file,

@@ -345,12 +345,12 @@ not tell them. Reopens: a user needing a file's checks before reading it. Code: 
 A cache not ours, damaged (its encoding's CRC-32), another build's or another file's (stored size, or a compression
 layer the source contradicts) is almost always a wrong path or a changed file, so every open refuses it
 (`CacheMode::refusal`), before the dump is read past its magic wherever the origin's probe answers; a damaged window is
-refused as a decode reads it (D114). `--overwrite-unusable-cache` (`with_overwrite_unusable`) starts cold over one
-recognisably ours, for a file replaced under a stable name; foreign bytes never. Rejected: a cold start (a silent
-re-scan after a typo or an upgrade); the guard in `CacheMode::save` (policy an embedder cannot override); keeping a
-damaged one of ours from the flag (nothing readable lost, an unbumped version its likely cause); `load` checking size
-alone (a claimless open gets another file's map); damage as only what fails to decode (a window's resumes a pass into
-wrong rows).
+refused as a decode reads it (D114), no flag named, a re-run's open accepting the cache. `--overwrite-unusable-cache`
+(`with_overwrite_unusable`) starts cold over one recognisably ours, for a file replaced under a stable name; foreign
+bytes never. Rejected: the flag starting cold mid-run (a query may have streamed rows); a cold start (a silent re-scan
+after a typo or an upgrade); the guard in `CacheMode::save` (policy an embedder cannot override); keeping a damaged one
+of ours from the flag (nothing readable lost); `load` checking size alone (a claimless open gets another file's map);
+damage as only what fails to decode (a window's resumes a pass into wrong rows).
 
 ### D21 Identity is `stored_size()` plus weak signals, in an opaque enum
 `stored_size()` keeps the staleness check a `stat` where `extent()` needs a decompressing source opened first.

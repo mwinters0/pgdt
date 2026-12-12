@@ -101,6 +101,7 @@ fn each_refusal_names_the_flag_its_remedy_is() {
             pgdt_core::Error::CacheUnusable { path: cache(), unusable: Unusable::NotACache },
             &["`--cache <path>`"],
         ),
+        (pgdt_core::Error::CacheWindowDamaged { path: cache() }, &["`--cache <path>`"]),
         (
             pgdt_core::Error::CachedBlockChanged { path: Some(cache()), header_offset: 4096 },
             &["`pgdt parse`"],
@@ -203,6 +204,20 @@ fn each_refusal_names_the_flag_its_remedy_is() {
             assert!(said.contains(flag), "{flag}: {said}");
         }
     }
+}
+
+/// **A window found damaged partway through a read is spelled without
+/// `--overwrite-unusable-cache`**, which the open of a re-run, accepting the
+/// cache, would never apply (`docs/design/decisions.md`, "D20").
+#[test]
+fn a_damaged_window_is_spelled_without_the_replacing_flag() {
+    let damaged = pgdt_core::Error::CacheWindowDamaged { path: PathBuf::from("koji.dump.pgdt") };
+    assert_eq!(
+        refusal(damaged, &Origin::local("/tmp/koji.dump")).to_string(),
+        "/tmp/koji.dump: the cache at koji.dump.pgdt is damaged: a window it holds failed its \
+         check partway through this read — remove it or name a different cache path \
+         (`--cache <path>`)"
+    );
 }
 
 /// **A memory refusal spells `--memory` only where the allowance was

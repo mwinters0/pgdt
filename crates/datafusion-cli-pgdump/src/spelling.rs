@@ -127,6 +127,7 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
         // the request it refuses, or one the provider never meets — it
         // always names a cache, never resumes and never maps.
         Lib::CacheUnusable { .. }
+        | Lib::CacheWindowDamaged { .. }
         | Lib::CachedBlockChanged { path: None, .. }
         | Lib::CacheDisabled { .. }
         | Lib::LineOutgrowsMemory {

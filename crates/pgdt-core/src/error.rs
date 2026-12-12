@@ -195,6 +195,18 @@ pub enum Error {
     /// use.
     #[error("{}", cache_unusable(path, unusable))]
     CacheUnusable { path: PathBuf, unusable: Unusable },
+    /// A checkpoint window the cache at `path` holds is not the bytes its
+    /// CRC-32 was taken over, found as a decode reads it: the cache's damage,
+    /// in a cache the open accepted. **Its remedies leave out a scan
+    /// replacing the cache**, the open of a re-run accepting it again, so it
+    /// is no [`Unusable`], which only an open answers; an open that reads the
+    /// window itself, resuming a first pass on it, answers
+    /// [`Unusable::Unreadable`] (`docs/design/decisions.md`, "D20", "D114").
+    #[error(
+        "the cache at {} is damaged: a window it holds failed its check partway through this read — remove it or name a different cache path",
+        path.display()
+    )]
+    CacheWindowDamaged { path: PathBuf },
     /// The source changed while this run was reading it, so every byte the
     /// run has already read is suspect and a map or row set built from them
     /// could mix two versions of the file. Raised by a remote source whose

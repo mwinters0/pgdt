@@ -130,6 +130,7 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             None,
             None,
         ),
+        (lib(pgdt_core::Error::CacheWindowDamaged { path: cache() }), None, None),
         (
             lib(pgdt_core::Error::CachedBlockChanged { path: Some(cache()), header_offset: 4096 }),
             Some("`pgdt parse`"),

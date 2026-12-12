@@ -1791,9 +1791,11 @@ different cache path, or have a scan replace it**, the last two spelled
 `--cache <path>` and `--overwrite-unusable-cache` after the sentence — and
 `parse` builds a fresh one once you have taken any of them. One check comes
 later: the windows a gzip, lz4 or zstd dump's cache keeps are each checked as
-a read needs one, so a damaged window can stop a `parse` or `query` partway
-with the same message, and only removing the cache or naming another gets
-past it there.
+a read needs one, so a damaged window can stop a `parse` or `query` partway,
+with `… is damaged: a window it holds failed its check partway through this
+read`. Only removing the cache or naming another gets past that one:
+`--overwrite-unusable-cache` acts on what the start of a run finds, and the
+start finds nothing wrong.
 
 `--overwrite-unusable-cache`, on `parse` and `query`, starts cold over such a
 cache and replaces it. It is for a dump whose file is replaced under the same

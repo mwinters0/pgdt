@@ -11,8 +11,9 @@ use pgdt_io::Origin;
 ///
 /// Four refusals fire *because the source moved*, and the library raises each
 /// wherever its check is cheapest: in flight, from the cache machinery when a
-/// cache cannot be used — written for another file, or damaged or another
-/// build's, which is said with the same name — or a bound weak signal does not hold,
+/// cache cannot be used — written for another file, or damaged, at its open
+/// or at a window a read needs, or another build's, which is said with the
+/// same name — or a bound weak signal does not hold,
 /// and from the back-fill when a block no longer ends where the map says
 /// (`docs/design/decisions.md`, "D20", "D21"). A fifth fires before a read,
 /// nothing being able to tell whether the source moves
@@ -43,6 +44,7 @@ pub(crate) fn about_the_source(err: &pgdt_core::Error) -> bool {
         Lib::SourceChangedWhileRead { .. }
         | Lib::SourceUncheckable { .. }
         | Lib::CacheUnusable { .. }
+        | Lib::CacheWindowDamaged { .. }
         | Lib::StrictIdentityUnmet { .. }
         | Lib::CachedBlockChanged { .. } => true,
         // A caller's map short of the file's end names neither. The commands
@@ -124,7 +126,11 @@ pub(crate) fn spelling(err: &pgdt_core::Error) -> Option<String> {
         Lib::CacheUnusable { unusable, .. } if unusable.overwritable() => {
             "`--cache <path>`; `--overwrite-unusable-cache`".to_string()
         }
-        Lib::CacheUnusable { .. } => "`--cache <path>`".to_string(),
+        // Nor does a flag replace a cache the open accepts and a read then
+        // finds damaged.
+        Lib::CacheUnusable { .. } | Lib::CacheWindowDamaged { .. } => {
+            "`--cache <path>`".to_string()
+        }
         Lib::CachedBlockChanged { path: Some(_), .. } => "`pgdt parse`".to_string(),
         Lib::AmbiguousTable { .. } => "`--database`".to_string(),
         Lib::MetadataNotScanned { .. } => "`pgdt parse`; `--schema-mode strings`".to_string(),
