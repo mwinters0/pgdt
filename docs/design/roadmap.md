@@ -16,8 +16,9 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P41 — archive formats: the shared model, and `--format=custom` | Sketched; not grilled | this file, below; [inbox](roadmap-P41-archive-formats-inbox.md) |
-| P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below; [inbox](roadmap-P42-directory-tar-inbox.md) |
+| P41 — archive formats: the shared model, and `--format=custom` | Current | [spec](roadmap-P41-archive-formats.md) — read correctly; speed is P50's |
+| P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below — read correctly, before any archive is made fast |
+| P50 — archives read at speed | Sketched; not grilled | this file, below; [inbox](roadmap-P50-archive-speed-inbox.md) — its direction settled at P41's grilling |
 | P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
 | P34 — macOS | Sketched; not grilled | this file, below; [inbox](roadmap-P34-macos-inbox.md) — the maintainer sets its order |
@@ -52,7 +53,7 @@ The struck phases' decisions are in
 [`decisions.md`](decisions.md), not by phase; their specs and notes went
 at a keystone review (`../process.md`, "The keystone: striking the
 centering"). In git, a notes doc and the out-of-band ledger are under
-`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P48`** — nothing at or below it
+`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P50`** — nothing at or below it
 is reused, whether it was struck, sketched, or never specified.
 
 Two standing-constraint docs cut across everything below.
@@ -710,7 +711,7 @@ and a DataFusion upgrade takes its `arrow` in the same change.
 
 Plain-format-only and single-threaded is a deliberate scope, not a limitation
 to design around. These four choices are what made the scan-performance work
-additive and are what make the archive phases, P41 and P42, additive rather than a rewrite, and they are cheap to hold to — so hold to them, even
+additive and are what make the archive phases, P41, P42 and P50, additive rather than a rewrite, and they are cheap to hold to — so hold to them, even
 where the work in front of you would not require them.
 
 - **The COPY TEXT decoder stays independent of where its bytes came from.**
@@ -751,76 +752,57 @@ item; see below.
 
 ## P41 — Archive formats: the shared model, and `--format=custom`
 
-**Inbox:** [`roadmap-P41-archive-formats-inbox.md`](roadmap-P41-archive-formats-inbox.md) — facts earlier
-phases filed for this one. Drain it when grilling this phase.
-
-`--format=custom`, `--format=directory` and `--format=tar`, the last two P42's.
-Formerly a permanent non-goal; now planned, because the project's ambition (an
-embeddable, Arrow-native, engine-integrated source) puts it in a different class
-from tools that only need to read a dump once. Reading a table out of a
-custom-format archive into a DataFusion query is squarely in scope for what this
-library is for.
-
-The work is a **container layer**, not a new parser. All four formats store
-table data as the same COPY TEXT payload the MVP already decodes; what
-differs is how you find an entry and how you get its bytes:
-
-| Format | How structure is found | Entry bytes |
-|---|---|---|
-| plain | scan for `COPY ... FROM stdin;` headers | raw, inline |
-| custom | parse the `PGDMP` header + TOC | per-entry compressed stream |
-| directory | read `toc.dat`, one file per entry | per-file compressed |
-| tar | read `toc.dat`, the archive's first member | uncompressed tar members |
-
-So the layer sits between `ByteRangeSource` (below) and the batch/stream API
-(above), and reuses `copy.rs` verbatim.
-
-**This phase builds the model all three containers share, and custom on it**;
-P42 adapts directory and tar to it. The shared model is most of the cost:
-
-- **The TOC.** Directory's and tar's `toc.dat` is the serialization custom's
-  header and TOC are (`WriteHead`/`WriteToc`, `pg_backup_archiver.c`); each
-  format adds only its own per-entry fields, custom a data offset and its
-  state, directory and tar a filename.
-- **The index built from the TOC rather than a scan**: DDL from each entry's
-  `defn`, attribution from its fields rather than `-- Name:` comment lines, and
-  I2's partition-root marker read from the entry.
-- **Entry-relative addressing.** A raw file offset is not a resumable position
-  inside a compressed stream, so `ResumeToken` stays opaque and the cache gains
-  an entry-relative addressing mode: an entry arm of `BlockAddress`
-  ([`decisions.md`](decisions.md), "D167").
-- **Parallelism by entry**, a compressed entry not being split across readers.
-- **Per-entry decompression.** An archive compresses internally, so the layer
-  decompresses an entry rather than a file, and there is no whole-file byte
-  stream for a source below it to present. Every codec `pg_dump` writes has a
-  decoder already — gzip's, zstd's and lz4's, each a leaf crate fed the bytes
-  it decodes (`decisions.md`, "D296") — so the layer is designed against all
-  three rather than gzip alone.
-
-**Custom first** because it is the commonest non-plain format and exercises
-every hard part of the model, which is then not designed around the easy case.
-Custom's alone: an entry is one compressed stream cut into length-prefixed
-chunks, so a de-framing layer sits beneath the decoder; and an entry's data
-offset is unset when the archive was written to a pipe
-(`K_OFFSET_POS_NOT_SET`), found then by walking block headers as
-`_PrintTocData` does (`pg_backup_custom.c`). **The grilling settles the shared
-model against all three formats**, so that P42 inherits it rather than
-reopening it.
+**Specified in [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md)**:
+the model custom, directory and tar share — a map built whole from the TOC, a
+row addressed by its entry and its offset there — and a local custom archive
+read by it as a plain dump is. It is current.
 
 ## P42 — `--format=directory` and `--format=tar`
 
-**Inbox:** [`roadmap-P42-directory-tar-inbox.md`](roadmap-P42-directory-tar-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
-
-Adapters over P41's model; neither needs a new decoder. A directory entry,
-`<dumpId>.dat` with `.gz`, `.lz4` or `.zst` after it, is a standalone
-compressed file the whole-file decoders read. A tar entry is an uncompressed
-byte range of one file — tar refuses compression, and an untarred tar archive
-is a directory-format one (`pg_backup_tar.c`) — so plain format's offsets,
-splits and resume apply.
+Adapters over P41's model, **read correctly and not yet fast**; neither needs a
+new decoder. A directory entry, `<dumpId>.dat` with `.gz`, `.lz4` or `.zst`
+after it, is a standalone compressed file the whole-file decoders read, gzip's
+an RFC 1952 member where custom's is a zlib stream. A tar entry is an
+uncompressed byte range of one file — tar refuses compression, and an untarred
+tar archive is a directory-format one (`pg_backup_tar.c`) — so plain format's
+offsets, splits and resume apply once its member is found, by a walk of the
+file's 512-byte headers.
 
 What this phase owns that P41 does not is directory's **multi-file input**: the
-source's identity (`decisions.md`, "D21", is of one file's size and weak
-signals), where the cache lives, and a source layer presenting many files.
+source's identity ([`decisions.md`](decisions.md), "D21", is of one file's size
+and weak signals), where the cache lives, and a source layer presenting many
+files. One entry is read at a time, so one source has the whole allowance.
+**Before P50**, so that a second container tests the model before speed is
+built on it.
+
+## P50 — Archives read at speed
+
+**Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
+
+All three containers, read correctly by P41 and P42, made fast, and read
+wherever a dump is. Its direction was settled with the maintainer at P41's
+grilling; its own settles what those phases' readers change of it, and its
+slices.
+
+- **A large entry is split across readers** by a checkpoint index of its own,
+  saved in the cache, whose format holds one index today, and a gzip entry's
+  first pass inflates ahead of its frontier (D117, D120). An interrupted parse
+  keeps the index of the entry it was inside.
+- **A run spreads its readers across entries under one allowance**, work handed
+  out in file order, each entry saved as it closes. The archive holds the one
+  budget and its pools, an entry or a directory's file owning neither.
+  Unstated, a compressed archive recommends a count and an uncompressed one a
+  probed ceiling (D2). Where offsets are unset, the walk runs ahead of the
+  readers. *Rejected*: one entry at a time, under which a zstd or lz4 archive's
+  first parse is one core's (D295).
+- **An archive over HTTP, or inside a whole-file compression**, is held to the
+  same answers, the archive layer reading its file through `ByteRangeSource`;
+  `pg_dump -Fc -Z0 | zstd` is the real case. A figure is owed for a local
+  unwrapped archive alone.
+- **What must pass**: a gzip archive of one large table parses first no slower
+  than its `.gz` twin, past the figure's noise and 3%; a zstd archive of many
+  tables gains from one worker to four, twenty-four no worse a worker; resident
+  stays inside the charge with thousands of entries; a plain dump pays nothing.
 
 ## P49 — PostgreSQL 19
 

@@ -58,7 +58,7 @@ quotes a number: every figure is in
 | Python bindings | not started; P24 | |
 | Device-bound scan performance | settled; parallelism, and a chunk read from a local source and scanned on one thread, are filed beside their own mechanisms | D10, D29, D280, D281; [`../design/threading.md`](../design/threading.md) |
 | Per-row-group column statistics | working; `pgdt parse` and the library's `map_file` gather them by default, for every column `--statistics-level` leaves at the data level, at any worker count, and persist them in the cache, re-reading a mapped block that lacks what is asked, and say on stderr how much memory they held, `info --detail` reports them per table and column and `--json --detail` exports every group's, and a query — library and `pgdt query` — skips the row groups they rule out, and stops reading a block sorted past the filter's bound, saying after the fact what that left unread, unless told `--statistics none`; statistics stop where the account fills, so a long dump keeps a prefix (`KD33`); under an unstated group size a block's groups merge pairwise past `BLOCK_MAX_ROW_GROUPS` and, once it is read, until its median group holds the density minimum, never past a stated maximum, which turns the cap off and re-reads a block at the finer size its groups predict — a block another request sized being first re-read at the default, so twice in one run — each block recording the request that sized it; a block whose statistics the run's allowance cannot hold declines, says so, and is re-read only under a larger one or none | `crates/pgdt-mapping/src/statistics/`, `prune.rs`, `crates/pgdt/src/info/statistics.rs`; D19, D34, D54, D67, D75–D82, D85; [`../manual/dump-inspection.md`](../manual/dump-inspection.md), "`--statistics-level`: what `parse` records for later queries" |
-| `--inserts` row reading; custom, directory and tar archives | working for `--inserts`, not started for the archives (P41, P42); the scanner reads `INSERT` runs (`KD9`), each a block of the map, its columns founded over the DDL and its rows counted, each written as `COPY` text or said why not, and censused, gathered and checked as a block's by every mapping pass and back-fill, one holding a row a read could contradict keeping only what its check went past, one holding a `\v` kept as v17 reads it and read so under a restoring-major floor of 17 (`--restoring-major-floor`, `QueryOptions::restoring_major_floor`, `pgdump.restoring_major_floor`, `:restoring-major-floor=`), its table refused under none, a field PostgreSQL refuses in a statement holding one recorded apart and raised by no parse, its first statement a read cannot take and its first holding a `\v` recorded, a table holding none a run of none where the DDL declares it; a query reads a run's rows as a block's, entered at its first statement or at a checkpoint wherever a block's piece starts inside it, refusing a table whose run records a statement a read cannot take by that statement's line, a cold query stopping at its table's run's end, and `pgdt info` lists each run as a block, naming each such statement by its line; the map's findings name each root a run writes through, and each partition a plain run writes through its root in another column order than the root's (I101) | D33, D174, D178, D182, D184, D185, D186 |
+| `--inserts` row reading; custom, directory and tar archives | working for `--inserts`, not started for the archives (P41 and P42, then P50 for speed); the scanner reads `INSERT` runs (`KD9`), each a block of the map, its columns founded over the DDL and its rows counted, each written as `COPY` text or said why not, and censused, gathered and checked as a block's by every mapping pass and back-fill, one holding a row a read could contradict keeping only what its check went past, one holding a `\v` kept as v17 reads it and read so under a restoring-major floor of 17 (`--restoring-major-floor`, `QueryOptions::restoring_major_floor`, `pgdump.restoring_major_floor`, `:restoring-major-floor=`), its table refused under none, a field PostgreSQL refuses in a statement holding one recorded apart and raised by no parse, its first statement a read cannot take and its first holding a `\v` recorded, a table holding none a run of none where the DDL declares it; a query reads a run's rows as a block's, entered at its first statement or at a checkpoint wherever a block's piece starts inside it, refusing a table whose run records a statement a read cannot take by that statement's line, a cold query stopping at its table's run's end, and `pgdt info` lists each run as a block, naming each such statement by its line; the map's findings name each root a run writes through, and each partition a plain run writes through its root in another column order than the root's (I101) | D33, D174, D178, D182, D184, D185, D186 |
 
 **Figures.** [`../design/measurements.md`](../design/measurements.md) carries
 the session stamp and its own account of what stands outside it; `cd scripts
@@ -85,10 +85,28 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P41 progress
+
+A local `--format=custom` archive read as a plain dump is
+([`../design/roadmap-P41-archive-formats.md`](../design/roadmap-P41-archive-formats.md)),
+correct before it is fast. Its first slice is evidence, and 41.2 to 41.6 change
+the plain reader alone.
+
+- [ ] **41.1** Each schema dumped plain and custom off one load at every major, `edge_cases` carrying the variants, and the format's invariants, each with its re-verification; no reader
+- [ ] **41.2** The position type, an entry and an offset, in `pgdt-core`: the errors, the ledger and block identity hold it, a plain dump's messages and behaviour unchanged
+- [ ] **41.3** Every reader takes its block's own source rather than the file's, behaviour unchanged
+- [ ] **41.4** Parsed statements a type apart from the kinds that tile a file, and the schema fold over them, its cut-off a parameter
+- [ ] **41.5** The database's collation read from its `CREATE DATABASE`, closing `KD40`
+- [ ] **41.6** A block the map lists and no pass has read, which the back-fill can read
+- [ ] **41.7** The header and TOC reader, the map built from it and held to `pg_restore -l`, `pgdt info` over it, and the refusals: a version, HTTP, a wrapped archive
+- [ ] **41.8** An uncompressed archive's entries read: parse, `query` and `sql`, `--inserts` included, each held to its plain twin
+- [ ] **41.9** zlib's framing in `pgdt-gzip-seek` beside gzip's, its Adler-32 recorded a unit and checked across a resume
+- [ ] **41.10** gzip, zstd and lz4 entries read start to finish, held to their plain twin
+- [ ] **41.11** Archives whose offsets are missing, walked as far as a read needs, and ones cut short
+- [ ] **41.12** The koji check, and the user's record: the manual, the compatibility matrix, the README
+
 ## Not started
 
-- **No phase is current**: P41 is next in the roadmap table's order,
-  grilled before it is specified.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
@@ -101,7 +119,7 @@ commits the same way, as the account their pairs must sum to.
   source recommends, a memory limit discovered and filled under the reserve
   and the margin, and a `parse` saying what it delivered rather than what it
   was asked for — is in [`../design/decisions.md`](../design/decisions.md).
-  Sixteen phases remain sketched — P41, P42, P49, P32, P34, P37, P22,
+  Sixteen phases remain sketched — P42, P50, P49, P32, P34, P37, P22,
   P21, P23, P26, P44, P24, P45, P39, P40, P46, in the roadmap table's schedule
   order; a `P<k>` is an identifier, so the numbers say nothing about the order
   they run in. Each gets its own full grilling when it

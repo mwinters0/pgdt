@@ -212,9 +212,9 @@ than reading as a phase nobody has sliced.
   collation (I32), and nothing reads it: every column of a type taking the
   database's collation with no `COLLATE` clause still warns that the dump does not record its collation, so a `C`
   database's columns warn where they agree with the server, and another
-  collation's are announced as a possibility rather than a fact. **(c)
-  unowned**; promoted by the roadmap's "Collation-aware comparison", whose
-  environment-free half it belongs to. Detail: `crates/pgdt-codec/src/compare.rs`.
+  collation's are announced as a possibility rather than a fact. **(b) owned by
+  P41**, slice `41.5`, every archive stating one. Detail:
+  `crates/pgdt-codec/src/compare.rs`.
 
 - **KD53** — a dynamic filter's cut at the first poll is not made where it
   would put two blocks in one sub-stream that nothing proves in a declared

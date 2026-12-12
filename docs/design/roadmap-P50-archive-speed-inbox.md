@@ -1,0 +1,97 @@
+# P50 inbox — facts filed for its grilling
+
+Evidence found in earlier phases that P50 (archives read at speed) will need.
+**This is a queue, not a document**: when P50 is grilled, walk every entry, fold
+it into the spec or discard it as stale, and delete this file. See
+`docs/process.md`, "Inboxes: facts filed by destination".
+
+Each entry says what the fact is, why *this* phase cares, and where it came
+from — go re-check the origin rather than trusting an entry that has aged.
+
+---
+
+## Every source sizes itself as the run's only source
+
+**Fact.** `DecodeBudget` apportions the whole stated budget to its own pools
+(`source/compressed/blocks.rs`), and a gzip first pass spawns up to `jobs − 1`
+tasks (`source/compressed/first_pass.rs`). Each source answers for its own defaults
+(`roadmap.md`, "A default runs as fast as the allocation permits"), as though
+it were the only one.
+
+**Why P50 cares.** N entries, or a directory's N files, opened as N sources make
+N claims on `--jobs` and `--memory`; this phase decides who apportions them. The
+aggregate is inferred from the per-source sites, not observed.
+
+**Origin.** An architecture review at `ec20c8fd`, 2026-11-20. *Contingent on*
+`crates/pgdt-io/src/source/compressed/blocks.rs`.
+
+---
+
+## One relation is about half of koji
+
+**Fact.** The koji replica's largest relation holds about 46% of its database's
+bytes and the next about 24%, indexes counted as relations of their own
+(`ls -lS` over the replica's `base/`, 2026-12-12).
+
+**Why P50 cares.** A reader an entry stops scaling near two on such an archive,
+which is why a large entry is split as well as entries spread. The tables' own
+shares of an archive are unmeasured; P41's koji archive states them.
+
+**Origin.** P41's grilling, 2026-12-12.
+
+---
+
+## The cache holds exactly one compression index
+
+**Fact.** `CacheFile::compression` is one `CompressionIndex`, and the window
+section is its windows in checkpoint order with no table, positions being
+running sums, the file refused unless it ends at the last window
+(`crates/pgdt-dump/src/cache/file/windows.rs`). `WindowProvider` is asked by
+checkpoint number alone. Every save rewrites the whole section (D114). A
+checkpoint at a stream's start has no window, so an entry under one spacing
+(D113) records none.
+
+**Why P50 cares.** An index for each large entry needs a format holding many,
+and what a save rewrites is then the whole archive's windows.
+
+**Origin.** P41's grilling, 2026-12-12. *Contingent on* that file.
+
+---
+
+## The local first pass is concrete over the dump's file
+
+**Fact.** The codec crates are fed slices and number a stream from 0, but
+`pgdt-io`'s local arms hold a `DumpFile`: `CodecPass::refill_from_file` takes
+one, `codec_over` wants the index's compressed end to equal the file's stored
+size, and a first pass's hand-over reopens the file by path
+(`source/compressed/first_pass.rs`). gzip's `Parallel` wants its stream's exact
+compressed length, which a custom entry states nowhere. The fetched arms read
+any `ByteRangeSource`, recommend one worker and decline a blocking read.
+
+**Why P50 cares.** Splitting an entry reuses those arms only once what they read
+is an entry's de-framed stream rather than a file. A checkpoint resumed inside a
+custom entry also needs its chunk's place in the file, chunk sizes varying by
+method ([`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
+"Facts the design rests on").
+
+**Origin.** P41's grilling, 2026-12-12. *Contingent on* what P41's entry source
+made of it.
+
+---
+
+## A tar member resolves only by walking headers through the decompressed stream
+
+**Fact.** tar carries no index: a member's name resolves only by walking
+512-byte headers through the uncompressed stream, so over a compressed tar
+every lookup is a decode up to the member, on a koji-sized file a whole one. A
+member's data is contiguous once found, so a read inside it is a positioned
+read at the member's offset and nothing else changes; what costs is finding
+it, so a reader persists a member index, as `pgdt-xz-seek` has its seek table
+persisted (`decisions.md`, "D18").
+
+**Why P50 cares.** `pg_dump --format=tar` refuses compression, but a user's
+`dump.tar.xz` is a tar read through `.xz`. Whether this phase reads one, and
+where its member index lives — the cache, beside the seek table — is its to
+decide knowing the walk is a decode, not a read.
+
+**Origin.** `xz-seek`'s sketched `P5`, harvested 2026-12-02.
