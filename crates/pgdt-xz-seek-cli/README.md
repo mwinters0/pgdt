@@ -98,9 +98,20 @@ $ xz-seek dump.xz 0 100 --seektable other.seektable > out
 xz-seek: the supplied seek table is invalid, at offset 420288; the sidecar at other.seektable does not match this file — delete it and it will be re-walked
 ```
 
-The remedy is the same for both, and the second names it: delete the
+A file rewritten at the same size can leave a sidecar that still adds up, and
+then nothing is wrong until a read reaches a block that is not where the
+sidecar says. A damaged file fails the same way, so a read that fails on the
+file's bytes names the sidecar its table came from and leaves you to say
+whether the file has changed:
+
+```sh
+$ xz-seek dump.xz 100000 > out
+xz-seek: stream index disagrees with the blocks, at offset 26696; the seek table came from dump.xz.seektable; if dump.xz has changed since it was written, delete it and run again
+```
+
+The remedy is the same for all three: delete the
 sidecar (or point `--seektable` somewhere else) and the next run builds a
-fresh one. Neither case falls back to
+fresh one. None of them falls back to
 walking on your behalf — a tool that quietly re-walked and overwrote a bad
 sidecar would make its own writer's bugs invisible.
 

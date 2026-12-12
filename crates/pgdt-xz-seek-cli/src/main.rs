@@ -93,28 +93,22 @@ fn run(args: &Cli) -> Result<Option<u8>, Box<dyn std::error::Error>> {
 
     // Read the sidecar if it is there, walk and write it if it is
     // not, and touch neither for `--seektable none`.
-    let reader = match &sidecar {
+    let (reader, table_from) = match &sidecar {
         Some(path) if path.exists() => {
-            // deficiency: KD222 — `open_with_table` holds the table to the
-            // file's size and to its own consistency, nothing more, so a
-            // sidecar that tiles but misdescribes the blocks opens, and the
-            // read then fails as the file's damage (`IndexInconsistent`,
-            // `BlockDataError`) outside `classify`, the sidecar unnamed.
-            // **(c) unowned**: the fix names the sidecar beside a read-time
-            // structural error whenever the table came from one. Promoted by
-            // a sidecar that outlived its file's rewrite.
             let table = sidecar::read(path)?;
-            builder()
+            let reader = builder()
                 .open_with_table(Arc::clone(&file), table)
-                .map_err(|err| sidecar::classify(path, err))?
+                .map_err(|err| sidecar::classify(path, err))?;
+            (reader, Some(path.as_path()))
         }
         Some(path) => {
             let reader = builder().open(Arc::clone(&file))?;
             sidecar::write_atomic(path, reader.index())?;
-            reader
+            (reader, None)
         }
-        None => builder().open(Arc::clone(&file))?,
+        None => (builder().open(Arc::clone(&file))?, None),
     };
+    let read_error = |err| sidecar::classify_read(table_from, &args.file, err);
 
     // `Cli::validate` guarantees `start.is_some()` outside `--index`.
     let start = args.start.expect("validated: START is required");
@@ -148,7 +142,7 @@ fn run(args: &Cli) -> Result<Option<u8>, Box<dyn std::error::Error>> {
     // read that succeeds needs this to know whether to warn.
     let warning = report::touches_unsupported_check(reader.index(), start..stop);
 
-    let mut range = reader.read_range(start..stop, bulk)?;
+    let mut range = reader.read_range(start..stop, bulk).map_err(read_error)?;
     let mut out: Box<dyn Write> = match &args.output {
         Some(path) => Box::new(std::fs::File::create(path)?),
         None => Box::new(std::io::stdout().lock()),
@@ -156,7 +150,7 @@ fn run(args: &Cli) -> Result<Option<u8>, Box<dyn std::error::Error>> {
 
     let mut buf = vec![0u8; 1 << 20];
     loop {
-        let n = range.read(&mut buf)?;
+        let n = range.read(&mut buf).map_err(read_error)?;
         if n == 0 {
             break;
         }

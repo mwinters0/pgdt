@@ -393,8 +393,9 @@ escape is `read_at`'s alone. The library raises nothing for a reserved check out
 Hand-mirrored `Dto`s, versioned by the envelope, so its shape is the tool's own and not `SeekTable`'s serde form, which
 is `pgdt`'s cache's (D220). Staleness is the size cross-check plus the CRC32 of each block header a read reaches, never
 a path or an mtime. Unreadable, or refused by `open_with_table`, both error: re-walking hides a bug in our writer and
-undoes the `InvalidTable`/`IndexInconsistent` split. Rejected: the library's serde form; a packed format, which asserts
-no shape. Code: `sidecar.rs`.
+undoes the `InvalidTable`/`IndexInconsistent` split. A read failing at a byte of the file names the sidecar its table
+came from, a stale table and a damaged file failing alike. Rejected: the library's serde form; a packed format, which
+asserts no shape; a re-walk to tell those two apart. Code: `sidecar.rs`.
 
 ### D263 A fixed default budget, and a ceiling reported beside the footprint
 `--threads 0` (every core) resolves in the binary alone; defaulting parallel where the library defaults serial obliges a

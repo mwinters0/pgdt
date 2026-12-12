@@ -1,5 +1,5 @@
 //! The sidecar: "read if it exists, written if it does not", `--index`,
-//! `--seektable`'s default path and its `none`, and the three cases for a
+//! `--seektable`'s default path and its `none`, and the four cases for a
 //! sidecar that is already there — all a process-boundary check, since the
 //! exit code and stderr are only observable across one.
 //!
@@ -208,6 +208,70 @@ fn a_table_for_the_wrong_file_names_the_sidecar_and_says_to_delete_it() {
     let untouched = std::fs::read_to_string(&table_path).unwrap();
     let v: serde_json::Value = serde_json::from_str(&untouched).unwrap();
     assert!(v["blocks"].as_array().unwrap().len() > 1, "still b's table, not rewritten to a's");
+}
+
+/// Case 4: a sidecar whose blocks tile the file but do not describe it opens,
+/// and the read's failure names it, the file it may no longer match, and the
+/// remedy; it is left untouched, and the remedy works.
+#[test]
+fn a_table_that_misdescribes_the_blocks_is_named_by_the_read_it_fails() {
+    let dir = scratch_dir("case-4-misdescribes");
+    let path = copy_fixture(&dir, "many-blocks.xz");
+    let table_path = dir.join("table.json");
+    let args = [path.to_str().unwrap(), "0", "--seektable", table_path.to_str().unwrap()];
+    assert!(run(&args).status.success());
+
+    // The boundary between the first two blocks, moved four bytes back.
+    let mut v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&table_path).unwrap()).unwrap();
+    let mut shift = |block: usize, field: &str, by: i64| {
+        let n = v["blocks"][block][field].as_i64().unwrap();
+        v["blocks"][block][field] = serde_json::json!(n + by);
+    };
+    shift(0, "unpadded_size", -4);
+    shift(1, "compressed_offset", -4);
+    shift(1, "unpadded_size", 4);
+    let moved = serde_json::to_vec(&v).unwrap();
+    std::fs::write(&table_path, &moved).unwrap();
+
+    let out = run(&args);
+    assert_eq!(out.status.code(), Some(1));
+    let err = stderr(&out);
+    let hint = format!(
+        "; the seek table came from {}; if {} has changed since it was written, delete it and \
+         run again",
+        table_path.display(),
+        path.display()
+    );
+    assert!(err.trim_end().ends_with(&hint), "{err:?}");
+    assert_eq!(std::fs::read(&table_path).unwrap(), moved, "never silently rewritten");
+
+    std::fs::remove_file(&table_path).unwrap();
+    let again = run(&args);
+    assert!(again.status.success(), "{}", stderr(&again));
+    assert_eq!(again.stdout, oracle_whole_file(&path));
+}
+
+/// A damaged file's read names no sidecar where the run walked the file
+/// itself, though it wrote one, and names it once a later run reads it back.
+#[test]
+fn a_damaged_file_s_read_names_a_sidecar_only_where_it_read_one() {
+    let dir = scratch_dir("damaged-file");
+    let path = copy_fixture(&dir, "corrupt-payload-check.xz");
+    let table_path = dir.join("table.json");
+    let args = [path.to_str().unwrap(), "0", "--seektable", table_path.to_str().unwrap()];
+
+    let walked = run(&args);
+    assert_eq!(walked.status.code(), Some(1));
+    assert!(table_path.exists(), "the walk should have written the sidecar");
+    let walked = stderr(&walked);
+    assert!(!walked.contains(table_path.to_str().unwrap()), "{walked:?}");
+
+    let read_back = run(&args);
+    assert_eq!(read_back.status.code(), Some(1));
+    let read_back = stderr(&read_back);
+    assert!(read_back.starts_with(walked.trim_end()), "{read_back:?}");
+    assert!(read_back.contains(table_path.to_str().unwrap()), "{read_back:?}");
 }
 
 /// The atomic write: after a successful `--index`, only the final path

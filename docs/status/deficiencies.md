@@ -740,12 +740,6 @@ than reading as a phase nobody has sliced.
   a thread-spawn failure or a decoder panic met in use. Detail:
   `crates/pgdt-xz-seek/src/pool.rs`.
 
-- **KD222** — the `xz-seek` binary checks a sidecar only for consistency
-  when it opens, so one that tiles but misdescribes the file's blocks
-  surfaces at the read as the file's damage, the sidecar unnamed. **(c)
-  unowned**; promoted by a sidecar that outlived its file's rewrite.
-  Detail: `crates/pgdt-xz-seek-cli/src/main.rs`.
-
 - **KD223** — a dump from a server or by a `pg_dump` newer than the newest
   supported major is read knowing nothing of that major, so a spelling it
   reads otherwise is read, or refused, as the supported majors read it, and no

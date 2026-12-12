@@ -1,5 +1,5 @@
 //! The sidecar: the CLI's own JSON envelope over [`pgdt_xz_seek::SeekTable`]'s
-//! public fields, and the three cases for a sidecar that is already there.
+//! public fields, and the four cases for a sidecar that is already there.
 //! `docs/design/decisions.md`, "D262".
 //!
 //! This crate does **not** declare `pgdt-xz-seek`'s `features = ["serde"]`
@@ -169,12 +169,13 @@ impl From<CheckDto> for Check {
     }
 }
 
-/// The two sidecar-specific failure modes, beyond an ordinary
+/// The three sidecar-specific failure modes, beyond an ordinary
 /// [`pgdt_xz_seek::Error`]: an envelope this build cannot make sense of at all
-/// (case 2), and one that parses but that
+/// (case 2), one that parses but that
 /// [`pgdt_xz_seek::Builder::open_with_table`](pgdt_xz_seek::Builder::open_with_table) refuses
-/// (case 3) — which needs the sidecar's own path to earn the sentence
-/// naming it and saying that deleting it re-walks.
+/// (case 3), and one that opens but may misdescribe the blocks a read then
+/// fails in (case 4). The last two need the sidecar's own path to earn the
+/// sentence naming it and saying to delete it.
 #[derive(Debug)]
 pub enum SidecarError {
     /// Case 2: truncated JSON, a wrong version field, or garbage — lumped
@@ -185,6 +186,11 @@ pub enum SidecarError {
     /// `open_with_table` — the envelope parsed, but does not describe this
     /// file.
     Invalid { path: PathBuf, source: pgdt_xz_seek::Error },
+    /// Case 4: a read over the sidecar's table failed at a byte of `file`.
+    /// `open_with_table` holds a table to the file's size and to its own
+    /// consistency alone, so the fault is the file's, or a sidecar's that
+    /// outlived a rewrite of it, and nothing here can tell which.
+    Read { path: PathBuf, file: PathBuf, source: pgdt_xz_seek::Error },
 }
 
 impl SidecarError {
@@ -207,6 +213,13 @@ impl fmt::Display for SidecarError {
                  be re-walked",
                 path.display()
             ),
+            SidecarError::Read { path, file, source } => write!(
+                f,
+                "{source}; the seek table came from {}; if {} has changed since it was written, \
+                 delete it and run again",
+                path.display(),
+                file.display()
+            ),
         }
     }
 }
@@ -214,7 +227,9 @@ impl fmt::Display for SidecarError {
 impl std::error::Error for SidecarError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            SidecarError::Invalid { source, .. } => Some(source),
+            SidecarError::Invalid { source, .. } | SidecarError::Read { source, .. } => {
+                Some(source)
+            }
             SidecarError::Unreadable { .. } => None,
         }
     }
@@ -253,6 +268,28 @@ pub fn classify(path: &Path, err: pgdt_xz_seek::Error) -> Box<dyn std::error::Er
             Box::new(SidecarError::Invalid { path: path.to_path_buf(), source: err })
         }
         other => Box::new(other),
+    }
+}
+
+/// Turn a range read's error into [`SidecarError::Read`] — case 4 — where it
+/// names a byte of `file` and the table came from the sidecar at `table_from`,
+/// `None` where this run walked the file itself. A failed source read
+/// ([`Error::Io`](pgdt_xz_seek::Error::Io)) stays as it was, being neither
+/// the file's structure nor the sidecar's.
+pub fn classify_read(
+    table_from: Option<&Path>,
+    file: &Path,
+    err: pgdt_xz_seek::Error,
+) -> Box<dyn std::error::Error> {
+    let about_the_file =
+        err.compressed_offset().is_some() && !matches!(err, pgdt_xz_seek::Error::Io { .. });
+    match table_from {
+        Some(path) if about_the_file => Box::new(SidecarError::Read {
+            path: path.to_path_buf(),
+            file: file.to_path_buf(),
+            source: err,
+        }),
+        _ => Box::new(err),
     }
 }
 
@@ -375,6 +412,23 @@ mod tests {
         assert!(matches!(err, SidecarError::Unreadable { .. }));
 
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// Which read errors name the sidecar: those about a byte of the file,
+    /// and only where the table came from one.
+    #[test]
+    fn a_read_error_names_the_sidecar_only_where_it_could_be_at_fault() {
+        use pgdt_xz_seek::Error;
+        let sidecar = Path::new("t.seektable");
+        let names_it = |from, err| {
+            classify_read(from, Path::new("f.xz"), err).to_string().contains("t.seektable")
+        };
+        assert!(names_it(Some(sidecar), Error::IndexInconsistent { compressed_offset: 7 }));
+        assert!(names_it(Some(sidecar), Error::Truncated { compressed_offset: 7 }));
+        assert!(!names_it(None, Error::IndexInconsistent { compressed_offset: 7 }));
+        let source = std::io::Error::other("the disk went away");
+        assert!(!names_it(Some(sidecar), Error::Io { compressed_offset: 7, source }));
+        assert!(!names_it(Some(sidecar), Error::BufferTooSmall { required: 2, given: 1 }));
     }
 
     #[test]
