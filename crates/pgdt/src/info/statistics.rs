@@ -2,7 +2,7 @@
 //! alone (`docs/design/decisions.md`, "D61").
 //!
 //! **Counts, rolled up per table and column; never a group's values**, which
-//! `--json` exports block by block with no rollup (`docs/design/decisions.md`,
+//! `--json --detail` exports block by block with no rollup (`docs/design/decisions.md`,
 //! "D67"). A rollup needs no merge rule, being sums: every block whose header
 //! names the table counts toward it — a partition root's leaves included where
 //! the dump names the root in their headers (`--load-via-partition-root`, I2),

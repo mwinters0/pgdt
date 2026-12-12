@@ -1,20 +1,25 @@
 //! `info --json`.
 
+use std::collections::BTreeSet;
 use std::io::Write;
 
 use anyhow::{Context, Result};
 use pgdt_codec::pgtype::NestedPlan;
-use pgdt_dump::cache::{CacheEnvelope, CompressionShape};
+use pgdt_dump::cache::{CacheEnvelope, CompressionShape, LoadedCache};
+use pgdt_io::CompressionIndex;
 use pgdt_mapping::StrictUnchecked;
 use pgdt_model::timescaledb::TimescaleDb;
-use pgdt_model::{Diagnostic, DumpIndex};
+use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, StandardStrings};
 
 use super::labels::{
     UnreadAt, arrow_type_label, block_resolutions, block_unchecked, resolution_token,
     unread_statements,
 };
+use spans::SpansJson;
 
-/// `--json`'s shape: the whole cache file — the [`DumpIndex`] and the
+mod spans;
+
+/// `--json`'s shape: the cache file — the [`DumpIndex`] and the
 /// [`CacheEnvelope`] around it — flattened to one object, plus what the file
 /// does not itself carry: the source's size, the container's shape derived
 /// from its seek table, the diagnostics `#[serde(skip)]` drops
@@ -28,19 +33,31 @@ use super::labels::{
 /// `total_size` `null` where the source's end had not been read when the
 /// cache was saved.
 ///
-/// **Every block's per-group statistics are exported as the cache holds them**,
-/// with no per-table rollup, and the document is written compact and straight
-/// to stdout, never held whole (`docs/design/decisions.md`, "D67").
+/// **What grows with the dump's data is there under `--detail` alone**: every
+/// block's per-group statistics as the cache holds them, with no per-table
+/// rollup, each `INSERT` run's checkpoints ([`SpansJson`]) and the compression
+/// index. Without it their keys are absent, `null` saying that the cache
+/// holds none. The document is written compact and straight to stdout, never
+/// held whole (`docs/design/decisions.md`, "D67").
 #[derive(serde::Serialize)]
 struct IndexJson<'a> {
     #[serde(flatten)]
     envelope: &'a CacheEnvelope,
-    #[serde(flatten)]
-    index: &'a DumpIndex,
+    /// Outer `None` without `--detail`, the key absent; inner `None` a plain
+    /// file's `null`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compression_index: Option<&'a Option<CompressionIndex>>,
+    spans: SpansJson<'a>,
+    scanned_through: u64,
+    standard_strings: &'a StandardStrings,
+    line: FileLine,
+    metadata: Option<&'a DumpMetadata>,
+    roles: &'a BTreeSet<String>,
+    tablespaces: &'a BTreeSet<String>,
     total_size: Option<u64>,
     /// The container's shape, `null` for a plain file — the same three
-    /// numbers `text::compression_line` prints, exported because `--json` carries
-    /// everything `--detail` would add.
+    /// numbers `text::compression_line` prints, in either document: it is what
+    /// one without `--detail` says of the index it leaves out.
     compression: Option<CompressionShape>,
     diagnostics: &'a [Diagnostic],
     resolution: Vec<BlockResolutionJson<'a>>,
@@ -93,14 +110,9 @@ struct ColumnResolutionJson<'a> {
     plan: &'a NestedPlan,
 }
 
-pub(super) fn print_index_json(
-    index: &DumpIndex,
-    total_size: Option<u64>,
-    compression: Option<CompressionShape>,
-    envelope: &CacheEnvelope,
-    complete: bool,
-) -> Result<()> {
-    let resolutions = block_resolutions(index, complete);
+pub(super) fn print_index_json(loaded: &LoadedCache, detail: bool) -> Result<()> {
+    let LoadedCache { index, extent, compression, compression_index, envelope, .. } = loaded;
+    let resolutions = block_resolutions(index, loaded.is_complete());
     let resolution = resolutions
         .iter()
         .map(|&(database, block, ref resolved)| BlockResolutionJson {
@@ -129,12 +141,31 @@ pub(super) fn print_index_json(
             TimescaleDb::of(index, database).map(|catalog| TimescaleJson { database, catalog })
         })
         .collect();
+    // Every field named, so one the index gains is exported or left out here
+    // by choice.
+    let DumpIndex {
+        spans,
+        scanned_through,
+        standard_strings,
+        line,
+        metadata,
+        roles,
+        tablespaces,
+        diagnostics,
+    } = index;
     let wrapped = IndexJson {
         envelope,
-        index,
-        total_size,
-        compression,
-        diagnostics: &index.diagnostics,
+        compression_index: detail.then_some(compression_index),
+        spans: SpansJson { spans, detail },
+        scanned_through: *scanned_through,
+        standard_strings,
+        line: *line,
+        metadata: metadata.as_deref(),
+        roles,
+        tablespaces,
+        total_size: extent.exact(),
+        compression: *compression,
+        diagnostics,
         resolution,
         timescaledb,
     };

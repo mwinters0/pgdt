@@ -577,7 +577,7 @@ async fn a_gzip_dump_writes_one_cache_however_its_first_pass_ran() {
         saved.is_complete() && shape.blocks > 2,
         "{} units: {}",
         shape.blocks,
-        serde_json::to_string(&saved.envelope).unwrap()
+        serde_json::to_string(&saved.compression_index).unwrap()
     );
 
     let legs: [&[&str]; 3] = [&[], &["--jobs", "8"], &["--jobs", "1", "--chunk-size", "4099"]];
@@ -624,7 +624,7 @@ async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
         saved.is_complete() && shape.container == "lz4" && shape.blocks > 2,
         "{} units: {}",
         shape.blocks,
-        serde_json::to_string(&saved.envelope).unwrap()
+        serde_json::to_string(&saved.compression_index).unwrap()
     );
 
     let legs: [&[&str]; 3] = [&[], &["--jobs", "8"], &["--jobs", "1", "--chunk-size", "4099"]];
@@ -671,7 +671,7 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
         saved.is_complete() && shape.container == "zstd" && shape.blocks > 2,
         "{} units: {}",
         shape.blocks,
-        serde_json::to_string(&saved.envelope).unwrap()
+        serde_json::to_string(&saved.compression_index).unwrap()
     );
 
     let legs: [&[&str]; 3] = [&[], &["--jobs", "8"], &["--jobs", "1", "--chunk-size", "4099"]];

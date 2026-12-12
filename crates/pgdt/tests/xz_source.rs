@@ -85,9 +85,9 @@ fn parse(path: &Path) {
     assert!(out.status.success(), "{}", stderr_of(&out));
 }
 
-/// `pgdt info --source path --json`, parsed.
+/// `pgdt info --source path --json --detail`, parsed.
 fn info_json(path: &Path) -> serde_json::Value {
-    let out = run(&["info", "--source", path.to_str().unwrap(), "--json"]);
+    let out = run(&["info", "--source", path.to_str().unwrap(), "--json", "--detail"]);
     assert!(out.status.success(), "{}", stderr_of(&out));
     serde_json::from_str(&stdout_of(&out)).expect("--json emits JSON")
 }
@@ -146,9 +146,10 @@ fn seekable_xz_parses_to_the_same_index_as_plain() {
         assert!(json["format_version"].is_u64(), "{}", json["format_version"]);
     }
     assert_eq!(table["compressed_file_size"], xz_json["identity"]["LocalFile"]["stored_size"]);
-    // The envelope is the cache file's, so the cache alone exports it whole.
+    // The envelope and the index are the cache file's, so the cache alone
+    // exports them whole.
     let cache = xz_path.with_extension("xz.pgdt");
-    let out = run(&["info", "--cache", cache.to_str().unwrap(), "--json"]);
+    let out = run(&["info", "--cache", cache.to_str().unwrap(), "--json", "--detail"]);
     assert!(out.status.success(), "{}", stderr_of(&out));
     let offline: serde_json::Value = serde_json::from_str(&stdout_of(&out)).unwrap();
     for key in ["format_version", "container_kind", "compression_index", "identity"] {

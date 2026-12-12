@@ -143,17 +143,25 @@ fn status_from_file(file: CacheFile, weak: WeakIdentity, origin: OriginMatch) ->
     let tiled_to = extent.exact().unwrap_or(index.scanned_through);
     index.diagnostics = derived_diagnostics(&index, tiled_to, file.compression.as_ref());
     // Derived for the same reason the diagnostics above are: a projection of
-    // what the envelope already holds.
-    let compression = file.compression.as_ref().map(CompressionShape::of);
+    // the index beside it.
+    let compression_index = file.compression;
+    let compression = compression_index.as_ref().map(CompressionShape::of);
     let envelope = CacheEnvelope {
         // Only a file whose header states this build's version is decoded.
         format_version: CACHE_FORMAT_VERSION,
         container_kind: file.container_kind,
-        compression_index: file.compression,
         identity: file.identity,
         calendar_end: file.calendar_end,
     };
-    CacheStatus::Loaded(LoadedCache { index, weak, origin, extent, compression, envelope })
+    CacheStatus::Loaded(LoadedCache {
+        index,
+        weak,
+        origin,
+        extent,
+        compression,
+        compression_index,
+        envelope,
+    })
 }
 
 /// Write `index` to `path` (colocated or explicit — whichever the caller

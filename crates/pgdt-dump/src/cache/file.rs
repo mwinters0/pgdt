@@ -146,23 +146,20 @@ impl CompressionShape {
     }
 }
 
-/// Everything a cache file's encoded part persists beside its index and
-/// `extent`, as it was read — the window section after it is not here, being
-/// the gzip, lz4 or zstd index's provider's — handed out on [`LoadedCache`] so a reporting caller can export the whole file, which `pgdt info --json`
-/// does (`docs/design/decisions.md`, "D67").
+/// Everything a cache file's encoded part persists beside its index, its
+/// compression index and `extent`, as it was read, handed out on
+/// [`LoadedCache`] so a reporting caller can export the whole file, which
+/// `pgdt info --json --detail` does (`docs/design/decisions.md`, "D67").
 ///
 /// **Opaque to Rust, whole to serde**: the fields stay private, so no caller
 /// matches on `SourceIdentity` or reads the index through this, and its
-/// `Serialize` is the persisted types' own, variant tags included. The index
-/// serializes as `compression_index`, the name `compression` being
-/// [`CompressionShape`]'s wherever the two sit side by side. Moved out of the
-/// decoded file rather than copied, so carrying it costs nothing the load did
-/// not already hold.
+/// `Serialize` is the persisted types' own, variant tags included. Moved out
+/// of the decoded file rather than copied, so carrying it costs nothing the
+/// load did not already hold.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CacheEnvelope {
     pub(super) format_version: u32,
     pub(super) container_kind: ContainerKind,
-    pub(super) compression_index: Option<CompressionIndex>,
     pub(super) identity: SourceIdentity,
     pub(super) calendar_end: i32,
 }
@@ -215,6 +212,11 @@ pub struct LoadedCache {
     /// a plain file — read off the persisted index, so a cache-only
     /// caller answers it with no dump present ([`CompressionShape`]).
     pub compression: Option<CompressionShape>,
+    /// The index `compression` is the shape of, as the file persists it — the
+    /// window section after the file's encoded part is not here, being the
+    /// gzip, lz4 or zstd index's provider's. Apart from the envelope because
+    /// it grows with the dump, so an export can leave it out.
+    pub compression_index: Option<CompressionIndex>,
     /// The rest of what the file persists, for a caller exporting it
     /// ([`CacheEnvelope`]).
     pub envelope: CacheEnvelope,

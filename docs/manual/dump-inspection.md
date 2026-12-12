@@ -720,7 +720,7 @@ greatest value in that order; and a column `query` keeps none for — `jsonb`, a
 `character(n)` outside `C`, a type pgdt does not order — keeps one by bytes,
 which only a DataFusion query reads.
 They are stored in the cache beside the rest of the index; `info --detail`
-sums them per table and column, and `info --json` exports every group's (below), and
+sums them per table and column, and `info --json --detail` exports every group's (below), and
 `query` reads them to skip what its filter rules out (below).
 
 **A row group is Parquet's row group, used the same way**: a stretch of a
@@ -1764,7 +1764,7 @@ statistics:
   `--statistics-level` left at the metadata level.
 
 A cache whose blocks carry no statistics at all prints `statistics: none gathered`. No
-group's own values are shown here; `--json` carries every one of them.
+group's own values are shown here; `--json --detail` carries every one of them.
 
 ### When `info` says it cannot answer
 
@@ -1894,22 +1894,29 @@ bytes but does not read large-object contents; see
 
 ## Scripting against the output: `--json`
 
-`pgdt info --json` prints everything as one compact JSON object — a single
+`pgdt info --json` prints the cache as one compact JSON object — a single
 line — on stdout instead of formatted text:
 
 ```sh
 pgdt info --source mydump.sql --json | jq '.spans | length'
 ```
 
-It is the whole cache file. Beside the file map is what the cache records about
+**Add `--detail` for the whole cache file.** Without it, three things that grow
+with the dump's data are left out, their keys absent rather than `null`:
+
+- `compression_index`, holding under `Xz` an `.xz` dump's every stream and block
+  with their offsets and sizes, under `Gzip`, `Zstd` or `Lz4` that codec's
+  checkpoints, or `null` for a plain dump;
+- each block's `statistics`, every row group's (below);
+- each block's `checkpoints`, the places in an `INSERT` run a read can start at,
+  empty for a `COPY` block.
+
+Everything else is in both. Beside the file map is what the cache records about
 itself and the dump it was written from: `format_version`, the cache's on-disk
 version; `container_kind`; `identity`, holding under `LocalFile` the dump's
 `stored_size` in bytes on disk and its `mtime` as `[seconds, nanoseconds]` when
 the cache was saved, which a dump is checked against before its cache is used;
-`compression_index`, holding under `Xz` an `.xz` dump's every stream and block
-with their offsets and sizes, under `Gzip`, `Zstd` or `Lz4` that codec's
-checkpoints, or `null`
-for a plain dump; and `calendar_end`,
+and `calendar_end`,
 the last day, as days from 1970, of the calendar its unrepresentable counts
 were taken against (below). On top of that it
 carries five things the text views state differently or the cache file does
@@ -1920,7 +1927,7 @@ not keep:
 - **`compression`**, the container's shape — `container`, `streams`, `blocks`
   and `max_block_uncompressed` — or `null` for a plain dump, a gzip dump's
   members under `streams` and its units under `blocks`. The same three
-  numbers `--detail` prints on one line, read off `compression_index`.
+  numbers the text listing's `--detail` prints on one line.
 - **`resolution`**, one record per `COPY` block or `INSERT` run, with the
   per-column outcome `--detail` renders as prose. Each column carries its name, the declared
   PostgreSQL type, the outcome as a token (`mapped`, `varying_array_shape`,
@@ -1959,7 +1966,7 @@ block recorded at the metadata level and otherwise its `shapes`, one per
 column, and its `unrepresentable` counts, one `{format, engine}` pair per
 column — `format` counting the values the column's Arrow type cannot hold and
 `engine` those it holds past the calendar end the cache's `calendar_end`
-states, as days from 1970 — and their
+states, as days from 1970 — and, under `--detail`, their
 **`statistics`**, exactly as the cache holds them — `null` for a block `parse`
 gathered nothing for. Each has its `group_size`, its `sizing` — how that size
 was chosen, `"Stated"` or a `Density` object holding the `min_rows` and
@@ -1989,10 +1996,10 @@ type; a sum wraps at 128 bits, which can be past what a JSON reader parses
 as a number), and `value_bytes` (per group, the bytes of its values' text,
 for every column). Every per-group array is
 as long as `groups`. Nothing is summed per
-table the way `--detail` sums it; that is yours to do, and the export grows
+table the way the text listing sums it; that is yours to do, and the export grows
 with the dump — every group of every column is in it.
 
-Beside it is **`statistics_declined`**, `null` for a block that declined
+With or without `--detail`, the `record` holds **`statistics_declined`**, `null` for a block that declined
 nothing and otherwise the statistics allowance the block's statistics would not
 fit (above, "`--statistics-level`: what `parse` records for later queries"). It is
 how a script tells a table nobody asked statistics for from one that asked and
@@ -2017,8 +2024,7 @@ attempt to make the shape convenient — field names, nesting, and what's
 included can all change as the underlying code does. Reach for it when you need
 something the text views don't show (or don't show in a shape you can parse),
 and expect to adjust your `jq`/script when you upgrade pgdt. `--json` can't be
-combined with `--detail` or `--map`, since the full object already carries
-everything those two format for a human.
+combined with `--map`, since the object already carries every span it lists.
 
 ## Inspecting a cache with the dump gone: no `--source`
 

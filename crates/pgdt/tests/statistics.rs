@@ -6,7 +6,7 @@
 //! (`crates/pgdt-query/tests/statistics.rs`). What only the binary can say is that
 //! `parse` gathers by default, that each flag reaches the cache it writes, that
 //! a combination the flags cannot all mean is refused rather than
-//! half-honoured, that `info --json` exports every block's groups compact and
+//! half-honoured, that `info --json --detail` exports every block's groups compact and
 //! with no rollup, that `info --detail` rolls those groups up per table and
 //! column, that `query` skips what they rule out unless told `--statistics
 //! none`, and that it says what an early stop left unread.
@@ -24,7 +24,7 @@ const DUMP: &str = "16/statistics/default.sql";
 /// fills.
 const BLOCKS: usize = 9;
 
-/// `parse` under `extra` on a private copy, then `info --json` over the cache
+/// `parse` under `extra` on a private copy, then `info --json --detail` over the cache
 /// it wrote, and the dump's path for a further `info`.
 fn info_after(extra: &[&str]) -> (tempfile::TempDir, std::path::PathBuf, Value) {
     let (dir, dump) = sandboxed(&fixtures_root().join(DUMP), "statistics.sql");
@@ -37,7 +37,11 @@ fn info_after(extra: &[&str]) -> (tempfile::TempDir, std::path::PathBuf, Value) 
 }
 
 fn info_json(dump: &Path) -> Value {
-    serde_json::from_str(&run_ok(&["info", "--source", dump.to_str().unwrap(), "--json"])).unwrap()
+    serde_json::from_str(&info_json_text(dump)).unwrap()
+}
+
+fn info_json_text(dump: &Path) -> String {
+    run_ok(&["info", "--source", dump.to_str().unwrap(), "--json", "--detail"])
 }
 
 /// Every `COPY` block the export holds, in file order, by qualified name.
@@ -255,7 +259,7 @@ fn a_memory_allowance_too_small_declines_the_block_and_only_a_larger_one_rereads
 #[test]
 fn info_json_exports_every_groups_statistics_compact_and_unrolled() {
     let (_dir, dump, _) = info_after(&["--row-group-size", "4096"]);
-    let text = run_ok(&["info", "--source", dump.to_str().unwrap(), "--json"]);
+    let text = info_json_text(&dump);
     assert_eq!(text.lines().count(), 1, "compact: one line");
     let json: Value = serde_json::from_str(&text).unwrap();
     assert!(json.get("statistics").is_none(), "no rollup beside the blocks");
@@ -307,7 +311,7 @@ fn info_json_exports_every_groups_statistics_compact_and_unrolled() {
 }
 
 /// **`--detail`'s rollup is the sum of the export's groups**: each table and
-/// column line under `statistics:` is re-derived here from the groups `--json`
+/// column line under `statistics:` is re-derived here from the groups it
 /// exports, a group no row starts in outside every share, and a cache with no
 /// statistics at all says so in one line.
 #[test]

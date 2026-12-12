@@ -8,7 +8,7 @@ produces is a fact about the input, written to a `runs/` artifact -- not a
 `docs/design/measurements.md` figure, so it has no median, no apparatus gate
 and no staleness edge.
 
-**The input is `pgdt info --json`**, whose blocks carry their statistics as the
+**The input is `pgdt info --json --detail`**, whose blocks carry their statistics as the
 cache holds them. Every group records its rows (`RowGroup::rows`) and groups
 are byte ranges from the block's start, so the rows per group at `2N` are the
 sums of adjacent pairs at `N`, a trailing odd group standing alone; the
@@ -259,12 +259,14 @@ def block_density(block: dict, min_rows: int) -> dict:
 
 
 def density(info: dict, min_rows: int) -> dict:
-    """Every block's density in one `info --json` document, with the blocks
+    """Every block's density in one `info --json --detail` document, with the blocks
     that hold rows and no statistics listed rather than dropped."""
     blocks, untracked = [], []
     for block in copy_blocks(info):
         record = block["record"]
-        stats = record.get("statistics")
+        if "statistics" not in record:
+            raise ValueError("the document carries no statistics; take it with `info --json --detail`")
+        stats = record["statistics"]
         if stats is None or not stats.get("groups"):
             if record.get("row_count"):
                 untracked.append(qualified(block))
@@ -350,7 +352,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     sel = sub.add_parser("select", help="print a --statistics-level value of one narrow column a table")
     sel.add_argument("info", type=Path, help="`pgdt info --json` of a cache holding the preamble")
     den = sub.add_parser("density", help="each block's rows per group at every size")
-    den.add_argument("info", type=Path, nargs="+", help="`pgdt info --json` output")
+    den.add_argument("info", type=Path, nargs="+", help="`pgdt info --json --detail` output")
     den.add_argument("--min-rows", type=int, default=DEFAULT_MIN_ROWS)
     den.add_argument("--out", type=Path, help="write every distribution here as JSON")
     args = parser.parse_args(argv)

@@ -62,18 +62,18 @@ pub(crate) struct InfoArgs {
     map: bool,
     // Kept out of the help below: `docs/design/decisions.md`, "D67".
     /// Print the internal index as compact JSON instead of the
-    /// human-readable listing: the whole cache file — the `DumpIndex`,
-    /// every block's per-group statistics included, and the envelope
-    /// around it: format version, container kind, seek table and source
-    /// identity — with its coverage, its diagnostics, and the
-    /// per-block type resolution `--detail` renders as text, with each
-    /// `INSERT` run's statements a query does not take as written.
-    /// Statistics are not rolled up per table, as `--detail` rolls them.
+    /// human-readable listing: the `DumpIndex` and the envelope around it
+    /// — format version, container kind and source identity — with its
+    /// coverage, its diagnostics, and each block's type resolution, with
+    /// each `INSERT` run's statements a query does not take as written.
+    /// `--detail` adds what grows with the dump's data, making it the
+    /// whole cache file: every block's per-group statistics, not rolled
+    /// up per table as the listing rolls them, each `INSERT` run's
+    /// checkpoints, and a compressed dump's seek table or checkpoints.
+    /// Without it those keys are absent, not `null`.
     /// No schema stability is promised — this is a raw dump of our
     /// internal representation, not a supported interchange format.
-    /// Incompatible with
-    /// `--detail`/`--map`, which format detail this already carries in
-    /// full.
+    /// Incompatible with `--map`, whose every span this already carries.
     #[arg(long)]
     json: bool,
     #[command(flatten)]
@@ -83,10 +83,8 @@ pub(crate) struct InfoArgs {
 /// `pgdt info`: report what the cache holds, never scanning.
 pub(crate) async fn run(args: InfoArgs) -> Result<()> {
     let InfoArgs { source: file, cache, detail, map, json, identity } = args;
-    if json && (detail || map) {
-        anyhow::bail!(
-            "--json already carries everything --detail/--map would add — drop one of them"
-        );
+    if json && map {
+        anyhow::bail!("--json already carries every span --map lists — drop one of them");
     }
     let Some(file) = file else {
         // Cache-only mode (`docs/design/decisions.md`, "D61"): no
@@ -212,11 +210,11 @@ fn completion_line(scanned_through: u64, extent: Extent) -> String {
 /// Every `pgdt info` rendering goes through here: the coverage line, then the
 /// listing — or the export alone, which carries its coverage as fields.
 fn report(loaded: &LoadedCache, detail: bool, map: bool, json: bool) -> Result<()> {
-    let LoadedCache { index, extent, compression, envelope, .. } = loaded;
-    let complete = loaded.is_complete();
     if json {
-        return print_index_json(index, extent.exact(), *compression, envelope, complete);
+        return print_index_json(loaded, detail);
     }
+    let LoadedCache { index, extent, compression, .. } = loaded;
+    let complete = loaded.is_complete();
     println!("{}", completion_line(index.scanned_through, *extent));
     println!();
     print_index(index, *compression, detail, map, complete, detail);

@@ -37,14 +37,16 @@ Options:
           and `INSERT` runs — instead of the per-table listing
 
       --json
-          Print the internal index as compact JSON instead of the human-readable listing: the whole
-          cache file — the `DumpIndex`, every block's per-group statistics included, and the
-          envelope around it: format version, container kind, seek table and source identity — with
-          its coverage, its diagnostics, and the per-block type resolution `--detail` renders as
-          text, with each `INSERT` run's statements a query does not take as written. Statistics are
-          not rolled up per table, as `--detail` rolls them. No schema stability is promised — this
-          is a raw dump of our internal representation, not a supported interchange format.
-          Incompatible with `--detail`/`--map`, which format detail this already carries in full
+          Print the internal index as compact JSON instead of the human-readable listing: the
+          `DumpIndex` and the envelope around it — format version, container kind and source
+          identity — with its coverage, its diagnostics, and each block's type resolution, with each
+          `INSERT` run's statements a query does not take as written. `--detail` adds what grows
+          with the dump's data, making it the whole cache file: every block's per-group statistics,
+          not rolled up per table as the listing rolls them, each `INSERT` run's checkpoints, and a
+          compressed dump's seek table or checkpoints. Without it those keys are absent, not `null`.
+          No schema stability is promised — this is a raw dump of our internal representation, not a
+          supported interchange format. Incompatible with `--map`, whose every span this already
+          carries
 
       --strict-identity[=<TERMS>]
           Which weak signs of a source's identity must hold, as a comma-separated selection of

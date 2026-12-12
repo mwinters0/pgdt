@@ -541,7 +541,7 @@ a table's summary, DataFusion's statistics, `pgdt info --detail`
   DataFusion's, and what a pushed filter or a fetch leaves of them.
 - **pgdt** — `info/statistics.rs`: what `pgdt info --detail` prints of them.
 - **scripts** — `row_density.py`: a real dump's rows per group at every
-  candidate size, read off `pgdt info --json`, the distribution the density
+  candidate size, read off `pgdt info --json --detail`, the distribution the density
   rule is written against (D82); a script, reading the binary's output.
 
 ## The replay
@@ -596,7 +596,7 @@ The subcommands, their flags and what each prints, `sql` being
 ([`decisions.md`](decisions.md), "The CLI").
 
 - **pgdt** — `main.rs`, `version.rs`, `args.rs`, `parse.rs`,
-  `info.rs`, `info/text.rs`, `info/json.rs`, `info/labels.rs`,
+  `info.rs`, `info/text.rs`, `info/json.rs`, `info/json/spans.rs`, `info/labels.rs`,
   `info/logical.rs`, `query.rs`: a
   module a subcommand, each owning its flags; the root dispatches, holding
   only the signal handlers `parse` takes over, and what more than one reads — the shared flag

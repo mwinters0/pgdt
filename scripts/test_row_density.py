@@ -250,6 +250,12 @@ class Density(unittest.TestCase):
         self.assertEqual([b["table"] for b in result["blocks"]], ["public.t"])
         self.assertEqual(result["untracked"], ["public.untracked"])
 
+    def test_a_document_taken_without_detail_is_refused(self):
+        brief = block([2000] * 3)
+        del brief["record"]["statistics"]
+        with self.assertRaisesRegex(ValueError, "--detail"):
+            rd.density(info(brief), 1024)
+
     def test_a_database_qualifies_the_table(self):
         self.assertEqual(rd.qualified(block([1], database="koji")), "koji:public.t")
 
