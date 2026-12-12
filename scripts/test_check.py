@@ -3,7 +3,7 @@
 
 Each summarizer is fed the output shape its tool really prints, passing and
 failing, because a summary that misreads a failure as a pass is worse than no
-summary. The stamp and `--verify` cases build a real git repository in a
+summary. The stamp and `answer` cases build a real git repository in a
 temporary directory and run stand-in checks there: what the stamp means is
 defined by git, so a fake would test the fake.
 """
@@ -15,6 +15,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 from dataclasses import replace
@@ -454,7 +455,7 @@ class Stamp(unittest.TestCase):
             self.assertEqual(git(repo, "status", "--porcelain"), "?? new.txt")
 
 
-class RunAndVerify(unittest.TestCase):
+class RunAndAnswer(unittest.TestCase):
     def test_a_run_logs_each_check_whole_and_records_the_tree(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = repo_with_runs_ignored(tmp)
@@ -484,32 +485,32 @@ class RunAndVerify(unittest.TestCase):
             missing = check.Check("gone", ("no-such-program-anywhere",), ".", check.summarize_fmt)
             self.assertEqual(check.run(repo, (missing,), io.StringIO()), 1)
 
-    def test_verify_reuses_a_passing_run_of_this_tree(self):
+    def test_a_passing_run_of_this_tree_answers(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = repo_with_runs_ignored(tmp)
             first = io.StringIO()
             check.run(repo, PASSING, first)
             again = io.StringIO()
-            self.assertEqual(check.verify(repo, PASSING, again), 0)
+            self.assertEqual(check.answer(repo, PASSING, again), 0)
             self.assertEqual(len(list((repo / check.RUNS).iterdir())), 1)
-            self.assertTrue(again.getvalue().startswith("check: reusing "))
-            self.assertTrue(again.getvalue().endswith(first.getvalue()))
+            self.assertTrue(again.getvalue().startswith(first.getvalue()))
+            self.assertRegex(again.getvalue().splitlines()[-1], "^check: this tree passed in .*nothing run again$")
 
-    def test_verify_runs_again_on_a_changed_tree(self):
+    def test_a_changed_tree_is_run_again(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = repo_with_runs_ignored(tmp)
             check.run(repo, PASSING, io.StringIO())
             write(repo, "a.txt", "edited\n")
             out = io.StringIO()
-            self.assertEqual(check.verify(repo, PASSING, out), 0)
+            self.assertEqual(check.answer(repo, PASSING, out), 0)
             self.assertTrue(out.getvalue().startswith("check: no run of this tree"))
             self.assertEqual(len(list((repo / check.RUNS).iterdir())), 2)
 
-    def test_verify_runs_again_for_a_different_list_of_checks(self):
+    def test_a_different_list_of_checks_is_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = repo_with_runs_ignored(tmp)
             check.run(repo, PASSING[:1], io.StringIO())
-            check.verify(repo, PASSING, io.StringIO())
+            check.answer(repo, PASSING, io.StringIO())
             self.assertEqual(len(list((repo / check.RUNS).iterdir())), 2)
 
     def test_the_newest_run_of_a_tree_is_its_verdict(self):
@@ -525,7 +526,7 @@ class RunAndVerify(unittest.TestCase):
             self.assertEqual(check.run(repo, flaky, io.StringIO()), 1)
             flag.unlink()
             out = io.StringIO()
-            check.verify(repo, flaky, out)
+            check.answer(repo, flaky, out)
             self.assertIn("did not pass; running the checks", out.getvalue())
 
     def test_a_later_failure_of_another_list_is_the_verdict(self):
@@ -540,7 +541,7 @@ class RunAndVerify(unittest.TestCase):
             self.assertEqual(check.run(repo, (flaky,), io.StringIO()), 1)
             flag.unlink()
             out = io.StringIO()
-            self.assertEqual(check.verify(repo, whole, out), 0)
+            self.assertEqual(check.answer(repo, whole, out), 0)
             self.assertIn("did not pass; running the checks", out.getvalue())
             self.assertEqual(len(list((repo / check.RUNS).iterdir())), 3)
 
@@ -551,9 +552,9 @@ class RunAndVerify(unittest.TestCase):
             check.run(repo, PASSING, first)
             check.run(repo, PASSING[:1], io.StringIO())
             out = io.StringIO()
-            self.assertEqual(check.verify(repo, PASSING, out), 0)
-            self.assertTrue(out.getvalue().startswith("check: reusing "))
-            self.assertTrue(out.getvalue().endswith(first.getvalue()))
+            self.assertEqual(check.answer(repo, PASSING, out), 0)
+            self.assertTrue(out.getvalue().startswith(first.getvalue()))
+            self.assertIn("nothing run again", out.getvalue())
             self.assertEqual(len(list((repo / check.RUNS).iterdir())), 2)
 
     def test_a_tree_that_moves_during_the_run_verifies_nothing(self):
@@ -565,12 +566,64 @@ class RunAndVerify(unittest.TestCase):
             self.assertIn("the tree changed while the checks ran", out.getvalue())
             # Neither the tree the run started on nor the one it ended on is reused.
             after = io.StringIO()
-            check.verify(repo, edits, after)
+            check.answer(repo, edits, after)
             self.assertTrue(after.getvalue().startswith("check: no run of this tree"))
             write(repo, "a.txt", "a\n")
             before = io.StringIO()
-            check.verify(repo, edits, before)
+            check.answer(repo, edits, before)
             self.assertIn("did not pass; running the checks", before.getvalue())
+
+    def test_a_failure_waited_for_is_the_answer_and_one_found_is_run_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = repo_with_runs_ignored(tmp)
+            bad = (stand_in("bad", "raise SystemExit(3)"),)
+            before = time.time()
+            check.run(repo, bad, io.StringIO())
+            waited = io.StringIO()
+            self.assertEqual(check.answer(repo, bad, waited, since=before), 1)
+            self.assertIn("this tree FAILED in", waited.getvalue().splitlines()[-1])
+            self.assertEqual(len(list((repo / check.RUNS).glob("*/record.json"))), 1)
+            # Over before the wait began, or of another list: neither is its answer.
+            for checks, since in ((bad, time.time()), (bad, None), (PASSING, before)):
+                count = len(list((repo / check.RUNS).glob("*/record.json")))
+                check.answer(repo, checks, io.StringIO(), since=since)
+                self.assertEqual(len(list((repo / check.RUNS).glob("*/record.json"))), count + 1)
+
+    def test_a_tree_claimed_by_a_run_in_progress_is_waited_for(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = repo_with_runs_ignored(tmp)
+            tree = check.tree_stamp(repo)
+            holder = subprocess.Popen(
+                [
+                    sys.executable, "-c",
+                    "import sys, pathlib, check\n"
+                    "with check.claim(pathlib.Path(sys.argv[1]), sys.argv[2]):\n"
+                    "    print('held', flush=True); sys.stdin.read()\n",
+                    str(repo), tree,
+                ],
+                cwd=check.REPO / "scripts", stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+            )  # fmt: skip
+            self.addCleanup(holder.communicate)
+            self.assertEqual(holder.stdout.readline(), "held\n")
+            # Another tree's claim is its own.
+            with check.claim(repo, "0" * 40, io.StringIO()) as since:
+                self.assertIsNone(since)
+
+            class Ends(io.StringIO):
+                """Kills the holder once the wait is announced, so a claim that
+                never waits leaves it holding."""
+
+                def write(self, text: str) -> int:
+                    holder.kill()
+                    return super().write(text)
+
+            out, asked = Ends(), time.time()
+            with check.claim(repo, tree, out) as since:
+                self.assertIsNotNone(since)
+                self.assertGreaterEqual(since, asked)
+            self.assertIn("is being checked already; waiting", out.getvalue())
+            with check.claim(repo, tree, io.StringIO()) as since:
+                self.assertIsNone(since)
 
     def test_the_real_checks_are_the_rounds_eleven_commands(self):
         self.assertEqual(
@@ -779,13 +832,13 @@ class RunAndVerify(unittest.TestCase):
             (run_dir,) = (repo / check.RUNS).iterdir()
             self.assertEqual((run_dir / "summary.txt").read_text(), out.getvalue())
 
-    def test_an_affected_verify_reuses_a_whole_run_of_the_tree(self):
+    def test_a_whole_run_of_the_tree_answers_an_affected_one(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = repo_with_runs_ignored(tmp)
             check.run(repo, PASSING, io.StringIO())
             out = io.StringIO()
-            self.assertEqual(check.verify(repo, PASSING[1:], out, also=(PASSING,)), 0)
-            self.assertTrue(out.getvalue().startswith("check: reusing "))
+            self.assertEqual(check.answer(repo, PASSING[1:], out, also=(PASSING,)), 0)
+            self.assertIn("nothing run again", out.getvalue())
             self.assertEqual(len(list((repo / check.RUNS).iterdir())), 1)
 
 

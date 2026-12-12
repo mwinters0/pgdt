@@ -21,14 +21,24 @@ commit's tree, which is what ties a commit to the run that tested it. The
 stamp is taken before the checks and again after; a tree that changed in
 between is reported and the run verifies neither.
 
-**`--verify` reuses a passing run of this tree** instead of re-running it, so
-a second reader of a round's result -- the orchestrator that did not do the
-work -- checks the evidence rather than paying for it again. Only a run of
-this same list of commands is reused, the newest of them, and only while no
-run of the tree since, of any list, failed: a failure is never hidden behind
-an earlier pass, a flaky test failing an `--affected` run included. An
-`--affected` verify reuses a run of every check too. With no such run it
-runs the checks.
+**No tree is checked twice** (`answer`): a tree with a passing run is answered
+from it, its summary printed again and the run named on the last line, where a
+pipe into `tail` keeps it. So a second reader of a round's result -- the
+orchestrator that did not do the work -- asks with the same command and reads
+the evidence rather than paying for it again. Only a run of this same list of
+commands answers, the newest of them, and only while no run of the tree since,
+of any list, failed: a failure is never hidden behind an earlier pass, a flaky
+test failing an `--affected` run included. A run of every check answers
+`--affected` too. A tree whose newest run failed is run again.
+
+**A run in progress is waited for** (`claim`), not raced by a second over the
+same tree, and what it ends on is the answer, a failure included. The claim is
+a lock the kernel drops with its holder, so a killed run leaves nothing to
+clear. A tree that moved during the wait is taken afresh.
+
+**`--rerun` runs the checks whatever is recorded**, for what the stamp does not
+cover: an ignored file, the environment, the container runtime, a test
+suspected of passing by luck.
 
 **A red repoint meter is not a failure.** It says the record has outgrown its
 last blind read and a repoint is due, which is a round of its own
@@ -173,8 +183,8 @@ A change touching only the third kind runs no cargo at all, not even
 
 Usage:
 
-    mise run check [--affected] [--verify]
-    cd scripts && uv run check.py [--affected] [--verify]
+    mise run check [--affected] [--rerun]
+    cd scripts && uv run check.py [--affected] [--rerun]
     cd scripts && uv run check.py --alone [LIBRARY|SET ...]   # the alone check by itself; cargo on the host
     cd scripts && uv run check.py --tested [SET ...]          # the tested check by itself; cargo on the host
     cd scripts && uv run python -m unittest test_check
@@ -183,6 +193,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -196,13 +208,15 @@ import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Collection, Sequence, TextIO
+from typing import Callable, Collection, Iterator, Sequence, TextIO
 
 import memory_limits
 
 REPO = Path(__file__).resolve().parent.parent
 #: Where the runs go, relative to the repository; gitignored with `runs/`.
 RUNS = Path("runs") / "check"
+#: The file whose bytes are the trees being checked, one lock a tree (`claim`).
+LOCK = RUNS / "lock"
 #: Lines listed under a failing check before the rest is left to its log.
 DETAIL_LINES = 12
 
@@ -1632,17 +1646,43 @@ def _ran(record: dict) -> list:
     return [[c["name"], c["argv"], c["cwd"]] for c in record.get("checks", [])]
 
 
-def verify(
+@contextlib.contextmanager
+def claim(repo: Path, tree: str, out: TextIO = sys.stdout) -> Iterator[float | None]:
+    """Hold `tree` as being checked, waiting for whoever holds it already; gives
+    the time the wait began, or None where there was none. The lock is the
+    process's, on the one byte of `LOCK` the tree's id names, so trees do not
+    wait for each other and no file is left per tree."""
+    (repo / LOCK).parent.mkdir(parents=True, exist_ok=True)
+    # 60 bits of the id, inside a file offset's 63.
+    at = int(tree[:15], 16)
+    with open(repo / LOCK, "a", encoding="utf-8") as held:
+        since = None
+        try:
+            fcntl.lockf(held, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, at)
+        except (BlockingIOError, PermissionError):
+            since = time.time()
+            print(
+                f"check: tree {tree[:12]} is being checked already; waiting for that run",
+                file=out,
+                flush=True,
+            )
+            fcntl.lockf(held, fcntl.LOCK_EX, 1, at)
+        yield since
+
+
+def answer(
     repo: Path,
     checks: Sequence[Check] = CHECKS,
     out: TextIO = sys.stdout,
     note: str | None = None,
     tree: str | None = None,
     also: Sequence[Sequence[Check]] = (),
+    since: float | None = None,
 ) -> int:
-    """Reuse the newest run of `checks` over this tree -- or of a list in
-    `also`, the whole list for an `--affected` verify -- if it passed and no
-    later run of the tree, of any list, failed; else `run`."""
+    """The verdict of `checks` over this tree: that of its newest run of them
+    -- or of a list in `also`, the whole list for `--affected` -- if it passed
+    and no later run of the tree, of any list, failed, or if it failed on this
+    tree after `since`, when the caller began waiting for it; else `run`'s."""
     tree = tree or tree_stamp(repo)
     wanted = [[c.key() for c in cs] for cs in (checks, *also)]
     runs = runs_of(repo, tree)
@@ -1650,18 +1690,24 @@ def verify(
     if not ours:
         print("check: no run of this tree; running the checks", file=out, flush=True)
         return run(repo, checks, out, note, tree)
-    since = runs[ours[-1] :]
-    failed = next((r for r in reversed(since) if not r.get("passed")), None)
-    if failed is not None:
+    record = runs[ours[-1]]
+    failed = next((r for r in reversed(runs[ours[-1] :]) if not r.get("passed")), None)
+    waited_for = (
+        since is not None
+        and failed is record
+        and record["tree_after"] == tree
+        and record["epoch"] + record["seconds"] >= since
+    )
+    if failed is not None and not waited_for:
         print(f"check: {failed['dir']} did not pass; running the checks", file=out, flush=True)
         return run(repo, checks, out, note, tree)
-    record = since[0]
+    print((repo / record["dir"] / "summary.txt").read_text(encoding="utf-8"), end="", file=out)
+    verdict = "passed" if record["passed"] else "FAILED"
     print(
-        f"check: reusing {record['dir']} ({record['started']}), the newest such run of this tree",
+        f"check: this tree {verdict} in {record['dir']} ({record['started']}); nothing run again",
         file=out,
     )
-    print((repo / record["dir"] / "summary.txt").read_text(encoding="utf-8"), end="", file=out)
-    return 0
+    return 0 if record["passed"] else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1669,9 +1715,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument(
-        "--verify",
+        "--rerun",
         action="store_true",
-        help="reuse this tree's passing run unless a later run of it failed; run the checks otherwise",
+        help="run the checks though this tree's newest run passed",
     )
     parser.add_argument(
         "--affected",
@@ -1694,19 +1740,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.alone is not None and args.tested is not None:
         parser.error("--alone and --tested are two checks")
     if args.alone is not None or args.tested is not None:
-        if args.affected or args.verify:
+        if args.affected or args.rerun:
             parser.error("--alone and --tested are each one check, run by the others")
         if args.tested is not None:
             return run_tested(REPO, args.tested)
         return run_alone(REPO, args.alone)
-    every = every_check(REPO)
-    if not args.affected:
-        return (verify if args.verify else run)(REPO, every)
-    tree = tree_stamp(REPO)
-    plan = plan_affected(REPO, tree, head_tree(REPO)[1])
-    if args.verify:
-        return verify(REPO, plan.checks, note=plan.note, tree=tree, also=(every,))
-    return run(REPO, plan.checks, note=plan.note, tree=tree)
+    while True:
+        tree = tree_stamp(REPO)
+        with claim(REPO, tree) as since:
+            if since is not None and tree_stamp(REPO) != tree:
+                print("check: the tree changed during the wait; taking it afresh", flush=True)
+                continue
+            checks, note, also = every_check(REPO), None, ()
+            if args.affected:
+                plan = plan_affected(REPO, tree, head_tree(REPO)[1])
+                checks, note, also = plan.checks, plan.note, (checks,)
+            if args.rerun:
+                return run(REPO, checks, note=note, tree=tree)
+            return answer(REPO, checks, note=note, tree=tree, also=also, since=since)
 
 
 if __name__ == "__main__":

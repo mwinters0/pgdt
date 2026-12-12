@@ -71,4 +71,4 @@ beside it; the host's own load (its tmpfs, other containers) is readable at the 
 container's limit as its build ends (one runtime's feature); a reserve off `MemTotal` (blind to that load); `check.py`
 stating the build's limit (a copy of `memory_limits.MEMORY`, which `release.py suite` runs the suite under). Reopens:
 a run's `memory.peak` nearing `SUITE_MEMORY`. Code: `suite_check`, `beside_of`, `host_room`. Evidence: `test_check`'s
-`RunAndVerify`, its beside tests.
+`RunAndAnswer`, its beside tests.

@@ -20,8 +20,8 @@ uv = "0.12.17"
 # (`docs/design/decisions.md`, "D111").
 cmake = "4.4.3"
 
-# Every per-round check once, logged under `runs/check/`; `--verify` reuses a
-# passing run of the same tree. `scripts/check.py` says what it runs and why.
+# Every per-round check, logged under `runs/check/`; a tree that has passed is
+# answered from its run. `scripts/check.py` says what it runs and why.
 [tasks.check]
 description = "Run the per-round checks once and summarize them"
 dir = "{{config_root}}/scripts"
