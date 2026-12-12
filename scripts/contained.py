@@ -13,7 +13,9 @@ It runs the command in the release image (`release.ensure_image`), whose glibc
 binaries built there are held to and which carries `perf`, `heaptrack`,
 `valgrind`, `strace` and libc's debug symbols, as the invoking user, `-m` and
 `--memory-swap` both at `--memory`. **Every path the command names is mounted
-at the same path**, the repository included, so a recipe line reads exactly as
+at the same path**, the repository included, but one whose directory is never
+mounted whole (`UNMOUNTABLE`, `VIRTUAL`) -- a file directly in `/tmp` is not
+there -- so a recipe line reads exactly as
 it would on the host: an absolute argument, the path after a `=`, a relative one
 that exists, each mounted at its own path and its real one. A binary built on
 the host may need a newer glibc than the image's; build it in the image
@@ -63,7 +65,9 @@ MAX_FRACTION = 0.5
 CONTAINER = os.environ.get("PGDT_RELEASE_CONTAINER", "docker")
 
 #: Each path never mounted whole, however a command names it, beside a link
-#: directly under `ROOT` (`_unmountable`).
+#: directly under `ROOT` (`_unmountable`). A directory below one is mounted, so
+#: naming `/usr/bin/perf` still puts the host's `/usr/bin` over the image's;
+#: name `perf`.
 UNMOUNTABLE = frozenset(
     Path(p) for p in ("/", "/dev", "/etc", "/home", "/mnt", "/proc", "/sys", "/tmp", "/usr", "/var")
 )

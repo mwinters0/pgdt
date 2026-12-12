@@ -620,7 +620,7 @@ fn every_worker_count_delivers_the_same_bytes() {
 ///
 /// The reader's own walk is read through the same source and is excluded by
 /// clearing the log after it: the walk reads backwards by construction, which is
-/// its own invariant and is asserted in `tests/walk.rs`.
+/// its own invariant and is asserted in `tests/drivers.rs`.
 #[test]
 fn the_fetch_stage_reads_each_block_once_in_ascending_order() {
     let path = fixture("bulk-blocks.xz");

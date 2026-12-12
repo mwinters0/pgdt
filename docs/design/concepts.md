@@ -378,16 +378,18 @@ continuous aggregates
 ## The cache
 
 Persisting a map and reloading it, the dump it was saved from identified
-([`decisions.md`](decisions.md), "The compressed source and the cache"). Its
-format is pgdt-model's, `CACHE_FORMAT_VERSION` at that crate's root.
+([`decisions.md`](decisions.md), "The compressed source and the cache"). The
+index it persists is pgdt-model's, with `CACHE_FORMAT_VERSION` at that crate's
+root; the file around it is pgdt-dump's.
 
 - **pgdt-model** — `persisted.rs`: the namespace holding every shape the
-  cache persists but a block's header, `pgdt-core`'s `BlockHeader`, and
-  nothing else, each shape's file claimed by its own concept, so an edit
+  persisted index is made of but a block's header, `pgdt-core`'s
+  `BlockHeader`, and nothing else, each shape's file claimed by its own concept, so an edit
   under it, or to that header, is the one asking whether the format bumps
   (D68).
 
-- **pgdt-dump** — `cache/`: the loader re-derives the map's diagnostics with
+- **pgdt-dump** — `cache/`: the file's envelope, its checksums and the
+  source's identity, the compression index in it pgdt-io's; the loader re-derives the map's diagnostics with
   the map's own functions, so the cache sits beside the parsers (D68); its part is opening a source through its cache too, which
   needs the source and the persisted map, both at or below it, and a gzip, lz4 or zstd cache's window section, read through the
   provider trait io defines, so io names nothing of the cache (D114).

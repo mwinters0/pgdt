@@ -412,11 +412,11 @@ fn padding_is_between_the_streams_and_after_the_last_one() {
 }
 
 #[test]
-fn a_block_s_check_ends_at_its_unpadded_size() {
+fn a_block_s_check_ends_at_its_total_size() {
     for s in SHAPES {
         let t = table(s.name);
         for b in &t.blocks {
-            let check_end = b.compressed_offset + b.unpadded_size;
+            let check_end = b.compressed_offset + b.total_size();
             assert!(check_end <= t.compressed_file_size, "{}", s.name);
             assert!(
                 b.unpadded_size > t.streams[0].check.size(),

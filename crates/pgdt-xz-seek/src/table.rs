@@ -402,7 +402,7 @@ mod tests {
 
     /// Hand-built rather than walked: these are the queries, not the walk. The
     /// differential evidence for the *table*
-    /// is `tests/oracle.rs`, against `xz --list -vv --robot`.
+    /// is `tests/walk.rs`, against `xz --list -vv --robot`.
     fn table(block_sizes: &[u64]) -> SeekTable {
         let mut blocks = Vec::new();
         let mut c = 12u64;

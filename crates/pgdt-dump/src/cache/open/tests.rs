@@ -2,7 +2,7 @@ use std::path::Path;
 
 use super::*;
 
-/// **A gzip first pass spills where its cache is, or else where the OS keeps
+/// **A first pass spills where its cache is, or else where the OS keeps
 /// temporary files**: the enabled cache's directory, the working directory
 /// for a cache named with none, and the temp directory under a disabled
 /// cache, which names no directory (`docs/design/decisions.md`, "D115").

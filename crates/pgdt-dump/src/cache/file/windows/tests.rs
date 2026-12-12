@@ -43,7 +43,7 @@ fn windows_of(index: &GzipIndex) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// A cache of the gzip file at `dump` under `compression`, mapping nothing.
+/// A cache of the compressed file at `dump` under `compression`, mapping nothing.
 async fn cache_of(dump: &Path, compression: CompressionIndex) -> (CacheFile, Extent) {
     let source = CompressedFileSource::with_index(dump, compression.clone()).unwrap();
     let extent = source.extent().await.unwrap();

@@ -151,8 +151,8 @@ fn decode_unit(file: &[u8], table: &SeekTable, index: &Index, unit: usize) -> Re
 
 /// The checkpoints a forward pass places over `file` at `spacing`, every one
 /// between frames: what a seek table's index places where each multiple of
-/// the spacing falls on a frame's start, as it does for frames of a length
-/// the spacing is a multiple of. Elsewhere a pass places one inside the frame
+/// the spacing falls on a frame's start or in its last block, as it does for
+/// frames of a length the spacing is a multiple of. Elsewhere a pass places one inside the frame
 /// a multiple falls in, and the table's index at the next frame's start.
 fn pass_frames(file: &[u8], spacing: u64) -> Vec<(u64, u64)> {
     let whole = pass(file, spacing, 1 << 16, 1 << 16).unwrap();
@@ -330,8 +330,9 @@ fn a_pass_held_to_its_table_refuses_a_frame_failing_its_checksum() {
 }
 
 /// **A table whose places or lengths a pass contradicts is set aside**, the
-/// pass reading on unchecked to the plaintext: a frame's lengths swapped with
-/// its neighbour's, the table still ending where its frames do, and a later
+/// pass reading on unchecked to the plaintext: a frame's plaintext length
+/// taking a byte from its neighbour's, the table still ending where its frames
+/// do, and a later
 /// frame's checksum, which the table set aside no longer applies; a skippable
 /// frame of another length than listed; and a frame the table does not list.
 #[test]

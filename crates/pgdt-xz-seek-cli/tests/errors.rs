@@ -43,10 +43,10 @@ fn missing_path() -> PathBuf {
     std::env::temp_dir().join(format!("xz-seek-cli-test-missing-{}.xz", std::process::id()))
 }
 
-/// A nonexistent input is an ordinary error, exit `1`, named on
+/// A nonexistent input is an ordinary error, exit `1`, said on
 /// stderr.
 #[test]
-fn a_missing_file_exits_1_and_names_itself() {
+fn a_missing_file_exits_1_and_says_so() {
     let path = missing_path();
     let out = run(&[path.to_str().unwrap(), "0"]);
     assert_eq!(out.status.code(), Some(1));

@@ -1,6 +1,6 @@
 //! What a pass and a unit decode refuse, each by the error that names it,
-//! and the one boundary a checkpoint is never placed at: where a resume's
-//! restated RLE table would outgrow its block.
+//! and the boundaries a checkpoint is never placed at: where a resume's
+//! restated RLE table would outgrow its block, or nothing settles the table.
 
 mod support;
 
@@ -175,8 +175,21 @@ fn a_frame_s_own_checks_are_compared() {
     let last = checked.len() - 1;
     checked[last] ^= 1;
     assert!(matches!(pass(&checked, 1000, checked.len(), 4096).err(), Some(Error::Block { .. })));
-    let file = sized(&text(5_000, 4), 3, false);
+    let mut file = sized(&text(5_000, 4), 3, false);
     assert!(matches!(Descriptor::read(&file, 0), Ok(Descriptor { content_size: Some(5_000), .. })));
+    // Two bytes behind the magic and the descriptor, 256 less than the size.
+    let stated = u16::from_le_bytes([file[5], file[6]]) + 1;
+    file[5..7].copy_from_slice(&stated.to_le_bytes());
+    let refused = pass(&file, 1000, file.len(), 4096).err();
+    assert!(matches!(refused, Some(Error::Block { .. })), "libzstd's own: {refused:?}");
+    // Its one block no longer the last, an empty one behind it, where libzstd
+    // compares nothing (RT33).
+    file[7] &= !1;
+    file.extend([1, 0, 0]);
+    let refused = pass(&file, 1000, file.len(), 4096).err();
+    let ours =
+        Some(Error::ContentSize { offset: file.len() as u64, stated: 5_001, decoded: 5_000 });
+    assert_eq!(refused, ours);
 }
 
 /// A unit whose stored bytes changed after its pass fails its CRC-32: a

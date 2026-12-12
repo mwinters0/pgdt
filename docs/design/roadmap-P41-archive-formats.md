@@ -199,8 +199,9 @@ every supported major and registers it as an invariant.
 - **Under `--inserts` an entry has no `copyStmt`** and its data is `INSERT`
   statements.
 - **The TOC does not hold every statement a restore runs**: `ALTER … OWNER TO`
-  and each `SET` of a schema, tablespace or access method are made from the
-  fields (`_printTocEntry`).
+  and each `SET` of a tablespace or access method are made from the fields
+  (`_printTocEntry`). `search_path` is set once, by the `SEARCHPATH` entry's
+  `defn`, which every supported major writes.
 - **Data entries lie in TOC order**, each a type byte, its dump ID, then chunks:
   a length, that many bytes, a zero length last. A large-object entry is a run
   of such streams, each behind its OID.
@@ -208,15 +209,20 @@ every supported major and registers it as an invariant.
   a seekable file's is 2 and an entry with no data's 3), and in one whose dump
   did not finish, the TOC being rewritten last. Reading it then means walking
   chunk lengths.
-- **A chunk's size depends on method and major.** gzip's are 4,096 bytes but
-  the last; lz4's and zstd's vary, tens of KiB observed; an uncompressed
-  entry's are **one a row** through v18. v19 buffers to 128 KiB
-  (`DEFAULT_IO_BUFFER_SIZE`, `NoneCompressorState`).
+- **A chunk's size depends on method and major.** Through v18 gzip's are 4,096
+  bytes but the last; lz4's and zstd's vary, tens of KiB observed; an
+  uncompressed entry's are **one a write**: a `COPY` row each, and under
+  `--inserts` several a row, each value and separator its own. v19 buffers every
+  method's to about 128 KiB (`DEFAULT_IO_BUFFER_SIZE`, `NoneCompressorState`).
 - **A gzip entry is a zlib stream** (2-byte header, Adler-32 trailer), where
-  `pgdt-gzip-seek` reads RFC 1952 members. Its inflater, checkpoints and
-  per-unit CRC-32 know no framing; its header and trailer, its speculation's
-  framing states and its trailer check do, and a resumed pass rebuilds the
-  trailer's check from the units' CRC-32s, from which no Adler-32 follows.
+  `pgdt-gzip-seek` reads RFC 1952 members. Its header and trailer, its
+  speculation's framing states and its trailer check know that framing, and so
+  do three things beneath them: the native inflater decodes a symbol only with 64
+  bits held past it, which a member's eight-byte trailer always gives and
+  zlib's four do not (`native/inflate.rs`, `SYMBOL_LOOKAHEAD`); an index's
+  first checkpoint is a member's header (`Start::Member`); and a unit of whole
+  BGZF members carries no CRC-32. A resumed pass rebuilds the trailer's check
+  from the units' CRC-32s, from which no Adler-32 follows.
 - **The three codec crates are fed slices and number a stream from 0**, so a
   de-framed entry feeds them as a file does. `pgdt-io`'s local arms over them
   hold the dump's `File` and its length instead.

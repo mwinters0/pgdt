@@ -8,7 +8,7 @@
 //! forwarding method and nothing else, so the comparison is made over six of the
 //! seven at once — `index`,
 //! `decode_footprint`, `decoder_bytes`, `input_chunk_bytes`, `plan_range` and
-//! `block_task` — over every intact fixture and every compiled backend. The
+//! `block_task` — over every `intact` fixture (`tests/common`) and every compiled backend. The
 //! seventh, `index_shared`, hands out an `Arc` rather than a value and is held
 //! to pointer equality below instead.
 //!

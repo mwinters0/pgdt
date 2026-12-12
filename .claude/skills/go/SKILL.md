@@ -92,8 +92,8 @@ Hunt every copy of any fact the change moved, by handle and by wording
 (`CLAUDE.md`, "The session scratchpad is not a home"): move what a later round
 needs to where the record names it, delete the rest. Run `mise run check
 --affected` once, as the last thing that touches the tree, and report its
-summary verbatim — it names every failing test, and the log it names answers
-anything more, so it is never piped or re-run to read it. **A failing check is
+summary verbatim — it names the failing tests, the first dozen of them, and the
+log it names answers anything more, so it is never piped or re-run to read it. **A failing check is
 this round's to fix**: diagnose it from that log, fix the cause, and run the
 check again on the tree the fix leaves — "once" is once on the final tree, not
 once whatever it says. **No box is ticked while the check is red**; a failure

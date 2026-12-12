@@ -182,8 +182,9 @@ struct PassState {
     /// Whether the carry pass scans a unit's line where it lies, joined by
     /// the chunk whole or to its first LF.
     unit: bool,
-    /// Whether the carry pass left a unit its scanner holds, so the rest is
-    /// not scanned in place but kept as the next chunk.
+    /// Whether the rest is not scanned in place but kept as the next chunk:
+    /// the carry pass left a unit its scanner holds, or either pass's scanner
+    /// stopped at a tuple or a run's opening line.
     keeps: bool,
     line_waits: bool,
     /// The streamed row this chunk ended, which the carry pass hands out.
@@ -1866,8 +1867,9 @@ impl<'a> ChunkEvents<'a> {
     /// first byte — so a row's offset less it indexes the row in the span.
     /// Not a streamed row's, which no span holds: after one, the span the next
     /// event is scanned from.
-    /// Two spans with an event in each start apart, each event consuming its
-    /// line.
+    /// Two spans with a row in each start apart, each row consuming its line; a
+    /// run's opening steps back over its own, so the span after it may start
+    /// where its did.
     pub fn span(&self) -> (u64, &'a [u8]) {
         (self.scanner.base, self.span)
     }
@@ -2007,7 +2009,7 @@ pub struct ScanOptions {
 /// ([`ByteRangeSource::hint_parallelism`]); and that the loop grants no wait
 /// ([`ByteRangeSource::hint_wait_policy`]): the leader's fused worker is the
 /// holder that needs the bound and is where one is granted (`pgdt_mapping`'s
-/// `scan_region`, and `docs/design/decisions.md`, "D5"). `parallelism` is the
+/// `scan_region` and `scan_run`, and `docs/design/decisions.md`, "D5"). `parallelism` is the
 /// pass's own, or one a query states for its replay apart from its mapping
 /// pass.
 pub fn announce_read_loop(

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A dump's row density, per `COPY` block, at every candidate group size.
+"""A dump's row density, per block of rows, at every candidate group size.
 
 Backs `docs/design/decisions.md`, "D82": the rule a block's group size
 is chosen by reads a **distribution** of rows per group, and this is that
@@ -199,7 +199,8 @@ def median_group_width(groups: Sequence[dict]) -> float | None:
 
 
 def copy_blocks(info: dict) -> Iterable[dict]:
-    """Every `COPY` block in an `info --json` document, in file order."""
+    """Every `COPY` block and `INSERT` run in an `info --json` document, in
+    file order."""
     for span in info.get("spans", []):
         body = span.get("body")
         if isinstance(body, dict):

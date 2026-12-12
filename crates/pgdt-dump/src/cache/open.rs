@@ -113,7 +113,7 @@ impl CacheMode {
     /// opens the source claiming nothing and answers [`Held::Replacing`]
     /// instead (`docs/design/decisions.md`, "D20").
     ///
-    /// **A gzip first pass the open builds writes its windows** to a file
+    /// **A first pass the open builds writes its windows** to a file
     /// with no name in the enabled cache's directory, or else the OS temp
     /// directory (`docs/design/decisions.md`, "D115").
     pub async fn open(&self, origin: &Origin) -> Result<Opened> {
@@ -213,7 +213,7 @@ impl CacheMode {
         Ok(self.opened(source, watch, cache))
     }
 
-    /// Where a gzip file's first pass, opened under this mode, writes the
+    /// Where a file's first pass, opened under this mode, writes the
     /// windows it places: the enabled cache's directory, which a save renames
     /// into, or the OS temp directory where the cache is disabled
     /// (`docs/design/decisions.md`, "D115").

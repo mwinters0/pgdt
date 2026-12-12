@@ -183,7 +183,7 @@ pub struct Cli {
     #[arg(long = "robot")]
     pub robot: bool,
 
-    /// Print the plan for this range and read nothing.
+    /// Print the plan for this range and decode nothing.
     #[arg(long = "dry-run")]
     pub dry_run: bool,
 
@@ -228,7 +228,7 @@ const CONDITIONAL: &[(&str, &str)] = &[
     ("robot", "--robot"),
 ];
 
-/// What `--dry-run` reads nothing of: it writes no bytes, decodes nothing and
+/// What `--dry-run` reads nothing of: it writes no plaintext, decodes nothing and
 /// so warns of nothing. `-M`, `-T` and `--budget` shape the plan it prints.
 const UNREAD_UNDER_DRY_RUN: &[&str] = &["output", "force", "no_warn", "verify", "ignore_check"];
 
@@ -299,7 +299,8 @@ impl Cli {
     /// Then every typed flag no branch of `main::run` reads in the
     /// combination given (`docs/design/decisions.md`, "D259"): `--robot`
     /// without `--dry-run`, `-f` beside `-o`, and those `--dry-run` and
-    /// `--index` each leave unread. A flag is judged typed by `clap`'s value
+    /// `--index` each leave unread. `-Q` is taken beside `--verify full`, which
+    /// refuses what `-Q` would have been warned of. A flag is judged typed by `clap`'s value
     /// source, so a default never trips it while `--verify streaming`, the
     /// default typed, does.
     pub fn validate(&self) -> Result<(), String> {

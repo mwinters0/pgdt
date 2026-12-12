@@ -42,7 +42,8 @@ fn by_scan(table: &SeekTable, range: std::ops::Range<u64>) -> std::ops::Range<us
     }
 }
 
-/// Every structured range over every intact fixture, against the scan.
+/// Every structured range over every `intact` fixture (`tests/common`), against
+/// the scan.
 ///
 /// The pairs are the byte sweep's own `(offset, len)` set — block and stream
 /// boundaries at `b-1, b, b+1`, the offsets around and past EOF, and the seeded

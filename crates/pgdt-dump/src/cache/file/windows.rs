@@ -1,8 +1,8 @@
 //! A gzip, lz4 or zstd cache's window section: every checkpoint's window, after the
 //! encoded file, in checkpoint order, each followed by its CRC-32 — written by
 //! a save out of the provider the saved index carries, and read back
-//! positionally by the provider a load attaches, as each unit's decode begins,
-//! its CRC-32 checked as it is read (`docs/design/decisions.md`, "D114").
+//! positionally by the provider a load attaches, as a unit's decode begins, an
+//! open resumes a first pass or a save copies it, its CRC-32 checked as it is read (`docs/design/decisions.md`, "D114").
 //!
 //! **The section has no table of its own**: a checkpoint's window lengths are
 //! the index's, so where each one sits is their running sum, each with its

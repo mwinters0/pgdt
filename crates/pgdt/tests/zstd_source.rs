@@ -180,7 +180,7 @@ fn a_resumed_zstd_first_pass_names_its_checkpoint() {
 }
 
 /// **A long frame's decode one reader cannot hold under a stated allowance is
-/// refused before a byte is read**, by `parse` and by a cold `query` alike,
+/// refused before a pass reads a byte**, by `parse` and by a cold `query` alike,
 /// naming the `--memory` that reads it and writing no cache; the default
 /// level's decode is read under the same allowance
 /// (`docs/design/decisions.md`, "D288").

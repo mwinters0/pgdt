@@ -2,7 +2,7 @@
 //!
 //! **A subset of the sweep `tests/sweep.rs` asserts**: the boundary and EOF
 //! pairs, a seeded random set, and a full sequential walk at several buffer
-//! sizes, over every intact fixture, in one order. The exhaustive fixture, the two orders and the literal
+//! sizes, over every `intact` fixture (`tests/common`), in one order. The exhaustive fixture, the two orders and the literal
 //! `xz -dc | dd skip= count=` pipeline are the report's; the damaged fixtures
 //! against the error taxonomy are `tests/taxonomy.rs`'s.
 //!
@@ -37,7 +37,7 @@ mod common;
 use common::{check_pair, compiled_backends, expected, fixture, intact, pairs, reader, reader_on};
 
 /// **The differential evidence for the positioned read.** Every structured pair
-/// over every intact fixture, against `xz -dc`.
+/// over every `intact` fixture, against `xz -dc`.
 ///
 /// One long-lived reader per fixture, so the continuation arithmetic is what
 /// serves most of these: the pairs are visited in an order that walks
@@ -289,7 +289,7 @@ fn the_builder_s_memory_limit_refuses_a_dictionary_over_it() {
 ///
 /// Under `Verify::Streaming` the same reads succeed, because the abandoned
 /// block's check is dropped. That divergence *is* the escape: it is the only
-/// thing the two states do differently, and it is what makes "verified by
+/// thing the two states do differently over a check this crate computes, and it is what makes "verified by
 /// default" true of a random-access run rather than only of a forward one.
 #[test]
 fn the_seek_away_escape_is_what_separates_full_from_streaming() {

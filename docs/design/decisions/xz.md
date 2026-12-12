@@ -50,7 +50,7 @@ compressed boundary. Code: `walk.rs`. Evidence: `harness/src/bin/drivers.rs`'s c
 `NotXz` is the magic at offset 0 and nothing else, keeping a random file apart from a clipped one. `Truncated` is the
 structure running off the end, a missing footer magic included; a missing end is a cut only at the tail-most stream.
 `IndexInconsistent` is every way an index region can be present and disagree with itself: a caller acts on all of them
-alike, the file damaged where its shape is written, and the offset each carries says which it was. Rejected: drawing the
+alike, the file damaged where its shape is written, and the offset each carries says where. Rejected: drawing the
 truncation line at the footer's CRC32, which calls a flipped bit a cut; a variant for container damage apart from the
 index's; one for an unsupported version. Evidence: XZ11.
 
@@ -89,10 +89,10 @@ nothing checks. `BlockEntry::unpadded_size` is the derivation, from the header a
 own evidence. Evidence: `tests/walk.rs`'s `the_walk_is_the_oracle_s_table_for_every_fixture_xz_can_list`.
 
 ### D222 The filter chain is not in the table
-A block's header is read at seek time regardless — it is the first bytes of the range carrying the payload — so storing
-the chain saves no I/O and makes the persisted table variable-length. The read buys a detector instead: the header's
-CRC32 is what evidences that a `compressed_offset` points at a block header at all. Rejected: the chain in `BlockEntry`.
-Code: `block.rs`.
+A block's header is read at seek time regardless: its CRC32 is what evidences that a `compressed_offset` points at a
+block header at all. So storing the chain saves nothing, a decode out of a fetched window reading the header from that
+fetch and a positioned one paying a read of its own for the detector, and makes the persisted table variable-length.
+Rejected: the chain in `BlockEntry`. Code: `block.rs`.
 
 ### D223 `first_block_dict_size` is a fact about one header, and `Option` spells the one absence
 Per stream and per *first* block, the header the walk's read of each stream reaches, and the dictionary is the one
@@ -175,11 +175,11 @@ against the dictionary, so the re-take counts `page-faults` on small blocks. Onl
 dictionary being unzeroed. Evidence: `xzseek-decoder-reuse`, `runs/dwal-48.5-window-20261203/readings.txt`.
 
 ### D233 The seam takes either slice empty, and the `xz4rust` arm pays for it
-`decode.rs` offers an empty output slice on a block's last iteration and an empty input slice once the payload is spent;
-`liblzma` answers both with no progress and `xz4rust` refuses an empty input slice (XZ16), so the arm absorbs it. The
-trailer push is therefore also the block's drain — a BCJ chain holds a bounded tail back (XZ18) and the trailer is the
-only input left to release it — so it produces real block output and resumes against a narrow caller buffer. Rejected: a
-`finish()` entry point, or a `decode.rs` that guarantees room.
+`decode.rs` offers an empty output slice once a block's last byte is out and an empty input slice once the payload is
+spent; `liblzma` answers either, short of the payload's end, with no progress and `xz4rust` refuses an empty input slice
+(XZ16), so the arm absorbs it. The trailer push is therefore also the block's drain — a BCJ chain holds a bounded tail
+back (XZ18) and the trailer is the only input left to release it — so it produces real block output and resumes against
+a narrow caller buffer. Rejected: a `finish()` entry point, or a `decode.rs` that guarantees room.
 
 ### D234 A fault is classed by phase, and in the trailer by position
 One decoder parses the header this crate wrote and the payload the file supplied, and variants that read as chain faults
@@ -199,9 +199,9 @@ which would give up a surviving allocation and disjoint borrows. Rejected: an `R
 LZMA2's dictionary size is one property byte of the header this crate parses, so the limit is a comparison against a
 number in hand: no allocation attempted, alike under both backends, no `unsafe`. Dictionary bytes are the honest unit,
 the dictionary being the only footprint term a block declares; the rest are this crate's, or capped by it (D240). The
-default admits every preset `xz` writes, `-9` included, rather than the format's ceiling, so a refusal means hostile
-input, never a real file. Rejected: `lzma_raw_decoder_memusage`, FFI-only and backend-bound. Code: `decode.rs`,
-`block.rs`.
+default admits every preset `xz` writes, `-9` included (XZ3), rather than the format's ceiling, so a refusal means
+hostile input or a dictionary stated by hand. Rejected: `lzma_raw_decoder_memusage`, FFI-only and backend-bound. Code:
+`decode.rs`, `block.rs`.
 
 ### D237 The reader owns its decode state, behind `&mut self`
 `read_at(&mut self, offset, buf)`, with no interior mutability, no runtime and no hidden lock: a reader keeping no
@@ -354,8 +354,8 @@ the wait, so all N circulate, asserted as state (`Pool::slots_while_waiting`) si
 is not. Rejected: charging N + 1 for the head's slot; a window free list. Code: `pool.rs`. Evidence: `range.rs`'s tests.
 
 ### D257 `Drop` is the only cancellation, and a pool that will not spawn is a serial read
-Workers poll the flag inside the decode loop and the fetcher between blocks, so a join waits at most a decoder call or
-one block's fetch (KD221), and nothing here may panic — a handle is dropped on a blocking thread inside an async
+Workers poll the flag before each decoder call and the fetcher between blocks, so a join waits at most one block's
+decode (KD237) or fetch (KD221), and nothing here may panic — a handle is dropped on a blocking thread inside an async
 runtime. A machine that will not start a thread falls back to the one-worker path: less memory than the plan reported,
 and no failure a caller could act on. Rejected: a `cancel()`, when a repeated fill already stops. Code: `pool.rs`.
 
@@ -472,15 +472,17 @@ crate pins it as the smallest non-empty intact file.
 
 ### D273 `bulk-blocks.xz` is out of the byte differentials, and in the block-level ones
 Its many blocks would add pairs that each restart a block to ask `many-blocks.xz`'s question, at the cost of most of a
-sweep again; the block-level, piece and walk differentials, which iterate `FIXTURES`, take it cheaply. The exclusion is
-a name in `swept_fixtures`, which `tests/common` re-exports as `intact`, not a flag on the fixture: a flag prices every
-differential at the one that is expensive, and a differential names one list or the other. Code: `harness/src/sweep.rs`.
+sweep again; the block-level, piece and walk differentials, over `FIXTURES` or a list naming it, take it cheaply. The
+exclusion is a name in `swept_fixtures`, which `tests/common` re-exports as `intact`, not a flag on the fixture: a flag
+prices every differential at the one that is expensive, and a differential names one list or the other. Code:
+`harness/src/sweep.rs`.
 
 ### D274 The walk is gated on a call count, never on a clock
-`reads <= streams + 1` plus a byte bound, over the listable fixtures and over concatenated streams at two magnitudes, so
+`reads <= streams + 1` over the listable fixtures, and over concatenated streams at two magnitudes with a byte bound, so
 slope and intercept are both pinned; a count is this crate's own decision and identical on every machine. Rejected: any
 hardware counter or clock in `cargo test`, which decays to red on the next machine or to a band widened until it is
-green; a fixture of those stream counts in the corpus — no oracle is needed, so it is built in memory. Evidence: `tests/walk.rs`.
+green; a fixture of those stream counts in the corpus — no oracle is needed, so it is built in memory. Evidence:
+`tests/walk.rs`.
 
 ### D275 A decode has two width axes, and the block-level check varies the input one
 Every block is decoded alone at the default `INPUT_CHUNK` and at `SMALL_CHUNK`: no fixture payload approaches

@@ -65,7 +65,7 @@ pub(crate) struct InfoArgs {
     /// human-readable listing: the `DumpIndex` and the envelope around it
     /// — format version, container kind and source identity — with its
     /// coverage, its diagnostics, and each block's type resolution, with
-    /// each `INSERT` run's statements a query does not take as written.
+    /// each `INSERT` run's first statement a query does not take as written.
     /// `--detail` adds what grows with the dump's data, making it the
     /// whole cache file: every block's per-group statistics, not rolled
     /// up per table as the listing rolls them, each `INSERT` run's
@@ -189,7 +189,7 @@ fn unusable_cache_message(err: pgdt_core::Error, source: Option<&Origin>) -> Str
 /// nothing below it qualified (`docs/design/decisions.md`, "D67").
 ///
 /// A partial index lacks *records*, not confidence: a block enters the map
-/// only at a `CopyEnd` watermark, holding what its level records of every
+/// only at a `CopyEnd` or `RunEnd` watermark, holding what its level records of every
 /// row, so every record it holds is complete in itself, and there is no
 /// half-known block.
 /// The percentage floors, so it reads 100% only for a finished scan. A

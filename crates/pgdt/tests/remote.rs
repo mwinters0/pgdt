@@ -857,7 +857,7 @@ fn xz_stream(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// The dump every test above serves, compressed as **two concatenated
-/// streams** of several blocks each. That shape is the one D1 is about: the
+/// streams** of several blocks each. The
 /// footer walk is a backward chain costing at least one round trip per
 /// stream, so a file with more than one stream is what makes the walk's cost
 /// visible at all.
@@ -1000,7 +1000,7 @@ fn parse_over_a_remote_xz_announces_the_walk_before_paying_for_it() {
 
 #[test]
 fn a_cached_seek_table_spares_a_remote_xz_the_walk_entirely() {
-    // The warm case D1 rests on: with the table in the cache, `info` costs the
+    // The warm case: with the table in the cache, `info` costs the
     // origin probe and nothing else — no walk, no scan
     // (`docs/design/decisions.md`, "D18").
     let oracle = serving_xz_dump();

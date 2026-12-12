@@ -102,11 +102,12 @@
 //! **every** `DumpIndex` tiles its file to its end, one built by a query
 //! included — or, where the source's end is not known yet, to its watermark
 //! (`docs/design/decisions.md`, "D6").
-//! `every_fixture_tiles_exactly` (`pgdt-mapping`'s `tests/map.rs`) checks a
-//! whole parse's over the fixtures, and
+//! `every_fixture_tiles_exactly` (`pgdt-mapping`'s `tests/map.rs`) checks an
+//! eagerly built map over the fixtures,
 //! `snapshot_tiles_the_prefix_seen_so_far_at_every_copy_end` a builder's
-//! prefix at each block's end; nothing checks a partial index with its
-//! `Unscanned` tail or a query's but the `TilingBroken` it would carry.
+//! prefix at each block's end, and `pgdt-query`'s `tests/cache.rs` and
+//! `tests/query_cache.rs` a partial index with its `Unscanned` tail and a
+//! query's.
 //! `DumpMetadata` is [`crate::ddl::dump_metadata_from_spans`], a derived
 //! view over `spans` — which is what [`SpanBody::Connect`],
 //! [`SpanBody::VersionHeader`], [`SpanBody::AlterTypeAddValue`],
@@ -145,7 +146,8 @@ enum Mode {
     /// span.
     Idle,
     /// Absorbing a run of `--`-prefixed lines. `saw_name` is set the moment
-    /// one matches `-- Name: ...; Type: ...`; `server_version`/`pg_dump_version`
+    /// one matches `-- Name: ...; Type: ...` or its `-- Statistics for Name:`
+    /// form; `server_version`/`pg_dump_version`
     /// accumulate the two-line version-header block's fields (I9), so the
     /// block can close as a [`SpanBody::VersionHeader`] rather than generic
     /// [`SpanBody::Framing`]. `toc` is set the moment a line parses via
@@ -854,8 +856,9 @@ impl Builder {
     /// A `COPY` block's two edges are both such boundaries, and
     /// `pgdt_mapping`'s mapping pass calls this at both, and at a run's start
     /// as at a block's: right after
-    /// [`on_copy_end`](Self::on_copy_end) where the save throttle's gate opens,
-    /// to bank progress at a completed block (`mode` is `Idle` for the block's
+    /// [`on_copy_end`](Self::on_copy_end), or a run's end, where the save
+    /// throttle's gate opens, the run is cancelled or the block could settle
+    /// what a query waits on, to bank progress at a completed block (`mode` is `Idle` for the block's
     /// duration and I12 puts the large-object region strictly after it, so
     /// nothing pends one either); and right after
     /// [`on_copy_start`](Self::on_copy_start) at a database's first block, at

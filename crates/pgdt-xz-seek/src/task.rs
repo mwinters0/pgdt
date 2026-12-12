@@ -125,8 +125,8 @@ impl BlockTask {
     ///
     /// **This is the fetch size**, and it is `total_size()` rather than
     /// `unpadded_size`: a block is `header · compressed data · block padding ·
-    /// check`, so a window cut to the unpadded size would stop before the
-    /// check. A [`Window`](crate::Window) over exactly this range answers every
+    /// check`, so a window cut to the unpadded size would stop short of the
+    /// check's end by the padding. A [`Window`](crate::Window) over exactly this range answers every
     /// read the decode makes and refuses everything else, which is what makes a
     /// mis-sized fetch an error rather than a byte served silently from the page
     /// cache.
@@ -243,9 +243,10 @@ impl BlockTask {
 
     /// [`BlockTask::decode_into`], abandonable between decoder calls.
     ///
-    /// `stop` is polled once per call into the block decoder rather than once
-    /// per block, which is what bounds a worker pool's shutdown by a decoder
-    /// call instead of by a whole 128 MiB block. `Ok(false)` means the decode
+    /// `stop` is polled once per call into the block decoder. **Over a window
+    /// that lends, one such call decodes the whole block**, so it bounds a
+    /// worker pool's shutdown no tighter than a block (`src/pool.rs`, `KD237`).
+    /// `Ok(false)` means the decode
     /// was abandoned and `out` holds nothing worth reading; `Ok(true)` is
     /// [`BlockTask::decode_into`]'s success, check compared and all.
     ///
@@ -378,8 +379,9 @@ const DRAIN_CHUNK: usize = 4096;
 /// shape is a handle begun outside a blocking pool's closure and moved into it.
 /// The source is handed to each call instead of being held, exactly as
 /// [`BlockTask::decode_into`] takes one, so the caller may serve one call out of
-/// a [`Window`](crate::Window) and the next out of the file. It is not `Sync`;
-/// anything shared between threads goes behind the caller's own lock. A backend
+/// a [`Window`](crate::Window) and the next out of the file. Every call that
+/// decodes takes it whole or by `&mut`, so one shared between threads goes
+/// behind the caller's own lock. A backend
 /// whose decoder is not `Send` cannot serve this path, which `src/backend/seam.rs`
 /// asserts of every compiled backend rather than leaving to be discovered.
 ///

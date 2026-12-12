@@ -12,7 +12,7 @@
 //! **`.xz` is where the budget actually decides something**, so the parity
 //! assertion here runs against a compressed source as well as a plain one,
 //! and an allowance whose floor cannot hold the file's decode is refused
-//! before a byte is read (`docs/design/decisions.md`, "D288").
+//! before a pass reads a byte (`docs/design/decisions.md`, "D288").
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -106,7 +106,7 @@ fn a_compressed_query_agrees_at_every_allowance_that_reads_it() {
 const DECODE_REFUSED: &str = "not enough memory to decode this compressed input";
 
 /// **A compressed file whose one decode the allowance cannot leave one reader
-/// is refused before a byte is read**, once, naming the `--memory` that reads
+/// is refused before a pass reads a byte**, once, naming the `--memory` that reads
 /// it, and that allowance does read it: the decode is sized by the file's
 /// header, so no floor shrinks it (`docs/design/decisions.md`, "D288"). A
 /// plain file decodes nothing, so the same allowance reads it at its floors.
@@ -155,9 +155,9 @@ fn a_decode_one_reader_cannot_hold_is_refused_naming_the_allowance_that_reads_it
 #[test]
 fn a_narrowed_span_is_a_note_and_still_says_where_its_budget_came_from() {
     let dump = fixture(16, "edge_cases", "default");
-    // Eight readers at the plain source's 8 MiB-a-reader charge spend the
-    // whole 64 MiB budget, so the span is narrowed to its one-chunk floor and
-    // the note fires; the allowance is far above what the budget settles at.
+    // The reserve, the margin and what the allocator keeps spend the whole
+    // allowance, so the budget is zero, the span is narrowed to its one-chunk
+    // floor and the note fires, naming the allowance and not the budget.
     let out = query(&dump, "public.widgets", &["--jobs", "8", "--memory", "536870912"]);
     assert!(out.status.success(), "{}", stderr_of(&out));
     let err = stderr_of(&out);

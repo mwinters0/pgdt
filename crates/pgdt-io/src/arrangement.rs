@@ -342,7 +342,7 @@ impl Arrangement {
     /// cannot hold it refuses the run** ([`WorkerMemory::decoder`]): the
     /// decode is sized by the file, so no floor shrinks it and nothing a later
     /// read does would admit it. The refusal is a line's, D211's least
-    /// allowance and all, raised here before a byte is read, its holding
+    /// allowance and all, raised here before a pass reads a byte, its holding
     /// [`Holding::Decoder`](pgdt_core::Holding::Decoder); a line is then held
     /// against what the decode leaves (`docs/design/decisions.md`, "D288").
     ///

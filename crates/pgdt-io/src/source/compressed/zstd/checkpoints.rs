@@ -83,7 +83,8 @@ impl ZstdIndex {
     /// Whether the file has seek structure (`docs/design/decisions.md`,
     /// "D19"): no unit wider than twice the spacing a gzip file's checkpoints
     /// are placed at (D113). A file whose first frame declares a window past a
-    /// twelfth of it spaces its checkpoints wider (D286), and a writer's run of blocks
+    /// twelfth of it spaces its checkpoints wider (D286), past twice it from
+    /// about a sixth, and a writer's run of blocks
     /// carrying no sequences after an RLE table resumes nowhere inside it, so a unit is read
     /// correctly either way, by decoding from its start.
     pub fn is_seekable(&self) -> bool {
@@ -92,8 +93,8 @@ impl ZstdIndex {
 
     /// Whether the index was read from the file's seek table, each unit whole
     /// frames the table lists (`docs/design/decisions.md`, "D290"), rather
-    /// than placed by a first pass: a unit wider than twice the spacing is
-    /// then a frame near a spacing wide, and never wants the seekable format.
+    /// than placed by a first pass: a unit wider than twice the spacing then
+    /// holds a frame wider than one, and never wants the seekable format.
     pub fn is_from_seek_table(&self) -> bool {
         self.index
             .checkpoints()
@@ -221,9 +222,9 @@ impl std::fmt::Debug for ZstdIndex {
 /// back, which validates their structure, so a cache damaged there is refused
 /// as undecodable rather than handed out as an index; a damaged CRC-32 is
 /// refused by its unit's decode, and a window's damaged entropy by its
-/// resume, its history only by a unit's CRC-32 where a match reaches the
-/// damage, and not by a pass resumed there, which records its CRC-32s from
-/// what it decodes.
+/// resume where it no longer decodes; entropy that still does, and history,
+/// only by a unit's CRC-32 where the decode reads the damage, and not by a pass
+/// resumed there, which records its CRC-32s from what it decodes.
 #[cfg(feature = "serde")]
 mod persisted {
     use std::num::NonZeroU64;

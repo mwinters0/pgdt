@@ -142,7 +142,8 @@ impl WorkerMemory {
     /// pool is a constant `(pool_depth − 1)` units, so the cost is linear again
     /// with a different intercept; those candidates are enumerated rather than
     /// divided for, and there are at most `pool_depth` of them — which every
-    /// shipped shape sets to `POOL_DEPTH`, though the type accepts any.
+    /// shipped shape with a pool sets to `POOL_DEPTH` and every other to zero,
+    /// though the type accepts any.
     ///
     /// The cost is non-decreasing in the count on both pieces, so the first
     /// regime's answer is final whenever it reaches the depth at all.

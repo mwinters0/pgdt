@@ -45,9 +45,9 @@ pub(super) const ORIGIN_LEADING_BYTES: usize = RECOGNITION_BYTES;
 /// So the origin answers exactly what is needed that early — **stored size,
 /// weak identity, and the leading magic bytes**, and where those open with a
 /// skippable frame the bytes behind it — and nothing else. It never opens a
-/// source, never builds a compressed file's index, and never reads past the
-/// bytes recognition compares: a few skippable frames' heads at most, each
-/// one more read (`Skippable`).
+/// source, never builds a compressed file's index, and reads only heads: the
+/// file's, then a few leading skippable frames' at most, each one more read
+/// (`Skippable`), up to a whole zstd header, which spaces and charges a pass.
 ///
 /// **The probe runs at most once.** Locally that saves nothing worth naming;
 /// the reason it is cached is that a source whose probe is a round trip must

@@ -106,7 +106,7 @@ pub enum PlanNoteKind {
     /// serially whatever `--jobs` says.
     ///
     /// `codec` names the container (`pgdt_io::CompressionIndex::codec`), whose
-    /// words the sentence speaks; `max_block_uncompressed` is the file's
+    /// words the sentence speaks for `.xz` and gzip (`container_words`); `max_block_uncompressed` is the file's
     /// largest unit, `block_count` says how much seeking the file would
     /// otherwise offer, and `reader_bytes` is what the budget was compared
     /// against — stated by the source rather than derived here

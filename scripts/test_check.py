@@ -402,6 +402,25 @@ class Repoint(unittest.TestCase):
         self.assertEqual(o.status, "FAILED")
 
 
+class FileLimits(unittest.TestCase):
+    """The seams meter's lines as `file_limits.py` prints them."""
+
+    RED = "!! crates/a/src/b.rs: 900 code lines against 800"
+
+    def test_green(self):
+        o = check.summarize_file_limits("file-limits: 0 past a hard limit, 2 past a soft one; green\n", 0)
+        self.assertEqual(o.status, "ok")
+        self.assertIn("2 past a soft one; green", o.headline)
+
+    def test_a_red_meter_alone_is_not_a_failure(self):
+        o = check.summarize_file_limits(f"{self.RED}\nfile-limits: 1 past a hard limit, 0 past a soft one; seams\n", 1)
+        self.assertEqual((o.status, o.details), ("meter", (self.RED,)))
+
+    def test_a_stale_exemption_fails_even_beside_a_red_meter(self):
+        o = check.summarize_file_limits(f"{self.RED}\n!! stale exemption: c.rs is not a metered file\n", 1)
+        self.assertEqual(o.status, "FAILED")
+
+
 def stand_in(name: str, code: str, cwd: str = ".") -> check.Check:
     """A check running `python -c code`, summarized by its exit status alone."""
     return check.Check(

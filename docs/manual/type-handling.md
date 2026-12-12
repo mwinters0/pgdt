@@ -28,6 +28,7 @@ library exposes them on the resolved schema
 
 ```
 public.t_composite (3 rows)
+    level: data
     columns: id integer, v_point public.point2d, v_points public.point2d[]
     id: Int32
     v_point: Struct("x": Int32, "y": Utf8View)

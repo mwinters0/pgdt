@@ -807,7 +807,7 @@ oracle, `crates/pgdt/tests/remote.rs`).
 
 **Relied on by:** `source::remote::RemoteObject::probe` ([`decisions.md`](decisions.md),
 "D14") — the origin probe costs one round trip rather than a `HEAD` and a
-`GET`.
+`GET`, and one more for each skippable frame the object opens with.
 
 **Re-verify:**
 
@@ -1664,8 +1664,8 @@ then its body, and decode it whole (`ZSTD_decompressContinueStream`), then
 hostage byte otherwise; `ZSTD_decompressContinue`'s `ZSTDds_checkChecksum`,
 and its `frameContentSize` comparison in `ZSTDds_decompressLastBlock` alone,
 which an empty last block ends the frame without reaching. Observed by
-`crates/pgdt-zstd-seek/tests/index.rs`, whose passes feed every frame down to
-a byte of input and of room at a time.
+`crates/pgdt-zstd-seek/tests/index.rs`, one of whose passes is fed a frame down
+to a byte of input and of room at a time, libzstd taking each block whole.
 
 **Scope limit.** A context with `ZSTD_d_stableOutBuffer` off, the default;
 skippable and legacy frames are not fed to it. A raw block fed in pieces is

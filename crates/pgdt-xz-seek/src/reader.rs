@@ -289,7 +289,7 @@ struct Live {
 /// A positioned read over an `.xz` file.
 ///
 /// **There is no [`std::io::Seek`] implementation**, deliberately — see
-/// [`Reader::read_at`], which is the whole interface.
+/// [`Reader::read_at`], which takes its offset.
 ///
 /// `&mut self`, because the reader owns a live decoder
 /// (`docs/design/decisions.md`, "D237"); a caller wanting several independent

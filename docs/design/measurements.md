@@ -504,7 +504,7 @@ from the machine rather than from the reading, and glibc's per-thread arenas
 grow with the cores. `contained.py` runs the command in the release image,
 whose glibc binaries built there are held to and which carries `perf`,
 `heaptrack`, `valgrind`, `strace` and libc's debug symbols, each path it names mounted at
-its own path. Its limit guards the machine and is no figure's budget, so a
+its own path, but one directly in a system directory or `/tmp`. Its limit guards the machine and is no figure's budget, so a
 shape stating no allowance discovers it. **Half the machine is the one ceiling**
 (`contained.MAX_FRACTION`): `contained.py` refuses a `--memory` past it, and
 `measurement.preflight.memory_preflight` a sweep with any figure's or leg's container past it,
@@ -5353,8 +5353,9 @@ that base.
   level and on the lz4 CLI's blocks alike. Each added reader held 2.4 MiB
   (zstd) and 3.8 MiB (lz4) less than it was charged. Both cells are met at four
   readers. The candidates are the terms billed at their most. A zstd unit
-  decode is billed four windows, but once begun it holds libzstd's buffer and
-  context ([`decisions.md`](decisions.md), "D287"). An lz4 decode is billed
+  decode is billed four windows, but once begun it holds libzstd's buffer,
+  context and, at a block checkpoint, its copy of the dictionary
+  ([`decisions.md`](decisions.md), "D287"). An lz4 decode is billed
   its 4 MiB stored block, which `control` stores in less. This reading names
   neither share.
 

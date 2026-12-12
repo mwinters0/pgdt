@@ -49,8 +49,8 @@ fn through_json(table: &SeekTable) -> SeekTable {
 }
 
 /// **The differential evidence for the table's round trip.** Walk, extract,
-/// re-inject, and get the same bytes for every structured pair over every intact
-/// fixture.
+/// re-inject, and get the same bytes for every structured pair over every
+/// `intact` fixture (`tests/common`).
 ///
 /// Three readers run the same pairs in the same order: one that walked, one
 /// handed the walked table back, and one handed that table back after a JSON

@@ -626,7 +626,7 @@ impl ByteRangeSource for FetchedCompressedSource {
 
     /// What a reader of *this file* holds, which the transport does not change
     /// — the same shape the local source answers, with the compressed window
-    /// folded into the decoder term. It is a recommendation about memory
+    /// folded into the per-worker term. It is a recommendation about memory
     /// rather than about concurrency, so D2's one worker for a fetched source
     /// does not reach it, nor the plain remote source's silence, which has no
     /// unit structure to charge for.

@@ -33,10 +33,10 @@ pub enum Error {
     /// done to it, `doing` a phrase ending in the word the path follows:
     /// `open the dump at`. Raised at every open, `stat` and plain read of a
     /// local source, every read a decode makes of a local compressed one or
-    /// of a cache's gzip windows — carried in an `io::Error`
+    /// of a cache's checkpoint windows — carried in an `io::Error`
     /// ([`Error::into_io`]) through `pgdt_xz_seek` for an `.xz` read, a gzip read
     /// being ours throughout — every open, read and write of a cache
-    /// and of the file a save writes beside it, and where a gzip first pass
+    /// and of the file a save writes beside it, and where a first pass
     /// cannot make, write or read back the file it holds its windows in,
     /// naming its directory ([`Error::file`]).
     ///
@@ -180,8 +180,8 @@ pub enum Error {
     #[error("`{operation}` requires a cache file, and the cache is disabled — name one")]
     CacheDisabled { operation: &'static str },
     /// A scan was asked to build forward from a cache it cannot use — one
-    /// that is not a pgdt cache, is damaged, is another build's, or describes
-    /// another file — so it refuses rather than starting cold and overwriting
+    /// that is not a pgdt cache, is damaged, is another build's, describes
+    /// another file, or counted under another calendar — so it refuses rather than starting cold and overwriting
     /// it (`docs/design/decisions.md`, "D20"). Raised by an open through the
     /// cache (`pgdt_dump::cache::CacheMode::open`), which every scan entry
     /// point — `pgdt_mapping::map_file`, `pgdt_query::Table::settle` and
@@ -211,16 +211,17 @@ pub enum Error {
     /// run has already read is suspect and a map or row set built from them
     /// could mix two versions of the file. Raised by a remote source whose
     /// server refuses a request's precondition, and by
-    /// `pgdt_dump::cache::SourceWatch` — at a cache save, once when the run
-    /// finishes, and in place of a failure met while reading, which the
+    /// `pgdt_dump::cache::SourceWatch` — at a cache save, as each pass and
+    /// each sub-stream of a replay finishes, and in place of a failure met while reading, which the
     /// change often is (`pgdt_dump::cache::SourceWatch::attribute`) — and an
     /// abort rather than a diagnostic on every provider,
     /// `pgdt_dump::cache::StrictIdentity::NONE` being the only opt-out.
     ///
-    /// **Nothing is saved and nothing is removed**: the check says when the
+    /// **Nothing is saved from then on and nothing is removed**: the check says when the
     /// change was *detected*, never when it happened, so this run's partial
-    /// map and statistics are dropped, and the cache already on disk — which
-    /// describes the file as it was — is left exactly as it is
+    /// map and statistics are dropped, and the cache already on disk — this
+    /// run's last save included, which its own check preceded — is left exactly
+    /// as it is
     /// (`docs/design/decisions.md`, "D20").
     #[error(
         "the dump changed while it was being read — {differences} — so nothing was saved and no cache was removed; re-run against a file nothing is rewriting, or read it anyway binding no identity signal"
@@ -232,8 +233,8 @@ pub enum Error {
     /// nor a `Last-Modified`, so no read can be pinned and the source's size
     /// and modification time are the probe's. Raised by
     /// `pgdt_dump::cache::SourceWatch::require_checkable` where a read begins,
-    /// or where the DataFusion provider registers the dump, before anything is
-    /// read, since the
+    /// or where the DataFusion provider registers the dump, before anything but
+    /// what an open reads to address the file (`KD51`), since the
     /// promise [`Error::SourceChangedWhileRead`] makes would otherwise be
     /// stated and not kept (`docs/design/decisions.md`, "D21"). `why` is the
     /// source's own sentence (`pgdt_io::ByteRangeSource::in_flight_unchecked`).

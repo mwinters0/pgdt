@@ -242,7 +242,7 @@ impl RangePlan {
     /// over the streams this range touches, so the whole a bulk read holds is
     /// this one number. It is **not a sound ceiling**: a stream whose later
     /// block declares a larger dictionary than its first is charged the first's
-    /// — `KD214`. The number that cannot understate is
+    /// — `KD214`. The dictionary term that cannot understate is
     /// [`Builder::memlimit`](crate::Builder::memlimit) per worker, which is a
     /// refusal threshold about the file rather than a charge for this read, and
     /// which the decode compares against each block's own declared dictionary

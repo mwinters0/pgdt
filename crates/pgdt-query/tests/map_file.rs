@@ -767,8 +767,8 @@ impl ByteRangeSource for DropsPast {
 
 /// **The interrupt guard, reached inside a region the workers were splitting.**
 /// A `COPY` block long enough to need several windows is cancelled between two
-/// of them, which is a fourth place the flag is read and the only one that can
-/// abandon a block already partly scanned: nothing about it is banked, the last
+/// of them, which is where a region's leader reads the flag, abandoning a block
+/// already partly scanned: nothing about it is banked, the last
 /// spliced watermark stands, and the scan is a resume point like any other.
 ///
 /// The flag trips on the first read at or past the block's `data_offset`, which
@@ -905,7 +905,8 @@ impl ByteRangeSource for FailsOutOfOrder {
 /// second worker's offset, and a user re-running to confirm the failure would
 /// get a different message each time.
 ///
-/// The window is four 64-byte pieces starting at the block's `data_offset`, so
+/// The window is four pieces of eight 64-byte chunks starting at the block's
+/// `data_offset`, so
 /// the four failing offsets are known exactly and the assertion names one
 /// rather than a set.
 #[tokio::test]
@@ -1131,7 +1132,7 @@ async fn a_dropped_read_inside_the_prepass_banks_and_writes_nothing() {
 
 /// **A read dropped inside the back-fill is the back-fill's own interrupt.**
 /// The counts a polled stop reports are reported here too, which is what keeps
-/// `pgdt parse`'s two interrupt sentences apart: the map is whole and the
+/// `pgdt parse`'s interrupt sentences apart: the map is whole and the
 /// re-read is partial, not the other way round.
 #[tokio::test]
 async fn a_dropped_read_inside_the_backfill_reports_the_backfills_counts() {

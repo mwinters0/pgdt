@@ -324,7 +324,7 @@ async fn a_first_frame_declaring_a_window_past_the_largest_is_refused_at_open() 
 }
 
 /// **Frames concatenated are read by the one pass**, skippable frames
-/// between them, each frame's start a checkpoint with no window: the index
+/// between them: the index
 /// counts both, the shipped spacing kept from the first, and states the
 /// wider window of the two, which a unit decode is charged.
 #[tokio::test]

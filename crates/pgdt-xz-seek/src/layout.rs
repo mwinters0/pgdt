@@ -198,8 +198,8 @@ impl Layout {
     /// block's own declared dictionary before any backend object is built, so
     /// an understating charge surfaces as a clean
     /// [`Error::MemoryLimitExceeded`] and never as an overrun. A caller that
-    /// needs a number that cannot understate has one already —
-    /// `memlimit` itself, which is the ceiling this can never exceed.
+    /// needs a dictionary term that cannot understate has one already —
+    /// `memlimit` itself, which no dictionary that decodes exceeds.
     ///
     /// Deficiency register: `deficiency: KD214` — that understatement is
     /// [`RangePlan::footprint`](crate::RangePlan::footprint)'s too, both

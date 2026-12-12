@@ -730,7 +730,7 @@ fn stating_no_parallelism_flag_asks_the_source() {
     let stated = ParallelArgs { jobs: None, memory: None };
 
     // A source recommending the serial path gets it, carrying whatever
-    // the environment allows — and `None`, rendered `(default)`, where no
+    // the environment allows — and `None`, rendered as the default, where no
     // limit was found.
     assert!(stated.resolve(&Recommends::jobs(1)).unwrap().parallelism().is_serial());
     assert_eq!(stated.resolve(&Recommends::jobs(1)).unwrap().parallelism().memory_bytes(), budget);

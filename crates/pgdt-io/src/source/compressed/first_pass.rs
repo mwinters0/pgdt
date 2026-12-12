@@ -91,7 +91,7 @@ pub(crate) struct FirstPass<P: CodecPass> {
 }
 
 /// What a [`FirstPass`] holds, shared with the synchronous read it hands out
-/// and reached through it, every field and method private to the pass.
+/// and reached through it, its fields private to the pass.
 pub(crate) struct Shared<P: CodecPass> {
     feed: Feed,
     /// What the pass's status lines name the file by: its origin as a message
@@ -146,8 +146,8 @@ pub(crate) enum Started {
     Resumed { checkpoint: usize, plaintext: u64 },
 }
 
-/// Where the compressed bytes come from: a local file, pulled inside the
-/// blocking task the decode runs in, or a transport fetched through between
+/// Where the compressed bytes come from: a local file, pulled on the thread
+/// the decode runs on, or a transport fetched through between
 /// decode steps (`docs/design/decisions.md`, "D15"), which only the remote
 /// source and the tests construct, so `http` or a test build carries it.
 pub(crate) enum Feed {
@@ -230,8 +230,8 @@ impl<P: CodecPass> FirstPass<P> {
     ///
     /// Deficiency register: `deficiency: KD138` — run with no tasks, so on a
     /// fetched pass its lift sets the download's room to two pieces, whatever
-    /// a read's lift last set, at every `complete_reads`, a save's included,
-    /// until the next read: a task handed out under the wider room is refused
+    /// a read's lift last set, at every `complete_reads`, which a pass's or a
+    /// replay's finish calls, until the next read: a task handed out under the wider room is refused
     /// the pieces past two and hands back nothing, the frontier decoding those
     /// bytes itself. **(c) unowned**; promoted by a reading of a fetched pass
     /// at a stated `--jobs` falling short of a local one's.

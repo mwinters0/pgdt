@@ -386,7 +386,7 @@ a real block's payload.
 `Xz4rust::decode`, which never forwards an empty input; `push_trailer`, the call that takes its place once the payload
 is spent.
 **Re-verify:** `sed -n '3036,3050p' R/decoder.rs; cargo test -q -p pgdt-xz-seek --lib
-backend::tests::xz4rust_refuses_an_empty_input_slice_and_tolerates_an_empty_output_one`.
+backend::seam::tests::xz4rust_refuses_an_empty_input_slice_and_tolerates_an_empty_output_one`.
 
 ---
 
@@ -395,7 +395,9 @@ backend::tests::xz4rust_refuses_an_empty_input_slice_and_tolerates_an_empty_outp
 **Claim.** Against `xz4rust` 0.2.3. `XzDecoder::decode(payload, &mut [])` mid-block is
 `Ok(XzNextBlockResult::NeedMoreData(0, 0))`: nothing consumed, nothing produced, not the stream's end. `decode.rs` meets
 it only positionally: it offers an empty output slice once the block's output is complete, where every intact block of
-the corpus has already consumed its payload, so the block's last call is `decode(&[], &mut [])`, XZ16's case.
+the corpus, its payload in one input chunk, has already consumed it, so the block's last call is `decode(&[], &mut [])`,
+XZ16's case. A chunk ending before the marker that closes the payload leaves the marker for a call of its own, which
+takes it into an empty output slice.
 
 **Proof.** Observed over `many-blocks.xz` block 0, a quarter of its payload in. The payload being spent first is
 measured over the corpus, not proven.
@@ -408,7 +410,7 @@ writes one.
 **Relied on by:** `decisions/xz.md`, "D233"; `Xz4rust::decode`, passing an empty output through unchanged; `push_trailer`;
 `BlockDecode::read`, which treats a call moving nothing as fatal.
 **Re-verify:** `cargo test -q -p pgdt-xz-seek --lib
-backend::tests::xz4rust_refuses_an_empty_input_slice_and_tolerates_an_empty_output_one; cargo test -q -p pgdt-xz-seek
+backend::seam::tests::xz4rust_refuses_an_empty_input_slice_and_tolerates_an_empty_output_one; cargo test -q -p pgdt-xz-seek
 --lib decode::tests::every_block_in_the_corpus_decodes_to_the_bytes_xz_produces`.
 
 ---

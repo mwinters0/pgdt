@@ -39,8 +39,8 @@ A budget decline is a `PlanNote`, a property of the file *and this run's budget*
 file alone. A file with no seek structure opens and is warned (`NonSeekableCompressedSource`), only its user being able
 to judge decoding a unit from its start: an `.xz` file of one block, a gzip file with a unit wider than twice the
 spacing, which only a writer coding more than a spacing in one dynamic block leaves (D118), or a false BGZF header, and
-a zstd file with one wider than twice gzip's, a first frame's window past its twelfth, a run of RLE-holding blocks
-(D286) or a seek table's frame near a spacing wide (D290), in its table's words. A gzip first pass is a note, the pass
+a zstd file with one wider than twice gzip's, from a first frame's window past a sixth of it, a run of RLE-holding
+blocks (D286) or a seek table's frame wider than one (D290), in its table's words. A gzip first pass is a note, the pass
 making the file seekable. A statistics skip is noted at zero wherever statistics were consulted, a narrowed span (D84)
 wherever the plan charged less than stated. Rejected: omitting a zero; counting only believed filtered columns; warning
 gzip by unit count, which says nothing of the writer. Reopens: a puzzling zero.
@@ -257,8 +257,8 @@ Evidence: `a_pass_is_spaced_and_charged_by_its_first_frames_window`.
 `WINDOW_MAX`, libzstd's largest, is checked from our header parse before any decoder, as D236 checks an `.xz`
 dictionary. Every codec's one decode, a `lending_footprint` or a first pass's frontier decode, is
 `WorkerMemory::decoder`: `Parallelism::fit` never clamps it, it comes off one reader's floor before a line (D161), and
-`Arrangement::resolve` refuses a run whose floor cannot hold it, naming `Holding::Decoder`, before a byte is read. Why:
-a decoder sizes itself from the file, so a clamp breaks `--memory` (D83) by what the file decides; `zstd --long=31`
+`Arrangement::resolve` refuses a run whose floor cannot hold it, naming `Holding::Decoder`, before a pass reads a byte.
+Why: a decoder sizes itself from the file, so a clamp breaks `--memory` (D83) by what the file decides; `zstd --long=31`
 declares `WINDOW_MAX` (`FIO_compressZstdFrame`). Rejected: libzstd's default `windowLogMax`; refusing every run below
 one reader; refusing at a reader's first draw; `pgdt`'s retention billed off the decode's floor alone, a second floor
 beside D165's; the decode checked against the cap; its floor the cap's route alone, under what the ledger lends (D161).
@@ -310,14 +310,14 @@ Evidence: `a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table
 
 ### D295 A zstd or lz4 first pass decodes inside its reader's read, no thread decoding ahead of it
 A frame's pass has one frontier, decoded inside its reader's read under the pass's lock (D280), so a chunk is read and
-scanned on one thread (D281) and the pass charges a worker no task, its decodes and scratch alone. Why: all a thread
-ahead could take off the reader is the scan, a small share of a pass that is its decode or its device's read. Rejected:
-the frontier decoding ahead on a thread of the pass's own, its lead one unit charged as a task (D124) — it won no cell
-of `first-pass-thread` and lost one, its queue costing about as much CPU as it could save, and its unit charged at every
-count; a parallel pass speculating as gzip's does (D125), failing at the first block reusing its predecessor's tables.
-Reopens: a pass whose scan is no longer a small share of it: a zstd decode made much cheaper (D286's walk), or a scan
-made dearer. Code: `pgdt_io`'s `zstd/first_pass.rs` and `lz4/first_pass.rs`. Evidence: `first-pass-thread`, a record
-outside the register; `frame-first-pass` bounds the scan's share.
+scanned on one thread (D281) and the pass charges a worker no task, its decodes, scratch and download alone. Why: all a
+thread ahead could take off the reader is the scan, a small share of a pass that is its decode or its device's read.
+Rejected: the frontier decoding ahead on a thread of the pass's own, its lead one unit charged as a task (D124) — it won
+no cell of `first-pass-thread` and lost one, its queue costing about as much CPU as it could save, and its unit charged
+at every count; a parallel pass speculating as gzip's does (D125), failing at the first block reusing its predecessor's
+tables. Reopens: a pass whose scan is no longer a small share of it: a zstd decode made much cheaper (D286's walk), or a
+scan made dearer. Code: `pgdt_io`'s `zstd/first_pass.rs` and `lz4/first_pass.rs`. Evidence: `first-pass-thread`, a
+record outside the register; `frame-first-pass` bounds the scan's share.
 
 ### D296 Each codec's positioned read is a leaf crate of its own, its adapter the one `pgdt-io` module naming it
 `pgdt-zstd-seek` and `pgdt-lz4-seek` sit beside `pgdt-gzip-seek` and `pgdt-xz-seek` beneath `pgdt-io`, by D127's rule,
@@ -332,25 +332,25 @@ reaching into gzip's. Reopens: two codecs whose checkpoint state is one. Code: `
 
 ### D297 A writer's checks are verified where a decode reads them whole, and `pgdt info` names no file's checks
 A first pass verifies every check its writer left, a zstd frame's content checksum, lz4's content and block checksums
-and a seek table's per-frame ones, and records each unit's CRC-32 besides, which every later decode of the unit compares
-(D128). A frame carrying none, as every `pg_dump` frame does, has its first pass trusted, as a plain dump's is, and no
-codec's checks are a line of `pgdt info`; the manual says what each codec checks. Why: no persisted fact says whether a
-one-unit file's frame carried a check, a frame-start checkpoint holding no descriptor, and a line flagging zstd or lz4
-alone would leave xz's `--check=none`, which verifies nothing, unremarked. Rejected: `info` calling such a file
-unchecked, its word for a strict parse; a line naming every codec's check, nothing a user acts on that the manual does
-not tell them. Reopens: a user needing a file's checks before reading it. Code: `pgdt_zstd_seek::Forward`,
-`pgdt_lz4_seek::Forward`. Evidence: each leaf's `tests/refusals.rs`.
+and a seek table's per-frame ones, but a whole frame's where it resumes inside, and records each unit's CRC-32 besides,
+which every later decode of the unit compares (D128). A frame carrying none, as every `pg_dump` frame does, has its
+first pass trusted, as a plain dump's is, and no codec's checks are a line of `pgdt info`; the manual says what each
+codec checks. Why: no persisted fact says whether a one-unit file's frame carried a check, a frame-start checkpoint
+holding no descriptor, and a line flagging zstd or lz4 alone would leave xz's `--check=none`, which verifies nothing,
+unremarked. Rejected: `info` calling it unchecked, a strict parse's word; a line naming each codec's, nothing a user
+acts on that the manual does not tell them. Reopens: a user needing a file's checks before reading it. Code:
+`pgdt_zstd_seek::Forward`, `pgdt_lz4_seek::Forward`. Evidence: each leaf's `tests/refusals.rs`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged (its encoding's CRC-32), another build's or another file's (stored size, or a compression
 layer the source contradicts) is almost always a wrong path or a changed file, so every open refuses it
 (`CacheMode::refusal`), before the dump is read past its magic wherever the origin's probe answers; a damaged window is
-refused as a decode reads it (D114), no flag named, a re-run's open accepting the cache. `--overwrite-unusable-cache`
-(`with_overwrite_unusable`) starts cold over one recognisably ours, for a file replaced under a stable name; foreign
-bytes never. Rejected: the flag starting cold mid-run (a query may have streamed rows); a cold start (a silent re-scan
-after a typo or an upgrade); the guard in `CacheMode::save` (policy an embedder cannot override); keeping a damaged one
-of ours from the flag (nothing readable lost); `load` checking size alone (a claimless open gets another file's map);
-damage as only what fails to decode (a window's resumes a pass into wrong rows).
+refused as a decode reads it (D114), no flag named, as a re-run accepts the cache unless it resumes there.
+`--overwrite-unusable-cache` (`with_overwrite_unusable`) starts cold over one recognisably ours, for a file replaced
+under a stable name; foreign bytes never. Rejected: the flag starting cold mid-run (a query may have streamed rows); a
+cold start (a silent re-scan after a typo or an upgrade); the guard in `CacheMode::save` (policy an embedder cannot
+override); keeping a damaged one of ours from the flag (nothing readable lost); `load` checking size alone (a claimless
+open gets another file's map); damage as only what fails to decode (a window's resumes a pass into wrong rows).
 
 ### D21 Identity is `stored_size()` plus weak signals, in an opaque enum
 `stored_size()` keeps the staleness check a `stat` where `extent()` needs a decompressing source opened first.

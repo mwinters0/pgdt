@@ -60,9 +60,9 @@ and what a save rewrites is then the whole archive's windows.
 
 ## The local first pass is concrete over the dump's file
 
-**Fact.** The codec crates are fed slices and number a stream from 0, but
-`pgdt-io`'s local arms hold a `DumpFile`: `CodecPass::refill_from_file` takes
-one, `codec_over` wants the index's compressed end to equal the file's stored
+**Fact.** The gzip, zstd and lz4 crates are fed slices and number a stream from
+0, but `pgdt-io`'s local arms hold a `DumpFile`: `CodecPass::refill_from_file`
+takes one, `codec_over` wants the index's compressed end to equal the file's stored
 size, and a first pass's hand-over reopens the file by path
 (`source/compressed/first_pass.rs`). gzip's `Parallel` wants its stream's exact
 compressed length, which a custom entry states nowhere. The fetched arms read
@@ -82,16 +82,18 @@ made of it.
 ## A tar member resolves only by walking headers through the decompressed stream
 
 **Fact.** tar carries no index: a member's name resolves only by walking
-512-byte headers through the uncompressed stream, so over a compressed tar
-every lookup is a decode up to the member, on a koji-sized file a whole one. A
-member's data is contiguous once found, so a read inside it is a positioned
-read at the member's offset and nothing else changes; what costs is finding
-it, so a reader persists a member index, as `pgdt-xz-seek` has its seek table
-persisted (`decisions.md`, "D18").
+512-byte headers through the uncompressed stream, each stating its member's
+size, so a walk skips the data between them. Over a compressed tar with no
+index yet, or of one block, every lookup is still a decode up to the member, on
+a koji-sized file a whole one; over an indexed file it decodes only the units
+that hold headers. A member's data is contiguous once found, so a read inside
+it is a positioned read at the member's offset and nothing else changes; what
+costs is finding it, so a reader persists a member index, as `pgdt-xz-seek` has
+its seek table persisted (`decisions.md`, "D18").
 
 **Why P50 cares.** `pg_dump --format=tar` refuses compression, but a user's
 `dump.tar.xz` is a tar read through `.xz`. Whether this phase reads one, and
 where its member index lives — the cache, beside the seek table — is its to
-decide knowing the walk is a decode, not a read.
+decide knowing the walk is a decode, not a read, of every unit a header lies in.
 
 **Origin.** `xz-seek`'s sketched `P5`, harvested 2026-12-02.

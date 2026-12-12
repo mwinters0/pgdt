@@ -33,8 +33,8 @@ pub const HEADER_MAX: usize = 18;
 pub(crate) const HEADER_FIXED: usize = 5;
 
 /// The largest window this crate decodes: libzstd's on a 64-bit target, and
-/// the only window always refused for its size, a pass refusing a narrower
-/// one only past the ceiling it is given (`Forward::limit_window`) (`docs/design/decisions.md`, "D288").
+/// the only fixed bound on one, a pass refusing a narrower window only past the
+/// ceiling it is given (`Forward::limit_window`) (`docs/design/decisions.md`, "D288").
 pub const WINDOW_MAX: u64 = 1 << WINDOW_LOG_MAX;
 
 /// The smallest window a resume declares, what a descriptor's least
@@ -226,8 +226,8 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 /// zstd pass's `resumed` and `begin_behind`), dropped as it returns, before
 /// any feed decodes into the buffer or the window handed out. No test reads
 /// that order; `zstd-resident`'s resumed pass is the reading of a decode
-/// resumed so, its introspection twin refusing a sitting whose scan begins
-/// fewer than two decodes behind the frontier.
+/// resumed so, its introspection twin refusing a sitting whose scan crosses no
+/// unit end behind the frontier.
 pub fn decoder_bytes(window: u64) -> u64 {
     window
         .saturating_mul(3)

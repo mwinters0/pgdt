@@ -1849,7 +1849,8 @@ if (dopt.outputCreateDB)
     dumpDatabase(fout);
 ```
 
-`outputCreateDB` is set by `--create` alone. Verified in the v13.23, v14.24,
+In a plain dump `outputCreateDB` is set by `--create` alone; `main` sets it for
+every other format. Verified in the v13.23, v14.24,
 v15.19, v16.15, v17.11, v18.6 and master worktrees — the gating line is
 identical in all of them.
 
@@ -1862,7 +1863,9 @@ CASE here to suppress uninteresting attcollations cheaply."* Observed against
 and `char(n)` while answering true for `name`.
 
 **Scope limit.** A `--create` dump *does* carry it, and so does `pg_dumpall`,
-whose per-database `CREATE DATABASE` statements come from the same function. So
+whose per-database `CREATE DATABASE` statements come from the same function, for
+each database but `postgres` and `template1`, which it creates only under
+`--clean`. So
 this is a statement about the ordinary single-database plain dump, which is the
 input pgdt is built around, not about every file `pg_dump` can write.
 

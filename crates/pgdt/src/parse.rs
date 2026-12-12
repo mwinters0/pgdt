@@ -152,8 +152,8 @@ pub(crate) struct ParseArgs {
     /// range: `default` stops the scan at the first one it reads, as a
     /// restore of the dump stops there, or at one an `ignore` parse
     /// recorded in the cache; `ignore` goes on past each, keeping no
-    /// bounds, sum or dictionary of the stretch of its column it sits in
-    /// and recording
+    /// bounds or dictionary of the stretch of its column it sits in, nor a
+    /// sum of the column, and recording
     /// it, and a `query` then reads it as its own
     /// `--postgres-invalid-values` says; `strict` stops as `default` does
     /// but reads every value to find one, those `default` leaves to a
@@ -307,7 +307,9 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
                 // nothing to continue from: the interrupt landed before
                 // the first watermark, and the preamble prepass holds its
                 // spans aside until they are whole, so no cache was
-                // written (`docs/design/decisions.md`, "D26"). Naming one
+                // written (`docs/design/decisions.md`, "D26") — but of a
+                // file opening on its first data, which no `pg_dump` writes
+                // and whose whole preamble ends at byte 0. Naming one
                 // here would send a reader to a file that may not exist,
                 // and "continue" would promise a resume from byte 0.
                 eprintln!("interrupted at byte 0 of {extent} — nothing was scanned or written");

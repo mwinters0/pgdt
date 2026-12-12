@@ -760,8 +760,8 @@ read by it as a plain dump is. It is current.
 ## P42 — `--format=directory` and `--format=tar`
 
 Adapters over P41's model, **read correctly and not yet fast**; neither needs a
-new decoder. A directory entry, `<dumpId>.dat` with `.gz`, `.lz4` or `.zst`
-after it, is a standalone compressed file the whole-file decoders read, gzip's
+new decoder. A directory's table data, `<dumpId>.dat` with `.gz`, `.lz4` or
+`.zst` after it, is a standalone compressed file the whole-file decoders read, gzip's
 an RFC 1952 member where custom's is a zlib stream. A tar entry is an
 uncompressed byte range of one file — tar refuses compression, and an untarred
 tar archive is a directory-format one (`pg_backup_tar.c`) — so plain format's

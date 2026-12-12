@@ -261,7 +261,7 @@ impl Discovered<'_> {
     /// "D2", "D201").
     ///
     /// **A source whose one decode the allowance cannot leave one reader is
-    /// refused here**, before a byte is read (`pgdt_io::Arrangement::resolve`;
+    /// refused here**, before a pass reads a byte (`pgdt_io::Arrangement::resolve`;
     /// `docs/design/decisions.md`, "D288").
     pub(crate) fn resolve(
         &self,

@@ -343,7 +343,7 @@ pub(super) struct InMemory {
     file: Bytes,
     open: bool,
     reached: std::sync::atomic::AtomicBool,
-    /// The bytes every read so far answered.
+    /// The bytes every `read_range` so far answered.
     pub(super) read: std::sync::atomic::AtomicUsize,
 }
 
@@ -744,8 +744,8 @@ fn stream_giving_up(
     out
 }
 
-/// A block of short rows around rows many chunks long — one in each of the
-/// three endings, a backslash before the chunk boundary and a CR escaped
+/// A block of short rows around rows many chunks long — one ending as
+/// `long_ending` says and the rest as the block does, a backslash before the chunk boundary and a CR escaped
 /// across one among them, one ending in a CR a backslash escapes, the last
 /// field's own byte, and one whose delimiters lie among its long
 /// values, a tab a backslash precedes among them, so its fields are counted

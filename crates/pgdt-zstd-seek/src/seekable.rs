@@ -22,8 +22,8 @@
 //! that spacing, as it does a pass's ([`spacing`](crate::spacing)): a unit begins at
 //! a frame and stores no history (`docs/design/decisions.md`, "D290"). A pass
 //! begins one at the first block boundary instead, so the two place the same
-//! checkpoints only where each multiple falls on a frame's start and no
-//! window widens the pass's; and a frame is a unit's least, so one wider than
+//! checkpoints only where each multiple falls on a frame's start, or inside a
+//! frame's last block, and no window widens the pass's; and a frame is a unit's least, so one wider than
 //! the spacing is a unit wider than it. A unit's window is its entries as the
 //! table holds them, read back from [`SeekTable::window`], and a decode holds
 //! each frame to its entry: a table a decode contradicts is refused, never
@@ -256,8 +256,9 @@ impl SeekTable {
     }
 
     /// The window a decode of the unit `checkpoint` begins needs: its
-    /// entries, as the table holds them. `None` for a checkpoint this table's
-    /// index does not hold.
+    /// entries, as the table holds them. `None` for a checkpoint of another
+    /// kind, or one at no entry's start, stating more entries than follow or
+    /// other checksums than the table's.
     pub fn window(&self, checkpoint: &Checkpoint) -> Option<&[u8]> {
         let Start::Seekable { entries, checksums } = checkpoint.start else { return None };
         if checksums != self.footer.checksums {

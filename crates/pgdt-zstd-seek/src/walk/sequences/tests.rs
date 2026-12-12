@@ -5,7 +5,7 @@ use crate::walk::Fault;
 /// the bits below the last, and the stream's start is its floor.
 #[test]
 fn a_backward_bitstream_reads_down_from_its_closing_bit() {
-    // Fields 0b101 then 0b01 then 0b1, behind the closing bit: 1_101_01_1.
+    // The closing bit, then fields 0b1, 0b101, 0b01 and 0b10: 1_1_101_01_10.
     let mut bits = Backward::new(&[0b1101_0110, 0b0000_0001][..]).unwrap();
     assert_eq!(bits.at, 8);
     assert_eq!(bits.read(1).unwrap(), 1);

@@ -211,8 +211,8 @@ impl Digest {
 /// The CRC32 of `bytes`, one-shot.
 ///
 /// The format's structural fields — the stream header's flags, every block
-/// header, the index, and the footer — each carry a CRC32 over a handful of
-/// bytes, and they are checked and (in the synthesized stream and the tests)
+/// header, the index, and the footer — each carry a CRC32, over a handful of
+/// bytes but for the index's, read whole already, and they are checked and (in the synthesized stream and the tests)
 /// written through here. Streaming would buy nothing at those sizes; what this
 /// buys is that there is exactly one place in the crate that names a CRC32
 /// implementation.

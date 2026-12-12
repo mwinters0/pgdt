@@ -175,7 +175,7 @@ const DAMAGED: &[Damaged] = &[
     (
         "corrupt-footer.xz",
         |e| matches!(e, Error::IndexInconsistent { .. }),
-        "the footer's own CRC32 fails at the first read the walk makes",
+        "the footer's own CRC32 fails at the first read of the file's tail",
     ),
     (
         "corrupt-index.xz",

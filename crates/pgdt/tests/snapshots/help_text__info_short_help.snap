@@ -39,7 +39,7 @@ Options:
                                    human-readable listing: the `DumpIndex` and the envelope around
                                    it — format version, container kind and source identity — with
                                    its coverage, its diagnostics, and each block's type resolution,
-                                   with each `INSERT` run's statements a query does not take as
+                                   with each `INSERT` run's first statement a query does not take as
                                    written. `--detail` adds what grows with the dump's data, making
                                    it the whole cache file: every block's per-group statistics, not
                                    rolled up per table as the listing rolls them, each `INSERT`

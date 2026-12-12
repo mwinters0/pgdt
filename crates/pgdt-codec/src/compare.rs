@@ -325,11 +325,13 @@ pub enum ComparisonDivergence {
     AsText,
     /// A collatable text column whose collation the file does not state: it
     /// carries no `COLLATE` clause and its type's default collation is the
-    /// *database's*, which a plain dump never records (I32). Bytewise is
-    /// PostgreSQL's answer only if that collation is `C`/`POSIX`.
+    /// *database's*, which a plain dump records only under `--create` (I32).
+    /// Bytewise is PostgreSQL's answer only if that collation is `C`/`POSIX`.
     ///
-    /// deficiency: KD40 — a `--create` or `pg_dumpall` dump *does* state the
-    /// database's collation, in its `CREATE DATABASE`, which pgdt-dump's `ddl.rs`
+    /// deficiency: KD40 — a `--create` dump *does* state the database's
+    /// collation, and a `pg_dumpall` one that of each database it creates, so
+    /// not `postgres`' or `template1`'s without `--clean`, in the `CREATE
+    /// DATABASE`, which pgdt-dump's `ddl.rs`
     /// leaves `Unparsed`; so this fires there too, and its sentence says the
     /// dump does not record what it does. Read, a `C`/`POSIX` database would
     /// make its uncollated columns agree outright and any other would make
@@ -346,7 +348,7 @@ pub enum ComparisonDivergence {
     /// dump declares the collation non-deterministic (I42). **(c) unowned**;
     /// closing it means a comparison per named collation, up to a provider
     /// version. The variants either side are *not* this: [`Self::UnknownCollation`]
-    /// names a fact no plain dump carries (I32), and a stated collation that is
+    /// names a fact read from no dump, and a stated collation that is
     /// bytewise in fact but not named `C`/`POSIX` lands here with correct rows
     /// and a spurious note.
     NonBytewiseCollation,

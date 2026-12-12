@@ -44,9 +44,9 @@
 //! below it, which is exactly stream N-1's tail. The walk is therefore one read
 //! per stream plus one for the file's own tail, against the naive two per
 //! stream, beside the magic read at offset 0 that precedes all of them.
-//! An index larger than the window falls back to a read sized to the index,
-//! which is the same policy with a bigger `len`, and costs that stream one
-//! read more.
+//! An index the header's read did not carry whole, one within 24 bytes of the
+//! window's size or larger, is a read of its own, sized to it where it outgrows
+//! the window, and costs that stream one read more.
 //!
 //! # The first block's header rides on the stream header's read
 //!
@@ -82,7 +82,7 @@
 //!   stream-flag bits, a header that is not where the index says the stream
 //!   starts, header flags that differ from the footer's copy. The format calls
 //!   these separate errors; the taxonomy does not, and the offset each carries
-//!   says which one it was.
+//!   says where.
 //!
 //! `Error::NotXz` is decided *only* by the magic. Once past it, a walk failure
 //! is one of the other two, so a damaged file is never reported as "not xz".
@@ -531,8 +531,8 @@ impl Walk {
 
     /// Hand `request` out, unless it runs past the file.
     ///
-    /// Every range the machine emits passes here, so the bound against the size
-    /// is written once.
+    /// Every range the machine emits passes here but the first, which
+    /// [`Walk::begin`] clamps to the file.
     ///
     /// **No file reaches it.** Every range descends from a boundary the parse
     /// has already placed inside the file, and the one that reaches *forward* is
@@ -648,7 +648,7 @@ struct Walked {
 ///
 /// The magic read at offset 0, then one read per stream and one for the
 /// file's tail — fewer where streams share a window, and one more for each
-/// index larger than the window; nothing is decoded.
+/// index a neighbour's read did not carry whole; nothing is decoded.
 /// The first block's header is *parsed* — it rides on the stream header's
 /// own read, which is what [`StreamEntry::first_block_dict_size`] is read
 /// out of — so no read is spent on one. This is what `Reader::new` does before
@@ -1175,8 +1175,8 @@ mod tests {
     /// the reservation.
     #[test]
     fn a_record_count_the_index_cannot_hold_is_refused_before_it_is_reserved() {
-        // Five two-byte records: indicator, count and records are eleven bytes,
-        // padded by one, so five is the most this index can state.
+        // Five two-byte records: indicator, count and records are twelve bytes,
+        // with no padding, so five is the most this index can state.
         let full = synthetic_index(5, 5, 100, 100);
         assert_eq!(index(&full, 40).expect("five records fit").len(), 5);
 

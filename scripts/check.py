@@ -32,7 +32,8 @@ test failing an `--affected` run included. A run of every check answers
 `--affected` too. A tree whose newest run failed is run again.
 
 **A run in progress is waited for** (`claim`), not raced by a second over the
-same tree, and what it ends on is the answer, a failure included. The claim is
+same tree, and what it ends on is the answer, a failure included, where it ran
+this same list or every check; after one of another list the checks run. The claim is
 a lock the kernel drops with its holder, so a killed run leaves nothing to
 clear. A tree that moved during the wait is taken afresh.
 
@@ -61,8 +62,8 @@ resolve, or one from a public item to a private one, is dead there. Such a
 name is written as a code span instead, as `module_graph.py`'s docstring
 states; allowing `rustdoc::private_intra_doc_links` would keep them dead.
 
-**Each library is linted alone too** (`--alone`, `run_alone`): one cargo run
-per member holding a library, read off `cargo metadata`, as an embedder builds
+**Each library is linted alone too** (`--alone`, `run_alone`): two cargo runs
+a member holding a library, read off `cargo metadata`, as an embedder builds
 it and then with every target. One workspace build unifies features across
 members -- `pgdt` turns on `pgdt-io`'s `http`, a dev-dependency a crate's
 `test-support` -- so code only a feature reaches is reachable there, and dead in
@@ -71,8 +72,8 @@ is fixed by gating that code on the feature reaching it.
 
 **So is every other build the project makes or names to an embedder**
 (`FEATURE_BUILDS`), each a named feature set linted at both of a library's
-builds: the instrument over the workspace, `pgdt`'s allocator legs, `pgdt-gzip-seek`'s
-engine legs, `pgdt-xz-seek`'s unsafe-free build, `datafusion-pgdump` with `http`. A feature no linted build turns
+builds: the instrument over the workspace, `pgdt`'s allocator legs and its 1 MiB
+gzip chunks, `pgdt-gzip-seek`'s engine legs, `pgdt-xz-seek`'s unsafe-free build, `datafusion-pgdump` with `http`. A feature no linted build turns
 on compiles nowhere a warning would surface, so `test_check` asserts off
 `cargo metadata` that every feature a member declares is turned on by one --
 the workspace's, a library's alone or a set -- or is exempted in
@@ -84,8 +85,8 @@ and then lints combinations nobody builds.
 **A set offered to an embedder runs its suite too** (`FeatureBuild.tested`,
 the `tested` check, `run_tested`): a configuration the crate offers routes
 code no other build reaches, so its tests are run under it, not only
-linted -- today `pgdt-xz-seek`'s unsafe-free build. The allocator, engine and
-profile legs and the instrument stay lint-only: they exist to be timed, and
+linted -- today `pgdt-xz-seek`'s unsafe-free build. The allocator, chunk and
+engine legs and the instrument stay lint-only: they exist to be timed, and
 their code is the default build's. The check is not named `nextest`, which
 `release.py suite` selects by name: a released binary never builds such a
 set.
@@ -93,7 +94,7 @@ set.
 **The cargo checks run in the release image** (`release.py run`), as the
 invoking user under its memory limit and on every CPU but one physical core's
 (`release.py`, `RESERVE_CORES`): fmt, clippy, the libraries alone, the
-suite, the doctests, rustdoc and the module graph, whose rust-analyzer builds and runs the workspace's build
+suite, `tested`, the doctests, rustdoc and the module graph, whose rust-analyzer builds and runs the workspace's build
 scripts. A whole-workspace test build compiles and links dozens of binaries at
 once, and on a host without swap one outgrowing memory stalls the whole machine
 rather than failing; under the limit the kernel kills a compiler or a linker
@@ -129,8 +130,10 @@ the check is left out. The reading errs only toward running.
 **`--affected` runs the cargo checks the change can reach**, the change being
 every path whose content differs between `HEAD`'s tree and the stamped one.
 The scripts' `unittest`, `repoint.py` and `file_limits.py` always run, being
-cheap and the ones that read the docs and the tree's shape. A changed path runs the targets reading it, and what the
-first of the other rules it meets gives it:
+cheap and the ones that read the docs and the tree's shape. A changed path runs
+the targets reading it, by the first rule, and what one other gives it: the
+docs' rule is asked first, then the lockfile's, and within a member a comment's
+before the member's:
 
 - **Read by a test target** -- a string literal in one of its sources, taken
   relative to its package and to its file, names the path or a directory
@@ -177,8 +180,8 @@ in one crate can name another's item.
 - **Anything else no test reads** -- the workspace manifest, `vendor/`, a
   tool's config -- runs every check, as without the flag.
 
-A change touching only the third kind runs no cargo at all, not even
-`cargo metadata`. A phase wrap runs every check
+A change touching only `docs/`, `.claude/` or Markdown plans no cargo check; the
+run still reads `cargo metadata` once, for the doctests' list. A phase wrap runs every check
 (`.claude/skills/process/SKILL.md`, "Wrapping a phase").
 
 Usage:
@@ -225,7 +228,7 @@ DETAIL_LINES = 12
 class Outcome:
     """What one check's output says, read from its log."""
 
-    status: str  # "ok", "FAILED", or "meter" (repoint's meter alone is red)
+    status: str  # "ok", "FAILED", or "meter" (repoint's or seams' alone is red)
     headline: str
     details: tuple[str, ...] = ()
 
@@ -1199,7 +1202,7 @@ def alone_builds(
 def run_alone(
     repo: Path, names: Collection[str] = (), load: Callable[[Path], list[Package]] = workspace
 ) -> int:
-    """Lint each library alone (`ALONE_BUILDS`), one cargo run each, so its
+    """Lint each library alone, a cargo run for each of `ALONE_BUILDS`, so its
     features are its own rather than what the workspace unifies on, and each
     feature set (`FEATURE_BUILDS`) the same way; every build runs though one
     fails. The output is the cargo runs', each opened by a line naming its

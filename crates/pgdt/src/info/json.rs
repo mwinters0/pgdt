@@ -64,7 +64,7 @@ struct IndexJson<'a> {
     /// Per TimescaleDB database, what its catalog concludes — a model
     /// conclusion the index has no field for, its rows being the catalog
     /// blocks' `recorded_rows` — over the databases the text listing walks
-    /// (`logical.rs`'s `databases`), so one only its catalog blocks name
+    /// (`DumpIndex::databases`), so one only its catalog blocks name
     /// (TS2) is here too.
     timescaledb: Vec<TimescaleJson<'a>>,
 }
@@ -90,8 +90,8 @@ struct BlockResolutionJson<'a> {
     /// What a strict parse checks nothing of, as the listing's `unchecked by
     /// a strict parse` lines state it.
     unchecked: StrictUnchecked,
-    /// An `INSERT` run's statements a query does not take as written, by
-    /// file line and offset, as the listing's `unread by a query` lines
+    /// An `INSERT` run's first statement a query does not take as written, and
+    /// its first holding a `\v`, by file line and offset, as the listing's `unread by a query` lines
     /// state them; empty for a `COPY` block.
     unread: Vec<UnreadAt>,
 }

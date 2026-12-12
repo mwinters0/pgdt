@@ -127,9 +127,9 @@ same time, because `pg_dump` always writes every `CREATE EXTENSION`/`CREATE
 TYPE` ahead of any table's data, `COPY` blocks or `INSERT` statements alike.
 
 It leaves an ordinary — partial — cache, which `info` then reads like any
-other. Roles, tablespaces, the object-kind summary and the table listing are
-unavailable until you run a full `parse`, because they require having read the
-rest of the file.
+other. The table listing stays empty until you run a full `parse`, and the
+roles, tablespaces and object kinds `info` names are those the header block holds,
+the rest coming later in the file.
 
 ### `.xz` files are read directly
 
@@ -199,8 +199,8 @@ compression: xz — 5700 block(s) in 1 stream(s), largest block 134217728 bytes 
 
 `largest block` is what pgdt's read buffers have to clear **four times over**,
 with the read buffer and the decompressor's own working memory beside it —
-roughly 10 MB more, for the reasons below under "`--jobs` and `--memory`", where
-`--memory` has to clear that *plus* a 384 MiB reserve. The
+roughly 10 MB more, for the reasons below under "`--jobs` and `--memory`", which
+says what of `--memory` is left for them. The
 alternative way to learn it is `xz --list`, which on a file of many
 concatenated streams reads every one of their footers.
 
@@ -395,9 +395,9 @@ diagnostics:
 ```
 
 It also costs memory a smaller allowance cannot give back: one decode of a
-zstd file holds four of its windows, over 512 MiB for `long`, whatever
+zstd file is counted at four of its windows, over 512 MiB for `long`, whatever
 `--memory` says. A run whose allowance cannot hold one reader's decode is
-refused before it reads a byte, naming the allowance that would read it (below,
+refused before it scans any of the dump, naming the allowance that would read it (below,
 "`--jobs` and `--memory`"):
 
 ```
@@ -422,8 +422,8 @@ BGZF walk is:
 2026-12-11T08:00:14.38359552Z  INFO zstd seek table read complete source=mydump.sql.zst codec=zstd units=5 frames=98
 ```
 
-A table whose frames are too large to seek by — near 24 MiB each or more — is
-warned (`this zstd source's seek table is too coarse to seek by`), naming
+A table whose frames are too large to seek by — one wider than 24 MiB making a
+unit wider than 48 — is warned (`this zstd source's seek table is too coarse to seek by`), naming
 smaller frames as the remedy. A table that does not hold is said at `WARN`
 (`zstd seek table set aside: …`), and the file read by a first pass like any
 zstd file, its checksums unapplied; but a frame header that pass would refuse —
@@ -974,7 +974,8 @@ written with `pg_dump --inserts` needs more memory than its `COPY` form, every
 reader of a run holding the rows a line writes. So does a compressed file one
 reader cannot decode: the decompressor's working memory, which the file's own
 header sizes and no smaller budget shrinks, comes off what one reader may hold
-first, and a file whose decode does not fit is refused before a byte is read.
+first, and a file whose decode does not fit is refused before any of it is
+scanned.
 The message ends in the least
 allowance that reads it, rounded up, every other holding as it was: the
 `--memory` to state where you stated one, and otherwise the memory limit, or the
@@ -1604,9 +1605,9 @@ public.events (98765 rows)
   apart, what PostgreSQL 17 refuses of it, reading `\v` as a vertical tab:
   every `parse` goes past those, and none fails at one.
   A run says so on a `written as: INSERT statements` line, adding `under
-  standard_conforming_strings off` where the dump wrote them so, and names each
-  statement a query cannot take as written — an expression or a cast in a
-  value's place, say — on an `unread by a query:` line: the file line it
+  standard_conforming_strings off` where the dump wrote them so, and names the
+  first statement a query cannot take as written — an expression or a cast in a
+  value's place, say — and the first holding an escape string's `\v`, each on an `unread by a query:` line: the file line it
   begins on, its offset and why, a query of its table refusing with the same
   line; one holding an escape string's `\v` adds that a query under
   `--restoring-major-floor 17` reads it ([type handling](type-handling.md),
@@ -1672,8 +1673,9 @@ for what that changes. A C-level type says `base type` or `shell type` because t
 genuinely all the dump records about it: the *server* knows how to parse its
 values, and the dump does not say.
 
-Nothing else in `info` says more of a user-defined type than its kind —
-`--map` names it beside its span, and a column names only its declared type —
+Nothing else in `info`'s text says more of a domain, a range or a C-level type
+than its kind — `--map` names it beside its span, and a column of one names only
+its declared type —
 so this is where you find out what `public.mood` is
 before going looking for what it holds.
 
@@ -1782,8 +1784,7 @@ are seven different messages because they mean seven different things:
 | `… counted the values a query cannot display against a calendar ending …` | The cache counts the dates a DataFusion query cannot display (below, "Values a column's type cannot hold") against a calendar that ends on another day than this build's, which only a library upgrade moves. Its counts are not this build's. |
 
 **Only the first sends you straight to `pgdt parse`.** `parse` and `query`
-refuse every other one too, before reading more of the dump than its first
-bytes, rather than scanning and
+refuse every other one too, before scanning any of the dump, rather than
 writing over what they found: each is almost always a wrong path or a file that
 changed, and a cache that does not describe this file is a valid index for
 *some* file. So the last five name three ways out — **remove it, name a
@@ -1935,7 +1936,8 @@ not keep:
   only machine-readable form of "why is this column a string". Its
   `unchecked` is the block's `unchecked by a strict parse` lines: `declared`
   (whether the dump declares the table), `columns` (each with its `column`,
-  `path`, `declared` type and `reason` token), `checks` (each `name` and
+  `path`, `declared` type and `reason` token, and a range's own canonical
+  `function`), `checks` (each `name`, `null` for one unnamed, and
   the `inherited_from` table, `null` for the table's own), `bounds` (each
   `partition`, its `parent` and the `bound` text, `null` where it is not
   read) and `routed_through` (the partitioned table a restore routes each
@@ -1949,14 +1951,14 @@ not keep:
   with its kind and payload — an enum's labels included, unquoted, JSON having
   its own string encoding. Join a column's `declared` against that list and you
   get an answer for `public.mood[]` as well as for `public.mood`.
+
+  These records are keyed by **block**, not by table — one table's data can
+  occupy several `COPY` blocks, and pgdt does not yet have a rule for merging
+  blocks that disagree, so grouping them is left to you.
 - **`diagnostics`**, the findings the text views print, which the cache file
   itself does not keep.
 - **`timescaledb`**, one record per TimescaleDB database: what its catalog
   concludes, which the text listing states under that database.
-
-  Records are keyed by **block**, not by table — one table's data can occupy
-  several `COPY` blocks, and pgdt does not yet have a rule for merging blocks
-  that disagree, so grouping them is left to you.
 
 The file map's own `COPY` blocks each carry their `header`, an `address` —
 the `header_offset`, `data_offset`, `terminator_offset` and `end_offset`

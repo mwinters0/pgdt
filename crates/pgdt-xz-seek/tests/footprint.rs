@@ -5,7 +5,7 @@
 //! header declares, the compressed input chunk, and the backend's own decoder
 //! state. The first two are the table's and are already differentially checked:
 //! every listable fixture's `first_block_dict_size` is compared field for field
-//! against `xz --list -vv --robot` in `tests/oracle.rs`, and every block size
+//! against `xz --list -vv --robot` in `tests/walk.rs`, and every block size
 //! with it. The third is XZ24, taken by counting allocations rather than by
 //! decoding, and it is the term no other test exercises against a decode that
 //! really runs.

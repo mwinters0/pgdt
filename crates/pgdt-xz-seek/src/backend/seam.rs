@@ -53,9 +53,10 @@
 //!
 //! # Neither slice has to be sized to anything, and the `xz4rust` arm pays for it
 //!
-//! [`crate::decode`] hands the seam an empty *output* slice on the last
-//! iteration of every block, and an empty *input* slice whenever the payload is
-//! spent. `liblzma` answers both with `Ok(Progress { 0, 0, false })`;
+//! [`crate::decode`] hands the seam an empty *output* slice where a block's last
+//! byte is out and its end is not yet reported, and an empty *input* slice
+//! whenever the payload is spent. Short of that end `liblzma` answers either
+//! with `Ok(Progress { 0, 0, false })`;
 //! `xz4rust` answers an empty input slice with
 //! `Err(XzError::NeedsLargerInputBuffer)` unconditionally (XZ16). **The arm
 //! absorbs that rather than the seam's contract moving**: it never forwards an
@@ -718,7 +719,8 @@ enum Phase {
     /// the file supplied is the chain, so a fault the decoder is entitled to
     /// find there is the chain's.
     Chain,
-    /// The payload, and the trailer behind a payload that never terminated.
+    /// The payload. The trailer behind it names its own faults
+    /// (`push_trailer`).
     Payload,
 }
 

@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD235 -->
+rather than being deleted. <!-- deficiency-watermark: KD237 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -208,8 +208,8 @@ than reading as a phase nobody has sliced.
   is refused. **(c) unowned**; promoted by a measured join
   of two pgdump tables slowed by it. Detail: `crates/datafusion-pgdump/src/budget.rs`.
 
-- **KD40** — a `--create` or `pg_dumpall` dump states each database's
-  collation (I32), and nothing reads it: every column of a type taking the
+- **KD40** — a `--create` dump states its database's collation, as `pg_dumpall`
+  does of each it creates (I32), and nothing reads it: every column of a type taking the
   database's collation with no `COLLATE` clause still warns that the dump does not record its collation, so a `C`
   database's columns warn where they agree with the server, and another
   collation's are announced as a possibility rather than a fact. **(b) owned by
@@ -784,3 +784,16 @@ than reading as a phase nobody has sliced.
   admits fewer readers than an allowance affords. **(c) unowned**; promoted
   by a phase reworking how a serial pass is charged. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
+
+- **KD236** — a `pgdt-xz-seek` `BlockRead` that fails as its block ends — a
+  size the index contradicts, a tail read's I/O error, a check that does not
+  match — reads as finished after: the next `read` answers zero and `complete`
+  succeeds, so a caller reading on past the error takes unverified bytes as
+  checked. `pgdt` drops a handle that fails. **(c) unowned**; promoted by a
+  caller reading on past an error.
+  Detail: `crates/pgdt-xz-seek/src/decode.rs`.
+
+- **KD237** — dropping a `pgdt-xz-seek` range read waits out the block each
+  worker is in, its whole decode being one decoder call and the cancel flag
+  polled only between calls. **(c) unowned**; promoted by a caller whose drop
+  must return sooner than a block. Detail: `crates/pgdt-xz-seek/src/pool.rs`.

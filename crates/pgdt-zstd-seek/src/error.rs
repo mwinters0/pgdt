@@ -1,6 +1,6 @@
 //! What a resume, a pass, a unit decode or an index refuses, each failure in
-//! the file carrying the offset — compressed or plaintext, as its field says
-//! — that it names.
+//! the file but a seek table's carrying the offset — compressed or plaintext,
+//! as its field says — that it names.
 
 use std::fmt;
 
@@ -143,8 +143,10 @@ pub enum Error {
         reason: &'static str,
     },
     /// A checkpoint's window is not the length its checkpoint states; one of
-    /// that length whose entropy does not decode is [`Error::InvalidIndex`],
-    /// and one otherwise wrong fails as its resume or its decode does.
+    /// that length whose entropy does not decode is [`Error::InvalidIndex`].
+    /// One wrong in bytes that still decode is refused by neither: a unit's
+    /// CRC-32 finds it where a match or a table reads them, and a pass resumed
+    /// over it finds nothing.
     WindowLength {
         /// The checkpoint's length.
         expected: usize,

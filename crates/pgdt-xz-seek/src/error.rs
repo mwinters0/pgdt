@@ -43,8 +43,9 @@
 //! actionable: a caller learns *which* filter or check to go and get. Nothing in
 //! the taxonomy can carry a flag bit or a dictionary code, and inventing a
 //! variant that could was rejected — those are
-//! [`Error::IndexInconsistent`], whose offset points at the byte, so the
-//! information is not lost and only the name is. That rule is about faults in a
+//! [`Error::IndexInconsistent`], whose offset points at the flag byte, or at
+//! the block whose header holds the code, so where to look is not lost and only
+//! the name is. That rule is about faults in a
 //! file, and **that half of the taxonomy is closed at ten**: every variant added
 //! since names something that is not a fault in a file — a build that cannot
 //! serve the request, a call that cannot be served.
@@ -118,8 +119,8 @@ pub enum Error {
     /// describes, and this variant covers it: a block header that is not
     /// where the index says one is, or a decoded block whose unpadded or
     /// uncompressed size is not the one the index recorded. It covers the rest
-    /// of the container's self-contradictions too, the offset saying which it
-    /// was (`docs/design/decisions.md`, "D217"): a footer, index or
+    /// of the container's self-contradictions too, the offset saying where
+    /// (`docs/design/decisions.md`, "D217"): a footer, index or
     /// stream-header CRC32 that fails, reserved stream-flag bits, a non-minimal
     /// variable-length integer, a record count the index's bytes cannot hold,
     /// an unpadded size below the format's floor,

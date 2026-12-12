@@ -15,6 +15,9 @@ use std::path::{Path, PathBuf};
 use pgdt_xz_seek::{Backend, Builder, CompressedSource, Reader};
 
 pub use pgdt_xz_seek_harness::compiled_backends;
+// `intact` is every intact fixture but `bulk-blocks.xz` and
+// `reserved-check.xz`, which the byte differentials leave out
+// (`docs/design/decisions.md`, "D273").
 pub use pgdt_xz_seek_harness::sweep::{
     expected, structured_pairs as pairs, swept_fixtures as intact,
 };

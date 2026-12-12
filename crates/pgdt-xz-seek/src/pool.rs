@@ -38,10 +38,17 @@
 //!   spent slot back before asking for the next block, so all N circulate for
 //!   the length of every wait. `Pool::slots_while_waiting` is that property as
 //!   ordinary state.
-//! * **Drop cancels, and once a decoder has started the join is bounded by a
-//!   decoder call or one block's fetch.** Workers poll the cancel flag inside
-//!   the decode loop, not between blocks, so dropping a handle mid-block does
-//!   not wait out a 128 MiB decode; the fetcher polls it between blocks.
+//! * **Drop cancels, and once a decoder has started the join is bounded by
+//!   one block's decode or one block's fetch.** Workers poll the cancel flag
+//!   before each decoder call, the fetcher between blocks.
+//!
+//!   Deficiency register: `deficiency: KD237` — a worker decodes out of a
+//!   window that lends the block's whole compressed tail, into room for its
+//!   whole plaintext, and either backend takes both in one call, so the poll
+//!   falls once, ahead of it, and dropping a handle mid-block waits out the
+//!   block, 128 MiB of plaintext where `xz -T` was told that size. **(c)
+//!   unowned**; promoted by a caller whose drop must return sooner than a
+//!   block. The fix is a bound on the room offered a call.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};

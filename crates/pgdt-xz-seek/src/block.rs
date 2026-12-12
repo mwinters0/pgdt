@@ -40,7 +40,7 @@
 //!
 //! That list follows `src/walk.rs`, "What a failure is called", and for its
 //! reason: a caller acts on all of them identically — this file's structure
-//! disagrees with itself — and each carries the offset that says which it was.
+//! disagrees with itself — and each carries the offset that says where.
 //!
 //! Two of them — reserved block-flag bits, and an LZMA2 dictionary code with
 //! its reserved bits set or above the last assigned — are the *same class* as a
@@ -49,7 +49,8 @@
 //! gets [`Error::UnsupportedFilter`] and these do not, for one reason, and it
 //! is the taxonomy's rule rather than anything about the bytes: no variant can
 //! carry a flag bit or a dictionary code, inventing one that could was
-//! rejected, and the offset already says which byte it was. The rule is in
+//! rejected, and the offset already says which byte or block it was. The rule
+//! is in
 //! `src/error.rs`, "When a fault is 'unsupported' rather than 'damaged'".
 //!
 //! # This parse has no opinion about which filters can be built
@@ -766,7 +767,7 @@ mod tests {
         assert_eq!(files, 22);
         assert!(headers >= 97, "{headers} headers re-emitted");
         assert!(declaring >= 4, "{declaring} headers declare a size");
-        assert!(silent >= 89, "{silent} headers declare neither");
+        assert!(silent >= 93, "{silent} headers declare neither");
         // The four of `header-declared-sizes.xz` already declare both, so they
         // re-emit at their own length; every other header grows.
         assert_eq!(grew, headers - declaring, "{grew} headers grew");

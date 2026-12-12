@@ -2,10 +2,11 @@
 //!
 //! The half of the differential harness that is not about bytes. The sweep
 //! settles what a `read_at` returns when it returns; this settles what it says
-//! when it cannot, over the corpus's damaged fixtures and over the three
+//! when it cannot, over the corpus's damaged fixtures and over the four
 //! constructions that damage what no fixture does: a source that fails every
-//! read, a fixture opened under a memory limit too tight for it, and a fixture
-//! re-opened with a table that outsizes it.
+//! read, a fixture opened under a memory limit too tight for it, a fixture
+//! re-opened with a table that outsizes it, and one whose header names an
+//! unassigned filter.
 //!
 //! **The expected variant comes from the recipe that built the file, never from
 //! `xz`'s own message.** `xz` prints "Compressed data is corrupt" for a failed
@@ -252,7 +253,8 @@ fn a_flipped_bit_in_a_coded_chunk_is_a_data_error_under_every_state() {
             let e = r.read_at(damaged.uncompressed_offset, &mut buf).unwrap_err();
             assert_eq!(variant(&e), "BlockDataError", "{backend} {verify:?}: {e}");
             assert_eq!(e.uncompressed_range(), Some(damaged.uncompressed_range()));
-            // The offset is the byte the decoder stopped on, inside the block.
+            // The offset is the byte the decoder stopped on, or under `xz4rust`
+            // the failing call's first, inside the block.
             let at = e.compressed_offset().expect("a block fault names its byte");
             assert!(
                 at > damaged.compressed_offset
@@ -400,7 +402,7 @@ fn a_source_failure_is_never_reported_as_corruption() {
 /// thirteen — would simply be false in one of the two builds.
 ///
 /// **The set is asserted once per compiled backend**, and whole each time.
-/// Ten of the thirteen producers run through a `Reader` built with that
+/// Twelve of the thirteen producers run through a `Reader` built with that
 /// backend, so a set gathered under one backend says nothing about the other's
 /// — and the failure the axis is here to catch is precisely a variant that has
 /// a producer under one arm and none under the other, which a union over both
@@ -436,8 +438,8 @@ fn every_variant_of_the_taxonomy_this_build_can_reach_has_a_producer() {
             }
         }
 
-        // The three verdicts the corpus deliberately carries no file for: only
-        // the first is a source of its own, the other two damaging how a real
+        // Three of the four verdicts the corpus deliberately carries no file
+        // for, the last being the filter id below: only the first is a source of its own, the other two damaging how a real
         // fixture is opened.
         note(Builder::new().backend(backend).open(Failing).err().expect("the source fails"));
 

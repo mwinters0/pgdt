@@ -301,7 +301,7 @@ async fn a_pass_fails_where_the_file_does_and_goes_no_further() {
 /// **A pass is spaced and charged by its first frame's declared window**,
 /// read from the header before any block: `pg_dump`'s 2 MiB keeps the
 /// shipped spacing, an 8 MiB window spaces checkpoints twelve windows apart
-/// and charges its decodes for three windows each, and a frame after it
+/// and charges its decodes for four windows each, and a frame after it
 /// declaring a wider one keeps the first's spacing. A pass resumed over an
 /// index is charged the widest window it or the first header states.
 #[tokio::test]
@@ -365,7 +365,7 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
 }
 
 /// **A pass whose frontier decode one reader's floor cannot hold refuses its
-/// run before a byte is read**: a `long` frame's decode, charged off its
+/// run before a pass reads a byte**: a `long` frame's decode, charged off its
 /// header, is the decode no floor shrinks, so an allowance a level-3 frame
 /// runs under refuses it, naming the least allowance that reads it, which
 /// resolves (`docs/design/decisions.md`, "D288").

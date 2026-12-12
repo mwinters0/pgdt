@@ -35,7 +35,8 @@ use crate::source::ByteRangeSource;
 /// The fetched object's pieces, fetched once each through the transport.
 pub(crate) struct Download {
     raw: Arc<dyn ByteRangeSource>,
-    /// A piece's length: the chunk length, so each chunk is one piece.
+    /// A piece's length: the chunk length where a pass has chunks, so each is
+    /// one piece, and the input chunk for a frame's pass, the file its one.
     piece: u64,
     stored_size: u64,
     held: Mutex<Held>,
@@ -85,7 +86,8 @@ impl Download {
         held.pieces = held.pieces.split_off(&base);
     }
 
-    /// Drop every piece and refuse every read: the pass has handed over.
+    /// Drop every piece and hold none again, so every task's read is refused:
+    /// the pass has handed over.
     pub(crate) fn clear(&self) {
         let mut held = self.lock();
         held.pieces.clear();

@@ -241,9 +241,8 @@ pub(crate) fn print_index(
                 // produces, so the two arms never both fire.
                 //
                 // An enum column carries its declared labels on a
-                // continuation line beneath, uncapped: this is the only place
-                // a user can read them without grepping the dump for its
-                // `CREATE TYPE`, and a continuation rather than a suffix
+                // continuation line beneath, uncapped: the type list above
+                // holds them too, far from the column, and a continuation rather than a suffix
                 // keeps a long list from breaking the alignment.
                 for (i, column) in resolved.columns().iter().enumerate() {
                     let data_type = column.data_type();
@@ -338,8 +337,8 @@ fn written_as(block: &pgdt_model::Block) -> Option<&'static str> {
     }
 }
 
-/// One line for each statement of an `INSERT` run a query does not take as
-/// written ([`unread_statements`]), none for a `COPY` block.
+/// One line for each statement [`unread_statements`] names of an `INSERT` run,
+/// none for a `COPY` block.
 fn unread_lines(block: &pgdt_model::Block) -> Vec<String> {
     let line = |unread: UnreadAt| {
         let UnreadAt { line, offset, construct, floor } = unread;

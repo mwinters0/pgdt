@@ -656,7 +656,7 @@ fn a_refusal_names_the_least_allowance_that_reads_it() {
 }
 
 /// **One reader's decode is carried whole and comes off its floor first, and
-/// a floor that cannot hold it refuses the run** before a byte is read,
+/// a floor that cannot hold it refuses the run** before a pass reads a byte,
 /// naming the least allowance of its kind from which every larger one
 /// admits it, every kind alike (`docs/design/decisions.md`, "D288"): below
 /// one reader the budget is the cap and the decode beside it, a line is held

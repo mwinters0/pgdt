@@ -57,8 +57,8 @@
 //!
 //! **The header is a read of its own**, before that one and a strict prefix of
 //! the region it re-reads from, so a *positioned* read of a block makes two
-//! source reads of it: free on a local file, and two range requests per block
-//! over a remote source. **A decode over bytes the caller already holds makes
+//! source reads of it at least, the header's and one an input chunk: free on a
+//! local file, and as many range requests over a remote source. **A decode over bytes the caller already holds makes
 //! neither** — a [`Window`](crate::Window) cut to the block's own
 //! `compressed_range()` answers the header read and every payload read out of
 //! one fetch, which is what [`crate::task::BlockTask::decode_into`] and
@@ -295,12 +295,23 @@ impl BlockDecode {
     ///
     /// The check is compared on the call that produces the block's **last
     /// byte**, not on a later one: once the index's count of uncompressed bytes
-    /// has been delivered, this loops once more with no output room so that the
-    /// decoder can take the payload's own terminating marker, and completes the
-    /// block there. Without that, a caller reading a file straight through would
+    /// has been delivered, a decoder that has not reported the payload's end is
+    /// called again with no output room, the marker ending the payload lying in
+    /// the next input chunk or the `xz4rust` arm's trailer still to push, and
+    /// the block completes there. Without that, a caller reading a file straight through would
     /// leave the last block of every file unverified — nothing ever seeks away
     /// from it — which is verification defeated by the commonest access pattern
     /// there is.
+    ///
+    /// Deficiency register: `deficiency: KD236` — [`BlockDecode::complete`]
+    /// marks the block finished before it reconciles the sizes, reads the tail
+    /// and compares the check, so after any of those fails the next call here
+    /// answers zero, and [`BlockRead::complete`](crate::BlockRead::complete)
+    /// succeeds over bytes nothing verified. A caller has had the error by
+    /// then, and a tail read's is one it may retry. [`crate::Reader`] begins a
+    /// finished block anew, and `pgdt-io` drops a handle that fails. **(c)
+    /// unowned**; promoted by a caller reading on past an error. The fix is the
+    /// failure kept and answered again.
     ///
     /// `out` must not be empty: a zero-length buffer cannot be told from the end
     /// of the block, and offering the decoder no room forever is the one way
@@ -393,8 +404,8 @@ impl BlockDecode {
                 return Ok(produced);
             }
             // Either nothing was produced and there is more input to try, or
-            // the block's last byte is out and the decoder still has its
-            // terminating marker to take.
+            // the block's last byte is out and the decoder has not reported
+            // its end: the marker in the next chunk, or the arm's trailer.
         }
     }
 
