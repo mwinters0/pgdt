@@ -111,9 +111,9 @@ pub(super) fn read_table_spaced(
 
 /// The table does not hold, `cause` saying why, so a first pass reads the
 /// file; but a frame header the pass would refuse at the same bytes —
-/// [`pgdt_zstd_seek::Error::Header`] of a whole header, or a dictionary
-/// named — is refused here, before any row (`docs/design/decisions.md`,
-/// "D291").
+/// [`pgdt_zstd_seek::Error::Header`], or a dictionary named, whatever length
+/// its entry lists — is refused here, before any row
+/// (`docs/design/decisions.md`, "D291").
 ///
 /// Deficiency register: `deficiency: KD234` — seekable files `cat` together
 /// end in the last one's table, whose frames end elsewhere than it begins

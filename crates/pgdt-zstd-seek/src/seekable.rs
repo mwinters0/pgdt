@@ -174,10 +174,12 @@ impl SeekTable {
     }
 
     /// The bytes [`SeekTable::index`] reads of entry `entry`'s frame: its
-    /// first, up to a header's longest. `None` past the entries.
+    /// first [`HEADER_MAX`], whatever length the entry lists, as a pass reads
+    /// its header. They lie inside the file, the table and its footer, longer
+    /// than that, following every entry's start. `None` past the entries.
     pub fn head(&self, entry: usize) -> Option<Range<u64>> {
-        let (at, next) = (self.starts.get(entry)?.0, self.starts.get(entry + 1)?.0);
-        Some(at..next.min(at + HEADER_MAX as u64))
+        let at = self.starts[..self.entry_count()].get(entry)?.0;
+        Some(at..at + HEADER_MAX as u64)
     }
 
     /// The file's index: its frames coalesced into units, `heads` the bytes
@@ -189,12 +191,13 @@ impl SeekTable {
     ///
     /// [`Error::BufferSize`] for a head of another length than its range;
     /// [`Error::NotZstd`] where one is no frame's; what [`Descriptor::read`]
-    /// refuses of a whole header — a reserved bit, a window past the
-    /// largest, a dictionary named — which a pass reading the frame refuses
-    /// alike; [`Error::SeekTable`] for an entry its head contradicts — a
-    /// skippable frame of another length or listed with plaintext, a frame
-    /// listed shorter than its header or stating another size — for heads
-    /// other than one an entry, or for a table listing no frame.
+    /// refuses of a header — a reserved bit, a window past the largest, a
+    /// dictionary named — which a pass reading the frame refuses alike,
+    /// whatever its entry lists; [`Error::SeekTable`] for an entry its head
+    /// contradicts — a skippable frame of another length or listed with
+    /// plaintext, a frame listed shorter than its header or stating another
+    /// size — for heads other than one an entry, or for a table listing no
+    /// frame.
     pub fn index<H: AsRef<[u8]>>(
         &self,
         base: NonZeroU64,
@@ -284,12 +287,10 @@ impl SeekTable {
         }
         let (at, compressed) = (range.start, self.starts[entry + 1].0 - range.start);
         let plaintext = self.starts[entry + 1].1 - self.starts[entry].1;
-        let magic = head.get(..4).and_then(|m| Magic::of(m.try_into().expect("four")));
-        match magic {
+        match Magic::of(head[..4].try_into().expect("four")) {
             None => Err(Error::NotZstd { offset: at }),
             Some(Magic::Skippable) => {
-                let stated = head.get(4..8).ok_or(table("a skippable frame cut short"))?;
-                let len = u32::from_le_bytes(stated.try_into().expect("four"));
+                let len = u32::from_le_bytes(head[4..8].try_into().expect("four"));
                 if u64::from(len) + SKIPPABLE_HEADER as u64 != compressed {
                     return Err(table("a skippable frame of another length than its entry"));
                 }
@@ -299,13 +300,12 @@ impl SeekTable {
                 Ok(None)
             }
             Some(Magic::Frame) => {
-                // A head is cut short only where its entry ends first, so
-                // the entry, not the frame, is what a short header indicts.
-                let whole = head.get(4).is_some_and(|&d| head.len() >= Descriptor::header_len(d));
-                if !whole {
+                // The header before its entry: a pass, reading no entry,
+                // refuses the same header.
+                let descriptor = Descriptor::read(head, at)?;
+                if compressed < Descriptor::header_len(head[4]) as u64 {
                     return Err(table("a frame listed shorter than its header"));
                 }
-                let descriptor = Descriptor::read(head, at)?;
                 if descriptor.content_size.is_some_and(|size| size != plaintext) {
                     return Err(table("a frame stating another size than its entry"));
                 }

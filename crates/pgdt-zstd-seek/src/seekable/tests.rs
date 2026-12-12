@@ -183,20 +183,6 @@ fn a_head_contradicting_its_entry_is_refused() {
         seek.index(base, [reserved, skippable_head(12, 18)]),
         Err(Error::Header { offset: 0, reason: "the reserved bit is set" })
     );
-    // An entry ending inside its frame's header: before the descriptor's
-    // byte, and before the content size the descriptor states.
-    let tiny = read(25, &table(&[(5, 200, None), (20, 0, None)], 0)).unwrap();
-    assert_eq!(
-        tiny.index(base, [frame_head(12, 5), skippable_head(12, 18)]),
-        refused("a frame listed shorter than its header")
-    );
-    let short = read(30, &table(&[(10, 200, None), (20, 0, None)], 0)).unwrap();
-    let mut sized = frame_head(12, 10);
-    sized[4] = 0b1100_0000;
-    assert_eq!(
-        short.index(base, [sized, skippable_head(12, 18)]),
-        refused("a frame listed shorter than its header")
-    );
     let skips = read(40, &table(&[(20, 0, None), (20, 0, None)], 0)).unwrap();
     assert_eq!(
         skips.index(base, [skippable_head(12, 18), skippable_head(12, 18)]),
@@ -207,4 +193,59 @@ fn a_head_contradicting_its_entry_is_refused() {
         listed.index(base, [frame_head(12, 18), skippable_head(12, 18)]),
         refused("a skippable frame listed with plaintext")
     );
+}
+
+/// **A header is read before its entry is held to it**: an entry ending
+/// anywhere inside its frame's header is the table's contradiction where the
+/// header reads, and leaves a header a pass would refuse refused; a skippable
+/// frame's entry ending inside its length is of another length.
+#[test]
+fn a_header_is_refused_whatever_length_its_entry_lists() {
+    let base = NonZeroU64::new(1000).unwrap();
+    let listed = |compressed: u32, head: Vec<u8>| {
+        let before = u64::from(compressed) + 20;
+        let seek = read(before, &table(&[(compressed, 200, None), (20, 0, None)], 0)).unwrap();
+        assert_eq!(seek.head(0), Some(0..18), "listed {compressed} long");
+        seek.index(base, [head, skippable_head(12, 18)])
+    };
+    // A content size of eight bytes, a header of fourteen.
+    let mut sized = frame_head(12, 18);
+    sized[4] = 0b1100_0000;
+    sized[6..14].copy_from_slice(&200u64.to_le_bytes());
+    let mut reserved = sized.clone();
+    reserved[4] |= 0b1000;
+    let mut named = frame_head(12, 18);
+    (named[4], named[6]) = (0b01, 7);
+    for compressed in 0..14 {
+        assert_eq!(
+            listed(compressed, sized.clone()),
+            Err(Error::SeekTable { reason: "a frame listed shorter than its header" }),
+            "listed {compressed} long"
+        );
+        assert_eq!(
+            listed(compressed, reserved.clone()),
+            Err(Error::Header { offset: 0, reason: "the reserved bit is set" }),
+            "listed {compressed} long"
+        );
+        assert_eq!(
+            listed(compressed, named.clone()),
+            Err(Error::Dictionary { offset: 0, id: 7 }),
+            "listed {compressed} long"
+        );
+    }
+    assert!(listed(14, sized).is_ok(), "an entry its header fills");
+    assert_eq!(
+        listed(6, skippable_head(12, 18)),
+        Err(Error::SeekTable { reason: "a skippable frame of another length than its entry" })
+    );
+}
+
+/// The last entry's head lies inside the file however short its frame is
+/// listed: the table's own bytes follow it.
+#[test]
+fn every_head_lies_inside_the_file() {
+    let tail = table(&[(0, 0, None)], 0);
+    let seek = read(0, &tail).unwrap();
+    let head = seek.head(0).unwrap();
+    assert!(head.end <= tail.len() as u64, "{head:?} of {}", tail.len());
 }
