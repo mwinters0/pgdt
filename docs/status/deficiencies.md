@@ -715,12 +715,6 @@ than reading as a phase nobody has sliced.
   meaning resident. Promoted by such a caller for whom the windows are
   memory that matters. Detail: `crates/pgdt-xz-seek/src/task.rs`.
 
-- **KD218** — the walk's release-build refusal of a range past the file's
-  end, which stands where a debug build asserts, is pinned by a test only a
-  release test build compiles, and no standing command builds one. **(c)
-  unowned**; promoted by a change to that refusal or a second release-only
-  arm. Detail: `crates/pgdt-xz-seek/src/walk.rs`.
-
 - **KD219** — the walk holds each stream's index records beside the table it
   assembles, both grown by doubling from empty, so a file of many small
   blocks peaks at several times the table KD208 prices. **(c) unowned**;

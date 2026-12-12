@@ -438,24 +438,7 @@ impl BlockDecode {
         // loan is not chunked**, because there is nothing to amortise when no
         // bytes move: `chunk` is the size of a copy, and a knob on a loan would
         // be a term with nothing behind it.
-        let lent = match usize::try_from(remaining).ok().and_then(|len| source.slice_at(at, len)) {
-            // The half of `slice_at`'s contract a consumer can hold an
-            // implementor to for free; the dev profile keeps debug assertions
-            // on, so it is checked on every fixture decode through a lending
-            // source. With them off a
-            // mis-sized loan is refused rather than trusted, which costs a copy
-            // and cannot mis-address a decode.
-            Some(s) => {
-                debug_assert_eq!(
-                    s.len() as u64,
-                    remaining,
-                    "a loan of {remaining} bytes at {at} came back {} long",
-                    s.len()
-                );
-                (s.len() as u64 == remaining).then_some(s)
-            }
-            None => None,
-        };
+        let lent = usize::try_from(remaining).ok().and_then(|len| lend(source, at, len));
         let want = match lent {
             Some(s) => s.len(),
             None => remaining.min(self.chunk as u64) as usize,
@@ -520,18 +503,8 @@ impl BlockDecode {
         let Some(loan) = self.loan else {
             return Ok(None);
         };
-        if let Some(s) = source.slice_at(loan.at, loan.len) {
-            debug_assert_eq!(
-                s.len(),
-                loan.len,
-                "a loan of {} bytes at {} came back {} long",
-                loan.len,
-                loan.at,
-                s.len()
-            );
-            if s.len() == loan.len {
-                return Ok(Some(s));
-            }
+        if let Some(s) = lend(source, loan.at, loan.len) {
+            return Ok(Some(s));
         }
         self.input.resize(loan.len, 0);
         read_whole(source, loan.at, &mut self.input)?;
@@ -591,6 +564,28 @@ impl BlockDecode {
             uncompressed_range: self.block.uncompressed_range(),
         }
     }
+}
+
+/// The `len` bytes at `at`, where `source` lends them.
+///
+/// The length is the half of
+/// [`slice_at`](crate::CompressedSource::slice_at)'s contract a consumer can
+/// hold an implementor to for free; the dev profile keeps debug assertions on,
+/// so it is checked on every fixture decode through a lending source.
+fn lend<S: CompressedSource>(source: &S, at: u64, len: usize) -> Option<&[u8]> {
+    let lent = source.slice_at(at, len)?;
+    let whole = whole_loan(lent, len);
+    debug_assert!(whole.is_some(), "a loan of {len} bytes at {at} came back {} long", lent.len());
+    whole
+}
+
+/// `lent`, where it is the `len` bytes asked for.
+///
+/// A mis-sized loan is declined rather than trusted, which costs a copy and
+/// cannot mis-address a decode. Apart from [`lend`]'s assertion, so a test
+/// reaches it in every profile.
+fn whole_loan(lent: &[u8], len: usize) -> Option<&[u8]> {
+    (lent.len() == len).then_some(lent)
 }
 
 /// Fill `buf` from `at`, or say the source ended inside a block.
@@ -955,6 +950,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A loan shorter or longer than its range is declined, so the decode
+    /// copies: what a release build does where [`lend`] asserts.
+    #[test]
+    fn a_mis_sized_loan_is_declined() {
+        let lent = [1u8, 2, 3];
+        assert_eq!(whole_loan(&lent, 3), Some(&lent[..]));
+        assert_eq!(whole_loan(&lent, 2), None);
+        assert_eq!(whole_loan(&lent, 4), None);
     }
 
     /// A source that lends its first `left` ranges and declines every one after.

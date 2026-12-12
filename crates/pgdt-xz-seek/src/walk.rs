@@ -179,6 +179,17 @@ impl Request {
     fn end(&self) -> u64 {
         self.start + self.len
     }
+
+    /// The request, or the refusal [`Walk::need`] answers for one running past
+    /// a file of `size` bytes.
+    ///
+    /// Apart from the assertion there, so a test reaches it in every profile.
+    fn within(self, size: u64) -> Result<Request> {
+        if self.end() > size {
+            return Err(Error::Truncated { compressed_offset: size });
+        }
+        Ok(self)
+    }
 }
 
 /// What the machine wants after a supply: more bytes, or nothing more.
@@ -526,27 +537,16 @@ impl Walk {
     /// own arithmetic, and the release build still refuses the range:
     /// `docs/design/decisions.md`, "D219".
     fn need(&mut self, request: Request) -> Result<Step> {
+        let bounded = request.within(self.size);
         debug_assert!(
-            request.end() <= self.size,
+            bounded.is_ok(),
             "pgdt-xz-seek asked for {:?}, past the {} bytes this walk was given: no \
              file reaches this, so it is a mis-derivation in xz-seek rather than \
              a short file, and worth reporting",
             request.range(),
             self.size
         );
-        // deficiency: KD218 — the refusal below, what a release build does where a
-        // debug build asserts (`docs/design/decisions.md`, "D219"), is pinned
-        // only by `the_size_bound_refuses_the_range_in_release`, compiled only
-        // with debug assertions off, and no standing command builds tests so;
-        // `our_bug`'s release `SeamError::Data` and `fill`'s mis-sized-loan
-        // fallback share the gap with no test at all. **(c) unowned**: the fix is
-        // a standing release-profile test run of these modules, or the refusal
-        // moved into a function every profile's test can call. Promoted by a
-        // change to one of these arms, or another release-only arm wanting a
-        // gate.
-        if request.end() > self.size {
-            return Err(Error::Truncated { compressed_offset: self.size });
-        }
+        let request = bounded?;
         self.pending = Some(request);
         Ok(Step::Need(request))
     }
@@ -1003,33 +1003,25 @@ mod tests {
     /// The machine bounds every range it emits against the size it was given, so
     /// no driver holds that bound — and nothing a *file* can contain reaches the
     /// check, every range descending from a boundary already placed inside the
-    /// file. The two tests below provoke it by shrinking the size out from under
-    /// a walk in flight, which is the state a mis-derivation would leave behind;
-    /// they differ only in the profile, the assertion being the diagnosis and the
-    /// refusal what a release build does in its place.
-    fn a_walk_whose_size_shrank() -> (Walk, Request, Vec<u8>) {
-        let bytes = synthetic_stream(2, 100, 4_096);
-        let (mut machine, first) = Walk::begin(bytes.len() as u64);
-        machine.size = 8;
-        (machine, first, bytes)
-    }
-
+    /// file. This provokes it by shrinking the size out from under a walk in
+    /// flight, which is the state a mis-derivation would leave behind.
     #[test]
     #[cfg(debug_assertions)]
     #[should_panic(expected = "mis-derivation in xz-seek")]
     fn the_size_bound_asserts_in_debug() {
-        let (mut machine, first, bytes) = a_walk_whose_size_shrank();
+        let bytes = synthetic_stream(2, 100, 4_096);
+        let (mut machine, first) = Walk::begin(bytes.len() as u64);
+        machine.size = 8;
         let _ = machine.supply(first, &bytes[..first.len as usize]);
     }
 
+    /// What a release build answers where the assertion above fires, and a
+    /// range ending at the file's last byte passes.
     #[test]
-    #[cfg(not(debug_assertions))]
-    fn the_size_bound_refuses_the_range_in_release() {
-        let (mut machine, first, bytes) = a_walk_whose_size_shrank();
-        assert!(matches!(
-            machine.supply(first, &bytes[..first.len as usize]),
-            Err(Error::Truncated { compressed_offset: 8 })
-        ));
+    fn the_size_bound_refuses_a_range_past_the_file() {
+        let request = Request { start: 4, len: 8, lookahead: 0 };
+        assert_eq!(request.within(12).expect("the range ends with the file"), request);
+        assert!(matches!(request.within(11), Err(Error::Truncated { compressed_offset: 11 })));
     }
 
     /// A source whose `size()` over-reports reaches the same verdict through the

@@ -840,7 +840,8 @@ fn fault(e: &xz4rust::XzError) -> Fault {
 /// an encoder this crate owns will actually be found, and a plain
 /// [`SeamError::Data`] in a release build: a released binary handed a hostile
 /// file must not abort on a decoder's error variant, and one wrong error name is
-/// the smaller failure. It is not a taxonomy variant of its own either —
+/// the smaller failure. That release answer is a literal, so it needs no test.
+/// It is not a taxonomy variant of its own either —
 /// `docs/design/decisions.md`, "D245".
 #[cfg(feature = "xz4rust")]
 #[allow(clippy::assertions_on_constants)]
