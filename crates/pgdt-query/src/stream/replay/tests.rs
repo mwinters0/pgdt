@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use pgdt_core::{BlockHeader, Error};
+use pgdt_core::{BlockHeader, Error, Position};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::{BlockingRead, ByteRangeSource};
 use pgdt_model::Block;
@@ -53,7 +53,7 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     assert!(matches!(
         plan_for(&refusing).map(|_| ()),
         Err(Error::UnknownPredicateColumn { header_offset, .. })
-            if header_offset == first.address.header_offset
+            if header_offset == first.address.header()
     ));
 
     // So does a projection naming a column no block carries.
@@ -61,12 +61,12 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     assert!(matches!(
         plan_for(&refusing).map(|_| ()),
         Err(Error::UnknownProjectionColumn { header_offset, .. })
-            if header_offset == first.address.header_offset
+            if header_offset == first.address.header()
     ));
 
     let plan = plan_for(&query_options).unwrap();
     assert_eq!(
-        plan.blocks.keys().copied().collect::<Vec<_>>(),
+        plan.blocks.keys().cloned().collect::<Vec<_>>(),
         [first.address.id(), second.address.id()]
     );
 
@@ -75,7 +75,7 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     let live = |block: &Block| {
         resolve_for_query(
             &block.header,
-            block.address.header_offset,
+            &block.address.header(),
             database.as_deref(),
             &query_options,
             index.metadata.as_deref(),
@@ -94,7 +94,7 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     let open = |header: &BlockHeader, block: &Block| {
         activate(
             block.address.id(),
-            (header.clone(), block.address.header_offset, block.syntax),
+            (header.clone(), block.address.header(), block.syntax),
             database.clone(),
             &plan,
             8192,
@@ -292,8 +292,14 @@ async fn a_replay_s_job_ends_on_a_draw_that_waits() {
         }
         rows
     };
-    let (rows, jobs) =
-        pgdt_io::internal::waits_behind(draining, &ledger, earlier, line, "a replay").await;
+    let (rows, jobs) = pgdt_io::internal::waits_behind(
+        draining,
+        &ledger,
+        earlier,
+        Position::in_file(line),
+        "a replay",
+    )
+    .await;
     assert_eq!(rows, [3, 1], "the long row, drawn for past its chunk, ends its batch");
     let reads = recording.threads.lock().unwrap().len();
     assert!(reads > 8, "{reads} reads");

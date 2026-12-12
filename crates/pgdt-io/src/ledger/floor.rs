@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use pgdt_core::{AllowanceFrom, Error, Holding};
+use pgdt_core::{AllowanceFrom, Error, Holding, Position};
 
 /// **What a ledger's refusal says of the allowance it was carved from**:
 /// where it came from, and the least allowance of that kind whose floor holds
@@ -83,6 +83,7 @@ impl RunFloor {
         let (from, least) = self.refusing.said(decode.saturating_sub(charged));
         let Floor { holds, beside, allowance } = self.floor;
         let (needs, holds, holding) = (decode, holds.saturating_add(charged), Holding::Decoder);
+        let offset = Position::in_file(offset);
         Error::LineOutgrowsMemory { offset, needs, holds, beside, allowance, holding, from, least }
     }
 }

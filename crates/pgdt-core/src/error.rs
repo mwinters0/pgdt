@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error as ThisError;
 
+use crate::Position;
+
 mod memory;
 
 pub use self::memory::{AllowanceFrom, Holding};
@@ -49,7 +51,7 @@ pub enum Error {
     #[error("background task failed: {0}")]
     Join(Cause),
     #[error("COPY block at offset {header_offset} has no terminating `\\.` line")]
-    UnterminatedCopyBlock { header_offset: u64 },
+    UnterminatedCopyBlock { header_offset: Position },
     /// **A `\.` line ending the file with no LF after it**, which a restore
     /// refuses (I91): psql finds the marker only as `\.` LF or `\.` CR LF, and
     /// the server refuses `\.` alone as corrupt and `\.` CR as mismatched in a
@@ -61,9 +63,9 @@ pub enum Error {
         "the `\\.` line at offset {offset}{} ends the file with no line ending after it, so psql does not read it as the end of the COPY and the server refuses it — restoring this dump fails there, and so does this read",
         in_copy(table.as_deref())
     )]
-    UnendedCopyTerminator { offset: u64, table: Option<String> },
+    UnendedCopyTerminator { offset: Position, table: Option<String> },
     #[error("large-object data region at offset {start_offset} has no terminating `COMMIT;` line")]
-    UnterminatedLargeObjectRegion { start_offset: u64 },
+    UnterminatedLargeObjectRegion { start_offset: Position },
     /// **A line longer than PostgreSQL writes or reads**: past `bound`, its
     /// terminator included — `LINE_BOUND`, I71's
     /// (`docs/design/postgres-invariants.md`), in every build but a test's —
@@ -72,8 +74,8 @@ pub enum Error {
     /// a restore sends (I96). `offset` is the line's or the unit's start, and
     /// `table` what it is part of where its reader knows ([`LineOf`],
     /// [`Error::in_copy_of`]). An invalid dump, never a matter of memory.
-    #[error("{}", too_long(*offset, table.as_ref(), *bound))]
-    LineTooLong { offset: u64, table: Option<LineOf>, bound: usize },
+    #[error("{}", too_long(offset, table.as_ref(), *bound))]
+    LineTooLong { offset: Position, table: Option<LineOf>, bound: usize },
     /// **A line, a run's rows, or a decode, one reader could not hold**: its
     /// charge passes what the allowance leaves one reader, whatever the
     /// worker count, so no wait and no other line giving its room up would
@@ -97,7 +99,7 @@ pub enum Error {
     #[error(
         "{}",
         memory::Outgrows {
-            offset: *offset,
+            offset,
             needs: *needs,
             holds: *holds,
             beside: *beside,
@@ -109,7 +111,7 @@ pub enum Error {
         .sentence()
     )]
     LineOutgrowsMemory {
-        offset: u64,
+        offset: Position,
         needs: u64,
         holds: u64,
         beside: u64,
@@ -125,7 +127,12 @@ pub enum Error {
     #[error(
         "row at offset {row_offset} (COPY block at {header_offset}) has {found} column(s), expected {expected}"
     )]
-    ColumnCountMismatch { header_offset: u64, row_offset: u64, expected: usize, found: usize },
+    ColumnCountMismatch {
+        header_offset: Position,
+        row_offset: Position,
+        expected: usize,
+        found: usize,
+    },
     /// Arrow refused something; the cause is its `ArrowError`
     /// ([`Error::arrow`]).
     #[error("arrow error: {0}")]
@@ -273,15 +280,15 @@ pub enum Error {
     /// beside the dump knows which file to remove. `pgdt_mapping::map_file`'s
     /// back-fill has one under an enabled cache; the per-block entry point is handed a map
     /// with no cache attached, and leaves it `None`.
-    #[error("{}", cached_block_changed(.path.as_deref(), *.header_offset))]
-    CachedBlockChanged { path: Option<PathBuf>, header_offset: u64 },
+    #[error("{}", cached_block_changed(.path.as_deref(), .header_offset))]
+    CachedBlockChanged { path: Option<PathBuf>, header_offset: Position },
     #[error("predicate column `{column}` not found in COPY block at offset {header_offset}")]
-    UnknownPredicateColumn { header_offset: u64, column: String },
+    UnknownPredicateColumn { header_offset: Position, column: String },
     #[error(
         "`{op}` on column `{column}` in the COPY block at offset {header_offset}: {reason}; use `=` or `!=` for a text comparison"
     )]
     UnorderedPredicateColumn {
-        header_offset: u64,
+        header_offset: Position,
         column: String,
         op: &'static str,
         /// Why the column has no order — one of `pgdt_query::predicate`'s three
@@ -300,7 +307,7 @@ pub enum Error {
         "`{op}` on column `{column}` in the COPY block at offset {header_offset}: {reason}; no operator can be answered for this column, `=` and `!=` included"
     )]
     UncomparablePredicateColumn {
-        header_offset: u64,
+        header_offset: Position,
         column: String,
         op: &'static str,
         /// Which of `pgdt_codec::compare::UnanswerableReason`'s cases it is, or
@@ -334,7 +341,7 @@ pub enum Error {
         unlisted: usize,
     },
     #[error("projected column `{column}` not found in COPY block at offset {header_offset}")]
-    UnknownProjectionColumn { header_offset: u64, column: String },
+    UnknownProjectionColumn { header_offset: Position, column: String },
     #[error("projection names column `{column}` more than once")]
     DuplicateProjectionColumn { column: String },
     #[error(
@@ -354,7 +361,7 @@ pub enum Error {
     #[error(
         "table `{table}` is read from blocks naming different columns of it — the block at offset {header_offset} and the one at offset {other_offset}; every block a table reads, its descendants' included, must name the same columns of it"
     )]
-    TableColumnsDisagree { table: String, header_offset: u64, other_offset: u64 },
+    TableColumnsDisagree { table: String, header_offset: Position, other_offset: Position },
     /// A table read by its own name whose rows, or a descendant's, the dump
     /// writes through their partition root (`--load-via-partition-root`), in
     /// blocks naming the root: a restore routes each row to the partition
@@ -373,7 +380,7 @@ pub enum Error {
     PartitionThroughRoot {
         table: String,
         root: String,
-        header_offsets: Vec<u64>,
+        header_offsets: Vec<Position>,
         inheritance_only: bool,
     },
     /// A table whose rows, or a descendant's, include a TimescaleDB chunk's
@@ -422,7 +429,7 @@ pub enum Error {
     InsertStatementUnread {
         table: String,
         line: u64,
-        offset: u64,
+        offset: Position,
         construct: String,
         floor: Option<u32>,
     },
@@ -465,7 +472,7 @@ pub enum Error {
     FieldDecode {
         table: String,
         column: String,
-        line_offset: u64,
+        line_offset: Position,
         declared_type: String,
         value: String,
     },
@@ -480,16 +487,18 @@ pub enum Error {
     /// `CopyFromErrorCallback`), a text row being one line — and by its byte
     /// offset in the file beside it, which is what a dump this size is
     /// seeked by. `value` is quoted as that error quotes it, its first 100
-    /// bytes and `...` where longer (I94).
+    /// bytes and `...` where longer (I94). `declared_type` is boxed, as
+    /// [`Self::InsertFieldRefused`]'s is, so neither widens every `Result`
+    /// this crate's.
     #[error(
         "COPY {table}, line {line}, column {column}: `{value}` is refused by PostgreSQL as a `{declared_type}` value — restoring this dump fails this table's COPY there, and so does this read; the line is at offset {line_offset}"
     )]
     FieldRefused {
         table: String,
         column: String,
-        declared_type: String,
+        declared_type: Box<str>,
         line: u64,
-        line_offset: u64,
+        line_offset: Position,
         value: String,
     },
     /// A `COPY` row ending otherwise than its block's first row, which a
@@ -500,7 +509,7 @@ pub enum Error {
     #[error(
         "COPY {table}, line {line}: {refusal} — its block's first row ends otherwise, and restoring this dump fails this table's COPY there, and so does this read; the line is at offset {line_offset}"
     )]
-    RowEndingRefused { table: String, line: u64, line_offset: u64, refusal: RowEndingRefusal },
+    RowEndingRefused { table: String, line: u64, line_offset: Position, refusal: RowEndingRefusal },
     /// A NULL in a column its declaration makes `NOT NULL` — on the column, at
     /// the table, through a parent or through a domain — which a restore
     /// refuses (I76): [`Self::FieldRefused`]'s counterpart, met wherever such
@@ -508,8 +517,8 @@ pub enum Error {
     /// `line` is `COPY`'s count where a pass numbers it, as
     /// [`Self::FieldRefused`]'s is, and `None` for a query, which names the
     /// line by its offset alone, as [`Self::FieldDecode`] does.
-    #[error("{}", null_refused(table, column, *line, *line_offset))]
-    NullRefused { table: String, column: String, line: Option<u64>, line_offset: u64 },
+    #[error("{}", null_refused(table, column, *line, line_offset))]
+    NullRefused { table: String, column: String, line: Option<u64>, line_offset: Position },
     /// [`Self::FieldRefused`] and [`Self::NullRefused`] in an `INSERT` run,
     /// raised as the statement holding it closes, as a restore under
     /// `ON_ERROR_STOP` fails that statement (`docs/design/decisions.md`,
@@ -517,17 +526,16 @@ pub enum Error {
     /// `line` is its number for the line holding the statement's `;`, the
     /// last it read of it (`psql:<file>:<line>`, I102); `tuple` the tuple's
     /// place in its statement, from 1; and `field_offset` the field's byte
-    /// offset in the file. `value` is quoted as [`Self::FieldRefused`]'s is,
-    /// and `None` for a NULL its column's `NOT NULL` refuses: boxed, so the
-    /// variant keeps every `Result` this crate's as small as it was.
-    #[error("{}", insert_refused(table, column, declared_type, (*line, *tuple, *field_offset), value.as_deref()))]
+    /// offset. `value` is quoted as [`Self::FieldRefused`]'s is, and `None`
+    /// for a NULL its column's `NOT NULL` refuses.
+    #[error("{}", insert_refused(table, column, declared_type, (*line, *tuple, field_offset), value.as_deref()))]
     InsertFieldRefused {
         table: String,
         column: String,
-        declared_type: String,
+        declared_type: Box<str>,
         line: u64,
         tuple: u64,
-        field_offset: u64,
+        field_offset: Position,
         value: Option<Box<str>>,
     },
     /// [`Self::FieldRefused`], read from the cache rather than the dump: a
@@ -592,7 +600,7 @@ pub enum Error {
 /// [`Error::NullRefused`]'s sentence: worded as [`Error::FieldRefused`]'s
 /// where the line is numbered, and as [`Error::FieldDecode`]'s where it is
 /// named by its offset alone.
-fn null_refused(table: &str, column: &str, line: Option<u64>, line_offset: u64) -> String {
+fn null_refused(table: &str, column: &str, line: Option<u64>, line_offset: &Position) -> String {
     const REFUSED: &str = "a NULL, which PostgreSQL refuses in a column declared `NOT NULL` — \
                            restoring this dump fails this table's COPY there, and so does this read";
     match line {
@@ -609,7 +617,7 @@ fn insert_refused(
     table: &str,
     column: &str,
     declared_type: &str,
-    (line, tuple, field_offset): (u64, u64, u64),
+    (line, tuple, field_offset): (u64, u64, &Position),
     value: Option<&str>,
 ) -> String {
     let refused = match value {
@@ -645,8 +653,8 @@ fn map_total(size: Option<u64>) -> String {
 
 /// The blocks [`Error::PartitionThroughRoot`] names, by their headers'
 /// offsets.
-fn offsets(header_offsets: &[u64]) -> String {
-    header_offsets.iter().map(u64::to_string).collect::<Vec<_>>().join(", ")
+fn offsets(header_offsets: &[Position]) -> String {
+    header_offsets.iter().map(Position::to_string).collect::<Vec<_>>().join(", ")
 }
 
 /// The chunks [`Error::CompressedChunks`] names, or a TimescaleDB finding
@@ -696,7 +704,7 @@ pub enum LineOf {
 }
 
 /// [`Error::LineTooLong`]'s sentence.
-fn too_long(offset: u64, of: Option<&LineOf>, bound: usize) -> String {
+fn too_long(offset: &Position, of: Option<&LineOf>, bound: usize) -> String {
     let copy = match of {
         Some(LineOf::Insert(table)) => {
             return format!(
@@ -714,7 +722,7 @@ fn too_long(offset: u64, of: Option<&LineOf>, bound: usize) -> String {
 
 /// [`Error::CachedBlockChanged`]'s sentence: the cache named where there is
 /// one, with the remedy on it, and the map alone where there is not.
-fn cached_block_changed(path: Option<&Path>, header_offset: u64) -> String {
+fn cached_block_changed(path: Option<&Path>, header_offset: &Position) -> String {
     match path {
         Some(path) => format!(
             "the COPY block the cache at {} records at offset {header_offset} no longer ends where that cache says, so the file changed since it was scanned — remove that cache and map the file again",

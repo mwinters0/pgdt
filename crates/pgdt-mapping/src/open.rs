@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use pgdt_codec::internal::{bare_number, bit_string, counter_for};
-use pgdt_core::{BlockHeader, Result};
+use pgdt_core::{BlockHeader, Position, Result};
 use pgdt_dump::internal::{DeclaredColumn, RunFold};
 use pgdt_dump::{RunEnd, RunRow, RunStart, RunTuple, StatementEnd, Unwritten};
 use pgdt_model::internal::{FieldRefusalExt, PieceJoin, Recorder, RowObserver};
@@ -435,7 +435,8 @@ impl OpenRun {
         if let Some(at) = &mut raised.statement {
             at.end_lines += join.lines;
         }
-        Err(raised.into_error(header, self.start.offset, self.start.line.get()))
+        let data = Position::in_file(self.start.offset);
+        Err(raised.into_error(header, &data, self.start.line.get()))
     }
 
     /// **Close the run at `end` into what its pass recorded**, the record

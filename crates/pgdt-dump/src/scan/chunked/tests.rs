@@ -177,7 +177,7 @@ fn a_line_is_refused_exactly_past_the_bound() {
             .unwrap_or_else(|e| panic!("chunk {chunk_size}: {e}"));
         match feed_all(Scanner::new(), &long_lines(bound - 2), read, |_, _| {}) {
             Err(Error::LineTooLong { offset, table, bound: 48 }) => {
-                assert_eq!(offset, row_start, "chunk {chunk_size}");
+                assert_eq!(offset, Position::in_file(row_start), "chunk {chunk_size}");
                 assert_eq!(table, Some(LineOf::Copy("public.t".into())), "chunk {chunk_size}");
             }
             other => panic!("chunk {chunk_size}: {other:?}"),
@@ -190,7 +190,8 @@ fn a_line_is_refused_exactly_past_the_bound() {
             feed_all(Scanner::new(), comment(dashes).as_bytes(), read, |_, _| {})
                 .unwrap_or_else(|e| panic!("chunk {chunk_size}, {ending:?}: {e}"));
             match feed_all(Scanner::new(), comment(dashes + 1).as_bytes(), read, |_, _| {}) {
-                Err(Error::LineTooLong { offset: 10, table: None, bound: 48 }) => {}
+                Err(Error::LineTooLong { offset, table: None, bound: 48 })
+                    if offset.offset() == 10 => {}
                 other => panic!("chunk {chunk_size}, {ending:?}: {other:?}"),
             }
         }
@@ -331,7 +332,7 @@ fn a_file_ending_inside_a_copy_block_is_still_rejected() {
     for chunk_size in [1usize, 2, 3, 7, 4096] {
         let err = feed_all(Scanner::new(), &file, options(chunk_size), |_, _| {});
         assert!(
-            matches!(err, Err(Error::UnterminatedCopyBlock { header_offset: 0 })),
+            matches!(&err, Err(Error::UnterminatedCopyBlock { header_offset }) if header_offset.offset() == 0),
             "chunk_size {chunk_size} gave {err:?}"
         );
     }
@@ -827,7 +828,9 @@ fn a_streamed_row_is_refused_where_a_held_one_is() {
     for chunk_size in [5usize, 40, 64] {
         for streams in [false, true] {
             match stream(&file, bounded(chunk_size, 100), streams).events {
-                Err(Error::LineTooLong { offset, .. }) => assert_eq!(offset, row_start),
+                Err(Error::LineTooLong { offset, .. }) => {
+                    assert_eq!(offset, Position::in_file(row_start))
+                }
                 other => panic!("chunk {chunk_size}, streamed {streams}: {other:?}"),
             }
         }
@@ -838,7 +841,7 @@ fn a_streamed_row_is_refused_where_a_held_one_is() {
     for chunk_size in [1usize, 7, 64] {
         let got = stream(&file, options(chunk_size), true);
         assert!(
-            matches!(got.events, Err(Error::UnterminatedCopyBlock { header_offset: 0 })),
+            matches!(&got.events, Err(Error::UnterminatedCopyBlock { header_offset }) if header_offset.offset() == 0),
             "chunk {chunk_size}: {:?}",
             got.events
         );
@@ -1001,7 +1004,8 @@ async fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
     assert!(ledger.floor().unwrap().holds > file.len() as u64);
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let mut cx = Context::from_waker(Waker::noop());
-    let drawn = std::pin::pin!(earlier.draw(0, NonZeroU64::MIN)).as_mut().poll(&mut cx);
+    let drawn =
+        std::pin::pin!(earlier.draw(Position::in_file(0), NonZeroU64::MIN)).as_mut().poll(&mut cx);
     assert_eq!(drawn, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
@@ -1012,7 +1016,9 @@ async fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
         // handing its holder back once admitted.
         let mut asking = (waited && !gave_up && reader.held() > 0).then(|| {
             let mut asker = ledger.holder();
-            let mut draw = Box::pin(async move { (asker.draw(0, NonZeroU64::MIN).await, asker) });
+            let mut draw = Box::pin(async move {
+                (asker.draw(Position::in_file(0), NonZeroU64::MIN).await, asker)
+            });
             assert!(draw.as_mut().poll(&mut cx).is_pending(), "the reader holds the room");
             draw
         });
@@ -1251,7 +1257,8 @@ fn a_unit_is_refused_exactly_past_the_bound() {
             .units;
         assert_eq!(units.iter().map(|(_, unit)| unit.len()).collect::<Vec<_>>(), [bound]);
         match hold_units(file(bound - 8).as_bytes(), read, false) {
-            Err(Error::LineTooLong { offset: 10, table: None, bound: 48 }) => {}
+            Err(Error::LineTooLong { offset, table: None, bound: 48 }) if offset.offset() == 10 => {
+            }
             Err(other) => panic!("chunk {chunk_size}: {other:?}"),
             Ok(_) => panic!("chunk {chunk_size}: a unit past the bound read"),
         }
@@ -1553,7 +1560,8 @@ async fn a_row_s_excess_is_drawn_at_its_tuple_and_a_draw_that_waits_reads_it_aga
     assert_eq!(ledger.capacity(), Some(1 + rows));
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let mut cx = Context::from_waker(Waker::noop());
-    let held = std::pin::pin!(earlier.draw(0, NonZeroU64::MIN)).as_mut().poll(&mut cx);
+    let held =
+        std::pin::pin!(earlier.draw(Position::in_file(0), NonZeroU64::MIN)).as_mut().poll(&mut cx);
     assert_eq!(held, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
@@ -1850,7 +1858,8 @@ async fn a_reader_waiting_on_a_draw_holds_no_read() {
     let ledger = no_room(&source);
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let mut cx = Context::from_waker(Waker::noop());
-    let drawn = std::pin::pin!(earlier.draw(0, NonZeroU64::MIN)).as_mut().poll(&mut cx);
+    let drawn =
+        std::pin::pin!(earlier.draw(Position::in_file(0), NonZeroU64::MIN)).as_mut().poll(&mut cx);
     assert_eq!(drawn, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
@@ -1914,7 +1923,10 @@ async fn a_parked_reader_holds_no_read() {
         if chunked.read_pos() >= 4 * chunk_size as u64
             && let Some(mut line) = line.take()
         {
-            let mut waits = Box::pin(async move { (line.draw(0, NonZeroU64::MIN).await, line) });
+            let mut waits =
+                Box::pin(
+                    async move { (line.draw(Position::in_file(0), NonZeroU64::MIN).await, line) },
+                );
             assert!(waits.as_mut().poll(&mut cx).is_pending(), "the line waits on the park");
             draw = Some(waits);
         }
@@ -1989,7 +2001,9 @@ async fn a_reader_re_admitted_at_once_after_giving_up_holds_one_read() {
         // Once the reader holds its line, an earlier one asks for room.
         let mut asking = (!gave_up && reader.held() > 0).then(|| {
             let mut asker = ledger.holder();
-            let mut draw = Box::pin(async move { (asker.draw(0, NonZeroU64::MIN).await, asker) });
+            let mut draw = Box::pin(async move {
+                (asker.draw(Position::in_file(0), NonZeroU64::MIN).await, asker)
+            });
             assert!(draw.as_mut().poll(&mut cx).is_pending(), "the reader holds the room");
             draw
         });
@@ -2072,7 +2086,8 @@ async fn a_job_draws_where_nothing_waits_and_hands_on_a_draw_that_waits() {
     let ledger = ledger.ledger().clone();
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let mut cx = Context::from_waker(Waker::noop());
-    let held = std::pin::pin!(earlier.draw(0, NonZeroU64::MIN)).as_mut().poll(&mut cx);
+    let held =
+        std::pin::pin!(earlier.draw(Position::in_file(0), NonZeroU64::MIN)).as_mut().poll(&mut cx);
     assert_eq!(held, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
@@ -2099,14 +2114,22 @@ async fn a_job_draws_where_nothing_waits_and_hands_on_a_draw_that_waits() {
             continue;
         }
         ended += 1;
-        assert_eq!(ledger.waiting(), [line], "the job ends with its line waiting at its start");
+        assert_eq!(
+            ledger.waiting(),
+            [Position::in_file(line)],
+            "the job ends with its line waiting at its start"
+        );
         // The runtime takes the chunk and the draw up where the job left them.
         let (read_back, mut next, absorbing) = read_drawing(chunked, &thread).await;
         chunked = read_back;
         let drawing = Drawing::held(&mut reader);
         let mut drawing = Box::pin(chunked.draw_on(drawing, &thread, &mut next, absorbing));
         assert!(drawing.as_mut().poll(&mut cx).is_pending(), "it waits on the earlier line");
-        assert_eq!(ledger.waiting(), [line], "the same line waits on the runtime");
+        assert_eq!(
+            ledger.waiting(),
+            [Position::in_file(line)],
+            "the same line waits on the runtime"
+        );
         earlier.release();
         let Poll::Ready(drawn) = drawing.as_mut().poll(&mut cx) else {
             panic!("the line alone is admitted once the earlier one is done");

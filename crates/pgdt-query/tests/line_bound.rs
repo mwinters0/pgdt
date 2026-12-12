@@ -14,7 +14,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use futures::StreamExt;
-use pgdt_core::{Error, LineOf};
+use pgdt_core::{Error, LineOf, Position};
 use pgdt_dump::cache::{CacheMode, CacheStatus, colocated_path};
 use pgdt_dump::internal::with_line_bound;
 use pgdt_dump::{ReadOptions, ScanOptions};
@@ -125,7 +125,7 @@ fn held_to_the_bound<T: std::fmt::Debug>(
     match (result, line > BOUND) {
         (Ok(_), false) => {}
         (Err(Error::LineTooLong { offset, table, bound: BOUND }), true) => {
-            assert_eq!(offset, start, "{path} at a {line}-byte line");
+            assert_eq!(offset, Position::in_file(start), "{path} at a {line}-byte line");
             let copy = Some(LineOf::Copy("public.t".into()));
             assert_eq!(table, copy, "{path} at a {line}-byte line");
         }

@@ -534,7 +534,8 @@ fn refuse_recorded(
     let refused = index.blocks().find_map(|block| {
         let recorded = block.record.ignored_refusals.as_deref()?;
         let tracked = statistics.tracked_columns(&block.header)?;
-        let at = (block.address.data_offset, block.address.line.get());
+        let data = block.address.header().at(block.address.data_offset);
+        let at = (data, block.address.line.get());
         recorded.error_for(&tracked, &block.header, at, path)
     });
     refused.map_or(Ok(()), Err)

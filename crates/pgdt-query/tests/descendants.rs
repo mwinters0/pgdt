@@ -84,7 +84,8 @@ async fn held_to_answers(path: &Path) -> BTreeMap<Reading, BTreeSet<String>> {
                 Err(Error::PartitionThroughRoot { table, root, header_offsets, .. }) => {
                     assert_eq!(&table, qualified);
                     let found = through.get(&root).unwrap_or_else(|| panic!("{at}: no finding"));
-                    let named = header_offsets.iter().all(|offset| found.contains(offset));
+                    let named =
+                        header_offsets.iter().all(|offset| found.contains(&offset.offset()));
                     assert!(named, "{at}: {header_offsets:?} beyond {found:?}");
                     refused.entry(*reading).or_default().insert(table);
                     continue;

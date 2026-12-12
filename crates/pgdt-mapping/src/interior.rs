@@ -23,7 +23,7 @@
 use std::ops::Range;
 
 use bytes::Bytes;
-use pgdt_core::{Error, Result};
+use pgdt_core::{Error, Position, Result};
 use pgdt_dump::internal::{
     Absorbing, Begun, BlockEndings, ChunkCarry, Drawing, Here, PieceEntry, PieceScan,
     draw_absorbed, draw_here, folding, merge, scan_read,
@@ -293,7 +293,10 @@ pub(crate) async fn scan_region(
         // The fix is the leader reading the unconsumed tail, two or three
         // bytes, and judging it against `BlockEndings`' first row as
         // `Scanner` does.
-        None => return Err(Error::UnterminatedCopyBlock { header_offset }),
+        None => {
+            let header_offset = Position::in_file(header_offset);
+            return Err(Error::UnterminatedCopyBlock { header_offset });
+        }
     };
     Ok(RegionOutcome { scan, report })
 }
@@ -504,7 +507,7 @@ async fn run_region(
             // both in one block at `--jobs` above one.
             for scan in &partition_scans {
                 if let Some((line, line_offset, refusal)) = endings.hold(scan) {
-                    let table = table.to_owned();
+                    let (table, line_offset) = (table.to_owned(), Position::in_file(line_offset));
                     return Err(Error::RowEndingRefused { table, line, line_offset, refusal });
                 }
             }
@@ -767,7 +770,7 @@ fn took_piece(
     bound: usize,
 ) -> Result<(Bytes, Absorbing)> {
     if carry.passes_bound(&bytes, bound) {
-        let offset = at - carry.carried() as u64;
+        let offset = Position::in_file(at - carry.carried() as u64);
         return Err(Error::LineTooLong { offset, table: None, bound });
     }
     let absorbing = carry.absorbing(at, &bytes, eof, folding(recorder).as_deref());

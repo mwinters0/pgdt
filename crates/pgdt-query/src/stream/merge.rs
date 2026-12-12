@@ -8,7 +8,7 @@ use arrow::array::RecordBatch;
 use async_stream::try_stream;
 use futures::StreamExt;
 
-use pgdt_core::Error;
+use pgdt_core::{Error, Position};
 
 use super::note::EarlyStop;
 use super::resume::ResumeToken;
@@ -79,9 +79,9 @@ pub(super) fn in_file_order(
                 .map(|(index, (stream, slot))| async move {
                     match stream.next().await {
                         Some(Ok(batch)) => {
-                            let (offset, token) =
-                                (stream.batch_source_offset(), stream.resume_token());
-                            *slot = Slot::Held { offset, token: Box::new(token), batch };
+                            let (at, token) =
+                                (stream.batch_position(), stream.resume_token());
+                            *slot = Slot::Held { at, token: Box::new(token), batch };
                             None
                         }
                         Some(Err(err)) => {
@@ -108,7 +108,7 @@ pub(super) fn in_file_order(
                 .iter()
                 .enumerate()
                 .filter_map(|(index, slot)| match slot {
-                    Slot::Held { offset, .. } => Some((*offset, index)),
+                    Slot::Held { at, .. } => Some((at, index)),
                     _ => None,
                 })
                 .min()
@@ -116,13 +116,13 @@ pub(super) fn in_file_order(
             else {
                 break;
             };
-            let Slot::Held { offset, token, batch } =
+            let Slot::Held { at, token, batch } =
                 std::mem::replace(&mut slots[next], Slot::Empty)
             else {
                 unreachable!("the slot the merge picked is the one it just read")
             };
             rows_emitted += batch.num_rows() as u64;
-            *shared_for_stream.batch_offset.lock().unwrap() = offset;
+            *shared_for_stream.batch_position.lock().unwrap() = at;
             *shared_for_stream.position.lock().unwrap() =
                 ResumeToken { rows_emitted, query_fingerprint: fingerprint, ..*token };
             publish(&shared_for_stream, &streams);
@@ -137,13 +137,13 @@ pub(super) fn in_file_order(
 }
 
 /// One sub-stream's place in the merge: at most one batch, held with the
-/// offset it begins at — the merge key — and the token its sub-stream
+/// position it begins at — the merge key — and the token its sub-stream
 /// reported for it.
 enum Slot {
     /// Nothing held: polled in the next round.
     Empty,
     /// A batch waiting its turn.
-    Held { offset: u64, token: Box<ResumeToken>, batch: RecordBatch },
+    Held { at: Position, token: Box<ResumeToken>, batch: RecordBatch },
     /// Drained, stopped at an error, or at or after one: never polled again.
     Done,
 }
@@ -163,7 +163,7 @@ fn publish(shared: &StreamShared, streams: &[TableStream<'static>]) {
             None => stops.push(stop),
         }
     }
-    stops.sort_by_key(|stop| stop.block);
+    stops.sort_by(|a, b| a.block.cmp(&b.block));
     *shared.early_stops.lock().unwrap() = stops;
     let groups = streams.iter().map(TableStream::dynamic_filter_pruned_groups).sum();
     let rows = streams.iter().map(TableStream::dynamic_filter_pruned_rows).sum();

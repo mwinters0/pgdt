@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use bytes::Bytes;
+use pgdt_core::Position;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache};
 use pgdt_fixtures::backfill_block;
@@ -1638,13 +1639,13 @@ async fn a_parse_fails_at_the_first_field_postgresql_refuses() {
             value,
         }) => {
             assert_eq!(
-                (table.as_str(), column.as_str(), declared_type.as_str()),
+                (table.as_str(), column.as_str(), &*declared_type),
                 ("public.t", "a", "smallint"),
                 "{at}"
             );
             // The 701st data line, the block's rows counting from 1 as a
             // restore counts them.
-            assert_eq!((line, line_offset, value.as_str()), (701, first, "70000"), "{at}");
+            assert_eq!((line, line_offset.offset(), value.as_str()), (701, first, "70000"), "{at}");
         }
         other => panic!("{at}: expected the parse to refuse `70000`, got {other:?}"),
     };
@@ -1885,10 +1886,10 @@ async fn a_parse_refusing_fields_fails_with_what_an_ignoring_parse_recorded() {
             value,
         } => {
             assert_eq!(
-                (table.as_str(), column.as_str(), declared_type.as_str(), value.as_str()),
+                (table.as_str(), column.as_str(), &*declared_type, value.as_str()),
                 ("public.t", "a", "smallint", "70000")
             );
-            assert_eq!((line, line_offset), (71, first));
+            assert_eq!((line, line_offset.offset()), (71, first));
         }
         other => panic!("expected the refusal as the dump's read raises it, got {other:?}"),
     }
@@ -2081,7 +2082,7 @@ async fn a_recorded_refusal_fails_exactly_the_parses_tracking_its_column() {
         else {
             panic!("{columns:?}: expected the refusal as a read raises it, got {refused:?}");
         };
-        let quoted = (named.as_str(), at, v.as_str(), line_offset);
+        let quoted = (named.as_str(), at, v.as_str(), line_offset.offset());
         assert_eq!(quoted, (column, line, value, offsets[line as usize - 1]), "{columns:?}");
     }
 
@@ -2573,7 +2574,7 @@ async fn a_parse_fails_where_an_input_function_refuses_and_not_where_it_reads() 
             }) => {
                 let unescaped = refused.replace("\\\\", "\\");
                 assert_eq!(
-                    (c.as_str(), d.as_str(), value.as_str(), line),
+                    (c.as_str(), &*d, value.as_str(), line),
                     (*column, *declared_type, &*unescaped, 31)
                 );
             }
@@ -2637,7 +2638,7 @@ async fn a_parse_fails_at_an_undeclared_label_only_where_the_labels_are_exact() 
         {
             Err(pgdt_core::Error::FieldRefused { column, declared_type, value, line, .. }) => {
                 assert_eq!(
-                    (column.as_str(), declared_type.as_str(), value.as_str(), line),
+                    (column.as_str(), &*declared_type, value.as_str(), line),
                     ("m", "public.mood", "furious", 31)
                 )
             }
@@ -2709,7 +2710,7 @@ async fn a_block_rewritten_at_the_same_size_is_refused() {
         matches!(
             &err,
             pgdt_core::Error::CachedBlockChanged { path: Some(at_path), header_offset: at }
-                if *at_path == cache_path && *at == header_offset
+                if *at_path == cache_path && *at == Position::in_file(header_offset)
         ),
         "{err}"
     );
@@ -2723,7 +2724,7 @@ async fn a_block_rewritten_at_the_same_size_is_refused() {
         matches!(
             &err,
             pgdt_core::Error::CachedBlockChanged { path: None, header_offset: at }
-                if *at == header_offset
+                if *at == Position::in_file(header_offset)
         ),
         "{err}"
     );
@@ -2739,7 +2740,7 @@ async fn a_block_rewritten_at_the_same_size_is_refused() {
         matches!(
             &err,
             pgdt_core::Error::CachedBlockChanged { path: None, header_offset: at }
-                if *at == header_offset
+                if *at == Position::in_file(header_offset)
         ),
         "{err}"
     );

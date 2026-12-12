@@ -22,7 +22,7 @@ use arrow::datatypes::DataType;
 use futures::StreamExt;
 use pgdt_codec::UnrepresentableMode;
 use pgdt_codec::{ColumnResolution, SchemaMode};
-use pgdt_core::Error;
+use pgdt_core::{Error, Position};
 use pgdt_dump::cache::{self, CacheMode};
 use pgdt_io::LocalFileSource;
 use pgdt_mapping::map_file;
@@ -776,9 +776,10 @@ async fn a_numeric_field_is_rounded_to_its_scale_and_refused_past_its_precision(
     .await
     {
         Err(Error::FieldRefused { table, column, declared_type, line, line_offset: at, value }) => {
+            let at = at.offset();
             assert_eq!((table.as_str(), column.as_str()), ("public.t_past", "v2_5"));
             assert_eq!(
-                (declared_type.as_str(), at, value.as_str()),
+                (&*declared_type, at, value.as_str()),
                 ("numeric(2,5)", line_offset as u64, "0.001")
             );
             assert_eq!(line, copy_line(&std::fs::read(&path).unwrap(), at));
@@ -934,11 +935,11 @@ async fn a_character_field_past_its_length_is_refused_wherever_it_is_read() {
                 ..
             }) => {
                 assert_eq!(
-                    (column.as_str(), declared_type.as_str(), line, value.as_str()),
+                    (column.as_str(), &*declared_type, line, value.as_str()),
                     ("v", declared, 2, field),
                     "{declared} `{field}`"
                 );
-                assert_eq!(at, line_offset(&path), "{declared} `{field}`");
+                assert_eq!(at, Position::in_file(line_offset(&path)), "{declared} `{field}`");
             }
             other => panic!("{declared} `{field}`: expected the parse to refuse it, got {other:?}"),
         }
@@ -1188,7 +1189,7 @@ async fn a_null_in_a_not_null_column_is_refused_wherever_it_is_read() {
             {
                 Err(Error::NullRefused { table, column, line, line_offset: at }) => {
                     assert_eq!(
-                        (table.as_str(), column.as_str(), line, at),
+                        (table.as_str(), column.as_str(), line, at.offset()),
                         ("public.t", "v", Some(2), line_offset(&path)),
                         "{ddl}"
                     );
@@ -1208,7 +1209,7 @@ async fn a_null_in_a_not_null_column_is_refused_wherever_it_is_read() {
         .unwrap_or_else(|e| panic!("{ddl}: a metadata-level parse refused: {e}"));
         match read(path.clone(), QueryOptions::default()).await {
             Err(Error::NullRefused { column, line: None, line_offset: at, .. }) => {
-                assert_eq!((column.as_str(), at), ("v", line_offset(&path)), "{ddl}");
+                assert_eq!((column.as_str(), at.offset()), ("v", line_offset(&path)), "{ddl}");
             }
             other => panic!("{ddl}: expected the read to refuse the NULL, got {other:?}"),
         }
@@ -1499,6 +1500,7 @@ async fn every_refused_field_fails_a_data_level_parse_reading_it() {
                     path.display()
                 );
                 let text = std::fs::read(&path).unwrap();
+                let line_offset = line_offset.offset();
                 let at = &text[line_offset as usize..];
                 let at =
                     String::from_utf8_lossy(&at[..at.iter().position(|&b| b == b'\n').unwrap()]);
@@ -1515,11 +1517,12 @@ async fn every_refused_field_fails_a_data_level_parse_reading_it() {
             }) => {
                 assert_eq!((table.as_str(), column.as_str()), (refused.table, refused.column));
                 let text = std::fs::read(&path).unwrap();
-                let at = &text[field_offset as usize..];
+                let field_offset = field_offset.offset() as usize;
+                let at = &text[field_offset..];
                 assert!(at.starts_with(format!("'{value}'").as_bytes()), "{}", path.display());
                 // No value after it holds a `;`, so the first is its
                 // statement's.
-                let semicolon = field_offset as usize + memchr::memchr(b';', at).unwrap();
+                let semicolon = field_offset + memchr::memchr(b';', at).unwrap();
                 let lfs = text[..semicolon].iter().filter(|&&b| b == b'\n').count() as u64;
                 assert_eq!(line, lfs + 1, "{}: the `;` line", path.display());
             }

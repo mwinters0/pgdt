@@ -23,7 +23,7 @@ use futures::Stream;
 use pgdt_codec::SchemaMode;
 use pgdt_core::BlockHeader;
 use pgdt_core::internal::{RawRow, RowSplit, validated_prefix};
-use pgdt_core::{Error, Holding, Result};
+use pgdt_core::{Error, Holding, Position, Result};
 use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop};
 use pgdt_dump::{ChunkedScanner, Event, Row, RunRow, RunTuple, Scanner};
 use pgdt_io::internal::ReaderThread;
@@ -146,7 +146,7 @@ pub(super) fn replay<'a>(
             .as_ref()
             .and_then(|t| t.in_copy.as_ref().map(|ic| (t, ic)))
             .filter(|(_, in_copy)| !in_copy.in_run)
-            .map(|(token, in_copy)| (token.offset, in_copy.block));
+            .map(|(token, in_copy)| (token.offset.offset(), &in_copy.block));
 
         // Only the first segment can start mid-row (a resumed stream paused
         // between two of one block's rows); its scanner and in-flight batcher
@@ -208,7 +208,7 @@ pub(super) fn replay<'a>(
             }
 
             let resumes_here = paused_in.is_some_and(|(offset, paused)| {
-                paused == id
+                *paused == id
                     && segment.start < offset
                     && offset <= seg_limit
             });
@@ -243,10 +243,10 @@ pub(super) fn replay<'a>(
                         );
                         let at = (header, &address, segment.syntax);
                         let scanner = Scanner::resume_in_run(at, &checkpoint, declared, &head)
-                            .ok_or_else(|| moved(address.header_offset))?;
+                            .ok_or_else(|| moved(address.header()))?;
                         let mut opened = activate(
-                            id,
-                            (header.clone(), address.header_offset, segment.syntax),
+                            id.clone(),
+                            (header.clone(), address.header(), segment.syntax),
                             block_database.clone(),
                             &plan,
                             max_rows,
@@ -287,8 +287,8 @@ pub(super) fn replay<'a>(
                         // No header line is in range, so the block's state
                         // comes off the map's own copy of it.
                         state.active = Some(activate(
-                            id,
-                            (header.clone(), address.header_offset, RowSyntax::Copy),
+                            id.clone(),
+                            (header.clone(), address.header(), RowSyntax::Copy),
                             block_database.clone(),
                             &plan,
                             max_rows,
@@ -379,11 +379,11 @@ pub(super) fn replay<'a>(
                 let unread = owned_end.saturating_sub(stopped_at);
                 if unread > 0 {
                     let mut early_stops = shared.early_stops.lock().unwrap();
-                    record_unread(&mut early_stops, id, unread);
+                    record_unread(&mut early_stops, id.clone(), unread);
                 }
             }
             if let Some(start) = reading.rest_from {
-                let checkpoints = dynamic.as_ref().map_or(&[][..], |d| d.checkpoints(id));
+                let checkpoints = dynamic.as_ref().map_or(&[][..], |d| d.checkpoints(&id));
                 queue.push_front(reading.segment.rest_from(start, checkpoints));
             }
 
@@ -520,7 +520,8 @@ impl Job {
     /// `bytes`, read and drawn for through `holder`, with what it holds once
     /// they were.
     fn chunk(bytes: Bytes, holder: &Holder) -> Self {
-        Job::Chunk { bytes, held: holder.held(), absorbed: holder.drawn() }
+        let absorbed = holder.drawn().map(|(start, charge)| (start.offset(), charge));
+        Job::Chunk { bytes, held: holder.held(), absorbed }
     }
 }
 
@@ -666,7 +667,7 @@ impl Replaying {
                         Some(row) => RawRow::validated(row),
                         None => RawRow::unchecked(bytes),
                     };
-                    open.batcher.push_row(open.header_offset, offset, raw, split, chunks)?;
+                    open.batcher.push_row(offset, raw, split, chunks)?;
                     Step::Tail { counted: true, at_row: true }
                 }
                 // The tuple the batch was cut before, pushed into the next.
@@ -676,10 +677,10 @@ impl Replaying {
                         open.batcher.holds_drawn_line();
                     }
                     let Some(Ok(row)) = chunk.run_row() else {
-                        return Err(moved(address.header_offset));
+                        return Err(moved(address.header()));
                     };
                     let raw = RawRow::unchecked(row.raw);
-                    open.batcher.push_written_row(open.header_offset, range, raw, split, chunks)?;
+                    open.batcher.push_written_row(range, raw, split, chunks)?;
                     Step::Tail { counted: true, at_row: false }
                 }
                 Some(Pending::Tail { counted, at_row }) => Step::Tail { counted, at_row },
@@ -700,7 +701,11 @@ impl Replaying {
                         Event::CopyStart(start) => {
                             let opened = activate(
                                 start.id(),
-                                (start.header, start.header_offset, RowSyntax::Copy),
+                                (
+                                    start.header,
+                                    Position::in_file(start.header_offset),
+                                    RowSyntax::Copy,
+                                ),
                                 plan.database.clone(),
                                 plan,
                                 max_rows,
@@ -800,13 +805,7 @@ impl Replaying {
                                     let then = Pending::Row { offset, len, validated: text, drawn };
                                     break 'row Step::Emit(flushed, After { hold, then });
                                 }
-                                open.batcher.push_row(
-                                    open.header_offset,
-                                    row.offset,
-                                    raw,
-                                    split,
-                                    chunks,
-                                )?;
+                                open.batcher.push_row(row.offset, raw, split, chunks)?;
                             }
                             tail
                         }
@@ -818,12 +817,7 @@ impl Replaying {
                             if let Some(open) = active.as_mut()
                                 && open.filter.matches_unread(open.batcher.table(), row.offset)?
                             {
-                                open.batcher.push_counted_row(
-                                    open.header_offset,
-                                    row.offset,
-                                    row.fields,
-                                    row.len,
-                                )?;
+                                open.batcher.push_counted_row(row.offset, row.fields, row.len)?;
                             }
                             tail
                         }
@@ -843,15 +837,15 @@ impl Replaying {
                         // the columns its block lists.
                         Event::RunStart(start) => {
                             if start.offset != address.data_offset {
-                                return Err(moved(address.header_offset));
+                                return Err(moved(address.header()));
                             }
                             let metadata = plan.metadata.as_deref();
                             let qualified = start.qualified_name();
                             let database = plan.database.as_deref();
                             chunk.declare_run(open_run(&qualified, metadata, database));
                             *active = Some(activate(
-                                id,
-                                (header.clone(), address.header_offset, segment.syntax),
+                                id.clone(),
+                                (header.clone(), address.header(), segment.syntax),
                                 plan.database.clone(),
                                 plan,
                                 max_rows,
@@ -898,7 +892,7 @@ impl Replaying {
                             run.tuples += 1;
                             if !run.founded {
                                 if chunk.run_columns().as_ref() != Some(&header.columns) {
-                                    return Err(moved(address.header_offset));
+                                    return Err(moved(address.header()));
                                 }
                                 run.founded = true;
                             }
@@ -908,7 +902,7 @@ impl Replaying {
                                 // or a `\v` under a floor not reading it
                                 // (`Error::InsertStatementUnread`), so the
                                 // run moved.
-                                Some(_) | None => return Err(moved(address.header_offset)),
+                                Some(_) | None => return Err(moved(address.header())),
                             };
                             split.restart();
                             let refused = typed
@@ -959,7 +953,6 @@ impl Replaying {
                                     );
                                 }
                                 open.batcher.push_written_row(
-                                    open.header_offset,
                                     tuple.offset..tuple.end,
                                     raw,
                                     split,
@@ -1145,7 +1138,7 @@ impl Replaying {
         }
         Next::Read(match active.as_mut() {
             Some(open) if !open.batcher.is_empty() => holder
-                .stand(reading.chunked.read_pos())
+                .stand(Position::in_file(reading.chunked.read_pos()))
                 .then(|| open.batcher.own_views(&mut reading.chunks)),
             _ => Some(0),
         })
@@ -1198,7 +1191,7 @@ fn record_unread(early_stops: &mut Vec<EarlyStop>, block: BlockId, unread: u64) 
 /// what a replay raises where an `INSERT` run reads otherwise than its
 /// record says — its first statement elsewhere, its columns other than its
 /// block lists, or a tuple with no row in a run whose record holds none.
-fn moved(header_offset: u64) -> Error {
+fn moved(header_offset: Position) -> Error {
     Error::CachedBlockChanged { path: None, header_offset }
 }
 
@@ -1258,10 +1251,10 @@ impl RefusedField {
         Error::InsertFieldRefused {
             table: qualified,
             column,
-            declared_type: declared.unwrap_or_default(),
+            declared_type: declared.unwrap_or_default().into_boxed_str(),
             line: line.get(),
             tuple: self.tuple,
-            field_offset: self.field_offset,
+            field_offset: Position::in_file(self.field_offset),
             value: self.value,
         }
     }
@@ -1293,8 +1286,9 @@ fn draining(active: Option<&Active>) -> bool {
 /// rows ("D191") — waiting where an earlier line holds the room, and refused
 /// past the ledger's floor.
 async fn hold_again(holder: &mut Holder, (start, charge): (u64, NonZeroU64)) -> Result<()> {
+    let start = Position::in_file(start);
     loop {
-        match holder.draw(start, charge).await {
+        match holder.draw(start.clone(), charge).await {
             Admission::Held => return Ok(()),
             Admission::GiveUp => {}
             // A charge it held already, which its floor admitted.
@@ -1315,7 +1309,7 @@ async fn read_exactly(source: &dyn ByteRangeSource, offset: u64, len: u64) -> Re
         let want = usize::try_from(len - bytes.len() as u64).unwrap_or(usize::MAX);
         let read = source.read_range(at, want).await?;
         if read.is_empty() {
-            return Err(Error::CachedBlockChanged { path: None, header_offset: offset });
+            return Err(moved(Position::in_file(offset)));
         }
         bytes.extend_from_slice(&read);
     }
@@ -1331,7 +1325,7 @@ struct Active {
     block: BlockId,
     /// Where the block's `COPY` header starts: its address, which a refusal
     /// of one of its rows names.
-    header_offset: u64,
+    header_offset: Position,
     header: BlockHeader,
     batcher: RowBatcher,
     /// Each [`ResolvedExpr`] leaf carries the field index it reads — into
@@ -1352,8 +1346,8 @@ impl Active {
     fn in_copy(&self, rows_in_block: u64) -> InCopyResume {
         InCopyResume {
             header: self.header.clone(),
-            block: self.block,
-            header_offset: self.header_offset,
+            block: self.block.clone(),
+            header_offset: self.header_offset.clone(),
             rows_in_block,
             database: self.database.clone(),
             in_run: self.run.is_some(),
@@ -1383,7 +1377,7 @@ impl Active {
 /// ([`TableStream::resolved_schema`](crate::stream::TableStream::resolved_schema)).
 fn activate(
     id: BlockId,
-    (header, header_offset, syntax): (BlockHeader, u64, RowSyntax),
+    (header, header_offset, syntax): (BlockHeader, Position, RowSyntax),
     database: Option<String>,
     plan: &ReplayPlan,
     max_rows: usize,
@@ -1398,7 +1392,7 @@ fn activate(
         None => {
             resolved_here = resolve_for_query(
                 &header,
-                header_offset,
+                &header_offset,
                 database.as_deref(),
                 &plan.query_options,
                 plan.metadata.as_deref(),
@@ -1410,7 +1404,7 @@ fn activate(
     };
     let batcher = RowBatcher::new(
         &block.resolved,
-        header.qualified_name(),
+        (header.qualified_name(), header_offset.clone()),
         plan.query_options.clone(),
         max_rows,
         plan.read.chunk(),
@@ -1441,8 +1435,8 @@ fn resume_state(
     max_rows: usize,
 ) -> Result<(Scanner, Option<Active>)> {
     let scanner = Scanner::resume(
-        token.offset,
-        token.in_copy.as_ref().map(|ic| (ic.header_offset, ic.rows_in_block)),
+        token.offset.offset(),
+        token.in_copy.as_ref().map(|ic| (ic.header_offset.offset(), ic.rows_in_block)),
         COPY_ONLY,
         UNNUMBERED,
     );
@@ -1451,8 +1445,8 @@ fn resume_state(
         .as_ref()
         .map(|ic| {
             activate(
-                ic.block,
-                (ic.header.clone(), ic.header_offset, RowSyntax::Copy),
+                ic.block.clone(),
+                (ic.header.clone(), ic.header_offset.clone(), RowSyntax::Copy),
                 ic.database.clone(),
                 plan,
                 max_rows,
@@ -1464,10 +1458,10 @@ fn resume_state(
 
 /// What a replay tells its owner as each batch goes: how many rows its
 /// stream has emitted, where the batch begins and the token resuming past
-/// it ([`TableStream::batch_source_offset`](crate::stream::TableStream::batch_source_offset),
+/// it ([`TableStream::batch_position`](crate::stream::TableStream::batch_position),
 /// [`TableStream::resume_token`](crate::stream::TableStream::resume_token)).
 struct Emits {
-    batch_offset: Arc<Mutex<u64>>,
+    batch_position: Arc<Mutex<Position>>,
     position: Arc<Mutex<ResumeToken>>,
     rows_emitted: u64,
     fingerprint: u64,
@@ -1476,7 +1470,7 @@ struct Emits {
 impl Emits {
     fn new(shared: &StreamShared, rows_emitted: u64, fingerprint: u64) -> Self {
         Self {
-            batch_offset: Arc::clone(&shared.batch_offset),
+            batch_position: Arc::clone(&shared.batch_position),
             position: Arc::clone(&shared.position),
             rows_emitted,
             fingerprint,
@@ -1492,9 +1486,9 @@ impl Emits {
         let Flushed { batch, begins_at, offset, in_copy } = flushed;
         holder.release();
         self.rows_emitted += batch.num_rows() as u64;
-        *self.batch_offset.lock().unwrap() = begins_at;
+        *self.batch_position.lock().unwrap() = Position::in_file(begins_at);
         *self.position.lock().unwrap() = ResumeToken {
-            offset,
+            offset: Position::in_file(offset),
             rows_emitted: self.rows_emitted,
             query_fingerprint: self.fingerprint,
             generation: 0,

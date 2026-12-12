@@ -1,4 +1,5 @@
 use super::*;
+use pgdt_core::Position;
 
 use pgdt_dump::cache::{CacheMode, colocated_path};
 use pgdt_dump::{ReadOptions, ScanOptions};
@@ -559,7 +560,8 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
     };
     let recorder = Recorder::new(copy.address.data_offset, copy.address.line);
     let rows = record_rows(&ctx, copy, recorder, false);
-    let (rows, jobs) = waits_behind(rows, &ledger, earlier, row, "the block").await;
+    let (rows, jobs) =
+        waits_behind(rows, &ledger, earlier, Position::in_file(row), "the block").await;
     let (end, _) = rows.unwrap().expect("not stopped");
     assert_eq!(end.row_count, copy.record.row_count);
     let chunks = recording.reads.lock().unwrap().drain(..).count();
@@ -583,7 +585,8 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
     .within(None, None);
     let rereading = run::Rereading::new(&ctx, run, opening, declared, None);
     let reread = run::read_run(&ctx, rereading, || panic!("the run reads as recorded"));
-    let (reread, jobs) = waits_behind(reread, &ledger, earlier, statement, "the run").await;
+    let (reread, jobs) =
+        waits_behind(reread, &ledger, earlier, Position::in_file(statement), "the run").await;
     assert_eq!(reread.unwrap().expect("not stopped").row_count, run.record.row_count);
     let chunks = recording.reads.lock().unwrap().len();
     assert!(chunks > 8, "the run: {chunks} reads");

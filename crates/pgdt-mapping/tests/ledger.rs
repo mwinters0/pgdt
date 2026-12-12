@@ -13,6 +13,7 @@ use std::time::SystemTime;
 
 use bytes::Bytes;
 
+use pgdt_core::Position;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_fixtures::{VERSIONS, statistics_fixture, types_fixture};
@@ -182,7 +183,7 @@ async fn a_parse_holding_a_field_past_its_floor_is_refused_for_memory() {
     else {
         panic!("not refused for memory: {refused}");
     };
-    assert_eq!(offset, before.len() as u64, "where the field starts");
+    assert_eq!(offset, Position::in_file(before.len() as u64), "where the field starts");
     assert!(needs > floor && needs <= long.len() as u64 + 1, "{needs}");
     assert_eq!((holds, beside, allowance), (floor, 0, 1 << 30));
     assert_eq!(holding, pgdt_core::Holding::Line, "a `COPY` row's field");
@@ -234,7 +235,7 @@ async fn a_parse_reading_a_run_past_its_floor_is_refused_naming_its_statements()
     let pgdt_core::Error::LineOutgrowsMemory { offset, needs, holding, least, .. } = refused else {
         panic!("not refused for memory: {refused}");
     };
-    assert_eq!((offset, needs), (ddl.len() as u64, term), "at the run's opening line");
+    assert_eq!((offset.offset(), needs), (ddl.len() as u64, term), "at the run's opening line");
     assert_eq!(holding, pgdt_core::Holding::Rows { table: Some("public.t".into()) });
     assert!(least.is_some_and(|least| least > 1 << 30), "{least:?}");
     assert!(message.contains("`INSERT INTO public.t` statements from offset"), "{message}");

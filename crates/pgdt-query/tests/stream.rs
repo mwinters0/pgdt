@@ -7,6 +7,7 @@ use std::sync::Arc;
 use arrow::datatypes::DataType;
 use futures::StreamExt;
 use pgdt_codec::{ColumnResolution, SchemaMode};
+use pgdt_core::Position;
 use pgdt_dump::cache::{CacheMode, CacheStatus};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
@@ -643,16 +644,17 @@ async fn a_table_whose_blocks_disagree_on_its_columns_is_refused() {
         QueryOptions { projection: Some(vec!["a".into()]), ..QueryOptions::default() },
     ] {
         match one_table(&path, "public.t", options).await {
-            Err(Error::TableColumnsDisagree { table, header_offset: 0, other_offset })
-                if table == "public.t" && other_offset == other => {}
+            Err(Error::TableColumnsDisagree { table, header_offset, other_offset })
+                if table == "public.t"
+                    && (header_offset.offset(), other_offset.offset()) == (0, other) => {}
             other => panic!("the wrong answer: {other:?}"),
         }
     }
 
     std::fs::write(&path, format!("{second}COPY public.t  FROM stdin;\n\n\\.\n")).unwrap();
     match one_table(&path, "public.t", QueryOptions::default()).await {
-        Err(Error::TableColumnsDisagree { header_offset: 0, other_offset, .. })
-            if other_offset == other => {}
+        Err(Error::TableColumnsDisagree { header_offset, other_offset, .. })
+            if (header_offset.offset(), other_offset.offset()) == (0, other) => {}
         other => panic!("the wrong answer: {other:?}"),
     }
 }
@@ -687,7 +689,7 @@ async fn a_block_naming_no_columns_copies_rows_of_no_fields() {
     std::fs::write(&path, format!("{block}COPY public.t  FROM stdin;\n\nx\n\\.\n")).unwrap();
     match one_table(&path, "public.t", QueryOptions::default()).await {
         Err(Error::ColumnCountMismatch { expected: 0, found: 1, row_offset, .. })
-            if row_offset == block.len() as u64 + 28 => {}
+            if row_offset == Position::in_file(block.len() as u64 + 28) => {}
         other => panic!("the wrong answer: {other:?}"),
     }
 }

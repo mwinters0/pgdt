@@ -10,7 +10,7 @@ use arrow::array::RecordBatch;
 use futures::Stream;
 
 use pgdt_codec::ResolvedSchema;
-use pgdt_core::Result;
+use pgdt_core::{Position, Result};
 use pgdt_io::{BatchSpan, ByteRangeSource};
 use pgdt_model::{Block, DumpMetadata};
 
@@ -28,7 +28,7 @@ pub struct TableStream<'a> {
     inner: Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send + 'a>>,
     position: Arc<Mutex<ResumeToken>>,
     settled: Settled,
-    batch_offset: Arc<Mutex<u64>>,
+    batch_position: Arc<Mutex<Position>>,
     early_stops: Arc<Mutex<Vec<EarlyStop>>>,
     dynamic_pruned: Arc<AtomicU64>,
     dynamic_rows: Arc<AtomicU64>,
@@ -141,19 +141,19 @@ impl<'a> TableStream<'a> {
         self.dynamic_rows.load(Ordering::Relaxed)
     }
 
-    /// Where in the source the batch [`futures::StreamExt::next`] last
-    /// returned begins: the offset of its first row, and 0 before anything
-    /// has been polled.
+    /// Where in the dump the batch [`futures::StreamExt::next`] last
+    /// returned begins: its first row's position, and the file's start before
+    /// anything has been polled.
     ///
     /// **This is the key a caller merges partitions on**
     /// (`docs/design/decisions.md`, "D51"): a caller holding one batch per
-    /// sub-stream and always emitting the lowest of these offsets re-assembles
+    /// sub-stream and always emitting the earliest of these positions re-assembles
     /// the serial order. It is a *start*, not the end [`Self::resume_token`]
     /// reports. A batch carrying no rows — reachable only through a `max_rows`
     /// or `max_bytes` of 0 — reports where its next row starts instead, so the value is monotone
     /// within a sub-stream either way.
-    pub fn batch_source_offset(&self) -> u64 {
-        *self.batch_offset.lock().unwrap()
+    pub fn batch_position(&self) -> Position {
+        self.batch_position.lock().unwrap().clone()
     }
 }
 
@@ -161,7 +161,7 @@ impl<'a> TableStream<'a> {
 #[derive(Clone)]
 pub(super) struct StreamShared {
     pub(super) position: Arc<Mutex<ResumeToken>>,
-    pub(super) batch_offset: Arc<Mutex<u64>>,
+    pub(super) batch_position: Arc<Mutex<Position>>,
     pub(super) early_stops: Arc<Mutex<Vec<EarlyStop>>>,
     pub(super) dynamic_pruned: Arc<AtomicU64>,
     pub(super) dynamic_rows: Arc<AtomicU64>,
@@ -180,7 +180,7 @@ impl StreamShared {
     pub(super) fn new(token: ResumeToken) -> Self {
         Self {
             position: Arc::new(Mutex::new(token)),
-            batch_offset: Arc::new(Mutex::new(0)),
+            batch_position: Arc::new(Mutex::new(Position::in_file(0))),
             early_stops: Arc::new(Mutex::new(Vec::new())),
             dynamic_pruned: Arc::new(AtomicU64::new(0)),
             dynamic_rows: Arc::new(AtomicU64::new(0)),
@@ -196,7 +196,7 @@ impl StreamShared {
             inner,
             position: self.position,
             settled,
-            batch_offset: self.batch_offset,
+            batch_position: self.batch_position,
             early_stops: self.early_stops,
             dynamic_pruned: self.dynamic_pruned,
             dynamic_rows: self.dynamic_rows,

@@ -5,6 +5,7 @@ use arrow::datatypes::DataType;
 use super::*;
 use crate::predicate::Predicate;
 use crate::predicate::test_support::*;
+use pgdt_core::Position;
 use pgdt_model::UnrepresentableTier;
 use pgdt_model::internal::UnrepresentableExt;
 
@@ -103,7 +104,8 @@ fn a_group_is_answered_from_its_statistics() {
     let term = |declared: &str, op: PredicateOp| {
         let p = Predicate { column: "v".into(), op };
         ResolvedExpr::Term(
-            resolve_term(&p, 0, &one_column(declared, DataType::Utf8View), 0).unwrap(),
+            resolve_term(&p, 0, &one_column(declared, DataType::Utf8View), &Position::in_file(0))
+                .unwrap(),
         )
     };
     let bounded = |min: &str, max: &str, nulls: u64| Group {

@@ -33,7 +33,7 @@ use pgdt_codec::ResolvedSchema;
 use pgdt_codec::internal::{FieldText, UnrepresentableRead, decode_bytea_into, escaped_utf8_error};
 use pgdt_codec::pgtype::NestedPlan;
 use pgdt_core::internal::{RawField, RawRow, RowSplit, printout, printout_head, unescaped};
-use pgdt_core::{Error, LINE_BOUND, Result};
+use pgdt_core::{Error, LINE_BOUND, Position, Result};
 use pgdt_model::PostgresInvalidValues;
 
 use self::builder::{append_null, append_walked, is_walked, text_refused};
@@ -84,6 +84,9 @@ pub(crate) struct RowBatcher {
     schema: SchemaRef,
     /// Qualified table name, for `Error::FieldDecode`'s context.
     table: String,
+    /// Where its block's header starts, which a refused row's position is
+    /// derived from (`docs/design/decisions.md`, "D298").
+    header: Position,
     /// One entry per field of the **block's own** column list, in file
     /// order: the `columns` index that field feeds, or `None` for a field no
     /// projection asked for. Its length — not `columns.len()` — is the field
@@ -150,19 +153,21 @@ pub(crate) struct RowBatcher {
 }
 
 impl RowBatcher {
-    /// `resolved` is the **projected** schema — what this batcher's
-    /// `RecordBatch`es carry — and `field_targets` maps the block's own
-    /// fields onto it. Both come from `crate::stream::replay::plan::project`;
-    /// `unrepresentable` is parallel to `field_targets`, `None` for each
-    /// field that is not tested. A batch is flushed at `max_rows` rows, or
-    /// where `options` bounds its bytes or its span first, and around a
-    /// nested value longer than `long_field` ([`Self::cuts_before`]); one
-    /// holding an offset-bounded column at [`OFFSET_CUT_BYTES`] of its text
-    /// at the latest, a cut installed as `max_bytes` only where neither cap
-    /// in `options` is at or below it already.
+    /// `table` and `header` are the block's qualified table and where its
+    /// header starts, and `resolved` is the **projected** schema — what this
+    /// batcher's `RecordBatch`es carry — and `field_targets` maps the block's
+    /// own fields onto it. Both come from
+    /// `crate::stream::replay::plan::project`; `unrepresentable` is parallel
+    /// to `field_targets`, `None` for each field that is not tested. A batch
+    /// is flushed at `max_rows` rows, or where `options` bounds its bytes or
+    /// its span first, and around a nested value longer than `long_field`
+    /// ([`Self::cuts_before`]); one holding an offset-bounded column at
+    /// [`OFFSET_CUT_BYTES`] of its text at the latest, a cut installed as
+    /// `max_bytes` only where neither cap in `options` is at or below it
+    /// already.
     pub(crate) fn new(
         resolved: &ResolvedSchema,
-        table: String,
+        (table, header): (String, Position),
         options: QueryOptions,
         max_rows: usize,
         long_field: usize,
@@ -198,6 +203,7 @@ impl RowBatcher {
         Self {
             schema,
             table,
+            header,
             decodes_fields: field_targets.iter().any(Option::is_some),
             field_targets,
             declared_types,
@@ -344,7 +350,6 @@ impl RowBatcher {
     /// so any other line is the mismatch it is against a wider block.
     pub(crate) fn push_row(
         &mut self,
-        header_offset: u64,
         row_offset: u64,
         row: RawRow<'_>,
         split: &mut RowSplit,
@@ -352,7 +357,7 @@ impl RowBatcher {
     ) -> Result<()> {
         debug_assert!(!self.written, "a run's row is written, not read");
         let end = row_offset + row.bytes().len() as u64;
-        self.push((header_offset, row_offset..end), row, split, chunks)?;
+        self.push(row_offset..end, row, split, chunks)?;
         debug_assert!(
             self.span.is_some_and(|(start, end)| self.bytes_in_batch as u64 <= end - start),
             "a batch's text outgrew its span"
@@ -367,21 +372,19 @@ impl RowBatcher {
     /// "D185").
     pub(crate) fn push_written_row(
         &mut self,
-        header_offset: u64,
         tuple: Range<u64>,
         row: RawRow<'_>,
         split: &mut RowSplit,
         chunks: &mut RetainedChunks,
     ) -> Result<()> {
         debug_assert!(self.written, "a written row in a batcher of read rows");
-        self.push((header_offset, tuple), row, split, chunks)
+        self.push(tuple, row, split, chunks)
     }
 
-    /// A row spanning `at.1` of the block whose address is `at.0`, each
-    /// projected field pushed and the row counted.
+    /// A row spanning `at`, each projected field pushed and the row counted.
     fn push(
         &mut self,
-        (header_offset, at): (u64, Range<u64>),
+        at: Range<u64>,
         row: RawRow<'_>,
         split: &mut RowSplit,
         chunks: &mut RetainedChunks,
@@ -391,7 +394,7 @@ impl RowBatcher {
         let expected = self.field_targets.len();
         let ends: &[usize] =
             if expected == 0 && raw.is_empty() { &[] } else { split.complete(raw) };
-        self.hold_to_width(header_offset, row_offset, ends.len())?;
+        self.hold_to_width(row_offset, ends.len())?;
         let mut pos = 0usize;
         for (col, &end) in ends.iter().enumerate() {
             if let Some(target) = self.field_targets[col] {
@@ -418,13 +421,12 @@ impl RowBatcher {
     /// width alike (`docs/design/decisions.md`, "D28").
     pub(crate) fn push_counted_row(
         &mut self,
-        header_offset: u64,
         row_offset: u64,
         fields: usize,
         len: u64,
     ) -> Result<()> {
         debug_assert!(!self.decodes_fields, "a row whose fields decode was counted");
-        self.hold_to_width(header_offset, row_offset, fields)?;
+        self.hold_to_width(row_offset, fields)?;
         self.count_row(row_offset, row_offset + len);
         Ok(())
     }
@@ -433,12 +435,12 @@ impl RowBatcher {
     /// that wide: the one width check a row meets, whether its fields were
     /// split or counted.
     #[inline]
-    fn hold_to_width(&self, header_offset: u64, row_offset: u64, found: usize) -> Result<()> {
+    fn hold_to_width(&self, row_offset: u64, found: usize) -> Result<()> {
         let expected = self.field_targets.len();
         if found != expected {
             return Err(Error::ColumnCountMismatch {
-                header_offset,
-                row_offset,
+                header_offset: self.header.clone(),
+                row_offset: self.header.at(row_offset),
                 expected,
                 // Saturated one past the width, though every field of the row
                 // was counted.
@@ -537,6 +539,7 @@ impl RowBatcher {
         let Self {
             schema,
             table,
+            header,
             columns,
             unrepresentable,
             not_null,
@@ -552,7 +555,7 @@ impl RowBatcher {
                     table: table.clone(),
                     column: schema.field(col).name().clone(),
                     line: None,
-                    line_offset: row_offset,
+                    line_offset: header.at(row_offset),
                 });
             }
             append_null(builder);
@@ -590,7 +593,7 @@ impl RowBatcher {
         Error::FieldDecode {
             table: self.table.clone(),
             column: self.schema.field(col).name().clone(),
-            line_offset: row_offset,
+            line_offset: self.header.at(row_offset),
             declared_type: self.declared_types[col].clone().unwrap_or_default(),
             value: value.unwrap_or_default(),
         }

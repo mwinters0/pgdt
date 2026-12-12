@@ -276,7 +276,7 @@ impl TablePartitions {
     /// (`KD57`), cutting batches at `max_rows` rows, and merged on each
     /// batch's source offset, so it yields exactly the rows and the order a
     /// serial replay does, holding at most one batch per partition
-    /// ([`TableStream::batch_source_offset`]). A failure is the lowest-indexed
+    /// ([`TableStream::batch_position`]). A failure is the lowest-indexed
     /// failing partition's, raised after every row before it
     /// (`docs/design/decisions.md`, "D52").
     ///
@@ -316,10 +316,10 @@ impl TablePartitions {
         let segments: Vec<Segment> = self
             .matches
             .iter()
-            .filter(|block| block.address.end_offset > token.offset)
+            .filter(|block| block.address.header().at(block.address.end_offset) > token.offset)
             .flat_map(|block| {
                 let segments = plan.segments(block).into_iter();
-                segments.filter_map(|segment| segment.resumed_at(block, token.offset))
+                segments.filter_map(|segment| segment.resumed_at(block, &token.offset))
             })
             .collect();
         // The plan's own notes, not the cut's: one stream reads them.
@@ -416,7 +416,7 @@ impl TablePartitions {
             let id = block.address.id();
             let within = self.plan.kept.get(&id).map(Vec::as_slice);
             let (runs, out) = pruning.kept_within(within);
-            verdicts.insert(id, pruning.verdicts().to_vec());
+            verdicts.insert(id.clone(), pruning.verdicts().to_vec());
             if out > 0 {
                 ruled_out += out;
                 kept.insert(id, runs);

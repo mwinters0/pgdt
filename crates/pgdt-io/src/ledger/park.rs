@@ -15,6 +15,8 @@
 use std::collections::BTreeMap;
 use std::task::Waker;
 
+use pgdt_core::Position;
+
 use crate::parallelism::{Parallelism, WorkerMemory};
 
 /// **What parking readers gives back**, by how many are parked: the fall in
@@ -79,7 +81,7 @@ impl Terms {
 struct Reader {
     /// Where it last said it reads, or `None` before its first read and
     /// while it stands aside.
-    at: Option<u64>,
+    at: Option<Position>,
     /// Whether the ledger asks it to park.
     asked: bool,
     /// Whether it is parked now.
@@ -107,7 +109,7 @@ impl Readers {
     }
 
     /// The holder `id`'s reader reads from `at` now.
-    pub(super) fn stand(&mut self, id: u64, at: u64) {
+    pub(super) fn stand(&mut self, id: u64, at: Position) {
         if let Some(reader) = self.0.get_mut(&id) {
             reader.at = Some(at);
         }
@@ -150,25 +152,24 @@ impl Readers {
         self.0.values().all(|reader| !reader.asked || reader.parked)
     }
 
-    /// **Ask `parks` readers to park**: those standing past `after`, the
-    /// latest first, but `skip`'s — the line's own and those whose line holds
-    /// or waits — letting every other one go, gathering into `woken` each
-    /// parked one let go. Whether any reader's ask moved.
-    pub(super) fn ask(
-        &mut self,
-        after: u64,
-        skip: &[u64],
-        parks: usize,
-        woken: &mut Vec<Waker>,
-    ) -> bool {
-        let mut later: Vec<(u64, u64)> = self
+    /// The `parks` readers latest in the file of those standing past `after`,
+    /// but `skip`'s — the line's own and those whose line holds or waits — by
+    /// their holders: whom [`Self::ask`] asks.
+    pub(super) fn latest(&self, after: &Position, skip: &[u64], parks: usize) -> Vec<u64> {
+        let mut later: Vec<(&Position, u64)> = self
             .0
             .iter()
             .filter(|(id, _)| !skip.contains(id))
-            .filter_map(|(&id, reader)| reader.at.filter(|&at| at > after).map(|at| (at, id)))
+            .filter_map(|(&id, reader)| Some((reader.at.as_ref().filter(|&at| at > after)?, id)))
             .collect();
         later.sort_unstable_by(|a, b| b.cmp(a));
-        let asked: Vec<u64> = later.iter().take(parks).map(|&(_, id)| id).collect();
+        later.into_iter().take(parks).map(|(_, id)| id).collect()
+    }
+
+    /// **Ask the holders `asked`'s readers to park**, letting every other one
+    /// go, gathering into `woken` each parked one let go. Whether any
+    /// reader's ask moved.
+    pub(super) fn ask(&mut self, asked: &[u64], woken: &mut Vec<Waker>) -> bool {
         let mut moved = false;
         for (id, reader) in &mut self.0 {
             let ask = asked.contains(id);

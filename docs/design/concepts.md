@@ -314,6 +314,16 @@ extends a map, and what is found wrong with the file
   every map is checked for and carries, and a byte numbered as psql numbers a
   file's lines from the line its block records (D180).
 
+## The archive container
+
+What an archive adds to a dump: entries, each a plaintext of its own
+([`decisions.md`](decisions.md), "D298").
+
+- **pgdt-core** — `position.rs`: where a byte of a dump is, an offset and the
+  entry it counts in or the file, which orders, compares and prints itself;
+  its errors hold it, and the ledger, a block's identity and every reader
+  above take it from there (D68).
+
 ## The mapping pass
 
 Extending a map forward from its frontier, a block's interior split into

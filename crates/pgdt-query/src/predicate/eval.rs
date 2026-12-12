@@ -15,7 +15,7 @@ use pgdt_codec::internal::{
 #[cfg(feature = "introspect")]
 use pgdt_core::internal::timed_span;
 use pgdt_core::internal::{RawField, RawRow, RowSplit, Unescape, printout, printout_head};
-use pgdt_core::{Error, Result};
+use pgdt_core::{Error, Position, Result};
 use pgdt_core::{instrument::EvaluationPart as Part, internal::timed};
 use pgdt_model::PostgresInvalidValues;
 
@@ -93,7 +93,7 @@ impl ResolvedTerm {
         Error::FieldDecode {
             table: table.to_string(),
             column: compared.column.clone(),
-            line_offset: row_offset,
+            line_offset: Position::in_file(row_offset),
             declared_type: compared.declared_type.clone(),
             value: quoted.unwrap_or_default(),
         }
@@ -836,7 +836,7 @@ fn null_refused(
         table: table.to_string(),
         column: column.to_string(),
         line: None,
-        line_offset: row_offset,
+        line_offset: Position::in_file(row_offset),
     })
 }
 

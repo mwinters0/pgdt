@@ -18,7 +18,7 @@
 
 use std::collections::BTreeSet;
 
-use pgdt_core::Error;
+use pgdt_core::{Error, Position};
 use pgdt_model::{Block, Construct, DumpIndex, StatementLine, TableName};
 
 use super::hypertables::{ReadNotes, Verdict};
@@ -148,12 +148,12 @@ impl Refusing {
 }
 
 /// **A statement of an `INSERT` run a read may not take as written**,
-/// beginning on file line `line`, at byte `offset`, for what `construct`
+/// beginning on file line `line`, at `offset`, for what `construct`
 /// describes.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Unread {
     line: u64,
-    offset: u64,
+    offset: Position,
     construct: Construct,
 }
 
@@ -164,7 +164,7 @@ impl Unread {
         Error::InsertStatementUnread {
             table: table.qualified_name(),
             line: self.line,
-            offset: self.offset,
+            offset: self.offset.clone(),
             construct: self.construct.describe().to_owned(),
             floor: MajorFloor::reading(self.construct).map(MajorFloor::major),
         }
@@ -185,13 +185,13 @@ impl Unread {
                 unread.into_iter().chain(vertical_tab).map(
                     move |(StatementLine { offset, lines }, construct)| Self {
                         line: address.line.after(lines).get(),
-                        offset: address.data_offset + offset,
+                        offset: address.header().at(address.data_offset + offset),
                         construct,
                     },
                 )
             })
             .collect();
-        found.sort_by_key(|unread| unread.offset);
+        found.sort_by(|a, b| a.offset.cmp(&b.offset));
         found
     }
 }
@@ -201,7 +201,7 @@ impl Unread {
 enum Refused {
     /// Blocks written through `root` hold its rows, or a descendant's, which
     /// the partition key's bounds alone tell apart.
-    Through { root: String, header_offsets: Vec<u64> },
+    Through { root: String, header_offsets: Vec<Position> },
     /// TimescaleDB chunks it reaches hold rows compressed.
     Compressed { chunks: Vec<String> },
     /// It may be a hypertable, and its database's catalog does not read.
@@ -236,7 +236,7 @@ impl Refused {
     /// first's root, every one's address; `None` where there are none.
     fn through(blocks: &[(String, &Block)]) -> Option<Self> {
         let (root, _) = blocks.first()?;
-        let header_offsets = blocks.iter().map(|(_, block)| block.address.header_offset).collect();
+        let header_offsets = blocks.iter().map(|(_, block)| block.address.header()).collect();
         Some(Self::Through { root: root.clone(), header_offsets })
     }
 

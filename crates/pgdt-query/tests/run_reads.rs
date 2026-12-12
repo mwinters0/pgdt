@@ -18,7 +18,7 @@ use arrow::compute::concat_batches;
 use arrow::datatypes::{DataType, Float32Type, Float64Type};
 use futures::StreamExt;
 use pgdt_codec::SchemaMode;
-use pgdt_core::Error;
+use pgdt_core::{Error, Position};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::{ByteRangeSource, LocalFileSource};
@@ -249,7 +249,7 @@ async fn a_run_s_unread_statement_refuses_its_table_by_its_line() {
         };
         assert_eq!((named.as_str(), *line), (table, line_of(&text, first)), "{refused}");
         assert_eq!(*floor, None, "no floor reads it: {refused}");
-        assert_eq!(*offset, text.find(first).unwrap() as u64, "{refused}");
+        assert_eq!(*offset, Position::in_file(text.find(first).unwrap() as u64), "{refused}");
         assert!(!construct.is_empty(), "{refused}");
     }
     let readable = read(&dump_table(&inserts, "public.readable"), SchemaMode::Typed).await;
@@ -320,7 +320,7 @@ async fn a_refused_bare_number_fails_a_read_of_its_field() {
         let last = line_of(&text, statement) + 2;
         let field = (at + statement.find("(1, 2)").unwrap() + 1) as u64;
         assert_eq!((table.as_str(), column.as_str()), ("public.t", "a"), "{refused}");
-        assert_eq!((*line, *tuple, *field_offset), (last, 2, field), "{refused}");
+        assert_eq!((*line, *tuple, field_offset.offset()), (last, 2, field), "{refused}");
         assert_eq!(value.as_deref(), Some("1"), "{refused}");
     }
     let only_b = QueryOptions { projection: Some(vec!["b".into()]), ..Default::default() };

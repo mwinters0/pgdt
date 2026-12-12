@@ -2,6 +2,7 @@
 //! vocabulary and sentence: an insufficient-memory refusal, worded as one, in
 //! binary units, ending in the least allowance that reads it.
 
+use crate::Position;
 use crate::amount::{at_least, nearest};
 
 /// **What one reader could not be given room for**: a line, the rows an
@@ -44,7 +45,7 @@ pub enum AllowanceFrom {
 /// The fields [`Error::LineOutgrowsMemory`](super::Error::LineOutgrowsMemory)
 /// says, by name.
 pub(super) struct Outgrows<'a> {
-    pub offset: u64,
+    pub offset: &'a Position,
     pub needs: u64,
     pub holds: u64,
     pub beside: u64,

@@ -5,9 +5,9 @@
 //!
 //! A reader whose held line grows past its chunk term draws the line's whole
 //! charge here, line by line, through its [`Holder`]. **A draw that cannot be
-//! met waits, and the waiting line earliest in the file is admitted first**:
-//! no draw growing a line is met while an earlier line waits, so the leftmost line always
-//! progresses and no pass deadlocks. **When the earliest waiting line cannot
+//! met waits, and the waiting line earliest in the file is admitted first**,
+//! by its [`Position`]: no draw growing a line is met while an earlier line
+//! waits, so the leftmost line always progresses and no pass deadlocks. **When the earliest waiting line cannot
 //! be admitted, the holders of later lines are asked to give theirs up**, the
 //! latest in the file first, until it can be; a holder asked gives its draw up
 //! only when it next draws, never under it, so a reader suspended mid-line
@@ -62,7 +62,7 @@ use std::ops::Bound;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 
-use pgdt_core::{Error, Holding, Result};
+use pgdt_core::{Error, Holding, Position, Result};
 
 mod floor;
 mod park;
@@ -114,9 +114,9 @@ struct State {
     readers: Readers,
 }
 
-/// A line's start in the file, and the holder drawing for it, which breaks a
-/// tie no two readers of one pass meet.
-type Key = (u64, u64);
+/// A line's start, and the holder drawing for it, which breaks a tie no two
+/// readers of one pass meet.
+type Key = (Position, u64);
 
 /// What one holder's line holds and waits for.
 #[derive(Debug, Default)]
@@ -167,7 +167,7 @@ impl Ledger {
     /// refused hands back ([`Admission::Refused`]): the allowance named by
     /// where it came from, and the least of that kind whose floor holds
     /// `needs` (`docs/design/decisions.md`, "D161", "D211").
-    pub fn refusal(&self, floor: Floor, offset: u64, needs: u64, holding: Holding) -> Error {
+    pub fn refusal(&self, floor: Floor, offset: Position, needs: u64, holding: Holding) -> Error {
         let (from, least) = match &self.shared {
             Some(shared) => shared.limits.refusing.said(needs),
             None => Refusing::default().said(needs),
@@ -187,7 +187,12 @@ impl Ledger {
 
     /// [`Self::refusal`] where `needs` passes its floor: what a read over
     /// mapped blocks holds its dearest line against before it reads a byte.
-    pub fn check(&self, offset: u64, needs: u64, holding: impl FnOnce() -> Holding) -> Result<()> {
+    pub fn check(
+        &self,
+        offset: Position,
+        needs: u64,
+        holding: impl FnOnce() -> Holding,
+    ) -> Result<()> {
         match self.floor() {
             Some(floor) if needs > floor.holds => {
                 Err(self.refusal(floor, offset, needs, holding()))
@@ -260,8 +265,8 @@ impl Ledger {
             let fell = total < state.statistics;
             state.statistics = total;
             let short = state.drawn.saturating_add(total).saturating_sub(shared.limits.capacity);
-            if let Some(&earliest) = state.lines.keys().next() {
-                state.ask_later(earliest, short, &mut woken);
+            if let Some(earliest) = state.lines.keys().next().cloned() {
+                state.ask_later(&earliest, short, &mut woken);
             }
             if fell {
                 state.wake_waiters(&mut woken);
@@ -293,14 +298,14 @@ impl Ledger {
     /// key from the job that found it pending to the runtime that answers
     /// it. A test's seam, never an embedder's.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn waiting(&self) -> Vec<u64> {
+    pub fn waiting(&self) -> Vec<Position> {
         self.shared.as_ref().map_or_else(Vec::new, |shared| {
             let state = shared.lock();
             state
                 .lines
                 .iter()
                 .filter(|(_, line)| line.wants.is_some())
-                .map(|(&(at, _), _)| at)
+                .map(|((at, _), _)| at.clone())
                 .collect()
         })
     }
@@ -317,7 +322,7 @@ pub async fn waits_behind<F: Future>(
     reading: F,
     ledger: &Ledger,
     earlier: Holder,
-    line: u64,
+    line: Position,
     arm: &str,
 ) -> (F::Output, usize) {
     use crate::kept::{counting_jobs, settled_poll};
@@ -338,13 +343,13 @@ pub struct Holder {
     ledger: Ledger,
     id: u64,
     /// The start of the line it draws for.
-    line: Option<u64>,
+    line: Option<Position>,
     held: u64,
 }
 
 impl Holder {
     /// Its ledger's [`Ledger::refusal`] of a draw refused past `floor`.
-    pub fn refusal(&self, floor: Floor, offset: u64, needs: u64, holding: Holding) -> Error {
+    pub fn refusal(&self, floor: Floor, offset: Position, needs: u64, holding: Holding) -> Error {
         self.ledger.refusal(floor, offset, needs, holding)
     }
 
@@ -370,7 +375,7 @@ impl Holder {
     ///
     /// Dropped while it waits, the line keeps what it held and waits for
     /// nothing.
-    pub async fn draw(&mut self, start: u64, charge: NonZeroU64) -> Admission {
+    pub async fn draw(&mut self, start: Position, charge: NonZeroU64) -> Admission {
         let mut draw = self.begin(start, charge);
         let admission = (&mut draw).await;
         self.settle(&draw, admission);
@@ -382,14 +387,14 @@ impl Holder {
     /// runtime still registered, its line waiting under its key throughout
     /// (`docs/design/decisions.md`, "D281"): its answer is handed to
     /// [`settle`](Self::settle) before the holder draws again.
-    pub fn begin(&mut self, start: u64, charge: NonZeroU64) -> Draw {
-        if self.line.is_some_and(|line| line != start) {
+    pub fn begin(&mut self, start: Position, charge: NonZeroU64) -> Draw {
+        if self.line.as_ref() != Some(&start) {
             self.release();
+            self.line = Some(start.clone());
         }
-        self.line = Some(start);
         let wait = self.ledger.shared.clone().map(|shared| Wait {
             shared,
-            key: (start, self.id),
+            key: (start.clone(), self.id),
             settled: false,
         });
         Draw {
@@ -405,7 +410,7 @@ impl Holder {
     pub fn settle(&mut self, draw: &Draw, admission: Admission) {
         let charge = draw.charge;
         #[cfg(feature = "introspect")]
-        let (start, before) = (draw.start, self.held);
+        let (start, before) = (draw.start.clone(), self.held);
         match admission {
             Admission::Held => self.held = self.held.max(charge.get()),
             Admission::GiveUp => (self.line, self.held) = (None, 0),
@@ -428,7 +433,7 @@ impl Holder {
     /// Tell an instrumented binary `moment` of the line at `start`, holding
     /// `charge`, with what the ledger holds now.
     #[cfg(feature = "introspect")]
-    fn told(&self, moment: pgdt_core::instrument::LineMoment, start: u64, charge: u64) {
+    fn told(&self, moment: pgdt_core::instrument::LineMoment, start: Position, charge: u64) {
         let drawn = self.ledger.capacity().map(|_| self.ledger.drawn());
         pgdt_core::internal::line_moment(pgdt_core::instrument::LineEvent {
             moment,
@@ -442,7 +447,7 @@ impl Holder {
     /// it.
     pub fn release(&mut self) {
         #[cfg(feature = "introspect")]
-        let returned = self.line.filter(|_| self.held > 0).map(|start| (start, self.held));
+        let returned = self.line.clone().filter(|_| self.held > 0).map(|start| (start, self.held));
         if let (Some(start), Some(shared)) = (self.line.take(), &self.ledger.shared) {
             let mut woken = Vec::new();
             {
@@ -469,14 +474,14 @@ impl Holder {
 
     /// The start of the line it draws for and what that holds, where it
     /// holds anything: what a reader returning its draw early draws again.
-    pub fn drawn(&self) -> Option<(u64, NonZeroU64)> {
-        Some((self.line?, NonZeroU64::new(self.held)?))
+    pub fn drawn(&self) -> Option<(Position, NonZeroU64)> {
+        Some((self.line.clone()?, NonZeroU64::new(self.held)?))
     }
 
     /// **Say that its reader reads from `at`**, before it reads there, and
     /// whether it is asked to park ([`Holder::park`]): a reader that never
     /// stands is never asked. Never asked without limit.
-    pub fn stand(&mut self, at: u64) -> bool {
+    pub fn stand(&mut self, at: Position) -> bool {
         let Some(shared) = &self.ledger.shared else { return false };
         let mut woken = Vec::new();
         let asked = {
@@ -601,7 +606,7 @@ pub struct Draw {
     wait: Option<Wait>,
     /// The start of its line, which an instrumented binary hears it at.
     #[cfg(feature = "introspect")]
-    start: u64,
+    start: Position,
     charge: NonZeroU64,
 }
 
@@ -631,7 +636,7 @@ impl Wait {
         let mut woken = Vec::new();
         let poll = self.shared.lock().poll_draw(
             &self.shared.limits,
-            self.key,
+            &self.key,
             charge,
             cx.waker(),
             &mut woken,
@@ -674,16 +679,17 @@ impl State {
     fn poll_draw(
         &mut self,
         limits: &Limits,
-        key: Key,
+        key: &Key,
         charge: NonZeroU64,
         waker: &Waker,
         woken: &mut Vec<Waker>,
     ) -> Poll<Admission> {
         let charge = charge.get();
-        let line = self.lines.entry(key).or_default();
+        let earliest = self.earlier(key).all(|line| line.wants.is_none());
+        let line = self.lines.entry(key.clone()).or_default();
         if line.give_up {
             let held = line.held;
-            self.lines.remove(&key);
+            self.lines.remove(key);
             self.drawn -= held;
             self.wake_waiters(woken);
             self.rebalance(limits, woken);
@@ -703,22 +709,24 @@ impl State {
         let held = line.held;
         let others = self.drawn - held;
         let beside = others.saturating_add(self.statistics);
-        let earliest = self.lines.range(..key).all(|(_, line)| line.wants.is_none());
         let fits = beside.saturating_add(charge) <= limits.capacity;
-        let line = self.lines.get_mut(&key).expect("the line was entered above");
-        line.wants = Some(charge);
         // Alone past the capacity, it is admitted once the readers asked to
         // park have (`docs/design/decisions.md`, "D163").
-        if earliest && (fits || others == 0 && self.parked_enough(limits, woken)) {
-            self.drawn += charge - held;
-            let line = self.lines.get_mut(&key).expect("the line was entered above");
+        line.wants = Some(charge);
+        let admitted = match earliest {
+            true if fits => Some(line),
+            true if others == 0 && self.parked_enough(limits, woken) => self.lines.get_mut(key),
+            _ => None,
+        };
+        if let Some(line) = admitted {
             (line.held, line.wants, line.waker) = (charge, None, None);
+            self.drawn += charge - held;
             // What is left may hold the next waiting line.
             self.wake_waiters(woken);
             self.rebalance(limits, woken);
             return Poll::Ready(Admission::Held);
         }
-        let line = self.lines.get_mut(&key).expect("the line was entered above");
+        let line = self.lines.get_mut(key).expect("the line was entered above");
         if !line.waker.as_ref().is_some_and(|known| known.will_wake(waker)) {
             line.waker = Some(waker.clone());
         }
@@ -734,11 +742,17 @@ impl State {
         Poll::Pending
     }
 
+    /// The lines before `key`.
+    fn earlier(&self, key: &Key) -> impl Iterator<Item = &Line> {
+        let before = (Bound::Unbounded, Bound::Excluded(key));
+        self.lines.range::<Key, _>(before).map(|(_, line)| line)
+    }
+
     /// Ask the lines after `key` to give up what they hold, the latest
     /// first, until `short` bytes are asked for or none is left; one asked
     /// already counts.
-    fn ask_later(&mut self, key: Key, mut short: u64, woken: &mut Vec<Waker>) {
-        let later = self.lines.range_mut((Bound::Excluded(key), Bound::Unbounded));
+    fn ask_later(&mut self, key: &Key, mut short: u64, woken: &mut Vec<Waker>) {
+        let later = self.lines.range_mut::<Key, _>((Bound::Excluded(key), Bound::Unbounded));
         for (_, line) in later.rev() {
             if short == 0 {
                 break;
@@ -770,9 +784,9 @@ impl State {
     fn rebalance(&mut self, limits: &Limits, woken: &mut Vec<Waker>) -> u64 {
         let busy = |line: &Line| line.held > 0 || line.wants.is_some();
         let first = self.lines.iter().find(|(_, line)| busy(line));
-        let (short, after, parks) = match first {
-            None => (0, u64::MAX, 0),
-            Some((&(start, _), line)) => {
+        let (short, asked) = match first {
+            None => (0, Vec::new()),
+            Some(((start, _), line)) => {
                 let alone = self.drawn == line.held;
                 let waiting = match (alone, line.wants) {
                     (true, Some(wants)) => wants.saturating_sub(line.held),
@@ -783,20 +797,22 @@ impl State {
                 // What the parked keep is short of their schedule, which a
                 // reader more parked covers, `Terms` the bound; nothing past
                 // the capacity asks none.
-                let parks = match short {
-                    0 => 0,
+                let asked = match short {
+                    0 => Vec::new(),
                     short => {
                         let kept = self.readers.kept(&limits.terms);
-                        limits.terms.parks_for(short.saturating_add(kept))
+                        let parks = limits.terms.parks_for(short.saturating_add(kept));
+                        // The line's own reader, and every reader whose line
+                        // holds or waits.
+                        let lines = self.lines.iter().filter(|(_, line)| busy(line));
+                        let skip: Vec<u64> = lines.map(|((_, id), _)| *id).collect();
+                        self.readers.latest(start, &skip, parks)
                     }
                 };
-                (short, start, parks)
+                (short, asked)
             }
         };
-        // The line's own reader, and every reader whose line holds or waits.
-        let skip: Vec<u64> =
-            self.lines.iter().filter(|(_, line)| busy(line)).map(|(&(_, id), _)| id).collect();
-        if self.readers.ask(after, &skip, parks, woken) {
+        if self.readers.ask(&asked, woken) {
             self.wake_waiters(woken);
         }
         short

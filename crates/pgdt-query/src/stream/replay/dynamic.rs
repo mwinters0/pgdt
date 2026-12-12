@@ -11,10 +11,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use pgdt_codec::ResolvedSchema;
 use pgdt_codec::compare::ComparisonSemantics;
 use pgdt_codec::internal::UnrepresentableRead;
-use pgdt_core::BlockHeader;
 use pgdt_core::internal::{RawRow, RowSplit};
 #[cfg(feature = "introspect")]
 use pgdt_core::internal::{evaluated_row, timed_span};
+use pgdt_core::{BlockHeader, Position};
 use pgdt_core::{
     instrument::EvaluationPart,
     internal::{row_evaluated, timed},
@@ -103,7 +103,7 @@ pub(in crate::stream) struct DynamicRead {
 /// each state is resolved against, the state last read, and its statistics'
 /// pruning where they answer.
 pub(in crate::stream) struct DynamicBlock {
-    header_offset: u64,
+    header_offset: Position,
     full: ResolvedSchema,
     /// How the query reads each column's values its type cannot hold, which
     /// each state's leaves read them by, as the static filter's do.
@@ -159,7 +159,7 @@ impl DynamicBlock {
             )
         });
         Some(Self {
-            header_offset: address.header_offset,
+            header_offset: address.header(),
             full,
             unrepresentable,
             invalid: plan.query_options.postgres_invalid_values,
@@ -181,7 +181,7 @@ impl DynamicBlock {
         semantics: ComparisonSemantics,
         evaluation: RowEvaluation,
     ) {
-        let resolved = resolve_loosened(state, &self.full, self.header_offset, semantics, false)
+        let resolved = resolve_loosened(state, &self.full, &self.header_offset, semantics, false)
             .reading(&self.unrepresentable)
             .invalid_values(self.invalid);
         self.rows = (evaluation == RowEvaluation::On).then(|| resolved.for_rows());
@@ -241,8 +241,8 @@ impl DynamicRead {
     /// The checkpoints the record of block `id` holds — none for a `COPY`
     /// block's — at one of which a piece of an `INSERT` run the state skips
     /// to is entered ([`Segment::rest_from`]).
-    pub(in crate::stream) fn checkpoints(&self, id: BlockId) -> &[RunCheckpoint] {
-        self.records.get(&id).map_or(&[], |record| record.checkpoints.as_slice())
+    pub(in crate::stream) fn checkpoints(&self, id: &BlockId) -> &[RunCheckpoint] {
+        self.records.get(id).map_or(&[], |record| record.checkpoints.as_slice())
     }
 
     /// The block being read, where its schema resolves.

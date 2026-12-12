@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use pgdt_core::{AllowanceFrom, Error, Holding, Result};
+use pgdt_core::{AllowanceFrom, Error, Holding, Position, Result};
 
 use crate::ledger::{Floor, Ledger, Refusing, Terms};
 use crate::memory::{
@@ -355,7 +355,7 @@ impl Arrangement {
             let least = least_admitting(allowance.clone(), request)(0);
             let Floor { holds, beside, allowance: bytes } = short.floor;
             Error::LineOutgrowsMemory {
-                offset: 0,
+                offset: Position::in_file(0),
                 needs: short.decoder,
                 holds,
                 beside,
@@ -535,7 +535,7 @@ pub fn waiting_ledger(room: u64) -> (Ledger, crate::ledger::Holder) {
     let ledger = resolved(ArrangementRequest { drawn, ..request }).ledger().clone();
     assert_eq!(ledger.capacity(), Some(1 + room));
     let mut earlier = ledger.holder();
-    let mut draw = earlier.begin(0, std::num::NonZeroU64::MIN);
+    let mut draw = earlier.begin(Position::in_file(0), std::num::NonZeroU64::MIN);
     let held = std::pin::Pin::new(&mut draw).poll(&mut Context::from_waker(Waker::noop()));
     assert_eq!(held, Poll::Ready(Admission::Held), "the earliest line alone");
     earlier.settle(&draw, Admission::Held);

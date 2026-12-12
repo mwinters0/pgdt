@@ -13,8 +13,8 @@ use pgdt_codec::compare::{CompareKind, ComparisonPlan, ComparisonSemantics};
 use pgdt_codec::internal::{Equality, Spellings, column_of, scalar_read, schema_of};
 use pgdt_codec::pgtype::NestedPlan;
 use pgdt_codec::{ColumnResolution, ResolvedColumn, ResolvedSchema};
-use pgdt_core::Result;
 use pgdt_core::internal::{RawRow, RowSplit};
+use pgdt_core::{Position, Result};
 use pgdt_model::{PostgresInvalidValues, Unrepresentable};
 use pgdt_model::{TypeDef, TypeKind, UnrepresentableTier};
 
@@ -24,7 +24,7 @@ pub(super) fn resolve_term(
     predicate: &Predicate,
     index: usize,
     resolved: &ResolvedSchema,
-    header_offset: u64,
+    header_offset: &Position,
 ) -> Result<ResolvedTerm> {
     super::resolve::resolve_term(
         predicate,
@@ -199,7 +199,7 @@ pub(super) fn ordered(
     field: &str,
 ) -> Result<bool> {
     let p = order_predicate(op, value);
-    let term = resolve_term(&p, 0, &one_column(declared, data_type), 0)?;
+    let term = resolve_term(&p, 0, &one_column(declared, data_type), &Position::in_file(0))?;
     Ok(term
         .eval(RawRow::unchecked(field.as_bytes()), &mut RowSplit::default(), "public.t", 0)?
         .is_true())
@@ -210,7 +210,7 @@ pub(super) fn ordered(
 pub(super) fn date_test(op: PredicateOp, reach: Option<UnrepresentableTier>) -> ResolvedExpr {
     let predicate = Predicate { column: "v".into(), op };
     let resolved = one_column("date", DataType::Date32);
-    let term = resolve_term(&predicate, 0, &resolved, 0).unwrap();
+    let term = resolve_term(&predicate, 0, &resolved, &Position::in_file(0)).unwrap();
     let reads = [reach.and_then(|reach| scalar_read(&DataType::Date32, reach))];
     ResolvedExpr::Term(term).reading(&reads).testing(&reads)
 }
@@ -288,7 +288,15 @@ pub(super) fn membership(
 ) -> Result<ResolvedMembership> {
     let column = schema.schema().field(index).name().clone();
     let values: Vec<Option<String>> = values.iter().map(|v| v.map(str::to_string)).collect();
-    resolve_membership(&column, &values, "IN", index, schema, 0, ComparisonSemantics::Postgres)
+    resolve_membership(
+        &column,
+        &values,
+        "IN",
+        index,
+        schema,
+        &Position::in_file(0),
+        ComparisonSemantics::Postgres,
+    )
 }
 
 /// A tree's exact value over `row`, as a `Not` above it asks for it.

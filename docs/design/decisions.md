@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D297 -->
+<!-- decision-watermark: D298 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -193,6 +193,7 @@ are `docs/process.md`, "The decision register".
 - **D133** TimescaleDB's catalog rows are recorded as text on their own blocks, on the leader's loop, at every level
 - **D140** A block's longest line is recorded in the map, its start and length, by every pass mapping it
 - **D167** A block's identity is derived from its address, ordered in dump order, and never persisted
+- **D298** A position is an offset and the archive entry it counts in, one type the errors, the ledger and a block's identity hold
 - **D168** A block is its header, its address and its record, the record shared and copied on write
 - **D169** One recorder takes a block's rows, a held row split once, and a piece observes rows alone
 - **D170** A block is opened in one place under its pass's policy, and a back-fill's re-read merged by the record's one rule

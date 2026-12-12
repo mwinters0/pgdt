@@ -191,9 +191,9 @@ async fn a_run_that_moved_is_refused() {
         let read_back =
             backfill_block(&source, read, &arrangement, default, data, metadata, None, &mut block);
         let error = read_back.await.unwrap_err();
-        let at = run.address.header_offset;
+        let at = run.address.header();
         assert!(
-            matches!(error, Error::CachedBlockChanged { path: None, header_offset } if header_offset == at),
+            matches!(&error, Error::CachedBlockChanged { path: None, header_offset } if *header_offset == at),
             "{n}: {error}"
         );
     }

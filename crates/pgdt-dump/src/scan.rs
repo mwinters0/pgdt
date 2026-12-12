@@ -58,7 +58,7 @@ use self::run::{Entered, Entry, Reach, Run, run_target};
 use crate::insert::{DeclaredColumn, StatementScan};
 use crate::lex::{Region, opens_with_line_comment, standard_conforming_strings};
 use pgdt_core::{BlockHeader, is_terminator, parse_copy_header};
-use pgdt_core::{Error, LINE_BOUND, LineOf, Result, RowEndingRefusal};
+use pgdt_core::{Error, LINE_BOUND, LineOf, Position, Result, RowEndingRefusal};
 use pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
 use pgdt_model::internal::BlockIdExt;
 use pgdt_model::{BlockAddress, BlockId, FileLine, RowSyntax, RunCheckpoint, StandardStrings};
@@ -118,7 +118,7 @@ impl CopyStart {
     /// The identity of the block this header opens, as the map's own
     /// [`BlockAddress::id`](pgdt_model::BlockAddress::id) derives it.
     pub fn id(&self) -> BlockId {
-        BlockId::at_header(self.header_offset)
+        BlockId::at_header(Position::in_file(self.header_offset))
     }
 }
 
@@ -471,7 +471,7 @@ impl Endings {
                         return Err(Error::RowEndingRefused {
                             table: std::mem::take(table),
                             line: rows + 1,
-                            line_offset,
+                            line_offset: Position::in_file(line_offset),
                             refusal,
                         });
                     }
@@ -928,7 +928,8 @@ impl Scanner {
             && self.position() - held > self.bound as u64
         {
             let table = self.line_of();
-            return Err(Error::LineTooLong { offset: held, table, bound: self.bound });
+            let offset = Position::in_file(held);
+            return Err(Error::LineTooLong { offset, table, bound: self.bound });
         }
         self.held = from;
         Ok(())
@@ -1281,9 +1282,11 @@ impl Scanner {
         loop {
             if self.pos >= buf.len() {
                 if eof && let State::InCopy { header_offset, .. } = self.state {
+                    let header_offset = Position::in_file(header_offset);
                     return Err(Error::UnterminatedCopyBlock { header_offset });
                 }
                 if eof && let State::InLargeObjectRegion { start_offset } = self.state {
+                    let start_offset = Position::in_file(start_offset);
                     return Err(Error::UnterminatedLargeObjectRegion { start_offset });
                 }
                 // An entry the file's end follows ends with no statement.
@@ -1498,7 +1501,7 @@ impl Scanner {
                     if is_terminator(line) {
                         if advance == unstripped.len() && self.endings.refuses_unended(unstripped) {
                             return Err(Error::UnendedCopyTerminator {
-                                offset: line_offset,
+                                offset: Position::in_file(line_offset),
                                 table: self.copy_table().map(str::to_owned),
                             });
                         }

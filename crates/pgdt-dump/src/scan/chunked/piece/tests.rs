@@ -18,7 +18,7 @@ use crate::scan::{
     Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RunEnd, RunFold, RunPiece, held_charge,
     with_line_bound,
 };
-use pgdt_core::{Error, LineOf};
+use pgdt_core::{Error, LineOf, Position};
 use pgdt_fixtures::per_fixture_sync;
 use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Holder, Ledger};
 
@@ -273,7 +273,7 @@ async fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let room = ledger.capacity().unwrap();
     assert_eq!(
-        ready(earlier.draw(0, NonZeroU64::new(room).expect("a nonzero charge"))),
+        ready(earlier.draw(Position::in_file(0), NonZeroU64::new(room).expect("a nonzero charge"))),
         pgdt_io::Admission::Held
     );
 
@@ -507,7 +507,8 @@ fn a_statement_s_head_past_the_bound_is_refused_at_a_piece_s_entry() {
         match serial_read(text.as_bytes(), bounded()) {
             Ok(()) if !refused => {}
             Err(Error::LineTooLong { offset, table: Some(LineOf::Insert(table)), bound })
-                if refused && (offset, table.as_str(), bound) == (start, "public.t", BOUND) => {}
+                if refused
+                    && (offset.offset(), table.as_str(), bound) == (start, "public.t", BOUND) => {}
             other => panic!("{blank} blank lines: {other:?}"),
         }
         hold_bounded(&text);
@@ -548,8 +549,9 @@ fn a_piece_exiting_inside_a_statement_s_head_holds_it_to_the_bound() {
             match serial_read(text.as_bytes(), bounded()) {
                 Ok(()) if !refused => {}
                 Err(Error::LineTooLong { offset, table: Some(LineOf::Insert(table)), bound })
-                    if refused && (offset, table.as_str(), bound) == (start, "public.t", BOUND) => {
-                }
+                    if refused
+                        && (offset.offset(), table.as_str(), bound)
+                            == (start, "public.t", BOUND) => {}
                 other => panic!("{at}: {other:?}"),
             }
             let exits = hold_bounded(&text);

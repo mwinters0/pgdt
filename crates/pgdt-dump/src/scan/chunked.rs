@@ -25,7 +25,7 @@ use super::{
 };
 use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
-use pgdt_core::{Error, Holding, LINE_BOUND, Result};
+use pgdt_core::{Error, Holding, LINE_BOUND, Position, Result};
 use pgdt_io::{
     Admission, BlockingRead, ByteRangeSource, Draw, Extent, Holder, Parallelism,
     SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
@@ -383,7 +383,7 @@ pub async fn draw_absorbed(
     excess: Option<Excess>,
 ) -> Result<()> {
     let Drawing { holder, charge: charged, parks, kept, begun } = drawing;
-    if begun.is_none() && parks && holder.stand(read_pos) {
+    if begun.is_none() && parks && holder.stand(Position::in_file(read_pos)) {
         let len = chunk.len();
         *chunk = Bytes::new();
         holder.park(reads.source(), kept).await;
@@ -512,12 +512,13 @@ async fn admitted(
     begun: Option<Begun>,
 ) -> Result<Admission> {
     let Charge { start, charge, ref holding } = *charge;
+    let start = Position::in_file(start);
     let admission = match begun {
         Some(Begun::Answered(admission)) => admission,
         begun => {
             let mut draw = match begun {
                 Some(Begun::Waits(draw)) => draw,
-                _ => holder.begin(start, charge),
+                _ => holder.begin(start.clone(), charge),
             };
             let admission = match futures::poll!(&mut draw) {
                 Poll::Ready(admission) => admission,
@@ -577,7 +578,7 @@ pub fn draw_here(
 ) -> Here {
     let Drawing { holder, charge: charged, parks, begun, .. } = drawing;
     debug_assert!(begun.is_none(), "a draw begun twice");
-    if parks && holder.stand(read_pos) {
+    if parks && holder.stand(Position::in_file(read_pos)) {
         return Here::Ends(None);
     }
     let Absorbing { held, start, rows } = absorbing;
@@ -586,7 +587,7 @@ pub fn draw_here(
         return Here::Met;
     };
     debug_assert!(excess.is_none_or(|excess| excess.offset == start), "a row's excess at its `(`");
-    let mut draw = holder.begin(start, drawn.charge);
+    let mut draw = holder.begin(Position::in_file(start), drawn.charge);
     // Polled where it was measured: pending, it is registered under its key,
     // and the runtime's poll, which follows, is the one that waits.
     match std::pin::Pin::new(&mut draw).poll(&mut Context::from_waker(Waker::noop())) {
@@ -1507,7 +1508,7 @@ impl ChunkedScanner {
     pub(super) fn hold_to_bound(&self, bytes: &[u8]) -> Result<()> {
         if self.carry.passes_bound(bytes, self.line_bound) {
             return Err(Error::LineTooLong {
-                offset: self.scanner.held_from(),
+                offset: Position::in_file(self.scanner.held_from()),
                 table: self.scanner.line_of(),
                 bound: self.line_bound,
             });

@@ -7,7 +7,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use pgdt_core::RowEndingRefusal;
+use pgdt_core::{Position, RowEndingRefusal};
 use pgdt_core::{escape_field, split_fields, unescape_field};
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::internal::with_line_bound;
@@ -314,7 +314,7 @@ async fn missing_trailing_newline_is_tolerated_but_after_the_terminator() {
     let source = LocalFileSource::open(&path).unwrap();
     let err = build_index(&source, &ScanOptions::default()).await.unwrap_err();
     assert!(
-        matches!(err, pgdt_core::Error::UnendedCopyTerminator { offset: 32, .. }),
+        matches!(&err, pgdt_core::Error::UnendedCopyTerminator { offset, .. } if offset.offset() == 32),
         "unexpected error: {err}"
     );
 }
@@ -448,7 +448,7 @@ async fn a_crlf_conversion_reads_alike_and_a_stray_ending_is_refused() {
                     refusal,
                 }) => {
                     assert_eq!(
-                        (t.as_str(), line, line_offset, refusal),
+                        (t.as_str(), line, line_offset.offset(), refusal),
                         (table.as_str(), 2, second_row as u64, why),
                         "{jobs} job(s)"
                     );
@@ -486,7 +486,7 @@ async fn a_row_past_the_line_bound_is_refused() {
         .unwrap_err();
     match err {
         pgdt_core::Error::LineTooLong { offset, table, bound: 4096 } => {
-            assert_eq!(offset, header.len() as u64);
+            assert_eq!(offset, Position::in_file(header.len() as u64));
             assert_eq!(table, Some(pgdt_core::LineOf::Copy("public.t".into())));
         }
         other => panic!("unexpected error: {other}"),

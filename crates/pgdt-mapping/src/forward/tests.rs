@@ -1,4 +1,5 @@
 use super::*;
+use pgdt_core::Position;
 
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::{ByteRangeSource, Extent, Ledger, LocalFileSource};
@@ -171,7 +172,14 @@ async fn map_recorded_on(text: &str, blocking: bool, waiting: Option<Waiting<'_>
     let (stop, jobs) = match waiting {
         None => pgdt_io::internal::counting_jobs(mapping).await,
         Some(Waiting { ledger, earlier, line }) => {
-            pgdt_io::internal::waits_behind(mapping, ledger, earlier, line, "the serial loop").await
+            pgdt_io::internal::waits_behind(
+                mapping,
+                ledger,
+                earlier,
+                Position::in_file(line),
+                "the serial loop",
+            )
+            .await
         }
     };
     assert_eq!(stop.unwrap(), MapStop::Reached);

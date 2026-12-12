@@ -481,7 +481,7 @@ async fn a_later_wider_frame_past_the_runs_floor_is_refused_at_its_header() {
                 panic!("{name}, {behind}: {refused:?}");
             };
             assert_eq!(*holding, pgdt_core::Holding::Decoder, "{name}");
-            let said = (*offset, *needs, *holds);
+            let said = (offset.offset(), *needs, *holds);
             assert_eq!(said, (at, decode, floor.holds + charged), "{name}, {behind}");
             assert!(refused.to_string().contains("decode this compressed input"), "{refused}");
             let pgdt_core::Error::LineOutgrowsMemory { least: named, .. } = refused else {

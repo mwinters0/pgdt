@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use pgdt_core::internal::StatisticsScope;
-use pgdt_core::{BlockHeader, Result, split_fields};
+use pgdt_core::{BlockHeader, Position, Result, split_fields};
 
 use crate::block::{CensusFold, FieldCount, Reach};
 use crate::statistics::{BlockObserver, FieldRefusalExt, PieceJoin, RowObserver};
@@ -183,7 +183,8 @@ impl Recorder {
                     record.statistics_declined = Some(allowance);
                 }
                 BlockGathered::Refused(refusal) => {
-                    return Err(refusal.into_error(header, self.data_offset, self.line.get()));
+                    let data = Position::in_file(self.data_offset);
+                    return Err(refusal.into_error(header, &data, self.line.get()));
                 }
                 BlockGathered::Checked => {}
             }
@@ -291,7 +292,10 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
     ) -> Result<()> {
         let Some(observer) = &mut self.observer else { return Ok(()) };
         match observer.end_statement(end.get() - self.line.get(), vertical_tab) {
-            Some(refusal) => Err(refusal.into_error(header, self.data_offset, self.line.get())),
+            Some(refusal) => {
+                let data = Position::in_file(self.data_offset);
+                Err(refusal.into_error(header, &data, self.line.get()))
+            }
             None => Ok(()),
         }
     }

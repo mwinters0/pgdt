@@ -3,6 +3,7 @@ use super::replay::segment::{Segment, SegmentEntry, on_checkpoints};
 use super::resume::query_fingerprint;
 use super::*;
 use crate::options::QueryOptions;
+use pgdt_core::Position;
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::Parallelism;
 use pgdt_model::{Block, BlockAddress, BlockRecord, Finding, Severity, TableName};
@@ -173,7 +174,10 @@ fn a_segment_resumes_from_the_row_its_pause_left() {
     let run = Segment::over(&block, 99..199);
     assert_eq!((run.start, run.entry), (99, SegmentEntry::Interior));
     let at = |segment: &Segment, offset| {
-        segment.clone().resumed_at(&block, offset).map(|s| (s.start, s.limit, s.entry))
+        segment
+            .clone()
+            .resumed_at(&block, &Position::in_file(offset))
+            .map(|s| (s.start, s.limit, s.entry))
     };
 
     assert_eq!(at(&run, 0), Some((99, 199, SegmentEntry::Interior)));
@@ -231,7 +235,7 @@ fn a_run_s_piece_is_entered_at_a_checkpoint() {
     let piece = Segment::over(&block, 299..599);
     assert!(!piece.owns(299) && piece.owns(300) && piece.owns(599) && !piece.owns(600));
     let resumed = |offset| {
-        let segment = whole.clone().resumed_at(&block, offset);
+        let segment = whole.clone().resumed_at(&block, &Position::in_file(offset));
         segment.map(|s| (s.start, s.entry))
     };
     assert_eq!(resumed(0), Some((100, SegmentEntry::Header)));

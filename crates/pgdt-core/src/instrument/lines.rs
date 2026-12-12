@@ -15,6 +15,8 @@ pub use enabled::{LineEvent, LineMoment, line_moment, observe_lines};
 mod enabled {
     use std::sync::OnceLock;
 
+    use crate::Position;
+
     /// Which moment of a held line's draw an event is.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum LineMoment {
@@ -27,11 +29,11 @@ mod enabled {
     }
 
     /// One moment of one line's draw.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct LineEvent {
         pub moment: LineMoment,
-        /// The line's start in the file.
-        pub start: u64,
+        /// The line's start.
+        pub start: Position,
         /// The charge admitted, or what was returned.
         pub charge: u64,
         /// What the ledger's lines and statistics hold once it is, or `None`
@@ -72,13 +74,17 @@ mod tests {
     #[test]
     fn the_observer_hears_each_moment_and_none_before_it_is_registered() {
         // One process-wide observer, so one test walks every transition.
-        let event =
-            LineEvent { moment: LineMoment::Admitted, start: 7, charge: 64, drawn: Some(64) };
-        line_moment(event);
+        let event = LineEvent {
+            moment: LineMoment::Admitted,
+            start: crate::Position::in_file(7),
+            charge: 64,
+            drawn: Some(64),
+        };
+        line_moment(event.clone());
         observe_lines(heard);
-        line_moment(event);
-        let returned = LineEvent { moment: LineMoment::Returned, drawn: None, ..event };
-        line_moment(returned);
+        line_moment(event.clone());
+        let returned = LineEvent { moment: LineMoment::Returned, drawn: None, ..event.clone() };
+        line_moment(returned.clone());
         assert_eq!(*HEARD.lock().unwrap(), [event, returned]);
     }
 }

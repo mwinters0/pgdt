@@ -3,8 +3,7 @@
 
 use std::ops::Range;
 
-use pgdt_core::BlockHeader;
-use pgdt_core::Result;
+use pgdt_core::{BlockHeader, Position, Result};
 use pgdt_io::ByteRangeSource;
 use pgdt_model::{Block, BlockAddress, RowSyntax, RunCheckpoint};
 
@@ -77,13 +76,19 @@ impl Segment {
         Segment { header, address, syntax, start, limit: run.end, entry }
     }
 
-    /// This piece as a stream resuming at `offset` — a row's start, or 0 —
-    /// replays it, `block` the block it is of: `None` where every row it
-    /// owns lies before `offset`, and starting at `offset`'s row where the
+    /// This piece as a stream resuming at `at` — a row's start, or the
+    /// file's — replays it, `block` the block it is of: whole where that is
+    /// no later than the block's header, `None` where every row it
+    /// owns lies before `at`, and starting at `at`'s row where the
     /// piece began before it — entered inside a `COPY` block's data, or at
     /// the checkpoint before that row in an `INSERT` run.
-    pub(in crate::stream) fn resumed_at(mut self, block: &Block, offset: u64) -> Option<Self> {
-        let Some(search) = offset.checked_sub(1) else { return Some(self) };
+    pub(in crate::stream) fn resumed_at(mut self, block: &Block, at: &Position) -> Option<Self> {
+        if *at <= block.address.header() {
+            return Some(self);
+        }
+        // Past the block's header, so inside its entry and past its start.
+        let offset = at.offset();
+        let search = offset - 1;
         if self.limit < offset {
             return None;
         }

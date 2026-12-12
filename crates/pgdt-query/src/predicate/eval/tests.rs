@@ -237,7 +237,7 @@ fn a_decode_failure_surfaces_only_where_it_is_reached() {
     let schema = two_integers();
     let term = |column: &str, op: Comparing, value: &str, index| {
         let p = Predicate { column: column.into(), op: op(value.into()) };
-        ResolvedExpr::Term(resolve_term(&p, index, &schema, 0).unwrap())
+        ResolvedExpr::Term(resolve_term(&p, index, &schema, &Position::in_file(0)).unwrap())
     };
     // `b` holds text no `integer` decoder will read, so any term over it
     // is `Error::FieldDecode` the moment it is evaluated.
@@ -312,7 +312,9 @@ fn a_membership_answers_as_its_disjunction_of_equalities() {
                 .map(|value| match value {
                     Some(v) => {
                         let p = Predicate { column: "a".into(), op: PredicateOp::Eq((*v).into()) };
-                        ResolvedExpr::Term(resolve_term(&p, 0, &schema, 0).unwrap())
+                        ResolvedExpr::Term(
+                            resolve_term(&p, 0, &schema, &Position::in_file(0)).unwrap(),
+                        )
                     }
                     None => {
                         let p = Predicate { column: "z".into(), op: PredicateOp::Eq("0".into()) };
@@ -435,7 +437,7 @@ fn row_evaluation_drops_only_the_bounds_a_membership_implies() {
     let term = |index: usize, op: Comparing, value: &str| {
         let column = schema.schema().field(index).name().clone();
         let p = Predicate { column, op: op(value.into()) };
-        ResolvedExpr::Term(resolve_term(&p, index, &schema, 0).unwrap())
+        ResolvedExpr::Term(resolve_term(&p, index, &schema, &Position::in_file(0)).unwrap())
     };
     let listed =
         |values: &[Option<&str>]| ResolvedExpr::In(membership(&schema, 0, values).unwrap());
@@ -473,7 +475,7 @@ fn row_evaluation_drops_only_the_bounds_a_membership_implies() {
     let excluded = crate::predicate::resolve_expr(
         &excluded,
         &schema,
-        0,
+        &Position::in_file(0),
         pgdt_codec::compare::ComparisonSemantics::Postgres,
     )
     .unwrap();
@@ -484,7 +486,7 @@ fn row_evaluation_drops_only_the_bounds_a_membership_implies() {
     let numeric = one_column("numeric", DataType::Utf8View);
     let numeric_term = |op: Comparing, value: &str| {
         let p = Predicate { column: "v".into(), op: op(value.into()) };
-        ResolvedExpr::Term(resolve_term(&p, 0, &numeric, 0).unwrap())
+        ResolvedExpr::Term(resolve_term(&p, 0, &numeric, &Position::in_file(0)).unwrap())
     };
     let decoded = ResolvedExpr::In(membership(&numeric, 0, &[Some("1.50"), Some("2")]).unwrap());
     let tree = and(vec![numeric_term(Ge, "1.5"), numeric_term(Lt, "2"), decoded]);
@@ -503,7 +505,7 @@ fn a_tree_and_its_row_form_keep_the_same_rows() {
     let term = |index: usize, op: Comparing, value: String| {
         let column = schema.schema().field(index).name().clone();
         let p = Predicate { column, op: op(value) };
-        ResolvedExpr::Term(resolve_term(&p, index, &schema, 0).unwrap())
+        ResolvedExpr::Term(resolve_term(&p, index, &schema, &Position::in_file(0)).unwrap())
     };
     let values = ["0", "2", "4"];
     let mut lists: Vec<Vec<Option<&str>>> = vec![vec![], vec![None]];
@@ -579,7 +581,7 @@ fn a_value_outside_any_row_is_answered_as_the_row_holding_it_is() {
     use pgdt_core::escape_field;
     let scalar = |declared: &str, op, literal: &str| {
         let schema = one_column(declared, DataType::Utf8View);
-        resolve_term(&order_predicate(op, literal), 0, &schema, 0).unwrap()
+        resolve_term(&order_predicate(op, literal), 0, &schema, &Position::in_file(0)).unwrap()
     };
     let terms = [
         ("ordered", scalar("integer", PredicateOp::Le, "10")),
@@ -593,7 +595,7 @@ fn a_value_outside_any_row_is_answered_as_the_row_holding_it_is() {
                 &Predicate { column: "v".into(), op: PredicateOp::IsNull },
                 0,
                 &one_column("integer", DataType::Int32),
-                0,
+                &Position::in_file(0),
             )
             .unwrap(),
         ),
@@ -603,7 +605,7 @@ fn a_value_outside_any_row_is_answered_as_the_row_holding_it_is() {
                 &order_predicate(PredicateOp::Lt, "{10}"),
                 0,
                 &nested_column("integer[]", &[]),
-                0,
+                &Position::in_file(0),
             )
             .unwrap(),
         ),
@@ -692,12 +694,16 @@ fn an_escaped_field_read_off_its_bytes_answers_as_its_text() {
         for op in comparing {
             for literal in literals {
                 let p = Predicate { column: "v".into(), op: op(literal.to_string()) };
-                exprs.push(ResolvedExpr::Term(resolve_term(&p, 0, &schema, 0).unwrap()));
+                exprs.push(ResolvedExpr::Term(
+                    resolve_term(&p, 0, &schema, &Position::in_file(0)).unwrap(),
+                ));
             }
         }
         for op in [PredicateOp::IsNull, PredicateOp::IsNotNull] {
             let p = Predicate { column: "v".into(), op };
-            exprs.push(ResolvedExpr::Term(resolve_term(&p, 0, &schema, 0).unwrap()));
+            exprs.push(ResolvedExpr::Term(
+                resolve_term(&p, 0, &schema, &Position::in_file(0)).unwrap(),
+            ));
         }
         let list: Vec<Option<&str>> = literals.iter().copied().map(Some).collect();
         exprs.push(ResolvedExpr::In(membership(&schema, 0, &list).unwrap()));
@@ -768,7 +774,7 @@ fn an_escaped_jsonb_field_read_by_its_positions_answers_as_its_text() {
     for op in comparing {
         for literal in literals {
             let p = Predicate { column: "v".into(), op: op(literal.to_string()) };
-            let term = resolve_term(&p, 0, &schema, 0).unwrap();
+            let term = resolve_term(&p, 0, &schema, &Position::in_file(0)).unwrap();
             let expr = ResolvedExpr::Term(term.clone());
             for field in fields {
                 let unescaped = term.eval_value(Some(field));
@@ -798,7 +804,7 @@ fn an_escaped_jsonb_field_read_by_its_positions_answers_as_its_text() {
 fn an_escaped_field_not_utf8_raises_as_unescaping_it_raises() {
     let schema = one_column("text", DataType::Utf8View);
     let p = Predicate { column: "v".into(), op: PredicateOp::Lt("b".into()) };
-    let term = resolve_term(&p, 0, &schema, 0).unwrap();
+    let term = resolve_term(&p, 0, &schema, &Position::in_file(0)).unwrap();
     let list = membership(&schema, 0, &[Some("a"), Some("abc")]).unwrap();
     for field in [&b"a\\377b"[..], b"ab\\xe2\\x82", b"\\303(", b"\\t\\xff"] {
         let unescaped = RawRow::unchecked(field).decode(0..field.len()).unwrap_err().to_string();

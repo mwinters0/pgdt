@@ -542,6 +542,8 @@ const BLOCKS_NOTE: &str = concat!(
 mod tests {
     use super::*;
 
+    use pgdt_core::Position;
+
     fn freed(start: usize, end: usize) -> Freed {
         Freed { start, end, trace: 0, at: 0 }
     }
@@ -582,8 +584,13 @@ mod tests {
         arm_from(32 << 20, |line| observed(line, 0));
         let block = std::hint::black_box(vec![1u8; LEN]);
         let start = block.as_ptr() as usize;
-        let event = LineEvent { moment: LineMoment::Admitted, start: 1, charge: 2, drawn: Some(2) };
-        observed(event, 0);
+        let event = LineEvent {
+            moment: LineMoment::Admitted,
+            start: Position::in_file(1),
+            charge: 2,
+            drawn: Some(2),
+        };
+        observed(event.clone(), 0);
         drop(block);
         observed(LineEvent { moment: LineMoment::Returned, ..event }, 0);
 

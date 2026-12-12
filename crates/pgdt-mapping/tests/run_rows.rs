@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use pgdt_core::Error;
+use pgdt_core::{Error, Position};
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::internal::with_checkpoint_spacing;
 use pgdt_dump::{ReadOptions, ScanOptions};
@@ -265,7 +265,7 @@ async fn a_run_s_field_its_type_refuses_fails_a_data_level_parse() {
         declared_type: "integer".into(),
         line: 6,
         tuple: 1,
-        field_offset: offset_of(dump, "'x'"),
+        field_offset: Position::in_file(offset_of(dump, "'x'")),
         value: Some("x".into()),
     };
     assert_eq!(error.to_string(), expected.to_string());
@@ -280,7 +280,7 @@ async fn a_run_s_field_its_type_refuses_fails_a_data_level_parse() {
     let data = run.address.data_offset;
     let place = StatementPlace { field: offset_of(dump, "'x'") - data, place: 0, end_lines: 1 };
     assert_eq!(first.statement, Some(place));
-    let at = (data, run.address.line.get());
+    let at = (run.address.header().at(data), run.address.line.get());
     let cache = Path::new("t.pgdt");
     let Some(Error::FieldRefusedRecorded { refused, .. }) =
         recorded.error_for(&[true], &run.header, at, cache)
@@ -316,7 +316,7 @@ async fn a_run_s_refused_field_is_raised_as_its_statement_closes() {
         else {
             panic!("{invalid:?}: {error}");
         };
-        let named = (column.as_str(), *line, *tuple, *field_offset, value.as_deref());
+        let named = (column.as_str(), *line, *tuple, field_offset.offset(), value.as_deref());
         assert_eq!(named, ("b", 9, 2, offset_of(&text, "NULL)"), None), "{invalid:?}");
     }
 
@@ -328,7 +328,7 @@ async fn a_run_s_refused_field_is_raised_as_its_statement_closes() {
     let Error::InsertFieldRefused { line, tuple, field_offset, .. } = &error else {
         panic!("{error}");
     };
-    assert_eq!((*line, *tuple, *field_offset), (7, 1, offset_of(&text, "'x'")));
+    assert_eq!((*line, *tuple, field_offset.offset()), (7, 1, offset_of(&text, "'x'")));
 
     let within = "INSERT INTO public.t VALUES (1, 'a');\n\
                   INSERT INTO public.t VALUES ('x', 'b') RETURNING a;\n";
@@ -369,7 +369,7 @@ async fn a_value_a_run_s_column_is_refused_is_a_refused_field() {
         else {
             panic!("{invalid:?}: {error}");
         };
-        let named = (table.as_str(), column.as_str(), declared_type.as_str(), *line, *tuple);
+        let named = (table.as_str(), column.as_str(), &**declared_type, *line, *tuple);
         assert_eq!(named, ("public.t", "a", "boolean", 7, 1), "{invalid:?}");
         assert_eq!(value.as_deref(), Some("1"), "{invalid:?}");
     }
@@ -426,7 +426,7 @@ async fn a_run_keeping_nothing_checks_every_row_it_wrote() {
             let Error::InsertFieldRefused { line: at, tuple, field_offset, .. } = &error else {
                 panic!("{name}, {invalid:?}: {error}");
             };
-            let named = (*at, *tuple, *field_offset);
+            let named = (*at, *tuple, field_offset.offset());
             assert_eq!(named, (line, 1, offset_of(&text, "'x'")), "{name}, {invalid:?}");
         }
     }
@@ -516,6 +516,10 @@ async fn a_vertical_tab_s_statement_is_kept_as_v17_reads_it_and_raises_nothing()
         let Error::InsertFieldRefused { line, tuple, field_offset, .. } = &error else {
             panic!("{invalid:?}: {error}");
         };
-        assert_eq!((*line, *tuple, *field_offset), (9, 1, offset_of(&text, "'y'")), "{invalid:?}");
+        assert_eq!(
+            (*line, *tuple, field_offset.offset()),
+            (9, 1, offset_of(&text, "'y'")),
+            "{invalid:?}"
+        );
     }
 }

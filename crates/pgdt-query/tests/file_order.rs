@@ -83,9 +83,9 @@ async fn the_whole_table_in_file_order_is_the_serial_replay() {
             let (mut rows, mut previous) = (Rows::new(), None);
             while let Some(batch) = stream.next().await {
                 rows.extend(rows_of(&batch.unwrap()));
-                let offset = stream.batch_source_offset();
-                assert!(previous.is_none_or(|previous| previous < offset), "{name}, jobs {jobs}");
-                previous = Some(offset);
+                let at = stream.batch_position();
+                assert!(previous.is_none_or(|previous| previous < at), "{name}, jobs {jobs}");
+                previous = Some(at);
             }
             assert_eq!(rows, expected, "{name}, jobs {jobs}");
         }

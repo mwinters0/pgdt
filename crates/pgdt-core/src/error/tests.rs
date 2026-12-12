@@ -67,7 +67,7 @@ fn a_cause_is_displayed_and_never_chained() {
 #[test]
 fn an_insufficient_memory_refusal_reads_as_one() {
     let refused = |holding, from, beside, least| Error::LineOutgrowsMemory {
-        offset: 576,
+        offset: Position::in_file(576),
         needs: 2 << 20,
         holds: 0,
         beside,
@@ -114,12 +114,51 @@ fn an_insufficient_memory_refusal_reads_as_one() {
     );
 }
 
+/// **An error in an archive names the entry its offset counts in**, wherever
+/// its sentence puts an offset, so one variant reads alike over a plain dump
+/// and over an archive.
+#[test]
+fn an_error_in_an_archive_names_its_entry() {
+    let entry = |dump_id, table: &str| {
+        let (kind, table) = ("TABLE DATA".into(), Some(table.into()));
+        std::sync::Arc::new(crate::EntryName { place: dump_id, dump_id, kind, table })
+    };
+    let start = Position::in_entry(entry(3456, "public.big"), 0);
+    let refused = Error::FieldDecode {
+        table: "public.big".into(),
+        column: "n".into(),
+        line_offset: start.at(93),
+        declared_type: "integer".into(),
+        value: "x".into(),
+    };
+    let said = refused.to_string();
+    assert!(
+        said.contains("the line at offset 93 of entry 3456 (TABLE DATA public.big) holds `x`"),
+        "{said}"
+    );
+    let other = Position::in_entry(entry(3457, "public.other"), 0);
+    let through = Error::PartitionThroughRoot {
+        table: "public.part".into(),
+        root: "public.big".into(),
+        header_offsets: vec![start, other],
+        inheritance_only: false,
+    };
+    let said = through.to_string();
+    assert!(
+        said.contains(
+            "in the blocks at offsets 0 of entry 3456 (TABLE DATA public.big), 0 of entry 3457 \
+             (TABLE DATA public.other), and"
+        ),
+        "{said}"
+    );
+}
+
 /// **A run's refusal its reader knew no table of takes the run's**, and any
 /// other refusal is left as it was.
 #[test]
 fn a_run_s_refusal_takes_its_table() {
     let refused = |holding| Error::LineOutgrowsMemory {
-        offset: 0,
+        offset: Position::in_file(0),
         needs: 1,
         holds: 0,
         beside: 0,
@@ -133,4 +172,11 @@ fn a_run_s_refusal_takes_its_table() {
     assert!(matches!(named, Error::LineOutgrowsMemory { holding, .. } if holding == rows));
     let line = refused(Holding::Line).in_run_of(|| Some("public.t".into()));
     assert!(matches!(line, Error::LineOutgrowsMemory { holding: Holding::Line, .. }));
+}
+
+/// **No variant widens every `Result` this crate's**: each read loop moves
+/// one a row, and the widest variants box a text to stay within this.
+#[test]
+fn an_error_stays_as_small_as_its_widest_boxed_variant() {
+    assert!(size_of::<Error>() <= 120, "{} bytes", size_of::<Error>());
 }

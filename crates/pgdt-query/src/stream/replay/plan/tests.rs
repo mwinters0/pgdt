@@ -1,6 +1,6 @@
 use pgdt_codec::SchemaMode;
 use pgdt_codec::compare::ComparisonSemantics;
-use pgdt_core::Error;
+use pgdt_core::{Error, Position};
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::ByteRangeSource;
 use pgdt_model::{ArrayShape, DumpMetadata};
@@ -144,8 +144,13 @@ async fn a_block_prunes_in_the_view_its_query_reads() {
         let expr = Expr::all([term]);
         (
             block,
-            resolve_expr(&expr, &full, block.address.header_offset, ComparisonSemantics::Postgres)
-                .unwrap(),
+            resolve_expr(
+                &expr,
+                &full,
+                &Position::in_file(block.address.header_offset),
+                ComparisonSemantics::Postgres,
+            )
+            .unwrap(),
         )
     };
     // The values each view's pruning keeps a group of, in file order.

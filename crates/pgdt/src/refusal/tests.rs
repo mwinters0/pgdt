@@ -1,5 +1,5 @@
 use super::*;
-use pgdt_core::Unusable;
+use pgdt_core::{Position, Unusable};
 use std::path::PathBuf;
 
 /// **The source's name is the CLI's to add.** The library detects a
@@ -44,10 +44,13 @@ fn only_the_refusals_about_a_source_are_given_its_name() {
     // at all by itself — the case with most to gain.
     let said = named(pgdt_core::Error::CachedBlockChanged {
         path: Some(PathBuf::from("koji.dump.pgdt")),
-        header_offset: 4096,
+        header_offset: Position::in_file(4096),
     });
     assert!(said.starts_with("/tmp/koji.dump: "), "the source leads the sentence: {said}");
-    let said = named(pgdt_core::Error::CachedBlockChanged { path: None, header_offset: 4096 });
+    let said = named(pgdt_core::Error::CachedBlockChanged {
+        path: None,
+        header_offset: Position::in_file(4096),
+    });
     assert!(said.starts_with("/tmp/koji.dump: "), "the source leads the sentence: {said}");
 
     let other = pgdt_core::Error::CacheDisabled { operation: "parse" };
@@ -103,7 +106,10 @@ fn each_refusal_names_the_flag_its_remedy_is() {
         ),
         (pgdt_core::Error::CacheWindowDamaged { path: cache() }, &["`--cache <path>`"]),
         (
-            pgdt_core::Error::CachedBlockChanged { path: Some(cache()), header_offset: 4096 },
+            pgdt_core::Error::CachedBlockChanged {
+                path: Some(cache()),
+                header_offset: Position::in_file(4096),
+            },
             &["`pgdt parse`"],
         ),
         (
@@ -121,7 +127,7 @@ fn each_refusal_names_the_flag_its_remedy_is() {
             pgdt_core::Error::FieldDecode {
                 table: "public.t".into(),
                 column: "v".into(),
-                line_offset: 7,
+                line_offset: Position::in_file(7),
                 declared_type: "integer".into(),
                 value: "x".into(),
             },
@@ -153,7 +159,7 @@ fn each_refusal_names_the_flag_its_remedy_is() {
         ),
         (
             pgdt_core::Error::LineOutgrowsMemory {
-                offset: 4096,
+                offset: Position::in_file(4096),
                 needs: 1 << 30,
                 holds: 64 << 20,
                 beside: 0,
@@ -168,7 +174,7 @@ fn each_refusal_names_the_flag_its_remedy_is() {
             pgdt_core::Error::PartitionThroughRoot {
                 table: "public.t_1".into(),
                 root: "public.t".into(),
-                header_offsets: vec![4096],
+                header_offsets: vec![Position::in_file(4096)],
                 inheritance_only: true,
             },
             &["`--inheritance descendants`"],
@@ -177,7 +183,7 @@ fn each_refusal_names_the_flag_its_remedy_is() {
             pgdt_core::Error::InsertStatementUnread {
                 table: "public.t".into(),
                 line: 7,
-                offset: 4096,
+                offset: Position::in_file(4096),
                 construct: "an escape string's `\\v`".into(),
                 floor: Some(17),
             },
@@ -228,7 +234,7 @@ fn a_damaged_window_is_spelled_without_the_replacing_flag() {
 fn a_memory_refusal_spells_the_flag_only_for_a_stated_allowance() {
     use pgdt_core::AllowanceFrom;
     let refused = |from| pgdt_core::Error::LineOutgrowsMemory {
-        offset: 576,
+        offset: Position::in_file(576),
         needs: 2 << 20,
         holds: 0,
         beside: 320 << 20,

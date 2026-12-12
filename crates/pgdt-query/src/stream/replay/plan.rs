@@ -15,7 +15,7 @@ use pgdt_codec::{
     internal::{UnrepresentableRead, unrepresentable_reads, unrepresentable_tests},
 };
 use pgdt_core::BlockHeader;
-use pgdt_core::{Error, Holding, Result};
+use pgdt_core::{Error, Holding, Position, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::internal::{held_charge, line_rows as rows_of};
 use pgdt_io::{ByteRangeSource, Parallelism, Partitioning};
@@ -232,7 +232,7 @@ pub(in crate::stream) fn line_charge(
 /// table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::stream) struct HeldLine {
-    pub(in crate::stream) offset: u64,
+    pub(in crate::stream) offset: Position,
     pub(in crate::stream) charge: u64,
     pub(in crate::stream) holding: Holding,
 }
@@ -280,6 +280,7 @@ pub(in crate::stream) fn held_line(
             true => Holding::Rows { table: Some(block.header.qualified_name()) },
             false => Holding::Line,
         };
+        let offset = block.address.header().at(offset);
         (charge > 0).then_some(HeldLine { offset, charge, holding })
     });
     charges.reduce(|first, line| if line.charge > first.charge { line } else { first })
@@ -383,8 +384,9 @@ fn read_schema(
         None => (None, table.name.clone()),
     };
     let header = BlockHeader { schema, table: name, columns: table.order.clone() };
-    let offset = first.address.header_offset;
-    Ok(resolve_for_query(&header, offset, database, query_options, metadata, table, None)?.resolved)
+    let offset = first.address.header();
+    Ok(resolve_for_query(&header, &offset, database, query_options, metadata, table, None)?
+        .resolved)
 }
 
 /// What [`prune_blocks`] settles for a [`ReplayPlan`].
@@ -646,7 +648,7 @@ impl PlannedBlock {
 /// block ([`unrepresentable_reads`]).
 pub(super) fn resolve_for_query(
     header: &BlockHeader,
-    header_offset: u64,
+    header_offset: &Position,
     database: Option<&str>,
     query_options: &QueryOptions,
     metadata: Option<&DumpMetadata>,
@@ -671,7 +673,7 @@ pub(super) fn resolve_for_query(
     check_columns(&query_options.filter, &full, header_offset)?;
     let not_the_table_s = |term: &Predicate| !table.order.contains(&term.column);
     if let Some(term) = query_options.filter.first_term(&not_the_table_s) {
-        let column = term.column.clone();
+        let (column, header_offset) = (term.column.clone(), header_offset.clone());
         return Err(Error::UnknownPredicateColumn { header_offset, column });
     }
     let tests = query_tests(header, metadata, database, counts, query_options)?;
@@ -686,7 +688,7 @@ pub(super) fn resolve_for_query(
     let notes = filter.comparison_notes();
     let projection = query_options.projection.as_deref().unwrap_or(&table.order);
     if let Some(column) = projection.iter().find(|name| !table.order.contains(name)) {
-        let column = column.clone();
+        let (column, header_offset) = (column.clone(), header_offset.clone());
         return Err(Error::UnknownProjectionColumn { header_offset, column });
     }
     let (resolved, field_targets) = project(&full, Some(projection), header_offset)?;
@@ -774,7 +776,7 @@ fn plan_blocks(
         .map(|block| {
             let planned = resolve_for_query(
                 &block.header,
-                block.address.header_offset,
+                &block.address.header(),
                 database,
                 query_options,
                 metadata,
@@ -868,8 +870,8 @@ impl TableColumns {
         };
         let disagree = |one: &Block, other: &Block| Error::TableColumnsDisagree {
             table: name.clone(),
-            header_offset: one.address.header_offset,
-            other_offset: other.address.header_offset,
+            header_offset: one.address.header(),
+            other_offset: other.address.header(),
         };
         let mut order = match matches.iter().find(own) {
             Some(founder) => {
@@ -1004,7 +1006,7 @@ fn refuse_metadata_level(matches: &[Block], query_options: &QueryOptions) -> Res
 fn project(
     resolved: &ResolvedSchema,
     projection: Option<&[String]>,
-    header_offset: u64,
+    header_offset: &Position,
 ) -> Result<(ResolvedSchema, Vec<Option<usize>>)> {
     let width = resolved.schema().fields().len();
     let Some(names) = projection else {
@@ -1015,7 +1017,8 @@ fn project(
     for name in names {
         let source =
             resolved.schema().fields().iter().position(|f| f.name() == name).ok_or_else(|| {
-                Error::UnknownProjectionColumn { header_offset, column: name.clone() }
+                let (column, header_offset) = (name.clone(), header_offset.clone());
+                Error::UnknownProjectionColumn { header_offset, column }
             })?;
         field_targets[source] = Some(sources.len());
         sources.push(source);

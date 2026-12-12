@@ -126,7 +126,7 @@ fn a_row_ending_otherwise_than_its_block_s_first_is_refused() {
             match rows_of(Scanner::new(), &file, chunk_size) {
                 Err(Error::RowEndingRefused { table, line, line_offset: offset, refusal }) => {
                     assert_eq!(
-                        (table.as_str(), line, offset, refusal),
+                        (table.as_str(), line, offset.offset(), refusal),
                         ("public.t", at, line_offset, why),
                         "{rows:?} at chunk_size {chunk_size}"
                     );
@@ -179,7 +179,7 @@ fn a_terminator_ending_the_file_with_no_lf_is_refused_where_a_restore_refuses_it
         for chunk_size in [1usize, 2, 7, 4096] {
             match rows_of(Scanner::new(), &file, chunk_size) {
                 Err(Error::UnendedCopyTerminator { offset: at, table }) => assert_eq!(
-                    (at, table.as_deref()),
+                    (at.offset(), table.as_deref()),
                     (offset, Some("public.t")),
                     "{file:?} at chunk_size {chunk_size}"
                 ),
@@ -208,7 +208,7 @@ fn a_terminator_ending_the_file_with_no_lf_is_refused_where_a_restore_refuses_it
     let resumed = Scanner::resume(0, Some((0, 1)), StandardStrings::On, FileLine::FIRST);
     assert!(matches!(
         rows_of(resumed, b"2\n\\.", 3),
-        Err(Error::UnendedCopyTerminator { offset: 2, table: None })
+        Err(Error::UnendedCopyTerminator { offset, table: None }) if offset.offset() == 2
     ));
 }
 
@@ -443,11 +443,8 @@ fn a_run_s_unit_past_the_bound_is_refused_naming_its_table() {
             .unwrap_or_else(|e| panic!("chunk {chunk_size}: {e}"));
         assert_eq!(runs.len(), 3, "chunk {chunk_size}: {runs:?}");
         match runs_of(file(bound - 49).as_bytes(), read) {
-            Err(Error::LineTooLong {
-                offset: 38,
-                table: Some(LineOf::Insert(table)),
-                bound: 64,
-            }) if table == "public.t" => {}
+            Err(Error::LineTooLong { offset, table: Some(LineOf::Insert(table)), bound: 64 })
+                if (offset.offset(), table.as_str()) == (38, "public.t") => {}
             other => panic!("chunk {chunk_size}: {other:?}"),
         }
     }

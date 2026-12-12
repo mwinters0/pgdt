@@ -226,7 +226,7 @@ async fn answer_in(
 fn unread_per_block(stops: &[EarlyStop]) -> BTreeMap<BlockId, Option<u64>> {
     let mut out = BTreeMap::new();
     for stop in stops {
-        let entry: &mut Option<u64> = out.entry(stop.block).or_default();
+        let entry: &mut Option<u64> = out.entry(stop.block.clone()).or_default();
         if let Some(bytes) = stop.unread_bytes {
             *entry.get_or_insert(0) += bytes;
         }

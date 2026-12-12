@@ -10,7 +10,7 @@ use pgdt_codec::internal::{
     compare_keys, compare_nested, key_factor, literal_equality, literal_key, nested_accepted_form,
     nested_key, nested_key_factor, order_key, unlisted_labels,
 };
-use pgdt_core::{Error, Result};
+use pgdt_core::{Error, Position, Result};
 use pgdt_model::PostgresInvalidValues;
 
 use super::notes::{
@@ -223,7 +223,7 @@ pub(super) fn resolve_term(
     predicate: &Predicate,
     index: usize,
     resolved: &ResolvedSchema,
-    header_offset: u64,
+    header_offset: &Position,
     semantics: ComparisonSemantics,
 ) -> Result<ResolvedTerm> {
     let text = match predicate.op.operand() {
@@ -246,14 +246,14 @@ pub(super) fn resolve_term(
     };
     let ordering = predicate.op.is_ordering();
     let refuse = |reason: &str| Error::UnorderedPredicateColumn {
-        header_offset,
+        header_offset: header_offset.clone(),
         column: predicate.column.clone(),
         op: predicate.op.symbol(),
         reason: reason.to_string(),
     };
     let arrow = semantics == ComparisonSemantics::DataFusion;
     let refuse_nested_in_datafusion = || Error::UncomparablePredicateColumn {
-        header_offset,
+        header_offset: header_offset.clone(),
         column: predicate.column.clone(),
         op: predicate.op.symbol(),
         reason: NESTED_IN_DATAFUSION.to_string(),
@@ -283,7 +283,7 @@ pub(super) fn resolve_term(
         // holds, so the fall-through below would be a wrong answer rather
         // than a weaker one. The operators taking no value have already returned.
         return Err(Error::UncomparablePredicateColumn {
-            header_offset,
+            header_offset: header_offset.clone(),
             column: predicate.column.clone(),
             op: predicate.op.symbol(),
             reason: unanswerable_reason(reason),
@@ -590,7 +590,7 @@ pub(super) fn resolve_membership(
     op: &'static str,
     index: usize,
     resolved: &ResolvedSchema,
-    header_offset: u64,
+    header_offset: &Position,
     semantics: ComparisonSemantics,
 ) -> Result<ResolvedMembership> {
     let terms = values
@@ -638,7 +638,7 @@ pub(super) fn resolve_leaf(
     predicate: &Predicate,
     index: usize,
     resolved: &ResolvedSchema,
-    header_offset: u64,
+    header_offset: &Position,
     semantics: ComparisonSemantics,
 ) -> Result<ResolvedExpr> {
     let membership = |values: &[Option<String>]| {
@@ -853,7 +853,7 @@ impl ResolvedExpr {
 pub(crate) fn resolve_expr(
     filter: &Expr,
     resolved: &ResolvedSchema,
-    header_offset: u64,
+    header_offset: &Position,
     semantics: ComparisonSemantics,
 ) -> Result<ResolvedExpr> {
     let branch = |children: &[Expr]| {
@@ -864,7 +864,7 @@ pub(crate) fn resolve_expr(
     };
     let column = |name: &str| {
         column_position(resolved, name).ok_or_else(|| Error::UnknownPredicateColumn {
-            header_offset,
+            header_offset: header_offset.clone(),
             column: name.to_string(),
         })
     };
@@ -890,13 +890,14 @@ pub(crate) fn resolve_expr(
 pub(crate) fn check_columns(
     filter: &Expr,
     resolved: &ResolvedSchema,
-    header_offset: u64,
+    header_offset: &Position,
 ) -> Result<()> {
     let unknown = |term: &Predicate| column_position(resolved, &term.column).is_none();
     match filter.first_term(&unknown) {
-        Some(term) => {
-            Err(Error::UnknownPredicateColumn { header_offset, column: term.column.clone() })
-        }
+        Some(term) => Err(Error::UnknownPredicateColumn {
+            header_offset: header_offset.clone(),
+            column: term.column.clone(),
+        }),
         None => Ok(()),
     }
 }
@@ -915,7 +916,7 @@ fn column_position(resolved: &ResolvedSchema, name: &str) -> Option<usize> {
 pub(crate) fn resolve_loosened(
     filter: &Expr,
     resolved: &ResolvedSchema,
-    header_offset: u64,
+    header_offset: &Position,
     semantics: ComparisonSemantics,
     negated: bool,
 ) -> ResolvedExpr {

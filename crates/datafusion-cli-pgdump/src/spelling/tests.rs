@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use pgdt_core::Unusable;
+use pgdt_core::{Position, Unusable};
 use pgdt_model::PostgresInvalidValues;
 
 use super::*;
@@ -132,7 +132,10 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
         ),
         (lib(pgdt_core::Error::CacheWindowDamaged { path: cache() }), None, None),
         (
-            lib(pgdt_core::Error::CachedBlockChanged { path: Some(cache()), header_offset: 4096 }),
+            lib(pgdt_core::Error::CachedBlockChanged {
+                path: Some(cache()),
+                header_offset: Position::in_file(4096),
+            }),
             Some("`pgdt parse`"),
             Some("`pgdt parse`"),
         ),
@@ -145,7 +148,7 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             lib(pgdt_core::Error::FieldDecode {
                 table: "public.t".into(),
                 column: "a".into(),
-                line_offset: 7,
+                line_offset: Position::in_file(7),
                 declared_type: "integer".into(),
                 value: "abc".into(),
             }),
@@ -177,7 +180,7 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
         ),
         (
             lib(pgdt_core::Error::LineOutgrowsMemory {
-                offset: 4096,
+                offset: Position::in_file(4096),
                 needs: 1 << 30,
                 holds: 64 << 20,
                 beside: 0,
@@ -191,7 +194,7 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
         ),
         (
             lib(pgdt_core::Error::LineOutgrowsMemory {
-                offset: 4096,
+                offset: Position::in_file(4096),
                 needs: 1 << 30,
                 holds: 64 << 20,
                 beside: 0,
@@ -227,7 +230,7 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             lib(pgdt_core::Error::PartitionThroughRoot {
                 table: "public.t_1".into(),
                 root: "public.t".into(),
-                header_offsets: vec![4096],
+                header_offsets: vec![Position::in_file(4096)],
                 inheritance_only: true,
             }),
             Some("`:inheritance=descendants`"),
@@ -237,7 +240,7 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             lib(pgdt_core::Error::PartitionThroughRoot {
                 table: "public.t_1".into(),
                 root: "public.t".into(),
-                header_offsets: vec![4096],
+                header_offsets: vec![Position::in_file(4096)],
                 inheritance_only: false,
             }),
             None,
@@ -247,7 +250,7 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             lib(pgdt_core::Error::InsertStatementUnread {
                 table: "public.t".into(),
                 line: 7,
-                offset: 4096,
+                offset: Position::in_file(4096),
                 construct: "an escape string's `\\v`".into(),
                 floor: Some(17),
             }),
@@ -258,7 +261,7 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             lib(pgdt_core::Error::InsertStatementUnread {
                 table: "public.t".into(),
                 line: 7,
-                offset: 4096,
+                offset: Position::in_file(4096),
                 construct: "a cast or a typed literal".into(),
                 floor: None,
             }),

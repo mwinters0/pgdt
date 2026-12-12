@@ -22,7 +22,7 @@ use pgdt_codec::internal::{DiscreteExt, compare_keys, field_refused, order_key};
 use pgdt_codec::pgtype::NestedPlan;
 use pgdt_codec::{ColumnResolution, ResolvedSchema};
 use pgdt_core::internal::{RawRow, RowSplit};
-use pgdt_core::{Error, Result};
+use pgdt_core::{Error, Position, Result};
 use pgdt_model::{BoundsSet, CollationDef, ColumnDef, Finding, TypeDef, TypeKind};
 
 /// The one note a term announces, or `None` — a scalar column has at most
@@ -44,7 +44,7 @@ fn nested_verdict(
     literal: &str,
 ) -> Result<Truth> {
     let p = Predicate { column: "v".into(), op: op(literal.into()) };
-    resolve_term(&p, 0, &nested_column(declared, types), 0)?.eval(
+    resolve_term(&p, 0, &nested_column(declared, types), &Position::in_file(0))?.eval(
         RawRow::unchecked(field.as_bytes()),
         &mut RowSplit::default(),
         "public.t",
@@ -99,7 +99,8 @@ fn an_oid_orders_over_the_whole_unsigned_range() {
 #[test]
 fn a_signed_oid_literal_is_refused_rather_than_wrapped() {
     let p = order_predicate(PredicateOp::Lt, "-1");
-    let err = resolve_term(&p, 0, &one_column("oid", DataType::UInt32), 0).unwrap_err();
+    let err = resolve_term(&p, 0, &one_column("oid", DataType::UInt32), &Position::in_file(0))
+        .unwrap_err();
     assert!(
         matches!(err, Error::PredicateValueDecode { ref column, .. } if column == "v"),
         "{err:?}"
@@ -155,7 +156,13 @@ fn a_float_literal_past_its_range_is_refused_and_one_inside_it_read() {
     let refused = |declared: &str, data_type: DataType, literal: &str| {
         for op in [PredicateOp::Eq, PredicateOp::Ge] {
             let p = order_predicate(op, literal);
-            let err = resolve_term(&p, 0, &one_column(declared, data_type.clone()), 0).unwrap_err();
+            let err = resolve_term(
+                &p,
+                0,
+                &one_column(declared, data_type.clone()),
+                &Position::in_file(0),
+            )
+            .unwrap_err();
             assert!(
                 matches!(&err, Error::PredicateValueDecode { value, .. } if value == literal),
                 "{declared} {} {literal}: {err:?}",
@@ -229,7 +236,14 @@ fn a_float_literal_past_its_range_is_refused_and_one_inside_it_read() {
 fn a_float_literal_past_its_range_is_not_refused_in_datafusion_semantics() {
     let p = order_predicate(PredicateOp::Ge, "1e400");
     let resolved = one_column("double precision", DataType::Float64);
-    super::resolve::resolve_term(&p, 0, &resolved, 0, ComparisonSemantics::DataFusion).unwrap();
+    super::resolve::resolve_term(
+        &p,
+        0,
+        &resolved,
+        &Position::in_file(0),
+        ComparisonSemantics::DataFusion,
+    )
+    .unwrap();
 }
 
 /// **An integer literal past its column's width is refused, as `int2in`,
@@ -243,7 +257,13 @@ fn an_integer_literal_past_its_width_is_refused_and_one_inside_it_read() {
     let refused = |declared: &str, data_type: DataType, literal: &str| {
         for op in [PredicateOp::Eq, PredicateOp::Ge] {
             let p = order_predicate(op, literal);
-            let err = resolve_term(&p, 0, &one_column(declared, data_type.clone()), 0).unwrap_err();
+            let err = resolve_term(
+                &p,
+                0,
+                &one_column(declared, data_type.clone()),
+                &Position::in_file(0),
+            )
+            .unwrap_err();
             assert!(
                 matches!(&err, Error::PredicateValueDecode { value, .. } if value == literal),
                 "{declared} {} {literal}: {err:?}",
@@ -272,7 +292,9 @@ fn an_integer_literal_past_its_width_is_refused_and_one_inside_it_read() {
     assert!(read("bigint", DataType::Int64, "3000000000", "3000000000"));
     let p = order_predicate(PredicateOp::Lt, "70000");
     let message =
-        resolve_term(&p, 0, &one_column("smallint", DataType::Int16), 0).unwrap_err().to_string();
+        resolve_term(&p, 0, &one_column("smallint", DataType::Int16), &Position::in_file(0))
+            .unwrap_err()
+            .to_string();
     assert!(message.contains("from -32768 to 32767"), "{message}");
 
     let types = test_types();
@@ -297,8 +319,13 @@ fn an_integer_literal_past_its_width_is_refused_and_one_inside_it_read() {
     {
         let membership = Expr::Term(Predicate { column: "v".into(), op });
         let resolved = one_column("smallint", DataType::Int16);
-        let err =
-            resolve_expr(&membership, &resolved, 0, ComparisonSemantics::Postgres).unwrap_err();
+        let err = resolve_expr(
+            &membership,
+            &resolved,
+            &Position::in_file(0),
+            ComparisonSemantics::Postgres,
+        )
+        .unwrap_err();
         assert!(matches!(&err, Error::PredicateValueDecode { op, .. } if *op == symbol), "{err:?}");
     }
 }
@@ -313,9 +340,14 @@ fn an_integer_literal_past_its_width_is_not_refused_in_datafusion_semantics() {
     let resolved = one_column("smallint", DataType::Int16);
     for op in [PredicateOp::Eq, PredicateOp::Ge] {
         let p = order_predicate(op, "70000");
-        let term =
-            super::resolve::resolve_term(&p, 0, &resolved, 0, ComparisonSemantics::DataFusion)
-                .unwrap();
+        let term = super::resolve::resolve_term(
+            &p,
+            0,
+            &resolved,
+            &Position::in_file(0),
+            ComparisonSemantics::DataFusion,
+        )
+        .unwrap();
         let truth = term
             .eval(RawRow::unchecked(b"32767"), &mut RowSplit::default(), "public.t", 0)
             .unwrap();
@@ -358,7 +390,13 @@ fn a_date_or_time_postgresql_refuses_is_refused_as_literal_and_field() {
     for (declared, data_type, refused, field) in &cases {
         for op in [PredicateOp::Eq, PredicateOp::Ge] {
             let p = order_predicate(op, refused);
-            let err = resolve_term(&p, 0, &one_column(declared, data_type.clone()), 0).unwrap_err();
+            let err = resolve_term(
+                &p,
+                0,
+                &one_column(declared, data_type.clone()),
+                &Position::in_file(0),
+            )
+            .unwrap_err();
             assert!(
                 matches!(&err, Error::PredicateValueDecode { value, .. } if value == refused),
                 "{declared} {} {refused}: {err:?}",
@@ -403,7 +441,9 @@ fn an_interval_postgresql_refuses_is_refused_as_literal_and_field() {
     ] {
         for op in [PredicateOp::Eq, PredicateOp::Ge] {
             let p = order_predicate(op, refused);
-            let err = resolve_term(&p, 0, &one_column("interval", interval()), 0).unwrap_err();
+            let err =
+                resolve_term(&p, 0, &one_column("interval", interval()), &Position::in_file(0))
+                    .unwrap_err();
             assert!(
                 matches!(&err, Error::PredicateValueDecode { value, .. } if value == refused),
                 "{} {refused}: {err:?}",
@@ -434,7 +474,8 @@ fn a_uuid_postgresql_refuses_is_refused_as_literal_and_field() {
     ] {
         for op in [PredicateOp::Eq, PredicateOp::Ge] {
             let p = order_predicate(op, refused);
-            let err = resolve_term(&p, 0, &one_column("uuid", uuid()), 0).unwrap_err();
+            let err = resolve_term(&p, 0, &one_column("uuid", uuid()), &Position::in_file(0))
+                .unwrap_err();
             assert!(
                 matches!(&err, Error::PredicateValueDecode { value, .. } if value == refused),
                 "{} {refused}: {err:?}",
@@ -477,8 +518,13 @@ fn a_numeric_past_numeric_ins_bounds_is_refused_as_literal_and_bare_field() {
         for (declared, data_type) in &kinds {
             for op in [PredicateOp::Eq, PredicateOp::Ge] {
                 let p = order_predicate(op, &refused);
-                let err =
-                    resolve_term(&p, 0, &one_column(declared, data_type.clone()), 0).unwrap_err();
+                let err = resolve_term(
+                    &p,
+                    0,
+                    &one_column(declared, data_type.clone()),
+                    &Position::in_file(0),
+                )
+                .unwrap_err();
                 assert!(
                     matches!(&err, Error::PredicateValueDecode { .. }),
                     "{declared} {} {}: {err:?}",
@@ -699,7 +745,8 @@ fn a_long_undecodable_field_is_quoted_by_its_head() {
 #[test]
 fn an_undecodable_literal_is_refused_at_resolution() {
     let p = order_predicate(PredicateOp::Gt, "twelve");
-    let err = resolve_term(&p, 0, &one_column("integer", DataType::Int32), 0).unwrap_err();
+    let err = resolve_term(&p, 0, &one_column("integer", DataType::Int32), &Position::in_file(0))
+        .unwrap_err();
     assert!(
         matches!(err, Error::PredicateValueDecode { ref column, .. } if column == "v"),
         "{err:?}"
@@ -718,8 +765,9 @@ fn an_ordering_operator_is_refused_off_a_mapped_scalar_column() {
     }
     .schema();
     assert!(matches!(
-        resolve_term(&p, 0, &unmapped, 7).unwrap_err(),
-        Error::UnorderedPredicateColumn { reason, header_offset: 7, .. } if reason == NOT_MAPPED
+        resolve_term(&p, 0, &unmapped, &Position::in_file(7)).unwrap_err(),
+        Error::UnorderedPredicateColumn { reason, header_offset, .. }
+            if reason == NOT_MAPPED && header_offset == Position::in_file(7)
     ));
 
     // A nested column the register compares not at all — a range whose
@@ -730,7 +778,7 @@ fn an_ordering_operator_is_refused_off_a_mapped_scalar_column() {
     }
     .schema();
     assert!(matches!(
-        resolve_term(&p, 0, &nested, 0).unwrap_err(),
+        resolve_term(&p, 0, &nested, &Position::in_file(0)).unwrap_err(),
         Error::UnorderedPredicateColumn { reason, .. } if reason == NESTED
     ));
 
@@ -742,7 +790,7 @@ fn an_ordering_operator_is_refused_off_a_mapped_scalar_column() {
         ..Column::of("json[]", DataType::Utf8View)
     }
     .schema();
-    let err = resolve_term(&p, 0, &inherited, 0).unwrap_err();
+    let err = resolve_term(&p, 0, &inherited, &Position::in_file(0)).unwrap_err();
     let Error::UnorderedPredicateColumn { reason, .. } = &err else { panic!("{err:?}") };
     assert!(reason.contains("`[]` inside it is `json`"), "{reason}");
 
@@ -750,7 +798,7 @@ fn an_ordering_operator_is_refused_off_a_mapped_scalar_column() {
     // refuses: unreachable from the mapping table, everything it maps to
     // a scalar having a comparison in the same arm, and refused anyway.
     assert!(matches!(
-        resolve_term(&p, 0, &one_column("mystery", DataType::UInt8), 0).unwrap_err(),
+        resolve_term(&p, 0, &one_column("mystery", DataType::UInt8), &Position::in_file(0)).unwrap_err(),
         Error::UnorderedPredicateColumn { reason, .. } if reason == NO_ORDER
     ));
 }
@@ -784,7 +832,9 @@ fn a_nested_ordering_refusal_claims_the_server_refuses_only_for_json() {
     ];
     let message = |declared: &str| {
         let p = order_predicate(PredicateOp::Lt, "{}");
-        resolve_term(&p, 0, &nested_column(declared, &types), 0).unwrap_err().to_string()
+        resolve_term(&p, 0, &nested_column(declared, &types), &Position::in_file(0))
+            .unwrap_err()
+            .to_string()
     };
     let server = |path: &str, at: &str| {
         format!(
@@ -825,7 +875,13 @@ fn a_nested_ordering_refusal_claims_the_server_refuses_only_for_json() {
 #[test]
 fn datafusion_semantics_refuses_a_nested_column_under_every_comparing_operator() {
     let arrow = |p: &Predicate, resolved: &ResolvedSchema| {
-        super::resolve::resolve_term(p, 0, resolved, 0, ComparisonSemantics::DataFusion)
+        super::resolve::resolve_term(
+            p,
+            0,
+            resolved,
+            &Position::in_file(0),
+            ComparisonSemantics::DataFusion,
+        )
     };
     let opaque = Column {
         plan: NestedPlan::Range(Box::new(NestedPlan::Scalar)),
@@ -953,13 +1009,20 @@ fn a_literal_not_spelled_as_the_server_writes_misses_in_datafusion_semantics() {
     let resolved = one_column("time with time zone", DataType::Utf8View);
     let arrow = |literal| {
         let p = order_predicate(PredicateOp::Eq, literal);
-        super::resolve::resolve_term(&p, 0, &resolved, 0, ComparisonSemantics::DataFusion).unwrap()
+        super::resolve::resolve_term(
+            &p,
+            0,
+            &resolved,
+            &Position::in_file(0),
+            ComparisonSemantics::DataFusion,
+        )
+        .unwrap()
     };
     assert_eq!(arrow("12:00+00").eval_value(Some("12:00:00+00")), Some(Truth::False));
     // One this build's PostgreSQL semantics also reads, answering as the
     // server does.
     let p = order_predicate(PredicateOp::Eq, "12:00:00.0+00");
-    let postgres = resolve_term(&p, 0, &resolved, 0).unwrap();
+    let postgres = resolve_term(&p, 0, &resolved, &Position::in_file(0)).unwrap();
     assert_eq!(postgres.eval_value(Some("12:00:00+00")), Some(Truth::True));
     assert_eq!(arrow("12:00:00.0+00").eval_value(Some("12:00:00+00")), Some(Truth::False));
     let [note] = &column_divergences(&resolved, ComparisonSemantics::DataFusion)[..] else {
@@ -973,10 +1036,16 @@ fn a_literal_not_spelled_as_the_server_writes_misses_in_datafusion_semantics() {
     // which PostgreSQL reads as the same octets, still misses.
     let resolved = one_column("macaddr", DataType::Utf8View);
     let p = order_predicate(PredicateOp::Eq, "08:00:2B:01:02:03");
-    let postgres = resolve_term(&p, 0, &resolved, 0).unwrap();
+    let postgres = resolve_term(&p, 0, &resolved, &Position::in_file(0)).unwrap();
     assert_eq!(postgres.eval_value(Some("08:00:2b:01:02:03")), Some(Truth::True));
-    let arrow =
-        super::resolve::resolve_term(&p, 0, &resolved, 0, ComparisonSemantics::DataFusion).unwrap();
+    let arrow = super::resolve::resolve_term(
+        &p,
+        0,
+        &resolved,
+        &Position::in_file(0),
+        ComparisonSemantics::DataFusion,
+    )
+    .unwrap();
     assert_eq!(arrow.eval_value(Some("08:00:2b:01:02:03")), Some(Truth::False));
     let [note] = &column_divergences(&resolved, ComparisonSemantics::DataFusion)[..] else {
         panic!("one note")
@@ -1036,12 +1105,17 @@ fn datafusion_semantics_orders_a_column_with_no_plan_bytewise() {
         for (op, literal, want) in cases {
             let p = order_predicate(op, literal);
             assert!(matches!(
-                resolve_term(&p, 0, resolved, 0),
+                resolve_term(&p, 0, resolved, &Position::in_file(0)),
                 Err(Error::UnorderedPredicateColumn { .. })
             ));
-            let term =
-                super::resolve::resolve_term(&p, 0, resolved, 0, ComparisonSemantics::DataFusion)
-                    .unwrap();
+            let term = super::resolve::resolve_term(
+                &p,
+                0,
+                resolved,
+                &Position::in_file(0),
+                ComparisonSemantics::DataFusion,
+            )
+            .unwrap();
             assert!(term.comparison_notes().is_empty());
             let statistics = &term.compared.as_ref().unwrap().statistics;
             let kind = statistics.bounds.as_deref().map(|(kind, _)| kind.clone());
@@ -1073,7 +1147,9 @@ fn datafusion_semantics_reads_only_the_statistics_that_hold_there() {
         let believed = |op| {
             let p = order_predicate(op, literal);
             let resolved = one_column(declared, DataType::Utf8View);
-            let term = super::resolve::resolve_term(&p, 0, &resolved, 0, semantics).unwrap();
+            let term =
+                super::resolve::resolve_term(&p, 0, &resolved, &Position::in_file(0), semantics)
+                    .unwrap();
             (term.compared.unwrap().statistics, resolved.columns()[0].bounds_kinds())
         };
         let (lt, stored) = believed(PredicateOp::Lt);
@@ -1136,10 +1212,11 @@ fn a_range_declaring_a_canonical_function_refuses_every_operator() {
         PredicateOp::IsNotDistinctFrom,
     ] {
         let p = Predicate { column: "v".into(), op: op("[1,10]".into()) };
-        let err = resolve_term(&p, 0, &schema, 7).unwrap_err();
-        let Error::UncomparablePredicateColumn { reason, header_offset: 7, .. } = &err else {
+        let err = resolve_term(&p, 0, &schema, &Position::in_file(7)).unwrap_err();
+        let Error::UncomparablePredicateColumn { reason, header_offset, .. } = &err else {
             panic!("{}: {err:?}", op.symbol())
         };
+        assert_eq!(*header_offset, Position::in_file(7));
         // The sentence names the range type and its function, which is
         // what a user needs to go and look at the DDL.
         assert!(reason.contains("`public.canonrange`"), "{}: {reason}", op.symbol());
@@ -1147,7 +1224,8 @@ fn a_range_declaring_a_canonical_function_refuses_every_operator() {
     }
     for op in [PredicateOp::IsNull, PredicateOp::IsNotNull] {
         let p = Predicate { column: "v".into(), op };
-        let term = resolve_term(&p, 0, &schema, 0).expect("a NULL test consults no plan");
+        let term = resolve_term(&p, 0, &schema, &Position::in_file(0))
+            .expect("a NULL test consults no plan");
         assert!(term.compared.is_none(), "{:?}", p.op);
     }
 }
@@ -1158,7 +1236,9 @@ fn a_range_declaring_a_canonical_function_refuses_every_operator() {
 fn a_divergent_comparison_produces_a_note_naming_why() {
     let note = |declared, data_type, literal| {
         let p = order_predicate(PredicateOp::Gt, literal);
-        only_note(&resolve_term(&p, 0, &one_column(declared, data_type), 0).unwrap())
+        only_note(
+            &resolve_term(&p, 0, &one_column(declared, data_type), &Position::in_file(0)).unwrap(),
+        )
     };
 
     assert_eq!(note("integer", DataType::Int32, "1"), None, "an agreeing type says nothing");
@@ -1354,7 +1434,10 @@ fn a_jsonb_literal_outside_the_input_grammar_is_refused() {
 fn jsonb_announces_its_string_leaves_and_json_stays_text_held() {
     let note = |declared, literal| {
         let p = order_predicate(PredicateOp::Gt, literal);
-        only_note(&resolve_term(&p, 0, &one_column(declared, DataType::Utf8View), 0).unwrap())
+        only_note(
+            &resolve_term(&p, 0, &one_column(declared, DataType::Utf8View), &Position::in_file(0))
+                .unwrap(),
+        )
     };
     let jsonb = note("jsonb", "1").unwrap();
     assert_eq!(jsonb.divergence, ComparisonDivergence::JsonbStringCollation);
@@ -1645,7 +1728,7 @@ fn a_bytea_literal_matches_its_value_in_either_output_form() {
     }
     for literal in literals {
         let p = order_predicate(PredicateOp::Eq, literal);
-        let term = ResolvedExpr::Term(resolve_term(&p, 0, &schema, 0).unwrap());
+        let term = ResolvedExpr::Term(resolve_term(&p, 0, &schema, &Position::in_file(0)).unwrap());
         for (entry, want) in [("\\000A\\\\", True), ("\\x00415c", True), ("\\000A]", False)] {
             let group = Group {
                 rows: 1,
@@ -1799,7 +1882,7 @@ fn an_undecodable_equality_literal_is_refused_at_resolution() {
         let p = order_predicate(PredicateOp::Eq, literal);
         assert!(
             matches!(
-                resolve_term(&p, 0, &one_column(declared, data_type), 0).unwrap_err(),
+                resolve_term(&p, 0, &one_column(declared, data_type), &Position::in_file(0)).unwrap_err(),
                 Error::PredicateValueDecode { value, .. } if value == literal
             ),
             "{declared} = {literal}"
@@ -1834,8 +1917,9 @@ fn a_refused_literal_names_the_form_the_column_accepts() {
         ),
     ] {
         let p = order_predicate(PredicateOp::Eq, literal);
-        let message =
-            resolve_term(&p, 0, &one_column(declared, data_type), 0).unwrap_err().to_string();
+        let message = resolve_term(&p, 0, &one_column(declared, data_type), &Position::in_file(0))
+            .unwrap_err()
+            .to_string();
         assert!(message.contains(literal), "{declared} = {literal}: {message}");
         assert!(message.contains(accepted), "{declared} = {literal}: {message}");
     }
@@ -1855,12 +1939,15 @@ fn a_refused_enum_literal_counts_the_labels_it_leaves_unlisted() {
         ..Column::of("public.many", DataType::Utf8View)
     }
     .schema();
-    let err = resolve_term(&order_predicate(PredicateOp::Eq, "x"), 0, &schema, 0).unwrap_err();
+    let err =
+        resolve_term(&order_predicate(PredicateOp::Eq, "x"), 0, &schema, &Position::in_file(0))
+            .unwrap_err();
     assert!(matches!(err, Error::PredicateValueDecode { unlisted: 3, .. }), "{err:?}");
     assert!(err.to_string().ends_with("and 3 more, which the type's declaration lists"), "{err}");
 
     let few = one_column("public.mood", DataType::Utf8View);
-    let err = resolve_term(&order_predicate(PredicateOp::Eq, "x"), 0, &few, 0).unwrap_err();
+    let err = resolve_term(&order_predicate(PredicateOp::Eq, "x"), 0, &few, &Position::in_file(0))
+        .unwrap_err();
     assert!(matches!(err, Error::PredicateValueDecode { unlisted: 0, .. }), "{err:?}");
     assert!(err.to_string().ends_with("'sad', 'ok'"), "{err}");
 }
@@ -1872,7 +1959,10 @@ fn a_refused_enum_literal_counts_the_labels_it_leaves_unlisted() {
 fn a_collation_divergence_does_not_reach_equality() {
     let note = |declared, op, literal| {
         let p = order_predicate(op, literal);
-        only_note(&resolve_term(&p, 0, &one_column(declared, DataType::Utf8View), 0).unwrap())
+        only_note(
+            &resolve_term(&p, 0, &one_column(declared, DataType::Utf8View), &Position::in_file(0))
+                .unwrap(),
+        )
     };
     for declared in ["text", "character varying(10)", "character(10)"] {
         assert_eq!(
@@ -1908,7 +1998,7 @@ fn a_column_with_no_comparison_answers_equality_and_says_when_that_is_a_guess() 
         ..Column::of("box", DataType::Utf8View)
     }
     .schema();
-    let term = resolve_term(&p, 0, &scalar, 0).unwrap();
+    let term = resolve_term(&p, 0, &scalar, &Position::in_file(0)).unwrap();
     let note = only_note(&term).expect("an unmodelled scalar announces");
     assert_eq!(note.divergence, ComparisonDivergence::UnmodelledType);
     assert!(note.message().contains("`box` compares areas"), "{}", note.message());
@@ -1933,7 +2023,7 @@ fn a_column_with_no_comparison_answers_equality_and_says_when_that_is_a_guess() 
         ..Column::of("public.opaquerange", DataType::Utf8View)
     }
     .schema();
-    assert_eq!(only_note(&resolve_term(&p, 0, &nested, 0).unwrap()), None);
+    assert_eq!(only_note(&resolve_term(&p, 0, &nested, &Position::in_file(0)).unwrap()), None);
 
     // So is a column no DDL explained — `--data-only`, or
     // `--schema-mode strings`. There is no declared type to qualify, and
@@ -1943,7 +2033,7 @@ fn a_column_with_no_comparison_answers_equality_and_says_when_that_is_a_guess() 
         ..Column::of("mystery", DataType::Utf8View)
     }
     .schema();
-    assert_eq!(only_note(&resolve_term(&p, 0, &undeclared, 0).unwrap()), None);
+    assert_eq!(only_note(&resolve_term(&p, 0, &undeclared, &Position::in_file(0)).unwrap()), None);
 }
 
 /// A nested column one of whose positions has no order here still
@@ -1966,7 +2056,9 @@ fn a_nested_uncomparable_position_announces_under_equality() {
     {
         let resolved = nested_column(declared, &types);
         for op in [PredicateOp::Eq, PredicateOp::Ne] {
-            let term = resolve_term(&order_predicate(op, "{}"), 0, &resolved, 0).unwrap();
+            let term =
+                resolve_term(&order_predicate(op, "{}"), 0, &resolved, &Position::in_file(0))
+                    .unwrap();
             let note =
                 only_note(&term).unwrap_or_else(|| panic!("{declared} under {}", op.symbol()));
             assert_eq!(note.column, "v", "{declared}");
@@ -1977,8 +2069,13 @@ fn a_nested_uncomparable_position_announces_under_equality() {
         }
         // `=` is the byte comparison of the container's own canonical
         // text.
-        let term =
-            resolve_term(&order_predicate(PredicateOp::Eq, "{1,2}"), 0, &resolved, 0).unwrap();
+        let term = resolve_term(
+            &order_predicate(PredicateOp::Eq, "{1,2}"),
+            0,
+            &resolved,
+            &Position::in_file(0),
+        )
+        .unwrap();
         assert!(
             term.eval(RawRow::unchecked(b"{1,2}"), &mut RowSplit::default(), "public.t", 0)
                 .unwrap()
@@ -1994,8 +2091,12 @@ fn a_nested_uncomparable_position_announces_under_equality() {
         );
         // The announcement is under `=`; `<` still names the same
         // position in a refusal.
-        let Err(err) = resolve_term(&order_predicate(PredicateOp::Lt, "{}"), 0, &resolved, 0)
-        else {
+        let Err(err) = resolve_term(
+            &order_predicate(PredicateOp::Lt, "{}"),
+            0,
+            &resolved,
+            &Position::in_file(0),
+        ) else {
             panic!("{declared} is ordered");
         };
         assert!(err.to_string().contains(&format!("`{path}`")), "{err}");
@@ -2028,7 +2129,13 @@ fn a_position_the_resolver_declined_announces_nothing() {
         );
         let resolved =
             Column { comparison, resolution, ..Column::of(declared, DataType::Utf8View) }.schema();
-        let term = resolve_term(&order_predicate(PredicateOp::Eq, "{}"), 0, &resolved, 0).unwrap();
+        let term = resolve_term(
+            &order_predicate(PredicateOp::Eq, "{}"),
+            0,
+            &resolved,
+            &Position::in_file(0),
+        )
+        .unwrap();
         assert_eq!(only_note(&term), None, "{declared}");
     }
 }
@@ -2052,7 +2159,7 @@ fn a_non_deterministic_collation_announces_under_equality_and_ordering() {
     for op in [PredicateOp::Gt, PredicateOp::Eq, PredicateOp::Ne] {
         let p = order_predicate(op, "a");
         let resolved = schema(Some("public.icu_ci"), &collations);
-        let note = only_note(&resolve_term(&p, 0, &resolved, 0).unwrap())
+        let note = only_note(&resolve_term(&p, 0, &resolved, &Position::in_file(0)).unwrap())
             .unwrap_or_else(|| panic!("{} announces", op.symbol()));
         assert_eq!(note.divergence, ComparisonDivergence::NonDeterministicCollation);
         assert!(note.message().contains("non-deterministic"), "{}", note.message());
@@ -2062,10 +2169,12 @@ fn a_non_deterministic_collation_announces_under_equality_and_ordering() {
     // named-collation divergence, which `=` does not see.
     let eq = order_predicate(PredicateOp::Eq, "a");
     let plain = schema(Some("public.icu_ci"), &[]);
-    assert_eq!(only_note(&resolve_term(&eq, 0, &plain, 0).unwrap()), None);
+    assert_eq!(only_note(&resolve_term(&eq, 0, &plain, &Position::in_file(0)).unwrap()), None);
 
     // The comparison itself is `Text`, so the term evaluates bytewise.
-    let term = resolve_term(&eq, 0, &schema(Some("public.icu_ci"), &collations), 0).unwrap();
+    let term =
+        resolve_term(&eq, 0, &schema(Some("public.icu_ci"), &collations), &Position::in_file(0))
+            .unwrap();
     assert!(only_note(&term).is_some());
     assert!(
         term.eval(RawRow::unchecked(b"a"), &mut RowSplit::default(), "public.t", 0)
@@ -2648,7 +2757,7 @@ mod oracle {
     ) -> (std::result::Result<Truth, String>, bool) {
         let resolved = schema(declared, collation, types);
         let p = Predicate { column: "v".into(), op: op(bound.into()) };
-        let term = match resolve_term(&p, 0, &resolved, 0) {
+        let term = match resolve_term(&p, 0, &resolved, &Position::in_file(0)) {
             Ok(term) => term,
             Err(e) => return (Err(e.to_string()), false),
         };
@@ -3320,7 +3429,7 @@ mod oracle {
                 p,
                 0,
                 resolved,
-                0,
+                &Position::in_file(0),
                 ComparisonSemantics::DataFusion,
             )
         };
@@ -3519,7 +3628,7 @@ mod oracle {
                     let mut notes = Vec::new();
                     for op in [PredicateOp::Eq, PredicateOp::Lt] {
                         let p = Predicate { column: "v".into(), op: op(v.clone()) };
-                        match resolve_term(&p, 0, &resolved, 0) {
+                        match resolve_term(&p, 0, &resolved, &Position::in_file(0)) {
                             Ok(term) => notes.extend(term.comparison_notes()),
                             Err(Error::PredicateValueDecode { .. }) => return None,
                             Err(_) => {}
@@ -3630,7 +3739,7 @@ mod oracle {
                                 &p,
                                 0,
                                 schema,
-                                0,
+                                &Position::in_file(0),
                                 ComparisonSemantics::DataFusion,
                             ) else {
                                 continue;
@@ -3870,7 +3979,7 @@ mod oracle {
                         Operand::None | Operand::Set(_) => String::new(),
                     };
                     let p = Predicate { column: "v".into(), op: op(literal) };
-                    if let Ok(term) = resolve_term(&p, 0, &resolved, 0) {
+                    if let Ok(term) = resolve_term(&p, 0, &resolved, &Position::in_file(0)) {
                         terms.push(term);
                     }
                 }

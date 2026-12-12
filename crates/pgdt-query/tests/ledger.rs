@@ -30,6 +30,7 @@ use arrow::compute::concat_batches;
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
 use pgdt_codec::SchemaMode;
+use pgdt_core::Position;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::{
@@ -192,7 +193,7 @@ async fn a_held_line_draws_its_bytes_and_its_query_s_decode() {
             let arrangement = lending(1, 1 + charge - short_by);
             let ledger = arrangement.ledger();
             let mut earlier = ledger.holder();
-            assert_eq!(earlier.draw(0, nonzero(1)).await, Admission::Held);
+            assert_eq!(earlier.draw(Position::in_file(0), nonzero(1)).await, Admission::Held);
             let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
             let mut stream = plan.stream(0, 8192);
             let mut batches = Vec::new();
@@ -296,7 +297,7 @@ async fn a_read_over_mapped_blocks_carves_its_longest_line() {
         let ledger = arrangement.ledger();
         let rest = ledger.capacity().unwrap() - ledger.drawn() - charge;
         let mut earlier = ledger.holder();
-        assert_eq!(earlier.draw(0, nonzero(rest)).await, Admission::Held);
+        assert_eq!(earlier.draw(Position::in_file(0), nonzero(rest)).await, Admission::Held);
         let plan = table.plan(reads(CHUNK), every, &arrangement).unwrap();
         let mut stream = plan.stream(0, 8192);
         let mut rows = 0;
@@ -348,7 +349,7 @@ async fn a_read_whose_longest_line_passes_the_floor_is_refused_before_it_reads()
     };
     let before = "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
                   COPY public.t (a, b) FROM stdin;\n1\tshort\n";
-    assert_eq!(offset, before.len() as u64, "the long line's start");
+    assert_eq!(offset, Position::in_file(before.len() as u64), "the long line's start");
     assert_eq!((needs, holds, beside, allowance), (charge, charge - 1, 0, 1 << 30));
     assert_eq!(holding, pgdt_core::Holding::Line, "a `COPY` row's line");
 
@@ -476,7 +477,7 @@ async fn a_held_tuple_is_charged_with_the_row_it_is_written_as() {
     };
     let before = "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
                   INSERT INTO public.t VALUES (1, 'short');\nINSERT INTO public.t VALUES ";
-    assert_eq!((offset, needs), (before.len() as u64, 3 * unit), "the unit's `(`");
+    assert_eq!((offset.offset(), needs), (before.len() as u64, 3 * unit), "the unit's `(`");
 }
 
 /// **A run's largest row excess is carved beside its longest line**
@@ -526,7 +527,7 @@ async fn a_run_s_largest_row_excess_is_carved_beside_its_longest_line() {
     let pgdt_core::Error::LineOutgrowsMemory { offset, needs, .. } = refused else {
         panic!("not refused for memory: {refused}");
     };
-    assert_eq!((offset, needs), (at, charge), "the tuple's `(`");
+    assert_eq!((offset.offset(), needs), (at, charge), "the tuple's `(`");
 
     let literal = format!("{}\n", "x".repeat(63)).repeat(256);
     let (source, _) = dump(&format!("INSERT INTO public.t VALUES (2, '{literal}');\n"));
@@ -589,7 +590,7 @@ async fn a_run_s_reader_is_charged_its_line_s_rows() {
     else {
         panic!("not refused for memory: {refused}");
     };
-    assert_eq!((offset, needs), (ddl.len() as u64, charge), "the run's first byte");
+    assert_eq!((offset.offset(), needs), (ddl.len() as u64, charge), "the run's first byte");
     // Its rows, named by their statements' table, and the least allowance
     // reading them, which is more than the one refused.
     assert_eq!(holding, pgdt_core::Holding::Rows { table: Some("public.t".into()) });
@@ -616,7 +617,7 @@ async fn a_replay_draws_its_line_s_rows_again_past_each_batch_in_a_run() {
     let arrangement = lending(1, 1 + rows);
     let ledger = arrangement.ledger();
     let mut earlier = ledger.holder();
-    assert_eq!(earlier.draw(0, nonzero(1)).await, Admission::Held);
+    assert_eq!(earlier.draw(Position::in_file(0), nonzero(1)).await, Admission::Held);
     let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
     let mut stream = plan.stream(0, 1);
     let (mut batches, mut waited) = (Vec::new(), 0);
@@ -627,7 +628,10 @@ async fn a_replay_draws_its_line_s_rows_again_past_each_batch_in_a_run() {
                 batches.push(batch.unwrap());
                 // The earlier line takes the room the replay returned.
                 if batches.len() == 1 {
-                    assert_eq!(earlier.draw(0, nonzero(1 + rows)).await, Admission::Held);
+                    assert_eq!(
+                        earlier.draw(Position::in_file(0), nonzero(1 + rows)).await,
+                        Admission::Held
+                    );
                 }
             }
             std::task::Poll::Ready(None) => break,
@@ -672,7 +676,7 @@ async fn a_row_s_excess_is_drawn_before_it_is_written() {
         let arrangement = lending(1, 1 + charge - short_by);
         let ledger = arrangement.ledger();
         let mut earlier = ledger.holder();
-        assert_eq!(earlier.draw(0, nonzero(1)).await, Admission::Held);
+        assert_eq!(earlier.draw(Position::in_file(0), nonzero(1)).await, Admission::Held);
         let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
         let mut stream = plan.stream(0, 8192);
         let (mut batches, mut waited) = (Vec::new(), false);
@@ -714,7 +718,7 @@ async fn a_row_s_excess_is_drawn_before_it_is_written() {
     let pgdt_core::Error::LineOutgrowsMemory { offset, needs, .. } = refused else {
         panic!("not refused for memory: {refused}");
     };
-    assert_eq!((offset, needs), (at, rows + excess), "the tuple's `(`");
+    assert_eq!((offset.offset(), needs), (at, rows + excess), "the tuple's `(`");
 }
 
 /// The tables of the `types` fixture whose lines a four-byte chunk holds
@@ -1116,7 +1120,7 @@ async fn parks_keeping_its_batch(
 
     let mut line = ledger.holder();
     {
-        let mut draw = std::pin::pin!(line.draw(0, nonzero(1)));
+        let mut draw = std::pin::pin!(line.draw(Position::in_file(0), nonzero(1)));
         assert!(draw.as_mut().poll(&mut cx).is_pending(), "the line waits on the park");
         source.open.store(true, Ordering::SeqCst);
         assert!(settled_poll(&mut stream).is_pending(), "it parks, yielding nothing");

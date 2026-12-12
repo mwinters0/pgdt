@@ -30,8 +30,7 @@ use crate::{
     BlockStatistics, Bounds, ColumnDictionary, ColumnRefusals, ColumnStatistics, FieldRefusal,
     IgnoredRefusals, Sortedness, Unrepresentable, UnrepresentableTier,
 };
-use pgdt_core::BlockHeader;
-use pgdt_core::Error;
+use pgdt_core::{BlockHeader, Error, Position};
 
 /// What a read does with a field its type's `*_in` refuses
 /// (`pgdt_codec::decode::Unread::Refused`), stated for a parse as `pgdt_mapping::map_file`'s argument
@@ -166,36 +165,36 @@ impl BlockGathered {
 /// What a crate above calls on [`FieldRefusal`] that is not its API: public only
 /// because a crate boundary forced it, and reached through `internal`.
 pub trait FieldRefusalExt {
-    fn into_error(self, header: &BlockHeader, data_offset: u64, line: u64) -> Error;
+    fn into_error(self, header: &BlockHeader, data: &Position, line: u64) -> Error;
 }
 
 impl FieldRefusalExt for FieldRefusal {
     /// The error a pass fails with, naming the table and the column off
-    /// `header` and the row's line by its number and by its offset in the
-    /// file, the block's data starting at `data_offset` — or, for an
+    /// `header` and the row's line by its number and by its position, the
+    /// block's data starting at `data` — or, for an
     /// `INSERT` run's, its statement's `;` line, counted from `line`, psql's
     /// number for the block's address's, its tuple's place and the field's
     /// offset ([`StatementPlace`](crate::StatementPlace)).
-    fn into_error(self, header: &BlockHeader, data_offset: u64, line: u64) -> Error {
+    fn into_error(self, header: &BlockHeader, data: &Position, line: u64) -> Error {
         let table = header.qualified_name();
         let column = header.columns.get(self.column).cloned().unwrap_or_default();
         if let Some(at) = self.statement {
             return Error::InsertFieldRefused {
                 table,
                 column,
-                declared_type: self.declared_type,
+                declared_type: self.declared_type.into_boxed_str(),
                 line: line + at.end_lines,
                 tuple: at.place + 1,
-                field_offset: data_offset + at.field,
+                field_offset: data.past(at.field),
                 value: self.value.map(String::into_boxed_str),
             };
         }
-        let line_offset = data_offset + self.offset;
+        let line_offset = data.past(self.offset);
         match self.value {
             Some(value) => Error::FieldRefused {
                 table,
                 column,
-                declared_type: self.declared_type,
+                declared_type: self.declared_type.into_boxed_str(),
                 line: self.line,
                 line_offset,
                 value,
@@ -257,7 +256,7 @@ pub trait IgnoredRefusalsExt: Sized {
         &self,
         tracked: &[bool],
         header: &BlockHeader,
-        at: (u64, u64),
+        at: (Position, u64),
         cache: &std::path::Path,
     ) -> Option<Error>;
 }
@@ -300,18 +299,18 @@ impl IgnoredRefusalsExt for IgnoredRefusals {
     /// block's record — `None` where no tracked column holds one: the first
     /// among them ([`Self::first_among`]) worded as
     /// [`FieldRefusal::into_error`] words it, the block's data at
-    /// `data_offset` and its address on psql's `line`, saying where it was
+    /// `data` and its address on psql's `line`, saying where it was
     /// read from.
     fn error_for(
         &self,
         tracked: &[bool],
         header: &BlockHeader,
-        (data_offset, line): (u64, u64),
+        (data, line): (Position, u64),
         cache: &std::path::Path,
     ) -> Option<Error> {
         let first = self.first_among(tracked)?.clone();
         Some(Error::FieldRefusedRecorded {
-            refused: Box::new(first.into_error(header, data_offset, line)),
+            refused: Box::new(first.into_error(header, &data, line)),
             cache: cache.into(),
         })
     }

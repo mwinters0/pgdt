@@ -429,7 +429,7 @@ pub async fn reread_rows(
 ) -> Result<Option<BlockRecord>> {
     let moved = || Error::CachedBlockChanged {
         path: cache_path.map(Path::to_path_buf),
-        header_offset: block.address.header_offset,
+        header_offset: block.address.header(),
     };
     // A source cut short of the block's recorded end cannot end it there, and
     // every read loop below takes its length from the end less its position.
@@ -550,9 +550,7 @@ async fn record_rows(
             return Ok(Some((end, rows.recorder)));
         }
         if rows.chunked.at_end() {
-            return Err(Error::UnterminatedCopyBlock {
-                header_offset: block.address.header_offset,
-            });
+            return Err(Error::UnterminatedCopyBlock { header_offset: block.address.header() });
         }
     }
 }

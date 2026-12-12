@@ -1,8 +1,8 @@
 //! What every other `pgdt-*` crate reads and nothing else owns: the error
 //! type, the `introspect` hooks, the SQL identifier rule with a type name's
-//! canonical form, the `COPY` text format, a block's header, a column's class
-//! for an `INSERT`'s bare number and bit-string constant, and a byte amount as
-//! a user writes and reads one
+//! canonical form, the `COPY` text format, a block's header, a position in a
+//! dump, a column's class for an `INSERT`'s bare number and bit-string
+//! constant, and a byte amount as a user writes and reads one
 //! (`docs/design/decisions.md`, "D68").
 //! The error type names no dependency's error; a dependency's is a cause it
 //! carries opaquely (D74).
@@ -17,6 +17,7 @@ mod error;
 mod header;
 mod identifier;
 pub mod instrument;
+mod position;
 
 pub use amount::parse_bytes;
 pub use copy::{
@@ -24,6 +25,7 @@ pub use copy::{
 };
 pub use error::{AllowanceFrom, Error, Holding, LineOf, RowEndingRefusal, Unusable};
 pub use header::BlockHeader;
+pub use position::{EntryName, Position};
 
 pub type Result<T> = std::result::Result<T, Error>;
 

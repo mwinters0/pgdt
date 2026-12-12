@@ -1114,7 +1114,7 @@ async fn a_block_the_file_ends_inside_is_unterminated() {
     .await
     .expect_err("a COPY block with no terminator");
     assert!(
-        matches!(err, Error::UnterminatedCopyBlock { header_offset: 0 }),
+        matches!(&err, Error::UnterminatedCopyBlock { header_offset } if header_offset.offset() == 0),
         "unexpected error: {err}"
     );
 }
@@ -1291,7 +1291,7 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
             match (scanned, refused) {
                 (Ok(rows), false) => assert_eq!(rows, 3, "{read:?} at {bound}"),
                 (Err(Error::LineTooLong { offset, table: None, bound: b }), true) if b == bound => {
-                    assert_eq!(offset, data_offset + 2, "{read:?} at {bound}");
+                    assert_eq!(offset, Position::in_file(data_offset + 2), "{read:?} at {bound}");
                 }
                 (other, _) => panic!("{read:?} at {bound}: {other:?}"),
             }
@@ -1586,8 +1586,14 @@ async fn a_piece_s_job_ends_on_a_draw_that_waits() {
         size,
         whole.piece(),
     );
-    let (scanned, jobs) =
-        pgdt_io::internal::waits_behind(piece, &ledger, earlier, line, "a piece").await;
+    let (scanned, jobs) = pgdt_io::internal::waits_behind(
+        piece,
+        &ledger,
+        earlier,
+        Position::in_file(line),
+        "a piece",
+    )
+    .await;
     let (scans, _) = scanned.unwrap();
     let rows: u64 = scans.iter().map(|scan| scan.rows).sum();
     assert_eq!(rows, 4, "every row read");
@@ -1650,8 +1656,14 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
     let recorder = run.piece(start.line).expect("an opened run");
     let thread = ReaderThread::new(&source, "a test's run piece");
     let recording = run::record_piece(&ctx, &thread, piece, recorder);
-    let (recorded, jobs) =
-        pgdt_io::internal::waits_behind(recording, &ledger, earlier, line, "a run's piece").await;
+    let (recorded, jobs) = pgdt_io::internal::waits_behind(
+        recording,
+        &ledger,
+        earlier,
+        Position::in_file(line),
+        "a run's piece",
+    )
+    .await;
     assert!(recorded.unwrap().0.end.is_some(), "the piece reads to its run's end");
     let chunks = source.reads.lock().unwrap().drain(..).count();
     assert!(chunks > 8, "{chunks} reads");
@@ -1672,8 +1684,14 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
     let alone = run::Alone { run, fold, opening };
     let at = (start.offset, start.line);
     let reading = run::read_alone(&ctx, &thread, alone, (&entry, at), u64::MAX);
-    let (read, jobs) =
-        pgdt_io::internal::waits_behind(reading, &ledger, earlier, line, "read alone").await;
+    let (read, jobs) = pgdt_io::internal::waits_behind(
+        reading,
+        &ledger,
+        earlier,
+        Position::in_file(line),
+        "read alone",
+    )
+    .await;
     assert!(read.unwrap().0.end.is_some(), "the piece read alone reads to its run's end");
     let chunks = source.reads.lock().unwrap().len();
     assert!(chunks > 8, "{chunks} reads");
@@ -1732,7 +1750,7 @@ async fn a_split_block_refuses_the_row_a_serial_scan_refuses() {
                         Err(Error::RowEndingRefused { table, line, line_offset, refusal: why }),
                     ) => {
                         assert_eq!(
-                            (table.as_str(), line, line_offset, why),
+                            (table.as_str(), line, line_offset.offset(), why),
                             ("public.t", row + 1, odd_offset, refusal),
                             "{context}"
                         );

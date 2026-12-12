@@ -30,7 +30,7 @@ fn one_column_batcher_fed_by(
     )]);
     RowBatcher::new(
         &resolved,
-        "public.t".into(),
+        ("public.t".into(), Position::in_file(0)),
         options,
         usize::MAX,
         usize::MAX,
@@ -56,7 +56,6 @@ fn an_unprojected_field_is_walked_but_never_decoded() {
     batcher
         .push_row(
             0,
-            0,
             RawRow::unchecked(b"not an integer\t77"),
             &mut RowSplit::default(),
             &mut chunks,
@@ -64,13 +63,7 @@ fn an_unprojected_field_is_walked_but_never_decoded() {
         .unwrap();
     assert!(!batcher.should_flush(), "only the projected field's bytes count");
     batcher
-        .push_row(
-            0,
-            20,
-            RawRow::unchecked(b"nor is this\t88"),
-            &mut RowSplit::default(),
-            &mut chunks,
-        )
+        .push_row(20, RawRow::unchecked(b"nor is this\t88"), &mut RowSplit::default(), &mut chunks)
         .unwrap();
     assert!(batcher.should_flush(), "two projected bytes, then four");
     let batch = batcher.flush().unwrap();
@@ -86,7 +79,6 @@ fn a_long_field_s_decode_error_quotes_its_head() {
     let field = format!("1{}", "x".repeat(300));
     let err = batcher
         .push_row(
-            0,
             0,
             RawRow::unchecked(field.as_bytes()),
             &mut RowSplit::default(),
@@ -112,7 +104,7 @@ fn the_field_count_check_is_against_the_block_not_the_projection() {
     );
     let mut chunks = RetainedChunks::new();
     let err = batcher
-        .push_row(0, 0, RawRow::unchecked(b"a\t1"), &mut RowSplit::default(), &mut chunks)
+        .push_row(0, RawRow::unchecked(b"a\t1"), &mut RowSplit::default(), &mut chunks)
         .unwrap_err();
     match err {
         Error::ColumnCountMismatch { expected, found, .. } => {
@@ -135,11 +127,11 @@ fn a_partly_filled_split_gives_the_same_row_as_a_fresh_one() {
             one_column_batcher_fed_by(QueryOptions::default(), targets, DataType::Utf8View);
         let mut chunks = RetainedChunks::new();
         let mut split = RowSplit::default();
-        fresh.push_row(0, 0, RawRow::unchecked(row), &mut split, &mut chunks).unwrap();
+        fresh.push_row(0, RawRow::unchecked(row), &mut split, &mut chunks).unwrap();
         split.restart();
         // What a `--filter` on the middle column reads first.
         assert!(split.field(row, 1).is_some(), "{row:?}");
-        shared.push_row(0, 0, RawRow::unchecked(row), &mut split, &mut chunks).unwrap();
+        shared.push_row(0, RawRow::unchecked(row), &mut split, &mut chunks).unwrap();
         assert_eq!(rendered(&fresh.flush().unwrap()), rendered(&shared.flush().unwrap()));
     }
 }
@@ -152,7 +144,7 @@ fn a_row_wider_than_the_block_reports_one_past_the_width() {
         one_column_batcher_fed_by(QueryOptions::default(), vec![None, Some(0)], DataType::Utf8View);
     let mut chunks = RetainedChunks::new();
     let err = batcher
-        .push_row(0, 0, RawRow::unchecked(b"a\t1\tz\textra"), &mut RowSplit::default(), &mut chunks)
+        .push_row(0, RawRow::unchecked(b"a\t1\tz\textra"), &mut RowSplit::default(), &mut chunks)
         .unwrap_err();
     match err {
         Error::ColumnCountMismatch { expected, found, .. } => {
@@ -169,7 +161,7 @@ fn a_zero_column_batch_carries_only_its_row_count() {
     let resolved = ResolvedSchema::default();
     let mut batcher = RowBatcher::new(
         &resolved,
-        "public.t".into(),
+        ("public.t".into(), Position::in_file(0)),
         QueryOptions::default(),
         usize::MAX,
         usize::MAX,
@@ -177,12 +169,8 @@ fn a_zero_column_batch_carries_only_its_row_count() {
         Vec::new(),
     );
     let mut chunks = RetainedChunks::new();
-    batcher
-        .push_row(0, 0, RawRow::unchecked(b"a\tb"), &mut RowSplit::default(), &mut chunks)
-        .unwrap();
-    batcher
-        .push_row(0, 4, RawRow::unchecked(b"c\td"), &mut RowSplit::default(), &mut chunks)
-        .unwrap();
+    batcher.push_row(0, RawRow::unchecked(b"a\tb"), &mut RowSplit::default(), &mut chunks).unwrap();
+    batcher.push_row(4, RawRow::unchecked(b"c\td"), &mut RowSplit::default(), &mut chunks).unwrap();
     let batch = batcher.flush().unwrap();
     assert_eq!(batch.num_columns(), 0);
     assert_eq!(batch.num_rows(), 2);
@@ -213,12 +201,12 @@ fn the_source_span_trigger_fires_on_the_distance_between_selected_rows() {
     // at offset `n` is `n + 3`, so the first `>= 100` is at offset 100.
     for offset in (0..100).step_by(4) {
         batcher
-            .push_row(0, offset, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
+            .push_row(offset, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
             .unwrap();
         assert!(!batcher.should_flush(), "span {} is under the cap", offset + 3);
     }
     batcher
-        .push_row(0, 100, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
+        .push_row(100, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
         .unwrap();
     assert!(batcher.should_flush(), "span 103 has reached the cap");
 
@@ -228,7 +216,7 @@ fn the_source_span_trigger_fires_on_the_distance_between_selected_rows() {
     assert_eq!(batcher.flush().unwrap().num_rows(), 26);
     assert!(!batcher.should_flush());
     batcher
-        .push_row(0, 104, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
+        .push_row(104, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
         .unwrap();
     assert!(!batcher.should_flush(), "the span restarts at the first row after a flush");
 }
@@ -242,11 +230,11 @@ fn rows_that_were_never_pushed_do_not_widen_the_span() {
     let mut batcher = one_column_batcher(options);
     let mut chunks = RetainedChunks::new();
     batcher
-        .push_row(0, 1_000_000, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
+        .push_row(1_000_000, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
         .unwrap();
     assert!(!batcher.should_flush(), "a span opens at the first selected row, not at zero");
     batcher
-        .push_row(0, 1_000_040, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
+        .push_row(1_000_040, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
         .unwrap();
     assert!(!batcher.should_flush(), "43 bytes of span, whatever lay between");
 }
@@ -258,11 +246,9 @@ fn a_none_source_span_leaves_a_batch_unbounded() {
     let options = QueryOptions { max_bytes: None, max_source_span: None, ..Default::default() };
     let mut batcher = one_column_batcher(options);
     let mut chunks = RetainedChunks::new();
+    batcher.push_row(0, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks).unwrap();
     batcher
-        .push_row(0, 0, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
-        .unwrap();
-    batcher
-        .push_row(0, 1 << 40, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
+        .push_row(1 << 40, RawRow::unchecked(b"abc"), &mut RowSplit::default(), &mut chunks)
         .unwrap();
     assert!(!batcher.should_flush());
 }
@@ -280,12 +266,12 @@ fn an_offset_bounded_batch_is_cut_before_its_offsets_overflow() {
         let mut batcher = one_column_batcher_fed_by(lifted.clone(), vec![Some(0)], data_type);
         let mut chunks = RetainedChunks::new();
         let mut split = RowSplit::default();
-        batcher.push_row(0, 0, RawRow::unchecked(b"ab"), &mut split, &mut chunks).unwrap();
+        batcher.push_row(0, RawRow::unchecked(b"ab"), &mut split, &mut chunks).unwrap();
         batcher.bytes_in_batch = OFFSET_CUT_BYTES - 2;
         assert!(!batcher.should_flush());
         // Placed past the text counted above, which a batch's span holds.
         let offset = OFFSET_CUT_BYTES as u64;
-        batcher.push_row(0, offset, RawRow::unchecked(b"ab"), &mut split, &mut chunks).unwrap();
+        batcher.push_row(offset, RawRow::unchecked(b"ab"), &mut split, &mut chunks).unwrap();
         assert_eq!(batcher.should_flush(), cut, "{:?}", batcher.schema);
     }
     let capped = QueryOptions { max_bytes: Some(4), ..lifted };
@@ -338,7 +324,7 @@ fn nested_batcher_reading(
     )]);
     RowBatcher::new(
         &resolved,
-        "public.t".into(),
+        ("public.t".into(), Position::in_file(0)),
         Default::default(),
         usize::MAX,
         usize::MAX,
@@ -407,7 +393,6 @@ fn an_escaped_nested_field_reads_as_its_text() {
         batcher
             .push_row(
                 0,
-                0,
                 RawRow::unchecked(&field),
                 &mut RowSplit::default(),
                 &mut RetainedChunks::new(),
@@ -429,7 +414,6 @@ fn an_escaped_nested_field_fails_as_its_text_would() {
     let push = |field: &[u8]| {
         nested_batcher(list.clone(), plan.clone())
             .push_row(
-                0,
                 0,
                 RawRow::unchecked(field),
                 &mut RowSplit::default(),
@@ -476,7 +460,7 @@ fn a_tested_nested_field_is_null_whole_as_walked() {
     let mut offset = 0;
     for (field, _) in fields {
         batcher
-            .push_row(0, offset, RawRow::unchecked(field), &mut RowSplit::default(), &mut chunks)
+            .push_row(offset, RawRow::unchecked(field), &mut RowSplit::default(), &mut chunks)
             .unwrap();
         offset += field.len() as u64 + 1;
     }
@@ -528,7 +512,7 @@ fn a_batch_owning_its_views_holds_no_chunk_and_keeps_its_rows() {
     for (offset, row) in [(0, &first[..25]), (26, &first[26..31])] {
         let row = RawRow::validated(std::str::from_utf8(row).unwrap());
         split.restart();
-        batcher.push_row(0, offset, row, &mut split, &mut chunks).unwrap();
+        batcher.push_row(offset, row, &mut split, &mut chunks).unwrap();
     }
     chunks.release_through(first.len() as u64);
     assert_eq!(held.load(Ordering::SeqCst), 1, "the batch's views hold the chunk");
@@ -539,7 +523,7 @@ fn a_batch_owning_its_views_holds_no_chunk_and_keeps_its_rows() {
     chunks.retain(32, &chunk(second));
     let row = RawRow::validated(std::str::from_utf8(&second[..18]).unwrap());
     split.restart();
-    batcher.push_row(0, 32, row, &mut split, &mut chunks).unwrap();
+    batcher.push_row(32, row, &mut split, &mut chunks).unwrap();
     chunks.release_through(32 + second.len() as u64);
     assert_eq!(held.load(Ordering::SeqCst), 1, "a later row views its chunk");
     assert_eq!(batcher.own_views(&mut chunks), 25 + 18, "every long value it holds");

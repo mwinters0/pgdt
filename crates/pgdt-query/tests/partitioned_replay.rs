@@ -415,7 +415,7 @@ async fn a_small_batch_size_flushes_at_a_piece_boundary_without_losing_a_row() {
 }
 
 /// **The key a caller merges the sub-streams back on.** A `RecordBatch`
-/// carries no position, so `TableStream::batch_source_offset` is what the
+/// carries no position, so `TableStream::batch_position` is what the
 /// merge into file order (`TablePartitions::in_file_order`) sorts
 /// one-batch-per-partition on (`docs/design/decisions.md`, "D51").
 ///
@@ -450,7 +450,7 @@ async fn batches_sorted_on_their_source_offset_are_the_serial_order() {
             }
             match stream.next().await {
                 Some(batch) => {
-                    arrived.push((stream.batch_source_offset(), rows_of(&batch.unwrap())));
+                    arrived.push((stream.batch_position().offset(), rows_of(&batch.unwrap())));
                 }
                 None => live[index] = false,
             }
@@ -488,7 +488,7 @@ async fn a_reported_offset_is_the_start_of_a_row() {
     let mut previous: Option<u64> = None;
     while let Some(batch) = stream.next().await {
         batch.unwrap();
-        let offset = stream.batch_source_offset();
+        let offset = stream.batch_position().offset();
         assert!(offset > 0 && (offset as usize) < bytes.len(), "offset {offset} is off the file");
         assert_eq!(bytes[offset as usize - 1], b'\n', "offset {offset} does not follow an LF");
         if let Some(previous) = previous {

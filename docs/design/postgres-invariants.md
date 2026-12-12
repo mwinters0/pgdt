@@ -6713,7 +6713,8 @@ which reorders, is the directory format's, `main` refusing `--jobs` for any othe
 (`scripts/test_custom_archive.py`, `test_i109_…`).
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"The map is whole at open" and "Unset offsets are walked lazily, once".
+"The map is whole at open" and "Unset offsets are walked lazily, once";
+[`decisions.md`](decisions.md), "D298", a position's order.
 
 **Re-verify.**
 

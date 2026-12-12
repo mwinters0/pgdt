@@ -629,7 +629,7 @@ fn a_refusal_names_the_least_allowance_that_reads_it() {
             let ledger = Arrangement::resolve(&allowance, request).unwrap().ledger().clone();
             let floor = ledger.floor().unwrap();
             let needs = floor.holds + (5 << 20);
-            let refused = ledger.refusal(floor, 4096, needs, Holding::Line);
+            let refused = ledger.refusal(floor, Position::in_file(4096), needs, Holding::Line);
             let pgdt_core::Error::LineOutgrowsMemory { from: named, least, .. } = refused else {
                 panic!("{refused:?}");
             };
@@ -644,13 +644,17 @@ fn a_refusal_names_the_least_allowance_that_reads_it() {
             for above in (1..64u64).map(|step| least + (step << 21)) {
                 assert!(holds(above) >= needs, "{allowance:?} {request:?}: {above} admits");
             }
-            assert!(ledger.check(4096, needs - 5 * (1 << 20), || Holding::Line).is_ok());
-            assert!(ledger.check(4096, needs, || Holding::Line).is_err());
+            assert!(
+                ledger
+                    .check(Position::in_file(4096), needs - 5 * (1 << 20), || Holding::Line)
+                    .is_ok()
+            );
+            assert!(ledger.check(Position::in_file(4096), needs, || Holding::Line).is_err());
         }
         let ledger =
             Arrangement::resolve(&allowance, refused_requests()[0]).unwrap().ledger().clone();
         let floor = ledger.floor().unwrap();
-        let refused = ledger.refusal(floor, 0, u64::MAX, Holding::Line);
+        let refused = ledger.refusal(floor, Position::in_file(0), u64::MAX, Holding::Line);
         assert!(matches!(refused, pgdt_core::Error::LineOutgrowsMemory { least: None, .. }));
     }
 }
@@ -716,7 +720,7 @@ fn a_clone_shares_its_ledger() {
     let clone = arrangement.clone();
     let mut holder = clone.ledger().holder();
     let admitted = futures::FutureExt::now_or_never(
-        holder.draw(0, NonZeroU64::new(1 << 20).expect("a nonzero charge")),
+        holder.draw(Position::in_file(0), NonZeroU64::new(1 << 20).expect("a nonzero charge")),
     );
     assert_eq!(admitted, Some(crate::Admission::Held));
     assert_eq!(arrangement.ledger().drawn(), 1 << 20);

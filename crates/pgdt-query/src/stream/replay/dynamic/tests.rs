@@ -1,3 +1,4 @@
+use pgdt_core::Position;
 use pgdt_io::ByteRangeSource;
 use std::sync::Arc;
 
@@ -68,9 +69,13 @@ async fn a_dynamic_stop_is_armed_only_where_a_row_can_pass_it() {
     )
     .unwrap();
     let below = Expr::all([Predicate { column: "id".into(), op: PredicateOp::Lt("150".into()) }]);
-    let filter =
-        resolve_expr(&below, &full, block.address.header_offset, ComparisonSemantics::Postgres)
-            .unwrap();
+    let filter = resolve_expr(
+        &below,
+        &full,
+        &Position::in_file(block.address.header_offset),
+        ComparisonSemantics::Postgres,
+    )
+    .unwrap();
     let reading = pgdt_model::StatisticsView::Every;
     let mut pruning = DynamicPruning::new(
         &block.header,

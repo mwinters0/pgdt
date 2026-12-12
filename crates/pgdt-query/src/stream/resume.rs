@@ -3,7 +3,7 @@
 
 use pgdt_codec::SchemaMode;
 use pgdt_codec::compare::ComparisonSemantics;
-use pgdt_core::BlockHeader;
+use pgdt_core::{BlockHeader, Position};
 use pgdt_model::{BlockId, TableName};
 
 use crate::options::QueryOptions;
@@ -17,7 +17,7 @@ use crate::predicate::{Expr, PredicateOp};
 /// across a restart is out of scope (`docs/design/roadmap.md`).
 #[derive(Debug, Clone)]
 pub struct ResumeToken {
-    pub(super) offset: u64,
+    pub(super) offset: Position,
     pub(super) rows_emitted: u64,
     /// Stamp of the query this token came out of — see [`query_fingerprint`].
     /// Resuming a stream whose options hash differently is
@@ -36,7 +36,7 @@ pub(super) struct InCopyResume {
     pub(super) header: BlockHeader,
     pub(super) block: BlockId,
     /// The block's address, where its scanner resumes reporting it.
-    pub(super) header_offset: u64,
+    pub(super) header_offset: Position,
     pub(super) rows_in_block: u64,
     pub(super) database: Option<String>,
     /// Whether the block is an `INSERT` run, which a resume enters at the
@@ -48,7 +48,8 @@ pub(super) struct InCopyResume {
 
 impl ResumeToken {
     pub(super) fn start(query_fingerprint: u64) -> Self {
-        Self { offset: 0, rows_emitted: 0, query_fingerprint, generation: 0, in_copy: None }
+        let offset = Position::in_file(0);
+        Self { offset, rows_emitted: 0, query_fingerprint, generation: 0, in_copy: None }
     }
 }
 

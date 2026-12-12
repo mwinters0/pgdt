@@ -561,7 +561,7 @@ async fn a_bit_string_s_length_is_read_off_the_spelling_pg_dump_writes() {
             {
                 Err(Error::FieldRefused { column: named, declared_type, line, value, .. }) => {
                     assert_eq!(
-                        (named.as_str(), declared_type.as_str(), line, value.as_str()),
+                        (named.as_str(), &*declared_type, line, value.as_str()),
                         (column, declared, 1, field),
                         "{label}"
                     );

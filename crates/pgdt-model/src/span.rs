@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 
+use pgdt_core::Position;
 use pgdt_core::internal::StatisticsScope;
 
 use crate::diagnostic::DiagnosticExt;
@@ -27,27 +28,33 @@ pub const SPAN_STORED_TEXT_MAX_BYTES: usize = 64 * 1024;
 /// the address wherever one is held ([`BlockAddress::id`], and the scanner's
 /// `CopyStart`), and never persisted: nothing holding one outlives its
 /// process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BlockId(u64);
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BlockId(Position);
 
 /// What builds a [`BlockId`] outside this crate: the scanner deriving one
 /// from the header it reads.
 pub trait BlockIdExt {
-    /// The identity of the block whose `COPY` header starts at
-    /// `header_offset` — a plain dump's address.
-    fn at_header(header_offset: u64) -> Self;
+    /// The identity of the block whose `COPY` header starts at `header`.
+    fn at_header(header: Position) -> Self;
 }
 
 impl BlockIdExt for BlockId {
-    fn at_header(header_offset: u64) -> Self {
-        Self(header_offset)
+    fn at_header(header: Position) -> Self {
+        Self(header)
     }
 }
 
 impl BlockAddress {
+    /// **Where the block's header starts in the dump**, which every position
+    /// in the block is derived from ([`Position::at`]) and an error naming
+    /// the block names.
+    pub fn header(&self) -> Position {
+        Position::in_file(self.header_offset)
+    }
+
     /// The block's identity ([`BlockId`]), derived from its address.
     pub fn id(&self) -> BlockId {
-        BlockId::at_header(self.header_offset)
+        BlockId::at_header(self.header())
     }
 }
 

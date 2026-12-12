@@ -11,7 +11,7 @@ use std::sync::Arc;
 use futures::StreamExt;
 use pgdt_codec::ColumnResolution;
 use pgdt_codec::UnrepresentableMode;
-use pgdt_core::Error;
+use pgdt_core::{Error, Position};
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_query::{QueryOptions, TablePartitions};
 
@@ -126,7 +126,10 @@ async fn a_name_the_block_does_not_carry_is_refused() {
     match err {
         Error::UnknownProjectionColumn { column, header_offset } => {
             assert_eq!(column, "nope");
-            assert!(header_offset > 0, "the refusal names the block it resolved against");
+            assert!(
+                header_offset > Position::in_file(0),
+                "the refusal names the block it resolved against"
+            );
         }
         other => panic!("expected UnknownProjectionColumn, got {other:?}"),
     }
