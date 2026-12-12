@@ -455,13 +455,9 @@ impl Builder {
         // the header — a blank line is absorbed without closing a pending
         // comment (I3), which is what lets `on_copy_start` still read its
         // `toc` — but the marker line is only one `--` line inside it.
-        // deficiency: KD190 — `trim` strips the trailing whitespace
-        // `parse_toc_header_line` needs whole, so an entry whose `; Owner: `
-        // is empty does not clear a pending marker, which a later block could
-        // take; `pg_dump` writes no data entry with an empty owner between a
-        // marker and its block. **(c) unowned**; promoted by a marker read
-        // against the wrong block.
-        let trimmed = text.trim();
+        // Its trailing whitespace is kept: an empty owner's `; Owner: `
+        // must reach `parse_toc_header_line` whole, as `step` hands it.
+        let trimmed = text.trim_start();
         // Any entry's header, a data entry's included: an entry writing no
         // statement is a run of no rows, which takes its marker ahead of the
         // next entry's header, or leaves it to none where it is no block.

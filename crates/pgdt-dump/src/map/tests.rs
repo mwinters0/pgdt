@@ -535,6 +535,55 @@ fn a_data_span_carries_the_toc_header_its_data_for_name_comment_parsed_to() {
     assert_eq!(spans[0].toc.as_ref().map(|t| t.kind.as_str()), Some("TABLE DATA"));
 }
 
+/// An entry whose `; Owner: ` is empty clears a pending partition-root
+/// marker as any entry's header does: its header is read with its trailing
+/// space, so a block no entry heads after it takes no marker the entry
+/// stood between.
+#[test]
+fn an_entry_with_an_empty_owner_clears_a_pending_partition_root_marker() {
+    let mut builder = Builder::new();
+    let mut offset = 0u64;
+    feed(
+        &mut builder,
+        &mut offset,
+        &[
+            "-- load via partition root public.root",
+            "",
+            "--",
+            "-- Name: TABLE t; Type: COMMENT; Schema: public; Owner: ",
+            "--",
+            "",
+            "COMMENT ON TABLE public.t IS 'x';",
+            "",
+        ],
+    );
+    let header_offset = offset;
+    builder.on_copy_start(CopyStart {
+        header: BlockHeader {
+            schema: Some("public".to_string()),
+            table: "t".to_string(),
+            columns: vec!["id".to_string()],
+        },
+        header_offset,
+        data_offset: header_offset + 32,
+        line: FileLine::FIRST,
+    });
+    let terminator_offset = header_offset + 48;
+    let end_offset = terminator_offset + 3;
+    let end = CopyEnd { terminator_offset, end_offset, row_count: 1, longest_line: None };
+    builder.on_copy_end(end, BlockRecord { row_count: 1, ..BlockRecord::default() });
+
+    let roots: Vec<_> = builder
+        .finish(end_offset)
+        .into_iter()
+        .filter_map(|span| match span.body {
+            SpanBody::Data(DataBlock::Rows(block)) => Some(block.partition_root),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(roots, [None]);
+}
+
 /// A statement with no preceding TOC comment at all — the header-less
 /// fallback — carries no `toc` and `toc_owned: false`, there being no
 /// governing entry for it to inherit.

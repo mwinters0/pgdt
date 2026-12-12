@@ -607,12 +607,6 @@ than reading as a phase nobody has sliced.
   to the wrong scope. **(c) unowned**; promoted by an attribution reading
   short by them. Detail: `crates/pgdt-model/src/span.rs`.
 
-- **KD190** — the map builder trims a line's trailing whitespace before
-  asking whether it is a TOC entry's header, so an entry with an empty owner
-  does not clear a pending partition-root marker. No `pg_dump` writes one
-  between a marker and its block. **(c) unowned**; promoted by a marker read
-  against the wrong block. Detail: `crates/pgdt-dump/src/map.rs`.
-
 - **KD191** — the interior split raises a later error in a piece ahead of an
   earlier row ending a restore refuses in the same piece, where the serial
   pass raises the refusal. **(c) unowned**; promoted by a dump holding both in
