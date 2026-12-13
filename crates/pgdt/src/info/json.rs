@@ -92,7 +92,7 @@ struct BlockResolutionJson<'a> {
     unchecked: StrictUnchecked,
     /// An `INSERT` run's first statement a query does not take as written, and
     /// its first holding a `\v`, by file line and offset, as the listing's `unread by a query` lines
-    /// state them; empty for a `COPY` block.
+    /// state them; empty for a `COPY` block, and for a run no pass has read.
     unread: Vec<UnreadAt>,
 }
 
@@ -117,8 +117,8 @@ pub(super) fn print_index_json(loaded: &LoadedCache, detail: bool) -> Result<()>
         .iter()
         .map(|&(database, block, ref resolved)| BlockResolutionJson {
             database,
-            table: block.header.qualified_name(),
-            header_offset: block.address.header_offset,
+            table: block.header().qualified_name(),
+            header_offset: block.start().header_offset,
             columns: resolved
                 .columns()
                 .iter()
@@ -131,7 +131,7 @@ pub(super) fn print_index_json(loaded: &LoadedCache, detail: bool) -> Result<()>
                 })
                 .collect(),
             unchecked: block_unchecked(index, database, block),
-            unread: unread_statements(block),
+            unread: block.read().map(unread_statements).unwrap_or_default(),
         })
         .collect();
     let timescaledb = index

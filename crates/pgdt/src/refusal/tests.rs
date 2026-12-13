@@ -113,6 +113,10 @@ fn each_refusal_names_the_flag_its_remedy_is() {
             &["`pgdt parse`"],
         ),
         (
+            pgdt_core::Error::BlocksNotRead { table: "public.t".into(), blocks: 2 },
+            &["`pgdt parse`"],
+        ),
+        (
             pgdt_core::Error::AmbiguousTable {
                 name: "t".into(),
                 candidates: vec!["a.public.t".into(), "b.public.t".into()],

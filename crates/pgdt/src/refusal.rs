@@ -56,6 +56,9 @@ pub(crate) fn about_the_source(err: &pgdt_core::Error) -> bool {
         // query` maps for itself and reads such a table again, so it never
         // meets this one; `pgdt sql` does, and spells it itself.
         Lib::TableAtMetadataLevel { .. } => true,
+        // A map listing a block no pass has read, as `MapIncomplete` is: the
+        // map is short, whichever file it is of.
+        Lib::BlocksNotRead { .. } => true,
         // Named by the library itself: each of these carries the origin, the
         // URL or the file's path in its own sentence.
         Lib::SourceNotReadable { .. } | Lib::Remote { .. } | Lib::File { .. } => false,
@@ -131,7 +134,9 @@ pub(crate) fn spelling(err: &pgdt_core::Error) -> Option<String> {
         Lib::CacheUnusable { .. } | Lib::CacheWindowDamaged { .. } => {
             "`--cache <path>`".to_string()
         }
-        Lib::CachedBlockChanged { path: Some(_), .. } => "`pgdt parse`".to_string(),
+        Lib::CachedBlockChanged { path: Some(_), .. } | Lib::BlocksNotRead { .. } => {
+            "`pgdt parse`".to_string()
+        }
         Lib::AmbiguousTable { .. } => "`--database`".to_string(),
         Lib::MetadataNotScanned { .. } => "`pgdt parse`; `--schema-mode strings`".to_string(),
         Lib::FieldDecode { .. } => "`--schema-mode strings`".to_string(),

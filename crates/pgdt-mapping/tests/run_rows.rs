@@ -89,8 +89,7 @@ fn insert_sets() -> Vec<(u32, String, std::path::PathBuf)> {
 
 /// The runs, or the `COPY` blocks, `index` holds, in file order.
 fn blocks(index: &DumpIndex, runs: bool) -> Vec<&Block> {
-    let held = index.blocks_held().map(|(_, block, _)| block);
-    held.filter(|block| block.syntax.is_insert() == runs).collect()
+    index.blocks().filter(|block| block.syntax.is_insert() == runs).collect()
 }
 
 /// **Each fixture run records what its `COPY` reference's block does**:

@@ -1023,3 +1023,64 @@ fn a_signal_during_the_listing_ends_the_process_by_that_signal() {
     assert!(info.status.success(), "{}", stderr_of(&info));
     assert!(stdout_of(&info).starts_with("Scan completion: 100%"), "{}", stdout_of(&info));
 }
+
+// ---------------------------------------------------------------------------
+// Blocks the map lists that no pass has read
+// ---------------------------------------------------------------------------
+
+/// **`info` names a block no pass has read by its table and its place, and
+/// says it is not read**, in the listing, under `--detail` and `--map` and in
+/// `--json`, its totals counting the read blocks' rows and how many are not; a
+/// query needing one names the parse that reads it, and that parse leaves
+/// nothing unread (`docs/design/decisions.md`, "D302").
+#[tokio::test]
+async fn blocks_no_pass_has_read_are_listed_as_not_read_until_a_parse_reads_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("dump.sql");
+    let text = "CREATE TABLE public.a (id integer);\n\nCREATE TABLE public.b (id integer);\n\n\
+        COPY public.a (id) FROM stdin;\n1\n2\n\\.\n\n\
+        COPY public.b (id) FROM stdin;\n3\n\\.\n\n\
+        INSERT INTO public.b (id) VALUES (4);\n";
+    std::fs::write(&dump, text).unwrap();
+    let source = dump.to_str().unwrap();
+    let parsed = stdout_of(&run(&["parse", "--source", source]));
+    let whole = stdout_of(&run(&["info", "--source", source]));
+    assert!(!whole.contains("not read"), "{whole}");
+    pgdt_fixtures::unread(&dump, |block| (block.header.table == "b").then(|| block.unread())).await;
+
+    let listing = stdout_of(&run(&["info", "--source", source]));
+    assert!(listing.contains("\npublic.a (2 rows)\n"), "{listing}");
+    assert_eq!(listing.matches("\npublic.b (not read)\n").count(), 2, "{listing}");
+    assert!(listing.contains("2 row(s) in 1 block(s), 2 not read"), "{listing}");
+
+    let detail = stdout_of(&run(&["info", "--detail", "--source", source]));
+    let of_b = &detail[detail.find("\npublic.b (not read)").expect("listed")..];
+    let data = text.find("3\n\\.").unwrap();
+    assert!(of_b.contains(&format!("data offset:   {data}\n")), "{detail}");
+    assert!(!of_b.contains("terminator:"), "{detail}");
+
+    let map = stdout_of(&run(&["info", "--map", "--source", source]));
+    assert!(map.contains("COPY public.a (2 rows)"), "{map}");
+    assert!(map.contains("COPY public.b (not read)"), "{map}");
+    assert!(map.contains("INSERT run: public.b (not read)"), "{map}");
+
+    let json: serde_json::Value =
+        serde_json::from_str(&stdout_of(&run(&["info", "--json", "--source", source]))).unwrap();
+    let spans = json["spans"].as_array().unwrap();
+    let unread: Vec<_> =
+        spans.iter().filter_map(|span| span["body"]["Data"].get("Unread")).collect();
+    assert_eq!(unread.len(), 2, "{json}");
+    assert_eq!(unread[0]["start"]["data_offset"], data, "{json}");
+    assert_eq!(json["resolution"].as_array().unwrap().len(), 3, "{json}");
+
+    let query = run(&["query", "--source", source, "--table", "public.b"]);
+    assert!(!query.status.success());
+    let refused = stderr_of(&query);
+    assert!(refused.contains("2 block(s)") && refused.contains("`pgdt parse`"), "{refused}");
+    let read = run(&["query", "--source", source, "--table", "public.a"]);
+    assert!(read.status.success(), "{}", stderr_of(&read));
+
+    let again = stdout_of(&run(&["parse", "--source", source]));
+    assert!(!again.contains("not read"), "{again}");
+    assert_eq!(stdout_of(&run(&["info", "--source", source])), whole, "{parsed}");
+}

@@ -11,8 +11,8 @@ use pgdt_model::{
 };
 
 use super::labels::{
-    UnreadAt, arrow_type_label, block_resolutions, block_unchecked, database_label, enum_labels,
-    label_list, span_summary, type_kind_summary, unread_statements,
+    RowCount, UnreadAt, arrow_type_label, block_resolutions, block_rows, block_unchecked,
+    database_label, enum_labels, label_list, span_summary, type_kind_summary, unread_statements,
 };
 use super::logical::{self, Folds};
 use super::statistics;
@@ -174,7 +174,7 @@ pub(crate) fn print_index(
     let mut total_columns = 0usize;
     let mut total_unmapped = 0usize;
     let mut outside_strict = 0usize;
-    let runs = blocks.iter().filter(|(_, block, _)| block.syntax.is_insert()).count();
+    let runs = blocks.iter().filter(|(_, block, _)| block.syntax().is_insert()).count();
 
     let mut headings = DatabaseHeadings::new(blocks.iter().map(|(database, ..)| *database));
     // A chunk's block is folded under its hypertable's but where every block
@@ -193,35 +193,34 @@ pub(crate) fn print_index(
             continue;
         }
         headings.before(database);
-        println!("{} ({} rows)", block.header.qualified_name(), block.record.row_count);
+        // What a pass found of it, where one has read it.
+        let read = block.read();
+        let rows = block_rows(read.map(|block| block.record.row_count));
+        println!("{} ({rows})", block.header().qualified_name());
         if let Some(folded) = folds.beneath(database, block) {
             println!("    {folded}");
         }
-        if let Some(written) = written_as(block) {
+        if let Some(written) = written_as(block.syntax()) {
             println!("    written as: {written}");
         }
-        for line in unread_lines(block) {
-            println!("    unread by a query: {line}");
-        }
-        println!("    level: {}", level_label(block));
-        if block.record.checked_in_full {
-            println!("    checked: every value, by a strict parse");
+        if let Some(block) = read {
+            for line in unread_lines(block) {
+                println!("    unread by a query: {line}");
+            }
+            println!("    level: {}", level_label(block));
+            if block.record.checked_in_full {
+                println!("    checked: every value, by a strict parse");
+            }
         }
         if unchecked {
             for line in unchecked_lines(&held) {
                 println!("    unchecked by a strict parse: {line}");
             }
         }
-        for column in block.record.ignored_refusals.iter().flat_map(|ignored| &ignored.columns) {
-            let gone_past = "a parse under --postgres-invalid-values ignore went past";
-            println!("    refused by PostgreSQL: {}", refusals_line(block, column, gone_past));
+        if let Some(block) = read {
+            print_refusals(block);
         }
-        let vertical_tab = block.record.vertical_tab_refusals.iter();
-        for column in vertical_tab.flat_map(|refusals| &refusals.columns) {
-            let gone_past = "in a statement holding a `\\v`, read as PostgreSQL 17 reads it";
-            println!("    refused by PostgreSQL: {}", refusals_line(block, column, gone_past));
-        }
-        if block.header.columns.is_empty() {
+        if block.header().columns.is_empty() {
             println!("    columns: none (every column dropped or generated, or none declared)");
         } else {
             let columns: Vec<String> = resolved
@@ -258,7 +257,8 @@ pub(crate) fn print_index(
                     if let Some(labels) = enum_labels(column.comparison()) {
                         println!("        labels: {}", label_list(labels));
                     }
-                    let count = block.record.unrepresentable().and_then(|c| c.get(i));
+                    let counts = read.and_then(|block| block.record.unrepresentable());
+                    let count = counts.and_then(|counts| counts.get(i));
                     if let Some(count) = count.filter(|c| !c.is_zero())
                         && *data_type != DataType::Utf8View
                     {
@@ -270,8 +270,10 @@ pub(crate) fn print_index(
             total_unmapped += resolved.unmapped_count();
         }
         if detail {
-            println!("    header offset: {}", block.address.header_offset);
-            println!("    data offset:   {}", block.address.data_offset);
+            println!("    header offset: {}", block.start().header_offset);
+            println!("    data offset:   {}", block.start().data_offset);
+        }
+        if let Some(block) = read.filter(|_| detail) {
             println!("    terminator:    {}", block.address.terminator_offset);
             println!("    end offset:    {}", block.address.end_offset);
             if let Some(line) = block.record.longest_line {
@@ -296,7 +298,8 @@ pub(crate) fn print_index(
 
     println!();
     // No byte count here: `info`'s coverage line owns that.
-    println!("{}, {} row(s)", block_count(blocks.len(), runs), index.total_rows());
+    let rows = blocks.iter().fold(RowCount::default(), |rows, (_, block, _)| rows.with(*block));
+    println!("{}, {rows}", block_count(blocks.len(), runs));
     if total_unmapped > 0 {
         println!(
             "{total_unmapped} of {total_columns} columns unmapped — run with --detail for details"
@@ -315,6 +318,20 @@ pub(crate) fn print_index(
     }
 }
 
+/// One line for each column of `block` a pass went past a field PostgreSQL
+/// refuses in, an `INSERT` run's statements holding a `\v` apart.
+fn print_refusals(block: &pgdt_model::Block) {
+    for column in block.record.ignored_refusals.iter().flat_map(|ignored| &ignored.columns) {
+        let gone_past = "a parse under --postgres-invalid-values ignore went past";
+        println!("    refused by PostgreSQL: {}", refusals_line(block, column, gone_past));
+    }
+    let vertical_tab = block.record.vertical_tab_refusals.iter();
+    for column in vertical_tab.flat_map(|refusals| &refusals.columns) {
+        let gone_past = "in a statement holding a `\\v`, read as PostgreSQL 17 reads it";
+        println!("    refused by PostgreSQL: {}", refusals_line(block, column, gone_past));
+    }
+}
+
 /// `blocks` blocks, `runs` of them `INSERT` runs, as the listing counts
 /// them: the `COPY` blocks, then the runs where there are any.
 fn block_count(blocks: usize, runs: usize) -> String {
@@ -327,8 +344,8 @@ fn block_count(blocks: usize, runs: usize) -> String {
 /// How an `INSERT` run's rows are written, and `None` for a `COPY` block's:
 /// as statements, and the `standard_conforming_strings` they are read under
 /// where it is `off` (I50).
-fn written_as(block: &pgdt_model::Block) -> Option<&'static str> {
-    match block.syntax {
+fn written_as(syntax: RowSyntax) -> Option<&'static str> {
+    match syntax {
         RowSyntax::Copy => None,
         RowSyntax::Insert { strings: StandardStrings::On } => Some("INSERT statements"),
         RowSyntax::Insert { strings: StandardStrings::Off } => {

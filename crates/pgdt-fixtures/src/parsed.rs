@@ -13,7 +13,7 @@ use pgdt_io::{
 };
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{DataBlock, PostgresInvalidValues, SpanBody};
+use pgdt_model::{Block, DataBlock, PostgresInvalidValues, SpanBody, UnreadBlock};
 use tokio_util::sync::CancellationToken;
 
 /// `jobs` workers stated under no allowance: what a test's mapping pass
@@ -85,6 +85,23 @@ pub async fn parsed_copy(fixture: &Path, dir: &Path, request: &StatisticsRequest
 /// plan needs and nothing gathered, as a query's own mapping pass leaves a
 /// cache (`docs/design/decisions.md`, "D35").
 pub async fn ungathered(dump: &Path) {
+    rewritten(dump, |mut block| {
+        Arc::make_mut(&mut block.record).statistics = None;
+        Some(DataBlock::Rows(block))
+    })
+    .await;
+}
+
+/// **The complete cache beside `dump` listing each block unread as `listed`
+/// answers**, or leaving it read where it answers nothing: what an archive's
+/// map lists of every one at its open (`docs/design/decisions.md`, "D302").
+pub async fn unread(dump: &Path, listed: impl Fn(&Block) -> Option<UnreadBlock>) {
+    rewritten(dump, |block| listed(&block).map(DataBlock::Unread)).await;
+}
+
+/// The complete cache beside `dump` saved again, each block `rewrite` answers
+/// for replaced by its answer.
+async fn rewritten(dump: &Path, rewrite: impl Fn(Block) -> Option<DataBlock>) {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
     let mode = CacheMode::enabled(cache::colocated_path(dump));
     let opened = mode.open_source(Arc::clone(&source)).await.unwrap();
@@ -92,8 +109,10 @@ pub async fn ungathered(dump: &Path) {
     assert!(loaded.is_complete(), "the parse left a complete cache");
     let mut index = loaded.index;
     for span in &mut index.spans {
-        if let SpanBody::Data(DataBlock::Rows(block)) = &mut span.body {
-            Arc::make_mut(&mut block.record).statistics = None;
+        if let SpanBody::Data(DataBlock::Rows(block)) = &span.body
+            && let Some(replaced) = rewrite(block.clone())
+        {
+            span.body = SpanBody::Data(replaced);
         }
     }
     mode.save(&opened.watch, source.as_ref(), &index).await.unwrap();

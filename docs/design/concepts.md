@@ -338,8 +338,9 @@ pieces and folded back, each block closed, the cache saved on a throttle
   `backfill/`, `interior/`: the pass whole — what it reads and saves under,
   each block opened under its pass's policy (D170) and each run told what its
   table declares, each column classed by the codec (D33), a map extended from its
-  frontier, each block's rows recorded and each run's as a block's (D182), the whole-file map and the
-  back-fill re-reading what a mapped block or run lacks, and a block's interior, or
+  frontier, each block's rows recorded and each run's as a block's (D182), the whole-file map, the
+  first read of each block it lists unread (D302), the back-fill re-reading
+  what a mapped block or run lacks, and a block's interior, or
   a run whole (D199), cut into pieces, dispatched a window at a time at the width a ceiling's probe keeps (D201),
   and folded back. Above the codec, since a block it maps is gathered
   as it is read, and below the query layer, since it builds no array (D68).

@@ -273,17 +273,17 @@ pub fn open_run(
     Some(declared.collect())
 }
 
-/// **The group size `pass` gathers the `INSERT` run `start` opens at**, said
+/// **The group size `pass` gathers the `INSERT` run of `run`'s table at**, said
 /// to the scanner before its first tuple (`pgdt_dump::ChunkEvents::gather_run`)
 /// so each row group starts at a checkpoint (`docs/design/decisions.md`,
 /// "D181"): a parse's where its request tracks the run — asked over
 /// `declared`, the columns its DDL declares but a generated one, as the run's
-/// header will list them, or, where the DDL declares no such table, wherever
-/// the request gathers, the run's columns being founded only at its first
-/// tuple, so such a run may be placed finer than it is gathered and never
-/// coarser — and `None` for a pass gathering nothing.
+/// header will list them, `run`'s own never asked, or, where the DDL declares
+/// no such table, wherever the request gathers, the run's columns being
+/// founded only at its first tuple, so such a run may be placed finer than it
+/// is gathered and never coarser — and `None` for a pass gathering nothing.
 pub fn run_group_size(
-    start: &RunStart,
+    run: &BlockHeader,
     declared: Option<&[DeclaredColumn]>,
     pass: Pass<'_>,
 ) -> Option<u64> {
@@ -292,8 +292,8 @@ pub fn run_group_size(
     let tracked = match declared {
         Some(declared) => {
             let header = BlockHeader {
-                schema: start.schema.clone(),
-                table: start.table.clone(),
+                schema: run.schema.clone(),
+                table: run.table.clone(),
                 columns: declared.iter().filter(|c| !c.generated).map(|c| c.name.clone()).collect(),
             };
             request.tracked_columns(&header).is_some()

@@ -9,8 +9,8 @@ use pgdt_codec::pgtype::{NestedPlan, RANGE_STRUCT_FIELDS};
 use pgdt_codec::{ColumnResolution, ResolvedSchema, SchemaMode, resolve_columns};
 use pgdt_mapping::{StrictUnchecked, strict_unchecked};
 use pgdt_model::{
-    ArrayShape, Construct, DataBlock, DumpIndex, LabelPlacement, RowSyntax, SchemaStatement, Span,
-    SpanBody, StatementLine, TableReference, TypeKind,
+    ArrayShape, Construct, DataBlock, DumpIndex, LabelPlacement, ListedBlock, RowSyntax,
+    SchemaStatement, Span, SpanBody, StatementLine, TableReference, TypeKind,
 };
 use pgdt_query::MajorFloor;
 
@@ -22,6 +22,58 @@ pub(super) fn database_label(database: Option<&str>) -> &str {
         Some(name) => name,
         None => "(unnamed)",
     }
+}
+
+/// **The rows some of a map's blocks hold, as a listing counts them**: those
+/// of the blocks a pass has read, and how many of them none has, whose rows
+/// nothing counts (`docs/design/decisions.md`, "D302").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct RowCount {
+    rows: u64,
+    read: usize,
+    unread: usize,
+}
+
+impl RowCount {
+    /// This count with `block`'s rows.
+    pub(super) fn with(self, block: ListedBlock<'_>) -> Self {
+        let of_block = match block.read() {
+            Some(block) => Self { rows: block.record.row_count, read: 1, unread: 0 },
+            None => Self { rows: 0, read: 0, unread: 1 },
+        };
+        self.and(of_block)
+    }
+
+    /// The two counts as one.
+    pub(super) fn and(self, other: Self) -> Self {
+        Self {
+            rows: self.rows + other.rows,
+            read: self.read + other.read,
+            unread: self.unread + other.unread,
+        }
+    }
+
+    /// Whether it counts every block's rows.
+    pub(super) fn counts_every_block(self) -> bool {
+        self.unread == 0
+    }
+}
+
+impl std::fmt::Display for RowCount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { rows, read, unread } = self;
+        match (read, unread) {
+            (_, 0) => write!(f, "{rows} row(s)"),
+            (0, _) => f.write_str("not read"),
+            _ => write!(f, "{rows} row(s) in {read} block(s), {unread} not read"),
+        }
+    }
+}
+
+/// `rows` as a block's own line states them, and that no pass has read it
+/// where none has.
+pub(super) fn block_rows(rows: Option<u64>) -> String {
+    rows.map_or_else(|| "not read".to_owned(), |rows| format!("{rows} rows"))
 }
 
 /// One column's resolution outcome as the stable token `--json` prints
@@ -201,8 +253,8 @@ pub(super) fn type_kind_summary(kind: &TypeKind) -> String {
 /// but one table's data can occupy several blocks (I2), so a map that stopped
 /// short cannot speak for a block past its frontier and every column resolves
 /// optimistically until it can (`docs/design/decisions.md`, "D35"). A block
-/// mapped at the metadata level holds no census, and resolves optimistically
-/// too.
+/// mapped at the metadata level holds no census, nor does one no pass has
+/// read, and each resolves optimistically too.
 ///
 /// A header-less block copies no columns (I5) and resolves to an empty
 /// schema. It is still listed, so the export's shape does not vary per
@@ -210,17 +262,18 @@ pub(super) fn type_kind_summary(kind: &TypeKind) -> String {
 pub(super) fn block_resolutions(
     index: &DumpIndex,
     complete: bool,
-) -> Vec<(Option<&str>, &pgdt_model::Block, ResolvedSchema)> {
+) -> Vec<(Option<&str>, ListedBlock<'_>, ResolvedSchema)> {
     index
-        .blocks_with_database()
-        .map(|(database, block)| {
-            let census: &[ArrayShape] = match block.record.array_shapes() {
-                Some(census) if complete => census,
-                _ => &[],
-            };
+        .listed()
+        .map(|(database, block, _)| {
+            let census: &[ArrayShape] =
+                match block.read().and_then(|block| block.record.array_shapes()) {
+                    Some(census) if complete => census,
+                    _ => &[],
+                };
             let resolved = resolve_columns(
-                &block.header.qualified_name(),
-                &block.header.columns,
+                &block.header().qualified_name(),
+                &block.header().columns,
                 index.metadata.as_deref(),
                 database,
                 SchemaMode::Typed,
@@ -237,7 +290,7 @@ pub(super) fn block_resolutions(
 pub(super) fn block_unchecked(
     index: &DumpIndex,
     database: Option<&str>,
-    block: &pgdt_model::Block,
+    block: ListedBlock<'_>,
 ) -> StrictUnchecked {
     strict_unchecked(block, index.metadata.as_deref(), database)
 }
@@ -281,12 +334,9 @@ pub(super) fn unread_statements(block: &pgdt_model::Block) -> Vec<UnreadAt> {
 pub(super) fn span_summary(span: &Span) -> String {
     match &span.body {
         SpanBody::Data(DataBlock::Rows(block)) => {
-            let (table, rows) = (block.header.qualified_name(), block.record.row_count);
-            match block.syntax {
-                RowSyntax::Copy => format!("COPY {table} ({rows} rows)"),
-                RowSyntax::Insert { .. } => format!("INSERT run: {table} ({rows} rows)"),
-            }
+            block_summary(ListedBlock::Read(block), Some(block.record.row_count))
         }
+        SpanBody::Data(DataBlock::Unread(block)) => block_summary(ListedBlock::Unread(block), None),
         SpanBody::Data(DataBlock::LargeObjects(_)) => "large objects".to_string(),
         SpanBody::Statement(statement) => statement_summary(statement),
         SpanBody::Connect { database } => format!("\\connect {database}"),
@@ -297,6 +347,16 @@ pub(super) fn span_summary(span: &Span) -> String {
             None => "unparsed".to_string(),
         },
         SpanBody::Unscanned => "unscanned".to_string(),
+    }
+}
+
+/// [`span_summary`] of a block holding `rows`, `None` where no pass has read
+/// it.
+fn block_summary(block: ListedBlock<'_>, rows: Option<u64>) -> String {
+    let (table, rows) = (block.header().qualified_name(), block_rows(rows));
+    match block.syntax() {
+        RowSyntax::Copy => format!("COPY {table} ({rows})"),
+        RowSyntax::Insert { .. } => format!("INSERT run: {table} ({rows})"),
     }
 }
 

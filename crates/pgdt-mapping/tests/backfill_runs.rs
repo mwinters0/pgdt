@@ -50,8 +50,7 @@ fn stated(size: u64) -> StatisticsRequest {
 
 /// The runs `index` holds, in file order.
 fn runs(index: &DumpIndex) -> Vec<&Block> {
-    let held = index.blocks_held().map(|(_, block, _)| block);
-    held.filter(|block| block.syntax.is_insert()).collect()
+    index.blocks().filter(|block| block.syntax.is_insert()).collect()
 }
 
 /// `text`, written into `dir` as `name`.

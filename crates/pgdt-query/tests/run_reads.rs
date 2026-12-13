@@ -608,7 +608,7 @@ async fn a_run_cut_inside_a_line_of_several_tuples_keeps_each() {
             format!("CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n{statements}");
         let dir = tempfile::tempdir().unwrap();
         let dump = written_grouped(dir.path(), &text, 256).await;
-        let run = dump.index().blocks_held().next().map(|(_, run, _)| run).unwrap();
+        let run = dump.index().blocks().next().unwrap();
         let data = run.address.data_offset as usize;
         let inside = run.record.checkpoints.iter().filter(|checkpoint| {
             let at = data + checkpoint.offset as usize;
@@ -707,8 +707,7 @@ async fn a_pruned_read_of_a_run_keeps_its_block_s_rows() {
         let (reference, inserts) =
             (fixture(18, "statistics", "default"), fixture(18, "statistics", "inserts"));
         let (reference, inserts) = (grouped(&reference, size).await, grouped(&inserts, size).await);
-        let run = inserts.index().blocks_held().find(|(_, b, _)| b.header.table == "ordered");
-        let run = run.map(|(_, run, _)| run);
+        let run = inserts.index().blocks().find(|b| b.header.table == "ordered");
         let groups = run.and_then(|run| run.record.statistics.as_ref().map(|s| s.groups.len()));
         assert!(groups.is_some_and(|groups| groups > 2), "{groups:?}");
         assert!(run.is_some_and(|run| run.record.checkpoints.len() + 1 >= groups.unwrap()));

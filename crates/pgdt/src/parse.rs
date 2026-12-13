@@ -291,6 +291,16 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
                      continue"
                 );
             }
+            StoppedIn::Mapping if complete && run.index.unread().next().is_some() => {
+                let listed = run.index.listed().count();
+                eprintln!(
+                    "interrupted with {} of the {listed} block(s) the map lists not read — the \
+                     cache at {} holds those read so far",
+                    run.index.unread().count(),
+                    path.display()
+                );
+                eprintln!("re-run `pgdt parse --source {origin}` with the same flags to continue");
+            }
             // The mapping's last save holds the whole map (`KD178`): what
             // is left is the watch's finish and the mode's back-fill, both
             // the re-run's.

@@ -526,7 +526,7 @@ pub(crate) async fn forward(
                     let db = serial.builder.database();
                     let declared = open_run(&table, index.metadata.as_deref(), db);
                     let mut chunk = serial.chunked.events();
-                    if let Some(size) = run_group_size(&opened, declared.as_deref(), mapping) {
+                    if let Some(size) = run_group_size(&header, declared.as_deref(), mapping) {
                         chunk.gather_run(size);
                     }
                     chunk.declare_run(declared);

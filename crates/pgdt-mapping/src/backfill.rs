@@ -1,6 +1,7 @@
-//! Re-reading blocks the map already holds, `INSERT` runs among them
-//! ([`run`]): the statistics back-fill a pass makes after EOF, its reports,
-//! and the one block a caller back-fills.
+//! Reading blocks the map already holds, `INSERT` runs among them
+//! ([`run`]): the first read of each it lists that no pass has read
+//! ([`unread`]), the statistics back-fill a pass makes after EOF, its
+//! reports, and the one block a caller back-fills.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -16,7 +17,7 @@ use pgdt_io::internal::ReaderThread;
 use pgdt_io::{BlockingRead, Holder};
 use pgdt_model::{
     Block, BlockId, BlockRecord, BlockStatistics, DataBlock, DumpIndex, DumpMetadata,
-    PostgresInvalidValues, Span, SpanBody, StandardStrings,
+    PostgresInvalidValues, Span, SpanBody, StandardStrings, UnreadBlock,
     internal::{BlockRecordExt, Recorder},
 };
 use tokio_util::sync::CancellationToken;
@@ -30,8 +31,10 @@ use crate::statistics::density::BlockStatisticsExt;
 use crate::statistics::request::{StatisticsBackfill, StatisticsRequest};
 
 mod run;
+mod unread;
 
 use self::run::BACKFILL_READER;
+pub(crate) use self::unread::read_unread;
 
 /// What [`backfill_statistics`] did.
 pub(crate) struct BackfillRun {
@@ -430,12 +433,10 @@ pub async fn reread_rows(
     reread: Reread<'_>,
     arrangement_reported: &mut bool,
 ) -> Result<Option<BlockRecord>> {
-    let own = block_source(ctx.source, &block.address);
+    let listed = block.unread();
+    let own = block_source(ctx.source, &listed.start);
     let ctx = &ctx.over(&own).await?;
-    let moved = || Error::CachedBlockChanged {
-        path: cache_path.map(Path::to_path_buf),
-        header_offset: block.address.header(),
-    };
+    let moved = || cached_block_changed(cache_path, &listed);
     // A source cut short of the block's recorded end cannot end it there, and
     // every read loop below takes its length from the end less its position.
     // One whose end is not known yet is read until it ends.
@@ -445,38 +446,10 @@ pub async fn reread_rows(
     if block.syntax.is_insert() {
         return run::reread_run(ctx, (metadata, database), block, reread, moved).await;
     }
-    let header = block.address.header();
-    let at = (header.at(block.address.data_offset), block.address.line);
-    let ddl = metadata.map(Arc::as_ref);
-    let OpenBlock { mut recorder, streams, offers_interior } =
-        open(&block.header, at, ddl, database, Policy::Rereads(reread));
-    // A re-read records no rows as text, so is always offered.
-    debug_assert!(offers_interior);
-    let region = Region {
-        table: &block.header.qualified_name(),
-        header,
-        data_offset: block.address.data_offset,
-        recorder: &mut recorder,
-    };
-    let outcome = match scan_region(ctx, region).await {
-        Ok(outcome) => outcome,
-        // A read the leader dispatched, dropped by the interrupt
-        // ([`cancelled_read`]): the same `None` the token answers, as
-        // [`map_file`](crate::map_file) banks the mapping pass's.
-        Err(e) if cancelled_read(&e, ctx.cancel) => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    report_arrangement(arrangement_reported, outcome.report);
-    let end = match outcome.scan {
-        RegionScan::Closed(end) => end,
-        RegionScan::Cancelled => return Ok(None),
-        RegionScan::Declined => match record_rows(ctx, block, recorder, streams).await? {
-            Some((end, recorded)) => {
-                recorder = recorded;
-                end
-            }
-            None => return Ok(None),
-        },
+    let (ddl, policy) = ((metadata.map(Arc::as_ref), database), Policy::Rereads(reread));
+    let Some((end, recorder)) = read_copy(ctx, ddl, &listed, policy, arrangement_reported).await?
+    else {
+        return Ok(None);
     };
     let recorded = (
         block.address.terminator_offset,
@@ -489,6 +462,59 @@ pub async fn reread_rows(
         return Err(moved());
     }
     finish_block(recorder, &block.header, &end).map(Some)
+}
+
+/// **The refusal of a block whose bytes no longer read as its map says**,
+/// naming the cache at `cache_path` and where the block starts.
+fn cached_block_changed(cache_path: Option<&Path>, block: &UnreadBlock) -> Error {
+    Error::CachedBlockChanged {
+        path: cache_path.map(Path::to_path_buf),
+        header_offset: block.start.header(),
+    }
+}
+
+/// **Read every row of the `COPY` block `block` from its start**, through
+/// `ctx`'s source, the block's own: opened under `policy` against the DDL
+/// and the database it is in, offered to the leader where the open offers it,
+/// and read serially where it declines. Answers the `CopyEnd` met and the
+/// recorder handed every row, the caller's to hold to a record and finish —
+/// `None` where `ctx`'s token stopped it, by its flag or by a read it
+/// dropped, whichever reader made that read.
+async fn read_copy(
+    ctx: &ReadContext<'_>,
+    (metadata, database): (Option<&DumpMetadata>, Option<&str>),
+    block: &UnreadBlock,
+    policy: Policy<'_>,
+    arrangement_reported: &mut bool,
+) -> Result<Option<(CopyEnd, Recorder)>> {
+    let UnreadBlock { header, start, .. } = block;
+    let at = (start.data(), start.line);
+    let OpenBlock { mut recorder, streams, offers_interior } =
+        open(header, at, metadata, database, policy);
+    let mut scan = RegionScan::Declined;
+    if offers_interior {
+        let region = Region {
+            table: &header.qualified_name(),
+            header: start.header(),
+            data_offset: start.data_offset,
+            recorder: &mut recorder,
+        };
+        let outcome = match scan_region(ctx, region).await {
+            Ok(outcome) => outcome,
+            // A read the leader dispatched, dropped by the interrupt
+            // ([`cancelled_read`]): the same `None` the token answers, as
+            // [`map_file`](crate::map_file) banks the mapping pass's.
+            Err(e) if cancelled_read(&e, ctx.cancel) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        report_arrangement(arrangement_reported, outcome.report);
+        scan = outcome.scan;
+    }
+    match scan {
+        RegionScan::Closed(end) => Ok(Some((end, recorder))),
+        RegionScan::Cancelled => Ok(None),
+        RegionScan::Declined => record_rows(ctx, block, recorder, streams).await,
+    }
 }
 
 /// Hand every row of `block` to `recorder`, read serially from its first
@@ -504,17 +530,16 @@ pub async fn reread_rows(
 /// (`docs/design/decisions.md`, "D281").
 async fn record_rows(
     ctx: &ReadContext<'_>,
-    block: &Block,
+    block: &UnreadBlock,
     recorder: Recorder,
     streams: bool,
 ) -> Result<Option<(CopyEnd, Recorder)>> {
     let cancel = ctx.cancel;
     // A `COPY` block's rows, which no `standard_conforming_strings` reads,
     // from the line after its header's.
-    let in_copy = Some((block.address.header_offset, 0));
-    let line = block.address.line.after(1);
-    let data = block.address.header().at(block.address.data_offset);
-    let scanner = Scanner::resume(data, in_copy, StandardStrings::On, line);
+    let start = block.start;
+    let in_copy = Some((start.header_offset, 0));
+    let scanner = Scanner::resume(start.data(), in_copy, StandardStrings::On, start.line.after(1));
     let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
     let holder = ctx.ledger.holder();
     let mut rows = Box::new(Rows { chunked, recorder, streams, holder });
@@ -557,7 +582,7 @@ async fn record_rows(
             return Ok(Some((end, rows.recorder)));
         }
         if rows.chunked.at_end() {
-            return Err(Error::UnterminatedCopyBlock { header_offset: block.address.header() });
+            return Err(Error::UnterminatedCopyBlock { header_offset: start.header() });
         }
     }
 }

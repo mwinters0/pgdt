@@ -88,7 +88,9 @@ fn serial(
                     let database = databases.next().unwrap().clone();
                     let table = start.qualified_name();
                     let declared = open_run(&table, Some(metadata), database.as_deref());
-                    if let Some(size) = run_group_size(&start, declared.as_deref(), pass) {
+                    let (schema, named) = (start.schema.clone(), start.table.clone());
+                    let header = BlockHeader { schema, table: named, columns: Vec::new() };
+                    if let Some(size) = run_group_size(&header, declared.as_deref(), pass) {
                         chunk.gather_run(size);
                     }
                     chunk.declare_run(declared);

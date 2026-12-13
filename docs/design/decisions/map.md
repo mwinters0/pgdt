@@ -145,6 +145,17 @@ naming one is judged by name too, and `KD7`'s Future item widens both at once. C
 `database_is_bytewise`. Evidence: `a_database_s_collation_is_the_one_it_is_created_with`,
 `the_database_s_stated_collation_judges_every_position_on_it`.
 
+### D302 A block the map lists and no pass has read is a type of its own, read as a pass maps one before any back-fill
+`UnreadBlock` holds a block's header and where it starts; its end, its rows and its record are a read's to find. It is a
+span body beside `Block`, so nothing wanting an extent or a record can be handed one, and what only names tables takes
+either (`DumpIndex::listed`). `map_file` reads each at the map's end, in file order, under the parse's own policy
+(D170), then back-fills as over any map. A query needing one refuses (`Error::BlocksNotRead`), and a TimescaleDB catalog
+holding one concludes nothing. Why: an archive's contents name every block before a row is read. Rejected: an optional
+end and record in `Block`, every reader then carrying an arm for what its plan ruled out; a zero count or a sentinel
+end, which read as an empty table; the back-fill's merge, with no record to merge into; a query answering from the read
+blocks, short of rows and not saying so. Code: `backfill/unread.rs`. Evidence:
+`every_fixture_s_blocks_read_from_a_listing_are_the_pass_s`, `tests/unread.rs`.
+
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is
 (`BlockAddress`, its id the header's) and what a pass found (`BlockRecord`), each offset in it from the block's data, so

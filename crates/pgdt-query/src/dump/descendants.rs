@@ -19,7 +19,7 @@
 use std::collections::BTreeSet;
 
 use pgdt_core::{Error, Position};
-use pgdt_model::{Block, Construct, DumpIndex, StatementLine, TableName};
+use pgdt_model::{Block, Construct, DumpIndex, ListedBlock, StatementLine, TableName};
 
 use super::hypertables::{ReadNotes, Verdict};
 use crate::options::{Inheritance, MajorFloor};
@@ -35,21 +35,21 @@ pub(super) fn declared_name(database: Option<&str>, key: &str) -> TableName {
     TableName { database: database.map(str::to_owned), schema, table }
 }
 
-/// **Every table `index` lists, each once**: each table a block holds rows
-/// for — the one its header names, and the partition a block written
-/// through its root holds, an `INSERT` run's included — each preceded by every ancestor its database
-/// declares and no earlier block listed, in the reverse of
-/// `DatabaseMetadata::ancestors`' nearest-first order: a chain's outermost
-/// first, though of two parents one inheriting from the other, that one
-/// ahead of its own parent. So a
-/// partitioned table, which `pg_dump` writes no block for, is listed where
-/// its first descendant's block is, and every table is in the order its
-/// first block, or its first descendant's, appears.
+/// **Every table `index` lists, each once**: each table a block, read or
+/// not, holds rows for — the one its header names, and the partition a block
+/// written through its root holds, an `INSERT` run's included — each preceded
+/// by every ancestor its database declares and no earlier block listed, in
+/// the reverse of `DatabaseMetadata::ancestors`' nearest-first order: a
+/// chain's outermost first, though of two parents one inheriting from the
+/// other, that one ahead of its own parent. So a partitioned table, which
+/// `pg_dump` writes no block for, is listed where its first descendant's
+/// block is, and every table is in the order its first block, or its first
+/// descendant's, appears.
 pub(super) fn listed_tables(index: &DumpIndex) -> Vec<TableName> {
     let mut seen = BTreeSet::new();
     let mut listed = Vec::new();
-    for (database, block, held) in index.blocks_held() {
-        let named = TableName::of(database, block);
+    for (database, block, held) in index.listed() {
+        let named = TableName::of(database, block.header());
         for name in std::iter::once(named).chain(held) {
             let declared = index.ddl(database);
             let ancestors = declared.map(|db| db.ancestors(&name.qualified_name()));
@@ -90,12 +90,14 @@ pub(super) struct Refusals {
     /// Read with its descendants: an `INSERT` run holding its rows or a
     /// descendant's holds a statement no read under its floor takes as
     /// written, blocks written through a partition root other than it hold
-    /// them, a chunk it reaches is compressed, or its database's TimescaleDB
-    /// catalog does not read.
+    /// them, a block it needs is unread ([`Refused::NotRead`]), a chunk it
+    /// reaches is compressed, or its database's TimescaleDB catalog does not
+    /// read.
     descendants: Refusing,
     /// Read alone: such a run or such blocks hold its own rows — a
     /// partitioned table holds none (I93), so it never refuses on blocks
-    /// through a root — or it is a compressed chunk.
+    /// through a root — a block it needs is unread, or it is a compressed
+    /// chunk.
     only: Refusing,
 }
 
@@ -202,6 +204,12 @@ enum Refused {
     /// Blocks written through `root` hold its rows, or a descendant's, which
     /// the partition key's bounds alone tell apart.
     Through { root: String, header_offsets: Vec<Position> },
+    /// This many blocks it needs are listed and no pass has read them: those
+    /// holding the rows it reads, or whose header its columns are settled
+    /// from, and its database's TimescaleDB catalog's, without which nothing
+    /// says which of its rows are compressed (`docs/design/decisions.md`,
+    /// "D302").
+    NotRead { blocks: usize },
     /// TimescaleDB chunks it reaches hold rows compressed.
     Compressed { chunks: Vec<String> },
     /// It may be a hypertable, and its database's catalog does not read.
@@ -219,6 +227,7 @@ impl Refused {
                 header_offsets: header_offsets.clone(),
                 inheritance_only: inheritance == Inheritance::Only,
             },
+            Refused::NotRead { blocks } => Error::BlocksNotRead { table, blocks: *blocks },
             Refused::Compressed { chunks } => {
                 Error::CompressedChunks { table, chunks: chunks.clone() }
             }
@@ -234,10 +243,16 @@ impl Refused {
 
     /// Blocks written through a root, refusing a read of what they hold: the
     /// first's root, every one's address; `None` where there are none.
-    fn through(blocks: &[(String, &Block)]) -> Option<Self> {
+    fn through(blocks: &[(String, ListedBlock<'_>)]) -> Option<Self> {
         let (root, _) = blocks.first()?;
-        let header_offsets = blocks.iter().map(|(_, block)| block.address.header()).collect();
+        let header_offsets = blocks.iter().map(|(_, block)| block.start().header()).collect();
         Some(Self::Through { root: root.clone(), header_offsets })
+    }
+
+    /// Unread blocks, refusing a read needing them; `None` where there are
+    /// none.
+    fn not_read(blocks: usize) -> Option<Self> {
+        (blocks > 0).then_some(Self::NotRead { blocks })
     }
 
     /// Compressed chunks, refusing a read reaching them; `None` where there
@@ -249,9 +264,9 @@ impl Refused {
 
 /// **What a read of `name` reads**: every block of it and of each table its
 /// database declares a descendant of it, an `INSERT` run's as a `COPY`
-/// block's, in file order — and, for each mode it may be read in, the
-/// statements of those runs a read under some floor does not take as
-/// written, or the blocks written
+/// block's, in file order, that a pass has read — and, for each mode it may
+/// be read in, how many it needs that none has, the statements of those runs
+/// a read under some floor does not take as written, or the blocks written
 /// through a partition root that refuse it, a run's among them, or the
 /// TimescaleDB catalog's verdict that does ([`Refusals`], [`Verdict`]), and
 /// what a read of it hears of that catalog ([`ReadNotes`]).
@@ -291,16 +306,24 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
     let (mut through_any, mut through_own) = (Vec::new(), Vec::new());
     // Each run read, and those holding its own rows.
     let (mut runs_any, mut runs_own) = (Vec::new(), Vec::new());
-    for (in_database, block, _) in index.blocks_held() {
-        let named = TableName::of(in_database, block);
+    // The blocks of those it reads no pass has read, and those of them
+    // holding its own rows.
+    let (mut unread_any, mut unread_own) = (0, 0);
+    for (in_database, block, _) in index.listed() {
+        let named = TableName::of(in_database, block.header());
         if in_database != database || !reads(&named) {
             continue;
         }
+        let Some(block) = block.read() else {
+            unread_any += 1;
+            unread_own += usize::from(named == *name && block.partition_root().is_none());
+            continue;
+        };
         if block.syntax.is_insert() {
             // deficiency: KD198 — a run written through a root names the
             // root, so a partitioned root read alone takes the run's unread
             // statements as its own, though the run holds the partition
-            // `blocks_held` pairs it with and the root no rows (I93): `only`
+            // `listed` pairs it with and the root no rows (I93): `only`
             // refuses where it should read none. **(c) unowned**; promoted by a
             // `--load-via-partition-root` `--inserts` dump holding a
             // statement no read takes.
@@ -312,7 +335,8 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
         blocks.push(block.clone());
     }
     // The roots the map's findings name, a run written through one among
-    // its blocks.
+    // its blocks; and those of them no pass has read.
+    let mut unread_through = 0;
     let roots = index.through_roots().into_iter().flat_map(|root| {
         let blocks = root.blocks.into_iter();
         blocks.map(move |(block, held)| (root.root.clone(), block, held))
@@ -333,12 +357,15 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
             through_own.push(at.clone());
         }
         through_any.push(at);
-        through.push(block.clone());
+        match block.read() {
+            Some(block) => through.push(block.clone()),
+            None => unread_through += 1,
+        }
     }
     // In file order, whichever root each is written through.
     through.sort_by_key(|block| block.address.id());
-    through_any.sort_by_key(|(_, block)| block.address.id());
-    through_own.sort_by_key(|(_, block)| block.address.id());
+    through_any.sort_by_key(|(_, block)| block.start().id());
+    through_own.sort_by_key(|(_, block)| block.start().id());
     let mut refused = Refusals {
         descendants: Refusing {
             unread: Unread::of(&runs_any),
@@ -346,8 +373,21 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
         },
         only: Refusing { unread: Unread::of(&runs_own), other: Refused::through(&through_own) },
     };
+    // What each mode needs read: its rows' blocks — and, read alone with none
+    // of its own, those its columns are settled from (`Table::columns_from`)
+    // — and the catalog.
+    let verdict = Verdict::of(index, database, declared);
+    let catalog = verdict.as_ref().map_or(0, Verdict::unread);
+    if blocks.is_empty() && unread_own == 0 {
+        unread_own = if unread_any > 0 { unread_any } else { unread_through };
+    }
+    for (refusing, blocks) in
+        [(&mut refused.descendants, unread_any), (&mut refused.only, unread_own)]
+    {
+        refusing.other = refusing.other.take().or_else(|| Refused::not_read(blocks + catalog));
+    }
     let mut notes = ReadNotes::default();
-    if let Some(verdict) = Verdict::of(index, database, declared) {
+    if let Some(verdict) = verdict {
         // A compressed chunk refuses read by its own name under either mode,
         // and every table reading it with its descendants.
         let names: Vec<String> = descendants.iter().map(TableName::qualified_name).collect();

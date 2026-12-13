@@ -191,7 +191,8 @@ fn unusable_cache_message(err: pgdt_core::Error, source: Option<&Origin>) -> Str
 /// A partial index lacks *records*, not confidence: a block enters the map
 /// only at a `CopyEnd` or `RunEnd` watermark, holding what its level records of every
 /// row, so every record it holds is complete in itself, and there is no
-/// half-known block.
+/// half-known block: one the map lists that no pass has read says so on its
+/// own line, its place and its table alone known.
 /// The percentage floors, so it reads 100% only for a finished scan. A
 /// first pass over a source whose end it has not reached has no ratio, and
 /// says so rather than dividing by a bound.

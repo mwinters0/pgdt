@@ -97,7 +97,7 @@ the plain reader alone.
 - [x] **41.3** Every reader takes its block's own source rather than the file's, behaviour unchanged ([notes](roadmap-P41.3-block-source-notes.md))
 - [x] **41.4** Parsed statements a type apart from the kinds that tile a file, and the schema fold over them, its cut-off a parameter ([notes](roadmap-P41.4-schema-fold-notes.md))
 - [x] **41.5** The database's collation read from its `CREATE DATABASE`, closing `KD40`: text with no clause, and a `jsonb`'s strings, exact under `C` and `POSIX` ([notes](roadmap-P41.5-database-collation-notes.md))
-- [ ] **41.6** A block the map lists and no pass has read, which the back-fill can read
+- [x] **41.6** A block the map lists and no pass has read, a type of its own: read by a parse as the mapping pass reads one, refused to a query, said by `pgdt info` ([notes](roadmap-P41.6-unread-blocks-notes.md))
 - [ ] **41.7** The header and TOC reader, the map built from it and held to `pg_restore -l`, `pgdt info` over it, and the refusals: a version, HTTP, a wrapped archive
 - [ ] **41.8** An uncompressed archive's entries read: parse, `query` and `sql`, `--inserts` included, each held to its plain twin
 - [ ] **41.9** zlib's framing in `pgdt-gzip-seek` beside gzip's, its Adler-32 recorded a unit and checked across a resume

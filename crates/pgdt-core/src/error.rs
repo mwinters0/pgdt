@@ -444,6 +444,16 @@ pub enum Error {
         map_total(*.size)
     )]
     MapIncomplete { scanned_through: u64, size: Option<u64> },
+    /// A table read through a map that lists `blocks` blocks no pass has read
+    /// whose rows the read needs: its own, a descendant's, or those of its
+    /// database's TimescaleDB catalog, which say which of its descendants
+    /// hold compressed rows. Raised where [`Error::CompressedChunks`] is;
+    /// reading them is a mapping pass's, a plan never reads a byte
+    /// (`docs/design/decisions.md`, "D302").
+    #[error(
+        "table `{table}` needs {blocks} block(s) the map lists and no pass has read — map the dump again, which reads them"
+    )]
+    BlocksNotRead { table: String, blocks: usize },
     /// A typed plan over a dump's complete map was handed a table that map
     /// holds at the metadata level, which records no census of its rows, so
     /// no schema can be settled for it (`docs/design/decisions.md`, "D35").

@@ -45,7 +45,8 @@ pub struct TimescaleDb {
     pub resolution: Resolution,
 }
 
-/// The catalog read by its recipe, or the columns it lacks.
+/// The catalog read by its recipe, or the columns it lacks, or that its rows
+/// are yet to be read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Resolution {
@@ -66,6 +67,11 @@ pub enum Resolution {
         malformed: Vec<String>,
         hypertables: Option<Vec<String>>,
     },
+    /// The map lists `blocks` of the catalog's whose rows a conclusion reads
+    /// and no pass has, so it concludes nothing of them.
+    NotRead {
+        blocks: usize,
+    },
 }
 
 impl TimescaleDb {
@@ -73,19 +79,21 @@ impl TimescaleDb {
     /// TimescaleDB's: detected by the extension its DDL creates or by any
     /// block of the catalog's schema (TS2). Read over the blocks `index` has
     /// mapped so far, so a map short of the catalog's blocks concludes from
-    /// what it holds.
+    /// what it holds, where one listing them unread says so
+    /// ([`Resolution::NotRead`]), its release then what their columns bound.
     pub fn of(index: &DumpIndex, database: Option<&str>) -> Option<TimescaleDb> {
         let catalog = Catalog::of(index, database)?;
         let version = version::version(&catalog);
         let recipe = version::recipe(&version, &catalog);
-        let resolution = match recipe::resolve(recipe, &catalog) {
-            Ok(resolved) => Resolution::Resolved(resolved),
-            Err(fault) => Resolution::Unreadable {
+        let resolution = match (catalog.unread(), recipe::resolve(recipe, &catalog)) {
+            (0, Ok(resolved)) => Resolution::Resolved(resolved),
+            (0, Err(fault)) => Resolution::Unreadable {
                 recipe,
                 missing: fault.missing,
                 malformed: fault.malformed,
                 hypertables: recipe::hypertable_names(&catalog),
             },
+            (blocks, _) => Resolution::NotRead { blocks },
         };
         Some(TimescaleDb { extension: catalog.extension, version, resolution })
     }

@@ -77,7 +77,7 @@ enum BriefBody<'a> {
     Other(&'a SpanBody),
 }
 
-/// A [`DataBlock`] holding rows, tagged as it is.
+/// A [`DataBlock`] holding a block a pass has read, tagged as it is.
 #[derive(Serialize)]
 enum BriefData<'a> {
     Rows(BriefBlock<'a>),

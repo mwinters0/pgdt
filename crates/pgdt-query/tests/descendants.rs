@@ -271,10 +271,10 @@ async fn runs_read(path: &Path) -> BTreeSet<(String, Reading)> {
     let answers = answers(path);
     // `shuffle`'s refused field kept unkeyed (`common::sweep_request`).
     let dump = mapped(source(path), &sweep_request(path)).await;
-    let runs = dump.index().blocks_held().filter(|(_, block, _)| block.syntax.is_insert());
+    let runs = dump.index().listed().filter(|(_, block, _)| block.syntax().is_insert());
     let mut through = BTreeSet::new();
     for (_, run, held) in runs {
-        if let Some(held) = held.filter(|_| run.partition_root.is_some()) {
+        if let Some(held) = held.filter(|_| run.partition_root().is_some()) {
             through.insert((held.qualified_name(), Reading::Descendants));
             through.insert((held.qualified_name(), Reading::Only));
         }
@@ -349,7 +349,7 @@ async fn a_descendant_s_run_is_read_with_its_parent() {
     let mixed = dir.path().join("mixed.sql");
     std::fs::write(&mixed, text).unwrap();
     let dump = mapped(source(&mixed), &StatisticsRequest::DATA).await;
-    let runs = dump.index().blocks_held().filter(|(_, block, _)| block.syntax.is_insert());
+    let runs = dump.index().blocks().filter(|block| block.syntax.is_insert());
     assert_eq!(runs.count(), 1);
     for ((qualified, reading), answer) in &answers(&path).tables {
         let Answer::Rows(expected) = answer else { unreachable!() };
@@ -410,7 +410,8 @@ async fn a_partition_written_through_its_root_in_another_order_is_warned_of() {
             let plain =
                 !matches!(flag_set, "column-inserts" | "default" | "load-via-partition-root");
             let mut expected: BTreeMap<String, Reordered> = BTreeMap::new();
-            for (_, run, held) in dump.index().blocks_held() {
+            for (_, run, held) in dump.index().listed() {
+                let run = run.read().expect("a map the pass read whole");
                 let held = held.map(|held| held.qualified_name());
                 let found = REORDERED.iter().find(|(name, ..)| Some(*name) == held.as_deref());
                 let Some((partition, root, own)) = found.filter(|_| plain) else { continue };

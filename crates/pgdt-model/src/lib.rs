@@ -32,8 +32,9 @@ pub use persisted::catalog::{
 };
 pub use persisted::insert::{Construct, RunCheckpoint, StatementLine, UnreadStatement};
 pub use persisted::span::{
-    Block, BlockAddress, BlockRecord, DataBlock, DumpIndex, FileLine, LargeObjectRegion,
-    LongestLine, RowExcess, RowSyntax, Span, SpanBody, SpanText, StandardStrings, TocHeader,
+    Block, BlockAddress, BlockRecord, BlockStart, DataBlock, DumpIndex, FileLine,
+    LargeObjectRegion, LongestLine, RowExcess, RowSyntax, Span, SpanBody, SpanText,
+    StandardStrings, TocHeader, UnreadBlock,
 };
 pub use persisted::statement::{LabelPlacement, SchemaStatement};
 pub use persisted::statistics::{
@@ -41,7 +42,8 @@ pub use persisted::statistics::{
     GroupSizing, IgnoredRefusals, RowGroup, Sortedness, StatementPlace,
 };
 pub use span::{
-    BlockId, ReorderedPartition, SPAN_STORED_TEXT_MAX_BYTES, TableName, ThroughRoot, union_census,
+    BlockId, ListedBlock, ReorderedPartition, SPAN_STORED_TEXT_MAX_BYTES, TableName, ThroughRoot,
+    union_census,
 };
 pub use statistics::{
     BlockGathered, BoundsSet, DICTIONARY_ENTRY_MAX_BYTES, DICTIONARY_MAX_ENTRIES,
@@ -80,4 +82,4 @@ pub mod internal {
 /// `persisted_index_is_pinned_to_the_format_version` pins what every fixture
 /// persists beside this number, as `golden_order_is_pinned_to_the_format_version`
 /// pins the comparison order, and each fails until it is bumped.
-pub const CACHE_FORMAT_VERSION: u32 = 119;
+pub const CACHE_FORMAT_VERSION: u32 = 120;

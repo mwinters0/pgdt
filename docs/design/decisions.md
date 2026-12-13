@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D301 -->
+<!-- decision-watermark: D302 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -197,6 +197,7 @@ are `docs/process.md`, "The decision register".
 - **D299** A block is read through its own source, resolved in one place, and its positions come from its address
 - **D300** A statement the schema is folded from is a type apart from what tiles a file, and the fold is told its cut-off
 - **D301** A database's collation is its provider's option in its `CREATE DATABASE`, folded as a statement and judged by name
+- **D302** A block the map lists and no pass has read is a type of its own, read as a pass maps one before any back-fill
 - **D168** A block is its header, its address and its record, the record shared and copied on write
 - **D169** One recorder takes a block's rows, a held row split once, and a piece observes rows alone
 - **D170** A block is opened in one place under its pass's policy, and a back-fill's re-read merged by the record's one rule

@@ -116,11 +116,13 @@ pub struct SpanText {
 /// [`SchemaStatement::Table`], so a box would not shrink a span. **A `COPY` block
 /// and an `INSERT` run are both `Rows`'**, a block whose
 /// [`syntax`](Block::syntax) says which (`docs/design/decisions.md`,
-/// "D33", "D168").
+/// "D33", "D168"). `Unread` is such a block no pass has read yet, which a pass
+/// reading it makes `Rows` ("D302").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DataBlock {
     Rows(Block),
     LargeObjects(LargeObjectRegion),
+    Unread(UnreadBlock),
 }
 
 /// **How a block's rows are written**: what tells a `COPY` block from an
@@ -255,6 +257,34 @@ pub struct Block {
     /// query's census, the cache dropping statistics it loaded — copies that
     /// record alone (`docs/design/decisions.md`, "D168").
     pub record: Arc<BlockRecord>,
+}
+
+/// **A block the map lists and no pass has read**: what it holds rows of and
+/// where it starts, as whatever listed it stated them, and neither where it
+/// ends nor anything of its rows, which reading it finds. A type apart from
+/// [`Block`], so nothing that reads a block's extent or its record is handed
+/// one; what only names blocks takes either ([`crate::ListedBlock`];
+/// `docs/design/decisions.md`, "D302").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadBlock {
+    /// How its rows are written.
+    pub syntax: RowSyntax,
+    /// As [`Block::header`], but an `INSERT` run's columns are those its
+    /// table declares: the read founds them, and its block takes the read's.
+    pub header: BlockHeader,
+    /// As [`Block::partition_root`].
+    pub partition_root: Option<String>,
+    /// Where it starts.
+    pub start: BlockStart,
+}
+
+/// **Where a block starts**: what is known of its place before it is read,
+/// each field [`BlockAddress`]'s of its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockStart {
+    pub header_offset: u64,
+    pub line: FileLine,
+    pub data_offset: u64,
 }
 
 /// **Where a block is in a plain dump**: its four absolute file offsets, its

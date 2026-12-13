@@ -8,14 +8,14 @@
 
 use std::collections::BTreeSet;
 
-use pgdt_core::Position;
 use pgdt_core::internal::StatisticsScope;
+use pgdt_core::{BlockHeader, Position};
 
 use crate::diagnostic::DiagnosticExt;
 use crate::{
-    ArrayShape, Block, BlockAddress, BlockRecord, BlockStatistics, DataBlock, DatabaseMetadata,
-    Diagnostic, DumpIndex, FileLine, IgnoredRefusals, RowSyntax, RunCheckpoint, Span, SpanBody,
-    Unrepresentable,
+    ArrayShape, Block, BlockAddress, BlockRecord, BlockStart, BlockStatistics, DataBlock,
+    DatabaseMetadata, Diagnostic, DumpIndex, FileLine, IgnoredRefusals, RowSyntax, RunCheckpoint,
+    Span, SpanBody, UnreadBlock, Unrepresentable,
 };
 
 /// Per-span cap on stored text (`docs/design/decisions.md`, "D30") — a whole
@@ -44,7 +44,7 @@ impl BlockIdExt for BlockId {
     }
 }
 
-impl BlockAddress {
+impl BlockStart {
     /// **Where the block's header starts in the dump**, which every position
     /// in the block is derived from ([`Position::at`]) and an error naming
     /// the block names.
@@ -52,9 +52,104 @@ impl BlockAddress {
         Position::in_file(self.header_offset)
     }
 
-    /// The block's identity ([`BlockId`]), derived from its address.
+    /// Where the block's first data byte is.
+    pub fn data(&self) -> Position {
+        self.header().at(self.data_offset)
+    }
+
+    /// The block's identity ([`BlockId`]), the same before it is read and
+    /// after.
     pub fn id(&self) -> BlockId {
         BlockId::at_header(self.header())
+    }
+
+    /// The address of the block starting here, its terminator line at
+    /// `terminator_offset` and ending at `end_offset`.
+    pub fn ending(self, terminator_offset: u64, end_offset: u64) -> BlockAddress {
+        let Self { header_offset, line, data_offset } = self;
+        BlockAddress { header_offset, line, data_offset, terminator_offset, end_offset }
+    }
+}
+
+impl BlockAddress {
+    /// The part of the address known before the block is read.
+    pub fn start(&self) -> BlockStart {
+        let &Self { header_offset, line, data_offset, .. } = self;
+        BlockStart { header_offset, line, data_offset }
+    }
+
+    /// [`BlockStart::header`].
+    pub fn header(&self) -> Position {
+        self.start().header()
+    }
+
+    /// The block's identity ([`BlockId`]), derived from its address.
+    pub fn id(&self) -> BlockId {
+        self.start().id()
+    }
+}
+
+impl Block {
+    /// The block as a map lists it before a pass reads it: what a read of it
+    /// is handed, again or the first time.
+    pub fn unread(&self) -> UnreadBlock {
+        UnreadBlock {
+            syntax: self.syntax,
+            header: self.header.clone(),
+            partition_root: self.partition_root.clone(),
+            start: self.address.start(),
+        }
+    }
+}
+
+/// **A block as a map lists it, read or not**: what everything naming a map's
+/// blocks takes, and where what a pass found of one is asked for
+/// ([`Self::read`]; `docs/design/decisions.md`, "D302").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListedBlock<'a> {
+    Read(&'a Block),
+    Unread(&'a UnreadBlock),
+}
+
+impl<'a> ListedBlock<'a> {
+    /// How its rows are written.
+    pub fn syntax(self) -> RowSyntax {
+        match self {
+            Self::Read(block) => block.syntax,
+            Self::Unread(block) => block.syntax,
+        }
+    }
+
+    /// The table it holds rows of and the columns they hold.
+    pub fn header(self) -> &'a BlockHeader {
+        match self {
+            Self::Read(block) => &block.header,
+            Self::Unread(block) => &block.header,
+        }
+    }
+
+    /// The partition root it is written through ([`Block::partition_root`]).
+    pub fn partition_root(self) -> Option<&'a str> {
+        match self {
+            Self::Read(block) => block.partition_root.as_deref(),
+            Self::Unread(block) => block.partition_root.as_deref(),
+        }
+    }
+
+    /// Where it starts.
+    pub fn start(self) -> BlockStart {
+        match self {
+            Self::Read(block) => block.address.start(),
+            Self::Unread(block) => block.start,
+        }
+    }
+
+    /// The block, where a pass has read it.
+    pub fn read(self) -> Option<&'a Block> {
+        match self {
+            Self::Read(block) => Some(block),
+            Self::Unread(_) => None,
+        }
     }
 }
 
@@ -270,21 +365,22 @@ pub struct TableName {
 }
 
 impl TableName {
-    /// The table `block` holds rows for, in `database` — the one its span
-    /// records ([`DumpIndex::blocks_with_database`]).
-    pub fn of(database: Option<&str>, block: &Block) -> Self {
+    /// The table a block under `header` holds rows for, in `database` — the
+    /// one its span records ([`DumpIndex::blocks_with_database`]).
+    pub fn of(database: Option<&str>, header: &BlockHeader) -> Self {
         Self {
             database: database.map(str::to_owned),
-            schema: block.header.schema.clone(),
-            table: block.header.table.clone(),
+            schema: header.schema.clone(),
+            table: header.table.clone(),
         }
     }
 
-    /// Whether `block`, in `database`, holds rows for this table.
-    pub fn names(&self, database: Option<&str>, block: &Block) -> bool {
+    /// Whether a block under `header`, in `database`, holds rows for this
+    /// table.
+    pub fn names(&self, database: Option<&str>, header: &BlockHeader) -> bool {
         self.database.as_deref() == database
-            && self.schema == block.header.schema
-            && self.table == block.header.table
+            && self.schema == header.schema
+            && self.table == header.table
     }
 
     /// `schema.table`, or `table` where no schema qualifies it — the header's
@@ -306,7 +402,7 @@ pub struct ThroughRoot<'a> {
     pub root: TableName,
     /// Each block written through it, in file order, beside the partition
     /// it holds where its TOC entry names one (`KD1` names where none does).
-    pub blocks: Vec<(&'a Block, Option<TableName>)>,
+    pub blocks: Vec<(ListedBlock<'a>, Option<TableName>)>,
 }
 
 impl ThroughRoot<'_> {
@@ -315,7 +411,7 @@ impl ThroughRoot<'_> {
     /// names none, so any partition below the root may hold its rows.
     pub fn finding(&self) -> Diagnostic {
         let header_offsets =
-            self.blocks.iter().map(|(block, _)| block.address.header_offset).collect();
+            self.blocks.iter().map(|(block, _)| block.start().header_offset).collect();
         let mut partitions: Option<Vec<String>> = Some(Vec::new());
         for (_, held) in &self.blocks {
             let (Some(listed), Some(held)) = (partitions.as_mut(), held) else {
@@ -391,7 +487,7 @@ impl DumpIndex {
             .iter()
             .flat_map(|metadata| &metadata.databases)
             .filter_map(|db| db.name.as_deref().map(Some));
-        let holding = self.blocks_held().map(|(database, ..)| database);
+        let holding = self.listed().map(|(database, ..)| database);
         let mut databases = Vec::new();
         for database in named.chain(holding) {
             if !databases.contains(&database) {
@@ -401,33 +497,44 @@ impl DumpIndex {
         databases
     }
 
-    /// The blocks among `spans`, `COPY` blocks and `INSERT` runs alike
-    /// ([`RowSyntax`]), in file order — a filtered view, not a stored field,
-    /// so a block's byte offsets have exactly one owner
-    /// (`docs/design/decisions.md`, "D34").
+    /// The blocks among `spans` a pass has read, `COPY` blocks and `INSERT`
+    /// runs alike ([`RowSyntax`]), in file order — a filtered view, not a
+    /// stored field, so a block's byte offsets have exactly one owner
+    /// (`docs/design/decisions.md`, "D34"). What is concluded from them alone
+    /// is concluded of what was read: a map may list others
+    /// ([`Self::listed`]).
     pub fn blocks(&self) -> impl Iterator<Item = &Block> {
-        self.spans.iter().filter_map(rows_block)
+        self.blocks_with_database().map(|(_, block)| block)
     }
 
-    /// The blocks among `spans`, in file order, each beside the database
-    /// its span records — the one place a block's database is stored
-    /// (`docs/design/decisions.md`, "D34").
+    /// [`Self::blocks`], each beside the database its span records — the one
+    /// place a block's database is stored (`docs/design/decisions.md`, "D34").
     pub fn blocks_with_database(&self) -> impl Iterator<Item = (Option<&str>, &Block)> {
-        self.spans.iter().filter_map(|s| rows_block(s).map(|block| (s.database.as_deref(), block)))
+        self.listed().filter_map(|(database, block, _)| Some((database, block.read()?)))
     }
 
-    /// Every block, in file order, beside the database its span records and
+    /// The blocks the map lists that no pass has read, in file order.
+    pub fn unread(&self) -> impl Iterator<Item = &UnreadBlock> {
+        self.spans.iter().filter_map(|span| match listed_block(span)? {
+            ListedBlock::Unread(block) => Some(block),
+            ListedBlock::Read(_) => None,
+        })
+    }
+
+    /// Every block the map lists, read or not, in file order, beside the
+    /// database its span records and
     /// the table it holds rows for, where that is not the one its header
     /// names: the partition a block written through its partition root
     /// holds, which its TOC entry names (I2), or `None` where it carries
     /// none.
-    pub fn blocks_held(&self) -> impl Iterator<Item = (Option<&str>, &Block, Option<TableName>)> {
+    pub fn listed(
+        &self,
+    ) -> impl Iterator<Item = (Option<&str>, ListedBlock<'_>, Option<TableName>)> {
         self.spans.iter().filter_map(|span| {
-            let block = rows_block(span)?;
+            let block = listed_block(span)?;
             let database = span.database.as_deref();
             let held = block
-                .partition_root
-                .as_ref()
+                .partition_root()
                 .and(span.toc.as_ref())
                 .filter(|toc| toc.kind == "TABLE DATA")
                 .map(|toc| TableName {
@@ -446,11 +553,11 @@ impl DumpIndex {
     /// ([`ThroughRoot::finding`], `docs/design/decisions.md`, "D136").
     pub fn through_roots(&self) -> Vec<ThroughRoot<'_>> {
         let mut roots: Vec<ThroughRoot<'_>> = Vec::new();
-        for (database, block, held) in self.blocks_held() {
-            if block.partition_root.is_none() {
+        for (database, block, held) in self.listed() {
+            if block.partition_root().is_none() {
                 continue;
             }
-            let root = TableName::of(database, block);
+            let root = TableName::of(database, block.header());
             let at = match roots.iter().position(|through| through.root == root) {
                 Some(at) => at,
                 None => {
@@ -470,19 +577,23 @@ impl DumpIndex {
     /// columns are the root's in the root's order — a run naming none, as
     /// plain `--inserts` writes, `--column-inserts` naming the partition's
     /// own — where the DDL declares both and their orders differ. A run of no
-    /// rows reads no value in either order. A hand-written run naming the
+    /// rows reads no value in either order, and one no pass has read is
+    /// counted once one has. A hand-written run naming the
     /// root's columns in the root's order is counted too, its values being
     /// read as the finding says (`docs/design/decisions.md`, "D178").
     pub fn reordered_partitions(&self) -> Vec<ReorderedPartition<'_>> {
         let mut reordered: Vec<ReorderedPartition<'_>> = Vec::new();
-        for (database, run, held) in self.blocks_held() {
+        for (database, run, held) in self.listed() {
             // `held` is the partition only where the run is written through a
             // root.
-            let (RowSyntax::Insert { .. }, Some(partition)) = (run.syntax, held) else { continue };
+            let (Some(run), Some(partition)) = (run.read(), held) else { continue };
+            if !run.syntax.is_insert() {
+                continue;
+            }
             let Some(ddl) = self.ddl(database).filter(|_| run.record.row_count > 0) else {
                 continue;
             };
-            let root = TableName::of(database, run);
+            let root = TableName::of(database, &run.header);
             let (root_name, partition_name) = (root.qualified_name(), partition.qualified_name());
             if !ddl.tables.contains_key(&root_name) || !ddl.tables.contains_key(&partition_name) {
                 continue;
@@ -511,20 +622,20 @@ impl DumpIndex {
         reordered
     }
 
-    /// Every table this map holds a block for, each once, in the order its
+    /// Every table this map lists a block for, each once, in the order its
     /// first block appears.
     pub fn tables(&self) -> Vec<TableName> {
         let mut seen = BTreeSet::new();
-        self.blocks_with_database()
-            .map(|(database, block)| TableName::of(database, block))
+        self.listed()
+            .map(|(database, block, _)| TableName::of(database, block.header()))
             .filter(|name| seen.insert(name.clone()))
             .collect()
     }
 
-    /// The blocks of exactly `table`, in file order.
+    /// The blocks of exactly `table` a pass has read, in file order.
     pub fn blocks_of<'a>(&'a self, table: &'a TableName) -> impl Iterator<Item = &'a Block> {
         self.blocks_with_database()
-            .filter(move |(database, b)| table.names(*database, b))
+            .filter(move |(database, b)| table.names(*database, &b.header))
             .map(|(_, block)| block)
     }
 
@@ -533,12 +644,13 @@ impl DumpIndex {
     /// for the statistics a cache handed it, and what a caller holding this
     /// map resident bills for keeping them.
     pub fn statistics_heap_bytes(&self) -> u64 {
-        self.blocks_held()
-            .filter_map(|(_, block, _)| block.record.statistics.as_deref())
+        self.blocks()
+            .filter_map(|block| block.record.statistics.as_deref())
             .map(BlockStatistics::heap_bytes)
             .sum()
     }
 
+    /// The rows of every block a pass has read.
     pub fn total_rows(&self) -> u64 {
         self.blocks().map(|b| b.record.row_count).sum()
     }
@@ -549,16 +661,19 @@ impl DumpIndex {
     /// **reported** table schema carry that partiality; a **streamed** schema
     /// is not gated on it, committing over exactly the blocks it will replay
     /// (`docs/design/decisions.md`, "D34", "D35"). The caller always has
-    /// `size` already.
+    /// `size` already. Every block is then listed, and may yet be unread
+    /// ([`Self::unread`]).
     pub fn is_complete(&self, size: u64) -> bool {
         self.scanned_through >= size
     }
 }
 
-/// **The block `span` holds**, a `COPY` block or an `INSERT` run.
-fn rows_block(span: &Span) -> Option<&Block> {
+/// **The block `span` holds**, a `COPY` block or an `INSERT` run, read or
+/// not.
+fn listed_block(span: &Span) -> Option<ListedBlock<'_>> {
     match &span.body {
-        SpanBody::Data(DataBlock::Rows(block)) => Some(block),
+        SpanBody::Data(DataBlock::Rows(block)) => Some(ListedBlock::Read(block)),
+        SpanBody::Data(DataBlock::Unread(block)) => Some(ListedBlock::Unread(block)),
         _ => None,
     }
 }

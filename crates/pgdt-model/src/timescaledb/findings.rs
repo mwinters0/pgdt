@@ -30,7 +30,8 @@ pub fn findings(index: &DumpIndex) -> Vec<Diagnostic> {
 /// One database's findings: under a readable catalog each hypertable's
 /// compressed chunks, root rows and absent chunks; under one that does not
 /// read, the catalog's own
-/// finding and the root rows of each hypertable its rows still name.
+/// finding and the root rows of each hypertable its rows still name; under
+/// one no pass has read, none.
 fn of_database(
     index: &DumpIndex,
     database: Option<&str>,
@@ -77,6 +78,8 @@ fn of_database(
                 Diagnostic::timescale_catalog_unreadable(database, missing, malformed, hypertables);
             findings.insert(0, unreadable);
         }
+        // Found once a pass has read it.
+        Resolution::NotRead { .. } => {}
     }
     findings
 }
@@ -97,7 +100,7 @@ pub fn compressed_chunks(hypertable: &Hypertable) -> Vec<String> {
 }
 
 /// **The rows `hypertable`'s root holds of its own**, every block of it in
-/// `database` summed: what its finding counts where there are any, a root
+/// `database` a pass has read summed: what its finding counts where there are any, a root
 /// holding none answering as the server's reads do, and what a read of it
 /// says it includes (`docs/design/decisions.md`, "D135").
 // timescaledb: TS8 — a restore holds the root's rows, and TimescaleDB's planner never reads them.

@@ -14,7 +14,7 @@ use pgdt_codec::{
 };
 use pgdt_core::internal::{PRINTOUT_ESCAPED_BYTES, printout_head, unescaped};
 use pgdt_core::{BlockHeader, unescape_field};
-use pgdt_model::{Block, DumpMetadata, FieldRefusal};
+use pgdt_model::{DumpMetadata, FieldRefusal, ListedBlock};
 
 use crate::statistics::stored::{declared_column, stored_resolution};
 
@@ -149,15 +149,15 @@ pub struct UncheckedBound {
 /// any run: the same for a block a strict parse checked and one it never
 /// read.
 pub fn strict_unchecked(
-    block: &Block,
+    block: ListedBlock<'_>,
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
 ) -> StrictUnchecked {
-    let header = &block.header;
+    let header = block.header();
     let qualified = header.qualified_name();
     let db = metadata.and_then(|m| m.database(database));
     let routed =
-        block.partition_root.is_some() || db.is_some_and(|db| db.has_partitions(&qualified));
+        block.partition_root().is_some() || db.is_some_and(|db| db.has_partitions(&qualified));
     let routed_through = routed.then(|| qualified.clone());
     let Some(db) = db.filter(|db| db.tables.contains_key(&qualified)) else {
         return StrictUnchecked { routed_through, ..StrictUnchecked::default() };

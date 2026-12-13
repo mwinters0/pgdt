@@ -562,8 +562,8 @@ async fn a_resumed_pass_lexes_under_the_strings_the_file_stated() {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
     let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
     let rows: Vec<(String, u64)> = eager
-        .blocks_held()
-        .map(|(_, block, _)| (block.header.qualified_name(), block.record.row_count))
+        .blocks()
+        .map(|block| (block.header.qualified_name(), block.record.row_count))
         .collect();
     let expected = [("public.a", 1), ("public.b", 1), ("public.c", 2)].map(|(t, n)| (t.into(), n));
     assert_eq!(rows, expected, "the eager pass reads the file from its start");

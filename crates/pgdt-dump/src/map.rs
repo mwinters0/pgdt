@@ -134,8 +134,8 @@ use crate::scan::{CopyEnd, CopyStart, FieldFold, Line, RunEnd, RunStart};
 use pgdt_core::{BlockHeader, Result};
 use pgdt_model::internal::{Recorder, RowObserver};
 use pgdt_model::{
-    Block, BlockAddress, BlockRecord, DataBlock, LargeObjectRegion, RowSyntax, Span, SpanBody,
-    TocHeader, UnreadStatement,
+    Block, BlockAddress, BlockRecord, BlockStart, DataBlock, FileLine, LargeObjectRegion,
+    RowSyntax, Span, SpanBody, TocHeader, UnreadStatement,
 };
 
 /// Accumulator state between one span boundary and the next.
@@ -270,6 +270,26 @@ pub fn finish_block(
     let data_offset = recorder.data_offset();
     let longest_line = end.longest_line.map(|line| line.in_block(data_offset));
     recorder.finish(header, end.row_count, end.terminator_offset, longest_line)
+}
+
+/// **`record`, what a pass recorded of an `INSERT` run's rows, completed
+/// with what the scanner's `end` found of it**, the run's first byte at
+/// `data`, on `line`: its tuples, its first statement a read cannot take as
+/// written and its first holding a `\v` (`docs/design/decisions.md`, "D177"),
+/// its checkpoints ("D181"), its longest hold ("D140") and its largest row
+/// excess ("D188"), each offset block-relative, as the record's are ("D168").
+pub fn finish_run(record: BlockRecord, end: &RunEnd, data: u64, line: FileLine) -> BlockRecord {
+    BlockRecord {
+        row_count: end.row_count,
+        unread_statement: end
+            .unread
+            .map(|(at, construct)| UnreadStatement { line: at.in_block(data, line), construct }),
+        vertical_tab_statement: end.vertical_tab.map(|at| at.in_block(data, line)),
+        checkpoints: end.checkpoints.iter().map(|c| c.in_block(data, line)).collect(),
+        longest_line: end.longest_line.map(|line| line.in_block(data)),
+        row_excess: end.row_excess.map(|excess| excess.in_block(data)),
+        ..record
+    }
 }
 
 impl Builder {
@@ -767,10 +787,8 @@ impl Builder {
     /// a block of [`RowSyntax::Insert`], its header the table its start named
     /// and the columns its end lists, addressed from its first `INSERT INTO`
     /// byte, and its tuples as its rows (`docs/design/decisions.md`, "D33"),
-    /// its record what its pass recorded of its rows, `record`, saying too
-    /// its first statement a read cannot take as written and its first
-    /// holding a `\v` ("D177"), its checkpoints ("D181"), its longest hold
-    /// ("D140") and its largest row excess ("D188"). A run of no statement
+    /// its record what its pass recorded of its rows, `record`, completed
+    /// ([`finish_run`]). A run of no statement
     /// whose end lists no columns is no block: its span is the comment it
     /// absorbed, as one closing alone is ("D174").
     pub fn on_run_end(&mut self, end: RunEnd, record: BlockRecord) {
@@ -779,51 +797,22 @@ impl Builder {
         else {
             return;
         };
-        let RunEnd {
-            end_offset,
-            // The mapping pass's, splicing at the run's end.
-            end_line: _,
-            row_count,
-            columns,
-            // A pass's to raise at, as each statement's end is.
-            unclosed: _,
-            unread,
-            vertical_tab,
-            checkpoints,
-            longest_line,
-            row_excess,
-        } = end;
+        let record = finish_run(record, &end, run.offset, run.line);
+        // Its end's line is the mapping pass's, splicing there, and its
+        // unclosed statement a pass's to raise at, as each statement's end is.
+        let RunEnd { end_offset, columns, .. } = end;
         let Some(columns) = columns else {
             self.push_span(start, close_comment(false, None, None), toc, toc_owned);
             return;
         };
+        let begun =
+            BlockStart { header_offset: run.offset, line: run.line, data_offset: run.offset };
         let block = Block {
             syntax: RowSyntax::Insert { strings: run.strings },
             header: BlockHeader { schema: run.schema, table: run.table, columns },
             partition_root,
-            address: BlockAddress {
-                header_offset: run.offset,
-                line: run.line,
-                data_offset: run.offset,
-                terminator_offset: end_offset,
-                end_offset,
-            },
-            // Offsets block-relative, as the record's are (D168, D177).
-            record: Arc::new(BlockRecord {
-                row_count,
-                unread_statement: unread.map(|(at, construct)| UnreadStatement {
-                    line: at.in_block(run.offset, run.line),
-                    construct,
-                }),
-                vertical_tab_statement: vertical_tab.map(|at| at.in_block(run.offset, run.line)),
-                checkpoints: checkpoints
-                    .into_iter()
-                    .map(|checkpoint| checkpoint.in_block(run.offset, run.line))
-                    .collect(),
-                longest_line: longest_line.map(|line| line.in_block(run.offset)),
-                row_excess: row_excess.map(|excess| excess.in_block(run.offset)),
-                ..record
-            }),
+            address: begun.ending(end_offset, end_offset),
+            record: Arc::new(record),
         };
         self.push_span(start, SpanBody::Data(DataBlock::Rows(block)), toc, toc_owned);
     }

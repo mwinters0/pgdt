@@ -25,6 +25,14 @@ fn data_of(block: &Block) -> Position {
     block.address.header().at(block.address.data_offset)
 }
 
+/// The rows a run's finished read recorded.
+fn rows_read(read: Result<Option<run::Read>>) -> u64 {
+    match read.unwrap().expect("not stopped") {
+        run::Read::Run(_, record) => record.row_count,
+        run::Read::NoStatement => panic!("the run holds statements"),
+    }
+}
+
 /// Every table and column at the data level, gathered at `group_size`.
 fn stated(group_size: u64) -> StatisticsRequest {
     let sizing = StatisticsSizing::Stated(RowGroupSize::new(group_size).unwrap());
@@ -485,7 +493,8 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
         let counter: Arc<dyn FieldCount> = Arc::clone(&on_copy) as Arc<dyn FieldCount>;
         let recorder = Recorder::new(data_of(copy), copy.address.line)
             .with_census(copy.header.columns.len(), counter);
-        let rows = record_rows(&ctx, copy, recorder, true);
+        let listed = copy.unread();
+        let rows = record_rows(&ctx, &listed, recorder, true);
         let (rows, jobs) = pgdt_io::internal::counting_jobs(rows).await;
         let (end, _) = rows.unwrap().expect("not stopped");
         assert_eq!(end.row_count, copy.record.row_count, "{arm}");
@@ -505,12 +514,12 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
             }
         })
         .within(None, None);
-        let rereading = run::Rereading::new(&ctx, run, opening, declared.clone(), None);
+        let told = run::Told { opening, declared: declared.clone(), group_size: None };
+        let reading = run::RunReading::new(&ctx, &run.unread(), told).held_to(run.clone());
         let moved = || panic!("{arm}: the run reads as recorded");
-        let reread = run::read_run(&ctx, rereading, moved);
+        let reread = run::read_run(&ctx, reading, moved);
         let (reread, jobs) = pgdt_io::internal::counting_jobs(reread).await;
-        let record = reread.unwrap().expect("not stopped");
-        assert_eq!(record.row_count, run.record.row_count, "{arm}");
+        assert_eq!(rows_read(reread), run.record.row_count, "{arm}");
         let chunks = recording.reads.lock().unwrap().drain(..).count();
         assert!(chunks > 4, "{arm}: {chunks} reads of the run, too few to rotate");
         one_job_a_stretch(blocking, jobs, chunks, &format!("{arm}: the run"));
@@ -566,7 +575,8 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
         width: &width,
     };
     let recorder = Recorder::new(data_of(copy), copy.address.line);
-    let rows = record_rows(&ctx, copy, recorder, false);
+    let listed = copy.unread();
+    let rows = record_rows(&ctx, &listed, recorder, false);
     let (rows, jobs) =
         waits_behind(rows, &ledger, earlier, Position::in_file(row), "the block").await;
     let (end, _) = rows.unwrap().expect("not stopped");
@@ -590,11 +600,12 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
         offers_interior: false,
     })
     .within(None, None);
-    let rereading = run::Rereading::new(&ctx, run, opening, declared, None);
-    let reread = run::read_run(&ctx, rereading, || panic!("the run reads as recorded"));
+    let told = run::Told { opening, declared, group_size: None };
+    let reading = run::RunReading::new(&ctx, &run.unread(), told).held_to(run.clone());
+    let reread = run::read_run(&ctx, reading, || panic!("the run reads as recorded"));
     let (reread, jobs) =
         waits_behind(reread, &ledger, earlier, Position::in_file(statement), "the run").await;
-    assert_eq!(reread.unwrap().expect("not stopped").row_count, run.record.row_count);
+    assert_eq!(rows_read(reread), run.record.row_count);
     let chunks = recording.reads.lock().unwrap().len();
     assert!(chunks > 8, "the run: {chunks} reads");
     assert_eq!(jobs, 4, "the run: {jobs} jobs over {chunks} reads");

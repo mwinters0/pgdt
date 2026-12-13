@@ -329,7 +329,9 @@ impl Table {
     /// reaching a TimescaleDB
     /// chunk whose rows are compressed ([`Error::CompressedChunks`]) or a
     /// possible hypertable whose catalog does not read
-    /// ([`Error::TimescaleCatalogUnreadable`]) — but for the refuse mode's, which
+    /// ([`Error::TimescaleCatalogUnreadable`]), or one needing a block the
+    /// map lists that no pass has read ([`Error::BlocksNotRead`]) — but for
+    /// the refuse mode's, which
     /// only planning raises, and a projection naming a column twice, which
     /// only planning refuses: here the column comes back twice.
     ///

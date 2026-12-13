@@ -16,14 +16,14 @@
 
 use std::collections::HashMap;
 
-use pgdt_model::{Block, BoundsSet, DumpIndex, Sortedness, StatisticsView};
+use pgdt_model::{BoundsSet, DumpIndex, ListedBlock, Sortedness, StatisticsView};
 
 /// One table's statistics over the blocks of it the map holds.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TableStatistics<'a> {
     pub database: Option<&'a str>,
     pub table: String,
-    /// The table's blocks in the map.
+    /// The table's blocks in the map, read or not.
     pub blocks: u64,
     /// Of those, the blocks carrying statistics.
     pub gathered_blocks: u64,
@@ -78,12 +78,12 @@ impl SortednessCounts {
     }
 }
 
-/// Every table the map holds a block of, in the file order of its first block.
+/// Every table the map lists a block of, in the file order of its first block.
 pub fn table_statistics(index: &DumpIndex) -> Vec<TableStatistics<'_>> {
     let mut tables: Vec<TableStatistics<'_>> = Vec::new();
     let mut position: HashMap<(Option<&str>, String), usize> = HashMap::new();
-    for (database, block) in index.blocks_with_database() {
-        let key = (database, block.header.qualified_name());
+    for (database, block, _) in index.listed() {
+        let key = (database, block.header().qualified_name());
         let at = *position.entry(key).or_insert_with_key(|(database, table)| {
             tables.push(TableStatistics {
                 database: *database,
@@ -105,11 +105,14 @@ pub fn table_statistics(index: &DumpIndex) -> Vec<TableStatistics<'_>> {
 }
 
 impl<'a> TableStatistics<'a> {
-    fn add(&mut self, block: &'a Block) {
+    fn add(&mut self, block: ListedBlock<'a>) {
         self.blocks += 1;
         let indices: Vec<usize> =
-            block.header.columns.iter().map(|name| self.column_index(name)).collect();
-        let Some(statistics) = &block.record.statistics else { return };
+            block.header().columns.iter().map(|name| self.column_index(name)).collect();
+        let Some(statistics) = block.read().and_then(|block| block.record.statistics.as_ref())
+        else {
+            return;
+        };
         self.gathered_blocks += 1;
         if let Err(at) = self.group_sizes.binary_search(&statistics.group_size) {
             self.group_sizes.insert(at, statistics.group_size);
@@ -251,8 +254,8 @@ mod tests {
 
     use pgdt_core::BlockHeader;
     use pgdt_model::{
-        BlockAddress, BlockRecord, BlockStatistics, Bounds, ColumnDictionary, ColumnStatistics,
-        DataBlock, GroupSizing, RowGroup, Span, SpanBody,
+        Block, BlockAddress, BlockRecord, BlockStatistics, Bounds, ColumnDictionary,
+        ColumnStatistics, DataBlock, GroupSizing, RowGroup, Span, SpanBody,
     };
 
     use super::*;

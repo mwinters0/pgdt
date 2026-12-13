@@ -15,19 +15,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use pgdt_model::timescaledb::{
     ContinuousAggregate, Hypertable, Resolution, TimescaleDb, Version, absent_chunks,
 };
-use pgdt_model::{Block, DatabaseMetadata, DumpIndex};
+use pgdt_model::{DatabaseMetadata, DumpIndex, ListedBlock};
 
-use super::labels::database_label;
+use super::labels::{RowCount, database_label};
 
 /// The rows each table holds in `database`, by qualified name: each block's
 /// counted to the table it holds rows for — a block written through its
 /// partition root to the partition its TOC entry names
-/// ([`DumpIndex::blocks_held`]), every other to the one its header names.
-fn rows_by_table(index: &DumpIndex, database: Option<&str>) -> BTreeMap<String, u64> {
-    let mut rows = BTreeMap::new();
-    for (_, block, held) in index.blocks_held().filter(|(db, ..)| *db == database) {
-        let table = held.map_or_else(|| block.header.qualified_name(), |t| t.qualified_name());
-        *rows.entry(table).or_default() += block.record.row_count;
+/// ([`DumpIndex::listed`]), every other to the one its header names.
+fn rows_by_table(index: &DumpIndex, database: Option<&str>) -> BTreeMap<String, RowCount> {
+    let mut rows: BTreeMap<String, RowCount> = BTreeMap::new();
+    for (_, block, held) in index.listed().filter(|(db, ..)| *db == database) {
+        let table = held.map_or_else(|| block.header().qualified_name(), |t| t.qualified_name());
+        let held = rows.entry(table).or_default();
+        *held = held.with(block);
     }
     rows
 }
@@ -38,7 +39,7 @@ fn rows_by_table(index: &DumpIndex, database: Option<&str>) -> BTreeMap<String, 
 struct Parent<'a> {
     table: &'a str,
     descendants: usize,
-    rows: u64,
+    rows: RowCount,
 }
 
 /// Every parent `ddl` declares a child of, in name order.
@@ -56,8 +57,8 @@ fn parents<'a>(index: &DumpIndex, ddl: &'a DatabaseMetadata) -> Vec<Parent<'a>> 
             let descendants = ddl.descendants(table);
             let rows = std::iter::once(table)
                 .chain(descendants.iter().copied())
-                .map(|t| rows.get(t).copied().unwrap_or(0))
-                .sum();
+                .filter_map(|t| rows.get(t).copied())
+                .fold(RowCount::default(), RowCount::and);
             Parent { table, descendants: descendants.len(), rows }
         })
         .collect()
@@ -85,7 +86,8 @@ pub(super) fn print_descendants(index: &DumpIndex) -> bool {
             "    "
         };
         for Parent { table, descendants, rows } in parents {
-            println!("{indent}{table}: {descendants} descendant(s), {rows} row(s) in all");
+            let in_all = if rows.counts_every_block() { " in all" } else { "" };
+            println!("{indent}{table}: {descendants} descendant(s), {rows}{in_all}");
         }
     }
     printed
@@ -218,6 +220,9 @@ pub(super) fn print_timescaledb(index: &DumpIndex) -> bool {
                 };
                 println!("    catalog: does not read — `diagnostics:` above says why; {named}");
             }
+            Resolution::NotRead { blocks } => {
+                println!("    catalog: {blocks} of its block(s) not read, which say what it holds");
+            }
         }
     }
     printed
@@ -237,9 +242,9 @@ enum Member {
 #[derive(Default)]
 struct Tally {
     chunk_blocks: usize,
-    chunk_rows: u64,
+    chunk_rows: RowCount,
     relation_blocks: usize,
-    relation_rows: u64,
+    relation_rows: RowCount,
     /// Whether its line has been printed, beneath the root's first block.
     said: bool,
 }
@@ -266,7 +271,7 @@ impl Folds {
     /// The folds over `blocks`, the listing's, in its file order.
     pub(super) fn of<'a>(
         index: &DumpIndex,
-        blocks: impl Iterator<Item = (Option<&'a str>, &'a Block)> + Clone,
+        blocks: impl Iterator<Item = (Option<&'a str>, ListedBlock<'a>)> + Clone,
     ) -> Self {
         let mut members = BTreeMap::new();
         for database in index.databases() {
@@ -293,7 +298,7 @@ impl Folds {
         }
         let roots: BTreeSet<(Option<String>, String)> = blocks
             .clone()
-            .map(|(database, block)| (database.map(str::to_owned), block.header.qualified_name()))
+            .map(|(database, block)| (database.map(str::to_owned), block.header().qualified_name()))
             .collect();
         members.retain(|(database, _), (hypertable, _)| {
             roots.contains(&(database.clone(), hypertable.clone()))
@@ -306,46 +311,50 @@ impl Folds {
             match member {
                 Member::Chunk => {
                     tally.chunk_blocks += 1;
-                    tally.chunk_rows += block.record.row_count;
+                    tally.chunk_rows = tally.chunk_rows.with(block);
                 }
                 Member::CompressedRelation => {
                     tally.relation_blocks += 1;
-                    tally.relation_rows += block.record.row_count;
+                    tally.relation_rows = tally.relation_rows.with(block);
                 }
             }
         }
         folds
     }
 
-    fn member(&self, database: Option<&str>, block: &Block) -> Option<(&str, Member)> {
-        if block.record.ignored_refusals.is_some() || block.record.vertical_tab_refusals.is_some() {
+    fn member(&self, database: Option<&str>, block: ListedBlock<'_>) -> Option<(&str, Member)> {
+        let refuses = block.read().is_some_and(|block| {
+            block.record.ignored_refusals.is_some() || block.record.vertical_tab_refusals.is_some()
+        });
+        if refuses {
             return None;
         }
-        let key = (database.map(str::to_owned), block.header.qualified_name());
+        let key = (database.map(str::to_owned), block.header().qualified_name());
         self.members.get(&key).map(|(hypertable, member)| (hypertable.as_str(), *member))
     }
 
     /// Whether `block` is folded rather than listed.
-    pub(super) fn folds(&self, database: Option<&str>, block: &Block) -> bool {
+    pub(super) fn folds(&self, database: Option<&str>, block: ListedBlock<'_>) -> bool {
         self.member(database, block).is_some()
     }
 
     /// The line beneath `block` saying what is folded under it, where it is
     /// the first block of a hypertable with any.
-    pub(super) fn beneath(&mut self, database: Option<&str>, block: &Block) -> Option<String> {
-        let key = (database.map(str::to_owned), block.header.qualified_name());
+    pub(super) fn beneath(
+        &mut self,
+        database: Option<&str>,
+        block: ListedBlock<'_>,
+    ) -> Option<String> {
+        let key = (database.map(str::to_owned), block.header().qualified_name());
         let tally = self.tallies.get_mut(&key).filter(|t| !t.said)?;
         tally.said = true;
         let mut folded = Vec::new();
         if tally.chunk_blocks > 0 {
-            folded.push(format!(
-                "chunks: {} block(s), {} row(s)",
-                tally.chunk_blocks, tally.chunk_rows
-            ));
+            folded.push(format!("chunks: {} block(s), {}", tally.chunk_blocks, tally.chunk_rows));
         }
         if tally.relation_blocks > 0 {
             folded.push(format!(
-                "compressed relations: {} block(s), {} row(s)",
+                "compressed relations: {} block(s), {}",
                 tally.relation_blocks, tally.relation_rows
             ));
         }

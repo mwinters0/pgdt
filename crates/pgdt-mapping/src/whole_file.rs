@@ -18,7 +18,8 @@ use pgdt_model::{BlockId, Diagnostic, DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 
 use crate::backfill::{
-    Backfill, backfill_statistics, report_density_shortfall, report_statistics_declines,
+    Backfill, backfill_statistics, read_unread, report_density_shortfall,
+    report_statistics_declines,
 };
 use crate::context::{Gathering, PassContext, ReadContext};
 use crate::forward::{MapStop, cancelled_read, map_forward, splice};
@@ -97,8 +98,10 @@ pub struct MapRun {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoppedIn {
     /// The mapping of the file from the cache's frontier: the preamble's
-    /// prepass, a strict run's check of the blocks a map short of EOF holds,
-    /// or the forward pass. The map is the file's up to the last save, and
+    /// prepass, a strict run's check of the blocks a map short of EOF, or of
+    /// reading every block it lists, holds, the forward pass, or the read of
+    /// the blocks the map lists unread ([`DumpIndex::unread`]), some of them
+    /// then still so. The map is the file's up to the last save, and
     /// is whole where the forward pass reached the file's end before the
     /// interrupt landed — at the close of a block or run ending the file, or
     /// in a fetched gzip first pass's end-of-file finish (`KD178`) — when a
@@ -187,6 +190,11 @@ impl Mapped {
 /// — its spans *are* the prefix, so running it over a resumed map would
 /// discard one.
 ///
+/// **It reads every block the map lists that no pass has read**
+/// ([`DumpIndex::unread`]), once the map has reached EOF and in file order,
+/// as it would have mapped it, saving as it goes
+/// (`docs/design/decisions.md`, "D302").
+///
 /// **It records what `statistics`' levels ask for**, over the blocks this run
 /// maps — a data-level table's census and its data-level columns' statistics,
 /// and of a metadata-level table no census — and then
@@ -219,9 +227,11 @@ impl Mapped {
 /// - The cache is saved once more at the end, persisting the finished index,
 ///   unless the back-fill was interrupted.
 ///
-/// **A run stopped in its mapping states none of the three**, and returns
-/// [`StoppedIn::Mapping`]: a span list cut at a `CopyEnd` watermark is not a
-/// boundary `dump_metadata_from_spans` may be called at.
+/// **A run stopped in its mapping short of EOF states none of the three**,
+/// and returns [`StoppedIn::Mapping`]: a span list cut at a `CopyEnd`
+/// watermark is not a boundary `dump_metadata_from_spans` may be called at.
+/// One stopped reading the blocks the map lists returns it too, having stated
+/// all but the last save.
 ///
 /// **The arrangement is the run's, taken whole**, so its two halves are one
 /// carve (`docs/design/decisions.md`, "D83"): the pass reads under its
@@ -376,12 +386,13 @@ async fn map_file_watched(
         }
     }
 
-    // **A strict parse resuming a map short of EOF checks the blocks it holds
-    // first**, so the first field it refuses is the first in file order; over
-    // a map at EOF the back-fill below checks them, in the read gathering any
-    // statistics they lack.
+    // **A strict parse resuming a map short of EOF, or listing blocks it is
+    // yet to read, checks the blocks it holds first**, so the first field it
+    // refuses is the first in file order: what a run left read precedes what
+    // it left unread. Over a whole map the back-fill below checks them, in
+    // the read gathering any statistics they lack.
     let mut checked_before = 0;
-    if !extent.reached_by(resumed_from) {
+    if !extent.reached_by(resumed_from) || index.unread().next().is_some() {
         let checked =
             backfill_statistics(ctx, gathering, &mut index, HashSet::new(), Backfill::Unchecked)
                 .await?;
@@ -418,10 +429,16 @@ async fn map_file_watched(
     // where the source could not say it at the start.
     let size = extent.exact().unwrap_or(index.scanned_through);
     index.metadata = Some(Arc::new(dump_metadata_from_spans(&index.spans)));
+    let at_end = ctx.ending_at(Extent::Exact(size));
+    let read_all = read_unread(&at_end, &mut index, Pass::Parse(gathering)).await?;
+    // After that read, the runs and the catalog the findings are of being
+    // among what it reads.
     let mut diagnostics = carried;
     diagnostics.extend(derived_diagnostics(&index, size, source.compression_index().as_ref()));
     index.diagnostics = diagnostics;
-    let at_end = ctx.ending_at(Extent::Exact(size));
+    if !read_all {
+        return interrupted(ctx, index, resumed_from, &account).await;
+    }
     let backfill =
         backfill_statistics(&at_end, gathering, &mut index, loaded, Backfill::Lacking).await?;
     let checked = checked_before + backfill.checked;
@@ -454,10 +471,10 @@ async fn map_file_watched(
 
 /// **[`map_file`]'s one exit for a run stopped in its mapping**
 /// ([`StoppedIn::Mapping`]): the source checked, and the map as far as it is
-/// consistent, with **none of the three
-/// counts a back-fill states** — a strict parse's check of a map short of EOF
-/// may have re-read and banked blocks before the interrupt, and the caller is
-/// told the map is short rather than what was re-read.
+/// consistent, with **none of the three counts a back-fill states** — a
+/// strict parse's check of a map short of EOF, or of reading every block it
+/// lists, may have re-read and banked blocks before the interrupt, and the
+/// caller is told the map is short rather than what was re-read.
 ///
 /// **The check is this exit's own**, the run's last word: an enabled save
 /// makes the same one before it writes, but a disabled cache makes none at

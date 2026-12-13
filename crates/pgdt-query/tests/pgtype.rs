@@ -521,7 +521,11 @@ async fn a_bit_string_s_length_is_read_off_the_spelling_pg_dump_writes() {
                 .collect();
             assert_eq!(declared, spelled, "{label}");
             assert!(block.record.checked_in_full, "{label}");
-            let unchecked = strict_unchecked(block, Some(meta), db.name.as_deref());
+            let unchecked = strict_unchecked(
+                pgdt_model::ListedBlock::Read(block),
+                Some(meta),
+                db.name.as_deref(),
+            );
             assert!(unchecked.is_empty(), "{label}: {unchecked:?}");
         }
         assert!(flag_sets > 2, "pg_dump {version}: {flag_sets} flag sets");
@@ -765,7 +769,8 @@ async fn every_resolution_outcome_is_produced_by_a_real_fixture_column() {
                 unrepresentable: UnrepresentableMode::Text,
                 ..QueryOptions::default()
             };
-            let table = dump.table(&TableName::of(database, block).into()).unwrap().unwrap();
+            let table =
+                dump.table(&TableName::of(database, &block.header).into()).unwrap().unwrap();
             // A TimescaleDB chunk whose rows are compressed refuses, and so
             // does every table reading one (`KD159`), and a table with
             // descendants whose catalog does not read — a plain run's,

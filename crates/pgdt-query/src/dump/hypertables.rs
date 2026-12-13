@@ -60,6 +60,9 @@ enum Catalog {
         malformed: Vec<String>,
         hypertables: Option<BTreeSet<String>>,
     },
+    /// This many of its blocks no pass has read, so every read of the
+    /// database is refused for them, and hears nothing.
+    NotRead { blocks: usize },
 }
 
 impl Verdict {
@@ -102,8 +105,18 @@ impl Verdict {
                 let hypertables = hypertables.map(|names| names.into_iter().collect());
                 Catalog::Unreadable { missing, malformed, hypertables }
             }
+            Resolution::NotRead { blocks } => Catalog::NotRead { blocks },
         };
         Some(Verdict { catalog, root_rows: rooted, only_reads_empty })
+    }
+
+    /// How many of the catalog's blocks are yet to be read before it says
+    /// anything.
+    pub(super) fn unread(&self) -> usize {
+        match self.catalog {
+            Catalog::NotRead { blocks } => blocks,
+            Catalog::Resolved { .. } | Catalog::Unreadable { .. } => 0,
+        }
     }
 
     /// The chunks among `reached` — the tables a read reads, in the order it
@@ -116,7 +129,7 @@ impl Verdict {
                 .filter(|table| compressed.contains(*table))
                 .map(str::to_owned)
                 .collect(),
-            Catalog::Unreadable { .. } => Vec::new(),
+            Catalog::Unreadable { .. } | Catalog::NotRead { .. } => Vec::new(),
         }
     }
 
@@ -204,6 +217,7 @@ impl Verdict {
                     }));
                 }
             }
+            Catalog::NotRead { .. } => {}
         }
         notes
     }

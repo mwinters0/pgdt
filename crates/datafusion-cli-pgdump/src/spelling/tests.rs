@@ -140,6 +140,11 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             Some("`pgdt parse`"),
         ),
         (
+            lib(pgdt_core::Error::BlocksNotRead { table: "public.t".into(), blocks: 2 }),
+            Some("`pgdt parse`"),
+            Some("`pgdt parse`"),
+        ),
+        (
             lib(pgdt_core::Error::MetadataNotScanned { database: Some("shop".into()) }),
             Some("`pgdt parse`; `:strings`"),
             Some("`pgdt parse`; `'pgdump.schema_mode' 'strings'`"),

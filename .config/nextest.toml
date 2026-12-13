@@ -52,6 +52,7 @@ filter = '''
 | (binary_id(pgdt-dump) & test(=scan::piece::tests::every_fixture_run_read_in_pieces_reads_as_it_reads_whole))
 | (binary_id(pgdt-dump) & test(=scan::piece::tests::every_fixture_run_cut_anywhere_reads_as_it_reads_whole))
 | (binary_id(pgdt-dump) & test(=insert::tests::fixtures::the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them))
+| (binary_id(pgdt-mapping::unread) & test(=every_fixture_s_blocks_read_from_a_listing_are_the_pass_s))
 '''
 threads-required = 1
 success-output = "immediate"

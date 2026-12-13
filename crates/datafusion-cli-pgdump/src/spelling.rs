@@ -78,7 +78,9 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
         Lib::CacheUnusable { unusable, .. } if unusable.overwritable() => {
             return Some("`pgdt parse --overwrite-unusable-cache`".to_string());
         }
-        Lib::CachedBlockChanged { path: Some(_), .. } => return Some("`pgdt parse`".to_string()),
+        Lib::CachedBlockChanged { path: Some(_), .. } | Lib::BlocksNotRead { .. } => {
+            return Some("`pgdt parse`".to_string());
+        }
         Lib::MetadataNotScanned { .. } => {
             ("`pgdt parse`; `:strings`", "`pgdt parse`; `'pgdump.schema_mode' 'strings'`".into())
         }

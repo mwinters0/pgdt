@@ -1092,7 +1092,11 @@ async fn a_strict_parse_names_what_it_leaves_unchecked_in_the_emitters_schema() 
             assert!(index.blocks().next().is_some(), "{label}");
             for (database, block) in index.blocks_with_database() {
                 let table = block.header.qualified_name();
-                let unchecked = strict_unchecked(block, index.metadata.as_deref(), database);
+                let unchecked = strict_unchecked(
+                    pgdt_model::ListedBlock::Read(block),
+                    index.metadata.as_deref(),
+                    database,
+                );
                 if flag_set == "data-only" {
                     assert!(!unchecked.declared, "{label}: {table}");
                     assert_eq!(
@@ -1200,7 +1204,11 @@ async fn a_partition_s_bound_and_its_root_s_routing_are_named_per_block() {
             let mut named = Vec::new();
             for (database, block) in index.blocks_with_database() {
                 let table = block.header.qualified_name();
-                let unchecked = strict_unchecked(block, index.metadata.as_deref(), database);
+                let unchecked = strict_unchecked(
+                    pgdt_model::ListedBlock::Read(block),
+                    index.metadata.as_deref(),
+                    database,
+                );
                 let expected = match table.as_str() {
                     "public.evt_a" if !via_root => {
                         vec![bound("public.evt_a", "public.evt", "FOR VALUES IN ('a')")]
@@ -1282,7 +1290,11 @@ async fn a_hand_written_partition_hierarchy_is_named_per_block() {
                 .map(|(database, block)| {
                     (
                         block.header.qualified_name(),
-                        strict_unchecked(block, index.metadata.as_deref(), database),
+                        strict_unchecked(
+                            pgdt_model::ListedBlock::Read(block),
+                            index.metadata.as_deref(),
+                            database,
+                        ),
                     )
                 })
                 .collect::<Vec<_>>()

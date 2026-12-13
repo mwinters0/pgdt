@@ -5,17 +5,18 @@ use std::collections::BTreeMap;
 
 use pgdt_core::internal::Cursor;
 
-use super::recorded::CATALOG_SCHEMA;
-use crate::{Block, DumpIndex};
+use super::recorded::{CATALOG_SCHEMA, records_rows};
+use crate::{DumpIndex, ListedBlock};
 
 /// The extension's name, as `CREATE EXTENSION` writes it.
 pub const EXTENSION: &str = "timescaledb";
 
 /// One database's catalog blocks, by table: every block's header, an
-/// `INSERT` run's among them, and the rows of those a pass recorded.
+/// `INSERT` run's and an unread one's among them, and the rows of those a
+/// pass recorded.
 pub(super) struct Catalog<'a> {
     pub(super) extension: bool,
-    pub(super) tables: BTreeMap<&'a str, Vec<&'a Block>>,
+    pub(super) tables: BTreeMap<&'a str, Vec<ListedBlock<'a>>>,
 }
 
 impl<'a> Catalog<'a> {
@@ -23,13 +24,20 @@ impl<'a> Catalog<'a> {
     pub(super) fn of(index: &'a DumpIndex, database: Option<&str>) -> Option<Self> {
         let extension =
             index.ddl(database).is_some_and(|db| db.extensions.iter().any(|e| e.name == EXTENSION));
-        let mut tables: BTreeMap<&str, Vec<&Block>> = BTreeMap::new();
-        for (db, block) in index.blocks_with_database() {
-            if db == database && block.header.schema.as_deref() == Some(CATALOG_SCHEMA) {
-                tables.entry(block.header.table.as_str()).or_default().push(block);
+        let mut tables: BTreeMap<&str, Vec<ListedBlock<'_>>> = BTreeMap::new();
+        for (db, block, _) in index.listed() {
+            let header = block.header();
+            if db == database && header.schema.as_deref() == Some(CATALOG_SCHEMA) {
+                tables.entry(header.table.as_str()).or_default().push(block);
             }
         }
         (extension || !tables.is_empty()).then_some(Catalog { extension, tables })
+    }
+
+    /// How many of its blocks a conclusion reads the rows of no pass has read.
+    pub(super) fn unread(&self) -> usize {
+        let blocks = self.tables.values().flatten();
+        blocks.filter(|block| block.read().is_none() && records_rows(block.header())).count()
     }
 
     /// Whether the catalog holds a block for `table`.
@@ -41,13 +49,14 @@ impl<'a> Catalog<'a> {
     /// no block for it.
     pub(super) fn has_column(&self, table: &str, column: &str) -> Option<bool> {
         let blocks = self.tables.get(table)?;
-        Some(blocks.iter().all(|block| block.header.columns.iter().any(|c| c == column)))
+        Some(blocks.iter().all(|block| block.header().columns.iter().any(|c| c == column)))
     }
 
     /// The rows of `table`, every recorded block's in file order, each read
     /// by column name.
     pub(super) fn rows(&self, table: &str) -> impl Iterator<Item = Row<'a>> + '_ {
-        self.tables.get(table).into_iter().flatten().flat_map(|block| {
+        let blocks = self.tables.get(table).into_iter().flatten();
+        blocks.filter_map(|block| block.read()).flat_map(|block| {
             let columns = block.header.columns.as_slice();
             block
                 .record

@@ -681,7 +681,7 @@ async fn a_constant_block_sets_no_direction_in_a_tables_order() {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
     let dump = dump_over(source, &index, dir.path()).await.unwrap();
     for (table, _, expected) in &tables {
-        let name = TableName::of(None, block(&index, &format!("public.{table}")));
+        let name = TableName::of(None, &block(&index, &format!("public.{table}")).header);
         let replay = pgdt_fixtures::arranged_as(Parallelism::workers(1, 1 << 30));
         let plan = dump
             .table(&(&name).into())
@@ -746,7 +746,7 @@ async fn a_summary_reads_no_column_whose_groups_disagree_with_the_block() {
     let mut index = gathered(&fixture, &request(StatisticsSelection::DATA, SMALL_GROUP)).await;
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&fixture).unwrap());
     let dir = tempfile::tempdir().unwrap();
-    let name = TableName::of(None, block(&index, "public.ordered"));
+    let name = TableName::of(None, &block(&index, "public.ordered").header);
     let options = QueryOptions {
         semantics: ComparisonSemantics::DataFusion,
         unrepresentable: UnrepresentableMode::Refuse,

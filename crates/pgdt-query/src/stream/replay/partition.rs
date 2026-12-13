@@ -28,7 +28,7 @@ pub(in crate::stream) struct BlockSources {
 impl BlockSources {
     /// What each of `matches` is read through in the dump `file` reads.
     pub(in crate::stream) fn new(file: &Arc<dyn ByteRangeSource>, matches: &[Block]) -> Self {
-        let own = |block: &Block| (block.address.id(), block_source(file, &block.address));
+        let own = |block: &Block| (block.address.id(), block_source(file, &block.address.start()));
         Self { file: Arc::clone(file), blocks: matches.iter().map(own).collect() }
     }
 
