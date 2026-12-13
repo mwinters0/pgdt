@@ -266,20 +266,18 @@ pub(super) fn replay(
                         state.active = Some(opened);
                         scanner
                     }
-                    SegmentEntry::Interior => {
+                    SegmentEntry::Interior | SegmentEntry::FirstRow => {
                         debug_assert!(!segment.syntax.is_insert(), "a run is entered at its start");
                         // Where this piece's first row starts — and whether
                         // it has one at all. A row starting past its limit is
                         // the next piece's, so the search ends there: a piece
                         // finding none had two cuts fall inside one row,
                         // which belongs to the piece before it.
-                        let row_start = first_row_start(
-                            source,
-                            segment.start,
-                            seg_limit.min(seg_end),
-                            read.chunk(),
-                        )
-                        .await?
+                        let end = seg_limit.min(seg_end);
+                        let row_start = match segment.entry {
+                            SegmentEntry::FirstRow => Some(address.data_offset),
+                            _ => first_row_start(source, segment.start, end, read.chunk()).await?,
+                        }
                         .filter(|&start| start <= seg_limit && start < seg_end);
                         let Some(row_start) = row_start else { continue };
                         let skip = state.dynamic.as_mut().map_or(Skip::Read, |dynamic| {

@@ -1,0 +1,287 @@
+//! An entry's de-framing against its plaintext, whatever its chunks and its
+//! reads; the walks it makes; what it refuses; and that it answers for every
+//! method of the trait.
+
+use std::sync::Mutex;
+
+use super::*;
+use crate::test_support::source_of;
+
+/// `WriteInt`'s encoding of a length.
+fn length(bytes: usize) -> Vec<u8> {
+    [&[0][..], &(bytes as u32).to_le_bytes()].concat()
+}
+
+/// The data block of entry `dump_id` holding `plain` in chunks of `chunk`
+/// bytes, behind `ahead` bytes of something else and ahead of another's.
+fn framed(plain: &[u8], chunk: usize, ahead: usize, dump_id: u32) -> Vec<u8> {
+    let mut out = vec![b'#'; ahead];
+    out.push(1);
+    out.extend(length(dump_id as usize));
+    for chunk in plain.chunks(chunk) {
+        out.extend(length(chunk.len()));
+        out.extend(chunk);
+    }
+    out.extend(length(0));
+    out.extend([1; 64]);
+    out
+}
+
+/// `bytes` bytes, no two runs of them alike.
+fn plaintext(bytes: usize) -> Vec<u8> {
+    (0u32..).flat_map(|i| format!("{i}\n").into_bytes()).take(bytes).collect()
+}
+
+/// What a [`Watched`] file is told or asked.
+#[derive(Default)]
+struct Heard {
+    reads: Vec<(u64, usize)>,
+    asked: Vec<&'static str>,
+}
+
+/// A file counting the reads made of it, giving a synchronous one only where
+/// `blocks`, and noting each other method it hears.
+struct Watched {
+    file: crate::LocalFileSource,
+    blocks: bool,
+    heard: Arc<Mutex<Heard>>,
+}
+
+impl Watched {
+    fn over(file: crate::LocalFileSource, blocks: bool) -> Arc<Self> {
+        Arc::new(Self { file, blocks, heard: Arc::default() })
+    }
+
+    fn note(&self, method: &'static str) {
+        self.heard.lock().unwrap().asked.push(method);
+    }
+
+    /// The bytes read of it since last asked.
+    fn read(&self) -> usize {
+        let reads = std::mem::take(&mut self.heard.lock().unwrap().reads);
+        reads.iter().map(|(_, len)| len).sum()
+    }
+}
+
+struct WatchedRead(Arc<dyn BlockingRead>, Arc<Mutex<Heard>>);
+
+impl BlockingRead for WatchedRead {
+    fn read_range(&self, _: u64, _: usize) -> Result<Bytes> {
+        panic!("an entry's reads may pass the file's end")
+    }
+    fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
+        self.1.lock().unwrap().reads.push((offset, len));
+        self.0.read_at_most(offset, len)
+    }
+}
+
+impl ByteRangeSource for Watched {
+    fn read_range(
+        &self,
+        _: u64,
+        _: usize,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
+        panic!("an entry's reads may pass the file's end")
+    }
+    fn read_at_most(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
+        self.heard.lock().unwrap().reads.push((offset, len));
+        self.file.read_at_most(offset, len)
+    }
+    fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
+        let read = self.file.blocking_read()?;
+        self.blocks.then(|| Arc::new(WatchedRead(read, Arc::clone(&self.heard))) as _)
+    }
+    fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
+        panic!("the file's extent is not its entry's")
+    }
+    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
+        self.note("modified");
+        self.file.modified()
+    }
+    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
+        self.note("stored_size");
+        self.file.stored_size()
+    }
+    fn hint_floor(&self, _: Option<RunFloor>) {
+        self.note("hint_floor");
+    }
+    fn hint_cancellation(&self, _: CancellationToken) {
+        self.note("hint_cancellation");
+    }
+    fn remote_identity(&self) -> Option<RemoteIdentity> {
+        self.note("remote_identity");
+        None
+    }
+    fn hint_in_flight_identity(&self, _: bool) {
+        self.note("hint_in_flight_identity");
+    }
+    fn in_flight_unchecked(&self) -> Option<String> {
+        self.note("in_flight_unchecked");
+        None
+    }
+    fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        self.note("complete_reads");
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// **Every read answers the plaintext's own bytes**, short only at its end,
+/// whatever its chunks, its length and its place, and whichever way the file
+/// is read; and the extent is open until a read meets the end.
+#[tokio::test]
+async fn a_read_answers_the_entry_s_plaintext() {
+    let plain = plaintext(300_000);
+    for (chunk, blocks) in [(1, true), (3, false), (90, true), (4096, true), (1 << 20, false)] {
+        let (_file, local) = source_of(&framed(&plain, chunk, 1000, 77));
+        let entry = EntrySource::new(Watched::over(local, blocks), 1000, 77);
+        assert_eq!(entry.extent().await.unwrap(), Extent::Open { at_least: 0 });
+        for len in [1, 5, 100_000, 400_000] {
+            for at in [0, 1, 89, 90, 91, 150_000, 299_999, 300_000, 300_007] {
+                let want = &plain[at.min(plain.len())..(at + len).min(plain.len())];
+                let read = entry.read_at_most(at as u64, len).await.unwrap();
+                assert!(read == want, "{chunk}: {len} at {at}, {} read", read.len());
+                let exact = entry.read_range(at as u64, len).await;
+                match want.len() == len {
+                    true => assert!(exact.unwrap() == want),
+                    false => match exact {
+                        Err(Error::Io(e)) => assert_eq!(e.kind(), ErrorKind::UnexpectedEof),
+                        other => panic!("{chunk}: {len} at {at}: {other:?}"),
+                    },
+                }
+            }
+        }
+        assert_eq!(entry.extent().await.unwrap(), Extent::Exact(300_000));
+    }
+}
+
+/// **An entry of no bytes ends where it starts.**
+#[tokio::test]
+async fn an_entry_of_no_chunk_is_empty() {
+    let (_file, local) = source_of(&framed(b"", 1, 0, 1));
+    let entry = EntrySource::new(Arc::new(local), 0, 1);
+    assert!(entry.read_at_most(0, 10).await.unwrap().is_empty());
+    assert_eq!(entry.extent().await.unwrap(), Extent::Exact(0));
+}
+
+/// **Readers going on through an entry each read it once**: two taken in turns
+/// cost the file what their own stretches hold, not a walk from its start a
+/// read, and what one passes over inside a chunk it does not read.
+#[tokio::test]
+async fn a_reader_goes_on_from_where_it_stopped() {
+    let plain = plaintext(4 << 20);
+    let (_file, local) = source_of(&framed(&plain, 100, 0, 5));
+    let file = Watched::over(local, true);
+    let entry = EntrySource::new(Arc::clone(&file) as _, 0, 5);
+    let (chunk, half) = (64 * 1024, 2u64 << 20);
+    entry.read_range(half, chunk).await.unwrap();
+    file.read();
+    for step in 0..31 {
+        for from in [0, half + chunk as u64] {
+            let at = from + step * chunk as u64;
+            let read = entry.read_range(at, chunk).await.unwrap();
+            assert!(read == plain[at as usize..at as usize + chunk]);
+        }
+    }
+    let (read, wanted) = (file.read(), 62 * chunk);
+    assert!(read < wanted * 5 / 4, "{read} bytes read for {wanted}");
+
+    let (_file, local) = source_of(&framed(&plain, 4 << 20, 0, 5));
+    let file = Watched::over(local, true);
+    let entry = EntrySource::new(Arc::clone(&file) as _, 0, 5);
+    entry.read_range(3 << 20, 10).await.unwrap();
+    assert!(file.read() < 4 * FRAMED_READ);
+}
+
+/// **What is not the entry's data is refused by the byte it is at**: another
+/// entry's block, a length no chunk has, and a file ending inside it.
+#[tokio::test]
+async fn data_that_is_not_the_entry_s_is_damaged() {
+    let plain = plaintext(10_000);
+    let whole = framed(&plain, 1000, 20, 9);
+    let refused = |bytes: Vec<u8>, dump_id| async move {
+        let (_file, local) = source_of(&bytes);
+        let entry = EntrySource::new(Arc::new(local), 20, dump_id);
+        match entry.read_at_most(0, 10_000).await {
+            Err(Error::ArchiveRefused(ArchiveRefusal::EntryDamaged {
+                dump_id: named,
+                offset,
+                found,
+            })) => {
+                assert_eq!(named, dump_id);
+                (offset, found)
+            }
+            other => panic!("not refused: {other:?}"),
+        }
+    };
+    let (offset, found) = refused(whole.clone(), 8).await;
+    assert_eq!((offset, found.as_str()), (20, "a data block of type 1, entry 9's"));
+    let mut signed = whole.clone();
+    signed[26 + 1005] = 1;
+    let (offset, found) = refused(signed, 9).await;
+    assert_eq!((offset, found.as_str()), (1031, "a chunk's length whose sign is the byte 1"));
+    for cut in [20, 25, 26, 28, 31, 500, 1031, 1033, 10_070] {
+        let (offset, found) = refused(whole[..cut].to_vec(), 9).await;
+        assert_eq!((offset, found.as_str()), (cut as u64, "the file's end"), "{cut}");
+    }
+}
+
+/// **No method of the trait is left to its default here** — a forgotten one
+/// compiles and answers for no source at all — and each the file answers for
+/// reaches it: the methods are read off the trait's own text.
+#[tokio::test]
+async fn every_method_of_the_trait_is_answered() {
+    /// The names of the functions declared at one indent in `text`, from
+    /// `opening` to the brace closing it.
+    fn declared<'t>(text: &'t str, opening: &str) -> Vec<&'t str> {
+        let body = text.split_once(opening).unwrap().1.split_once("\n}\n").unwrap().0;
+        let names = body.lines().filter_map(|line| line.strip_prefix("    fn "));
+        let mut names: Vec<&str> =
+            names.map(|rest| rest.split(['(', '<']).next().unwrap()).collect();
+        names.sort_unstable();
+        names
+    }
+    let methods = declared(include_str!("../../source.rs"), "pub trait ByteRangeSource");
+    assert!(methods.len() > 15, "{methods:?}");
+    let answered = declared(include_str!("../entry.rs"), "impl ByteRangeSource for EntrySource");
+    assert_eq!(answered, methods);
+
+    let (_file, local) = source_of(&framed(b"1\n", 2, 0, 1));
+    let file = Watched::over(local, true);
+    let entry = EntrySource::new(Arc::clone(&file) as _, 0, 1);
+    entry.modified().await.unwrap();
+    entry.stored_size().await.unwrap();
+    entry.hint_floor(None);
+    entry.hint_cancellation(CancellationToken::new());
+    entry.remote_identity();
+    entry.hint_in_flight_identity(true);
+    entry.in_flight_unchecked();
+    entry.complete_reads().await.unwrap();
+    let asked = file.heard.lock().unwrap().asked.clone();
+    let forwarded = [
+        "modified",
+        "stored_size",
+        "hint_floor",
+        "hint_cancellation",
+        "remote_identity",
+        "hint_in_flight_identity",
+        "in_flight_unchecked",
+        "complete_reads",
+    ];
+    assert_eq!(asked, forwarded);
+    // The rest are the entry's own, the file hearing none of them.
+    entry.hint_read_size(1 << 10);
+    entry.hint_parallelism(Parallelism::workers(3, 1 << 20));
+    entry.hint_wait_policy(WaitPolicy::MayWait);
+    entry.hint_parked(true);
+    entry.hint_parked(false);
+    assert_eq!(entry.partitions(0..10).max_partitions(), Some(1));
+    assert_eq!(entry.partitions(0..10).partition_bytes(), 1 << 10);
+    assert_eq!(entry.default_worker_memory().unwrap().bytes_per_worker(), 1 << 10);
+    assert_eq!(entry.default_workers(), super::super::Recommendation::Workers(1));
+    assert!(entry.compression_index().is_none() && entry.block_decode_bytes().is_none());
+    assert_eq!(file.heard.lock().unwrap().asked, forwarded);
+}

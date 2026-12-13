@@ -216,6 +216,45 @@ async fn a_refused_field_fails_a_listed_block_s_read_as_it_fails_a_pass() {
     }
 }
 
+/// **A strict parse checks a block another run read in its place among those
+/// it reads first**, so the field it refuses is the first in file order: a
+/// query reads a table's blocks past others still unread
+/// (`docs/design/decisions.md`, "D304").
+#[tokio::test]
+async fn a_strict_parse_refuses_the_first_field_whichever_run_read_its_block() {
+    let table = |name: &str, field: &str| {
+        (
+            format!("CREATE TABLE public.{name} (\n    id integer\n);\n\n"),
+            format!("COPY public.{name} (id) FROM stdin;\n1\n{field}\n\\.\n\n"),
+        )
+    };
+    for (fields, refused) in [
+        (["2", "q", "r"], Some("COPY public.b, line 2")),
+        (["p", "q", "r"], Some("COPY public.a, line 2")),
+        (["2", "3", "r"], Some("COPY public.c, line 2")),
+        (["2", "3", "4"], None),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let [a, b, c] = fields;
+        let tables = [table("a", a), table("b", b), table("c", c)];
+        let (ddl, rows): (String, String) = tables.into_iter().unzip();
+        let dump = written(dir.path(), &format!("{ddl}{rows}")).await;
+        unread(&dump, |block| (block.header.table != "b").then(|| block.unread())).await;
+        let (invalid, token) = (PostgresInvalidValues::Strict, CancellationToken::new());
+        let run = parsed(&dump, &StatisticsRequest::METADATA, invalid, (1, 64), &token).await;
+        match (run, refused) {
+            (Err(error), Some(named)) => {
+                assert!(error.to_string().starts_with(named), "{fields:?}: {error}");
+            }
+            (Ok(run), None) => {
+                assert_eq!((run.interrupted, run.checked), (None, 1));
+                assert!(run.index.blocks().all(|block| block.record.checked_in_full));
+            }
+            (run, _) => panic!("{fields:?}: {:?}", run.map(|run| run.checked)),
+        }
+    }
+}
+
 /// **Bytes that are not the block the map lists fail the read**, naming the
 /// cache: a run listed where another table's opens, or where something else
 /// stands, which a run of no rows is not taken for — where blank lines to a

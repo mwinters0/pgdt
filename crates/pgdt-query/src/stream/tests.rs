@@ -191,6 +191,53 @@ fn a_segment_resumes_from_the_row_its_pause_left() {
     assert_eq!(at(&whole, 120), Some((119, 403, SegmentEntry::Interior)));
 }
 
+/// **A `COPY` block with no header line is entered at its first row**, its
+/// entry's first byte, wherever a block with one is entered at its header: a
+/// search from that byte, which finds the second row where the first is an
+/// empty line, is told from it by how the piece is entered.
+#[test]
+fn a_block_in_an_entry_is_entered_at_its_first_row() {
+    let name = pgdt_core::EntryName {
+        place: 3,
+        dump_id: 7,
+        kind: "TABLE DATA".into(),
+        table: Some("public.t".into()),
+    };
+    let entry = Arc::new(name);
+    let block = Block {
+        syntax: pgdt_model::RowSyntax::Copy,
+        partition_root: None,
+        header: pgdt_core::BlockHeader {
+            schema: Some("public".into()),
+            table: "t".into(),
+            columns: vec!["a".into()],
+        },
+        address: BlockAddress {
+            entry: Some(Arc::clone(&entry)),
+            header_offset: 0,
+            line: pgdt_model::FileLine::FIRST,
+            data_offset: 0,
+            terminator_offset: 400,
+            end_offset: 403,
+        },
+        record: Arc::new(BlockRecord::default()),
+    };
+    let whole = Segment::over(&block, 0..403);
+    assert_eq!((whole.start, whole.entry), (0, SegmentEntry::FirstRow));
+    let run = Segment::over(&block, 99..199);
+    assert_eq!((run.start, run.entry), (99, SegmentEntry::Interior));
+    let at = |offset| {
+        let at = Position::in_entry(Arc::clone(&entry), offset);
+        whole.clone().resumed_at(&block, &at).map(|s| (s.start, s.limit, s.entry))
+    };
+    assert_eq!(at(0), Some((0, 403, SegmentEntry::FirstRow)));
+    assert_eq!(at(1), Some((0, 403, SegmentEntry::Interior)));
+    assert_eq!(at(120), Some((119, 403, SegmentEntry::Interior)));
+    assert_eq!(at(404), None);
+    let rest = whole.rest_from(0, &[]);
+    assert_eq!((rest.start, rest.limit, rest.entry), (0, 403, SegmentEntry::Interior));
+}
+
 /// **An `INSERT` run's piece is entered at its first statement or at the
 /// last checkpoint before the first tuple it owns** — the tuples in
 /// `(start, limit]`, or from the run's first where it starts at or before
@@ -312,6 +359,7 @@ async fn a_replay_holds_no_block_s_statistics() {
 
     let PlannedReplay { plan, groups, .. } = plan_replay(
         &source,
+        None,
         None,
         &matches[0].header.qualified_name(),
         &matches,

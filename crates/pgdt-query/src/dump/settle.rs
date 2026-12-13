@@ -14,11 +14,11 @@ use pgdt_dump::internal::{announce_read_loop, scan_preamble};
 use pgdt_dump::{ReadOptions, ScanOptions, attach_text};
 use pgdt_io::{Arrangement, ByteRangeSource, Ledger};
 use pgdt_mapping::internal::{
-    MapStop, Pass, PassContext, ReadContext, Reread, Target, Width, map_forward, reread_rows,
-    splice,
+    MapStop, Pass, PassContext, ReadContext, Reread, Target, Width, map_forward, read_unread,
+    reread_rows, splice,
 };
 use pgdt_model::timescaledb::TimescaleDb;
-use pgdt_model::{Block, DumpIndex, DumpMetadata, TableName};
+use pgdt_model::{Block, DumpIndex, DumpMetadata, TableName, UnreadBlock};
 use tokio_util::sync::CancellationToken;
 
 use super::descendants::{TableRead, declared_name, listed_tables, table_read};
@@ -45,6 +45,12 @@ impl Table {
     /// (`docs/design/decisions.md`, "D30"). Under [`ScanExtent::UntilTargetSettled`]
     /// a conflicting table past where the pass stopped is never seen
     /// (`KD6`, at [`ScanExtent`]).
+    ///
+    /// **Over an archive it reads the blocks the table needs that no pass
+    /// has**, and no other table's: its own and its descendants', after the
+    /// catalog's in a TimescaleDB database, whose verdict may refuse it. They
+    /// are saved as a plain dump's are, so the next query reads their rows
+    /// alone (`docs/design/decisions.md`, "D304").
     ///
     /// **A table the map holds at the metadata level is read again for its
     /// census** under [`SchemaMode::Typed`], as this pass would have censused
@@ -99,18 +105,21 @@ impl Table {
             cancel,
             width: &width,
         };
-        let settled = pass.settle(cache.into_map(contents), selector, extent, schema_mode).await;
+        let index = cache.into_map(contents);
+        let archive = index.archive.clone();
+        let settled = pass.settle(index, selector, extent, schema_mode).await;
         let settled = watch.attribute(source.as_ref(), settled).await?;
         let watch = Arc::new(watch);
-        Ok(settled.map(|(name, TableRead { blocks, through, refused, notes }, metadata)| Table {
+        Ok(settled.map(|(name, read, metadata)| Table {
             source,
+            archive,
             watch,
             metadata,
             name,
-            blocks,
-            through,
-            refused,
-            notes,
+            blocks: read.blocks,
+            through: read.through,
+            refused: read.refused,
+            notes: read.notes,
         }))
     }
 }
@@ -186,9 +195,11 @@ impl ColdPass<'_> {
             }
             ScanExtent::UntilTargetSettled | ScanExtent::Full => None,
         };
+        let archive = index.archive.clone();
         let ctx = PassContext {
             read: ReadContext {
                 source: self.source,
+                archive: archive.as_deref(),
                 scan: self.scan,
                 ledger: &self.ledger,
                 cancel: self.cancel,
@@ -216,7 +227,21 @@ impl ColdPass<'_> {
         // seen (`KD6`).
         let tables = listed_tables(&index);
         let Some(name) = select(&tables, selector)? else { return Ok(None) };
-        let mut read = table_read(&index, name);
+        // An archive's map lists every block and may have read none: those
+        // this table needs are read now, no other's
+        // (`docs/design/decisions.md`, "D304").
+        let (mut read, mut saves) = (table_read(&index, name), false);
+        while !read.unread.is_empty() {
+            let wanted = |block: &UnreadBlock| read.unread.contains(&block.start.id());
+            let run = read_unread(&ctx, &mut index, Pass::Query, &wanted).await?;
+            if run.interrupted {
+                return Err(Error::ScanCancelled { scanned_through: index.scanned_through });
+            }
+            (read, saves) = (table_read(&index, name), true);
+        }
+        if saves {
+            ctx.cache.save(watch, source, &index).await?;
+        }
         if schema_mode == SchemaMode::Typed && read.refused.reads_either() {
             let database = name.database.as_deref();
             // A table holding no block settles its columns, read alone, from

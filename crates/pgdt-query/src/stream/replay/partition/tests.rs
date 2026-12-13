@@ -171,7 +171,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     let planned = |chunk: usize, parallelism, span| {
         source.hint_read_size(chunk);
         let (_, notes, span, _) = plan_partitions(
-            &BlockSources::new(&source, std::slice::from_ref(&block)).unwrap(),
+            &BlockSources::new(&source, None, std::slice::from_ref(&block)).unwrap(),
             std::slice::from_ref(&block),
             &BTreeMap::new(),
             parallelism,
@@ -288,7 +288,7 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
     let unadvised: Arc<dyn ByteRangeSource> = Arc::new(Unadvised);
     let plan = |chunk: usize, budget: u64, span: usize| {
         plan_partitions(
-            &BlockSources::new(&unadvised, std::slice::from_ref(&block)).unwrap(),
+            &BlockSources::new(&unadvised, None, std::slice::from_ref(&block)).unwrap(),
             std::slice::from_ref(&block),
             &BTreeMap::new(),
             Parallelism::workers(8, budget),

@@ -9,9 +9,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use pgdt_core::{Error, Result};
-use pgdt_dump::internal::{
-    Drawing, FieldFold, ReadsChunks, announce_read_loop, block_source, finish_block,
-};
+use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
 use pgdt_io::internal::ReaderThread;
 use pgdt_io::{BlockingRead, Holder};
@@ -34,7 +32,7 @@ mod run;
 mod unread;
 
 use self::run::BACKFILL_READER;
-pub(crate) use self::unread::read_unread;
+pub use self::unread::{UnreadRun, read_unread};
 
 /// What [`backfill_statistics`] did.
 pub(crate) struct BackfillRun {
@@ -434,7 +432,7 @@ pub async fn reread_rows(
     arrangement_reported: &mut bool,
 ) -> Result<Option<BlockRecord>> {
     let listed = block.unread();
-    let own = block_source(ctx.source, &listed.start)?;
+    let own = ctx.block_source(&listed.start)?;
     let ctx = &ctx.over(&own).await?;
     let moved = || cached_block_changed(cache_path, &listed);
     // A source cut short of the block's recorded end cannot end it there, and
@@ -536,10 +534,11 @@ async fn record_rows(
 ) -> Result<Option<(CopyEnd, Recorder)>> {
     let cancel = ctx.cancel;
     // A `COPY` block's rows, which no `standard_conforming_strings` reads,
-    // from the line after its header's.
+    // from the line its first is on.
     let start = &block.start;
     let in_copy = Some((start.header_offset, 0));
-    let scanner = Scanner::resume(start.data(), in_copy, StandardStrings::On, start.line.after(1));
+    let line = start.first_row_line();
+    let scanner = Scanner::resume(start.data(), in_copy, StandardStrings::On, line);
     let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
     let holder = ctx.ledger.holder();
     let mut rows = Box::new(Rows { chunked, recorder, streams, holder });

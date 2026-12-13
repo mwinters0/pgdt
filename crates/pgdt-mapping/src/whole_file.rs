@@ -98,15 +98,14 @@ pub struct MapRun {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoppedIn {
     /// The mapping of the file from the cache's frontier: the preamble's
-    /// prepass, a strict run's check of the blocks a map short of EOF, or of
-    /// reading every block it lists, holds, the forward pass, or the read of
-    /// the blocks the map lists unread ([`DumpIndex::unread`]), some of them
-    /// then still so. The map is the file's up to the last save, and
-    /// is whole where the forward pass reached the file's end before the
-    /// interrupt landed — at the close of a block or run ending the file, or
-    /// in a fetched gzip first pass's end-of-file finish (`KD178`) — when a
-    /// re-run finishes the watch and the back-fill. No back-fill ran, so its
-    /// counts are zero.
+    /// prepass, a strict run's check of the blocks a map short of EOF holds,
+    /// the forward pass, or the read of the blocks the map lists unread
+    /// ([`DumpIndex::unread`]), some of them then still so. The map is the
+    /// file's up to the last save, and is whole where the forward pass reached
+    /// the file's end before the interrupt landed — at the close of a block or
+    /// run ending the file, or in a fetched gzip first pass's end-of-file
+    /// finish (`KD178`) — when a re-run finishes the watch and the back-fill.
+    /// No back-fill ran, so its counts are zero.
     Mapping,
     /// The back-fill over a map that reached EOF: the map is whole, and
     /// [`MapRun::lacking_statistics`], [`MapRun::backfilled`] and
@@ -288,6 +287,7 @@ pub async fn map_file(
             cancel,
             extent,
             width: &width,
+            archive: None,
         },
         cache: &mode,
         watch: &watch,
@@ -315,6 +315,8 @@ async fn map_file_watched(
     // none of its bytes, whatever the map covers.
     let from_contents = contents.is_some();
     let mut index = held.into_map(contents);
+    let archive = index.archive.clone();
+    let ctx = &ctx.within(archive.as_deref());
     refuse_recorded(invalid, cache, statistics, &index)?;
     let account = Arc::new(StatisticsAccount::charging(allowance, ctx.read.ledger.clone()));
     let gathering = Gathering { request: statistics, account: &account, invalid };
@@ -389,13 +391,13 @@ async fn map_file_watched(
         }
     }
 
-    // **A strict parse resuming a map short of EOF, or listing blocks it is
-    // yet to read, checks the blocks it holds first**, so the first field it
-    // refuses is the first in file order: what a run left read precedes what
-    // it left unread. Over a whole map the back-fill below checks them, in
-    // the read gathering any statistics they lack.
+    // **A strict parse resuming a map short of EOF checks the blocks it holds
+    // first**, so the first field it refuses is the first in file order. Over
+    // a whole map the back-fill below checks them, in the read gathering any
+    // statistics they lack — or, where it lists blocks no pass has read, their
+    // read does, each in its place among them ([`read_unread`]).
     let mut checked_before = 0;
-    if !extent.reached_by(resumed_from) || index.unread().next().is_some() {
+    if !extent.reached_by(resumed_from) {
         let checked =
             backfill_statistics(ctx, gathering, &mut index, HashSet::new(), Backfill::Unchecked)
                 .await?;
@@ -437,13 +439,14 @@ async fn map_file_watched(
         index.metadata = Some(Arc::new(dump_metadata_from_spans(&index.spans)));
     }
     let at_end = ctx.ending_at(Extent::Exact(size));
-    let read_all = read_unread(&at_end, &mut index, Pass::Parse(gathering)).await?;
+    let unread = read_unread(&at_end, &mut index, Pass::Parse(gathering), &|_| true).await?;
+    checked_before += unread.checked;
     // After that read, the runs and the catalog the findings are of being
     // among what it reads.
     let mut diagnostics = carried;
     diagnostics.extend(derived_diagnostics(&index, size, source.compression_index().as_ref()));
     index.diagnostics = diagnostics;
-    if !read_all {
+    if unread.interrupted {
         return interrupted(ctx, index, resumed_from, &account).await;
     }
     let backfill =
@@ -479,8 +482,8 @@ async fn map_file_watched(
 /// **[`map_file`]'s one exit for a run stopped in its mapping**
 /// ([`StoppedIn::Mapping`]): the source checked, and the map as far as it is
 /// consistent, with **none of the three counts a back-fill states** — a
-/// strict parse's check of a map short of EOF, or of reading every block it
-/// lists, may have re-read and banked blocks before the interrupt, and the
+/// strict parse's check of a map short of EOF, or among the blocks it lists
+/// unread, may have re-read and banked blocks before the interrupt, and the
 /// caller is told the map is short rather than what was re-read.
 ///
 /// **The check is this exit's own**, the run's last word: an enabled save

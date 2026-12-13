@@ -27,6 +27,8 @@ mapping = [
 [dependencies]
 # The chunk the eager pass's scan job is handed.
 bytes = { workspace = true, optional = true }
+# A gzip entry of an archive, inflated to be written again uncompressed.
+flate2 = { workspace = true }
 pgdt-core = { path = "../pgdt-core", optional = true }
 pgdt-dump = { path = "../pgdt-dump", optional = true }
 # `test-support` for an arrangement at a budget a test states (`arranged_as`).

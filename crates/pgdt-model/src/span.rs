@@ -62,6 +62,19 @@ impl BlockStart {
         self.header().at(self.data_offset)
     }
 
+    /// Whether the block's header lies before its data in what it is read
+    /// through: a `COPY` block's in the file itself does, and no block's in an
+    /// entry, whose `COPY` is the entry's own field (I108).
+    pub fn has_header_line(&self) -> bool {
+        self.header_offset < self.data_offset
+    }
+
+    /// The line a `COPY` block's first row is on: its header's next, or its
+    /// first where it has no header line, as the server counts them.
+    pub fn first_row_line(&self) -> FileLine {
+        self.line.after(u64::from(self.has_header_line()))
+    }
+
     /// The block's identity ([`BlockId`]), the same before it is read and
     /// after.
     pub fn id(&self) -> BlockId {

@@ -1,8 +1,8 @@
 //! **An archive's map is whole at its open** (`docs/design/decisions.md`,
 //! "D303"): over every generated archive, its entries those `pg_restore -l`
 //! lists and its schema, its tables and its objects those of the plain dump of
-//! the same load, read off its table of contents alone; a run over it saving
-//! that map, and refusing the rows it holds.
+//! the same load, read off its table of contents alone; and every entry's rows
+//! read as that dump's block is ("D304"), or refused by entry.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -12,6 +12,7 @@ use pgdt_dump::cache::{CacheMode, Held, Opened, colocated_path};
 use pgdt_dump::{ReadOptions, ScanOptions, check_tiling, preamble_only};
 use pgdt_fixtures::{
     all_archives, archive_fixture, arranged, build_index, edge_cases_fixture, sandboxed,
+    uncompressed_archive,
 };
 use pgdt_io::{LocalFileSource, Origin};
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -223,18 +224,23 @@ async fn an_archive_s_database_is_the_one_a_create_dump_states() {
 
 /// A parse of `path` saving beside it.
 async fn parsed(path: &Path) -> pgdt_core::Result<MapRun> {
+    parsed_at(path, 1, ReadOptions::default()).await
+}
+
+/// [`parsed`], `jobs` readers allowed, each reading as `read` says.
+async fn parsed_at(path: &Path, jobs: usize, read: ReadOptions) -> pgdt_core::Result<MapRun> {
     let origin = Origin::local(path);
     let opened = CacheMode::enabled(colocated_path(path)).open(&origin).await?;
     let (invalid, token) = (PostgresInvalidValues::Default, CancellationToken::new());
     let request = StatisticsRequest::default();
-    map_file(opened, ReadOptions::default(), &arranged(1), invalid, &request, &token).await
+    map_file(opened, read, &arranged(jobs), invalid, &request, &token).await
 }
 
 /// **A parse of an archive holding no rows saves its map**, which loads as it
-/// was saved, its schema the one its open folded; one holding rows is refused
-/// at the first entry of them, saving nothing.
+/// was saved, its schema the one its open folded; one whose rows are not read
+/// yet is refused at the first entry of them, saving nothing.
 #[tokio::test]
-async fn a_parse_saves_a_map_of_no_rows_and_refuses_one_of_some() {
+async fn a_parse_saves_a_map_of_no_rows_and_refuses_what_it_does_not_read() {
     let (_dir, path) =
         sandboxed(&archive_fixture(18, "edge_cases", "custom-schema-only").0, "a.dump");
     let built = contents(&path).await;
@@ -248,16 +254,129 @@ async fn a_parse_saves_a_map_of_no_rows_and_refuses_one_of_some() {
     assert!(loaded.is_complete());
     assert_eq!(loaded.index, built);
 
-    let (_dir, path) = sandboxed(&archive_fixture(18, "edge_cases", "custom").0, "b.dump");
-    match parsed(&path).await {
-        Err(Error::ArchiveRefused(ArchiveRefusal::Entry(entry))) => {
-            assert_eq!(entry.kind, "TABLE DATA");
-            assert!(entry.table.is_some());
+    // Its rows compressed, or where it does not say.
+    for (flag_set, unplaced) in [("custom", false), ("custom-pipe", true)] {
+        let fixture = archive_fixture(18, "edge_cases", flag_set).0;
+        let (_dir, path) = sandboxed(&fixture, "b.dump");
+        if unplaced {
+            let mut bytes = std::fs::read(&path).unwrap();
+            // 1.16's method byte, none.
+            bytes[11] = 0;
+            std::fs::write(&path, bytes).unwrap();
         }
-        Err(other) => panic!("refused otherwise: {other}"),
-        Ok(_) => panic!("no entry's rows are read"),
+        match parsed(&path).await.map(drop) {
+            Err(Error::ArchiveRefused(
+                ref why @ (ArchiveRefusal::EntryCompressed(ref entry)
+                | ArchiveRefusal::EntryUnplaced(ref entry)),
+            )) => {
+                assert_eq!(matches!(why, ArchiveRefusal::EntryUnplaced(_)), unplaced);
+                assert_eq!(entry.kind, "TABLE DATA");
+                assert!(entry.table.is_some());
+            }
+            other => panic!("not refused so: {other:?}"),
+        }
+        assert!(!colocated_path(&path).exists());
     }
-    assert!(!colocated_path(&path).exists());
+}
+
+/// Where each entry's data of the archive at `path` starts.
+async fn places(path: &Path) -> Vec<u64> {
+    let archive = contents(path).await.archive.unwrap();
+    let place = |entry: &pgdt_model::ArchiveEntry| match entry.data {
+        EntryData::At(at) => Some(at),
+        EntryData::None | EntryData::Unplaced => None,
+    };
+    archive.entries.iter().filter_map(place).collect()
+}
+
+/// **Every table of an uncompressed archive reads as its plain twin's**, over
+/// every generated archive whose places are stated, its entries cut a row a
+/// chunk and a few bytes a chunk: each block's rows counted, censused,
+/// gathered and checked alike, its record the plain block's whole, and its
+/// offsets counted from its entry's start where the plain block's are from its
+/// data's. What a parse saves loads as it was.
+#[tokio::test]
+async fn every_entry_s_rows_are_its_plain_twin_s() {
+    let (mut blocks, mut runs) = (0, 0);
+    for (archive, _, twin) in all_archives() {
+        let index = contents(&archive).await;
+        let stated = index.archive.as_ref().unwrap();
+        if stated.unplaced() || matches!(stated.method, ArchiveMethod::Lz4 | ArchiveMethod::Zstd) {
+            continue;
+        }
+        let (bytes, places) = (std::fs::read(&archive).unwrap(), places(&archive).await);
+        let row =
+            |rest: &[u8]| rest.iter().position(|b| *b == b'\n').map_or(rest.len(), |at| at + 1);
+        let (_plain_dir, plain) = sandboxed(&twin, "plain.sql");
+        let plain = parsed(&plain).await.unwrap().index;
+        for (framing, written, jobs, read) in [
+            ("a row", uncompressed_archive(&bytes, &places, row), 1, 1 << 20),
+            ("7 bytes", uncompressed_archive(&bytes, &places, |_| 7), 4, 1 << 10),
+        ] {
+            let at = format!("{}, {framing} a chunk", archive.display());
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("a.dump");
+            std::fs::write(&path, written).unwrap();
+            let read = ReadOptions::default().with_chunk_size(read);
+            let run = parsed_at(&path, jobs, read).await.unwrap_or_else(|e| panic!("{at}: {e}"));
+            assert_eq!(run.interrupted, None, "{at}");
+            assert_eq!(run.index.unread().count(), 0, "{at}");
+            assert_eq!(check_tiling(&run.index.spans, run.index.scanned_through), [], "{at}");
+            assert_eq!(run.index.blocks().count(), plain.blocks().count(), "{at}");
+            for (read, plain) in run.index.blocks().zip(plain.blocks()) {
+                let at = format!("{at}: {}", read.header.qualified_name());
+                assert_eq!(read.syntax, plain.syntax, "{at}");
+                assert_eq!(read.header, plain.header, "{at}");
+                assert_eq!(read.partition_root, plain.partition_root, "{at}");
+                assert_eq!(read.record, plain.record, "{at}");
+                let (own, theirs) = (&read.address, &plain.address);
+                assert!(own.entry.is_some(), "{at}");
+                assert_eq!((own.header_offset, own.data_offset), (0, 0), "{at}");
+                assert_eq!(own.line.get(), 1, "{at}");
+                let past = |offset: u64| offset - theirs.data_offset;
+                assert_eq!(own.terminator_offset, past(theirs.terminator_offset), "{at}");
+                assert_eq!(own.end_offset, past(theirs.end_offset), "{at}");
+                (blocks, runs) = (blocks + 1, runs + usize::from(read.syntax.is_insert()));
+            }
+            let mode = CacheMode::enabled(colocated_path(&path));
+            let Held::Loaded(loaded) = mode.open(&Origin::local(&path)).await.unwrap().cache else {
+                panic!("{at}: the parse left a cache")
+            };
+            // The findings are derived from the rest, no cache holding them.
+            let (mut saved, mut index) = (loaded.index, run.index);
+            (saved.diagnostics, index.diagnostics) = (Vec::new(), Vec::new());
+            assert!(saved == index, "{at}");
+        }
+    }
+    assert!(blocks > 1000 && runs > 50, "{blocks} blocks, {runs} of them runs");
+}
+
+/// **A line is counted from the entry's first**, as the server counts a
+/// `COPY`'s: the field a parse refuses is named by its row there and by its
+/// entry.
+#[tokio::test]
+async fn a_refused_field_is_named_by_its_entry() {
+    let fixture = archive_fixture(16, "edge_cases", "custom-uncompressed").0;
+    let mut bytes = std::fs::read(&fixture).unwrap();
+    let plain = contents(&fixture).await;
+    let widgets = |block: &&pgdt_model::UnreadBlock| block.header.table == "widgets";
+    let name = plain.unread().find(widgets).unwrap().start.entry.clone().unwrap();
+    let EntryData::At(start) = plain.archive.as_ref().unwrap().entries[name.place as usize].data
+    else {
+        panic!("a placed entry")
+    };
+    // Its second row's `id`, after the data block's head and the first row.
+    let first = start as usize + 6;
+    let len = u32::from_le_bytes(bytes[first + 1..first + 5].try_into().unwrap()) as usize;
+    let second = first + 5 + len + 5;
+    bytes[second] = b'x';
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.dump");
+    std::fs::write(&path, bytes).unwrap();
+    let refused = parsed(&path).await.map(drop).unwrap_err();
+    let said = refused.to_string();
+    assert!(said.contains("COPY public.widgets, line 2, column id"), "{said}");
+    assert!(said.contains(&format!("offset {len} of {name}")), "{said}");
 }
 
 /// **A preamble-only run saves an archive's whole map**, every block unread,

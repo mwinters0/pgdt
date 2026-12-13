@@ -249,6 +249,7 @@ mod eager;
 #[cfg(feature = "mapping")]
 mod parsed;
 mod pool;
+mod reframed;
 mod refused;
 pub use answers::{Answer, Answers, Reading, answers, answers_path};
 #[cfg(feature = "mapping")]
@@ -256,6 +257,7 @@ pub use eager::{backfill_block, build_index, build_map};
 #[cfg(feature = "mapping")]
 pub use parsed::{arranged, arranged_as, floored, parsed_copy, ungathered, unread};
 pub use pool::{fixture_seed, per_fixture, per_fixture_sync};
+pub use reframed::uncompressed_archive;
 pub use refused::{REFUSED_FIELDS, RefusedField, refused_field};
 #[cfg(feature = "mapping")]
 pub use refused::{past_refused, sweep_request};

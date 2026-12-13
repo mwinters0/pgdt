@@ -1031,9 +1031,10 @@ fn a_signal_during_the_listing_ends_the_process_by_that_signal() {
 
 /// **`info` names a block no pass has read by its table and its place, and
 /// says it is not read**, in the listing, under `--detail` and `--map` and in
-/// `--json`, its totals counting the read blocks' rows and how many are not; a
-/// query needing one names the parse that reads it, and that parse leaves
-/// nothing unread (`docs/design/decisions.md`, "D302").
+/// `--json`, its totals counting the read blocks' rows and how many are not;
+/// `pgdt sql` needing one names the parse that reads it, that parse leaves
+/// nothing unread, and a `pgdt query` reads its table's itself
+/// (`docs/design/decisions.md`, "D302", "D304").
 #[tokio::test]
 async fn blocks_no_pass_has_read_are_listed_as_not_read_until_a_parse_reads_them() {
     let dir = tempfile::tempdir().unwrap();
@@ -1047,7 +1048,10 @@ async fn blocks_no_pass_has_read_are_listed_as_not_read_until_a_parse_reads_them
     let parsed = stdout_of(&run(&["parse", "--source", source]));
     let whole = stdout_of(&run(&["info", "--source", source]));
     assert!(!whole.contains("not read"), "{whole}");
-    pgdt_fixtures::unread(&dump, |block| (block.header.table == "b").then(|| block.unread())).await;
+    let unread_b = || {
+        pgdt_fixtures::unread(&dump, |block| (block.header.table == "b").then(|| block.unread()))
+    };
+    unread_b().await;
 
     let listing = stdout_of(&run(&["info", "--source", source]));
     assert!(listing.contains("\npublic.a (2 rows)\n"), "{listing}");
@@ -1074,13 +1078,24 @@ async fn blocks_no_pass_has_read_are_listed_as_not_read_until_a_parse_reads_them
     assert_eq!(unread[0]["start"]["data_offset"], data, "{json}");
     assert_eq!(json["resolution"].as_array().unwrap().len(), 3, "{json}");
 
-    let query = run(&["query", "--source", source, "--table", "public.b"]);
-    assert!(!query.status.success());
-    let refused = stderr_of(&query);
+    let named = format!("d={source}");
+    let sql = |table: &str| {
+        let statement = format!("SELECT id FROM d.public.{table} ORDER BY id");
+        run(&["sql", "--format", "csv", "-q", "--source", &named, "-c", &statement])
+    };
+    let refused = stdout_of(&sql("b")) + &stderr_of(&sql("b"));
     assert!(refused.contains("2 block(s)") && refused.contains("`pgdt parse`"), "{refused}");
-    let read = run(&["query", "--source", source, "--table", "public.a"]);
-    assert!(read.status.success(), "{}", stderr_of(&read));
+    assert_eq!(stdout_of(&sql("a")), "id\n1\n2\n");
 
+    let query = |table| run(&["query", "--source", source, "--table", table]);
+    let read = query("public.a");
+    assert!(read.status.success(), "{}", stderr_of(&read));
+    assert_eq!(stdout_of(&run(&["info", "--source", source])), listing, "no other table's read");
+    let read = query("public.b");
+    assert!(read.status.success(), "{}", stderr_of(&read));
+    assert_eq!(stdout_of(&sql("b")), "id\n3\n4\n");
+
+    unread_b().await;
     let again = stdout_of(&run(&["parse", "--source", source]));
     assert!(!again.contains("not read"), "{again}");
     assert_eq!(stdout_of(&run(&["info", "--source", source])), whole, "{parsed}");

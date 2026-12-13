@@ -15,7 +15,7 @@ use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{Held, Opened, SourceWatch};
 use pgdt_io::{Arrangement, BatchSpan, ByteRangeSource};
 use pgdt_mapping::MapRun;
-use pgdt_model::{Block, DumpIndex, DumpMetadata, TableName};
+use pgdt_model::{Archive, Block, DumpIndex, DumpMetadata, TableName};
 
 use crate::options::{Inheritance, QueryOptions};
 use crate::predicate::{ComparisonNote, column_divergences};
@@ -141,9 +141,11 @@ impl Dump {
     /// "D49").
     pub fn table(&self, selector: &TableSelector) -> Result<Option<Table>> {
         let Some(name) = select(&self.tables, selector)? else { return Ok(None) };
-        let TableRead { blocks, through, refused, notes } = table_read(&self.index, name);
+        let TableRead { blocks, through, unread: _, refused, notes } =
+            table_read(&self.index, name);
         Ok(Some(Table {
             source: Arc::clone(&self.source),
+            archive: self.index.archive.clone(),
             watch: Arc::clone(&self.watch),
             metadata: self.index.metadata.clone(),
             name: name.clone(),
@@ -277,6 +279,9 @@ impl fmt::Display for TableSelector {
 /// would need a second type for the cold pass, or a second owner lending it.
 pub struct Table {
     source: Arc<dyn ByteRangeSource>,
+    /// The map's, where the source is an archive: where its blocks' entries
+    /// lie.
+    archive: Option<Arc<Archive>>,
     watch: Arc<SourceWatch>,
     metadata: Option<Arc<DumpMetadata>>,
     name: TableName,
@@ -481,7 +486,7 @@ impl Table {
     /// ([`Error::ArchiveRefused`]).
     pub fn span_charge(&self, read: ReadOptions, options: &QueryOptions) -> Result<BatchSpan> {
         let blocks = self.read(options)?;
-        table_span_charge(&self.source, &blocks, options, read.chunk())
+        table_span_charge(&self.source, self.archive.as_deref(), &blocks, options, read.chunk())
     }
 
     /// The partitioned replay of this table under `options`, each piece read
@@ -515,6 +520,7 @@ impl Table {
         };
         let partitions = TablePartitions::new(
             Arc::clone(&self.source),
+            self.archive.as_deref(),
             Arc::clone(&self.watch),
             self.metadata.clone(),
             &self.name,

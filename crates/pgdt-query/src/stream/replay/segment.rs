@@ -16,6 +16,11 @@ pub(in crate::stream) enum SegmentEntry {
     /// [`ResumeToken`](crate::stream::resume::ResumeToken) that paused
     /// *between* blocks re-enters.
     Header,
+    /// At the first row of a `COPY` block that has no header line in what it
+    /// is read through, an archive's entry's, the map's own copy of the header
+    /// standing for it: what is read on from there is read as an
+    /// [`Interior`](Self::Interior) piece is.
+    FirstRow,
     /// Inside a `COPY` block's data: reading begins at the first row
     /// boundary after [`Segment::start`], and the schema comes from the
     /// map's own copy of the header, no header line being in range.
@@ -92,7 +97,12 @@ impl Segment {
         if self.limit < offset {
             return None;
         }
-        if self.start < search && !(self.syntax.is_insert() && search <= block.address.data_offset)
+        if self.entry == SegmentEntry::FirstRow {
+            // The row at `at` is past the first, which a search from the
+            // data's first byte on finds.
+            (self.start, self.entry) = (search, SegmentEntry::Interior);
+        } else if self.start < search
+            && !(self.syntax.is_insert() && search <= block.address.data_offset)
         {
             (self.start, self.entry) = entered(block, search);
         }
@@ -134,9 +144,17 @@ impl Segment {
 /// it is entered ([`Segment::over`]): at the block's header where `start` is
 /// before its data — or, for an `INSERT` run, at or on its data's first
 /// byte, which no search inside it starts on — and otherwise inside it.
+///
+/// **A block with no header line starts at its first row where `start` is its
+/// first byte.** A group's search can start there too, where the one before it
+/// is a byte long ([`crate::prune`]): the piece then reads that row as well,
+/// whose group the filter ruled out, and drops it.
 fn entered(block: &Block, start: u64) -> (u64, SegmentEntry) {
     let address = &block.address;
     match block.syntax {
+        RowSyntax::Copy if start == 0 && !address.start().has_header_line() => {
+            (start, SegmentEntry::FirstRow)
+        }
         RowSyntax::Copy if start < address.data_offset => {
             (address.header_offset, SegmentEntry::Header)
         }

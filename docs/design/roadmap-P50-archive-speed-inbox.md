@@ -114,3 +114,20 @@ dump's positions hold no name.
 
 **Origin.** 41.3, 2026-12-13
 ([notes](../status/roadmap-P41.3-block-source-notes.md), "What it costs a plain dump").
+
+---
+
+## Two readers of one entry each walk what lies before them
+
+**Fact.** An uncompressed entry's offset is found by walking its chunks from its start or
+from a place a read ended at (`crates/pgdt-io/src/source/entry.rs`), so the source advises
+one partition. A block's kept runs of row groups are segments apart all the same, which
+`distribute` spreads over the sub-streams (`stream/replay/partition.rs`), and each of those
+walks the entry up to its own first. A repeat query, and each back-fill, walks it again.
+
+**Why P50 cares.** A selective query over a large entry reads the file's bytes up to its
+last kept run once a sub-stream. Whether a source's single partition should hold its
+pruned runs together, or the places found be kept past the source, is this phase's.
+
+**Origin.** 41.8, 2026-12-13
+([notes](../status/roadmap-P41.8-uncompressed-entries-notes.md)). *Contingent on* both files.

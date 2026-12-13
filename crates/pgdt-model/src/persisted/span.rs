@@ -482,7 +482,9 @@ pub struct DumpIndex {
     /// and its entries: `None` for a plain dump. Its map is whole from its
     /// open, its table of contents listing every block, so `scanned_through`
     /// is its size (`docs/design/decisions.md`, "D303").
-    pub archive: Option<Archive>,
+    /// Shared, so what reads an entry's rows holds where they lie beside the
+    /// map.
+    pub archive: Option<Arc<Archive>>,
     /// The `standard_conforming_strings` the file had stated at
     /// `scanned_through`, which a pass resuming there lexes under
     /// (`docs/design/decisions.md`, "D176").

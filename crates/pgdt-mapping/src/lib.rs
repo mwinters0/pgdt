@@ -23,7 +23,7 @@ pub use whole_file::{MapRun, StoppedIn, map_file};
 /// because a crate boundary forced it, and named here so a caller reaching
 /// past the API names the word.
 pub mod internal {
-    pub use crate::backfill::{backfill_one, reread_rows};
+    pub use crate::backfill::{UnreadRun, backfill_one, read_unread, reread_rows};
     pub use crate::context::{PassContext, ReadContext};
     pub use crate::forward::{MapStop, Target, map_forward, splice};
     pub use crate::interior::width::Width;

@@ -40,6 +40,7 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     let plan_for = |query_options: &QueryOptions| {
         ReplayPlan::new(
             &source,
+            None,
             ReadOptions::default(),
             query_options.clone(),
             pgdt_io::Parallelism::default(),
@@ -177,6 +178,7 @@ fn a_replay_reads_and_scans_every_chunk_on_one_thread() {
                 let file: Arc<dyn ByteRangeSource> = Arc::new(recording);
                 let plan = ReplayPlan::new(
                     &file,
+                    None,
                     ReadOptions::default().with_chunk_size(8),
                     QueryOptions::default(),
                     Parallelism::default(),
@@ -265,6 +267,7 @@ async fn a_replay_s_job_ends_on_a_draw_that_waits() {
     let file: Arc<dyn ByteRangeSource> = Arc::new(recording);
     let plan = ReplayPlan::new(
         &file,
+        None,
         ReadOptions::default().with_chunk_size(8),
         QueryOptions::default(),
         Parallelism::default(),
@@ -331,6 +334,7 @@ async fn a_replay_reads_each_block_through_its_own_source() {
     let file: Arc<dyn ByteRangeSource> = shared.clone();
     let mut plan = ReplayPlan::new(
         &file,
+        None,
         ReadOptions::default().with_chunk_size(CHUNK),
         QueryOptions::default(),
         Parallelism::default(),

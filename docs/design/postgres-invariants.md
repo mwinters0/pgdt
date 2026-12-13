@@ -6682,7 +6682,8 @@ found whole in its plain twin (`scripts/test_custom_archive.py`, `test_i108_…`
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
 "The map is whole at open"; `scripts/generate_fixtures.py`, `twin_problems`;
-[`decisions.md`](decisions.md), "D303", a block's table, columns and syntax.
+[`decisions.md`](decisions.md), "D303", a block's table, columns and syntax, and
+"D304", its first row opening its entry.
 
 **Re-verify.**
 
@@ -6722,8 +6723,8 @@ which reorders, is the directory format's, `main` refusing `--jobs` for any othe
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
 "The map is whole at open" and "Unset offsets are walked lazily, once";
-[`decisions.md`](decisions.md), "D298", a position's order, and "D303",
-a data span running to the next.
+[`decisions.md`](decisions.md), "D298", a position's order, "D303", a data
+span running to the next, and "D304", a block's head and its chunks.
 
 **Re-verify.**
 
@@ -6807,7 +6808,8 @@ their buffers fill.
 (`scripts/test_custom_archive.py`, `test_i111_…`), v19's unobserved.
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"Unset offsets are walked lazily, once".
+"Unset offsets are walked lazily, once"; [`decisions.md`](decisions.md), "D304", an
+offset found by walking.
 
 **Re-verify.**
 

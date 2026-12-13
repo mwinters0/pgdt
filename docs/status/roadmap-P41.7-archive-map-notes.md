@@ -5,19 +5,12 @@ What the next slices inherit. The map is built by `pgdt-dump`'s `archive/`, hand
 Every archive under `fixtures/` is held to `pg_restore --list --verbose` and to its plain
 twin by `pgdt-mapping`'s `tests/archive.rs`; `pgdt_fixtures::all_archives` pairs the three.
 
-## What reading an entry finds in place (41.8)
+## What a block in an entry states
 
-- **`block_source` is the one place that refuses**: a block whose address is in an entry
-  answers `ArchiveRefusal::Entry`, so a `pgdt parse` over an archive's rows names the first
-  entry holding any and saves nothing. The arm, the variant and their tests go as the source
-  lands. It takes an address, whose entry gives a place in `DumpIndex::archive`'s entries,
-  where the data's start is: the source needs that and the method handed to it.
-- **A query never reaches it**: `Table::settle` finds the map whole and answers
-  `Error::BlocksNotRead`, whose advice to map the dump again is wrong of an archive until a
-  parse reads one. `Dump::opened` takes an archive's contents too, and the DataFusion
-  provider refuses ahead of it where there is no cache (`datafusion-pgdump`'s `dump.rs`).
-- **A block's start is 0, 0 and the file's first line**, its end the read's to find. Its line
-  is 41.6's open question still.
+- **`Dump::opened` takes an archive's contents**, every block of them unread, where the
+  DataFusion provider refuses ahead of it with no cache (`datafusion-pgdump`'s `dump.rs`).
+- **A block's start is 0, 0 and line 1**, the first row's own where it has no header line
+  (`BlockStart::first_row_line`), its end the read's to find.
 - **A block's span is its data block on disk**, framing included, from the type byte to the
   next entry's, never the plaintext its offsets count in. Anything taking a span for a
   block's extent, as a plain dump's is, is wrong here; `address` is what to ask.

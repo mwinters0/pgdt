@@ -12,7 +12,7 @@ use futures::Stream;
 use pgdt_codec::ResolvedSchema;
 use pgdt_core::{Position, Result};
 use pgdt_io::{BatchSpan, ByteRangeSource};
-use pgdt_model::{Block, DumpMetadata};
+use pgdt_model::{Archive, Block, DumpMetadata};
 
 use super::note::{EarlyStop, PlanNote};
 use super::replay::partition::span_term;
@@ -278,11 +278,12 @@ pub(crate) fn table_reader_charge(
 /// (`docs/design/decisions.md`, "D84"). No byte of the dump is read.
 pub(crate) fn table_span_charge(
     file: &Arc<dyn ByteRangeSource>,
+    archive: Option<&Archive>,
     blocks: &[Block],
     query_options: &QueryOptions,
     chunk: usize,
 ) -> Result<BatchSpan> {
-    span_term(file, blocks, query_options.max_source_span, chunk)
+    span_term(file, archive, blocks, query_options.max_source_span, chunk)
 }
 
 /// Blocking [`Iterator`] wrapper over a [`TableStream`], for sync callers

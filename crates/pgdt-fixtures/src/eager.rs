@@ -267,7 +267,8 @@ pub async fn backfill_block(
     let cancel = CancellationToken::new();
     let ledger = arrangement.ledger();
     let width = Width::of(arrangement);
-    let ctx = ReadContext { source, scan, ledger, cancel: &cancel, extent, width: &width };
+    let ctx =
+        ReadContext { source, archive: None, scan, ledger, cancel: &cancel, extent, width: &width };
     let allowance = arrangement.statistics_allowance();
     backfill_one(ctx, allowance, invalid, request, metadata, database, block).await
 }

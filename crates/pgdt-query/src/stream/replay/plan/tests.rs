@@ -233,6 +233,7 @@ async fn a_query_s_factor_is_its_columns_and_terms_largest() {
         };
         super::ReplayPlan::new(
             &source,
+            None,
             ReadOptions::default(),
             query_options,
             pgdt_io::Parallelism::default(),
@@ -300,6 +301,7 @@ async fn a_planned_replay_hands_its_factor_to_the_instrument() {
         };
         super::plan_replay(
             &source,
+            None,
             None,
             "public.t",
             &matches,

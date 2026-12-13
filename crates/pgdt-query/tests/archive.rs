@@ -1,0 +1,289 @@
+//! **A table read out of an archive is its plain twin's**
+//! (`docs/design/decisions.md`, "D304"): every table of every generated
+//! archive, its entries uncompressed, under either mode, cold and over a
+//! complete map, answering the plain dump's rows or refusing as it does; its
+//! groups pruned, skipped and resumed into from an entry's first byte, where a
+//! plain block has a header; and a cold query reading its own blocks alone.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use arrow::array::RecordBatch;
+use arrow::compute::concat_batches;
+use futures::StreamExt;
+use pgdt_codec::SchemaMode;
+use pgdt_core::Error;
+use pgdt_dump::ReadOptions;
+use pgdt_dump::cache::{CacheMode, Held, colocated_path};
+use pgdt_io::{ByteRangeSource, LocalFileSource, Origin};
+use pgdt_mapping::statistics::{
+    RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
+};
+use pgdt_model::{ArchiveMethod, DumpIndex, EntryData, TableName};
+use pgdt_query::{
+    Dump, DynamicFilter, Expr, Inheritance, Predicate, PredicateOp, QueryOptions, RowEvaluation,
+    Table, TableSelector, TableStream,
+};
+
+use common::{
+    Cold, all_archives, archive_fixture, arranged, mapped, rows_of, sweep_request,
+    uncompressed_archive,
+};
+
+fn source(path: &Path) -> Arc<dyn ByteRangeSource> {
+    Arc::new(LocalFileSource::open(path).unwrap())
+}
+
+/// The archive at `path` written again into `dir`, a row a chunk and
+/// uncompressed, or `None` where its data is under another method than gzip or
+/// where it does not say.
+async fn uncompressed(path: &Path, dir: &Path) -> Option<PathBuf> {
+    let opened = CacheMode::DISABLED.open(&Origin::local(path)).await.unwrap();
+    let archive = opened.contents.unwrap().index.archive.unwrap();
+    if archive.unplaced() || matches!(archive.method, ArchiveMethod::Lz4 | ArchiveMethod::Zstd) {
+        return None;
+    }
+    let place = |data: EntryData| match data {
+        EntryData::At(at) => Some(at),
+        EntryData::None | EntryData::Unplaced => None,
+    };
+    let places: Vec<u64> = archive.entries.iter().filter_map(|e| place(e.data)).collect();
+    let row = |rest: &[u8]| rest.iter().position(|b| *b == b'\n').map_or(rest.len(), |at| at + 1);
+    let written = dir.join("a.dump");
+    std::fs::write(&written, uncompressed_archive(&std::fs::read(path).unwrap(), &places, row))
+        .unwrap();
+    Some(written)
+}
+
+/// Every row of `table` typed under `inheritance`, in file order, as one
+/// batch, or which refusal the read made.
+async fn outcome(table: &Table, inheritance: Inheritance) -> Result<RecordBatch, String> {
+    let read = async {
+        let options = QueryOptions { inheritance, ..QueryOptions::default() };
+        let plan = table.plan(ReadOptions::default(), options, &arranged(1))?;
+        let batches: Vec<_> = plan.in_file_order(8192).collect().await;
+        let batches = batches.into_iter().collect::<pgdt_core::Result<Vec<RecordBatch>>>()?;
+        let schema = plan.resolved_schema().schema().clone();
+        Ok::<_, Error>(concat_batches(&schema, &batches).unwrap())
+    };
+    read.await.map_err(|error| {
+        // Its variant: where each names a place, the two name different ones.
+        let debug = format!("{error:?}");
+        debug.split([' ', '(', '{']).next().unwrap().to_owned()
+    })
+}
+
+/// **Each table of each archive answers as its plain twin's does.**
+#[tokio::test]
+async fn every_table_of_an_archive_reads_as_its_plain_twin_s() {
+    let (mut tables, mut rows, mut refused) = (0, 0, 0);
+    for (archive, _, twin) in all_archives() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(path) = uncompressed(&archive, dir.path()).await else { continue };
+        let request = sweep_request(&twin);
+        let plain = mapped(source(&twin), &request).await;
+        let whole = mapped(source(&path), &request).await;
+        let names = |dump: &Dump| -> Vec<String> {
+            dump.tables().iter().map(|name| name.qualified_name()).collect()
+        };
+        assert_eq!(names(&whole), names(&plain), "{}", archive.display());
+        for name in plain.tables() {
+            let qualified = name.qualified_name();
+            let select = TableSelector::named(&name.table)
+                .in_schema(name.schema.clone().expect("every fixture's table has a schema"));
+            let cold = Cold::default().table(source(&path), &qualified, SchemaMode::Typed).await;
+            let cold = cold.unwrap().unwrap();
+            let complete = whole.table(&select).unwrap().unwrap();
+            let expected = plain.table(&select).unwrap().unwrap();
+            for inheritance in [Inheritance::Descendants, Inheritance::Only] {
+                let at = format!("{}: {qualified}, {inheritance:?}", archive.display());
+                let expected = outcome(&expected, inheritance).await;
+                for table in [&cold, &complete] {
+                    let found = outcome(table, inheritance).await;
+                    assert_eq!(found, expected, "{at}");
+                }
+                match expected {
+                    Ok(read) => rows += read.num_rows(),
+                    Err(_) => refused += 1,
+                }
+            }
+            tables += 1;
+        }
+    }
+    assert!(tables > 800 && rows > 50_000 && refused > 10, "{tables}, {rows}, {refused}");
+}
+
+/// Every row `stream` yields, in its order.
+async fn drained(mut stream: TableStream<'static>) -> Vec<Vec<Option<String>>> {
+    let mut rows = Vec::new();
+    while let Some(batch) = stream.next().await {
+        rows.extend(rows_of(&batch.unwrap()));
+    }
+    rows
+}
+
+/// `column <op> value`.
+fn term(column: &str, op: fn(String) -> PredicateOp, value: &str) -> Expr {
+    Expr::Term(Predicate { column: column.into(), op: op(value.into()) })
+}
+
+/// A dynamic filter whose state never moves.
+struct Constant(Arc<Expr>);
+
+impl DynamicFilter for Constant {
+    fn generation(&self) -> u64 {
+        0
+    }
+    fn current(&self) -> (u64, Arc<Expr>) {
+        (0, Arc::clone(&self.0))
+    }
+}
+
+/// **An entry's groups are pruned, skipped and resumed into as a block's are**:
+/// over `ordered`, whose `id` ascends, at groups from a byte up, under filters
+/// keeping its first rows, some inside it, its last, and two runs apart; each
+/// plan skipping what the plain one skips, and each token of a read a few rows
+/// a batch resuming at the next.
+#[tokio::test]
+async fn an_entry_is_entered_where_a_block_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let (archive, _) = archive_fixture(16, "statistics", "custom");
+    let path = uncompressed(&archive, dir.path()).await.unwrap();
+    let twin = common::statistics_fixture(16, "default");
+    let select = TableSelector::named("ordered").in_schema("public");
+    let filters = [
+        term("id", PredicateOp::Lt, "4"),
+        term("id", PredicateOp::Ge, "990"),
+        Expr::And(vec![term("id", PredicateOp::Gt, "400"), term("id", PredicateOp::Le, "420")]),
+        Expr::Or(vec![term("id", PredicateOp::Lt, "3"), term("id", PredicateOp::Gt, "700")]),
+        Expr::default(),
+    ];
+    let mut skipped = 0;
+    for size in [1, 64, 1024] {
+        let request = StatisticsRequest {
+            selection: StatisticsSelection::DATA,
+            sizing: StatisticsSizing::Stated(RowGroupSize::new(size).unwrap()),
+        };
+        let table = async |path: &Path| -> Table {
+            mapped(source(path), &request).await.table(&select).unwrap().unwrap()
+        };
+        let (own, plain) = (table(&path).await, table(&twin).await);
+        for (filter, jobs) in filters.iter().flat_map(|filter| [(filter, 1), (filter, 3)]) {
+            let at = format!("groups of {size}, {filter:?}, {jobs} readers");
+            let options = QueryOptions { filter: filter.clone(), ..QueryOptions::default() };
+            let read = ReadOptions::default().with_chunk_size(700);
+            let plan = |table: &Table, options: &QueryOptions| {
+                Arc::new(table.plan(read, options.clone(), &arranged(jobs)).unwrap())
+            };
+            let (own_plan, plain_plan) = (plan(&own, &options), plan(&plain, &options));
+            let expected = drained(plain_plan.in_file_order(100)).await;
+            assert_eq!(drained(own_plan.in_file_order(100)).await, expected, "{at}");
+            let notes = |plan: &pgdt_query::TablePartitions| -> Vec<String> {
+                plan.plan_notes().iter().map(|note| format!("{note:?}")).collect()
+            };
+            assert_eq!(notes(&own_plan), notes(&plain_plan), "{at}");
+            skipped += usize::from(notes(&own_plan).concat().contains("StatisticsPruned"));
+
+            // Resumed past each batch, the rest is what was left.
+            let mut stream = own_plan.in_file_order(7);
+            let mut before = 0;
+            let mut tokens = vec![(0, stream.resume_token())];
+            while let Some(batch) = stream.next().await {
+                before += batch.unwrap().num_rows();
+                tokens.push((before, stream.resume_token()));
+            }
+            let every = (tokens.len() / 20).max(1);
+            for (before, token) in tokens.into_iter().step_by(every) {
+                let rest = drained(own_plan.resume(token, 100).unwrap()).await;
+                assert_eq!(rest, expected[before..], "{at}: past {before}");
+            }
+
+            // The same filter as a dynamic one's state, each row evaluated.
+            let unfiltered = plan(&own, &QueryOptions::default());
+            let state = Arc::new(Constant(Arc::new(filter.clone())));
+            let under = unfiltered.under(state, RowEvaluation::On);
+            let mut rows = Vec::new();
+            for partition in 0..unfiltered.len() {
+                rows.extend(drained(under.stream(partition, 100)).await);
+            }
+            assert_eq!(rows, expected, "{at}: dynamic");
+        }
+    }
+    assert!(skipped >= 24, "{skipped} plans pruned");
+}
+
+/// The map the cache beside `path` holds.
+async fn saved(path: &Path) -> DumpIndex {
+    let mode = CacheMode::enabled(colocated_path(path));
+    match mode.open(&Origin::local(path)).await.unwrap().cache {
+        Held::Loaded(loaded) => loaded.index,
+        other => panic!("no cache: {other:?}"),
+    }
+}
+
+/// **A cold query reads its table's blocks and no other's, and saves them**:
+/// the next over the same table reading none, one over another table adding
+/// its own, and the parse after both the rest, into the map a parse alone
+/// builds.
+#[tokio::test]
+async fn a_cold_query_reads_its_own_blocks_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.dump");
+    let fixture = archive_fixture(17, "edge_cases", "custom-uncompressed").0;
+    std::fs::copy(fixture, &path).unwrap();
+    let cold = Cold { cache: CacheMode::enabled(colocated_path(&path)), ..Cold::default() };
+    let read = |index: &DumpIndex| -> Vec<String> {
+        index.blocks().map(|block| block.header.qualified_name()).collect()
+    };
+    cold.table(source(&path), "public.widgets", SchemaMode::Typed).await.unwrap().unwrap();
+    let first = saved(&path).await;
+    assert_eq!(read(&first), ["public.widgets"]);
+    assert!(first.unread().count() > 3);
+    cold.table(source(&path), "widgets", SchemaMode::Typed).await.unwrap().unwrap();
+    assert_eq!(saved(&path).await, first);
+    cold.table(source(&path), "logs.events", SchemaMode::Typed).await.unwrap().unwrap();
+    assert_eq!(read(&saved(&path).await), ["logs.events", "public.widgets"]);
+
+    let opened = cold.cache.open(&Origin::local(&path)).await.unwrap();
+    let (request, token) = (StatisticsRequest::DATA, tokio_util::sync::CancellationToken::new());
+    let invalid = pgdt_model::PostgresInvalidValues::Default;
+    let (options, serial) = (ReadOptions::default(), arranged(1));
+    let run = pgdt_mapping::map_file(opened, options, &serial, invalid, &request, &token);
+    let run = run.await.unwrap();
+    assert_eq!(run.index, *mapped(source(&path), &request).await.index());
+}
+
+/// **A cold query of a TimescaleDB chunk reads the catalog before it answers**:
+/// one whose rows are compressed is refused as over a complete map, its own
+/// rows left unread.
+#[tokio::test]
+async fn a_compressed_chunk_is_refused_before_its_rows_are_read() {
+    let mut refused = 0;
+    for version in [15, 18] {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, _) = archive_fixture(version, "timescaledb", "custom");
+        let path = uncompressed(&archive, dir.path()).await.unwrap();
+        let whole = mapped(source(&path), &StatisticsRequest::METADATA).await;
+        let chunk = |name: &&TableName| name.schema.as_deref() == Some("_timescaledb_internal");
+        for name in whole.tables().iter().filter(chunk) {
+            let options = QueryOptions { schema_mode: SchemaMode::Strings, ..Default::default() };
+            let complete = whole.table(&name.into()).unwrap().unwrap();
+            let Err(Error::CompressedChunks { .. }) = complete.schema(&options) else { continue };
+            let cache = dir.path().join(format!("{refused}.pgdt"));
+            let cold = Cold { cache: CacheMode::enabled(cache), ..Cold::default() };
+            let qualified = name.qualified_name();
+            let table = cold.table(source(&path), &qualified, SchemaMode::Typed).await;
+            let table = table.unwrap().unwrap();
+            assert!(matches!(table.schema(&options), Err(Error::CompressedChunks { .. })));
+            let opened = cold.cache.open(&Origin::local(&path)).await.unwrap();
+            let Held::Loaded(loaded) = opened.cache else { panic!("the query left a cache") };
+            let catalog = |schema: Option<&str>| schema == Some("_timescaledb_catalog");
+            let mut read = loaded.index.blocks().map(|block| block.header.schema.as_deref());
+            assert!(read.all(catalog), "{qualified}");
+            refused += 1;
+        }
+    }
+    assert!(refused > 2, "{refused}");
+}

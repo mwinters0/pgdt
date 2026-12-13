@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::EntryName;
 
 /// **Why an archive, or an entry of one, is not read**
-/// ([`Error::ArchiveRefused`](super::Error::ArchiveRefused)). Each but the
-/// last is found opening the dump, before a row is read.
+/// ([`Error::ArchiveRefused`](super::Error::ArchiveRefused)). Each naming no
+/// entry is found opening the dump, before a row is read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArchiveRefusal {
     /// The archive's format version, `(major, minor, revision)`, is none this
@@ -24,8 +24,15 @@ pub enum ArchiveRefusal {
     /// The header or the table of contents does not read, at `offset` bytes
     /// into the file, where the archive holds `found`.
     Damaged { offset: u64, found: String },
-    /// The rows this entry holds, which this build does not read yet.
-    Entry(Arc<EntryName>),
+    /// The rows this entry holds are compressed, which this build does not
+    /// read yet.
+    EntryCompressed(Arc<EntryName>),
+    /// The rows this entry holds are where the table of contents does not
+    /// say, which this build does not look for yet.
+    EntryUnplaced(Arc<EntryName>),
+    /// The data of the entry `dump_id` does not read: `offset` bytes into the
+    /// file is `found`.
+    EntryDamaged { dump_id: u32, offset: u64, found: String },
 }
 
 impl fmt::Display for ArchiveRefusal {
@@ -60,10 +67,19 @@ impl fmt::Display for ArchiveRefusal {
             Self::Damaged { offset, found } => {
                 write!(f, "the archive's table of contents is damaged: at byte {offset}, {found}")
             }
-            Self::Entry(entry) => write!(
+            Self::EntryCompressed(entry) => write!(
                 f,
-                "the rows of {entry} are not read: this build reads an archive's table of \
-                 contents, and no entry's data yet"
+                "the rows of {entry} are not read: they are compressed, and this build reads an \
+                 uncompressed archive's alone, as `pg_dump --compress=0` writes"
+            ),
+            Self::EntryUnplaced(entry) => write!(
+                f,
+                "the rows of {entry} are not read: the archive does not say where they are, \
+                 having been written to a pipe or not to its end"
+            ),
+            Self::EntryDamaged { dump_id, offset, found } => write!(
+                f,
+                "the data of entry {dump_id} is damaged: at byte {offset} of the file is {found}"
             ),
         }
     }

@@ -20,7 +20,8 @@ use pgdt_dump::ReadOptions;
 use pgdt_dump::internal::{held_charge, line_rows as rows_of};
 use pgdt_io::{ByteRangeSource, Parallelism, Partitioning};
 use pgdt_model::{
-    ArrayShape, Block, BlockId, DumpMetadata, Unrepresentable, UnrepresentableTier, union_census,
+    Archive, ArrayShape, Block, BlockId, DumpMetadata, Unrepresentable, UnrepresentableTier,
+    union_census,
 };
 
 use super::partition::{BlockSources, plan_partitions};
@@ -92,16 +93,17 @@ pub(in crate::stream) struct ReplayPlan {
 }
 
 impl ReplayPlan {
-    /// The plan for replaying `matches` of the dump `file` reads: what each
-    /// is read through, the table's columns ([`TableColumns::settle`]), and
-    /// every one of its blocks resolved against them and the DDL before any
-    /// sub-stream exists — or the table's refusal, or else the first refusing
-    /// block's ([`plan_blocks`]), or else, under the refuse mode, its first
-    /// materialized column holding a value the query cannot hold
-    /// ([`materialized_unrepresentable`]).
+    /// The plan for replaying `matches` of the dump `file` reads, `archive`
+    /// its map's where it is one: what each is read through, the table's
+    /// columns ([`TableColumns::settle`]), and every one of its blocks
+    /// resolved against them and the DDL before any sub-stream exists — or the
+    /// table's refusal, or else the first refusing block's ([`plan_blocks`]),
+    /// or else, under the refuse mode, its first materialized column holding a
+    /// value the query cannot hold ([`materialized_unrepresentable`]).
     #[allow(clippy::too_many_arguments)]
     pub(in crate::stream) fn new(
         file: &Arc<dyn ByteRangeSource>,
+        archive: Option<&Archive>,
         read: ReadOptions,
         query_options: QueryOptions,
         parallelism: Parallelism,
@@ -131,7 +133,7 @@ impl ReplayPlan {
                 database.as_deref(),
             );
         Ok(Self {
-            sources: BlockSources::new(file, matches)?,
+            sources: BlockSources::new(file, archive, matches)?,
             read,
             query_options,
             parallelism,
@@ -1050,6 +1052,7 @@ pub(in crate::stream) struct PlannedReplay {
 #[allow(clippy::too_many_arguments)]
 pub(in crate::stream) fn plan_replay(
     file: &Arc<dyn ByteRangeSource>,
+    archive: Option<&Archive>,
     database: Option<String>,
     table: &str,
     matches: &[Block],
@@ -1060,6 +1063,7 @@ pub(in crate::stream) fn plan_replay(
 ) -> Result<PlannedReplay> {
     let mut plan = ReplayPlan::new(
         file,
+        archive,
         read,
         query_options,
         parallelism,

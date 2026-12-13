@@ -49,7 +49,8 @@ the compressed file pulled or fetched, the remote object
   file's frontier and tasks read, and the file its windows spill to, in the
   directory `open`'s caller names, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic
-  behind them.
+  behind them. Beside them is an arm over another source: an archive's
+  entry, its plaintext walked out of the file's chunks.
 - **pgdt-gzip-seek** — `index.rs`, `forward.rs`, `placement.rs`, `parallel/`,
   `speculate/`, `find.rs`, `native/`, `chunk.rs`, `unit.rs`, `bgzf.rs`,
   `engine.rs`, `member.rs`, `zlib.rs`, `error.rs`: a gzip file's positioned
@@ -336,7 +337,10 @@ What an archive adds to a dump: entries, each a plaintext of its own
   reads, and below both crates that read a mapped block.
 
 **Not in one place.** Why an archive is not read is `pgdt-core`'s
-`ArchiveRefusal`, under "Failure" with every error.
+`ArchiveRefusal`, under "Failure" with every error; and an entry's plaintext is
+de-framed by an arm of the read contract, under "The byte sources" with the rest
+([`decisions.md`](decisions.md), "D304"), told where the entry is by what reads
+the table of contents above it.
 
 ## The mapping pass
 
@@ -650,13 +654,14 @@ every arrangement `pgdt` resolves holds beside its readers
 The fixture tree and its generator, and what every crate's tests address the
 fixtures by: the tree's enumerator, the sandboxes a test writes a cache beside, the multi-database
 concatenation, the fields PostgreSQL refuses and how a sweep maps past them, a
-fixture mapped beside its cache, the eager pass the mapping pass is held to,
+fixture mapped beside its cache, an archive written again uncompressed at the
+chunks a test cuts, the eager pass the mapping pass is held to,
 the server's answers beside a dump, the pool an every-fixture test runs its
 fixtures on, and the hand-written dumps
 ([`decisions.md`](decisions.md), "D68", "D69", "D293").
 
 - **pgdt-fixtures** — `lib.rs`, `refused.rs`, `parsed.rs`, `eager.rs`,
-  `answers.rs`, `pool.rs`: a member only a dev-dependency reaches, so every crate's tests share one copy
+  `answers.rs`, `pool.rs`, `reframed.rs`: a member only a dev-dependency reaches, so every crate's tests share one copy
   with the graph one-way; the sweep's request builders, which name the
   statistics request, a fixture mapped beside its cache, and the eager pass —
   a whole file mapped serially through the mapping pass's one open, and one

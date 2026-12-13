@@ -1,9 +1,9 @@
 //! The byte-range read every source implements, the vocabulary a reader and
 //! a source exchange through it — identity and wait policy — the read size a
 //! caller scales from, and beneath it the sources themselves: the plain file,
-//! the compressed file pulled or fetched, the remote object, the origin a
-//! `--source` argument resolves to, and the buffer pool every source but the
-//! remote one reads into.
+//! the compressed file pulled or fetched, the remote object, an archive's
+//! entry, the origin a `--source` argument resolves to, and the buffer pool
+//! every source but the remote one reads into.
 
 use std::future::Future;
 use std::ops::Range;
@@ -21,6 +21,7 @@ use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
 
 pub(crate) mod compressed;
+mod entry;
 pub(crate) mod local;
 mod origin;
 pub(crate) mod pool;
@@ -35,6 +36,7 @@ pub use self::compressed::{
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use self::compressed::{gzip_indexed_in_memory, lz4_indexed_in_memory, zstd_indexed_in_memory};
+pub use self::entry::EntrySource;
 pub use self::local::LocalFileSource;
 pub use self::origin::{KnownCompression, Origin, OriginProbe, Recognized, open};
 #[cfg(feature = "http")]

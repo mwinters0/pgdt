@@ -77,8 +77,8 @@ mod enabled {
         Read,
         /// A decode of a compressed unit, or of a part of one.
         Decode,
-        /// A copy out of decoded units into a chunk, where a read straddles
-        /// them.
+        /// A copy into a chunk: out of decoded units, where a read straddles
+        /// them, or out of an archive entry's framed bytes.
         Copy,
         /// A fetched body, as the transport handed it over.
         Fetch,

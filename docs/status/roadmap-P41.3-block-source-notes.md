@@ -6,10 +6,9 @@ What the next slices inherit. What a block is read through is
 
 ## What gives an archive's block its source
 
-- **`block_source` answers the file's source for a block of the file and refuses one in
-  an archive's entry**, the one arm to change as an entry is read. The back-fill, a
-  query's census and the replay follow with no edit, and a test hands a plan sources that
-  are not the file's (`a_replay_reads_each_block_through_its_own_source`).
+- **What it answers for an entry is [41.8's notes'](roadmap-P41.8-uncompressed-entries-notes.md)**;
+  a test hands a plan sources that are not the file's
+  (`a_replay_reads_each_block_through_its_own_source`).
 - **`BlockAddress::header` brings the entry**: every offset a block's reader raises,
   draws or publishes is made from it, the filter's errors included.
 - **One source a block, held for the plan's life** (`BlockSources`): two lookups of one

@@ -1,14 +1,15 @@
 //! `pgdt` over a `--format=custom` archive: `info` answering from its table of
-//! contents with no cache, and what refuses one
-//! (`docs/design/decisions.md`, "D303"). What its map holds is
-//! `pgdt-mapping`'s `tests/archive.rs`.
+//! contents with no cache, what refuses one (`docs/design/decisions.md`,
+//! "D303"), and its tables queried as a plain dump's are ("D304"). What its
+//! map holds is `pgdt-mapping`'s `tests/archive.rs`, and every table's rows
+//! `pgdt-query`'s.
 
 use std::io::Write;
 use std::path::Path;
 
 use common::oracle::Oracle;
 use common::{lz4_frame, run, run_in, run_ok, stderr_of, stdout_of, zstd_frame};
-use pgdt_fixtures::{archive_fixture, sandboxed};
+use pgdt_fixtures::{archive_fixture, edge_cases_fixture, sandboxed};
 
 mod common;
 
@@ -104,17 +105,67 @@ fn refused(args: &[&str]) -> String {
     stderr_of(&output)
 }
 
-/// **Rows are refused by the entry holding them**, by a `parse` and, naming the
-/// table, by a `query`, and neither leaves a cache.
+/// **Compressed rows are refused by the entry holding them**, by a `parse` and
+/// by a `query`, and neither leaves a cache.
 #[test]
-fn an_archive_s_rows_are_refused_by_name() {
+fn an_archive_s_compressed_rows_are_refused_by_name() {
     let (dir, path) = sandboxed(&archive_fixture(16, "edge_cases", "custom").0, "a.dump");
     let source = path.to_str().unwrap();
     let parse = refused(&["parse", "--source", source]);
     assert!(parse.contains("a.dump: the rows of entry 3449 (TABLE DATA logs.events)"), "{parse}");
+    assert!(parse.contains("they are compressed"), "{parse}");
     let query = refused(&["query", "--source", source, "--table", "public.widgets"]);
-    assert!(query.contains("`public.widgets` needs 1 block(s)"), "{query}");
+    assert!(query.contains("(TABLE DATA public.widgets) are not read"), "{query}");
     assert!(!dir.path().join("a.dump.pgdt").exists());
+}
+
+/// **`query` and `sql` over an uncompressed archive print what they print over
+/// its plain twin**, a filtered read and an aggregate among them, with no
+/// parse before the one and one before the other; and `info` counts what each
+/// read.
+#[test]
+fn an_uncompressed_archive_answers_as_its_plain_twin() {
+    for version in [13, 18] {
+        let archive = archive_fixture(version, "edge_cases", "custom-uncompressed").0;
+        let (dir, path) = sandboxed(&archive, "a.dump");
+        let plain = dir.path().join("a.sql");
+        std::fs::copy(edge_cases_fixture(version, "default"), &plain).unwrap();
+        let [archive, plain] = [&path, &plain].map(|path| path.to_str().unwrap());
+        for flags in [
+            &["--table", "public.widgets"][..],
+            &["--table", "escapes", "--filter", "codepoint>100"],
+            &["--table", "public.empty_table"],
+        ] {
+            let query = |source| run_ok(&[&["query", "--source", source][..], flags].concat());
+            assert_eq!(query(archive), query(plain), "{version}: {flags:?}");
+        }
+        let said = run_ok(&["info", "--source", archive]);
+        assert!(said.starts_with("Scan completion: 3 of 6 table(s) read ("), "{said}");
+        // A table no query read is the provider's to refuse until a parse.
+        let events = "SELECT count(*), max(logged_at) FROM a.logs.events";
+        let sql = |source: &str, statement| {
+            let name = format!("a={source}");
+            run(&["sql", "--format", "csv", "-q", "--source", &name, "-c", statement])
+        };
+        let unread = sql(archive, events);
+        let said = stdout_of(&unread) + &stderr_of(&unread);
+        assert!(said.contains("needs 1 block(s) the map lists and no pass has read"), "{said}");
+        for source in [archive, plain] {
+            run_ok(&["parse", "--source", source]);
+        }
+        let said = run_ok(&["info", "--source", archive]);
+        assert!(said.starts_with("Scan completion: 6 of 6 table(s) read ("), "{said}");
+        assert!(!said.contains("not read"), "{said}");
+        for statement in [
+            events,
+            "SELECT * FROM a.public.widgets ORDER BY id DESC",
+            "SELECT count(*) FROM a.public.escapes WHERE codepoint BETWEEN 9 AND 99",
+        ] {
+            let [own, theirs] = [archive, plain].map(|source| sql(source, statement));
+            assert!(own.status.success(), "{}", stderr_of(&own));
+            assert_eq!(stdout_of(&own), stdout_of(&theirs), "{version}: {statement}");
+        }
+    }
 }
 
 /// **An archive wrapped in a compression of the whole file, or fetched, is

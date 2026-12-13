@@ -163,7 +163,7 @@ pub(super) fn print_index_json(loaded: &LoadedCache, detail: bool) -> Result<()>
         compression_index: detail.then_some(compression_index),
         spans: SpansJson { spans, detail },
         scanned_through: *scanned_through,
-        archive: archive.as_ref(),
+        archive: archive.as_deref(),
         standard_strings,
         line: *line,
         metadata: metadata.as_deref(),

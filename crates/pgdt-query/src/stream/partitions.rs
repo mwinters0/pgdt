@@ -15,7 +15,7 @@ use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::SourceWatch;
 use pgdt_io::{Arrangement, ByteRangeSource, Ledger, Partitioning};
-use pgdt_model::{Block, BlockId, BlockRecord, DumpMetadata, Sortedness, TableName};
+use pgdt_model::{Archive, Block, BlockId, BlockRecord, DumpMetadata, Sortedness, TableName};
 
 use super::merge;
 use super::note::PlanNote;
@@ -116,7 +116,8 @@ pub struct TablePartitions {
 
 impl TablePartitions {
     /// Plan the replay of `table` over `blocks`, every block of it in a
-    /// complete map of `source`, against `metadata`, the dump's DDL: its
+    /// complete map of `source`, `archive` that map's where it is one, against
+    /// `metadata`, the dump's DDL: its
     /// columns, every block resolved, statistics consulted, and the blocks
     /// cut into as many partitions as `arrangement`'s parallelism and the
     /// source's own advice allow, each drawing on its ledger. A request
@@ -128,6 +129,7 @@ impl TablePartitions {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         source: Arc<dyn ByteRangeSource>,
+        archive: Option<&Archive>,
         watch: Arc<SourceWatch>,
         metadata: Option<Arc<DumpMetadata>>,
         table: &TableName,
@@ -140,6 +142,7 @@ impl TablePartitions {
         watch.require_checkable(source.as_ref())?;
         let PlannedReplay { plan, groups, plan_notes, advice } = plan_replay(
             &source,
+            archive,
             table.database.clone(),
             &table.qualified_name(),
             blocks,

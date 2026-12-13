@@ -71,6 +71,7 @@ async fn a_block_s_own_source_is_announced_to_and_read_to_its_own_end() {
     let width = crate::interior::width::Width::fixed();
     let ctx = ReadContext {
         source: &shared,
+        archive: None,
         scan,
         ledger: &ledger,
         cancel: &cancel,

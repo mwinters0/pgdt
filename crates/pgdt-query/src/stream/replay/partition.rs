@@ -10,7 +10,7 @@ use pgdt_io::{
     BatchSpan, ByteRangeSource, Parallelism, Partitioning, RetainedUnit,
     internal::{cut, worker_count},
 };
-use pgdt_model::{Block, BlockId};
+use pgdt_model::{Archive, Block, BlockId};
 
 use super::segment::{Segment, on_checkpoints};
 use crate::stream::note::PlanNote;
@@ -26,14 +26,17 @@ pub(in crate::stream) struct BlockSources {
 }
 
 impl BlockSources {
-    /// What each of `matches` is read through in the dump `file` reads, or why
-    /// one is not read.
+    /// What each of `matches` is read through in the dump `file` reads,
+    /// `archive` its map's where it is one, or why one is not read.
     pub(in crate::stream) fn new(
         file: &Arc<dyn ByteRangeSource>,
+        archive: Option<&Archive>,
         matches: &[Block],
     ) -> pgdt_core::Result<Self> {
-        let own =
-            |block: &Block| Ok((block.address.id(), block_source(file, &block.address.start())?));
+        let own = |block: &Block| {
+            let start = block.address.start();
+            Ok((start.id(), block_source(file, archive, &start)?))
+        };
         let blocks = matches.iter().map(own).collect::<pgdt_core::Result<_>>()?;
         Ok(Self { file: Arc::clone(file), blocks })
     }
@@ -404,11 +407,12 @@ fn charged_span(advice: &[Partitioning], max_source_span: Option<usize>) -> Opti
 /// recommending no cost is asked under the library's default.
 pub(in crate::stream) fn span_term(
     file: &Arc<dyn ByteRangeSource>,
+    archive: Option<&Archive>,
     matches: &[Block],
     max_source_span: Option<usize>,
     chunk: usize,
 ) -> pgdt_core::Result<BatchSpan> {
-    let sources = BlockSources::new(file, matches)?;
+    let sources = BlockSources::new(file, archive, matches)?;
     file.hint_read_size(chunk);
     let one = file.default_worker_memory().filter(|memory| !memory.is_zero());
     sources.announce(

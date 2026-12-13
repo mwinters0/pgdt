@@ -378,7 +378,7 @@ fn reads<'a>(
     size: u64,
 ) -> ReadContext<'a> {
     let extent = pgdt_io::Extent::Exact(size);
-    ReadContext { source, scan: *options, ledger, cancel, extent, width: &FIXED }
+    ReadContext { source, archive: None, scan: *options, ledger, cancel, extent, width: &FIXED }
 }
 
 /// Every window at the arrangement's count, as a stated `--jobs` reads.

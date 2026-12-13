@@ -19,7 +19,8 @@
 use std::collections::BTreeSet;
 
 use pgdt_core::{Error, Position};
-use pgdt_model::{Block, Construct, DumpIndex, ListedBlock, StatementLine, TableName};
+use pgdt_model::timescaledb::records_rows;
+use pgdt_model::{Block, BlockId, Construct, DumpIndex, ListedBlock, StatementLine, TableName};
 
 use super::hypertables::{ReadNotes, Verdict};
 use crate::options::{Inheritance, MajorFloor};
@@ -75,6 +76,12 @@ pub(super) struct TableRead {
     /// rows or its descendants', in file order: what a partitioned table below its
     /// root, holding no block, settles its columns from when read alone.
     pub(super) through: Vec<Block>,
+    /// **The blocks to read before a read of it under some mode can be made**,
+    /// those no pass has read and nothing else refuses it ahead of: its
+    /// database's TimescaleDB catalog's alone where any of those is unread,
+    /// since what they say may refuse it, and otherwise those its rows or its
+    /// columns need.
+    pub(super) unread: BTreeSet<BlockId>,
     /// Why a read of it cannot be made, under each mode, where it cannot.
     pub(super) refused: Refusals,
     /// What a read of it hears of TimescaleDB's catalog, under each mode.
@@ -146,6 +153,11 @@ impl Refusing {
     /// is one.
     fn unread_under(&self, floor: MajorFloor) -> Option<&Unread> {
         self.unread.iter().find(|unread| !floor.reads(unread.construct))
+    }
+
+    /// Whether it refuses for blocks no pass has read.
+    fn not_read(&self) -> bool {
+        matches!(self.other, Some(Refused::NotRead { .. }))
     }
 }
 
@@ -308,15 +320,18 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
     let (mut runs_any, mut runs_own) = (Vec::new(), Vec::new());
     // The blocks of those it reads no pass has read, and those of them
     // holding its own rows.
-    let (mut unread_any, mut unread_own) = (0, 0);
+    let (mut unread_any, mut unread_own) = (Vec::new(), Vec::new());
     for (in_database, block, _) in index.listed() {
         let named = TableName::of(in_database, block.header());
         if in_database != database || !reads(&named) {
             continue;
         }
         let Some(block) = block.read() else {
-            unread_any += 1;
-            unread_own += usize::from(named == *name && block.partition_root().is_none());
+            let id = block.start().id();
+            if named == *name && block.partition_root().is_none() {
+                unread_own.push(id.clone());
+            }
+            unread_any.push(id);
             continue;
         };
         if block.syntax.is_insert() {
@@ -336,7 +351,7 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
     }
     // The roots the map's findings name, a run written through one among
     // its blocks; and those of them no pass has read.
-    let mut unread_through = 0;
+    let mut unread_through = Vec::new();
     let roots = index.through_roots().into_iter().flat_map(|root| {
         let blocks = root.blocks.into_iter();
         blocks.map(move |(block, held)| (root.root.clone(), block, held))
@@ -359,7 +374,7 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
         through_any.push(at);
         match block.read() {
             Some(block) => through.push(block.clone()),
-            None => unread_through += 1,
+            None => unread_through.push(block.start().id()),
         }
     }
     // In file order, whichever root each is written through.
@@ -373,19 +388,8 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
         },
         only: Refusing { unread: Unread::of(&runs_own), other: Refused::through(&through_own) },
     };
-    // What each mode needs read: its rows' blocks — and, read alone with none
-    // of its own, those its columns are settled from (`Table::columns_from`)
-    // — and the catalog.
     let verdict = Verdict::of(index, database, declared);
     let catalog = verdict.as_ref().map_or(0, Verdict::unread);
-    if blocks.is_empty() && unread_own == 0 {
-        unread_own = if unread_any > 0 { unread_any } else { unread_through };
-    }
-    for (refusing, blocks) in
-        [(&mut refused.descendants, unread_any), (&mut refused.only, unread_own)]
-    {
-        refusing.other = refusing.other.take().or_else(|| Refused::not_read(blocks + catalog));
-    }
     let mut notes = ReadNotes::default();
     if let Some(verdict) = verdict {
         // A compressed chunk refuses read by its own name under either mode,
@@ -408,5 +412,33 @@ pub(super) fn table_read(index: &DumpIndex, name: &TableName) -> TableRead {
         }
         notes = verdict.notes(&qualified, &names, declared);
     }
-    TableRead { blocks, through, refused, notes }
+    // What each mode needs read: its rows' blocks — and, read alone with none
+    // of its own, those its columns are settled from (`Table::columns_from`)
+    // — and the catalog, which says nothing until it is. Asked last: a read
+    // refused whatever its blocks hold needs none of them.
+    if blocks.is_empty() && unread_own.is_empty() {
+        unread_own = if unread_any.is_empty() { unread_through } else { unread_any.clone() };
+    }
+    let mut unread = BTreeSet::new();
+    for (refusing, blocks) in
+        [(&mut refused.descendants, unread_any), (&mut refused.only, unread_own)]
+    {
+        if refusing.other.is_none() {
+            refusing.other = Refused::not_read(blocks.len() + catalog);
+            unread.extend(blocks);
+        }
+    }
+    if catalog > 0 && [&refused.descendants, &refused.only].iter().any(|of| of.not_read()) {
+        unread = unread_catalog(index, database);
+    }
+    TableRead { blocks, through, unread, refused, notes }
+}
+
+/// The blocks of `database`'s TimescaleDB catalog a verdict reads the rows of
+/// and no pass has read, as many as [`Verdict::unread`] counts.
+fn unread_catalog(index: &DumpIndex, database: Option<&str>) -> BTreeSet<BlockId> {
+    let unread = index.listed().filter(|(within, block, _)| {
+        *within == database && block.read().is_none() && records_rows(block.header())
+    });
+    unread.map(|(_, block, _)| block.start().id()).collect()
 }

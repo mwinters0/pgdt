@@ -7,9 +7,9 @@ use std::sync::Arc;
 use pgdt_core::Result;
 use pgdt_dump::ScanOptions;
 use pgdt_dump::cache::{CacheMode, SourceWatch};
-use pgdt_dump::internal::announce_read_loop;
+use pgdt_dump::internal::{announce_read_loop, block_source};
 use pgdt_io::{ByteRangeSource, Extent, Ledger};
-use pgdt_model::{DumpIndex, PostgresInvalidValues};
+use pgdt_model::{Archive, BlockStart, DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 
 use crate::interior::width::Width;
@@ -30,6 +30,10 @@ pub struct ReadContext<'a> {
     /// The source every reader reads: the file's, or under a block's re-read
     /// the block's own (`Self::over`).
     pub source: &'a Arc<dyn ByteRangeSource>,
+    /// What the map says of the archive that source is of, `None` where it is
+    /// none: where each entry holding a block lies
+    /// ([`block_source`]).
+    pub archive: Option<&'a Archive>,
     /// The chunk every read loop reads with, and the concurrency the leader
     /// may use.
     pub scan: ScanOptions,
@@ -53,8 +57,14 @@ impl<'a> ReadContext<'a> {
         Self { extent, ..self }
     }
 
+    /// What the block starting at `start` is read through: its own source
+    /// ([`block_source`]), which [`Self::over`] reads it under.
+    pub(crate) fn block_source(&self, start: &BlockStart) -> Result<Arc<dyn ByteRangeSource>> {
+        block_source(self.source, self.archive, start)
+    }
+
     /// **This context reading a block through `own`, the block's source**
-    /// ([`block_source`](pgdt_dump::internal::block_source)): as it stands
+    /// ([`Self::block_source`]): as it stands
     /// where that is the source it reads, which its pass announced its reads
     /// to and found the end of, and otherwise `own` announced to as that one
     /// was, its floor and the caller's cancel with it, and read to the end it
@@ -104,6 +114,11 @@ impl<'a> PassContext<'a> {
     /// This context with the file ending at `extent` ([`ReadContext::ending_at`]).
     pub(crate) fn ending_at(self, extent: Extent) -> Self {
         Self { read: self.read.ending_at(extent), ..self }
+    }
+
+    /// This context over the blocks of `archive`, the map's own.
+    pub(crate) fn within(self, archive: Option<&'a Archive>) -> Self {
+        Self { read: ReadContext { archive, ..self.read }, ..self }
     }
 
     /// Persist `index` per the pass's mode, checking the source first where

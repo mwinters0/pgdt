@@ -3,67 +3,120 @@
 //! it scans to, through its own source, the read finding where it ends and
 //! recording what the pass asks of its rows.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
 use pgdt_core::Result;
-use pgdt_dump::internal::{announce_read_loop, block_source, finish_block};
+use pgdt_dump::internal::{announce_read_loop, finish_block};
 use pgdt_model::{Block, DataBlock, DumpIndex, DumpMetadata, Span, SpanBody, UnreadBlock};
 
-use super::{cached_block_changed, read_copy, run};
-use crate::context::{PassContext, ReadContext};
+use super::{Rereads, cached_block_changed, read_copy, run};
+use crate::context::{Gathering, PassContext, ReadContext};
 use crate::forward::SaveThrottle;
 use crate::open::{Pass, Policy};
 
-/// **Read every block `index` lists that no pass has read**, in file order,
-/// each becoming a block its span holds, with the record `pass` would have
-/// made mapping it, and saving through a [`SaveThrottle`] as
+/// What [`read_unread`] did.
+pub struct UnreadRun {
+    /// How many blocks it read for the first time.
+    pub read: usize,
+    /// How many it read again, a strict parse's check of a block an earlier
+    /// run read unchecked.
+    pub(crate) checked: usize,
+    /// Whether the token stopped it, the map saved as far as it got.
+    pub interrupted: bool,
+}
+
+/// **Read every block `index` lists that no pass has read and `wanted` asks
+/// for**, in file order, each becoming a block its span holds, with the record
+/// `pass` would have made mapping it, and saving through a `SaveThrottle` as
 /// [`map_forward`](crate::forward::map_forward) does, so an interrupted run
 /// keeps every block it finished. `index`'s DDL is the whole file's, which
-/// each resolves against. Answers whether it read every one: `false` is the
-/// token stopping it, the map saved as far as it got. A field PostgreSQL
-/// refuses fails it as it fails a pass mapping the block.
-pub(crate) async fn read_unread(
+/// each resolves against. A field PostgreSQL refuses fails it as it fails a
+/// pass mapping the block.
+///
+/// **Under a strict parse the blocks no strict parse checked are read again
+/// among them**, each where it lies: a query may have read one past others
+/// still unread, and the first field the parse refuses is the first in file
+/// order.
+pub async fn read_unread(
     ctx: &PassContext<'_>,
     index: &mut DumpIndex,
     pass: Pass<'_>,
-) -> Result<bool> {
-    // Positions into `index.spans`, which nothing below adds to or reorders.
-    let unread = |span: &Span| matches!(span.body, SpanBody::Data(DataBlock::Unread(_)));
-    let spans = index.spans.iter().enumerate();
-    let listed: Vec<usize> = spans.filter(|(_, span)| unread(span)).map(|(at, _)| at).collect();
-    if listed.is_empty() {
-        return Ok(true);
+    wanted: &(dyn Fn(&UnreadBlock) -> bool + Sync),
+) -> Result<UnreadRun> {
+    let mut run = UnreadRun { read: 0, checked: 0, interrupted: false };
+    let archive = index.archive.clone();
+    let ctx = &ctx.within(archive.as_deref());
+    let reads = |span: &Span| match &span.body {
+        SpanBody::Data(DataBlock::Unread(block)) => wanted(block),
+        _ => false,
+    };
+    let blocks = index.spans.iter().filter(|span| reads(span)).count();
+    if blocks == 0 {
+        return Ok(run);
     }
-    tracing::info!(blocks = listed.len(), "read of the blocks listed and not read started");
+    let checks = match pass {
+        Pass::Parse(gathering) => Some(gathering).filter(Gathering::strict),
+        Pass::Query => None,
+    };
+    let mut checker = checks.map(|gathering| Rereads {
+        read: ctx.read,
+        cache_path: ctx.cache.path(),
+        gathering,
+        // A read checking a block alone replaces no statistics.
+        loaded: HashSet::new(),
+        arrangement_reported: false,
+    });
+    let unchecked = |span: &Span| match &span.body {
+        SpanBody::Data(DataBlock::Rows(block)) => checks.is_some() && !block.record.checked_in_full,
+        _ => false,
+    };
+    // Positions into `index.spans`, which nothing below adds to or reorders.
+    let spans = index.spans.iter().enumerate();
+    let listed: Vec<usize> =
+        spans.filter(|(_, span)| reads(span) || unchecked(span)).map(|(at, _)| at).collect();
+    tracing::info!(blocks, "read of the blocks listed and not read started");
     announce_read_loop(ctx.source(), ctx.read.scan.read, ctx.read.scan.parallelism);
     let (mut throttle, mut arrangement_reported) = (SaveThrottle::new(), false);
-    let blocks = listed.len();
+    let last = listed.len();
     for (done, at) in listed.into_iter().enumerate() {
         let DumpIndex { spans, metadata, .. } = &mut *index;
         let Span { database, body, .. } = &mut spans[at];
-        let SpanBody::Data(DataBlock::Unread(block)) = body else {
-            unreachable!("the positions were read off unread blocks of this span list");
+        let (metadata, database) = (metadata.as_ref(), database.as_deref());
+        let stopped = match body {
+            SpanBody::Data(DataBlock::Unread(block)) => {
+                let (path, reported) = (ctx.cache.path(), &mut arrangement_reported);
+                let ddl = (metadata, database);
+                let read = read_block(&ctx.read, path, ddl, block, pass, reported).await?;
+                let stopped = read.is_none();
+                if let Some(read) = read {
+                    *body = SpanBody::Data(DataBlock::Rows(read));
+                    run.read += 1;
+                }
+                stopped
+            }
+            SpanBody::Data(DataBlock::Rows(block)) => {
+                let checker = checker.as_mut().expect("a block is read again to check it");
+                let checked = checker.fill(metadata, database, block, None).await?;
+                run.checked += usize::from(checked);
+                !checked
+            }
+            _ => unreachable!("the positions were read off blocks of this span list"),
         };
-        let ddl = (metadata.as_ref(), database.as_deref());
-        let reported = &mut arrangement_reported;
-        let read = read_block(&ctx.read, ctx.cache.path(), ddl, block, pass, reported).await?;
-        let stopped = read.is_none();
-        if let Some(read) = read {
-            *body = SpanBody::Data(DataBlock::Rows(read));
-        }
         // Both of `map_forward`'s check points, a block's close being the
         // second (`docs/design/decisions.md`, "D63").
-        if stopped || ctx.cancel().is_cancelled() && done + 1 < blocks {
+        if stopped || ctx.cancel().is_cancelled() && done + 1 < last {
             ctx.save(index).await?;
-            return Ok(false);
+            run.interrupted = true;
+            return Ok(run);
         }
         if throttle.due() {
             throttle.save(ctx, index).await?;
         }
     }
     tracing::info!(blocks, "read of the blocks listed and not read complete");
-    Ok(true)
+    Ok(run)
 }
 
 /// **`block` read as `pass` maps one**, through its own source
@@ -80,7 +133,7 @@ async fn read_block(
     pass: Pass<'_>,
     arrangement_reported: &mut bool,
 ) -> Result<Option<Block>> {
-    let own = block_source(ctx.source, &block.start)?;
+    let own = ctx.block_source(&block.start)?;
     let ctx = &ctx.over(&own).await?;
     if block.syntax.is_insert() {
         let moved = || cached_block_changed(cache_path, block);

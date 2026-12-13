@@ -88,10 +88,11 @@ pub(super) fn map(contents: &Contents<'_>, size: u64) -> Result<DumpIndex> {
     let entries = entries
         .map(|(entry, name)| ArchiveEntry { name, section: entry.section, data: entry.data })
         .collect();
+    let archive = Archive { version: *version, method: *method, created: *created, entries };
     Ok(DumpIndex {
         spans,
         scanned_through: size,
-        archive: Some(Archive { version: *version, method: *method, created: *created, entries }),
+        archive: Some(Arc::new(archive)),
         standard_strings: strings,
         line: FileLine::FIRST,
         metadata: Some(Arc::new(DumpMetadata { databases: vec![schema] })),

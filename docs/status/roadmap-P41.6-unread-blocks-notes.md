@@ -6,24 +6,13 @@ that is `DataBlock::Unread`, read by `pgdt-mapping`'s `backfill/unread.rs`, its 
 lists one for each entry holding rows ([41.7's notes](roadmap-P41.7-archive-map-notes.md)),
 and a plain dump holds none.
 
-## What a first read over an entry changes (41.8)
+## What a first read does
 
-- **`record_rows` numbers a `COPY` block's lines from the one after its header's**, which is
-  a plain dump's: an archive states the `COPY` line in its table of contents, and what its
-  data's first line is numbered is to be settled there.
 - **A run of no rows is read by what follows it**, blank lines to a `--` comment or the
   source's end. An entry's own source ends, so only the second is an archive's.
-- **A query refuses rather than reads**: `Table::settle` maps forward and takes no unread
-  block, so a cold query, whose map an archive's open completes, meets
-  `Error::BlocksNotRead`. Which blocks it reads, and whether it saves them, is that
-  slice's; a database creating TimescaleDB needs its catalog's blocks read before any
-  table's, as nothing else says which rows are compressed.
 - **Blocks are read in file order, one at a time, and a run by one reader**, where a pass
   over a plain dump cuts a run into pieces (D199). `COPY` blocks go to the leader as they
   do there.
-- **The read blocks of a strict parse's map are checked before its unread ones are read**,
-  which names the first refused field in file order only while the read ones come first. A
-  query saving a later block alone would break that.
 
 ## What a failure keeps (41.11)
 

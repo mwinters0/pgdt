@@ -108,9 +108,8 @@ impl SortedStop {
 
 /// Which of `block`'s groups `filter` could keep a row of, and where its row
 /// order stops a replay of it — or `None` where the block's statistics answer
-/// nothing: it holds none, lists no group, holds statistics that do not fit
-/// its extent or its column list, or records a `data_offset` of zero, which
-/// the group arithmetic below subtracts one from.
+/// nothing: it holds none, lists no group, or holds statistics that do not fit
+/// its extent or its column list.
 ///
 /// **A column's bounds, row order and dictionary are believed only under the
 /// declared type and collation they were gathered under**
@@ -172,10 +171,12 @@ pub(crate) fn prune_block(
 /// Group `index` of the block whose data starts at `extent.start` and which
 /// ends at `extent.end`, its statistics grouping by `group_size` and listing
 /// `last + 1` groups, as a replay segment's search bounds
-/// ([`BlockPruning::kept`]): the last ends at the block's end.
+/// ([`BlockPruning::kept`]): the last ends at the block's end, and the first
+/// starts at the byte before the data, or at the data where it is the first
+/// byte of an archive's entry.
 fn group_run(extent: Range<u64>, group_size: u64, index: usize, last: usize) -> Range<u64> {
     let k = index as u64;
-    let start = extent.start + k * group_size - 1;
+    let start = (extent.start + k * group_size).saturating_sub(1);
     let end = if index == last { extent.end } else { extent.start + (k + 1) * group_size - 1 };
     start..end
 }
@@ -197,9 +198,7 @@ type StoredKinds = Vec<[Option<CompareKind>; 2]>;
 /// `statistics` — its own — are believed
 /// under the DDL `metadata` states now for `database`, and the kinds its stored sets of
 /// bounds are ordered by ([`prune_block`]); or `None` where the statistics
-/// answer nothing, not fitting the block's extent or column list, or the
-/// block recording a `data_offset` of zero, which a group's search start
-/// subtracts one from.
+/// answer nothing, not fitting the block's extent or column list.
 fn believed_columns(
     header: &BlockHeader,
     address: &BlockAddress,
@@ -215,7 +214,6 @@ fn believed_columns(
         || statistics.groups.is_empty()
         || statistics.groups.len() as u64 > data.div_ceil(statistics.group_size)
         || statistics.columns.len() != header.columns.len()
-        || address.data_offset == 0
     {
         return None;
     }
