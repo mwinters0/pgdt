@@ -35,13 +35,13 @@ Evidence: `the_scanner_reads_an_insert_run_as_a_block`, `the_scanner_reads_every
 
 ### D34 `DumpIndex` stores no fact twice but sortedness, `metadata`, `scanned_through`, roles, tablespaces and a block's row count; whole-file facts need `is_complete`
 Every fact has one owner, `blocks()` and `metadata` views over `spans` (`metadata` computed once) and diagnostics never
-persisted, but these: a catalog block's recorded rows (D133) and a gathered block's groups repeat its `row_count`, and
-`roles` and `tablespaces` the TOC names. Whole-file facts (roles, tablespaces, a reported schema) are believed only once
-`is_complete`; a streamed schema commits over the blocks it replays, ungated (I2). Statistics sit in their block behind
-an `Arc` (`KD5`), a row group a byte range, so no piece needs a global row index. A back-fill keeps a block's columns,
-and its size unless a stated size or bound it did not record moves it, a maximum it breaks at the size a gather starts
-from re-reading it at the size its groups predict. Rejected: `SparseRowIndex`; padded `character` bounds and entries; a
-back-fill dropping only re-read blocks' columns.
+persisted, but these: a catalog block's recorded rows (D133) and a gathered block's groups repeat its `row_count`,
+`roles` and `tablespaces` the TOC names, and an archive's entries their spans' names and places (D303). Whole-file facts
+(roles, tablespaces, a reported schema) are believed only once `is_complete`; a streamed schema commits over the blocks
+it replays, ungated (I2). Statistics sit in their block behind an `Arc` (`KD5`), a row group a byte range, so no piece
+needs a global row index. A back-fill keeps a block's columns, and its size unless a stated size or bound it did not
+record moves it, a maximum it breaks at the size a gather starts from re-reading it at the size its groups predict.
+Rejected: `SparseRowIndex`; padded `character` bounds and entries; a back-fill dropping only re-read blocks' columns.
 
 ### D35 The census is type-blind, records both dimension bounds, and runs at the data level
 The census (`CensusFold`) reads the leading brace run off still-escaped bytes in the model (I15, I25); min and max
@@ -115,14 +115,14 @@ order by dump ID, which the contents do not follow; a comparison with a `u64`, a
 `position.rs`. Evidence: `position/tests.rs`, `the_earliest_waiting_line_is_the_earliest_entry_s`.
 
 ### D299 A block is read through its own source, resolved in one place, and its positions come from its address
-What an address's offsets count in is settled in one place, `block_source`, off the address, the file's source and the
-archive's entries, so no reader says where a block lies. A back-fill and a query's census ask it as they reach a block
-(`ReadContext::over`); a replay's plan holds one a block (`BlockSources`), so a block's advice is asked of the source
-its pieces read. One that is not the file's is told a loop's reads and floor before it is read, on the thread its reader
-keeps (D281). Every position in a block is made from its header's (D298): the entry comes with the address, never with
-the source. The arrangement is the file's, told what an entry's decode takes (D306); so is what the notes say of
-compression. Rejected: a source that knows its entry, saying twice what the address does; a resolver a reader; one
-resolved a segment, its decoder lost between a block's pieces. Code: `block_source.rs`. Evidence:
+What an address's offsets count in is settled in one module, `block_source`, off the address, the file's source and the
+archive's entries, so no reader says where a block lies. A back-fill and a query's census ask it as they reach a block,
+a first read having been told its entry's place (D307); a replay's plan holds one a block (`BlockSources`), so a block's
+advice is asked of the source its pieces read. One that is not the file's is told a loop's reads and floor before it is
+read, on the thread its reader keeps (D281). Every position in a block is made from its header's (D298): the entry comes
+with the address, never with the source. The arrangement is the file's, told what an entry's decode takes (D306); so is
+what the notes say of compression. Rejected: a source that knows its entry, saying twice what the address does; a
+resolver a reader; one resolved a segment, its decoder lost between a block's pieces. Code: `block_source.rs`. Evidence:
 `a_replay_reads_each_block_through_its_own_source`.
 
 ### D300 A statement the schema is folded from is a type apart from what tiles a file, and the fold is told its cut-off
@@ -151,8 +151,8 @@ naming one is judged by name too, and `KD7`'s Future item widens both at once. C
 span body beside `Block`, so nothing wanting an extent or a record can be handed one, and what only names tables takes
 either (`DumpIndex::listed`). `map_file` reads each at the map's end, in file order, under the parse's own policy
 (D170), then back-fills as over any map. A `Dump`'s read needing one refuses (`Error::BlocksNotRead`), and a TimescaleDB
-catalog holding one concludes nothing. Why: an archive's contents name every block before a row is read. Rejected: an
-optional end and record in `Block`, every reader then carrying an arm for what its plan ruled out; a zero count or a
+catalog holding one resolves no hypertable. Why: an archive's contents name every block before a row is read. Rejected:
+an optional end and record in `Block`, every reader then carrying an arm for what its plan ruled out; a zero count or a
 sentinel end, which read as an empty table; the back-fill's merge, with no record to merge into; a query answering from
 the read blocks, short of rows and not saying so. Code: `backfill/unread.rs`. Evidence:
 `every_fixture_s_blocks_read_from_a_listing_are_the_pass_s`, `tests/unread.rs`.
@@ -160,23 +160,23 @@ the read blocks, short of rows and not saying so. Code: `backfill/unread.rs`. Ev
 ### D303 An archive's map is built whole at its open from its table of contents, its data listed and not read
 `Opened::contents` holds it where the cache hands over no map, which `pgdt info` answers from and a pass builds forward
 from. Spans tile the archive's own bytes: the header, each entry's statements where they lie, then each entry's data, a
-block an unread one (D302). An entry's span there owns its fields and its data's repeats them, so an object is counted
-once. The schema is folded at the open and never again from the spans, which hold no cut-off (D300). One entry unplaced
-(I110) unplaces them all: the data is one unread stretch, each block a span of no bytes past it (D307). An archive
-fetched or under a whole-file compression is refused by the scan that meets it, so an open pays no fetch or decode to
-look. Rejected: rendering the SQL a restore prints, whose offsets address no file; leaving unread tables out of the map.
-Code: `pgdt-dump`'s `archive/`. Evidence: `pgdt-mapping`'s `tests/archive.rs`.
+block an unread one (D302). An entry's span there owns its fields, a framing one's keeping none, and its data's repeats
+them, so an object is counted once. The schema is folded at the open and never again from the spans, which hold no
+cut-off (D300). One entry unplaced (I110) unplaces them all: the data is one unread stretch, each block a span of no
+bytes past it (D307). An archive fetched or under a whole-file compression is refused by the scan that meets it, so an
+open pays no fetch or decode to look. Rejected: rendering the SQL a restore prints, whose offsets address no file;
+leaving unread tables out of the map. Code: `pgdt-dump`'s `archive/`. Evidence: `pgdt-mapping`'s `tests/archive.rs`.
 
 ### D304 An archive's entry is read start to finish through a source de-framing the file's, a cold query its table's alone
-`EntrySource` is told where an entry is and its dump ID, and answers its plaintext from zero. A chunk states its length
-alone and may hold one value (I111), so an offset is found by walking: a read goes on from a kept place, one partition
-is advised, and the end is open until met. It answers every method of the trait, a forgotten forward compiling. No
-header line precedes the first row, so a replay enters there by name (`SegmentEntry::FirstRow`). `Table::settle` reads
-the unread blocks its table needs, TimescaleDB's catalog ahead of rows it may refuse, and saves them, so a strict parse
-checks each in its place among the unread. Rejected: a whole walk first, or an index of chunks, as long as the rows; a
-virtual header byte, moving every offset printed; a query saving nothing, its next reading the table twice again.
-Reopens: P50. Code: `source/entry.rs`, `dump/settle.rs`. Evidence: `every_entry_s_rows_are_its_plain_twin_s`,
-`every_table_of_an_archive_reads_as_its_plain_twin_s`.
+`EntrySource` is told where an entry is, its name and its method, and answers its plaintext from zero. A chunk states
+its length alone and may hold one value (I111), so an offset is found by walking: a read goes on from a kept place, one
+partition is advised, and the end is open until met. It answers every method of the trait, a forgotten forward
+compiling. No header line precedes the first row, so a replay enters there by name (`SegmentEntry::FirstRow`).
+`Table::settle` reads the unread blocks its table needs, TimescaleDB's catalog ahead of rows it may refuse, and saves
+them, so a strict parse checks each in its place among the unread. Rejected: a whole walk first, or an index of chunks,
+as long as the rows; a virtual header byte, moving every offset printed; a query saving nothing, its next reading the
+table twice again. Reopens: P50. Code: `source/entry.rs`, `dump/settle.rs`. Evidence:
+`every_entry_s_rows_are_its_plain_twin_s`, `every_table_of_an_archive_reads_as_its_plain_twin_s`.
 
 ### D306 A compressed entry is decoded start to finish by one reader, its checks met before what it read is kept
 `EntrySource` holds one decode, kept between reads: a read going on continues it, one behind the last begins again. The
@@ -191,14 +191,14 @@ Evidence: `only_a_read_going_back_decodes_the_start_again`, `an_entry_s_check_is
 
 ### D307 An archive stating no place is walked as far as a read needs, each place found its map's
 An entry's data runs to the next one's start (I109), so one `Frontier` parts what is placed from what is not: the first
-entry not placed starts where the unread stretch does. A pass wanting one walks there over chunk lengths; one it reads to
-its end places the next. The map is told each, saved with it, so a walked archive's map is the one stating its places.
-A file ending first leaves its entry and every later one `EntryData::Cut`, refused by name; a pass meeting data that
-does not read saves what it read first. A parse answers for the large objects too, whose end alone is read where their
-place is stated. Why: a dump written to a pipe, or stopped, states none (I110). Rejected: the walk at the open; a cut
-entry left unplaced, each query past it walking it again; a parse walking stated large objects, read again each time.
-Code: `archive/frontier.rs`, `backfill/places.rs`,
-`entry_end`. Evidence: `a_cut_archive_is_parsed_as_far_as_it_is_whole`, `a_cold_query_walks_to_its_table_once`.
+entry not placed starts where the unread stretch does. A pass wanting one walks there over chunk lengths; one it reads
+to its end places the next. The map is told each, saved with it, so a walked archive's map is the one stating its
+places. A file ending first leaves its entry and every later one `EntryData::Cut`, refused by name; a pass meeting data
+that does not read saves what it read first. A parse answers for the large objects too, walked where their place is
+stated only if their end does not read as one. Why: a dump written to a pipe, or stopped, states none (I110). Rejected:
+the walk at the open; a cut entry left unplaced, each query past it walking it again; a parse walking stated large
+objects, read again each time. Code: `archive/frontier.rs`, `backfill/places.rs`, `entry_end`. Evidence:
+`a_cut_archive_is_parsed_as_far_as_it_is_whole`, `a_cold_query_walks_to_its_table_once`.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is
@@ -266,7 +266,7 @@ constant across the run. Code: `scan/run.rs` (`RunStart::strings`), `Scanner::re
 
 ### D180 The map records the line psql numbers each block's header and its frontier on, which every pass counts from
 `BlockAddress::line` is psql's number for the line a block's header begins (I102), and `DumpIndex::line` the line
-`scanned_through` stands on, set with it (D176). The scanner counts each LF from the line it started on, which every
+`scanned_through` stands on (D176), 1 in an archive. The scanner counts each LF from the line it started on, which every
 resume states: one inside a `COPY` block's rows, bounded by its block's end, states `FileLine::FIRST` and reads no
 number, as it states `On` (D179), a cut in a run landing on a checkpoint; a region's leader counts rows, each a line. A
 run's record names a line by the LFs its pass counted from its data (D177, D181, D183), `line_at` reading one back. Why:

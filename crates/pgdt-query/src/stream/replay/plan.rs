@@ -602,9 +602,9 @@ fn field_value_bytes(
 /// everything [`activate`](super::activate) builds a [`RowBatcher`](crate::batch::RowBatcher) from, bar the batcher,
 /// which holds rows and so is built per activation.
 ///
-/// It records the two inputs the block itself contributes, so a lookup can
-/// confirm it answers the activation asking rather than trusting the offset
-/// alone; the rest are the [`ReplayPlan`]'s, and fixed.
+/// It records the header and the database the block itself contributes, so a
+/// lookup can confirm it answers the activation asking rather than trusting
+/// the offset alone; the rest are the [`ReplayPlan`]'s, and fixed.
 #[derive(Debug, Clone)]
 pub(in crate::stream) struct PlannedBlock {
     pub(in crate::stream) header: BlockHeader,

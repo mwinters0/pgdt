@@ -8,7 +8,7 @@ use super::*;
 use crate::CompressionIndex;
 use crate::source::compressed::CompressedFileSource;
 
-/// The three answers an origin exists to give, from one probe of a local
+/// Three answers an origin exists to give, from one probe of a local
 /// file: the bytes as stored, the weak identity, and the leading bytes — as
 /// many as a BGZF member's header, which recognition reads past the magic.
 #[tokio::test]

@@ -66,14 +66,15 @@ impl<'a> TableStream<'a> {
 
     /// The terms of this query whose comparison does not answer what
     /// PostgreSQL's own operator for that column's type would — one
-    /// [`ComparisonNote`] per such term, in term order — held from before
+    /// [`ComparisonNote`] per such term, or per position inside a nested
+    /// column's, in term order — held from before
     /// the first poll, as [`Self::resolved_schema`] is: its plan's first
     /// block's, and none where the plan reads no block.
     ///
     /// **Per term, because a divergence is operator-conditional**
     /// (`docs/design/decisions.md`, "D59"): most are divergences of *order*
     /// alone (`pgdt_codec::compare::ComparisonDivergence::affects_equality`), so a
-    /// `text` column with no `COLLATE` clause earns a note under `<` and none
+    /// `text` column on a collation not stated bytewise earns a note under `<` and none
     /// under `=`. A third channel beside `DumpIndex.diagnostics` (the model)
     /// and `ResolvedSchema::notes` (the codec), each a [`pgdt_model::Finding`] a
     /// caller drains into one sink with the others.

@@ -140,8 +140,9 @@ impl Finding for RefusedTable {
 
 /// **The columns one registration compares bytewise though their database's
 /// collation orders them**, as one finding in place of a [`ComparisonNote`] a
-/// column: every column of a collatable type declaring no `COLLATE`, of every
-/// table whose database's collation the dump does not record
+/// column: every column of a collatable type declaring no `COLLATE` and not
+/// bytewise by its type or its database's stated collation, of every table
+/// whose database's collation the dump does not record
 /// ([`ComparisonDivergence::UnknownCollation`]), or records alike
 /// ([`ComparisonDivergence::DatabaseCollation`]) — so a dump of two databases
 /// on two collations has two. [`crate::register_dump`] reports them for the
@@ -237,7 +238,7 @@ impl Uncollated {
 /// half, as `pgdt`'s `plan_note_origin` is `pgdt`'s.
 ///
 /// **Its message is the note's followed by one clause**: the allowance and
-/// its origin and the four holdings that came off it — or, where no
+/// its origin and the holdings that came off it — or, where no
 /// allowance was found, the library's default the budget was drawn from and
 /// what the live scans drew of it — and the settings that
 /// would move what the note reports — each a key a user types as it stands,

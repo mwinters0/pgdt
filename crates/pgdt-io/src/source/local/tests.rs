@@ -157,7 +157,7 @@ fn a_source_states_the_wait_policy_to_its_pool() {
 /// A plain file prefers no split point to another, a window's piece is
 /// [`PLAIN_PARTITION_CHUNKS`] read chunks wide, and a reader is billed one
 /// chunk — the caller's own announced number where it announced one, so both
-/// scale with the unit the pool sizes a slot by, and the piece never passes
+/// scale with the unit the pool sizes a slot by, and a multiple never passes
 /// the ceiling above which a released buffer stops being kept.
 ///
 /// **What a piece is a multiple of, and where the multiple stops, are two

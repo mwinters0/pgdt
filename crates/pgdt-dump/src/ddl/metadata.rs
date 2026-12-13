@@ -24,7 +24,7 @@ use pgdt_model::{
 ///
 /// `spans` must come from a scan that stops at one of two safe boundaries:
 /// end of file, or (per I1) the start of the current database's first `COPY`
-/// block — `pgdt_fixtures::build_map` and `crate::preamble::scan_preamble`'s own
+/// block or `INSERT` run — `pgdt_fixtures::build_map` and `crate::preamble::scan_preamble`'s own
 /// span builder both only ever produce spans this way. A span list with an
 /// `Unscanned` tail cut off anywhere else (e.g. a cold query's pass,
 /// `pgdt_query::Table::settle`, at its stop) would make the trailing database's `preamble_complete` a lie.

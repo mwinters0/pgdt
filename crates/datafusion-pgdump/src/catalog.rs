@@ -41,7 +41,7 @@ pub const UNQUALIFIED_SCHEMA: &str = "public";
 /// `catalog.schema.table`, and is kept to hear each scan's plan notes under
 /// that name; a table whose plan refuses is not listed, and is one
 /// [`RefusedTable`] finding instead. Every table's columns on their database's
-/// collation are one finding for each such collation, last, naming the dump
+/// collation are one finding for each such collation not bytewise, last, naming the dump
 /// by its origin ([`UncollatedColumns`](crate::UncollatedColumns)).
 pub fn register_dump(
     ctx: &SessionContext,
@@ -160,6 +160,10 @@ impl PgDumpCatalog {
                         }
                     }
                 }
+                // deficiency: KD240 — a finding a table, so a shell over an
+                // archive a cold query alone has read prints an error for nearly
+                // every table before its prompt. **(c) unowned**; promoted by a
+                // user's report, or by the pass that shapes these findings.
                 for (subject, refused) in refused {
                     report_located(sink.as_ref(), &subject, refused);
                 }

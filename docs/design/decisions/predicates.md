@@ -48,8 +48,8 @@ cross-plan answers unspecified; arrow-cast in the codec (D74); the caller passin
 `ComparisonNote` carries a path and its declared type, per term from `comparison_notes` (operator-conditional, so
 query's) and per column from `Table::divergences` in a query's semantics — DataFusion's variants there alone, as
 DataFusion's `ORDER BY` reaches a column no term names. See I45, `KD7`, `KD10`. A provider registration folds its
-columns on their database's collation into one `UncollatedColumns` finding per collation stated, or none stated, every
-column of a collatable type with no `COLLATE` earning one. Rejected: the front end folding them, re-reading the
+columns on their database's collation into one `UncollatedColumns` finding per collation stated that is not bytewise
+(D301), or none stated. Rejected: the front end folding them, re-reading the
 provider's sentences to recover a table and a reason.
 
 ### D60 `--where` is a second flag and the tokenizer defines the refusal set

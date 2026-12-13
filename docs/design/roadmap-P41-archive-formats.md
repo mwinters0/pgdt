@@ -218,7 +218,7 @@ every supported major and registers it as an invariant.
   `pgdt-gzip-seek` reads RFC 1952 members. Its header and trailer, its
   speculation's framing states and its trailer check know that framing, and so
   do three things beneath them: the native inflater decodes a symbol only with 64
-  bits held past it, which a member's eight-byte trailer always gives and
+  bits held from its first, which a member's eight-byte trailer always gives and
   zlib's four do not (`native/inflate.rs`, `SYMBOL_LOOKAHEAD`); an index's
   first checkpoint is a member's header (`Start::Member`); and a unit of whole
   BGZF members carries no CRC-32. A resumed pass rebuilds the trailer's check

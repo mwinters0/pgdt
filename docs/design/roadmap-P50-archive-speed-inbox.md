@@ -67,7 +67,7 @@ and what a save rewrites is then the whole archive's windows.
 `Parallel::new` reads gzip. What ties the parallel pass to a member: a speculation looks for
 a BGZF chain and a member's magic (`speculate/members.rs`, `find.rs`), reads an
 eight-byte trailer and goes on to another member (`speculate.rs`), and its decoder takes
-a symbol only with 64 bits held past it (`native/inflate.rs`, `SYMBOL_LOOKAHEAD`), where a
+a symbol only with 64 bits held from its first (`native/inflate.rs`, `SYMBOL_LOOKAHEAD`), where a
 zlib trailer holds 32, so a speculation reaching a stream's end is refused; a decode's
 trailer event, and what compares it, hold a CRC-32 and a length (`chunk.rs`, `parallel.rs`).
 The serial pass meets none of these: its walk of a static block needs no bits past a
@@ -79,7 +79,7 @@ zlib's framing, and a saved index of one needs both fields, the units' Adler-32 
 resumed pass compares the trailer by.
 
 **Origin.** 41.9, 2026-12-13
-([notes](../status/roadmap-P41.9-zlib-framing-notes.md)).
+([`decisions.md`](decisions.md), "D305").
 
 ---
 
@@ -159,7 +159,7 @@ one core, and a resumed token decodes to where it stopped. Checkpoints would mak
 unit's, and the marker is what to lift then.
 
 **Origin.** 41.10, 2026-12-13
-([notes](../status/roadmap-P41.10-compressed-entries-notes.md)). *Contingent on* that file.
+([`decisions.md`](decisions.md), "D306"). *Contingent on* that file.
 
 ---
 
@@ -176,7 +176,7 @@ narrowed for readers its one sub-stream an entry never seats. lz4's is charged a
 the recommendation wrong; which entry sizes it, where their windows differ, is this phase's.
 
 **Origin.** 41.10, 2026-12-13
-([notes](../status/roadmap-P41.10-compressed-entries-notes.md)). *Contingent on* that file.
+([`decisions.md`](decisions.md), "D306"). *Contingent on* that file.
 
 ---
 
@@ -192,8 +192,7 @@ walks the entry up to its own first. A repeat query, and each back-fill, walks i
 last kept run once a sub-stream. Whether a source's single partition should hold its
 pruned runs together, or the places found be kept past the source, is this phase's.
 
-**Origin.** 41.8, 2026-12-13
-([notes](../status/roadmap-P41.8-uncompressed-entries-notes.md)). *Contingent on* both files.
+**Origin.** 41.8, 2026-12-13. *Contingent on* both files.
 
 ---
 
@@ -210,5 +209,19 @@ passes a chunk over only past what one 64 KiB read holds
 walk running before them is a second reading of the file where the chunks are short, and all
 but free where they are v19's. Such an archive may have to stay one reader's.
 
-**Origin.** 41.11, 2026-12-13
-([notes](../status/roadmap-P41.11-missing-places-notes.md)). *Contingent on* both files.
+**Origin.** 41.11, 2026-12-13. *Contingent on* both files.
+
+---
+
+## A read dropped past an entry's rows is an error, not the interrupt
+
+**Fact.** A pass reads an entry out past its rows to compare its checks
+(`crates/pgdt-dump/src/block_source.rs`, `read_out`), and a parse reads the large objects' end
+(`crates/pgdt-mapping/src/backfill/places.rs`, `finish`). Neither call asks whether the error it
+meets is the interrupt's, as every other read of a pass does (`cancelled_read`, `forward.rs`), so
+a source that drops a read for one has it answered as a failure, what was read not saved.
+
+**Why P50 cares.** Only a fetched source drops a read, and this phase reads an archive through
+one; until then nothing reaches it.
+
+**Origin.** P41's wrap, 2026-12-13. *Contingent on* both files.

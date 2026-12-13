@@ -66,8 +66,8 @@ pub enum Policy<'a> {
     Maps(Pass<'a>),
     /// A block the map holds, read again: censused, observed as the read
     /// says — a back-fill's gatherer or checker, or nothing — its rows
-    /// recorded by the passes that map it and never here (D133), and offered
-    /// to the interior first.
+    /// recorded by the passes that map it and never here (D133), and a `COPY`
+    /// block offered to the interior first.
     Rereads(Reread<'a>),
     /// The eager pass `map_file` is held to, a fixture's: every block
     /// censused, nothing observed, TimescaleDB's catalog's rows recorded
@@ -414,9 +414,8 @@ impl OpenRun {
     /// **A recorder of a piece of the run**, entered on `line` as the piece
     /// numbers its lines (`pgdt_dump::internal::RunPiece`): `None` until a
     /// tuple has opened its recorder, and for a run whose rows its pass
-    /// records, which is read whole (`docs/design/decisions.md`, "D133") —
-    /// such a run's pieces are read and folded as its serial read, by
-    /// [`Self::tuple`] and [`Self::statement_end`] (D197).
+    /// records, which is read whole and never offered to the leader
+    /// (`docs/design/decisions.md`, "D133", "D199").
     pub fn piece(&self, line: FileLine) -> Option<OpenRunPiece> {
         let (_, recorder) = self.opened.as_ref().filter(|(_, r)| !r.holds_rows())?;
         let (head, rest) = (recorder.run_piece(line), recorder.run_piece(line));

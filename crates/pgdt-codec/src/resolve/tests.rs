@@ -60,7 +60,7 @@ fn no_metadata_at_all_is_every_column_not_declared() {
 /// "finish the parse and ask again".
 ///
 /// With *no* metadata at all there is no scan to finish, so `NotDeclared`
-/// stands — the third case below.
+/// stands (`no_metadata_at_all_is_every_column_not_declared`).
 #[test]
 fn a_database_the_scan_never_reached_is_told_apart_from_undeclared_columns() {
     let mut first = one_db(&[("public.t", &[("id", "integer")])], vec![]).databases.remove(0);

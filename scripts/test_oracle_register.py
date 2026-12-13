@@ -13,8 +13,8 @@ slice's suite assertion.
 
 The parse is the half worth testing hardest. It reads Rust, so its failure mode
 is silence: a renamed function or a restructured `match` yields *fewer* arms,
-and fewer arms is a check that passes. Every anchor therefore has a test that
-removes it.
+and fewer arms is a check that passes. A missing anchor is therefore a problem,
+which tests removing one hold.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ import comparison_oracle as co
 import oracle_register as orr
 
 #: The arms the collation dimension adds, for the tests that assert on them as
-#: a set. One of them is exempt from needing a case, so nothing here may assume
+#: a set. Three of them are exempt from needing a case, so nothing here may assume
 #: every key has an entry in `cases_by_arm`.
 COLLATION_KEYS = [arm.key for arm in orr.COLLATION_ARMS]
 
@@ -422,7 +422,7 @@ class Reconciling(unittest.TestCase):
     def test_a_case_on_a_clause_blind_arm_reaches_no_collation_arm(self):
         # A label is not coverage on its own: the arm the case lands on has to
         # read a clause. `character(10)` is labelled in the real case table and
-        # reaches no arm at all in this synthetic register, so its labels buy
+        # is unrecognised in this synthetic register, so its labels buy
         # nothing here.
         found = orr.reconcile(self.register_path, self.schema_path, self.fixtures("t"))
         for key in COLLATION_KEYS:

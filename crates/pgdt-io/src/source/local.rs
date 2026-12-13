@@ -206,7 +206,7 @@ impl ByteRangeSource for LocalFileSource {
     /// `pgdt_mapping::interior::scan_region` reads a [`PartitionRead::Chunked`](crate::PartitionRead::Chunked)
     /// piece one announced chunk at a time, waiting for a slot where it
     /// granted the wait, so this source holds a chunk a reader, `POOL_DEPTH`
-    /// at the fewest ([`LocalFileSource::hint_parallelism`]), and
+    /// at the fewest where the budget holds them ([`LocalFileSource::hint_parallelism`]), and
     /// [`Partitioning::partition_bytes`] bills that chunk
     /// (`docs/design/decisions.md`, "D4").
     fn partitions(&self, _range: Range<u64>) -> Partitioning {
@@ -278,7 +278,7 @@ impl ByteRangeSource for LocalFileSource {
     // than `POOL_DEPTH` readers read the slots stay at the lesser of the
     // readers carved and `POOL_DEPTH`, and
     // the chunk a parked reader dropped stays on the free list: the ledger
-    // lends what `Terms` credits it, up to `POOL_DEPTH − 1` chunks still
+    // lends what `Terms` credits it, up to `POOL_DEPTH` chunks still
     // resident. **(c) unowned**; promoted by a chunk large beside a ledger's
     // room, or a phase reworking the pool's depth, the fix a floor the
     // replay's retention alone states.

@@ -64,9 +64,7 @@ fn stated(size: u64) -> StatisticsRequest {
     }
 }
 
-/// The generated `INSERT` sets, each with its `COPY` reference and whether
-/// it is TimescaleDB's, whose chunk or root the server answers otherwise at
-/// two pins (TS5, TS8).
+/// The generated `INSERT` sets, each with its major and its schema.
 fn insert_sets() -> Vec<(u32, String, std::path::PathBuf)> {
     let mut sets = Vec::new();
     for version in VERSIONS {

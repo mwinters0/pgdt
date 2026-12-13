@@ -373,7 +373,7 @@ pub fn union_census<'a>(
 }
 
 /// One table as its blocks' headers name it: the database whose `\connect`
-/// governs the block, the schema qualifier and the table, each as the header
+/// governs the block or whose archive holds it, the schema qualifier and the table, each as the header
 /// spelled it, unquoted and case-folded as `pgdt_core::BlockHeader`'s are.
 ///
 /// **An exact key, never a pattern**: what a caller that read the table off

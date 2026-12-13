@@ -160,8 +160,9 @@ impl CompressionShape {
     }
 }
 
-/// Everything a cache file's encoded part persists beside its index, its
-/// compression index and `extent`, as it was read, handed out on
+/// Everything a cache file persists beside its index, its compression index
+/// and `extent`, as it was read or, for an archive with no cache, as one would
+/// hold it, handed out on
 /// [`LoadedCache`] so a reporting caller can export the whole file, which
 /// `pgdt info --json --detail` does (`docs/design/decisions.md`, "D67").
 ///

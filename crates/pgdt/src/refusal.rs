@@ -18,9 +18,10 @@ use pgdt_io::Origin;
 /// (`docs/design/decisions.md`, "D20", "D21"). A fifth fires before a read,
 /// nothing being able to tell whether the source moves
 /// (`SourceUncheckable`). None of those places has a name for what was being
-/// read, and the user typed one. Two more are classified so for the same
+/// read, and the user typed one. Four more are classified so for the same
 /// reason: a caller's map short of the file's end, which no command here meets,
-/// or holding a table at the metadata level, which `pgdt sql` alone does.
+/// one holding a table at the metadata level or a block no pass has read, which
+/// `pgdt sql` alone does, and an archive that is not read.
 ///
 /// **A cache's own name is not the source's.** Three of the four name the
 /// cache, which settles nothing where that path was *derived*: a remote dump's

@@ -1208,7 +1208,8 @@ not relied on.
 place a function of the file alone, and a unit resumed from its checkpoint and
 window; `crates/pgdt-gzip-seek/src/engine.rs`, which
 reads a member's trailer from the byte after its deflate data and a block's
-type from the bytes a stop's unused bits came from; D118.
+type from the bytes a stop's unused bits came from, and the input after them
+where the header runs past them; D118.
 
 **Re-verify:**
 
@@ -1439,8 +1440,8 @@ on both flavours.
 
 **Verified against:** tokio 1.53.1.
 
-**Relied on by:** [`decisions.md`](decisions.md), "D126" and "D281" — the
-gzip first pass's kept frontier thread and each reader's, whose channel's one
+**Relied on by:** [`decisions.md`](decisions.md), "D126" and "D281" — a
+local first pass's kept frontier thread and each reader's, whose channel's one
 sender a parked task holds (`crates/pgdt-io/src/kept.rs`).
 
 **Re-verify:**

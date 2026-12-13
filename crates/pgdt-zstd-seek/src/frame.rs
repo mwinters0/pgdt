@@ -213,8 +213,8 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 ///   frame ends.
 ///
 /// It counts three windows and the context, this side's three blocks, each
-/// held at its own length (`block::gather`), and libzstd's two and
-/// the room it copies past each. **libzstd's input buffer, a block more, is
+/// held at its own length (`block::gather`), the entropy two checkpoints
+/// carry, and libzstd's two blocks and the room it copies past each. **libzstd's input buffer, a block more, is
 /// not counted**, nor a buffer's capacity past its window: a decode is
 /// charged what it writes (`docs/design/decisions.md`, "D287";
 /// `docs/design/runtime-invariants.md`, "RT36").

@@ -7,7 +7,8 @@ use crate::EntryName;
 
 /// **Why an archive, or an entry of one, is not read**
 /// ([`Error::ArchiveRefused`](super::Error::ArchiveRefused)). Each naming no
-/// entry is found opening the dump, before a row is read.
+/// entry is found before a row is read: opening the dump, or, of an archive
+/// fetched or under a whole-file compression, as a scan meets its first bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArchiveRefusal {
     /// The archive's format version, `(major, minor, revision)`, is none this

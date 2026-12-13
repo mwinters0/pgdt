@@ -12,7 +12,7 @@
 //!
 //! - **`forward`**: the serial first pass, [`pgdt_gzip_seek::Forward`] over the whole
 //!   file.
-//! - **`spec`**: every chunk's speculation as `pgdt-io` cuts them (4 MiB
+//! - **`spec`**: every chunk's speculation but the first's as `pgdt-io` cuts them (4 MiB
 //!   chunks, [`pgdt_gzip_seek::SPECULATION_LIMIT`]), one after another on this
 //!   thread, each fed a MiB at a time. Its time over `forward`'s is a
 //!   speculated chunk's cost in serial chunks.
@@ -101,7 +101,7 @@ fn forward(file: &[u8]) -> u64 {
     delivered
 }
 
-/// Every chunk's speculation on this thread.
+/// Every chunk's speculation but the first's, on this thread.
 fn speculations(file: &[u8]) -> String {
     let mut pass =
         Parallel::new(SPACING, CHUNK, SPECULATION_LIMIT, file.len() as u64).expect("a pass");
@@ -141,8 +141,8 @@ struct Tally {
     decode_s: f64,
     waits: u64,
     ran_here: u64,
-    /// Summed over the waits: how long the decode waited for had run when
-    /// the frontier reached it.
+    /// Summed over the waits: how long before the frontier reached it the
+    /// decode waited for was handed out, queue time included.
     head: f64,
     f_decode: f64,
     f_serve: f64,

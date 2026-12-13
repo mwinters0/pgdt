@@ -42,7 +42,7 @@ reasonable width. "Close" is `CLOSE_RATIO` of the bound; both were set before
 koji was read. A block of uniform density that coarsens at all lands
 between a quarter and a half of it -- the size before the chosen one held under
 `m` a group, the chosen one under `2m` -- and one already dense at the gathered
-size lower still, so a ratio past `CLOSE_RATIO` is skew no uniform block
+size there or lower, so a ratio past `CLOSE_RATIO` is skew no uniform block
 reaches. A block whose rows never reach `m` even as one group is reported and
 kept out of the criterion: its bound is under two groups, and no size is
 chosen by the minimum there at all.

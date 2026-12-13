@@ -191,8 +191,8 @@ Evidence: I99, I101, `tests/descendants.rs`.
 
 ### D209 A tuple is transcoded to one `COPY`-text row, the one row form inside
 A tuple is written as `COPY TO` writes its row (D175), each field's file offset carried, so everything from `RowSplit`
-down — the decoders, the predicates, the census, the gatherer, the strict check, `\N` — reads a run unchanged, as it
-will an archive entry's payload. It costs a copy a row beside the lex, and a run's strings lose D46's views. Rejected: a
+down — the decoders, the predicates, the census, the gatherer, the strict check, `\N` — reads a run unchanged, an
+archive entry's too. It costs a copy a row beside the lex, and a run's strings lose D46's views. Rejected: a
 second escape dialect at each leaf and at `RawRow`/`RowSplit`, a second `push_field` site (D28) taught to every leaf; a
 per-field hybrid keeping views by mixing buffers within a row. Reopens: a profile showing the transcode, not the lex,
 dominating a run's read. Code: `insert.rs` (`transcode`). Evidence:

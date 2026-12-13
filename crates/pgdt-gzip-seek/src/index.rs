@@ -132,7 +132,7 @@ impl Index {
     /// [`Error::InvalidIndex`] where the parts break an invariant every index
     /// this crate builds holds: no checkpoint at the file's start, offsets running
     /// backward, a member start inside a byte, a window other than its member's
-    /// last 32 KiB, more checkpoints than a `u32` counts, a unit that no check
+    /// last 32 KiB, a member start past the checkpoints a `u32` counts, a unit that no check
     /// would cover, an Adler-32 missing from a zlib stream's unit or on a gzip
     /// file's, an end before the last checkpoint, a count of fewer members than
     /// the checkpoints begin, or a zlib stream of more than one.

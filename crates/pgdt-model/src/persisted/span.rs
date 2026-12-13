@@ -31,7 +31,7 @@ pub struct Span {
     pub start: u64,
     pub end: u64,
     /// The database this span belongs to — the name from the governing
-    /// `\connect`, or `None` for a plain dump (or content before any
+    /// `\connect`, an archive's from its header, or `None` for a plain dump (or content before any
     /// `\connect`), which falls back to the single unnamed
     /// [`crate::DatabaseMetadata`]. Not an ordinal into `metadata.databases`:
     /// an incremental scan's metadata can hold one entry however many
@@ -43,7 +43,7 @@ pub struct Span {
     /// cache so `pgdt info` answers without re-reading the dump — of an
     /// archive's entry, its statement alone, its other fields being `toc`'s
     /// (`docs/design/decisions.md`, "D30"). `None` until `pgdt_dump::attach_text` has
-    /// run, and permanently `None` for [`SpanBody::Data`] and
+    /// run over a plain dump, and permanently `None` for [`SpanBody::Data`] and
     /// [`SpanBody::Unscanned`] spans, whose bytes are unbounded.
     pub text: Option<SpanText>,
     /// The TOC entry this span **belongs to** — not necessarily the comment
@@ -78,12 +78,12 @@ pub struct Span {
 /// An archive's entry, as its fields state it (I107), or a plain dump's, as
 /// the fields of its TOC header comment do (I3/I16) — `-- Name: <name>; Type:
 /// <kind>; Schema: <schema>; Owner: <owner>[; Tablespace: <tablespace>]`, or
-/// its `-- Data for Name: ...` sibling ahead of a `COPY` block. Parsed by
+/// its `-- Data for Name: ...` sibling ahead of a `COPY` block. The second is parsed by
 /// `pgdt_dump::map::toc::parse_toc_header_line`; see pgdt-dump's `map.rs`
 /// module doc, its "TOC enrichment" bullet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TocHeader {
-    /// `te->tag`, sanitized — the object's own name as `pg_dump` wrote it,
+    /// `te->tag`, sanitized where a comment states it — the object's own name as `pg_dump` wrote it,
     /// which for most kinds is unqualified (just `widgets`, not
     /// `objects.widgets`) unlike a [`SchemaStatement`]'s own `name` field.
     pub name: String,
@@ -201,10 +201,10 @@ pub enum SpanBody {
     /// type of its own, since what declares an object and what tiles a file
     /// are apart (`docs/design/decisions.md`, "D300").
     Statement(SchemaStatement),
-    /// A bulk region — a `COPY` block, an `INSERT` run, or the large-object
-    /// data region. One span kind for all three; [`DataBlock`] is where they
+    /// A bulk region — a `COPY` block or an `INSERT` run, read or not, or the
+    /// large-object data region. One span kind for all three; [`DataBlock`] is where they
     /// stop sharing a shape, only [`DataBlock::Rows`], a block of either row
-    /// syntax, carrying the offsets a row reader seeks by
+    /// syntax, carrying all the offsets a row reader seeks by
     /// (`docs/design/decisions.md`, "D33").
     Data(DataBlock),
     /// A `\connect <name>` meta-command — distinct from
@@ -216,7 +216,7 @@ pub enum SpanBody {
     /// comment block (I9): `-- Dumped from database version ...` / `-- Dumped
     /// by pg_dump version ...`. Distinct from [`Framing`](SpanBody::Framing)
     /// for the same reason [`Connect`](SpanBody::Connect) is: the derived view
-    /// needs the strings themselves.
+    /// needs the strings themselves. An archive's header is one too.
     VersionHeader { server_version: Option<String>, pg_dump_version: Option<String> },
     /// File prologue/epilogue framing (the `PostgreSQL database dump`
     /// banner, `\restrict`/`\unrestrict`, the `SET`/`set_config` preamble
@@ -280,7 +280,7 @@ pub struct UnreadBlock {
     /// How its rows are written.
     pub syntax: RowSyntax,
     /// As [`Block::header`], but an `INSERT` run's columns are those its
-    /// table declares: the read founds them, and its block takes the read's.
+    /// table declares, less the generated: the read founds them, and its block takes the read's.
     pub header: BlockHeader,
     /// As [`Block::partition_root`].
     pub partition_root: Option<String>,
@@ -313,7 +313,7 @@ pub struct BlockAddress {
     /// they count in the file itself: what each position made from them names
     /// (`docs/design/decisions.md`, "D298").
     pub entry: Option<Arc<EntryName>>,
-    /// Offset of the `C` in `COPY`.
+    /// Offset of the header line's first byte.
     pub header_offset: u64,
     /// **The line `header_offset` begins**, as psql numbers a file's lines
     /// (I102): what a line inside the block is counted from
@@ -492,12 +492,13 @@ pub struct DumpIndex {
     pub standard_strings: StandardStrings,
     /// The line `scanned_through` stands on, which a pass resuming there
     /// numbers the lines after it from (`docs/design/decisions.md`, "D180").
+    /// An archive's is the first, no line of its file being numbered.
     pub line: FileLine,
     /// Dump-level preamble metadata — see [`DumpMetadata`]. `None` for a
     /// `DumpIndex` built by hand without it, and for a mapping run interrupted before
     /// its preamble prepass was whole. A derived
-    /// view over `spans` (`pgdt_dump::dump_metadata_from_spans`),
-    /// computed once (`docs/design/decisions.md`, "D34"), and shared by `Arc`
+    /// view over `spans` (`pgdt_dump::dump_metadata_from_spans`), or an
+    /// archive's over its entries' statements, computed once (`docs/design/decisions.md`, "D34"), and shared by `Arc`
     /// with every table and plan read over the map rather than copied into
     /// each.
     pub metadata: Option<Arc<DumpMetadata>>,

@@ -25,9 +25,9 @@ pub struct DatabaseMetadata {
     /// arm).
     pub name: Option<String>,
     /// Whether this database's preamble was read to completion. Always
-    /// `true` for every entry a `pgdt_fixtures::build_index` full scan or a
-    /// `pgdt_dump::internal::scan_preamble` prepass produces, neither ever leaving
-    /// a segment half-read. The *first* database's metadata is present after
+    /// `true` for every entry an archive's open, a `pgdt_fixtures::build_index`
+    /// full scan or a `pgdt_dump::internal::scan_preamble` prepass produces, none
+    /// ever leaving a segment half-read. The *first* database's metadata is present after
     /// any scan that persists a cache (the preamble prepass,
     /// `docs/design/decisions.md`, "D30") and every later `\connect`ed
     /// database's once the mapping pass reaches its first `COPY` block, so a

@@ -74,7 +74,7 @@ pub(crate) use self::spill::{Spill, Spilling};
 pub(crate) use self::windows::PassWindows;
 
 /// A compressed file read by its first pass ([`open`](crate::open)'s source
-/// for one no cache has indexed), building its index as a forward decode
+/// for one neither a cache nor its own structure indexes), building its index as a forward decode
 /// reaches each checkpoint.
 ///
 /// **One forward pass at the frontier**, behind a lock and taken one read
@@ -101,7 +101,7 @@ pub(crate) struct Shared<P: CodecPass> {
     stored_size: u64,
     /// The codec's decodes and the index as far as they have got, locked for
     /// a pulled read whole, its hand-over included, a fetched read's decode
-    /// steps, or a snapshot, never across an `await`.
+    /// steps and hand-over, a floor heard, or a snapshot, never across an `await`.
     inner: Arc<Mutex<P>>,
     /// Serialises a fetched feed's reads: the frontier goes forward only, and
     /// the feed releases `inner` while it waits for bytes.
@@ -229,7 +229,7 @@ impl<P: CodecPass> FirstPass<P> {
     /// it to where that check is compared.
     ///
     /// Deficiency register: `deficiency: KD138` — run with no tasks, so on a
-    /// fetched pass its lift sets the download's room to two pieces, whatever
+    /// fetched gzip pass its lift sets the download's room to two pieces, whatever
     /// a read's lift last set, at every `complete_reads`, which a pass's or a
     /// replay's finish calls, until the next read: a task handed out under the wider room is refused
     /// the pieces past two and hands back nothing, the frontier decoding those
@@ -782,8 +782,8 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
         }
     }
 
-    /// Open at the frontier until the pass reaches the end, the indexed
-    /// source's exact extent from then on. A zstd frame stating its content
+    /// Open at the frontier until the pass reaches the end, or at nothing
+    /// once it has failed, the indexed source's exact extent from the end on. A zstd frame stating its content
     /// size answers no sooner: nothing short of the pass says no frame
     /// follows it.
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {

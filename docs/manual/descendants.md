@@ -20,7 +20,7 @@ pgdt sql --source shop=shop.sql -c 'SELECT count(*) FROM shop.public.reading'
 - **A descendant is another block to prune.** The statistics `pgdt parse`
   records rule its row groups in or out as they do any table's; a partition's
   bounds and a chunk's time range are not read for it. A query run before any
-  `parse` reads every descendant, and reads the file to its end to find them.
+  `parse` reads every descendant, and reads a plain dump to its end to find them.
 - **A descendant that cannot be read refuses the table**, naming it and why,
   rather than answering short of the server. Each readable descendant still
   reads under its own name.

@@ -23,7 +23,7 @@ use self::contents::{Contents, MAGIC, Stop};
 const FIRST_READ: usize = 256 * 1024;
 
 /// Whether `leading`, a file's first bytes, are an archive's: its magic and a
-/// major version no text holds there.
+/// control byte for a major version, which no dump's text holds there.
 pub(crate) fn opens(leading: &[u8]) -> bool {
     leading.strip_prefix(MAGIC).is_some_and(|rest| rest.first().is_some_and(|major| *major < 32))
 }

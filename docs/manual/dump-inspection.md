@@ -1,7 +1,7 @@
 # Dump inspection
 
 `pgdt` tells you what is in a dump file — tables, roles, indexes, functions,
-everything `pg_dump` wrote — without decoding any row data. It takes two
+everything `pg_dump` wrote. It takes two
 commands, and the split between them is the thing to learn first:
 
 ```sh
@@ -488,12 +488,13 @@ public.widgets (5 rows)
 6 COPY block(s), 5 row(s) in 1 block(s), 5 not read
 ```
 
-`Scan completion` counts tables, and the bytes their data takes in the archive,
-compressed. The `archive:` line gives the format's version, the compression and when
+`Scan completion` counts tables, and the bytes their data takes in the archive, as
+it is stored there, left out while any table's place is unknown (below). The `archive:` line gives the format's version, the compression and when
 `pg_dump` began, by the clock of the machine it ran on: the archive states no
 time zone.
 
-**`query` reads its table's data and no other's**, parsed or not, and adds what
+**`query` reads the data its table's rows come from and no other's**, parsed or not — its
+own, its [descendants'](descendants.md), and TimescaleDB's catalog where it has one — and adds what
 it learned to the cache, so an archive queried and never parsed lists that table
 as read and the rest as `not read`. `pgdt sql` reads what the cache holds: it
 lists the tables read so far and names each other one on stderr, until a `parse`.
@@ -513,21 +514,22 @@ definition and its data apart:
 [7836, 8086) 3473; COPY public.widgets (5 rows)
 ```
 
-An error inside a table's data names its place the same way, as an offset in that
+A value refused inside a table's data has its place named the same way, as an offset in that
 entry's uncompressed data — `offset 93 of entry 3473 (TABLE DATA public.widgets)` —
 and its line as the server's own `COPY` error would, from 1 at the table's first row.
+Data that is itself damaged is named by the entry's ID alone, and where in the archive.
 
 **An archive written to a pipe does not say where each table's data is** —
 `docker exec db pg_dump -Fc mydb > mydb.dump` writes one — so the file is read to
 find it, and a line on stderr says so. `info` finds nothing it needs there. A
 `query` reads as far as its table, decompressing only that table, and a `parse`
-each table where the last one ended. What either finds is kept in the cache, and no
-later run looks again.
+each table where the last one ended. What either finds is kept in the cache, and a
+later run looks on from there.
 
 **An archive cut short is read as far as it is whole** — a `pg_dump` that
 stopped, or a copy that did. A `query` of a table whose data is all there
 answers, and one of any other table fails, naming it. `parse` reads and saves every
-table it can, then fails naming the first it cannot, each time it is run:
+table it can, then fails naming the first entry it cannot, each time it is run:
 
 ```
 Error: mydb.dump: the archive is cut short: the file ends before the data of entry 3476 (TABLE DATA public.escapes) does, and only the tables whose data is whole can be read
@@ -542,7 +544,8 @@ stops early, as a `LIMIT` in `pgdt sql` does, is not.
 a plain dump does only under `--create`
 ([type handling](type-handling.md#text-ordering-is-bytewise-and-your-servers-may-not-be)).
 
-These are refused, each by name:
+These are refused, each by name, the first two by `parse` and `query`, `info` saying only
+that it finds no cache:
 
 | What | What to do |
 |---|---|
@@ -1447,7 +1450,7 @@ allocation somebody set, pgdt fills it; with nothing set, pgdt is a guest on a
 machine nobody promised it and stays inside half of what the kernel reports
 free, or the library's default where the kernel reports nothing, which can
 quietly buy fewer readers than the file could have used. Beside
-it are your two flags exactly as typed — `jobs_flag` and `memory_flag`,
+it are your two flags — `jobs_flag` and `memory_flag`, the second in bytes,
 reading `(not stated)` where you gave none — which is
 the line to check a value against when a run does something you did not expect.
 
@@ -1652,8 +1655,8 @@ public.events (98765 rows)
 2 COPY block(s), 111110 row(s)
 ```
 
-- **`Scan completion`** is the first line, always, and it is the *only* place
-  coverage is stated — see "Reading a partial answer" below.
+- **`Scan completion`** is the first line, always, and the place
+  coverage is stated, an archive's tables no pass has read saying so too — see "Reading a partial answer" below.
 - **The header** is the dump's own preamble: the server and `pg_dump`
   versions it was taken with, and how many extensions and user-defined types
   it declares. The type count counts *types*, not statements — `pg_dump`
@@ -1671,8 +1674,8 @@ public.events (98765 rows)
   coverage figure.
 - **`roles`/`tablespaces`** list every role and tablespace the scan found
   referenced anywhere — an object's owner, a `GRANT`/`REVOKE`, a non-default
-  tablespace assignment. Neither line appears if the dump doesn't reference
-  any (the common case for a single-owner dump with no custom tablespaces).
+  tablespace assignment. A line is left out if the dump references none, as
+  most name no tablespace.
 - **`object kinds`** is a count of every kind of object the dump defines —
   read straight from `pg_dump`'s own per-object comments, so the kind names
   (`TABLE`, `INDEX`, `FK CONSTRAINT`, `MATERIALIZED VIEW`, ...) are
@@ -1881,8 +1884,9 @@ group's own values are shown here; `--json --detail` carries every one of them.
 
 ### When `info` says it cannot answer
 
-`info` exits non-zero rather than scanning. Seven things can go wrong, and they
-are seven different messages because they mean seven different things:
+`info` exits non-zero rather than scanning. Beside an archive it does not read
+("`--format=custom` archives", above) and a `--strict-identity` that does not hold,
+seven things can go wrong, each with a message of its own:
 
 | Message | What happened |
 |---|---|
@@ -1981,7 +1985,7 @@ Scan completion: 100% (48213911 bytes)
 [0, 35) framing
 [35, 622) SCHEMA public
 [622, 981) TABLE public.accounts
-[981, 1054) CONSTRAINT public.accounts accounts_pkey
+[981, 1054) CONSTRAINT accounts accounts_pkey
 [1054, 49267) COPY public.accounts (12345 rows)
 [49267, 49803) INDEX accounts_name_idx
 ...
@@ -2033,8 +2037,7 @@ the cache was saved, which a dump is checked against before its cache is used;
 and `calendar_end`,
 the last day, as days from 1970, of the calendar its unrepresentable counts
 were taken against (below). On top of that it
-carries five things the text views state differently or the cache file does
-not keep:
+carries these, which the text views state differently or leave out:
 
 - **Coverage as components**, not as the rendered percentage —
   `scanned_through` and `total_size`, so you compute whatever ratio you want.
@@ -2076,7 +2079,7 @@ not keep:
 - **`timescaledb`**, one record per TimescaleDB database: what its catalog
   concludes, which the text listing states under that database.
 
-The file map's own `COPY` blocks each carry their `header`, an `address` —
+The file map's own blocks, those a pass has read, each carry their `header`, an `address` —
 the `header_offset`, `data_offset`, `terminator_offset` and `end_offset`
 `--detail` prints, the `line` the header begins on, and an `entry` that is `null`
 in a plain dump — and a `record` of what reading their rows found: its
@@ -2130,7 +2133,7 @@ data, its `COPY` `line`, its `column` by position in the header, its
 `declared_type` and `value`) and `count`. **`checked_in_full`** is `true` for a
 block a strict `parse` checked every value of. **`longest_line`** is the
 block's longest line, its `len` and its `offset` from the block's data, where
-`--detail` states it from the start of the file, or `null` for a block
+`--detail` states it from the start of the file, or of its entry's data in an archive, or `null` for a block
 holding no row. **`row_excess`** is an `--inserts` run's tuple whose row
 passes twice the tuple by the most, its `offset` from the block's data and
 those `bytes`, or `null` for a `COPY` block and a run whose rows are within

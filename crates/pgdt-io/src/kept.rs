@@ -1,7 +1,7 @@
 //! A reader's own blocking thread: every job its holder sends run in order on
 //! one `spawn_blocking`, kept until the holder retires it or drops, so the
 //! work stays on one thread, and on the core whose caches hold its state, from
-//! one job to the next. A local gzip first pass's async reads keep its
+//! one job to the next. A local first pass's async reads keep its
 //! frontier on one (`docs/design/decisions.md`, "D126"), and a reader reads
 //! and scans its chunks on one ([`ReaderThread`], "D281").
 //!

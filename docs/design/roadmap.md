@@ -709,8 +709,7 @@ and a DataFusion upgrade takes its `arrow` in the same change.
 
 ### Four decisions that keep later phases additive
 
-Plain-format-only and single-threaded is a deliberate scope, not a limitation
-to design around. These four choices are what made the scan-performance work
+These four choices are what made the scan-performance work
 additive and are what make the archive phases, P41, P42 and P50, additive rather than a rewrite, and they are cheap to hold to — so hold to them, even
 where the work in front of you would not require them.
 
@@ -726,13 +725,13 @@ where the work in front of you would not require them.
 - **The cache format is versioned and records what produced it.** The cache
   file carries a format-version field and a container-kind tag beside the
   serialized `DumpIndex`, so
-  archive-derived indexes and entry-relative offsets are a later variant rather
+  an archive's index, its offsets an entry's, is a variant rather
   than a breaking change. A cache whose version is not recognised is refused
   as another build's, and one whose kind is not as damaged, until `--overwrite-unusable-cache` or a deletion
   replaces it (`decisions.md`, "D20" and "D22").
-- **`ResumeToken` exposes no fields, ever.** Its contents today include a
-  file offset, and a raw file offset is meaningless inside a compressed
-  archive entry. Opaque now means the representation can change
+- **`ResumeToken` exposes no fields, ever.** Its contents include a
+  position, which came to name an archive's entry beside its offset
+  (`decisions.md`, "D298"). Opaque means the representation can change
   without an API break.
 
 A fifth already binds: the batch layer builds `Utf8View` arrays over the
@@ -1063,8 +1062,8 @@ the open it moves covers their sources. What is written twice today:
   `Table::plan(read, options, &arrangement)` (`crates/pgdt/src/query.rs`,
   `crates/datafusion-pgdump/src/table.rs`). Nothing binds the first calls'
   options to the last's, and leaving out the
-  first still compiles. The sequence also repeats work. `line_charge` and
-  `plan` each run `plan_table` and `prune_blocks`, `held_line` prunes a third
+  first still compiles. The sequence also repeats work. `line_charge`,
+  `reader_charge` and `plan` each run `plan_table` and `prune_blocks`, `held_line` prunes a fourth
   time under an allowance, and `schema`, `summary` and `divergences` each plan
   again. The candidate is a planned-query value that answers all of these from
   one resolution and is finished into `TablePartitions` by an arrangement.
@@ -1087,7 +1086,7 @@ the open it moves covers their sources. What is written twice today:
   and accepted by `ReadOptions::with_chunk_size`. A library-side name per knob
   is narrower than the `Remedy` D107 rejects, and does not reopen it.
 - **The note channels' adapters.** There are six channels, deliberately
-  (D59). The provider adapts them to a `DiagnosticSink` through three wrappers
+  (D59). The provider adapts them to a `DiagnosticSink` through the `Finding`s
   in `report.rs`, and `pgdt` uses the four `announce_*` functions in
   `query.rs`. These adapters
   are what a third embedder would copy.
@@ -1095,7 +1094,7 @@ the open it moves covers their sources. What is written twice today:
 What it must also decide:
 
 - **Who owns the runtime.** The opens, `Table::settle` and `map_file` are
-  `async`, and two signatures take a `tokio_util` `CancellationToken`. The
+  `async`, and the last two, with a source's `hint_cancellation`, take a `tokio_util` `CancellationToken`. The
   only synchronous offering, `BlockingTableIter`, builds a runtime per
   iterator, covers the stream but not the open, and has one test as its only
   user. A `pgrx` backend is one thread, and `pyo3` needs an answer too. P24's
@@ -1323,7 +1322,7 @@ which is what makes the difference worth minding at the moment one is found.
 - **Collation-aware comparison: the `S`-irrelevant set widened, then the
   remainder deferred to an environment.** Call the server that wrote the dump
   `S` and the environment pgdt runs in `E`. A column that states a collation
-  other than `C`/`POSIX`, or whose database does, is ordered bytewise today, so `<`/`>` return a row set
+  other than `C`/`POSIX`, or whose database does, is ordered bytewise today, so `<`/`>` can return a row set
   the server would not (deficiency `KD7`). The partition that shapes the fix is
   exhaustive, which is why it is two increments and not a queue of collations:
 
@@ -1385,7 +1384,7 @@ which is what makes the difference worth minding at the moment one is found.
   ride in `ComparisonPlan`, which is already per-column and already carries two
   per-column facts. Its **prerequisite is already met**: nothing can defer to a
   collation it has not read out of the preamble, and the declared collation is
-  read ([`decisions.md`](decisions.md), "D55"). It acquires a phase number when it acquires a design, and that
+  read ([`decisions.md`](decisions.md), "D36" and "D301"). It acquires a phase number when it acquires a design, and that
   grilling is unblocked. Reasoning and evidence:
   [`../status/history/2026-09-01.md`](../status/history/2026-09-01.md),
   "Collation splits by whether the answer depends on the source server".

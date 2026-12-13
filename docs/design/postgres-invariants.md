@@ -1884,7 +1884,7 @@ shows bytewise agreeing under the first and diverging under the second.
 
 Where the file *does* state the collation, the register says so instead: an
 explicit `COLLATE "C"`/`"POSIX"`, a bare `name` column, and a bare `text` one of
-a database whose `CREATE DATABASE` states either (I114), agree with the server
+a database whose `CREATE DATABASE` orders by either (I114), agree with the server
 exactly and on every server. What is unknown is only the database default, only
 for columns whose type defers to it, and only where no `CREATE DATABASE` states
 it.
@@ -1973,7 +1973,7 @@ decoder loses information diverges regardless, which is why `text` (I32,
 collation) is registered as divergent rather than covered here. A bare
 `numeric` **is** covered — it is held as text and compared as an
 arbitrary-precision decimal over that text, which loses nothing. Says nothing
-about the nested types, whose comparison stays a string comparison.
+about the nested types, whose comparison is their positions' ([`decisions.md`](decisions.md), "D59").
 
 **Verified against.** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 and
 master — all seven carry the `float8_gt` and `uuid_internal_cmp` bodies quoted
@@ -2236,7 +2236,7 @@ Four consequences:
 - **Its absence is a fact about the type, not about the column.** The four
   collatable built-ins split two ways: `text`, `varchar` and `bpchar` have
   `typcollation = default`, so a bare column of one is on the database's
-  collation, which a plain dump never states (I32); `name` has `typcollation =
+  collation, which a plain dump states only where it creates it (I114); `name` has `typcollation =
   C`, so a bare `name` column is bytewise on every server.
 - **A domain's own clause is a type default in turn.** A column declared with a
   domain that itself says `COLLATE "C"` carries no clause of its own, and a
@@ -2282,6 +2282,7 @@ CREATE TABLE public.t_collate (
     v_text_c text COLLATE pg_catalog."C",
     v_text_locale text COLLATE pg_catalog."en_US.utf8",
     v_text_ucs text COLLATE pg_catalog.ucs_basic,
+    v_nd text COLLATE public.nd_collation,
     v_name name,
     v_domain_c public.text_c,
     v_pair public.collated_pair,
@@ -2296,8 +2297,8 @@ Four things are visible there and nowhere else in the tree. The reference is
 schema-qualified and quoted **only where quoting is needed** — `pg_catalog."C"`
 against `pg_catalog.ucs_basic` — and `v_user` shows the same rule for a
 collation outside `pg_catalog`, unquoted because `c_collation` needs no
-quoting. The two bare columns are exactly the two whose
-collation is their type's own default: `name`'s is `C`, and `v_domain_c`'s is
+quoting. Two bare columns are on their type's own
+default rather than the database's, as `v_src` is: `name`'s is `C`, and `v_domain_c`'s is
 the domain's own clause, which the `CREATE DOMAIN` carries instead. And the
 composite's attribute clause sits directly after its type, as the domain's
 does.
@@ -2313,7 +2314,7 @@ through 18.7.
 **Scope limit.** There is a **fourth** `COLLATE %s` emission,
 `createDummyViewAsClause`'s `NULL::<type> COLLATE <coll> AS <name>`, written
 only for a view whose real definition is postponed by a circular dependency. It
-is inside a `CREATE VIEW`, which is not one of the five statement shapes the
+is inside a `CREATE VIEW`, which is none of the statement shapes the
 preamble grammar triggers on, so it never reaches a column definition — but a
 count of `COLLATE %s` in `pg_dump.c` finds four, not three.
 
@@ -2440,7 +2441,7 @@ is called by every `bpchar` comparison in all six.
 which is `CompareKind::PaddedText` — trailing `0x20` off both sides, then the
 same collation question `text` asks, in that order because the corollary above
 says the other order is unsound — see [`decisions.md`](decisions.md),
-"D55". The corollary is checked across all six majors:
+"D40". The corollary is checked across all six majors:
 `fixtures/<13-18>/oracle/comparisons.tsv` asks `character(10)` against a
 tab-bearing value under both collations.
 
@@ -2628,8 +2629,7 @@ type can hold.
 
 **Relied on by.** `key/order.rs`'s `CompareKind::Interval`, `TimeTz`, `Network`
 and `MacAddr` arms and the parsers they dispatch to —
-[`decisions.md`](decisions.md), "D55",
-where these are four *Agrees* rows; `cidr_in`'s refusal is I67's. The `macaddr` output form is also what
+[`decisions.md`](decisions.md), "D40", whose register has them agree; `cidr_in`'s refusal is I67's. The `macaddr` output form is also what
 lets its one set of stored bounds serve DataFusion's semantics, which compares the
 column as text — `ComparisonPlan::bounds_kinds` and
 [`decisions.md`](decisions.md), "D79". The hour field's ceiling is also why a
@@ -2915,15 +2915,15 @@ agreement without naming the value, so an image bump is a regeneration and a
 
 **Consequence.** Equality's divergence is knowable per column wherever the
 collation is user-defined and the dump says `deterministic = false`, and
-unknowable only where the column carries no clause and the database default is
-absent (I32). For ordering, the clause names the collation but not the order,
+a database's collation is never one (I114); one a partial dump names and does
+not define is unknown (`KD239`). For ordering, the clause names the collation but not the order,
 so a comparison per named collation would agree with *a* server rather than
 with the server — which keeps `KD7`'s fix conditional on a provider version
 rather than absolute.
 
 **Relied on by.** The comparison register's `NonDeterministicCollation` verdict
 and `DatabaseMetadata::collations`, the `CREATE COLLATION` parse that feeds it
-([`decisions.md`](decisions.md), "D36" and "D55") — the determinism half is
+([`decisions.md`](decisions.md), "D36" and "D40") — the determinism half is
 the verdict itself, the version half why it is a divergence rather than a
 comparison. Also `KD7`'s claim about what its fix can close, and
 `oracle_register.py`'s exemption for the arm, which rests on a
@@ -3017,7 +3017,10 @@ directly.
 
 Verified in the v13.23, v14.24, v15.19, v16.15, v17.11 and v18.6 worktrees.
 
-**Scope limit.** Ordering only. `ctype_is_c` is a separate flag and the builtin
+**Scope limit.** Ordering only, and of the bytes in the **database's encoding**: the
+UTF-8 of a dump taken with `-E UTF8` from a database in another orders as that
+database does only where the encoding orders by code point, which WIN1251 does not
+(`KD238`). `ctype_is_c` is a separate flag and the builtin
 provider's three locales differ precisely there, so nothing here licenses a
 claim about `upper`/`lower`/`initcap` or pattern matching. It says nothing
 about *equality* either, which for a deterministic collation never consults the
@@ -3029,17 +3032,17 @@ must not act on, because it is a property of that libc and the file names only
 the collation.
 
 **Consequence.** These are the collations pgdt can order **without knowing
-anything about the server that wrote the dump** — no libc version, no ICU
+anything about the server that wrote the dump** but that its database is in
+UTF-8 — no libc version, no ICU
 version, no platform. That is what the comparison register's *Agrees, on every
 server* verdict means and the only thing that earns it; every other collation's
 order is a function of the source server's provider version, which no plain
 dump carries (I32, I42). The register reaches the verdict from the collation's
-**name** rather than from this invariant, and so under-claims it
-([`decisions.md`](decisions.md), "D55").
+**name** rather than from this invariant, and so under-claims it (`KD7`).
 
 **Relied on by.** The comparison register's *Agrees* verdict for `COLLATE "C"`,
 `COLLATE "POSIX"` and a bare `name` column
-([`decisions.md`](decisions.md), "D55"), and for text and a `jsonb`'s strings on
+([`decisions.md`](decisions.md), "D40"), and for text and a `jsonb`'s strings on
 a database's collation stated as either ([`decisions.md`](decisions.md), "D301"); and
 I37's "a bare `name` column is bytewise on every server", which asserts this
 without proving it. The roadmap's Future item "Collation-aware comparison"
@@ -6566,8 +6569,8 @@ two shape tests pass.
 version's major, minor and revision, an integer's width (4), an offset's (8) and the
 format (1). 1.15 and later then state the compression method in a byte, 0 none, 1
 gzip, 2 lz4, 3 zstd; 1.14 states zlib's level as an integer in its place, 0 for none
-and -1 for the default. The creation time follows as `struct tm`'s seven fields from
-`tm_sec` to `tm_isdst`, in the writer's own time zone, which nothing names; then the
+and -1 for the default. The creation time follows as seven of `struct tm`'s fields, second,
+minute, hour, day, month, year and `tm_isdst`, in the writer's own time zone, which nothing names; then the
 database's name, the server's version and `pg_dump`'s. v13 to v15 write 1.14, v16
 1.15, v17 to v19 1.16. An integer is a sign byte and a magnitude, least byte first; a
 string is an integer length and its bytes, -1 for a null.
@@ -6579,6 +6582,9 @@ wrongly under another time zone.
 
 **Scope limit.** The widths are the writer's `sizeof(int)` and `sizeof(pgoff_t)`,
 observed as 4 and 8 alone. The server's version is the dumped server's, which may be another major's.
+The database's name is the connection's (`PQdb`), where the `DATABASE` entry's is the
+server's `current_database()`: through a pooler's alias the two differ, and that entry's
+collation is then not taken for this database's (I114).
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
 (source); every archive of 13 to 18 under `fixtures/`
@@ -6664,7 +6670,8 @@ functions, `ACL COMMENT SECURITY LABEL` and 1. The tests pass.
 ## I108 — A table's archive entry states its `COPY` apart from its rows, and its data ends as a plain dump's does
 
 **Claim.** A `TABLE DATA` entry's `COPY` statement is a field of the entry, `COPY
-<name> (<columns>) FROM stdin;` and a newline, and its data is the rows, the `\.` line
+<name> (<columns>) FROM stdin;` and a newline, the list and its parentheses left out
+for a table with no column to copy, and its data is the rows, the `\.` line
 and two newlines: the one after the other is what the plain dump of the same load
 writes, byte for byte. Under `--inserts` and its variants the statement is null and
 the data is the `INSERT` statements and two newlines, those two alone for a table of
@@ -6789,8 +6796,8 @@ It prints states 1, 2 and 3 and `WriteToc`, `WriteDataChunks`, the `hasSeek` tes
 ## I111 — A chunk's size is its method's and its major's, and an uncompressed one is a write's before v19
 
 **Claim.** Through v18 a gzip entry's chunks are 4,096 bytes but the last; an lz4
-entry's first is its frame header alone and each later one what one write made the
-encoder give out, as a zstd entry's is, up to libzstd's own output buffer; and an
+entry's first is its frame header alone and each later one what 4,096 bytes of a write,
+or the write's last of them, made the encoder give out, as a zstd entry's is, up to libzstd's own output buffer; and an
 uncompressed entry's are the writer's own writes, one a `COPY` row and one for the
 end, and under `--inserts` several a row, a value and a separator each its own. v19
 fills a buffer of about 128 KiB for every method before it writes one. So no reader
@@ -6833,7 +6840,8 @@ It prints `4096 0` to v18 and `(128 * 1024) 6` at v19, and the tests pass.
 method and nothing after it, and each large object's are one of its own. gzip's is a
 **zlib** stream, RFC 1950: a two-byte header, deflate, and an Adler-32 trailer, not
 the gzip member a compressed plain dump is. lz4's is a frame of 64 KiB linked blocks
-and zstd's a frame, neither stating a size or a check, as I105's are. A table of no
+and zstd's a frame, neither stating a check, as I105's are, nor a size, but for an
+empty large object's under zstd, which states 0. A table of no
 rows has a stream too, its `\.` and newlines being data.
 
 **Proof.** `pg_backup_custom.c`, `_StartData` and `_StartBlob` (`_StartLO`), each
@@ -6842,8 +6850,8 @@ calling `AllocateCompressor`, and `_EndData` and `_EndBlob`, each ending it.
 v16); `LZ4State_compression_init` and `_ZstdCStreamParams`, the functions I105 reads.
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
-(source); every entry of every compressed archive of 13 to 18 under `fixtures/`,
-decompressed whole with its check compared (`scripts/test_custom_archive.py`,
+(source); every whole entry of every compressed archive of 13 to 18 under `fixtures/`,
+no large object among them empty, decompressed whole with its check compared (`scripts/test_custom_archive.py`,
 `test_i112_…`).
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
@@ -6874,16 +6882,21 @@ its comments, its opening settings, `\restrict` and `\unrestrict`, and statement
 `pg_restore` makes from an entry's fields alone: `ALTER … OWNER TO`, `SET
 default_tablespace`, `SET default_table_access_method`, a partitioned table's `SET
 ACCESS METHOD`, and for large objects the `lo_` calls, between `BEGIN` and `COMMIT`
-where they write contents. So an archive's text holds no owner, tablespace or access
-method as SQL; each is the entry's field (I107).
+where they write contents, and from v17 an `ACL`'s statements again for each object.
+So an object's owner, tablespace and access method are its entry's fields (I107), no
+SQL of the archive's but a `DATABASE` entry's `TABLESPACE` option (I114).
 
 **Proof.** `pg_backup_archiver.c`, `_printTocEntry`, `_becomeOwner`,
 `_selectTablespace`, `_selectTableAccessMethod`, `_printTableAccessMethodNoStorage`
 (from v17), `_doSetFixedOutputState`; `_selectOutputSchema` writes nothing (I88), the
-`SEARCHPATH` entry having set the path once.
+`SEARCHPATH` entry having set the path once; `IssueACLPerBlob`.
+
+**Scope limit.** A restore's options make it write others: `--create`'s `\connect`,
+`--clean`'s drop statements, `--disable-triggers`' two `ALTER TABLE`s, `SET SESSION
+AUTHORIZATION`, and `--no-owner`'s `CREATE SCHEMA`.
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
-(source); every archive of 13 to 18 under `fixtures/` taken out of its plain twin, the
+(source); every whole archive of 13 to 18 under `fixtures/` taken out of its plain twin, the
 rest matching the claim's list line by line (`scripts/test_custom_archive.py`,
 `test_i113_…`).
 
@@ -6920,7 +6933,8 @@ every text of the database's default is ordered by is read:
   `LC_COLLATE` and `LC_CTYPE` apart. **They order text in a libc database alone**: an
   ICU or a built-in one states them too, and they say nothing of its order.
 - `ICU_LOCALE = '…'` in an ICU database, or `BUILTIN_LOCALE = '…'` in a built-in one:
-  what its provider orders by.
+  what its provider orders by, an ICU one's tailored by `ICU_RULES = '…'` (from v16)
+  where it has rules.
 
 An ICU database is never bytewise, whatever either is called, and a database's
 collation is deterministic under every provider, so its `=` is a byte comparison.
@@ -6928,9 +6942,11 @@ Which of the rest are bytewise is I43's.
 
 **Proof.** `pg_dump.c`, `dumpDatabase`, each option appended in one place. Which
 orders: `dbcommands.c`, `createdb`, sets `dbcollate` from `LOCALE` or `LC_COLLATE`
-and `dblocale` from `LOCALE`, `ICU_LOCALE` or `BUILTIN_LOCALE`, and drops the second
-for libc; `pg_locale_icu.c`'s `create_pg_locale_icu` sets `collate_is_c = false`, and
-`deterministic = true` for the default collation (through v17, `pg_locale.c`).
+and, from v17, `dblocale` from `LOCALE`, `ICU_LOCALE` or `BUILTIN_LOCALE`, dropping the
+second for libc, where v15 and v16 refuse an `ICU_LOCALE` there; `pg_locale_icu.c`'s
+`create_pg_locale_icu` sets `collate_is_c = false` (through v17, `pg_locale.c`), and each
+provider's file `deterministic = true` for the default collation (v15 to v17,
+`postinit.c`; before, no database has another kind).
 
 **Observed.** On v13.23, v15.20, v16.16, v17.12 and v18.7, over databases created on
 libc's `C`, `POSIX` (which the server stores as `C`) and `en_US.utf8`, ICU's `en-US`
@@ -6965,9 +6981,10 @@ for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURC
   echo "$v" $(sed -n '/^dumpDatabase(/,/^}/p' $v/src/bin/pg_dump/pg_dump.c |
     grep -oE '" ?[A-Z_]+ = "|"(libc|icu|builtin)"')
 done
-grep -n 'default database collation is always deterministic' -A2 \
-  "$POSTGRES_<N>_SOURCE_DIR"/src/backend/utils/adt/pg_locale*.c
+grep -n 'default database collation is always deterministic\|default_locale.deterministic' -A2 \
+  "$POSTGRES_<N>_SOURCE_DIR"/src/backend/utils/adt/pg_locale*.c \
+  "$POSTGRES_<N>_SOURCE_DIR"/src/backend/utils/init/postinit.c
 ```
 
 It prints `ENCODING`, `LOCALE`, `LC_COLLATE` and `LC_CTYPE` at every major, the
-providers and `ICU_LOCALE` from v15, `ICU_RULES` from v16, `BUILTIN_LOCALE` from v17.
+providers, `ICU_LOCALE` and `COLLATION_VERSION` from v15, `ICU_RULES` from v16, `BUILTIN_LOCALE` from v17.

@@ -52,9 +52,8 @@ fn query(dump: &Path, table: &str, extra: &[&str]) -> Output {
 }
 
 /// Every setting of the two flags answers the same rows on a plain file. The
-/// budgets bracket the read chunk: 1 MiB is below the reserve, so it carves to
-/// no budget and the pool's one-slot floor, and 512 MiB is more than anything
-/// here can use.
+/// budgets are none at all: 1 MiB is below the reserve, and 512 MiB is spent by
+/// the reserve, the margin and what the allocator keeps.
 ///
 /// **The reference is `--jobs 1` stated, not the default**, since `--jobs` cuts
 /// the replay. The default is 1 today, so the two coincide — but a reference
@@ -157,7 +156,7 @@ fn a_narrowed_span_is_a_note_and_still_says_where_its_budget_came_from() {
     let dump = fixture(16, "edge_cases", "default");
     // The reserve, the margin and what the allocator keeps spend the whole
     // allowance, so the budget is zero, the span is narrowed to its one-chunk
-    // floor and the note fires, naming the allowance and not the budget.
+    // floor and the note fires, naming the budget and the allowance it came of.
     let out = query(&dump, "public.widgets", &["--jobs", "8", "--memory", "536870912"]);
     assert!(out.status.success(), "{}", stderr_of(&out));
     let err = stderr_of(&out);

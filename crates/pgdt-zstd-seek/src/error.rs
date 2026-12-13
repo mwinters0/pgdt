@@ -1,6 +1,6 @@
 //! What a resume, a pass, a unit decode or an index refuses, each failure in
-//! the file but a seek table's carrying the offset — compressed or plaintext,
-//! as its field says — that it names.
+//! the file carrying the offset — compressed or plaintext, as its field
+//! says — that it names, but a seek table's and one libzstd reports.
 
 use std::fmt;
 
@@ -63,7 +63,8 @@ pub enum Error {
     },
     /// The bytes at `offset`, where a frame must begin, are no zstd frame's
     /// magic: at offset zero the file is not zstd, past it the file carries
-    /// something after its last frame.
+    /// something after its last frame, or its seek table places a frame where
+    /// none begins.
     NotZstd {
         /// Compressed offset.
         offset: u64,
@@ -143,8 +144,9 @@ pub enum Error {
         reason: &'static str,
     },
     /// A checkpoint's window is not the length its checkpoint states; one of
-    /// that length whose entropy does not decode is [`Error::InvalidIndex`].
-    /// One wrong in bytes that still decode is refused by neither: a unit's
+    /// that length whose entropy does not decode is [`Error::InvalidIndex`],
+    /// and one whose tables or repeat offsets no dictionary takes is refused as
+    /// those are. One wrong in bytes that still load is refused by none: a unit's
     /// CRC-32 finds it where a match or a table reads them, and a pass resumed
     /// over it finds nothing.
     WindowLength {
@@ -153,7 +155,8 @@ pub enum Error {
         /// The window's.
         given: usize,
     },
-    /// An output buffer of the wrong length.
+    /// A buffer of the wrong length: one decoded into, or one handed in
+    /// holding a seek table or a frame's head.
     BufferSize {
         /// The length needed.
         expected: usize,

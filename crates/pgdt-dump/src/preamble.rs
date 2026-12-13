@@ -128,7 +128,8 @@ pub async fn scan_preamble(
 /// What [`scan_preamble`] recovered.
 #[derive(Debug)]
 pub struct Preamble {
-    /// The first database's metadata.
+    /// The first database's metadata, and that of each `\connect`ed before it
+    /// with no block of its own.
     pub metadata: DumpMetadata,
     /// The spans tiling `[0, end)`: no block among them, the scan stopping
     /// before the first block or run rather than walking into it — though a

@@ -18,7 +18,8 @@
 //! The plaintext, into the caller's buffer, and each checkpoint as it is
 //! placed, with its window readable from [`Forward::window`] until the next
 //! step. A step that places a checkpoint returns at it. Every check the
-//! writer left is compared as it is read, and each unit's CRC-32 recorded as
+//! writer left is compared as it is read, but the content checksum of a frame
+//! the pass resumed inside ([`Forward::resume`]), and each unit's CRC-32 recorded as
 //! it closes.
 
 use std::num::NonZeroU64;

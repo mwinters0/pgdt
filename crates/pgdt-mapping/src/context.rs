@@ -31,7 +31,7 @@ pub struct ReadContext<'a> {
     /// the block's own (`Self::over`).
     pub source: &'a Arc<dyn ByteRangeSource>,
     /// What the map says of the archive that source is of, `None` where it is
-    /// none: where each entry holding a block lies
+    /// none and until a map is read over (`PassContext::within`): where each entry holding a block lies
     /// ([`block_source`]).
     pub archive: Option<&'a Archive>,
     /// The chunk every read loop reads with, and the concurrency the leader

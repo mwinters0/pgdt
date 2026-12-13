@@ -77,7 +77,8 @@ pub(crate) trait CodecPass: Send + 'static {
     /// at open.
     fn bound(&mut self, _floor: Option<RunFloor>) {}
 
-    /// Open at the frontier until it reaches the end, exact from then on.
+    /// Open at the frontier until it reaches the end, exact from then on, and
+    /// open at nothing once the pass has failed.
     fn extent(&self) -> Extent;
 
     /// The index as far as the pass has got, its windows read through the

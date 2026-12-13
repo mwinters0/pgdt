@@ -82,7 +82,7 @@ impl Shifting {
 
     /// The same moving identity, over a source that answers a cancellation by
     /// abandoning every read at or past `trip` — so the run ends through
-    /// `stream::cancelled_read` rather than through a polled check point.
+    /// `pgdt_mapping`'s `cancelled_read` rather than through a polled check point.
     fn dropping(path: PathBuf, observations: usize, trip: u64, cancel: CancellationToken) -> Self {
         Self { dropping: Some((trip, cancel)), ..Self::new(path, observations) }
     }
@@ -203,8 +203,8 @@ async fn a_watch_answers_the_identity_it_was_opened_on() {
     watch.check(&shifting).await.expect("`none` turns the abort into a diagnostic");
 }
 
-/// **A run whose source moves saves nothing and removes nothing.** The save
-/// that would have banked the map is where the change is noticed, so what is
+/// **A run whose source moves saves nothing and removes nothing.** The change
+/// is noticed ahead of the save that would have banked the map, so what is
 /// already at the cache path is still there, byte for byte
 /// (`docs/design/decisions.md`, "D20").
 #[tokio::test]
@@ -227,8 +227,8 @@ async fn an_aborted_run_leaves_the_cache_on_disk_exactly_as_it_was() {
     let before = std::fs::read(&path).unwrap();
     assert!(!before.is_empty());
 
-    // The load is one observation and the first save is the next, so a run
-    // whose identity moves after the baseline aborts at that save.
+    // The load's observation only warns of a moved time, so a run whose
+    // identity moves after the baseline aborts at the check ahead of its save.
     let shifting = Shifting::new(dump.clone(), 1);
     let err = map_file(
         CacheMode::enabled(&path).open_source(Arc::new(shifting)).await.unwrap(),
@@ -343,13 +343,13 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
 }
 
 /// **A run ended by a dropped read is checked too.** The interrupt arriving
-/// by another door is still an interrupt (`stream::cancelled_read`), and the
+/// by another door is still an interrupt (`pgdt_mapping`'s `cancelled_read`), and the
 /// two arms that catch one leave `map_file` without passing the end-of-run
 /// check the polled path takes — so each asks the source itself. Under
 /// `--cache none` there is no save to inherit the question from, which is
 /// the case this pins; with a cache enabled the save asks it anyway, except
 /// in the prepass, which saves nothing at all
-/// (`map_file::a_dropped_read_inside_the_prepass_banks_and_writes_nothing`).
+/// (`tests/map_file.rs`'s `a_dropped_read_inside_the_prepass_banks_and_writes_nothing`).
 ///
 /// Both arms, because only one of them is reachable at a time: a read the
 /// mapping pass makes itself is caught at a check point of its own, so what

@@ -277,7 +277,7 @@ impl Arrangement {
     /// (`docs/design/decisions.md`, "D83"): [`MEMORY_RESERVE`](crate::internal::MEMORY_RESERVE)
     /// off the top, what is `drawn` off the cap and the margin's ceiling, what
     /// is `held` off the ceiling alone, the count solved against the tighter,
-    /// its budget held inside the cap and lowered by what of `held` the
+    /// its budget, less its readers' decodes, held inside the cap and lowered by what of `held` the
     /// ceiling does not absorb (`Parallelism::within_shared`).
     ///
     /// **An estimate is not an allowance** unless the request says to carve
@@ -588,7 +588,7 @@ fn one_reader_leaves(
 
 /// **The least allowance of `allowance`'s kind from which every larger one's
 /// floor holds a charge**, `request` carved again at each candidate with
-/// nothing else moved, or `None` where no allowance a `u64` counts does: what
+/// nothing else moved, or `None` where no doubling a `u64` counts does: what
 /// a refusal ends in (`docs/design/decisions.md`, "D211").
 ///
 /// **The floor rises with the allowance but across one ramp**

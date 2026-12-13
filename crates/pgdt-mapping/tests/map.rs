@@ -253,8 +253,8 @@ async fn a_tablespace_among_the_globals_is_no_table() {
 
 /// The `objects` fixture is the one place large objects (I12) and every
 /// dollar-quoted-body TOC kind (`FUNCTION`, `AGGREGATE`, `EVENT TRIGGER`,
-/// ...) actually appear — the case the module docs' "why TOC-block
-/// boundaries" reasoning exists for.
+/// ...) actually appear — the case `pgdt_dump`'s map anchors its boundaries
+/// on TOC blocks for.
 #[tokio::test]
 async fn objects_fixture_with_dollar_quoted_function_bodies_tiles_exactly() {
     for flavor in ["default", "verbose"] {
@@ -469,7 +469,7 @@ async fn empty_span_list_against_a_zero_length_scan_tiles_cleanly() {
 
 /// Span text is **sliced from the file by offset**, so it survives the one
 /// thing an accumulator cannot: a dollar-quoted function body, for which
-/// `crate::scan` emits no `Event::Line` at all
+/// `pgdt_dump`'s scanner emits no `Event::Line` at all
 /// (`docs/design/decisions.md`, "D30"). If text were accumulated from events,
 /// every function body in the file would be missing from it.
 #[tokio::test]

@@ -26,7 +26,8 @@ So both directions, failing on either:
 **An arm is a match arm, read out of the source.** The register's arms cannot
 be enumerated from a running program -- a `match` is not data -- so they are
 parsed from `compare.rs`, `compare/walk.rs` and `pgtype.rs` themselves, which
-is the same direction `deficiencies.py` reads its markers in. Three functions are read:
+is the same direction `deficiencies.py` reads its markers in. These are read, and
+the functions [`ANCHORS`] names beside them:
 
 * `builtin_scalar` -- **one arm per declared base name**, not per match arm:
   several names share `(Utf8View, text)` and they are separately closable, so
@@ -39,8 +40,8 @@ is the same direction `deficiencies.py` reads its markers in. Three functions ar
   its two branches that are not a match arm at all, the array shape and the
   built-in name nothing recognises, plus
   `comparison_user_type`'s early return for a type absent from the dump's
-  `CREATE TYPE` list (I10's multirange companion arrives there). Those three
-  are named here rather than parsed, and the parse asserts the anchors they
+  `CREATE TYPE` list (I10's multirange companion arrives there). Those three,
+  and the two range arms, are named here rather than parsed, and the parse asserts the anchors they
   hang off so a rewrite is a reported problem rather than a silent pass.
 * `collated_text` -- **six more arms, on a second dimension.** A collatable
   built-in's answer depends on the column's `COLLATE` clause as well as its
@@ -86,10 +87,10 @@ bytewise, so `datcollate` is read out of each major's `meta.tsv` and a `C` or
 initdb'd under `C` would invert the `default` group's meaning and this join
 would go on passing while meaning the opposite thing.
 
-**A case is placed by re-walking `comparison_walk`'s three steps** -- array,
-then schema-qualified, then the built-in table. That is a second statement of
-the walk and it is deliberately the *only* thing this module restates: it
-decides which arm a case belongs to, never what the arm answers. The kinds it
+**A case is placed by re-walking `comparison_walk`'s steps** -- array, then
+schema-qualified, then the built-in ranges and table. That is a second statement
+of the walk, and with the splitting of a declared type it needs, deliberately the
+*only* thing this module restates: it decides which arm a case belongs to, never what the arm answers. The kinds it
 needs for a schema-qualified name come from `scripts/fixture_schema_types.sql`,
 which is the DDL the oracle's database is loaded from -- so the classification
 reads the same source the server did.
@@ -316,9 +317,9 @@ _RANGE_ARM_RE = re.compile(r'^\s*"(\w+)"\s*=>\s*\("[^"]*",\s*(true|false),', re.
 
 def _function_body(text: str, name: str) -> str | None:
     """The source of one `fn`, from its signature's opening brace to the
-    matching close. Brace counting is enough here: neither function holds a
-    brace inside a string or a comment, and one that did would be reported as
-    an anchor failure rather than mis-parsed."""
+    matching close. Brace counting is enough here: none of the functions
+    read holds an unmatched brace inside a string or a comment, which would
+    end the body early, an anchor failure, or late, which nothing reports."""
     match = re.search(_FN_RE.format(name=name), text)
     if not match:
         return None

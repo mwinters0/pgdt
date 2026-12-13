@@ -650,14 +650,16 @@ impl Scanner {
     ///
     /// A resume point is a COPY block boundary (a cached block's
     /// `data_offset` or `end_offset`), a row start inside a block's data
-    /// (a leader piece after its resync), or a run's checkpoint
-    /// ([`Self::resume_in_run`]), none of them inside a quoted region, so the
+    /// (a leader piece after its resync), a run's checkpoint
+    /// ([`Self::resume_in_run`]), or where an archive's entry's definition
+    /// starts, none of them inside a quoted region, so the
     /// lexer restarts between tokens — or a run piece's entry
     /// (`Self::enter_run`), whose run reader takes the lexer state the
     /// entry carries. It restarts under `strings`, which
     /// every caller states: the map's frontier for the mapping pass's resume
     /// (`docs/design/decisions.md`, "D176"), a run's tag for a reader resuming
-    /// in it ("D179"), a run piece's entry for a piece, the scanner's own where a chunked scanner skips bytes
+    /// in it ("D179"), a run piece's entry for a piece, the entries before for an archive's
+    /// definition, the scanner's own where a chunked scanner skips bytes
     /// read elsewhere (`ChunkedScanner::skip_to`), and `On` for one reading
     /// only `COPY` rows, which no setting changes. A literal `pg_dump` writes
     /// under `off` lexes alike under either (I50), and a value it holds does
@@ -668,7 +670,8 @@ impl Scanner {
     /// mapping pass's resume, and a block's for a reader resuming at its
     /// address (`docs/design/decisions.md`, "D180"). One resumed inside a
     /// block's rows that knows no line states [`FileLine::FIRST`], numbering
-    /// from its own start, and reads no number: a `COPY` row is one line, and
+    /// from its own start, as an archive's definition does, and reads no
+    /// number: a `COPY` row is one line, and
     /// a block's rows are counted by their reader.
     ///
     /// **A scanner resumed inside a block checks none of its row endings**:
@@ -1575,8 +1578,8 @@ impl Scanner {
                             end_offset: self.position(),
                         })));
                     }
-                    // Contents are never parsed — see the design doc's "Bulk
-                    // regions": there is nothing in a `lo_open`/`lowrite`/
+                    // Contents are never parsed (`crate::map`, "Bulk
+                    // regions"): there is nothing in a `lo_open`/`lowrite`/
                     // `lo_close` line a query engine wants, so it is skipped
                     // unread rather than surfaced as an event.
                     continue;

@@ -12,9 +12,9 @@ form `pg_dump` can write that no fixture holds is a reader nobody has tested
 against it, and that class is read out of `pg_dump`'s own source rather than
 remembered.
 
-**Two halves, two modes.**
+**Three parts, two modes.**
 
-* **The DDL half: a literal.** Every string constant passed to a buffer-append
+* **The DDL part: a literal.** Every string constant passed to a buffer-append
   call ([`APPEND_CALLS`]) inside the hand-listed functions of [`FUNCTIONS`] --
   the format string, and any constant among its arguments, which is where a
   ternary's branches are (`"UNLOGGED "` is one). A format string contributes
@@ -41,7 +41,7 @@ remembered.
   or a function a row names that the list lacks fails the join
   ([`reads_problems`]), so a reader taught a statement brings its emitter
   into the list.
-* **The option half.** Every entry of `pg_dump`'s and `pg_dumpall`'s
+* **The option part.** Every entry of `pg_dump`'s and `pg_dumpall`'s
   `long_options` table, with its short letter where it has one. An option is
   covered when a flag set `generate_fixtures.py` runs at that major passes it,
   or when every run passes it ([`generate_fixtures.PG_DUMP_ARGS`],
@@ -58,7 +58,7 @@ minor than the fixtures were taken at would join two different producers. A
 major named with `--major` needs its checkout; over every major, one whose
 variable is unset is warned of and left as it was, and the others extracted.
 
-* **The value-form half: a spelling.** What a backend `*_out` function writes
+* **The value-form part: a spelling.** What a backend `*_out` function writes
   under a setting `pg_dump` leaves unpinned (I4), or under an option that
   overrides one it pins, is no literal in `pg_dump`'s source, so it is
   hand-listed here ([`VALUE_FORMS`]) rather than extracted: each row the bytes
@@ -68,13 +68,14 @@ variable is unset is warned of and left as it was, and the others extracted.
   a literal is. A variant's spelling reaches every comparison path, not only
   the decoder: equality's canonical arm and gathering's `Canonical` read it
   too. `dumpTableData_insert`'s spelling of a value by its column's type --
-  bare or quoted, `B''`, a string literal, `DEFAULT` -- is a row of this half
+  bare or quoted, `B''`, a string literal, `DEFAULT` -- is a row of this part
   too: each selector is under [`MIN_RUN`] or a word a `COPY` dump holds as
-  well, so the literal half cannot say the branch was taken.
+  well, so the literal part cannot say the branch was taken.
 
 **A literal is covered when a fixture of the same major holds its bytes**, and
 so is a value form:
-any `fixtures/<major>/<schema>/*.sql` of a schema the generator dumps. No C
+any `fixtures/<major>/<schema>/*.sql` of a schema in the generator's `SCHEMAS`,
+which TimescaleDB's is not. No C
 parser: a branch is reached when what it appends is in some fixture.
 
 **A row no fixture reaches is exempt or it fails the join** -- and so
@@ -145,7 +146,7 @@ class Emitter:
 
 
 #: The functions whose output some pgdt reader consumes, by file: what
-#: [`READS`] names, and nothing it does not. A function missing from a major
+#: [`READS`] names, and those a listed one's output runs through. A function missing from a major
 #: it should exist at is a problem, never a shorter register.
 FUNCTIONS: tuple[tuple[str, tuple[Emitter, ...]], ...] = (
     (
@@ -1405,7 +1406,7 @@ def extract_majors(chosen: Sequence[str], named: bool) -> int:
 
 
 # --------------------------------------------------------------------------
-# The value-form half
+# The value-form part
 # --------------------------------------------------------------------------
 
 
@@ -1614,7 +1615,7 @@ class Known:
 
 @dataclass(frozen=True)
 class NoOutput:
-    """An option that changes no byte of the dump: `needle` is the line of the
+    """An option that changes no byte of a plain dump: `needle` is the line of the
     program's source that consumes it, which the extraction finds at every
     major holding the option and records as an `evidence` row."""
 
@@ -1799,7 +1800,8 @@ def reason_problems(
 
 
 def flags_at(major: str) -> dict[str, list[str]]:
-    """Every argument some run of each program passes at this major."""
+    """Every argument some flag set of `SCHEMAS` passes each program at this
+    major, and those every run does."""
     out: dict[str, list[str]] = {"pg_dump": list(gf.PG_DUMP_ARGS), "pg_dumpall": list(gf.PG_DUMPALL_ARGS)}
     for sets in gf.SCHEMAS.values():
         for value in sets.values():
@@ -1840,7 +1842,8 @@ def resolve_flags(argv: Sequence[str], table: Sequence[Row]) -> tuple[set[str], 
 
 
 def dump_files(major_dir: Path) -> list[Path]:
-    """The dumps a literal may resolve to: each schema the generator dumps."""
+    """The dumps a literal may resolve to: each schema in the generator's
+    `SCHEMAS`."""
     return sorted(
         path
         for schema in gf.SCHEMAS

@@ -322,8 +322,9 @@ async fn a_table_from_another_file_is_an_invalid_table_rather_than_a_read() {
 }
 
 /// The single-block shape reads correctly too — there is no seek structure
-/// to cut at, so every read decodes the one block from its start, and the
-/// piecewise arm is what keeps that from allocating the whole plaintext.
+/// to cut at, so a read going back decodes the one block from its start
+/// again, and the piecewise arm is what keeps a read from allocating the
+/// whole plaintext.
 #[tokio::test]
 async fn a_single_block_file_is_read_by_the_same_two_arms() {
     let payload = xz_test_payload();

@@ -39,7 +39,8 @@ pub(super) struct Decode {
     /// The run's floor, where it has a limit.
     floor: Mutex<Option<RunFloor>>,
     /// Where the last read left the decode: nothing before the first, while
-    /// one runs, and after one that failed.
+    /// one runs, after one that failed, and once given back
+    /// ([`Self::drop_live`]).
     live: Mutex<Option<Decoding>>,
 }
 

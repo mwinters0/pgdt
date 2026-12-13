@@ -14,7 +14,7 @@ in the container's variants besides ([`Archive`]), each with what `pg_restore
 --list --verbose` says it holds beside it as `<flag-set>.list`. Each names the
 plain set holding the same dump, its **twin**, and is refused unless every
 table's statement and data in it are in that file byte for byte
-(`twin_problems`). So a set regenerated alone is held to a twin an earlier run
+(`twin_problems`), but the entry a cut archive ends inside. So a set regenerated alone is held to a twin an earlier run
 committed, and is refused where the load's clock or its OIDs reach the data
 (`edge_cases`, `objects`, `partitions`, `timescaledb`): those are regenerated
 whole, every set of a schema being of one load there.
@@ -52,7 +52,7 @@ it does need the container reachable *from the host*, because the driver is a
 pip wheel in this script's own `uv` environment rather than something installed
 into a `postgres:` image. That is what HOST_PORT is for.
 
-Each flag set of the schemas a table is read with its descendants in
+Each plain flag set of the schemas a table is read with its descendants in
 (`ANSWERED_SCHEMAS`, and `timescaledb`) is restored into a fresh database and
 the server's **answers** over it committed beside the dump, as
 `<flag-set>.answers.tsv` (`write_answers`; docs/design/decisions.md, "D130").
@@ -417,7 +417,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         **INSERT_FLAG_SETS,
     },
     # The column shapes per-row-group statistics are tested against
-    # (fixture_schema_statistics.sql). Every other flag set above varies what
+    # (fixture_schema_statistics.sql). Most flag sets above vary what
     # `pg_dump` writes around a `COPY` block, and this schema's subject is what
     # is inside one; `--load-via-partition-root` is the exception, being what
     # makes one table's rows several blocks, which a table's statistics are
@@ -590,7 +590,7 @@ CLUSTER_SCRIPTS: dict[str, ClusterScript] = {
 
 
 def tenant_schema_file() -> Path:
-    # Named for the fixture set it belongs to, not as a fifth fixture set:
+    # Named for the fixture set it belongs to, not as a fixture set of its own:
     # nothing dumps `pgdt_tenant` on its own, it only ever shows up inside
     # `edge_cases/dumpall.sql`.
     return SCRIPT_DIR / f"fixture_schema_{TENANT_SCHEMA}_tenant.sql"
@@ -768,8 +768,8 @@ COMPRESSION_METHODS: dict[str, tuple[str, bytes]] = {
 def compression_method(flags: FlagSet) -> str | None:
     """The method a `pg_dump` flag set compresses its plain output whole
     with, or None for one that does not: it passes `-Z`/`--compress`, a bare
-    level or `gzip` naming gzip. A level of 0 compresses nothing, and no set
-    passes one; a method [`COMPRESSION_METHODS`] lacks is refused."""
+    level or `gzip` naming gzip. A level of 0 compresses nothing, and no plain
+    set passes one; a method [`COMPRESSION_METHODS`] lacks is refused."""
     if not isinstance(flags, list):
         return None
     for i, flag in enumerate(flags):

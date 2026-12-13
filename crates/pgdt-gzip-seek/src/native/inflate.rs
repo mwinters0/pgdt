@@ -5,7 +5,7 @@
 //! only past a whole step — a block header, or one symbol with its extra bits
 //! — so that running out of input leaves it where the step began, to be
 //! taken again once more input is held. A symbol is decoded only with 64 bits
-//! held past it, which a whole gzip member always has: its trailer is eight
+//! held from its first, which a whole gzip member always has: its trailer is eight
 //! bytes.
 
 use std::sync::OnceLock;
@@ -21,8 +21,8 @@ use super::sink::Sink;
 const CODE_LENGTH_ORDER: [usize; 19] =
     [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
-/// The bits held past a symbol before it is decoded: more than the longest
-/// symbol with its extra bits, and no more than a member's trailer.
+/// The bits held from a symbol's first before it is decoded: more than the
+/// longest symbol with its extra bits, and no more than a member's trailer.
 const SYMBOL_LOOKAHEAD: u64 = 64;
 
 /// The most input a decode holds past where it stands when [`Inflater::run`]

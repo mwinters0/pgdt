@@ -508,18 +508,18 @@ impl BatchSpan {
     /// `charge.plus_per_worker(s).at(jobs)` inside the budget,
     /// `(budget − charge.at(jobs)) / jobs`, an inversion of
     /// [`WorkerMemory::at`] rather than a second copy of its arithmetic
-    /// (`docs/design/decisions.md`, "D84"). So a serial replay is narrowed
-    /// only where one reader at the ceiling passes its budget, and a budget
-    /// affording no span at all narrows to the floor, leaving the shortfall to
-    /// [`worker_count`]. The ceiling where no budget was stated, there being
+    /// (`docs/design/decisions.md`, "D84"). One reader keeps the ceiling
+    /// whatever it passes the budget by (`KD220`), and several a budget
+    /// affords no span at all are narrowed to the floor, leaving the shortfall
+    /// to [`worker_count`]. The ceiling where no budget was stated, there being
     /// nothing to solve against.
     pub fn derived(self, charge: WorkerMemory, parallelism: Parallelism) -> u64 {
         let Some(budget) = parallelism.memory_bytes() else { return self.ceiling };
         let jobs = parallelism.jobs();
         // deficiency: KD220 — `affords` never answers zero, so at one reader
         // this test always passes and a serial replay keeps the ceiling
-        // however far one reader at it passes the budget, where the doc above
-        // narrows it. **(c) unowned**: the fix asks whether `charge.at(1)`
+        // however far one reader at it passes the budget, where it should be
+        // narrowed. **(c) unowned**: the fix asks whether `charge.at(1)`
         // plus the ceiling fits rather than how many readers do. Promoted by
         // a `--jobs 1` replay under a `--memory` its span overruns.
         if charge.plus_per_worker(self.ceiling).affords(budget, jobs) >= jobs {

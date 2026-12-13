@@ -64,7 +64,7 @@ pub enum Recommendation {
 /// [`ByteRangeSource::hint_read_size`] sits outside that mirror and is
 /// defaulted, so an implementation need not know it exists.
 ///
-/// **Dyn-compatible on purpose**: each method returns a boxed future rather
+/// **Dyn-compatible on purpose**: each async method returns a boxed future rather
 /// than `impl Future` (RPITIT), so callers can hold `&dyn ByteRangeSource` /
 /// `Arc<dyn ByteRangeSource>` instead of being generic over the source. See
 /// `docs/design/decisions.md`, "D6".
@@ -297,7 +297,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// replaces an earlier's.
     fn hint_floor(&self, _floor: Option<RunFloor>) {}
     /// How long the read loop about to start will hold the bytes it gets back
-    /// — announced once, beside the other two hints, and only for a holder
+    /// — announced once, beside the loop's other hints, and only for a holder
     /// that drops each read before it takes the next
     /// (`docs/design/decisions.md`, "D5").
     ///
@@ -319,8 +319,8 @@ pub trait ByteRangeSource: Send + Sync {
     /// **Advisory, and it defaults to doing nothing**, which is right for a
     /// source whose pools no reader count sizes. A plain file takes the
     /// parked reader's seat off its chunk pool's depth, and a compressed
-    /// source gives back its share of the retained blocks, each at once, and
-    /// moves nothing else: the budget announced, and with it which arm a read
+    /// source gives back its share of the retained blocks, each at once but
+    /// where its pool keeps a fewest (`KD203`, `KD21`), and moves nothing else: the budget announced, and with it which arm a read
     /// takes, stand (`docs/design/decisions.md`, "D162"). **A source stating a
     /// `WorkerMemory` implements it**, or a park's `Terms` credit bytes its
     /// pools never free.

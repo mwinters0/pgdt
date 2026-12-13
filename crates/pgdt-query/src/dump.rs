@@ -32,8 +32,8 @@ use self::descendants::{Refusals, TableRead, listed_tables, table_read};
 use self::hypertables::ReadNotes;
 
 /// A dump and **a map of the whole of it**, complete by construction: built
-/// from an open whose cache reaches the file's end ([`Dump::opened`]), or
-/// from a mapping pass run to it ([`Dump::mapped`]). It owns the source, the
+/// from an open whose cache reaches the file's end, or which read an
+/// archive's table of contents ([`Dump::opened`]), or from a mapping pass run to it ([`Dump::mapped`]). It owns the source, the
 /// map and the watch of that one open, so every plan over it reads the source
 /// the map describes and checks it against the baseline the map was believed
 /// under.

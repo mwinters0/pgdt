@@ -11,9 +11,10 @@
 //! **This module owns the DDL grammar, not a second pass over the file.**
 //! [`classify`] turns a complete statement into a
 //! [`pgdt_model::SchemaStatement`], which the map builder calls while it builds
-//! the full file map in its one pass over [`crate::scan::scan`]'s events.
-//! [`pgdt_model::DumpMetadata`] is then [`dump_metadata_from_spans`] — a
-//! derived view over the resulting spans, computed once, never a second
+//! the full file map in its one pass over the scanner's events, or an
+//! archive's table of contents. [`pgdt_model::DumpMetadata`] is then a fold of
+//! those statements ([`dump_metadata_from_spans`] over a plain dump's spans) — a
+//! derived view, computed once, never a second
 //! line-by-line scan (`docs/design/decisions.md`, "D34").
 //!
 //! It stores what the dump said, never what we concluded: declared types are

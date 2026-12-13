@@ -167,7 +167,7 @@ impl ParallelArgs {
 }
 
 /// What a run knows about its own allowance **before the dump is opened**: the
-/// two flags exactly as they were typed, and the allowance this process runs
+/// two flags as they were stated, `--memory` in bytes, and the allowance this process runs
 /// under — a memory limit with the file that stated it, half of what the
 /// machine reports available, or none where it reports nothing. Nothing here
 /// is downstream of the source
@@ -182,7 +182,7 @@ pub(crate) struct Discovered<'a> {
 }
 
 impl Discovered<'_> {
-    /// A flag's value exactly as typed, or `(not stated)`.
+    /// A flag's value as stated, or `(not stated)`.
     ///
     /// Parenthesised, like every other provenance marker on these lines, so
     /// that absence can never be read as a value.
@@ -195,7 +195,7 @@ impl Discovered<'_> {
 
     /// Say what was stated or discovered, before a byte of the dump is read.
     ///
-    /// **The flags are reported as typed here.** Every other status line names
+    /// **The flags are reported as stated here.** Every other status line names
     /// the arrangement in the library's own vocabulary
     /// (`docs/design/decisions.md`, "D64"), except that a stated `--memory` is
     /// quoted beside the budget carved from it ([`Resolved::budget_display`]).

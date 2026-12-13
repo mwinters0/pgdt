@@ -849,7 +849,7 @@ impl ResolvedExpr {
 /// runs it for every block before any is read, and raises the first refusing
 /// block's refusal in file order before any row of the table
 /// (the stream's `plan_blocks`). It takes the whole [`ResolvedSchema`] because the ordering
-/// refusal reads `columns` and `plans` too.
+/// refusal reads its `columns` too.
 pub(crate) fn resolve_expr(
     filter: &Expr,
     resolved: &ResolvedSchema,

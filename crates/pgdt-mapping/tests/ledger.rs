@@ -59,7 +59,7 @@ fn no_room(jobs: usize) -> Arrangement {
 
 /// One reader stated under a gibibyte other scans drew enough of: **a ledger
 /// refusing a line past `holds` bytes** with no room to lend, as
-/// `pgdt_fixtures::floored` is, which this crate's tests cannot reach.
+/// `pgdt_fixtures::floored` is.
 fn floored(holds: u64) -> Arrangement {
     let allowance = Allowance::Stated(1 << 30);
     let stated =
@@ -148,7 +148,7 @@ async fn a_parse_waiting_on_its_ledger_maps_what_one_reader_does() {
 
 /// **A parse holding a field one reader cannot hold is refused for memory**
 /// (`docs/design/decisions.md`, "D161"): a zero-padded `bigint` a data-level
-/// parse collects whole, its reads far shorter, is read under a floor of its
+/// parse collects whole, its reads far shorter, is read under a floor past its
 /// length and refused under one far below it, naming where it starts, what
 /// it needs and the allowance — while a metadata-level parse, streaming the
 /// row, reads it under that floor and under one below a read.

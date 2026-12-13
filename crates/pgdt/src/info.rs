@@ -97,7 +97,8 @@ pub(crate) async fn run(args: InfoArgs) -> Result<()> {
         return info_offline(&path, detail, map, json).await;
     };
     // `info` never scans, so `--cache none` — "ignore the cache" —
-    // leaves nothing to answer from, and the message names the way
+    // leaves nothing to answer from but an archive's table of contents,
+    // which no flag is needed to read, and the message names the way
     // out. Formed here rather than in `Error::CacheDisabled` because
     // it interpolates the user's own `--source` path, which the
     // library error does not have.
@@ -196,7 +197,7 @@ fn unusable_cache_message(err: pgdt_core::Error, source: Option<&Origin>) -> Str
 /// only at a `CopyEnd` or `RunEnd` watermark, holding what its level records of every
 /// row, so every record it holds is complete in itself, and there is no
 /// half-known block: one the map lists that no pass has read says so on its
-/// own line, its place and its table alone known.
+/// own line, its rows alone unknown.
 /// The percentage floors, so it reads 100% only for a finished scan. A
 /// first pass over a source whose end it has not reached has no ratio, and
 /// says so rather than dividing by a bound.

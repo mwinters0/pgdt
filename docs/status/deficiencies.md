@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD237 -->
+rather than being deleted. <!-- deficiency-watermark: KD240 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -93,12 +93,12 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-codec/src/compare.rs`.
 
 - **KD7** — a column whose collation the dump *states*, by its clause or as its
-  database's, and this build does not implement is compared bytewise, so the row
-  set is not the server's: under `<`/`>` always, and under `=`/`!=` where the dump
-  declares it `deterministic = false` (I42);
-  the fix is a comparison per named collation, up to a provider version. **(c)
-  unowned**; promoted by [`../design/roadmap.md`](../design/roadmap.md)'s
-  Future item "collation-aware comparison", intent without a phase. Detail:
+  database's, and this build does not implement is compared bytewise, so the
+  row set is not the server's: under `<`/`>` unless it is bytewise in fact, and
+  under `=`/`!=` where declared `deterministic = false` (I42); the fix is a
+  comparison per named collation, up to a provider version. **(c) unowned**;
+  promoted by [`../design/roadmap.md`](../design/roadmap.md)'s Future item
+  "collation-aware comparison", intent without a phase. Detail:
   `crates/pgdt-codec/src/compare.rs`.
 
 - **KD9** — an `INSERT` run costs a mapping pass an order of magnitude more
@@ -641,7 +641,7 @@ than reading as a phase nobody has sliced.
 - **KD203** — a plain reader parking while fewer than `POOL_DEPTH` read
   leaves its chunk on the pool's free list, the depth's floor seating it,
   so the ledger lends the chunk a park credits while it stays resident, up
-  to three chunks a run. **(c) unowned**; promoted by a chunk large beside a
+  to four chunks a run. **(c) unowned**; promoted by a chunk large beside a
   ledger's room, or a phase reworking the pool's depth. Detail:
   `crates/pgdt-io/src/source/local.rs`.
 
@@ -790,3 +790,20 @@ than reading as a phase nobody has sliced.
   worker is in, its whole decode being one decoder call and the cancel flag
   polled only between calls. **(c) unowned**; promoted by a caller whose drop
   must return sooner than a block. Detail: `crates/pgdt-xz-seek/src/pool.rs`.
+
+- **KD238** — text on `C` is compared over the dump's UTF-8 where the server
+  compares the bytes of its database's encoding, so a dump taken with `-E
+  UTF8` from a database whose encoding does not order by code point answers
+  another row set under `<`/`>` than the register says (I43), unannounced.
+  **(c) unowned**; promoted by such a dump in hand. Detail:
+  `crates/pgdt-codec/src/compare.rs`.
+
+- **KD239** — a user's collation the dump names and does not define, as
+  `pg_dump -t` leaves one, may be non-deterministic, yet `=` over it is said to
+  agree (I42). **(c) unowned**; promoted by a partial dump of a table on such
+  a collation. Detail: `crates/pgdt-codec/src/compare.rs`.
+
+- **KD240** — `pgdt sql` over an archive a cold `query` alone has read prints an
+  `error:` line for each table still unread, nearly every one, before its
+  prompt. **(c) unowned**; promoted by a user's report, or by a pass shaping
+  what a registration finds. Detail: `crates/datafusion-pgdump/src/catalog.rs`.

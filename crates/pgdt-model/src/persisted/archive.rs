@@ -56,7 +56,7 @@ pub struct ArchiveTime {
 
 /// One entry of an archive's table of contents: what a reader of its data
 /// needs of it. What it declares and what it names are its span's
-/// ([`crate::Span::toc`]).
+/// ([`crate::Span::toc`]), but for an entry of framing, whose span holds none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArchiveEntry {
     /// As a position in its data names it, shared with its block's address

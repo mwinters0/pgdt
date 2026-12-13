@@ -190,7 +190,7 @@ whole, cuts its index by a chunk its thread count moves, runs a pool of its own 
 
 ### D128 A gzip index is one checkpoint list, the first full pass's by-product, each unit checked by its own CRC-32
 A checkpoint is a plaintext offset, a bit and a window, empty at a member start, so a single member, concatenated
-members and BGZF are one layout, a unit apiece; only BGZF's is found otherwise, by its walk (D18). A single member
+members and BGZF are one layout, a unit a checkpoint; only BGZF's is found otherwise, by its walk (D18). A single member
 states nothing of its interior, so the decode places them by a rule of the file alone, and a resumed pass or any
 `--jobs` builds one index. A member's CRC-32 covers it all, so the pass records each unit's and a unit decode compares
 it, but where whole BGZF members' trailers do. Rejected: a variant per shape, members wider than the spacing fitting
@@ -222,7 +222,7 @@ them; `safe-decode`, which moves arrow's decoder too. Reopens: an lz4 seek table
 
 ### D285 An lz4 unit decode is charged the file's largest frame, its first pass the legacy frame's bound
 A unit decode is charged, beside the window it reads, the `decoder_bytes` of the largest descriptor a complete index
-states, which the first pass records at every frame header and the cache persists; a first pass's decodes are charged
+states, which the first pass records at every frame header and the cache persists; a first pass's decoders are charged
 `pgdt_lz4_seek::DECODER_BYTES_MAX`, fixed at open. Why: a frame has one descriptor, so the file's largest never
 understates a unit decode (unlike `.xz`'s, KD214), while the bound is many times what `pg_dump`'s frames make one hold
 and would dominate a worker's charge under a budget that binds; the pass is serial, so re-charging it as larger frames
@@ -344,7 +344,7 @@ CRC-32, the weaker check of a unit. Reopens: P50, whose entries inflate ahead. C
 ### D297 A writer's checks are verified where a decode reads them whole, and `pgdt info` names no file's checks
 A first pass verifies every check its writer left, a zstd frame's content checksum, lz4's content and block checksums
 and a seek table's per-frame ones, but a whole frame's where it resumes inside, and records each unit's CRC-32 besides,
-which every later decode of the unit compares (D128). A frame carrying none, as every `pg_dump` frame does, has its
+but whole BGZF members' (D128), which every later decode compares. A frame with none, as every `pg_dump` one, has its
 first pass trusted, as a plain dump's is, and no codec's checks are a line of `pgdt info`; the manual says what each
 codec checks. Why: no persisted fact says whether a one-unit file's frame carried a check, a frame-start checkpoint
 holding no descriptor, and a line flagging zstd or lz4 alone would leave xz's `--check=none`, which verifies nothing,

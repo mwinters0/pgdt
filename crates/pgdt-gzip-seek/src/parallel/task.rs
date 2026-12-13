@@ -78,7 +78,7 @@ impl TaskId {
 pub struct ChunkTask(Work);
 
 enum Work {
-    /// Boxed, being the larger by its decode's sinks.
+    /// Boxed, being the larger.
     Speculation(Box<Speculation>),
     Decode(ChunkDecode),
 }

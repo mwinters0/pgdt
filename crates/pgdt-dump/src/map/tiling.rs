@@ -89,10 +89,10 @@ pub async fn attach_text(source: &dyn ByteRangeSource, spans: &mut [Span]) -> Re
     Ok(())
 }
 
-/// Whether `span` is an archive's block whose place the file does not state, or
-/// that lies past the file's end: the one span of no bytes
-/// (`docs/design/decisions.md`, "D303").
-fn unplaced(span: &Span) -> bool {
+/// Whether `span` is an archive's block no pass has read, the one span that may
+/// hold no bytes: one whose place the file does not state, or that lies past
+/// the file's end (`docs/design/decisions.md`, "D303").
+fn may_be_unplaced(span: &Span) -> bool {
     matches!(&span.body, SpanBody::Data(DataBlock::Unread(block)) if block.start.entry.is_some())
 }
 
@@ -111,7 +111,7 @@ pub fn check_tiling(spans: &[Span], expected_end: u64) -> Vec<TilingIssue> {
     }
 
     for (i, s) in spans.iter().enumerate() {
-        if s.start > s.end || s.start == s.end && !unplaced(s) {
+        if s.start > s.end || s.start == s.end && !may_be_unplaced(s) {
             issues.push(TilingIssue::Empty { index: i });
         }
     }

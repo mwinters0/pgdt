@@ -293,8 +293,8 @@ impl FieldCheck {
 
     /// [`Self::refused`] of a field `escaped` bytes long that `walk` was fed
     /// as its runs went by — never SQL `NULL`, and never one this column
-    /// [`holds`](Self::holds) — `head` being its first bytes, no fewer than
-    /// [`PRINTOUT_ESCAPED_BYTES`] of them, which it is quoted by.
+    /// [`holds`](Self::holds) — `head` being its first bytes, all of them or no
+    /// fewer than [`PRINTOUT_ESCAPED_BYTES`], which it is quoted by.
     pub(super) fn refused_read(
         &self,
         walk: Option<&mut FieldWalk>,

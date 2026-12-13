@@ -283,7 +283,8 @@ pub(crate) fn builtin_scalar(
         "numeric" => map_numeric(typmod),
         // The three collatable arms. `text`/`varchar` default to the
         // database's collation and `name` to `C` (I37), which is why a bare
-        // `name` column agrees and a bare `text` column cannot be said to.
+        // `name` column agrees and a bare `text` column only where the dump
+        // states its database's as bytewise.
         // A `varchar(n)` carries its length, which its field is held to (I75).
         "text" => (
             Utf8View,

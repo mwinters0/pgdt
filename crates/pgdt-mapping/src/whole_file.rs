@@ -50,7 +50,8 @@ pub struct MapRun {
     /// `None` or [`StoppedIn::Backfill`], and otherwise everything up to the
     /// last *spliced* watermark, which is also the last save
     /// (`SaveThrottle`) — the whole file where that watermark is its end
-    /// (`KD178`).
+    /// (`KD178`), or where what was stopped is the read of the blocks it lists
+    /// unread.
     pub index: DumpIndex,
     /// The frontier this run started from.
     pub resumed_from: u64,
@@ -101,8 +102,8 @@ pub enum StoppedIn {
     /// prepass, a strict run's check of the blocks a map short of EOF holds,
     /// the forward pass, or the read of the blocks the map lists unread
     /// ([`DumpIndex::unread`]), some of them then still so. The map is the
-    /// file's up to the last save, and is whole where the forward pass reached
-    /// the file's end before the interrupt landed — at the close of a block or
+    /// file's up to the last save, and is whole where it stopped in that last read, and where the forward
+    /// pass reached the file's end before the interrupt landed — at the close of a block or
     /// run ending the file, or in a fetched gzip first pass's end-of-file
     /// finish (`KD178`) — when a re-run finishes the watch and the back-fill.
     /// No back-fill ran, so its counts are zero.
@@ -209,8 +210,8 @@ impl Mapped {
 /// being counted afresh. [`StatisticsRequest::default`] is the data level
 /// everywhere. **Under [`PostgresInvalidValues::Strict`] it checks every field
 /// it maps, and re-reads every block it holds that no strict parse checked**
-/// ([`BlockRecord::checked_in_full`](pgdt_model::BlockRecord::checked_in_full)) — in the back-fill, or before mapping on
-/// where it resumes short of EOF.
+/// ([`BlockRecord::checked_in_full`](pgdt_model::BlockRecord::checked_in_full)) — in the back-fill, before mapping on
+/// where it resumes short of EOF, or among the blocks it lists unread.
 ///
 /// **The three finishing steps are this function's.**
 ///

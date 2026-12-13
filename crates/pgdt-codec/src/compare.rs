@@ -360,7 +360,7 @@ pub enum ComparisonDivergence {
     /// Deficiency register: `deficiency: KD7` — this,
     /// [`Self::DatabaseCollation`] and [`Self::NonDeterministicCollation`] are
     /// the rows whose divergence the file states and this build does not
-    /// implement, so the row set is not the server's: under `<`/`>` always, and
+    /// implement, so the row set is not the server's: under `<`/`>`, and
     /// under `=`/`!=` where the dump declares the collation non-deterministic
     /// (I42). **(c) unowned**; closing it means a comparison per named
     /// collation, up to a provider version. [`Self::UnknownCollation`] is *not*
@@ -1043,9 +1043,17 @@ fn collation_is_bytewise(reference: &str, collations: &[CollationDef]) -> bool {
     }
 }
 
-/// Whether a database's collation orders bytewise by its name: libc's `C` and
-/// `POSIX` and the built-in provider's `C` (I43), and no ICU one, whatever its
+/// Whether a database's collation orders bytewise by its name: `C` and `POSIX`, libc's
+/// or the built-in provider's (I43), and no ICU one, whatever its
 /// locale is called (I114; `docs/design/decisions.md`, "D301").
+///
+/// Deficiency register: `deficiency: KD238` — bytewise is over the database's
+/// encoding, and the bytes compared here are the dump's UTF-8. A dump taken
+/// with `-E UTF8` from a database in an encoding that does not order by code
+/// point, WIN1251's or EUC_JP's, is said to agree on `C`, its database's or a
+/// column's, and `<`/`>` answer another row set unannounced. A dump that
+/// creates its database states the `ENCODING`, which nothing reads. **(c)
+/// unowned**; promoted by such a dump in hand.
 fn database_is_bytewise(collation: &DatabaseCollation) -> bool {
     match collation.provider {
         LocaleProvider::Libc | LocaleProvider::Builtin => {
@@ -1123,6 +1131,12 @@ pub(crate) fn collated_text(
 /// hand-written file, whose search path is not read (`KD48`). Matching is
 /// the announcing direction — a spurious note over correct rows, never a
 /// silent wrong row set.
+///
+/// Deficiency register: `deficiency: KD239` — a user's collation the dump names
+/// and does not define, as `pg_dump -t` leaves it, may be non-deterministic,
+/// and is judged [`ComparisonDivergence::NonBytewiseCollation`], whose `=` is
+/// said to agree. **(c) unowned**; promoted by a partial dump of a table on a
+/// non-deterministic collation.
 fn states_non_deterministic(reference: &str, collations: &[CollationDef]) -> bool {
     let Some((schema, name)) = collation_parts(reference) else { return false };
     collations.iter().any(|declared| {

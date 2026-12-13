@@ -298,7 +298,7 @@ async fn info_distinguishes_foreign_bytes_from_another_builds_cache() {
 }
 
 /// `--cache none` means "ignore the cache", which leaves
-/// `info` with nothing at all to answer from. Rejected up front rather than
+/// `info` with nothing of a plain dump to answer from. Rejected up front rather than
 /// silently reporting an empty index — and the message names the way out,
 /// since the usual reason to reach for `none` is a read-only directory beside
 /// the dump, which `parse --cache <path>` answers.
@@ -775,7 +775,7 @@ fn json_types(json: &serde_json::Value) -> BTreeMap<String, serde_json::Value> {
 }
 
 /// **`--detail` names every user-defined type, beneath the count.** Nothing
-/// else in `info` says more of one than its kind, which `--map` names, a
+/// else in `info`'s text says more of one than its kind, which `--map` names, a
 /// column naming only its declared type.
 ///
 /// The listing is one line per type in declaration order, and **every

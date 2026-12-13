@@ -51,7 +51,7 @@ pub(super) const ORIGIN_LEADING_BYTES: usize = RECOGNITION_BYTES;
 ///
 /// **The probe runs at most once.** Locally that saves nothing worth naming;
 /// the reason it is cached is that a source whose probe is a round trip must
-/// answer all three from one. [`Origin::probe`] is therefore the only way to
+/// answer them all from one. [`Origin::probe`] is therefore the only way to
 /// an answer, and a caller reads whichever of them it needs.
 ///
 /// A probe that fails is **not** cached: the failure belongs to whoever is in
@@ -64,8 +64,7 @@ pub struct Origin {
 }
 
 /// The kinds of place a dump can be, and private: what a caller reads is
-/// [`OriginProbe`], which is the same three answers whichever kind produced
-/// them.
+/// [`OriginProbe`], which is the same answers whichever kind produced them.
 #[derive(Debug)]
 pub(super) enum Location {
     LocalFile(PathBuf),
@@ -345,8 +344,8 @@ pub enum Recognized {
     Source(Arc<dyn ByteRangeSource>),
     /// The [`KnownCompression`] handed in does not describe this file: its
     /// compression layer disagrees with the file's own first bytes, or its
-    /// index was refused by the codec's validation. Nothing beyond the magic
-    /// was read but a fetched zstd file's seek table, read before its pass
+    /// index was refused by the codec's validation. Nothing beyond the probe's
+    /// first bytes was read but a fetched zstd file's seek table, read before its pass
     /// (`docs/design/decisions.md`, "D292") — a transport built — so
     /// the caller still has both choices
     /// — pay the build with [`KnownCompression::Unknown`], or report the

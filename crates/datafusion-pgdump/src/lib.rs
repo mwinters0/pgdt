@@ -24,8 +24,8 @@
 //! (`pgdt_model::DiagnosticSink`): the dump's file-level findings, which a
 //! table had alone hears only through [`PgDump::report`], and each
 //! table's column findings and divergence from PostgreSQL, the columns on their
-//! database's collation one finding a registration for each such collation
-//! ([`UncollatedColumns`]); and what a scan's
+//! database's collation one finding a registration for each such collation not
+//! bytewise ([`UncollatedColumns`]); and what a scan's
 //! plan settles is handed to it when the scan is planned (`crate::report`).
 //! What a scan finds while reading is a plan metric under `EXPLAIN ANALYZE`.
 //! `CREATE EXTERNAL TABLE … STORED AS PGDUMP` is [`register_table_factory`]'s.

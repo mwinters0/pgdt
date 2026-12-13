@@ -528,7 +528,7 @@ fn a_stated_memory_budget_at_a_serial_job_count_is_not_marked_default() {
 }
 
 /// No line anywhere ever reaches a reader as `Option`'s own debug spelling —
-/// a blanket guard, over every command this file exercises, for the shape of
+/// a blanket guard, over a `parse`'s lines, for the shape of
 /// defect 2 recurring at a call site a narrower test does not reach.
 #[test]
 fn no_status_line_ever_prints_nones_or_somes() {

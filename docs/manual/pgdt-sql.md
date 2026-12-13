@@ -18,8 +18,8 @@ pgdt sql --source koji=koji.dump   # then query it
 
 **It reads a dump only through the cache `pgdt parse` leaves**, and only a
 cache covering the whole file — of a `--format=custom` archive, the tables that cache
-holds, each other one named on stderr until a `parse` reads it. It never parses: a dump with no cache, or with
-one an interrupted parse left, is refused before any SQL runs, with the `pgdt
+holds, each other one named on stderr until a `parse` or a `query` reads it. It never parses: a dump with no cache, or a
+plain one with the cache an interrupted parse left, is refused before any SQL runs, with the `pgdt
 parse` command that would build it. So `pgdt parse` first, once per dump; see
 [dump inspection](dump-inspection.md). The cache is looked for where `pgdt`
 writes it — beside a local dump, and in the working directory for a URL.
@@ -146,8 +146,9 @@ warning: types.sql: 14 column(s) in 6 table(s) are each compared bytewise: the c
 ```
 
 The last line stands for every column on its database's collation; a dump that
-records it, as one taken with `--create` does, names it there, and one of several
-databases has a line for each collation they are on.
+records it, as one taken with `--create` does, names it there, or leaves the line
+out where it is `C` or `POSIX`, and one of several databases has a line for each
+other collation they are on.
 
 Two kinds of column line. A column that came back as text says why. A column
 whose **comparison in SQL is not PostgreSQL's** says how it differs: that is every

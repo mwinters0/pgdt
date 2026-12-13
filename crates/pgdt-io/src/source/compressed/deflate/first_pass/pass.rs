@@ -5,7 +5,8 @@
 //! **A read behind the frontier is checked as the indexed source's piecewise
 //! arm checks a unit.** Inside a closed unit, one whose end the frontier has
 //! placed, it decodes that unit alone from its checkpoint, so its bytes are
-//! compared against the CRC-32 the unit recorded when the decode leaves it —
+//! compared against the CRC-32 the unit recorded, or its members' trailers
+//! where it is whole BGZF members, when the decode leaves it —
 //! reaching its end, giving way to a decode elsewhere, or as the run's reads
 //! complete — whichever provider its window was read through. Inside the open
 //! unit it is a forward decode resumed at the unit's checkpoint, whose bytes
@@ -63,7 +64,7 @@ pub(crate) struct Pass {
 /// A decode behind the frontier.
 enum Behind {
     /// Inside a closed unit: that unit alone, decoded from its checkpoint and
-    /// compared against the CRC-32 it recorded as it ends.
+    /// compared as it ends.
     Closed(pgdt_gzip_seek::UnitRead),
     /// Inside the open unit: a forward decode resumed at its checkpoint.
     Open(pgdt_gzip_seek::Forward),
@@ -295,8 +296,7 @@ impl CodecPass for Pass {
     /// it can continue there, or one begun at the last checkpoint at or
     /// before `offset` once the kept one has been left. A kept forward decode
     /// is left once the frontier has closed the unit it stands in, so every
-    /// byte a closed unit hands out is compared against the CRC-32 it
-    /// recorded.
+    /// byte a closed unit hands out is compared.
     ///
     /// A read continuing the kept decode clears any mark to leave it: one
     /// left by a read, or by the run's reads completing, that was dropped or
@@ -394,7 +394,8 @@ impl CodecPass for Pass {
         }
     }
 
-    /// Open at the frontier until it reaches the end, exact from then on.
+    /// Open at the frontier until it reaches the end, exact from then on, and
+    /// open at nothing once the pass has failed.
     fn extent(&self) -> Extent {
         match (&self.ended, &self.frontier) {
             (Some(index), _) => Extent::Exact(index.end().expect("complete").plaintext),

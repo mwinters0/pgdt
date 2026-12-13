@@ -1,6 +1,6 @@
 //! **A table read out of an archive is its plain twin's**
 //! (`docs/design/decisions.md`, "D304"): every table of every generated
-//! archive, as written and its entries uncompressed, under either mode, cold and over a
+//! archive but the cut one, as written and its entries uncompressed, under either mode, cold and over a
 //! complete map, answering the plain dump's rows or refusing as it does; its
 //! groups pruned, skipped and resumed into from an entry's first byte, where a
 //! plain block has a header; and a cold query reading its own blocks alone,
@@ -62,7 +62,8 @@ async fn to_a_pipe(path: &Path, dir: &Path) -> PathBuf {
 }
 
 /// The archive at `path` written again into `dir`, a row a chunk and
-/// uncompressed, or `None` where its data is under another method than gzip.
+/// uncompressed, or `None` where its data is under lz4 or zstd or its places
+/// are not stated.
 async fn uncompressed(path: &Path, dir: &Path) -> Option<PathBuf> {
     let archive = stated(path).await;
     if archive.unplaced() || matches!(archive.method, ArchiveMethod::Lz4 | ArchiveMethod::Zstd) {
@@ -175,8 +176,8 @@ impl DynamicFilter for Constant {
 /// **An entry's groups are pruned, skipped and resumed into as a block's are**:
 /// over `ordered`, whose `id` ascends, at groups from a byte up, under filters
 /// keeping its first rows, some inside it, its last, and two runs apart; each
-/// plan skipping what the plain one skips, and each token of a read a few rows
-/// a batch resuming at the next; and all that is read of a compressed one is
+/// plan skipping what the plain one skips, and the tokens of a read a few rows
+/// a batch, some twenty of them, each resuming at the next; and all that is read of a compressed one is
 /// one sub-stream's, however many are asked for.
 #[tokio::test]
 async fn an_entry_is_entered_where_a_block_is() {
@@ -232,7 +233,7 @@ async fn entered_as_a_block(path: &Path, compressed: bool) -> usize {
             assert_eq!(notes(&own_plan), notes(&plain_plan), "{at}");
             skipped += usize::from(notes(&own_plan).concat().contains("StatisticsPruned"));
 
-            // Resumed past each batch, the rest is what was left.
+            // Resumed past some twenty batches, the rest is what was left.
             let mut stream = own_plan.in_file_order(7);
             let mut before = 0;
             let mut tokens = vec![(0, stream.resume_token())];

@@ -253,7 +253,7 @@ impl ResolvedColumn {
 
     /// Which PostgreSQL literal form fills the column: the Arrow type cannot
     /// say (`docs/design/decisions.md`, "D43"), so rendering and the batch's
-    /// builders read it here. A scalar column's is `NestedPlan::Scalar`.
+    /// builders read it here.
     pub fn plan(&self) -> &NestedPlan {
         &self.plan
     }

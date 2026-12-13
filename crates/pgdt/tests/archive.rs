@@ -232,7 +232,7 @@ fn a_cut_archive_is_read_as_far_as_it_is_whole() {
 }
 
 /// **An archive wrapped in a compression of the whole file, or fetched, is
-/// refused as what it is**, under every codec and every command that reads, and
+/// refused as what it is**, under gzip, lz4 and zstd by `parse` and `query`, and
 /// never scanned as text; as is another format's table of contents.
 #[test]
 fn an_archive_elsewhere_is_refused_by_name() {

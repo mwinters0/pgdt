@@ -60,7 +60,7 @@ fn written(dir: &Path, name: &str, text: &str) -> std::path::PathBuf {
     path
 }
 
-/// **Each fixture run back-filled records what a gathering parse mapping it
+/// **Each `edge_cases` run back-filled records what a gathering parse mapping it
 /// does**: mapped at the metadata level, or gathered at the default size,
 /// under a spacing narrower than most fixture runs, and back-filled at a
 /// size finer than either placed its checkpoints at, every run's record is

@@ -573,8 +573,9 @@ impl Parallel {
     /// Take compressed bytes from `input`, which begins at
     /// [`Parallel::compressed_position`], and produce plaintext into `out`, as
     /// [`Forward::read`](crate::Forward::read) does, until a step
-    /// [`ParallelStep::needs_input`]. It returns only at a checkpoint or a
-    /// full `out`, so over a file whose plaintext is a small fraction of its
+    /// [`ParallelStep::needs_input`]. It returns at a checkpoint, at a full
+    /// `out`, or short of both where it waits for a decode or has passed the
+    /// input given, so over a file whose plaintext is a small fraction of its
     /// compressed bytes — only a crafted one — the caller gets no chance to
     /// run decodes between.
     ///

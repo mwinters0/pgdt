@@ -68,7 +68,7 @@ the compressed file pulled or fetched, the remote object
   its window, a unit decoded from
   its checkpoint, the BGZF walk, the decode under them, gzip's framing and
   zlib's, the checks a unit carries and how two units' combine, and
-  the inflater over the zlib API, whichever engine a feature names — a leaf beneath io naming no `pg_dump`, as
+  the inflater over the zlib API, whichever engine a feature names — a leaf beneath io, its API naming no `pg_dump`, as
   `pgdt-xz-seek` is the `.xz` one's, so the source over it is io's and the
   container's addressing its own (D68).
 - **pgdt-xz-seek** — `lib.rs`, `source.rs`, `window.rs`, `format.rs`,
@@ -131,7 +131,7 @@ cut
   does (D64), and carving the ledger a run's held lines draw from (D157) and the
   readers its lines and statistics past the room park (D163); the one blocking
   thread a reader keeps its jobs on across reads, and the read its source
-  makes there (D281), a local gzip first pass's frontier its first (D126),
+  makes there (D281), a local first pass's frontier its first (D126),
   here as the lowest crate every reader shares; the
   partition advice and the cut read a worker's cost, and nothing in sizing reads
   them.
@@ -309,7 +309,7 @@ extends a map, and what is found wrong with the file
 - **pgdt-model** — `persisted/span.rs`: the spans and their blocks as the
   cache persists them, each block its row syntax, header, address and record
   (D68, D168), the address on the line psql numbers its header (D180), an `INSERT` run a block of its own syntax (D33); `span.rs`: what
-  a map answers of them — its `COPY` blocks, its runs apart, and each block's identity, derived and never persisted (D167), the
+  a map answers of them — its blocks, read or listed, and each block's identity, derived and never persisted (D167), the
   tables they hold rows for, and the partition roots blocks are
   written through, which a read's refusals and the map's findings both read
   (D136), and a re-read's record merged into a block's by one rule (D170);
@@ -330,7 +330,7 @@ What an archive adds to a dump: entries, each a plaintext of its own
   above take it from there (D68).
 - **pgdt-model** — `archive.rs`, `persisted/archive.rs`: what the cache keeps of
   an archive beside its map, its version, its method, when it was begun and
-  each entry's name, section and data's place, and how each is said.
+  each entry's name, section and data's place, and how the first three are said.
 - **pgdt-dump** — `archive/`: an archive recognised, its header and
   table of contents read, and its whole map built from them through the
   grammar, the builder and the fold a scan uses
@@ -424,8 +424,8 @@ index it persists is pgdt-model's, with `CACHE_FORMAT_VERSION` at that crate's
 root; the file around it is pgdt-dump's.
 
 - **pgdt-model** — `persisted.rs`: the namespace holding every shape the
-  persisted index is made of but a block's header, `pgdt-core`'s
-  `BlockHeader`, and nothing else, each shape's file claimed by its own concept, so an edit
+  persisted index is made of but a block's header and an entry's name, `pgdt-core`'s
+  `BlockHeader` and `EntryName`, and nothing else, each shape's file claimed by its own concept, so an edit
   under it, or to that header, is the one asking whether the format bumps
   (D68).
 
@@ -678,8 +678,8 @@ fixtures on, and the hand-written dumps
   by tests alone and so no part of the mapping pass's API (D106).
 - **scripts** — `generate_fixtures.py`: the tree written, each major's own
   `pg_dump` run over a server in a memory-limited container, schema by schema
-  across each one's flag matrix, and the oracles' answers taken in the same
-  database ("Agreement with PostgreSQL"); a script, since it drives servers,
+  across each one's flag matrix, and the oracles' answers taken from the same
+  server ("Agreement with PostgreSQL"); a script, since it drives servers,
   which no crate does.
 - **pgdt-xz-seek-fixtures** — `lib.rs`, `main.rs`, `bench.rs`, `crc32.rs`,
   `rng.rs`: the `.xz` layer's corpus, generated at test time by the system

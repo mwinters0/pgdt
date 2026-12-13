@@ -301,7 +301,9 @@ and DataFusion compares it as text, `10000-01-01` below `9999-12-31`
 
 `<`, `<=`, `>` and `>=` on a text column compare **bytes**. PostgreSQL compares
 by the column's *collation* — so the two agree exactly where that collation is
-`C` or `POSIX`, and can differ anywhere else.
+`C` or `POSIX`, and can differ anywhere else. The bytes are the dump's UTF-8, so even
+there a database in another encoding, dumped with `-E UTF8`, can order its text
+otherwise, and nothing warns of it.
 
 On an `en_US.utf8` database — the usual default on a glibc server — `A` sorts
 *after* `a`, `a` sorts before `B`, and `é` sorts between `e` and `f`. Bytewise,
@@ -341,7 +343,7 @@ PostgreSQL's built-in `C.UTF-8`: the rows are right and the warning is one you c
 alternative would be pgdt deciding what a collation *does* from something other
 than its name, and getting that wrong silently returns the wrong rows.
 
-A filter that orders such a column says so, once per query, on stderr:
+A filter term that orders such a column says so on stderr:
 
 ```sh
 pgdt query --source dump.sql --table public.people --filter 'name<B'

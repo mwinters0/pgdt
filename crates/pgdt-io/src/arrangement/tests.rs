@@ -591,7 +591,7 @@ fn a_floor_rises_with_its_allowance() {
                     let carved = Arrangement::resolve(&kind.of(bytes), request).ok();
                     carved.and_then(|carved| carved.ledger().floor()).map_or(0, |f| f.holds)
                 };
-                // Finely across the reserve and the margin's crossing, then coarsely.
+                // Finely across the reserve, then coarsely across the margin's crossing.
                 let fine = (0..2048u64).map(|step| step << 18);
                 let coarse = (0..512u64).map(|step| (512 << 20) + (step << 24));
                 let at_end = holds(end);

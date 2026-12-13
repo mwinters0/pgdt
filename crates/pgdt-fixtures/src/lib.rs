@@ -12,8 +12,9 @@
 //! no member but behind `mapping`, so every crate's tests reach it with the
 //! graph one-way (`docs/design/decisions.md`, "D68").
 //!
-//! Everything here is a *path* or an *expectation*, but for the calls into
-//! the library behind `mapping`: a fixture copied out of the tree and mapped
+//! Everything here is a *path* or an *expectation*, but for archives written
+//! again (`reframed.rs`), the pool a test's fixtures run on (`pool.rs`) and the
+//! calls into the library behind `mapping`: a fixture copied out of the tree and mapped
 //! beside its cache, which every test reading a map starts from and which
 //! differs per test only in the request it states, that cache with its
 //! statistics stripped, the arrangement a mapping pass stating a worker
@@ -68,8 +69,8 @@ pub fn fixtures_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
 }
 
-/// One generated fixture, addressed the way the tree is laid out. Each schema
-/// gets a shorthand below; reach for this one only when the schema is itself a
+/// One generated fixture, addressed the way the tree is laid out. Most schemas
+/// get a shorthand below; reach for this one only when the schema is itself a
 /// variable.
 pub fn fixture(version: u32, schema: &str, flag_set: &str) -> PathBuf {
     fixtures_root().join(version.to_string()).join(schema).join(format!("{flag_set}.sql"))
@@ -156,8 +157,8 @@ pub const VERSIONS: [u32; 6] = [13, 14, 15, 16, 17, 18];
 pub const COMPRESS_METHOD_VERSIONS: [u32; 3] = [16, 17, 18];
 
 /// The flag sets writing a table's data as `INSERT` statements, which every
-/// generated schema runs (`scripts/generate_fixtures.py`'s
-/// `INSERT_FLAG_SETS`), the same schema's `default` its `COPY` reference.
+/// generated schema runs, TimescaleDB's at some of its pins
+/// (`scripts/generate_fixtures.py`'s `INSERT_FLAG_SETS`, `INSERT_PINS`), the same schema's `default` its `COPY` reference.
 /// Such a file holds no `COPY` block, so a test of what a block holds passes
 /// it by ([`holds_inserts`]).
 pub const INSERT_FLAG_SETS: [&str; 4] =
@@ -171,7 +172,8 @@ pub fn holds_inserts(path: &Path) -> bool {
         && path.file_stem().is_some_and(|s| INSERT_FLAG_SETS.iter().any(|set| s == *set))
 }
 
-/// Every real `pg_dump` output file the fixture generator produced, across
+/// Every plain, uncompressed `pg_dump` output file the fixture generator
+/// produced, across
 /// all six routine versions and every schema — read off the tree rather
 /// than listed, so a new schema or flag set is swept the moment the generator
 /// writes it. Includes the degenerate shapes the design doc calls out by

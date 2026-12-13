@@ -121,7 +121,7 @@ pub enum TilingIssue {
     /// addressable size, which a partial map's trailing `Unscanned` span
     /// reaches too, or the map's watermark where that size is not known yet.
     DoesNotReachEnd { last_end: u64, expected_end: u64 },
-    /// A span's own `start >= end`.
+    /// A span's own `start >= end`, but an archive's block with no place yet.
     Empty { index: usize },
 }
 

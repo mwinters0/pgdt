@@ -69,7 +69,7 @@ pub(super) struct Walked {
     pub(super) first: u64,
     pub(super) stop: Option<u64>,
     pub(super) plaintext: u64,
-    /// Whether the limit cut it.
+    /// Whether the limit or the count of events cut it.
     pub(super) cut: bool,
 }
 

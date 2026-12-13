@@ -31,7 +31,7 @@ use crate::parallelism::{Parallelism, WorkerMemory};
 /// source is budgeted no more at its count than at one reader, so the floor —
 /// what one reader leaves (`docs/design/decisions.md`, "D161") — already
 /// holds beside every reader. A plain file states the chunk a reader holds,
-/// which its seat gives back as it parks, and a replay's sub-stream the span
+/// which its seat gives back as it parks (but `KD203`), and a replay's sub-stream the span
 /// its batch pinned beside it (`ArrangementRequest::span`, "D162", "D163"),
 /// **less what its batch keeps** ([`Readers::returned`]): these are what the
 /// parks are scheduled to give back, the bound on what they do.

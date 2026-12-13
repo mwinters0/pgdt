@@ -62,7 +62,7 @@ pub struct FetchedCompressedSource {
     codec: Arc<dyn Codec>,
     /// The unit the piecewise arm is reading — its fetched window and its
     /// live handle — or `None` where that arm has not run, its last read
-    /// failed but on the check of the unit it displaced, a block-arm read has run since, `complete_reads` has left it,
+    /// failed inside the file but on the check of the unit it displaced, a block-arm read has run since, `complete_reads` has left it,
     /// or a piecewise read has it ([`HeldBlock`]). Behind a `Mutex` because
     /// the handle goes forward only and one position cannot serve two readers,
     /// which is why that arm advises a single partition
@@ -545,7 +545,7 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// **Ignored: this source never takes a wait**, and the reason is where its
     /// chunk buffer is obtained rather than what the loop promises.
     ///
-    /// Every other source takes its buffer off the runtime's tasks — on a
+    /// A source with a synchronous read takes its buffer off the runtime's tasks — on a
     /// reader's own thread, a kept thread or a blocking-pool thread — so a
     /// `WaitPolicy::MayWait` holder blocks that thread while a sibling
     /// releases. Here the fetch has to `await`, so the buffer is

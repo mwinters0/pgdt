@@ -66,8 +66,8 @@ pub(crate) enum Backfill {
 /// only those no strict parse checked ([`Backfill::Unchecked`]), in file order, storing each block's statistics as it
 /// closes and saving through a [`SaveThrottle`] as [`map_forward`](crate::forward::map_forward) does; an
 /// interrupt saves and stops. Announces how many blocks lacked them and, once
-/// every one is re-read, how many were — and nothing at all when none did. A
-/// read dropped by the interrupt is the interrupt, whether this pass made it or
+/// every one is re-read, how many were — and nothing of them when none did, a strict
+/// parse announcing what it checks apart. A read dropped by the interrupt is the interrupt, whether this pass made it or
 /// the leader dispatched it ([`reread_rows`], [`cancelled_read`]).
 ///
 /// **A block lacking statistics was loaded, or broke a stated maximum**: a

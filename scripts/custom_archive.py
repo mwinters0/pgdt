@@ -6,8 +6,10 @@ The check behind the fixtures `generate_fixtures.py` writes as `<flag-set>.dump`
 and behind the custom-format entries of `docs/design/postgres-invariants.md`
 (I106 to I113): `test_custom_archive` holds every committed archive to them, and
 to the plain dump taken off the same load. It reads what an archive of versions
-1.14 to 1.16 holds and refuses anything else by raising `Malformed`, so a major
-writing another shape fails there rather than being read as something it is not.
+1.14 to 1.16 holds and refuses another version, or a structure that does not
+read, by raising `Malformed`, so a major writing another shape fails there rather
+than being read as something it is not; a method or an offset's state it does not
+know is handed on as read.
 It is no reader of `pgdt`'s and shares nothing with one: an independent reading
 is what makes it a check.
 

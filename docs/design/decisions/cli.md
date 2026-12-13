@@ -13,9 +13,9 @@ never a `pgdt_query::Dump`, which holds no partial map, container or envelope. R
 
 ### D62 The save throttle is a ratio, and its gate opens splice too
 A save is skipped unless `K` times the last save's duration has elapsed since it: a ratio bounds overhead in every
-regime, with no interval to tune. The map is rebuilt only where the gate opens, each rebuild being `KD5`'s cost, the
-gate opening too on a block that could settle a queried table. Rejected: every N seconds or bytes; a disabled-cache
-floor. Evidence: `per-block-quadratic`.
+regime, with no interval to tune. Short of a stop or the end, the map is rebuilt only where the gate opens, each rebuild
+being `KD5`'s cost, the gate opening too on a block that could settle a queried table. Rejected: every N seconds or
+bytes; a disabled-cache floor. Evidence: `per-block-quadratic`.
 
 ### D63 The interrupt flag is read at both extremes; resume is the default
 Per chunk and at every completed block, since neither alone bounds the response. A resumed scan is span-identical to a

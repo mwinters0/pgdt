@@ -19,10 +19,9 @@ pub(super) const FRAMED_READ: usize = 64 * 1024;
 /// long are not a read each.
 const FRAMED_READ_LEAST: usize = 4 * 1024;
 
-/// The places kept in an entry, one a reader going on through it: more than
-/// the sub-streams a plan cuts one block into, its pruned runs apart, on any
-/// machine this reads on. A place dropped costs its reader one walk from the
-/// entry's start.
+/// The places kept in an entry, one a reader going on through it: as many as
+/// the sub-streams a plan is likely to cut one block's pruned runs into. A place dropped costs its reader one walk from the
+/// nearest kept before it, or the entry's start.
 const PLACES: usize = 64;
 
 /// `BLK_DATA` and `BLK_BLOBS` (I109).

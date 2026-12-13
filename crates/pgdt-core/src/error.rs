@@ -49,7 +49,8 @@ pub enum Error {
     #[error("cannot {doing} {}: {cause}", path.display())]
     File { doing: &'static str, path: PathBuf, cause: std::io::Error },
     /// A background task panicked or was cancelled; the cause is tokio's
-    /// `JoinError` ([`Error::join`]).
+    /// `JoinError`, or a kept thread's own report of the panic
+    /// ([`Error::join`]).
     #[error("background task failed: {0}")]
     Join(Cause),
     #[error("COPY block at offset {header_offset} has no terminating `\\.` line")]
@@ -96,8 +97,8 @@ pub enum Error {
     /// the allocator retains.
     ///
     /// **It ends in the least allowance that reads it**, `least`, carved as
-    /// this one was with the run's other holdings fixed, `None` where none
-    /// does; worded by where the allowance came from, `from`, which a front
+    /// this one was with the run's other holdings fixed, `None` where no
+    /// doubling of it does; worded by where the allowance came from, `from`, which a front
     /// end reads to spell a remedy only where the allowance was stated
     /// (`docs/design/decisions.md`, "D211").
     #[error(
@@ -479,7 +480,7 @@ pub enum Error {
     )]
     MetadataNotScanned { database: Option<String> },
     /// A field a query decodes that does not parse as its column's mapped
-    /// type. The line is named by its byte offset in the file alone: a query
+    /// type. The line is named by its position alone: a query
     /// reading from a kept row group or a parallel partition starts mid-block,
     /// with no count of the rows before it to number the line by. `value`
     /// is quoted as [`Self::FieldRefused`]'s is, its first 100 bytes and
@@ -502,8 +503,8 @@ pub enum Error {
     /// guaranteed in `*_out`'s form and never read past `*_in`'s"). The line
     /// is named as the restore's own error names it — `line` is `COPY`'s
     /// count from the block's first data line (`copyfrom.c`'s
-    /// `CopyFromErrorCallback`), a text row being one line — and by its byte
-    /// offset in the file beside it, which is what a dump this size is
+    /// `CopyFromErrorCallback`), a text row being one line — and by its
+    /// position beside it, which is what a plain dump this size is
     /// seeked by. `value` is quoted as that error quotes it, its first 100
     /// bytes and `...` where longer (I94). `declared_type` is boxed, as
     /// [`Self::InsertFieldRefused`]'s is, so neither widens every `Result`
@@ -847,7 +848,8 @@ impl Error {
         Error::CacheEncode(Box::new(cause))
     }
 
-    /// [`Error::Join`] carrying `cause`, tokio's `JoinError`.
+    /// [`Error::Join`] carrying `cause`, tokio's `JoinError` or a kept
+    /// thread's own report.
     pub fn join(cause: impl std::error::Error + Send + Sync + 'static) -> Self {
         Error::Join(Box::new(cause))
     }

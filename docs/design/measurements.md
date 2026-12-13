@@ -6676,7 +6676,7 @@ does not read the byte total back at all; that is `pgdt info --cache <cache>
 
 <!-- figure: preamble-prepass — reproduce with `cd scripts && uv run measure.py --figure preamble-prepass` -->
 
-`pgdt parse` and every cold query open with `preamble::scan_preamble`, which reads
+`pgdt parse` and every cold query over a plain dump open with `preamble::scan_preamble`, which reads
 from byte 0 to the first `COPY` block or `INSERT` run. It polls none of
 `map_file`'s cancellation (see `decisions.md`, "D26"), so "bounded by its own length" is the claim that has to hold.
 

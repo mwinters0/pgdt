@@ -21,8 +21,8 @@ use pgdt_model::{DatabaseCollation, Finding, LocaleProvider, Severity};
 /// [`pgdt_model::Finding`].
 ///
 /// Per term, a divergence being operator-conditional
-/// ([`ComparisonDivergence::affects_equality`]): a `text` column with no
-/// `COLLATE` clause earns a note under `<` and none under `=`, so a query
+/// ([`ComparisonDivergence::affects_equality`]): a `text` column on
+/// a collation not stated bytewise earns a note under `<` and none under `=`, so a query
 /// filtering it with both operators carries one note. The same record is also
 /// a column's, from [`Table::divergences`](crate::Table::divergences),
 /// whatever terms a query names.

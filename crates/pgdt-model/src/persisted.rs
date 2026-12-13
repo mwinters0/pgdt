@@ -2,8 +2,8 @@
 //! [`crate::DumpIndex`] is saved and loaded as — the spans, the
 //! statements and blocks in them, the preamble's declarations, a block's census and statistics, the
 //! TimescaleDB catalog rows it records, and an archive's header and entries —
-//! all but a block's header, `pgdt_core::BlockHeader`, which the scanner
-//! builds below this crate, and an entry's name, `pgdt_core::EntryName`, which
+//! all but a block's header, `pgdt_core::BlockHeader`, which the scanner's
+//! grammar parses below this crate, and an entry's name, `pgdt_core::EntryName`, which
 //! the errors name it by, each held as it is. **An edit here, or to either, is the edit that
 //! asks whether [`crate::CACHE_FORMAT_VERSION`] bumps**, though not the only
 //! one: a new way of choosing what an unchanged field holds asks it too,

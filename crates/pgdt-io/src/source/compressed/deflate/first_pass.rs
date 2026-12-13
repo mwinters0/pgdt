@@ -68,7 +68,8 @@ const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;
 /// from its index compares the member's trailer against those recorded values
 /// combined, so a corrupted prefix is still refused at the end. **A read
 /// behind the frontier inside a closed unit is compared against that unit's
-/// recorded CRC-32** as the decode leaves the unit, or as the run's reads
+/// recorded CRC-32**, or its members' trailers where it is whole BGZF
+/// members, as the decode leaves the unit, or as the run's reads
 /// complete; one inside the open unit decodes the frontier's own bytes and is
 /// the frontier's to check, and is left once the frontier closes that unit,
 /// the next read there decoding the closed unit (`pass.rs`).

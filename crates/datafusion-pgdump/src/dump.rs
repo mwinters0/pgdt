@@ -76,7 +76,7 @@ pub struct PgDumpOptions {
 /// and its identity checks pass as they do for any load. A cache that cannot
 /// be used — another file's, another build's, damaged, or contradicting the
 /// file's compression — is the library's own refusal; one short of a complete
-/// map of this file, or none named, is [`Refusal::CacheNotComplete`], carrying
+/// map of this file, or none there, is [`Refusal::CacheNotComplete`], carrying
 /// the mapping pass that would build it.
 ///
 /// **The map is resident for as long as the dump is registered**, because

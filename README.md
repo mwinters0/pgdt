@@ -273,7 +273,7 @@ formats until we reach v1.0.**
     - [ ] Perform full `parse` and `query` in one file pass
     - Auto-configuration:
         - [x] Bare minimum attempt to autoconfig per your machine's (or container's) CPU / RAM.
-            - Defaults to 50% of a bare machine, or the full container when in a container.
+            - Defaults to 50% of a bare machine's available memory, or the full container when in a container.
         - [ ] Optimal per-machine config
     - Adaptation to your data:
         - [x] Minimal adaptation to keep memory flat with large files

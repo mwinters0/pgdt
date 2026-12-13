@@ -53,7 +53,7 @@ impl<'a> DatabaseHeadings<'a> {
 /// Under `detail`, the `user-defined types` count becomes the heading of a
 /// listing of the types themselves, one line each, in the order the dump
 /// declares them. The count, and `--map`'s line naming each one's kind, are
-/// otherwise their only trace.
+/// otherwise their only trace in a text listing.
 pub(crate) fn print_metadata(metadata: &DumpMetadata, detail: bool) {
     let multi = metadata.databases.len() > 1;
     for db in &metadata.databases {
@@ -133,7 +133,8 @@ fn archive_line(archive: &Archive) -> String {
 /// stated. `complete` is passed straight through to [`block_resolutions`],
 /// which is where it means something, and **nothing here is qualified by how
 /// much of the file was scanned** — the coverage line says it once
-/// (see [`super::completion_line`]). `unchecked` prints each block's `unchecked by
+/// (see [`super::completion_line`]), a listed table no pass has read alone
+/// saying so itself. `unchecked` prints each block's `unchecked by
 /// a strict parse` lines, which every listing otherwise counts alone: `info`
 /// passes its `--detail`, `parse` whether it was strict, so what `info` shows
 /// follows its own flag and never which run built the cache.

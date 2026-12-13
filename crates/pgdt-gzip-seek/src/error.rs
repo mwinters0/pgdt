@@ -1,6 +1,6 @@
 //! What a decode, a walk or an index refuses, each failure in the file
 //! carrying the offset — compressed or plaintext, as its field says — that it
-//! names.
+//! names, but a zlib stream's header and trailer, which are the stream's own.
 
 use std::fmt;
 
@@ -103,8 +103,8 @@ pub enum Error {
         /// The caller's.
         given: usize,
     },
-    /// An index's parts do not describe a gzip file this crate could have
-    /// built them from.
+    /// An index's parts do not describe a file this crate could have built
+    /// them from, or a resume was handed an index it has nothing to resume.
     InvalidIndex {
         /// What is wrong with them.
         reason: &'static str,

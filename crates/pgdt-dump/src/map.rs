@@ -1,5 +1,6 @@
 //! The full file map: an ordered, tiling set of [`Span`]s covering every byte
-//! of a `pg_dump` plain-format file (`docs/design/decisions.md`, "D30").
+//! of a `pg_dump` plain-format file, or of an archive
+//! (`docs/design/decisions.md`, "D30", "D303").
 //!
 //! [`Builder`] classifies DDL statements directly. A TOC comment block is
 //! recognized both as a **boundary** — see below — and as an **enrichment
@@ -52,7 +53,8 @@
 //!   driven directly by [`crate::preamble::scan_preamble`],
 //!   `pgdt_mapping`'s forward pass and the fixtures' eager pass
 //!   (`pgdt_fixtures::build_index`, `build_map`), fed the same
-//!   [`crate::scan::Event`] stream those already walk.
+//!   [`crate::scan::Event`] stream those already walk, and by
+//!   [`crate::archive`], off each entry's definition.
 //!
 //!   A [`Builder`] that starts partway through a file opens its first span at
 //!   its own first recognized content, **not** at the byte it began reading;
@@ -65,10 +67,11 @@
 //!   `crate::scan` skips a large-object region **unread**, and reads a run,
 //!   whose start and end it surfaces as it does a block's
 //!   ([`Builder::on_run_start`], [`Builder::on_run_end`]). Only
-//!   [`DataBlock::Rows`] carries inner offsets
-//!   (`docs/design/decisions.md`, "D33").
+//!   [`DataBlock::Rows`] carries a row reader's offsets, an unread block where
+//!   it starts (`docs/design/decisions.md`, "D33", "D302").
 //!
-//! - **TOC enrichment.** [`Span::toc`] is filled by [`parse_toc_header_line`]
+//! - **TOC enrichment.** [`Span::toc`] is an archive's entry's fields, and in
+//!   a plain dump is filled by [`parse_toc_header_line`]
 //!   whenever a comment block's TOC-Name line parses (I3, I16), unless the
 //!   statement it heads classifies as `Framing`, whose header is vetoed, it
 //!   heads a large-object entry after a merged region's first, whose header is
@@ -170,9 +173,10 @@ enum Mode {
 }
 
 /// The statement-driven boundary/classification pass, shared by
-/// [`crate::preamble::scan_preamble`], `pgdt_mapping`'s forward pass and the
-/// fixtures' eager pass (`pgdt_fixtures::build_index`, `build_map`), each
-/// driving it directly off the events its scan already walks.
+/// [`crate::preamble::scan_preamble`], `pgdt_mapping`'s forward pass, an
+/// archive's open and the fixtures' eager pass (`pgdt_fixtures::build_index`,
+/// `build_map`), each driving it directly off the events its scan already
+/// walks.
 pub struct Builder {
     mode: Mode,
     database: Option<String>,

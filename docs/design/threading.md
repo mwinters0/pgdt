@@ -44,11 +44,11 @@ rewrite of the one it changes, written as what is.
   ([`decisions.md`](decisions.md), "D201", "D202"); a query's replay takes one.
   A reader parked above the width holds no read and runs nothing
   ([`decisions.md`](decisions.md), "D162", "D163").
-- **Two places keep a thread on purpose**: a local gzip first pass runs its
+- **Two places keep a thread on purpose**: a local first pass, gzip's, lz4's or zstd's, runs its
   frontier for an async read on one kept `spawn_blocking` so its decode state
   stays on one core ([`decisions.md`](decisions.md), "D126"), and for a
   synchronous one on the caller's thread ([`decisions.md`](decisions.md),
-  "D280"), its speculative decodes on the pool beside it
+  "D280"), a gzip one's speculative decodes on the pool beside it
   ([`decisions.md`](decisions.md), "D117"); and a mapping pass's readers read
   and scan each chunk on one kept for the reader's life
   ([`decisions.md`](decisions.md), "D281"): a piece on a worker, a `COPY`
@@ -80,8 +80,7 @@ shapes that takes:
   reading the next chunk and running on as a piece's does, where the file's
   end is known. The pieces of a run its leader
   reads alone, until a statement keeps its layout and a tuple has opened its
-  recorder and throughout one whose recorder holds its rows
-  ([`decisions.md`](decisions.md), "D199"), are jobs on its thread.
+  recorder ([`decisions.md`](decisions.md), "D199"), are jobs on its thread.
 - **A back-fill's serial re-read**, a `COPY` block's where the interior
   split declines and every `INSERT` run's, takes the piece's shape on the
   thread it keeps. Its scan awaits nowhere mid-chunk.

@@ -11,8 +11,9 @@
 //! fetched file is read by a first pass instead, downloaded once. A file whose
 //! first member is BGZF's and whose chain then breaks — a later member not
 //! BGZF's, a length running past the file — is a gzip file of several members
-//! or a damaged one, so it is handed to a first pass, which reads the first
-//! and refuses the second as it would without the walk.
+//! or a damaged one, so it is handed to a first pass, which reads either
+//! as it would without the walk, a member's stated length being no decode's
+//! to read.
 
 use std::num::NonZeroU64;
 use std::ops::ControlFlow;
