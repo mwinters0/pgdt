@@ -13,11 +13,6 @@ and `pgdt-query`).
 - **Each ask of `block_source` is a source of its own**: a query's read for the map and its
   replay walk the entry once each, and so does each back-fill of a block.
 
-## What the user's record owes (41.12)
-
-- **A cold `query` over an archive leaves a cache of the tables it read**: `info` counts them,
-  and `pgdt sql` lists the rest and refuses each until a `parse`.
-
 ## What it holds
 
 - **A reader holds up to 64 KiB of framed bytes beside its chunk**, billed by no term and

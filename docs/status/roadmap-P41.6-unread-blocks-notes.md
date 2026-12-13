@@ -19,7 +19,6 @@ and a plain dump holds none.
 - **`DumpIndex::blocks` and its kin yield read blocks alone; `listed` yields both**, and is
   what anything naming tables walks. A new reader choosing the first answers for a map
   with unread blocks as though they were absent, so it must say how many it left.
-- **The manual says nothing of it**: only an archive's map holds one, which 41.12 writes up.
 - **A run's re-read tells its scanner whether its recorder reads rows**, as the mapping
   pass does (D193), a first read needing it: a query's census of a run whose columns hold
   no array now has each tuple checked and no row written.

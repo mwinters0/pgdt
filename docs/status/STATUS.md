@@ -103,7 +103,7 @@ the plain reader alone.
 - [x] **41.9** zlib's framing in `pgdt-gzip-seek` beside gzip's, its Adler-32 recorded a unit and checked across a resume ([notes](roadmap-P41.9-zlib-framing-notes.md))
 - [x] **41.10** gzip, zstd and lz4 entries read start to finish, held to their plain twin ([notes](roadmap-P41.10-compressed-entries-notes.md))
 - [x] **41.11** Archives whose offsets are missing, walked as far as a read needs, and ones cut short ([notes](roadmap-P41.11-missing-places-notes.md))
-- [ ] **41.12** The koji check, and the user's record: the manual, the compatibility matrix, the README
+- [x] **41.12** The koji check, and the user's record: the manual, the compatibility matrix, the README ([notes](roadmap-P41.12-koji-and-user-record-notes.md))
 
 ## Not started
 
@@ -134,4 +134,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-

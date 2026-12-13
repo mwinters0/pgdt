@@ -23,18 +23,6 @@ entries, stated and not (`tests/archive.rs` of `pgdt-mapping` and `pgdt-query`).
   what the throttle last saved, as a pass over a plain dump does.
 - **A walk stopped inside an entry starts it again**: the entry is the unit of saving.
 
-## What the koji check and the user's record owe (41.12)
-
-- **A parse of a cut archive fails having saved what is whole**, each time it is run; a query
-  of a whole table answers with or without it, and `info` says which entry the file ends
-  before once any read has met it. What `pgdt sql` says of a table past the cut is its
-  `BlocksNotRead`, whose remedy, a `parse`, is what says the file is cut.
-- **`docker exec … pg_dump -Fc > file` is the archive to write up**: a first query walks to its
-  table, saying so, and a first parse walks nothing but large objects.
-- **A cut among large objects is found by their last ten bytes** where the archive states its
-  places, so one cut after ten zeros of an uncompressed object's own passes for whole. Every
-  row ahead of it is.
-
 ## What moved for a plain dump
 
 - **No count pair was taken.** What changed runs once a listed block, and no plain dump's map

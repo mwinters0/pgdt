@@ -166,7 +166,9 @@ formats until we reach v1.0.**
         - [x] plain with `--inserts` / `--column-inserts` (rows as `INSERT` statements)
         - [ ] directory
         - [ ] tar
-        - [ ] custom
+        - [x] custom, as a local file (see: [`--format=custom`
+        archives](docs/manual/dump-inspection.md#--formatcustom-archives))
+            - [ ] Parallel reads within an archive, and repeat queries that skip to their rows
     - `psql` COPY formats
         - [ ] CSV
         - [ ] text

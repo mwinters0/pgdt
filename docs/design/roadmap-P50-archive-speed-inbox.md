@@ -27,17 +27,19 @@ aggregate is inferred from the per-source sites, not observed.
 
 ---
 
-## One relation is about half of koji
+## One table is over half of koji's archive
 
-**Fact.** The koji replica's largest relation holds about 46% of its database's
-bytes and the next about 24%, indexes counted as relations of their own
-(`ls -lS` over the replica's `base/`, 2026-12-12).
+**Fact.** Of the data in a gzip archive of the koji replica, `buildroot_listing` is 55.9% and `task` 33.2%, the next
+table 2.2%. Of the plain dump's text the same two are 45% and 49%, so `task`, the smaller entry, decodes to the more
+(`runs/koji-custom-20261213-1530/full/compare.txt`).
 
-**Why P50 cares.** A reader an entry stops scaling near two on such an archive,
-which is why a large entry is split as well as entries spread. The tables' own
-shares of an archive are unmeasured; P41's koji archive states them.
+**Why P50 cares.** A reader an entry stops scaling near two on such an archive, which is why a large entry is split as
+well as entries spread. Stored and decoded sizes rank the two differently, so a schedule by either is
+wrong about the other. The archive is kept for this phase:
+`/mnt/ssd/fedora/scratch/pgdump_query/koji-custom/koji-2026-07-23.custom.dump`.
 
-**Origin.** P41's grilling, 2026-12-12.
+**Origin.** 41.12, 2026-12-13
+([notes](../status/roadmap-P41.12-koji-and-user-record-notes.md)).
 
 ---
 

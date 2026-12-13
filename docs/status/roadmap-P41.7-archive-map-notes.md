@@ -19,15 +19,6 @@ twin by `pgdt-mapping`'s `tests/archive.rs`; `pgdt_fixtures::all_archives` pairs
 - **The metadata is folded at the open and kept**: `map_file` leaves an archive's as it found
   it. `DumpIndex::archive` is how anything asks whether a map is one's.
 
-## What the user's record owes (41.12)
-
-- **The manual says nothing of an archive yet.** What it says of `info` is a plain dump's:
-  that it needs a cache, and the seven ways it cannot answer, beside which an archive adds
-  its refusals. Its `Scan completion`, its own line and `--map`'s dump IDs are pinned in
-  `crates/pgdt/tests/snapshots/`.
-- **The creation time is the writer's clock with no zone**, which the line says, the header
-  stating none.
-
 ## What a check found
 
 - **`toc.dat` of a directory states a tar's format**, so that its files can be put in one:

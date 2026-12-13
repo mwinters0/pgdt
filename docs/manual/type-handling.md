@@ -318,7 +318,7 @@ its type's own default, so:
 - a column declared with any other collation is warned about;
 - a `text`, `varchar` or `char` column with **no** clause is on the database's
   collation, which a dump records where it creates the database: one taken with
-  `--create`, or by `pg_dumpall`, which records every database's, but
+  `--create`, a `--format=custom` archive always, or one by `pg_dumpall`, which records every database's, but
   `postgres`' and `template1`'s only under `--clean`. Such a column is answered exactly where that
   collation is `C` or `POSIX`, and warned about by the collation's name
   otherwise. In any other dump the collation is not recorded, and the warning

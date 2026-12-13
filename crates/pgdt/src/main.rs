@@ -20,7 +20,7 @@ mod version;
 #[command(
     name = "pgdt",
     version = version::version(),
-    about = "Query pg_dump plain-format files without loading them into memory"
+    about = "Query pg_dump files, plain or --format=custom, without loading them into memory"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -70,7 +70,8 @@ enum Command {
     /// cache `pgdt parse` wrote and errors if there is not one, rather than
     /// starting an hours-long scan on your behalf. A cache from an
     /// unfinished scan is reported for as far as it got, with the coverage
-    /// stated at the top.
+    /// stated at the top. A `--format=custom` archive needs no cache: its own
+    /// table of contents answers, but for row counts.
     Info(info::InfoArgs),
     /// Stream a table's rows, optionally projected to named columns and
     /// filtered by a boolean expression over single-column predicates.

@@ -15,6 +15,10 @@ disk and `info` is instant. Splitting them means a command that reads like a
 question — "what is in this file?" — can never turn into an hour of I/O you
 did not ask for.
 
+A `pg_dump --format=custom` archive is the exception: it opens with a listing of
+its own, which `info` reports with no `parse` first (below, "`--format=custom`
+archives").
+
 Run `parse` once per dump file. Everything after that is `info`, answered from
 the cache, and `query`, which answers from the cache *and* the blocks it
 needs — row data is never cached, so `query` always reads the file.
@@ -443,6 +447,112 @@ is held to that.
 ```
 compression: zstd — 5 unit(s) in 1 frame(s), largest unit 25165824 bytes uncompressed
 ```
+
+### `--format=custom` archives
+
+An archive `pg_dump -Fc` writes is read as the plain dump of the same database
+is: name it as `--source`, to every command. It is recognized by its content,
+whatever it is called.
+
+```sh
+pgdt info  --source mydb.dump                          # needs no parse
+pgdt query --source mydb.dump --table public.widgets   # reads that table alone
+pgdt parse --source mydb.dump                          # reads them all
+```
+
+Every archive `pg_dump` 13 to 18 writes is read, compressed by gzip, lz4 or zstd
+or not at all, its rows as `COPY` data or as `INSERT` statements.
+
+**`info` answers before any `parse`.** An archive opens with a table of contents
+naming every object in it, so its tables and their columns, its roles, its object
+kinds and its versions are known without a row being read. What only the rows
+say, how many there are, waits for a `parse`:
+
+```
+Scan completion: 1 of 6 table(s) read (250 of 959 stored bytes)
+
+database: shop
+  server version: 18.7
+  ...
+
+archive: --format=custom, version 1.16, gzip, created 2026-12-12 17:51:21 by its writer's clock
+
+...
+
+logs.events (not read)
+    columns: event_id bigint, widget_id integer, message text, logged_at timestamp with time zone
+public.widgets (5 rows)
+    level: data
+    columns: id integer, name text, description text, is_active boolean, created_at timestamp with time zone
+
+6 COPY block(s), 5 row(s) in 1 block(s), 5 not read
+```
+
+`Scan completion` counts tables, and the bytes their data takes in the archive,
+compressed. The `archive:` line gives the format's version, the compression and when
+`pg_dump` began, by the clock of the machine it ran on: the archive states no
+time zone.
+
+**`query` reads its table's data and no other's**, parsed or not, and adds what
+it learned to the cache, so an archive queried and never parsed lists that table
+as read and the rest as `not read`. `pgdt sql` reads what the cache holds: it
+lists the tables read so far and names each other one on stderr, until a `parse`.
+
+**Reading one is not yet fast.** A compressed table's data is read by one reader,
+from its start, whatever `--jobs` says, and nothing is kept of where a later read
+could begin, so each query of a large table decompresses it again as far as it
+needs. `parse` reads one table at a time. An interrupted one keeps every table it
+finished and reads the one it was in again.
+
+**`--map` lists each object by the ID `pg_restore --list` gives it**, its
+definition and its data apart:
+
+```
+[3234, 3557) 220; TABLE public.widgets
+...
+[7836, 8086) 3473; COPY public.widgets (5 rows)
+```
+
+An error inside a table's data names its place the same way, as an offset in that
+entry's uncompressed data — `offset 93 of entry 3473 (TABLE DATA public.widgets)` —
+and its line as the server's own `COPY` error would, from 1 at the table's first row.
+
+**An archive written to a pipe does not say where each table's data is** —
+`docker exec db pg_dump -Fc mydb > mydb.dump` writes one — so the file is read to
+find it, and a line on stderr says so. `info` finds nothing it needs there. A
+`query` reads as far as its table, decompressing only that table, and a `parse`
+each table where the last one ended. What either finds is kept in the cache, and no
+later run looks again.
+
+**An archive cut short is read as far as it is whole** — a `pg_dump` that
+stopped, or a copy that did. A `query` of a table whose data is all there
+answers, and one of any other table fails, naming it. `parse` reads and saves every
+table it can, then fails naming the first it cannot, each time it is run:
+
+```
+Error: mydb.dump: the archive is cut short: the file ends before the data of entry 3476 (TABLE DATA public.escapes) does, and only the tables whose data is whole can be read
+```
+
+Once a run has found that, `info` says on its `archive:` line where the file stops.
+Each table's data carries its compression's own checksum where `pg_dump` wrote
+one, as it does for gzip, and a read of the whole table is held to it. A read that
+stops early, as a `LIMIT` in `pgdt sql` does, is not.
+
+**An archive always names its database**, and the collation its text is ordered by, as
+a plain dump does only under `--create`
+([type handling](type-handling.md#text-ordering-is-bytewise-and-your-servers-may-not-be)).
+
+These are refused, each by name:
+
+| What | What to do |
+|---|---|
+| An archive at a URL | Copy it to this machine. |
+| An archive somebody compressed whole, `mydb.dump.xz` | Decompress it; `pg_dump -Fc` compresses its own. |
+| The `toc.dat` of a directory or tar archive | Take a `--format=custom` or plain dump: neither is read yet. |
+| An archive of another version | Dump it again with a `pg_dump` from 13 to 18. |
+| A damaged table of contents | Nothing after it can be found. |
+
+Large objects are accounted for and not read, as in a plain dump.
 
 ### Reading a dump over HTTP
 
@@ -1776,7 +1886,7 @@ are seven different messages because they mean seven different things:
 
 | Message | What happened |
 |---|---|
-| `no cache at …` | You have not parsed this file yet. |
+| `no cache at …` | You have not parsed this file yet. A `--format=custom` archive needs none. |
 | `… is not a pgdt cache` | Something else is at that path. Check `--cache`. |
 | `… is cut short or damaged` | A pgdt cache, but not all of it is there, or not as it was saved. |
 | `… was written by a different pgdt build` | The cache's format version is not this build's. Pre-1.0 this happens after an upgrade; nothing is migrated. |
@@ -1837,7 +1947,9 @@ provisional.** A partial index is missing *records*, not confidence. A `COPY`
 block enters the map only once the scan has walked it end to end, so every
 block listed — its row count, its columns, its offsets — is as final as it
 would be after a complete parse. There is no half-known block; there are only
-blocks past the frontier that are not there at all.
+blocks past the frontier that are not there at all. A `--format=custom` archive
+lists every table from the start, and one whose data no run has read says `not
+read` where its row count would be.
 
 That is why coverage is stated once, at the top, and nothing below it carries a
 caveat. Finish the `parse` and the listing grows; nothing in it changes but
@@ -1958,6 +2070,9 @@ not keep:
   blocks that disagree, so grouping them is left to you.
 - **`diagnostics`**, the findings the text views print, which the cache file
   itself does not keep.
+- **`archive`**, for a `--format=custom` archive alone: its `version`, `method` and
+  `created`, and its `entries`, one per object `pg_restore --list` names and the few
+  it leaves out, each with its ID, kind and, under `data`, where its data begins.
 - **`timescaledb`**, one record per TimescaleDB database: what its catalog
   concludes, which the text listing states under that database.
 
