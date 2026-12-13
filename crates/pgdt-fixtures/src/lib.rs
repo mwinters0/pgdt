@@ -204,6 +204,45 @@ pub fn all_fixtures() -> Vec<PathBuf> {
     out
 }
 
+/// One generated archive: `flag_set` written `--format=custom`, and
+/// `pg_restore --list --verbose`'s listing of it. Neither is in
+/// [`all_fixtures`], which lists dumps' text.
+pub fn archive_fixture(version: u32, schema: &str, flag_set: &str) -> (PathBuf, PathBuf) {
+    let dir = fixtures_root().join(version.to_string()).join(schema);
+    (dir.join(format!("{flag_set}.dump")), dir.join(format!("{flag_set}.list")))
+}
+
+/// Every generated archive, in path order, each beside the listing of it and
+/// the plain dump of the same load answering as it does: the set of its own
+/// name where the archive states what is dumped, `default` where it states
+/// how.
+pub fn all_archives() -> Vec<(PathBuf, PathBuf, PathBuf)> {
+    let mut schemas: Vec<PathBuf> =
+        all_fixtures().into_iter().filter_map(|f| f.parent().map(Path::to_path_buf)).collect();
+    schemas.dedup();
+    let mut out = Vec::new();
+    for schema in schemas {
+        for entry in std::fs::read_dir(&schema).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "dump") {
+                continue;
+            }
+            let flag_set = path.file_stem().unwrap().to_str().unwrap();
+            let twin = match flag_set {
+                "custom-inserts" => "inserts",
+                "custom-data-only" => "data-only",
+                "custom-schema-only" => "schema-only",
+                _ => "default",
+            };
+            let twin = schema.join(format!("{twin}.sql"));
+            out.push((path.clone(), path.with_extension("list"), twin));
+        }
+    }
+    assert!(!out.is_empty(), "no archive among the fixtures");
+    out.sort();
+    out
+}
+
 mod answers;
 #[cfg(feature = "mapping")]
 mod eager;

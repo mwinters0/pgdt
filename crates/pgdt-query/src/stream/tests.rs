@@ -158,6 +158,7 @@ fn a_segment_resumes_from_the_row_its_pause_left() {
         header: pgdt_core::parse_copy_header(b"COPY public.t (id) FROM stdin;").unwrap(),
         partition_root: None,
         address: BlockAddress {
+            entry: None,
             header_offset: 10,
             line: pgdt_model::FileLine::FIRST,
             data_offset: 40,
@@ -211,6 +212,7 @@ fn a_run_s_piece_is_entered_at_a_checkpoint() {
         header: pgdt_core::parse_copy_header(b"COPY public.t (id) FROM stdin;").unwrap(),
         partition_root: None,
         address: BlockAddress {
+            entry: None,
             header_offset: 100,
             line: pgdt_model::FileLine::FIRST,
             data_offset: 100,

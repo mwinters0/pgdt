@@ -7,7 +7,7 @@ use pgdt_codec::ColumnResolution;
 use pgdt_dump::cache::CompressionShape;
 use pgdt_mapping::StrictUnchecked;
 use pgdt_model::{
-    Diagnostic, DumpIndex, DumpMetadata, Finding, RowSyntax, Severity, StandardStrings,
+    Archive, Diagnostic, DumpIndex, DumpMetadata, Finding, RowSyntax, Severity, StandardStrings,
 };
 
 use super::labels::{
@@ -110,6 +110,24 @@ fn compression_line(shape: &CompressionShape) -> String {
     )
 }
 
+/// The line an archive's listing opens its file's facts with: the format, its
+/// version and method, when it was begun, and whether it says where each
+/// table's data is.
+fn archive_line(archive: &Archive) -> String {
+    let Archive { version, method, created, .. } = archive;
+    let line = format!(
+        "archive: --format=custom, version {version}, {method}, created {created} by its writer's \
+         clock"
+    );
+    match archive.unplaced() {
+        true => format!(
+            "{line}; it does not say where each entry's data is, having been written to a pipe or \
+             cut short"
+        ),
+        false => line,
+    }
+}
+
 /// Print the whole listing, below whatever coverage line [`super::report`] already
 /// stated. `complete` is passed straight through to [`block_resolutions`],
 /// which is where it means something, and **nothing here is qualified by how
@@ -128,6 +146,11 @@ pub(crate) fn print_index(
 ) {
     if let Some(metadata) = &index.metadata {
         print_metadata(metadata, detail);
+        println!();
+    }
+
+    if let Some(archive) = &index.archive {
+        println!("{}", archive_line(archive));
         println!();
     }
 
@@ -270,8 +293,8 @@ pub(crate) fn print_index(
             total_unmapped += resolved.unmapped_count();
         }
         if detail {
-            println!("    header offset: {}", block.start().header_offset);
-            println!("    data offset:   {}", block.start().data_offset);
+            println!("    header offset: {}", block.start().header());
+            println!("    data offset:   {}", block.start().data());
         }
         if let Some(block) = read.filter(|_| detail) {
             println!("    terminator:    {}", block.address.terminator_offset);

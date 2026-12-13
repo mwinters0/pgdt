@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use clap::Args;
 use pgdt_dump::cache::{CacheStatus, Held, LoadedCache, OfflineCache, Opened};
 use pgdt_io::{Extent, Origin};
+use pgdt_model::{DataBlock, DumpIndex, SpanBody};
 
 use crate::args::{IdentityArgs, cache_mode};
 use crate::refusal::{refusal, spelled};
@@ -80,7 +81,8 @@ pub(crate) struct InfoArgs {
     identity: IdentityArgs,
 }
 
-/// `pgdt info`: report what the cache holds, never scanning.
+/// `pgdt info`: report what the cache holds, or with none what an archive's
+/// table of contents states, never scanning.
 pub(crate) async fn run(args: InfoArgs) -> Result<()> {
     let InfoArgs { source: file, cache, detail, map, json, identity } = args;
     if json && map {
@@ -122,22 +124,24 @@ pub(crate) async fn run(args: InfoArgs) -> Result<()> {
     // the scanning commands use; the selection means here what it means
     // on the commands that scan (`docs/design/decisions.md`, "D21").
     // It reports the cache itself, never a `Dump` (`docs/design/decisions.md`, "D61").
-    let Opened { cache, .. } = match mode.open(&origin).await {
+    let Opened { cache, contents, .. } = match mode.open(&origin).await {
         Ok(opened) => opened,
         Err(err @ pgdt_core::Error::CacheUnusable { .. }) => {
             anyhow::bail!(unusable_cache_message(err, Some(&origin)))
         }
         Err(e) => return Err(refusal(e, &origin)),
     };
-    let loaded = match cache {
-        Held::Loaded(loaded) => loaded,
-        Held::Missing => {
+    let loaded = match (cache, contents) {
+        (Held::Loaded(loaded), _) => loaded,
+        // An archive states its whole map, which the open read.
+        (Held::Missing, Some(contents)) => contents,
+        (Held::Missing, None) => {
             anyhow::bail!(
                 "no cache at {} — run `pgdt parse --source {origin}` first",
                 path.display()
             )
         }
-        Held::Disabled | Held::Replacing(_) => {
+        (Held::Disabled | Held::Replacing(_), _) => {
             unreachable!("`info` opens an enabled cache it never replaces")
         }
     };
@@ -208,6 +212,29 @@ fn completion_line(scanned_through: u64, extent: Extent) -> String {
     format!("Scan completion: {percent}% ({scanned_through} bytes)")
 }
 
+/// [`completion_line`] for an archive, whose map covers it whole from its open:
+/// how many of its tables' entries a pass has read, and of their stored bytes,
+/// where it says where each entry is.
+fn archive_completion_line(index: &DumpIndex) -> String {
+    let (mut tables, mut read, mut stored, mut stored_read) = (0, 0, 0, 0);
+    for span in &index.spans {
+        let bytes = span.end - span.start;
+        match &span.body {
+            SpanBody::Data(DataBlock::Rows(_)) => {
+                (read, stored_read) = (read + 1, stored_read + bytes);
+            }
+            SpanBody::Data(DataBlock::Unread(_)) => {}
+            _ => continue,
+        }
+        (tables, stored) = (tables + 1, stored + bytes);
+    }
+    let counted = format!("Scan completion: {read} of {tables} table(s) read");
+    match tables > 0 && index.archive.as_ref().is_some_and(|archive| !archive.unplaced()) {
+        true => format!("{counted} ({stored_read} of {stored} stored bytes)"),
+        false => counted,
+    }
+}
+
 /// Every `pgdt info` rendering goes through here: the coverage line, then the
 /// listing — or the export alone, which carries its coverage as fields.
 fn report(loaded: &LoadedCache, detail: bool, map: bool, json: bool) -> Result<()> {
@@ -216,7 +243,13 @@ fn report(loaded: &LoadedCache, detail: bool, map: bool, json: bool) -> Result<(
     }
     let LoadedCache { index, extent, compression, .. } = loaded;
     let complete = loaded.is_complete();
-    println!("{}", completion_line(index.scanned_through, *extent));
+    println!(
+        "{}",
+        match index.archive {
+            Some(_) => archive_completion_line(index),
+            None => completion_line(index.scanned_through, *extent),
+        }
+    );
     println!();
     print_index(index, *compression, detail, map, complete, detail);
     Ok(())

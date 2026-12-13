@@ -8,7 +8,7 @@ use std::sync::Arc;
 use pgdt_core::internal::statistics_loaded;
 use pgdt_core::{Error, Result};
 use pgdt_dump::attach_text;
-use pgdt_dump::cache::{CacheMode, Held, Opened, SourceWatch};
+use pgdt_dump::cache::{CacheMode, Held, LoadedCache, Opened, SourceWatch};
 use pgdt_dump::dump_metadata_from_spans;
 use pgdt_dump::internal::{derived_diagnostics, scan_preamble};
 use pgdt_dump::{ReadOptions, ScanOptions};
@@ -215,7 +215,8 @@ impl Mapped {
 ///
 /// **The three finishing steps are this function's.**
 ///
-/// - `metadata` is recomputed over the whole span list. EOF is the other
+/// - `metadata` is recomputed over the whole span list, but an archive's,
+///   which its open folded. EOF is the other
 ///   boundary [`dump_metadata_from_spans`] may be called at (I1), covering a
 ///   trailing database with no `COPY` block of its own, and a file with no
 ///   blocks at all.
@@ -269,7 +270,7 @@ pub async fn map_file(
     // The open's watch, taken before anything was read, so every later
     // observation compares against what this run started from
     // (`pgdt_dump::cache::SourceWatch`).
-    let Opened { source, watch, cache, mode, .. } = opened;
+    let Opened { source, watch, cache, contents, mode, .. } = opened;
     watch.require_checkable(source.as_ref())?;
     // Before the first read, the prepass's included: it polls nothing, so a
     // source told of the token is what stops a read it has in flight.
@@ -292,7 +293,7 @@ pub async fn map_file(
         watch: &watch,
     };
     let allowance = arrangement.statistics_allowance();
-    let run = map_file_watched(&ctx, cache, statistics, invalid, allowance).await;
+    let run = map_file_watched(&ctx, (cache, contents), statistics, invalid, allowance).await;
     let mapped = watch.attribute(source.as_ref(), run).await?;
     Ok(mapped.handing_back(source, watch))
 }
@@ -303,19 +304,17 @@ pub async fn map_file(
 /// arrangement's too.
 async fn map_file_watched(
     ctx: &PassContext<'_>,
-    held: Held,
+    (held, contents): (Held, Option<LoadedCache>),
     statistics: &StatisticsRequest,
     invalid: PostgresInvalidValues,
     allowance: Option<u64>,
 ) -> Result<Mapped> {
     let (source, cache, watch) = (ctx.source(), ctx.cache, ctx.watch);
     let extent = ctx.read.extent;
-    let mut index = match held {
-        Held::Loaded(loaded) => loaded.index,
-        // Nothing to build forward from, or a cache the mode may replace,
-        // which the first save writes over (`docs/design/decisions.md`, "D20").
-        Held::Disabled | Held::Missing | Held::Replacing(_) => DumpIndex::default(),
-    };
+    // An archive's whole map, where no cache resumes one: the run starts from
+    // none of its bytes, whatever the map covers.
+    let from_contents = contents.is_some();
+    let mut index = held.into_map(contents);
     refuse_recorded(invalid, cache, statistics, &index)?;
     let account = Arc::new(StatisticsAccount::charging(allowance, ctx.read.ledger.clone()));
     let gathering = Gathering { request: statistics, account: &account, invalid };
@@ -336,8 +335,12 @@ async fn map_file_watched(
     // recomputed below.
     let carried: Vec<Diagnostic> =
         index.diagnostics.drain(..).filter(Diagnostic::is_identity).collect();
-    let resumed_from =
-        extent.exact().map_or(index.scanned_through, |size| index.scanned_through.min(size));
+    let resumed_from = match from_contents {
+        true => 0,
+        false => {
+            extent.exact().map_or(index.scanned_through, |size| index.scanned_through.min(size))
+        }
+    };
 
     let first_db_preamble_known = index
         .metadata
@@ -428,7 +431,11 @@ async fn map_file_watched(
     // The pass reached the end, so the map's watermark is the file's end
     // where the source could not say it at the start.
     let size = extent.exact().unwrap_or(index.scanned_through);
-    index.metadata = Some(Arc::new(dump_metadata_from_spans(&index.spans)));
+    // An archive's is what its open folded: its spans hold no `\connect`, and
+    // its post-data statements lie ahead of its rows (D303).
+    if index.archive.is_none() {
+        index.metadata = Some(Arc::new(dump_metadata_from_spans(&index.spans)));
+    }
     let at_end = ctx.ending_at(Extent::Exact(size));
     let read_all = read_unread(&at_end, &mut index, Pass::Parse(gathering)).await?;
     // After that read, the runs and the catalog the findings are of being

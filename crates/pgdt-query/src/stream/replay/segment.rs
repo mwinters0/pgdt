@@ -71,7 +71,7 @@ impl Segment {
     /// a whole block's first piece does, and any other inside its data — an
     /// `INSERT` run's at the checkpoint before its first tuple.
     pub(in crate::stream) fn over(block: &Block, run: Range<u64>) -> Self {
-        let (header, address, syntax) = (block.header.clone(), block.address, block.syntax);
+        let (header, address, syntax) = (block.header.clone(), block.address.clone(), block.syntax);
         let (start, entry) = entered(block, run.start);
         Segment { header, address, syntax, start, limit: run.end, entry }
     }
@@ -104,7 +104,7 @@ impl Segment {
     /// checkpoint before its first tuple in an `INSERT` run, `checkpoints`
     /// its record's — its limit unchanged.
     pub(in crate::stream) fn rest_from(&self, start: u64, checkpoints: &[RunCheckpoint]) -> Self {
-        let (header, address, syntax) = (self.header.clone(), self.address, self.syntax);
+        let (header, address, syntax) = (self.header.clone(), self.address.clone(), self.syntax);
         let entry = match syntax {
             RowSyntax::Copy => SegmentEntry::Interior,
             RowSyntax::Insert { .. } => in_run(&address, checkpoints, start),

@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use futures::StreamExt;
 use pgdt_codec::SchemaMode;
-use pgdt_core::Error;
+use pgdt_core::{Error, Position};
 use pgdt_dump::ReadOptions;
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -84,8 +84,7 @@ async fn held_to_answers(path: &Path) -> BTreeMap<Reading, BTreeSet<String>> {
                 Err(Error::PartitionThroughRoot { table, root, header_offsets, .. }) => {
                     assert_eq!(&table, qualified);
                     let found = through.get(&root).unwrap_or_else(|| panic!("{at}: no finding"));
-                    let named =
-                        header_offsets.iter().all(|offset| found.contains(&offset.offset()));
+                    let named = header_offsets.iter().all(|offset| found.contains(offset));
                     assert!(named, "{at}: {header_offsets:?} beyond {found:?}");
                     refused.entry(*reading).or_default().insert(table);
                     continue;
@@ -119,7 +118,7 @@ async fn held_to_answers(path: &Path) -> BTreeMap<Reading, BTreeSet<String>> {
 /// **The map's finding of each partition root rows are written through**:
 /// each root's blocks' offsets, which are exactly those of the blocks
 /// marked written through it, and every partition the findings name.
-fn through_root_findings(dump: &Dump) -> (BTreeMap<String, Vec<u64>>, BTreeSet<String>) {
+fn through_root_findings(dump: &Dump) -> (BTreeMap<String, Vec<Position>>, BTreeSet<String>) {
     let (mut through, mut named) = (BTreeMap::new(), BTreeSet::new());
     for diagnostic in &dump.index().diagnostics {
         let DiagnosticKind::PartitionsThroughRoot { database, root, header_offsets, partitions } =
@@ -128,11 +127,11 @@ fn through_root_findings(dump: &Dump) -> (BTreeMap<String, Vec<u64>>, BTreeSet<S
             continue;
         };
         assert_eq!(*database, None, "{root}");
-        let marked: Vec<u64> = dump
+        let marked: Vec<Position> = dump
             .index()
             .blocks()
             .filter(|b| b.partition_root.is_some() && b.header.qualified_name() == *root)
-            .map(|b| b.address.header_offset)
+            .map(|b| b.address.header())
             .collect();
         assert_eq!(*header_offsets, marked, "{root}");
         named.extend(partitions.clone().unwrap_or_else(|| panic!("{root}: a TOC names each")));
@@ -379,7 +378,7 @@ const REORDERED: [(&str, &[&str], &[&str]); 3] = [
 
 /// A reordered partition's finding: its root's columns, its own, and its
 /// runs' offsets.
-type Reordered = (Vec<String>, Vec<String>, Vec<u64>);
+type Reordered = (Vec<String>, Vec<String>, Vec<Position>);
 
 /// **A plain run through a root in another order is warned of, a named one
 /// is not** (I101): in every plain `INSERT` set of the partitions schema at
@@ -422,7 +421,7 @@ async fn a_partition_written_through_its_root_in_another_order_is_warned_of() {
                 let entry = expected
                     .entry(partition.to_string())
                     .or_insert_with(|| (owned(root), owned(own), Vec::new()));
-                entry.2.push(run.address.header_offset);
+                entry.2.push(run.address.header());
             }
             let at = format!("{version} {flag_set}");
             if plain {
@@ -583,9 +582,9 @@ async fn a_descendant_pruned_whole_is_not_read() {
     let source = Counting::open(&descendants_dump(dir.path(), &days));
     let dump = mapped(Arc::clone(&source) as _, &StatisticsRequest::DATA).await;
     let table = dump.table(&common::selector("public.parent")).unwrap().unwrap();
-    let blocks: Vec<_> = dump.index().blocks().map(|b| b.address).collect();
+    let blocks: Vec<_> = dump.index().blocks().map(|b| b.address.clone()).collect();
     assert_eq!(blocks.len(), days.len());
-    let kept = blocks[7];
+    let kept = &blocks[7];
     let others: Vec<std::ops::Range<u64>> = blocks
         .iter()
         .filter(|address| address.id() != kept.id())

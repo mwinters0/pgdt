@@ -19,11 +19,6 @@ What the next slices inherit. The type is `pgdt_core::Position`, its reasons
 - **A reader's arithmetic is `u64`, and it makes each position from its block's**:
   `BlockAddress::header`, from which `at` and `past` derive the rest. What makes one in
   the file is 41.3's notes' ([what still reads it](roadmap-P41.3-block-source-notes.md)).
-- **`BlockAddress::header` answers in the file**, the persisted address holding
-  offsets alone. Giving it the entry is the cache's change, 41.7's; what reads
-  `header` or `id` then follows with no edit.
-- **The map's findings name offsets as `u64`** (`DiagnosticKind`'s
-  `header_offsets`), and so do `pgdt info`'s listings.
 
 ## What it costs a plain dump
 

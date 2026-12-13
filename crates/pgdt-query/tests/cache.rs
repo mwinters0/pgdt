@@ -815,7 +815,7 @@ async fn build_index_warns_about_a_non_seekable_xz_source() {
 }
 
 /// The warning survives a save/load round trip through the persisted
-/// `compression` field — `status_from_file` recomputes it from the cache
+/// `compression` field — `loaded_from_file` recomputes it from the cache
 /// alone, with no live source to re-walk
 /// (`docs/design/decisions.md`, "D22").
 #[tokio::test]
@@ -1404,7 +1404,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
 /// The persisted format version and the digest of every fixture's persisted
 /// index it was pinned beside, re-pinned together
 /// (`persisted_index_is_pinned_to_the_format_version`).
-const PERSISTED_INDEX: (u32, u64) = (120, 15_878_142_228_241_033_241);
+const PERSISTED_INDEX: (u32, u64) = (121, 11_121_101_286_081_334_616);
 
 /// **Every fixture's persisted [`DumpIndex`](pgdt_model::DumpIndex)
 /// digests to the value pinned beside `CACHE_FORMAT_VERSION`.** A cache saved

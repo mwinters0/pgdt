@@ -23,7 +23,9 @@ pub use amount::parse_bytes;
 pub use copy::{
     LINE_BOUND, escape_field, is_terminator, parse_copy_header, split_fields, unescape_field,
 };
-pub use error::{AllowanceFrom, Error, Holding, LineOf, RowEndingRefusal, Unusable};
+pub use error::{
+    AllowanceFrom, ArchiveRefusal, Error, Holding, LineOf, RowEndingRefusal, Unusable,
+};
 pub use header::BlockHeader;
 pub use position::{EntryName, Position};
 

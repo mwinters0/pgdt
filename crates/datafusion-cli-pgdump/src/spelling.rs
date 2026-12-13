@@ -164,6 +164,7 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
         | Lib::InsertStatementUnread { floor: None, .. }
         | Lib::TimescaleCatalogUnreadable { .. }
         | Lib::MapIncomplete { .. }
+        | Lib::ArchiveRefused(_)
         | Lib::FieldRefused { .. }
         | Lib::RowEndingRefused { .. }
         | Lib::NullRefused { .. }

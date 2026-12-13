@@ -26,10 +26,16 @@ pub(in crate::stream) struct BlockSources {
 }
 
 impl BlockSources {
-    /// What each of `matches` is read through in the dump `file` reads.
-    pub(in crate::stream) fn new(file: &Arc<dyn ByteRangeSource>, matches: &[Block]) -> Self {
-        let own = |block: &Block| (block.address.id(), block_source(file, &block.address.start()));
-        Self { file: Arc::clone(file), blocks: matches.iter().map(own).collect() }
+    /// What each of `matches` is read through in the dump `file` reads, or why
+    /// one is not read.
+    pub(in crate::stream) fn new(
+        file: &Arc<dyn ByteRangeSource>,
+        matches: &[Block],
+    ) -> pgdt_core::Result<Self> {
+        let own =
+            |block: &Block| Ok((block.address.id(), block_source(file, &block.address.start())?));
+        let blocks = matches.iter().map(own).collect::<pgdt_core::Result<_>>()?;
+        Ok(Self { file: Arc::clone(file), blocks })
     }
 
     /// The file's.
@@ -401,16 +407,16 @@ pub(in crate::stream) fn span_term(
     matches: &[Block],
     max_source_span: Option<usize>,
     chunk: usize,
-) -> BatchSpan {
-    let sources = BlockSources::new(file, matches);
+) -> pgdt_core::Result<BatchSpan> {
+    let sources = BlockSources::new(file, matches)?;
     file.hint_read_size(chunk);
     let one = file.default_worker_memory().filter(|memory| !memory.is_zero());
     sources.announce(
         chunk,
         one.map_or_else(Parallelism::default, |memory| Parallelism::workers(1, memory.at(1))),
     );
-    charged_span(&sources.advice(matches), max_source_span)
-        .map_or_else(BatchSpan::default, |span| BatchSpan::new(chunk as u64, span as u64))
+    Ok(charged_span(&sources.advice(matches), max_source_span)
+        .map_or_else(BatchSpan::default, |span| BatchSpan::new(chunk as u64, span as u64)))
 }
 
 /// Group `segments` into at most `streams` contiguous, byte-balanced runs,

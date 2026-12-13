@@ -58,20 +58,22 @@ impl fmt::Debug for Dump {
 }
 
 impl Dump {
-    /// The dump `opened` opened, over the map its cache holds — refused,
+    /// The dump `opened` opened, over the map its cache holds, or an archive's
+    /// own ([`Opened::contents`]), no block of it read — refused,
     /// [`Error::MapIncomplete`], where that map stops short of the file's end
-    /// or there is none: no cache at the path, the cache disabled, or one
-    /// being replaced. Building the rest is a mapping pass's
+    /// or there is none: a plain dump with no cache at the path, the cache
+    /// disabled, or one being replaced. Building the rest is a mapping pass's
     /// ([`Dump::mapped`]); a dump never scans.
     pub async fn opened(opened: Opened) -> Result<Self> {
-        let Opened { source, watch, cache, .. } = opened;
-        let index = match cache {
-            Held::Loaded(loaded) if loaded.is_complete() => loaded.index,
-            Held::Loaded(loaded) => {
+        let Opened { source, watch, cache, contents, .. } = opened;
+        let index = match (cache, contents) {
+            (Held::Loaded(loaded), _) if loaded.is_complete() => loaded.index,
+            (Held::Loaded(loaded), _) => {
                 let (scanned_through, size) = (loaded.index.scanned_through, loaded.extent.exact());
                 return Err(Error::MapIncomplete { scanned_through, size });
             }
-            Held::Missing | Held::Disabled | Held::Replacing(_) => {
+            (Held::Missing | Held::Disabled | Held::Replacing(_), Some(contents)) => contents.index,
+            (Held::Missing | Held::Disabled | Held::Replacing(_), None) => {
                 return Err(Error::MapIncomplete {
                     scanned_through: 0,
                     size: source.extent().await?.exact(),
@@ -475,10 +477,11 @@ impl Table {
     /// [`Self::plan`] narrows them. Reads no byte of the dump, the source's
     /// advice asked under one reader of what it recommends, and refuses only
     /// what `Self::read` refuses under `options`: the inheritance mode's
-    /// refusals, none of `plan_table`'s.
+    /// refusals, none of `plan_table`'s — and a block nothing reads
+    /// ([`Error::ArchiveRefused`]).
     pub fn span_charge(&self, read: ReadOptions, options: &QueryOptions) -> Result<BatchSpan> {
         let blocks = self.read(options)?;
-        Ok(table_span_charge(&self.source, &blocks, options, read.chunk()))
+        table_span_charge(&self.source, &blocks, options, read.chunk())
     }
 
     /// The partitioned replay of this table under `options`, each piece read

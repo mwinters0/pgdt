@@ -699,6 +699,7 @@ fn read_runs(
                         },
                         partition_root: None,
                         address: pgdt_model::BlockAddress {
+                            entry: None,
                             header_offset: start.offset,
                             line: start.line,
                             data_offset: start.offset,

@@ -10,9 +10,11 @@ use std::sync::Arc;
 use super::file::{CacheFile, CacheStatus, LoadedCache, read_cache_file};
 use super::identity::SourceWatch;
 use super::mode::CacheMode;
-use super::store::{against_source, drop_attributed, settled_by};
+use super::store::{against_source, as_loaded, drop_attributed, settled_by};
+use crate::archive;
 use pgdt_core::{Error, Result, Unusable};
 use pgdt_io::{ByteRangeSource, KnownCompression, Origin, Recognized};
+use pgdt_model::DumpIndex;
 
 /// A source opened through its cache: the source, the watch its run keeps on
 /// it, what the cache held, and the mode it was opened under — every step of
@@ -37,6 +39,12 @@ pub struct Opened {
     pub watch: SourceWatch,
     /// What the cache held.
     pub cache: Held,
+    /// **The whole map the source itself states**, where it is an archive and
+    /// the cache handed over no map: built at the open from its table of
+    /// contents, every block listed and none read
+    /// (`docs/design/decisions.md`, "D303"), as a cache saved now would be
+    /// loaded. `None` for a plain dump, whose map only a scan builds.
+    pub contents: Option<LoadedCache>,
     /// The mode the cache was opened under: the path a pass saves to, and
     /// the selection its watch and its refusals were taken under. Whole, not
     /// narrowed to where it saves: its strictness and `overwrite_unusable` are
@@ -73,11 +81,27 @@ pub enum Held {
     Replacing(Unusable),
 }
 
+impl Held {
+    /// **The map a pass over what was opened builds forward from**: the
+    /// cache's, or the one the source's `contents` state, or none — over a
+    /// cache the mode may replace as over a missing one, the first save
+    /// writing over it (`docs/design/decisions.md`, "D20").
+    pub fn into_map(self, contents: Option<LoadedCache>) -> DumpIndex {
+        match self {
+            Self::Loaded(loaded) => loaded.index,
+            Self::Disabled | Self::Missing | Self::Replacing(_) => {
+                contents.map(|contents| contents.index).unwrap_or_default()
+            }
+        }
+    }
+}
+
 impl std::fmt::Debug for Opened {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Opened")
             .field("watch", &self.watch)
             .field("cache", &self.cache)
+            .field("contents", &self.contents)
             .field("mode", &self.mode)
             .finish_non_exhaustive()
     }
@@ -106,6 +130,10 @@ impl CacheMode {
     ///    the compression layer again, which refuse, then the weak signals,
     ///    which refuse only where the mode binds them and otherwise warn
     ///    (`docs/design/decisions.md`, "D21").
+    ///
+    /// 5. **An archive's map**, read off its table of contents where the cache
+    ///    handed over none ([`Opened::contents`]), one not read refused
+    ///    ([`Error::ArchiveRefused`]; `docs/design/decisions.md`, "D303").
     ///
     /// **Every refusal is the one every open makes**: an unusable cache's is
     /// `CacheMode::refusal`'s and a bound weak signal's `CacheMode::judged`'s,
@@ -151,7 +179,7 @@ impl CacheMode {
             Claimed::Nothing(held) => (open_claiming_nothing(origin, &spill).await?, held),
         };
         let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
-        Ok(self.opened(source, watch, cache))
+        self.opened(source, watch, cache).await
     }
 
     /// Steps 3 and 4 of [`CacheMode::open`]: the watch over `source`, built on
@@ -167,7 +195,7 @@ impl CacheMode {
         let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
         match against_source(file, source.as_ref()).await? {
             CacheStatus::Loaded(loaded) => {
-                Ok(self.opened(source, watch, Held::Loaded(self.judged(loaded)?)))
+                self.opened(source, watch, Held::Loaded(self.judged(loaded)?)).await
             }
             // The file moved between the probe and the open, so the source
             // was built on a claim about another file — or the probe failed
@@ -177,7 +205,7 @@ impl CacheMode {
                 let cache = self.replacing(why)?;
                 let source = open_claiming_nothing(origin, spill).await?;
                 let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
-                Ok(self.opened(source, watch, cache))
+                self.opened(source, watch, cache).await
             }
             CacheStatus::Missing => unreachable!("a decoded file is never missing"),
         }
@@ -210,7 +238,7 @@ impl CacheMode {
                 Err(_) => Held::Missing,
             },
         };
-        Ok(self.opened(source, watch, cache))
+        self.opened(source, watch, cache).await
     }
 
     /// Where a file's first pass, opened under this mode, writes the
@@ -225,9 +253,26 @@ impl CacheMode {
         }
     }
 
-    /// What an open hands back, under this mode.
-    fn opened(&self, source: Arc<dyn ByteRangeSource>, watch: SourceWatch, cache: Held) -> Opened {
-        Opened { source, watch, cache, mode: self.clone() }
+    /// What an open hands back, under this mode: the last step of each, an
+    /// archive's table of contents read where `cache` holds no map, its damage
+    /// put down to the source's having changed where it did.
+    async fn opened(
+        &self,
+        source: Arc<dyn ByteRangeSource>,
+        watch: SourceWatch,
+        cache: Held,
+    ) -> Result<Opened> {
+        let contents = match &cache {
+            Held::Loaded(_) => None,
+            Held::Missing | Held::Disabled | Held::Replacing(_) => {
+                let read = archive::open(source.as_ref()).await;
+                match watch.attribute(source.as_ref(), read).await? {
+                    Some(index) => Some(as_loaded(source.as_ref(), index).await?),
+                    None => None,
+                }
+            }
+        };
+        Ok(Opened { source, watch, cache, contents, mode: self.clone() })
     }
 
     /// `why`'s refusal, or [`Held::Replacing`] where this mode may replace

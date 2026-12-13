@@ -5,6 +5,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 /// **A position in a dump**: an offset in one entry's plaintext, or in the
 /// file itself, which a plain dump is all of.
 ///
@@ -15,7 +17,8 @@ use std::sync::Arc;
 /// from that block's ([`Position::at`]).
 ///
 /// It prints as the number a message puts after "offset": `93`, or `93 of
-/// entry 3456 (TABLE DATA public.big)`.
+/// entry 3456 (TABLE DATA public.big)`. Exported as that number alone in the
+/// file, and as the number beside its entry in one.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Position {
     /// The entry `offset` counts in, `None` the file itself. First, so the
@@ -66,10 +69,25 @@ impl fmt::Display for Position {
     }
 }
 
+impl Serialize for Position {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct InEntry<'a> {
+            entry: &'a EntryName,
+            offset: u64,
+        }
+        match &self.entry {
+            None => self.offset.serialize(serializer),
+            Some(entry) => InEntry { entry, offset: self.offset }.serialize(serializer),
+        }
+    }
+}
+
 /// **An archive's entry as a [`Position`] names it**: by the dump ID
 /// `pg_restore -l` lists it under, its kind and its table, and ordered by its
-/// place in the table of contents, which a dump ID does not follow.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// place in the table of contents, which a dump ID does not follow. Persisted
+/// as it is, in an archive's entries and each block's address.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct EntryName {
     /// Its place in the table of contents, from zero, in whose order the data
     /// lies (`docs/design/postgres-invariants.md`, I109). First, so the

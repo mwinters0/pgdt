@@ -7,6 +7,7 @@
 //! `pgdt_dump::cache` persists them.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use pgdt_core::internal::StatisticsScope;
 use pgdt_core::{BlockHeader, Position};
@@ -45,11 +46,15 @@ impl BlockIdExt for BlockId {
 }
 
 impl BlockStart {
-    /// **Where the block's header starts in the dump**, which every position
+    /// **Where the block's header starts in the dump**, in its archive's entry
+    /// where it is in one, which every position
     /// in the block is derived from ([`Position::at`]) and an error naming
     /// the block names.
     pub fn header(&self) -> Position {
-        Position::in_file(self.header_offset)
+        match &self.entry {
+            None => Position::in_file(self.header_offset),
+            Some(entry) => Position::in_entry(Arc::clone(entry), self.header_offset),
+        }
     }
 
     /// Where the block's first data byte is.
@@ -66,16 +71,21 @@ impl BlockStart {
     /// The address of the block starting here, its terminator line at
     /// `terminator_offset` and ending at `end_offset`.
     pub fn ending(self, terminator_offset: u64, end_offset: u64) -> BlockAddress {
-        let Self { header_offset, line, data_offset } = self;
-        BlockAddress { header_offset, line, data_offset, terminator_offset, end_offset }
+        let Self { entry, header_offset, line, data_offset } = self;
+        BlockAddress { entry, header_offset, line, data_offset, terminator_offset, end_offset }
     }
 }
 
 impl BlockAddress {
     /// The part of the address known before the block is read.
     pub fn start(&self) -> BlockStart {
-        let &Self { header_offset, line, data_offset, .. } = self;
-        BlockStart { header_offset, line, data_offset }
+        let Self { entry, header_offset, line, data_offset, .. } = self;
+        BlockStart {
+            entry: entry.clone(),
+            header_offset: *header_offset,
+            line: *line,
+            data_offset: *data_offset,
+        }
     }
 
     /// [`BlockStart::header`].
@@ -140,7 +150,7 @@ impl<'a> ListedBlock<'a> {
     pub fn start(self) -> BlockStart {
         match self {
             Self::Read(block) => block.address.start(),
-            Self::Unread(block) => block.start,
+            Self::Unread(block) => block.start.clone(),
         }
     }
 
@@ -410,8 +420,7 @@ impl ThroughRoot<'_> {
     /// they hold, each once in file order — `None` where a block's TOC entry
     /// names none, so any partition below the root may hold its rows.
     pub fn finding(&self) -> Diagnostic {
-        let header_offsets =
-            self.blocks.iter().map(|(block, _)| block.start().header_offset).collect();
+        let header_offsets = self.blocks.iter().map(|(block, _)| block.start().header()).collect();
         let mut partitions: Option<Vec<String>> = Some(Vec::new());
         for (_, held) in &self.blocks {
             let (Some(listed), Some(held)) = (partitions.as_mut(), held) else {
@@ -463,7 +472,7 @@ impl ReorderedPartition<'_> {
             self.partition.qualified_name(),
             owned(&self.root_columns),
             owned(&self.partition_columns),
-            self.runs.iter().map(|run| run.address.header_offset).collect(),
+            self.runs.iter().map(|run| run.address.header()).collect(),
         )
     }
 }

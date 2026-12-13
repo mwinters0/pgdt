@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use pgdt_core::{ArchiveRefusal, Error, Result};
 use pgdt_io::ByteRangeSource;
 use pgdt_model::BlockStart;
 
@@ -11,11 +12,14 @@ use pgdt_model::BlockStart;
 /// query's census, a replay's — and what its advice is asked
 /// of (`docs/design/decisions.md`, "D299").
 ///
-/// Every block starts in the file itself ([`BlockStart::header`]), so
-/// this is `file`.
+/// This is `file` for a block of the file itself, and refused for one an
+/// archive's entry holds, whose data nothing here reads.
 pub fn block_source(
     file: &Arc<dyn ByteRangeSource>,
-    _block: &BlockStart,
-) -> Arc<dyn ByteRangeSource> {
-    Arc::clone(file)
+    block: &BlockStart,
+) -> Result<Arc<dyn ByteRangeSource>> {
+    match &block.entry {
+        None => Ok(Arc::clone(file)),
+        Some(entry) => Err(Error::ArchiveRefused(ArchiveRefusal::Entry(Arc::clone(entry)))),
+    }
 }

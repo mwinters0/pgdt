@@ -6,13 +6,12 @@ What the next slices inherit. What a block is read through is
 
 ## What gives an archive's block its source
 
-- **`block_source` answers the file's source for every address**, the one line to
-  change once an address can lie in an entry. The back-fill, a query's census and
-  the replay follow with no edit, and a test hands a plan sources that are not the
-  file's (`a_replay_reads_each_block_through_its_own_source`).
+- **`block_source` answers the file's source for a block of the file and refuses one in
+  an archive's entry**, the one arm to change as an entry is read. The back-fill, a
+  query's census and the replay follow with no edit, and a test hands a plan sources that
+  are not the file's (`a_replay_reads_each_block_through_its_own_source`).
 - **`BlockAddress::header` brings the entry**: every offset a block's reader raises,
-  draws or publishes is made from it, the filter's errors included. So 41.7, which
-  gives the address its entry, gives it to all of them at once.
+  draws or publishes is made from it, the filter's errors included.
 - **One source a block, held for the plan's life** (`BlockSources`): two lookups of one
   block are the same `Arc`, which is what keeps a decoder and its index. `block_source`
   itself is asked again by each back-fill of a block, so one building a source an ask
@@ -20,8 +19,9 @@ What the next slices inherit. What a block is read through is
 
 ## What still reads or asks the file
 
-- **The forward pass and the eager test reader**, which read the file from its start.
-  Outside tests `rg 'Position::in_file' crates` is those two, `BlockAddress::header`, the
+- **The forward pass and the eager test reader**, which read the file from its start, and
+  an archive's table of contents, which lies in it.
+  Outside tests `rg 'Position::in_file' crates` is those three, `BlockAddress::header`, the
   scanner's own default start, `RunPiece` (the piece out of one buffer, tests alone), a
   fresh resume token and batch position, the arrangement's refusal of a file's decoder,
   and `RunFloor`'s below.

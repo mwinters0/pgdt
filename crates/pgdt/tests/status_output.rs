@@ -80,6 +80,7 @@ async fn write_truncated_cache(dump: &Path, frontier: u64) -> PathBuf {
         body: SpanBody::Unscanned,
     });
     let index = DumpIndex {
+        archive: None,
         spans,
         scanned_through: frontier,
         standard_strings: full.standard_strings,

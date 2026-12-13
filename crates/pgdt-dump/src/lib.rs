@@ -2,6 +2,7 @@
 //! grammar, the `INSERT` reader, the map builder, the preamble's prepass, and
 //! persisting and reloading the model (`docs/design/decisions.md`, "D68"). No Arrow (D74).
 
+mod archive;
 mod block_source;
 pub mod cache;
 mod ddl;

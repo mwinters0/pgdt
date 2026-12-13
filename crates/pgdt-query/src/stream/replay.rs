@@ -202,7 +202,7 @@ pub(super) fn replay(
         // the filter keeps, re-entered ahead of the segments after it.
         let mut queue = VecDeque::from(segments);
         while let Some(segment) = queue.pop_front() {
-            let (header, address) = (&segment.header, segment.address);
+            let (header, address) = (&segment.header, segment.address.clone());
             let id = address.id();
             let seg_start = segment.start;
             let seg_limit = segment.limit;
@@ -602,7 +602,7 @@ impl Replaying {
             absorbed,
             chunk_end,
         } = reading.as_mut().expect(READING);
-        let (header, address) = (&segment.header, segment.address);
+        let (header, address) = (&segment.header, &segment.address);
         let id = address.id();
         let (seg_start, seg_limit) = (segment.start, segment.limit);
         let stop = plan.stops.get(&id);

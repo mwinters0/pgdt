@@ -281,7 +281,7 @@ pub(crate) fn table_span_charge(
     blocks: &[Block],
     query_options: &QueryOptions,
     chunk: usize,
-) -> BatchSpan {
+) -> Result<BatchSpan> {
     span_term(file, blocks, query_options.max_source_span, chunk)
 }
 

@@ -4,22 +4,17 @@ What the next slices inherit. The type is `pgdt_model::SchemaStatement`, the fol
 `fold_schema` in `crates/pgdt-dump/src/ddl/metadata.rs`, their reasons
 [`../design/decisions.md`](../design/decisions.md), "D300".
 
-## What the table of contents reader calls (41.7)
+## What calls the fold
 
 - **`classify` parses one complete statement** and answers `None` for one the schema is
   not folded from. It expects no framing statement: the map builder takes a `SET` or a
-  `set_config` out first (`looks_like_framing_statement`, `map.rs`), and a `defn` holding
-  several statements is split before it.
-- **`fold_schema` and `Stated` are private to `metadata.rs`**, whose plain walk is their
-  one caller. A table of contents widens them to the crate and needs no `Segment`: its
-  header and its `DATABASE` entry state the name and the versions.
-- **A place is any ascending count**, a span's index for a plain dump. Several statements
-  of one entry may share the entry's, the cut-off being the first entry past pre-data.
+  `set_config` out first (`looks_like_framing_statement`, `map.rs`).
+- **`fold_schema` has two callers**: `metadata.rs`'s walk over a plain dump's spans, and
+  `pgdt-dump`'s `archive/mapped.rs` over a table of contents'. A place is any ascending
+  count, a span's index for both.
 - **`dump_metadata_from_spans` over an archive's spans would answer wrongly**: no
   `\connect` names its database, and the first data span, its cut-off, follows every
-  post-data statement, the table of contents lying ahead of the rows. The mapping pass
-  re-derives a map's metadata by it (`whole_file.rs`, `forward.rs`), so a pass over an
-  archive must keep the metadata its open folded.
+  post-data statement, the table of contents lying ahead of the rows.
 
 ## What moved for a plain dump
 

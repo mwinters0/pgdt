@@ -681,6 +681,7 @@ impl Builder {
             header: copy_start.header,
             partition_root,
             address: BlockAddress {
+                entry: None,
                 header_offset: copy_start.header_offset,
                 line: copy_start.line,
                 data_offset: copy_start.data_offset,
@@ -805,8 +806,12 @@ impl Builder {
             self.push_span(start, close_comment(false, None, None), toc, toc_owned);
             return;
         };
-        let begun =
-            BlockStart { header_offset: run.offset, line: run.line, data_offset: run.offset };
+        let begun = BlockStart {
+            entry: None,
+            header_offset: run.offset,
+            line: run.line,
+            data_offset: run.offset,
+        };
         let block = Block {
             syntax: RowSyntax::Insert { strings: run.strings },
             header: BlockHeader { schema: run.schema, table: run.table, columns },
@@ -815,6 +820,36 @@ impl Builder {
             record: Arc::new(record),
         };
         self.push_span(start, SpanBody::Data(DataBlock::Rows(block)), toc, toc_owned);
+    }
+
+    /// An archive's header opens the file, stating the versions a plain dump's
+    /// version header does.
+    pub(crate) fn on_archive_header(
+        &mut self,
+        server_version: Option<String>,
+        pg_dump_version: Option<String>,
+    ) {
+        self.push_span(0, SpanBody::VersionHeader { server_version, pg_dump_version }, None, false);
+    }
+
+    /// **An entry of an archive's table of contents opens at `start`**, its
+    /// fields `toc`: what a plain dump's TOC comment does, the lines of its
+    /// definition then fed as the statements that comment heads are, and the
+    /// span of the first reaching back to `start`
+    /// (`docs/design/decisions.md`, "D303").
+    pub(crate) fn open_entry(&mut self, start: u64, toc: TocHeader) {
+        self.mode = Mode::Statement { start, buf: String::new(), toc: Some(toc), toc_owned: true };
+    }
+
+    /// The open entry ends, closing what it left in flight: an entry holding no
+    /// statement is a span of its own, as a comment none follows is.
+    pub(crate) fn close_entry(&mut self) {
+        self.flush_pending(u64::MAX);
+    }
+
+    /// How many spans are closed or open.
+    pub(crate) fn count(&self) -> usize {
+        self.spans.len()
     }
 
     /// Finish the scan: the comment or statement still pending and the

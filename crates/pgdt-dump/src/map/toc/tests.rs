@@ -19,6 +19,7 @@ fn parse_toc_header_line_handles_data_for_name_and_the_tablespace_suffix() {
                  Tablespace: fastspace"
         ),
         Some(TocHeader {
+            dump_id: None,
             name: "t".to_string(),
             kind: "TABLE DATA".to_string(),
             schema: Some("public".to_string()),
@@ -37,6 +38,7 @@ fn a_statistics_entry_parses_and_opens_a_span() {
     assert_eq!(
         parse_toc_header_line(line),
         Some(TocHeader {
+            dump_id: None,
             name: "widgets".to_string(),
             kind: "STATISTICS DATA".to_string(),
             schema: Some("objects".to_string()),

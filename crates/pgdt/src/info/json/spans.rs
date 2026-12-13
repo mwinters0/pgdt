@@ -89,7 +89,7 @@ struct BriefBlock<'a> {
     syntax: RowSyntax,
     header: &'a BlockHeader,
     partition_root: Option<&'a str>,
-    address: BlockAddress,
+    address: &'a BlockAddress,
     record: BriefRecord<'a>,
 }
 
@@ -100,7 +100,7 @@ impl<'a> BriefBlock<'a> {
             syntax: *syntax,
             header,
             partition_root: partition_root.as_deref(),
-            address: *address,
+            address,
             record: BriefRecord::of(record),
         }
     }

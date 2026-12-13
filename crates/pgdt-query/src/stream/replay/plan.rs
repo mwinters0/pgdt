@@ -131,7 +131,7 @@ impl ReplayPlan {
                 database.as_deref(),
             );
         Ok(Self {
-            sources: BlockSources::new(file, matches),
+            sources: BlockSources::new(file, matches)?,
             read,
             query_options,
             parallelism,

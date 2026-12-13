@@ -315,7 +315,7 @@ pub(super) fn unread_statements(block: &pgdt_model::Block) -> Vec<UnreadAt> {
     let record = &block.record;
     let unread = record.unread_statement.map(|u| (u.line, u.construct));
     let vertical_tab = record.vertical_tab_statement.map(|line| (line, Construct::VerticalTab));
-    let address = block.address;
+    let address = &block.address;
     let mut found: Vec<UnreadAt> = unread
         .into_iter()
         .chain(vertical_tab)
@@ -330,8 +330,19 @@ pub(super) fn unread_statements(block: &pgdt_model::Block) -> Vec<UnreadAt> {
     found
 }
 
-/// One-line label for a span in `--map` output.
+/// One-line label for a span in `--map` output, an archive's led by its
+/// entry's dump ID as `pg_restore -l` leads a line.
 pub(super) fn span_summary(span: &Span) -> String {
+    let dump_id = span.toc.as_ref().and_then(|toc| toc.dump_id);
+    let summary = body_summary(span);
+    match dump_id {
+        Some(id) => format!("{id}; {summary}"),
+        None => summary,
+    }
+}
+
+/// What `span` holds.
+fn body_summary(span: &Span) -> String {
     match &span.body {
         SpanBody::Data(DataBlock::Rows(block)) => {
             block_summary(ListedBlock::Read(block), Some(block.record.row_count))

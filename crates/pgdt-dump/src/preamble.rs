@@ -7,13 +7,14 @@ use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use crate::cache::{CacheMode, Held, Opened, SourceWatch};
+use crate::archive;
+use crate::cache::{CacheMode, Held, LoadedCache, Opened, SourceWatch};
 use crate::ddl::dump_metadata_from_spans;
 use crate::map::{Builder, attach_text, newlines_between, non_seekable_compression_diagnostic};
 use crate::scan::{Event, ScanOptions, scan};
 use pgdt_core::Result;
 use pgdt_io::ByteRangeSource;
-use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, StandardStrings};
+use pgdt_model::{Diagnostic, DumpMetadata, FileLine, Span, SpanBody, StandardStrings};
 
 /// Scan only far enough to recover the first database's preamble — up to (not
 /// including) the first `COPY` block or `INSERT` run, its TOC comment
@@ -25,7 +26,9 @@ use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, 
 /// bounded prepass is what lets a scan that may stop anywhere still state this
 /// metadata (`docs/design/decisions.md`, "D30", "D36").
 ///
-/// Returns what [`Preamble`] holds.
+/// Returns what [`Preamble`] holds — or the refusal of a `pg_dump` archive
+/// met as text, which only one no open reads is: fetched, or under a
+/// compression of the whole file (`docs/design/decisions.md`, "D303").
 ///
 /// **It takes no cancellation**, and a stop inside it would read as the first
 /// `COPY` header (`docs/design/decisions.md`, "D26"): a caller that has one
@@ -42,49 +45,58 @@ pub async fn scan_preamble(
     // (`docs/design/decisions.md`, "D31", "D33"). Kept beside the block's
     // start and line, which the stop's is counted back from.
     fn stop_at(
-        (spans, stop): &mut (Builder, Option<(u64, u64, FileLine)>),
+        (spans, stop, _): &mut (Builder, Option<(u64, u64, FileLine)>, bool),
         at: u64,
         line: FileLine,
     ) -> ControlFlow<()> {
         *stop = Some((spans.pending_comment_start().unwrap_or(at), at, line));
         ControlFlow::Break(())
     }
-    let found = (Builder::new(), None);
-    let (scanned, (spans, stop)) = scan(source, options, found, |found, event| match event {
-        Event::CopyStart(start) => stop_at(found, start.header_offset, start.line),
-        Event::RunStart(start) => stop_at(found, start.offset, start.line),
-        Event::Line(line) => {
-            found.0.feed_line(&line);
-            ControlFlow::Continue(())
-        }
-        Event::DollarQuoteEnd(end) => {
-            found.0.on_dollar_quote_end(end.offset);
-            ControlFlow::Continue(())
-        }
-        // I1/I12: within one database the first `COPY` header this scan stops
-        // for cannot follow a large-object region; a `pg_dumpall` file's
-        // earlier database can hold one ahead of it. Fed through, so that
-        // region, and a file's with large objects but no `COPY` blocks, still
-        // maps as its own `Data` span.
-        Event::LargeObjectStart(start) => {
-            found.0.on_large_object_start(start.start_offset);
-            ControlFlow::Continue(())
-        }
-        Event::LargeObjectEnd(end) => {
-            found.0.on_large_object_end(end.end_offset);
-            ControlFlow::Continue(())
-        }
-        // Never actually reached: `CopyStart` and `RunStart` above always
-        // break first. Kept explicit rather than a bare `_` so a new `Event`
-        // variant fails to compile here instead of silently falling through.
-        Event::Row(_)
-        | Event::StreamedRow(_)
-        | Event::CopyEnd(_)
-        | Event::RunTuple(_)
-        | Event::RunStatementEnd(_)
-        | Event::RunEnd(_) => ControlFlow::Continue(()),
-    })
-    .await?;
+    // The builder, the stop, and whether the file is an archive.
+    let found = (Builder::new(), None, false);
+    let (scanned, (spans, stop, is_archive)) =
+        scan(source, options, found, |found, event| match event {
+            Event::CopyStart(start) => stop_at(found, start.header_offset, start.line),
+            Event::RunStart(start) => stop_at(found, start.offset, start.line),
+            Event::Line(line) if line.offset == 0 && archive::opens(line.raw) => {
+                found.2 = true;
+                ControlFlow::Break(())
+            }
+            Event::Line(line) => {
+                found.0.feed_line(&line);
+                ControlFlow::Continue(())
+            }
+            Event::DollarQuoteEnd(end) => {
+                found.0.on_dollar_quote_end(end.offset);
+                ControlFlow::Continue(())
+            }
+            // I1/I12: within one database the first `COPY` header this scan stops
+            // for cannot follow a large-object region; a `pg_dumpall` file's
+            // earlier database can hold one ahead of it. Fed through, so that
+            // region, and a file's with large objects but no `COPY` blocks, still
+            // maps as its own `Data` span.
+            Event::LargeObjectStart(start) => {
+                found.0.on_large_object_start(start.start_offset);
+                ControlFlow::Continue(())
+            }
+            Event::LargeObjectEnd(end) => {
+                found.0.on_large_object_end(end.end_offset);
+                ControlFlow::Continue(())
+            }
+            // Never actually reached: `CopyStart` and `RunStart` above always
+            // break first. Kept explicit rather than a bare `_` so a new `Event`
+            // variant fails to compile here instead of silently falling through.
+            Event::Row(_)
+            | Event::StreamedRow(_)
+            | Event::CopyEnd(_)
+            | Event::RunTuple(_)
+            | Event::RunStatementEnd(_)
+            | Event::RunEnd(_) => ControlFlow::Continue(()),
+        })
+        .await?;
+    if is_archive {
+        return Err(archive::elsewhere(source));
+    }
     // Where the scan stopped for a block, or the end it reached.
     let (end, line) = match stop {
         // Counted back from the block's line over the comment's bytes, read
@@ -165,9 +177,10 @@ pub async fn preamble_only(
     opened: Opened,
     options: &ScanOptions,
 ) -> Result<(DumpMetadata, Vec<Diagnostic>)> {
-    let Opened { source, watch, cache, mode } = opened;
+    let Opened { source, watch, cache, contents, mode } = opened;
     watch.require_checkable(source.as_ref())?;
-    let answer = preamble_only_watched(source.as_ref(), options, &mode, cache, &watch).await;
+    let held = (cache, contents);
+    let answer = preamble_only_watched(source.as_ref(), options, &mode, held, &watch).await;
     watch.attribute(source.as_ref(), answer).await
 }
 
@@ -177,15 +190,12 @@ async fn preamble_only_watched(
     source: &dyn ByteRangeSource,
     options: &ScanOptions,
     cache: &CacheMode,
-    held: Held,
+    (held, contents): (Held, Option<LoadedCache>),
     watch: &SourceWatch,
 ) -> Result<(DumpMetadata, Vec<Diagnostic>)> {
-    let mut base_index = match held {
-        Held::Loaded(loaded) => loaded.index,
-        // Nothing to build forward from, or a cache the mode may replace,
-        // which a save writes over (`docs/design/decisions.md`, "D20").
-        Held::Disabled | Held::Missing | Held::Replacing(_) => DumpIndex::default(),
-    };
+    // An archive's map, whole at its open, is in no cache yet.
+    let unsaved = contents.is_some();
+    let mut base_index = held.into_map(contents);
     let known = base_index
         .metadata
         .as_ref()
@@ -230,13 +240,15 @@ async fn preamble_only_watched(
         // (`crate::cache::SourceWatch::finish`).
         watch.finish(source).await?;
         cache.save(watch, source, &base_index).await?;
+    } else if unsaved {
+        cache.save(watch, source, &base_index).await?;
     }
     // A preamble-only run over a complete cache saves nothing, so this is
     // where it says the file did not move underneath it
     // (`crate::cache::SourceWatch`).
     watch.check(source).await?;
     // A loaded cache already carries this diagnostic, computed by
-    // `cache::store::status_from_file` off the persisted index — so this is
+    // `cache::store::loaded_from_file` off the persisted index — so this is
     // idempotent rather than gated on `!known`, which would add it twice to
     // a cache that exists but whose preamble was not yet complete.
     if let Some(d) = non_seekable_compression_diagnostic(source.compression_index().as_ref())

@@ -323,10 +323,20 @@ What an archive adds to a dump: entries, each a plaintext of its own
   entry it counts in or the file, which orders, compares and prints itself;
   its errors hold it, and the ledger, a block's identity and every reader
   above take it from there (D68).
-- **pgdt-dump** — `block_source.rs`: what a block's address is read through,
+- **pgdt-model** — `archive.rs`, `persisted/archive.rs`: what the cache keeps of
+  an archive beside its map, its version, its method, when it was begun and
+  each entry's name, section and data's place, and how each is said.
+- **pgdt-dump** — `archive/`: an archive recognised, its header and
+  table of contents read, and its whole map built from them through the
+  grammar, the builder and the fold a scan uses
+  ([`decisions.md`](decisions.md), "D303"), which keeps it here;
+  `block_source.rs`: what a block's address is read through,
   resolved once for the back-fill, a query's census and the replay
   ([`decisions.md`](decisions.md), "D299"). Above the model, whose address it
   reads, and below both crates that read a mapped block.
+
+**Not in one place.** Why an archive is not read is `pgdt-core`'s
+`ArchiveRefusal`, under "Failure" with every error.
 
 ## The mapping pass
 

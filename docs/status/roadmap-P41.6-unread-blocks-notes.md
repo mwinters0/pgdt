@@ -2,20 +2,9 @@
 
 What the next slices inherit. The type is `pgdt_model::UnreadBlock`, the body of a span
 that is `DataBlock::Unread`, read by `pgdt-mapping`'s `backfill/unread.rs`, its reasons
-[`../design/decisions.md`](../design/decisions.md), "D302". Nothing writes one yet but
-the tests (`pgdt_fixtures::unread`), so a plain dump's behaviour is what it was.
-
-## What the map an archive's open builds lists (41.7)
-
-- **An `UnreadBlock` is a header, its syntax, the root it is written through and a
-  `BlockStart`.** The entry is a field `BlockStart` and `BlockAddress` gain together,
-  `BlockStart::header`, `data` and `ending` being where every position is made.
-- **A run may list no columns**: the first tuple founds them, replacing what the listing
-  says. A run of no statement keeps the listing's, so the DDL's are what to list, as the
-  plain scanner gives one.
-- **The pass re-derives a map's metadata from its spans** once it reaches the end
-  (`whole_file.rs`), ahead of the first reads that resolve against it. An archive must keep
-  what its open folded, as [41.4's notes](roadmap-P41.4-schema-fold-notes.md) say.
+[`../design/decisions.md`](../design/decisions.md), "D302". An archive's open
+lists one for each entry holding rows ([41.7's notes](roadmap-P41.7-archive-map-notes.md)),
+and a plain dump holds none.
 
 ## What a first read over an entry changes (41.8)
 
@@ -46,8 +35,7 @@ the tests (`pgdt_fixtures::unread`), so a plain dump's behaviour is what it was.
 - **`DumpIndex::blocks` and its kin yield read blocks alone; `listed` yields both**, and is
   what anything naming tables walks. A new reader choosing the first answers for a map
   with unread blocks as though they were absent, so it must say how many it left.
-- **The manual says nothing of it**: no command leaves a block unread before an archive
-  opens. `pgdt info` already says `not read`, and 41.7 is where a person first meets it.
+- **The manual says nothing of it**: only an archive's map holds one, which 41.12 writes up.
 - **A run's re-read tells its scanner whether its recorder reads rows**, as the mapping
   pass does (D193), a first read needing it: a query's census of a run whose columns hold
   no array now has each tuple checked and no row written.

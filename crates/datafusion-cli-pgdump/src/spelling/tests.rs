@@ -131,6 +131,7 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             None,
         ),
         (lib(pgdt_core::Error::CacheWindowDamaged { path: cache() }), None, None),
+        (lib(pgdt_core::Error::ArchiveRefused(pgdt_core::ArchiveRefusal::Remote)), None, None),
         (
             lib(pgdt_core::Error::CachedBlockChanged {
                 path: Some(cache()),

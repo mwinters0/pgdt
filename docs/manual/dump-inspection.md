@@ -1963,7 +1963,8 @@ not keep:
 
 The file map's own `COPY` blocks each carry their `header`, an `address` —
 the `header_offset`, `data_offset`, `terminator_offset` and `end_offset`
-`--detail` prints, and the `line` the header begins on — and a `record` of what reading their rows found: its
+`--detail` prints, the `line` the header begins on, and an `entry` that is `null`
+in a plain dump — and a `record` of what reading their rows found: its
 `row_count`, its **`census`**, `null` for a
 block recorded at the metadata level and otherwise its `shapes`, one per
 column, and its `unrepresentable` counts, one `{format, engine}` pair per

@@ -183,7 +183,7 @@ impl Unread {
                 let unread = record.unread_statement.map(|u| (u.line, u.construct));
                 let vertical_tab =
                     record.vertical_tab_statement.map(|line| (line, Construct::VerticalTab));
-                let address = run.address;
+                let address = run.address.clone();
                 unread.into_iter().chain(vertical_tab).map(
                     move |(StatementLine { offset, lines }, construct)| Self {
                         line: address.line.after(lines).get(),

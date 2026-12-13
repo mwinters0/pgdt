@@ -4,8 +4,10 @@ use thiserror::Error as ThisError;
 
 use crate::Position;
 
+mod archive;
 mod memory;
 
+pub use self::archive::ArchiveRefusal;
 pub use self::memory::{AllowanceFrom, Holding};
 
 /// A dependency's error, carried opaquely: the library's failures are its own
@@ -454,6 +456,10 @@ pub enum Error {
         "table `{table}` needs {blocks} block(s) the map lists and no pass has read — map the dump again, which reads them"
     )]
     BlocksNotRead { table: String, blocks: usize },
+    /// A `pg_dump` archive this build does not read, where it is, as it was
+    /// written, or at all ([`ArchiveRefusal`]).
+    #[error("{0}")]
+    ArchiveRefused(ArchiveRefusal),
     /// A typed plan over a dump's complete map was handed a table that map
     /// holds at the metadata level, which records no census of its rows, so
     /// no schema can be settled for it (`docs/design/decisions.md`, "D35").

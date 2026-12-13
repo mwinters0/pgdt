@@ -154,6 +154,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
         header: pgdt_core::parse_copy_header(b"COPY public.t (a, b) FROM stdin;").unwrap(),
         partition_root: None,
         address: BlockAddress {
+            entry: None,
             header_offset: 0,
             line: pgdt_model::FileLine::FIRST,
             data_offset: 33,
@@ -170,7 +171,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     let planned = |chunk: usize, parallelism, span| {
         source.hint_read_size(chunk);
         let (_, notes, span, _) = plan_partitions(
-            &BlockSources::new(&source, std::slice::from_ref(&block)),
+            &BlockSources::new(&source, std::slice::from_ref(&block)).unwrap(),
             std::slice::from_ref(&block),
             &BTreeMap::new(),
             parallelism,
@@ -270,6 +271,7 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
         header: pgdt_core::parse_copy_header(b"COPY public.t (a, b) FROM stdin;").unwrap(),
         partition_root: None,
         address: BlockAddress {
+            entry: None,
             header_offset: 0,
             line: pgdt_model::FileLine::FIRST,
             data_offset: 33,
@@ -286,7 +288,7 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
     let unadvised: Arc<dyn ByteRangeSource> = Arc::new(Unadvised);
     let plan = |chunk: usize, budget: u64, span: usize| {
         plan_partitions(
-            &BlockSources::new(&unadvised, std::slice::from_ref(&block)),
+            &BlockSources::new(&unadvised, std::slice::from_ref(&block)).unwrap(),
             std::slice::from_ref(&block),
             &BTreeMap::new(),
             Parallelism::workers(8, budget),
@@ -331,6 +333,7 @@ fn sub_streams_get_contiguous_runs_balanced_by_bytes() {
         header: pgdt_core::parse_copy_header(b"COPY public.t (id) FROM stdin;").unwrap(),
         partition_root: None,
         address: BlockAddress {
+            entry: None,
             header_offset: 0,
             line: pgdt_model::FileLine::FIRST,
             data_offset: 0,
@@ -344,7 +347,7 @@ fn sub_streams_get_contiguous_runs_balanced_by_bytes() {
     };
     let piece = |start: u64, limit: u64| Segment {
         header: block.header.clone(),
-        address: block.address,
+        address: block.address.clone(),
         syntax: block.syntax,
         start,
         limit,

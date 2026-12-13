@@ -54,6 +54,7 @@ pub async fn build_index(source: &dyn ByteRangeSource, options: &ScanOptions) ->
     let metadata = Some(Arc::new(dump_metadata_from_spans(&spans)));
     attach_text(source, &mut spans).await?;
     let mut index = DumpIndex {
+        archive: None,
         spans,
         scanned_through: size,
         standard_strings,

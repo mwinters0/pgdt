@@ -69,7 +69,7 @@ pub(super) async fn against_source(
     }
     let weak = file.identity.weak_against(&live);
     let origin = file.identity.origin_against(&live);
-    Ok(status_from_file(file, weak, origin))
+    Ok(CacheStatus::Loaded(loaded_from_file(file, weak, origin)))
 }
 
 /// What a decoded cache file settles about `origin` before any source exists:
@@ -121,7 +121,10 @@ pub(super) fn drop_attributed(mut index: DumpIndex) {
 /// [`OfflineCache::load`](super::OfflineCache::load) instead.
 pub async fn load_offline(path: &Path) -> Result<CacheStatus> {
     match read_cache_file(path)? {
-        Ok(file) => Ok(status_from_file(file, WeakIdentity::Agrees, OriginMatch::Agrees)),
+        Ok(file) => {
+            let loaded = loaded_from_file(file, WeakIdentity::Agrees, OriginMatch::Agrees);
+            Ok(CacheStatus::Loaded(loaded))
+        }
         Err(status) => Ok(status),
     }
 }
@@ -132,7 +135,7 @@ pub async fn load_offline(path: &Path) -> Result<CacheStatus> {
 /// recorded addressable length ([`LoadedCache::is_complete`]). Reads [`CacheFile::extent`] rather than
 /// re-deriving one from a live source: by this point the stored sizes are
 /// known equal wherever a live source exists, and `load_offline` has none.
-fn status_from_file(file: CacheFile, weak: WeakIdentity, origin: OriginMatch) -> CacheStatus {
+fn loaded_from_file(file: CacheFile, weak: WeakIdentity, origin: OriginMatch) -> LoadedCache {
     let extent = file.extent;
     let mut index = file.index;
     // `DumpIndex::diagnostics` is `#[serde(skip)]`, so a loaded index arrives
@@ -153,15 +156,24 @@ fn status_from_file(file: CacheFile, weak: WeakIdentity, origin: OriginMatch) ->
         identity: file.identity,
         calendar_end: file.calendar_end,
     };
-    CacheStatus::Loaded(LoadedCache {
+    LoadedCache { index, weak, origin, extent, compression, compression_index, envelope }
+}
+
+/// `index`, a whole map of `source` no cache holds, as a cache of it saved now
+/// would be loaded.
+pub(super) async fn as_loaded(
+    source: &dyn ByteRangeSource,
+    index: DumpIndex,
+) -> Result<LoadedCache> {
+    let file = CacheFile {
+        container_kind: ContainerKind::of(&index),
+        compression: source.compression_index(),
+        identity: SourceIdentity::observe(source).await?,
+        extent: source.extent().await?,
+        calendar_end: calendar_end(),
         index,
-        weak,
-        origin,
-        extent,
-        compression,
-        compression_index,
-        envelope,
-    })
+    };
+    Ok(loaded_from_file(file, WeakIdentity::Agrees, OriginMatch::Agrees))
 }
 
 /// Write `index` to `path` (colocated or explicit — whichever the caller
@@ -191,7 +203,7 @@ pub async fn save(path: &Path, source: &dyn ByteRangeSource, index: &DumpIndex) 
     let identity = SourceIdentity::observe(source).await?;
     let extent = source.extent().await?;
     let file = CacheFileRef {
-        container_kind: ContainerKind::Plain,
+        container_kind: ContainerKind::of(index),
         compression: source.compression_index(),
         identity,
         extent,

@@ -31,6 +31,7 @@ fn block(table: &str, columns: &str, rows: &[&str]) -> Span {
         header,
         partition_root: None,
         address: BlockAddress {
+            entry: None,
             header_offset: 0,
             line: crate::FileLine::FIRST,
             data_offset: 0,
@@ -71,6 +72,7 @@ fn index(spans: Vec<Span>, extension: bool) -> DumpIndex {
         tables: Default::default(),
     };
     DumpIndex {
+        archive: None,
         spans,
         scanned_through: 0,
         standard_strings: Default::default(),

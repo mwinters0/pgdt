@@ -87,7 +87,7 @@ fn a_refusal_s_finding_names_what_refuses() {
         <Diagnostic as DiagnosticExt>::partitions_through_root(
             Some("app".to_owned()),
             "public.reading".to_owned(),
-            vec![120, 480],
+            vec![Position::in_file(120), Position::in_file(480)],
             partitions,
         )
         .message()
@@ -129,7 +129,7 @@ fn a_reordered_partition_s_finding_names_both_orders() {
         "public.shuffle_z".to_owned(),
         names(&["id", "m", "note"]),
         names(&["note", "m", "id"]),
-        vec![9120],
+        vec![Position::in_file(9120)],
     );
     assert_eq!(reordered.severity(), Severity::Warning);
     assert_eq!(

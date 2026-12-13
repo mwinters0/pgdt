@@ -52,6 +52,7 @@ pub(crate) fn parse_toc_header_line(line: &str) -> Option<TocHeader> {
         schema: none_if_placeholder(schema),
         owner: none_if_placeholder(owner),
         tablespace,
+        dump_id: None,
     })
 }
 

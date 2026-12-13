@@ -6586,7 +6586,8 @@ observed as 4 and 8 alone. The server's version is the dumped server's, which ma
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
 "What is refused, and what a damaged archive answers" and "The database an archive
-states".
+states"; [`decisions.md`](decisions.md), "D303",
+its header read.
 
 **Re-verify.**
 
@@ -6638,7 +6639,8 @@ with its dependencies under `--verbose`.
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
 "The map is whole at open" and "The schema fold takes statements, and its cut-off is
-stated".
+stated"; [`decisions.md`](decisions.md), "D303", its entries read and the
+schema's end among them.
 
 **Re-verify.**
 
@@ -6679,7 +6681,8 @@ found whole in its plain twin (`scripts/test_custom_archive.py`, `test_i108_…`
 `test_each_table_is_its_plain_twin_s_byte_for_byte`).
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"The map is whole at open"; `scripts/generate_fixtures.py`, `twin_problems`.
+"The map is whole at open"; `scripts/generate_fixtures.py`, `twin_problems`;
+[`decisions.md`](decisions.md), "D303", a block's table, columns and syntax.
 
 **Re-verify.**
 
@@ -6719,7 +6722,8 @@ which reorders, is the directory format's, `main` refusing `--jobs` for any othe
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
 "The map is whole at open" and "Unset offsets are walked lazily, once";
-[`decisions.md`](decisions.md), "D298", a position's order.
+[`decisions.md`](decisions.md), "D298", a position's order, and "D303",
+a data span running to the next.
 
 **Re-verify.**
 
@@ -6761,7 +6765,8 @@ the unset ones (`scripts/test_custom_archive.py`, `test_i110_…`).
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
 "Unset offsets are walked lazily, once" and "What is refused, and what a damaged
-archive answers".
+archive answers"; [`decisions.md`](decisions.md), "D303", one unplaced entry
+unplacing all.
 
 **Re-verify.**
 

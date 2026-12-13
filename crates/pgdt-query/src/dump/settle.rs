@@ -9,7 +9,7 @@ use pgdt_codec::SchemaMode;
 #[cfg(feature = "introspect")]
 use pgdt_core::internal::statistics_loaded;
 use pgdt_core::{BlockHeader, Error, Result};
-use pgdt_dump::cache::{CacheMode, Held, Opened, SourceWatch};
+use pgdt_dump::cache::{CacheMode, Opened, SourceWatch};
 use pgdt_dump::internal::{announce_read_loop, scan_preamble};
 use pgdt_dump::{ReadOptions, ScanOptions, attach_text};
 use pgdt_io::{Arrangement, ByteRangeSource, Ledger};
@@ -82,7 +82,7 @@ impl Table {
         schema_mode: SchemaMode,
         cancel: &CancellationToken,
     ) -> Result<Option<Table>> {
-        let Opened { source, watch, cache, mode, .. } = opened;
+        let Opened { source, watch, cache, contents, mode, .. } = opened;
         watch.require_checkable(source.as_ref())?;
         // Before the first read: a source whose decode the file sizes as it
         // reads checks it against the pass's floor (`docs/design/decisions.md`, "D289").
@@ -99,7 +99,7 @@ impl Table {
             cancel,
             width: &width,
         };
-        let settled = pass.settle(cache, selector, extent, schema_mode).await;
+        let settled = pass.settle(cache.into_map(contents), selector, extent, schema_mode).await;
         let settled = watch.attribute(source.as_ref(), settled).await?;
         let watch = Arc::new(watch);
         Ok(settled.map(|(name, TableRead { blocks, through, refused, notes }, metadata)| Table {
@@ -134,19 +134,13 @@ impl ColdPass<'_> {
     /// failure: building forward from what the open held.
     async fn settle(
         &self,
-        held: Held,
+        mut index: DumpIndex,
         selector: &TableSelector,
         extent: ScanExtent,
         schema_mode: SchemaMode,
     ) -> Result<Option<Settled>> {
         let (source, watch, mode) = (self.source.as_ref(), self.watch, self.mode);
         let source_extent = source.extent().await?;
-        let mut index = match held {
-            Held::Loaded(loaded) => loaded.index,
-            // Nothing to build forward from, or a cache the mode may replace,
-            // which the first save writes over (`docs/design/decisions.md`, "D20").
-            Held::Missing | Held::Disabled | Held::Replacing(_) => DumpIndex::default(),
-        };
         // The one statistics term a query has: it keeps no account, so nothing
         // else says what the cache handed it.
         #[cfg(feature = "introspect")]

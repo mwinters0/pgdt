@@ -42,6 +42,7 @@
 use std::any::Any;
 use std::fmt::Debug;
 
+use pgdt_core::Position;
 use serde::Serialize;
 
 /// One finding from any of the library's diagnostic channels, as a
@@ -208,7 +209,7 @@ pub enum DiagnosticKind {
     PartitionsThroughRoot {
         database: Option<String>,
         root: String,
-        header_offsets: Vec<u64>,
+        header_offsets: Vec<Position>,
         partitions: Option<Vec<String>>,
     },
     /// A partition's rows are written through its root `root` by `INSERT`
@@ -228,7 +229,7 @@ pub enum DiagnosticKind {
         partition: String,
         root_columns: Vec<String>,
         partition_columns: Vec<String>,
-        header_offsets: Vec<u64>,
+        header_offsets: Vec<Position>,
     },
     /// A TimescaleDB hypertable has chunks the file holds whose rows its
     /// catalog marks compressed or partially compressed, each `schema.table`
@@ -376,7 +377,7 @@ impl Finding for Diagnostic {
                  each partitioned table below `{root}` read with its descendants; `{root}` read \
                  with its descendants holds them whole",
                 in_database(database),
-                header_offsets.iter().map(u64::to_string).collect::<Vec<_>>().join(", "),
+                header_offsets.iter().map(Position::to_string).collect::<Vec<_>>().join(", "),
                 match partitions {
                     Some(partitions) =>
                         format!("each partition they hold, {},", listed(partitions)),
@@ -397,7 +398,7 @@ impl Finding for Diagnostic {
                  reads them — a value a column of `{root}` refuses is a refused field, and one \
                  it holds is read in that column",
                 in_database(database),
-                header_offsets.iter().map(u64::to_string).collect::<Vec<_>>().join(", "),
+                header_offsets.iter().map(Position::to_string).collect::<Vec<_>>().join(", "),
                 partition_columns.join(", "),
                 root_columns.join(", "),
             ),
@@ -543,7 +544,7 @@ pub trait DiagnosticExt {
     fn partitions_through_root(
         database: Option<String>,
         root: String,
-        header_offsets: Vec<u64>,
+        header_offsets: Vec<Position>,
         partitions: Option<Vec<String>>,
     ) -> Self;
     fn partition_columns_reordered(
@@ -552,7 +553,7 @@ pub trait DiagnosticExt {
         partition: String,
         root_columns: Vec<String>,
         partition_columns: Vec<String>,
-        header_offsets: Vec<u64>,
+        header_offsets: Vec<Position>,
     ) -> Self;
     fn timescale_chunks_compressed(
         database: Option<String>,
@@ -624,7 +625,7 @@ impl DiagnosticExt for Diagnostic {
     fn partitions_through_root(
         database: Option<String>,
         root: String,
-        header_offsets: Vec<u64>,
+        header_offsets: Vec<Position>,
         partitions: Option<Vec<String>>,
     ) -> Self {
         let kind =
@@ -640,7 +641,7 @@ impl DiagnosticExt for Diagnostic {
         partition: String,
         root_columns: Vec<String>,
         partition_columns: Vec<String>,
-        header_offsets: Vec<u64>,
+        header_offsets: Vec<Position>,
     ) -> Self {
         let kind = DiagnosticKind::PartitionColumnsReordered {
             database,

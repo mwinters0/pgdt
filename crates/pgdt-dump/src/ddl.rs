@@ -41,6 +41,7 @@ mod types;
 
 use self::database::parse_create_database;
 pub use self::metadata::dump_metadata_from_spans;
+pub(crate) use self::metadata::{Stated, fold_schema};
 pub(crate) use self::refs::{extract_statement_cross_refs, insert_role, insert_tablespace};
 pub(crate) use self::syntax::parse_qualified_parts;
 use self::table::{parse_alter_table_reference, parse_create_table};

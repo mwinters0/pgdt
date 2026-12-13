@@ -360,12 +360,18 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
 async fn a_run_ended_by_a_dropped_read_is_checked_too() {
     let (_dir, dump) = sandboxed();
 
-    // Every read drops, so the interrupt lands on the prepass's first one.
+    // Every read of the run drops, so the interrupt lands on the prepass's
+    // first one: the token is the run's, announced past the open, whose own
+    // read drops for nothing. The identity moves from the run's first look.
     let cancel = CancellationToken::new();
-    let shifting = Shifting::dropping(dump, 1, 0, cancel.clone());
+    let mut opened = CacheMode::DISABLED
+        .open_source(Arc::new(LocalFileSource::open(&dump).unwrap()))
+        .await
+        .unwrap();
+    opened.source = Arc::new(Shifting::dropping(dump, 0, 0, cancel.clone()));
 
     let err = map_file(
-        CacheMode::DISABLED.open_source(Arc::new(shifting)).await.unwrap(),
+        opened,
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1084,8 +1090,9 @@ impl ByteRangeSource for Unpinnable {
 /// **A run binding the in-flight identity over a source nothing can check is
 /// refused where a read begins, before it reads**, under every selection but
 /// `none`, which maps it as any other (`docs/design/decisions.md`, "D21"). The
-/// open itself is not refused: a caller that reads nothing past it — `pgdt
-/// info` — has no read for the check to protect.
+/// open itself is not refused, its one read the first bytes that say whether
+/// the file is an archive (`docs/design/decisions.md`, "D303"): a caller that
+/// reads nothing past it — `pgdt info` — has no read for the check to protect.
 #[tokio::test]
 async fn a_source_nothing_can_check_is_refused_where_a_read_begins_unless_nothing_binds() {
     let (_dir, dump) = sandboxed();
@@ -1104,7 +1111,7 @@ async fn a_source_nothing_can_check_is_refused_where_a_read_begins_unless_nothin
         StrictIdentity::binding(false, true),
     ] {
         let mode = CacheMode::DISABLED.with_strict_identity(strict);
-        let opened = mode.open_source(source.clone()).await.expect("an open reads nothing");
+        let opened = mode.open_source(source.clone()).await.expect("an open is not refused");
         let refused = map_file(
             opened,
             ReadOptions::default(),
@@ -1125,7 +1132,8 @@ async fn a_source_nothing_can_check_is_refused_where_a_read_begins_unless_nothin
         let refused = cold.table(source.clone(), "public.widgets", Default::default()).await;
         uncheckable(&refused.expect_err("the query refuses"), strict);
     }
-    assert_eq!(source.reads.load(Ordering::Relaxed), 0, "refused before a byte was read");
+    // Three opens under each of three selections.
+    assert_eq!(source.reads.load(Ordering::Relaxed), 9, "refused before a run read a byte");
 
     let path = cache::colocated_path(&dump);
     mapped(source.clone(), &path, StrictIdentity::NONE).await.unwrap();

@@ -45,8 +45,10 @@ const REPLACE_CACHE: &str = "rename the cache's new copy over the cache at";
 pub const CACHE_MAGIC: [u8; 8] = *b"pgdtcach";
 
 /// What produced the indexed blocks' byte offsets. Plain-format offsets are
-/// raw file positions; a future archive format's would be entry-relative, so
-/// the two must never be silently conflated.
+/// raw file positions; an archive's count in the entry holding the block
+/// ([`pgdt_model::BlockAddress::entry`]), so the two must never be silently
+/// conflated. Read off the index as it is saved
+/// ([`pgdt_model::DumpIndex::archive`]).
 ///
 /// A compressed source's indexed offsets are *also* plain-format offsets —
 /// byte for byte what a plain scan of the same decompressed content
@@ -56,6 +58,18 @@ pub const CACHE_MAGIC: [u8; 8] = *b"pgdtcach";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ContainerKind {
     Plain,
+    /// A `--format=custom` archive.
+    Custom,
+}
+
+impl ContainerKind {
+    /// What `index` maps.
+    pub fn of(index: &DumpIndex) -> Self {
+        match index.archive {
+            None => Self::Plain,
+            Some(_) => Self::Custom,
+        }
+    }
 }
 
 /// What a cache file holds after [`CACHE_MAGIC`] and its version.

@@ -1,0 +1,62 @@
+---
+source: crates/pgdt/tests/archive.rs
+expression: "info(\"edge_cases\", \"custom\", &[\"--map\"])"
+---
+Scan completion: 0 of 6 table(s) read (0 of 960 stored bytes)
+
+database: pgdt_fixture
+  server version: 16.16 (Debian 16.16-1.pgdg13+1)
+  pg_dump version: 16.16 (Debian 16.16-1.pgdg13+1)
+  extensions: 0
+  user-defined types: 0
+
+archive: --format=custom, version 1.15, gzip, created 2026-12-12 17:51:00 by its writer's clock
+
+diagnostics:
+    [info] TOC coverage: 29/33 span(s) attributed to a TOC entry
+
+roles: postgres
+object kinds:
+    CONSTRAINT: 6
+    DATABASE: 1
+    FK CONSTRAINT: 1
+    FUNCTION: 2
+    SCHEMA: 1
+    TABLE: 6
+    TABLE DATA: 6
+
+[0, 141) version header
+[141, 283) framing
+[283, 439) framing
+[439, 611) framing
+[611, 889) 3458; DATABASE pgdt_fixture
+[889, 1048) 6; SCHEMA logs
+[1048, 1460) 222; FUNCTION sample_fn()
+[1460, 1761) 223; FUNCTION tagged_fn()
+[1761, 2075) 218; TABLE logs.events
+[2075, 2354) 220; TABLE public.dropped_column
+[2354, 2599) 217; TABLE public.empty_table
+[2599, 2848) 219; TABLE public.escapes
+[2848, 3178) 221; TABLE public.generated_column
+[3178, 3496) 216; TABLE public.widgets
+[3496, 3703) 3449; TABLE DATA events
+[3703, 3913) 3451; TABLE DATA dropped_column
+[3913, 4104) 3448; TABLE DATA empty_table
+[4104, 4294) 3450; TABLE DATA escapes
+[4294, 4494) 3452; TABLE DATA generated_column
+[4494, 4712) 3447; TABLE DATA widgets
+[4712, 5005) 3296; CONSTRAINT events events_pkey
+[5005, 5346) 3300; CONSTRAINT dropped_column dropped_column_pkey
+[5346, 5669) 3294; CONSTRAINT empty_table empty_table_pkey
+[5669, 5975) 3298; CONSTRAINT escapes escapes_pkey
+[5975, 6328) 3302; CONSTRAINT generated_column generated_column_pkey
+[6328, 6627) 3292; CONSTRAINT widgets widgets_pkey
+[6627, 7001) 3303; FK CONSTRAINT events events_widget_id_fkey
+[7001, 7111) 3449; COPY logs.events (not read)
+[7111, 7152) 3451; COPY public.dropped_column (not read)
+[7152, 7181) 3448; COPY public.empty_table (not read)
+[7181, 7668) 3450; COPY public.escapes (not read)
+[7668, 7711) 3452; COPY public.generated_column (not read)
+[7711, 7961) 3447; COPY public.widgets (not read)
+
+33 span(s)

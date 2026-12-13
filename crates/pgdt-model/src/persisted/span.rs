@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::archive::Archive;
 use super::block::BlockCensus;
 use super::catalog::DumpMetadata;
 use super::insert::{RunCheckpoint, StatementLine, UnreadStatement};
@@ -15,13 +16,15 @@ use super::statement::SchemaStatement;
 use super::statistics::{BlockStatistics, IgnoredRefusals, deserialize_block_statistics};
 use super::timescaledb::RecordedRows;
 use crate::Diagnostic;
-use pgdt_core::BlockHeader;
+use pgdt_core::{BlockHeader, EntryName};
 
 /// One tile of the full file map. `start`/`end` are absolute file offsets;
 /// `[start, end)` never overlaps another span's range, and every span
 /// together tiles the file, a partial scan's unread rest one `Unscanned`
 /// span — or tiles it to the scan's watermark where the file's end is not
-/// known yet — see `pgdt_dump::check_tiling`.
+/// known yet — see `pgdt_dump::check_tiling`. An archive's block whose place
+/// the file does not state is a span of no bytes
+/// ([`EntryData::Unplaced`](super::archive::EntryData::Unplaced)).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Span {
     pub start: u64,
@@ -36,7 +39,8 @@ pub struct Span {
     /// [`DumpIndex::blocks_with_database`] pairs a block with it.
     pub database: Option<String>,
     /// The span's own bytes, sliced from the file by offset and stored in the
-    /// cache so `pgdt info` answers without re-reading the dump
+    /// cache so `pgdt info` answers without re-reading the dump — of an
+    /// archive's entry, its statement alone, its other fields being `toc`'s
     /// (`docs/design/decisions.md`, "D30"). `None` until `pgdt_dump::attach_text` has
     /// run, and permanently `None` for [`SpanBody::Data`] and
     /// [`SpanBody::Unscanned`] spans, whose bytes are unbounded.
@@ -70,7 +74,8 @@ pub struct Span {
     pub body: SpanBody,
 }
 
-/// The fields of a TOC header comment (I3/I16) — `-- Name: <name>; Type:
+/// An archive's entry, as its fields state it (I107), or a plain dump's, as
+/// the fields of its TOC header comment do (I3/I16) — `-- Name: <name>; Type:
 /// <kind>; Schema: <schema>; Owner: <owner>[; Tablespace: <tablespace>]`, or
 /// its `-- Data for Name: ...` sibling ahead of a `COPY` block. Parsed by
 /// `pgdt_dump::map::toc::parse_toc_header_line`; see pgdt-dump's `map.rs`
@@ -95,6 +100,9 @@ pub struct TocHeader {
     /// The `; Tablespace: <name>` suffix, present only when the entry has a
     /// non-default tablespace and `--no-tablespaces` was not given.
     pub tablespace: Option<String>,
+    /// The entry's dump ID, by which `pg_restore -l` lists it: an archive's,
+    /// `None` in a plain dump.
+    pub dump_id: Option<u32>,
 }
 
 /// A span's stored bytes. Capped at
@@ -221,7 +229,8 @@ pub enum SpanBody {
     /// into its owning entry's span (`pgdt_dump::map`'s module docs, "no grouping").
     Unparsed,
     /// Bytes no scan has walked yet — always a single trailing span
-    /// (`docs/design/decisions.md`, "D30"). Never produced by `pgdt_fixtures::build_map`,
+    /// (`docs/design/decisions.md`, "D30"), or an archive's whole data where
+    /// the file does not say where each entry's is. Never produced by `pgdt_fixtures::build_map`,
     /// which always scans to EOF; an incremental scan is what emits one.
     Unscanned,
 }
@@ -280,33 +289,41 @@ pub struct UnreadBlock {
 
 /// **Where a block starts**: what is known of its place before it is read,
 /// each field [`BlockAddress`]'s of its name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockStart {
+    pub entry: Option<Arc<EntryName>>,
     pub header_offset: u64,
     pub line: FileLine,
     pub data_offset: u64,
 }
 
-/// **Where a block is in a plain dump**: its four absolute file offsets, its
+/// **Where a block is**: its four offsets, in the file or in the archive's
+/// entry holding it, its
 /// identity derived from the header's ([`BlockAddress::id`]), and the line
 /// its header begins on. A run has no
 /// header line and no terminator: its header and data offsets are both its
 /// first `INSERT INTO` byte, and its terminator and end offsets both just
-/// past the last line it read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// past the last line it read. A block in an entry has no header line there
+/// either, its `COPY` being a field of the entry (I108): its header and data
+/// offsets are both 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockAddress {
-    /// Absolute file offset of the `C` in `COPY`.
+    /// The archive's entry whose plaintext the offsets count in, `None` where
+    /// they count in the file itself: what each position made from them names
+    /// (`docs/design/decisions.md`, "D298").
+    pub entry: Option<Arc<EntryName>>,
+    /// Offset of the `C` in `COPY`.
     pub header_offset: u64,
     /// **The line `header_offset` begins**, as psql numbers a file's lines
     /// (I102): what a line inside the block is counted from
     /// ([`FileLine::past`]), recorded by every pass that maps it
     /// (`docs/design/decisions.md`, "D180").
     pub line: FileLine,
-    /// Absolute file offset of the block's first data byte.
+    /// Offset of the block's first data byte.
     pub data_offset: u64,
-    /// Absolute file offset of the `\.` terminator line.
+    /// Offset of the `\.` terminator line.
     pub terminator_offset: u64,
-    /// Absolute file offset just past the terminator line.
+    /// Offset just past the terminator line.
     pub end_offset: u64,
 }
 
@@ -461,6 +478,11 @@ pub struct DumpIndex {
     /// How much of the file the scan covered. Equal to the file size after an
     /// eager scan.
     pub scanned_through: u64,
+    /// What the file states of itself where it is a `--format=custom` archive,
+    /// and its entries: `None` for a plain dump. Its map is whole from its
+    /// open, its table of contents listing every block, so `scanned_through`
+    /// is its size (`docs/design/decisions.md`, "D303").
+    pub archive: Option<Archive>,
     /// The `standard_conforming_strings` the file had stated at
     /// `scanned_through`, which a pass resuming there lexes under
     /// (`docs/design/decisions.md`, "D176").

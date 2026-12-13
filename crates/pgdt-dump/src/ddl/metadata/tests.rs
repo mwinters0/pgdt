@@ -145,6 +145,7 @@ fn dummy_data_span() -> pgdt_model::Span {
         },
         partition_root: None,
         address: BlockAddress {
+            entry: None,
             header_offset: 0,
             line: pgdt_model::FileLine::FIRST,
             data_offset: 0,

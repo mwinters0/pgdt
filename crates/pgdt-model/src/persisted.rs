@@ -1,9 +1,10 @@
 //! **What the cache persists, and nothing else**: the serde shapes a
 //! [`crate::DumpIndex`] is saved and loaded as — the spans, the
-//! statements and blocks in them, the preamble's declarations, a block's census and statistics, and the
-//! TimescaleDB catalog rows it records — all but a block's header,
-//! `pgdt_core::BlockHeader`, which the scanner builds below this crate and a
-//! block holds as it is. **An edit here, or to that header, is the edit that
+//! statements and blocks in them, the preamble's declarations, a block's census and statistics, the
+//! TimescaleDB catalog rows it records, and an archive's header and entries —
+//! all but a block's header, `pgdt_core::BlockHeader`, which the scanner
+//! builds below this crate, and an entry's name, `pgdt_core::EntryName`, which
+//! the errors name it by, each held as it is. **An edit here, or to either, is the edit that
 //! asks whether [`crate::CACHE_FORMAT_VERSION`] bumps**, though not the only
 //! one: a new way of choosing what an unchanged field holds asks it too,
 //! wherever that rule lives, as the constant's doc says.
@@ -21,6 +22,7 @@
 //! shows. So a shape's doc links to its reader beside the tree, against the
 //! module edges.
 
+pub(crate) mod archive;
 pub(crate) mod block;
 pub(crate) mod catalog;
 pub(crate) mod insert;

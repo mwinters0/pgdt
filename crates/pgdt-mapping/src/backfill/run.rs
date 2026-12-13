@@ -49,7 +49,7 @@ pub(super) async fn reread_run(
     reread: Reread<'_>,
     moved: impl Fn() -> Error,
 ) -> Result<Option<BlockRecord>> {
-    let address = block.address;
+    let address = &block.address;
     let opening = Opener::rereads(reread).within(metadata.cloned(), database.map(str::to_owned));
     if address.end_offset == address.data_offset {
         let OpenBlock { recorder, .. } =
@@ -278,7 +278,7 @@ impl RunReading {
     fn scan(&mut self, bytes: Bytes) -> Result<Scanned> {
         let Self { chunked, block, recorded, run, told, .. } = self;
         let Told { opening, declared, group_size } = told;
-        let (start, listed) = (block.start, recorded.is_none());
+        let (start, listed) = (block.start.clone(), recorded.is_none());
         let mut chunk = chunked.feed(bytes, None);
         while let Some(event) = chunk.next_event()? {
             match event {

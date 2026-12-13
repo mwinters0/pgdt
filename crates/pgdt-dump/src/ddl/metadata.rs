@@ -132,12 +132,12 @@ impl Segment {
 }
 
 /// What a dump states of a database beside its statements: a plain one's
-/// `\connect` and version comments.
+/// `\connect` and version comments, an archive's header.
 #[derive(Default)]
-struct Stated {
-    name: Option<String>,
-    server_version: Option<String>,
-    pg_dump_version: Option<String>,
+pub(crate) struct Stated {
+    pub(crate) name: Option<String>,
+    pub(crate) server_version: Option<String>,
+    pub(crate) pg_dump_version: Option<String>,
 }
 
 /// **The schema fold**: the schema of the database `stated` names, off the
@@ -149,7 +149,7 @@ struct Stated {
 ///
 /// Its answer is complete ([`DatabaseMetadata::preamble_complete`]), the
 /// caller having handed it every statement before the cut-off.
-fn fold_schema<'a>(
+pub(crate) fn fold_schema<'a>(
     stated: Stated,
     statements: impl IntoIterator<Item = (usize, &'a SchemaStatement)>,
     cut_off: Option<usize>,

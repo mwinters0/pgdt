@@ -434,7 +434,7 @@ pub async fn reread_rows(
     arrangement_reported: &mut bool,
 ) -> Result<Option<BlockRecord>> {
     let listed = block.unread();
-    let own = block_source(ctx.source, &listed.start);
+    let own = block_source(ctx.source, &listed.start)?;
     let ctx = &ctx.over(&own).await?;
     let moved = || cached_block_changed(cache_path, &listed);
     // A source cut short of the block's recorded end cannot end it there, and
@@ -537,7 +537,7 @@ async fn record_rows(
     let cancel = ctx.cancel;
     // A `COPY` block's rows, which no `standard_conforming_strings` reads,
     // from the line after its header's.
-    let start = block.start;
+    let start = &block.start;
     let in_copy = Some((start.header_offset, 0));
     let scanner = Scanner::resume(start.data(), in_copy, StandardStrings::On, start.line.after(1));
     let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);

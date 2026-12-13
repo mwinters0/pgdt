@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+mod archive;
 mod block;
 mod catalog;
 mod diagnostic;
@@ -24,6 +25,9 @@ pub use block::{PG_ARRAY_MAX_DIMS, UnrepresentableTier, calendar_end};
 pub use diagnostic::{
     CompressedContainer, Diagnostic, DiagnosticKind, DiagnosticSink, Finding, Severity,
     TilingIssue, drain,
+};
+pub use persisted::archive::{
+    Archive, ArchiveEntry, ArchiveMethod, ArchiveSection, ArchiveTime, ArchiveVersion, EntryData,
 };
 pub use persisted::block::{ArrayShape, BlockCensus, Unrepresentable};
 pub use persisted::catalog::{
@@ -82,4 +86,4 @@ pub mod internal {
 /// `persisted_index_is_pinned_to_the_format_version` pins what every fixture
 /// persists beside this number, as `golden_order_is_pinned_to_the_format_version`
 /// pins the comparison order, and each fails until it is bumped.
-pub const CACHE_FORMAT_VERSION: u32 = 120;
+pub const CACHE_FORMAT_VERSION: u32 = 121;

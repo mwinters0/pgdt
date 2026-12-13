@@ -59,6 +59,8 @@ pub(crate) fn about_the_source(err: &pgdt_core::Error) -> bool {
         // A map listing a block no pass has read, as `MapIncomplete` is: the
         // map is short, whichever file it is of.
         Lib::BlocksNotRead { .. } => true,
+        // What the file is, or why it does not read as that.
+        Lib::ArchiveRefused(_) => true,
         // Named by the library itself: each of these carries the origin, the
         // URL or the file's path in its own sentence.
         Lib::SourceNotReadable { .. } | Lib::Remote { .. } | Lib::File { .. } => false,
@@ -168,6 +170,7 @@ pub(crate) fn spelling(err: &pgdt_core::Error) -> Option<String> {
         // remedy that is the user's own act, or one the sentence states
         // beside the request it refuses.
         Lib::CachedBlockChanged { path: None, .. }
+        | Lib::ArchiveRefused(_)
         | Lib::LineOutgrowsMemory {
             from: AllowanceFrom::Limit | AllowanceFrom::HalfAvailable,
             ..

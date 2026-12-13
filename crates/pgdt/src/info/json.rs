@@ -5,11 +5,12 @@ use std::io::Write;
 
 use anyhow::{Context, Result};
 use pgdt_codec::pgtype::NestedPlan;
+use pgdt_core::Position;
 use pgdt_dump::cache::{CacheEnvelope, CompressionShape, LoadedCache};
 use pgdt_io::CompressionIndex;
 use pgdt_mapping::StrictUnchecked;
 use pgdt_model::timescaledb::TimescaleDb;
-use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, StandardStrings};
+use pgdt_model::{Archive, Diagnostic, DumpIndex, DumpMetadata, FileLine, StandardStrings};
 
 use super::labels::{
     UnreadAt, arrow_type_label, block_resolutions, block_unchecked, resolution_token,
@@ -49,6 +50,8 @@ struct IndexJson<'a> {
     compression_index: Option<&'a Option<CompressionIndex>>,
     spans: SpansJson<'a>,
     scanned_through: u64,
+    /// `null` for a plain dump.
+    archive: Option<&'a Archive>,
     standard_strings: &'a StandardStrings,
     line: FileLine,
     metadata: Option<&'a DumpMetadata>,
@@ -85,7 +88,8 @@ struct TimescaleJson<'a> {
 struct BlockResolutionJson<'a> {
     database: Option<&'a str>,
     table: String,
-    header_offset: u64,
+    /// The number alone in a plain dump, beside its entry in an archive.
+    header_offset: Position,
     columns: Vec<ColumnResolutionJson<'a>>,
     /// What a strict parse checks nothing of, as the listing's `unchecked by
     /// a strict parse` lines state it.
@@ -118,7 +122,7 @@ pub(super) fn print_index_json(loaded: &LoadedCache, detail: bool) -> Result<()>
         .map(|&(database, block, ref resolved)| BlockResolutionJson {
             database,
             table: block.header().qualified_name(),
-            header_offset: block.start().header_offset,
+            header_offset: block.start().header(),
             columns: resolved
                 .columns()
                 .iter()
@@ -146,6 +150,7 @@ pub(super) fn print_index_json(loaded: &LoadedCache, detail: bool) -> Result<()>
     let DumpIndex {
         spans,
         scanned_through,
+        archive,
         standard_strings,
         line,
         metadata,
@@ -158,6 +163,7 @@ pub(super) fn print_index_json(loaded: &LoadedCache, detail: bool) -> Result<()>
         compression_index: detail.then_some(compression_index),
         spans: SpansJson { spans, detail },
         scanned_through: *scanned_through,
+        archive: archive.as_ref(),
         standard_strings,
         line: *line,
         metadata: metadata.as_deref(),

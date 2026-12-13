@@ -1095,12 +1095,15 @@ async fn a_dropped_read_inside_the_prepass_banks_and_writes_nothing() {
     let mode = CacheMode::enabled(cache_path.clone());
     let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
 
-    // Every read drops, so the first one the prepass makes is the interrupt.
+    // Every read of the run drops, so the first one the prepass makes is the
+    // interrupt: the token is the run's, announced past the open.
     let cancel = CancellationToken::new();
-    let dropping = DropsPast { inner: Arc::clone(&source), trip: 0, cancel: cancel.clone() };
+    let mut opened = mode.open_source(Arc::clone(&source)).await.unwrap();
+    opened.source =
+        Arc::new(DropsPast { inner: Arc::clone(&source), trip: 0, cancel: cancel.clone() });
 
     let run = map_file(
-        mode.open_source(Arc::new(dropping)).await.unwrap(),
+        opened,
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

@@ -9,8 +9,8 @@ use pgdt_core::Result;
 use pgdt_io::ByteRangeSource;
 use pgdt_model::internal::DiagnosticExt;
 use pgdt_model::{
-    CompressedContainer, Diagnostic, DumpIndex, SPAN_STORED_TEXT_MAX_BYTES, Span, SpanBody,
-    SpanText, TilingIssue,
+    CompressedContainer, DataBlock, Diagnostic, DumpIndex, SPAN_STORED_TEXT_MAX_BYTES, Span,
+    SpanBody, SpanText, TilingIssue,
 };
 
 /// Whether a span of this kind stores its text at all. `Data` spans never do
@@ -89,6 +89,13 @@ pub async fn attach_text(source: &dyn ByteRangeSource, spans: &mut [Span]) -> Re
     Ok(())
 }
 
+/// Whether `span` is an archive's block whose place the file does not state, or
+/// that lies past the file's end: the one span of no bytes
+/// (`docs/design/decisions.md`, "D303").
+fn unplaced(span: &Span) -> bool {
+    matches!(&span.body, SpanBody::Data(DataBlock::Unread(block)) if block.start.entry.is_some())
+}
+
 /// Verify that `spans` tiles `[0, expected_end)` exactly: sorted, contiguous,
 /// no gaps or overlaps, starting at 0 and ending at `expected_end`. Returns
 /// every issue found, not just the first; a tiling failure is a bug in
@@ -104,7 +111,7 @@ pub fn check_tiling(spans: &[Span], expected_end: u64) -> Vec<TilingIssue> {
     }
 
     for (i, s) in spans.iter().enumerate() {
-        if s.start >= s.end {
+        if s.start > s.end || s.start == s.end && !unplaced(s) {
             issues.push(TilingIssue::Empty { index: i });
         }
     }
@@ -161,7 +168,7 @@ fn toc_coverage_diagnostic(spans: &[Span]) -> Diagnostic {
 /// addressable `size` and the source's compression `index`. **The one place they are computed**, for
 /// every site a whole map is finished or loaded — `pgdt_fixtures::build_index`,
 /// `pgdt_mapping::map_file`, `pgdt_mapping::map_forward` at EOF and
-/// `crate::cache::store::status_from_file` — so no site carries a subset of
+/// `crate::cache::store::loaded_from_file` — so no site carries a subset of
 /// what another does.
 pub fn derived_diagnostics(
     mapped: &DumpIndex,

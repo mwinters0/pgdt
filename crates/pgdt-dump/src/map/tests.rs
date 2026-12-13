@@ -77,6 +77,7 @@ fn a_toc_commented_table_is_one_span_from_the_comment_through_the_statement() {
     assert_eq!(
         spans[0].toc,
         Some(TocHeader {
+            dump_id: None,
             name: "t".to_string(),
             kind: "TABLE".to_string(),
             schema: Some("public".to_string()),
@@ -454,6 +455,7 @@ fn a_toc_header_is_read_to_the_end_of_its_line() {
     assert_eq!(
         comment[0].toc,
         Some(TocHeader {
+            dump_id: None,
             name: "EXTENSION file_fdw".to_string(),
             kind: "COMMENT".to_string(),
             schema: None,

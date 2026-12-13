@@ -66,6 +66,7 @@ async fn write_truncated_cache(
     metadata.databases.truncate(keep_databases);
 
     let index = DumpIndex {
+        archive: None,
         spans,
         scanned_through: frontier,
         standard_strings: full.standard_strings,

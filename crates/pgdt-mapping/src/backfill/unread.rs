@@ -80,7 +80,7 @@ async fn read_block(
     pass: Pass<'_>,
     arrangement_reported: &mut bool,
 ) -> Result<Option<Block>> {
-    let own = block_source(ctx.source, &block.start);
+    let own = block_source(ctx.source, &block.start)?;
     let ctx = &ctx.over(&own).await?;
     if block.syntax.is_insert() {
         let moved = || cached_block_changed(cache_path, block);

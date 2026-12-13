@@ -5,9 +5,9 @@ What the next slices inherit. The collation is `pgdt_model::DatabaseCollation`, 
 [`../design/decisions.md`](../design/decisions.md), "D301"; what a `CREATE DATABASE` states
 is [`../design/postgres-invariants.md`](../design/postgres-invariants.md), I114.
 
-## What the table of contents reader gets (41.7)
+## What an archive states
 
-- **The `DATABASE` entry's `defn` is all it hands over**: `classify` answers
+- **The `DATABASE` entry's `defn` is all the table of contents hands over**: `classify` answers
   `SchemaStatement::Database`, and `fold_schema` takes the collation from it where the name
   is the one its caller states, the header's. Every archive holds the entry, a `--data-only`
   one included (I107), so each states a collation where a plain dump needs `--create`.

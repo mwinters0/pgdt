@@ -156,6 +156,16 @@ end, which read as an empty table; the back-fill's merge, with no record to merg
 blocks, short of rows and not saying so. Code: `backfill/unread.rs`. Evidence:
 `every_fixture_s_blocks_read_from_a_listing_are_the_pass_s`, `tests/unread.rs`.
 
+### D303 An archive's map is built whole at its open from its table of contents, its data listed and not read
+`Opened::contents` holds it where the cache hands over no map, which `pgdt info` answers from and a pass builds forward
+from. Spans tile the archive's own bytes: the header, each entry's statements where they lie, then each entry's data, a
+block an unread one (D302). An entry's span there owns its fields and its data's repeats them, so an object is counted
+once. The schema is folded at the open and never again from the spans, which hold no cut-off (D300). One entry unplaced
+(I110) unplaces them all: each block is a span of no bytes at the contents' end, the data one unread stretch. An archive
+fetched or under a whole-file compression is refused by the scan that meets it, so an open pays no fetch or decode to
+look. Rejected: rendering the SQL a restore prints, whose offsets address no file; leaving unread tables out of the map.
+Code: `pgdt-dump`'s `archive/`. Evidence: `pgdt-mapping`'s `tests/archive.rs`.
+
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is
 (`BlockAddress`, its id the header's) and what a pass found (`BlockRecord`), each offset in it from the block's data, so
